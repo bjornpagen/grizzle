@@ -14,6 +14,7 @@ import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Order
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Desc.Wire.Write
+import Grizzle.Encoding.Sha256
 
 %default total
 %unbound_implicits off
@@ -1337,9 +1338,10 @@ baseAttributeObj =
 public export
 importSourceObj : Obj ImportSourceDesc
 importSourceObj =
-  recordObj (member "installation" nameS $ member "publication" nameS $ member "publicationSchema" nameS none)
-    (\[i, p, s] => MkImportSource i s p) (\(MkImportSource i s p) => [i, p, s]) (\[_, _, _] => Refl)
-    (\(MkImportSource _ _ _) => Refl) Refl
+  recordObj (member "definition" (SLeaf LDigest) $ member "installation" nameS $ member "publication" nameS $
+             member "publicationSchema" nameS none)
+    (\[d, i, p, s] => MkImportSource i s p d) (\(MkImportSource i s p d) => [d, i, p, s]) (\[_, _, _, _] => Refl)
+    (\(MkImportSource _ _ _ _) => Refl) Refl
 
 public export
 derivedKeyArms : Arms Outer DerivedKeyDesc [[], [NonEmpty Name]]

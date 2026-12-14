@@ -43,14 +43,22 @@ publisher recipient =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":9}"
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":10}"
+
+-- The digest of Qti.items' definition (Check.Schema.Publication.publicationDigest), which the consumer pins.
+pinned : String
+pinned = "62bf8397d69e5277b89dc54e976d0819aca1ee7695197733088bc1b651e1c26b"
+
+-- Any other definition's digest, pinned by a consumer written against a publication since changed.
+stale : String
+stale = "1111111111111111111111111111111111111111111111111111111111111111"
 
 -- The e2e fixture importing Zone, of `heading` (its attributes' canonical text) keyed by `key`, from Qti's Qti.items.
 consumer : String -> String -> String -> String
 consumer heading key =
   replaceFirst "\"name\":\"Tag\"}],\"sums\":"
     ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[" ++ heading ++ "],\"key\":[\"" ++ key ++ "\"],\"kind\":\"imported\","
-      ++ "\"source\":{\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
+      ++ "\"source\":{\"definition\":\"" ++ pinned ++ "\",\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
       ++ "\"name\":\"Zone\"}],\"sums\":")
 
 idInt4 : String
@@ -146,6 +154,9 @@ bundleChecks = do
         , ("an import keyed by no key of its publication is refused GZ1104 at its key",
             refusedOnce ((bundle pg) [publisher "Web", consumer (idInt4 ++ ",{\"name\":\"title\",\"type\":{\"kind\":\"int4\"}}") "title" e2e])
                         "Web" (zoneAt [AtKey "key"]) "GZ1104")
+        , ("an import pinned to a definition its publisher no longer has is refused GZ1110 at its source's definition",
+            refusedOnce ((bundle pg) [publisher "Web", replaceFirst pinned stale web]) "Web"
+                        (zoneAt [AtKey "definition", AtKey "source", AtKey "definition"]) "GZ1110")
         , ("a request holding two installations of one root is the request's own bug",
             case (bundle pg) [publisher "Web", publisher "Web"] of { Right (BundleIce _) => True; _ => False }) ]
   oks <- traverse (\(l, ok) => do putStrLn ((if ok then "ok   " else "FAIL ") ++ l); pure ok) results

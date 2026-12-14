@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 9
+export const descVersion = 10
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -334,6 +334,11 @@ export interface ImportSource {
 	readonly installation: string
 	readonly publicationSchema: string
 	readonly publication: string
+	/**
+	 * The digest of the publication's definition the consumer was written against: 64 lowercase hexadecimal digits. A
+	 * publisher whose publication now digests otherwise is refused, never rebound.
+	 */
+	readonly definition: string
 }
 
 /** Insert-only, keeping its clock, or mutable within its lock group (whose key the relation's key leads with). */

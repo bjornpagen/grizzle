@@ -16,6 +16,7 @@ import Grizzle.Name
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
 import Grizzle.Desc.Interface
+import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Installation
@@ -306,7 +307,10 @@ contractOf catalogs s r src =
       (p :: ps) => case changedDomains p wanted of
         (w :: ws) => Left (neMap (\x => refuseAt (at ++ [AtKey "heading", AtIndex (positionOf x wanted)])
                                               (PublishedDomainChanged readerText publisherText src.publication x.attributeName)) (MkNonEmpty w ws))
-        [] => if bindsKey p (KeyedBy key)
+        [] => if not (publishedDefinition p == src.definition)
+                then refused (at ++ [AtKey "source", AtKey "definition"])
+                       (PublishedDefinitionChanged reader publisher src.publication (publishedDefinition p))
+              else if bindsKey p (KeyedBy key)
                 then Right (MkImportContract consumer (declName r) src.installation src.publication (publishedDefinition p)
                               (neMap (snd . publishedTo) (MkNonEmpty p ps)) wanted key)
                 else refused (declAt r ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)

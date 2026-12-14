@@ -66,6 +66,7 @@ refinedText : RefinedText -> String
 refinedText IntegerDigits = "an integer's digits"
 refinedText DecimalDigits = "a decimal's digits"
 refinedText ProjectPathText = "a path from the project root"
+refinedText DigestHexText = "a digest's 64 lowercase hexadecimal digits"
 
 wireMessage : WireFault -> String
 wireMessage NotObject = "is not an object"

@@ -16,6 +16,7 @@ import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
+import Grizzle.Encoding.Sha256
 import public Grizzle.Ice
 
 %default total
@@ -552,6 +553,10 @@ data RefusalKind : Type where
   NotARecipient : (reader : String) -> (principal : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
   ||| A read of an attribute the publication does not hold at the domain the reader reads it at.
   PublishedDomainChanged : (reader : String) -> (publisher : String) -> (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| An import pinned to a publication definition its publisher no longer has: the reader's and the publisher's roots,
+  ||| the publication, and the definition's digest now, so the author re-pins it (never rebound silently).
+  PublishedDefinitionChanged : (reader : SchemaName) -> (publisher : SchemaName) -> (publication : QualName)
+                            -> (current : Digest) -> RefusalKind
   ||| A read binding attributes that are no key of the publication.
   PublishedKeyUnused : (reader : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
   ||| A publication whose attributes hold no key of its relation: a recipient could not tell its rows apart.
@@ -775,6 +780,7 @@ data RefusalTag : Type where
   TagPrivateAcrossInstallations : RefusalTag
   TagNotARecipient : RefusalTag
   TagPublishedDomainChanged : RefusalTag
+  TagPublishedDefinitionChanged : RefusalTag
   TagPublishedKeyUnused : RefusalTag
   TagPublicationHoldsNoKey : RefusalTag
   TagCannotRepublishImport : RefusalTag
@@ -880,6 +886,7 @@ tagCode TagNotAUserName = MkBelow32 111 Refl
 tagCode TagPrivateAcrossInstallations = MkBelow32 1101 Refl
 tagCode TagNotARecipient = MkBelow32 1102 Refl
 tagCode TagPublishedDomainChanged = MkBelow32 1103 Refl
+tagCode TagPublishedDefinitionChanged = MkBelow32 1110 Refl
 tagCode TagPublishedKeyUnused = MkBelow32 1104 Refl
 tagCode TagPublicationHoldsNoKey = MkBelow32 1105 Refl
 tagCode TagCannotRepublishImport = MkBelow32 1106 Refl
@@ -991,6 +998,7 @@ codeOwner 111 = OwnedBy TagNotAUserName
 codeOwner 1101 = OwnedBy TagPrivateAcrossInstallations
 codeOwner 1102 = OwnedBy TagNotARecipient
 codeOwner 1103 = OwnedBy TagPublishedDomainChanged
+codeOwner 1110 = OwnedBy TagPublishedDefinitionChanged
 codeOwner 1104 = OwnedBy TagPublishedKeyUnused
 codeOwner 1105 = OwnedBy TagPublicationHoldsNoKey
 codeOwner 1106 = OwnedBy TagCannotRepublishImport
@@ -1096,6 +1104,7 @@ codesDistinct TagNotAUserName = Refl
 codesDistinct TagPrivateAcrossInstallations = Refl
 codesDistinct TagNotARecipient = Refl
 codesDistinct TagPublishedDomainChanged = Refl
+codesDistinct TagPublishedDefinitionChanged = Refl
 codesDistinct TagPublishedKeyUnused = Refl
 codesDistinct TagPublicationHoldsNoKey = Refl
 codesDistinct TagCannotRepublishImport = Refl
@@ -1205,6 +1214,7 @@ outsideCliBand TagNotAUserName = Refl
 outsideCliBand TagPrivateAcrossInstallations = Refl
 outsideCliBand TagNotARecipient = Refl
 outsideCliBand TagPublishedDomainChanged = Refl
+outsideCliBand TagPublishedDefinitionChanged = Refl
 outsideCliBand TagPublishedKeyUnused = Refl
 outsideCliBand TagPublicationHoldsNoKey = Refl
 outsideCliBand TagCannotRepublishImport = Refl
@@ -1310,6 +1320,7 @@ refusalTag (NotAUserName _ _) = TagNotAUserName
 refusalTag (PrivateAcrossInstallations _ _ _) = TagPrivateAcrossInstallations
 refusalTag (NotARecipient _ _ _ _) = TagNotARecipient
 refusalTag (PublishedDomainChanged _ _ _ _) = TagPublishedDomainChanged
+refusalTag (PublishedDefinitionChanged _ _ _ _) = TagPublishedDefinitionChanged
 refusalTag (PublishedKeyUnused _ _ _) = TagPublishedKeyUnused
 refusalTag (PublicationHoldsNoKey _ _) = TagPublicationHoldsNoKey
 refusalTag (CannotRepublishImport _ _) = TagCannotRepublishImport

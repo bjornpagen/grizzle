@@ -16,6 +16,7 @@ import Grizzle.Desc.Wire.Spec
 import Grizzle.Desc.Wire.Write
 import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -87,6 +88,7 @@ writeRefined (AWord w) x = JString (w.text x)
 writeRefined AnIntegerText t = JString t.text
 writeRefined ADecimalText t = JString t.text
 writeRefined AProjectPath t = JString t.text
+writeRefined ADigest d = JString (digestHex d)
 
 refinedGot : PrimLaws -> (r : Refined a) -> (s : String) -> (x : a) -> refineText r s = Right x -> writeRefined r x = JString s
 refinedGot l AnyText s _ Refl = Refl
@@ -105,6 +107,11 @@ refinedGot l ADecimalText s x prf with (checkBool (isDecimalText s))
 refinedGot l AProjectPath s x prf with (checkBool (isProjectPath s))
   refinedGot l AProjectPath s x prf | IsTrue _ = case prf of Refl => Refl
   refinedGot l AProjectPath s x prf | IsFalse _ = case prf of Refl impossible
+refinedGot l ADigest s x prf with (digestOfHex (unpack s))
+  refinedGot l ADigest s x prf | Found d with (digestHex d == s) proof e
+    refinedGot l ADigest s x prf | Found d | True = case prf of Refl => cong JString (l.textEq (digestHex d) s e)
+    refinedGot l ADigest s x prf | Found d | False = case prf of Refl impossible
+  refinedGot l ADigest s x prf | Missing = case prf of Refl impossible
 
 textRead : PrimLaws -> (r : Refined a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeText r h j = Got x -> writeRefined r x = j
 textRead l r h (JString s) x prf with (refineText r s) proof e
@@ -187,6 +194,7 @@ canonLeaf l (LWord w) h j x prf = textRead l (AWord w) h j x prf
 canonLeaf l LIntegerText h j x prf = textRead l AnIntegerText h j x prf
 canonLeaf l LDecimalText h j x prf = textRead l ADecimalText h j x prf
 canonLeaf l LProjectPath h j x prf = textRead l AProjectPath h j x prf
+canonLeaf l LDigest h j x prf = textRead l ADigest h j x prf
 canonLeaf l LSafeInt h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (safeIntOf h) prf in
   rewrite integerGot h j got in cong JInt (safeGot h i v)

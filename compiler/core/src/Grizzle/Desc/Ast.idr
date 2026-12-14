@@ -13,6 +13,7 @@ module Grizzle.Desc.Ast
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -224,6 +225,7 @@ record ProjectPath where
 export
 Eq ProjectPath where
   a == b = a.text == b.text
+
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.2 Types
@@ -748,6 +750,9 @@ record ImportSourceDesc where
   installation : Name
   publicationSchema : Name
   publication : Name
+  ||| The digest of the publication's definition the consumer was written against (Check.Schema.Publication's
+  ||| publicationDigest): a publisher whose publication now digests otherwise is refused, never rebound.
+  definition : Digest
 
 ||| A derived relation's key: the one minimal key the checker proves of its body, or the author's (a sequence), which
 ||| the checker checks the body proves.
@@ -1506,7 +1511,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 9
+formatVersion = 10
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

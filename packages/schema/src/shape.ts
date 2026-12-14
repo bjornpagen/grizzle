@@ -241,7 +241,7 @@ const relation = rec({
 		},
 		imported: {
 			key: seq1(str),
-			source: rec({ installation: str, publicationSchema: str, publication: str }),
+			source: rec({ definition: str, installation: str, publicationSchema: str, publication: str }),
 			heading: set1(attribute)
 		}
 	})

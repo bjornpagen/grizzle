@@ -11,6 +11,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Order
 import Grizzle.Desc.Wire.Spec
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -26,6 +27,7 @@ encodeLeaf (LWord w) x = JString (w.text x)
 encodeLeaf LIntegerText t = JString t.text
 encodeLeaf LDecimalText d = JString d.text
 encodeLeaf LProjectPath p = JString p.text
+encodeLeaf LDigest d = JString (digestHex d)
 encodeLeaf LPatternFlags f = JArray (map JString (patternFlagTexts f))
 
 ||| A set's elements, ascending by their canonical texts, an element equal to an earlier one dropped: as they are when

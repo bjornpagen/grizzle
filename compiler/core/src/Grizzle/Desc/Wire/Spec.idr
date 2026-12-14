@@ -16,6 +16,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Json
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Wire.Knot
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -117,6 +118,8 @@ data Leaf : Type -> Type where
   LIntegerText : Leaf IntegerText
   LDecimalText : Leaf DecimalText
   LProjectPath : Leaf ProjectPath
+  ||| A SHA-256 digest: its 64 lowercase hexadecimal digits.
+  LDigest : Leaf Digest
   ||| A pattern's flags: exactly `["u"]` or `["s","u"]`.
   LPatternFlags : Leaf PatternFlags
 

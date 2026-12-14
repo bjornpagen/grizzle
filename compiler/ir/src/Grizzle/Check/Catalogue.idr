@@ -358,6 +358,8 @@ record ImportSource where
   constructor MkImportSource
   installation : RootName
   publication : QualName
+  ||| The publication's definition digest the consumer pinned (Desc's import source `definition`).
+  definition : Digest
 
 -- A relation's checked definition, over its arity.
 data RawDefinition : Counts -> Nat -> Type where
@@ -2176,7 +2178,7 @@ checkRelation h cx (MkLayered layer p r) =
              andThen (inhabitedOf hdg) (\inh =>
              andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
              mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary
-                                       (RImported (MkImportSource inst (MkQualName (MkSchemaName src.publicationSchema.text) src.publication.text))))
+                                       (RImported (MkImportSource inst (MkQualName (MkSchemaName src.publicationSchema.text) src.publication.text) src.definition)))
                (slotsOfNames hdg (neMap (.text) key)))))))
     DefinitionDerived _ hd body =>
       let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)

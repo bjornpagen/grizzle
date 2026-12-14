@@ -9,6 +9,7 @@ import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.PgAxiom
 import Grizzle.Desc.Ast
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -350,6 +351,10 @@ formatRefusalKind (NotARecipient r who p rel) =
 formatRefusalKind (PublishedDomainChanged r p rel a) =
   "the installation " ++ quoted r ++ " reads " ++ quoted a ++ " of " ++ qual rel ++ " published by " ++ quoted p
     ++ ", which the publication does not hold at that domain; repair the read, or the publication, in one plan"
+formatRefusalKind (PublishedDefinitionChanged r p rel now) =
+  "the installation " ++ quoted (schemaText r) ++ " imports " ++ qual rel ++ " of " ++ quoted (schemaText p)
+    ++ " pinned to a definition it no longer has; its definition is now " ++ quoted (digestHex now)
+    ++ ": re-pin the import to it, once its heading and key read as the consumer needs"
 formatRefusalKind (PublishedKeyUnused r p rel) =
   "the installation " ++ quoted r ++ " binds attributes of " ++ qual rel ++ " published by " ++ quoted p
     ++ " that are no key of the publication; bind a key it publishes"

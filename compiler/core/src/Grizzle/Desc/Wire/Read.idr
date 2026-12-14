@@ -11,6 +11,7 @@ import Grizzle.Json
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Spec
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -20,7 +21,7 @@ import Grizzle.Desc.Wire.Spec
 
 ||| A text of the format refined by a check: an integer's digits, a decimal's, a path from the project root.
 public export
-data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText
+data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText
 
 ||| Why a node is no node of its spec. Every fault is the writer's bug, never the author's (the author's mistakes are
 ||| refused by the checker, at their span).
@@ -95,6 +96,7 @@ data Refined : Type -> Type where
   AnIntegerText : Refined IntegerText
   ADecimalText : Refined DecimalText
   AProjectPath : Refined ProjectPath
+  ADigest : Refined Digest
 
 ||| A text as its refinement reads it, or the fault refusing it.
 public export
@@ -115,6 +117,9 @@ refineText ADecimalText s = case checkBool (isDecimalText s) of
 refineText AProjectPath s = case checkBool (isProjectPath s) of
   IsTrue prf => Right (MkProjectPath s prf)
   IsFalse _ => Left (Malformed ProjectPathText)
+refineText ADigest s = case digestOfHex (unpack s) of
+  Found d => if digestHex d == s then Right d else Left (Malformed DigestHexText)
+  Missing => Left (Malformed DigestHexText)
 
 ||| A string node read as its refinement.
 public export
@@ -175,6 +180,7 @@ decodeLeaf (LWord w) h j = decodeText (AWord w) h j
 decodeLeaf LIntegerText h j = decodeText AnIntegerText h j
 decodeLeaf LDecimalText h j = decodeText ADecimalText h j
 decodeLeaf LProjectPath h j = decodeText AProjectPath h j
+decodeLeaf LDigest h j = decodeText ADigest h j
 decodeLeaf LPatternFlags h j = decodeFlags h j
 
 ------------------------------------------------------------------------------------------------------------------------
