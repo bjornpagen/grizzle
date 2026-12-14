@@ -8,10 +8,12 @@ import { PNPM_WORKSPACE } from "#workspace/pass-through.ts"
 /**
  * What the submodules' key property (turbo-submodules.test.ts) and the pnpm workspace property (turbo-workspace.test.ts)
  * run: toolchain-turbo from the checkout, `run task`, at the root of a workspace in a fresh directory that is no
- * repository, a repository of no submodule, one vendoring a toolchain checked out, or a workspace a directory below its
- * repository's root vendoring the toolchain beneath it, turbo a stub in its root's node_modules/.bin that answers its
- * configuration and its dry run as a run of one task and writes down the TOOLCHAIN_SUBMODULES and the
- * pnpm_config_workspace_dir its run is handed. And what the contract gives each: the key, and the workspace's root.
+ * repository, a repository of no submodule, one vendoring a toolchain checked out, a workspace a directory below its
+ * repository's root vendoring the toolchain beneath it, or one vendoring a toolchain whose git checks out another
+ * directory, turbo a stub in its root's node_modules/.bin that answers its configuration and its dry run as a run of
+ * one task and writes down the TOOLCHAIN_SUBMODULES and the pnpm_config_workspace_dir its run is handed. And what the
+ * contract gives each: the key, and the workspace's root; and, where the toolchain's git checks out another directory,
+ * toolchain-turbo refused before turbo runs (shared/run.ts runDevtool), exit 2 and nothing handed.
  */
 
 /** Where a case's workspace lies and what its repository vendors. */
@@ -19,7 +21,8 @@ const LAYOUTS = [
 	"no repository",
 	"a repository of no submodule",
 	"a submodule checked out",
-	"a workspace below its repository's root"
+	"a workspace below its repository's root",
+	"a submodule whose git checks out another directory"
 ] as const
 
 type Layout = (typeof LAYOUTS)[number]
@@ -62,10 +65,21 @@ const layoutAt = Effect.fn("layoutAt")(function* (directory: string, layout: Lay
 		case "no repository":
 			yield* fs.makeDirectory(repository, { recursive: true })
 			yield* fs.writeFileString(`${repository}/${MANIFEST}`, "packages: []\n")
-			return { root: repository, expected: "{}" }
+			return { root: repository, expected: Option.some("{}") }
 		case "a repository of no submodule":
 			yield* repositoryAt(repository, [])
-			return { root: repository, expected: "{}" }
+			return { root: repository, expected: Option.some("{}") }
+		case "a submodule whose git checks out another directory":
+			yield* repositoryAt(`${directory}/toolchain`, ["toolchain.md"])
+			yield* repositoryAt(repository, [])
+			yield* submoduleAdded(repository, `${directory}/toolchain`, "vendor/toolchain")
+			yield* fs.makeDirectory(`${directory}/elsewhere`)
+			yield* git(`${repository}/vendor/toolchain`, [
+				"config",
+				"core.worktree",
+				`${directory}/elsewhere`
+			])
+			return { root: repository, expected: Option.none<string>() }
 		case "a submodule checked out":
 		case "a workspace below its repository's root": {
 			const below = layout === "a workspace below its repository's root"
@@ -79,7 +93,7 @@ const layoutAt = Effect.fn("layoutAt")(function* (directory: string, layout: Lay
 			)
 			return {
 				root: below ? `${repository}/workspace` : repository,
-				expected: `{"vendor/toolchain":"${head}"}`
+				expected: Option.some(`{"vendor/toolchain":"${head}"}`)
 			}
 		}
 	}
@@ -137,18 +151,28 @@ const handedIn = (packageRoot: string, directory: string, layout: Layout) =>
 		}
 	})
 
+/** What the contract gives a run whose layout gives `expected`: 0 and `handed` where the layout keys, and where it
+ * refuses (none), exit 2 and nothing handed. */
+const contracted = <A>(expected: Option.Option<string>, handed: A) =>
+	Option.isSome(expected)
+		? { status: 0, handed: Option.some(handed) }
+		: { status: 2, handed: Option.none<A>() }
+
 /** The exit status and TOOLCHAIN_SUBMODULES of toolchain-turbo's run in the workspace of `layout` (handedIn), and the
- * contract's: 0, and the layout's key. */
+ * contract's: 0, and the layout's key, or, refused, 2 and none. */
 export const keyHandedIn = (packageRoot: string, directory: string, layout: Layout) =>
 	Effect.map(handedIn(packageRoot, directory, layout), (handed) => ({
 		run: { status: handed.status, handed: handed.key },
-		expected: { status: 0, handed: Option.some(handed.expectedKey) }
+		expected: contracted(
+			handed.expectedKey,
+			Option.getOrElse(handed.expectedKey, () => "")
+		)
 	}))
 
 /** The exit status and pnpm_config_workspace_dir of toolchain-turbo's run in the workspace of `layout` (handedIn), and
- * the contract's: 0, and the workspace's root. */
+ * the contract's: 0, and the workspace's root, or, refused, 2 and none. */
 export const workspaceHandedIn = (packageRoot: string, directory: string, layout: Layout) =>
 	Effect.map(handedIn(packageRoot, directory, layout), (handed) => ({
 		run: { status: handed.status, handed: handed.workspace },
-		expected: { status: 0, handed: Option.some(handed.root) }
+		expected: contracted(handed.expectedKey, handed.root)
 	}))

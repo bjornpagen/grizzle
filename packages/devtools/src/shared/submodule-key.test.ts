@@ -127,7 +127,7 @@ export const submoduleKeys = property.exhaust(keyedTrees, {
 		},
 		{
 			file: "packages/devtools/src/shared/submodule-key.ts",
-			original: "\t\tconst submodules = held ? yield* submodulesUnder(root) : []\n",
+			original: "\t\tconst submodules = yield* submodulesHeldUnder(root)\n",
 			replacement: "\t\tconst submodules: ReadonlyArray<Submodule> = []\n",
 			why: "No submodule is read, so the key is `{}` wherever the root vendors one and every task replays its pass across every bump; every case vendoring a submodule fails."
 		}

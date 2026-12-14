@@ -18,7 +18,7 @@ import { keyHandedIn, wrappedLayouts } from "#turbo-submodules.fixtures.ts"
 
 /** Hand every task the workspace's submodules' key, in a repository or none, at its root or below it. */
 export const submoduleKeyHanded = property.exhaust(wrappedLayouts, {
-	box: "toolchain-turbo run at the root of a workspace in no repository, in a repository of no submodule, in one vendoring a toolchain checked out, or a directory below its repository's root vendoring the toolchain beneath it",
+	box: "toolchain-turbo run at the root of a workspace in no repository, in a repository of no submodule, in one vendoring a toolchain checked out, a directory below its repository's root vendoring the toolchain beneath it, or one vendoring a toolchain whose git checks out another directory, refused",
 	needs: { dir: Scratch.dir, checkout: Checkout.dir },
 	situations: [],
 	check:
@@ -37,21 +37,27 @@ export const submoduleKeyHanded = property.exhaust(wrappedLayouts, {
 	kept: [],
 	kills: [
 		{
+			file: "packages/devtools/src/shared/run.ts",
+			original: "\tconst program = Effect.andThen(checkedOut, main).pipe(\n",
+			replacement: "\tconst program = main.pipe(\n",
+			why: "A dev tool runs over a submodule whose git checks out another directory, so its verdict comes from files no commit records (N-TEMPORAL-watch's root oxlint judged the tree by a stale preset); the workspace vendoring such a toolchain fails."
+		},
+		{
 			file: "packages/devtools/src/turbo.ts",
 			original: "\t\t\t\t\t[SUBMODULE_KEY]: key,\n",
 			replacement: "",
 			why: "toolchain-turbo hands its tasks no key, as before, so turbo.json's globalEnv hashes TOOLCHAIN_SUBMODULES as unset in every run and a task whose tool lives in vendor/toolchain replays its pass across every bump; every case fails."
 		},
 		{
-			file: "packages/devtools/src/shared/submodule-key.ts",
+			file: "packages/devtools/src/shared/git.ts",
 			original: "\t\treturn parent === directory ? false : yield* inRepository(parent)\n",
 			replacement: "\t\treturn false\n",
 			why: "A workspace below its repository's root is read as in no repository, so its key is `{}` though it vendors a toolchain, and its tasks replay across every bump; the case of a workspace below its repository's root fails."
 		},
 		{
-			file: "packages/devtools/src/shared/submodule-key.ts",
-			original: "\t\tconst held = yield* inRepository(root)\n",
-			replacement: "\t\tconst held = true\n",
+			file: "packages/devtools/src/shared/git.ts",
+			original: "\t\theld ? submodulesUnder(root) : Effect.succeed<ReadonlyArray<Submodule>>([])\n",
+			replacement: "\t\tsubmodulesUnder(root)\n",
 			why: "git is asked for the index of a workspace no repository holds, which it refuses, so toolchain-turbo fails where turbo hashes every file itself, a fresh tree's or a worker's copy's; the case of no repository fails."
 		}
 	]

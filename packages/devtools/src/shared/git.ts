@@ -3,13 +3,14 @@ import {
 	Effect,
 	FileSystem,
 	Order,
+	Path,
 	type PlatformError,
 	Result,
 	Stream,
 	String as Str
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { DevtoolFailure } from "#shared/devtool.ts"
+import { DevtoolFailure, failureFrom } from "#shared/devtool.ts"
 import { vendoredDestsUnder } from "#shared/vendored.ts"
 
 const inspectionFailure = (subject: string) => (cause: unknown) =>
@@ -129,12 +130,20 @@ const indexEntryOf = (record: string): Result.Result<IndexEntry, void> => {
 export const indexEntriesIn = (directory: string) =>
 	Effect.map(lsFilesIn(directory, ["--stage", "-z"]), Arr.filterMap(indexEntryOf))
 
-/** A submodule's checkout, as its directory holds it: gone, holding no repository of its own, or checked out at a
- * commit, with the submodules its own index records. */
+/** A submodule's checkout, as its directory holds it: gone, holding no repository of its own, a repository whose git
+ * checks out another directory (its core.worktree, as a second workspace's copy of the first's `.git` file makes it),
+ * or checked out at a commit, with the files of its directory that differ from that commit (each a status record, its
+ * two status letters and its path) and the submodules its own index records. */
 type Checkout =
 	| Readonly<{ kind: "missing" }>
 	| Readonly<{ kind: "unchecked" }>
-	| Readonly<{ kind: "at"; head: string; submodules: ReadonlyArray<Submodule> }>
+	| Readonly<{ kind: "elsewhere"; worktree: string }>
+	| Readonly<{
+			kind: "at"
+			head: string
+			changed: ReadonlyArray<string>
+			submodules: ReadonlyArray<Submodule>
+	  }>
 
 /** A submodule: its path from the root it is read from, the commit its gitlink records, and its checkout. */
 export type Submodule = Readonly<{ path: string; gitlink: string; checkout: Checkout }>
@@ -146,7 +155,9 @@ const withinOf =
 		path === "" ? relative : `${path}/${relative}`
 
 /** The checkout at `path` from `root`: gone where no directory stands there, none of its own where git run there finds
- * the repository above it (a path prefixes it), else the commit its HEAD names, with its own submodules. */
+ * the repository above it (a path prefixes it), elsewhere where its git's working tree is another directory, else the
+ * commit its HEAD names, with the files that differ from it (`git status`, untracked files included, ignored ones and
+ * submodules' own changes left out, which their own checkouts answer) and its own submodules. */
 const checkoutOf = (
 	root: string,
 	path: string
@@ -164,15 +175,37 @@ const checkoutOf = (
 		}
 		const answer = yield* gitOutputIn(
 			directory,
-			["rev-parse", "--show-prefix", "HEAD"],
+			["rev-parse", "--show-prefix", "--show-toplevel", "HEAD"],
 			`The checkout of ${directory}`
 		)
-		const [prefix, head = ""] = Str.split("\n")(answer)
+		const [prefix, worktree = "", head = ""] = Str.split("\n")(answer)
 		if (prefix !== "") {
 			return { kind: "unchecked" }
 		}
+		const own = yield* Effect.mapError(
+			fs.realPath(directory),
+			inspectionFailure(`The directory ${directory}`)
+		)
+		if (worktree !== own) {
+			return { kind: "elsewhere", worktree }
+		}
+		const changed = yield* Effect.map(
+			gitOutputIn(
+				directory,
+				[
+					"status",
+					"--porcelain=v1",
+					"-z",
+					"--no-renames",
+					"--untracked-files=all",
+					"--ignore-submodules=all"
+				],
+				`The status of ${directory}`
+			),
+			(output) => Arr.filter(Str.split("\0")(output), Str.isNonEmpty)
+		)
 		const submodules = yield* submodulesOf(root, path)
-		return { kind: "at", head, submodules }
+		return { kind: "at", head, changed, submodules }
 	})
 
 /** The submodules the index of the repository at `path` from `root` records ("" the root itself), each by its path from
@@ -326,3 +359,29 @@ export const ownPackagesUnder = Effect.fn("ownPackagesUnder")(function* (
 	const submodules = yield* foreignPathsUnder(directory)
 	return Arr.filter(packages, (root) => !inSubmodule(submodules)(root))
 })
+
+/** Whether git finds a repository from `directory`: it or a directory above it holds a `.git`. */
+const inRepository = (
+	directory: string
+): Effect.Effect<boolean, DevtoolFailure, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const marker = `${directory}/.git`
+		if (
+			yield* fs.exists(marker).pipe(Effect.mapError(failureFrom(`${marker} could not be read`)))
+		) {
+			return true
+		}
+		const parent = path.dirname(directory)
+		return parent === directory ? false : yield* inRepository(parent)
+	})
+
+/**
+ * The submodules of the repository holding `root` (submodulesUnder), and none where git finds no repository from it,
+ * whose files are its own and no submodule's.
+ */
+export const submodulesHeldUnder = (root: string) =>
+	Effect.flatMap(inRepository(root), (held) =>
+		held ? submodulesUnder(root) : Effect.succeed<ReadonlyArray<Submodule>>([])
+	)

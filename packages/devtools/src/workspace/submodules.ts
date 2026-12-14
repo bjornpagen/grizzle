@@ -15,27 +15,34 @@ import type { WorkspaceFinding } from "#workspace/rules.ts"
  * - a submodule whose directory is gone: nothing of it is there to run;
  * - a submodule whose directory holds no repository of its own: one never initialized or deinitialized, or, beneath
  *   another submodule, initialized without `--recursive`, so nothing says which commit's files, if any, are there;
- * - a submodule checked out at another commit than its gitlink records, naming both.
+ * - a submodule whose git checks out another directory than its own (its core.worktree names another: a second jj
+ *   workspace holding a copy of the first's `.git` file shares the first's module repository, so git, asked in the
+ *   second, answers for the first's checkout, and the second's files, whatever commit they are, go unseen), naming it;
+ * - a submodule checked out at another commit than its gitlink records, naming both;
+ * - a submodule whose files differ from the commit it is checked out at (a tracked file changed or gone, or an
+ *   untracked file not ignored), naming each.
  * It reads each checked-out submodule's own submodules as it reads the root's, by their paths from the root. No
- * exception excuses any of it.
+ * exception excuses any of it. Every dev tool refuses to run on any of it (shared/run.ts runDevtool), so no verdict is
+ * given by files other than the commit the repository records.
  */
 
-/** What every finding of the rule asks. */
-const SUGGESTION =
+/** What a finding of a checkout at another commit, or none, asks. */
+const CHECK_OUT =
 	"Check out every submodule at the commit its gitlink records: git submodule update --init --recursive (or, where the checkout is the commit meant, record it as the gitlink)."
 
-/** A finding of the rule at a submodule's path, from the root. */
+/** A finding of the rule at a submodule's path, from the root, asking `suggestion`. */
 const findingAt = (
 	root: string,
 	path: string,
-	message: string
+	message: string,
+	suggestion: string
 ): WorkspaceFinding<"submodule-checkout"> => ({
 	file: `${root}/${path}`,
 	line: 1,
 	column: 1,
 	rule: "submodule-checkout",
 	message,
-	suggestion: SUGGESTION
+	suggestion
 })
 
 /**
@@ -54,7 +61,8 @@ export const submoduleFindings = (
 					findingAt(
 						root,
 						path,
-						`${path} is a submodule whose gitlink records ${gitlink}, and its directory is gone: nothing of the commit it records is there to run.`
+						`${path} is a submodule whose gitlink records ${gitlink}, and its directory is gone: nothing of the commit it records is there to run.`,
+						CHECK_OUT
 					)
 				]
 			case "unchecked":
@@ -62,7 +70,17 @@ export const submoduleFindings = (
 					findingAt(
 						root,
 						path,
-						`${path} is a submodule whose gitlink records ${gitlink}, and it is not checked out: its directory holds no repository of its own, so nothing says which commit's files, if any, are there.`
+						`${path} is a submodule whose gitlink records ${gitlink}, and it is not checked out: its directory holds no repository of its own, so nothing says which commit's files, if any, are there.`,
+						CHECK_OUT
+					)
+				]
+			case "elsewhere":
+				return [
+					findingAt(
+						root,
+						path,
+						`${path} is a submodule whose gitlink records ${gitlink}, and its git checks out ${checkout.worktree}, another directory: every answer git gives there is that directory's, so which commit's files ${path} holds, and whether they are its, goes unseen.`,
+						`Give the checkout its own module repository: rm -rf ${root}/${path} && git -C ${root} submodule update --init --recursive -- ${path}`
 					)
 				]
 			case "at":
@@ -73,9 +91,20 @@ export const submoduleFindings = (
 								findingAt(
 									root,
 									path,
-									`${path} is checked out at ${checkout.head}, where its gitlink records ${gitlink}: every tool and gate run from it runs another commit's files than the one the repository records.`
+									`${path} is checked out at ${checkout.head}, where its gitlink records ${gitlink}: every tool and gate run from it runs another commit's files than the one the repository records.`,
+									CHECK_OUT
 								)
 							]),
+					...(Arr.isReadonlyArrayNonEmpty(checkout.changed)
+						? [
+								findingAt(
+									root,
+									path,
+									`${path} is checked out at ${checkout.head}, and its files differ from that commit's (${Arr.join(checkout.changed, ", ")}): every tool and gate run from it runs files no commit records.`,
+									`Commit the change in ${path} and record it as the gitlink, or drop it: git -C ${root}/${path} checkout -- . && git -C ${root}/${path} clean -fd`
+								)
+							]
+						: []),
 					...submoduleFindings(root, checkout.submodules)
 				]
 		}

@@ -26,7 +26,6 @@ import {
 	turboConfigFindings
 } from "#workspace/root-tasks.ts"
 import { schemaModuleFindings } from "#workspace/schema-modules.ts"
-import { submoduleFindings } from "#workspace/submodules.ts"
 import { readFilesOf, testSystemFindings } from "#workspace/test-system.ts"
 import {
 	excludeOf,
@@ -68,9 +67,8 @@ import { vendoringFindings } from "#workspace/vendoring.ts"
  * dev tools' plugin and holds every core rule at error, as oxlint resolves it, which no exception excuses; and, in a
  * repository that vendors by snapshot (vendor/VENDORED.json), the vendoring rule (workspace/vendoring.ts): no
  * .gitmodules, gitlink or nested repository, nothing under vendor/ but the vendored trees and their manifest, and each
- * vendored tree the tree its entry records, which no exception excuses either; and the submodule checkouts
- * (workspace/submodules.ts): every submodule the index records, at any depth, checked out at the commit its gitlink
- * records, so no tool runs another commit's files than the repository's, which no exception excuses; and the
+ * vendored tree the tree its entry records, which no exception excuses either (the submodule checkouts,
+ * workspace/submodules.ts, are refused before it runs, as before every dev tool: shared/run.ts runDevtool); and the
  * submodules' key in turbo's hash (workspace/turbo-key.ts): in a repository whose index records a submodule,
  * turbo.json's globalEnv lists TOOLCHAIN_SUBMODULES, which toolchain-turbo sets to the submodules' checkouts and their
  * files' changes, so no task replays a pass another commit of a submodule gave, which no exception excuses; and the
@@ -230,7 +228,6 @@ const checkRepository = Effect.gen(function* () {
 			...tsgoComponentFindings(components),
 			...coreLintFindings([...lint.own, ...lint.vendored], CORE_RULES),
 			...vendoring,
-			...submoduleFindings(root, submodules),
 			...assertionModuleFindings({
 				root,
 				files,

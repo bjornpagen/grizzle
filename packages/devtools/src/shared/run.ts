@@ -1,8 +1,20 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Cause, Console, Effect, Inspectable, Layer, Option, Predicate, Schema } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Console,
+	Effect,
+	Inspectable,
+	Layer,
+	Option,
+	Predicate,
+	Schema
+} from "effect"
 import { DevtoolFailure } from "#shared/devtool.ts"
-import { type Repository, RepositoryLive } from "#shared/repository.ts"
+import { submodulesHeldUnder } from "#shared/git.ts"
+import { Repository, RepositoryLive } from "#shared/repository.ts"
+import { submoduleFindings } from "#workspace/submodules.ts"
 
 const isDevtoolFailure = Schema.is(DevtoolFailure)
 
@@ -29,6 +41,27 @@ const failureText = <E>(cause: Cause.Cause<E>): string =>
 /** Every service a dev tool runs on: Effect's Node platform, and the repository derived from it. */
 const DEVTOOL_LAYER = Layer.provideMerge(RepositoryLive, NodeServices.layer)
 
+/**
+ * Every submodule of the repository holding the root checked out as its gitlink records, at any depth, and none where
+ * no repository holds it (git.ts submodulesHeldUnder, workspace/submodules.ts): a
+ * dev tool runs only where the files it runs, a vendored toolchain's above all, and the files it judges are the commits
+ * the repository records, so its verdict is a function of the tree alone. Any other checkout refuses the tool before it
+ * runs, each finding naming its submodule, what is wrong and the command that fixes it.
+ */
+const checkedOut = Effect.gen(function* () {
+	const { root } = yield* Repository
+	const submodules = yield* submodulesHeldUnder(root)
+	const findings = submoduleFindings(root, submodules)
+	if (Arr.isReadonlyArrayNonEmpty(findings)) {
+		return yield* DevtoolFailure.make({
+			detail: `Refused: a submodule is not checked out as the repository records it, so no dev tool runs here.\n${Arr.join(
+				Arr.map(findings, (f) => `${f.file}: ${f.message}\n  ${f.suggestion}`),
+				"\n"
+			)}`
+		})
+	}
+})
+
 /** What an interrupted tool says, since an interruption stops it before it has anything to report. */
 const INTERRUPTED =
 	"Interrupted by SIGINT or SIGTERM before it finished, so it reports nothing: the gate runs turbo with --continue=dependencies-successful, which cancels no task, so the signal came from outside the run."
@@ -38,14 +71,15 @@ const INTERRUPTED =
  * whatever status a tool it launched answered. Every failure of the tool itself, a defect included, prints and exits 2,
  * so 1 always means findings. A SIGINT or SIGTERM interrupts the program (Effect's runMain), which prints that it was
  * interrupted and exits 130. It is every dev tool's entry point, the one place their layers are provided: Effect's Node
- * platform services, which are unstable, and so is it, and the repository.
+ * platform services, which are unstable, and so is it, and the repository; and the one place a tool is refused (exit
+ * 2) where a submodule is not checked out as the repository records it (checkedOut).
  *
  * @stability unstable
  */
 export const runDevtool = <E>(
 	main: Effect.Effect<number, E, NodeServices.NodeServices | Repository>
 ): void => {
-	const program = main.pipe(
+	const program = Effect.andThen(checkedOut, main).pipe(
 		Effect.catchCause((cause) => cause.pipe(failureText, Console.error, Effect.as(2))),
 		Effect.onInterrupt(() => Console.error(INTERRUPTED)),
 		Effect.flatMap((status) =>

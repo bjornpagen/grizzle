@@ -11,8 +11,9 @@
  *
  * Oracle: the specification, the rule's JSDoc. Features: a submodule at its gitlink, a submodule moved past its
  * gitlink, a moved submodule its index records, a submodule behind its bumped gitlink, an uninitialized submodule, a
- * submodule whose directory is gone, a submodule's submodule at its gitlink, moved and uninitialized, and an
- * uninitialized submodule's own submodules.
+ * submodule whose directory is gone, a submodule's submodule at its gitlink, moved and uninitialized, an
+ * uninitialized submodule's own submodules, a submodule whose files differ from its commit, and a submodule whose git
+ * checks out another directory.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { property } from "@bjornpagen/testing/property"
@@ -26,7 +27,7 @@ import {
 
 /** Find every submodule, at any depth, not checked out at the commit the index's gitlink records, and nothing else. */
 export const submoduleCheckouts = property.exhaust(checkoutTrees, {
-	box: "a root vendoring a toolchain at its gitlink, moved past it, moved and staged, behind a bumped gitlink, uninitialized, gone or not at all, beside a qti-pie alone, uninitialized vendoring grizzle, vendoring grizzle at its gitlink, moved or uninitialized, or none",
+	box: "a root vendoring a toolchain at its gitlink, moved past it, moved and staged, behind a bumped gitlink, uninitialized, gone, changed, its git checking out another directory or not at all, beside a qti-pie alone, uninitialized vendoring grizzle, vendoring grizzle at its gitlink, moved or uninitialized, or none",
 	needs: {},
 	situations: [
 		"a submodule at its gitlink",
@@ -38,7 +39,9 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 		"a submodule's submodule at its gitlink",
 		"a submodule's submodule moved",
 		"a submodule's submodule uninitialized",
-		"an uninitialized submodule's own submodules"
+		"an uninitialized submodule's own submodules",
+		"a submodule whose files differ from its commit",
+		"a submodule whose git checks out another directory"
 	],
 	check: (_resources, c) => (tree) =>
 		Effect.scoped(
@@ -51,6 +54,18 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 	oracle: { kind: "specification", name: "the submodule-checkout rule's stated contract" },
 	kept: [],
 	kills: [
+		{
+			file: "packages/devtools/src/shared/git.ts",
+			original: "\t\tif (worktree !== own) {\n",
+			replacement: "\t\tif (false) {\n",
+			why: "A checkout whose git drives another directory is read as that directory's, clean and at its gitlink, so a jj workspace holding a copy of another's `.git` file ran its gates on stale files unseen (N-TEMPORAL-watch's toolchain at 6589e05); the tree whose git checks out another directory fails."
+		},
+		{
+			file: "packages/devtools/src/workspace/submodules.ts",
+			original: "\t\t\t\t\t...(Arr.isReadonlyArrayNonEmpty(checkout.changed)\n",
+			replacement: "\t\t\t\t\t...(checkout.changed.length < 0\n",
+			why: "A checkout whose files differ from its commit passes, so a tool runs files no commit records; the tree whose files changed fails."
+		},
 		{
 			file: "packages/devtools/src/workspace/submodules.ts",
 			original: "\t\t\t\t\t...(checkout.head === gitlink\n",
@@ -95,8 +110,10 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 		},
 		{
 			file: "packages/devtools/src/shared/git.ts",
-			original: '\t\t\tdirectory,\n\t\t\t["rev-parse", "--show-prefix", "HEAD"],\n',
-			replacement: '\t\t\troot,\n\t\t\t["rev-parse", "--show-prefix", "HEAD"],\n',
+			original:
+				'\t\t\tdirectory,\n\t\t\t["rev-parse", "--show-prefix", "--show-toplevel", "HEAD"],\n',
+			replacement:
+				'\t\t\troot,\n\t\t\t["rev-parse", "--show-prefix", "--show-toplevel", "HEAD"],\n',
 			why: "Every submodule's checkout is read as the root's, its HEAD the root's commit, so every checked-out submodule is found at the root's commit; every tree that vendors one checked out fails."
 		},
 		{

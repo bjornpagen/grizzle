@@ -10,7 +10,9 @@ import { submoduleFindings } from "#workspace/submodules.ts"
  * directory, each submodule's holding a file named for itself, so no two commit alike within a second: a root
  * vendoring a toolchain as a submodule, checked out at its gitlink, moved past it by a commit in its checkout, moved
  * with the move staged (`git add` of it in the root), left behind a gitlink the root then committed a bump of,
- * uninitialized, or with its directory gone, or not vendoring one; and a qti-pie vendored beside it, alone,
+ * uninitialized, with its directory gone, with a file of it changed and another added, or with its git checking out
+ * another directory (its core.worktree, as a second workspace's copy of the first's `.git` file makes it), or not
+ * vendoring one; and a qti-pie vendored beside it, alone,
  * uninitialized though it vendors grizzle, or vendoring grizzle checked out at its gitlink, moved past it, or left
  * uninitialized, or not vendored.
  */
@@ -23,6 +25,8 @@ type Tree = Readonly<{
 		| "behind its bumped gitlink"
 		| "uninitialized"
 		| "removed"
+		| "its files changed"
+		| "its git checking out another directory"
 	qtiPie:
 		| "absent"
 		| "alone"
@@ -41,7 +45,9 @@ export const checkoutTrees = finite((source): Tree => ({
 			"moved, the move staged",
 			"behind its bumped gitlink",
 			"uninitialized",
-			"removed"
+			"removed",
+			"its files changed",
+			"its git checking out another directory"
 		] as const)
 	),
 	qtiPie: source.draw(
@@ -68,6 +74,8 @@ type TreeFeature =
 	| "a submodule's submodule moved"
 	| "a submodule's submodule uninitialized"
 	| "an uninitialized submodule's own submodules"
+	| "a submodule whose files differ from its commit"
+	| "a submodule whose git checks out another directory"
 
 export const checkoutFeaturesOf = (tree: Tree): ReadonlyArray<TreeFeature> => {
 	const reached: ReadonlyArray<readonly [TreeFeature, boolean]> = [
@@ -87,7 +95,12 @@ export const checkoutFeaturesOf = (tree: Tree): ReadonlyArray<TreeFeature> => {
 		["a submodule's submodule at its gitlink", tree.qtiPie === "grizzle at its gitlink"],
 		["a submodule's submodule moved", tree.qtiPie === "grizzle moved"],
 		["a submodule's submodule uninitialized", tree.qtiPie === "grizzle uninitialized"],
-		["an uninitialized submodule's own submodules", tree.qtiPie === "uninitialized, grizzle in it"]
+		["an uninitialized submodule's own submodules", tree.qtiPie === "uninitialized, grizzle in it"],
+		["a submodule whose files differ from its commit", tree.toolchain === "its files changed"],
+		[
+			"a submodule whose git checks out another directory",
+			tree.toolchain === "its git checking out another directory"
+		]
 	]
 	return Arr.flatMap(reached, ([feature, holds]) => (holds ? [feature] : []))
 }
@@ -148,6 +161,14 @@ const toolchainVendored = Effect.fn("toolchainVendored")(function* (
 			yield* git(root, ["submodule", "deinit", "-q", "-f", TOOLCHAIN])
 			yield* fs.remove(checkout, { recursive: true })
 			return made
+		case "its files changed":
+			yield* fs.writeFileString(`${checkout}/toolchain.md`, "changed\n")
+			yield* fs.writeFileString(`${checkout}/added.md`, "added\n")
+			return made
+		case "its git checking out another directory":
+			yield* fs.makeDirectory(`${scratch}/elsewhere`)
+			yield* git(checkout, ["config", "core.worktree", `${scratch}/elsewhere`])
+			return made
 	}
 })
 
@@ -190,9 +211,29 @@ const qtiPieVendored = Effect.fn("qtiPieVendored")(function* (
 	}
 })
 
-/** A finding as the property compares it: its file, line and rule, and the commits its message names, in its order,
- * each by the case's name for it ("another commit" for one the case did not make). */
-type Seen = Readonly<{ file: string; line: number; rule: string; named: ReadonlyArray<string> }>
+/** What a finding asks, by its suggestion's first words: a checkout at the gitlink's commit, a module repository of
+ * the checkout's own, or the checkout's change committed or dropped. */
+type Asks = "check out" | "own module" | "commit or drop" | "another fix"
+
+/** A finding as the property compares it: its file, line and rule, the commits its message names, in its order, each
+ * by the case's name for it ("another commit" for one the case did not make), and what it asks. */
+type Seen = Readonly<{
+	file: string
+	line: number
+	rule: string
+	named: ReadonlyArray<string>
+	asks: Asks
+}>
+
+/** What a suggestion asks, by its first words. */
+const asksOf = (suggestion: string): Asks =>
+	Str.startsWith("Check out every submodule")(suggestion)
+		? "check out"
+		: Str.startsWith("Give the checkout its own module repository")(suggestion)
+			? "own module"
+			: Str.startsWith("Commit the change")(suggestion)
+				? "commit or drop"
+				: "another fix"
 
 /** The digits git writes a commit's id in. */
 const HEX_DIGITS = "0123456789abcdef"
@@ -219,7 +260,8 @@ const seenOf =
 				Option.map(([name]) => name),
 				Option.getOrElse(() => "another commit")
 			)
-		)
+		),
+		asks: asksOf(finding.suggestion ?? "")
 	})
 
 /** The tree written under a fresh directory, and the rule's findings there as the property compares them (seenOf), each
@@ -242,12 +284,18 @@ export const findingsIn = (tree: Tree) =>
 		return { root, seen }
 	})
 
-/** A finding the contract asks at `path` from the root, naming `named`. */
-const expectedAt = (root: string, path: string, named: ReadonlyArray<Commit>): Seen => ({
+/** A finding the contract asks at `path` from the root, naming `named`, asking `asks`. */
+const expectedAt = (
+	root: string,
+	path: string,
+	named: ReadonlyArray<Commit>,
+	asks: Asks
+): Seen => ({
 	file: `${root}/${path}`,
 	line: 1,
 	rule: "submodule-checkout",
-	named
+	named,
+	asks
 })
 
 /** What the contract finds of qti-pie, as `state` vendors it: an uninitialized one, naming its gitlink's commit, and
@@ -260,17 +308,18 @@ const qtiPieExpectedOf = (root: string, state: Tree["qtiPie"]): ReadonlyArray<Se
 		case "grizzle at its gitlink":
 			return []
 		case "uninitialized, grizzle in it":
-			return [expectedAt(root, QTI_PIE, ["qti-pie"])]
+			return [expectedAt(root, QTI_PIE, ["qti-pie"], "check out")]
 		case "grizzle moved":
-			return [expectedAt(root, `${QTI_PIE}/${GRIZZLE}`, ["grizzle moved", "grizzle"])]
+			return [expectedAt(root, `${QTI_PIE}/${GRIZZLE}`, ["grizzle moved", "grizzle"], "check out")]
 		case "grizzle uninitialized":
-			return [expectedAt(root, `${QTI_PIE}/${GRIZZLE}`, ["grizzle"])]
+			return [expectedAt(root, `${QTI_PIE}/${GRIZZLE}`, ["grizzle"], "check out")]
 	}
 }
 
 /** What the contract finds of the toolchain, as `state` vendors it: a checkout moved past its gitlink, naming the move
  * and then its gitlink's commit; one behind a bumped gitlink, naming its commit and then the bump's; one uninitialized
- * or gone, naming its gitlink's; and nothing of one at its gitlink, the index's (a staged move's) among them. */
+ * or gone, naming its gitlink's; one whose files changed, naming the commit it is at; one whose git checks out another
+ * directory, naming its gitlink's; and nothing of one at its gitlink, the index's (a staged move's) among them. */
 const toolchainExpectedOf = (root: string, state: Tree["toolchain"]): ReadonlyArray<Seen> => {
 	switch (state) {
 		case "absent":
@@ -278,12 +327,16 @@ const toolchainExpectedOf = (root: string, state: Tree["toolchain"]): ReadonlyAr
 		case "moved, the move staged":
 			return []
 		case "moved past its gitlink":
-			return [expectedAt(root, TOOLCHAIN, ["toolchain moved", "toolchain"])]
+			return [expectedAt(root, TOOLCHAIN, ["toolchain moved", "toolchain"], "check out")]
 		case "behind its bumped gitlink":
-			return [expectedAt(root, TOOLCHAIN, ["toolchain", "toolchain moved"])]
+			return [expectedAt(root, TOOLCHAIN, ["toolchain", "toolchain moved"], "check out")]
 		case "uninitialized":
 		case "removed":
-			return [expectedAt(root, TOOLCHAIN, ["toolchain"])]
+			return [expectedAt(root, TOOLCHAIN, ["toolchain"], "check out")]
+		case "its files changed":
+			return [expectedAt(root, TOOLCHAIN, ["toolchain"], "commit or drop")]
+		case "its git checking out another directory":
+			return [expectedAt(root, TOOLCHAIN, ["toolchain"], "own module")]
 	}
 }
 

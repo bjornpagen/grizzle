@@ -11,7 +11,7 @@ import {
 } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { type DevtoolFailure, failureFrom } from "#shared/devtool.ts"
-import { gitReadIn, lsFilesIn, type Submodule, submodulesUnder } from "#shared/git.ts"
+import { gitReadIn, lsFilesIn, type Submodule, submodulesHeldUnder } from "#shared/git.ts"
 
 /**
  * The submodules' key: the state of every submodule a repository's index records, at any depth, which toolchain-turbo
@@ -142,23 +142,6 @@ const flattened = (submodules: ReadonlyArray<Submodule>): ReadonlyArray<Submodul
 		...(submodule.checkout.kind === "at" ? flattened(submodule.checkout.submodules) : [])
 	])
 
-/** Whether git finds a repository from `directory`: it or a directory above it holds a `.git`. */
-const inRepository = (
-	directory: string
-): Effect.Effect<boolean, DevtoolFailure, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const marker = `${directory}/.git`
-		if (
-			yield* fs.exists(marker).pipe(Effect.mapError(failureFrom(`${marker} could not be read`)))
-		) {
-			return true
-		}
-		const parent = path.dirname(directory)
-		return parent === directory ? false : yield* inRepository(parent)
-	})
-
 /** The key's text: JSON of each submodule's path from the root and its state. */
 const KeyText = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
 
@@ -177,8 +160,7 @@ export const submoduleKeyUnder = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const held = yield* inRepository(root)
-		const submodules = held ? yield* submodulesUnder(root) : []
+		const submodules = yield* submodulesHeldUnder(root)
 		const states = yield* Effect.forEach(flattened(submodules), (submodule) =>
 			Effect.map(stateOf(root, submodule), (state) => [submodule.path, state] as const)
 		)
