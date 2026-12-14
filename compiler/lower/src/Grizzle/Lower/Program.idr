@@ -1263,7 +1263,7 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
 ||| (Ddl.Function.mintHelper), in Name's order of the fixed objects: every one a computed term's functions call, EXECUTE
 ||| to the writer roles of every relation whose computed term calls it (`authority`'s INSERT and UPDATE grants name
 ||| them); and every one a psql entry of the `surface` calls (a released relation's planned read, run as the reader
-||| owner), EXECUTE to the reader owner. A function calling a helper no definition installs was refused where its term
+||| owner), EXECUTE to the reader owner, with its USAGE on the internals schema. A function calling a helper no definition installs was refused where its term
 ||| was admitted.
 helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RootName -> (authority : List (DbObject ev))
              -> (surface : List (DbObject ev)) -> List (DbObject ev)
@@ -1274,13 +1274,17 @@ helperObjects cs render root authority surface =
       computed = concatMap fnHelpers (concatMap fst rels)
       name = \h => spellIn (InternalsSchema root) (Fixed h)
       surfaced = \h => any (\o => elem (fnKey (name h)) (objDeps o)) surface
-      readers = \h => if surfaced h then [readerOwnerRef root] else [] in
-  concatMap (\h => if elem h computed || surfaced h
+      readers = \h => if surfaced h then [readerOwnerRef root] else []
+      helpers = concatMap (\h => if elem h computed || surfaced h
                      then (case helperDefinition h of
                              Defined d => [DbFunction (mintHelper (name h) d (callers h) (readers h))]
                              Undefined => [])
                      else [])
-            allFixed
+            allFixed in
+  -- the reader owner reaches a helper it executes through USAGE on the internals schema that holds it
+  helpers ++ (if any surfaced allFixed
+                then [DbGrant ReaderOwnerRole (GrantUsage (spell (InternalsSchema root)) (readerOwnerRef root))]
+                else [])
 
 ||| An installation's objects by layer, the layers in creation order: its roles and logins, its internals
 ||| (Migrate.AdminFunctions' internalsObjects: the internals schema, role, tables, functions and each login's USAGE), the

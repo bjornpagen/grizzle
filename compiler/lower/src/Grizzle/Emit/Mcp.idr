@@ -337,7 +337,7 @@ mcpValue l m =
     sqlToolValue : McpSqlTool -> TsExpr
     sqlToolValue q =
       let out = \n => printIdent (spell (Variable n)) in
-      EObject [ ("name", EString (userNameText q.name)), ("login", EString (printIdent q.loginRole))
+      EObject [ ("name", EString (userNameText q.name)), ("login", EString (identText q.loginRole))
               , ("call", EString ("SELECT " ++ out 0 ++ ", " ++ out 1 ++ ", " ++ out 2 ++ ", " ++ out 3
                                    ++ " FROM " ++ printQual q.function ++ "($1::text[])"))
               , ("budget", EInteger (natToInteger q.budget)), ("audit", EString (routePath l (mcpRole m) q.audit))
