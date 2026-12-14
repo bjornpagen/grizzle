@@ -49,8 +49,13 @@ branch=next
 #   <usd>`) ends `stop` with chars above 0, or a non-empty combined.md whose directory's last continuation
 #   (cont-<n>, n greatest) has such a call.log;
 # - an exhausted record, a file named exhausted.md (the neon-review skill's status=exhausted: the slice stayed empty
-#   after recovery), whose first line is `Status: exhausted` and which names the tests that cover its question, one
-#   `Covered-by: <path>` line each, at least one, every path a *.test.ts file in the commit's tree.
+#   after recovery), whose first line is `Status: exhausted`, which states the exact question its calls asked
+#   (`Question: <text>`) and those calls (`Calls: <text>`), and which names the tests that cover that question, one
+#   `Covered-by: <path>` line each, at least one. Every path is a *.test.ts file in the commit's tree, or an Idris test
+#   package in it (compiler/<dir>/test/<name>.ipkg) that the commit's compiler/test/tests.list registers `run` or
+#   `proved`, so the Idris gate below runs or proves it on these bits: a `built` tool, an unlisted manifest, a missing
+#   path or any other file is no cover. Exhaustion is no approval: the record only names what the landing gate itself
+#   then holds, and an answered review's unaddressed findings are never waived by one.
 # A commit that touches no packages/*/src path and nothing under compiler/ (docs, tests, formatting) needs no trailer.
 research="$HOME/.cache/grizzle/research"
 # answered <call.log>: the call it records ended `stop` with an answer.
@@ -76,10 +81,19 @@ reviewed() {
 		;;
 	exhausted.md)
 		[ -f "$file" ] && [ "$(head -n 1 "$file")" = "Status: exhausted" ] || return 1
+		[ -n "$(sed -n 's/^Question: *//p' "$file" | tr -d '[:space:]')" ] || return 1
+		[ -n "$(sed -n 's/^Calls: *//p' "$file" | tr -d '[:space:]')" ] || return 1
 		tests=$(sed -n 's/^Covered-by: *//p' "$file")
 		[ -n "$tests" ] || return 1
 		while IFS= read -r t; do
-			[[ "$t" == *.test.ts ]] && git cat-file -e "$c:$t" 2> /dev/null || return 1
+			git cat-file -e "$c:$t" 2> /dev/null || return 1
+			case "$t" in
+			*.test.ts) ;;
+			compiler/*/test/*.ipkg)
+				git show "$c:compiler/test/tests.list" | awk -v p="${t#compiler/}" '$1 == p && ($2 == "run" || $2 == "proved") { f = 1 } END { exit !f }' || return 1
+				;;
+			*) return 1 ;;
+			esac
 		done <<< "$tests"
 		;;
 	*) return 1 ;;
