@@ -33,6 +33,7 @@ import Grizzle.Desc.Located
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Installation
+import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Published
 import Grizzle.Check.Access
 import Grizzle.Logical.Program
@@ -678,17 +679,30 @@ crossLocated root r = case r.at of
 
 -- The answer to a crossing: its folder (Migrate.Crossing's two files) and the snapshot after it, the committed one at
 -- the next generation, or every refusal.
-crossed : CrossRequest -> Answer
-crossed x = case readSnapshot x.snapshot of
+crossed : (0 pg : Pg19Assumed) -> CrossRequest -> Answer
+crossed pg x = case readSnapshot x.snapshot of
   SnapshotUnreadable p why => AnswerRefused (MkNonEmpty (crossLocated x.root (MkRefusal (InSnapshot p) (SnapshotUnreadable why))) [])
   SnapshotIs s =>
     if userNameText (snapshotRoot s) /= x.root.text
       then AnswerRefused (MkNonEmpty (crossLocated x.root (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root"))) [])
-      else case crossingOf s x.source of
-        Left [] => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
-        Left (r :: rs) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
-        Right c => AnswerMigrations (MkNonEmpty (x.root.text, Folder (mapFromList (crossingFiles c))
+      else case seedsAndCrossing s of
+        Internal ice => AnswerIce ice
+        Refused (MkNonEmpty r rs) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
+        Done (Left []) => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
+        Done (Left (r :: rs)) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
+        Done (Right c) => AnswerMigrations (MkNonEmpty (x.root.text, Folder (mapFromList (crossingFiles c))
                                       (snapshotJson (nextOrdinal s)) NoExports) [])
+  where
+    -- The committed installation checked again under its own codebook (its clocks and founding tables are what the
+    -- carried rows bind), then the crossing with their seeds.
+    seedsAndCrossing : Snapshot -> Outcome (CrossDecided Crossing)
+    seedsAndCrossing s =
+      andThen (checkInstallation pg (Installed (snapshotCodebook s)) (unspanned (snapshotDesc s) (MkEmitMap []))) (\c =>
+      let cs = installationSchema c in
+      andThen (checkStamps cs) (\stamps =>
+      Done (case seedsOf (snapshotRoot s) cs stamps of
+              Left rs => Left rs
+              Right seeds => crossingOf s seeds x.source)))
 
 ||| The answer to one request: each installation is checked once (Check.Installation.checkInstallation), then the
 ||| request's installations together (checkedAll: Check.Published.checkBundle, once every installation checks), and its
@@ -734,4 +748,4 @@ answer pg (Plan ps _) = case checkedAll pg ps of
     planned : Checked -> Outcome Void
     planned _ = refuseNotYet [] PlanCommand
 
-answer _ (Cross x) = crossed x
+answer pg (Cross x) = crossed pg x

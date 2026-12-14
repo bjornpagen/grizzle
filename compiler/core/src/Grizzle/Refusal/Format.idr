@@ -465,7 +465,6 @@ public export
 gapDoc : CrossGap -> Doc
 gapDoc (ClockFilled a) = "its attribute " <+> named a <+> " is filled by the database clock, which would restamp every carried row"
 gapDoc StoredDerived = "it is a stored derived relation, which the crossing does not fill yet"
-gapDoc ReferenceCycle = "its foreign keys form a cycle among the carried relations, and none is deferrable"
 
 ||| A crossing's refusal: what the v1 installation holds that Next cannot take as it stands, and what to migrate first.
 public export
