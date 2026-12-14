@@ -19,7 +19,8 @@ const shape = g.typed(Shape, "(circle,1)")
 const i4 = g.int4.of(1n)
 const i8 = g.int8.of(1n)
 const nat = g.natural.of(1n)
-const num = g.numeric.of("1.5")
+const oneAndAHalf = g.Decimal.fromUnits(15n, 1)
+const num = g.numeric.of(oneAndAHalf.tag === "Read" ? oneAndAHalf.value : g.Decimal.zero)
 const txt = g.str.any.of("x")
 const ts = g.timestamp.of("2026-01-01 00:00:00+00")
 const sc = Score.of(3n)
@@ -95,7 +96,7 @@ export const refused = {
 
 const Currency = g.str.bytes(3)
 const Rates = g.constant("Rates", { code: Currency, rate: g.numeric }, (r) => [r.code], [
-	{ code: Currency.of("usd"), rate: g.numeric.of("1") }
+	{ code: Currency.of("usd"), rate: g.numeric.of(g.Decimal.ofInteger(1n)) }
 ])
 const Labels = g.constant("Labels", { label: g.str.any }, (r) => [r.label], [
 	{ label: g.str.any.of("a") }
@@ -139,7 +140,7 @@ export const sumsAndConstantsRefused = {
 	// @ts-expect-error a key attribute missing
 	keyMissing: g.constantHas(Rates, {}),
 	// @ts-expect-error a non-key attribute in the key
-	keyExtra: g.constantHas(Rates, { code, rate: g.numeric.of("1") }),
+	keyExtra: g.constantHas(Rates, { code, rate: g.numeric.of(g.Decimal.ofInteger(1n)) }),
 	// @ts-expect-error a relation that is no constant
 	notConstant: g.constantHas(Shape, { code }),
 	// @ts-expect-error the attribute of another constant

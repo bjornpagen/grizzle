@@ -14,7 +14,11 @@ const text = "abc"
 const read = g.Decimal.fromText("1.50")
 const hex = g.Sha256.fromHex("00")
 
+const abcHex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
 export const accepted = {
+	numericLiteral: g.numeric.of(g.Decimal.ofInteger(1n)),
+	digestLiteral: g.sha256.of(g.Sha256.ofBytes(new Uint8Array(0))),
 	zero: g.Decimal.zero satisfies g.Decimal,
 	integer: g.Decimal.ofInteger(3n) satisfies g.Decimal,
 	equal: g.Decimal.equals(g.Decimal.zero, g.Decimal.ofInteger(0n)) satisfies boolean,
@@ -38,5 +42,9 @@ export const refused = {
 	// @ts-expect-error a numeric's fault is one of its closed set, never another text
 	otherFault: "overflow" satisfies g.DecimalFault,
 	// @ts-expect-error two digests are compared by Sha256.equals, which takes digests, never their hexes
-	hexEquals: g.Sha256.equals("00", "00")
+	hexEquals: g.Sha256.equals("00", "00"),
+	// @ts-expect-error a numeric literal is written from a Decimal, never from a text no read checked
+	numericLiteralText: g.numeric.of("1.5"),
+	// @ts-expect-error a digest literal is written from a Sha256, never from its hex
+	digestLiteralHex: g.sha256.of(abcHex)
 }

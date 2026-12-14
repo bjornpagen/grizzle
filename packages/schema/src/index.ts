@@ -5,6 +5,8 @@
  * the engine (desc.ts).
  */
 
+import { Decimal, type DecimalFault, type DecimalRead } from "@bjornpagen/grizzle-text/decimal"
+import { Sha256, type Sha256Fault, type Sha256Read } from "@bjornpagen/grizzle-text/digest"
 import { regex as arkRegex } from "arkregex"
 import { recordAs, resultAs, readingAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
@@ -247,7 +249,12 @@ export const money: Typed<Prim<"money">, string> = textual("money")
 export const date: Typed<Prim<"date">, string> = textual("date")
 export const timestamp: Typed<Prim<"timestamp">, string> = textual("timestamp")
 export const uuid: Typed<Prim<"uuid">, string> = textual("uuid")
-export const sha256: Typed<Prim<"sha256">, string> = textual("sha256")
+/** A digest literal from its host value: bytea's input text of its 32 bytes, `\\x` and their hex. */
+export const sha256: Typed<Prim<"sha256">, Sha256> = scalarType("sha256", (value: Sha256) => ({
+	kind: "typed",
+	type: { kind: "sha256" },
+	text: `\\x${Sha256.toHex(value)}`
+}))
 export const inet: Typed<Prim<"inet">, string> = textual("inet")
 export const cidr: Typed<Prim<"cidr">, string> = textual("cidr")
 
@@ -259,12 +266,12 @@ export type Bytea = Prim<"bytea">
  * The host values of the schema's types a read returns and a call takes, as the codecs carry them: a `numeric` is a
  * Decimal (its finite decimal text as numeric_out prints it, branded), a `sha256` a Sha256 (its 32 bytes, branded).
  */
-export { Decimal, type DecimalFault, type DecimalRead } from "@bjornpagen/grizzle-text/decimal"
-export { Sha256, type Sha256Fault, type Sha256Read } from "@bjornpagen/grizzle-text/digest"
+export { Decimal, type DecimalFault, type DecimalRead, Sha256, type Sha256Fault, type Sha256Read }
 
 const numericTy: Numeric = ["prim", "numeric"]
 
-const numericType = <V extends string | bigint>(
+/** A numeric type at `precision`, its literals written from their host values: a Decimal's text, a bigint's digits. */
+const numericType = <V extends Decimal | bigint>(
 	precision: D.NumericPrecision
 ): Typed<Numeric, V> => ({
 	ty: numericTy,
@@ -279,13 +286,15 @@ const numericType = <V extends string | bigint>(
 })
 
 /** numeric with no typmod, which holds every numeric value. */
-export const numeric: Typed<Numeric, string> = numericType({ kind: "any" })
+export const numeric: Typed<Numeric, Decimal> = numericType({ kind: "any" })
 
 /** numeric with no typmod holding only integers, of any size: its literals are bigints, so tsc refuses a fraction. */
 export const integral: Typed<Numeric, bigint> = numericType({ kind: "integral" })
 
-/** numeric(precision, scale). */
-export const numericOf = (precision: number, scale: number): Typed<Numeric, string> =>
+/**
+ * numeric(precision, scale). A literal that does not fit its typmod is refused by the engine (GZ0205), never rounded.
+ */
+export const numericOf = (precision: number, scale: number): Typed<Numeric, Decimal> =>
 	numericType({ kind: "fixed", precision, scale })
 
 /**
