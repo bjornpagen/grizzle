@@ -385,9 +385,9 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		caller: `${q}:packages/timeback/src/logins.ts:1256 modulePathsOf`,
 		owner: "C-MAIN",
 		coverage: {
-			kind: "open",
-			status:
-				"missing: at next 344efa6e the two-relation fixture (not all of timeback) decodes and passes Check.Schema and Check.Access; no DDL, lowering, generated module or PostgreSQL run has touched it: grizzle-compile's pipeline is the day-one stub (C-MAIN); fixture test/fixtures/consumers/qti/timeback.schema.ts"
+			kind: "tested",
+			proof: "pg19",
+			tests: ["test/pg/cli/gate-one.test.ts#gateOneServesTheGoldenOnPostgres"]
 		}
 	},
 	{

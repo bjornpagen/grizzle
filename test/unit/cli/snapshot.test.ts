@@ -5,6 +5,7 @@
  *
  * Oracle: the snapshot itself, read as JSON here by hand.
  */
+import { readV1Snapshot } from "@bjornpagen/grizzle-engine/protocol"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -55,6 +56,64 @@ export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 				original: 'Arr.filter(objects, (o) => o["kind"] === "index")',
 				replacement: 'Arr.filter(objects, (o) => o["kind"] === "table")',
 				why: "indexesOf would answer the tables, not the indexes beside their keys."
+			}
+		]
+	}
+)
+
+/** The crossing reads v1's ordered level array and rejects the object-shaped approximation. */
+export const crossingPreservesV1Levels = property.exhaust(
+	finite((s) => s.draw(element(["ordered", "object", "no schema", "bad slot"] as const))),
+	{
+		box: "v1 levels in declaration order, a keyed object, an incomplete level and an unknown roster slot",
+		needs: {},
+		situations: [],
+		check: () => (shape) =>
+			Effect.sync(() => {
+				const levels =
+					shape === "object"
+						? '{"first":{"name":"Z","schema":"z"}}'
+						: shape === "no schema"
+							? '[{"name":"Z"}]'
+							: '[{"name":"Z","schema":"z"},{"name":"A","schema":"a"}]'
+				const kind = shape === "bad slot" ? "gone" : "retired"
+				const parsed = readV1Snapshot(`{
+				"format":"14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
+				"levels":${levels},
+				"derived":{"tables":{"z":{"items":{"relation":"Item"}}}},
+				"rosters":{"State":[{"kind":"${kind}","handle":"Old"}]}
+			}`)
+				if (shape !== "ordered") {
+					assert.equal(parsed.kind, "malformed")
+					return
+				}
+				if (parsed.kind === "malformed") {
+					return assert.fail(parsed.detail)
+				}
+				assert.deepEqual(parsed.value.layerNames, ["Z", "A"])
+				assert.deepEqual(
+					[...parsed.value.layers],
+					[
+						["z", "Z"],
+						["a", "A"]
+					]
+				)
+				assert.deepEqual(parsed.value.tables, [{ schema: "z", table: "items", relation: "Item" }])
+				assert.deepEqual(parsed.value.rosters, [
+					{ name: "State", slots: [{ kind: "retired", handle: "Old" }] }
+				])
+			}),
+		oracle: {
+			kind: "specification",
+			name: "v1 T1 snapshot, layers in declaration order and rosters by slot"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/protocol.ts",
+				original: "layerNames: [...layers.values()]",
+				replacement: "layerNames: [...layers.keys()]",
+				why: "A crossing naming schemas as layers would send z and a instead of Z and A."
 			}
 		]
 	}

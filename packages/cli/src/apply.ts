@@ -15,7 +15,7 @@
  */
 
 import { registerHooks } from "node:module"
-import { readCanonical } from "@bjornpagen/grizzle-engine/protocol"
+import { compareText, contractId } from "@bjornpagen/grizzle-engine/protocol"
 import {
 	type Admin,
 	type AdminHistory,
@@ -53,8 +53,7 @@ import {
 	Diverged,
 	Leased
 } from "#cli/errors.ts"
-import { fileFault, installationsOf, textOrder } from "#cli/installations.ts"
-import { committedFolders } from "#cli/migrate.ts"
+import { fileFault, type Installation, installationsOf, textOrder } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
 
 /** One file of a committed folder, with its receipt's digest. */
@@ -66,6 +65,7 @@ interface FolderFile {
 
 /** A committed folder: its name and its files in name order, none for a restamp. */
 interface Folder {
+	readonly stated: Stated
 	readonly folder: string
 	readonly files: ReadonlyArray<FolderFile>
 }
@@ -101,15 +101,20 @@ const sha256Hex = (text: string): Effect.Effect<string> =>
 /** Each committed folder of `root`, by ordinal, each with its files in name order (none for a restamp). */
 const foldersOf = (
 	project: Project,
-	root: string
+	installation: Installation
 ): Effect.Effect<ReadonlyArray<Folder>, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const at = `migrations/${root}`
+		const at = `migrations/${installation.root}`
 		const dir = path.join(project.root, at)
 		const folders: Array<Folder> = []
-		for (const { folder } of yield* committedFolders(project, root)) {
+		if (Arr.isReadonlyArrayEmpty(installation.folders)) {
+			return yield* cliError(new Diverged({ at, detail: "no committed migration to apply" }))
+		}
+		for (const committed of installation.folders) {
+			const { folder } = committed
+			const stated = yield* statedOf(committed, folders)
 			const listed = yield* fs
 				.readDirectory(path.join(dir, folder))
 				.pipe(Effect.mapError(fileFault(`${at}/${folder}`)))
@@ -122,7 +127,7 @@ const foldersOf = (
 				const digest = yield* sha256Hex(text)
 				files.push({ file, text, digest })
 			}
-			folders.push({ folder, files })
+			folders.push({ folder, files, stated })
 		}
 		return folders
 	})
@@ -240,8 +245,6 @@ const acquire = (
 	until: bigint
 ): Effect.Effect<Held, CliError> => {
 	const begin = utility(db, `${root}: beginning a transaction`, "BEGIN")
-	// the owner fence, first in the transaction and before its lock: a role that owns anything outside the installation
-	// would bridge two installations by ownership (GZ0924)
 	const fenced = Effect.gen(function* () {
 		const foreign = yield* statement(
 			db,
@@ -255,8 +258,7 @@ const acquire = (
 			return yield* cliError(new OwnerBridges({ at: root, foreign: schemas }))
 		}
 	})
-	// the superuser-only extensions its types live in, read before BEGIN: only a superuser creates one, so a folder whose
-	// own CREATE EXTENSION would fail mid-transaction is refused first, naming each (GZ0925)
+	/** A missing privileged extension is refused before any folder DDL. */
 	const extensions = Effect.gen(function* () {
 		const absent = yield* statement(
 			db,
@@ -316,7 +318,7 @@ interface Contract {
 }
 
 /**
- * What the installation's committed snapshot (`migrations/<root>/snapshot.json`, the engine's format, version 4) says a
+ * What the installation's committed snapshot (`migrations/<root>/<n>_<name>/snapshot.json`, the engine's format, version 4) says a
  * pending folder serves: its generation (the ordinal of the folder that wrote it and the contract it serves), every
  * contract it accepts, and the advice mode its plans were made under, as the installation table holds it (Off, On).
  */
@@ -342,49 +344,57 @@ const isHex32 = (v: unknown): v is string =>
 const contractOf = (v: unknown): Contract | undefined => {
 	const id = memberAt(v, "id")
 	const members = memberAt(v, "members")
-	if (!isHex32(id) || !Arr.isArray(members)) {
+	if (!isHex32(id) || !Arr.isArray(members) || Arr.isReadonlyArrayEmpty(members)) {
 		return undefined
 	}
-	const read = Arr.map(members, (m) => ({
-		login: memberAt(m, "login"),
-		member: memberAt(m, "member")
-	}))
-	return Arr.every(read, (m) => typeof m.login === "string" && isHex32(m.member))
-		? { id, members: Arr.map(read, (m) => ({ login: String(m.login), member: String(m.member) })) }
-		: undefined
+	const read: Array<Readonly<{ login: string; member: string }>> = []
+	for (const m of members) {
+		const login = memberAt(m, "login")
+		const member = memberAt(m, "member")
+		const last = Arr.last(read)
+		if (
+			typeof login !== "string" ||
+			!isHex32(member) ||
+			(last._tag === "Some" && compareText(last.value.login, login) !== -1)
+		) {
+			return undefined
+		}
+		read.push({ login, member })
+	}
+	const digest = contractId(
+		Arr.map(read, (m) => ({ login: m.login, member: Uint8Array.fromHex(m.member) }))
+	)
+	return id === digest ? { id, members: read } : undefined
 }
 
-/** What the committed snapshot of `root` says its folder serves (Stated); a snapshot that says none is Diverged. */
+/** Each folder serves its own contract and may keep exactly its immediate predecessor's contract. */
 const statedOf = (
-	project: Project,
-	root: string
-): Effect.Effect<Stated, CliError, FileSystem.FileSystem | Path.Path> =>
+	committed: Installation["folders"][number],
+	earlier: ReadonlyArray<Folder>
+): Effect.Effect<Stated, CliError> =>
 	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const file = `migrations/${root}/snapshot.json`
-		const text = yield* fs
-			.readFileString(path.join(project.root, file))
-			.pipe(Effect.mapError(fileFault(file)))
-		const read = readCanonical(Str.trimEnd(text))
-		const snapshot = read.kind === "read" ? read.value : undefined
+		const { snapshot: file, value: snapshot, ordinal } = committed
+		const prior = Arr.last(earlier)
 		const generation = memberAt(snapshot, "generation")
-		const ordinal = memberAt(generation, "ordinal")
 		const contract = memberAt(generation, "contract")
 		const advice = memberAt(snapshot, "adviceMode")
 		const listed = memberAt(snapshot, "accepted")
 		const accepted = Arr.isArray(listed) ? Arr.map(listed, contractOf) : []
 		const contracts = Arr.filter(accepted, Predicate.isNotUndefined)
-		return memberAt(snapshot, "version") === 4 &&
-			typeof ordinal === "number" &&
-			Number.isSafeInteger(ordinal) &&
-			isHex32(contract) &&
+		return isHex32(contract) &&
 			(advice === "off" || advice === "on") &&
 			Arr.isArray(listed) &&
 			contracts.length === accepted.length &&
+			Arr.every(contracts, (c, index) => {
+				const previous = contracts[index - 1]
+				return (
+					(previous === undefined || previous.id < c.id) &&
+					(c.id === contract || (prior._tag === "Some" && prior.value.stated.contract === c.id))
+				)
+			}) &&
 			Arr.some(contracts, (c) => c.id === contract)
 			? {
-					ordinal: BigInt(ordinal),
+					ordinal,
 					contract,
 					accepted: contracts,
 					advice: advice === "off" ? "Off" : "On"
@@ -393,7 +403,7 @@ const statedOf = (
 					new Diverged({
 						at: file,
 						detail:
-							"the committed snapshot is no version 4 snapshot naming its generation, the contracts it accepts (its generation's among them) and its advice mode: write it with grizzle migrate new (a snapshot of another version is regenerated: uninstall the installation at its pin)"
+							"expected the current contract and at most its predecessor, with ordered members matching each digest and a valid advice mode"
 					})
 				)
 	})
@@ -406,6 +416,48 @@ const bytea = (hex: string): string => `\\x${hex}`
 
 /** A bytea cell's text (`\x` and its hex) as the digest's lower-case hex. */
 const hexOf = (cell: string): string => (Str.startsWith("\\x")(cell) ? Str.slice(2)(cell) : cell)
+
+/**
+ * Under the history lock each accepted contract must hold exactly its snapshot's login-to-member map.
+ * A contract may return after withdrawal. Its insert preserves existing rows, so the rows must agree
+ * before committing as well as on a repeat. Withdrawn contracts otherwise remain history.
+ */
+const holdsMembers = (
+	db: Connection,
+	h: AdminHistory,
+	at: string,
+	stated: Stated
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const missing = new Map<string, Map<string, string>>()
+		const differs = (id: string) =>
+			cliError(
+				new Diverged({ at, detail: `contract ${id}'s members differ from the committed snapshot` })
+			)
+		for (const c of stated.accepted) {
+			const members = new Map(Arr.map(c.members, (m) => [m.login, m.member] as const))
+			missing.set(c.id, members)
+		}
+		const held = yield* statement(db, `${at}: reading the contract members`, h.members.text, [])
+		for (const [contract, login, member] of held.rows) {
+			if (contract === undefined || login === undefined || member === undefined) {
+				return yield* cliError(new Diverged({ at, detail: "incomplete contract member" }))
+			}
+			const id = hexOf(contract)
+			const members = missing.get(id)
+			if (members !== undefined) {
+				if (members.get(login) !== hexOf(member)) {
+					return yield* differs(id)
+				}
+				members.delete(login)
+			}
+		}
+		for (const [id, members] of missing) {
+			if (members.size !== 0) {
+				return yield* differs(id)
+			}
+		}
+	})
 
 /**
  * What a pending folder writes, in its transaction, beside its files: every contract the snapshot accepts and each of
@@ -455,12 +507,12 @@ const writeFolder = (
 		for (const c of stated.accepted) {
 			yield* statement(db, `${root}: accepting ${c.id}`, h.accept.text, [bytea(c.id)])
 		}
+		yield* holdsMembers(db, h, at, stated)
 	})
 
 /**
- * The last folder, already applied, verified against what the committed snapshot states, under the lock: its
- * generation's contract the snapshot's, the accepted contracts exactly the snapshot's, the installation Ready under the
- * snapshot's advice mode; any other is Diverged, naming what differs, never passed as applied.
+ * The last folder applied to the database must still hold under this lock, including its contracts, members and
+ * advice mode. Only a pending successor may resume from Migrating. The checked state selects its transition.
  */
 const holdsStated = (
 	db: Connection,
@@ -468,8 +520,9 @@ const holdsStated = (
 	h: AdminHistory,
 	at: string,
 	stated: Stated,
-	generations: ReadonlyArray<ReadonlyArray<string>>
-): Effect.Effect<void, CliError> =>
+	generations: ReadonlyArray<ReadonlyArray<string>>,
+	action: "repeat" | "advance"
+): Effect.Effect<AdminHistory["serveFromReady"], CliError> =>
 	Effect.gen(function* () {
 		const accepted = yield* statement(
 			db,
@@ -490,6 +543,8 @@ const holdsStated = (
 			Order.String
 		)
 		const [state = "", mode = ""] = installation.rows[0] ?? []
+		const validState = state === "ready" || (action === "advance" && state === "migrating")
+		const expected = action === "repeat" ? "ready" : "ready or migrating"
 		const differs = [
 			...(hexOf(contract) === stated.contract
 				? []
@@ -497,18 +552,21 @@ const holdsStated = (
 			...(ids.length === wanted.length && Arr.every(Arr.zip(ids, wanted), ([x, y]) => x === y)
 				? []
 				: [`the accepted contracts are ${Arr.join(ids, ", ")}, not ${Arr.join(wanted, ", ")}`]),
-			...(state === "ready" && mode === stated.advice
+			...(validState && mode === stated.advice
 				? []
-				: [`the installation is ${state} under ${mode}, not ready under ${stated.advice}`])
+				: [`the installation is ${state} under ${mode}, not ${expected} under ${stated.advice}`])
 		]
 		if (Arr.isReadonlyArrayNonEmpty(differs)) {
+			const status = action === "repeat" ? "applied" : "the previous folder is applied"
 			return yield* cliError(
 				new Diverged({
 					at,
-					detail: `applied, but the database differs from the committed snapshot: ${Arr.join(differs, "; ")}`
+					detail: `${status}, but the database differs from the committed snapshot: ${Arr.join(differs, "; ")}`
 				})
 			)
 		}
+		yield* holdsMembers(db, h, at, stated)
+		return state === "migrating" ? h.serveRetry : h.serveFromReady
 	})
 
 /**
@@ -518,7 +576,7 @@ const holdsStated = (
  * generations decide: already applied (they begin with every earlier folder's and this one's, and for the `last`
  * folder are exactly those, so a generation of no committed folder is never passed over; this folder's receipts must
  * be its files', or it is Diverged: a no-op), or pending (they are every earlier folder's): the folder the snapshot
- * names, the last, applies once every leased binding is one a contract it accepts admits (its login's member there,
+ * names, applies once every leased binding is one a contract it accepts admits (its login's member there,
  * as the fence admits a session; Leased otherwise: a deployment the new contracts would refuse drains first), by
  * writeFolder and a state move with the snapshot's advice mode; anything else is
  * Diverged. The transaction is rolled back on any refusal or error before COMMIT.
@@ -527,33 +585,24 @@ const applyFolder = (
 	db: Connection,
 	root: string,
 	h: AdminHistory,
-	earlier: ReadonlyArray<string>,
+	earlier: ReadonlyArray<Folder>,
 	f: Folder,
 	last: boolean,
-	until: bigint,
-	stated: Stated
+	until: bigint
 ): Effect.Effect<Decision, CliError> =>
 	Effect.gen(function* () {
+		const { stated } = f
 		const held = yield* acquire(db, root, h, until)
 		const at = `migrations/${root}/${f.folder}`
-		const unnamed = cliError(
-			new Diverged({
-				at,
-				detail:
-					"a folder the committed snapshot does not name (its generation) is pending: apply each folder as grizzle migrate new drafts it"
-			})
-		)
 		const fresh = Effect.gen(function* () {
-			if (!last || !Arr.isReadonlyArrayEmpty(earlier) || stated.ordinal !== 0n) {
-				return yield* earlier.length === 0
-					? unnamed
-					: cliError(
-							new Diverged({
-								at,
-								detail:
-									"the database holds no installation, though the folders before this one are applied"
-							})
-						)
+			if (stated.ordinal !== 0n) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail:
+							"the database holds no installation, though the folders before this one are applied"
+					})
+				)
 			}
 			const grantable = yield* statement(
 				db,
@@ -601,10 +650,21 @@ const applyFolder = (
 				h.applied.text,
 				[]
 			)
-			const through = [...earlier, f.folder]
+			const names = Arr.map(earlier, (folder) => folder.folder)
+			const through = [...names, f.folder]
 			const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
 				a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
 			if (last ? same(folders, through) : same(Arr.take(folders, through.length), through)) {
+				const [contract = ""] = recorded.rows[earlier.length] ?? []
+				if (hexOf(contract) !== stated.contract) {
+					return yield* cliError(
+						new Diverged({
+							at,
+							detail:
+								"the recorded generation serves a different contract from its committed snapshot"
+						})
+					)
+				}
 				const mine = Arr.filter(
 					Arr.map(applied.rows, ([folder = "", file = "", digest = ""]) => ({
 						folder,
@@ -622,11 +682,11 @@ const applyFolder = (
 					)
 				}
 				if (last) {
-					yield* holdsStated(db, root, h, at, stated, recorded.rows)
+					yield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")
 				}
 				return "applied" as const
 			}
-			if (!same(folders, earlier)) {
+			if (!same(folders, names)) {
 				return yield* cliError(
 					new Diverged({
 						at,
@@ -634,9 +694,21 @@ const applyFolder = (
 					})
 				)
 			}
-			if (!last || BigInt(earlier.length) !== stated.ordinal) {
-				return yield* unnamed
+			const previous = Arr.last(earlier)
+			if (Option.isNone(previous)) {
+				return yield* cliError(
+					new Diverged({ at, detail: "the installation exists without an applied generation" })
+				)
 			}
+			const serve = yield* holdsStated(
+				db,
+				root,
+				h,
+				at,
+				previous.value.stated,
+				recorded.rows,
+				"advance"
+			)
 			const live = yield* statement(db, `${root}: reading the leases`, h.live.text, [])
 			const admitted = (login: string, member: string) =>
 				Arr.some(stated.accepted, (c) =>
@@ -650,13 +722,6 @@ const applyFolder = (
 			if (Arr.isReadonlyArrayNonEmpty(deployments)) {
 				return yield* cliError(new Leased({ at, deployments }))
 			}
-			const installation = yield* statement(
-				db,
-				`${root}: reading the installation`,
-				h.installation.text,
-				[]
-			)
-			const state = installation.rows[0]?.[0]
 			yield* writeFolder(
 				db,
 				root,
@@ -665,12 +730,7 @@ const applyFolder = (
 				stated,
 				applied.rows.length,
 				Effect.gen(function* () {
-					yield* statement(
-						db,
-						`${root}: serving ${f.folder}`,
-						state === "migrating" ? h.serveRetry.text : h.serveFromReady.text,
-						[]
-					)
+					yield* statement(db, `${root}: serving ${f.folder}`, serve.text, [])
 					yield* statement(db, `${root}: setting the advice mode`, h.adviceMode.text, [
 						stated.advice
 					])
@@ -704,17 +764,8 @@ export const migrate = (
 			)
 			for (const i of installations) {
 				const admin = yield* adminOf(project, i.root)
-				const folders = yield* foldersOf(project, i.root)
-				const stated = yield* statedOf(project, i.root)
-				if (BigInt(folders.length) !== stated.ordinal + 1n) {
-					return yield* cliError(
-						new Diverged({
-							at: `migrations/${i.root}`,
-							detail: `the committed snapshot names generation ${stated.ordinal}, the folder after ${stated.ordinal} others, but ${folders.length} folders are committed: a folder is missing (git keeps no empty folder) or one no migrate new drafted stands beside them`
-						})
-					)
-				}
-				const earlier: Array<string> = []
+				const folders = yield* foldersOf(project, i)
+				const earlier: Array<Folder> = []
 				for (const [n, f] of folders.entries()) {
 					const now = yield* Clock.monotonicTimeNanos
 					const until = now + lockWait.nanos
@@ -725,13 +776,12 @@ export const migrate = (
 						earlier,
 						f,
 						n === folders.length - 1,
-						until,
-						stated
+						until
 					)
 					yield* Console.log(
 						`migrations/${i.root}/${f.folder} ${decision === "applied" ? "already applied" : "applied"}`
 					)
-					earlier.push(f.folder)
+					earlier.push(f)
 				}
 			}
 		}).pipe(Effect.scoped)

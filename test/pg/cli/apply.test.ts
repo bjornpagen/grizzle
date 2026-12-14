@@ -2,33 +2,40 @@
  * `grizzle migrate` (packages/cli/src/apply.ts), run as the command line runs it (bin.ts from the checkout, its
  * PostgreSQL environment naming a fresh database of stock PostgreSQL 19), over gate one's QTI project
  * (test/fixtures/next-gate) and the folders and snapshots grizzle generated for it (test/fixtures/apply: release a,
- * `grizzle migrate new grizzle.config.ts init` of the project, 266 files and its version 3 snapshot; release b,
+ * `grizzle migrate new grizzle.config.ts init` of the project, 266 files and its version 4 snapshot; release b,
  * `grizzle migrate new grizzle.config.ts sla` after the reader's login deadline moved from 16_929 to 16_931 ms in
  * qti/TimebackLists.schema.ts, a restamp whose folder holds no file, its snapshot alone, accepting only its own
  * contract; the generated admin module's history statements, `admin.history` of `grizzle generate`'s
  * admin/TimebackLists.ts), in one sequence:
  *
+ * - a fresh installation refuses a false digest or any predecessor before writing a file;
  * - a fresh installation of a (no internals yet, so no lock): every file run whole, one receipt each numbered 0 to 265,
  *   generation 0 under a's contract, Ready under the snapshot's advice mode; and its repeat, a no-op;
- * - b's snapshot with its empty folder lost, as git keeps none: refused at once, the history untouched;
+ * - a missing folder or snapshot refused before applying any folder, the history untouched;
+ * - drift of a's acceptance, members or advice refused before b, even under a fence. A fence permits a retry of b
+ *   but never counts as applied on a repeat;
  * - b's folder (its restamp, given one no-op file of the test's so its receipt is numbered after a's) refused while a
  *   deployment leases a member no contract b accepts holds (GZ0918, naming it), and applied once only a lease of the
  *   reader's member under b's contract stands (generation 1, b's contract alone accepted, its receipt 266); its repeat a
  *   no-op;
+ * - a conflicting member of b already held: no generation, receipt or acceptance may survive the refusal;
+ * - a repeat with a wrong, missing or extra member refused, a withdrawn contract's members ignored;
  * - a repeat over a database the snapshot does not state (its advice mode and accepted contracts changed) refused,
  *   naming both, and a no-op once restored;
  * - a schema the migrating role owns outside the installation refused before any statement (GZ0924, naming it);
- * - a stored generation out of its numbering, and a committed file changed after it was applied, each refused.
+ * - a stored generation out of its numbering, and a committed file changed after it was applied, each refused;
+ * - returning to a may keep b beside it in digest order, even on repeat. A further restamp cannot keep b.
  *
  * Oracle: the specification, apply.ts's JSDoc.
  */
 
+import { readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Predicate, String as Str } from "effect"
 import { asSuperuser, copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -83,7 +90,10 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	for (const file of yield* fs.readDirectory(sql)) {
 		yield* copied(`${sql}/${file}`, `${folders}/1_init/${file}`)
 	}
-	yield* copied(`${checkoutRoot}/test/fixtures/apply/a/snapshot.json`, `${folders}/snapshot.json`)
+	yield* copied(
+		`${checkoutRoot}/test/fixtures/apply/a/snapshot.json`,
+		`${folders}/1_init/snapshot.json`
+	)
 	return folders
 })
 
@@ -98,6 +108,25 @@ const migrate = (checkoutRoot: string, dir: string, member: PgMember, database: 
 		asSuperuser
 	)
 
+/** Both releases serve one contract. A restamp changes only the generation and its accepted contracts. */
+const release = (text: string) => {
+	const parsed = readCanonical(text)
+	if (parsed.kind === "malformed") {
+		return assert.fail(parsed.detail)
+	}
+	const s = parsed.value
+	if (
+		!Predicate.isObject(s) ||
+		!Predicate.hasProperty(s, "accepted") ||
+		!Arr.isArray(s.accepted) ||
+		s.accepted.length !== 1 ||
+		!Predicate.isObject(s.accepted[0])
+	) {
+		return assert.fail("expected a single contract in the fixture")
+	}
+	return { snapshot: s, own: s.accepted[0] }
+}
+
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -110,6 +139,33 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const m = migrate(checkoutRoot, dir, member, database)
 			const a1 = `migrations/${root}/1_init`
 			const b2 = `migrations/${root}/2_b`
+
+			const firstSnapshot = `${folders}/1_init/snapshot.json`
+			const original = yield* fs.readFileString(firstSnapshot)
+			const aRelease = release(original)
+			const second = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/b/snapshot.json`)
+			const bRelease = release(second)
+			const beside = [aRelease.own, bRelease.own]
+			const restamped = (ordinal: number, accepted: ReadonlyArray<unknown>) =>
+				textOf({ ...aRelease.snapshot, generation: { ordinal, contract: contractA }, accepted })
+			const invalid = (folder: string, text: string) =>
+				Effect.gen(function* () {
+					yield* fs.writeFileString(`${folders}/${folder}/snapshot.json`, text)
+					const r = yield* m
+					assert.equal(r.status, 1, "the snapshot is refused")
+					assert.ok(
+						Arr.some(r.lines, Str.startsWith(`migrations/${root}/${folder}/snapshot.json GZ0917 `)),
+						Arr.join(r.lines, "; ")
+					)
+				})
+			yield* invalid("1_init", restamped(0, [{ ...bRelease.own, id: contractA }]))
+			yield* invalid("1_init", restamped(0, beside))
+			yield* holds(
+				`SELECT count(*) FROM pg_namespace WHERE nspname = '__grizzle__${root}'`,
+				["0"],
+				"no partial installation"
+			)
+			yield* fs.writeFileString(firstSnapshot, original)
 
 			const fresh = yield* m
 			assert.deepEqual([fresh.status, ...fresh.lines], [0, `${a1} applied`], "a fresh install")
@@ -131,23 +187,35 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const repeat = yield* m
 			assert.deepEqual([repeat.status, ...repeat.lines], [0, `${a1} already applied`], "a repeat")
 
-			yield* copied(
-				`${checkoutRoot}/test/fixtures/apply/b/snapshot.json`,
-				`${folders}/snapshot.json`
-			)
-			const lost = yield* m
-			assert.equal(lost.status, 1, "a lost empty folder is refused")
-			assert.ok(
-				Arr.some(
-					lost.lines,
-					Str.startsWith(`migrations/${root} GZ0917 the committed snapshot names generation 1`)
-				),
-				`a lost empty folder is named: ${Arr.join(lost.lines, "; ")}`
-			)
+			const refused = (where: string, code: string) =>
+				Effect.map(m, (r) => {
+					assert.equal(r.status, 1, `refused: ${Arr.join(r.lines, "; ")}`)
+					assert.ok(Arr.some(r.lines, Str.startsWith(`${where} ${code} `)), Arr.join(r.lines, "; "))
+				})
+			yield* fs.makeDirectory(`${folders}/3_b`)
+			yield* refused(`migrations/${root}/3_b`, "GZ0917")
+			yield* fs.rename(`${folders}/3_b`, `${folders}/2_b`)
+			yield* refused(b2, "GZ0906")
 			yield* holds(`SELECT count(*) FROM ${internals}.generation`, ["1"], "nothing written")
 
-			yield* fs.makeDirectory(`${folders}/2_b`)
+			yield* copied(
+				`${checkoutRoot}/test/fixtures/apply/b/snapshot.json`,
+				`${folders}/2_b/snapshot.json`
+			)
 			yield* fs.writeFileString(`${folders}/2_b/001.sql`, "SELECT 1;\n")
+			const members = `${internals}.contract_member`
+			const a = `decode('${contractA}', 'hex')`
+			yield* q(`UPDATE ${internals}.installation SET advice_mode = 'On'`)
+			yield* refused(b2, "GZ0917")
+			yield* q(`UPDATE ${internals}.installation SET advice_mode = 'Off'`)
+			yield* q(`INSERT INTO ${members} VALUES (${a}, 'extra', decode('${stray}', 'hex'))`)
+			yield* refused(b2, "GZ0917")
+			yield* q(`DELETE FROM ${members} WHERE login = 'extra'`)
+			yield* q(`SELECT ${internals}.transition('ready', 'migrating')`)
+			yield* q(`DELETE FROM ${internals}.accepted_contract`)
+			yield* refused(b2, "GZ0917")
+			yield* holds(`SELECT count(*) FROM ${internals}.generation`, ["1"], "no advance on drift")
+			yield* q(`INSERT INTO ${internals}.accepted_contract VALUES (${a})`)
 			yield* q(
 				`INSERT INTO ${internals}.binding_lease VALUES ('dep-old', '${reader}', decode('${readerB}', 'hex')), ('dep-stray', '${reader}', decode('${stray}', 'hex'))`
 			)
@@ -162,6 +230,28 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"a lease no accepted contract admits"
 			)
 			yield* q(`DELETE FROM ${internals}.binding_lease WHERE deployment = 'dep-stray'`)
+			const b = `decode('${contractB}', 'hex')`
+			const readerOfB = `contract = ${b} AND login = '${reader}'`
+			yield* q(`INSERT INTO ${internals}.contract VALUES (${b})`)
+			yield* q(`INSERT INTO ${members} VALUES (${b}, '${reader}', decode('${stray}', 'hex'))`)
+			yield* refused(b2, "GZ0917")
+			yield* holds(`SELECT count(*) FROM ${internals}.generation`, ["1"], "generation rolled back")
+			yield* holds(
+				`SELECT encode(contract, 'hex') FROM ${internals}.accepted_contract`,
+				[contractA],
+				"acceptance rolled back"
+			)
+			yield* holds(
+				`SELECT count(*) FROM ${internals}.migration_history WHERE folder = '2_b'`,
+				["0"],
+				"receipts rolled back"
+			)
+			yield* q(`DELETE FROM ${members} WHERE ${readerOfB}`)
+			yield* holds(
+				`SELECT state FROM ${internals}.installation`,
+				["migrating"],
+				"the fence held on refusal"
+			)
 			const restamp = yield* m
 			assert.deepEqual(
 				[restamp.status, ...restamp.lines],
@@ -183,6 +273,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[contractB],
 				"b's accepted contracts"
 			)
+			yield* holds(`SELECT state FROM ${internals}.installation`, ["ready"], "the retry serves b")
+			yield* q(`SELECT ${internals}.transition('ready', 'migrating')`)
+			yield* refused(b2, "GZ0917")
+			yield* q(`SELECT ${internals}.transition('migrating', 'ready')`)
 			const again = yield* m
 			assert.deepEqual(
 				[again.status, ...again.lines],
@@ -190,6 +284,15 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"the restamp's repeat"
 			)
 
+			yield* q(`UPDATE ${members} SET member = decode('${stray}', 'hex') WHERE ${readerOfB}`)
+			yield* refused(b2, "GZ0917")
+			yield* q(`DELETE FROM ${members} WHERE ${readerOfB}`)
+			yield* refused(b2, "GZ0917")
+			yield* q(
+				`INSERT INTO ${members} VALUES (${b}, '${reader}', decode('${readerB}', 'hex')), (${b}, 'extra', decode('${stray}', 'hex'))`
+			)
+			yield* refused(b2, "GZ0917")
+			yield* q(`DELETE FROM ${members} WHERE login = 'extra'`)
 			yield* q(`UPDATE ${internals}.installation SET advice_mode = 'On'`)
 			yield* q(
 				`DELETE FROM ${internals}.accepted_contract WHERE contract = decode('${contractB}', 'hex')`
@@ -249,6 +352,37 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				],
 				"a committed file changed after it was applied"
 			)
+			yield* fs.writeFileString(`${folders}/1_init/001.sql`, first)
+
+			yield* fs.makeDirectory(`${folders}/3_return`)
+			yield* invalid("3_return", restamped(2, [bRelease.own, aRelease.own]))
+			yield* fs.writeFileString(`${folders}/3_return/snapshot.json`, restamped(2, beside))
+			const c3 = `migrations/${root}/3_return`
+			const previous = [0, `${a1} already applied`, `${b2} already applied`]
+			const returning = yield* m
+			assert.deepEqual(
+				[returning.status, ...returning.lines],
+				[...previous, `${c3} applied`],
+				"return to a beside b"
+			)
+			const replay = yield* m
+			assert.deepEqual(
+				[replay.status, ...replay.lines],
+				[...previous, `${c3} already applied`],
+				"the pair survives replay"
+			)
+			yield* holds(
+				`SELECT encode(contract, 'hex') FROM ${internals}.accepted_contract ORDER BY 1`,
+				[contractA, contractB],
+				"only a and b"
+			)
+			yield* fs.makeDirectory(`${folders}/4_stale`)
+			yield* invalid("4_stale", restamped(3, beside))
+			yield* holds(
+				`SELECT count(*) FROM ${internals}.generation`,
+				["3"],
+				"b is no longer the predecessor"
+			)
 		})
 	)
 
@@ -272,14 +406,26 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 					})
 				),
 		oracle: { kind: "specification", name: "apply.ts's JSDoc: grizzle migrate's contract" },
-		box: "gate one's QTI installation on a fresh database: a fresh install, its repeat, a lost empty folder, a stray lease, a restamp and its repeat, a database the snapshot does not state, a schema its role owns outside it, a misnumbered generation, a changed file",
+		box: "gate one's QTI installation on a fresh database: a false digest, a forged predecessor, a fresh install, its repeat, a missing folder or snapshot, predecessor drift, a stray lease, a fenced restamp and its repeat, contract member drift, a database the snapshot does not state, a schema its role owns outside it, a misnumbered generation, a changed file, a return to the first contract beside the second in digest order, an expired predecessor",
 		kept: [],
 		kills: [
 			{
+				file: "packages/cli/src/installations.ts",
+				original: "\t\t\tif (e.ordinal !== BigInt(index + 1)) {\n",
+				replacement: "\t\t\tif (false) {\n",
+				why: "A gap in the committed folders no longer refuses the wrong ordinal."
+			},
+			{
 				file: "packages/cli/src/apply.ts",
-				original: "\t\t\t\tif (BigInt(folders.length) !== stated.ordinal + 1n) {\n",
+				original: "\t\tyield* holdsMembers(db, h, at, stated)\n\t})\n\n/**\n * The last folder",
+				replacement: "\t})\n\n/**\n * The last folder",
+				why: "A conflicting member silently survives the insert when the old row is kept."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: "\t\t\tif (members.size !== 0) {\n",
 				replacement: "\t\t\t\tif (false) {\n",
-				why: "A folder lost from the committed ones (git keeps no empty folder) is passed over: a database at a reads as already applied while the snapshot names b."
+				why: "A repeat passes a missing member of an accepted contract."
 			},
 			{
 				file: "packages/cli/src/apply.ts",
@@ -289,9 +435,17 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 			},
 			{
 				file: "packages/cli/src/apply.ts",
-				original: "\t\t\t\t\tyield* holdsStated(db, root, h, at, stated, recorded.rows)\n",
+				original:
+					'\t\t\t\t\tyield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")\n',
 				replacement: "",
 				why: "A repeat passes a database whose accepted contracts and advice mode the snapshot does not state as applied."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					'const validState = state === "ready" || (action === "advance" && state === "migrating")',
+				replacement: 'const validState = state === "ready"',
+				why: "A fenced upgrade cannot resume from Migrating."
 			},
 			{
 				file: "packages/cli/src/apply.ts",
@@ -305,6 +459,30 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 				original: "\t\t\tyield* fenced\n",
 				replacement: "",
 				why: "A migrating role owning another installation's schema migrates this one, one owner bridging both."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: "return id === digest ? { id, members: read } : undefined",
+				replacement: "return { id, members: read }",
+				why: "A contract's members no longer have to match its id."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: 'prior._tag === "Some" && prior.value.stated.contract === c.id',
+				replacement: 'prior._tag === "None" || prior.value.stated.contract === c.id',
+				why: "The first folder can invent a predecessor."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: "previous === undefined || previous.id < c.id",
+				replacement: "previous === undefined || previous.id !== c.id",
+				why: "The two accepted contracts can be out of digest order."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: 'prior._tag === "Some" && prior.value.stated.contract === c.id',
+				replacement: 'prior._tag === "Some"',
+				why: "A later folder can keep the predecessor's predecessor."
 			}
 		]
 	}

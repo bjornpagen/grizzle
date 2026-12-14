@@ -1,17 +1,19 @@
 /**
  * Gate one on stock PostgreSQL 19, through the public command line and the module it generates: gate one's QTI project
  * (test/fixtures/next-gate) drafted (`grizzle migrate new`), generated (`grizzle generate`), applied to a fresh database
- * (`grizzle migrate`, a repeat changing nothing) and checked (`grizzle check`), once by the bootstrap superuser
- * and once by a managed administrator as PlanetScale gives its default role (no superuser, no parameter grant); then
- * Bjorn's golden of QTI's v1 media write (test/fixtures/next-gate/golden.json, qti-pie's generated v1 at
- * 565d1915): the loader's mediaVerdictsWrite of its input accepted and replayed; modulePathsOf and mediaExtensionsOf
- * of its request, as the reader and as the writer, exactly its expected rows; each of its failures refused naming its constraint and key; and after them the
- * same reads unchanged and every input table holding the input's rows alone, no write partial.
+ * (`grizzle migrate`, a repeat changing nothing) and checked (`grizzle check`) as both the bootstrap
+ * superuser and a managed administrator without superuser or parameter grants. Then Bjorn's golden of QTI's v1
+ * media write (test/fixtures/next-gate/golden.json, qti-pie's generated v1 at 565d1915): the loader's mediaVerdictsWrite of
+ * its input accepted and replayed; modulePathsOf and mediaExtensionsOf of its request, as the reader and as the
+ * writer, exactly its expected rows; one key search per requested digest and no table scan for the reader's paths;
+ * each of its failures refused naming its constraint and key; and after them the same reads unchanged and every
+ * input table holding the input's rows alone, no write partial.
  *
  * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill: that copy has no engine to draft with.
  *
- * Oracle: the golden, qti-pie's generated v1 run over the same input.
+ * The golden gives the rows. PostgreSQL's transaction counters give the scans and searches with pg_plan_advice
+ * loaded as it is on the test cluster. Count the digests, including those without a path.
  */
 
 import {
@@ -21,6 +23,7 @@ import {
 	type Json,
 	jsonArray,
 	jsonNull,
+	jsonNumber,
 	jsonObject,
 	readJson
 } from "@bjornpagen/grizzle-text/json"
@@ -102,6 +105,8 @@ const expectedOf = (golden: Json): Json => {
 		["write", "Success"],
 		["reader", reads],
 		["writer", reads],
+		["pathScans", jsonNumber("0")],
+		["pathSearches", jsonNumber(String(itemsOf(at(golden, "request")).length))],
 		["replay", "Success"],
 		[
 			"failures",
@@ -144,8 +149,15 @@ const clientProgram = (golden: string) =>
 			`const as = (who) => [T["timeback_" + who + "_app"], G.principal(T["timeback_" + who + "_app"].roles["timeback_" + who + "_app_" + who], {})]`,
 			`const write = (input) => { const [l, p] = as("loader"); return call(l, G.write(T.mediaVerdictsWrite, inputOf(input), p)) }`,
 			`const rowsOf = (r, names) => r._tag === "Success" ? r.success.map((row) => names.map((n) => hex(row[n])).join("|")).sort() : "refused"`,
-			`const reads = async (who) => { const [l, p] = as(who); return { paths: rowsOf(await call(l, G.read(T.modulePathsOf, { digests: g.request.map((h) => ({ configDigest: bytes(h) })) }, p)), ["configDigest", "module", "path"]), extensions: rowsOf(await call(l, G.read(T.mediaExtensionsOf, { digests: g.request.map((h) => ({ mediaDigest: bytes(h) })) }, p)), ["mediaDigest", "extension"]) } }`,
+			`const paths = { digests: g.request.map((h) => ({ configDigest: bytes(h) })) }`,
+			`const reads = async (who) => { const [l, p] = as(who); return { paths: rowsOf(await call(l, G.read(T.modulePathsOf, paths, p)), ["configDigest", "module", "path"]), extensions: rowsOf(await call(l, G.read(T.mediaExtensionsOf, { digests: g.request.map((h) => ({ mediaDigest: bytes(h) })) }, p)), ["mediaDigest", "extension"]) } }`,
 			`const out = { write: (await write(g.input))._tag, reader: await reads("reader"), writer: await reads("writer"), replay: (await write(g.input))._tag, failures: [] }`,
+			`const [login, reader] = as("reader")`,
+			`const measured = await call(login, G.measure(T.modulePathsOf, paths, reader))`,
+			`if (measured._tag === "Failure") throw measured.failure`,
+			`const table = measured.success.tables.find(t => t.schema === "TimebackStored" && t.table === "ModulePath")`,
+			`out.pathScans = table?.scans`,
+			`out.pathSearches = table?.indexes.find(i => i.index === process.argv[1])?.searches`,
 			`for (const f of g.failures) { const r = await write(f.input); out.failures.push(r._tag === "Failure" ? { law: r.failure.constraint.startsWith("key ") ? "primaryKey" : "contained", keys: (r.failure.violating?.rows ?? []).map((row) => Object.fromEntries(Object.entries(row.key).map(([n, v]) => [n, hex(v)]))) } : "accepted") }`,
 			`out.after = { reader: await reads("reader"), writer: await reads("writer") }`,
 			`console.log(JSON.stringify(out))`
@@ -232,10 +244,17 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, inst
 			const goldenFile = `${checkoutRoot}/test/fixtures/next-gate/golden.json`
 			const goldenText = yield* fs.readFileString(goldenFile)
 			const golden = jsonOf(goldenText, "the golden")
+			const pathKey = yield* rows(
+				member,
+				database,
+				`SELECT c.relname FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+				 WHERE i.indrelid = '"TimebackStored"."ModulePath"'::regclass AND i.indisprimary`
+			)
+			assert.equal(pathKey.length, 1, "ModulePath has one primary key")
 			const answered = yield* node(
 				dir,
 				clientProgram(goldenFile),
-				[],
+				pathKey,
 				member,
 				database,
 				asSuperuser
@@ -248,7 +267,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, inst
 			assert.equal(
 				canonicalJson(answer),
 				canonicalJson(expectedOf(golden)),
-				"the golden's write, reads, replay, failures and reads after them"
+				"the golden's write, reads, one path search per digest without a scan, replay and failures"
 			)
 			const input = at(golden, "input")
 			const tables = isObject(input) ? Arr.fromIterable(input.members) : []

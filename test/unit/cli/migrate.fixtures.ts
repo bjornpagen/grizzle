@@ -43,6 +43,9 @@ const strays: Readonly<
 /** What a migrate new is asked to do. */
 type Draft =
 	| "a first draft"
+	| "a misplaced snapshot"
+	| "a gap"
+	| "a restamp without SQL"
 	| "a draft with nothing changed"
 	| "a drop naming nothing"
 	| keyof typeof strays
@@ -51,6 +54,9 @@ export const drafts: Gen<Draft> = (s) =>
 	s.draw(
 		element([
 			"a first draft",
+			"a misplaced snapshot",
+			"a gap",
+			"a restamp without SQL",
 			"a draft with nothing changed",
 			"a drop naming nothing",
 			"a draft beside a misnamed folder",
@@ -61,7 +67,7 @@ export const drafts: Gen<Draft> = (s) =>
 const folder = (project: Project, path: string) => joinPath(project.root, "migrations/Shop", path)
 
 /**
- * A first draft writes migrations/Shop/1_init/ with the engine's files and the snapshot after it; a second draft of the
+ * A first draft writes migrations/Shop/1_init/ with the engine's files and snapshot together; a second draft of the
  * same schema writes nothing and leaves the first folder byte for byte; a refused authorization entry prints at the
  * argument that wrote it, and nothing is written; a draft beside a committed folder of a non-canonical name or of an
  * ordinal another folder holds is refused (GZ0923), naming it.
@@ -91,8 +97,39 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 			yield* migrateNew(project, engine("generate"), "init", declaredOf([]))
 			const sql = yield* fs.readFileString(folder(project, "1_init/1.sql"))
 			assert.equal(sql, "CREATE SCHEMA Shop;\n", "the folder holds the engine's file")
-			const snapshot = yield* fs.exists(folder(project, "snapshot.json"))
-			assert.equal(snapshot, true, "and the snapshot after it")
+			const snapshot = yield* fs.readFileString(folder(project, "1_init/snapshot.json"))
+			if (d === "a restamp without SQL" || d === "a gap" || d === "a misplaced snapshot") {
+				const on: Project = { ...project, planAdvice: "on" }
+				yield* migrateNew(on, engine("generate"), "enable", declaredOf([]))
+				const files = yield* fs.readDirectory(folder(project, "2_enable"))
+				assert.deepEqual(files, ["snapshot.json"], "a folder with no SQL is still committed")
+				yield* migrateNew(project, engine("generate"), "restore", declaredOf([]))
+				const latest = folder(project, "3_restore/snapshot.json")
+				const restored = yield* fs.exists(latest)
+				assert.equal(restored, true, "restoring the initial mode follows the second folder")
+				const original = yield* fs.readFileString(folder(project, "1_init/snapshot.json"))
+				assert.equal(original, snapshot, "the first snapshot remains unchanged")
+				if (d === "a restamp without SQL") {
+					yield* migrateNew(project, engine("generate"), "repeat", declaredOf([]))
+					const repeated = yield* fs.exists(folder(project, "4_repeat"))
+					assert.equal(repeated, false, "the last folder supplies the committed mode")
+					return
+				}
+				if (d === "a gap") {
+					yield* fs.remove(folder(project, "2_enable"), { recursive: true })
+				} else {
+					yield* fs.writeFileString(latest, snapshot)
+				}
+				const { reason } = yield* Effect.flip(
+					migrateNew(project, engine("generate"), "again", declaredOf([]))
+				)
+				assert.equal(
+					reason._tag,
+					"Diverged",
+					"the folder and generation must follow the preceding folder"
+				)
+				return
+			}
 			if (d === "a draft beside a misnamed folder" || d === "a draft beside a repeated ordinal") {
 				const { stray, line } = strays[d]
 				yield* fs.makeDirectory(folder(project, stray))
@@ -109,15 +146,30 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 			if (d === "a draft with nothing changed") {
 				yield* migrateNew(project, engine("generate"), "again", declaredOf([]))
 				const entries = yield* fs.readDirectory(joinPath(project.root, "migrations/Shop"))
-				assert.equal(entries.length, 2, "no second folder")
-				assert.equal(
-					Arr.contains(entries, "1_init") && Arr.contains(entries, "snapshot.json"),
-					true,
-					"the first folder and the snapshot"
-				)
+				assert.equal(entries.length, 1, "no second folder or loose snapshot")
+				assert.equal(Arr.contains(entries, "1_init"), true, "the first folder")
 				const kept = yield* fs.readFileString(folder(project, "1_init/1.sql"))
 				assert.equal(kept, sql, "the first folder byte for byte")
 			}
+		})
+	)
+
+/** A bad snapshot in an otherwise valid engine reply must not enter the committed history. */
+export const refusedDraft = (mode: string) =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const result = yield* Effect.result(migrateNew(project, engine(mode), "init", declaredOf([])))
+			const written = yield* fs.exists(joinPath(project.root, "migrations"))
+			assert.equal(written, false, "nothing was published")
+			if (result._tag === "Success") {
+				return assert.fail("a misplaced snapshot passed")
+			}
+			assert.equal(
+				result.failure.reason._tag,
+				"EngineFault",
+				"the engine answered a misplaced snapshot"
+			)
 		})
 	)
 

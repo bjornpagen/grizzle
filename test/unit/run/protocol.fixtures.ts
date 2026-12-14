@@ -57,7 +57,7 @@ const author: Role<"author", { readonly sub: string }> = {
 }
 
 /** The fixture's login, every statement named as the compiler names them. */
-const login: Login<"web", { readonly author: typeof author }> = {
+export const login: Login<"web", { readonly author: typeof author }> = {
 	name: "web",
 	bindingFormatVersion: 1,
 	fingerprint: "f_1",
@@ -448,6 +448,8 @@ const violatingText = (violating: ViolatingRows<{ readonly item: string }>): str
 
 const detailOf = (error: WriteError<AlignKeys>): string => {
 	switch (error._tag) {
+		case "NotPermitted":
+			return error._tag
 		case "Stale":
 			return error.reason
 		case "Unavailable":

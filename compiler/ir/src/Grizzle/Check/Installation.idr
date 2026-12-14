@@ -87,51 +87,15 @@ data Publications : CheckedInstallation -> Type where
   Publishes : NonEmpty PublishedRelation -> Publications i
 
 ||| The installation's publications, which migrate new's answer states as its interface after a folder and the bundle
-||| check resolves each reader's import against. A projection whose heading or keys do not rebuild is an internal error:
-||| the catalogue admitted it over its relation's own ascending heading.
+||| check resolves each reader's import against. Every recipient gets the same checked projection.
 export
 installationPublishes : (i : CheckedInstallation) -> Outcome (Publications i)
 installationPublishes i =
   let s = installationSchema i in
-  mapOutcome (\ps => case concat ps of { [] => PublishesNothing; (x :: xs) => Publishes (MkNonEmpty x xs) })
-    (gatherAll (offered s) (declarations (envOf s) KPublication))
+  case concatMap (offered s) (declarations (envOf s) KPublication) of
+    [] => Done PublishesNothing
+    (x :: xs) => Done (Publishes (MkNonEmpty x xs))
   where
-    position : List Attribute -> Attribute -> Lookup Nat
-    position as x = go 0 as
-      where
-        go : Nat -> List Attribute -> Lookup Nat
-        go _ [] = Missing
-        go k (a :: rest) = if a.attributeName == x.attributeName then Found k else go (S k) rest
-
-    keyAt : List Attribute -> NonEmpty Attribute -> Lookup (NonEmpty Nat)
-    keyAt as (MkNonEmpty k ks) = case (position as k, keyRest ks) of
-        (Found x, Found xs) => Found (MkNonEmpty x xs)
-        _ => Missing
-      where
-        keyRest : List Attribute -> Lookup (List Nat)
-        keyRest [] = Found []
-        keyRest (n :: rest) = case (position as n, keyRest rest) of
-          (Found x, Found xs) => Found (x :: xs)
-          _ => Missing
-
-    offered : (s : CheckedSchema) -> Decl (envOf s) KPublication -> Outcome (List PublishedRelation)
-    offered s p =
-      let q = declName (envOf s) p
-          cols = publicationColumns s p in
-      case mkHeading (map (\c => MkAttribute (columnName s c) (columnType s c)) (neToList cols)) of
-        AttributeTwice _ => Internal (MkIce InCheckCatalogue (TwoWhereOne TwiceAttribute (SubjectDecl (declPath (envOf s) p))))
-        HeadingOk hd =>
-          let keys = neMap (\k => keyAt (attributes hd) (neMap (\c => MkAttribute (columnName s c) (columnType s c)) k)) (publicationKeys s p) in
-          case allFound keys of
-            Missing => Internal (MkIce InCheckCatalogue (PastItsEnd MKey (SubjectDecl (declPath (envOf s) p))))
-            Found ks => Done (map (\(r, u) => Publish r u (publicationDefinition s p) (MkRelRef q hd ks []))
-                                  (neToList (publicationRecipients s p)))
-      where
-        allFound : NonEmpty (Lookup a) -> Lookup (NonEmpty a)
-        allFound (MkNonEmpty (Found x) rest) = case foundRest rest of { Found xs => Found (MkNonEmpty x xs); Missing => Missing }
-          where
-            foundRest : List (Lookup a) -> Lookup (List a)
-            foundRest [] = Found []
-            foundRest (Found y :: ys) = case foundRest ys of { Found zs => Found (y :: zs); Missing => Missing }
-            foundRest (Missing :: _) = Missing
-        allFound (MkNonEmpty Missing _) = Missing
+    offered : (s : CheckedSchema) -> Decl (envOf s) KPublication -> List PublishedRelation
+    offered s p = case publicationRef s p of
+      (_ ** ref) => map (\(r, u) => Publish r u (publicationDefinition s p) ref) (neToList (publicationRecipients s p))

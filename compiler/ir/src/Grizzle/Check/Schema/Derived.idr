@@ -115,12 +115,17 @@ checkDerived keys rel r at heading body =
       RelRules arms => rulesHoldKey keys (neToList (definedKey r)) arms
       _ => Missing
 
-||| What a derived relation's body reads: a relation by name, a declared function it calls, or the transaction time.
+||| What an expression reads, including types named by casts and typed literals.
 public export
 data BodyRead : Type where
   ReadsRelation : String -> BodyRead
   CallsFunction : Name -> BodyRead
   ReadsTransactionTime : BodyRead
+  ReadsType : TypeDesc -> BodyRead
+
+valueReads : ValueDesc -> List BodyRead
+valueReads (ValueTyped ty _) = [ReadsType ty]
+valueReads _ = []
 
 mutual
   -- The relations a source names, and those its arguments read (a parameter or `self` names none).
@@ -149,14 +154,14 @@ mutual
   exprReads (ExprNot x) = exprReads x
   exprReads (ExprCond x a b) = exprReads x ++ exprReads a ++ exprReads b
   exprReads (ExprBetween x lo hi) = exprReads x ++ exprReads lo ++ exprReads hi
-  exprReads (ExprIn x _) = exprReads x
-  exprReads (ExprCast _ x) = exprReads x
+  exprReads (ExprIn x vs) = exprReads x ++ concatMap valueReads (neToList vs)
+  exprReads (ExprCast ty x) = ReadsType ty :: exprReads x
   exprReads (ExprCall f args) = CallsFunction f :: argsReads args
   exprReads (ExprConstantAt r _ (MkNonEmpty x xs)) = ReadsRelation r.text :: exprReads x ++ exprsReads xs
   exprReads (ExprConstantHas r (MkNonEmpty x xs)) = ReadsRelation r.text :: exprReads x ++ exprsReads xs
   exprReads (ExprSumTag x) = exprReads x
   exprReads (ExprSumAttribute x _ _) = exprReads x
-  exprReads (ExprSumMake _ _ args) = argsReads args
+  exprReads (ExprSumMake n _ args) = ReadsType (TypeSum n) :: argsReads args
   exprReads (ExprCases x (MkNonEmpty a as)) = exprReads x ++ armReads a ++ armsReads as
   exprReads (ExprAttribute _ _) = []
   exprReads (ExprOuter _) = []
@@ -170,7 +175,7 @@ mutual
   exprReads ExprElement = []
   exprReads (ExprElementAttribute _) = []
   exprReads ExprTransactionTime = [ReadsTransactionTime]
-  exprReads (ExprLiteral _) = []
+  exprReads (ExprLiteral v) = valueReads v
 
   exprsReads : List ExprDesc -> List BodyRead
   exprsReads [] = []
@@ -190,6 +195,12 @@ mutual
   armsReads : List CaseArmDesc -> List BodyRead
   armsReads [] = []
   armsReads (a :: as) = armReads a ++ armsReads as
+
+||| A domain check can name another domain even when its base is a primitive.
+export
+checkTypes : CheckDesc -> List TypeDesc
+checkTypes CheckNone = []
+checkTypes (CheckPredicate e) = concatMap (\r => case r of { ReadsType t => [t]; _ => [] }) (exprReads e)
 
 headReads : HeadDesc -> List BodyRead
 headReads (HeadTerm v) = exprReads v
@@ -226,6 +237,7 @@ derivedReads body = nub (concatMap relation (derivedBodyReads body))
     relation (ReadsRelation n) = [n]
     relation (CallsFunction _) = []
     relation ReadsTransactionTime = []
+    relation (ReadsType _) = []
 
 ||| One derived relation: where it stands, its name and the relations its body reads.
 public export

@@ -605,7 +605,9 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					yield* run(freshProject, b.name, ["migrate", "new", "grizzle.config.ts", "init"])
 					yield* run(freshProject, b.name, ["generate", "grizzle.config.ts"])
 					yield* run(freshProject, b.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
-					const nextSnapshot = yield* jsonFile(`${freshProject}/migrations/${root}/snapshot.json`)
+					const nextSnapshot = yield* jsonFile(
+						`${freshProject}/migrations/${root}/1_init/snapshot.json`
+					)
 					yield* inTransaction(
 						b.member,
 						b.name,

@@ -33,6 +33,7 @@ import Grizzle.Regex.Product
 import Grizzle.Regex.Are
 import Grizzle.Nfc
 import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Logical.Rel
@@ -539,7 +540,8 @@ record PublicationEntry (h : EnvBase) (rels : Vect h.roster.counts.nRelations (R
   constructor MkPublicationEntry
   relation : Fin h.roster.counts.nRelations
   projected : NonEmpty (Fin (Arity (index relation rels).heading))
-  keys : NonEmpty (NonEmpty (Fin (Arity (index relation rels).heading)))
+  0 ordered : ascendingAttributes (map (atSlot (index relation rels).heading.attributes) (neToList projected)) = True
+  keys : NonEmpty (NonEmpty (Fin (length (neToList projected))))
   recipients : NonEmpty (RootName, UserName)
   digest : Digest
 
@@ -1402,7 +1404,17 @@ publicationColumns s p = columnsFrom (slotDecl (index (slotIn p) s.publications)
 ||| Every key of its relation a publication projects whole, each in the key's order, the primary first when projected.
 export
 publicationKeys : (s : CheckedSchema) -> (p : Decl (envOf s) KPublication) -> NonEmpty (NonEmpty (Column s (publicationRelation s p)))
-publicationKeys s p = neMap (columnsFrom (slotDecl (index (slotIn p) s.publications).relation)) (index (slotIn p) s.publications).keys
+publicationKeys s p =
+  neMap (columnsFrom (publicationRelation s p) .
+         neMap (atSlot (neToList (index (slotIn p) s.publications).projected))) (index (slotIn p) s.publications).keys
+
+||| The very key positions hashed by the checker, in this publication's heading.
+export
+publicationRef : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (hd : Heading ** RelRef hd)
+publicationRef s p =
+  let e = index (slotIn p) s.publications
+      hd = MkHeading (map (atSlot (index e.relation s.relations).heading.attributes) (neToList e.projected)) e.ordered in
+  (hd ** MkRelRef (declName (envOf s) p) hd (neMap (neMap finToNat) e.keys) [])
 
 ||| A publication's recipients: each an installation's root and one of its principals, never this installation.
 export
@@ -2179,12 +2191,13 @@ relationSlot h ds n = case lookupKind DeclRelation n ds of
 
 -- What a derived body reads, resolved: each relation it reads to its slot.
 bodyReadsAt : (h : EnvBase) -> Declarations -> List BodyRead -> Outcome (List (RawBodyRead h.roster.counts))
-bodyReadsAt h ds = outcomes . map one
+bodyReadsAt h ds = outcomes . concatMap one
   where
-    one : BodyRead -> Outcome (RawBodyRead h.roster.counts)
-    one (ReadsRelation n) = mapOutcome RReadsRel (relationSlot h ds n)
-    one (CallsFunction f) = Done (RCallsFn f)
-    one ReadsTransactionTime = Done RReadsClock
+    one : BodyRead -> List (Outcome (RawBodyRead h.roster.counts))
+    one (ReadsRelation n) = [mapOutcome RReadsRel (relationSlot h ds n)]
+    one (CallsFunction f) = [Done (RCallsFn f)]
+    one ReadsTransactionTime = [Done RReadsClock]
+    one (ReadsType _) = []
 
 attributeRefusals : QualName -> JsonPath -> List BaseAttributeDesc -> List Refusal
 attributeRefusals rel p attrs =
@@ -3306,22 +3319,35 @@ importRefusals root rels principals =
 -- A publication over the relations' slots, once publicationRefusals admitted its description: its projection, the
 -- keys of its relation it projects whole (none refused, PublicationHoldsNoKey, at its attributes), its recipients and
 -- its digest.
-publicationOf : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> Declarations -> List (Nat, SchemaDesc)
+publicationOf : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> TypeNames -> List (Layered SumTypeDesc) -> List (Nat, SchemaDesc)
              -> RootName -> Layered PublicationDesc -> Outcome (PublicationEntry h rels)
-publicationOf h rels ds layers root (MkLayered l p pub) =
+publicationOf h rels sc sums layers root (MkLayered l p pub) =
   let q = MkQualName l pub.name.text
       wanted = neToList pub.attributes in
-  case (lookupKind DeclRelation pub.relation.text ds, relationIn layers pub.relation.text) of
+  case (lookupKind DeclRelation pub.relation.text sc.declared, relationIn layers pub.relation.text) of
     (Found d, Found (rq, rdesc)) => andThen (finOf h.roster.counts.nRelations d.dSlot) (\r =>
-      case (slotsIn (index r rels).heading wanted, projectedKeys (index r rels) wanted, recipientsOf (neToList pub.recipients)) of
-        (j :: js, k :: ks, Found (rc :: rcs)) =>
-          Done (MkPublicationEntry r (MkNonEmpty j js) (MkNonEmpty k ks) (MkNonEmpty rc rcs)
-                  (publicationDigest root q rdesc (projectedHeading rdesc wanted)
-                                     (map (positionsIn (j :: js)) (k :: ks))))
-        (_ :: _, [], _) => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "attributes"]) (PublicationHoldsNoKey q rq)) [])
+      case (slotsIn (index r rels).heading wanted, recipientsOf (neToList pub.recipients)) of
+        (j :: js, Found (rc :: rcs)) =>
+          case projectedKeys (index r rels) (j :: js) of
+            [] => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "attributes"]) (PublicationHoldsNoKey q rq)) [])
+            (k :: ks) =>
+              case (checkBool (ascendingAttributes (map (atSlot (index r rels).heading.attributes) (j :: js))),
+                    publicationDigest domain (mapSize sc.declared) root q rdesc (projectedHeading rdesc wanted)
+                                      (map (map finToNat . neToList) (k :: ks))) of
+                (IsTrue sorted, Found pin) => Done (MkPublicationEntry r (MkNonEmpty j js) sorted (MkNonEmpty k ks) (MkNonEmpty rc rcs) pin)
+                _ => ice (Unadmitted (AdmittedName (SubjectNode p)))
         _ => ice (Unadmitted (AdmittedName (SubjectNode p))))
     _ => ice (Missed (LookupKind DeclRelation))
   where
+    domain : (k : DeclKind) -> String -> Lookup (PublishedDomain k)
+    domain k name = case lookupKind k name sc.declared of
+      Missing => Missing
+      Found d => case k of
+        DeclRefinement => mapLookup (Refined d.dLayer) (indexList d.dSlot sc.refinements)
+        DeclEnumeration => mapLookup (Enumerated d.dLayer . (.lDesc)) (indexList d.dSlot sc.enumerations)
+        DeclSum => mapLookup (Summed d.dLayer . (.lDesc)) (indexList d.dSlot sums)
+        _ => Missing
+
     slotsOf : (m : Nat) -> List (Fin m)
     slotsOf Z = []
     slotsOf (S m) = FZ :: map FS (slotsOf m)
@@ -3332,15 +3358,17 @@ publicationOf h rels ds layers root (MkLayered l p pub) =
     slotsIn : (hd : Heading) -> List Name -> List (Fin (Arity hd))
     slotsIn hd ns = filter (\j => named ns (atSlot (attributes hd) j)) (slotsOf (Arity hd))
 
-    -- The relation's keys, the primary first, whose every column the projection holds.
-    projectedKeys : (e : RelEntry h) -> List Name -> List (NonEmpty (Fin (Arity e.heading)))
-    projectedKeys e ns =
-      filter (\k => all (\c => named ns (atSlot (attributes e.heading) c)) (neToList k))
-             (e.primary :: map (\(k, _) => k.columns) e.declared)
-
-    -- Each key column's position in the projection (both in the relation's heading order).
-    positionsIn : List (Fin m) -> NonEmpty (Fin m) -> List Nat
-    positionsIn proj k = concatMap (\c => case findIndex (== c) proj of { Just i => [finToNat i]; Nothing => [] }) (neToList k)
+    -- Keep a key only if the projection holds every column, in the key's order.
+    projectedKeys : (e : RelEntry h) -> (slots : List (Fin (Arity e.heading))) ->
+                    List (NonEmpty (Fin (length slots)))
+    projectedKeys e slots = concatMap project (e.primary :: map (\(k, _) => k.columns) e.declared)
+      where
+        position : Fin (Arity e.heading) -> Maybe (Fin (length slots))
+        position c = findIndex (== c) slots
+        project : NonEmpty (Fin (Arity e.heading)) -> List (NonEmpty (Fin (length slots)))
+        project (MkNonEmpty c cs) = case (position c, traverse position cs) of
+          (Just j, Just js) => [MkNonEmpty j js]
+          _ => []
 
     recipientsOf : List RecipientDesc -> Lookup (List (RootName, UserName))
     recipientsOf [] = Found []
@@ -3536,7 +3564,7 @@ checkSchema pg input =
               andThen (outcomes logins) (\ls =>
               andThen (outcomes psqls) (\qs =>
               andThen (outcomes watched) (\ws =>
-              andThen (outcomes (map (publicationOf h rels ds layers root) lPubs)) (\pubs =>
+              andThen (outcomes (map (publicationOf h rels sc lSums layers root) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (vectOfLength h.roster.counts.nSums ss) (\sf =>
               andThen (assemble pg h facts checks' sf cx.resolver ds rels decidedAt gs ps ls qs ws pubs ex) (\s =>

@@ -4,6 +4,7 @@
 module BundleRun
 
 import Grizzle.PgAxiom
+import Data.Fin
 import Data.List
 import Data.List.Elem
 import Data.String
@@ -17,8 +18,11 @@ import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Desc.History
+import Grizzle.Desc.Interface
+import Grizzle.Encoding.Sha256
 import Grizzle.Check.Installation
 import Grizzle.Check.Published
+import Grizzle.Check.Projection
 
 %default total
 
@@ -107,6 +111,36 @@ viewsText _ = "not bundled"
 offeredViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
 offeredViews = barrierViews
 
+-- The publisher has an extra column before the key. Reading Zone(title) must demand title at position zero.
+narrowRead : Either String BundleCheck -> Bool
+narrowRead (Right (Bundled b)) = case bundleContracts b of
+  [k] => case barrierViews k of
+    Right [(u ** v)] =>
+      let Reads owner p = barrierRead k u v in
+      owner == contractPublisher k && publishedTo p == (contractConsumer k, u) &&
+      publishedName p == contractPublication k && publishedDefinition p == contractDefinition k &&
+      map (userNameText . attributeName) (publishedAttributes p) == ["title"] && map (map (userNameText . attributeName)) (publishedKeys p) == [["title"]]
+    _ => False
+  _ => False
+narrowRead _ = False
+
+-- Pin the narrower reader to the actual definition of the publisher with the key in column two.
+pinnedRead : (0 pg : Pg19Assumed) -> String -> String -> Either String BundleCheck
+pinnedRead pg owner reader = case installation pg owner of
+  Left e => Left e
+  Right checked => case installationPublishes checked of
+    Done (Publishes (MkNonEmpty p [])) =>
+      bundle pg [owner, replaceFirst pinned (digestHex (publishedDefinition p)) reader]
+    _ => Left "expected one offer"
+
+failing "Mismatch between"
+  anotherPrincipal : (k : ImportContract) -> (u, other : UserName) -> (0 v : BarrierViewRef u k) -> ReadDependency
+  anotherPrincipal k u other v = barrierRead k other v
+
+failing "Mismatch between"
+  anotherContract : (k, other : ImportContract) -> (u : UserName) -> (0 v : BarrierViewRef u k) -> ReadDependency
+  anotherContract k other u v = barrierRead other u v
+
 -- bug B24 (control offeredViews): a principal's barrier view over an import built outside the checker, so a view
 -- names a principal the publication is not offered to
 failing "MkBarrierViewRef is private"
@@ -116,9 +150,9 @@ failing "MkBarrierViewRef is private"
 -- bug B24 (control offeredViews): an import's contract built outside checkBundle, so its offered principals and key
 -- are no checked publication's
 failing "MkImportContract is private"
-  forgedContract : ImportContract -> ImportContract
-  forgedContract k = MkImportContract (contractConsumer k) (contractRelation k) (contractPublisher k) (contractPublication k)
-                                      (contractDefinition k) (contractOfferedTo k) (contractHeading k) (contractBinding k)
+  forgedContract : ImportContract -> (h : Heading) -> NonEmpty (Fin (length h.attributes)) -> ImportContract
+  forgedContract k h key = MkImportContract (contractConsumer k) (contractRelation k) (contractPublisher k) (contractPublication k) h
+                                            (contractDefinition k) (contractOfferedTo k) key
 
 -- The bundle refused once, at `p` of `root`'s description, with `code`.
 refusedOnce : Either String BundleCheck -> String -> JsonPath -> String -> Bool
@@ -131,6 +165,73 @@ refusedOnce _ _ _ _ = False
 zoneAt : List JsonSegment -> JsonPath
 zoneAt rest = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 2] ++ rest
 
+-- The consumer keeps its original pin. Changes to declarations the publication reaches must invalidate it,
+-- while adding an unrelated declaration before a used one cannot make catalogue slots part of the digest.
+domainChecks : (0 pg : Pg19Assumed) -> String -> List (String, Bool)
+domainChecks pg web =
+  [ ("a projection pins a named refinement's base", changed (direct "64") (direct "32"))
+  , ("a refinement's own named base is pinned", changed (nested "64") (nested "32"))
+  , ("a named cast inside a refinement check is pinned", changed (checking "64") (checking "32"))
+  , ("a range pins its named endpoint", changed (rangeOver "int4") (rangeOver "int8"))
+  , ("an enumeration pins its handles", changed (enumerated enum "live") (enumerated enum "sent"))
+  , ("a set pins its enumeration", changed (enumerated handles "live") (enumerated handles "sent"))
+  , ("a sum pins its arm tags", changed (variant "64" "item") (variant "64" "book"))
+  , ("a sum pins the named domain of an arm's field", changed (variant "64" "item") (variant "32" "item"))
+  , ("an unrelated declaration cannot change a projection's pin", same (direct "64") (extra (direct "64"))) ]
+  where
+    withTitle : String -> String
+    withTitle ty = replaceFirst "\"name\":\"title\",\"type\":{\"kind\":\"int4\"}" ("\"name\":\"title\",\"type\":" ++ ty) (publisher "Web")
+    named : String
+    named = "{\"kind\":\"refinement\",\"name\":\"ItemId\"}"
+    base : String -> String
+    base t = "{\"base\":" ++ t ++ ",\"check\":{\"kind\":\"none\"},\"name\":\"ItemId\"}"
+    text : String -> String
+    text n = base ("{\"bytes\":{\"bytes\":" ++ n ++ ",\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}")
+    domains : String -> String -> String
+    domains ds ty = replaceFirst "\"refinements\":[]" ("\"refinements\":[" ++ ds ++ "]") (withTitle ty)
+    direct : String -> String
+    direct n = domains (text n) named
+    checking : String -> String
+    checking n =
+      let term = "{\"arg\":{\"kind\":\"value\"},\"kind\":\"cast\",\"to\":" ++ named ++ "}"
+          predicate = "{\"kind\":\"check\",\"predicate\":{\"kind\":\"compare\",\"left\":" ++ term ++ ",\"op\":\"eq\",\"right\":" ++ term ++ "}}"
+          source = replaceFirst "{\"kind\":\"none\"}" predicate (replaceFirst "ItemId" "Source" (text "96"))
+      in domains (text n ++ "," ++ source) (replaceFirst "ItemId" "Source" named)
+    nested : String -> String
+    nested n = domains (text n ++ "," ++ replaceFirst "\"none\"},\"name\":\"ItemId\"}" "\"none\"},\"name\":\"Source\"}" (base named))
+                       (replaceFirst "ItemId" "Source" named)
+    rangeOver : String -> String
+    rangeOver n = domains (base ("{\"kind\":\"" ++ n ++ "\"}")) ("{\"endpoint\":" ++ named ++ ",\"kind\":\"range\"}")
+    enum : String
+    enum = "{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}"
+    handles : String
+    handles = "{\"enumeration\":\"Mode\",\"kind\":\"set\"}"
+    enumerated : String -> String -> String
+    enumerated ty tag = replaceFirst "\"enumerations\":[]"
+      ("\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"" ++ tag ++ "\"]}}]") (withTitle ty)
+    variant : String -> String -> String
+    variant n tag = replaceFirst "\"sums\":[]"
+      ("\"sums\":[{\"arms\":[{\"attributes\":[{\"name\":\"key\",\"type\":" ++ named ++
+       "}],\"check\":{\"kind\":\"none\"},\"tag\":\"" ++ tag ++ "\"}],\"name\":\"Data\"}]")
+      (domains (text n) "{\"kind\":\"sum\",\"name\":\"Data\"}")
+    extra : String -> String
+    extra = replaceFirst "\"refinements\":[" ("\"refinements\":[" ++ replaceFirst "ItemId" "Extra" (text "16") ++ ",")
+    pin : String -> Lookup String
+    pin owner = case installation pg owner of
+      Right checked => case installationPublishes checked of
+        Done (Publishes (MkNonEmpty p [])) => Found (digestHex (publishedDefinition p))
+        _ => Missing
+      _ => Missing
+    same : String -> String -> Bool
+    same a b = case (pin a, pin b) of
+      (Found before, Found after) => before == after
+      _ => False
+    changed : String -> String -> Bool
+    changed a b = case pin a of
+      Found before => refusedOnce (bundle pg [b, replaceFirst pinned before web]) "Web"
+                      (zoneAt [AtKey "definition", AtKey "source", AtKey "definition"]) "GZ1110"
+      Missing => False
+
 ||| Each case checked; True when every one holds.
 export covering
 bundleChecks : IO Bool
@@ -139,11 +240,26 @@ bundleChecks = do
   Right e2e <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); pure False
   let web = consumer idInt4 "id" e2e
+      wider = replaceFirst "\"key\":[\"id\"]" "\"key\":[\"title\"]" (publisher "Web")
+      narrower = consumer (replaceFirst "id" "title" idInt4) "title" e2e
+      bothFields = idInt4 ++ "," ++ replaceFirst "id" "title" idInt4
+      composite = replaceFirst "\"key\":[\"id\"]" "\"key\":[\"id\",\"title\"]" (publisher "Web")
       results =
         [ ("an import of a publication offered to its principal is one contract, keyed by the publication's key",
             contractText ((bundle pg) [publisher "Web", web]) == "Web Web.Zone <- Qti Qti.items to visitor by id")
         , ("an import's barrier views are one per principal it is offered to, in the consumer's imports schema",
             viewsText ((bundle pg) [publisher "Web", web]) == "Web__imports.visitor__Zone")
+        , ("a publisher cannot create an import for a principal the consumer does not declare",
+            refusedOnce ((bundle pg) [replaceFirst "\"visitor\"" "\"auditor\"" (publisher "Web"), web])
+                        "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "publication"]) "GZ0105")
+        , ("a barrier read keeps the grant and the key at its position in the import's narrower heading",
+            narrowRead (pinnedRead pg wider narrower))
+        , ("a composite key in the publisher's order binds",
+            contractText (pinnedRead pg composite (consumer bothFields "id\",\"title" e2e)) ==
+              "Web Web.Zone <- Qti Qti.items to visitor by id,title")
+        , ("reversing a published composite key is refused at the imported key",
+            refusedOnce (pinnedRead pg composite (consumer bothFields "title\",\"id" e2e)) "Web"
+                        (zoneAt [AtKey "definition", AtKey "key"]) "GZ1104")
         , ("an import whose publisher the request does not hold is refused GZ1109 at its source's installation",
             refusedOnce ((bundle pg) [web]) "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1109")
         , ("an import of a publication offered to another installation is refused GZ1101 at its source's publication",
@@ -153,11 +269,11 @@ bundleChecks = do
                         "Web" (zoneAt [AtKey "definition", AtKey "heading", AtIndex 0]) "GZ1103")
         , ("an import keyed by no key of its publication is refused GZ1104 at its key",
             refusedOnce ((bundle pg) [publisher "Web", consumer (idInt4 ++ ",{\"name\":\"title\",\"type\":{\"kind\":\"int4\"}}") "title" e2e])
-                        "Web" (zoneAt [AtKey "key"]) "GZ1104")
+                        "Web" (zoneAt [AtKey "definition", AtKey "key"]) "GZ1104")
         , ("an import pinned to a definition its publisher no longer has is refused GZ1110 at its source's definition",
             refusedOnce ((bundle pg) [publisher "Web", replaceFirst pinned stale web]) "Web"
                         (zoneAt [AtKey "definition", AtKey "source", AtKey "definition"]) "GZ1110")
         , ("a request holding two installations of one root is the request's own bug",
             case (bundle pg) [publisher "Web", publisher "Web"] of { Right (BundleIce _) => True; _ => False }) ]
-  oks <- traverse (\(l, ok) => do putStrLn ((if ok then "ok   " else "FAIL ") ++ l); pure ok) results
+  oks <- traverse (\(l, ok) => do putStrLn ((if ok then "ok   " else "FAIL ") ++ l); pure ok) (results ++ domainChecks pg web)
   pure (all id oks)

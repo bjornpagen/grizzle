@@ -9,13 +9,13 @@
  * @unit the runtime's nested reads (packages/run/src/run.ts readTree, kit.grouped, kit.many, kit.single)
  * @scope one database of the test cluster, the web login's author
  */
-import { Deadline, measure, NodeDb, PoolShare, principal, read } from "@bjornpagen/grizzle-run"
+import { Deadline, measure, NodeDb, principal, read } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted, Result } from "effect"
+import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted } from "effect"
 import * as Pg from "pg"
 import { author, courseTree, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
@@ -98,7 +98,7 @@ export const aNestedReadAnswersItsTreeByOneKeyedProbeAParentRow = property.exhau
 								login: web,
 								reach: reachOf(clone.member, clone.name, { tag: "Direct" }, memberCa),
 								credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make("web")) },
-								pool: Result.getOrThrow(PoolShare.of(web, 1)),
+								host: { tag: "LongLived" },
 								deploymentId: "d_nested"
 							})
 						)

@@ -27,7 +27,7 @@ import {
 	Record as Rec,
 	String as Str
 } from "effect"
-import { copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { asSuperuser, copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -173,7 +173,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 			yield* copied(`${fixture}/tally.schema.ts`, `${dir}/tally.schema.ts`)
 			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 			const run = (argv: ReadonlyArray<string>) =>
-				grizzle(checkoutRoot, dir, argv, member, database)
+				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
 			const generated = yield* run(["generate", "grizzle.config.ts"])
 			assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
 			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])

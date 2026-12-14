@@ -6,6 +6,7 @@
 ||| changed, does not check; and an import from an installation the request does not hold is refused, never assumed.
 module Grizzle.Check.Published
 
+import Data.Fin
 import Data.List
 import Data.List.Elem
 import Grizzle.Base.Prelude
@@ -22,6 +23,7 @@ import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Installation
+import Grizzle.Check.Projection
 
 %default total
 
@@ -48,10 +50,6 @@ publishedName : PublishedRelation -> QualName
 publishedName (Publish _ _ _ ref) = relRefName ref
 
 public export
-publishedTo : PublishedRelation -> (RootName, UserName)
-publishedTo (Publish r p _ _) = (r, p)
-
-public export
 publishedAttributes : PublishedRelation -> List Attribute
 publishedAttributes (Publish _ _ _ (MkRelRef _ hd _ _)) = hd.attributes
 
@@ -76,12 +74,6 @@ publishedKeys (Publish _ _ _ (MkRelRef _ hd keys _)) = concatMap keyAttributes (
     keyAttributes k = case foundAll (map (\i => case drop i hd.attributes of { (a :: _) => Found a; [] => Missing }) (neToList k)) of
       Found as => [as]
       Missing => []
-
-||| Two attribute lists naming the same attributes, in any order.
-public export
-sameSet : List Attribute -> List Attribute -> Bool
-sameSet a b = andB (all (\x => any (\y => y.attributeName == x.attributeName) b) a)
-                   (all (\x => any (\y => y.attributeName == x.attributeName) a) b)
 
 -- An offer's key in a catalog: the publication's qualified name, the recipient's root and principal.
 offerKey : PublishedRelation -> (QualName, RootName, UserName)
@@ -113,23 +105,6 @@ catalogPublisher = (.publisher)
 offersOf : TargetCatalog -> QualName -> List PublishedRelation
 offersOf c q = filter (\p => publishedName p == q) (map snd (mapToList c.offers))
 
-||| The occurrence reads exactly the published relation. Minted only by resolveRead.
-export
-data ResolvesPublished : Occurrence -> PublishedRelation -> Type where
-  MkResolvesPublished : ResolvesPublished o p
-
-public export
-record ResolvedRead where
-  constructor MkResolvedRead
-  occurrence : Occurrence
-  published : PublishedRelation
-  0 resolves : ResolvesPublished occurrence published
-
-||| The dependency a resolved read states: derived from the proof's occurrence, never hand-authored.
-export
-readDependency : ResolvedRead -> ReadDependency
-readDependency r = Reads r.occurrence.publisher r.published
-
 -- The attributes of `wanted` the offer does not hold at the domain wanted.
 changedDomains : PublishedRelation -> List Attribute -> List Attribute
 changedDomains p wanted =
@@ -140,29 +115,79 @@ changedDomains p wanted =
 -- Whether a binding binds a key of the offer (a scan binds none, and needs none).
 bindsKey : PublishedRelation -> KeyBinding -> Bool
 bindsKey _ UnkeyedScan = True
-bindsKey p (KeyedBy ks) = any (sameSet (neToList ks)) (publishedKeys p)
+bindsKey p (KeyedBy ks) = elem (neToList ks) (publishedKeys p)
 
-||| Resolve one occurrence against the publisher's checked catalog, refused at `at` naming both installations.
-public export
-resolveRead : (at : JsonPath) -> TargetCatalog -> (o : Occurrence) -> Verdict ResolvedRead
-resolveRead at c o =
-  let rel = o.relation
-      reader = userNameText o.readerRoot
-      publisher = userNameText o.publisher
-  in if not (c.publisher == o.publisher) then declinedAt at (PrivateAcrossInstallations reader publisher rel)
-  else case offersOf c rel of
-    [] => declinedAt at (PrivateAcrossInstallations reader publisher rel)
-    _ => case lookupMap (rel, o.readerRoot, o.principal) c.offers of
-      Missing => declinedAt at (NotARecipient reader (userNameText o.principal) publisher rel)
-      Found p => case changedDomains p (neToList o.attributes) of
-        (w :: ws) => Declined (neMap (\x => refuseAt at (PublishedDomainChanged reader publisher rel (userNameText x.attributeName))) (MkNonEmpty w ws))
-        [] => if bindsKey p o.binding
-                then Accepted (MkResolvedRead o p MkResolvesPublished)
-                else declinedAt at (PublishedKeyUnused reader publisher rel)
+||| A resolved read retains its exact lookup, requested domains and key.
+export
+record ResolvedRead where
+  constructor MkResolvedRead
+  occurrence : Occurrence
+  published : PublishedRelation
+  0 source : TargetCatalog
+  0 owner : (source.publisher == occurrence.publisher) = True
+  0 grant : lookupMap (occurrence.relation, occurrence.readerRoot, occurrence.principal) source.offers = Found published
+  0 fields : changedDomains published (neToList occurrence.attributes) = []
+  0 keyed : bindsKey published occurrence.binding = True
+
+resolveOffer : JsonPath -> (c : TargetCatalog) -> (o : Occurrence) ->
+               (0 owner : (c.publisher == o.publisher) = True) -> Verdict ResolvedRead
+resolveOffer at c o owner with (lookupMap (o.relation, o.readerRoot, o.principal) c.offers) proof grant
+  _ | Missing = declinedAt at (NotARecipient (userNameText o.readerRoot) (userNameText o.principal)
+                                           (userNameText o.publisher) o.relation)
+  _ | Found p with (changedDomains p (neToList o.attributes)) proof fields
+    _ | (w :: ws) = Declined (neMap (\x => refuseAt at (PublishedDomainChanged (userNameText o.readerRoot)
+                                   (userNameText o.publisher) o.relation (userNameText x.attributeName))) (MkNonEmpty w ws))
+    _ | [] = case checkBool (bindsKey p o.binding) of
+      IsTrue ok => Accepted (MkResolvedRead o p c owner grant fields ok)
+      IsFalse _ => declinedAt at (PublishedKeyUnused (userNameText o.readerRoot) (userNameText o.publisher) o.relation)
+
+export
+resolveRead : JsonPath -> TargetCatalog -> Occurrence -> Verdict ResolvedRead
+resolveRead at c o = case checkBool (c.publisher == o.publisher) of
+  IsFalse _ => privateRead
+  IsTrue owner => case offersOf c o.relation of
+    [] => privateRead
+    _ => resolveOffer at c o owner
+  where
+    privateRead : Verdict ResolvedRead
+    privateRead = declinedAt at (PrivateAcrossInstallations (userNameText o.readerRoot) (userNameText o.publisher) o.relation)
 
 --------------------------------------------------------------------------------
 -- The bundle
 --------------------------------------------------------------------------------
+
+-- Both the proof and the exported dependency use the import's own column positions.
+requirement : RootName -> UserName -> Digest -> QualName -> (h : Heading) ->
+              NonEmpty (Fin (length h.attributes)) -> PublishedRelation
+requirement r u pin q h key = Publish r u pin (MkRelRef q h (neSingleton (neMap finToNat key)) [])
+
+-- Each reader is paired with its own offer. A witness for the first principal
+-- cannot be reused for a second user, even if their headings coincide.
+data Grants : (UserName -> PublishedRelation) -> List PublishedRelation -> List UserName -> Type where
+  NoneLeft : Grants need [] []
+  Grant : (0 exact : Projection (need u) p) -> (0 rest : Grants need ps us) ->
+          Grants need (p :: ps) (u :: us)
+
+-- Eliminating a grant yields a particular offered relation and the projection
+-- it licenses. Both the traversal and its result erase.
+0 grantFor : Grants need ps us -> Elem u us ->
+             (p : PublishedRelation ** (Elem p ps, Projection (need u) p))
+grantFor (Grant {p} exact _) Here = (p ** (Here, exact))
+grantFor (Grant _ rest) (There later) =
+  let (p ** (member, exact)) = grantFor rest later in
+  (p ** (There member, exact))
+
+beneficiary : PublishedRelation -> UserName
+beneficiary p = snd (publishedTo p)
+
+grants : (need : UserName -> PublishedRelation) -> (ps : List PublishedRelation) ->
+         Match (PublishedRelation, Difference) (Grants need ps (map Grizzle.Check.Published.beneficiary ps))
+grants _ [] = Fits NoneLeft
+grants need (p :: ps) = case project (need (beneficiary p)) p of
+  Differs err => Differs (p, err)
+  Fits exact => case grants need ps of
+    Differs err => Differs err
+    Fits rest => Fits (Grant exact rest)
 
 ||| One import resolved against its publisher's catalogue: the consumer and its imported relation, the publisher and
 ||| its publication, the digest of the definition it was checked against, the consumer's principals the publication is
@@ -175,10 +200,12 @@ record ImportContract where
   relation : QualName
   publisher : RootName
   publication : QualName
+  projection : Heading
   definition : Digest
   offeredTo : NonEmpty UserName
-  heading : List Attribute
-  binding : NonEmpty Attribute
+  binding : NonEmpty (Fin (length projection.attributes))
+  0 offers : List PublishedRelation
+  0 exact : Grants (\u => requirement consumer u definition publication projection binding) offers (neToList offeredTo)
 
 export
 contractConsumer : ImportContract -> RootName
@@ -206,27 +233,34 @@ contractOfferedTo = (.offeredTo)
 
 export
 contractHeading : ImportContract -> List Attribute
-contractHeading = (.heading)
+contractHeading = (.attributes) . (.projection)
 
 export
 contractBinding : ImportContract -> NonEmpty Attribute
-contractBinding = (.binding)
+contractBinding imp = neMap (index' imp.projection.attributes) imp.binding
+
+demand : ImportContract -> UserName -> PublishedRelation
+demand imp u = requirement imp.consumer u imp.definition imp.publication imp.projection imp.binding
 
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
 ||| import `imp` by, in the consumer's imports schema, named by `u` and the imported relation. Minted only for a
 ||| principal the publication is offered to (`offered`), so a read of an import by any other principal names no view.
 export
 data BarrierViewRef : (0 u : UserName) -> (0 imp : ImportContract) -> Type where
-  MkBarrierViewRef : QualIdent -> (0 offered : Elem u (neToList (contractOfferedTo imp))) -> BarrierViewRef u imp
+  MkBarrierViewRef : QualIdent ->
+                     (0 licensed : (p : PublishedRelation ** (Elem p imp.offers, Projection (demand imp u) p))) ->
+                     BarrierViewRef u imp
 
 export
 barrierViewName : BarrierViewRef u imp -> QualIdent
 barrierViewName (MkBarrierViewRef q _) = q
 
--- Every element of a list with the proof it is one.
-elemsOf : (xs : List a) -> List (x ** Elem x xs)
-elemsOf [] = []
-elemsOf (x :: xs) = (x ** Here) :: map (\(y ** p) => (y ** There p)) (elemsOf xs)
+||| A migration demands the import's columns and key positions, never every column the publisher offered.
+||| The erased view binds the exact contract and the principal entitled to use it.
+export
+barrierRead : (imp : ImportContract) -> (u : UserName) -> (0 view : BarrierViewRef u imp) -> ReadDependency
+barrierRead imp u _ =
+  Reads imp.publisher (demand imp u)
 
 ||| Every barrier view of an import, one per principal the publication is offered to. The imported relation's name is
 ||| an author's (the checker admitted it), so a name that is none is an internal error.
@@ -234,9 +268,15 @@ export
 barrierViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
 barrierViews imp = case userName imp.relation.name of
   NotUserName _ _ => Left (MkIce InCheckPublished (Unadmitted (AdmittedName (SubjectRelation imp.relation))))
-  IsUserName rel =>
-    Right (map (\(u ** offered) => (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (BarrierView u rel)) offered))
-               (elemsOf (neToList imp.offeredTo)))
+  IsUserName rel => Right (views rel (neToList (contractOfferedTo imp)) (\p => p))
+  where
+    views : UserName -> (xs : List UserName) ->
+            (0 member : {0 u : UserName} -> Elem u xs -> Elem u (neToList (contractOfferedTo imp))) ->
+            List (u ** BarrierViewRef u imp)
+    views _ [] _ = []
+    views rel (u :: us) member =
+      (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (BarrierView u rel)) (grantFor imp.exact (member Here))) ::
+      views rel us (\p => member (There p))
 
 ||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every
 ||| import's contract. Built only by checkBundle.
@@ -290,46 +330,62 @@ catalogOf i = case installationPublishes i of
     mapCatalog (Left p) = Left (MkIce InCheckPublished (TwoWhereOne TwiceContract (SubjectRelation (publishedName p))))
 
 -- One import of `consumer` resolved against the request's catalogs: its contract, or its refusals at its nodes.
-contractOf : List TargetCatalog -> (s : CheckedSchema) -> Decl (envOf s) KRelation -> ImportSource -> Either (NonEmpty Refusal) ImportContract
-contractOf catalogs s r src =
-  let consumer = schemaRoot (envOf s)
+contractOf : List TargetCatalog -> (e : SchemaEnv) -> Decl e KRelation -> ImportSource -> Either (NonEmpty Refusal) ImportContract
+contractOf catalogs e r src =
+  let consumer = schemaRoot e
       reader = MkSchemaName (userNameText consumer)
       publisher = MkSchemaName (userNameText src.installation)
       readerText = userNameText consumer
       publisherText = userNameText src.installation
-      at = declAt (envOf s) r ++ [AtKey "definition"]
-      wanted = map (\c => MkAttribute (columnName s c) (columnType s c)) (neToList (columns s r))
-      key = neMap (\c => MkAttribute (columnName s c) (columnType s c)) (primaryKey s r)
+      at = declAt e r ++ [AtKey "definition"]
+      wanted = (heading e r).attributes
+      key = (equalityKeys e r).neHead
       refused : JsonPath -> RefusalKind -> Either (NonEmpty Refusal) ImportContract
       refused p k = Left (neSingleton (refuseAt p k)) in
   case findFirst (\c => c.publisher == src.installation) catalogs of
     Missing => refused (at ++ [AtKey "source", AtKey "installation"]) (PublisherNotInRequest reader publisher)
     Found c => case filter (\p => fst (publishedTo p) == consumer) (offersOf c src.publication) of
       [] => refused (at ++ [AtKey "source", AtKey "publication"]) (PrivateAcrossInstallations readerText publisherText src.publication)
-      (p :: ps) => case changedDomains p wanted of
-        (w :: ws) => Left (neMap (\x => refuseAt (at ++ [AtKey "heading", AtIndex (positionOf x wanted)])
-                                              (PublishedDomainChanged readerText publisherText src.publication (userNameText x.attributeName))) (MkNonEmpty w ws))
-        [] => if not (publishedDefinition p == src.definition)
-                then refused (at ++ [AtKey "source", AtKey "definition"])
-                       (PublishedDefinitionChanged reader publisher src.publication (publishedDefinition p))
-              else if bindsKey p (KeyedBy key)
-                then Right (MkImportContract consumer (declName (envOf s) r) src.installation src.publication (publishedDefinition p)
-                              (neMap (snd . publishedTo) (MkNonEmpty p ps)) wanted key)
-                else refused (declAt (envOf s) r ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
+      (p :: ps) => case undeclared (p :: ps) of
+        Found u => refused (at ++ [AtKey "source", AtKey "publication"])
+                          (UnknownDeclaration DeclPrincipal (userNameText u) NoNearest)
+        Missing =>
+          let badColumn : String -> Either (NonEmpty Refusal) ImportContract
+              badColumn name = refused (at ++ [AtKey "heading", AtIndex (positionOf name wanted)])
+                                 (PublishedDomainChanged readerText publisherText src.publication name)
+          in case grants (\u => requirement consumer u src.definition src.publication (heading e r) key) (p :: ps) of
+            Fits prf => Right (MkImportContract consumer (declName e r) src.installation
+                                   src.publication (heading e r)
+                                   src.definition (MkNonEmpty (beneficiary p) (map beneficiary ps)) key (p :: ps) prf)
+            Differs (_, MissingColumn name) => badColumn name
+            Differs (_, ChangedType name _ _) => badColumn name
+            Differs (_, ChangedKeys) => refused (at ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
+            Differs (offer, ChangedDefinition) => refused (at ++ [AtKey "source", AtKey "definition"])
+                                          (PublishedDefinitionChanged reader publisher src.publication (publishedDefinition offer))
+            Differs (offer, WrongRecipient) => refused (at ++ [AtKey "source", AtKey "publication"])
+                                        (NotARecipient readerText (userNameText (beneficiary offer)) publisherText src.publication)
   where
-    positionOf : Attribute -> List Attribute -> Nat
+    -- An offer names a remote principal. Only the importing schema can resolve that name.
+    undeclared : List PublishedRelation -> Lookup UserName
+    undeclared [] = Missing
+    undeclared (offer :: rest) =
+      let u = beneficiary offer in
+      if any (\d => (declName e d).name == userNameText u) (declarations e KPrincipal)
+        then undeclared rest else Found u
+
+    positionOf : String -> List Attribute -> Nat
     positionOf x as = go 0 as
       where
         go : Nat -> List Attribute -> Nat
         go k [] = k
-        go k (a :: rest) = if a.attributeName == x.attributeName then k else go (S k) rest
+        go k (a :: rest) = if userNameText a.attributeName == x then k else go (S k) rest
 
 -- Every import of one installation resolved: its contracts, or every refusal tagged with its root.
 importsOf : List TargetCatalog -> CheckedInstallation -> Either (List BundleRefusal) (List ImportContract)
 importsOf catalogs i =
   let s = installationSchema i
       results = concatMap (\r => case definition s r of
-                  ImportedFrom src => [contractOf catalogs s r src]
+                  ImportedFrom src => [contractOf catalogs (envOf s) r src]
                   _ => []) (declarations (envOf s) KRelation)
       refusals = concatMap (\x => case x of { Left rs => map (MkBundleRefusal (schemaRoot (envOf s))) (neToList rs); Right _ => [] }) results
   in case refusals of

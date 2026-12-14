@@ -15,13 +15,26 @@ import {
 	readCanonical
 } from "@bjornpagen/grizzle-engine/protocol"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
-import { Array as Arr, Effect, FileSystem, Order, Path } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Order,
+	Path,
+	Predicate,
+	String as Str
+} from "effect"
+import { isMigrationName } from "#cli/command.ts"
 import { isModulePath, isOwnedSegment } from "#cli/config.ts"
 import { type Described, describe } from "#cli/describe.ts"
 import {
 	type CliError,
 	cliError,
+	Diverged,
 	EngineFault,
+	FolderMisnamed,
+	OrdinalRepeated,
 	FileFault,
 	ModuleOutside,
 	NoInstallation,
@@ -45,17 +58,162 @@ export const fileFault =
 /** The order of texts by their code points, which is the order of their UTF-8 bytes. */
 export const textOrder: Order.Order<string> = Order.make(compareText)
 
+/** A committed migration folder of an installation: `<ordinal>_<name>`, its ordinal 1 or more. */
+interface EntryName {
+	readonly ordinal: bigint
+	readonly folder: string
+}
+
+/** What a directory of migrations/<root>/ names: a migration folder, a misnamed one, or no folder of the history. */
+type Entry =
+	| { readonly kind: "folder"; readonly folder: EntryName }
+	| { readonly kind: "misnamed" }
+	| { readonly kind: "other" }
+
+const isDigit = (c: string): boolean => c >= "0" && c <= "9"
+
+/**
+ * A directory's entry: a name beginning with a digit is a migration folder's, a canonical ordinal (no leading zero, not
+ * 0) then `_` and a migration's name (command.ts isMigrationName), or misnamed; any other name is no folder of the
+ * history (the hidden names a draft is written under among them).
+ */
+const entryOf = (name: string): Entry => {
+	const first = Str.charAt(0)(name)
+	if (first._tag === "None" || !isDigit(first.value)) {
+		return { kind: "other" }
+	}
+	const split = Str.indexOf("_")(name)
+	if (split._tag === "None") {
+		return { kind: "misnamed" }
+	}
+	const digits = Str.slice(0, split.value)(name)
+	return Arr.every(Arr.fromIterable(digits), isDigit) &&
+		!Str.startsWith("0")(digits) &&
+		isMigrationName(Str.slice(split.value + 1)(name))
+		? { kind: "folder", folder: { ordinal: BigInt(digits), folder: name } }
+		: { kind: "misnamed" }
+}
+
+/** A draft and its committed folder must name the same installation and zero-based generation. */
+export const readSnapshotAt = (text: string, root: string, index: number) => {
+	const read = readCanonical(text)
+	if (read.kind === "malformed") {
+		return read
+	}
+	const v = read.value
+	if (
+		!Predicate.isObject(v) ||
+		!Predicate.hasProperty(v, "format") ||
+		v.format !== "grizzle.snapshot" ||
+		!Predicate.hasProperty(v, "version") ||
+		v.version !== 4 ||
+		!Predicate.hasProperty(v, "root") ||
+		v.root !== root ||
+		!Predicate.hasProperty(v, "generation") ||
+		!Predicate.isObject(v.generation) ||
+		!Predicate.hasProperty(v.generation, "ordinal") ||
+		v.generation.ordinal !== index
+	) {
+		return {
+			kind: "misplaced" as const,
+			detail: `expected a version 4 snapshot of ${root}, generation ${index}`
+		}
+	}
+	return read
+}
+
+/**
+ * An installation's committed migration folders, ascending by ordinal: the directories of migrations/<root>/ whose names
+ * begin with a digit, none on a fresh installation. A misnamed one, or two of one ordinal, is refused (GZ0923).
+ */
+const committedFolders = (
+	project: Project,
+	root: string
+): Effect.Effect<ReadonlyArray<CommittedFolder>, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const at = `migrations/${root}`
+		const dir = path.join(project.root, at)
+		const present = yield* fs.exists(dir).pipe(Effect.mapError(fileFault(at)))
+		const entries = present ? yield* fs.readDirectory(dir).pipe(Effect.mapError(fileFault(at))) : []
+		if (Arr.contains(entries, "snapshot.json") || Arr.contains(entries, "interface.json")) {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail:
+						"the installation holds a loose snapshot or interface outside its numbered folders"
+				})
+			)
+		}
+		const byOrdinal = new Map<bigint, string>()
+		for (const e of Arr.sort(entries, textOrder)) {
+			const entry = entryOf(e)
+			if (entry.kind === "other") {
+				continue
+			}
+			const info = yield* fs.lstat(path.join(dir, e)).pipe(Effect.mapError(fileFault(`${at}/${e}`)))
+			if (entry.kind === "misnamed" || info.type !== "Directory") {
+				return yield* cliError(new FolderMisnamed({ folder: `${at}/${e}` }))
+			}
+			const held = byOrdinal.get(entry.folder.ordinal)
+			if (held !== undefined) {
+				return yield* cliError(new OrdinalRepeated({ folders: [`${at}/${held}`, `${at}/${e}`] }))
+			}
+			byOrdinal.set(entry.folder.ordinal, e)
+		}
+
+		const sequence = Arr.sort(
+			Arr.map(Arr.fromIterable(byOrdinal), ([ordinal, folder]) => ({ ordinal, folder })),
+			Order.mapInput(Order.BigInt, (f: EntryName) => f.ordinal)
+		)
+		const folders: Array<CommittedFolder> = []
+		for (const [index, e] of sequence.entries()) {
+			const folder = `${at}/${e.folder}`
+			if (e.ordinal !== BigInt(index + 1)) {
+				return yield* cliError(
+					new Diverged({ at: folder, detail: `expected migration folder number ${index + 1}` })
+				)
+			}
+			const snapshot = `${folder}/snapshot.json`
+			const file = path.join(project.root, snapshot)
+			if (!(yield* fs.exists(file).pipe(Effect.mapError(fileFault(snapshot))))) {
+				return yield* cliError(new SnapshotMissing({ folder }))
+			}
+			const text = yield* fs.readFileString(file).pipe(Effect.mapError(fileFault(snapshot)))
+			const read = readSnapshotAt(text, root, index)
+			if (read.kind === "malformed") {
+				return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))
+			}
+			if (read.kind === "misplaced") {
+				return yield* cliError(new Diverged({ at: snapshot, detail: read.detail }))
+			}
+			folders.push({ folder: e.folder, snapshot, text, value: read.value, ordinal: BigInt(index) })
+		}
+		return folders
+	})
+
+/** A folder whose snapshot belongs to its installation and position. Folder one writes generation zero. */
+interface CommittedFolder {
+	readonly folder: string
+	readonly snapshot: string
+	readonly text: string
+	readonly value: unknown
+	readonly ordinal: bigint
+}
+
 /** One installation: its root, its compile input and that input's canonical text. */
 export interface Installation {
 	readonly root: string
 	readonly input: CompileInput
 	readonly text: string
+	readonly folders: ReadonlyArray<CommittedFolder>
 }
 
 /** The project's installations, ascending by root, each once, at least one. */
 export const installationsOf = (
 	project: Project
-): Effect.Effect<NonEmpty<Installation>, CliError, Path.Path> =>
+): Effect.Effect<NonEmpty<Installation>, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const described =
 			project.inputs.kind === "modules"
@@ -79,7 +237,12 @@ export const installationsOf = (
 				)
 			}
 			seen.add(root)
-			out.push({ root, input: d.input, text: d.text })
+			out.push({
+				root,
+				input: d.input,
+				text: d.text,
+				folders: yield* committedFolders(project, root)
+			})
 		}
 		const [first, ...rest] = out
 		return first === undefined
@@ -87,37 +250,11 @@ export const installationsOf = (
 			: [first, ...rest]
 	})
 
-/** Reads one installation's history: none yet, or its committed snapshot, which must be one canonical JSON text. */
-const historyOf = (
-	project: Project,
-	root: string
-): Effect.Effect<HistoryText, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const folder = `migrations/${root}`
-		const snapshot = `${folder}/snapshot.json`
-		const folderPresent = yield* fs
-			.exists(path.join(project.root, folder))
-			.pipe(Effect.mapError(fileFault(folder)))
-		if (!folderPresent) {
-			return { kind: "fresh" }
-		}
-		const snapshotPresent = yield* fs
-			.exists(path.join(project.root, snapshot))
-			.pipe(Effect.mapError(fileFault(snapshot)))
-		if (!snapshotPresent) {
-			return yield* cliError(new SnapshotMissing({ folder }))
-		}
-		const text = yield* fs
-			.readFileString(path.join(project.root, snapshot))
-			.pipe(Effect.mapError(fileFault(snapshot)))
-		const read = readCanonical(text)
-		if (read.kind === "malformed") {
-			return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))
-		}
-		return { kind: "installed", snapshot: text }
-	})
+/** The last committed folder is the head of the installation. */
+const historyOf = (installation: Installation): HistoryText => {
+	const head = Arr.last(installation.folders)
+	return head._tag === "None" ? { kind: "fresh" } : { kind: "installed", snapshot: head.value.text }
+}
 
 /** A located node's text: at its span, or, with no spanned ancestor, at the configuration with its path. */
 const nodeLine = (project: Project, root: string, at: Location, r: EngineRefusal): string =>
@@ -148,12 +285,14 @@ export const refusedLines = (
 						? Effect.fail(internal(`a refusal names no node of the installation ${at.root}`))
 						: Effect.succeed(nodeLine(project, at.root, located, r))
 				}
-				case "snapshot":
-					return locators.has(at.root)
-						? Effect.succeed(
-								`migrations/${at.root}/snapshot.json ${at.path} ${r.code} ${r.message}`
-							)
+				case "snapshot": {
+					const head = Arr.findFirst(installations, (i) => i.root === at.root).pipe(
+						Option.flatMap((i) => Arr.last(i.folders))
+					)
+					return Option.isSome(head)
+						? Effect.succeed(`${head.value.snapshot} ${at.path} ${r.code} ${r.message}`)
 						: Effect.fail(internal(`a refusal names the snapshot of no installation, ${at.root}`))
+				}
 				case "authorization": {
 					const argument = argumentAt(at.path)
 					return argument === undefined
@@ -178,15 +317,11 @@ export const refusedLines = (
 export const installedOf = (
 	project: Project,
 	installations: Arr.NonEmptyReadonlyArray<Installation>
-): Effect.Effect<
-	Arr.NonEmptyReadonlyArray<Installed>,
-	CliError,
-	FileSystem.FileSystem | Path.Path
-> =>
-	Effect.forEach(installations, (i) =>
-		Effect.map(historyOf(project, i.root), (history) => ({
+): Effect.Effect<Arr.NonEmptyReadonlyArray<Installed>> =>
+	Effect.succeed(
+		Arr.map(installations, (i) => ({
 			input: i.text,
-			history,
+			history: historyOf(i),
 			planAdvice: project.planAdvice,
 			installer: project.installer
 		}))

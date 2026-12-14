@@ -62,13 +62,14 @@ export const usage = `Usage:
   grizzle generate <config>
       run the schema modules <config> lists, compile them, and write each module's generated pair
       (<m>.schema.g.js, <m>.schema.g.d.ts), the openapi/ and mcp/ documents, admin/<key>.ts and reports/;
-      delete the generated files the compile no longer answers. Never reads or writes migrations/.
+      delete the generated files the compile no longer answers. Reads committed snapshots without
+      changing migrations/.
   grizzle check <config>
       the same compile, writing nothing: exit 1 if a generated file is missing, differs or is no longer
       answered.
   grizzle migrate new <config> <name> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
-      draft each changed installation's next migration as migrations/<key>/<n>_<name>/, with its
-      snapshot.json and interface.json; an existing folder is never rewritten. <name> is lowercase letters
+      draft each changed installation's next migration as migrations/<key>/<n>_<name>/, containing its
+      snapshot.json and any interface.json; an existing folder is never rewritten. <name> is lowercase letters
       and digits in words joined by _ or -. A rename keeps its class (<schema>.<relation> or
       <schema>.<relation>.<attribute>); a fill's <value> is a JSON literal.
   grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...

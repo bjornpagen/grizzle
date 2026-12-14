@@ -16,13 +16,25 @@
  * the author's.
  */
 
+import { framed } from "@bjornpagen/grizzle-text/framing"
 import {
 	canonicalJson,
 	compareCodePoints,
 	type Json,
+	isArray,
+	isObject,
 	readJson,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
+
+/** The installation contract id, over the ordered login names and their decoded member digests. */
+export const contractId = (
+	members: ReadonlyArray<Readonly<{ login: string; member: Uint8Array }>>
+): string => {
+	const encoder = new TextEncoder()
+	return sha256(framed(members.flatMap((m) => [encoder.encode(m.login), m.member]))).toHex()
+}
 
 /** The version both line formats carry; a reader reads exactly its own. */
 export const protocolVersion = 2
@@ -31,7 +43,7 @@ export const protocolVersion = 2
 export type NonEmpty<A> = readonly [A, ...Array<A>]
 
 /**
- * An installation's history, read by the command line from `migrations/<root>/snapshot.json`: none yet (no folder),
+ * An installation's history, read by the command line from the last `migrations/<root>/<folder>/snapshot.json`: none yet (no folder),
  * or the committed snapshot's canonical text, the engine's own format. A folder holding no snapshot, or a snapshot that
  * is no canonical JSON text, is refused by the command line before any request.
  */
@@ -158,8 +170,8 @@ export interface EngineRefusal {
 
 /**
  * An installation's interface record after a folder: the `grizzle.interface` record (the canonical value of
- * `migrations/<root>/interface.json`, packages/schema's codec), or none when it exports nothing (no file; a committed
- * one is deleted). The engine is its one author: the command line writes it, never computes it.
+ * `migrations/<root>/<folder>/interface.json`, packages/schema's codec), or none when it exports nothing.
+ * The engine is its one author: the command line writes it, never computes it.
  */
 export type Published =
 	| { readonly kind: "exports"; readonly record: string }
@@ -168,7 +180,7 @@ export type Published =
 /**
  * One installation's draft: unchanged, or a new folder: its files (each one path segment, written as
  * `migrations/<root>/<folder>/<path>`, ascending by path, each once), the snapshot after it (written as
- * `migrations/<root>/snapshot.json`) and its interface record. On the wire the snapshot and the record are JSON objects
+ * `migrations/<root>/<folder>/snapshot.json`) and its interface record. On the wire the snapshot and the record are JSON objects
  * embedded in the answer; the reader gives each as its canonical text. An existing folder is never rewritten.
  */
 export type Change =
@@ -850,6 +862,98 @@ export interface V1Relation {
 export interface V1Roster {
 	readonly name: string
 	readonly slots: ReadonlyArray<{ readonly kind: "live" | "retired"; readonly handle: string }>
+}
+
+/** What the v1 snapshot states that a crossing reads: its format, layers, relations' tables and rosters. */
+export interface V1Snapshot {
+	readonly format: string
+	/** By schema: its layer's name. */
+	readonly layers: ReadonlyMap<string, string>
+	/** Every layer's name, in the snapshot's order. */
+	readonly layerNames: ReadonlyArray<string>
+	/** Each relation's schema, table and name. */
+	readonly tables: ReadonlyArray<{
+		readonly schema: string
+		readonly table: string
+		readonly relation: string
+	}>
+	readonly rosters: ReadonlyArray<V1Roster>
+}
+
+/** Read the declared v1 fields in their recorded order. Its file need not use the Next wire format. */
+export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
+	const parsed = readJson(text)
+	if (parsed.tag === "Refused") {
+		return malformed("no v1 snapshot: not JSON")
+	}
+	const value = parsed.value
+	if (!isObject(value)) {
+		return malformed("no v1 snapshot: not an object")
+	}
+	const format = value.members.get("format")
+	const levels = value.members.get("levels")
+	const derived = value.members.get("derived")
+	const rosters = value.members.get("rosters")
+	if (
+		typeof format !== "string" ||
+		levels === undefined ||
+		!isArray(levels) ||
+		derived === undefined ||
+		!isObject(derived) ||
+		rosters === undefined ||
+		!isObject(rosters)
+	) {
+		return malformed("no v1 snapshot: it states no format, levels (an array), derived and rosters")
+	}
+	const layers = new Map<string, string>()
+	for (const level of levels.items) {
+		if (!isObject(level)) {
+			return malformed("a v1 level is no object")
+		}
+		const name = level.members.get("name")
+		const schema = level.members.get("schema")
+		if (typeof name !== "string" || typeof schema !== "string") {
+			return malformed("a v1 level states no name and schema")
+		}
+		layers.set(schema, name)
+	}
+	const byTable = derived.members.get("tables")
+	if (byTable === undefined || !isObject(byTable)) {
+		return malformed("the v1 snapshot states no derived.tables")
+	}
+	const tables: Array<{ schema: string; table: string; relation: string }> = []
+	for (const [schema, ts] of byTable.members) {
+		if (!isObject(ts)) {
+			return malformed(`derived.tables.${schema} is no object`)
+		}
+		for (const [table, t] of ts.members) {
+			const relation = isObject(t) ? t.members.get("relation") : undefined
+			if (typeof relation !== "string") {
+				return malformed(`derived.tables.${schema}.${table} states no relation`)
+			}
+			tables.push({ schema, table, relation })
+		}
+	}
+	const rostersRead: Array<V1Roster> = []
+	for (const [name, slots] of rosters.members) {
+		if (!isArray(slots)) {
+			return malformed(`the roster ${name} is no array`)
+		}
+		const entries: Array<{ kind: "live" | "retired"; handle: string }> = []
+		for (const slot of slots.items) {
+			if (!isObject(slot)) {
+				return malformed(`the roster ${name} holds a slot of no handle and kind`)
+			}
+			const handle = slot.members.get("handle")
+			const kind = slot.members.get("kind")
+			if (typeof handle !== "string" || (kind !== "live" && kind !== "retired")) {
+				return malformed(`the roster ${name} holds a slot of no handle and kind`)
+			}
+			entries.push({ kind, handle })
+		}
+		rostersRead.push({ name, slots: entries })
+	}
+	return read({ format, layers, layerNames: [...layers.values()], tables, rosters: rostersRead })
 }
 
 /**

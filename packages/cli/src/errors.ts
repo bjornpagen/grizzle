@@ -248,7 +248,7 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * does not load (2); GZ0902 its default export is malformed, named by setting (2); GZ0903 malformed arguments (2);
  * GZ0904 a schema module failed to run (1); GZ0905 a schema module lies outside the project root or in migrations/,
  * node_modules/ or a hidden directory, or an installation's root is no plain path segment (1); GZ0906 a committed
- * migrations/<key>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0907 migrate new: the folder a draft
+ * migrations/<key>/<n>_<name>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0907 migrate new: the folder a draft
  * would write exists (1); GZ0908 grizzle.generated.json is malformed, or names a path generate may not own (1); GZ0909 generate answers a
  * file on disk that grizzle.generated.json does not name (1); GZ0914 a generated file's path passes through a symbolic
  * link (1); GZ0915 migrate: an installation's admin/<root>.ts is missing or no admin module of it (1); GZ0916 migrate:

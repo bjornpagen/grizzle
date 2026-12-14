@@ -1,9 +1,8 @@
 /**
  * `grizzle migrate new` and `grizzle plan`: each installation's committed history and its current description, sent to
  * the engine in one request with the declared authorization. migrate new writes each changed installation's next
- * folder, `migrations/<key>/<n>_<name>/`, whole (built beside it and renamed in), then its snapshot.json and its
- * interface.json (or deletes interface.json when the installation exports nothing); it never rewrites an existing
- * folder. plan prints one verdict per installation and refuses when any is breaking.
+ * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
+ * plan prints one verdict per installation and refuses when any is breaking.
  */
 
 import {
@@ -12,118 +11,24 @@ import {
 	type NonEmpty,
 	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
-import { Array as Arr, Console, Effect, FileSystem, Order, Path, String as Str } from "effect"
+import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
-import { argumentAt, type Declared, isMigrationName } from "#cli/command.ts"
+import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
-import {
-	Breaking,
-	type CliError,
-	cliError,
-	FolderExists,
-	FolderMisnamed,
-	OrdinalRepeated
-} from "#cli/errors.ts"
+import { Breaking, type CliError, cliError, FolderExists } from "#cli/errors.ts"
 import {
 	fileFault,
 	installedOf,
 	type Installation,
 	installationsOf,
 	internal,
-	refusedLines,
-	textOrder
+	readSnapshotAt,
+	refusedLines
 } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
-
-/** A committed migration folder of an installation: `<ordinal>_<name>`, its ordinal 1 or more. */
-export interface CommittedFolder {
-	readonly ordinal: bigint
-	readonly folder: string
-}
-
-/** What a directory of migrations/<root>/ names: a migration folder, a misnamed one, or no folder of the history. */
-type Entry =
-	| { readonly kind: "folder"; readonly folder: CommittedFolder }
-	| { readonly kind: "misnamed" }
-	| { readonly kind: "other" }
-
-const isDigit = (c: string): boolean => c >= "0" && c <= "9"
-
-/**
- * A directory's entry: a name beginning with a digit is a migration folder's, a canonical ordinal (no leading zero, not
- * 0) then `_` and a migration's name (command.ts isMigrationName), or misnamed; any other name is no folder of the
- * history (the hidden names a draft is written under among them).
- */
-const entryOf = (name: string): Entry => {
-	const first = Str.charAt(0)(name)
-	if (first._tag === "None" || !isDigit(first.value)) {
-		return { kind: "other" }
-	}
-	const split = Str.indexOf("_")(name)
-	if (split._tag === "None") {
-		return { kind: "misnamed" }
-	}
-	const digits = Str.slice(0, split.value)(name)
-	return Arr.every(Arr.fromIterable(digits), isDigit) &&
-		!Str.startsWith("0")(digits) &&
-		isMigrationName(Str.slice(split.value + 1)(name))
-		? { kind: "folder", folder: { ordinal: BigInt(digits), folder: name } }
-		: { kind: "misnamed" }
-}
-
-/**
- * An installation's committed migration folders, ascending by ordinal: the directories of migrations/<root>/ whose names
- * begin with a digit, none on a fresh installation. A misnamed one, or two of one ordinal, is refused (GZ0923).
- */
-export const committedFolders = (
-	project: Project,
-	root: string
-): Effect.Effect<ReadonlyArray<CommittedFolder>, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const at = `migrations/${root}`
-		const dir = path.join(project.root, at)
-		const present = yield* fs.exists(dir).pipe(Effect.mapError(fileFault(at)))
-		const entries = present ? yield* fs.readDirectory(dir).pipe(Effect.mapError(fileFault(at))) : []
-		const byOrdinal = new Map<bigint, string>()
-		for (const e of Arr.sort(entries, textOrder)) {
-			const info = yield* fs.stat(path.join(dir, e)).pipe(Effect.mapError(fileFault(`${at}/${e}`)))
-			const entry = entryOf(e)
-			if (info.type !== "Directory" || entry.kind === "other") {
-				continue
-			}
-			if (entry.kind === "misnamed") {
-				return yield* cliError(new FolderMisnamed({ folder: `${at}/${e}` }))
-			}
-			const held = byOrdinal.get(entry.folder.ordinal)
-			if (held !== undefined) {
-				return yield* cliError(new OrdinalRepeated({ folders: [`${at}/${held}`, `${at}/${e}`] }))
-			}
-			byOrdinal.set(entry.folder.ordinal, e)
-		}
-		return Arr.sort(
-			Arr.map(Arr.fromIterable(byOrdinal), ([ordinal, folder]) => ({ ordinal, folder })),
-			Order.mapInput(Order.BigInt, (f: CommittedFolder) => f.ordinal)
-		)
-	})
-
-/**
- * The folder an installation's next draft is written as: one past the highest ordinal of a committed folder, 1 on a
- * fresh installation.
- */
-export const nextFolder = (
-	project: Project,
-	root: string,
-	name: string
-): Effect.Effect<string, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.map(committedFolders(project, root), (folders) => {
-		const last = Arr.last(folders)
-		return `${last._tag === "Some" ? last.value.ordinal + 1n : 1n}_${name}`
-	})
 
 /** Fails with what an answer other than the one asked for means: the author's refusals, or the engine's fault. */
 const otherAnswer = (
@@ -159,67 +64,70 @@ const sameRoots = (
 	answered.length === installations.length &&
 	Arr.every(answered, (m, i) => m.root === installations[i]?.root)
 
-/**
- * Writes one installation's draft: everything cleared under hidden names beside where it goes, then renamed in. A fresh
- * installation's whole directory (folder, snapshot, interface record) is one rename; an installed one's folder is
- * renamed in, then its snapshot, then its interface record (written, or deleted when it exports nothing).
- */
-export const commit = (
+/** Each draft names the successor of its own installation. */
+export const nextFolder = (i: Installation, name: string) => `${i.folders.length + 1}_${name}`
+
+/** Check each folder before publishing any of them. */
+export const verifyFolder = (
 	project: Project,
 	root: string,
 	folder: string,
-	fresh: boolean,
+	ordinal: number,
 	change: Extract<Change, { readonly kind: "folder" }>
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const migrations = path.join(project.root, "migrations")
-		const dir = path.join(migrations, root)
-		const pending = path.join(fresh ? migrations : dir, `.${fresh ? root : folder}.grizzle-write`)
-		const cleared = (p: string): Effect.Effect<void, CliError> =>
-			fs.remove(p, { recursive: true, force: true }).pipe(Effect.mapError(fileFault(p)))
-		yield* cleared(pending)
-		const folderIn = fresh ? path.join(pending, folder) : pending
-		yield* fs.makeDirectory(folderIn, { recursive: true }).pipe(Effect.mapError(fileFault(pending)))
+		if (!Arr.every(change.files, (f) => isOwnedSegment(f.path) && Str.endsWith(".sql")(f.path))) {
+			return yield* internal(
+				`the engine answered a folder file of ${root} that is no plain SQL file name`
+			)
+		}
+		const target = `migrations/${root}/${folder}`
+		const snapshot = readSnapshotAt(change.snapshot, root, ordinal)
+		if (snapshot.kind !== "read") {
+			return yield* internal(`${target}/snapshot.json: ${snapshot.detail}`)
+		}
+		const exists = yield* fs
+			.exists(path.join(project.root, target))
+			.pipe(Effect.mapError(fileFault(target)))
+		if (exists) {
+			return yield* cliError(new FolderExists({ folder: target }))
+		}
+	})
+
+/** One rename publishes the SQL, snapshot and exported interface together, including a change without SQL. */
+export const commit = (
+	project: Project,
+	root: string,
+	folder: string,
+	change: Extract<Change, { readonly kind: "folder" }>
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const dir = path.join(project.root, "migrations", root)
+		yield* fs.makeDirectory(dir, { recursive: true }).pipe(Effect.mapError(fileFault(dir)))
+		const folderIn = yield* fs
+			.makeTempDirectoryScoped({ directory: dir, prefix: ".grizzle-" })
+			.pipe(Effect.mapError(fileFault(dir)))
 		for (const f of change.files) {
 			yield* fs
 				.writeFileString(path.join(folderIn, f.path), f.text)
 				.pipe(Effect.mapError(fileFault(f.path)))
 		}
-		if (fresh) {
-			yield* fs
-				.writeFileString(path.join(pending, "snapshot.json"), change.snapshot)
-				.pipe(Effect.mapError(fileFault(pending)))
-			if (change.interface.kind === "exports") {
-				yield* fs
-					.writeFileString(path.join(pending, "interface.json"), change.interface.record)
-					.pipe(Effect.mapError(fileFault(pending)))
-			}
-			yield* fs.rename(pending, dir).pipe(Effect.mapError(fileFault(`migrations/${root}`)))
-			return
-		}
-		const snapshotPending = path.join(dir, ".snapshot.json.grizzle-write")
 		yield* fs
-			.writeFileString(snapshotPending, change.snapshot)
-			.pipe(Effect.mapError(fileFault(snapshotPending)))
-		const record = path.join(dir, "interface.json")
-		const recordPending = path.join(dir, ".interface.json.grizzle-write")
+			.writeFileString(path.join(folderIn, "snapshot.json"), change.snapshot)
+			.pipe(Effect.mapError(fileFault(folderIn)))
 		if (change.interface.kind === "exports") {
 			yield* fs
-				.writeFileString(recordPending, change.interface.record)
-				.pipe(Effect.mapError(fileFault(recordPending)))
+				.writeFileString(path.join(folderIn, "interface.json"), change.interface.record)
+				.pipe(Effect.mapError(fileFault(folderIn)))
 		}
 		yield* fs
-			.rename(pending, path.join(dir, folder))
+			.rename(folderIn, path.join(dir, folder))
 			.pipe(Effect.mapError(fileFault(`migrations/${root}/${folder}`)))
-		yield* fs
-			.rename(snapshotPending, path.join(dir, "snapshot.json"))
-			.pipe(Effect.mapError(fileFault(snapshotPending)))
-		yield* change.interface.kind === "exports"
-			? fs.rename(recordPending, record).pipe(Effect.mapError(fileFault(recordPending)))
-			: fs.remove(record, { force: true }).pipe(Effect.mapError(fileFault(record)))
-	})
+	}).pipe(Effect.scoped)
 
 /** `grizzle migrate new`: drafts each changed installation's next folder; an unchanged one writes nothing. */
 export const migrateNew = (
@@ -229,13 +137,13 @@ export const migrateNew = (
 	declared: Declared
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
 		const installations = yield* installationsOf(project)
 		const installed = yield* installedOf(project, installations)
-		const drafted = yield* Effect.forEach(Arr.zip(installations, installed), ([i, inst]) =>
-			Effect.map(nextFolder(project, i.root, name), (folder) => ({ installed: inst, folder }))
-		)
+		const drafted = Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
+			installed: inst,
+			ordinal: i.folders.length,
+			folder: nextFolder(i, name)
+		}))
 		const request = requestLine({
 			kind: "migrateNew",
 			installations: drafted,
@@ -251,34 +159,21 @@ export const migrateNew = (
 		const changed: Array<{
 			readonly root: string
 			readonly folder: string
-			readonly fresh: boolean
 			readonly change: Extract<Change, { readonly kind: "folder" }>
 		}> = []
 		for (const [m, d] of Arr.zip(answer.migrations, drafted)) {
 			if (m.change.kind === "unchanged") {
 				continue
 			}
-			if (!Arr.every(m.change.files, (f) => isOwnedSegment(f.path))) {
-				return yield* internal(
-					`the engine answered a folder file of ${m.root} that is no plain path segment`
-				)
-			}
-			const target = `migrations/${m.root}/${d.folder}`
-			const exists = yield* fs
-				.exists(path.join(project.root, target))
-				.pipe(Effect.mapError(fileFault(target)))
-			if (exists) {
-				return yield* cliError(new FolderExists({ folder: target }))
-			}
+			yield* verifyFolder(project, m.root, d.folder, d.ordinal, m.change)
 			changed.push({
 				root: m.root,
 				folder: d.folder,
-				fresh: d.installed.history.kind === "fresh",
 				change: m.change
 			})
 		}
 		for (const c of changed) {
-			yield* commit(project, c.root, c.folder, c.fresh, c.change)
+			yield* commit(project, c.root, c.folder, c.change)
 			yield* Console.log(`migrations/${c.root}/${c.folder}`)
 		}
 	})

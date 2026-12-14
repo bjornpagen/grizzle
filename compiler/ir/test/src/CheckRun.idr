@@ -18,6 +18,7 @@ import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Desc.Interface
 import Grizzle.Check.Published
+import Grizzle.Check.Projection
 import Grizzle.Check.Schema.Resolved
 import ElabRun
 import BundleRun
@@ -123,6 +124,29 @@ publishedChecks = case names of
     , ("a read binding no key of the publication is refused",
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (userNameLit "title") TyText) []) } read) (not . resolves))
     , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (userNameLit "id") TyText) []) } read) resolves)
+    , ("the right key name at a different domain is refused",
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (userNameLit "id") TyInt8) []) } read) (not . resolves))
+    , ("a repeated key column cannot stand for one occurrence",
+        let k = MkAttribute (userNameLit "id") TyText in
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty k [k]) } read) (not . resolves))
+    , ("the same publication granted to another principal cannot witness this projection",
+        case v1 of
+          [p@(Publish r _ d ref)] => case project p (Publish r ns.writer d ref) of
+            Differs WrongRecipient => True
+            _ => False
+          _ => False)
+    , ("the same principal in another installation cannot witness this projection",
+        case v1 of
+          [p@(Publish _ u d ref)] => case project p (Publish ns.qti u d ref) of
+            Differs WrongRecipient => True
+            _ => False
+          _ => False)
+    , ("an imported key may be a secondary key of the publication",
+        case v1 of
+          [p@(Publish r u d (MkRelRef n h ks ds))] => case project p (Publish r u d (MkRelRef n h (MkNonEmpty (neSingleton 1) (neToList ks)) ds)) of
+            Fits _ => True
+            _ => False
+          _ => False)
     , ("a catalog of another publisher resolves no read of QTI's", resolvedBy ns.metis v1 read (refusedWith isPrivate))
     , ("a catalog offering one publication twice to one recipient is no catalog",
         case targetCatalog ns.qti (v1 ++ v1) of { Left _ => True; Right _ => False }) ]

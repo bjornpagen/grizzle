@@ -12,13 +12,15 @@
  * Features: each outcome the contract names.
  */
 
+import { CopyDb, NodeDb, Unavailable } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Context, Effect, FileSystem, Layer, Result } from "effect"
 import {
 	deadlineMillis,
+	login,
 	runShared,
 	runSnapshotRead,
 	scriptedSnapshot,
@@ -33,6 +35,49 @@ import {
 	situationOf,
 	situations
 } from "#test/unit/run/protocol.fixtures.ts"
+
+/** A login with no loads refuses COPY locally on either host. */
+export const aQueryOnlyLoginLeasesNoCopySession = property.exhaust(
+	finite((s) => s.draw(element(["LongLived", "Freezable"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (host) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const fs = yield* FileSystem.FileSystem
+					const directory = yield* fs.makeTempDirectoryScoped()
+					const services = yield* Layer.build(
+						NodeDb.layer({
+							login: { ...login, loadConnections: 0 },
+							reach: { tag: "Socket", directory, port: 5432, database: "unused" },
+							credential: { tag: "Peer" },
+							deploymentId: "query-only",
+							host: host === "LongLived" ? { tag: host } : { tag: host, waitUntil: () => undefined }
+						})
+					)
+					const copy = yield* Effect.result(Context.get(services, CopyDb).transport.acquire)
+					assert.ok(
+						Result.isFailure(copy) &&
+							copy.failure instanceof Unavailable &&
+							copy.failure.detail === "the login declares no load connections",
+						"COPY stops before contacting PostgreSQL"
+					)
+				})
+			),
+		oracle: { kind: "specification", name: "a query-only login holds no COPY session" },
+		box: "both long-lived and freezable Node hosts with no load connections",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/layers.ts",
+				original: "login.loadConnections === 0",
+				replacement: "false",
+				why: "The lessor tries to open a session for an undeclared COPY."
+			}
+		]
+	}
+)
 
 /** Every call ends as the contract states, in protocol order, its client clean only after a success, cancelled only after silence. */
 export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAfterASuccessCancelledOnlyAfterSilence =

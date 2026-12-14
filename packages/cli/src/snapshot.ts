@@ -1,6 +1,6 @@
 /**
- * The committed snapshot's facts a consumer's tests and scripts read, read-only, from `migrations/<root>/snapshot.json`
- * as `grizzle generate` committed it: the indexes the installation creates beside its tables' keys (indexesOf) and its
+ * The committed snapshot's facts a consumer's tests and scripts read, read-only, from `migrations/<root>/<folder>/snapshot.json`
+ * as `grizzle migrate new` committed it: the indexes the installation creates beside its tables' keys (indexesOf) and its
  * integrity constraints, each declared constraint and each relation's key (constraintsOf). Nothing here checks a value:
  * PostgreSQL alone checks every domain, pattern and constraint, and a call one refuses answers DomainRefused or Refused.
  */

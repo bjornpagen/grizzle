@@ -335,12 +335,11 @@ const filesOf = (
 
 /**
  * Whether a file under migrations/ lies in a migration folder, migrations/<key>/<n>_<name>/<file>: a folder is written
- * once and never rewritten, while an installation's snapshot.json and interface.json, beside its folders, move with
- * each draft.
+ * once, with the snapshot and any interface for that generation.
  */
 const inFolder = (path: string): boolean => Str.split("/")(path).length >= 3
 
-/** The migration files generate wrote beside the ones before it: at least one new, each a non-empty SQL text. */
+/** The migration files migrate new wrote beside the ones before it: at least one new, each a non-empty SQL text. */
 const newMigrations = (
 	before: ReadonlyArray<readonly [string, string]>,
 	after: ReadonlyArray<readonly [string, string]>

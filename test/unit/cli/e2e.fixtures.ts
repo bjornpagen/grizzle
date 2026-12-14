@@ -1,5 +1,5 @@
 /**
- * What e2e.test.ts reads: the first end-to-end refused request (engine request version 1), the request the command line
+ * What e2e.test.ts reads: the first end-to-end refused request (engine request version 2), the request the command line
  * sends the engine for test/fixtures/e2e-v1/refused.schema.ts on a fresh installation.
  */
 

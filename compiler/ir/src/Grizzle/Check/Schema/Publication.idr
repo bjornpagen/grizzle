@@ -5,6 +5,7 @@
 module Grizzle.Check.Schema.Publication
 
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Name
@@ -12,6 +13,10 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
 import Grizzle.Desc.Encode
+import Grizzle.Desc.Wire.Knot
+import Grizzle.Desc.Wire.Spec
+import Grizzle.Desc.Wire.Write
+import Grizzle.Check.Schema.Derived
 
 %default total
 
@@ -30,16 +35,68 @@ projectedHeading r ns = filter (\a => any (\n => n.text == a.name.text) ns) head
       DefinitionDerived _ hd _ => neToList hd
       DefinitionImported _ _ hd => neToList hd
 
-||| The digest of a publication's definition: its publisher's root, its qualified name, its source relation, its
-||| projected heading (each attribute with its type, in the source's heading order) and its projected keys (each key's
-||| positions in the projected heading, in the key's order, the keys in the source's order).
+||| A declaration from the same catalogue that checked the column, indexed by the kind it resolved.
+public export
+data PublishedDomain : DeclKind -> Type where
+  Refined : SchemaName -> RefinementDesc -> PublishedDomain DeclRefinement
+  Enumerated : SchemaName -> EnumerationDesc -> PublishedDomain DeclEnumeration
+  Summed : SchemaName -> SumTypeDesc -> PublishedDomain DeclSum
+
+Need : Type
+Need = (DeclKind, String)
+
+needs : TypeDesc -> List Need
+needs (TypeRefinement n) = [(DeclRefinement, n.text)]
+needs (TypeEnum n _) = [(DeclEnumeration, n.text)]
+needs (TypeSet n) = [(DeclEnumeration, n.text)]
+needs (TypeSum n) = [(DeclSum, n.text)]
+needs (TypeRange t) = needs t
+needs (TypeScalar _) = []
+needs (TypeNumeric _) = []
+needs (TypeText _ _) = []
+needs (TypeVector _) = []
+needs (TypeBytea _ _) = []
+needs (TypeSearch _) = []
+
+depends : PublishedDomain k -> List Need
+depends (Refined _ r) = needs r.base ++ concatMap needs (checkTypes r.check)
+depends (Enumerated _ _) = []
+depends (Summed _ s) = concatMap (\a => concatMap (needs . (.type)) a.attributes ++
+                                        concatMap needs (checkTypes a.check)) (neToList s.arms)
+
+canonical : PublishedDomain k -> Json
+canonical (Refined s r) = JArray [JString s.schemaText, encodeOut encodeKnot (SObj refinementObj) r]
+canonical (Enumerated s e) = JArray [JString s.schemaText, encodeOut encodeKnot (SObj enumerationObj) e]
+canonical (Summed s u) = JArray [JString s.schemaText, encodeOut encodeKnot (SObj sumTypeObj) u]
+
+||| The declaration count bounds distinct visits, including cycles. A missing dependency never shortens a pin.
+closure : ((k : DeclKind) -> String -> Lookup (PublishedDomain k)) ->
+          Nat -> List Need -> TotalMap Need Json -> Lookup (List Json)
+closure _ _ [] seen = Found (map snd (mapToList seen))
+closure resolve left (d@(k, n) :: ds) seen =
+  if memberMap d seen then closure resolve left ds seen else case left of
+    Z => Missing
+    S remaining => case resolve k n of
+      Missing => Missing
+      Found dom => closure resolve remaining (depends dom ++ ds)
+                     (insertMap d (JArray [JString (declKindText k), canonical dom]) seen)
+
+||| A projection with no named domains keeps its original digest. Otherwise include each reachable definition once,
+||| ordered by kind and name independently of catalogue slot numbers.
 export
-publicationDigest : (publisher : RootName) -> (publication : QualName) -> (source : RelationDesc)
-                 -> (heading : List AttributeDesc) -> (keys : List (List Nat)) -> Digest
-publicationDigest publisher q source heading keys =
-  jsonDigest publicationDomain $ JObject
-    [ ("publisher", JString (userNameText publisher))
-    , ("publication", JObject [("schema", JString q.schema.schemaText), ("name", JString q.name)])
-    , ("source", relationJson source)
-    , ("heading", JArray (map encodeAttribute heading))
-    , ("keys", JArray (map (\k => JArray (map (JInt . natToInteger) k)) keys)) ]
+publicationDigest : ((k : DeclKind) -> String -> Lookup (PublishedDomain k)) -> Nat ->
+                    RootName -> QualName -> RelationDesc -> List AttributeDesc -> List (List Nat) -> Lookup Digest
+publicationDigest resolve count publisher q source heading keys =
+  case closure resolve count (concatMap (needs . (.type)) heading) emptyMap of
+    Missing => Missing
+    Found [] => Found (jsonDigest publicationDomain body)
+    Found domains => Found (jsonDigest (digestDomain "grizzle.publication.v2" Refl)
+                            (JObject [("definition", body), ("domains", JArray domains)]))
+  where
+    body : Json
+    body = JObject
+      [ ("publisher", JString (userNameText publisher))
+      , ("publication", JObject [("schema", JString q.schema.schemaText), ("name", JString q.name)])
+      , ("source", relationJson source)
+      , ("heading", JArray (map encodeAttribute heading))
+      , ("keys", JArray (map (\k => JArray (map (JInt . natToInteger) k)) keys)) ]

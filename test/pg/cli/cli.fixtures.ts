@@ -205,7 +205,7 @@ export const grizzleDescribed = (
 	argv: ReadonlyArray<string>,
 	member: PgMember,
 	database: string
-) => node(dir, describedDriver(checkoutRoot, descs), argv, member, database)
+) => node(dir, describedDriver(checkoutRoot, descs), argv, member, database, asSuperuser)
 
 /** `grizzle <argv>` in `dir`: the checkout's command line (main.ts runCli) with the built engine, run by `node`. */
 export const grizzle = (

@@ -114,12 +114,148 @@ data CoordinationError : Type where
   RootMismatch  : (generation : RootName) -> (target : RootName) -> CoordinationError
   Fault         : Ice -> CoordinationError
 
+-- A surviving member must still be able to perform every committed read. A proof names an occurrence in the
+-- new reads, including its publisher, recipient, principal, policy, heading and ordered keys.
+Covers : List ReadDependency -> List ReadDependency -> Type
+Covers old new = All (\r => Any (\s => (r == s) = True) new) old
+
+covers : (root : RootName) -> (old, new : List ReadDependency) -> Match CoordinationError (Covers old new)
+covers root [] _ = Fits []
+covers root (r :: rs) new = case occurrence new of
+  Differs e => Differs e
+  Fits pos => case covers root rs new of
+    Differs e => Differs e
+    Fits rest => Fits (pos :: rest)
+  where
+    occurrence : (xs : List ReadDependency) -> Match CoordinationError (Any (\s => (r == s) = True) xs)
+    occurrence [] = Differs (RetainedReads root)
+    occurrence (x :: xs) = case checkBool (r == x) of
+      IsTrue same => Fits (Here same)
+      IsFalse _ => case occurrence xs of
+        Differs e => Differs e
+        Fits pos => Fits (There pos)
+
+-- Retention belongs to an installation, not to a database-wide release. A new folder can keep only its
+-- predecessor. An unchanged folder keeps its exact committed window even when a neighbour advances.
+data Window : Predecessor -> List InstallationContract -> Type where
+  Current : Window parent []
+  Beside : (0 prior : (contractId c == v.contract) = True) -> Window (Following v) [c]
+
+window : (root : RootName) -> (h : Predecessor) -> (cs : List InstallationContract) ->
+         Match CoordinationError (Window h cs)
+window _ _ [] = Fits Current
+window root (Initial _) (_ :: _) = Differs (RetainedReads root)
+window root (Following v) [c] = case checkBool (contractId c == v.contract) of
+  IsTrue prior => Fits (Beside prior)
+  IsFalse _ => Differs (RetainedReads root)
+window root (Following _) (_ :: _ :: _) = Differs (RetainedReads root)
+
+survives : Snapshot -> Target ev -> Bool
+survives s t =
+  let members : List InstallationContract -> List Member
+      members = concatMap (forget . contractMembers)
+      active = members (t.contract :: t.retained) in
+  any (\m => any (\n => n.login == m.login && n.member == m.member) active) (members (snapshotAccepted s))
+
+data Readers : Bool -> List ReadDependency -> List ReadDependency -> Type where
+  Disjoint : (0 none : kept = False) -> Readers kept old new
+  Serving : (0 preserved : Covers old new) -> Readers kept old new
+
+readers : (s : Snapshot) -> (t : Target ev) -> (old, new : List ReadDependency) ->
+          Match CoordinationError (Readers (survives s t) old new)
+readers s t old new = case checkBool (survives s t) of
+  IsFalse none => Fits (Disjoint none)
+  IsTrue _ => case covers t.root old new of
+    Differs e => Differs e
+    Fits prf => Fits (Serving prf)
+
+data Revision = Staying | Writing Snapshot
+
+revision : Part ev -> Revision
+revision p = case p.draft of
+  Unchanged => Staying
+  Restamped s => Writing s
+  Drafted _ _ _ s => Writing s
+
+snapshotVersion : Snapshot -> Version
+snapshotVersion s = MkVersion (snapshotRoot s) (snapshotGeneration s).ordinal (snapshotGeneration s).contract
+
+-- The generation belongs to the candidate the database checked. A stationary generation cannot change its reads,
+-- even when two generations have the same contract id.
+data Aligned : Lookup Generation -> History Snapshot -> Target ev -> Generation -> Revision -> Type where
+  Begins : (0 start : g.predecessor = Initial r) ->
+           (0 written : (snapshotVersion next == versionOf g) = True) ->
+           Aligned Missing Fresh t g (Writing next)
+  Stays : (0 same : (old == g) = True) ->
+          (0 present : (snapshotVersion snap == versionOf old) = True) ->
+          Aligned (Found old) (Installed snap) t g Staying
+  Advances : (0 present : (snapshotVersion snap == versionOf old) = True) ->
+             (0 previous : g.predecessor = Following v) ->
+             (0 adjacent : (snapshotVersion snap == v) = True) ->
+             (0 written : (snapshotVersion next == versionOf g) = True) ->
+             (0 kept : Readers (survives snap t) old.reads g.reads) ->
+             Aligned (Found old) (Installed snap) t g (Writing next)
+
+align : (prior : Lookup Generation) -> (h : History Snapshot) -> (t : Target ev) -> (g : Generation) ->
+        (rev : Revision) -> Match CoordinationError (Aligned prior h t g rev)
+align Missing Fresh t g (Writing next) with (g.predecessor) proof start
+  _ | Following _ = Differs (PredecessorMismatch t.root)
+  _ | Initial _ = case checkBool (snapshotVersion next == versionOf g) of
+    IsFalse _ => Differs (GenerationMismatch t.root)
+    IsTrue written => Fits (Begins start written)
+align Missing Fresh t _ Staying = Differs (PredecessorMismatch t.root)
+align Missing (Installed _) t _ _ = Differs (PredecessorMismatch t.root)
+align (Found _) Fresh t _ _ = Differs (PredecessorMismatch t.root)
+align (Found old) (Installed s) t g Staying = case checkBool (snapshotVersion s == versionOf old) of
+  IsFalse _ => Differs (PredecessorMismatch t.root)
+  IsTrue present => case checkBool (old == g) of
+    IsFalse _ => Differs (PredecessorMismatch t.root)
+    IsTrue same => Fits (Stays same present)
+align (Found old) (Installed s) t g (Writing next) with (g.predecessor) proof previous
+  _ | Initial _ = Differs (PredecessorMismatch t.root)
+  _ | Following v = case checkBool (snapshotVersion s == versionOf old) of
+    IsFalse _ => Differs (PredecessorMismatch t.root)
+    IsTrue present => case checkBool (snapshotVersion s == v) of
+      IsFalse _ => Differs (PredecessorMismatch t.root)
+      IsTrue adjacent => case checkBool (snapshotVersion next == versionOf g) of
+        IsFalse _ => Differs (GenerationMismatch t.root)
+        IsTrue written => case readers s t old.reads g.reads of
+          Differs e => Differs e
+          Fits kept => Fits (Advances present previous adjacent written kept)
+
+data Bound : Transition -> Part ev -> Type where
+  Belongs : (0 found : ownedBy (after tr) p.request.goal.root = Found actual) ->
+            (0 checked : (actual == p.request.generation) = True) ->
+            (0 held : Window p.request.generation.predecessor p.request.goal.retained) ->
+            (0 valid : Aligned (ownedBy (before tr) p.request.goal.root) p.request.prior p.request.goal
+                               p.request.generation (revision p)) -> Bound tr p
+
+bindParts : (tr : Transition) -> (parts : List (Part ev)) -> Match CoordinationError (All (Bound tr) parts)
+bindParts _ [] = Fits []
+bindParts tr (p :: ps) with (ownedBy (after tr) p.request.goal.root) proof found
+  _ | Missing = Differs (GenerationMismatch p.request.goal.root)
+  _ | Found g = case checkBool (g == p.request.generation) of
+    IsFalse _ => Differs (GenerationMismatch p.request.goal.root)
+    IsTrue checked => case align (ownedBy (before tr) p.request.goal.root) p.request.prior p.request.goal
+                                 p.request.generation (revision p) of
+      Differs e => Differs e
+      Fits valid => case window p.request.goal.root p.request.generation.predecessor p.request.goal.retained of
+        Differs e => Differs e
+        Fits held => case bindParts tr ps of
+          Differs e => Differs e
+          Fits rest => Fits (Belongs found checked held valid :: rest)
+
+partRoots : List (Part ev) -> List RootName
+partRoots = map (\p => p.request.goal.root)
+
 ||| A coordinated migration of one database: the inventory-complete transition, every installation's part (publishers
 ||| before their readers), and the proof that all their changes, as one transaction, keep locks, views and roles.
 ||| Built only by `coordinate`.
 export
 data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
   MkCoordinated : (complete : Complete inv) -> (parts : List (Part ev))
+               -> (0 exact : Roots (partRoots parts) (after (checkedTransition complete)))
+               -> (0 bindings : All (Bound (checkedTransition complete)) parts)
                -> (0 publishes : NonEmpty (publishedParts parts))
                -> (0 inTx : All RunsInTransaction (allChanges parts))
                -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) inTx))
@@ -128,13 +264,13 @@ data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
 ||| The transition a coordinated migration carries.
 export
 transition : Coordinated inv ev -> Transition
-transition (MkCoordinated c _ _ _ _) = checkedTransition c
+transition (MkCoordinated c _ _ _ _ _ _) = checkedTransition c
 
 ||| Each folder the migration writes, publishers before readers, with its files: a restamp's has none, and an
 ||| installation that writes nothing has no folder.
 export
 folders : Coordinated inv ev -> List (RootName, List FolderFile)
-folders (MkCoordinated _ parts _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
+folders (MkCoordinated _ parts _ _ _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
 
 -- Publishers before readers: the order of the target candidate's read edges (publisher -> reader), least root first
 -- among the ready, or the cycle.
@@ -145,68 +281,6 @@ ordered rs edges =
   case topoSort (graphFromEdges (map (\r => r.goal.root) rs) pairs) of
     Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found r => [r]; Missing => [] }) roots)
     Cyclic c => Left (ReadCycle c)
-
--- A snapshot's own version: its installation, its generation's ordinal and contract.
-snapshotVersion : Snapshot -> Version
-snapshotVersion s = MkVersion (snapshotRoot s) (snapshotGeneration s).ordinal (snapshotGeneration s).contract
-
--- A part's draft is exactly its request's generation, from exactly its installation's committed one: its committed
--- snapshot is the committed candidate's generation of its root (fresh when the candidate has none); a part that writes
--- a folder follows that snapshot (a fresh one starts its installation) and its next snapshot is the generation, contract and ordinal; a part that writes
--- nothing stays at its committed snapshot, which is the generation itself.
-fits : List Generation -> Part ev -> Either CoordinationError ()
-fits committed p =
-  let r = p.request
-      held = findFirst (\g => (versionOf g).root == r.goal.root) committed
-      atCommitted = case (r.prior, held) of
-        (Fresh, Missing) => True
-        (Installed s, Found g) => snapshotVersion s == versionOf g
-        _ => False
-      v = versionOf r.generation
-      root = r.goal.root
-      next = \s => if snapshotVersion s == v then Right () else Left (GenerationMismatch root)
-      follows = case (r.prior, r.generation.predecessor) of
-        (Fresh, Initial _) => True
-        (Installed s, Following w) => snapshotVersion s == w
-        _ => False in
-  if not atCommitted then Left (PredecessorMismatch root) else
-  case p.draft of
-    Unchanged => case r.prior of
-      Installed s => if snapshotVersion s == v then Right () else Left (PredecessorMismatch root)
-      Fresh => Left (PredecessorMismatch root)
-    Restamped s => if follows then next s else Left (PredecessorMismatch root)
-    Drafted _ _ _ s => if follows then next s else Left (PredecessorMismatch root)
-
--- One read dependency stated exactly as another: its publisher, and the publication's owner, principal, policy digest,
--- relation, heading and keys.
-sameDependency : ReadDependency -> ReadDependency -> Bool
-sameDependency (Reads p (Publish r w d (MkRelRef q h ks _))) (Reads p2 (Publish r2 w2 d2 (MkRelRef q2 h2 ks2 _))) =
-  p == p2 && r == r2 && w == w2 && d == d2 && q == q2 && h == h2 && ks == ks2
-
--- A login keeps its binding across the migration when a member of any contract the committed snapshot accepts (its
--- login and member; every one of them holds its reads among the committed generation's, by this check at each
--- adjacent transition) is still accepted after it, in the part's own contract or a retained one. Its committed reads must then stand in the
--- next generation's own reads, exactly, so the next checked database grants every one of them: a reader kept serving
--- never loses a grant its reads need. A retained contract other than the committed generation's is refused: the
--- database no longer states its reads.
-overlap : List Generation -> Part ev -> Either CoordinationError ()
-overlap committed p =
-  let r = p.request
-      root = r.goal.root
-      own = contractId r.goal.contract
-      nextMembers = concatMap (forget . contractMembers) (r.goal.contract :: r.goal.retained) in
-  case r.prior of
-    Fresh => Right ()
-    Installed s =>
-      let v = snapshotVersion s
-          oldMembers = concatMap (forget . contractMembers) (snapshotAccepted s)
-          survives = any (\m => any (\n => n.login == m.login && n.member == m.member) nextMembers) oldMembers
-          foreign = any (\c => c /= own && c /= v.contract) (map contractId r.goal.retained) in
-      if foreign then Left (RetainedReads root) else
-      if not survives then Right () else
-      case findFirst (\g => (versionOf g).root == root) committed of
-        Missing => Left (RetainedReads root)
-        Found g => if all (\old => any (sameDependency old) r.generation.reads) g.reads then Right () else Left (RetainedReads root)
 
 drafted : (0 pg : Pg19Assumed) -> Request ev -> Outcome (Part ev)
 drafted pg r = mapOutcome (MkPart r) (draft pg r.prior r.goal r.authorization)
@@ -220,14 +294,16 @@ partsOf pg rs = case gatherAll (drafted pg) rs of
 
 -- The one transaction verified (none when the parts only restamp); a database whose installations all write nothing
 -- has no migration.
-verifiedAll : (0 pg : Pg19Assumed) -> Complete inv -> (parts : List (Part ev)) -> Either CoordinationError (Coordinated inv ev)
-verifiedAll pg c parts with (publishedParts parts) proof written
+verifiedAll : (0 pg : Pg19Assumed) -> (c : Complete inv) -> (parts : List (Part ev)) ->
+              (0 exact : Roots (partRoots parts) (after (checkedTransition c))) ->
+              (0 bindings : All (Bound (checkedTransition c)) parts) -> Either CoordinationError (Coordinated inv ev)
+verifiedAll pg c parts exact bindings with (publishedParts parts) proof written
   _ | [] = Left NothingToApply
   _ | (_ :: _) = case placement (allChanges parts) of
     SomeRunAlone cs => Left (MustRunAlone (neMap opKindOf cs))
     AllInTransaction inTx =>
      case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) inTx) of
-      MigrationPasses ok => Right (MkCoordinated c parts (rewrite written in IsNonEmpty) inTx ok)
+      MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) inTx ok)
       LocksRejected us => Left (Locks us)
       ViewsRejected v => Left (Views v)
       RolesRejected r => Left (Roles r)
@@ -249,6 +325,8 @@ coordinate pg inv held rs = do
   c <- either (Left . Installations) Right (checkInventory inv committed (map (.generation) rs))
   order <- ordered rs (readDependencies (after (checkedTransition c)))
   parts <- partsOf pg order
-  traverse_ (fits held) parts
-  traverse_ (overlap held) parts
-  verifiedAll pg c parts
+  case checkRoots (partRoots parts) (after (checkedTransition c)) of
+    No _ => Left (Installations (TargetRootsDiffer (inv.installed ++ inv.fresh) (partRoots parts)))
+    Yes exact => case bindParts (checkedTransition c) parts of
+      Differs e => Left e
+      Fits bindings => verifiedAll pg c parts exact bindings

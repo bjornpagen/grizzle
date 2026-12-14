@@ -397,6 +397,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "compiler/lower/test/golden/host/transport.g.d.ts", phrase: "scope", why: scopeWord },
 	{ file: "packages/cli/src/apply.ts", phrase: "scoped", why: scopeWord },
 	{ file: "packages/cli/src/engine.ts", phrase: "scoped", why: scopeWord },
+	{ file: "packages/cli/src/migrate.ts", phrase: "scoped", why: scopeWord },
 	{ file: ".fallowrc.json", phrase: "unit", why: unitWord },
 	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/roles.fixtures.ts", phrase: "scope", why: scopeWord },

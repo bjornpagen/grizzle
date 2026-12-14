@@ -6,6 +6,7 @@
  *
  * - NodeDb: a Node process on its Host (lessor.ts): long-lived, or an instance that freezes between requests (a Vercel
  *   Fluid function). QueryDb's sessions run in pipeline mode; CopyDb's, for COPY, out of it.
+ *   A login without loads refuses COPY locally.
  * - CloudflareDb: a Worker over a caching-disabled Hyperdrive binding (`nodejs_compat`, pg >= 8.16.3), QueryDb only,
  *   since Hyperdrive serves neither COPY nor replication; background work goes to the request's `ctx.waitUntil`. What
  *   a session learns once (the handshake's facts and the lease) lives in an isolate made once at the top of the module,
@@ -14,7 +15,7 @@
 import { Array as Arr, Context, Effect, Layer, type Scope } from "effect"
 import * as Pg from "pg"
 import { from as copyFrom } from "pg-copy-streams"
-import type { Unavailable } from "#run/errors.ts"
+import { Unavailable } from "#run/errors.ts"
 import { backgroundOf, connectFailed, type Host, type Lessor, lessorOf } from "#run/lessor.ts"
 import {
 	backendKeyOf,
@@ -183,7 +184,19 @@ export const NodeDb = Object.freeze({
 		}
 		const copy: Session = {
 			login,
-			transport: transportOf(reach, { ...config, pipeline: false }, host, deploymentId),
+			transport:
+				login.loadConnections === 0
+					? {
+							...query.transport,
+							acquire: Effect.fail(
+								new Unavailable({
+									retry: "safe",
+									phase: "connect",
+									detail: "the login declares no load connections"
+								})
+							)
+						}
+					: transportOf(reach, { ...config, pipeline: false }, host, deploymentId),
 			state: freshState()
 		}
 		return Layer.succeedContext(Context.make(QueryDb, query).pipe(Context.add(CopyDb, copy)))

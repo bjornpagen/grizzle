@@ -547,9 +547,9 @@ crossingOf s src = case src.format of
     derivedFaults =
       map (\q => cross [] (CrossNotCarried (MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name)) StoredDerived))
           (storedDerived s)
-    -- Every login a contract the installation accepts holds.
+    -- A replacement login must belong to the contract that survives this crossing.
     contractLogins : List CatalogName
-    contractLogins = concatMap (\c => map (.login) (forget (contractMembers c))) (snapshotAccepted s)
+    contractLogins = map (.login) (forget (contractMembers (snapshotCurrent s)))
     loginFaults : List Refusal
     loginFaults = concatMap (\g => if any (\l => catalogText l == g.to.text) contractLogins then [] else [cross g.at (CrossLoginUnheld g.to)]) src.logins
     twice : List Refusal
@@ -691,18 +691,3 @@ crossingFiles x =
       crossing = [header] ++ block (map guardEmpty x.empty ++ map guardFresh x.carries) ++ concatMap insertOf x.carries
       verify = [header] ++ block (map verifyOf x.carries ++ map guardEmpty x.empty) ++ loginsEnded x in
   [("01-cross.sql", unlines crossing), ("02-verify.sql", unlines verify)]
-
--- The snapshot after the folder ------------------------------------------------------------------------------------
-
-||| The committed snapshot at the next generation: the same root, description, plan-advice mode, contracts, objects and
-||| codebook, its ordinal one more, so the crossing's folder is recorded as the installation's next generation and
-||| `grizzle migrate new` after it sees one history. (To be Ddl.Snapshot's nextOrdinal, N-MIGRATE2's S1.)
-export
-nextGeneration : Snapshot -> SnapshotBuild
-nextGeneration s =
-  let g = snapshotGeneration s
-      accepted = snapshotAccepted s in
-  case findFirst (\c => contractId c == g.contract) accepted of
-    Found own => mkSnapshot (snapshotRoot s) (snapshotDesc s) (snapshotAdviceMode s) (S g.ordinal) own
-                   (filter (\c => contractId c /= g.contract) accepted) (snapshotObjects s) (snapshotCodebook s)
-    Missing => DuplicateContract g.contract

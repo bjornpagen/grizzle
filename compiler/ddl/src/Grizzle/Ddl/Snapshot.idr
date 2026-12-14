@@ -1,6 +1,6 @@
 module Grizzle.Ddl.Snapshot
 
--- The committed snapshot, `migrations/<root>/snapshot.json`: what an installation holds after its last migration.
+-- The committed snapshot, `migrations/<root>/<folder>/snapshot.json`, describes the installation after that folder.
 -- It holds the installation's root, the schema description it was compiled from (its canonical value, so a new
 -- generation re-checks the one still serving from it; its digest is derived), the plan-advice
 -- mode its plans were made under, its generation (the folder's ordinal and its installation contract), the installation
@@ -138,9 +138,21 @@ record FolderGeneration where
   ordinal  : Nat
   contract : Digest
 
--- Whether the generation's contract is among the accepted ones.
-holdsContract : Digest -> List InstallationContract -> Bool
-holdsContract d cs = any (\c => contractId c == d) cs
+-- The selected contract travels with both facts established when the snapshot
+-- is read. Advancing the same contract needs neither a search nor a partial cast.
+record Selected (0 digest : Digest) (0 contracts : List InstallationContract) where
+  constructor Serving
+  current : InstallationContract
+  0 present : Elem current contracts
+  0 matches : (contractId current == digest) = True
+
+selectCurrent : (d : Digest) -> (cs : List InstallationContract) -> Lookup (Selected d cs)
+selectCurrent _ [] = Missing
+selectCurrent d (c :: cs) = case checkBool (contractId c == d) of
+  IsTrue eq => Found (Serving c Here eq)
+  IsFalse _ => case selectCurrent d cs of
+    Missing => Missing
+    Found (Serving x atSlot eq) => Found (Serving x (There atSlot) eq)
 
 ||| Objects in strictly increasing key order.
 public export
@@ -158,7 +170,7 @@ record Snapshot where
   generation : FolderGeneration
   accepted : List InstallationContract
   0 acceptedOrdered : ContractsIncreasing accepted
-  0 generationAccepted : holdsContract generation.contract accepted = True
+  selected : Selected generation.contract accepted
   objects : List StoredObject
   0 objectsOrdered : KeysIncreasing objects
   codebook : Codebook
@@ -208,11 +220,19 @@ snapshotObjects = objects
 public export
 data SnapshotBuild = Built Snapshot | DuplicateContract Digest | DuplicateObject ObjKey
 
--- The generation's contract is accepted: it is one of `own :: retained`, which the accepted list is a permutation of.
-ownAccepted : (own : InstallationContract) -> (cs : List InstallationContract) -> Lookup (holdsContract (contractId own) cs = True)
-ownAccepted own cs with (holdsContract (contractId own) cs) proof held
-  _ | True = Found Refl
-  _ | False = Missing
+||| The current binding, independent of its position in digest order.
+export
+snapshotCurrent : Snapshot -> InstallationContract
+snapshotCurrent s = s.selected.current
+
+||| A data-only folder advances the ordinal. The previous generation and this
+||| one use the same contract, so the previous generation's predecessor expires.
+export
+nextOrdinal : Snapshot -> Snapshot
+nextOrdinal s =
+  let Serving own _ eq = s.selected in
+  MkSnapshot s.root s.description s.adviceMode (MkFolderGeneration (S s.generation.ordinal) s.generation.contract)
+             [own] Refl (Serving own Here eq) s.objects s.objectsOrdered s.codebook
 
 ||| A snapshot of this generation (its ordinal, its own installation contract), the contracts it retains besides its own,
 ||| and these objects, each put in order; a repeat (the generation's own contract among the retained ones included) is
@@ -224,7 +244,7 @@ mkSnapshot r d m n own retained os cb =
   let cs = sortBy (\a, b => compareDigest (contractId a) (contractId b)) (own :: retained) in
   case orderOf contractBelow cs of
     NotBelowNext c => DuplicateContract (contractId c)
-    InOrder cp => case ownAccepted own cs of
+    InOrder cp => case selectCurrent (contractId own) cs of
       Missing => DuplicateContract (contractId own)
       Found ga => case orderOf keyBelow (sortBy (\a, b => compare a.key b.key) os) of
         NotBelowNext o => DuplicateObject o.key
@@ -403,10 +423,10 @@ readObjects rp v = bind (elements (\p, j => readStored (reverse p) j) rp v) (\os
   NotBelowNext _ => refuse rp "objects in strictly increasing key order")
 
 -- The generation's contract among the accepted ones, or the refusal at `generation`.
-generationAccepted : (g : FolderGeneration) -> (cs : List InstallationContract) -> StoredRead (holdsContract g.contract cs = True)
-generationAccepted g cs with (holdsContract g.contract cs) proof held
-  _ | True = StoredIs Refl
-  _ | False = refuse [AtKey "generation"] "a generation whose contract the snapshot accepts"
+generationAccepted : (g : FolderGeneration) -> (cs : List InstallationContract) -> StoredRead (Selected g.contract cs)
+generationAccepted g cs = case selectCurrent g.contract cs of
+  Found active => StoredIs active
+  Missing => refuse [AtKey "generation"] "a generation whose contract the snapshot accepts"
 
 -- The members of the snapshot's object, whatever they are: its format and version are read before its shape, so a
 -- snapshot of another version, which holds other members, is refused for its version.

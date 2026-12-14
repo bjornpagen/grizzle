@@ -6,6 +6,7 @@
  * - `generate`: every module some installation's EmitMap names, its pair a pure function of the request (the module,
  *   and the roots that emit it), and per installation one MCP document and its admin module;
  * - `refuse:<name>`: a refusal GZ0199 at the first node of the first installation's desc whose `name` is `<name>`;
+ * - `wrong-*`: a folder whose snapshot disagrees with the requested installation, generation or format;
  * - `ice`: an internal compiler error.
  *
  * It reads no file and no environment, as the engine.
@@ -55,12 +56,10 @@ const nodeNamed = (desc: unknown, name: string): number => {
 }
 
 /**
- * A migrateNew or plan answer: the snapshot after an installation's draft is `{"description": <the SHA-256 of its
- * description's canonical text>}`, so an unchanged description drafts nothing; a fresh or changed one drafts one
- * file, `1.sql`; a drop of `Nope` is refused at its authorization path; plan is breaking exactly when the
- * authorization drops anything, naming the drops.
+ * An unchanged description under the same advice mode drafts nothing. A different advice mode alone writes
+ * the next snapshot and no SQL. A drop of Nope is refused, and a plan with any drop is breaking.
  */
-const draftAnswer = (kind: "migrateNew" | "plan", request: unknown): string => {
+const draftAnswer = (kind: "migrateNew" | "plan", request: unknown, mode: string): string => {
 	const authorization = field(request, "authorization")
 	const drops = items(field(authorization, "drops"))
 	const refused = Arr.findFirstIndex(drops, (d) => d === "Nope")
@@ -86,13 +85,26 @@ const draftAnswer = (kind: "migrateNew" | "plan", request: unknown): string => {
 		const description = field(field(i, "input"), "description")
 		const root = text(field(description, "root"))
 		const digest = sha256(new TextEncoder().encode(textOf(description))).toHex()
-		const snapshot = `{"description":${jsonString(digest)}}`
-		const history = field(i, "history")
-		const committed = field(field(history, "snapshot"), "description")
+		const previous = field(field(i, "history"), "snapshot")
+		const held = field(field(previous, "generation"), "ordinal")
+		const ordinal = typeof held === "number" ? held + 1 : 0
+		const advice = text(field(i, "planAdvice"))
+		const snapshot = textOf({
+			adviceMode: advice,
+			description: digest,
+			format: mode === "wrong-format" ? "grizzle.interface" : "grizzle.snapshot",
+			generation: { ordinal: mode === "wrong-generation" ? ordinal + 1 : ordinal },
+			root: mode === "wrong-root" ? "Other" : root,
+			version: mode === "wrong-version" ? 3 : 4
+		})
+		const same = field(previous, "description") === digest
+		const files = same
+			? "[]"
+			: `[{"path":"1.sql","text":${jsonString(`CREATE SCHEMA ${root};\n`)}}]`
 		const change =
-			committed === digest
+			same && field(previous, "adviceMode") === advice
 				? `{"kind":"unchanged"}`
-				: `{"files":[{"path":"1.sql","text":${jsonString(`CREATE SCHEMA ${root};\n`)}}],"interface":{"kind":"none"},"kind":"folder","snapshot":${snapshot}}`
+				: `{"files":${files},"interface":{"kind":"none"},"kind":"folder","snapshot":${snapshot}}`
 		return `{"change":${change},"root":${jsonString(root)}}`
 	})
 	return `{"kind":"migrations","migrations":[${Arr.join(migrations, ",")}]}`
@@ -111,7 +123,7 @@ const answerTo = (requestText: string, mode: string): string => {
 	const request = field(read.value, "request")
 	const kind = field(request, "kind")
 	if (kind === "migrateNew" || kind === "plan") {
-		return line(draftAnswer(kind, request))
+		return line(draftAnswer(kind, request, mode))
 	}
 	const inputs = Arr.map(items(field(request, "installations")), (i) => field(i, "input"))
 	if (mode === "ice") {

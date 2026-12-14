@@ -8,9 +8,9 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { drafted, drafts, planned, plans } from "#test/unit/cli/migrate.fixtures.ts"
+import { drafted, drafts, planned, plans, refusedDraft } from "#test/unit/cli/migrate.fixtures.ts"
 
 /** A draft writes its folder whole once, never rewrites it, and a refused entry prints at its argument. */
 export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = property.exhaust(
@@ -19,6 +19,9 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 		needs: {},
 		situations: [
 			"a first draft",
+			"a misplaced snapshot",
+			"a gap",
+			"a restamp without SQL",
 			"a draft with nothing changed",
 			"a drop naming nothing",
 			"a draft beside a misnamed folder",
@@ -26,6 +29,9 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 		] satisfies ReadonlyArray<
 			Reached<
 				| "a first draft"
+				| "a misplaced snapshot"
+				| "a gap"
+				| "a restamp without SQL"
 				| "a draft with nothing changed"
 				| "a drop naming nothing"
 				| "a draft beside a misnamed folder"
@@ -34,9 +40,15 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 		>,
 		check: (_, c) => (d) => drafted(d, c),
 		oracle: { kind: "specification", name: "packages/cli/src/migrate.ts migrateNew" },
-		box: "a first draft, an unchanged second one, a refused authorization entry, and a draft beside a misnamed or repeated folder",
+		box: "a first draft, unchanged or restamped, intact, missing or misplaced snapshots, a refused authorization entry, and a draft beside a misnamed or repeated folder",
 		kept: [],
 		kills: [
+			{
+				file: "packages/cli/src/installations.ts",
+				original: "v.generation.ordinal !== index",
+				replacement: "false",
+				why: "A misplaced snapshot reuses an earlier generation's ordinal."
+			},
 			{
 				file: "packages/cli/src/migrate.ts",
 				original: '\t\t\tif (m.change.kind === "unchanged") {\n',
@@ -44,16 +56,39 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 				why: "A draft that writes an unchanged installation's folder anyway."
 			},
 			{
-				file: "packages/cli/src/migrate.ts",
+				file: "packages/cli/src/installations.ts",
 				original: '\t\t!Str.startsWith("0")(digits) &&\n',
 				replacement: "\t\ttrue &&\n",
 				why: "01_a and 1_b both read as folder 1: a leading zero names an ordinal another folder holds."
 			},
 			{
-				file: "packages/cli/src/migrate.ts",
+				file: "packages/cli/src/installations.ts",
 				original: "\t\t\tif (held !== undefined) {\n",
 				replacement: "\t\t\tif (false) {\n",
 				why: "Two folders of one ordinal: the history applies one and never the other."
+			}
+		]
+	}
+)
+
+/** An engine reply that the next command could not read as this folder is refused before any write. */
+export const aDraftSnapshotNamesItsInstallationAndGeneration = property.exhaust(
+	finite((s) =>
+		s.draw(element(["wrong-format", "wrong-version", "wrong-root", "wrong-generation"]))
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => refusedDraft,
+		oracle: { kind: "specification", name: "migrate new publishes only the requested generation" },
+		box: "an engine reply with a different snapshot format, version, root or generation",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/migrate.ts",
+				original: '\t\tif (snapshot.kind !== "read") {\n',
+				replacement: '\t\tif (snapshot.kind === "malformed") {\n',
+				why: "A draft writes a snapshot the next command cannot read as this folder."
 			}
 		]
 	}

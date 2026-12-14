@@ -16,6 +16,7 @@ import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import public Grizzle.Desc.Interface
+import public Grizzle.Check.Projection
 
 %default total
 
@@ -77,14 +78,6 @@ publicationName (Matched c p (Publish _ who d (MkRelRef q h keys _))) =
     key k = JArray (map (JInt . cast) (neToList k))
 
 public export
-data Difference
-  = MissingColumn String
-  | ChangedType String ScalarTy ScalarTy
-  | ChangedKeys
-  | ChangedDefinition
-  | WrongRecipient
-
-public export
 data InstallationError
   = RepeatedRoot RootName
   | NotAdjacent Version Version
@@ -117,24 +110,6 @@ Owners = TotalMap RootName Generation
 
 address : Version -> ReadDependency -> Address
 address c (Reads p (Publish _ who _ ref)) = (p, c.root, who, relRefName ref)
-
--- Resolve each key by name in its own heading. Inserting a column before a key changes ordinals, never the key.
-keyNames : PublishedRelation -> Lookup (List (List String))
-keyNames (Publish _ _ _ (MkRelRef _ h ks _)) =
-  collect names (neToList ks)
-  where
-    collect : (a -> Lookup b) -> List a -> Lookup (List b)
-    collect f [] = Found []
-    collect f (x :: xs) = case f x of
-      Missing => Missing
-      Found y => mapLookup (y ::) (collect f xs)
-
-    names : NonEmpty Nat -> Lookup (List String)
-    names k =
-      let ns = neToList k in
-      if mapSize (mapFromList (map (\n => (n, ())) ns)) == length ns
-         then collect (\i => mapLookup (userNameText . attributeName) (indexList i h.attributes)) ns
-         else Missing
 
 -- Index a list without losing membership of its elements.
 indexMembers : (xs : List a) -> (s -> (x : a) -> (0 pos : Elem x xs) -> Either InstallationError s) ->
@@ -170,70 +145,8 @@ indexWorld gs = indexMembers gs insertOwner (emptyMap, emptyMap)
         more <- indexMembers g.published (offer g pos) m
         Right (insertMap v.root g roots, more)
 
--- A projection preserves attribute order and exact scalar types, including named refinements and their schema.
-data Columns : List Attribute -> List Attribute -> Type where
-  Done : Columns [] ys
-  Keep : (0 same : x = y) -> (0 rest : Columns xs ys) -> Columns (x :: xs) (y :: ys)
-  Skip : (0 rest : Columns xs ys) -> Columns xs (y :: ys)
-
-data Match : Type -> (0 claim : Type) -> Type where
-  Fits : (0 prf : claim) -> Match err claim
-  Differs : err -> Match err claim
-
-columns : (xs, ys : List Attribute) -> Match Difference (Columns xs ys)
-columns [] _ = Fits Done
-columns (x :: _) [] = Differs (MissingColumn (userNameText x.attributeName))
-columns (MkAttribute n t :: xs) (MkAttribute m u :: ys) = case decEq n m of
-  No _ => case columns (MkAttribute n t :: xs) ys of
-    Fits ok => Fits (Skip ok)
-    Differs e => Differs e
-  Yes pn => case decEq t u of
-    No _ => Differs (ChangedType (userNameText n) t u)
-    Yes pt => case columns xs ys of
-      Fits ok => Fits (Keep (rewrite pn in rewrite pt in Refl) ok)
-      Differs e => Differs e
-
--- Ordered key columns must agree. Additional unique keys on the provider impose no new demand on a reader.
-data Keys : Lookup (List (List String)) -> Lookup (List (List String)) -> Type where
-  Preserved : (0 same : primary = other) -> (0 rest : All (\k => Elem k ks) req) ->
-              Keys (Found (primary :: req)) (Found (other :: ks))
-
-keys : (want, held : Lookup (List (List String))) -> Match Difference (Keys want held)
-keys (Found (x :: xs)) (Found (y :: ys)) = case decEq x y of
-  No _ => Differs ChangedKeys
-  Yes prf => case All.all (\k => isElem k ys) xs of
-    Yes rest => Fits (Preserved prf rest)
-    No _ => Differs ChangedKeys
-keys _ _ = Differs ChangedKeys
-
-relationOf : PublishedRelation -> QualName
-relationOf (Publish _ _ _ (MkRelRef q _ _ _)) = q
-
-headingOf : PublishedRelation -> Heading
-headingOf (Publish _ _ _ (MkRelRef _ h _ _)) = h
-
 recipientOf : PublishedRelation -> RootName
 recipientOf (Publish r _ _ _) = r
-
-definitionOf : PublishedRelation -> Digest
-definitionOf (Publish _ _ d _) = d
-
-data Projection : PublishedRelation -> PublishedRelation -> Type where
-  Projects : (0 name : relationOf req = relationOf pub) ->
-             (0 policy : (definitionOf req == definitionOf pub) = True) ->
-             (0 attrs : Columns (headingOf req).attributes (headingOf pub).attributes) ->
-             (0 unique : Keys (keyNames req) (keyNames pub)) -> Projection req pub
-
-project : (req, pub : PublishedRelation) -> Match Difference (Projection req pub)
-project req pub = case decEq (relationOf req) (relationOf pub) of
-  No _ => Differs ChangedDefinition
-  Yes n => case checkBool (definitionOf req == definitionOf pub) of
-    IsFalse _ => Differs ChangedDefinition
-    IsTrue d => case columns (headingOf req).attributes (headingOf pub).attributes of
-      Differs e => Differs e
-      Fits attrs => case keys (keyNames req) (keyNames pub) of
-        Differs e => Differs e
-        Fits ks => Fits (Projects n d attrs ks)
 
 Need : Type
 Need = (Version, ReadDependency)
@@ -298,6 +211,11 @@ export
 readDependencies : Candidate -> List ReadEdge
 readDependencies = edges
 
+||| An installation's declaration in this checked candidate, including its actual reads.
+export
+ownedBy : Candidate -> RootName -> Lookup Generation
+ownedBy c root = lookupMap root c.owners
+
 -- A migration cannot reuse the identity of a generation while changing a declaration.
 Eq Predecessor where
   Initial a == Initial b = a == b
@@ -308,9 +226,11 @@ Eq PublishedRelation where
   Publish r a d (MkRelRef q h ks _) == Publish s b e (MkRelRef p i ls _) =
     r == s && a == b && d == e && q == p && h == i && ks == ls
 
+export
 Eq ReadDependency where
   Reads p a == Reads q b = p == q && a == b
 
+export
 Eq Generation where
   a == b = a.predecessor == b.predecessor && a.contract == b.contract &&
            a.published == b.published && a.reads == b.reads
@@ -382,9 +302,11 @@ record Inventory where
 
 -- The index lists each name once in ascending order. Sorting the expected list preserves repeats, so a repeated
 -- declaration or an installation also declared fresh cannot equal the index.
+export
 Roots : List RootName -> Candidate -> Type
 Roots expected c = map userNameText (sort expected) = map userNameText (mapKeys c.owners)
 
+export
 checkRoots : (expected : List RootName) -> (c : Candidate) -> Dec (Roots expected c)
 checkRoots expected c = decEq (map userNameText (sort expected)) (map userNameText (mapKeys c.owners))
 

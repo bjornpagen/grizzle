@@ -8,6 +8,7 @@
  */
 import { connect as netConnect, type Socket } from "node:net"
 import { connect as tlsConnect, createSecureContext } from "node:tls"
+import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, Redacted, Result } from "effect"
 import type * as Pg from "pg"
 import type { BackendKey } from "#run/pg.ts"
@@ -34,7 +35,7 @@ export interface BranchId {
 
 /** The branch id `text` names, or why it names none. */
 export const branchIdOf = (text: string): Result.Result<BranchId, "notLowercaseAlphanumeric"> =>
-	/^[a-z0-9]+$/u.test(text)
+	regex("^[a-z0-9]+$", "u").test(text)
 		? Result.succeed({ tag: "BranchId", id: text })
 		: Result.fail("notLowercaseAlphanumeric")
 
@@ -70,7 +71,7 @@ export type Credential =
 	| { readonly tag: "Peer" }
 	| {
 			readonly tag: "Password"
-			readonly secret: (role: string) => Effect.Effect<Redacted.Redacted<string>, SecretUnavailable>
+			readonly secret: (role: string) => Effect.Effect<Redacted.Redacted, SecretUnavailable>
 	  }
 
 /**

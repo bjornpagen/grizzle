@@ -1,6 +1,6 @@
 /**
  * What the properties of generate.test.ts read: a scratch copy of the fixture project (test/unit/cli/fixtures/project)
- * under a `.work-` directory of this one, so its schema module resolves the TypeScript API from the workspace; the
+ * under the checkout's cache, so its schema module resolves the TypeScript API from the workspace; the
  * stand-in engine run by Node; and the answer lines the protocol reader is held to.
  */
 
@@ -29,10 +29,10 @@ import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 const here = import.meta.dirname
 
 /**
- * Where a case's scratch copy lives: under the repository's node_modules, so its modules resolve the workspace's
- * packages and no check that reads the repository's files meets a copy while it exists.
+ * Where a case's scratch copy lives: under the repository's ignored task cache, so Node strips its
+ * TypeScript outside node_modules while its modules resolve the workspace packages.
  */
-const scratch = joinPath(repoRoot, "node_modules/.cache/grizzle-cli-tests")
+const scratch = joinPath(repoRoot, ".turbo/grizzle-cli-tests")
 const fixture = joinPath(here, "fixtures/project")
 const standIn = joinPath(here, "stand-in-engine.ts")
 

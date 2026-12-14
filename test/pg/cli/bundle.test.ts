@@ -8,6 +8,8 @@
  * - generate of both is generated;
  * - the same pair written by g.publish and g.import generates, the visitor's reads of Zone each a statement of its own
  *   over its barrier view (a keyed one binding the key), and a principal Qti does not offer `items` to is refused GZ1102;
+ * - plan reports a missing publisher before declining to decide a live migration.
+ * - an unrecognised recipient and a non-key import name the defective consumer.
  * - a consumer pinned to another definition than the publisher's is refused GZ1110 at Web;
  * - the two written by the TypeScript API from one schema module are refused GZ1015 at Web, the second to export it
  *   (a generated module is one installation's), never an internal error;
@@ -80,6 +82,9 @@ const installed = (input: string): Installed => ({
 
 const cases = [
 	"consumer alone",
+	"plan without publisher",
+	"unknown recipient",
+	"non-key import",
 	"both",
 	"stale pin",
 	"migrate both",
@@ -120,6 +125,53 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 					const consumer = consumerOf(e2e, pinned)
 					const ask = (line: string) => Effect.orDie(exchange(engine, line))
 					switch (which) {
+						case "plan without publisher": {
+							const a = yield* ask(
+								requestLine({
+									kind: "plan",
+									installations: [installed(consumer)],
+									authorization: { renames: [], drops: [], fills: [] }
+								})
+							)
+							assert.deepEqual(refusedAt(a), ["GZ1109 Web"], "plan resolves every import")
+							break
+						}
+						case "unknown recipient": {
+							const unknown = Str.replace(
+								'"principal":"visitor"',
+								'"principal":"auditor"'
+							)(publisherText)
+							const a = yield* ask(
+								requestLine({
+									kind: "generate",
+									installations: [installed(unknown), installed(consumer)]
+								})
+							)
+							assert.deepEqual(
+								refusedAt(a),
+								["GZ0105 Web"],
+								"the consumer must declare the offered principal"
+							)
+							break
+						}
+						case "non-key import": {
+							const nonKey = Str.replace(
+								zoneText(pinned),
+								Str.replaceAll('"id"', '"title"')(zoneText(pinned))
+							)(consumer)
+							const a = yield* ask(
+								requestLine({
+									kind: "generate",
+									installations: [installed(publisherText), installed(nonKey)]
+								})
+							)
+							assert.deepEqual(
+								refusedAt(a),
+								["GZ1104 Web"],
+								"the diagnostic names the key in the import definition"
+							)
+							break
+						}
 						case "consumer alone": {
 							const a = yield* ask(
 								requestLine({ kind: "generate", installations: [installed(consumer)] })

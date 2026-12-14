@@ -301,7 +301,7 @@ crossInstallation b c =
       imports = filter (\k => contractConsumer k == root) (bundleContracts b) in
   case (declarations e KPublication, imports) of
     ([], []) => Done ()
-    (p :: _, _) => refuseNotYet (declAt e p) construct
+    (p :: _, _) => refuseNotYet (declAt e p) CrossInstallationMigration
     ([], k :: _) => case relationNamed (installationSchema c) (contractRelation k) of
       Found r => refuseNotYet (declAt e r) CrossInstallationMigration
       Missing => Internal (MkIce InCompilePipeline (Missed (LookupKind DeclRelation)))
@@ -324,10 +324,6 @@ draftedOf pg auth b (MkChecked i prev c _) =
                       bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp) committed
                       (installationCodebook c) in
         andThen (draft pg prev target auth) (windowChange retaining))))
-
--- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
-checkedThen : (0 pg : Pg19Assumed) -> Unimplemented -> Installation -> Outcome Void
-checkedThen pg construct i = andThen (checkedOf pg i) (\_ => refuseNotYet [] construct)
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
@@ -481,13 +477,6 @@ outputsOf es = case shared (neToList es) emptyMap of
       rs <- once o.reports (map (\(n, t) => ((installationRoot i, n), t)) (mapToList e.reports))
       Right (MkOutputs ms ds as rs)
 
--- A request that computes nothing yet after the check: every installation's refusals.
-refusedOnly : (Installation -> Outcome Void) -> NonEmpty Installation -> Answer
-refusedOnly f is = case decideAll id f is of
-  Left ice => AnswerIce ice
-  Right (Left rs) => AnswerRefused rs
-  Right (Right (MkNonEmpty (_, v) _)) => absurd v
-
 -- A crossing's refusal where it stands: a node of its v1 source, or of the installation's committed snapshot.
 crossLocated : Name -> Refusal -> Located
 crossLocated root r = case r.at of
@@ -506,10 +495,8 @@ crossed x = case readSnapshot x.snapshot of
       else case crossingOf s x.source of
         Left [] => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
         Left (r :: rs) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
-        Right c => case nextGeneration s of
-          Built n => AnswerMigrations (MkNonEmpty (x.root.text, Folder (mapFromList (crossingFiles c)) (snapshotJson n) NoExports) [])
-          _ => AnswerIce (MkIce InCompilePipeline (Missed (LookupMember MBinding WholeInstallation)))
-
+        Right c => AnswerMigrations (MkNonEmpty (x.root.text, Folder (mapFromList (crossingFiles c))
+                                      (snapshotJson (nextOrdinal s)) NoExports) [])
 
 ||| The answer to one request: each installation is checked once (Check.Installation.checkInstallation), then the
 ||| request's installations together (checkedAll: Check.Published.checkBundle, once every installation checks), and its
@@ -544,5 +531,15 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
       Right (Left rs) => AnswerRefused rs
       Right (Right drafted) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) drafted)
 
-answer pg (Plan ps _) = refusedOnly (checkedThen pg PlanCommand) ps
+answer pg (Plan ps _) = case checkedAll pg ps of
+  Left ice => AnswerIce ice
+  Right (Left rs) => AnswerRefused rs
+  Right (Right (ks, _)) => case decideAll (.installation) planned ks of
+    Left ice => AnswerIce ice
+    Right (Left rs) => AnswerRefused rs
+    Right (Right (MkNonEmpty (_, v) _)) => absurd v
+  where
+    planned : Checked -> Outcome Void
+    planned _ = refuseNotYet [] PlanCommand
+
 answer _ (Cross x) = crossed x

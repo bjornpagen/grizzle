@@ -6,7 +6,7 @@
  * another tool's output is never touched, wherever it lies. `generate` writes each answered file whose bytes changed
  * (atomically, by a rename), deletes each recorded file the answer no longer names, and rewrites the record, which
  * owns the union of both while it works, so an interrupted run leaves nothing on disk unowned; `check`
- * writes nothing and refuses every such file. Neither reads or writes `migrations/`.
+ * writes nothing and refuses every such file. Both read committed snapshots and leave `migrations/` unchanged.
  */
 
 import {

@@ -65,9 +65,7 @@ const branch: Routing = { tag: "Branch", branch: { tag: "BranchId", id: "b1" } }
 
 /** Each way a deployment reaches its server, read once: answered by its policy, or refused where it says. */
 export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
-	finite((source) =>
-		source.draw(element<Way>(["policy", "wrongCa", "branch", "noSecret"]))
-	),
+	finite((source) => source.draw(element<Way>(["policy", "wrongCa", "branch", "noSecret"]))),
 	{
 		needs: { db: Database.fresh(installed) },
 		situations: [],
@@ -145,11 +143,11 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 			kind: "specification",
 			name: "the test cluster's TLS settings (TLS 1.3, X25519MLKEM768 alone) and PostgreSQL's refusal of an unknown role"
 		},
-		box: "reach.ts and layers.ts's pools over the generated web fixture's titles read, on PostgreSQL 19",
+		box: "reach.ts and layers.ts's leases over the generated web fixture's titles read, on PostgreSQL 19",
 		kept: [],
 		kills: [
 			{
-				file: "packages/run/src/layers.ts",
+				file: "packages/run/src/lessor.ts",
 				original: '\t\t\tphase: "credentials",\n\t\t\tdetail: `the password of',
 				replacement: '\t\t\tphase: "connect",\n\t\t\tdetail: `the password of',
 				why: "A password source's failure would read as an unreachable server, not the login's credentials."
@@ -162,8 +160,8 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 			},
 			{
 				file: "packages/run/src/reach.ts",
-				original: "rejectUnauthorized: true",
-				replacement: "rejectUnauthorized: false",
+				original: "rejectUnauthorized: true\n\t\t\t\t}",
+				replacement: "rejectUnauthorized: false\n\t\t\t\t}",
 				why: "A server whose certificate no CA of the reach signs would be trusted."
 			}
 		]

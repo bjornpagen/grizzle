@@ -221,13 +221,79 @@ overlapMatrix pg q a m who =
         Right _ => True
         Left _ => False
 
+-- One window per installation. Hold analytics at its second generation or advance it while any
+-- subset of qti and metis advances. Its reader still needs qti's projection in every case.
+windowChecks : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> UserName -> List (String, Bool)
+windowChecks pg q a m who =
+  let offered = offer a who wide
+      q0 = MkGeneration (Initial q) (idOf "q0") [offered] []
+      m0 = MkGeneration (Initial m) (idOf "m0") [] []
+      a0 = MkGeneration (Initial a) (idOf "a0") [] [Reads q offered]
+      a1 = MkGeneration (Following (versionOf a0)) (idOf "a1") [] a0.reads
+      a2 = MkGeneration (Following (versionOf a1)) (idOf "a2") [] a1.reads
+      window = keep "a1" ["a0"]
+      retained = subsets ["a0", "a1"]
+      start = committedOf pg (target a "a0")
+      saved = \h, g, label, kept, valid =>
+        let t = keep label kept
+            stationary = \s => agrees valid [m] (coordinate pg (MkInventory [q, a, m] []) [q0, g, m0]
+              [request (Installed s) g t, advanceRequest [] q q0 "q0" "q1", advanceRequest [m] m m0 "m0" "m1"]) in
+        case draft pg h t noAuthorization of
+          Done (Drafted _ _ _ s) => stationary s
+          Done (Restamped s) => stationary s
+          _ => False
+      archived = [ ("replay initial with " ++ show held, saved Fresh a0 "a0" held (null held))
+                 | held <- subsets ["stale"] ]
+              ++ [ ("replay successor with " ++ show held, saved start a1 "a1" held (not (elem "stale" held)))
+                 | held <- subsets ["a0", "stale"] ]
+      first = [ ("fresh window " ++ show held,
+                 agrees (null held) [a] (coordinate pg (MkInventory [] [a]) []
+                   [request Fresh (MkGeneration (Initial a) (idOf "a2") [] []) (keep "a2" held)]))
+              | held <- retained ] in
+  case draft pg start window noAuthorization of
+    Done (Restamped s) =>
+      let moves = \changed, g, t => coordinate pg (MkInventory [q, a, m] []) [q0, a1, m0]
+            [request (Installed s) g t, advanceRequest changed q q0 "q0" "q1", advanceRequest changed m m0 "m0" "m1"] in
+      let crossed = nextOrdinal s in
+      [ ("a crossing advances a1 without carrying a0 past the immediate predecessor",
+          (snapshotGeneration crossed).ordinal == 2 &&
+          (snapshotGeneration crossed).contract == idOf "a1" &&
+          map contractId (snapshotAccepted crossed) == [idOf "a1"]) ] ++
+      first ++ archived ++ concat [ ("unchanged window beside " ++ show (map userNameText changed),
+                          agrees True changed (moves changed a1 window))
+                        :: [ ("advance beside " ++ show (map userNameText changed) ++ " retaining " ++ show held,
+                              agrees (not (elem "a0" held)) (a :: changed) (moves changed a2 (keep "a2" held)))
+                           | held <- retained ]
+                      | changed <- subsets [q, m] ]
+    _ => [("the reader's second generation restamps its first", False)]
+  where
+    subsets : List t -> List (List t)
+    subsets [] = [[]]
+    subsets (x :: xs) = let rest = subsets xs in rest ++ map (x ::) rest
+
+    keep : String -> List String -> Target Ev
+    keep own kept = { retained := map serving kept } (target a own)
+
+    advanceRequest : List RootName -> RootName -> Generation -> String -> String -> Request Ev
+    advanceRequest changed r g prev next =
+      let h = committedOf pg (target r prev) in
+      if elem r changed
+        then request h (MkGeneration (Following (versionOf g)) (idOf next) g.published g.reads) (target r next)
+        else request h g (target r prev)
+
+    agrees : Bool -> List RootName -> Either CoordinationError (Coordinated inv Ev) -> Bool
+    agrees False _ (Left (RetainedReads r)) = r == a
+    agrees True [] (Left NothingToApply) = True
+    agrees True changed (Right c) = sort (map fst (folders c)) == sort changed
+    agrees _ _ _ = False
+
 export
 checkCoordinated : IO ()
 checkCoordinated = do
   pg <- assumePg19
   case (userName "qti", userName "analytics", userName "read", userName "metis", userName "analyst") of
     (IsUserName q, IsUserName a, IsUserName who, IsUserName m, IsUserName analyst) =>
-      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q in
+      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q in
       case filter (not . snd) all of
         [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
