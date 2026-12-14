@@ -1,0 +1,70 @@
+module ConditionalKeysTest
+
+import System
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Desc.Ast
+import Grizzle.Logical.Build
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
+import Grizzle.Analysis.Closure
+
+%default total
+
+active, ready : Name
+active = MkName "active" Refl
+ready = MkName "ready" Refl
+
+-- All conjunctions of two flags, and equally all rows represented by their true flags.
+flags : List (List Name)
+flags = [a ++ r | a <- [[], [active]], r <- [[], [ready]]]
+
+-- If even one row is outside the selection, two rows with different ids may share this
+-- column's value there. Give the other key distinct values so that it cannot rule the pair out.
+globallyUnique : List Name -> Bool
+globallyUnique terms = all (\row => all (\t => elem t row) terms) flags
+
+description : List Name -> List Name -> SemanticDesc
+description left right =
+  let layer = MkName "Test" Refl
+      rel = MkName "Entry" Refl
+      pk = MkName "id" Refl
+      code = MkName "code" Refl
+      tag = MkName "tag" Refl
+      field = \n => MkBaseAttribute n (TypeScalar ScalarBool) WritingCaller
+      cols = MkNonEmpty (field pk) (map field [code, tag, active, ready])
+      table = MkRelation rel (MkNonEmpty pk []) (DefinitionBase WriteInsertOnly cols)
+      key = \n, c, ts => MkConstraint n Hidden (RuleKey (MkSide rel (MkNonEmpty (TermAttribute c) []) (map ExprField ts)))
+      keys = [key (MkName "CodeKey" Refl) code left, key (MkName "TagKey" Refl) tag right]
+      schema = MkSchema layer [] [] [] [] [table] keys [] [] [] [] [] [] [] [] [] [] in
+  MkSemanticDesc layer (MkNonEmpty schema [])
+
+-- Ask the closure whether a projection onto this column needs duplicate elimination.
+agrees : Heading -> Facts q at -> String -> Bool -> Bool
+agrees hd fs name expected = case lookupColNamed hd name of
+  ColMissing => False
+  ColFound _ col => case viewTermIn fs (ViewSlot 0 (colPos col)) of
+    NotInRegion => False
+    InRegion t => case uniqueOutput fs [t] of
+      IsUnique _ => expected
+      NotUnique _ => not expected
+
+holds : List Name -> List Name -> Bool
+holds left right = case andThen (catalogOf (description left right)) (\cat => relRefOf cat "Entry") of
+  Done (MkSomeRef hd ref) =>
+    let atoms = the (Atoms [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
+    case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of
+      Done (MkRegions [MkRegionEntry _ _ (Consistent fs)]) =>
+        agrees hd fs "id" True && agrees hd fs "code" (globallyUnique left) && agrees hd fs "tag" (globallyUnique right)
+      _ => False
+  _ => False
+
+export
+checkConditionalKeys : IO ()
+checkConditionalKeys =
+  case [(map nameText l, map nameText r) | l <- flags, r <- flags, not (holds l r)] of
+    [] => putStrLn "grizzle-ddl: conditional key facts agree with every flag assignment"
+    failures => do
+      putStrLn ("FAILED: global uniqueness for key selections " ++ show failures)
+      exitFailure

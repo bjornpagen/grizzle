@@ -1,0 +1,219 @@
+diff --git a/packages/engine/src/deploy/ledger/ledger.ts b/packages/engine/src/deploy/ledger/ledger.ts
+index 6391ac2d21..c95ca4a25c 100644
+--- a/packages/engine/src/deploy/ledger/ledger.ts
++++ b/packages/engine/src/deploy/ledger/ledger.ts
+@@ -38,7 +38,7 @@
+ 	ledgerPublishedTables,
+ 	ledgerTableName,
+ 	proofsTableName,
+-	snapshotGuardName
++	snapshotAdmission
+ } from "#compiler/physical/ddl/ledger.ts"
+ import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
+ import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
+@@ -534,10 +534,11 @@ column: (schema, name) => ({
+  * The apply runner writes it in every transaction that records a row of the ledger, a folder's or a file's
+  * (recordHead): the folder that transaction records, its target, and whether the ledger then records every file of it,
+  * so the head is the rule of the rows the transaction commits (ledgerState): only the latest folder can be partial,
+- * since the runner records folders in name order and each whole before the next. So a Db's guard reads one row of one
+- * page, whatever the ledger holds. No Db reads it but through the guard, which reads it as its owner, so no login holds
+- * a privilege on it and no fence takes it, and the live source publishes nothing of it, the ledger's own rows saying
+- * what a migration did. Its PUBLIC privileges are revoked at once.
++ * since the runner records folders in name order and each whole before the next. So a Db's entry reads one row of one
++ * page, whatever the ledger holds. Every Db transaction's entry reads it as the login (physical/ddl/ledger.ts
++ * snapshotAdmission), so every login holds SELECT on it beside the ledger's (ledgerPrivilegesObject), and no fence
++ * takes it; the live source publishes nothing of it, the ledger's own rows saying what a migration did. Its PUBLIC
++ * privileges are revoked at once.
+  */
+ export const headTable = (schema: string): CreateTable => ({
+ 	kind: "createTable",
+@@ -609,8 +610,9 @@ object: (schema) => bookkeepingObject(created(schema), references(schema), of)
+ 	bookkeepingTable(identity.proofs(), proofsTable, () => [], "the drift check's proofs")
+ ]
+ 
+-/** SELECT on the ledger for every login's role, in Publish, the grantees in the order given (login name order); none
+- * when no login is installed. */
++/** SELECT on the ledger and its head for every login's role, in Publish, the grantees in the order given (login name
++ * order); none when no login is installed: the ledger's for the fence's lock, the head's for the read every Db
++ * transaction's entry admits it by (physical/ddl/ledger.ts snapshotAdmission). */
+ export const ledgerPrivilegesObject = (
+ 	schema: string,
+ 	roles: ReadonlyArray<string>
+@@ -621,14 +623,19 @@ object: (schema) => bookkeepingObject(created(schema), references(schema), of)
+ 	const grant: Grant = {
+ 		kind: "grant",
+ 		privileges: ["SELECT"],
+-		on: { kind: "TABLE", names: [ledgerName(schema)] },
++		on: { kind: "TABLE", names: [ledgerName(schema), headName(schema)] },
+ 		to: mapNonEmpty(roles, (name) => ({ kind: "role", name }))
+ 	}
+ 	return {
+ 		kind: "privileges",
+ 		ident: ledgerPrivilegesIdent(schema),
+ 		ddl: [grant],
+-		reasons: [{ kind: "enforcement", of: "the fence's lock every login takes" }],
++		reasons: [
++			{
++				kind: "enforcement",
++				of: "the fence's lock and the head's read every login's Db transactions take"
++			}
++		],
+ 		state: "needed",
+ 		phase: "publish"
+ 	}
+@@ -973,13 +980,6 @@ object: (schema) => bookkeepingObject(created(schema), references(schema), of)
+ 	}
+ }
+ 
+-/** The guard of the fingerprint at the parameter $n. */
+-const guardCall = (schema: string, n: number): Expr =>
+-	qualifiedCall(
+-		{ kind: "qualified", schema: schema, name: snapshotGuardName, volatility: "VOLATILE" },
+-		[param(n, types.text)]
+-	)
+-
+ /** A setting local to the transaction, `set_config('<name>', $n, true)`. */
+ const localSetting = (name: string, index: number): Expr =>
+ 	call("set_config", [lit.text(name, types.text), param(index, types.text), lit.bool(true)])
+@@ -1020,7 +1020,10 @@ object: (schema) => bookkeepingObject(created(schema), references(schema), of)
+ 	return provedSelect(
+ 		"oneRow",
+ 		[
+-			targetAs(guardCall(schema, entered.number("snapshot")), "c1"),
++			targetAs(
++				snapshotAdmission(schema, planAdvice, param(entered.number("snapshot"), types.text)),
++				"c1"
++			),
+ 			targetAs(
+ 				sessionCall(schema, claimsEntryName, [
+ 					param(entered.number("secret"), types.uuid),
+diff --git a/packages/engine/src/physical/ddl/ledger.ts b/packages/engine/src/physical/ddl/ledger.ts
+index 33fe93f5ac..2f500ced00 100644
+--- a/packages/engine/src/physical/ddl/ledger.ts
++++ b/packages/engine/src/physical/ddl/ledger.ts
+@@ -21,6 +21,7 @@
+ } from "#compiler/sql/ast.ts"
+ 
+ import {
++	and,
+ 	call,
+ 	col,
+ 	digestOfHex,
+@@ -31,6 +32,7 @@
+ 	namedType,
+ 	ne,
+ 	not,
++	qualifiedCall,
+ 	simpleSelect,
+ 	table,
+ 	target,
+@@ -253,6 +255,86 @@ pinned: (schema, fingerprint) => and([adviceLoaded("r2"), headAdmits(schema, fin
+ const verdictName = "verdict"
+ 
+ /**
++ * The head's say of a Db at the fingerprint `fingerprint`, read whole as the reader of the statement holding it: whether
++ * the latest folder the ledger records is complete and its target is `fingerprint`'s digest, false where the ledger
++ * records no folder.
++ *
++ *   coalesce((SELECT h.complete AND h.target = decode(<fingerprint>, 'hex') FROM <ledger head> AS h), false)
++ */
++const headAdmits = (schema: string, fingerprint: Expr): Expr => {
++	const head = "r1"
++	return firstNonNull([
++		{
++			kind: "subquery",
++			query: simpleSelect(
++				[
++					target(
++						and([col(head, "complete"), eq(col(head, "target"), digestOfHex(fingerprint))])
++					)
++				],
++				[table(schema, ledgerHeadTableName, head)],
++				[]
++			)
++		},
++		lit.bool(false)
++	])
++}
++
++/**
++ * Whether a Db at `fingerprint` is admitted where an installation under `planAdvice` stands, as a Db transaction's entry
++ * reads it (deploy/ledger/ledger.ts enterQuery), the snapshot guard's rule (snapshotGuardDdl) as one plain expression:
++ * under `pinned`, the session's backend loaded pg_plan_advice (adviceLoaded) and the head admits it (headAdmits); under
++ * `absent`, the head admits it. Where it holds, nothing else of the guard runs; where it does not, the entry calls the
++ * guard, which says why.
++ */
++const admittedBy: { readonly [M in PlanAdvice]: (schema: string, fingerprint: Expr) => Expr } = {
++	pinned: (schema, fingerprint) => and([adviceLoaded("r2"), headAdmits(schema, fingerprint)]),
++	absent: headAdmits
++}
++
++/**
++ * A Db transaction's admission at `fingerprint` (deploy/ledger/ledger.ts enterQuery), its entry's first target, under
++ * an installation whose advice is `planAdvice`: true where the guard's rule holds (admittedBy), read as the login in the
++ * entry's own statement, else the guard's refusal, the guard called from a scalar sub-query that answers no row it
++ * returns, since the guard refuses wherever the rule fails:
++ *
++ *   CASE WHEN <admitted> THEN true ELSE (SELECT false FROM "<schema>".__require_snapshot(<fingerprint>) AS r3(c1)) END
++ *
++ * A CASE evaluates its ELSE only where no WHEN held (PostgreSQL 19 documentation, "Expression Evaluation Rules"), the
++ * sub-query is an InitPlan PostgreSQL runs only where its value is read, and the guard is VOLATILE, so no plan folds
++ * its call: a Db's every admitted transaction reads the backend's modules and the head's one row in its entry and calls
++ * no routine, and only a refused one enters the guard, as its owner, which says why. The guard keeps its definition,
++ * so an installation's migration replaces nothing of it.
++ */
++export const snapshotAdmission = (schema: string, planAdvice: PlanAdvice, fingerprint: Expr): Expr => {
++	const guard = "r3"
++	return {
++		kind: "case",
++		whens: [{ when: admittedBy[planAdvice](schema, fingerprint), result: lit.bool(true) }],
++		else: {
++			kind: "subquery",
++			query: simpleSelect(
++				[target(lit.bool(false))],
++				[
++					{
++						kind: "function",
++						call: qualifiedCall(
++							{ kind: "qualified", schema, name: snapshotGuardName, volatility: "VOLATILE" },
++							[fingerprint]
++						),
++						alias: guard,
++						columns: { kind: "named", names: ["c1"], ordinality: false },
++						lateral: false,
++						rows: "operand"
++					}
++				],
++				[]
++			)
++		}
++	}
++}
++
++/**
+  * The snapshot guard's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once, as the
+  * refusal function's. Every login holds EXECUTE on it (physical/ddl/roles.ts), and no role does.
+  *
+@@ -262,8 +344,8 @@ pinned: (schema, fingerprint) => and([adviceLoaded("r2"), headAdmits(schema, fin
+  * - every transaction of a Db, right after BEGIN and before anything takes its snapshot, takes the ledger's ACCESS SHARE
+  *   lock NOWAIT, as the login (`fence`): LOCK takes no snapshot, so it runs first, and it is refused at once (55P03)
+  *   while a migration holds the ledger's ACCESS EXCLUSIVE lock or waits for it;
+- * - its next statement (`enter`), the first that takes the transaction's snapshot, calls this guard, still as the login,
+- *   then enters the role and sets the claims;
++ * - its next statement (`enter`), the first that takes the transaction's snapshot, reads the guard's rule as the login
++ *   (snapshotAdmission), calling this guard only where the rule fails, then enters the role and sets the claims;
+  * - each transaction of a migration takes the ledger's ACCESS EXCLUSIVE lock before any statement of its file
+  *   (`exclusive`), which waits for the Db transactions in flight: the operator's command waits, never the application.
+  *   A no-transaction file's folder is recorded unfinished, under that lock, before its first statement runs.
+@@ -291,8 +373,9 @@ pinned: (schema, fingerprint) => and([adviceLoaded("r2"), headAdmits(schema, fin
+  * session, where one form twice is one statement planned twice (test/pg/adapter/warm-pool). The read is one page
+  * whatever the ledger holds, a whole read of a table of one row, bound and
+  * advised as every routine's statement is (sql/bind.ts bindRoutine), where the rule read every folder row and counted
+- * each one's files in every Db transaction. Admission (`guard`) and every Db transaction (`enter`) call this one
+- * function behind the one fence, so they cannot disagree. The library comes first, under an installation whose advice is
++ * each one's files in every Db transaction. Every Db transaction (`enter`) reads the rule
++ * behind the one fence as one expression (snapshotAdmission), the guard's own rule, and calls the guard only where it
++ * fails, so the two cannot disagree: an admitted transaction runs no routine for it, and every refusal is the guard's. The library comes first, under an installation whose advice is
+  * `pinned` (core/advice.ts PlanAdvice): a transaction of a session that did not load it runs nothing, and its every
+  * statement would be planned, and replanned, by PostgreSQL's costs alone. Under `absent` the guard reads no library
+  * (libraryRefusals), the database having none.

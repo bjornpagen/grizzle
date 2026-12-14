@@ -1,0 +1,8 @@
+**Holds**
+
+PostgreSQL enforces table and column `GRANT`s independently of row-level security, so a permissive `USING (TRUE) WITH CHECK (TRUE)` policy cannot let any statement (`SELECT`, `UPDATE`, `INSERT`, `DELETE`, `MERGE`, `COPY`, `RETURNING`, etc.) read any column beyond the granted group/copy columns or modify any column beyond the granted copy columns (nor insert or delete rows). Because the role has no `UPDATE` privilege on the member's group columns (so it cannot re-parent a row) and the member's containment law holds copy columns to its owner's fields at `COMMIT`, any direct `UPDATE` writing a discordant copy value is refused at `COMMIT`; the only copy values accepted at `COMMIT` are the owner's existing field value (a no-op) or a new value from an owner update already governed by the role's own privileges and policy on the owner.
+
+**Also seen**
+- If the same role already has a filtered `Writer` on a member table and also updates that member's owner (rewriting copies via `copyGrants`) or writes its successors via family statements, `!writers.some((w) => w.relation === relation)` skips it, leaving its copy/successor updates blocked by its own filtered policy on rows outside that filter (and widening its policy to `everyRow` would expose its non-copy write grants on those rows).
+- Filtering only on `held.has("INSERT") || held.has("UPDATE") || held.has("DELETE")` omits `SELECT`-only roles on a row-secured table, leaving them without a permissive policy in `addRowSecurity` so they see no rows.
+- Hardcoding `entry: `${role.name}'s family statements on ${relation}`` causes `addPolicy` to emit the inaccurate enforcement reason `the writable entry <role>'s family statements on <relation>` even for `copyGrants` owner-update copy rewrites.
