@@ -25,6 +25,7 @@ import {
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
+import { specifierOf } from "#scripts/codemod/redirect.ts"
 import { resolveImport } from "#scripts/codemod/resolve.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
@@ -510,10 +511,9 @@ export const specializeLevels = (
 						const last = childList(t.tree ?? n, "body")
 							.filter((d) => d.type === "ImportDeclaration")
 							.at(-1)
-						const path = relative(dirname(t.file), outFile)
 						ms.appendLeft(
 							last?.end ?? 0,
-							`\nimport { ${spec.name} } from ${JSON.stringify(path.startsWith(".") ? path : `./${path}`)}`
+							`\nimport { ${spec.name} } from ${JSON.stringify(relativeSpecifier(t.file, outFile))}`
 						)
 					}
 					return
@@ -838,11 +838,10 @@ export const importRelationsByName = (
 				continue
 			}
 			const lines = [...Map.groupBy(pairs, (p) => p.from ?? "")].map(([from, ps]) => {
-				const path = relative(dirname(t.file), from)
 				const names = ps.map((p) =>
 					p.key === p.local ? (p.key ?? "") : `${p.key ?? ""} as ${p.local ?? ""}`
 				)
-				return `import { ${names.join(", ")} } from ${JSON.stringify(path.startsWith(".") ? path : `./${path}`)}`
+				return `import { ${names.join(", ")} } from ${JSON.stringify(relativeSpecifier(t.file, from))}`
 			})
 			ms.overwrite(stmt.start, stmt.end, lines.join("\n"))
 		}
@@ -877,11 +876,7 @@ export const importRelationsByName = (
 				Reflect.get(n, "computed") === false
 			) {
 				ms.overwrite(n.start, n.end, key)
-				const path = relative(dirname(t.file), file)
-				added.set(
-					key,
-					`import { ${key} } from ${JSON.stringify(path.startsWith(".") ? path : `./${path}`)}`
-				)
+				added.set(key, `import { ${key} } from ${JSON.stringify(relativeSpecifier(t.file, file))}`)
 				return
 			}
 			if (key !== undefined && file === t.file) {
@@ -1494,8 +1489,8 @@ const SOURCE_EXT = regex("\\.tsx?$", "u")
 /** What a read's name may not hold. */
 const NON_NAME = regex("[^A-Za-z0-9_]", "gu")
 
-/** A relative import specifier from one module to another. */
+/** The specifier one module reads another by (redirect.ts specifierOf), a relative path only where neither form exists. */
 const relativeSpecifier = (from: string, to: string): string => {
 	const path = relative(dirname(from), to)
-	return path.startsWith(".") ? path : `./${path}`
+	return specifierOf(from, to) ?? (path.startsWith(".") ? path : `./${path}`)
 }

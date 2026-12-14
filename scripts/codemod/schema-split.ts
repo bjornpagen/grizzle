@@ -23,7 +23,8 @@ import {
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
-import { resolveImport } from "#scripts/codemod/resolve.ts"
+import type { Root } from "#scripts/codemod/layers.ts"
+import { localSpecifier, resolveImport } from "#scripts/codemod/resolve.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
 /** The specifiers a schema module may import beside other schema modules (packages/cli/src/config.ts schemaImports). */
@@ -364,6 +365,8 @@ const WORD = (name: string): { readonly test: (text: string) => boolean } => ({
 
 const IDENTIFIER_CHARACTER = regex("^[\\w$]$", "u")
 
+/** A specifier that names a schema module already (`@metis/vocabulary/schema`, `#x.schema.ts`), never suffixed again. */
+const NAMES_SCHEMA = regex("(?:/schema|\\.schema(?:\\.ts)?)$", "u")
 const SOURCE_SUFFIX = regex("\\.tsx?$", "u")
 const SCHEMA_SUFFIX = regex("\\.schema\\.ts$", "u")
 const TS_SUFFIX = regex("\\.ts$", "u")
@@ -540,7 +543,8 @@ export const splitSchema = (
 	entries: ReadonlyArray<string>,
 	ported: (file: string) => boolean,
 	configDir: string,
-	substitutes: ReadonlyMap<string, Substitute>
+	substitutes: ReadonlyMap<string, Substitute>,
+	root: Root
 ): Split => {
 	const modules = new Map<string, Module>()
 	for (const t of trees) {
@@ -747,11 +751,110 @@ export const splitSchema = (
 		}
 	}
 
+	/** A layer of the installation (a const built by `g.schema` or `g.layer`), by its module and name. */
+	const layerKey = (file: string, name: string): string => `${file}\u0000${name}`
+	/**
+	 * Where a layer a module names as a base is declared: through its imports, a substitute standing for the v1 module it
+	 * names (a den flow's port), and a schema module the split writes read as the module it splits.
+	 */
+	const baseAt = (
+		m: Module,
+		name: string,
+		depth: number
+	): { readonly module: Module; readonly name: string } | undefined => {
+		const i = m.imports.get(name)
+		if (m.consts.has(name) || i?.resolved === undefined || depth > 16) {
+			return m.consts.has(name) ? { module: m, name } : undefined
+		}
+		const substitute = substitutes.get(i.resolved)
+		const file = substitute?.file ?? i.resolved
+		const named = substitute?.names.get(i.imported) ?? i.imported
+		const from = modules.get(file) ?? modules.get(file.replace(SCHEMA_SUFFIX, ".ts"))
+		return from === undefined ? undefined : baseAt(from, named, depth + 1)
+	}
+	/**
+	 * The history's root module: its one export, the root layer over every top layer of the installation (each layer no
+	 * other layer of it names as a base), so the installation is that one schema (ROOT-CUT); none where the one top layer
+	 * is the root already.
+	 */
+	const rootModule = (file: string): string | undefined => {
+		if ([...substitutes.values()].some((sub) => sub.file === file)) {
+			return undefined
+		}
+		const layers = new Map<
+			string,
+			{ readonly file: string; readonly name: string; readonly named: string | undefined }
+		>()
+		const bases = new Set<string>()
+		const candidates = [
+			...[...moving].flatMap(([f, set]) => [...set].map((d) => [f, d] as const)),
+			...[...substitutes.values()].flatMap((sub) =>
+				[...(modules.get(sub.file)?.consts.values() ?? [])].map((d) => [sub.file, d] as const)
+			)
+		]
+		for (const [f, d] of candidates) {
+			const m = modules.get(f)
+			const init = d.init
+			const callee = init?.type === "CallExpression" ? child(init, "callee") : undefined
+			const kind = memberName(callee)
+			const ns = identName(callee === undefined ? undefined : child(callee, "object"))
+			const g = m === undefined ? undefined : m.imports.get(ns ?? "")
+			const [name] = d.names
+			if (
+				m === undefined ||
+				init === undefined ||
+				name === undefined ||
+				g === undefined ||
+				!SCHEMA_IMPORTS.has(g.specifier) ||
+				(kind !== "schema" && kind !== "layer")
+			) {
+				continue
+			}
+			layers.set(layerKey(f, name), {
+				file: f,
+				name,
+				named: stringValue(childList(init, "arguments")[kind === "layer" ? 0 : 0])
+			})
+			const listedBases = kind === "layer" ? childList(init, "arguments")[1] : undefined
+			for (const b of listedBases === undefined ? [] : childList(listedBases, "elements")) {
+				const at = baseAt(m, identName(b) ?? "", 0)
+				if (at !== undefined) {
+					bases.add(layerKey(at.module.file, at.name))
+				}
+			}
+		}
+		const tops = [...layers]
+			.filter(([k]) => !bases.has(k))
+			.map(([, l]) => l)
+			.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+		if (tops.length === 1 && tops[0]?.named === root) {
+			return undefined
+		}
+		const imports = tops.map((t) => {
+			const target = t.file.endsWith(".schema.ts") ? t.file : schemaFile(t.file)
+			return `import { ${t.name} } from ${JSON.stringify(specifierOfFile(file, target))}`
+		})
+		return [
+			"/**",
+			` * The ${root} history's one root schema: the layer over every top layer of its installation, which the installation is.`,
+			" */",
+			"",
+			`import * as g from "@bjornpagen/grizzle/schema"`,
+			...imports,
+			"",
+			`export const ${root} = g.layer(${JSON.stringify(root)}, [${tops.map((t) => t.name).join(", ")}], [], [])`,
+			""
+		].join("\n")
+	}
+
 	const texts = new Map<string, string>()
 	const manifests = new Map<string, Record<string, unknown>>()
 	/** The specifier a schema module imports `from`'s schema module by, as `i` named `from`. */
 	const schemaSpecifier = (i: Imported, from: string): string => {
 		const s = i.specifier
+		if (NAMES_SCHEMA.test(s)) {
+			return s
+		}
 		if (s.startsWith(".") || s.startsWith("#")) {
 			return s.endsWith(".ts") ? `${s.slice(0, -".ts".length)}.schema.ts` : `${s}.schema`
 		}
@@ -787,9 +890,11 @@ export const splitSchema = (
 	/** A schema module as the configuration lists it: its path inside configDir, or its package's specifier. */
 	const listing = (file: string): string => {
 		const inside = relative(configDir, file)
-		if (!inside.startsWith("..")) {
-			return inside
-		}
+		return inside.startsWith("..") ? packageSpecifierOf(file) : inside
+	}
+
+	/** The specifier another package reads `file` by: its package's name and an `exports` entry, added where none is. */
+	const packageSpecifierOf = (file: string): string => {
 		const pkg = packageOf(file)
 		if (pkg === undefined) {
 			return file
@@ -853,13 +958,17 @@ export const splitSchema = (
 	}
 	/** The specifier `importer` reads `target` by: relative within one package, else the package's. */
 	const specifierOfFile = (importer: string, target: string): string => {
-		const same = packageOf(importer)?.root === packageOf(target)?.root
-		if (same || !relative(configDir, target).startsWith("..")) {
+		if (packageOf(importer)?.root === packageOf(target)?.root) {
 			const path = relative(dirname(importer), target)
-			return path.startsWith(".") ? path : `./${path}`
+			return localSpecifier(importer, target) ?? (path.startsWith(".") ? path : `./${path}`)
 		}
-		return listing(target)
+		return packageSpecifierOf(target)
 	}
+	/** Whether a relative specifier of `importer` crosses into another package. */
+	const crossesPackage = (importer: string, i: Imported): boolean =>
+		i.specifier.startsWith(".") &&
+		i.resolved !== undefined &&
+		packageOf(importer)?.root !== packageOf(i.resolved)?.root
 
 	for (const [file, set] of moving) {
 		const m = modules.get(file)
@@ -917,10 +1026,14 @@ export const splitSchema = (
 				atRun && substituted !== undefined
 					? specifierOfFile(file, substituted)
 					: !atRun || SCHEMA_IMPORTS.has(i.specifier) || from === undefined
-						? i.specifier
+						? crossesPackage(file, i) && i.resolved !== undefined
+							? specifierOfFile(file, i.resolved)
+							: i.specifier
 						: through
 							? specifierOfFile(file, schemaFile(def.module.file))
-							: schemaSpecifier(i, from.file)
+							: crossesPackage(file, i)
+								? specifierOfFile(file, schemaFile(from.file))
+								: schemaSpecifier(i, from.file)
 			const importedName =
 				atRun && substitute !== undefined
 					? (substitute.names.get(i.imported) ?? i.imported)
@@ -959,6 +1072,7 @@ export const splitSchema = (
 		texts.set(schemaFile(file), `${lines.join("\n")}\n\n${body}\n`)
 
 		const ms = editsOf(m.text)
+		const exportAt: Array<number> = []
 		for (const stmt of childList(m.tree, "body")) {
 			const first = childrenOf(stmt).find((c) => c.type === "Identifier")
 			const name = stmt.type === "ExportNamedDeclaration" ? undefined : identName(first)
@@ -971,9 +1085,10 @@ export const splitSchema = (
 			if (
 				local.some((n) => stays.includes(n)) &&
 				!statements.includes(stmt) &&
-				stmt.type !== "ImportDeclaration"
+				stmt.type !== "ImportDeclaration" &&
+				!m.text.startsWith("export", stmt.start)
 			) {
-				ms.appendLeft(stmt.start, "export ")
+				exportAt.push(stmt.start)
 			}
 		}
 		for (const s of statements) {
@@ -1025,9 +1140,19 @@ export const splitSchema = (
 		const doc: unknown = first === undefined ? undefined : Reflect.get(first, "docStart")
 		const at = first === undefined ? m.text.length : typeof doc === "number" ? doc : first.start
 		ms.appendLeft(at, first === undefined ? `\n${lines0.join("\n")}\n` : `${lines0.join("\n")}\n\n`)
+		for (const e of exportAt) {
+			ms.appendLeft(e, "export ")
+		}
 		texts.set(file, ms.toString())
 	}
+	const rootFile = join(configDir, "src", `${root}.schema.ts`)
+	const rootText = rootModule(rootFile)
+	packageSpecifierOf(rootFile)
+	if (rootText !== undefined) {
+		texts.set(rootFile, rootText)
+	}
 	const listed = [
+		...(rootText === undefined ? [] : [listing(rootFile)]),
 		...[...moving.keys()].map((f) => listing(schemaFile(f))),
 		...[...substitutes.values()].flatMap((s) => (splits(s.file) ? [] : [listing(s.file)]))
 	]

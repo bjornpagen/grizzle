@@ -7,13 +7,10 @@ const TillLockGroup = g.lockGroup("Till", { till: g.int8 }, g.anyFirstInsert, g.
 
 export const Open = g.mutable(TillLockGroup, "Open", { till: g.int8 }, (r) => [r.till])
 
-export const Till = g.schema("Till", [Sale, Open], [TillLockGroup, ])
-
-/** The clerk: reads the till whole, inserts sales and opens and closes tills. */
-export const Clerk = Till
+export const Till = g.schema("till", [Sale, Open], [TillLockGroup, ])
 
 /** A till's sales. */
-export const sales = g.query("sales", Clerk).params({ till: g.int8 }).rule((r, p) => {
+export const sales = g.query("sales", Till).params({ till: g.int8 }).rule((r, p) => {
 	const { till, at, amount } = r.vars({ sale: Sale }).sale
 	return r.atom(Sale, { till, at, amount }).select(g.eq(till, p.till)).project({ at, amount })
 })

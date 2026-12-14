@@ -17,7 +17,7 @@ export const Order = g.relation("Order", { sku: Sku, at: g.natural }, (r) => [r.
 export const Discontinued = g.relation("Discontinued", { sku: Sku }, (r) => [r.sku])
 
 export const Shop = g.schema(
-	"Shop",
+	"shop",
 	[Product, Stock, Order, Discontinued],
 	[
 		ProductLockGroup,
@@ -157,4 +157,4 @@ export const listedWithOrders = g.query("listedWithOrders", Shop).rule((r) => { 
 
 /** A sum type: an order's source, a shop or a reseller, its arms the tags of an enumeration. */
 const SourceKind = g.unorderedEnumeration("SourceKind", ["shop", "reseller"])
-export const OrderSource = g.sum("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } })
+export const OrderSource = g.sum("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } }, { shop: g.noCheck, reseller: g.noCheck })

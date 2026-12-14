@@ -8,7 +8,7 @@
  * Features: a read of variables, parameters, atoms, a selection, an antijoin, a nested relation and an order; a
  * layer's relations and statements (keys, inclusions with a predecessor and a selected side, a mutual inclusion, a
  * tuple constraint, an enumeration and its field type, a text pattern, a lock group and a mutable relation under it);
- * a write and a read answered once; a read a factory builds, named where it is called; a parameter a helper builds; a child read an attachment names, with a constant typed by the column it meets; a derived relation over a read, and over a union; a child on a read declared beside; several reads of one snapshot; a load of several relations; a sum type; catalogue terms; a login's principal, exported, with its role's whole read, insert and write as the importer's policies; and gaps (a mutable relation another module declares,
+ * a write and a read answered once; a read a factory builds, named where it is called; a parameter a helper builds; a child read an attachment names, with a constant typed by the column it meets; a derived relation over a read, and over a union; a child on a read declared beside; several reads of one snapshot; a load of several relations; a sum type; catalogue terms; a login's principal, exported, with its role's whole read, insert and write as the importer's policies; a layer by its Next name; a level function's query read as a source, bound; an extremum in arithmetic, cast; a closed id of some values, a typed literal of a computed number; and gaps (a mutable relation another module declares,
  * an attachment of at most one, a workload's watch freshness).
  *
  * Oracle: the ports, written from the two APIs and checked by the type checker where they hold no gap.
@@ -25,6 +25,13 @@ import { treesOf } from "#scripts/codemod/syntax.ts"
 import { directoryEntries, fileText, repoRoot } from "#test/support/files.ts"
 
 const fixtures = `${repoRoot}test/unit/codemod/fixtures/`
+
+/** The fixtures' layers by their Next names, as layers.ts names metis's. */
+const FIXTURE_LAYERS: ReadonlyMap<string, string> = new Map([
+	["Shop", "shop"],
+	["Till", "till"],
+	["Ledger", "ledger"]
+])
 
 /** The cases: each v1 module of fixtures/, by its name. */
 const caseNames: ReadonlyArray<string> = await Effect.map(directoryEntries(fixtures), (entries) =>
@@ -61,10 +68,17 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 					read?.tree !== undefined && reread?.tree !== undefined,
 					`${name}: a fixture does not parse`
 				)
-				const out = rewrite(`${name}.ts`, v1, read.tree, nextSurface, projectOf([read]))
+				const out = rewrite(
+					`${name}.ts`,
+					v1,
+					read.tree,
+					nextSurface,
+					projectOf([read]),
+					FIXTURE_LAYERS
+				)
 				assert.equal(out.code, port, `${name}: the rewrite is not its port`)
 				assert.equal(
-					rewrite(`${name}.ts`, port, reread.tree, nextSurface, noProject).changed,
+					rewrite(`${name}.ts`, port, reread.tree, nextSurface, noProject, FIXTURE_LAYERS).changed,
 					false,
 					`${name}: rewriting the port changes it`
 				)
@@ -96,6 +110,24 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 				original: "\t\t\tif (policies.length > 0) {",
 				replacement: "\t\t\tif (policies.length < 0) {",
 				why: "A login ported without its role's grants: on Next an unnamed (principal, relation, operation) is no access, so every program it serves is refused."
+			},
+			{
+				file: "scripts/codemod/rewrite.ts",
+				original: "\t\tif (name !== undefined && next !== undefined) {",
+				replacement: "\t\tif (name !== undefined && next === undefined) {",
+				why: "A layer kept under its v1 name: the history's schemas are named by ROOT-CUT's table, and metis's imports read those names."
+			},
+			{
+				file: "scripts/codemod/rewrite.ts",
+				original: "\t\t\t(localChain !== undefined && localChain.length > 1)",
+				replacement: "\t\t\t(localChain !== undefined && localChain.length < 0)",
+				why: "A level function's query read bare as a source: Next reads a query only bound, and every variable it binds types as any (qti-pie's ledger)."
+			},
+			{
+				file: "scripts/codemod/rewrite.ts",
+				original: '\t\t\tif (ns0 === "Num" && ARITHMETIC.has(ns1)) {',
+				replacement: '\t\t\tif (ns0 === "Num" && ARITHMETIC.size < 0) {',
+				why: "An extremum subtracted uncast: Next types g.greatest Ordered, which arithmetic refuses."
 			}
 		]
 	}

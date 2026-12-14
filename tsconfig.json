@@ -246,6 +246,8 @@
 							"scripts/codemod/schema-split.ts",
 							"scripts/codemod/grants-report.ts",
 							"scripts/codemod/policies.ts",
+							"scripts/codemod/layers.ts",
+							"scripts/codemod/redirect.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
 						"options": {

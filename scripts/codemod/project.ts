@@ -76,6 +76,26 @@ export interface Project {
 	 * binding: the relations its programs read and write are among them, whatever local name they are read by.
 	 */
 	readonly workloadReaches: (file: string, local: string) => ReadonlyArray<RelationAt> | undefined
+	/** The strings a module's const list holds (`["a", ...other]`, spreads laid out), through its imports. */
+	readonly listOf: (file: string, local: string) => ReadonlyArray<string | undefined> | undefined
+	/**
+	 * The layer a module's name aliases, through its imports: a v1 role (`g.role(L, ...)`, Next's layer L) or a const
+	 * naming a layer or a role (`const Metis = Ops`). Next emits no alias: every read of one reads the layer itself.
+	 */
+	readonly aliasOf: (file: string, local: string) => RelationAt | undefined
+	/** The values a v1 enumeration (`g.closed.ordered`, `g.closed.unordered`) lists, through imports. */
+	readonly enumValuesOf: (
+		file: string,
+		local: string
+	) => ReadonlyArray<string | undefined> | undefined
+	/**
+	 * The pattern a module's text type is (`g.str.regex(src, flags)`, under a `g.law` too), its source a string
+	 * literal or a const holding one, through imports: the source and the flags.
+	 */
+	readonly regexOf: (
+		file: string,
+		local: string
+	) => { readonly source: string; readonly flags: string } | undefined
 	/**
 	 * The parameters of a module's program that every workload serving it binds to the database's clock (v1's
 	 * `g.clocked(P, spec)`), or a conflict where one serves it clocked and another not, or the spec says what Next
@@ -207,6 +227,10 @@ export const noProject: Project = {
 	declaredAt: () => undefined,
 	grantsOf: () => undefined,
 	workloadReaches: () => undefined,
+	listOf: () => undefined,
+	aliasOf: () => undefined,
+	enumValuesOf: () => undefined,
+	regexOf: () => undefined,
 	clockOf: () => ({ kind: "unclocked" }),
 	factoryOf: () => undefined,
 	factorySite: () => undefined,
@@ -1462,6 +1486,84 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 		},
 		grantsOf,
 		workloadReaches,
+		regexOf: (file, local) => {
+			const at = declared(file, local, 0)
+			const m = at === undefined ? undefined : modules.get(at[0])
+			const init = at === undefined ? undefined : bare(m?.bindings.get(at[1]))
+			const call =
+				init?.type === "CallExpression" && memberName(child(init, "callee")) === "law"
+					? bare(childList(init, "arguments")[1])
+					: init
+			const [src, flags] = call?.type === "CallExpression" ? childList(call, "arguments") : []
+			const isRegex =
+				m !== undefined &&
+				call?.type === "CallExpression" &&
+				gPathOf(m.ns, child(call, "callee")) === "str.regex"
+			const named = identName(src)
+			const through =
+				named === undefined || at === undefined ? undefined : declared(at[0], named, 0)
+			const source =
+				stringValue(src) ??
+				(through === undefined
+					? undefined
+					: stringValue(bare(modules.get(through[0])?.bindings.get(through[1]))))
+			const flag = flags === undefined ? "u" : stringValue(flags)
+			return !isRegex || source === undefined || flag === undefined
+				? undefined
+				: { source, flags: flag }
+		},
+		enumValuesOf: (file, local) => {
+			const at = declared(file, local, 0)
+			const m = at === undefined ? undefined : modules.get(at[0])
+			const init = at === undefined ? undefined : bare(m?.bindings.get(at[1]))
+			const call =
+				init?.type === "CallExpression" && memberName(child(init, "callee")) === "law"
+					? bare(childList(init, "arguments")[1])
+					: init
+			const path =
+				m === undefined || call?.type !== "CallExpression"
+					? undefined
+					: gPathOf(m.ns, child(call, "callee"))
+			const list = call === undefined ? undefined : childList(call, "arguments")[1]
+			return at === undefined || (path !== "closed.ordered" && path !== "closed.unordered")
+				? undefined
+				: elementsOf(at[0], list, 0).map(([, e]) => stringValue(e))
+		},
+		aliasOf: (file, local) => {
+			const layerAt = (
+				f: string,
+				name: string,
+				depth: number,
+				aliased: boolean
+			): RelationAt | undefined => {
+				const at = declared(f, name, 0)
+				const m = at === undefined ? undefined : modules.get(at[0])
+				const init = at === undefined ? undefined : bare(m?.bindings.get(at[1]))
+				if (at === undefined || m === undefined || init === undefined || depth > 8) {
+					return undefined
+				}
+				const path =
+					init.type === "CallExpression" ? gPathOf(m.ns, child(init, "callee")) : undefined
+				if (path === "schema" || path === "schema.extend") {
+					return aliased ? { file: at[0], binding: at[1] } : undefined
+				}
+				const next =
+					path === "role"
+						? identName(childList(init, "arguments")[0])
+						: init.type === "Identifier"
+							? identName(init)
+							: undefined
+				return next === undefined ? undefined : layerAt(at[0], next, depth + 1, true)
+			}
+			return layerAt(file, local, 0, false)
+		},
+		listOf: (file, local) => {
+			const at = declared(file, local, 0)
+			const init = at === undefined ? undefined : modules.get(at[0])?.bindings.get(at[1])
+			const v = at === undefined || init === undefined ? undefined : ([at[0], init] as const)
+			const names = v === undefined ? [] : elementsOf(v[0], v[1], 0).map(([, e]) => stringValue(e))
+			return names.length === 0 ? undefined : names
+		},
 		clockOf: (file, binding) => clocks.get(`${file}\u0000${binding}`) ?? { kind: "unclocked" }
 	}
 }

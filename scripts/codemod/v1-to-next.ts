@@ -13,13 +13,27 @@
  * qti-pie's ledger on a level is specialized (specialize.ts). After it, `--schema` splits the installation's schema modules
  * out of the entry modules and what they read (schema-split.ts) and writes the configuration's `grizzle.config.ts`.
  * A module after `--drop` is one a port displaces (a v1 den flow's, its generated files): read, never rewritten, then
- * deleted. `--grants <file>` writes the grant report (grants-report.ts) of the modules as the rewrite reads them.
+ * deleted. `--login-snippets <dir>` writes each kept login module's principals and policies (loginSnippet) there. A module after `--keep`, and every module a substitute names, is one its owner ported by hand: read, never rewritten
+ * or split over, kept; `--v1-originals <root>
+ * <dir>` holds each kept module's v1 text at its path from <root>, which the project index and the login snippets read. `--root <history>` names the history the split installation is (layers.ts ROOTS): its root module
+ * `src/<history>.schema.ts` beside the configuration. `--grants <file>` writes the grant report (grants-report.ts) of the modules as the rewrite reads them.
  */
 
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync
+} from "node:fs"
+import { basename, dirname, join, relative, resolve } from "node:path"
+import { regex } from "arkregex"
 import { grantsReport } from "#scripts/codemod/grants-report.ts"
+import { LAYER_NAMES, ROOTS, type Root } from "#scripts/codemod/layers.ts"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
+import { pruneImports, redirectImports } from "#scripts/codemod/redirect.ts"
 import { type Gap, rewrite, runtimeDigests } from "#scripts/codemod/rewrite.ts"
 import { type Substitute, splitSchema } from "#scripts/codemod/schema-split.ts"
 import {
@@ -68,17 +82,34 @@ type SchemaSplit =
 			 * by its port or by the level it stood over, a name renamed where both are given.
 			 */
 			readonly substitutes: ReadonlyMap<string, Substitute>
+			/** The history the installation is (`--root`): its root module and its one root schema. */
+			readonly root: Root
 	  }
 
 const run = (
 	paths: ReadonlyArray<string>,
 	readOnly: ReadonlyArray<string>,
 	drop: ReadonlyArray<string>,
+	keep: ReadonlyArray<string>,
 	schema: SchemaSplit,
-	report: ReadonlyArray<string>
+	report: ReadonlyArray<string>,
+	snippets: ReadonlyArray<string>,
+	originals: ReadonlyArray<string>
 ): void => {
 	const dropped = new Set(drop.map((d) => resolve(d)))
-	const files = paths.flatMap((p) => modulesUnder(resolve(p))).filter((f) => !dropped.has(f))
+	const keptAsIs = new Set([
+		...keep.map((k) => resolve(k)),
+		...(schema.kind === "split" ? [...schema.substitutes.values()].map((sub) => sub.file) : [])
+	])
+	const files = paths
+		.flatMap((p) => modulesUnder(resolve(p)))
+		.filter((f) => !dropped.has(f) && !keptAsIs.has(f))
+	/** A write of the run: never over a module its owner ported by hand (one owner per file). */
+	const write = (file: string, text: string): void => {
+		if (!keptAsIs.has(file)) {
+			writeFileSync(file, text)
+		}
+	}
 	const ported = new Set(files)
 	const read = readOnly.flatMap((p) => modulesUnder(resolve(p))).filter((f) => !ported.has(f))
 	const inlined = inlineQueryStarts(
@@ -86,14 +117,14 @@ const run = (
 		ported
 	)
 	for (const [file, text] of inlined) {
-		writeFileSync(file, text)
+		write(file, text)
 	}
 	const relationImports = importRelationsByName(
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
 		ported
 	)
 	for (const [file, text] of relationImports) {
-		writeFileSync(file, text)
+		write(file, text)
 	}
 	const specialized = specializeLevels(
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
@@ -101,7 +132,7 @@ const run = (
 		isLedger
 	)
 	for (const [file, text] of specialized.texts) {
-		writeFileSync(file, text)
+		write(file, text)
 	}
 	const inModule = specializeInModule(
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
@@ -109,26 +140,32 @@ const run = (
 		isLedger
 	)
 	for (const [file, text] of inModule) {
-		writeFileSync(file, text)
+		write(file, text)
 	}
 	const inlinedAgain = inlineQueryStarts(
 		treesOf(files.map((file) => ({ file, text: readFileSync(file, "utf8") }))),
 		ported
 	)
 	for (const [file, text] of inlinedAgain) {
-		writeFileSync(file, text)
+		write(file, text)
 	}
 	const levelRelations = importRelationsByName(
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
 		ported
 	)
 	for (const [file, text] of levelRelations) {
-		writeFileSync(file, text)
+		write(file, text)
 	}
 	const rewritten = new Set([...files, ...specialized.texts.keys()])
-	const trees = treesOf(
-		[...rewritten, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))
-	)
+	const [originalsRoot, originalsDir] = originals
+	const originalOf = (file: string): string => {
+		const at =
+			originalsRoot === undefined || originalsDir === undefined || !keptAsIs.has(file)
+				? undefined
+				: join(originalsDir, relative(resolve(originalsRoot), file))
+		return readFileSync(at !== undefined && existsSync(at) ? at : file, "utf8")
+	}
+	const trees = treesOf([...rewritten, ...read].map((file) => ({ file, text: originalOf(file) })))
 	const project = projectOf(trees)
 	for (const out of report) {
 		writeFileSync(out, grantsReport(trees, project))
@@ -144,9 +181,9 @@ const run = (
 			return []
 		}
 		try {
-			const out = rewrite(file, text, tree, nextSurface, project)
+			const out = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES)
 			if (out.changed) {
-				writeFileSync(file, out.code)
+				write(file, out.code)
 			}
 			return [
 				{ kind: "rewritten", changed: out.changed, gaps: out.gaps.map((g) => ({ ...g, file })) }
@@ -155,13 +192,26 @@ const run = (
 			return [{ kind: "failed", file, cause: String(cause).split("\n")[0] ?? "" }]
 		}
 	})
+	for (const out of snippets) {
+		mkdirSync(out, { recursive: true })
+		for (const { file, text, tree } of trees) {
+			if (!keptAsIs.has(file) || tree === undefined || !text.includes(".login(")) {
+				continue
+			}
+			const code = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES).code
+			writeFileSync(
+				join(out, `${basename(dirname(dirname(file)))}-${basename(file)}`),
+				loginSnippet(code)
+			)
+		}
+	}
 	const groupTrees =
 		project.groupModules.length === 0
 			? []
 			: treesOf(project.groupModules.map((g) => ({ file: g.module, text: g.v1 })))
 	for (const { file, text, tree } of groupTrees) {
 		if (tree !== undefined) {
-			writeFileSync(file, rewrite(file, text, tree, nextSurface, noProject).code)
+			writeFileSync(file, rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES).code)
 		}
 	}
 	const split =
@@ -176,10 +226,11 @@ const run = (
 						!file.includes("/generated/") &&
 						(rewritten.has(file) || !readFileSync(file, "utf8").includes('"@bjornpagen/grizzle"')),
 					schema.configDir,
-					schema.substitutes
+					schema.substitutes,
+					schema.root
 				)
 	for (const [file, text] of split?.texts ?? []) {
-		writeFileSync(file, text)
+		write(file, text)
 	}
 	for (const file of rewritten) {
 		if (file.endsWith(".schema.ts") || dropped.has(file)) {
@@ -188,14 +239,40 @@ const run = (
 		const text = readFileSync(file, "utf8")
 		const digests = runtimeDigests(text, "g")
 		if (digests !== text) {
-			writeFileSync(file, digests)
+			write(file, digests)
 		}
 	}
-	if (schema.kind === "split" && split !== undefined) {
+	const config = join(schema.kind === "split" ? schema.configDir : "", "grizzle.config.ts")
+	if (schema.kind === "split" && split !== undefined && !keptAsIs.has(config)) {
 		writeFileSync(
-			join(schema.configDir, "grizzle.config.ts"),
+			config,
 			`export default {\n\tmodules: [\n${split.modules.map((m) => `\t\t${JSON.stringify(m)}`).join(",\n")}\n\t],\n\tplanAdvice: "off",\n\tinstaller: "bootstrapSuperuser"\n}\n`
 		)
+	}
+	if (schema.kind === "split") {
+		const redirected = redirectImports(
+			treesOf(
+				[...rewritten]
+					.filter((f) => !dropped.has(f))
+					.map((file) => ({ file, text: readFileSync(file, "utf8") }))
+			),
+			dropped,
+			schema.substitutes,
+			project.aliasOf
+		)
+		for (const [file, text] of redirected) {
+			write(file, text)
+		}
+	}
+	const pruned = pruneImports(
+		treesOf(
+			[...rewritten]
+				.filter((f) => !dropped.has(f))
+				.map((file) => ({ file, text: readFileSync(file, "utf8") }))
+		)
+	)
+	for (const [file, text] of pruned) {
+		write(file, text)
 	}
 	for (const file of dropped) {
 		rmSync(file, { force: true })
@@ -229,7 +306,34 @@ const run = (
 	)
 }
 
-/** The substitutions `--substitute` names, by v1 module: `<v1>[:<name>]=<module>[:<name>]`, merged per module. */
+/**
+ * A hand-ported login module's principals and policies as the codemod would write them (`--login-snippets <dir>`): its
+ * imports, each `export const <role>Principal` and each `<Login>Policies` list, for the owner to paste, so the
+ * grant-to-policy mapping stays the codemod's alone.
+ */
+const loginSnippet = (code: string): string => {
+	const lines = code.split("\n")
+	const imports = lines.filter((l) => l.startsWith("import "))
+	const blocks: Array<string> = []
+	lines.forEach((l, i) => {
+		if (PRINCIPAL_LINE.test(l)) {
+			blocks.push(l)
+		}
+		if (POLICIES_LINE.test(l)) {
+			const end = lines.findIndex((x, j) => j > i && x === "]")
+			blocks.push(lines.slice(i, end + 1).join("\n"))
+		}
+	})
+	return `${imports.join("\n")}\n\n${blocks.join("\n\n")}\n`
+}
+const PRINCIPAL_LINE = regex("^export const [A-Za-z_$][\\w$]*Principal = ", "u")
+const POLICIES_LINE = regex("^export const [A-Za-z_$][\\w$]*Policies = \\[", "u")
+
+/**
+ * The substitutions `--substitute` names, by v1 module: `<v1>[:<name>]=<module>[:<name>]`, merged per module, each
+ * followed to its last module where its module is itself substituted (a den flow's level standing for a level a hand port
+ * replaces), its names composed.
+ */
 const substitutesOf = (pairs: ReadonlyArray<string>): ReadonlyMap<string, Substitute> => {
 	const out = new Map<string, { file: string; names: Map<string, string> }>()
 	for (const pair of pairs) {
@@ -242,7 +346,20 @@ const substitutesOf = (pairs: ReadonlyArray<string>): ReadonlyMap<string, Substi
 		}
 		out.set(resolve(v1), entry)
 	}
-	return out
+	const settled = new Map<string, Substitute>()
+	for (const [v1, first] of out) {
+		let at: Substitute = first
+		for (let hops = 0; hops < out.size; hops++) {
+			const further = out.get(at.file)
+			if (further === undefined || further.file === at.file) {
+				break
+			}
+			const names = new Map([...at.names].map(([k, v]) => [k, further.names.get(v) ?? v] as const))
+			at = { file: further.file, names: new Map([...further.names, ...names]) }
+		}
+		settled.set(v1, at)
+	}
+	return settled
 }
 
 /** The arguments of each section: the paths to rewrite, then `--read`'s, then `--schema`'s. */
@@ -255,19 +372,31 @@ const section = (flag: string): ReadonlyArray<string> => {
 	const next = argv.findIndex((a, i) => i > at && a.startsWith("--"))
 	return argv.slice(at + 1, next < 0 ? argv.length : next)
 }
+/** The history `--root` names, one of ROOTS; the run stops on any other. */
+const rootOf = (named: ReadonlyArray<string>): Root => {
+	const root = ROOTS.find((r) => named.length === 1 && named[0] === r)
+	if (root === undefined) {
+		throw new Error(`--root names one history of ${ROOTS.join(", ")}, not ${named.join(" ")}`)
+	}
+	return root
+}
 const first = argv.findIndex((a) => a.startsWith("--"))
 const [configDir, ...entries] = section("--schema")
 run(
 	first < 0 ? argv : argv.slice(0, first),
 	section("--read"),
 	section("--drop"),
+	section("--keep"),
 	configDir === undefined
 		? { kind: "none" }
 		: {
 				kind: "split",
 				configDir: resolve(configDir),
 				entries: entries.map((e) => resolve(e)),
-				substitutes: substitutesOf(section("--substitute"))
+				substitutes: substitutesOf(section("--substitute")),
+				root: rootOf(section("--root"))
 			},
-	section("--grants")
+	section("--grants"),
+	section("--login-snippets"),
+	section("--v1-originals")
 )
