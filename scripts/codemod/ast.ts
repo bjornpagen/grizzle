@@ -27,10 +27,14 @@ export const textOf = (n: AstNode, k: string): string | undefined => {
 	return typeof v === "string" ? v : undefined
 }
 
-export const childrenOf = (n: AstNode): ReadonlyArray<AstNode> =>
-	Object.entries(n).flatMap(([k, v]: readonly [string, unknown]) =>
-		k === "parent" ? [] : Array.isArray(v) ? v.filter(isNode) : isNode(v) ? [v] : []
+/** A node's children in order, each once: a shorthand property's key is its value. */
+export const childrenOf = (n: AstNode): ReadonlyArray<AstNode> => [
+	...new Set(
+		Object.entries(n).flatMap(([k, v]: readonly [string, unknown]) =>
+			k === "parent" ? [] : Array.isArray(v) ? v.filter(isNode) : isNode(v) ? [v] : []
+		)
 	)
+]
 
 /** A string literal's value. */
 export const stringValue = (n: AstNode | undefined): string | undefined =>

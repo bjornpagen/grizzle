@@ -39,6 +39,10 @@ export interface Project {
 	 * cannot.
 	 */
 	readonly clockOf: (file: string, binding: string) => ClockOf
+	/** A module's program factory every call of which names its program: it takes the name (and, paged, the form). */
+	readonly factoryOf: (file: string, binding: string) => { readonly paged: boolean } | undefined
+	/** A call of such a factory: the name it stands under and, paged, the page forms its callers use. */
+	readonly factorySite: (file: string, callStart: number) => FactorySite | undefined
 	/** The lock group module a v1 unit's mutable relations share where one of them is in another module than the unit. */
 	readonly groupOfUnit: (file: string, unitStart: number) => GroupRef | undefined
 	/** The lock group module a mutable relation declared here is under. */
@@ -49,6 +53,14 @@ export interface Project {
 	readonly movedFrom: (file: string) => ReadonlyArray<GroupModule>
 	/** Each lock group module to write: its path, its export, and the v1 unit it is written from (as a module). */
 	readonly groupModules: ReadonlyArray<GroupModule>
+}
+
+/** A call of a program factory: its name, whether g.paged serves it, the forms its callers read pages in, and its property. */
+export interface FactorySite {
+	readonly name: string
+	readonly paged: boolean
+	readonly forms: ReadonlyArray<string>
+	readonly property: AstNode | undefined
 }
 
 /** A lock group in a module of its own (`<unit>.group.ts`), which its unit's module and its relations' import. */
@@ -115,6 +127,8 @@ export const noProject: Project = {
 	kindOf: () => undefined,
 	isWorkload: () => false,
 	clockOf: () => ({ kind: "unclocked" }),
+	factoryOf: () => undefined,
+	factorySite: () => undefined,
 	groupOfUnit: () => undefined,
 	groupOfRelation: () => undefined,
 	movedFrom: () => [],
@@ -140,6 +154,7 @@ interface RelationDecl {
 
 interface Module {
 	readonly text: string
+	readonly program: AstNode
 	readonly specifiers: ReadonlyMap<
 		string,
 		{ readonly specifier: string; readonly imported: string }
@@ -299,6 +314,7 @@ const moduleOf = (file: string, text: string, program: AstNode): Module => {
 	walk(program)
 	return {
 		text,
+		program,
 		specifiers,
 		units,
 		relations,
@@ -638,7 +654,227 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 			}))
 		})
 	}
+	/** Each module's parents, for the names call sites stand under. */
+	const parentsOf = new Map<string, ReadonlyMap<AstNode, AstNode>>()
+	const parentMap = (file: string): ReadonlyMap<AstNode, AstNode> => {
+		const had = parentsOf.get(file)
+		const m = modules.get(file)
+		if (had !== undefined || m === undefined) {
+			return had ?? new Map()
+		}
+		const map = new Map<AstNode, AstNode>()
+		const walk = (n: AstNode): void => {
+			for (const c of childrenOf(n)) {
+				map.set(c, n)
+				walk(c)
+			}
+		}
+		walk(m.program)
+		parentsOf.set(file, map)
+		return map
+	}
+	/** The program a function returns: its expression body, or its body's last return. */
+	const returnedProgram = (m: Module, fn: AstNode): AstNode | undefined => {
+		if (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") {
+			return undefined
+		}
+		const body = child(fn, "body")
+		const last = body?.type === "BlockStatement" ? childList(body, "body").at(-1) : undefined
+		const out =
+			body?.type === "BlockStatement"
+				? last?.type === "ReturnStatement"
+					? child(last, "argument")
+					: undefined
+				: body
+		const head = out === undefined ? undefined : gPathOf(m.ns, child(chainHead(out), "callee"))
+		return head === "query" || head === "ChangeSet.empty" ? out : undefined
+	}
+	/** The page forms the corpus's windows state: each direct call's, and every form any window states for dynamic calls. */
+	const windows = new Map<string, Set<string>>()
+	let dynamicCalls = false
+	const corpusKinds = new Set<string>()
+	for (const [, m] of modules) {
+		const walk = (n: AstNode): void => {
+			if (n.type === "Property" && identName(child(n, "key")) === "kind") {
+				const p = child(n, "value")
+				const kind = stringValue(p)
+				if (kind !== undefined && ["start", "at", "after", "before"].includes(kind)) {
+					corpusKinds.add(kind)
+				}
+			}
+			const callee = n.type === "CallExpression" ? child(n, "callee") : undefined
+			if (callee !== undefined && memberName(callee) === "once") {
+				const target = child(callee, "object")
+				const key =
+					target?.type === "MemberExpression"
+						? Reflect.get(target, "computed") === true
+							? undefined
+							: memberName(target)
+						: undefined
+				if (target?.type === "MemberExpression" && key === undefined) {
+					dynamicCalls = true
+				}
+				const window = childList(childList(n, "arguments")[0] ?? n, "properties").find(
+					(p) => identName(child(p, "key")) === "window"
+				)
+				const anchor =
+					window === undefined
+						? undefined
+						: childList(child(window, "value") ?? window, "properties").find(
+								(p) => identName(child(p, "key")) === "anchor"
+							)
+				const kindProp =
+					anchor === undefined
+						? undefined
+						: childList(child(anchor, "value") ?? anchor, "properties").find(
+								(p) => identName(child(p, "key")) === "kind"
+							)
+				const kind = stringValue(kindProp === undefined ? undefined : child(kindProp, "value"))
+				if (key !== undefined && window !== undefined) {
+					windows.set(key, (windows.get(key) ?? new Set()).add(kind ?? "*"))
+				}
+			}
+			childrenOf(n).forEach(walk)
+		}
+		walk(m.program)
+	}
+	const formsOf = (key: string): ReadonlyArray<string> | undefined => {
+		const kinds = new Set(windows.get(key) ?? [])
+		if (kinds.has("*") || dynamicCalls) {
+			corpusKinds.forEach((k) => kinds.add(k))
+		}
+		const forms = new Set<string>()
+		if (kinds.has("at")) {
+			forms.add("positioned")
+		}
+		if (kinds.has("before")) {
+			forms.add("bidirectional")
+		} else if (kinds.has("after") || kinds.has("start")) {
+			forms.add("keyset")
+		}
+		return forms.size === 0 ? undefined : [...forms].toSorted()
+	}
+	/** The name a call site's program stands under (its binding, its property's key), and whether g.paged wraps it. */
+	const siteOf = (
+		file: string,
+		call: AstNode
+	): {
+		readonly name: string | undefined
+		readonly paged: boolean
+		readonly property: AstNode | undefined
+	} => {
+		const m = modules.get(file)
+		const parents = parentMap(file)
+		let at = call
+		let paged = false
+		for (let p = parents.get(at); p !== undefined; p = parents.get(at)) {
+			if (
+				p.type === "TSAsExpression" ||
+				p.type === "TSSatisfiesExpression" ||
+				p.type === "ParenthesizedExpression"
+			) {
+				at = p
+				continue
+			}
+			const wrapper =
+				p.type === "CallExpression" && m !== undefined
+					? gPathOf(m.ns, child(p, "callee"))
+					: undefined
+			if (
+				wrapper !== undefined &&
+				["answered", "clocked", "paged"].includes(wrapper) &&
+				childList(p, "arguments")[0] === at
+			) {
+				paged ||= wrapper === "paged"
+				at = p
+				continue
+			}
+			if (p.type === "VariableDeclarator" && child(p, "init") === at) {
+				return { name: identName(child(p, "id")), paged, property: undefined }
+			}
+			if (p.type === "Property" && child(p, "value") === at) {
+				const k = child(p, "key")
+				return { name: identName(k) ?? stringValue(k), paged, property: p }
+			}
+			return { name: undefined, paged, property: undefined }
+		}
+		return { name: undefined, paged, property: undefined }
+	}
+	/** The program factories of the corpus and every call of each, a factory transformable where each call has a name. */
+	const factories = new Set<string>()
+	const sitesOf = new Map<
+		string,
+		Array<{ readonly file: string; readonly start: number; readonly site: FactorySite }>
+	>()
+	for (const [file, m] of modules) {
+		for (const [binding, init] of m.bindings) {
+			if (returnedProgram(m, init) !== undefined) {
+				factories.add(`${file}\u0000${binding}`)
+			}
+		}
+	}
+	const refused = new Set<string>()
+	for (const [file, m] of modules) {
+		const walk = (n: AstNode): void => {
+			const local = n.type === "Identifier" ? identName(n) : undefined
+			const at = local === undefined ? undefined : declared(file, local, 0)
+			const k = at === undefined ? undefined : `${at[0]}\u0000${at[1]}`
+			const factory = k !== undefined && factories.has(k) ? k : undefined
+			const parent = parentMap(file).get(n)
+			const isDeclaration = parent?.type === "VariableDeclarator" && child(parent, "id") === n
+			const isImport = parent?.type.startsWith("Import") === true
+			if (
+				factory !== undefined &&
+				k !== undefined &&
+				!isDeclaration &&
+				!isImport &&
+				!(
+					parent?.type === "Property" &&
+					child(parent, "key") === n &&
+					Reflect.get(parent, "shorthand") !== true
+				)
+			) {
+				if (parent?.type !== "CallExpression" || child(parent, "callee") !== n) {
+					refused.add(k)
+				} else {
+					const site = siteOf(file, parent)
+					const forms = site.paged && site.name !== undefined ? formsOf(site.name) : undefined
+					if (site.name === undefined || (site.paged && forms === undefined)) {
+						refused.add(k)
+					} else {
+						const list = sitesOf.get(k) ?? []
+						list.push({
+							file,
+							start: parent.start,
+							site: {
+								name: site.name,
+								paged: site.paged,
+								forms: forms ?? [],
+								property: site.property
+							}
+						})
+						sitesOf.set(k, list)
+					}
+				}
+			}
+			childrenOf(n).forEach(walk)
+		}
+		walk(m.program)
+	}
+	/** The factories every call of which is named, and either every call paged or none. */
+	const transformable = new Map<string, { readonly paged: boolean }>()
+	const siteAt = new Map<string, FactorySite>()
+	for (const k of factories) {
+		const list = sitesOf.get(k) ?? []
+		const paged = list.filter((x) => x.site.paged).length
+		if (!refused.has(k) && list.length > 0 && (paged === 0 || paged === list.length)) {
+			transformable.set(k, { paged: paged > 0 })
+			list.forEach((x) => siteAt.set(`${x.file}\u0000${String(x.start)}`, x.site))
+		}
+	}
 	return {
+		factoryOf: (file, binding) => transformable.get(`${file}\u0000${binding}`),
+		factorySite: (file, callStart) => siteAt.get(`${file}\u0000${String(callStart)}`),
 		groupOfUnit: (file, unitStart) => {
 			const u = units.find((x) => x.file === file && x.u.call.start === unitStart)
 			return u === undefined ? undefined : groups.get(u.u.call)

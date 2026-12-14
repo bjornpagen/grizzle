@@ -39,6 +39,7 @@ import { dirname, relative } from "node:path"
 import { regex } from "arkregex"
 import {
 	type AstNode,
+	bare,
 	child,
 	childList,
 	childrenOf,
@@ -48,7 +49,13 @@ import {
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
-import { type Clock, clockSpec, type GroupRef, type Project } from "#scripts/codemod/project.ts"
+import {
+	type Clock,
+	clockSpec,
+	type FactorySite,
+	type GroupRef,
+	type Project
+} from "#scripts/codemod/project.ts"
 
 /** A construct the codemod left as a gap: what it is, the Next feature it waits on, and where it stood. */
 export interface Gap {
@@ -430,6 +437,12 @@ export const rewrite = (
 		}
 	}
 
+	/** A factory's program, by its chain: the parameter it takes its name from, and, paged, its page form's. */
+	const factoryNames = new Map<AstNode, string>()
+	const factoryForms = new Map<AstNode, string>()
+	/** A paged program's order, by its `orderBy` link: the page form parameter it reads pages in. */
+	const pageForms = new Map<AstNode, string>()
+
 	/** A program's name: the key its one workload entry serves it under, or the name it is bound at. */
 	const servedOrBound = (n: AstNode): string | undefined => {
 		const bound = boundName(n)
@@ -651,7 +664,15 @@ export const rewrite = (
 						const t = orderTerm(a)
 						return t === undefined ? [] : [`${G}.${t.direction}(h.${t.attribute})`]
 					})
-					ms.overwrite(first.start, last.end, `(h) => [${terms.join(", ")}]`)
+					const form = pageForms.get(l.call)
+					ms.overwrite(
+						first.start,
+						last.end,
+						`(h) => [${terms.join(", ")}]${form === undefined ? "" : `, ${form}`}`
+					)
+					if (form !== undefined && property !== undefined) {
+						ms.overwrite(property.start, property.end, "page")
+					}
 				}
 			} else if (l.method === "named" && member !== undefined) {
 				const object = child(member, "object")
@@ -715,10 +736,16 @@ export const rewrite = (
 			return
 		}
 		const named = links.find((l) => l.method === "named")
+		const fromFactory = factoryNames.get(outer)
 		const name =
 			named === undefined
-				? servedOrBound(outer)
+				? (fromFactory ?? servedOrBound(outer))
 				: stringValue(childList(named.call, "arguments")[0])
+		const form = factoryForms.get(outer)
+		const ordered = links.find((l) => l.method === "orderBy")
+		if (form !== undefined && ordered !== undefined) {
+			pageForms.set(ordered.call, form)
+		}
 		const head = links[0]
 		const layer = head === undefined ? undefined : childList(head.call, "arguments")[0]
 		if (
@@ -747,7 +774,7 @@ export const rewrite = (
 			layer.start,
 			name === undefined
 				? `${gapName("query.name", awaitsOf("query.name"))}(), `
-				: `${JSON.stringify(name)}, `
+				: `${fromFactory ?? JSON.stringify(name)}, `
 		)
 		if (name === undefined) {
 			gaps.push({
@@ -1265,7 +1292,8 @@ export const rewrite = (
 
 	const rewriteChangeSet = (outer: AstNode, links: ReadonlyArray<CsLink>): void => {
 		const refusal = changeSetRefusal(links)
-		const name = servedOrBound(outer)
+		const fromFactory = factoryNames.get(outer)
+		const name = fromFactory ?? servedOrBound(outer)
 		const head = links[0]
 		const layer = head === undefined ? undefined : childList(head.call, "arguments")[0]
 		if (refusal !== undefined || name === undefined || head === undefined || layer === undefined) {
@@ -1286,7 +1314,7 @@ export const rewrite = (
 		ms.overwrite(
 			head.call.start,
 			head.call.end,
-			`${G}.updateProgram(${JSON.stringify(name)}, ${slice(layer)}, ${G}.call)`
+			`${G}.updateProgram(${fromFactory ?? JSON.stringify(name)}, ${slice(layer)}, ${G}.call)`
 		)
 		let prev = head.call
 		links.slice(1).forEach((l, i) => {
@@ -1454,8 +1482,95 @@ export const rewrite = (
 	 * A v1 workload's record of programs, by the keys it serves them under: each live read (a read not answered once)
 	 * becomes a watch of itself under its key, whose freshness v1 never states, a gap; every other entry is rewritten.
 	 */
+	/** The program a factory returns: its expression body, or its body's last return. */
+	const factoryProgram = (fn: AstNode): AstNode | undefined => {
+		const body = child(fn, "body")
+		const last = body?.type === "BlockStatement" ? childList(body, "body").at(-1) : undefined
+		return body?.type === "BlockStatement"
+			? last?.type === "ReturnStatement"
+				? child(last, "argument")
+				: undefined
+			: body
+	}
+
+	/** A program factory every call of which names its program: it takes the name first, and, paged, the form. */
+	const rewriteFactory = (fn: AstNode, paged: boolean): void => {
+		const program0 = bare(factoryProgram(fn))
+		if (program0 === undefined) {
+			return
+		}
+		const taken = namesIn(fn)
+		const nameParam = ["queryName", "programName", "$name"].find((c) => !taken.has(c)) ?? "$name"
+		const formParam = ["pageForm", "$form"].find((c) => !taken.has(c)) ?? "$form"
+		factoryNames.set(program0, nameParam)
+		if (paged) {
+			factoryForms.set(program0, formParam)
+		}
+		const lead = `${nameParam}: string${paged ? `, ${formParam}: ${G}.PageForm` : ""}`
+		const first = childList(fn, "params")[0]
+		if (first === undefined) {
+			ms.appendLeft(source.indexOf("(", fn.start) + 1, lead)
+		} else if (
+			source[fn.start] === "(" ||
+			fn.type === "FunctionExpression" ||
+			source.startsWith("async", fn.start)
+		) {
+			ms.appendLeft(first.start, `${lead}, `)
+		} else {
+			ms.overwrite(first.start, first.end, `(${lead}, ${original(first)})`)
+		}
+	}
+
+	/** A call of a program factory: its program's name first. */
+	const rewriteFactoryCall = (
+		call: AstNode,
+		site: FactorySite,
+		scope: RuleScopeCtx | undefined
+	): void => {
+		const args = childList(call, "arguments")
+		args.forEach((a) => visit(a, scope))
+		ms.appendLeft(
+			source.indexOf("(", child(call, "callee")?.end ?? call.start) + 1,
+			`${JSON.stringify(site.name)}${args.length > 0 ? ", " : ""}`
+		)
+	}
+
+	/**
+	 * A workload entry serving a factory's paged program: one entry per page form its callers read it in (the lead's
+	 * ruling), each the factory's program under its own name, the key alone where one form serves.
+	 */
+	const pagedEntry = (p: AstNode, scope: RuleScopeCtx | undefined): boolean => {
+		let value = child(p, "value")
+		while (
+			value?.type === "CallExpression" &&
+			["answered", "paged"].includes(gPath(child(value, "callee"))?.join(".") ?? "")
+		) {
+			value = childList(value, "arguments")[0]
+		}
+		const callee = value?.type === "CallExpression" ? child(value, "callee") : undefined
+		const site = value === undefined ? undefined : project.factorySite(file, value.start)
+		if (value === undefined || callee === undefined || site === undefined || !site.paged) {
+			return false
+		}
+		const args = childList(value, "arguments")
+		args.forEach((a) => visit(a, scope))
+		const rest = args.map((a) => `, ${slice(a)}`).join("")
+		const entries = site.forms.map((form) => {
+			const key =
+				site.forms.length === 1
+					? site.name
+					: `${site.name}${form.slice(0, 1).toUpperCase()}${form.slice(1)}`
+			return `${keyText(key)}: ${original(callee)}(${JSON.stringify(key)}, ${G}.${form}${rest})`
+		})
+		ms.overwrite(p.start, p.end, entries.join(", "))
+		return true
+	}
+
 	const workloadEntries = (record: AstNode, scope: RuleScopeCtx | undefined): void => {
 		for (const p of childList(record, "properties")) {
+			if (pagedEntry(p, scope)) {
+				continue
+			}
 			const k = child(p, "key")
 			const entry = identName(k) ?? stringValue(k)
 			const value = child(p, "value")
@@ -2247,6 +2362,24 @@ export const rewrite = (
 		if (n.type === "VariableDeclarator" && paramConsts.some((pc) => pc.declarator === n)) {
 			return
 		}
+		if (n.type === "Property" && pagedEntry(n, scope)) {
+			return
+		}
+		if (n.type === "CallExpression" && child(n, "callee")?.type === "Identifier") {
+			const site = project.factorySite(file, n.start)
+			if (site !== undefined && !site.paged) {
+				rewriteFactoryCall(n, site, scope)
+				return
+			}
+		}
+		if (n.type === "VariableDeclarator") {
+			const declared = identName(child(n, "id"))
+			const factory = declared === undefined ? undefined : project.factoryOf(file, declared)
+			const fn = child(n, "init")
+			if (factory !== undefined && fn !== undefined) {
+				rewriteFactory(fn, factory.paged)
+			}
+		}
 		if (n.type === "VariableDeclarator") {
 			const id = identName(child(n, "id"))
 			let init = child(n, "init")
@@ -2371,9 +2504,11 @@ export const rewrite = (
 			exported?.type !== "ExportNamedDeclaration"
 		) {
 			const doc: unknown = Reflect.get(declaration, "docStart")
+			const start = typeof doc === "number" ? doc : declaration.start
+			const lineStart = source.lastIndexOf("\n", start - 1) + 1
 			const end = source.startsWith("\n", declaration.end) ? declaration.end + 1 : declaration.end
 			ms.remove(
-				typeof doc === "number" ? doc : declaration.start,
+				source.slice(lineStart, start).trim() === "" ? lineStart : start,
 				source.startsWith("\n", end) ? end + 1 : end
 			)
 		} else if (init !== undefined) {

@@ -8,7 +8,7 @@
  * Features: a read of variables, parameters, atoms, a selection, an antijoin, a nested relation and an order; a
  * layer's relations and statements (keys, inclusions with a predecessor and a selected side, a mutual inclusion, a
  * tuple constraint, an enumeration and its field type, a text pattern, a lock group and a mutable relation under it);
- * a write and a read answered once; catalogue terms; and gaps (a mutable relation another module declares,
+ * a write and a read answered once; a read a factory builds, named where it is called; catalogue terms; and gaps (a mutable relation another module declares,
  * an attachment of at most one, a parameter outside a rule, a workload's watch freshness).
  *
  * Oracle: the ports, written from the two APIs and checked by the type checker where they hold no gap.
@@ -18,7 +18,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { noProject } from "#scripts/codemod/project.ts"
+import { noProject, projectOf } from "#scripts/codemod/project.ts"
 import { rewrite } from "#scripts/codemod/rewrite.ts"
 import { nextSurface } from "#scripts/codemod/surface.ts"
 import { treesOf } from "#scripts/codemod/syntax.ts"
@@ -61,7 +61,7 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 					read?.tree !== undefined && reread?.tree !== undefined,
 					`${name}: a fixture does not parse`
 				)
-				const out = rewrite(`${name}.ts`, v1, read.tree, nextSurface, noProject)
+				const out = rewrite(`${name}.ts`, v1, read.tree, nextSurface, projectOf([read]))
 				assert.equal(out.code, port, `${name}: the rewrite is not its port`)
 				assert.equal(
 					rewrite(`${name}.ts`, port, reread.tree, nextSurface, noProject).changed,

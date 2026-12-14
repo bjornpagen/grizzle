@@ -82,3 +82,11 @@ export const placeOrders = g.ChangeSet.empty(Shop)
 			return r.match(Stock, { sku, count }).find({ sku, count })
 		})
 	)
+
+/** A read built by a factory, named where it is called. */
+const stockOf = () =>
+	g.query(Shop).rule((r) => {
+		const { sku, count } = g.v(Stock, "stock")
+		return r.match(Stock, { sku, count }).find({ sku, count })
+	})
+export const stockNow = stockOf()

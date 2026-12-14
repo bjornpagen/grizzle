@@ -72,3 +72,11 @@ export const placeOrders = g.updateProgram("placeOrders", Shop, g.call).params({
 			return r.atom(Stock, { sku, count }).project({ sku, count })
 		})
 	)], [])
+
+/** A read built by a factory, named where it is called. */
+const stockOf = (queryName: string) =>
+	g.query(queryName, Shop).rule((r) => {
+		const { sku, count } = r.vars({ stock: Stock }).stock
+		return r.atom(Stock, { sku, count }).project({ sku, count })
+	})
+export const stockNow = stockOf("stockNow")
