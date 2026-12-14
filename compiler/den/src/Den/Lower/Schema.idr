@@ -7,10 +7,17 @@
 |||   <P>Claim(root, task, attempt, holder, at, until) key (root, task, attempt) in DenRoot: holder names its caller
 |||   <P>AttemptEnd(root, task, attempt, how, at) key (root, task, attempt) in DenRoot: an attempt ends once
 |||   <P>Result(root, task, attempt, outcome)     key (root, task)          in DenRoot: a task has one result
-|||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: the next attempt's due
+|||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor and
+|||                                               its due; next = framedSha256(attempt), computed in the row
+|||   <P>Spent(root, task, spent)                 key (every attribute)     derived: the task's spent ends already
+|||                                               requeued, counted (the end a spend writes is requeued by the
+|||                                               statement that reads the count, so it is never its own input)
 |||
+||| An attempt is named by its predecessor, never counted: a task's first attempt is framedSha256(root, task), each
+||| next one framedSha256 of the attempt it follows, so no arithmetic can overflow and the chain is linear by keys (an
+||| attempt has at most one Requeue, its key). The retry ladder reads the task's spent ends (Spent), never a counter.
 ||| A result is an end whose `how` is its outcome (ResultOfEnd), a requeue an end that is not a result
-||| (RequeueOfEnd), and a claim after the first is the attempt a requeue queued (ClaimAfterEnd), so a commit concurrent with a
+||| (RequeueOfEnd), and a claim other than the first is the attempt a requeue queued (ClaimAfterEnd), so a commit concurrent with a
 ||| lapse of the same attempt meets on AttemptEnd's key: one ends it, the other's end is refused by the key and read
 ||| back as AlreadyEnded. Every relation of a root's graph leads its key with the root, under the lock group DenRoot
 ||| (written once a key), so every program of one root serializes on its lock and decides on what committed before.
@@ -40,7 +47,8 @@ data ConflictSite = PrimaryKeyOf DenRelation | Named DenConstraint
 
 -- Attribute names and types ----------------------------------------------------------------------------------------
 
-aRoot, aTask, aKind, aKey, aAt, aDue, aAttempt, aUntil, aHow, aOutcome, aNext, aHolder : Name
+aRoot, aTask, aKind, aKey, aAt, aDue, aAttempt, aUntil, aHow, aOutcome, aNext, aHolder, aSpent : Name
+aSpent = word "spent"
 aRoot = word "root"
 aKey = word "key"
 aTask = word "task"
@@ -133,7 +141,7 @@ relations ns =
       root = caller aRoot sha256
       scope = MkBaseAttribute aRoot sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aKind, ExprRow aKey]))
       task = caller aTask sha256
-      attempt = caller aAttempt natural in
+      attempt = caller aAttempt sha256 in
   [ MkRelation (ns.relation RRoot) rootKey
       (DefinitionBase (WriteInsertOnly ClockOwnRows) (MkNonEmpty scope [caller aKind (enum ERootKind), caller aKey text, stamped aAt]))
   , inRoot (ns.relation RTask) taskKey (MkNonEmpty root [task, caller aKind (enum ETaskKind), caller aDue timestamp])
@@ -144,7 +152,22 @@ relations ns =
       (MkNonEmpty root [task, attempt, caller aOutcome (TypeEnum (ns.enumeration EHow) (SubsetSome (neMap howName outcomes)))])
   , inRoot (ns.relation RRequeue) attemptKey
       (MkNonEmpty root [task, attempt, caller aDue timestamp,
-        MkBaseAttribute aNext natural (WritingComputed (ExprCompute FnAdd [ExprRow aAttempt, literalNatural "1"]))]) ]
+        MkBaseAttribute aNext sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aAttempt]))])
+  , MkRelation (ns.relation RSpent) (MkNonEmpty aRoot [aTask, aSpent]) (DefinitionDerived
+      (MkNonEmpty (MkAttribute aRoot sha256) [MkAttribute aTask sha256, MkAttribute aSpent natural])
+      (RelRules (MkNonEmpty (MkRule
+        [ MkAtom (SourceRelation (ns.relation RAttemptEnd)) []
+        , MkAtom (SourceRelation (ns.relation RRequeue))
+            (map (\n => MkBinding n (ExprAttribute 0 n)) [aRoot, aTask, aAttempt]) ]
+        [ExprCompare CompareEq (ExprAttribute 0 aHow) (ExprLiteral (howValue ns Spent))]
+        (MkNonEmpty (MkProjected aRoot (HeadTerm (ExprAttribute 0 aRoot)))
+          [MkProjected aTask (HeadTerm (ExprAttribute 0 aTask)), MkProjected aSpent HeadCount])) []))) ]
+
+||| A task's first attempt: framedSha256(root, task), one framing of two values, so no attempt that follows another
+||| (framedSha256 of one value) is ever a first.
+export
+firstAttempt : ExprDesc -> ExprDesc -> ExprDesc
+firstAttempt root task = ExprCompute FnFramedSha256 [root, task]
 
 side : FlowNames -> DenRelation -> NonEmpty Name -> List ExprDesc -> SideDesc
 side ns r ts w = MkSide (ns.relation r) (neMap TermAttribute ts) w
@@ -165,7 +188,7 @@ constraints ns =
   [ c CTaskOfRoot (RuleInclusion (side ns RTask (MkNonEmpty aRoot []) []) (side ns RRoot (MkNonEmpty aRoot []) []))
   , c CClaimOfTask (RuleInclusion (side ns RClaim taskKey []) (side ns RTask taskKey []))
   , c CClaimAfterEnd (RuleInclusion
-      (side ns RClaim attemptKey [ExprCompare CompareGe (ExprRow aAttempt) (literalNatural "1")])
+      (side ns RClaim attemptKey [ExprCompare CompareNe (ExprRow aAttempt) (firstAttempt (ExprRow aRoot) (ExprRow aTask))])
       (side ns RRequeue (MkNonEmpty aRoot [aTask, aNext]) []))
   , c CClaimLease (RuleTuple (ns.relation RClaim) (ExprAnd (MkNonEmpty
       (ExprCompare CompareGt (ExprRow aUntil) (ExprRow aAt))

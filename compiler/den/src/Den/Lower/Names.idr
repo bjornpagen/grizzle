@@ -19,14 +19,15 @@ import Grizzle.Types
 %default total
 
 ||| den's relations of a flow's attempts (slice 1): a root's record, its tasks, each task's claims, each claim's one
-||| end, a task's one result, and the next attempt an end that is not a result queues. Relations and programs share
+||| end, a task's one result, the next attempt an end that is not a result queues, and a task's spent ends counted
+||| (derived, the retry ladder's input). Relations and programs share
 ||| the namespace `ProgramsAndRelations`, so relation words are nouns and program words are verbs.
 public export
-data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue
+data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent]
 
 public export
 relationWord : DenRelation -> String
@@ -36,6 +37,7 @@ relationWord RClaim = "Claim"
 relationWord RAttemptEnd = "AttemptEnd"
 relationWord RResult = "Result"
 relationWord RRequeue = "Requeue"
+relationWord RSpent = "Spent"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
@@ -75,19 +77,21 @@ constraintWord CRequeueOfEnd = "RequeueOfEnd"
 constraintWord CRequeueNext = "RequeueNext"
 
 ||| den's programs of a flow's attempts: claim a task's next attempt, end the claimed attempt with a result (done or
-||| failed) or requeued (spent, transient, later, fenced), and lapse an attempt whose lease ran out.
+||| failed) or requeued: spent (due at the retry ladder's rung), or transient, later or fenced (due after the delay
+||| asked); and lapse an attempt whose lease ran out.
 public export
-data DenProgram = PClaim | PCommit | PFail | PRequeue | PLapse
+data DenProgram = PClaim | PCommit | PFail | PSpend | PRequeue | PLapse
 
 public export
 denPrograms : List DenProgram
-denPrograms = [PClaim, PCommit, PFail, PRequeue, PLapse]
+denPrograms = [PClaim, PCommit, PFail, PSpend, PRequeue, PLapse]
 
 public export
 programWord : DenProgram -> String
 programWord PClaim = "ClaimAttempt"
 programWord PCommit = "CommitAttempt"
 programWord PFail = "FailAttempt"
+programWord PSpend = "SpendAttempt"
 programWord PRequeue = "RequeueAttempt"
 programWord PLapse = "LapseAttempt"
 
@@ -116,6 +120,7 @@ inRelations RClaim = There (There Here)
 inRelations RAttemptEnd = There (There (There Here))
 inRelations RResult = There (There (There (There Here)))
 inRelations RRequeue = There (There (There (There (There Here))))
+inRelations RSpent = There (There (There (There (There (There Here)))))
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
@@ -139,8 +144,9 @@ inPrograms : (p : DenProgram) -> Elem p Names.denPrograms
 inPrograms PClaim = Here
 inPrograms PCommit = There Here
 inPrograms PFail = There (There Here)
-inPrograms PRequeue = There (There (There Here))
-inPrograms PLapse = There (There (There (There Here)))
+inPrograms PSpend = There (There (There Here))
+inPrograms PRequeue = There (There (There (There Here)))
+inPrograms PLapse = There (There (There (There (There Here))))
 
 -- The census: relations and programs share a namespace, so their words together are distinct.
 export
@@ -190,9 +196,9 @@ record FlowNames where
 relationNames : JsonPath -> Name -> Outcome (DenRelation -> Name)
 relationNames at s =
   let m = \r => mint at s (relationWord r) in
-  both (both (m RRoot) (m RTask)) (both (both (m RClaim) (m RAttemptEnd)) (both (m RResult) (m RRequeue)))
-  `andThen` \((a, b), ((c, d), (e, f))) => Done (\r => case r of
-    RRoot => a; RTask => b; RClaim => c; RAttemptEnd => d; RResult => e; RRequeue => f)
+  both (both (m RRoot) (m RTask)) (both (both (m RClaim) (m RAttemptEnd)) (both (m RResult) (both (m RRequeue) (m RSpent))))
+  `andThen` \((a, b), ((c, d), (e, (f, g)))) => Done (\r => case r of
+    RRoot => a; RTask => b; RClaim => c; RAttemptEnd => d; RResult => e; RRequeue => f; RSpent => g)
 
 enumerationNames : JsonPath -> Name -> Outcome (DenEnumeration -> Name)
 enumerationNames at s =
@@ -212,9 +218,9 @@ constraintNames at s =
 programNames : JsonPath -> Name -> Outcome (DenProgram -> Name)
 programNames at s =
   let m = \p => mint at s (programWord p) in
-  both (both (m PClaim) (m PCommit)) (both (m PFail) (both (m PRequeue) (m PLapse)))
-  `andThen` \((a, b), (c, (d, e))) => Done (\p => case p of
-    PClaim => a; PCommit => b; PFail => c; PRequeue => d; PLapse => e)
+  both (both (m PClaim) (m PCommit)) (both (both (m PFail) (m PSpend)) (both (m PRequeue) (m PLapse)))
+  `andThen` \((a, b), ((c, s), (d, e))) => Done (\p => case p of
+    PClaim => a; PCommit => b; PFail => c; PSpend => s; PRequeue => d; PLapse => e)
 
 export
 mintNames : (at : JsonPath) -> (stem : Name) -> Outcome FlowNames

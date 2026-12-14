@@ -45,7 +45,8 @@ pHow = word "how"
 pDelay = word "delay"
 pHolder = word "holder"
 
-aRoot, aTask, aAttempt, aDue, aNext, aUntil, aAt, aHow, aOutcome, aHolder : Name
+aRoot, aTask, aAttempt, aDue, aNext, aUntil, aAt, aHow, aOutcome, aHolder, aSpent : Name
+aSpent = word "spent"
 aRoot = word "root"
 aTask = word "task"
 aAttempt = word "attempt"
@@ -108,7 +109,7 @@ sha256 = TypeScalar ScalarSha256
 natural = TypeScalar ScalarNatural
 
 attemptParams : List ParamDesc
-attemptParams = [typed sha256 pRoot, typed sha256 pTask, typed natural pAttempt]
+attemptParams = [typed sha256 pRoot, typed sha256 pTask, typed sha256 pAttempt]
 
 ||| The call's task has no Result.
 unresulted : FlowNames -> ExprDesc
@@ -127,7 +128,8 @@ claimProgram ns =
       first = MkRule [atom ns RTask theTask]
                 [cmp CompareLe (own aDue) now, absent ns RClaim theTask, unresulted ns]
                 (MkNonEmpty (col aRoot (param pRoot))
-                  [col aTask (param pTask), col aAttempt (literalNatural "0"), col aHolder (param pHolder), col aUntil until])
+                  [ col aTask (param pTask), col aAttempt (firstAttempt (param pRoot) (param pTask)), col aHolder (param pHolder)
+                  , col aUntil until ])
       again = MkRule [atom ns RRequeue theTask]
                 [ cmp CompareLe (own aDue) now
                 , absent ns RClaim (theTask ++ [bind aAttempt (own aNext)]), unresulted ns ]
@@ -208,9 +210,49 @@ requeueing ns p e ps lease how due =
     [endedBack ns]
     [MkExpected (ns.constraint CRequeueOfEnd) alreadyEnded]
 
-||| The ends a live attempt asks for itself, never `lapsed` (the lapse program's alone).
+||| The ends a live attempt asks for itself with a delay: never `spent` (its due is the ladder's, the spend program's)
+||| nor `lapsed` (the lapse program's alone).
 asked : NonEmpty How
-asked = MkNonEmpty Spent [Transient, Later, Fenced]
+asked = MkNonEmpty Transient [Later, Fenced]
+
+-- The retry ladder --------------------------------------------------------------------------------------------------
+
+||| den's retry ladder as a closed table over a task's prior spent ends `c`: the end being written is spent end c + 1,
+||| due after `rungMillis denLadder (c + 1)`. One arm per rung below the last, then the last rung for every count
+||| past them. Doubling a positive Bits64 reaches the last rung (at most 2^63) within 64 steps, the type's width,
+||| so the table is complete when the walk stops.
+ladderRungs : List (Nat, Bits64)
+ladderRungs = go 64 0
+  where
+    go : Nat -> Nat -> List (Nat, Bits64)
+    go Z _ = []
+    go (S fuel) c = let r = rungMillis denLadder (S c) in
+      if r >= denLadder.lastMillis then [] else (c, r) :: go fuel (S c)
+
+millis : Bits64 -> ExprDesc
+millis b = literalNatural (show b)
+
+||| The rung after `count` prior spent ends, as a term: the ladder's table, its last rung past every arm.
+rungOf : ExprDesc -> ExprDesc
+rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalNatural (show c))) (millis r) rest)
+                     (millis denLadder.lastMillis) ladderRungs
+
+||| A spent end: AttemptEnd(spent) and its Requeue, due now plus the ladder's rung for the task's prior spent ends
+||| (Spent; a task with none has no Spent row, its first rung), under the holder's lease.
+spendProgram : FlowNames -> UpdateProgramDesc
+spendProgram ns =
+  let requeueRow = \due => MkNonEmpty (col aRoot (param pRoot))
+                     [col aTask (param pTask), col aAttempt (param pAttempt), col aDue due]
+      guards = [holds, absent ns RRequeue theAttempt, unresulted ns]
+      counted = MkRule [atom ns RClaim heldAttempt, atom ns RSpent theTask] guards
+                  (requeueRow (ExprCompute FnPlusMillis [now, rungOf (ExprAttribute 1 aSpent)]))
+      first = MkRule [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
+                (requeueRow (ExprCompute FnPlusMillis [now, rungOf (literalNatural "0")])) in
+  MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
+    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns Spent)))))
+      [insert ns RRequeue (MkNonEmpty counted [first])])
+    [endedBack ns]
+    [MkExpected (ns.constraint CRequeueOfEnd) alreadyEnded]
 
 requeueProgram : FlowNames -> UpdateProgramDesc
 requeueProgram ns =
@@ -230,7 +272,7 @@ attemptPrograms m =
   let ns = moduleNames m in
   MkNonEmpty (PClaim, claimProgram ns)
     [ (PCommit, resultProgram ns PCommit Done_), (PFail, resultProgram ns PFail Failed_)
-    , (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ]
+    , (PSpend, spendProgram ns), (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ]
 
 -- lowerFlows ---------------------------------------------------------------------------------------------------------
 
