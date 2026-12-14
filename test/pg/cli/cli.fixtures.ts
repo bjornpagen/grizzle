@@ -150,6 +150,46 @@ export const node = (
 		})
 	)
 
+/**
+ * The command line over a project whose installations are the compile inputs in `descs` (files beside the
+ * configuration), already described: main.ts runCliWith with project.ts describedProject, its schema modules never run.
+ */
+const describedDriver = (checkoutRoot: string, descs: ReadonlyArray<string>): string =>
+	Arr.join(
+		[
+			`import { readFileSync } from "node:fs"`,
+			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
+			`import { Effect } from "effect"`,
+			`import { decodeInput } from "${checkoutRoot}/packages/schema/src/wire.ts"`,
+			`import { runCliWith } from "${checkoutRoot}/packages/cli/src/main.ts"`,
+			`import { describedProject } from "${checkoutRoot}/packages/cli/src/project.ts"`,
+			`const executable = "${checkoutRoot}/compiler/compile/build/exec/grizzle-compile"`,
+			`const described = ${Arr.join(
+				[
+					"[",
+					Arr.join(
+						Arr.map(descs, (d) => `"${d}"`),
+						", "
+					),
+					"]"
+				],
+				""
+			)}.map((file) => { const text = readFileSync(file, "utf8"); const decoded = decodeInput(text); if (decoded.kind !== "decoded") throw new Error(file + ": " + decoded.refusal.message); return { input: decoded.input, text } })`,
+			`process.exitCode = await Effect.runPromise(runCliWith(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] }), (file) => describedProject(file, described)).pipe(Effect.provide(NodeServices.layer)))`
+		],
+		"\n"
+	)
+
+/** `grizzle <argv>` in `dir` over the described inputs `descs` (describedDriver), run by `node`. */
+export const grizzleDescribed = (
+	checkoutRoot: string,
+	dir: string,
+	descs: ReadonlyArray<string>,
+	argv: ReadonlyArray<string>,
+	member: PgMember,
+	database: string
+) => node(dir, describedDriver(checkoutRoot, descs), argv, member, database)
+
 /** `grizzle <argv>` in `dir`: the checkout's command line (main.ts runCli) with the built engine, run by `node`. */
 export const grizzle = (
 	checkoutRoot: string,
