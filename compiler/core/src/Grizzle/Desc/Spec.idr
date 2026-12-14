@@ -1280,6 +1280,20 @@ queryObj =
     (\[b, c, n, ps] => MkQuery n c ps b) (\(MkQuery n c ps b) => [b, c, n, ps]) (\[_, _, _, _] => Refl)
     (\(MkQuery _ _ _ _) => Refl) Refl
 
+public export
+snapshotBodyObj : Obj SnapshotBodyDesc
+snapshotBodyObj =
+  recordObj (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "name" nameS none)
+    (\[b, c, n] => MkSnapshotBody n c b) (\(MkSnapshotBody n c b) => [b, c, n]) (\[_, _, _] => Refl)
+    (\(MkSnapshotBody _ _ _) => Refl) Refl
+
+public export
+snapshotObj : Obj SnapshotDesc
+snapshotObj =
+  recordObj (member "bodies" (set1 (obj snapshotBodyObj)) $ member "name" nameS $ member "params" (setOf (obj paramObj)) none)
+    (\[bs, n, ps] => MkSnapshot n ps bs) (\(MkSnapshot n ps bs) => [bs, n, ps]) (\[_, _, _] => Refl)
+    (\(MkSnapshot _ _ _) => Refl) Refl
+
 -- 2.3 Relations
 
 public export
@@ -2421,14 +2435,15 @@ schemaObj =
              member "principals" (setOf (obj principalObj)) $ member "psqlLogins" (setOf (obj psqlLoginObj)) $
              member "publications" (setOf (obj publicationObj)) $ member "queries" (setOf (obj queryObj)) $
              member "refinements" (setOf (obj refinementObj)) $ member "relations" (setOf (obj relationObj)) $
+             member "snapshots" (setOf (obj snapshotObj)) $
              member "sums" (setOf (obj sumTypeObj)) $ member "updatePrograms" (setOf (obj updateProgramObj)) $
              member "watches" (setOf (obj watchObj)) none)
-    (\[b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, su, up, w] =>
-       MkSchema n b re enu su rel co lg fu cl po q up pr lr ps pu en fl w)
-    (\(MkSchema n b re enu su rel co lg fu cl po q up pr lr ps pu en fl w) =>
-       [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, su, up, w])
-    (\[_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _] => Refl)
-    (\(MkSchema _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) => Refl) Refl
+    (\[b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w] =>
+       MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w)
+    (\(MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w) =>
+       [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+    (\[_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _] => Refl)
+    (\(MkSchema _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) => Refl) Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 1. The compile input's sidecars
@@ -2437,7 +2452,7 @@ schemaObj =
 ||| An export's members: the arm's tag is its declaration's kind, one arm per kind the emit map names.
 public export
 ExportArms : List (List Type)
-ExportArms = [[Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name]]
+ExportArms = [[Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name], [Name, ProjectPath, Name]]
 
 public export
 exportArms : Arms Outer Export ExportArms
@@ -2455,7 +2470,8 @@ exportArms =
   ACons (arm "principal" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclPrincipal Refl n m e)) $
   ACons (arm "loginRole" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclLoginRole Refl n m e)) $
   ACons (arm "endpoint" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclEndpoint Refl n m e)) $
-  ALast (arm "flow" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclFlow Refl n m e))
+  ACons (arm "flow" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclFlow Refl n m e)) $
+  ALast (arm "snapshot" (member "export" nameS $ kind $ member "module" (SLeaf LProjectPath) $ member "name" nameS none) (\[e, m, n] => MkExport DeclSnapshot Refl n m e))
 
 public export
 exportFrom : Export -> Choice ExportArms
@@ -2473,6 +2489,7 @@ exportFrom (MkExport DeclPrincipal _ n m e) = There (There (There (There (There 
 exportFrom (MkExport DeclLoginRole _ n m e) = There (There (There (There (There (There (There (There (There (There (There (Here [e, m, n])))))))))))
 exportFrom (MkExport DeclEndpoint _ n m e) = There (There (There (There (There (There (There (There (There (There (There (There (Here [e, m, n]))))))))))))
 exportFrom (MkExport DeclFlow _ n m e) = There (There (There (There (There (There (There (There (There (There (There (There (There (Here [e, m, n])))))))))))))
+exportFrom (MkExport DeclSnapshot _ n m e) = There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here [e, m, n]))))))))))))))
 exportFrom (MkExport DeclConstraint Refl _ _ _) impossible
 exportFrom (MkExport DeclPolicy Refl _ _ _) impossible
 exportFrom (MkExport DeclPsqlLogin Refl _ _ _) impossible
@@ -2493,6 +2510,7 @@ exportInj (There (There (There (There (There (There (There (There (There (There 
 exportInj (There (There (There (There (There (There (There (There (There (There (There (Here [_, _, _])))))))))))) = Refl
 exportInj (There (There (There (There (There (There (There (There (There (There (There (There (Here [_, _, _]))))))))))))) = Refl
 exportInj (There (There (There (There (There (There (There (There (There (There (There (There (There (Here [_, _, _])))))))))))))) = Refl
+exportInj (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here [_, _, _]))))))))))))))) = Refl
 
 0 exportCovers : (x : Export) -> injectArms exportArms (exportFrom x) = x
 exportCovers (MkExport DeclSchema Refl _ _ _) = Refl
@@ -2509,6 +2527,7 @@ exportCovers (MkExport DeclPrincipal Refl _ _ _) = Refl
 exportCovers (MkExport DeclLoginRole Refl _ _ _) = Refl
 exportCovers (MkExport DeclEndpoint Refl _ _ _) = Refl
 exportCovers (MkExport DeclFlow Refl _ _ _) = Refl
+exportCovers (MkExport DeclSnapshot Refl _ _ _) = Refl
 exportCovers (MkExport DeclConstraint Refl _ _ _) impossible
 exportCovers (MkExport DeclPolicy Refl _ _ _) impossible
 exportCovers (MkExport DeclPsqlLogin Refl _ _ _) impossible

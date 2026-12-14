@@ -560,6 +560,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 	const claims: Array<D.Claims> = []
 	const policies: Array<D.Policy> = []
 	const queries: Array<D.Query> = []
+	const snapshots: Array<D.Snapshot> = []
 	const updatePrograms: Array<D.UpdateProgram> = []
 	const principals: Array<D.Principal> = []
 	const loginRoles: Array<D.LoginRole> = []
@@ -600,6 +601,9 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 			case "query":
 				queries.push(x.node)
 				break
+			case "snapshot":
+				snapshots.push(x.node)
+				break
 			case "updateProgram":
 				updatePrograms.push(x.node)
 				break
@@ -638,6 +642,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 		claims,
 		policies,
 		queries,
+		snapshots,
 		updatePrograms,
 		principals,
 		loginRoles,

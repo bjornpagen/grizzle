@@ -620,6 +620,7 @@ unimplementedDoc (ScalarFunctionAsRows fn) = "the scalar function " <+> Quote (Q
 unimplementedDoc PublicationOfDerived = "a publication of a derived relation"
 unimplementedDoc DenseSequenceOverDerivedOrImported = "a dense sequence over a derived or imported relation"
 unimplementedDoc DenialConstraintDeclared = "denial constraint"
+unimplementedDoc SnapshotDeclared = "snapshot"
 unimplementedDoc ConstraintOtherThanKeyOrInclusion = "a constraint other than a key or an inclusion dependency"
 unimplementedDoc SetWiseOverlapTerm = "an overlap term of a set-wise inclusion"
 unimplementedDoc SetWisePredecessorTerm = "a predecessor term of a set-wise inclusion"

@@ -50,6 +50,7 @@ record KindTables (c : Counts) (a : Type) where
   psqlLogins : Vect c.nPsqlLogins a
   watches : Vect c.nWatches a
   publications : Vect c.nPublications a
+  snapshots : Vect c.nSnapshots a
 
 ||| A kind's table.
 public export
@@ -72,6 +73,7 @@ kindTable t KFlow = t.flows
 kindTable t KPsqlLogin = t.psqlLogins
 kindTable t KWatch = t.watches
 kindTable t KPublication = t.publications
+kindTable t KSnapshot = t.snapshots
 
 ||| One entry per element of a vector of metas, each typed by its own meta (an enumeration's labels by its label count,
 ||| a sum's arms by its arm count).

@@ -864,6 +864,8 @@ data DeclKind : Type where
   DeclPsqlLogin : DeclKind
   DeclWatch : DeclKind
   DeclPublication : DeclKind
+  ||| A snapshot: named reads at one snapshot of the database.
+  DeclSnapshot : DeclKind
 
 public export
 declKindIndex : DeclKind -> Bits8
@@ -886,13 +888,14 @@ declKindIndex DeclFlow = 15
 declKindIndex DeclPsqlLogin = 16
 declKindIndex DeclWatch = 17
 declKindIndex DeclPublication = 18
+declKindIndex DeclSnapshot = 19
 
 ||| Every declaration kind, in index order.
 public export
 allDeclKinds : List DeclKind
 allDeclKinds =
   [ DeclSchema, DeclRefinement, DeclEnumeration, DeclSum, DeclRelation, DeclConstraint, DeclLockGroup, DeclFunction
-  , DeclClaims, DeclPolicy, DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow, DeclPsqlLogin, DeclWatch, DeclPublication ]
+  , DeclClaims, DeclPolicy, DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow, DeclPsqlLogin, DeclWatch, DeclPublication, DeclSnapshot ]
 
 ||| The declaration kind of an index (the inverse of `declKindIndex`).
 export
@@ -933,6 +936,7 @@ declKindWord DeclFlow = "flow"
 declKindWord DeclPsqlLogin = "psql login"
 declKindWord DeclWatch = "watch"
 declKindWord DeclPublication = "publication"
+declKindWord DeclSnapshot = "snapshot"
 
 ||| The namespaces of declaration names: relations, queries and update programs share one (a principal names each
 ||| by name); every other kind has its own.
@@ -977,6 +981,7 @@ declNamespace DeclFlow = Flows
 declNamespace DeclPsqlLogin = PsqlLogins
 declNamespace DeclWatch = Watches
 declNamespace DeclPublication = PublicationNames
+declNamespace DeclSnapshot = ProgramsAndRelations
 
 namespaceIndex : Namespace -> Bits8
 namespaceIndex ProgramsAndRelations = 0

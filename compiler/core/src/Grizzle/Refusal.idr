@@ -667,6 +667,8 @@ data Unimplemented : Type where
   PublicationOfDerived : Unimplemented
   DenseSequenceOverDerivedOrImported : Unimplemented
   DenialConstraintDeclared : Unimplemented
+  ||| A snapshot (named bodies read at one snapshot), until the engine plans and lowers one.
+  SnapshotDeclared : Unimplemented
   ConstraintOtherThanKeyOrInclusion : Unimplemented
   SetWiseOverlapTerm : Unimplemented
   SetWisePredecessorTerm : Unimplemented

@@ -42,8 +42,8 @@ publisher recipient =
   ++ "\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},"
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
-  ++ "\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":15}"
+  ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":16}"
 
 -- The digest of Qti.items' definition (Check.Schema.Publication.publicationDigest), which the consumer pins.
 pinned : String
@@ -56,10 +56,10 @@ stale = "1111111111111111111111111111111111111111111111111111111111111111"
 -- The e2e fixture importing Zone, of `heading` (its attributes' canonical text) keyed by `key`, from Qti's Qti.items.
 consumer : String -> String -> String -> String
 consumer heading key =
-  replaceFirst "\"name\":\"Tag\"}],\"sums\":"
+  replaceFirst "\"name\":\"Tag\"}],\"snapshots\":[],\"sums\":"
     ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[" ++ heading ++ "],\"key\":[\"" ++ key ++ "\"],\"kind\":\"imported\","
       ++ "\"source\":{\"definition\":\"" ++ pinned ++ "\",\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
-      ++ "\"name\":\"Zone\"}],\"sums\":")
+      ++ "\"name\":\"Zone\"}],\"snapshots\":[],\"sums\":")
 
 idInt4 : String
 idInt4 = "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}"

@@ -331,6 +331,13 @@ const schema = rec({
 	queries: set(
 		rec({ name: str, cardinality: oneOf(["many", "one"]), params: set(param), body: relationExpr })
 	),
+	snapshots: set(
+		rec({
+			name: str,
+			params: set(param),
+			bodies: set1(rec({ name: str, cardinality: oneOf(["many", "one"]), body: relationExpr }))
+		})
+	),
 	updatePrograms: set(
 		rec({
 			name: str,

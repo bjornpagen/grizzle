@@ -166,6 +166,7 @@ declNames t DeclFlow = t.flows
 declNames t DeclPsqlLogin = t.psqlLogins
 declNames t DeclWatch = t.watches
 declNames t DeclPublication = t.publications
+declNames t DeclSnapshot = t.snapshots
 
 ||| A text's checked patterns, each parsed, fitted and printed once (Regex.Are's checkPattern), and its byte bound.
 public export
@@ -1531,7 +1532,8 @@ declareLayer initial (i, s) =
        , members DeclFlow "flows" s.flows (.name)
        , members DeclPsqlLogin "psqlLogins" s.psqlLogins (.name)
        , members DeclWatch "watches" s.watches (.name)
-       , members DeclPublication "publications" s.publications (.name) ]
+       , members DeclPublication "publications" s.publications (.name)
+       , members DeclSnapshot "snapshots" s.snapshots (.name) ]
 
 -- A kind's declarations across layers, in slot order, each with its layer and path.
 record Layered a where
@@ -2930,7 +2932,7 @@ countsOf nm =
            (length (nm DeclRelation)) (length (nm DeclConstraint)) (length (nm DeclLockGroup)) (length (nm DeclFunction))
            (length (nm DeclClaims)) (length (nm DeclQuery)) (length (nm DeclUpdateProgram)) (length (nm DeclPrincipal))
            (length (nm DeclLoginRole)) (length (nm DeclEndpoint)) (length (nm DeclFlow))
-           (length (nm DeclPsqlLogin)) (length (nm DeclWatch)) (length (nm DeclPublication))
+           (length (nm DeclPsqlLogin)) (length (nm DeclWatch)) (length (nm DeclPublication)) (length (nm DeclSnapshot))
 
 namesOf : (nm : DeclKind -> List Named) -> KindTables (countsOf nm) Named
 namesOf nm =
@@ -2938,7 +2940,7 @@ namesOf nm =
                (vectOf (nm DeclRelation)) (vectOf (nm DeclConstraint)) (vectOf (nm DeclLockGroup)) (vectOf (nm DeclFunction))
                (vectOf (nm DeclClaims)) (vectOf (nm DeclQuery)) (vectOf (nm DeclUpdateProgram)) (vectOf (nm DeclPrincipal))
                (vectOf (nm DeclLoginRole)) (vectOf (nm DeclEndpoint)) (vectOf (nm DeclFlow)) (vectOf (nm DeclPsqlLogin))
-               (vectOf (nm DeclWatch)) (vectOf (nm DeclPublication))
+               (vectOf (nm DeclWatch)) (vectOf (nm DeclPublication)) (vectOf (nm DeclSnapshot))
 
 -- A native inclusion over the relations' slots.
 record NativeAt (h : EnvBase) (rels : Vect h.roster.counts.nRelations (RelEntry h)) where
@@ -3442,6 +3444,7 @@ checkSchema pg input =
       lPsqls = layered "psqlLogins" (.psqlLogins) layers
       lWatches = layered "watches" (.watches) layers
       lPubs = layered "publications" (.publications) layers
+      lSnapshots = layered "snapshots" (.snapshots) layers
       policies = concatMap (\(i, s) => map (\(j, x) => (layerPath i ++ [AtKey "policies", AtIndex j], x)) (indexed s.policies)) layers
       nm : DeclKind -> List Named
       nm = \k => case k of
@@ -3464,6 +3467,7 @@ checkSchema pg input =
         DeclPsqlLogin => namedOf lPsqls (.name)
         DeclWatch => namedOf lWatches (.name)
         DeclPublication => namedOf lPubs (.name)
+        DeclSnapshot => namedOf lSnapshots (.name)
       counts = countsOf nm
       refs = map (.lDesc) lRefs
       sc = MkTypeNames ds refs lEnums pg
@@ -3506,6 +3510,7 @@ checkSchema pg input =
          relations = map (\r => mapOutcome (\dr => (r.lDesc.name.text, dr)) (checkRelation h cx r)) lRels
          checked = concatMap gathered relations
                    <+> refusing (concatMap (publicationRefusals layers rootName) lPubs)
+                   <+> refusing (map (\x => refuseAt x.lPath (NotImplemented SnapshotDeclared)) lSnapshots)
                    <+> refusing (importRefusals rootName lRels lPrincipals)
                    <+> concatMap gathered groups
                    <+> refusing (groupErasureRefusals sc lGroups)

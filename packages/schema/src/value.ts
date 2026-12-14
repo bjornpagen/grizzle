@@ -247,6 +247,7 @@ export type Lowered =
 	| { readonly kind: "claims"; readonly node: D.Claims }
 	| { readonly kind: "policy"; readonly node: D.Policy }
 	| { readonly kind: "query"; readonly node: D.Query }
+	| { readonly kind: "snapshot"; readonly node: D.Snapshot }
 	| { readonly kind: "updateProgram"; readonly node: D.UpdateProgram }
 	| { readonly kind: "principal"; readonly node: D.Principal }
 	| { readonly kind: "loginRole"; readonly node: D.LoginRole }

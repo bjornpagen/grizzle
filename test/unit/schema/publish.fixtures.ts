@@ -18,8 +18,8 @@ export const publisherText =
 	'"queries":[],"refinements":[],"relations":[{"definition":{"attributes":[{"name":"id","type":{"kind":"int4"},' +
 	'"writing":{"kind":"caller"}},{"name":"title","type":{"kind":"int4"},"writing":{"kind":"caller"}}],' +
 	'"key":["id"],"kind":"base","writeMode":{"clock":{"kind":"own"},"kind":"insertOnly"}},"name":"Item"}],' +
-	'"sums":[],"updatePrograms":[],"watches":[]}]},"emit":{"exports":[]},"format":"grizzle.desc",' +
-	'"spans":{"files":[],"spans":[]},"version":12}'
+	'"snapshots":[],"sums":[],"updatePrograms":[],"watches":[]}]},"emit":{"exports":[]},"format":"grizzle.desc",' +
+	'"spans":{"files":[],"spans":[]},"version":16}'
 
 /** The relation Zone(id int4) keyed by id, imported from Qti's Qti.items pinned to `definition`. */
 export const zoneText = (definition: string): string =>

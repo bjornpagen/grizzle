@@ -754,6 +754,27 @@ record QueryDesc where
   params : List ParamDesc
   body : RelationExprDesc
 
+||| One body of a snapshot: its name (its field of the snapshot's result), its cardinality and its read, any relation
+||| expression a query's body may be, over the snapshot's parameters.
+public export
+record SnapshotBodyDesc where
+  constructor MkSnapshotBody
+  name : Name
+  cardinality : Cardinality
+  body : RelationExprDesc
+
+||| A snapshot: named bodies over shared parameters, every body read at one snapshot of the database (one READ ONLY
+||| REPEATABLE READ transaction), its result a record of the bodies' results. Its name is in the queries' namespace,
+||| and a principal reads it as it reads a query.
+public export
+record SnapshotDesc where
+  constructor MkSnapshot
+  name : Name
+  ||| A set.
+  params : List ParamDesc
+  ||| A set, by name.
+  bodies : NonEmpty SnapshotBodyDesc
+
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.3 Relations
 ------------------------------------------------------------------------------------------------------------------------
@@ -1578,6 +1599,7 @@ record SchemaDesc where
   claims : List ClaimsDesc
   policies : List PolicyDesc
   queries : List QueryDesc
+  snapshots : List SnapshotDesc
   updatePrograms : List UpdateProgramDesc
   principals : List PrincipalDesc
   loginRoles : List LoginRoleDesc
@@ -1784,7 +1806,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 15
+formatVersion = 16
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.
@@ -1809,6 +1831,7 @@ isExportKind DeclFlow = True
 isExportKind DeclPsqlLogin = False
 isExportKind DeclWatch = False
 isExportKind DeclPublication = False
+isExportKind DeclSnapshot = True
 
 ||| A kind's wire text.
 public export
@@ -1832,6 +1855,7 @@ declKindText DeclFlow = "flow"
 declKindText DeclPsqlLogin = "psqlLogin"
 declKindText DeclWatch = "watch"
 declKindText DeclPublication = "publication"
+declKindText DeclSnapshot = "snapshot"
 
 ||| Which schema module exports a declaration, and by which identifier.
 public export

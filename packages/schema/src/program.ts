@@ -248,6 +248,160 @@ export const queryOne = <N extends string>(name: string, layer: ReadLayer<N>): Q
 	queryStart(name, layer, "one")
 
 // ---------------------------------------------------------------------------------------------------------------
+// Snapshots
+
+/** A snapshot body's cardinality, which each stage of its read holds: every tuple, or exactly one. */
+export interface BodyCardinality {
+	readonly bodyCardinality: D.SnapshotBody["cardinality"]
+}
+
+/** A body of a snapshot: its read, holding its cardinality. */
+export type SnapshotBody<Tags extends object> = RelExpr<Tags> & BodyCardinality
+
+/** A read of a body: its first rule, or a recursive rule, each stage holding the body's cardinality. */
+export interface BodyRead<N extends string, P> {
+	readonly rule: <Tags extends object>(
+		body: RuleBody<N, P, Tags>
+	) => Rules<N, P, Tags, BodyCardinality>
+	readonly recursiveRule: <Tags extends object>(
+		arms: RecursiveArms<N, P, Tags>
+	) => Nested<N, P, Tags, BodyCardinality>
+}
+
+/** What a snapshot's bodies are read with: `q.rule(...)` a body of many tuples, `q.one.rule(...)` one of exactly one. */
+export interface SnapshotReads<N extends string, P> extends BodyRead<N, P> {
+	readonly one: BodyRead<N, P>
+}
+
+/** A snapshot's bodies, by name: each name the field of the snapshot's result its body answers. */
+export type SnapshotBodies = Readonly<Record<string, SnapshotBody<object>>>
+
+/** Each body's result heading, by the body's name. */
+export type BodyTags<B extends SnapshotBodies> = { readonly [K in keyof B]: B[K]["tags"] }
+
+/**
+ * A snapshot's declaration: its parameters and its bodies' headings. A principal reads it as it reads a query
+ * (`g.principal(..., [learnerActivity], ...)`); its call answers a record of its bodies' results, every body read at
+ * one snapshot of the database.
+ */
+export interface SnapshotProgram<
+	P extends ParamSpecs,
+	B extends SnapshotBodies
+> extends Program<P> {
+	readonly snapshot: true
+	readonly tags: BodyTags<B>
+}
+
+/** Any snapshot, whatever its parameters and bodies. */
+export type AnySnapshotProgram = SnapshotProgram<ParamSpecs, SnapshotBodies>
+
+/** A snapshot's bodies over parameters P: a record of reads, at least one, each over P. */
+export interface SnapshotBodiesOf<N extends string, P extends ParamSpecs> {
+	readonly bodies: <const B extends SnapshotBodies>(
+		bodies: (q: SnapshotReads<N, P>, p: ParamsOf<P>) => B
+	) => SnapshotProgram<P, B>
+}
+
+/** A snapshot's start: its parameters, then its bodies; or its bodies, with no parameters. */
+export interface SnapshotStart<N extends string> extends SnapshotBodiesOf<N, NoParams> {
+	readonly params: <const P extends ParamSpecs>(params: P) => SnapshotBodiesOf<N, P>
+}
+
+/** A read of a body in `scope`, each stage holding `cardinality`. */
+const bodyRead = <N extends string, P>(
+	scope: ReadScope<P>,
+	cardinality: D.SnapshotBody["cardinality"]
+): BodyRead<N, P> => {
+	const held: BodyCardinality = { bodyCardinality: cardinality }
+	return {
+		rule: (body) => rulesOf(scope, runRule(scope, body), () => held),
+		recursiveRule: (arms) => recursiveOf(scope, arms, () => () => held)
+	}
+}
+
+/** Each item's lowering's node, or none where one is refused. */
+const lowerEach = <X, A>(
+	[head, ...tail]: D.NonEmpty<X>,
+	lowering: (x: X) => Lowering<A>
+): Lowering<D.NonEmpty<A>> =>
+	tail.map(lowering).reduce<Lowering<D.NonEmpty<A>>>(
+		(acc, x) =>
+			acc.kind === "lowers" && x.kind === "lowers"
+				? ((
+						sofar: (l: Lower) => D.NonEmpty<A>,
+						next: (l: Lower) => A
+					): Lowering<D.NonEmpty<A>> => ({
+						kind: "lowers",
+						lower: (l) => {
+							const [h, ...t] = sofar(l)
+							return [h, ...t, next(l)]
+						}
+					}))(acc.lower, x.lower)
+				: { kind: "refused" },
+		thenLower(lowering(head), (_, a): D.NonEmpty<A> => [a])
+	)
+
+/**
+ * `g.snapshot("learnerActivity", Warehouse).params({ user: User.fields.user }).bodies((q) => ({ courseDays:
+ * q.rule(...), labels: q.rule(...).rule(...) }))`: named bodies over shared parameters, every body read at one snapshot
+ * of the database (one READ ONLY REPEATABLE READ transaction), its call answering a record of the bodies' results,
+ * each typed by its body. A body is any read a query's body is (rules, a recursive rule, nested relations, an order,
+ * a take, a search); `q.one` reads exactly one tuple. Its name is in the queries' namespace.
+ */
+export const snapshot = <N extends string>(name: string, layer: ReadLayer<N>): SnapshotStart<N> => {
+	const span = here()
+	const start = <P extends ParamSpecs>(specs: P, params: Params<P>): SnapshotBodiesOf<N, P> => ({
+		bodies: (make) => {
+			const many = bodyRead<N, P>(params.scope, "many")
+			const made = make({ ...many, one: bodyRead<N, P>(params.scope, "one") }, params.scope.terms)
+			const entries: ReadonlyArray<readonly [string, SnapshotBody<object>]> = Object.entries(made)
+			const listed = nonEmptyOf(entries)
+			const refusals = [
+				...params.refusals,
+				...entries.flatMap(([, e]) => e.refusals),
+				...refusedWhen(
+					listed.kind === "empty",
+					"GZ0102",
+					span,
+					`snapshot ${name} reads at least one body`
+				)
+			]
+			const lowering: Lowering<Lowered> =
+				listed.kind === "empty"
+					? refusedLowering
+					: thenLower(
+							lowerEach(listed.items, ([body, e]) =>
+								thenLower(e.body, (_, read): D.SnapshotBody => ({
+									name: body,
+									cardinality: e.bodyCardinality,
+									body: read
+								}))
+							),
+							(l, bodies) => ({
+								kind: "snapshot",
+								node: l.spanned({ name, params: params.lower(l), bodies }, span)
+							})
+						)
+			return {
+				snapshot: true,
+				name,
+				layer: layer.info,
+				params: specs,
+				tags: recordAs<BodyTags<typeof made>>(
+					Object.fromEntries(entries.map(([body, e]) => [body, e.tags]))
+				),
+				decl: reads("snapshot", layer.info, name, span, refusals, lowering)
+			}
+		}
+	})
+	const none: NoParams = {}
+	return {
+		params: (p) => start(p, paramsOf(p, span)),
+		...start(none, noParams)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Update programs
 
 /** How an update program is called: once per call, or its relation parameters loaded by COPY then applied in one call. */

@@ -20,7 +20,7 @@ import Grizzle.Types
 ||| The kinds of declaration that hold a slot: every DeclKind but a policy (which has no name and no slot).
 public export
 data SlotKind = KLayer | KRefinement | KEnum | KSum | KRelation | KConstraint | KLockGroup | KFunction | KClaims
-              | KQuery | KUpdate | KPrincipal | KLogin | KEndpoint | KFlow | KPsqlLogin | KWatch | KPublication
+              | KQuery | KUpdate | KPrincipal | KLogin | KEndpoint | KFlow | KPsqlLogin | KWatch | KPublication | KSnapshot
 
 ||| A slotted kind's declaration kind.
 public export
@@ -43,6 +43,7 @@ slotDeclKind KFlow = DeclFlow
 slotDeclKind KPsqlLogin = DeclPsqlLogin
 slotDeclKind KWatch = DeclWatch
 slotDeclKind KPublication = DeclPublication
+slotDeclKind KSnapshot = DeclSnapshot
 
 ||| A declaration kind's slotted kind: every kind but a policy has one.
 public export
@@ -72,6 +73,7 @@ slotOf DeclFlow = Slotted KFlow
 slotOf DeclPsqlLogin = Slotted KPsqlLogin
 slotOf DeclWatch = Slotted KWatch
 slotOf DeclPublication = Slotted KPublication
+slotOf DeclSnapshot = Slotted KSnapshot
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Counts and the roster
@@ -99,6 +101,7 @@ record Counts where
   nPsqlLogins : Nat
   nWatches : Nat
   nPublications : Nat
+  nSnapshots : Nat
 
 ||| The slots of a kind.
 public export
@@ -121,6 +124,7 @@ countOf c KFlow = c.nFlows
 countOf c KPsqlLogin = c.nPsqlLogins
 countOf c KWatch = c.nWatches
 countOf c KPublication = c.nPublications
+countOf c KSnapshot = c.nSnapshots
 
 ||| Whether a refinement ranges natively: over a base PostgreSQL ranges (its range's SQL type), or not at all.
 public export

@@ -72,6 +72,7 @@ export {
 	query,
 	queryOne,
 	readPolicy,
+	snapshot,
 	route,
 	sqlTool,
 	textField,
@@ -108,6 +109,15 @@ export type {
 	QueryBody,
 	SqlTool,
 	QueryProgram,
+	AnySnapshotProgram,
+	BodyCardinality,
+	BodyRead,
+	BodyTags,
+	SnapshotBodies,
+	SnapshotBody,
+	SnapshotProgram,
+	SnapshotReads,
+	SnapshotStart,
 	Watch
 } from "#schema/program.ts"
 export {

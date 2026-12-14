@@ -261,6 +261,7 @@ rSchema s =
     (reverse s.functions) (reverse (map (\c => MkClaims c.name (revNE (mapNE rAttr c.attributes)) c.source) s.claims))
     (reverse (map rPolicy s.policies))
     (reverse (map (\q => MkQuery q.name q.cardinality (reverse (map rParam q.params)) (rRel q.body)) s.queries))
+    (reverse (map (\q => MkSnapshot q.name (reverse (map rParam q.params)) (revNE (mapNE (\b => MkSnapshotBody b.name b.cardinality (rRel b.body)) q.bodies))) s.snapshots))
     (reverse (map rUpdate s.updatePrograms))
     (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
@@ -666,6 +667,7 @@ schema n bases =
     , MkPolicy (nm "P") (nm "B") (RuleUpdate (ne (nm "a") []) PolicyAll (PolicyWhere ExprValue))
     , MkPolicy (nm "P") (nm "B") (RuleDelete PolicyAll) ]
     (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else Many) params b) [the Nat 0 .. 3] bodies)
+    [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body) [MkSnapshotBody (nm "x") Many body])]
     [ MkUpdateProgram (nm "U") ModeCall params
         (ne (MkChange ChangeInsert (nm "B") (TuplesParam (nm "rows")) [ExprRow (nm "a")])
             [ MkChange ChangePut (nm "B") (TuplesExpr body) [], MkChange ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []

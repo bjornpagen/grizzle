@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 15
+export const descVersion = 16
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -123,6 +123,7 @@ export const declKinds = [
 	"function",
 	"claims",
 	"query",
+	"snapshot",
 	"updateProgram",
 	"principal",
 	"loginRole",
@@ -158,6 +159,7 @@ export interface Schema {
 	readonly claims: ReadonlyArray<Claims>
 	readonly policies: ReadonlyArray<Policy>
 	readonly queries: ReadonlyArray<Query>
+	readonly snapshots: ReadonlyArray<Snapshot>
 	readonly updatePrograms: ReadonlyArray<UpdateProgram>
 	readonly principals: ReadonlyArray<Principal>
 	readonly loginRoles: ReadonlyArray<LoginRole>
@@ -810,6 +812,24 @@ export interface Query {
 	readonly cardinality: "many" | "one"
 	readonly params: ReadonlyArray<Param>
 	readonly body: RelationExpr
+}
+
+/** One body of a snapshot: its field of the snapshot's result, its cardinality and its read over the snapshot's parameters. */
+export interface SnapshotBody {
+	readonly name: string
+	readonly cardinality: "many" | "one"
+	readonly body: RelationExpr
+}
+
+/**
+ * A snapshot: named bodies over shared parameters, every body read at one snapshot of the database (one READ ONLY
+ * REPEATABLE READ transaction), its result a record of the bodies' results. Its name is in the queries' namespace, and
+ * a principal reads it as it reads a query. Its parameters and its bodies are sets.
+ */
+export interface Snapshot {
+	readonly name: string
+	readonly params: ReadonlyArray<Param>
+	readonly bodies: NonEmpty<SnapshotBody>
 }
 
 /** A change's tuples: a relation parameter of the update program, or a relational expression's. */
