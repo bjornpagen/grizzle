@@ -235,15 +235,11 @@ keysWords ks = parens (commaSep (map indexKey (neToList ks)))
 public export
 data IndexBuild = BuildInTransaction | BuildConcurrently
 
-buildWord : IndexBuild -> String
-buildWord BuildInTransaction = ""
-buildWord BuildConcurrently  = "CONCURRENTLY "
-
 ||| An index's CREATE, built as stated.
 export
 printIndexWith : IndexBuild -> IndexObj -> String
 printIndexWith build i =
-  let on = buildWord build ++ printIdent i.name ++ " ON " ++ printQual i.table
+  let on = (case build of { BuildInTransaction => ""; BuildConcurrently => "CONCURRENTLY " }) ++ printIdent i.name ++ " ON " ++ printQual i.table
       rows = case i.rows of { AllRows => ""; Partial e => " WHERE " ++ printExpr e } in
   case i.spec of
     BtreeIndex u ks inc _ =>
@@ -257,15 +253,11 @@ printIndexWith build i =
 public export
 data CreateMode = CreateNew | CreateOrReplace
 
-createWord : CreateMode -> String
-createWord CreateNew       = "CREATE "
-createWord CreateOrReplace = "CREATE OR REPLACE "
-
 ||| A view's CREATE, new or replacing.
 export
 printViewWith : CreateMode -> ViewObj -> String
 printViewWith mode v =
-  createWord mode ++ "VIEW " ++ printQual v.name ++ " WITH (security_invoker = true, security_barrier = true) AS " ++ printSelect v.query
+  (case mode of { CreateNew => "CREATE VIEW "; CreateOrReplace => "CREATE OR REPLACE VIEW " }) ++ printQual v.name ++ " WITH (security_invoker = true, security_barrier = true) AS " ++ printSelect v.query
 
 -- Functions ---------------------------------------------------------------------------------------------------------
 
@@ -307,14 +299,11 @@ signatureOf n ps = printQual n ++ parens (commaSep (map (\p => printType p.type)
 -- rewrites to the new owner; revoked first by a role that no longer owns it, PUBLIC's grant would survive.
 functionStatements : (create : String) -> (sig : String) -> FnSecurity -> (callers : List SqlIdent) -> NonEmpty String
 functionStatements create sig security callers =
-  MkNonEmpty create
-    (("REVOKE ALL ON FUNCTION " ++ sig ++ " FROM PUBLIC")
-      :: map (\r => "GRANT EXECUTE ON FUNCTION " ++ sig ++ " TO " ++ printIdent r) callers
-      ++ ownerStatement security)
-  where
-    ownerStatement : FnSecurity -> List String
-    ownerStatement (DefinerOwnedBy o) = ["ALTER FUNCTION " ++ sig ++ " OWNER TO " ++ printIdent o]
-    ownerStatement Invoker            = []
+  let granted = ("REVOKE ALL ON FUNCTION " ++ sig ++ " FROM PUBLIC")
+                  :: map (\r => "GRANT EXECUTE ON FUNCTION " ++ sig ++ " TO " ++ printIdent r) callers in
+  MkNonEmpty create (case security of
+    DefinerOwnedBy o => granted ++ ["ALTER FUNCTION " ++ sig ++ " OWNER TO " ++ printIdent o]
+    Invoker          => granted)
 
 sourceWords : FnSource -> (String, String)
 sourceWords (SqlSource b)                      = ("sql", printBody b)
@@ -333,7 +322,7 @@ printFunctionWith mode f =
   let sig = signatureOf (fnName f) (fnParams f)
       (lang, text) = sourceWords (fnSource f)
       create = unwords
-        [ createWord mode ++ "FUNCTION " ++ printQual (fnName f) ++ parens (commaSep (map paramDef (fnParams f)))
+        [ (case mode of { CreateNew => "CREATE FUNCTION "; CreateOrReplace => "CREATE OR REPLACE FUNCTION " }) ++ printQual (fnName f) ++ parens (commaSep (map paramDef (fnParams f)))
         , resultWords (fnResult f), "LANGUAGE", lang, volatilityWord (fnVolatility f), securityWords (fnSecurity f), "AS", printTextLiteral text ]
    in functionStatements create sig (fnSecurity f) (fnCallers f)
 
