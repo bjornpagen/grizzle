@@ -51,6 +51,7 @@ import {
 	reachLocks,
 	type ScanPins
 } from "#compiler/physical/planned/graph.ts"
+import { type TrailStep, trailOf, trailStatementKind } from "#compiler/runtime/trail.ts"
 import type { LockTable, SqlStatement } from "#compiler/sql/ast.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
 import { joinPlans, plannedPlan, type ReadPlan } from "#compiler/sql/plan.ts"
@@ -180,23 +181,29 @@ const refusedLoginFrame = [utilityStatement("a failed flight's ROLLBACK")] as co
 /** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
 const roleFrame = [queryStatement("the prologue's run"), utilityStatement("COMMIT")] as const
 
-/**
- * The statement a write's frame sends as the role right before its COMMIT, where its flight commits: the xid read
- * (runtime/settle.ts xidRead), the one fact a doubted COMMIT is settled by (adapter wire/settle.ts). It is a statement of
- * its own, never a column of the call's last statement: a write's Immediate, a utility statement, fires its deferred
- * triggers after every statement the call sends, and a trigger's write is what assigns the xid where the call's own
- * wrote nothing, so the read follows the Immediate. A named prepared statement, it is planned once a session and its
- * every run is a call. A refused write's flight ends at its RAISE, before it.
- */
-const committedFrame = [queryStatement("the xid read")] as const
+/** A step of a frame's trail as a FrameStatement (runtime/trail.ts trailStatementKind): a query, or a prepared utility
+ * statement, which plans nothing. */
+const trailStatement = (step: TrailStep): FrameStatement =>
+	trailStatementKind[step] === "query" ? queryStatement(step) : utilityStatement(step)
 
-/** The statements each frame sends as the role before its COMMIT where its flight commits: a write's `committedFrame`,
- * a read's none, its transaction holding nothing to settle. */
-const committedOf: { readonly [K in PlannedCall["frame"]["kind"]]: ReadonlyArray<FrameStatement> } =
-	{
-		read: [],
-		write: committedFrame
+/**
+ * The trail of `frame`'s call as `outcome` ran it (runtime/trail.ts trailOf, the one model wire/batch.ts planOf sends):
+ * a write's Immediate where it sends one, and its xid read where its flight commits, a refused flight ending at its
+ * RAISE before it; a read's none, its transaction holding nothing to settle.
+ */
+const trailOfCall = (frame: PlannedCall["frame"], outcome: Outcome): ReadonlyArray<TrailStep> => {
+	switch (frame.kind) {
+		case "read":
+			return trailOf({ immediate: false, committing: false })
+		case "write":
+			return trailOf({ immediate: frame.immediate, committing: outcome !== "refused" })
 	}
+}
+
+/** The top-level entries as the role a trail makes at the session's call `of`: a query's at every call, a prepared
+ * utility statement's at the first alone, as the fence's. */
+const trailEntries = (trail: ReadonlyArray<TrailStep>, of: CallOf): number =>
+	trail.filter((step) => trailStatementKind[step] === "query" || of === "first").length
 
 /** The statements a refused write sends as the role beside the frame's: its diagnosis query and the ROLLBACK that ends
  * its flight (adapter apply/run.ts diagnosedWitness). */
@@ -215,8 +222,8 @@ export type CallOf = "first" | "warm"
  * The top-level entries a call's frame makes, one a statement it runs whose run pg_stat_statements counts (see the
  * header): as the login, `loginFrame`'s, a first call's `sessionFrame`'s and `preparedLoginFrame`'s, and a refused
  * write's `refusedLoginFrame`'s; as the role, `roleFrame`'s, a write's first call's SET CONSTRAINTS IMMEDIATE where it
- * sends one, a prepared utility statement counted at its first run alone as the fence is, and a write's
- * `committedFrame`'s where it commits, a refused one's `refusedFrame`'s.
+ * sends one, a prepared utility statement counted at its first run alone as the fence is, and its xid read where it
+ * commits (`trailEntries`, the trail planOf sends), a refused one's `refusedFrame`'s.
  */
 const frameEntries = (
 	frame: PlannedCall["frame"],
@@ -227,15 +234,15 @@ const frameEntries = (
 	const login = loginFrame.length + (first ? sessionFrame.length + preparedLoginFrame.length : 0)
 	switch (frame.kind) {
 		case "read":
-			return { login, role: roleFrame.length }
+			return { login, role: roleFrame.length + trailEntries(trailOfCall(frame, outcome), of) }
 		case "write": {
 			const refused = outcome === "refused"
 			return {
 				login: login + (refused ? refusedLoginFrame.length : 0),
 				role:
 					roleFrame.length +
-					(first && frame.immediate ? 1 : 0) +
-					(refused ? refusedFrame.length : committedOf.write.length)
+					trailEntries(trailOfCall(frame, outcome), of) +
+					(refused ? refusedFrame.length : 0)
 			}
 		}
 	}
@@ -1094,7 +1101,7 @@ export const coldPlans = (
 		queriesOf(sessionFrame) +
 		queriesOf(preparedLoginFrame) +
 		queriesOf(roleFrame) +
-		queriesOf(committedOf[call.frame.kind])
+		queriesOf(trailOfCall(call.frame, "succeeds").map(trailStatement))
 	return {
 		kind: "counted",
 		plans: frame + call.texts + bodies.reduce((sum, body) => sum + bodyPlans(body), 0),

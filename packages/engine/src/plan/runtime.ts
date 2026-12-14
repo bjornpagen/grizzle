@@ -150,6 +150,7 @@ export {
 	statusSettled,
 	xidRead
 } from "#compiler/runtime/settle.ts"
+export { type TrailStep, trailOf, trailStatementKind } from "#compiler/runtime/trail.ts"
 export {
 	derivedLaw,
 	namedAbove,

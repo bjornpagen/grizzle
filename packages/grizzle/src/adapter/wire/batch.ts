@@ -27,6 +27,8 @@ import {
 	type StatementName,
 	statementNameBytes,
 	textParam,
+	trailOf,
+	type TrailStep,
 	type WriteText,
 	xidRead
 } from "#compiler/plan/runtime.ts"
@@ -728,13 +730,24 @@ const planOf = <P, F>(
 		steps.push({ kind: "statement", at })
 		pipeline.push(statement)
 	}
-	if (begins(carried) && principal.immediate.kind === "set") {
-		steps.push(immediateStep)
-		pipeline.push(principal.immediate.statement)
+	const immediate = principal.immediate
+	/** Each trail step's one position and statement: a mapped type, so a step trailOf adds is one planOf must send. */
+	const trailed: { readonly [S in TrailStep]: () => readonly [Position<P>, WireQuery] } = {
+		immediate: () => [
+			immediateStep,
+			immediate.kind === "set"
+				? immediate.statement
+				: defect("an Immediate step of a principal that sends none")
+		],
+		xid: () => [xidStep, xidStatement]
 	}
-	if (ends(carried) && committing(transaction)) {
-		steps.push(xidStep)
-		pipeline.push(xidStatement)
+	for (const step of trailOf({
+		immediate: begins(carried) && immediate.kind === "set",
+		committing: ends(carried) && committing(transaction)
+	})) {
+		const [position, statement] = trailed[step]()
+		steps.push(position)
+		pipeline.push(statement)
 	}
 	if (ends(carried)) {
 		steps.push(endStep)

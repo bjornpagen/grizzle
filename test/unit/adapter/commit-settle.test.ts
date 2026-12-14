@@ -187,8 +187,8 @@ export const aWriteWhoseCommitWentUnansweredEndsAsItsSettleProves = property.exh
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\tif (ends(carried) && committing(transaction)) {\n",
-				replacement: "\tif (ends(carried) && !committing(transaction)) {\n",
+				original: "\t\tcommitting: ends(carried) && committing(transaction)\n",
+				replacement: "\t\tcommitting: ends(carried) && !committing(transaction)\n",
 				why: "A committing flight reads no xid before its COMMIT: every doubt is unseen, and no settle can prove a fate."
 			}
 		]
