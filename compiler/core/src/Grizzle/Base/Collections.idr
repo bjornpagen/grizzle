@@ -222,6 +222,23 @@ export
 insertMap : Ord k => k -> v -> TotalMap k v -> TotalMap k v
 insertMap = insertWithMap const
 
+||| The elements of the first list the second lacks, each once, in their first order: O((m + n) log n), the second
+||| list and the elements already taken held as ordered sets.
+export
+missingFrom : Ord a => List a -> List a -> List a
+missingFrom xs ys = go (setOf ys) [] xs
+  where
+    setOf : List a -> TotalMap a ()
+    setOf = foldl (\m, y => insertMap y () m) emptyMap
+    go : TotalMap a () -> List a -> List a -> List a
+    go _ acc [] = reverse acc
+    go seen acc (x :: rest) = if memberMap x seen then go seen acc rest else go (insertMap x () seen) (x :: acc) rest
+
+||| The second list, then each element of the first it lacks, each once, in order.
+export
+unionInto : Ord a => List a -> List a -> List a
+unionInto xs ys = ys ++ missingFrom xs ys
+
 export
 deleteMap : Ord k => k -> TotalMap k v -> TotalMap k v
 deleteMap k m@(MkTotalMap n t) = case avlDelete k t of

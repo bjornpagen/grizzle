@@ -629,20 +629,6 @@ memberOf : Eq a => a -> List a -> Bool
 memberOf _ [] = False
 memberOf x (y :: ys) = if x == y then True else memberOf x ys
 
-||| The elements of the first list the second lacks, each once, in their first order.
-export
-missingFrom : Eq a => List a -> List a -> List a
-missingFrom xs ys = go [] xs
-  where
-    go : List a -> List a -> List a
-    go acc [] = reverse acc
-    go acc (x :: rest) = if memberOf x ys then go acc rest else if memberOf x acc then go acc rest else go (x :: acc) rest
-
-||| The second list, then each element of the first it lacks, each once, in order.
-export
-unionInto : Eq a => List a -> List a -> List a
-unionInto xs ys = ys ++ missingFrom xs ys
-
 ||| Whether a number lies in a closed range: lo <= n <= hi (strict, short-circuiting).
 public export
 inRange : Int -> Int -> Int -> Bool

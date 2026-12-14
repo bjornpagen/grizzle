@@ -15,6 +15,7 @@
 module Grizzle.Access.ErrorChannel
 
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
