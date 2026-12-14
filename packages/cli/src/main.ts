@@ -59,7 +59,7 @@ export const runCli = <R>(
 				yield* Effect.flatMap(engine, (e) => plan(project, e, command.declared))
 				break
 			case "migrate":
-				yield* migrate(project, command.lockWaitSeconds)
+				yield* migrate(project, command.lockWait)
 		}
 		return done
 	}).pipe(

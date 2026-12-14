@@ -34,11 +34,20 @@ export type Command =
 			readonly declared: Declared
 	  }
 	| { readonly kind: "plan"; readonly config: string; readonly declared: Declared }
-	| { readonly kind: "migrate"; readonly config: string; readonly lockWaitSeconds: number }
+	| { readonly kind: "migrate"; readonly config: string; readonly lockWait: LockWait }
 
-export type Parsed =
-	| { readonly kind: "command"; readonly command: Command }
-	| { readonly kind: "malformed"; readonly detail: string }
+/** How long migrate waits for an installation's history lock: a positive whole number of seconds, in nanoseconds. */
+export interface LockWait {
+	readonly nanos: bigint
+}
+
+/** Arguments that are no command, and why. */
+interface Malformed {
+	readonly kind: "malformed"
+	readonly detail: string
+}
+
+export type Parsed = { readonly kind: "command"; readonly command: Command } | Malformed
 
 /** What `grizzle --help` prints. */
 export const usage = `Usage:
@@ -68,7 +77,7 @@ grizzle runs in; its directory is the project root every path is read from.
 Exit status: 0 done, 1 refused (a schema's or the engine's refusal, a stale generated file, a breaking plan),
 2 malformed arguments or configuration, 70 an engine or internal fault.`
 
-const malformed = (detail: string): Parsed => ({ kind: "malformed", detail })
+const malformed = (detail: string): Malformed => ({ kind: "malformed", detail })
 
 const isNfc = (text: string): boolean =>
 	Str.isWellFormed(text) && Str.normalize("NFC")(text) === text
@@ -80,15 +89,21 @@ const isIndexText = (text: string): boolean =>
 		!Str.startsWith("0")(text) &&
 		Arr.every(Arr.fromIterable(text), (c) => c >= "0" && c <= "9"))
 
-/** `text` split at its first `sep`: the text before it and after it, or none where `sep` is absent. */
-const splitAt = (
-	text: string,
-	sep: string
-): { readonly left: string; readonly right: string } | undefined => {
+/** A text split at its first separator: the text before it and after it, or whole where the separator is absent. */
+type Split =
+	| { readonly kind: "split"; readonly left: string; readonly right: string }
+	| { readonly kind: "whole" }
+
+/** `text` split at its first `sep`. */
+const splitAt = (text: string, sep: string): Split => {
 	const at = Str.indexOf(sep)(text)
 	return at._tag === "None"
-		? undefined
-		: { left: Str.slice(0, at.value)(text), right: Str.slice(at.value + sep.length)(text) }
+		? { kind: "whole" }
+		: {
+				kind: "split",
+				left: Str.slice(0, at.value)(text),
+				right: Str.slice(at.value + sep.length)(text)
+			}
 }
 
 const isLowerWordChar = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
@@ -106,9 +121,42 @@ const isMigrationName = (name: string): boolean => {
 	return name !== "" && previous !== "_" && previous !== "-"
 }
 
-type DeclaredRead =
-	| { readonly kind: "read"; readonly declared: Declared }
-	| { readonly kind: "malformed"; readonly detail: string }
+type DeclaredRead = { readonly kind: "read"; readonly declared: Declared } | Malformed
+
+/** The flags `migrate new` and `plan` declare an authorization by. */
+type DeclaredFlag = "--rename" | "--drop" | "--fill"
+
+const isDeclaredFlag = (flag: string): flag is DeclaredFlag =>
+	flag === "--rename" || flag === "--drop" || flag === "--fill"
+
+/** One flag as written: `--flag=value` in one argument or `--flag value` in two, and the arguments after it. */
+type FlagRead =
+	| {
+			readonly kind: "flag"
+			readonly flag: DeclaredFlag
+			readonly value: string
+			readonly written: string
+			readonly after: ReadonlyArray<string>
+	  }
+	| Malformed
+
+const readFlag = (command: string, arg: string, after: ReadonlyArray<string>): FlagRead => {
+	const split: Split = Str.startsWith("--")(arg) ? splitAt(arg, "=") : { kind: "whole" }
+	const flag = split.kind === "split" ? split.left : arg
+	if (!isDeclaredFlag(flag)) {
+		return {
+			kind: "malformed",
+			detail: `grizzle ${command} takes --rename, --drop and --fill, not ${jsonString(arg)}`
+		}
+	}
+	if (split.kind === "split") {
+		return { kind: "flag", flag, value: split.right, written: arg, after }
+	}
+	const [value, ...rest] = after
+	return value === undefined
+		? malformed(`${flag} takes a value`)
+		: { kind: "flag", flag, value, written: `${flag} ${value}`, after: rest }
+}
 
 /** Reads `--rename <from>=<to>`, `--drop <name>` and `--fill <column>=<value>`, as `--flag value` or `--flag=value`. */
 const readDeclared = (command: string, args: ReadonlyArray<string>): DeclaredRead => {
@@ -116,39 +164,33 @@ const readDeclared = (command: string, args: ReadonlyArray<string>): DeclaredRea
 	const drops: Array<string> = []
 	const fills: Array<{ readonly column: string; readonly value: string }> = []
 	const byText = new Map<string, string>()
-	let i = 0
-	while (i < args.length) {
-		const arg = args[i] ?? ""
-		const split = Str.startsWith("--")(arg) ? splitAt(arg, "=") : undefined
-		const flag = split === undefined ? arg : split.left
-		const inline = split !== undefined
-		const value = split === undefined ? args[i + 1] : split.right
-		if (!(flag === "--rename" || flag === "--drop" || flag === "--fill")) {
-			return {
-				kind: "malformed",
-				detail: `grizzle ${command} takes --rename, --drop and --fill, not ${jsonString(arg)}`
-			}
+	let left: ReadonlyArray<string> = args
+	while (Arr.isReadonlyArrayNonEmpty(left)) {
+		const [arg, ...after] = left
+		const read = readFlag(command, arg, after)
+		if (read.kind === "malformed") {
+			return read
 		}
-		if (value === undefined || value === "") {
-			return { kind: "malformed", detail: `${flag} takes a value` }
+		const { flag, value, written } = read
+		left = read.after
+		if (value === "") {
+			return malformed(`${flag} takes a value`)
 		}
 		if (!isNfc(value)) {
-			return { kind: "malformed", detail: `${flag} ${value}: names are NFC text` }
+			return malformed(`${flag} ${value}: names are NFC text`)
 		}
-		const written = inline ? arg : `${flag} ${value}`
-		i += inline ? 1 : 2
 		if (flag === "--drop") {
 			drops.push(value)
 			byText.set(dropText(value), written)
 			continue
 		}
 		const pair = splitAt(value, "=")
-		if (pair === undefined || pair.left === "" || pair.right === "") {
-			return { kind: "malformed", detail: `${written}: ${flag} takes <left>=<right>` }
+		if (pair.kind === "whole" || pair.left === "" || pair.right === "") {
+			return malformed(`${written}: ${flag} takes <left>=<right>`)
 		}
-		const { left, right } = pair
+		const { left: l, right } = pair
 		if (flag === "--rename") {
-			const r = { from: left, to: right }
+			const r = { from: l, to: right }
 			renames.push(r)
 			byText.set(renameText(r), written)
 			continue
@@ -160,7 +202,7 @@ const readDeclared = (command: string, args: ReadonlyArray<string>): DeclaredRea
 				detail: `${written}: the value is no canonical JSON literal: ${literal.detail}`
 			}
 		}
-		const f = { column: left, value: right }
+		const f = { column: l, value: right }
 		fills.push(f)
 		byText.set(fillText(f), written)
 	}
@@ -194,6 +236,55 @@ export const argumentAt =
 		return undefined
 	}
 
+/** `--lock-wait <seconds>` or `--lock-wait=<seconds>`, a positive whole number, and nothing after it. */
+const readLockWait = (
+	args: ReadonlyArray<string>
+): { readonly kind: "read"; readonly lockWait: LockWait } | Malformed => {
+	const refused = malformed(
+		"grizzle migrate takes its configuration file and --lock-wait <seconds>, a positive whole number"
+	)
+	const [arg, ...after] = args
+	if (arg === undefined) {
+		return refused
+	}
+	const split = splitAt(arg, "=")
+	const flag = split.kind === "split" ? split.left : arg
+	const [value, ...extra] = split.kind === "split" ? [split.right, ...after] : after
+	if (flag !== "--lock-wait" || value === undefined || !isIndexText(value) || value === "0") {
+		return refused
+	}
+	return Arr.isArrayNonEmpty(extra)
+		? malformed(`grizzle migrate takes nothing after --lock-wait: ${Arr.join(extra, " ")}`)
+		: { kind: "read", lockWait: { nanos: BigInt(value) * 1_000_000_000n } }
+}
+
+/** A command's name: the words it is written as and the arguments after them, or no command's. */
+type Named =
+	| {
+			readonly kind: "named"
+			readonly sub: Exclude<Command["kind"], "help">
+			readonly words: string
+			readonly args: ReadonlyArray<string>
+	  }
+	| { readonly kind: "unnamed" }
+
+const namedOf = (name: string, after: ReadonlyArray<string>): Named => {
+	switch (name) {
+		case "generate":
+		case "check":
+		case "plan":
+			return { kind: "named", sub: name, words: name, args: after }
+		case "migrate": {
+			const [next, ...rest] = after
+			return next === "new"
+				? { kind: "named", sub: "migrateNew", words: "migrate new", args: rest }
+				: { kind: "named", sub: "migrate", words: "migrate", args: after }
+		}
+		default:
+			return { kind: "unnamed" }
+	}
+}
+
 /** Reads the arguments after the program's own. */
 export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 	if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
@@ -203,37 +294,31 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 	if (name === undefined) {
 		return malformed("no command; grizzle --help lists them")
 	}
-	const isMigrateNew = name === "migrate" && after[0] === "new"
-	const sub = isMigrateNew ? "migrate new" : name === "migrate new" ? "" : name
-	const [config, ...rest] = isMigrateNew ? Arr.drop(after, 1) : after
-	if (
-		sub !== "generate" &&
-		sub !== "check" &&
-		sub !== "migrate new" &&
-		sub !== "plan" &&
-		sub !== "migrate"
-	) {
+	const named = namedOf(name, after)
+	if (named.kind === "unnamed") {
 		return malformed(`no command ${jsonString(name)}; grizzle --help lists them`)
 	}
+	const { sub, words } = named
+	const [config, ...rest] = named.args
 	if (config === undefined || config === "" || Str.startsWith("-")(config)) {
-		return malformed(`grizzle ${sub} takes its configuration file`)
+		return malformed(`grizzle ${words} takes its configuration file`)
 	}
 	switch (sub) {
 		case "generate":
 		case "check":
 			return Arr.isArrayNonEmpty(rest)
 				? malformed(
-						`grizzle ${sub} takes no argument after its configuration: ${Arr.join(rest, " ")}`
+						`grizzle ${words} takes no argument after its configuration: ${Arr.join(rest, " ")}`
 					)
 				: { kind: "command", command: { kind: sub, config } }
-		case "migrate new": {
+		case "migrateNew": {
 			const [migration, ...flags] = rest
 			if (migration === undefined || !isMigrationName(migration)) {
 				return malformed(
 					"grizzle migrate new takes its configuration file and the migration's name (lowercase letters and digits in words joined by _ or -)"
 				)
 			}
-			const read = readDeclared(sub, flags)
+			const read = readDeclared(words, flags)
 			return read.kind === "malformed"
 				? read
 				: {
@@ -242,26 +327,13 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 					}
 		}
 		case "migrate": {
-			const [flag, seconds, ...extra] = rest
-			const split = flag === undefined ? undefined : splitAt(flag, "=")
-			const named = split === undefined ? flag : split.left
-			const value = split === undefined ? seconds : split.right
-			const more = split === undefined ? extra : Arr.drop(rest, 1)
-			if (named !== "--lock-wait" || value === undefined || !isIndexText(value) || value === "0") {
-				return malformed(
-					"grizzle migrate takes its configuration file and --lock-wait <seconds>, a positive whole number"
-				)
-			}
-			if (Arr.isArrayNonEmpty(more)) {
-				return malformed(`grizzle migrate takes nothing after --lock-wait: ${Arr.join(more, " ")}`)
-			}
-			const lockWaitSeconds = Number(value)
-			return Number.isSafeInteger(lockWaitSeconds)
-				? { kind: "command", command: { kind: "migrate", config, lockWaitSeconds } }
-				: malformed(`--lock-wait ${value}: past the safe integers`)
+			const read = readLockWait(rest)
+			return read.kind === "malformed"
+				? read
+				: { kind: "command", command: { kind: "migrate", config, lockWait: read.lockWait } }
 		}
 		case "plan": {
-			const read = readDeclared(sub, rest)
+			const read = readDeclared(words, rest)
 			return read.kind === "malformed"
 				? read
 				: { kind: "command", command: { kind: "plan", config, declared: read.declared } }

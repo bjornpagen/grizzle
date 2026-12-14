@@ -38,6 +38,7 @@ import {
 	Result,
 	String as Str
 } from "effect"
+import type { LockWait } from "#cli/command.ts"
 import {
 	AdminUnloaded,
 	Busy,
@@ -664,7 +665,7 @@ const applyFolder = (
 /** `grizzle migrate`: every installation's committed folders applied, in order of root, each folder in its order. */
 export const migrate = (
 	project: Project,
-	lockWaitSeconds: number
+	lockWait: LockWait
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
@@ -687,7 +688,7 @@ export const migrate = (
 				const earlier: Array<string> = []
 				for (const [n, f] of folders.entries()) {
 					const now = yield* Clock.monotonicTimeNanos
-					const until = now + BigInt(lockWaitSeconds) * 1_000_000_000n
+					const until = now + lockWait.nanos
 					const decision = yield* applyFolder(
 						db,
 						i.root,
