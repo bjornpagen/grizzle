@@ -48,6 +48,7 @@ import Grizzle.Access.Views
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Catalogue
+import Grizzle.Analysis.Catalogue
 import Grizzle.Plan.Evidence
 import Grizzle.Plan.Node
 
@@ -129,7 +130,7 @@ stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
 stmtText names (CommitProbeOf v st) =
   "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " evidence " ++ show (map (evidenceText names) st.occurrences)
 
-writesOf : List (Index, QualIdent) -> List (PlannedWrite v p) -> List (String, List String)
+writesOf : List (Index, QualIdent) -> List (PlannedWrite v p c) -> List (String, List String)
 writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map (stmtText names) (writeStatements w)))
 
 -- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
@@ -168,7 +169,7 @@ planned d =
   andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cs cp cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs cp ls proofs (spellingOf cs cat))
+  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf {c = plannedCatalogueOf pc} (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs cp ls proofs (spellingOf cs cat))
 
 -- Every law of the semijoin fixture's tested reads.
 testedChecks : Planned -> List String
