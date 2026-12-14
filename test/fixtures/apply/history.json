@@ -1,4 +1,17 @@
 {
+	"migrationLocks": 445,
+	"lockShare": {
+		"name": "s__yvlfedrdizthmg5qo35ohzom2vi5xifndgd3hampc3es5i3px32q",
+		"text": "SELECT current_setting(E'max_locks_per_transaction')::int4 AS g__1",
+		"advice": "",
+		"params": [],
+		"columns": [
+			{
+				"name": "g__1",
+				"type": "int4"
+			}
+		]
+	},
 	"extensionsAbsent": {
 		"name": "s__sm7kjkur4fxwolmpxjd6seecaccdwh5z6lfcozj3rrwkv5x55gpq",
 		"text": "SELECT g__0.g__1 AS g__1, g__0.g__2 AS g__2 FROM (SELECT __v, E'__grizzle__shared__extensions' FROM pg_catalog.unnest('{}'::text[]) AS __v WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_extension AS __e JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __e.extnamespace WHERE __e.extname = __v AND __ns.nspname = E'__grizzle__shared__extensions')) AS g__0(g__1, g__2) ORDER BY g__0.g__1",

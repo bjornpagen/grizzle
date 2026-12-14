@@ -20,10 +20,18 @@ const rowsOf = <I>(input: I, member: RowsMember<I>): ReadonlyArray<unknown> => {
 
 /** The entries a call of this input takes: the footprint's fixed entries, plus each relation input's rows at its rate. */
 export const entriesOf = <I>(footprint: LockFootprint<I>, input: I): number =>
-	Arr.reduce(footprint.perRow, footprint.fixed, (sum, p) => sum + p.entries * rowsOf(input, p.input).length)
+	Arr.reduce(
+		footprint.perRow,
+		footprint.fixed,
+		(sum, p) => sum + p.entries * rowsOf(input, p.input).length
+	)
 
 /** The call admitted at its transaction's share of the lock table, or refused OverShare before anything is sent. */
-export const admit = <I>(footprint: LockFootprint<I>, share: number, input: I): Effect.Effect<void, OverShare> => {
+export const admit = <I>(
+	footprint: LockFootprint<I>,
+	share: number,
+	input: I
+): Effect.Effect<void, OverShare> => {
 	const taking = entriesOf(footprint, input)
 	return taking > share ? Effect.fail(new OverShare({ taking, share })) : Effect.void
 }
@@ -42,7 +50,9 @@ export const pack = <I>(
 	along: RowsMember<I>
 ): Result.Result<ReadonlyArray<I>, NoRowFits> => {
 	const rows = rowsOf(input, along)
-	const rate = Arr.reduce(footprint.perRow, 0, (sum, p) => (p.input === along ? sum + p.entries : sum))
+	const rate = Arr.reduce(footprint.perRow, 0, (sum, p) =>
+		p.input === along ? sum + p.entries : sum
+	)
 	const base = entriesOf(footprint, input) - rate * rows.length
 	if (rows.length === 0) {
 		return Result.succeed([])

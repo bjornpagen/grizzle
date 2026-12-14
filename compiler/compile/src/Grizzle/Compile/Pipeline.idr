@@ -57,6 +57,7 @@ import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.Installation
 import Grizzle.Ddl.Published
+import Grizzle.Migrate.Demand
 import Data.List
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
@@ -101,6 +102,9 @@ record Lowered where
   endpoints : List LoginEndpoints
   ||| The extensions its objects' types live in (Ddl.Graph objExtensions): what the admin module's extensionsAbsent reads.
   extensions : List Extension
+  ||| The lock-table entries a fresh install of it takes in its one migration transaction (Migrate.Demand): what the admin
+  ||| module's migrationLocks states and `grizzle migrate` holds against the server's max_locks_per_transaction.
+  migrationLocks : Nat
 
 -- A request's imports, as each of its installations is lowered.
 importsOf : CheckedBundle -> BundleImports
@@ -108,7 +112,13 @@ importsOf b = MkBundleImports (bundleContracts b) (bundleMembers b)
 
 export
 loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome Lowered
-loweredOf installer advice ks c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) (objExtensions (loweredObjects lp))) (lower installer advice c ks)
+loweredOf installer advice ks c =
+  andThen (lower installer advice c ks) (\lp =>
+    let objects = loweredObjects lp
+        typed = objExtensions objects in
+    mapOutcome (\crossing => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
+                               (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing))))
+      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) ks.contracts))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -323,7 +333,7 @@ generatedOf b (MkChecked i _ c den) =
   andThen (loweredOf i.installer i.advice (importsOf b) c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs (pinsOf c))
     (both (modulesOf i.input.emit.exports den lw)
-          (both (mapOutcome (\own => adminText root (publishersOf b root) own lw.extensions) (fenceOf b root)) (both (documentsOf i lw) (exportsComputed c lw)))))
+          (both (mapOutcome (\own => adminText root (publishersOf b root) own lw.extensions lw.migrationLocks) (fenceOf b root)) (both (documentsOf i lw) (exportsComputed c lw)))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.

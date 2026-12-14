@@ -232,6 +232,16 @@ export class AdvicePreloadMissing extends Data.TaggedError("AdvicePreloadMissing
 }> {}
 
 /**
+ * migrate: the migration's one transaction would hold more lock-table entries than a transaction's share of the server's
+ * table, its max_locks_per_transaction (`demand`, the sum of its installations' migrationLocks, against `share`): refused
+ * before BEGIN, never 53200 midway (GZ0930).
+ */
+export class LockShareShort extends Data.TaggedError("LockShareShort")<{
+	readonly demand: number
+	readonly share: number
+}> {}
+
+/**
  * migrate cross: the v1 source does not read (its snapshot.json missing or no v1 snapshot), the database holds no table
  * the v1 snapshot names for a relation, or the Next installation is not installed yet (GZ0926).
  */
@@ -275,6 +285,7 @@ export type CliReason =
 	| InstallerLacks
 	| LargeObjectsStored
 	| AdvicePreloadMissing
+	| LockShareShort
 	| CrossSourceUnfit
 	| DatabaseFault
 
@@ -329,7 +340,7 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * GZ0927 migrate: the role running it lacks what its configured installer needs, naming each lack (1); GZ0928 migrate:
  * the database stores large objects, each named with its owner and the lo_unlink the operator runs; none removed (1);
  * GZ0929 migrate: planned under plan advice On, the database's sessions load no pg_plan_advice, naming the ALTER
- * DATABASE the operator runs (1).
+ * DATABASE the operator runs (1); GZ0930 migrate: the migration's lock demand passes max_locks_per_transaction (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -498,6 +509,13 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return {
 				lines: [
 					`${reason.at} GZ0929 the installation plans under planAdvice "on", but this database's sessions do not load pg_plan_advice: as a superuser, run ALTER DATABASE "${Str.replaceAll('"', '""')(reason.database)}" SET session_preload_libraries = 'pg_plan_advice', then migrate again (or state planAdvice: "off")`
+				],
+				status: 1
+			}
+		case "LockShareShort":
+			return {
+				lines: [
+					`grizzle GZ0930 the migration holds ${reason.demand} lock-table entries in its one transaction, more than max_locks_per_transaction (${reason.share}) allows one transaction: set max_locks_per_transaction to at least ${reason.demand} and restart the server, then migrate again`
 				],
 				status: 1
 			}

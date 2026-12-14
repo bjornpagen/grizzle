@@ -652,3 +652,15 @@ readInstallation st cs =
     stateOf "migrating" = Right Migrating
     stateOf other = Left (UnknownState other)
 
+
+||| A transaction's share of the server's lock table, its `max_locks_per_transaction` (one `int4` column): `grizzle
+||| migrate` reads it before the migration's transaction and refuses, before BEGIN, a migration whose lock demand (the
+||| sum of its installations' `migrationLocks`, Migrate.Demand) passes it, so no migration fills the table every session
+||| shares (Grizzle.LockTable.sharesFit) or meets 53200 midway.
+export
+historyLockShare : AdminStmt
+historyLockShare =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECast (ECurrentSetting MaxLocksPerTransaction) (TyBuiltin TInt4)) (Labelled (spell (Alias 1))) ::: [])
+                        [] NoWhere []))
+    [MkColumn (identText (spell (Alias 1))) (TyBuiltin TInt4)]

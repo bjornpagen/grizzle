@@ -52,6 +52,7 @@ import {
 	InstallerLacks,
 	type InstallerShortfall,
 	LargeObjectsStored,
+	LockShareShort,
 	type StoredLargeObject,
 	OwnerBridges,
 	cliError,
@@ -297,6 +298,34 @@ const extensionsPresent = (
 		}))
 		if (Arr.isReadonlyArrayNonEmpty(missing)) {
 			return yield* cliError(new ExtensionsAbsent({ at: root, missing }))
+		}
+	})
+
+/**
+ * The migration's lock demand held against a transaction's share of the server's lock table, before BEGIN: the sum of
+ * its installations' migrationLocks (each a fresh install's, so the sum bounds every pending folder's), against
+ * max_locks_per_transaction; passing it is refused (LockShareShort), so the transaction never meets 53200 midway and
+ * never fills the table the other sessions share.
+ */
+const lockShareHolds = (
+	db: Connection,
+	byRoot: ReadonlyArray<Loaded>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const first = byRoot[0]
+		if (first === undefined) {
+			return
+		}
+		const read = yield* statement(
+			db,
+			"reading max_locks_per_transaction",
+			first.admin.history.lockShare.text,
+			[]
+		)
+		const share = Number(read.rows[0]?.[0] ?? "0")
+		const demand = Arr.reduce(byRoot, 0, (sum, l) => sum + l.admin.history.migrationLocks)
+		if (demand > share) {
+			return yield* cliError(new LockShareShort({ demand, share }))
 		}
 	})
 
@@ -930,6 +959,7 @@ export const migrate = (
 				)
 				yield* largeObjectsRefused(db, l.root, l.admin.history)
 			}
+			yield* lockShareHolds(db, byRoot)
 			const now = yield* Clock.monotonicTimeNanos
 			const until = now + lockWait.nanos
 			const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))

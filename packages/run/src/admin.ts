@@ -7,6 +7,14 @@ import type { Statement, UtilityStatement } from "#run/program.ts"
 /** `grizzle migrate`'s statements over the installation's internals tables. */
 export interface AdminHistory {
 	/**
+	 * The lock-table entries a fresh install of the installation takes in the migration's one transaction, every lock
+	 * tag counted as an entry (the compiler's Migrate.Demand): what `grizzle migrate` holds against max_locks_per_transaction
+	 * before BEGIN, and what a cluster sizes its max_locks_per_transaction by, never a typed number.
+	 */
+	readonly migrationLocks: number
+	/** A transaction's share of the server's lock table, its `max_locks_per_transaction` (`int4`): read before BEGIN. */
+	readonly lockShare: Statement
+	/**
 	 * The superuser-only extensions the installation's types live in that the database's extensions schema lacks, each
 	 * its name and that schema (`text`, `text`): read before any folder's transaction; any row refuses the migration,
 	 * since only a superuser creates such an extension.
