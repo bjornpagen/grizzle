@@ -26,6 +26,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Drop
         , Grizzle.Ddl.CodecRead
         , Grizzle.Ddl.ConstraintName
+        , Grizzle.Ddl.EnumCodes
         , Grizzle.Ddl.Objects
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot

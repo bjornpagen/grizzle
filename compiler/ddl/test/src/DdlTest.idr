@@ -19,6 +19,7 @@ import Grizzle.Analysis.LockPlanJson
 import System
 import MigrateProbes
 import InclusionTest
+import EnumCodesTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Types
@@ -118,7 +119,7 @@ loginChecks = case userName "probe" of
 
 runChecks : IO ()
 runChecks = do
-  let all = checks ++ inclusionChecks ++ loginChecks
+  let all = checks ++ inclusionChecks ++ loginChecks ++ enumCodesChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do
