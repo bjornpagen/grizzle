@@ -127,6 +127,7 @@ export type SpanCase =
 	| "an import of no installation key"
 	| "claims from a membership"
 	| "a membership role of no value"
+	| "a relation parameter of patterns"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -139,7 +140,8 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"an owner query over an import",
 			"an import of no installation key",
 			"claims from a membership",
-			"a membership role of no value"
+			"a membership role of no value",
+			"a relation parameter of patterns"
 		] as const)
 	)
 
@@ -182,6 +184,12 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 		}),
 	"claims from a membership": () => S.claims("Staff", { role: StaffRole.one }, staffRoles),
 	"a membership role of no value": () => S.claims("BadStaff", { role: StaffRole.one }, ownerRole),
+	"a relation parameter of patterns": () =>
+		S.query("probe", (q) => {
+			const t = q.atom(Thing)
+			q.atom(q.relationParam("filters", { note: g.pattern("i", "u") }))
+			return { id: t.id }
+		}),
 	"an import of no installation key": () =>
 		S.import("Metis", "IssuedItem", { name: "bad", heading: { sitting: g.int8 } }),
 	"an owner query over an import": () =>
@@ -198,7 +206,8 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"an owner query over an import": "S.export(Seen",
 	"an import of no installation key": 'S.import("Metis"',
 	"claims from a membership": '"Staff",',
-	"a membership role of no value": '"BadStaff",'
+	"a membership role of no value": '"BadStaff",',
+	"a relation parameter of patterns": 'q.relationParam("filters"'
 }
 
 const probes: ReadonlyArray<ModuleExport> = [
@@ -222,7 +231,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 			case "a relation":
 			case "a query's atom":
 			case "an owner query over an import":
-			case "claims from a membership": {
+			case "claims from a membership":
+			case "a relation parameter of patterns": {
 				const input = inputOf(Arr.append(probes, { module: here, export: "probe", value: built }))
 				const spans = input.spans.spans
 				assert.equal(

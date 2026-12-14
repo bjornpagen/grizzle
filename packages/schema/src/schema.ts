@@ -40,6 +40,7 @@ import {
 	type Lowered,
 	type Lowering,
 	nonEmptyOf,
+	paramColumnsOf,
 	type Refusal,
 	refusedWhen,
 	type Row,
@@ -1649,10 +1650,10 @@ const updateBuilder = <S extends string>(
 			return {
 				fromInput: (n) => {
 					const heading = callerAttributes(r, op)
-					const h = headingOf(heading, here(), `the relation parameter ${n}`)
-					if (h.entries.kind === "nonEmpty") {
-						const items = h.entries.items
-						params.add(n, (l) => ({ kind: "relation", heading: attributesOf(items, l) }), here())
+					const h = paramColumnsOf(heading, here(), `the relation parameter ${n}`)
+					if (h.columns.kind === "nonEmpty") {
+						const lower = h.columns.lower
+						params.add(n, (l) => ({ kind: "relation", heading: lower(l) }), here())
 					}
 					return guarded(
 						{ kind: "lowers", lower: () => ({ kind: "param", name: n }) },

@@ -29,9 +29,12 @@ export type Ty =
 	| readonly ["enum", string, string]
 	| readonly ["set", string, string]
 	| readonly ["range", Ty]
+	| Pattern
 	| Free
 
 export type Free = readonly ["free"]
+/** A pattern a caller gives, a column of a relation parameter alone. */
+export type Pattern = readonly ["pattern"]
 export type Bool = readonly ["prim", "bool"]
 
 /** Lowers a value to its node of the semantic description, resolving what it names (desc-of.ts). */
@@ -59,6 +62,56 @@ export interface BaseField<T extends Ty> extends FieldType<T> {
 }
 
 export type Heading = Readonly<Record<string, FieldType<Ty>>>
+
+/** A relation parameter's column of caller-given patterns: no type a stored relation holds. */
+export interface PatternColumn extends Refused {
+	readonly ty: Pattern
+	readonly column: "pattern"
+	readonly flags: ReadonlyArray<D.CallerPatternFlag>
+}
+
+export const isPatternColumn = (c: FieldType<Ty> | PatternColumn): c is PatternColumn =>
+	"column" in c
+
+/** A relation parameter's heading: its columns' value types, or patterns. */
+export type ParamHeading = Readonly<Record<string, FieldType<Ty> | PatternColumn>>
+
+/** A relation parameter's columns as the description states them, or `empty`, with their refusals. */
+export const paramColumnsOf = (
+	heading: ParamHeading,
+	span: SourceSpan,
+	what: string
+): {
+	readonly columns:
+		| { readonly kind: "nonEmpty"; readonly lower: (l: Lower) => D.NonEmpty<D.ParamColumn> }
+		| { readonly kind: "empty" }
+	readonly refusals: ReadonlyArray<Refusal>
+} => {
+	const column = (
+		[name, c]: readonly [string, FieldType<Ty> | PatternColumn],
+		l: Lower
+	): D.ParamColumn =>
+		isPatternColumn(c)
+			? { name, column: { kind: "pattern", flags: c.flags } }
+			: { name, column: { kind: "value", type: c.type(l) } }
+	const entries = nonEmptyOf(Object.entries(heading))
+	return {
+		columns:
+			entries.kind === "nonEmpty"
+				? {
+						kind: "nonEmpty",
+						lower: (l) => {
+							const [first, ...rest] = entries.items
+							return [column(first, l), ...rest.map((e) => column(e, l))]
+						}
+					}
+				: { kind: "empty" },
+		refusals: [
+			...Object.values(heading).flatMap((c) => c.refusals),
+			...refusedWhen(entries.kind === "empty", "GZ0101", span, `${what} needs at least one column`)
+		]
+	}
+}
 
 export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty> => "writing" in spec
 
@@ -95,10 +148,10 @@ export const leaf = <T extends Ty>(ty: T, node: D.Expr): Expr<T> => expr(ty, () 
 export const freeLeaf = (node: D.Expr): Expr<Free> => leaf(freeTy, node)
 
 /** A row of heading H: each attribute an expression of its type. */
-export type Row<H extends Heading> = { readonly [K in keyof H]: Expr<H[K]["ty"]> }
+export type Row<H extends ParamHeading> = { readonly [K in keyof H]: Expr<H[K]["ty"]> }
 
 /** A row of `heading` whose attributes are the leaves `leafOf` makes, each of its attribute's tag. */
-export const rowOfHeading = <H extends Heading>(
+export const rowOfHeading = <H extends ParamHeading>(
 	heading: H,
 	leafOf: (attribute: string) => D.Expr
 ): Row<H> =>

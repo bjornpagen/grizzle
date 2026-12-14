@@ -27,6 +27,7 @@ import {
 	type Refused,
 	type Refusal,
 	refusedWhen,
+	type PatternColumn,
 	type Ty
 } from "#schema/value.ts"
 
@@ -464,6 +465,30 @@ export const claimsFrom: {
 		roles: Object.entries(roles).map(([key, value]) => ({ key, value }))
 	})
 }
+
+/**
+ * A relation parameter's column of patterns its caller gives per tuple, which a rule matches a text against, with their
+ * flags (`u` required: a pattern reads code points; `i` case-insensitive; `s` `.` matches a newline).
+ */
+export const pattern = (...flags: ReadonlyArray<D.CallerPatternFlag>): PatternColumn => ({
+	ty: ["pattern"],
+	column: "pattern",
+	flags,
+	refusals: [
+		...refusedWhen(
+			!flags.includes("u"),
+			"GZ0107",
+			here(),
+			'a pattern reads code points: state the "u" flag'
+		),
+		...refusedWhen(
+			new Set(flags).size !== flags.length,
+			"GZ0104",
+			here(),
+			"a pattern flag is stated twice"
+		)
+	]
+})
 
 /** A policy's tuples: every tuple, or those meeting a predicate over the tuple and the principal's claims. */
 export const allTuples: { readonly kind: "all" } = { kind: "all" }

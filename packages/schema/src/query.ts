@@ -8,7 +8,6 @@ import type * as D from "#schema/desc.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	appendAll,
-	attributesOf,
 	type Bool,
 	type Decl,
 	type Expr,
@@ -17,11 +16,12 @@ import {
 	type Free,
 	freeLeaf,
 	type Heading,
-	headingOf,
 	here,
 	leaf,
 	type Lower,
 	nonEmptyOf,
+	type ParamHeading,
+	paramColumnsOf,
 	type Refusal,
 	refusedWhen,
 	type Row,
@@ -30,7 +30,7 @@ import {
 } from "#schema/value.ts"
 
 /** A relation as a rule reads it: its name, its heading, its schema layer's name, and the declaration it is. */
-export interface Readable<S extends string, H extends Heading> extends Decl {
+export interface Readable<S extends string, H extends ParamHeading> extends Decl {
 	readonly name: string
 	readonly heading: H
 	readonly schema: S
@@ -44,7 +44,7 @@ const declaredParam: unique symbol = Symbol("relationParam")
  * relation. Its declaration (the parameter's name, a frozen copy of its heading as declared, the program declaring it)
  * sits under a key only this module holds, so no object built or changed elsewhere reads as one.
  */
-export interface RelationParam<H extends Heading> {
+export interface RelationParam<H extends ParamHeading> {
 	readonly [declaredParam]: {
 		readonly name: string
 		readonly heading: H
@@ -52,7 +52,7 @@ export interface RelationParam<H extends Heading> {
 	}
 }
 
-const isRelationParam = <S extends string, H extends Heading>(
+const isRelationParam = <S extends string, H extends ParamHeading>(
 	r: Readable<S, H> | RelationParam<H>
 ): r is RelationParam<H> => declaredParam in r
 
@@ -85,7 +85,7 @@ interface FilterBinding {
  * module holds, so a filter is only ever one `on` built; every refusal is derived from them where the filter is used,
  * against the heading of the relation it filters.
  */
-export interface Filter<H extends Heading> {
+export interface Filter<H extends ParamHeading> {
 	readonly on: <K extends keyof H & string>(
 		attribute: K,
 		value: Expr<H[K]["ty"]> | Expr<Free>
@@ -93,7 +93,7 @@ export interface Filter<H extends Heading> {
 	readonly [filterBindings]: ReadonlyArray<FilterBinding>
 }
 
-const filterOf = <H extends Heading>(bindings: ReadonlyArray<FilterBinding>): Filter<H> =>
+const filterOf = <H extends ParamHeading>(bindings: ReadonlyArray<FilterBinding>): Filter<H> =>
 	Object.freeze<Filter<H>>({
 		[filterBindings]: Object.freeze(bindings),
 		on: (attribute, value) =>
@@ -106,7 +106,10 @@ interface Filtered {
 	readonly refusals: ReadonlyArray<Refusal>
 }
 
-const filtered = <H extends Heading>(heading: H, filter: (f: Filter<H>) => Filter<H>): Filtered => {
+const filtered = <H extends ParamHeading>(
+	heading: H,
+	filter: (f: Filter<H>) => Filter<H>
+): Filtered => {
 	const bindings = Array.from(filter(filterOf([]))[filterBindings], (b) => ({
 		attribute: b.attribute,
 		value: b.value,
@@ -257,9 +260,9 @@ export const lookupsOf = <S extends string>(): Lookups<S> => ({
 
 export interface RuleBuilder<S extends string> extends Lookups<S> {
 	/** An atom reading every tuple of `r`. */
-	readonly atom: <H extends Heading>(r: Readable<S, H> | RelationParam<H>) => Row<H>
+	readonly atom: <H extends ParamHeading>(r: Readable<S, H> | RelationParam<H>) => Row<H>
 	/** An atom reading the tuples of `r` meeting the filter's equalities. */
-	readonly atomOn: <H extends Heading>(
+	readonly atomOn: <H extends ParamHeading>(
 		r: Readable<S, H> | RelationParam<H>,
 		filter: (f: Filter<H>) => Filter<H>
 	) => Row<H>
@@ -276,7 +279,8 @@ export interface RuleBuilder<S extends string> extends Lookups<S> {
 	 * The program's relation parameter `name` of heading `heading`, a set of tuples the caller sends, declared once; `atom`
 	 * and `atomOn` read it like a relation, as often as the rule (or a nested rule) needs.
 	 */
-	readonly relationParam: <H extends Heading>(name: string, heading: H) => RelationParam<H>
+	/** A relation parameter of the program, of `heading`: each column a value type, or g.pattern (a pattern per tuple). */
+	readonly relationParam: <H extends ParamHeading>(name: string, heading: H) => RelationParam<H>
 	readonly count: () => Aggregate
 	readonly sum: (arg: Expr<Ty>) => Aggregate
 	readonly mean: (arg: Expr<Ty>) => Aggregate
@@ -337,7 +341,7 @@ export const ruleExpr = <S extends string>(
 	const ordering: Array<D.Ordering & { readonly span: SourceSpan }> = []
 	const takes: Array<{ readonly span: SourceSpan; readonly count: D.Count }> = []
 	const refusals: Array<Refusal> = []
-	const atomOf = <H extends Heading>(
+	const atomOf = <H extends ParamHeading>(
 		r: Readable<S, H> | RelationParam<H>,
 		filter: (f: Filter<H>) => Filter<H>
 	): Row<H> => {
@@ -424,10 +428,10 @@ export const ruleExpr = <S extends string>(
 		},
 		relationParam: (name, heading) => {
 			const at = here()
-			const h = headingOf(heading, at, `the relation parameter ${name}`)
-			if (h.entries.kind === "nonEmpty") {
-				const items = h.entries.items
-				params.add(name, (l) => ({ kind: "relation", heading: attributesOf(items, l) }), at)
+			const h = paramColumnsOf(heading, at, `the relation parameter ${name}`)
+			if (h.columns.kind === "nonEmpty") {
+				const lower = h.columns.lower
+				params.add(name, (l) => ({ kind: "relation", heading: lower(l) }), at)
 			} else {
 				params.claim(name, at)
 			}

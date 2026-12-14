@@ -611,8 +611,27 @@ export interface CaseArm {
 
 export type ParamType =
 	| { readonly kind: "scalar"; readonly type: Type }
-	| { readonly kind: "relation"; readonly heading: NonEmpty<Attribute> }
-	| { readonly kind: "pattern" }
+	| { readonly kind: "relation"; readonly heading: NonEmpty<ParamColumn> }
+	| { readonly kind: "pattern"; readonly flags: ReadonlyArray<CallerPatternFlag> }
+
+/**
+ * The flags of a pattern a caller gives (a set, holding `u` always): `i` matches case-insensitively, `s` lets `.` match
+ * a newline. A caller's pattern runs only as `matches`' pattern, so `i` is admitted here, never in a domain's Pattern.
+ */
+export const callerPatternFlags = ["i", "s", "u"] as const
+export type CallerPatternFlag = (typeof callerPatternFlags)[number]
+
+/**
+ * A column of a relation parameter's heading: a value of a type, or a pattern its caller gives per tuple (a regex,
+ * checked at the boundary like a pattern parameter), which a rule matches a text against. A stored relation never holds
+ * a pattern: an Attribute's type is a Type.
+ */
+export interface ParamColumn {
+	readonly name: string
+	readonly column:
+		| { readonly kind: "value"; readonly type: Type }
+		| { readonly kind: "pattern"; readonly flags: ReadonlyArray<CallerPatternFlag> }
+}
 
 export interface Param {
 	readonly name: string

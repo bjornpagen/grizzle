@@ -7,6 +7,7 @@
 import {
 	aggregateFns,
 	compareOps,
+	callerPatternFlags,
 	computeFns,
 	declKinds,
 	descFormat,
@@ -85,7 +86,18 @@ const rule = rec({
 })
 const param = rec({
 	name: str,
-	type: sum({ scalar: { type }, relation: { heading: set1(attribute) }, pattern: {} })
+	type: sum({
+		scalar: { type },
+		relation: {
+			heading: set1(
+				rec({
+					name: str,
+					column: sum({ value: { type }, pattern: { flags: set(oneOf(callerPatternFlags)) } })
+				})
+			)
+		},
+		pattern: { flags: set(oneOf(callerPatternFlags)) }
+	})
 })
 const policyTuples = sum({ all: {}, where: { predicate: expr } })
 const flowType = sum({ type: { type }, values: { values: seq1(str) } })
