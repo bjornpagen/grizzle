@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 33
+export const descVersion = 34
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -569,6 +569,8 @@ export type Source =
 	| { readonly kind: "call"; readonly args: ReadonlyArray<Argument>; readonly function: string }
 	| BuiltinSource
 	| { readonly kind: "added"; readonly relation: string }
+	/** One arm of a sum cell read as rows: the arm's fields, one row where `cell` is in the arm `tag`, none otherwise. */
+	| { readonly kind: "sumArm"; readonly cell: Expr; readonly tag: string }
 
 /** A named argument of a call, or an attribute of a made value. A set, by name. */
 export interface Argument {

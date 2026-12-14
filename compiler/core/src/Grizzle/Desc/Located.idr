@@ -1061,7 +1061,21 @@ sourceAddedRelation : {r : Name} -> At (SourceAdded r) -> At r
 sourceAddedRelation = shapeStep (knotShape KSource)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [r])
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
-   ArmThere $ ArmLast $ MKind MHere)
+   ArmThere $ ArmHere $ MKind MHere)
+
+export
+sourceSumArmCell : {c : ExprDesc} -> {t : Name} -> At (SourceSumArm c t) -> At c
+sourceSumArmCell = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [c, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmLast MHere)
+
+export
+sourceSumArmTag : {c : ExprDesc} -> {t : Name} -> At (SourceSumArm c t) -> At t
+sourceSumArmTag = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [c, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 sourceLetName : {n : Name} -> At (SourceLet n) -> At n

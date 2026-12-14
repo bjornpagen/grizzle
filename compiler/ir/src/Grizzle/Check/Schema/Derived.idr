@@ -157,6 +157,7 @@ mutual
   sourceReads _ SourceSelf = []
   sourceReads p (SourceCall f args) = CallsFunction f :: argsReads (AtKey "args" :: p) 0 args
   sourceReads p (SourceBuiltin c) = builtinReads p c
+  sourceReads p (SourceSumArm c _) = exprReads (AtKey "cell" :: p) c
 
   builtinReads : JsonPath -> BuiltinDesc -> List BodyRead
   builtinReads p (BuiltinRest t pre) = exprReads (AtKey "text" :: p) t ++ exprReads (AtKey "prefix" :: p) pre

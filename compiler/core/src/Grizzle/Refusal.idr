@@ -813,6 +813,8 @@ data Unimplemented : Type where
   NamedQueryAsAtom : (query : Name) -> Unimplemented
   ||| A set-returning builtin's rows (r.rest, r.split, ...) where the rule reading them is not planned yet.
   BuiltinRows : Unimplemented
+  ||| A sum arm read as rows (sumArm), checked (its cell a sum declaring the arm, its heading the arm's fields) before its rows are planned.
+  SumArmRows : Unimplemented
   ||| An existence test (a semijoin or an antijoin) over a set-returning builtin's rows.
   ExistenceOverBuiltin : Unimplemented
   BindingOfTwoTypes : Unimplemented

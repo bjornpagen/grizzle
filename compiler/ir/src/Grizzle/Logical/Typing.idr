@@ -393,6 +393,7 @@ sourceRead env _ (SourceAdded r) = foreignNamed env DeclRelation r (\q => ReadsR
 sourceRead env rel SourceSelf = foreign env (ReadsRelation rel)
 sourceRead env _ (SourceCall n _) = foreignNamed env DeclFunction n (\q => CallsFunction q)
 sourceRead env _ (SourceBuiltin _) = notYet env ExistenceOverBuiltin
+sourceRead env _ (SourceSumArm _ _) = notYet env SumArmRows
 
 ||| A sum type's qualified name.
 sumQual : TypeResolver r -> String -> Outcome (Slot r KSum)
@@ -705,6 +706,7 @@ attrRef env ctx i a = case env.context of
     at NoAtoms _ = foreign env ReadsRuleTerm
 
 
+export
 sumArmAttrs : (TermEnv r) -> (ScalarTy r) -> String -> Outcome (List (String, (ScalarTy r)))
 sumArmAttrs env (TySum q) tag = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
   Found (SumType _ _ arms) => case filter (\(t, _) => t == tag) arms of

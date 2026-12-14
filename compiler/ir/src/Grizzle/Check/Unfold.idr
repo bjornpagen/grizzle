@@ -167,6 +167,7 @@ mutual
     lift2 (SourceQuery n) (renameArguments r bs) (renameRowsArguments r rs)
   renameSource r (SourceCall f args) = mapOutcome (SourceCall f) (renameArguments r args)
   renameSource r (SourceBuiltin b) = mapOutcome SourceBuiltin (renameBuiltin r b)
+  renameSource r (SourceSumArm c t) = mapOutcome (\c' => SourceSumArm c' t) (renameExpr r c)
   renameSource _ (SourceRelation n) = Done (SourceRelation n)
   renameSource _ (SourceLet n) = Done (SourceLet n)
   renameSource _ (SourceAdded n) = Done (SourceAdded n)
@@ -284,6 +285,7 @@ mutual
   sourceLeaves f (SourceQuery _ bs _) = argumentLeaves f bs
   sourceLeaves f (SourceCall _ args) = argumentLeaves f args
   sourceLeaves f (SourceBuiltin b) = builtinLeaves f b
+  sourceLeaves f (SourceSumArm c _) = f c
   sourceLeaves _ (SourceRelation _) = []
   sourceLeaves _ (SourceRelationParam _) = []
   sourceLeaves _ (SourceLet _) = []

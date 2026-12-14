@@ -477,12 +477,15 @@ atomOf env renv cenv src = case envSite env of
     wider _ (SourceRelationParam n) = refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
     wider _ (SourceLet _) = notYet env LetRead
     wider _ (SourceAdded _) = notYet env AddedRead
+    wider _ (SourceSumArm _ _) = notYet env SumArmRows
 
 -- An atom of a rule as its source gives it: built on its own, or a builtin at its node, its arguments typed over the
 -- atoms before it when the region is folded (buildAtoms).
 data AtomFrom : (s : CheckedSchema) -> List (Heading (rosterOf (envOf s))) -> List (Heading (rosterOf (envOf s))) -> Type where
   OwnAtom : SomeAtom {r = (rosterOf (envOf s))} renv cenv -> AtomFrom s renv cenv
   BuiltinAt : Env s -> BuiltinDesc -> AtomFrom s renv cenv
+  ||| A sum arm read as rows at its node: its cell a term over the atoms before it.
+  SumArmAt : Env s -> ExprDesc -> Name -> AtomFrom s renv cenv
 
 ||| A builtin with its function, which fixes its heading.
 record SomeBuiltin (0 r : Roster) (ctx : List (Heading r)) where
@@ -542,11 +545,23 @@ buildAtoms env renv cenv lets ds =
       let k = atomsCount as
           atA = { term.atoms := RegionAtoms k 0 (zip (atomSubjects (envLayer env) as) (prior k out)) (shiftRows k at).term.atoms } (shiftRows k at) in
       andThen (builtinOf atA out c) (\(MkSomeBuiltin f b) => folded (MkSomeAtoms (builtinHeading f :: out) (AtomsBuiltin as b Refl)) rest)
+    -- a sum arm: its cell typed over the atoms before it, a value of a sum that declares the arm (else NotASum or
+    -- ArmNotDeclared at its node); its rows are planned next (SumArmRows)
+    folded (MkSomeAtoms out as) (SumArmAt at c t :: rest) =
+      let k = atomsCount as
+          atA : Env s
+          atA = { term.atoms := RegionAtoms k 0 (zip (atomSubjects (envLayer env) as) (prior k out)) (shiftRows k at).term.atoms } (shiftRows k at)
+          atC : Env s
+          atC = under atA [AtKey "cell"] in
+      andThen (inferRaw atC.term out c) (\x => andThen (sumArmAttrs (under atA [AtKey "tag"]).term (termTy atC.term.resolver x) (nameText t)) (\_ =>
+        Grizzle.Check.Program.notYet atA SumArmRows))
 
     atomAt : Env s -> SourceDesc -> Outcome (AtomFrom s renv cenv)
     atomAt at src = case (src, envSite at) of
       (SourceBuiltin c, ProgramRule _) => Done (BuiltinAt at c)
       (SourceBuiltin c, DerivedRule _) => Done (BuiltinAt at c)
+      (SourceSumArm c t, ProgramRule _) => Done (SumArmAt at c t)
+      (SourceSumArm c t, DerivedRule _) => Done (SumArmAt at c t)
       _ => mapOutcome OwnAtom (atomOf at renv cenv src)
 
 -- A binding's value as an operand: a program's is a slice operand (a predicate there is refused at the binding's

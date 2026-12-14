@@ -178,6 +178,7 @@ mutual
   sourceLeaves _ (SourceAdded _) = []
   sourceLeaves _ SourceSelf = []
   sourceLeaves p (SourceBuiltin c) = builtinLeaves p c
+  sourceLeaves p (SourceSumArm c _) = claimLeaves (p ++ [AtKey "cell"]) c
 
   builtinLeaves : JsonPath -> BuiltinDesc -> List (JsonPath, Name, Name)
   builtinLeaves p (BuiltinRest t x) = claimLeaves (p ++ [AtKey "text"]) t ++ claimLeaves (p ++ [AtKey "prefix"]) x

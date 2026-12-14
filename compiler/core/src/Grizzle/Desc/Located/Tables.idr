@@ -580,6 +580,8 @@ knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))) FZ = \[s, t] =
 knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))) (FS FZ) = \[s, t] => splitLastText {s} {t}
 knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) FZ = \[t] => tokensText {t}
 knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) FZ = \[r] => sourceAddedRelation {r}
+knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) FZ = \[c, t] => sourceSumArmCell {c} {t}
+knotSteps KSource (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS FZ) = \[c, t] => sourceSumArmTag {c} {t}
 knotSteps KSpawn FZ FZ = \[i, t] => spawnOneInput {i} {t}
 knotSteps KSpawn FZ (FS FZ) = \[i, t] => spawnOneTarget {i} {t}
 knotSteps KSpawn (FS FZ) FZ = \[i, o, s, t] => spawnEachInput {i} {o} {s} {t}

@@ -524,7 +524,8 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 		split: { separator: str, text: ref("expr") },
 		splitLast: { separator: str, text: ref("expr") },
 		tokens: { text: ref("expr") },
-		added: { relation: str }
+		added: { relation: str },
+		sumArm: { cell: ref("expr"), tag: str }
 	}),
 	relationExpr: sum({
 		rules: { arms: set1(ref("rule")) },

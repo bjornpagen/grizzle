@@ -742,6 +742,7 @@ unimplementedDoc AntijoinInScalar = "an antijoin inside a scalar term (only a co
 unimplementedDoc TermReadingUnheld = "a term reading what its program does not hold"
 unimplementedDoc (NamedQueryAsAtom q) = "the named query " <+> Quote (QName q.text) <+> " read as an atom"
 unimplementedDoc BuiltinRows = "a set-returning builtin's rows read here"
+unimplementedDoc SumArmRows = "a sum arm's rows read as an atom"
 unimplementedDoc ExistenceOverBuiltin = "an existence test over a set-returning builtin's rows"
 unimplementedDoc BindingOfTwoTypes = "a binding of two types"
 unimplementedDoc UnionBeyondValueIdentity = "a rule union whose output equality is not value identity"
