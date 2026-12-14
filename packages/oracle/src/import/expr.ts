@@ -132,9 +132,16 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 			const bound = at(desc, "bound")
 			const scale = Number(numberText(at(bound, "scale")))
 			const precision = Number(numberText(at(bound, "digits"))) + scale
-			if (!Number.isSafeInteger(precision) || precision < 1 || precision > 1000) {
-				gap(g, "a computedNumeric bound past numeric's precision (1 to 1000)")
+			if (!Number.isSafeInteger(precision) || precision < 1) {
+				gap(g, "a computedNumeric bound of no digit")
 				return noType
+			}
+			if (precision > 1000) {
+				approximate(
+					g,
+					"a computedNumeric bound past numeric's 1000 digits, held as numeric of no typmod (every value unrounded, the bound not restated)"
+				)
+				return { kind: "numeric", precision: { kind: "any" } }
 			}
 			return { kind: "numeric", precision: { kind: "fixed", precision, scale } }
 		}

@@ -18,7 +18,8 @@
  * - Property: a v1 clock stamp (an instant) is a stamp, on its unit's clock where its relation's key leads with a unit's
  *   key, else on its own. Oracle: the specification, packages/schema/src/desc.ts Writing and Clock.
  * - Property: a v1 NaN or infinite numeric literal is a numeric typed by its text, and a computed numeric's bound of d
- *   integer and s fraction digits is numeric(d + s, s), a gap past 1000. Oracle: N-NUMERIC's ruling.
+ *   integer and s fraction digits is numeric(d + s, s), past 1000 digits numeric of no typmod, an approximation.
+ *   Oracle: N-NUMERIC's ruling.
  * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
  *   unknown refinement excludes the declaration.
  *
@@ -521,7 +522,7 @@ const specials = ["nan", "infinity", "-infinity"] as const
 /**
  * A v1 numeric literal that is NaN or infinite is a numeric typed by its text (never an integer, which no reader
  * admits), and a v1 computed numeric of d integer and s fraction digits is numeric(d + s, s), every value it bounds held
- * unrounded; a precision past PostgreSQL's 1000 is a named gap.
+ * unrounded; past PostgreSQL's 1000 digits it is numeric of no typmod, its bound not restated, an approximation.
  */
 export const aSpecialNumericIsNumericAndABoundIsItsTypmod = property.exhaust(
 	finite((source) => ({
@@ -555,8 +556,19 @@ export const aSpecialNumericIsNumericAndABoundIsItsTypmod = property.exhaust(
 				const fits = drawn.digits + drawn.scale <= 1000
 				assert.deepEqual(
 					Arr.map(imported.gaps, (gap) => gap.construct),
-					fits ? [] : ["a computedNumeric bound past numeric's precision (1 to 1000)"],
-					"a bound past numeric's precision is the one gap"
+					[],
+					"no gap"
+				)
+				assert.equal(
+					Arr.some(imported.approximations, (a) =>
+						Str.startsWith("a computedNumeric bound past numeric's 1000 digits")(a.construct)
+					),
+					!fits,
+					"a bound past numeric's 1000 digits, and only it, is approximated"
+				)
+				assert.ok(
+					fits || Str.includes(`"n","type":{"kind":"numeric","precision":{"kind":"any"}}`)(written),
+					"a bound past 1000 digits is numeric of no typmod"
 				)
 				if (fits) {
 					assert.ok(
