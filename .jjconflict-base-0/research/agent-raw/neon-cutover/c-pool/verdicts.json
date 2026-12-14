@@ -1,0 +1,64 @@
+{
+	"slice": "c-pool",
+	"status": "none (v2, v3, split-a, split-b exhausted)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "One Ask and one finalizer per lease; pg hands an idle client to one callback; abandoned asks' clients go back via withdraw/nobody."
+		},
+		{
+			"q": 2,
+			"answer": "Breaks",
+			"note": "release keeps any SessionState-open session, never reading ReadyForQuery's transaction status: open transaction with the Db's role and claims returns to the pool (c-batch#own-1 PROVED refusal; w-adapter-apply#own-2). Role/claims/advice otherwise SET LOCAL and claims tagged by transaction start."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Permits move only in synchronous code; free+attempting+leased = max; interrupted leases withdraw in one step; pool end refuses unsettled asks."
+		},
+		{
+			"q": 4,
+			"answer": "Holds",
+			"note": "Replacement happens before anything is sent; runWrite's retry only after a rolled-back BatchRefused."
+		},
+		{
+			"q": 5,
+			"answer": "Holds",
+			"note": "FATAL/FIN end the session and leaseWith replaces it; a FATAL unread when a flight is written pairs with BEGIN as terminated (ConnectionLost, correct); silent middlebox drops inside the window are own-1 (OPEN)."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "A connection a middlebox drops silently within the reap window is leased as live; a write on it answers CommitUnknown though nothing reached the server",
+			"location": "packages/grizzle/src/adapter/wire/reap.ts :: reapWindowOf; wire/pool.ts :: leaseWith",
+			"verdict": "OPEN",
+			"severity": "other",
+			"evidence": "The window counts only the server's keepalive and idle_session_timeout; a NAT/proxy idle timeout shorter than the OS keepalive is unseen; the flight's answers then are failed, batch.ts failureAt CommitLost.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/grizzle/src/adapter/wire/reap.ts",
+				"packages/grizzle/src/adapter/wire/pool.ts"
+			],
+			"options": "(a) keep: deployment owns its network, caller reads back after CommitUnknown, no extra probes; cost a false unknown and a wait for the OS retransmission timeout. (b) a client-side keepalive or probe window the transport states; cost a setting and probes, a number grizzle cannot derive from the server."
+		},
+		{
+			"id": "own-2",
+			"title": "Every lease of a Unix-socket or WebSocket pool probes its session first: the reap window reads as 0",
+			"location": "packages/grizzle/src/adapter/wire/reap.ts :: reapWindowOf; wire/pool.ts :: leaseWith; engine program/session.ts :: reapWindowRead",
+			"verdict": "PROVED",
+			"severity": "other",
+			"evidence": "PostgreSQL reports tcp_keepalives_idle/interval/count as 0 on Unix-domain connections; reapWindowOf gives 0 (or min(0, idle_session_timeout)); leaseWith due = silentFor >= 0 always true, so readWindow runs alone before every caller flight. reapWindowRead's doc assumes TCP though unixSocket and webSocket transports are lawful.",
+			"disposition": "Record",
+			"files": [
+				"packages/grizzle/src/adapter/wire/reap.ts",
+				"packages/grizzle/src/adapter/wire/pool.ts",
+				"packages/engine/src/program/session.ts"
+			],
+			"fix": "Derive the window by transport kind: a Unix-socket session's window is idle_session_timeout alone, unbounded where 0; reapWindowRow takes the kind it was read over.",
+			"witness": "Pool test over the suite's Unix-socket cluster: two back-to-back leases; assert the second sends no reap read before the caller's statement. Red at main."
+		}
+	]
+}
