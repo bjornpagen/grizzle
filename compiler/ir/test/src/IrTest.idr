@@ -58,7 +58,7 @@ generatedObjs =
             , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
             , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
             , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
-            , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema
+            , HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema
             , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
             , InstallationState, InstallationAdviceMode, LeaseDeployment, MemberColumn, LoginColumn
             , VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, GenerationTable, AcceptedContractTable

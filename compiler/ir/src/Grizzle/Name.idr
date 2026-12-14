@@ -411,7 +411,7 @@ data FixedObj
   | MigrationHistoryTable | GenerationTable | AcceptedContractTable | ContractTable | ContractMemberTable | FenceConstraint | TransitionConstraint | GuardConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
-  | HelperUtf8Bytes | HelperUtf8Text | HelperFrame | HelperShardOf | HelperPlusMillis | HelperUtcHour
+  | HelperUtf8Bytes | HelperUtf8Text | HelperShardOf | HelperPlusMillis | HelperUtcHour
   | ExtensionsSchema
   -- the internals tables' own columns: migration_history, installation, binding_lease, plan_verdict
   | HistoryOrdinal | HistoryFolder | HistoryFile | HistoryDigest | HistoryContract
@@ -458,7 +458,6 @@ fixedText HelperSetIntersection = "set_intersection"
 fixedText HelperSetDifference = "set_difference"
 fixedText HelperUtf8Bytes = "utf8_bytes"
 fixedText HelperUtf8Text = "utf8_text"
-fixedText HelperFrame = "frame"
 fixedText HelperShardOf = "shard_of"
 fixedText HelperPlusMillis = "plus_millis"
 fixedText HelperUtcHour = "utc_hour"
@@ -489,7 +488,7 @@ allFixed =
   , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
   , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
-  , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperFrame, HelperShardOf, HelperPlusMillis
+  , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperShardOf, HelperPlusMillis
   , HelperUtcHour, ExtensionsSchema
   , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState
   , InstallationAdviceMode, LeaseDeployment, MemberColumn, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
@@ -535,7 +534,6 @@ fixedTag HelperSetIntersection = 26
 fixedTag HelperSetDifference = 27
 fixedTag HelperUtf8Bytes = 28
 fixedTag HelperUtf8Text = 29
-fixedTag HelperFrame = 30
 fixedTag HelperShardOf = 31
 fixedTag HelperPlusMillis = 32
 fixedTag HelperUtcHour = 33
@@ -969,7 +967,6 @@ fixedSpace HelperSetIntersection = InternalFunctionSpace
 fixedSpace HelperSetDifference = InternalFunctionSpace
 fixedSpace HelperUtf8Bytes = InternalFunctionSpace
 fixedSpace HelperUtf8Text = InternalFunctionSpace
-fixedSpace HelperFrame = InternalFunctionSpace
 fixedSpace HelperShardOf = InternalFunctionSpace
 fixedSpace HelperPlusMillis = InternalFunctionSpace
 fixedSpace HelperUtcHour = InternalFunctionSpace
@@ -1212,7 +1209,6 @@ fixedLead HelperSetIntersection = ByFixed HelperSetIntersection Refl
 fixedLead HelperSetDifference = ByFixed HelperSetDifference Refl
 fixedLead HelperUtf8Bytes = ByFixed HelperUtf8Bytes Refl
 fixedLead HelperUtf8Text = ByFixed HelperUtf8Text Refl
-fixedLead HelperFrame = ByFixed HelperFrame Refl
 fixedLead HelperShardOf = ByFixed HelperShardOf Refl
 fixedLead HelperPlusMillis = ByFixed HelperPlusMillis Refl
 fixedLead HelperUtcHour = ByFixed HelperUtcHour Refl
