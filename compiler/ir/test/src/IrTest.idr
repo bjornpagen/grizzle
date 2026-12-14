@@ -343,7 +343,15 @@ fixedResultChecks =
   , ("a division's scale its operands' values decide: numeric of no typmod", at Div (NumericFixed 4 2 Refl) == TyNumeric NumericAny)
   , ("past the typmod bounds: numeric(1000, 0) + numeric(1000, 0) is numeric of no typmod", at Add (NumericFixed 1000 0 Refl) == TyNumeric NumericAny)
   , ("past the typmod bounds: numeric(600, 600) * numeric(600, 600) is numeric of no typmod", at Mul (NumericFixed 600 600 Refl) == TyNumeric NumericAny)
-  , ("numeric of no typmod stays so", at Add NumericAny == TyNumeric NumericAny) ]
+  , ("numeric of no typmod stays so", at Add NumericAny == TyNumeric NumericAny)
+  , ("numeric(4, 2) fits numeric(5, 3) unrounded", numericFits (NumericFixed 4 2 Refl) (NumericFixed 5 3 Refl))
+  , ("numeric(4, 2) + numeric(4, 2) fits numeric(5, 2), the sum's own", numericFits (NumericFixed 5 2 Refl) (NumericFixed 5 2 Refl))
+  , ("numeric(5, 2) does not fit numeric(4, 2): a value of 1000.00 is refused 22003", not (numericFits (NumericFixed 5 2 Refl) (NumericFixed 4 2 Refl)))
+  , ("numeric(5, 3) does not fit numeric(5, 2): 1.005 would round", not (numericFits (NumericFixed 5 3 Refl) (NumericFixed 5 2 Refl)))
+  , ("numeric of no typmod fits no typmod", not (numericFits NumericAny (NumericFixed 1000 0 Refl)))
+  , ("numeric(5, -2) fits an integral numeric", numericFits (NumericFixed 5 (-2) Refl) NumericIntegral)
+  , ("numeric(5, 1) does not fit an integral numeric", not (numericFits (NumericFixed 5 1 Refl) NumericIntegral))
+  , ("everything fits numeric of no typmod", numericFits NumericIntegral NumericAny) ]
   where
     at : ArithOp -> NumericPrecision -> ScalarTy
     at op p = arithResult op (TyNumeric p)

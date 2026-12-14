@@ -333,10 +333,23 @@ fixedOrAny _ _ False _ = NumericAny
 -- so neither wraps), else numeric of no typmod.
 public export
 fixedOf : Integer -> Integer -> NumericPrecision
-fixedOf p s = if 1 <= p && p <= 1000 && -1000 <= s && s <= 1000
+fixedOf p s = if 1 <= p && p <= cast pgNumericMaxPrecision && cast pgNumericMinScale <= s && s <= cast pgNumericMaxScale
   then let p' = the Bits32 (cast p); s' = the Int32 (cast s) in fixedOrAny p' s' (validTypmod p' s') Refl
   else NumericAny
 
+||| Whether every value of a numeric of `from`'s precision is a value of `to`'s unrounded and in range, so storing it
+||| (PostgreSQL's assignment to a typmod, apply_typmod) neither rounds nor refuses (AxNumericResultScale): every numeric
+||| fits numeric of no typmod; numeric(p', s') fits numeric(p, s) where s' <= s (its values are multiples of 10^-s') and
+||| p' - s' <= p - s (they are under 10^(p' - s')), and an integral numeric where s' <= 0; numeric of no typmod and an
+||| integral numeric fit no typmod (their values have no bound).
+public export
+numericFits : (from : NumericPrecision) -> (to : NumericPrecision) -> Bool
+numericFits _ NumericAny = True
+numericFits NumericIntegral NumericIntegral = True
+numericFits (NumericFixed _ s' _) NumericIntegral = s' <= 0
+numericFits (NumericFixed p' s' _) (NumericFixed p s _) =
+  s' <= s && cast {to = Integer} p' - cast s' <= cast {to = Integer} p - cast s
+numericFits _ _ = False
 ||| The numeric an operation answers on numeric(p, s) operands, by numeric.c's own result rules (AxNumericResultScale):
 ||| a value of numeric(p, s) has fewer than 10^(p - s) in magnitude and display scale exactly max(s, 0), and
 ||| + and - answer the larger display scale (add_var), * the sum of the two (mul_var, exact), - and abs and % keep it,

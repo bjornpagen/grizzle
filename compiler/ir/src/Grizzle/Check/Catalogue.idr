@@ -1571,7 +1571,7 @@ export
 fixedAt : (0 _ : Holds AxTypeLimits) -> JsonPath -> Integer -> Integer -> Outcome NumericPrecision
 fixedAt _ p pr sc =
   let refused = Refused (MkNonEmpty (refuseAt p (NumericTypmodOutOfRange pr sc)) []) in
-  if andB (andB (1 <= pr) (pr <= cast pgNumericMaxPrecision)) (andB (-1000 <= sc) (sc <= 1000))
+  if andB (andB (1 <= pr) (pr <= cast pgNumericMaxPrecision)) (andB (cast pgNumericMinScale <= sc) (sc <= cast pgNumericMaxScale))
     then (case numericFixed (fromInteger pr) (fromInteger sc) of { Found np => Done np; Missing => refused })
     else refused
 
