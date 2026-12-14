@@ -134,7 +134,7 @@ prepares ps = nub (concatMap prepare ps)
 ||| Every golden file of a case, or why it has none.
 filesOf : (0 pg : Pg19Assumed) -> Case -> CompileInput -> Either (List String) (List (String, String))
 filesOf pg c i = case (checkInstallation pg) Fresh i of
-  Done ci => case lower AdviceOff ci noBundleImports of
+  Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
     Done lp =>
       let eps = loweredEndpoints lp
           moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>

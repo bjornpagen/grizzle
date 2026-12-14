@@ -105,8 +105,8 @@ importsOf : CheckedBundle -> BundleImports
 importsOf b = MkBundleImports (bundleContracts b) (bundleMembers b)
 
 export
-loweredOf : AdviceMode -> BundleImports -> CheckedInstallation -> Outcome Lowered
-loweredOf advice ks c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) (objExtensions (loweredObjects lp))) (lower advice c ks)
+loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome Lowered
+loweredOf installer advice ks c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) (objExtensions (loweredObjects lp))) (lower installer advice c ks)
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -306,7 +306,7 @@ pinsOf c =
 generatedOf : CheckedBundle -> Checked -> Outcome Emitted
 generatedOf b (MkChecked i _ c _) =
   let root = schemaRoot (envOf (installationSchema c)) in
-  andThen (loweredOf i.advice (importsOf b) c) (\lw =>
+  andThen (loweredOf i.installer i.advice (importsOf b) c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs (pinsOf c))
     (both (modulesOf i.input.emit.exports lw)
           (both (mapOutcome (\own => adminText root (publishersOf b root) own lw.extensions) (fenceOf b root)) (both (documentsOf i lw) (exportsComputed c lw)))))
@@ -512,7 +512,7 @@ record Prepared where
 preparedOf : CheckedBundle -> Checked -> Outcome Prepared
 preparedOf b k@(MkChecked i prev c _) =
   let root = schemaRoot (envOf (installationSchema c)) in
-  andThen (lower i.advice c (importsOf b)) (\lp =>
+  andThen (lower i.installer i.advice c (importsOf b)) (\lp =>
   andThen (publishedObjects root (installationSchema c) (bundleContracts b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
@@ -591,7 +591,7 @@ heldOf pg ps = case concatMap installed ps of
       Fresh => []
       Installed h => [(p, h)]
     planned : CheckedBundle -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (RootName, Committed)
-    planned b0 (_, (r, h, c)) = let s = chainCurrent h in case lower (snapshotAdviceMode s) c (importsOf b0) of
+    planned b0 (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c (importsOf b0) of
       Done lp => Done (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])

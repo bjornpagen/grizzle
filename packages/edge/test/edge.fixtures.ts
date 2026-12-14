@@ -1675,7 +1675,7 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
 		Effect.gen(function* () {
 			const services = kept(Layer.succeed(ModelDb, { items: new Map(), reachable: true }))
 			yield* Effect.addFinalizer(() => Effect.promise(() => services.dispose()))
-			const mounted = yield* serveOracle(endpoints, services, mcpSettings, 0)
+			const mounted = yield* serveOracle(endpoints, services, [], mcpSettings, 0)
 			const headers: Record<string, string> =
 				c.claims.kind === "header" ? { "x-oracle-claims": c.claims.value } : {}
 			const response = yield* HttpClient.execute(

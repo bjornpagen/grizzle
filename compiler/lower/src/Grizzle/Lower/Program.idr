@@ -88,6 +88,8 @@ import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Helpers
 import Grizzle.Ddl.Functions
 import Grizzle.Ddl.Access
+import Grizzle.Ddl.Reader
+import Grizzle.Ddl.SqlTool
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
@@ -1259,6 +1261,10 @@ record InstallationObjects (0 ev : Evidence) where
   ||| after the types they cast to and before the policies and write functions that call them.
   claims : List (DbObject ev)
   authority : List (DbObject ev)
+  ||| The installation's read-only psql surface (Ddl.Reader: the reader schema and owner, each declared psql login with
+  ||| its CONNECTION LIMIT, the owner's column grants and policies, each policy-granted and each released entry), then each
+  ||| MCP endpoint's SQL tool's cursor function (Ddl.SqlTool); none for an installation that declares no psql login.
+  reader : List (DbObject ev)
   functions : List (DbObject ev)
 
 ||| An installation's objects, in creation order.
@@ -1267,7 +1273,7 @@ inCreationOrder : InstallationObjects ev -> List (DbObject ev)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
     ++ map DbComposite o.schema.composites ++ map DbDomain o.schema.sumDomains ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
-    ++ o.clocks ++ o.claims ++ o.authority ++ o.functions
+    ++ o.clocks ++ o.claims ++ o.authority ++ o.reader ++ o.functions
 
 -- Whether any read of the installation states a gate (its call runs the gate function).
 readGatesOf : LogicalSet -> ReadGates
@@ -1278,17 +1284,20 @@ readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoRea
     gated (WriteLogical _) = False
 
 objectsOf : (ls : LogicalSet) -> PolicyViews (SetRoster ls) -> StoragePlan -> CatalogRender (SetRoster ls) -> IndexPlan (schemaOf ls) -> Codebook
-         -> AdviceMode -> (ps : Parts) -> Outcome (InstallationObjects (installationEvidence ps.robust))
-objectsOf ls views sp render ip cb advice ps =
+         -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
+         -> Outcome (InstallationObjects (installationEvidence ps.robust))
+objectsOf ls views sp render ip cb installer advice released ps =
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
   andThen (clockObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects (schemaOf ls) render.sqlNames render authority) (\foundings =>
   let clocks = heads ++ foundings in
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
+  andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
+  andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
   mapOutcome (\os =>
       MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority)
-        os clocks claims authority ps.functions)
-    (schemaObjects (schemaOf ls) cb render ip sp)))))
+        os clocks claims authority (surface ++ tools) ps.functions)
+    (schemaObjects (schemaOf ls) cb render ip sp)))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
@@ -1399,6 +1408,17 @@ importViewsOf cs b =
           Done (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
                   (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) ix key)))
 
+-- Each release the planned catalogue planned, as the psql surface reads it: its principal and relation, its heading, and
+-- its planned read's gates and statement (only together, derivedReadEntry), with the attributes it reads of each table.
+releasedReadsOf : PlannedCatalogue {r} cs ap -> List (ReleasedRead r)
+releasedReadsOf pc = map one (plannedDerivedReads pc)
+  where
+    one : PlannedDerivedRead {r} v p -> ReleasedRead r
+    one d = let rl = derivedReadReleased d
+                e = derivedReadEntry d in
+            MkReleasedRead (releasedPrincipal rl) (releasedRelation rl) (attributes (derivedReadHead d)) e.gates e.statement
+              (derivedReadColumns d)
+
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
@@ -1407,8 +1427,8 @@ importViewsOf cs b =
 ||| request's import contracts (Check.Published): a program reading an import of this installation reads it through
 ||| each calling principal's barrier view.
 export
-lower : AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
-lower advice i imports =
+lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lower installer advice i imports =
   let ls = installationLogical i
       cs = schemaOf ls in
   andThen (importViewsOf cs imports) (\iv =>
@@ -1419,7 +1439,7 @@ lower advice i imports =
   andThen (spellingOf (schemaOf ls) cb) (\spelling =>
   andThen (planCatalogue ls proofs spelling (indexName (schemaOf ls)) iv) (\pc =>
   andThen (lowerParts ls cb spelling advice pc) (\ps =>
-  andThen (objectsOf ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb advice ps) (\os =>
+  andThen (objectsOf ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb installer advice (releasedReadsOf pc) ps) (\os =>
   andThen (loginSpecsOf cs (claimWireOf (wireEnvOf cb cs)) os.schema.domains ps.programs) (\logins =>
   mapOutcome (MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os)
     (loginEndpointsOf ls proofs ps.programs logins))))))))))

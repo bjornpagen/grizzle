@@ -422,7 +422,7 @@ export const theSqlToolsLoginIsAMemberOfNoRole = property.exhaust(
 							clone.name,
 							"SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'Review__read' AND has_function_privilege('p__Review__review', p.oid, 'EXECUTE')"
 						)
-						assert.equal(callable, "__sql__review,reviewer__Item", "EXECUTE on the tool and its entries alone")
+						assert.equal(callable, "__sql__review,reviewer__Item,reviewer__ReviewRead", "EXECUTE on the tool and its entries alone")
 					})
 				),
 		oracle: { kind: "specification", name: "pg_auth_members, information_schema and has_function_privilege" },

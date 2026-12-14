@@ -149,7 +149,7 @@ const program = Effect.gen(function* () {
 			provide: (self) => pools.provide(Deadline.within(Duration.seconds(60))(self)),
 			dispose: pools.dispose
 		}
-		const served = yield* serveOracle(endpoints, services, {}, 0)
+		const served = yield* serveOracle(endpoints, services, [], {}, 0)
 		process.stdout.write("listening " + endpoints.login.name + " " + served.http + " " + served.mcp + "\\n")
 	}
 	process.stdout.write("ready\\n")
