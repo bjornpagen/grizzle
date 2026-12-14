@@ -84,6 +84,9 @@ data RuleId : Type where
   ||| A dependent join over a left side with no proved cap whose right side is a region is that region with the left
   ||| side as one more atom (lateral region fusion: not Neumann's domain rule, which joins back over a domain).
   DecorrelateLateral      : RuleId
+  ||| An exact order with no limit over a term proved to hold at most one row (Analysis.Bounds.outerCap) is that term:
+  ||| one row is in every order.
+  OrderOfOneRow          : RuleId
 
 ||| The rule's stable tag (coverage reports and logs sort by it).
 public export
@@ -106,6 +109,7 @@ ruleTag SemijoinOverArms       = 14
 ruleTag SemijoinGate           = 15
 ruleTag DecorrelateIndependent = 16
 ruleTag DecorrelateLateral      = 17
+ruleTag OrderOfOneRow          = 18
 
 ||| The rule's name, as reports print it.
 public export
@@ -128,6 +132,7 @@ ruleName SemijoinOverArms       = "SemijoinOverArms"
 ruleName SemijoinGate           = "SemijoinGate"
 ruleName DecorrelateIndependent = "DecorrelateIndependent"
 ruleName DecorrelateLateral      = "DecorrelateLateral"
+ruleName OrderOfOneRow          = "OrderOfOneRow"
 
 export
 Eq RuleId where
@@ -164,6 +169,7 @@ ruleAxioms SemijoinOverArms       = [AxBuiltinNullity]
 ruleAxioms SemijoinGate           = []
 ruleAxioms DecorrelateIndependent = []
 ruleAxioms DecorrelateLateral     = [AxUniqueKey]
+ruleAxioms OrderOfOneRow          = [AxUniqueKey]
 
 --------------------------------------------------------------------------------------------------------------------
 -- What a rule body finds

@@ -62,6 +62,15 @@ underFix (MkRuleEnv sizes lb lets) = MkRuleEnv sizes lb (Binds (Unknown Recursiv
 --------------------------------------------------------------------------------------------------------------------
 -- Rule bodies
 
+||| OrderOfOneRow: `OrderLimit ExactOrder r ob Unlimited` where Analysis.Bounds.outerCap proves r holds at most one row
+||| (under the rule's sizes and enclosing lets) is r: an order of at most one row keeps it as it is, and no limit drops
+||| any. Measure (pass `Simplify`): the order node's share goes.
+orderOfOneRow : RuleEnv renv -> (q : Rel renv cenv h) -> Contract renv cenv h
+orderOfOneRow env (OrderLimit ExactOrder input _ Unlimited _) = case outerCap env.sizes env.lets input of
+  ProvedCap n => if n <= 1 then Contractum input else NoRedex
+  NoCap => NoRedex
+orderOfOneRow _ _ = NoRedex
+
 ||| The body of every rule: the one authority for each rule's result.
 export
 ruleBody : RuleEnv renv -> RuleId -> (q : Rel renv cenv h) -> Contract renv cenv h
@@ -83,6 +92,7 @@ ruleBody _   SemijoinOverArms       q = semijoinOverArms q
 ruleBody _   SemijoinGate           q = semijoinGate q
 ruleBody _   DecorrelateIndependent q = decorrelateIndependent q
 ruleBody env DecorrelateLateral     q = decorrelateLateral env.sizes env.lets q
+ruleBody env OrderOfOneRow          q = orderOfOneRow env q
 
 --------------------------------------------------------------------------------------------------------------------
 -- Contractions and derivations
