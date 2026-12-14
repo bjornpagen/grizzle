@@ -922,6 +922,8 @@ export const rewrite = (
 
 	/** A parameter declared once and read by rules: `const kind = g.param("kind", T)`. */
 	interface ParamConst {
+		/** A helper returning the parameter (`const snapshotParam = () => g.param("snapshot", T)`), read by its calls. */
+		readonly helper: boolean
 		readonly name: string
 		readonly type: AstNode
 		readonly declarator: AstNode
@@ -930,6 +932,38 @@ export const rewrite = (
 		replaced: number
 	}
 	const paramConsts: Array<ParamConst & { readonly id: string; readonly within: AstNode }> = []
+	/** A record of parameters declared once (`const putVersion = { digest: g.param("digest", T), ... }`), read by rules. */
+	const paramRecords: Array<{
+		readonly id: string
+		readonly within: AstNode
+		readonly declarator: AstNode
+		readonly fields: ReadonlyArray<{
+			readonly key: string
+			readonly name: string
+			readonly type: AstNode
+		}>
+		refs: number
+		replaced: number
+	}> = []
+	const recordAt = (id: string, n: AstNode): (typeof paramRecords)[number] | undefined =>
+		paramRecords.find(
+			(r0) =>
+				r0.id === id &&
+				r0.within.start <= n.start &&
+				n.end <= r0.within.end &&
+				r0.declarator !== parents.get(n)
+		)
+	const typeTexts = new Map<AstNode, string>()
+	const typeTextOf = (type: AstNode): string => {
+		const had = typeTexts.get(type)
+		if (had !== undefined) {
+			return had
+		}
+		visit(type, undefined)
+		const text = slice(type)
+		typeTexts.set(type, text)
+		return text
+	}
 	/** The innermost parameter constant a reference to `id` at `n` reads, its declaration's scope holding `n`. */
 	const paramConstAt = (id: string, n: AstNode): ParamConst | undefined => {
 		const pc = paramConsts
@@ -1159,11 +1193,76 @@ export const rewrite = (
 				const path =
 					call?.type === "CallExpression" ? gPath(child(call, "callee"))?.join(".") : undefined
 				const args = call === undefined ? [] : childList(call, "arguments")
+				const recordInit = bare(init)
+				const recordFields =
+					recordInit?.type === "ObjectExpression"
+						? childList(recordInit, "properties").map((p) => {
+								const v = child(p, "value")
+								const args0 =
+									v?.type === "CallExpression" && gPath(child(v, "callee"))?.join(".") === "param"
+										? childList(v, "arguments")
+										: []
+								const key = identName(child(p, "key")) ?? stringValue(child(p, "key"))
+								const name = stringValue(args0[0])
+								const type = args0[1]
+								return p.type === "Property" &&
+									key !== undefined &&
+									name !== undefined &&
+									type !== undefined &&
+									args0.length === 2
+									? { key, name, type }
+									: undefined
+							})
+						: []
+				if (
+					id !== undefined &&
+					recordFields.length > 0 &&
+					recordFields.every((r0) => r0 !== undefined)
+				) {
+					paramRecords.push({
+						id,
+						within: scopeOf(n),
+						declarator: n,
+						fields: recordFields,
+						refs: 0,
+						replaced: 0
+					})
+				}
+				const helperBody =
+					init !== undefined && isFunction(init) && childList(init, "params").length === 0
+						? bare(child(init, "body"))
+						: undefined
+				const helperArgs =
+					helperBody?.type === "CallExpression" &&
+					gPath(child(helperBody, "callee"))?.join(".") === "param"
+						? childList(helperBody, "arguments")
+						: []
+				const helperName = stringValue(helperArgs[0])
+				const helperType = helperArgs[1]
+				if (
+					id !== undefined &&
+					helperName !== undefined &&
+					helperType !== undefined &&
+					helperArgs.length === 2
+				) {
+					paramConsts.push({
+						helper: true,
+						id,
+						within: scopeOf(n),
+						name: helperName,
+						type: helperType,
+						declarator: n,
+						typeText: undefined,
+						refs: 0,
+						replaced: 0
+					})
+				}
 				if (id !== undefined && call !== undefined && path === "param" && args.length === 2) {
 					const name = stringValue(args[0])
 					const type = args[1]
 					if (name !== undefined && type !== undefined && init === call) {
 						paramConsts.push({
+							helper: false,
 							id,
 							within: scopeOf(n),
 							name,
@@ -1203,6 +1302,10 @@ export const rewrite = (
 			const pc = name === undefined ? undefined : paramConstAt(name, n)
 			if (pc !== undefined && isReference(n)) {
 				pc.refs += 1
+			}
+			const record = name === undefined ? undefined : recordAt(name, n)
+			if (record !== undefined && isReference(n)) {
+				record.refs += 1
 			}
 			childrenOf(n).forEach(refs)
 		}
@@ -2695,7 +2798,21 @@ export const rewrite = (
 			args.forEach((a) => visit(a, scope))
 			return true
 		}
-		if (direct && ["count", "sum", "mean", "min", "max"].includes(method)) {
+		if (
+			direct &&
+			[
+				"count",
+				"sum",
+				"mean",
+				"min",
+				"max",
+				"rest",
+				"split",
+				"splitLast",
+				"tokens",
+				"series"
+			].includes(method)
+		) {
 			args.forEach((a) => visit(a, scope))
 			return true
 		}
@@ -2722,6 +2839,22 @@ export const rewrite = (
 	/** Visits a node: the first rule that handles it rewrites it, and otherwise its children are visited. */
 	const visit = (n: AstNode, scope: RuleScopeCtx | undefined): void => {
 		if (handled.has(n) || n.type === "ImportDeclaration") {
+			return
+		}
+		if (n.type === "VariableDeclarator" && paramRecords.some((r0) => r0.declarator === n)) {
+			return
+		}
+		const recordRef =
+			scope !== undefined && n.type === "Identifier" && isReference(n)
+				? recordAt(identName(n) ?? "", n)
+				: undefined
+		if (scope !== undefined && recordRef !== undefined) {
+			ms.overwrite(
+				n.start,
+				n.end,
+				`{ ${recordRef.fields.map((f0) => `${keyText(f0.key)}: ${paramRead(scope, f0.name, typeTextOf(f0.type))}`).join(", ")} }`
+			)
+			recordRef.replaced += 1
 			return
 		}
 		if (n.type === "VariableDeclarator" && paramConsts.some((pc) => pc.declarator === n)) {
@@ -2776,6 +2909,7 @@ export const rewrite = (
 			if (
 				ref !== undefined &&
 				pc !== undefined &&
+				!pc.helper &&
 				(n.type === "Property" ? parents.get(n)?.type === "ObjectExpression" : isReference(n))
 			) {
 				const read = paramRead(scope, pc.name, paramTypeText(pc))
@@ -2783,6 +2917,17 @@ export const rewrite = (
 				pc.replaced += 1
 				return
 			}
+		}
+		const helperCallee = n.type === "CallExpression" ? child(n, "callee") : undefined
+		const helperId = identName(helperCallee)
+		const helper =
+			scope === undefined || helperId === undefined || helperCallee === undefined
+				? undefined
+				: paramConstAt(helperId, helperCallee)
+		if (scope !== undefined && helper?.helper === true && childList(n, "arguments").length === 0) {
+			ms.overwrite(n.start, n.end, paramRead(scope, helper.name, paramTypeText(helper)))
+			helper.replaced += 1
+			return
 		}
 		if (n.type === "CallExpression") {
 			const callee = child(n, "callee")
@@ -2869,6 +3014,26 @@ export const rewrite = (
 	plan()
 	declareGroups()
 	visit(program, undefined)
+	for (const record of paramRecords) {
+		const declaration = parents.get(record.declarator)
+		const exported = declaration === undefined ? undefined : parents.get(declaration)
+		if (
+			record.replaced === record.refs &&
+			declaration?.type === "VariableDeclaration" &&
+			childList(declaration, "declarations").length === 1 &&
+			exported?.type !== "ExportNamedDeclaration"
+		) {
+			const doc: unknown = Reflect.get(declaration, "docStart")
+			const start = typeof doc === "number" ? doc : declaration.start
+			const lineStart = source.lastIndexOf("\n", start - 1) + 1
+			ms.remove(
+				source.slice(lineStart, start).trim() === "" ? lineStart : start,
+				source.startsWith("\n", declaration.end) ? declaration.end + 1 : declaration.end
+			)
+		} else {
+			childrenOf(record.declarator).forEach((c) => visit(c, undefined))
+		}
+	}
 	for (const [name, read] of childReads) {
 		const sites = childTypes.get(name) ?? []
 		const typed = [...read.query.outerFields].map((field) => {

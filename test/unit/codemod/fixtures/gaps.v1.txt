@@ -26,7 +26,7 @@ export const latest = g
 	})
 	.attach("order", (p) => g.query(Shop).rule((r) => r.match(Order, { sku: p.sku }).find({ sku: p.sku })), "option")
 
-/** A parameter outside a rule, and a write. */
+/** A parameter a helper builds, and a write. */
 const skuParam = () => g.param("sku", Product.fields.sku)
 export const remove = g.ChangeSet.empty(Shop).delete(Order, g.query(Shop).rule((r) => r.match(Order, { sku: skuParam() }).find({ sku: skuParam() })))
 
