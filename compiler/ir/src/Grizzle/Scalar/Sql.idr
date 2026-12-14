@@ -233,6 +233,20 @@ rangeSql Width [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound
 rangeSql PointIn [p, r] = done (EBinOp OpContains r p)
 rangeSql Allen [a, mask, b] = help HelperAllen [a, mask, b]
 
+-- A timestamptz's whole milliseconds or microseconds since the Unix epoch, exact: timestamptz_send is PostgreSQL's signed int8 microseconds
+-- since 2000-01-01 (10957 days after 1970), read by the bytea-to-int8 cast. extract(epoch) is not exact at the ends of
+-- the timestamp range, even as numeric. Milliseconds are floored before the offset is added (a microsecond before
+-- 1970 is millisecond -1), so they stay exact past the last timestamp whose Unix microseconds fit int8.
+epochReading : Resolution -> SqlExpr NotNull -> SqlExpr NotNull
+epochReading res a =
+  let pg = ECast (cat FnTimestamptzSend [a]) (TyBuiltin TInt8)
+      seconds : Integer = 10957 * 86400 in
+  case res of
+    ResolutionMicros => EBinOp OpAdd pg (int (seconds * 1000000))
+    ResolutionMillis =>
+      let ms = cat FnFloor [EBinOp OpMul pg (ELit (LitNumeric False 1 3))] in
+      EBinOp OpAdd (ECast ms (TyBuiltin TInt8)) (int (seconds * 1000))
+
 ||| A function applied to its arguments, rendered: the helpers it calls and its expression.
 export
 scalarRendered : (f : ScalarFn) -> Vect (fnArity f) (SqlExpr NotNull) -> Rendered
@@ -247,6 +261,7 @@ scalarRendered (FnSingleton q _) [x] = named (\ns => EArray (TyNamed (namedType 
 scalarRendered (FnNet op _ _) [a, b] = done (EBinOp (netOp op) a b)
 scalarRendered (FnRange op _) args = rangeSql op args
 scalarRendered (FnTime Wall) [a] = help HelperWall [a]
+scalarRendered (FnTime (Epoch res)) [a] = done (epochReading res a)
 scalarRendered (FnTime EpochDay) [a] = done (EBinOp OpSub a epoch)
 scalarRendered (FnTime DateOfEpochDay) [a] = done (EBinOp OpAdd epoch a)
 scalarRendered (FnTime PlusMillis) [a, b] = help HelperPlusMillis [a, b]

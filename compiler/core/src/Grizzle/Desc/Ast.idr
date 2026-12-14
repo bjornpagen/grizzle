@@ -1143,9 +1143,6 @@ data DueDesc : Type where
   DueAt : (attribute : Name) -> DueDesc
 
 public export
-data Resolution = ResolutionMillis | ResolutionMicros
-
-public export
 resolutionText : Resolution -> String
 resolutionText ResolutionMillis = "millis"
 resolutionText ResolutionMicros = "micros"

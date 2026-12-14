@@ -80,9 +80,10 @@ endpointTy EndDate = TyDate
 endpointTy EndTimestamp = TyTimestamp
 endpointTy (EndRefined q _) = TyRefinement q
 
-||| Time: a timestamptz's wall-clock reading in UTC, days since 1970-01-01, and back.
+||| Time: a timestamptz's wall-clock reading in UTC, its whole milliseconds or microseconds since the Unix epoch (floored),
+||| days since 1970-01-01, and back.
 public export
-data TimeOp = Wall | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
+data TimeOp = Wall | Epoch Resolution | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
 
 ||| A scalar function, resolved to its argument types (typmods included).
 public export
@@ -445,6 +446,7 @@ scalarSig (FnSingleton q o) = MkScalarSig [TyEnum q o] (TySet q)
 scalarSig (FnNet _ l r) = MkScalarSig [netScalarTy l, netScalarTy r] TyBool
 scalarSig (FnRange op e) = rangeSig op e
 scalarSig (FnTime Wall) = MkScalarSig [TyTimestamp] TyTimestamp
+scalarSig (FnTime (Epoch _)) = MkScalarSig [TyTimestamp] TyInt8
 scalarSig (FnTime EpochDay) = MkScalarSig [TyDate] TyInt4
 scalarSig (FnTime DateOfEpochDay) = MkScalarSig [TyInt4] TyDate
 scalarSig (FnTime PlusMillis) = MkScalarSig [TyTimestamp, TyInt8] TyTimestamp
@@ -552,6 +554,8 @@ fnPreconditions : ScalarFn -> List Precondition
 fnPreconditions (FnArith op t) = arithPre op t
 fnPreconditions (FnText op) = textPre op
 fnPreconditions (FnRange op e) = rangePre op e
+-- PostgreSQL's last finite timestamp is past int8 in Unix microseconds (its milliseconds fit).
+fnPreconditions (FnTime (Epoch ResolutionMicros)) = [NoOverflow TyInt8]
 fnPreconditions (FnTime DateOfEpochDay) = [EpochDayInRange 0]
 fnPreconditions (FnTime PlusMillis) = [NoOverflow TyTimestamp]
 fnPreconditions (FnCosineDistance _) = [NonZeroVectors, NoOverflow TyFloat8]
@@ -835,6 +839,8 @@ endpointKey (EndRefined q e) = "refined(" ++ scalarTyKey (TyRefinement q) ++ ","
 
 timeKey : TimeOp -> String
 timeKey Wall = "wall"
+timeKey (Epoch ResolutionMicros) = "epochMicros"
+timeKey (Epoch ResolutionMillis) = "epochMillis"
 timeKey EpochDay = "epochDay"
 timeKey DateOfEpochDay = "dateOfEpochDay"
 timeKey PlusMillis = "plusMillis"

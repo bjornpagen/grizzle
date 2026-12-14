@@ -106,6 +106,11 @@ Ord PrincipalId where
 -- Scalar types
 ------------------------------------------------------------------------------
 
+||| What a clock reading counts since the Unix epoch, whole milliseconds or microseconds: a commit's clock entry's, an epoch
+||| reading's (Scalar.Registry's Epoch).
+public export
+data Resolution = ResolutionMillis | ResolutionMicros
+
 ||| A `numeric`'s typmod: none (every numeric value), or a precision and scale.
 public export
 data NumericPrecision : Type where
