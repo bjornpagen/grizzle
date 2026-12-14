@@ -69,7 +69,6 @@ const login: Login<"web", { readonly author: typeof author }> = {
 		bump: statement("s_probe_bump", "SELECT bump()", "")
 	},
 	handshake: statement("s_handshake", "SELECT handshake()", ""),
-	live: { slot: "grizzle_qti", publication: "grizzle_qti" },
 	lease: {
 		statement: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
 		ttlMillis: 3_600_000

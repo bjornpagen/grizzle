@@ -1216,29 +1216,20 @@ record ReadIR where
   readPlan : NestedPlan [] [] readTy
   readPage : PageSpec
 
-||| A watched read (a live result: its rows, then its delta). Desc v2 declares none yet; nothing builds one.
-public export
-record WatchIR where
-  constructor MkWatchIR
-  watchRead : ReadIR
-
 public export
 data LogicalProgram : Type where
   ReadLogical : ReadIR -> LogicalProgram
   WriteLogical : WriteIR -> LogicalProgram
-  WatchLogical : WatchIR -> LogicalProgram
 
 export
 programPath : LogicalProgram -> DeclPath
 programPath (ReadLogical r) = readPath r
 programPath (WriteLogical w) = path w
-programPath (WatchLogical w) = readPath (watchRead w)
 
 export
 programAt : LogicalProgram -> JsonPath
 programAt (ReadLogical r) = readAt r
 programAt (WriteLogical w) = at w
-programAt (WatchLogical w) = readAt (watchRead w)
 
 mutual
   ||| Every relation of a nested plan, each under the rows of its ancestors.
@@ -1254,7 +1245,6 @@ mutual
 export
 programTerms : LogicalProgram -> List SomeRel
 programTerms (ReadLogical r) = nestedRoots [] (readTy r) (readPlan r)
-programTerms (WatchLogical w) = nestedRoots [] (readTy (watchRead w)) (readPlan (watchRead w))
 programTerms (WriteLogical w) =
   writeReads w ++ concatMap (\(MkReadBack _ t p) => nestedRoots [] t p) (readBacks w)
 
@@ -1292,7 +1282,6 @@ travRead f (MkReadIR p at card ps ty plan pg) = mapOutcome (\pr => (MkReadIR p a
 export
 traverseProgramRels : Visit a -> LogicalProgram -> Outcome (LogicalProgram, List a)
 traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (travRead f r)
-traverseProgramRels f (WatchLogical w) = mapOutcome (\(r', l) => (WatchLogical (MkWatchIR r'), l)) (travRead f (watchRead w))
 traverseProgramRels f (WriteLogical w) =
   andThen (travList stratum (strata w)) (\(ss', l1) =>
     mapOutcome (\(rbs', l2) => (WriteLogical ({ strata := ss', readBacks := rbs' } w), l1 ++ l2))
@@ -1880,7 +1869,6 @@ readKey tag (MkReadIR p _ card ps _ plan pg) =
 export
 programKey : LogicalProgram -> String
 programKey (ReadLogical r) = fastConcat (readKey "r" r)
-programKey (WatchLogical (MkWatchIR r)) = fastConcat (readKey "w" r)
 programKey (WriteLogical (MkWriteIR p _ md ps strata rbs)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap paramKey ps
    ++ nk (length strata) :: concatMap (\st => nk (length (stratumChanges st)) :: concatMap changeKey (stratumChanges st)) strata

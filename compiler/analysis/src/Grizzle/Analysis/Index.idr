@@ -477,7 +477,6 @@ demandsOf deps set = mapOutcome concat (gatherAll programDemands (logicalProgram
     -- finds no row (PostgreSQL's unique indexes refuse a duplicate as they insert)
     targetDemands : LogicalProgram -> List SeekDemand
     targetDemands (ReadLogical _) = []
-    targetDemands (WatchLogical _) = []
     targetDemands (WriteLogical w) = concatMap (keyProbe w) (writeChanges w)
       where
         keyed : ChangeOp -> Bool

@@ -63,8 +63,6 @@ proveFor cs cp views principal prog = case viewsOf views principal of
     site = MkSite principal (programPath prog) (programAt prog)
     decide : ViewsFor views principal -> (q : LogicalProgram) -> Outcome (ProgramAccess views principal (refOf q))
     decide v (ReadLogical ir) = mapOutcome (\(ReadsProved ok r) => ReadAccess ok r) (readsWithin site v ir)
-    -- A watch's stream proofs (events for rows moving into or out of view) come with the live owner's handoff.
-    decide _ (WatchLogical _) = notYet site "a watch"
     decide v (WriteLogical ir) =
       mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => WriteAccess r c e plan entries)
         (both (writesWithin site cs v ir) (errorChannelWithin site cs cp v ir))

@@ -47,15 +47,6 @@ export interface MeasureRow {
 	readonly copies: bigint;
 }
 
-export interface ItemsLiveInput {
-	readonly org: string;
-}
-
-export interface ItemsLiveRow {
-	readonly id: ItemId;
-	readonly title: string;
-}
-
 export interface LoadItemsInput {
 	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint }>;
 }
@@ -80,8 +71,6 @@ export declare const itemsAt: R.Page<ItemsAtInput, ItemsAtRow, "Positioned", "re
 export declare const tagItem: R.Write<TagItemInput, TagItemRow, "Tag.key", "author">;
 
 export declare const measure: R.Read<MeasureInput, MeasureRow, "reader">;
-
-export declare const itemsLive: R.Watch<ItemsLiveInput, ItemsLiveRow, "reader">;
 
 export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, never, "author">;
 

@@ -63,7 +63,6 @@
 			},
 			"ttlMillis": 86400000
 		},
-		"live": { "publication": "grizzle_qti", "slot": "grizzle_qti" },
 		"loadConnections": 1,
 		"name": "l_qti_web",
 		"prologue": {
@@ -232,39 +231,6 @@
 				}
 			],
 			"tag": "Load"
-		},
-		{
-			"live": {
-				"key": [0],
-				"refresh": {
-					"statement": {
-						"advice": "",
-						"columns": [
-							{ "name": "id", "type": "\"qti\".\"ItemId\"" },
-							{ "name": "title", "type": "text" }
-						],
-						"name": "s_hp3sqg25hbtnypndykfd53gfmg5ytku7v4l23tgpb4qqv4amc6bq",
-						"params": ["\"qti\".\"ItemId\"[]"],
-						"text": "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"id\" = ANY ($1::\"qti\".\"ItemId\"[]) ORDER BY g_0.\"id\""
-					}
-				},
-				"relation": "qti.Item"
-			},
-			"name": "itemsLive",
-			"roles": ["author"],
-			"snapshot": {
-				"statement": {
-					"advice": "",
-					"columns": [
-						{ "name": "id", "type": "\"qti\".\"ItemId\"" },
-						{ "name": "title", "type": "text" }
-					],
-					"name": "s_izjelxo7mxdes4vl6f22eigevcafjjcd6zo2nw4ja7plnb2wxy2q",
-					"params": [],
-					"text": "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 ORDER BY g_0.\"id\""
-				}
-			},
-			"tag": "Watch"
 		}
 	]
 }

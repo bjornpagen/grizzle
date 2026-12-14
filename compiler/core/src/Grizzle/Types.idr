@@ -762,15 +762,13 @@ export
 Ord Op where
   compare a b = compare (opIndex a) (opIndex b)
 
-||| What a program does when called: one statement's rows, a page of them, an update program's call, a bulk load, or
-||| a watch of changes.
+||| What a program does when called: one statement's rows, a page of them, an update program's call, or a bulk load.
 public export
 data Cap : Type where
   CapRead : Cap
   CapPage : Cap
   CapWrite : Cap
   CapLoad : Cap
-  CapWatch : Cap
 
 export
 capIndex : Cap -> Bits8
@@ -778,7 +776,6 @@ capIndex CapRead = 0
 capIndex CapPage = 1
 capIndex CapWrite = 2
 capIndex CapLoad = 3
-capIndex CapWatch = 4
 
 export
 Eq Cap where

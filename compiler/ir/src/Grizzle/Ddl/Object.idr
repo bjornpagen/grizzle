@@ -217,13 +217,6 @@ data RlsPolicyObj : Type where
   MkRlsPolicyObj : (name : SqlIdent) -> (table : QualIdent) -> (c : PolicyCommand) -> (k : RoleKind)
                 -> PolicyGrantee c k -> RoleRef k -> RlsClauses c -> RlsPolicyObj
 
--- The publication live reads stream from (pgoutput).
-public export
-record PublicationObj where
-  constructor MkPublicationObj
-  name   : SqlIdent
-  tables : NonEmpty QualIdent
-
 public export
 data DbObject : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   DbSchema        : SqlIdent -> DbObject lockEv
@@ -240,4 +233,3 @@ data DbObject : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   DbGrant         : (k : RoleKind) -> GrantObj k -> DbObject lockEv
   DbRlsEnable     : QualIdent -> DbObject lockEv
   DbRlsPolicy     : RlsPolicyObj -> DbObject lockEv
-  DbPublication   : PublicationObj -> DbObject lockEv

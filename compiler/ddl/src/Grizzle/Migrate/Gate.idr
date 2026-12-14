@@ -83,7 +83,6 @@ opKindOf (Create (DbGrant _ (GrantUsage _ _)) _) = GrantOnSchema
 opKindOf (Create (DbGrant _ _) _)       = GrantOnTable
 opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
 opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
-opKindOf (Create (DbPublication _) _)   = CreatePublication
 opKindOf (DropStored s) = case s.kind of
   KSchema        => DropSchema
   KRole          => DropRole
@@ -99,7 +98,6 @@ opKindOf (DropStored s) = case s.kind of
   KGrant         => if any isSchema s.deps then RevokeOnSchema else RevokeOnTable
   KRlsEnable     => DisableRowSecurity
   KPolicy        => DropPolicy
-  KPublication   => DropPublication
 opKindOf (AddNotValid a)               = addKind a
 opKindOf (ValidateConstraint a)        = validateKind a
 opKindOf (DropConstraint _ _)           = DropConstraint
@@ -118,7 +116,6 @@ opKindOf (ReplaceView _)                = ReplaceView
 opKindOf (ReplaceFunction _)            = ReplaceFunction
 opKindOf (RevokeExecute _ _)            = RevokeOnFunction
 opKindOf (AlterPolicy _)                = AlterPolicy
-opKindOf (PublicationTables _ _)        = AlterPublication
 opKindOf (AlterDomainAddNotValid _ _)   = AddDomainCheck NotValid
 opKindOf (AlterDomainValidate _ _)      = ValidateDomainCheck
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
@@ -198,7 +195,6 @@ subjectsOf (Create o@(DbRlsEnable t) _) = on t
 subjectsOf (Create o@(DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) _) =
   (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) o)
 subjectsOf (Create o@(DbGrant _ _) _)   = map (\k => (Target, k)) (filter isRelation (objDeps o))
-subjectsOf (Create o@(DbPublication p) _) = map (\t => (Target, typeRelKey t)) (neToList p.tables)
 subjectsOf (Create _ _)                 = []
 subjectsOf (DropStored s) = case s.kind of
   KTable      => [(Target, s.key)]
@@ -227,8 +223,6 @@ subjectsOf (ReplaceFunction f)          = map (\k => (Source, k)) (reads (fnKey 
 subjectsOf (RevokeExecute _ _)          = []
 subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
   (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) (DbRlsPolicy {lockEv} p))
-subjectsOf (PublicationTables p gone)   =
-  map (\t => (Target, typeRelKey t)) (neToList p.tables) ++ map (\t => (Departing, typeRelKey t)) gone
 subjectsOf (AlterDomainAddNotValid _ _) = []
 subjectsOf (AlterDomainValidate _ _)    = []
 subjectsOf (AlterDomainDropCheck _ _)   = []

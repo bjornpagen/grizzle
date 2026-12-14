@@ -105,7 +105,6 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	handshake: statement("s-handshake"),
 	cacheProbe: { read: statement("s-probe-read"), bump: statement("s-probe-bump") },
 	lease: { statement: statement("s-lease"), ttlMillis: 60_000 },
-	live: { slot: "grizzle_qti", publication: "grizzle_qti" },
 	verifier: { lockKey: "1", record: statement("s-record"), cases: [] },
 	roles: { author }
 }

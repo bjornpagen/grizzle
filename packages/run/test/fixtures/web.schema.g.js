@@ -122,7 +122,6 @@ export const web = Object.freeze({
 		},
 		ttlMillis: 86400000
 	}),
-	live: Object.freeze({ slot: "grizzle_qti", publication: "grizzle_qti" }),
 	verifier: Object.freeze({
 		lockKey: "7368",
 		record: Object.freeze({
@@ -300,45 +299,4 @@ export const loadItems = Object.freeze({
 			violating: Object.freeze({ tag: "Detail", decode: (detail) => [detail] })
 		})
 	])
-})
-
-/** Every item's id and title, live: a snapshot, then each change to an item, refreshed by its key. */
-export const itemsLive = Object.freeze({
-	tag: "Watch",
-	name: "itemsLive",
-	roles: Object.freeze(["author"]),
-	snapshot: Object.freeze({
-		statement: Object.freeze({
-			name: "s_izjelxo7mxdes4vl6f22eigevcafjjcd6zo2nw4ja7plnb2wxy2q",
-			text: 'SELECT g_0."id", g_0."title" FROM "qti"."Item" AS g_0 ORDER BY g_0."id"',
-			advice: "",
-			params: [],
-			columns: [
-				{ name: "id", type: '"qti"."ItemId"' },
-				{ name: "title", type: "text" }
-			]
-		}),
-		encode: () => encoded([])
-	}),
-	decode: (cells) => Object.freeze({ id: text(cells[0]), title: text(cells[1]) }),
-	keyOf: (row) => wire.recordLiteral([row.id]),
-	live: Object.freeze({
-		relation: "qti.Item",
-		key: Object.freeze(["id"]),
-		keyOf: (texts) => wire.recordLiteral([text(texts[0])]),
-		refresh: Object.freeze({
-			statement: Object.freeze({
-				name: "s_hp3sqg25hbtnypndykfd53gfmg5ytku7v4l23tgpb4qqv4amc6bq",
-				text: 'SELECT g_0."id", g_0."title" FROM "qti"."Item" AS g_0 WHERE g_0."id" = ANY ($1::"qti"."ItemId"[]) ORDER BY g_0."id"',
-				advice: "",
-				params: ['"qti"."ItemId"[]'],
-				columns: [
-					{ name: "id", type: '"qti"."ItemId"' },
-					{ name: "title", type: "text" }
-				]
-			}),
-			encode: (call) =>
-				encoded([wire.arrayLiteral(call.keys.map((key) => wire.record(key)[0] ?? ""))])
-		})
-	})
 })

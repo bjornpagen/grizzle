@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle-run",
 	"private": true,
-	"description": "grizzle's runtime: a thin Effect layer over node-postgres that runs the programs of a generated module (docs/generated-module.md): reads and pages in one pipeline, writes and loads with their refusals, the fence, the plan-advice handshake, deadlines and commit-unknown, COPY, live streams; Node, Vercel and Cloudflare Workers deployments",
+	"description": "grizzle's runtime: a thin Effect layer over node-postgres that runs the programs of a generated module (docs/generated-module.md): reads and pages in one pipeline, writes and loads with their refusals, the fence, the plan-advice handshake, deadlines and commit-unknown, COPY; Node, Vercel and Cloudflare Workers deployments",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",
@@ -13,7 +13,6 @@
 	},
 	"exports": {
 		".": "./src/index.ts",
-		"./live/pgoutput": "./src/live/pgoutput.ts",
 		"./package.json": "./package.json"
 	},
 	"sideEffects": false,

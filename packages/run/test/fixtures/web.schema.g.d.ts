@@ -31,8 +31,3 @@ export declare const loadItems: R.Load<
 	"Item.key",
 	"author"
 >
-export declare const itemsLive: R.Watch<
-	{},
-	{ readonly id: string; readonly title: string },
-	"author"
->

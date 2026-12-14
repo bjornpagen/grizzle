@@ -5,7 +5,7 @@
 ||| arity). `build/exec/grizzle-lower-fixtures` checks the goldens (in compiler/lower/test); `… write` rewrites them.
 |||
 ||| The cases: a nested result (a composite and an array of composites in a row), a positioned page, an array of
-||| one-byte texts (each element's bound checked), a sum in the input and the output, a live key, a write that refuses by
+||| one-byte texts (each element's bound checked), a sum in the input and the output, a write that refuses by
 ||| SQLSTATE and constraint, and a login whose two roles decode different claims. An endpoint (Emit.Http) needs an
 ||| EndpointProof, which only Access.Endpoint constructs and nothing constructs yet, so no endpoint is printed here.
 module BoundaryFixtures
@@ -66,7 +66,7 @@ meta = Record "\"qti\".\"meta\"" [("lang", text 8), ("tags", Array (text 16))]
 part : Wire
 part = Record "\"qti\".\"part\"" [("n", Scalar WInt4), ("body", Bytea 64)]
 
-||| Roles that run a program of a case with no call each (a read, a page, a watch).
+||| Roles that run a program of a case with no call each (a read, a page).
 readers : List String -> TotalMap String ()
 readers = foldl (\m, r => insertMap r () m) emptyMap
 
@@ -128,20 +128,6 @@ measure =
        , Member ["copies"] (Scalar (WNumeric NumericIntegral)) ]))
     (readers ["reader"])
 
-||| A live read: a keyed snapshot and its refresh by changed keys.
-itemsLive : ProgramSpec
-itemsLive =
-  MkProgramSpec (path DeclQuery "itemsLive") ir "itemsLive" "itemsLive"
-    [("org", text 64)]
-    [("id", itemIdWire), ("title", text 128)]
-    Columns 128
-    (WatchCase
-       (prepared "s_itemsLive" ["text"] [column "id" "\"qti\".\"ItemId\"", column "title" "text"] [Member ["org"] (text 64)])
-       (MkLiveKeyPart "id" "id" (DomainOf itemId (TextOf (MkTextFacts 34 CheckNfc))) ::: []) "qti.Item"
-       (prepared "s_itemsLive_refresh" ["text", "text[]"] [column "id" "\"qti\".\"ItemId\"", column "title" "text"]
-          [Member ["org"] (text 64), LiveKeys]))
-    (readers ["reader"])
-
 ||| A load: one staging table streamed by COPY, then the apply call.
 loadItems : ProgramSpec
 loadItems =
@@ -157,7 +143,7 @@ loadItems =
     (singletonMap "author" (prepared "s_loadItems" [] [column "loadItems" "\"qti\".\"loadItemsRow\""] []))
 
 programs : List ProgramSpec
-programs = [nested, itemsAt, tagItem, measure, itemsLive, loadItems]
+programs = [nested, itemsAt, tagItem, measure, loadItems]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The login: two roles, each its own claims
@@ -173,8 +159,7 @@ web =
        (JArray [JObject [("constraint", JString "ItemId_check"), ("domain", JString "ItemId")]])
        (simple "s_prologue") (simple "s_handshake")
        (JObject [("read", simple "s_read"), ("bump", simple "s_bump")])
-       (JObject [("statement", simple "s_lease"), ("ttlMillis", JInt 30000)])
-       (JObject [("slot", JString "grizzle_qti"), ("publication", JString "grizzle_qti")]))
+       (JObject [("statement", simple "s_lease"), ("ttlMillis", JInt 30000)]))
     "42" (simple "s_record")
     [MkVerifySpec "s_nested" "PREPARE v_nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v_nested"
        "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v_nested" (JObject [("Node Type", JString "Index Scan")])]

@@ -111,20 +111,6 @@ export interface StagingTable<I> {
 }
 
 /**
- * A live read's replication facts: the relation (`schema.table`, in the installation's publication), its key's columns
- * by name in key order, `keyOf`, the key text from those columns' server texts in key order (the same column readers
- * and key parts Watch.keyOf composes, so a changed row and a read row key alike), and `refresh`, the watch's query
- * restricted to `key = ANY($n)` (after the input's parameters), whose parameter is the changed keys as an array literal
- * of key texts.
- */
-export interface LiveSpec<I> {
-	readonly relation: string
-	readonly key: ReadonlyArray<string>
-	readonly keyOf: (texts: ReadonlyArray<string>) => string
-	readonly refresh: Prepared<{ readonly input: I; readonly keys: ReadonlyArray<string> }>
-}
-
-/**
  * A read: one statement in one READ ONLY transaction. Needs QueryDb. `R` names the roles that may run it. `decode`
  * reads every row into the output: the row itself for cardinality `One` (exactly one row, else a defect), the rows
  * in result-key order for `Many`.
@@ -248,23 +234,6 @@ export interface Load<I, O, K extends string, R extends string> {
 	readonly refusals: ReadonlyArray<Refusal<I, K>>
 }
 
-/** A live read: a keyed snapshot handed over to the installation's replication stream. Needs a live leader. */
-export interface Watch<I, Row, R extends string> {
-	readonly tag: "Watch"
-	readonly name: string
-	readonly roles: ReadonlyArray<R>
-	/**
-	 * One READ COMMITTED statement answering the watch's rows in result-key order, one row a row, read whole again
-	 * when the leader invalidates every key (live/handoff.ts Everything).
-	 */
-	readonly snapshot: Prepared<I>
-	/** A row from its fields' texts (a row `snapshot` or `refresh` answers). */
-	readonly decode: (cells: Cells) => Row
-	/** A row's key text: `R.wire.recordLiteral` of its key columns' texts. */
-	readonly keyOf: (row: Row) => string
-	readonly live: LiveSpec<I>
-}
-
 /**
  * The fence. The prologue checks the binding's contract and raises `sqlstate` (GZ001) with `constraint`
  * (`grizzle_fence`) on a mismatch; on that, and on a catalog-drift SQLSTATE, the runtime discards the client and runs
@@ -347,8 +316,6 @@ export interface Login<Name extends string, Roles> {
 	readonly handshake: Statement
 	/** The binding's lease: `lease_binding($1 deployment, $2 fingerprint)`, renewed when a quarter of `ttlMillis` passed. */
 	readonly lease: { readonly statement: Statement; readonly ttlMillis: number }
-	/** The installation's logical replication slot and the publication of every relation a watch reads. */
-	readonly live: { readonly slot: string; readonly publication: string }
 	readonly verifier: {
 		/** The transaction's advisory lock key (a decimal int8) that elects one verifier per installation. */
 		readonly lockKey: string

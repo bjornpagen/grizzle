@@ -59,8 +59,7 @@ generatedObjs =
             , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
             , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema ]
   ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
-                       ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u, Publication u,
-                       ReplicationSlot u]) users
+                       ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u]) users
   ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared])
@@ -95,7 +94,6 @@ nameChecks =
   , ("a content prefix is no author's name", case userName "st" of { NotUserName _ _ => True; IsUserName _ => False })
   , ("a role prefix is no author's name", case userName "r" of { NotUserName _ _ => True; IsUserName _ => False })
   , ("content names are 52 base32 characters", length (identText (spell (Content Statement (content Statement "x")))) == 54)
-  , ("only a lowered root reads back as a slot", case parse SlotSpace "grizzle_Qti" of { Missing => True; Found _ => False })
   , ("a text holding U+0000 is no literal", case textLit "a\0b" of { TextHasNul => True; IsTextLit _ => False }) ]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -294,17 +292,6 @@ loadItems =
           noAdvice [] [MkColumn (identText (QualIdent.name (fnIn ApplyFn "items"))) (TyBuiltin TInt8)]) ::: [])
     [MkRefusalEntry "23505" (spell (Derived PrimaryKeyName (OnUser (user "Item") []))) "Item.key" InDetail]
 
-itemsLive : Program (MkDeclPath DeclQuery (MkQualName (MkSchemaName "qti") "itemsLive")) testIr CapWatch
-itemsLive =
-  WatchProgram (meta "itemsLive")
-    (mkStmt (select (item "id" ::: [item "title"]) [FromTable (table "Item") g0] NoWhere [MkOrderItem (itemCol "id") SortAsc] NoLimit)
-      noAdvice [] [MkColumn "id" (domainType "ItemId"), MkColumn "title" text])
-    (MkLiveSpec (table "Item") [0]
-      (mkStmt (select (item "id" ::: [item "title"]) [FromTable (table "Item") g0]
-                 (WhereExpr (EEqAny (itemCol "id") (ECast (p 0) (TyArray (domainType "ItemId")))))
-                 [MkOrderItem (itemCol "id") SortAsc] NoLimit)
-        noAdvice [TyArray (domainType "ItemId")] [MkColumn "id" (domainType "ItemId"), MkColumn "title" text]))
-
 webCase : List VerifyCase
 webCase = case verifyCase titles [LitText "S.1" Refl] of
   CaseOk vc => [vc]
@@ -322,8 +309,7 @@ webJson : String
 webJson =
   printJson (moduleJson webLogin
     [ MkAnyProgram _ testIr CapRead titlesProgram, MkAnyProgram _ testIr CapWrite align
-    , MkAnyProgram _ testIr CapPage itemsPage, MkAnyProgram _ testIr CapLoad loadItems
-    , MkAnyProgram _ testIr CapWatch itemsLive ])
+    , MkAnyProgram _ testIr CapPage itemsPage, MkAnyProgram _ testIr CapLoad loadItems ])
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Running

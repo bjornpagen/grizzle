@@ -17,7 +17,7 @@ const encoded = (e) => {
 }
 
 check("exports are deeply frozen", () => {
-	for (const v of [m.nested, m.itemsAt, m.tagItem, m.measure, m.itemsLive, m.loadItems, m.web]) {
+	for (const v of [m.nested, m.itemsAt, m.tagItem, m.measure, m.loadItems, m.web]) {
 		assert.ok(Object.isFrozen(v))
 	}
 	assert.ok(Object.isFrozen(m.web.roles.author))
@@ -122,19 +122,6 @@ check(
 			"an integral numeric reads no fraction"
 		)
 		assert.throws(() => m.measure.decode([]), "a read of One answering no row is a defect")
-	}
-)
-
-check(
-	"a live key is the composite literal of its key's texts, and a refresh binds the changed keys",
-	() => {
-		const row = m.itemsLive.decode(["i_a", "A"])
-		assert.equal(m.itemsLive.keyOf(row), '("i_a")')
-		const refresh = m.itemsLive.live.refresh.encode
-		assert.deepEqual(encoded(refresh({ input: { org: "o" }, keys: ['("i_a")'] })), [
-			"o",
-			'{"(\\"i_a\\")"}'
-		])
 	}
 )
 

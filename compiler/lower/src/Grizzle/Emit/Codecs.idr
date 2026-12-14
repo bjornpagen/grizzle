@@ -266,7 +266,7 @@ data RowSource : Type where
   Columns   : RowSource
   OneRecord : RowSource
 
-||| One row's decoder: `(r) => ({ ... })`, what `Page.decode` and `Watch.decode` are.
+||| One row's decoder: `(r) => ({ ... })`, what `Page.decode` is.
 export
 rowDecoder : RowSource -> List (String, Wire) -> TsExpr
 rowDecoder Columns   fs = EArrow [paramFor fs "r"] (EObject (readFields fs (local "r")))
@@ -379,22 +379,19 @@ mutual
   armWriters _ [] = []
   armWriters p (a :: as) = armWriter p a :: armWriters p as
 
-||| Where a prepared statement's input members live: the call's input itself, a page call's `input` member, or a
-||| live refresh's `input` member (beside its changed `keys`).
+||| Where a prepared statement's input members live: the call's input itself, or a page call's `input` member.
 public export
 data InputRoot : Type where
   WholeInput   : InputRoot
   PageInput    : InputRoot
-  RefreshInput : InputRoot
 
 rootExpr : InputRoot -> TsExpr
 rootExpr WholeInput   = local "i"
 rootExpr PageInput    = EProp (local "i") "input"
-rootExpr RefreshInput = EProp (local "i") "input"
 
-||| One `$n`, indexed by where the statement's input lives, so a page's or a refresh's own parameter cannot be stated
-||| in another statement: an input member; a relation input as one composite-array text; a page's size + 1, part k of
-||| its cursor or its start position; a refresh's changed keys.
+||| One `$n`, indexed by where the statement's input lives, so a page's own parameter cannot be stated in another
+||| statement: an input member; a relation input as one composite-array text; a page's size + 1, part k of its cursor
+||| or its start position.
 public export
 data RootParam : InputRoot -> Type where
   Member       : (path : List String) -> Wire -> RootParam root
@@ -402,7 +399,6 @@ data RootParam : InputRoot -> Type where
   LimitPlusOne : RootParam PageInput
   CursorPart   : Nat -> RootParam PageInput
   PositionFrom : Int64 -> RootParam PageInput
-  LiveKeys     : RootParam RefreshInput
 
 ||| A Contract parameter under a root, or the reason it cannot stand there (the adapter's ICE).
 public export
@@ -417,12 +413,10 @@ readParam _ (FromRows p t fs) = ParamIs (Rows p t fs)
 readParam PageInput (FromPage LimitPlusOne)       = ParamIs LimitPlusOne
 readParam PageInput (FromPage (CursorPart k _))   = ParamIs (CursorPart k)
 readParam PageInput (FromPage (PositionFrom f))   = ParamIs (PositionFrom f)
-readParam RefreshInput (FromLiveKeys _)           = ParamIs LiveKeys
 readParam _ (FromPage _)     = Misplaced "a page's own parameter outside a page statement"
-readParam _ (FromLiveKeys _) = Misplaced "a refresh's changed keys outside a live refresh"
 
 ||| One `$n`'s writer (`c.rows`: the server resolves its type from the function's signature; `c.limit`, `c.after`,
-||| `c.position`, `c.array` of the changed keys).
+||| `c.position`).
 export
 paramExpr : {root : InputRoot} -> RootParam root -> TsExpr
 paramExpr (Member p w) = writeParam AsParam w (pathOf (rootExpr root) p) (Static p)
@@ -433,7 +427,6 @@ paramExpr (Rows p _ fs) =
 paramExpr LimitPlusOne     = EKit MLimit [EProp (local "i") "size"]
 paramExpr (CursorPart k)   = EKit MAfter [EProp (local "i") "from", natExpr k]
 paramExpr (PositionFrom f) = EKit MPosition [EProp (local "i") "from", EBigint (cast f)]
-paramExpr LiveKeys         = EKit MArray [EProp (local "i") "keys", strings ["keys"], EArrow [param "k"] (local "k")]
 
 ||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
 ||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
@@ -457,63 +450,19 @@ copyEncoder maxBytes p fs =
     (gatherAll (\(k, w) => copyScalar w (EProp (local "e") k) (Static (p ++ [k]))) (forget fs))
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Keys: page cursors, live keys and violating rows
+-- Keys: page cursors and violating rows
 
-||| A key member's parameter text, from its decoded value: `R.kit.keyPart.<tag>(v)` (cursors and live keys are
-||| computed from rows, outside any encoder).
+||| A key member's parameter text, from its decoded value: `R.kit.keyPart.<tag>(v)` (a cursor is computed from a
+||| row, outside any encoder).
 keyPart : ScalarWire -> TsExpr -> TsExpr
 keyPart w v = ERun (KitKeyPart (readTagOf w)) [v]
 
-||| What a key is printed as: a page's cursor (`R.kit.cursor`, opaque and URL-safe) or a live row's key
-||| (`R.kit.keyText`, the composite literal a refresh binds).
-public export
-data KeyForm : Type where
-  CursorForm : KeyForm
-  LiveKeyForm : KeyForm
-
-keyFormFn : KeyForm -> RMember 1
-keyFormFn CursorForm  = KitCursor
-keyFormFn LiveKeyForm = KitKeyText
-
-||| A key's text from its members' decoded values, in key order: the one construction a cursor, a row's live key and
-||| a change's live key share, so the two sides of a live key cannot drift.
-keyOfValues : KeyForm -> List1 (ScalarWire, TsExpr) -> TsExpr
-keyOfValues form ms = ERun (keyFormFn form) [EArray (map (\(w, v) => keyPart w v) (forget ms))]
-
-||| `cursorOf` and `keyOf`: `(r) => R.kit.cursor([the key members' texts, in key order])`. A key is at least one
-||| member, each named with its scalar wire (Check.Schema's `KeyFits`), so an empty or composite key cannot be stated.
+||| `cursorOf`: `(r) => R.kit.cursor([the key members' texts, in key order])` (`R.kit.cursor`, opaque and URL-safe). A
+||| key is at least one member, each named with its scalar wire (Check.Schema's `KeyFits`), so an empty or composite
+||| key cannot be stated.
 export
-keyEncoder : KeyForm -> List1 (String, ScalarWire) -> TsExpr
-keyEncoder form key = EArrow [param "r"] (keyOfValues form (map (\(k, w) => (w, EProp (local "r") k)) key))
-
-||| One member of a watch's live key: its name in the row, its column in the relation (a change names columns, and
-||| a row's member may be renamed), its scalar wire.
-public export
-record LiveKeyPart where
-  constructor MkLiveKeyPart
-  keyMember : String
-  keyColumn : String
-  keyWire : ScalarWire
-
-||| `live.keyOf`: `(t) => R.kit.keyText([...])` from a change's key columns' server texts, in key order, each read by
-||| its wire's reader, then the same key text a row's `keyOf` gives (`keyOfValues`), so a delete or a key move matches
-||| the row it names whatever the type's text form (a timestamptz's server text is not its decoded value's).
-export
-changeKeyOf : List1 LiveKeyPart -> TsExpr
-changeKeyOf (k ::: ks) =
-  EArrow [param "t"] (keyOfValues LiveKeyForm (part 0 k ::: parts 1 ks))
-  where
-    part : Nat -> LiveKeyPart -> (ScalarWire, TsExpr)
-    part i p = (keyWire p, ERun (WireRead (readTagOf (keyWire p))) [cellOf (local "t") i])
-
-    parts : Nat -> List LiveKeyPart -> List (ScalarWire, TsExpr)
-    parts _ [] = []
-    parts i (p :: ps) = part i p :: parts (S i) ps
-
-||| A row's live key, `keyOf`: its key members by name.
-export
-rowKeyOf : List1 LiveKeyPart -> TsExpr
-rowKeyOf key = keyEncoder LiveKeyForm (map (\p => (keyMember p, keyWire p)) key)
+keyEncoder : List1 (String, ScalarWire) -> TsExpr
+keyEncoder key = EArrow [param "r"] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local "r") k)) (forget key))])
 
 ||| What a positioned page seeks by: an int8 position, or a refinement type over one.
 public export
@@ -691,7 +640,7 @@ claimsJson claims =
 -- ---------------------------------------------------------------------------------------------------------------
 -- The program view Emit.Dts and Emit.Js print from
 
-||| A JSON value (Emit.Contract's data half: statements, columns, live facts) as the JavaScript literal of the same
+||| A JSON value (Emit.Contract's data half: statements, columns) as the JavaScript literal of the same
 ||| value. Generated values are the contract's JSON with the codecs beside it, so the data half cannot drift from
 ||| `packages/run/test/fixtures/*.program.json`.
 export
@@ -780,10 +729,6 @@ data CaseSpec : Type where
   WriteCase : List RefusalSpec -> CaseSpec
   ||| A load: its COPYs and its refusals (each role's call of its own apply function is the program's `roles`).
   LoadCase  : List1 CopySpec -> List RefusalSpec -> CaseSpec
-  ||| A watch: its snapshot, its live key (each member's row name, column and wire, so the row side and the change
-  ||| side are one list), its relation (`schema.table`), and the statement that re-reads rows by changed key.
-  WatchCase : PreparedSpec WholeInput -> (liveKey : List1 LiveKeyPart) -> (relation : String)
-           -> (refresh : PreparedSpec RefreshInput) -> CaseSpec
 
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
@@ -793,7 +738,6 @@ CallOf (WriteCase _)  = PreparedSpec WholeInput
 CallOf (LoadCase _ _) = PreparedSpec WholeInput
 CallOf (ReadCase _ _)  = ()
 CallOf (PageCase _)    = ()
-CallOf (WatchCase _ _ _ _) = ()
 
 ||| One program of a generated module: its declaration and (erased) the digest of the IR it was lowered from (the
 ||| access proofs' index), its export name, its program name, its input and output fields, where its result fields
@@ -854,7 +798,6 @@ record LoginData where
   handshake : Json
   cacheProbe : Json
   lease : Json
-  live : Json
 
 ||| A login's data members as `(name, value)`, in the contract's order.
 export
@@ -863,7 +806,7 @@ loginDataMembers d =
   [ ("bindingFormatVersion", bindingFormatVersion d), ("fingerprint", fingerprint d), ("contractId", contractId d)
   , ("connections", connections d), ("loadConnections", loadConnections d), ("slaMillis", slaMillis d)
   , ("fence", fence d), ("domains", domains d), ("prologue", prologue d), ("handshake", handshake d)
-  , ("cacheProbe", cacheProbe d), ("lease", lease d), ("live", live d) ]
+  , ("cacheProbe", cacheProbe d), ("lease", lease d) ]
 
 ||| A login: its export name, the login role's name, its data members, the verifier's lock key, record statement and
 ||| cases, and its roles by name, each once by the map.
@@ -918,7 +861,7 @@ literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
 ||| The type of a program's export: `R.Read<I, O, R>`, `R.Page<I, Row, F, R>`, `R.Write<I, O, K, R>`,
-||| `R.Load<I, O, K, R>`, `R.Watch<I, Row, R>`, with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
+||| `R.Load<I, O, K, R>`, with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
 ||| a readonly array of rows by cardinality, a write's and a load's `O` the read-back row.
 export
 programType : ProgramSpec -> TsType
@@ -934,7 +877,6 @@ programType p =
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
        WriteCase refusals     => TRun TyWrite [i, row, literals (map constraintId refusals), rs]
        LoadCase _ refusals    => TRun TyLoad [i, row, literals (map constraintId refusals), rs]
-       WatchCase _ _ _ _      => TRun TyWatch [i, row, rs]
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
 export

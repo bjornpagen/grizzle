@@ -104,7 +104,7 @@ data RMember : Nat -> Type where
   KitCopy         : RMember 3
   ||| `R.kit.cursor(parts)`: a keyset page's cursor.
   KitCursor       : RMember 1
-  ||| `R.kit.keyText(parts)`: a live key's or a violating row's key text.
+  ||| `R.kit.keyText(parts)`: a violating row's key text.
   KitKeyText      : RMember 1
   ||| `R.kit.keyPart.<tag>(value)`: a decoded key member's text.
   KitKeyPart      : ReadTag -> RMember 1
@@ -326,7 +326,6 @@ data RType : Nat -> Type where
   TyPage      : RType 4
   TyWrite     : RType 4
   TyLoad      : RType 4
-  TyWatch     : RType 3
   TyLogin     : RType 2
   TyRole      : RType 2
   TyPattern   : RType 1
@@ -341,7 +340,6 @@ typeRef TyRead      = (Runtime, "Read")
 typeRef TyPage      = (Runtime, "Page")
 typeRef TyWrite     = (Runtime, "Write")
 typeRef TyLoad      = (Runtime, "Load")
-typeRef TyWatch     = (Runtime, "Watch")
 typeRef TyLogin     = (Runtime, "Login")
 typeRef TyRole      = (Runtime, "Role")
 typeRef TyPattern   = (Runtime, "Pattern")
@@ -408,7 +406,7 @@ allMembers =
      , method EncodeKit MSumOf, method EncodeKit MRows, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional ]
-  ++ [ type TyRead, type TyPage, type TyWrite, type TyLoad, type TyWatch, type TyLogin, type TyRole, type TyPattern
+  ++ [ type TyRead, type TyPage, type TyWrite, type TyLoad, type TyLogin, type TyRole, type TyPattern
      , type TyQueryDb, type TyDeadline, type TyAdmin, type TyEndpoints ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).

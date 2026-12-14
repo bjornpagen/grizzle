@@ -51,4 +51,3 @@ printDrop (DbWriteFunction w) = "DROP FUNCTION " ++ signatureOf (writeSpec w).na
 printDrop (DbGrant _ g)       = revokeGrant g
 printDrop (DbRlsEnable t)     = "ALTER TABLE " ++ printQual t ++ " DISABLE ROW LEVEL SECURITY"
 printDrop (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) = "DROP POLICY " ++ printIdent n ++ " ON " ++ printQual t
-printDrop (DbPublication p)   = "DROP PUBLICATION " ++ printIdent p.name

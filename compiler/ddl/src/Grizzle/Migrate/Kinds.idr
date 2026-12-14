@@ -109,9 +109,6 @@ data DdlOpKind
   | DropRole
   | GrantMembership
   | RevokeMembership
-  | CreatePublication
-  | AlterPublication
-  | DropPublication
   | UpdateRows
   | InsertSelect
 
@@ -189,11 +186,8 @@ ddlOpNumber AlterRole                         = 66
 ddlOpNumber DropRole                          = 67
 ddlOpNumber GrantMembership                   = 68
 ddlOpNumber RevokeMembership                  = 69
-ddlOpNumber CreatePublication                 = 70
-ddlOpNumber AlterPublication                  = 71
-ddlOpNumber DropPublication                   = 72
-ddlOpNumber UpdateRows                        = 73
-ddlOpNumber InsertSelect                      = 74
+ddlOpNumber UpdateRows                        = 70
+ddlOpNumber InsertSelect                      = 71
 
 ||| The statement kind of a number, the inverse of `ddlOpNumber`.
 public export
@@ -268,11 +262,8 @@ fromOpNumber 66 = Found AlterRole
 fromOpNumber 67 = Found DropRole
 fromOpNumber 68 = Found GrantMembership
 fromOpNumber 69 = Found RevokeMembership
-fromOpNumber 70 = Found CreatePublication
-fromOpNumber 71 = Found AlterPublication
-fromOpNumber 72 = Found DropPublication
-fromOpNumber 73 = Found UpdateRows
-fromOpNumber 74 = Found InsertSelect
+fromOpNumber 70 = Found UpdateRows
+fromOpNumber 71 = Found InsertSelect
 fromOpNumber _ = Missing
 
 ||| `fromOpNumber` undoes `ddlOpNumber`, so no two kinds share a number.
@@ -348,9 +339,6 @@ fromOpNumberLeftInverse AlterRole                         = Refl
 fromOpNumberLeftInverse DropRole                          = Refl
 fromOpNumberLeftInverse GrantMembership                   = Refl
 fromOpNumberLeftInverse RevokeMembership                  = Refl
-fromOpNumberLeftInverse CreatePublication                 = Refl
-fromOpNumberLeftInverse AlterPublication                  = Refl
-fromOpNumberLeftInverse DropPublication                   = Refl
 fromOpNumberLeftInverse UpdateRows                        = Refl
 fromOpNumberLeftInverse InsertSelect                      = Refl
 
@@ -436,14 +424,11 @@ allDdlOpKinds =
   , DropRole
   , GrantMembership
   , RevokeMembership
-  , CreatePublication
-  , AlterPublication
-  , DropPublication
   , UpdateRows
   , InsertSelect ]
 
 ||| Every statement kind is in `allDdlOpKinds`, as itself (a membership proof), so a probe suite over the list covers
-||| the whole table; with `fromOpNumberLeftInverse` (each kind has its own number) the list's 75 entries are the 75
+||| the whole table; with `fromOpNumberLeftInverse` (each kind has its own number) the list's 72 entries are the 72
 ||| kinds, each once.
 export
 0 allDdlOpKindsElem : (k : DdlOpKind) -> Elem k Kinds.allDdlOpKinds
@@ -517,8 +502,5 @@ allDdlOpKindsElem AlterRole                         = There (There (There (There
 allDdlOpKindsElem DropRole                          = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem GrantMembership                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem RevokeMembership                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
-allDdlOpKindsElem CreatePublication                 = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
-allDdlOpKindsElem AlterPublication                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
-allDdlOpKindsElem DropPublication                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
-allDdlOpKindsElem UpdateRows                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
-allDdlOpKindsElem InsertSelect                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem UpdateRows                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem InsertSelect                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))

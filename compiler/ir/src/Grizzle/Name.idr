@@ -578,10 +578,6 @@ data Obj : Type where
   ||| A write function's delta of a relation, a statement-local name numbered by the function: `dm_<n>` (Δ⁻),
   ||| `dp_<n>` (Δ⁺); a number, not the relation's name, so relations of one name in two schema layers never collide.
   DeltaOf : DeltaSign -> Bits32 -> Obj
-  ||| The installation's publication of watched relations and its logical replication slot: `grizzle_<root>`, each
-  ||| uppercase letter of the root written `_` and its lowercase (slot names admit only [a-z0-9_]).
-  Publication : RootName -> Obj
-  ReplicationSlot : RootName -> Obj
 
 export
 Eq Obj where
@@ -607,8 +603,6 @@ Eq Obj where
   LowerAlias a == LowerAlias b = a == b
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   DeltaOf s r == DeltaOf t q = andB (s == t) (r == q)
-  Publication a == Publication b = a == b
-  ReplicationSlot a == ReplicationSlot b = a == b
   _ == _ = False
 
 ||| PostgreSQL's namespaces, as grizzle's names fall into them. Index-backed constraints (primary keys, unique and
@@ -616,8 +610,7 @@ Eq Obj where
 public export
 data Space
   = SchemaSpace | RoleSpace | RelationSpace | ConstraintSpace | FunctionSpace | ColumnSpace | LocalSpace
-  | StatementSpace | PreparedSpace | PublicationSpace | InternalColumnSpace | SlotSpace | InternalRelationSpace
-  | InternalFunctionSpace
+  | StatementSpace | PreparedSpace | InternalColumnSpace | InternalRelationSpace | InternalFunctionSpace
 
 export
 Eq Space where
@@ -630,9 +623,7 @@ Eq Space where
   LocalSpace == LocalSpace = True
   StatementSpace == StatementSpace = True
   PreparedSpace == PreparedSpace = True
-  PublicationSpace == PublicationSpace = True
   InternalColumnSpace == InternalColumnSpace = True
-  SlotSpace == SlotSpace = True
   InternalRelationSpace == InternalRelationSpace = True
   InternalFunctionSpace == InternalFunctionSpace = True
   _ == _ = False
@@ -720,8 +711,6 @@ spaceOf (FenceColumn _) = LocalSpace
 spaceOf (LowerAlias _) = LocalSpace
 spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (DeltaOf _ _) = LocalSpace
-spaceOf (Publication _) = PublicationSpace
-spaceOf (ReplicationSlot _) = SlotSpace
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Spelling
@@ -737,26 +726,6 @@ derivedQuoting : DerivedOn -> Quoting
 derivedQuoting (OnUser _ _) = Quoted
 derivedQuoting (OnContent _ _ _) = Bare
 
--- A root in [a-z0-9_]: each uppercase letter as `_` and its lowercase. Injective, since an author's name has no `_`;
--- `unlowered` reads only that form back (an uppercase letter is never one `lowered` writes).
-lowered : UserName -> String
-lowered r = pack (concatMap (\c => if andB (c >= 'A') (c <= 'Z') then ['_', toLower c] else [c]) (unpack (userNameText r)))
-
-unlowered : String -> Lookup UserName
-unlowered t = case go (unpack t) of
-  Found cs => userSeg' (pack cs)
-  Missing => Missing
-  where
-    go : List Char -> Lookup (List Char)
-    go [] = Found []
-    go ('_' :: c :: rest) = if andB (c >= 'a') (c <= 'z') then mapLookup (toUpper c ::) (go rest) else Missing
-    go ('_' :: []) = Missing
-    go (c :: rest) = if andB (c >= 'A') (c <= 'Z') then Missing else mapLookup (c ::) (go rest)
-
-    userSeg' : String -> Lookup UserName
-    userSeg' s = case userName s of
-      IsUserName u => Found u
-      NotUserName _ _ => Missing
 
 ||| An object's name text and how it prints.
 export
@@ -785,8 +754,6 @@ spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored ["cr", userName
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored ["cw", userNameText c, userNameText f])
 spelling (DeltaOf DeltaMinus n) = (Bare, "dm_" ++ show n)
 spelling (DeltaOf DeltaPlus n) = (Bare, "dp_" ++ show n)
-spelling (Publication r) = (Bare, "grizzle_" ++ lowered r)
-spelling (ReplicationSlot r) = (Bare, "grizzle_" ++ lowered r)
 
 ||| The one speller: every SqlIdent grizzle prints is `spell` of an object.
 export
@@ -965,10 +932,6 @@ parse LocalSpace t = localIn (segments t)
 parse StatementSpace t = contentIn StatementSpace (segments t)
 parse PreparedSpace t = contentIn PreparedSpace (segments t)
 parse InternalColumnSpace t = fixedIn InternalColumnSpace t
-parse PublicationSpace t =
-  if isPrefixOf "grizzle_" t then mapLookup Publication (unlowered (substr 8 (length t) t)) else Missing
-parse SlotSpace t =
-  if isPrefixOf "grizzle_" t then mapLookup ReplicationSlot (unlowered (substr 8 (length t) t)) else Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided
@@ -1020,11 +983,9 @@ spaceRank ColumnSpace = 5
 spaceRank LocalSpace = 6
 spaceRank StatementSpace = 7
 spaceRank PreparedSpace = 8
-spaceRank PublicationSpace = 9
-spaceRank InternalColumnSpace = 10
-spaceRank SlotSpace = 11
-spaceRank InternalRelationSpace = 12
-spaceRank InternalFunctionSpace = 13
+spaceRank InternalColumnSpace = 9
+spaceRank InternalRelationSpace = 10
+spaceRank InternalFunctionSpace = 11
 
 keyed : Obj -> ((Nat, String), Obj)
 keyed o = ((spaceRank (spaceOf o), identText (spell o)), o)
