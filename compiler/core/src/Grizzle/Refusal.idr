@@ -879,7 +879,7 @@ data RefusalKind : Type where
   ||| A schema module whose declarations two installations of one request export: its generated module is each
   ||| installation's (its codecs hold that installation's codes, its programs that installation's names), so no one
   ||| generated module serves both. `first` is the installation that exports it first in the request's order.
-  SchemaModuleShared : (schemaModule : ProjectPath) -> (first : String) -> (second : String) -> RefusalKind
+  SchemaModuleShared : (schemaModule : ProjectPath) -> (first : Name) -> (second : Name) -> RefusalKind
   ||| A rename of an attribute to an attribute of another relation.
   RenameAcrossRelations : (from : QualName) -> (fromAttribute : String) -> (to : QualName) -> (toAttribute : String)
                        -> (0 differ : Not (from = to)) -> RefusalKind

@@ -467,14 +467,14 @@ outputsOf es = case shared (neToList es) emptyMap of
   [] => map Right (foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap) (neToList es))
   where
     -- Each schema module an installation exports that an earlier one exported, with the earlier's root.
-    shared : List (Installation, Emitted) -> TotalMap ProjectPath String -> List (Installation, Refusal)
+    shared : List (Installation, Emitted) -> TotalMap ProjectPath Name -> List (Installation, Refusal)
     shared [] _ = []
     shared ((i, e) :: rest) owners =
       let mine = map fst (mapToList e.modules)
           clashes = concatMap (\m => case lookupMap m owners of
-                      Found first => [(i, MkRefusal (InDescription []) (SchemaModuleShared m first (installationRoot i)))]
+                      Found first => [(i, MkRefusal (InDescription []) (SchemaModuleShared m first (rootLayer i.input.description).name))]
                       Missing => []) mine
-      in clashes ++ shared rest (foldl (\o, m => insertMap m (installationRoot i) o) owners mine)
+      in clashes ++ shared rest (foldl (\o, m => insertMap m (rootLayer i.input.description).name o) owners mine)
     locatedAll : (Installation, Refusal) -> List (Installation, Refusal) -> Either Ice (NonEmpty Located)
     locatedAll (i, r) more = do
       MkNonEmpty l ls <- locatedIn i (MkNonEmpty r [])

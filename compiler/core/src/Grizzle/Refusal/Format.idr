@@ -733,7 +733,7 @@ refusalDoc (AccumulatorOwnership r a AccumulatorOwnedTwice) =
   "the accumulated attribute " <+> quoted a <+> " of " <+> qual r <+> " is named by two folds; an accumulator holds one fold's running value"
 refusalDoc (FamilyRefused f rule) = familyDoc f rule
 refusalDoc (SchemaModuleShared m a b) =
-  "the schema module " <+> EngineText m.text <+> " exports declarations of both installations " <+> EngineText a <+> " and " <+> EngineText b
+  "the schema module " <+> EngineText m.text <+> " exports declarations of both installations " <+> EngineText a.text <+> " and " <+> EngineText b.text
     <+> "; its generated module is one installation's: give each installation its own schema module"
 refusalDoc (SnapshotUnreadable e) =
   "the committed snapshot does not read here: expected " <+> EngineText e <+> "; restore it from the migration that wrote it"
