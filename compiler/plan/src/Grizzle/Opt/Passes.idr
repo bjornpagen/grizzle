@@ -37,9 +37,71 @@ import Data.List1
 %default total
 
 --------------------------------------------------------------------------------------------------------------------
--- Measures
+-- Measures: one per pass, each a function of its own (no pass computes another's share or the existence weight)
+
+mutual
+  ||| Simplify's measure: two per node, one per atom, two per conjunct, one per region reading a correlation row.
+  public export
+  simplifyMeasure : Rel renv cenv h -> Nat
+  simplifyMeasure (Join _ atoms sel _ _ m) =
+    2 + atomsCount atoms + 2 * length sel + (if maskIsEmpty m.mask then 0 else 1)
+  simplifyMeasure (GroupBy _ input _ _)       = 2 + simplifyMeasure input
+  simplifyMeasure (OrderLimit _ input _ _ _)  = 2 + simplifyMeasure input
+  simplifyMeasure (FacetUnion a b rest _)     = 2 + (simplifyMeasure a + (simplifyMeasure b + simplifyArms rest))
+  simplifyMeasure (Fix base arm _)            = 2 + (simplifyMeasure base + simplifyMeasure arm)
+  simplifyMeasure (Let bound body _)          = 2 + (simplifyMeasure bound + simplifyMeasure body)
+  simplifyMeasure (DJoin _ left right _ _)    = 2 + (simplifyMeasure left + simplifyMeasure right)
+
+  public export
+  simplifyArms : List (Rel renv cenv h) -> Nat
+  simplifyArms []        = 0
+  simplifyArms (a :: as) = simplifyMeasure a + simplifyArms as
+
+mutual
+  ||| Keys' measure: one per atom, two per aggregation.
+  public export
+  keysMeasure : Rel renv cenv h -> Nat
+  keysMeasure (Join _ atoms _ _ _ _)      = atomsCount atoms
+  keysMeasure (GroupBy _ input _ _)       = 2 + keysMeasure input
+  keysMeasure (OrderLimit _ input _ _ _)  = keysMeasure input
+  keysMeasure (FacetUnion a b rest _)     = keysMeasure a + (keysMeasure b + keysArms rest)
+  keysMeasure (Fix base arm _)            = keysMeasure base + keysMeasure arm
+  keysMeasure (Let bound body _)          = keysMeasure bound + keysMeasure body
+  keysMeasure (DJoin _ left right _ _)    = keysMeasure left + keysMeasure right
+
+  public export
+  keysArms : List (Rel renv cenv h) -> Nat
+  keysArms []        = 0
+  keysArms (a :: as) = keysMeasure a + keysArms as
+
+||| A dependent join's share of the decorrelation measure: one for an inner join, none for an existence test.
+public export
+innerJoins : DKind -> Nat
+innerJoins DInner = 1
+innerJoins DSemi  = 0
+innerJoins DAnti  = 0
+
+mutual
+  ||| Decorrelation's measure: one per inner dependent join.
+  public export
+  decorrelationMeasure : Rel renv cenv h -> Nat
+  decorrelationMeasure (Join _ _ _ _ _ _)          = 0
+  decorrelationMeasure (GroupBy _ input _ _)       = decorrelationMeasure input
+  decorrelationMeasure (OrderLimit _ input _ _ _)  = decorrelationMeasure input
+  decorrelationMeasure (FacetUnion a b rest _)     =
+    decorrelationMeasure a + (decorrelationMeasure b + decorrelationArms rest)
+  decorrelationMeasure (Fix base arm _)            = decorrelationMeasure base + decorrelationMeasure arm
+  decorrelationMeasure (Let bound body _)          = decorrelationMeasure bound + decorrelationMeasure body
+  decorrelationMeasure (DJoin k left right _ _)    =
+    innerJoins k + (decorrelationMeasure left + decorrelationMeasure right)
+
+  public export
+  decorrelationArms : List (Rel renv cenv h) -> Nat
+  decorrelationArms []        = 0
+  decorrelationArms (a :: as) = decorrelationMeasure a + decorrelationArms as
 
 ||| An atom's weight in the existence measure: one, but none for an atom of no row (the empty form's).
+public export
 atomWeight : Atom renv cenv h -> Nat
 atomWeight (AtomRel _)            = 1
 atomWeight (AtomLet _ _)          = 1
@@ -48,70 +110,56 @@ atomWeight (AtomValues _ [])      = 0
 atomWeight (AtomValues _ (_ :: _)) = 1
 atomWeight (AtomCall _ _ _)       = 1
 
+public export
 atomsWeight : Atoms renv cenv out -> Nat
 atomsWeight AtomsNil           = 0
 atomsWeight (AtomsSnoc rest a) = atomsWeight rest + atomWeight a
 
-||| A term's measure under a pass, beside the weight of its regions (its atoms of at least one row, two per conjunct),
-||| which the existence measure reads at each test's right side; both in one bottom-up visit.
-record Measured where
-  constructor MkMeasured
+||| A term's existence measure beside the weight of its regions (its atoms of at least one row, two per conjunct),
+||| which the measure reads at each test's right side; both in one bottom-up visit.
+public export
+record Existential where
+  constructor MkExistential
   measure : Nat
   weight  : Nat
 
-both : Measured -> Measured -> Measured
-both (MkMeasured m w) (MkMeasured m' w') = MkMeasured (m + m') (w + w')
+public export
+both : Existential -> Existential -> Existential
+both (MkExistential m w) (MkExistential m' w') = MkExistential (m + m') (w + w')
 
-||| A node's own share of the measure, its children's measures beside it:
-||| - Simplify: two per node, one per atom, two per conjunct, one per region reading a correlation row;
-||| - Existence: one plus the right side's region weight, per semijoin and antijoin;
-||| - Decorrelation: one per inner dependent join;
-||| - Keys: one per atom, two per aggregation.
-dkindShare : PassId -> DKind -> (rightWeight : Nat) -> Nat
-dkindShare Simplify      _      _ = 2
-dkindShare Existence     DSemi  w = S w
-dkindShare Existence     DAnti  w = S w
-dkindShare Existence     DInner _ = 0
-dkindShare Decorrelation DInner _ = 1
-dkindShare Decorrelation DSemi  _ = 0
-dkindShare Decorrelation DAnti  _ = 0
-dkindShare Keys          _      _ = 0
-
-||| A non-region node's share that is not a dependent join's: two under Simplify, two for an aggregation under Keys.
-innerShare : PassId -> (isAggregation : Bool) -> Nat
-innerShare Simplify      _     = 2
-innerShare Keys          True  = 2
-innerShare Keys          False = 0
-innerShare Existence     _     = 0
-innerShare Decorrelation _     = 0
-
-regionShare : PassId -> Atoms renv cenv out -> List e -> ThinMask -> Nat
-regionShare Simplify      atoms sel m = 2 + atomsCount atoms + 2 * length sel + (if maskIsEmpty m then 0 else 1)
-regionShare Keys          atoms _   _ = atomsCount atoms
-regionShare Existence     _     _   _ = 0
-regionShare Decorrelation _     _   _ = 0
+||| A dependent join's share of the existence measure: one plus its right side's region weight for a semijoin or an
+||| antijoin, none for an inner join.
+public export
+testShare : DKind -> (rightWeight : Nat) -> Nat
+testShare DSemi  w = S w
+testShare DAnti  w = S w
+testShare DInner _ = 0
 
 mutual
-  measured : PassId -> Rel renv cenv h -> Measured
-  measured p (Join _ atoms sel _ _ m) = MkMeasured (regionShare p atoms sel m.mask) (atomsWeight atoms + 2 * length sel)
-  measured p (GroupBy _ input _ _) = both (MkMeasured (innerShare p True) 0) (measured p input)
-  measured p (OrderLimit _ input _ _ _) = both (MkMeasured (innerShare p False) 0) (measured p input)
-  measured p (FacetUnion a b rest _) =
-    both (MkMeasured (innerShare p False) 0) (both (measured p a) (both (measured p b) (armsMeasured p rest)))
-  measured p (Fix base arm _) = both (MkMeasured (innerShare p False) 0) (both (measured p base) (measured p arm))
-  measured p (Let bound body _) = both (MkMeasured (innerShare p False) 0) (both (measured p bound) (measured p body))
-  measured p (DJoin k left right _ _) =
-    let r = measured p right in
-    both (MkMeasured (dkindShare p k r.weight) 0) (both (measured p left) r)
+  ||| Existence's measure: the sum over semijoins and antijoins of one plus the weight of their right side's regions.
+  public export
+  existential : Rel renv cenv h -> Existential
+  existential (Join _ atoms sel _ _ _)     = MkExistential 0 (atomsWeight atoms + 2 * length sel)
+  existential (GroupBy _ input _ _)        = existential input
+  existential (OrderLimit _ input _ _ _)   = existential input
+  existential (FacetUnion a b rest _)      = both (existential a) (both (existential b) (existentialArms rest))
+  existential (Fix base arm _)             = both (existential base) (existential arm)
+  existential (Let bound body _)           = both (existential bound) (existential body)
+  existential (DJoin k left right _ _)     =
+    let r = existential right in both (MkExistential (testShare k r.weight) 0) (both (existential left) r)
 
-  armsMeasured : PassId -> List (Rel renv cenv h) -> Measured
-  armsMeasured _ []        = MkMeasured 0 0
-  armsMeasured p (a :: as) = both (measured p a) (armsMeasured p as)
+  public export
+  existentialArms : List (Rel renv cenv h) -> Existential
+  existentialArms []        = MkExistential 0 0
+  existentialArms (a :: as) = both (existential a) (existentialArms as)
 
-||| Each pass's measure, as its rules' documentation states it (`dkindShare`, `innerShare`, `regionShare`).
-export
+||| Each pass's measure, as its rules' documentation states it.
+public export
 measureOf : PassId -> Rel renv cenv h -> Nat
-measureOf p q = (measured p q).measure
+measureOf Simplify      q = simplifyMeasure q
+measureOf Existence     q = (existential q).measure
+measureOf Decorrelation q = decorrelationMeasure q
+measureOf Keys          q = keysMeasure q
 
 --------------------------------------------------------------------------------------------------------------------
 -- Sweeps
