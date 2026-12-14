@@ -74,6 +74,9 @@ record Outputs where
   admin     : TotalMap String String
   ||| By installation root and report name: the text of `reports/<root>/<name>`.
   reports   : TotalMap (String, String) String
+  ||| By installation root, for an installation that publishes: the text of `publications/<root>.json`, each publication's
+  ||| definition pin (the digest an importer states and GZ1110 compares), so an importer copies its pin from a file.
+  publications : TotalMap String String
 
 ||| An installation's interface record after a folder: the `grizzle.interface` record's value, or none when it exports
 ||| nothing.
@@ -142,8 +145,9 @@ locatedJson (MkLocated at refusal) =
           , ("code", JString (refusalCode refusal))
           , ("message", JString (renderDoc (refusalMessage refusal))) ]
 
-adminJson : (String, String) -> Json
-adminJson (r, t) = JObject [("root", JString r), ("text", JString t)]
+-- A file of one installation: its root and its text (`admin/<root>.ts`, `publications/<root>.json`).
+rootTextJson : (String, String) -> Json
+rootTextJson (r, t) = JObject [("root", JString r), ("text", JString t)]
 
 reportJson : ((String, String), String) -> Json
 reportJson ((r, n), t) = JObject [("name", JString n), ("root", JString r), ("text", JString t)]
@@ -161,11 +165,12 @@ changeJson (Folder fs snap pub) =
           , ("snapshot", snap) ]
 
 answerJson : Answer -> Json
-answerJson (AnswerGenerated (MkOutputs ms ds as rs)) =
-  JObject [ ("admin", JArray (map adminJson (mapToList as)))
+answerJson (AnswerGenerated (MkOutputs ms ds as rs ps)) =
+  JObject [ ("admin", JArray (map rootTextJson (mapToList as)))
           , ("documents", JArray (map documentJson (mapToList ds)))
           , ("kind", JString "generated")
           , ("modules", JArray (map moduleJson (mapToList ms)))
+          , ("publications", JArray (map rootTextJson (mapToList ps)))
           , ("reports", JArray (map reportJson (mapToList rs))) ]
 answerJson (AnswerMigrations (MkNonEmpty m ms)) =
   JObject [ ("kind", JString "migrations")

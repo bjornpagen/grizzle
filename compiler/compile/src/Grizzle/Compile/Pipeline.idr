@@ -165,6 +165,7 @@ record Emitted where
   admin     : String
   reports   : TotalMap String String
   documents : TotalMap DocumentKey Json
+  publications : TotalMap String String
 
 -- The documents, by file: each login's OpenAPI document (`openapi/<root>/<login>.json`), from its HTTP endpoints'
 -- routes, and its MCP catalogue (`mcp/<root>/<login>.json`), from its MCP endpoints (a login with none of either has
@@ -271,6 +272,28 @@ fenceOf b root =
       [] => Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
       (x :: xs) => Done (x ::: xs))
 
+-- An installation's publication pins, the text of `publications/<root>.json` keyed by its root (Answer's publications;
+-- none for an installation that publishes nothing): each publication by its layer-qualified name, ascending, with the
+-- relation it projects and its definition digest (Check.Catalogue.publicationDefinition), exactly the pin an importer
+-- states and GZ1110 compares, so an importer copies it from this file.
+pinsOf : CheckedInstallation -> TotalMap String String
+pinsOf c =
+  let s = installationSchema c
+      e = envOf s
+      dotted = \q : QualName => q.schema.schemaText ++ "." ++ q.name
+      entry = \p => (dotted (declName e p), JObject [ ("definition", JString (digestHex (publicationDefinition s p)))
+                                                     , ("publication", JString (dotted (declName e p)))
+                                                     , ("relation", JString (dotted (declName e (publicationRelation s p)))) ])
+      entries = sortBy (\a, b => compare (fst a) (fst b)) (map entry (declarations e KPublication)) in
+  case entries of
+    [] => emptyMap
+    _ :: _ =>
+      let root = userNameText (schemaRoot e) in
+      insertMap root (printJson (JObject [ ("format", JString "grizzle.publications")
+                                         , ("publications", JArray (map snd entries))
+                                         , ("root", JString root)
+                                         , ("version", JInt 1) ]) ++ "\n") emptyMap
+
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module
 -- (its publishers and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
@@ -278,7 +301,7 @@ generatedOf : CheckedBundle -> Checked -> Outcome Emitted
 generatedOf b (MkChecked i _ c _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (loweredOf i.advice (importsOf b) c) (\lw =>
-  mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
+  mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs (pinsOf c))
     (both (modulesOf i.input.emit.exports lw)
           (both (mapOutcome (\own => adminText root (publishersOf b root) own lw.extensions) (fenceOf b root)) (both (documentsOf i lw) (exportsComputed c lw)))))
 
@@ -436,7 +459,7 @@ checkedAll pg is = case decideAll id (checkedOf pg) is of
 outputsOf : NonEmpty (Installation, Emitted) -> Either Ice (Either (NonEmpty Located) Outputs)
 outputsOf es = case shared (neToList es) emptyMap of
   x :: more => map Left (locatedAll x more)
-  [] => map Right (foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap) (neToList es))
+  [] => map Right (foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap emptyMap) (neToList es))
   where
     -- Each schema module an installation exports that an earlier one exported, with the earlier's root.
     shared : List (Installation, Emitted) -> TotalMap ProjectPath Name -> List (Installation, Refusal)
@@ -462,7 +485,8 @@ outputsOf es = case shared (neToList es) emptyMap of
       ds <- once o.documents (mapToList e.documents)
       as <- once o.admin [(installationRoot i, e.admin)]
       rs <- once o.reports (map (\(n, t) => ((installationRoot i, n), t)) (mapToList e.reports))
-      Right (MkOutputs ms ds as rs)
+      ps <- once o.publications (mapToList e.publications)
+      Right (MkOutputs ms ds as rs ps)
 
 -- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
 -- root and contract, the contracts it retains, and its target once its committed plan is known (the objects its
