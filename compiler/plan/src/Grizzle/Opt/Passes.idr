@@ -593,24 +593,31 @@ mutual
 
 ||| A call's row bound: its function's declared one, whatever its arguments, only declared (an estimate, never a proved
 ||| cap) until the emitted SQL checks it as the call runs; for a function that declares none (the checker refuses every
-||| such call, and `callsFor` refuses a program holding one), none.
-callBound : TotalMap String Nat -> String -> CallRows
-callBound declared fn = case lookupMap fn declared of
+||| such call, and `callsBounded` refuses a program holding one), none.
+callBound : CallBounds -> String -> CallRows
+callBound cb fn = case callRowBound cb fn of
   Found n => Declared n
   Missing => NoRowBound
 
-||| The passes' environment of an installation's declared call bounds, once every call a program reads has one: the
-||| checker refuses a call to a function that declares no row bound, so a call without one here is the engine's own
-||| error. The bound handed to Analysis.Bounds.outerCap is the function's declared one, whatever its arguments.
-callsFor : CallBounds -> LogicalProgram -> Outcome (String -> CallRows)
-callsFor cb prog =
-  andThen (traverseProgramRels (\r => Done (r, callsIn r)) prog) (\(_, fns) => resolve emptyMap fns)
+||| The catalogue's one size environment, built once where the catalogue is planned and read by every read and write
+||| it plans: the installation's declared call bounds, and each relation's extent (a derived one by its definition,
+||| never as a table; `Analysis.Bounds.Term.catalogueSizes`).
+export
+catalogueEnv : CallBounds -> List CatalogueExtent -> SizeEnv
+catalogueEnv cb = catalogueSizes (callBound cb)
+
+||| Every call a program reads has a declared row bound: the checker refuses a call to a function that declares none,
+||| so a call without one here is the engine's own error.
+callsBounded : CallBounds -> LogicalProgram -> Outcome ()
+callsBounded cb prog =
+  andThen (traverseProgramRels (\r => Done (r, callsIn r)) prog) (\(_, fns) =>
+    case findFirst (\fn => isMissing (callRowBound cb fn)) fns of
+      Found _ => Internal (MkIce InOptPasses (Rejected CallWithoutRowBound WholeInstallation))
+      Missing => Done ())
   where
-    resolve : TotalMap String Nat -> List String -> Outcome (String -> CallRows)
-    resolve declared [] = Done (callBound declared)
-    resolve declared (fn :: fns) = case callRowBound cb fn of
-      Found n => resolve (insertMap fn n declared) fns
-      Missing => Internal (MkIce InOptPasses (Rejected CallWithoutRowBound WholeInstallation))
+    isMissing : Lookup Nat -> Bool
+    isMissing Missing = True
+    isMissing (Found _) = False
 
 ||| One relation of a read, optimized under the read's one size environment: its original term and the passes that
 ||| made its result, from which `replayPassed` recomputes the result and lists every instance.
@@ -659,13 +666,13 @@ optimizedAxioms o = concatMap (\r => concatMap ruleAxioms (passedRules r.script)
 
 ||| Every relation of a read optimized where it stands (`Logical.Program.traverseReadRels`). The rules read everything
 ||| they decide from the term, the analyses of the term (`Analysis.Closure`, `Analysis.Bounds`), the installation's
-||| declared call bounds (`Check.Schema.declaredCallBounds`) and its catalogue (`Logical.Build.relationsIR`), which
-||| sizes each relation an atom reads (a derived one by its definition, never as a table). An internal compiler error
-||| of a pass is the read's.
+||| declared call bounds (`Check.Schema.declaredCallBounds`, each call's checked here) and the catalogue's one size
+||| environment (`catalogueEnv`), which sizes each relation an atom reads (a derived one by its definition, never as a
+||| table). An internal compiler error of a pass is the read's.
 export
-optimizeRead : CallBounds -> (catalogue : List CatalogueExtent) -> ReadIR -> Outcome OptimizedRead
-optimizeRead cb catalogue r =
-  andThen (callsFor cb (ReadLogical r)) (\calls => let sizes = catalogueSizes calls catalogue in
+optimizeRead : CallBounds -> SizeEnv -> ReadIR -> Outcome OptimizedRead
+optimizeRead cb sizes r =
+  andThen (callsBounded cb (ReadLogical r)) (\() =>
     mapOutcome (\(r', rels) => MkOptimizedRead sizes r' rels)
       (traverseReadRels (\q => mapOutcome (\(MkOptimizing q' ps sched d) => (q', [MkOptimizedRel _ _ q q' ps sched d]))
                                            (optimizeRel sizes q)) r))
