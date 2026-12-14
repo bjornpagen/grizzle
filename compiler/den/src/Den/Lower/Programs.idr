@@ -112,7 +112,7 @@ claimProgram ns =
               (ofTheTask [Out ColAttempt (own RRequeue ColNext), Out ColHolder (param PHolder), Out ColUntil until])
     mine : RuleDesc
     mine = MkRule [atom ns RClaim (withTask [Bind ColHolder (param PHolder)])]
-             [absent ns RAttemptEnd (withTask [Bind ColAttempt (own RClaim ColAttempt)])]
+             [cmp CompareGe (own RClaim ColUntil) now, absent ns RAttemptEnd (withTask [Bind ColAttempt (own RClaim ColAttempt)])]
              (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
     held : RuleDesc
     held = MkRule [atom ns RClaim theTask]
@@ -262,6 +262,34 @@ commitProgram at ns f app inputs end output ix arm =
     k = kindName f.sigs ix
 
   where
+    refuseAt : String -> Outcome b
+    refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
+
+    -- An app change of the end's commit, guarded as den's own rows are: each of its rules also reads the holder's claim
+    -- at the call's attempt, its lease holding, the attempt not ended, the task not resulted, so a commit whose lease
+    -- was lost writes none of the app's rows either. A change of the call's rows (a relation parameter) becomes one
+    -- rule over them; a change of another form, which no claim can guard, is refused by name.
+    guardApp : Name -> List ParamDesc -> ChangeDesc -> Outcome ChangeDesc
+    guardApp u ps (MkChange ChangeInsert rel (TuplesExpr (RelRules rules)) gs) =
+      Done (MkChange ChangeInsert rel (TuplesExpr (RelRules (neMap guardRule rules))) gs)
+      where
+        guardRule : RuleDesc -> RuleDesc
+        guardRule (MkRule as sel proj) = case mkSafeNat (length as) of
+          IsSafeNat i => MkRule (as ++ [atom ns RClaim heldAttempt])
+            (sel ++ [ cmp CompareGe (attrOf (Fixed RClaim) i ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ])
+            proj
+          TooLarge => MkRule as sel proj
+    guardApp u ps (MkChange ChangeInsert rel (TuplesParam q) gs) =
+      case findFirst (\p => p.name == q) ps of
+        Found (MkParam _ (ParamRelation h)) =>
+          Done (MkChange ChangeInsert rel (TuplesExpr (RelRules (one (MkRule
+            [MkAtom (SourceRelationParam q) [], atom ns RClaim heldAttempt]
+            [ cmp CompareGe (attrOf (Fixed RClaim) (safeNat 1) ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ]
+            (neMap (\a => MkProjected a.name (HeadTerm (ExprAttribute (safeNat 0) a.name))) h))))) gs)
+        _ => refuseAt ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose change of " ++ rel.text ++ " reads no relation parameter " ++ q.text)
+    guardApp u _ (MkChange _ rel _ _) =
+      refuseAt ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose change of " ++ rel.text ++ " den cannot guard by the claim's lease")
+
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
     -- only: a failure writes nothing of the app's). A clock-bound parameter, a load, a program the layer does not
@@ -281,18 +309,16 @@ commitProgram at ns f app inputs end output ix arm =
               ModeLoad => refuse' ("den kind " ++ k.text ++ "'s commit through the load " ++ u.text)
               ModeCall =>
                 let mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
-                             ++ (case arm of { Untagged => []; ArmOf _ a => map (.name) (armFields a) }) in
-                case filter (\q => any (== q.name) mine) p.params of
+                             ++ (case arm of { Untagged => []; ArmOf _ a => map (.name) (armFields a) })
+                             ++ map (.field) (lookupElim [] (.sequences) output) in
+                case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) p.params of
                   (q :: _) => refuse' ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose parameter "
                                        ++ q.name.text ++ " is one of the end's own")
-                  [] => Done (p.params, neToList p.changes, p.reads, p.expected)
+                  [] => gatherAll (guardApp u p.params) (neToList p.changes) `andThen` \cs => Done (p.params, cs, p.reads, p.expected)
 
     endArm : CommitArm -> EndArm
     endArm Untagged = WholeValue
     endArm (ArmOf _ a) = ArmNamed (armTag a)
-
-    refuseAt : String -> Outcome b
-    refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
 
     inputAtomOf : NodeIx f.sigs -> ExprDesc -> List AtomDesc
     inputAtomOf n key = map (\i => inputAtom i (param PRoot) key) (heldInput (inputAt inputs n))
