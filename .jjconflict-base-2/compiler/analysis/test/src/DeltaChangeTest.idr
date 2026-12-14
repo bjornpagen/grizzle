@@ -26,6 +26,7 @@ import Grizzle.Types
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
+import Grizzle.Check.Schema.SetWise
 
 %default total
 
@@ -332,6 +333,46 @@ verdictOf db shape =
                    (if blocksAgree AllNew db shape d then 0 else 1)
                    (if blocksAgree LaterOld db shape d then 0 else 1)
 
+-- Containments ------------------------------------------------------------------------------------------------
+
+||| The containments searched: R ⊆ S on both columns, and R's second column into S's first.
+containments : List (String, NonEmpty (Col, Col))
+containments = [("R in S on both columns", MkNonEmpty (0, 0) [(1, 1)]), ("R[1] in S[0]", MkNonEmpty (1, 0) [])]
+
+cellAt : Col -> List Integer -> List Integer
+cellAt c r = take 1 (drop c r)
+
+holds : NonEmpty (Col, Col) -> List Integer -> List Integer -> Bool
+holds pairs c p = all (\(a, b) => cellAt a c == cellAt b p) (neToList pairs)
+
+||| The child rows no parent row holds.
+orphans : NonEmpty (Col, Col) -> List (List Integer) -> List (List Integer) -> List (List Integer)
+orphans pairs r s = filter (\c => not (any (holds pairs c) s)) r
+
+||| The probes as SetWise states them, read by this file's own evaluator over the new state: each child row that arrived
+||| sought in the parent; each parent row that left, every child row holding its values sought in the parent.
+probesFind : NonEmpty (Col, Col) -> DB -> List ContainmentProbe -> Bool
+probesFind pairs db ps =
+  orB (andB (elem SeekParentOfArrivals ps) (any (\c => andB (not (elem c db.oldR)) (orphan c)) db.newR))
+      (andB (elem SeekChildrenOfLeavers ps)
+            (any (\p => andB (not (elem p db.newS)) (any (\c => andB (holds pairs c p) (orphan c)) db.newR)) db.oldS))
+  where
+    orphan : List Integer -> Bool
+    orphan c = not (any (holds pairs c) db.newS)
+
+||| The probes a parent whose rows can do this is declared to need (Check.Schema.SetWise's containment).
+probesOf : Containment -> List ContainmentProbe
+probesOf (ProbeArrivals _) = [SeekParentOfArrivals]
+probesOf (ProbeBothWays _ _ _) = [SeekParentOfArrivals, SeekChildrenOfLeavers]
+
+declaredProbes : RowChange -> List ContainmentProbe
+declaredProbes rows =
+  probesOf (containmentOf rows KeyShareLock (MkIndexDemand relS (MkNonEmpty 0 [])) (MkIndexDemand relR (MkNonEmpty 0 [])))
+
+||| The least of SetWise's facts a program's change of the parent is consistent with.
+parentRowsOf : DB -> RowChange
+parentRowsOf db = if all (\p => elem p db.newS) db.oldS then OnlyArrive else ArriveAndLeave
+
 -- Shapes ------------------------------------------------------------------------------------------------------
 
 leafR : NodeId -> OpShape
@@ -358,7 +399,7 @@ shapes =
   , ("let x = R in x join x", Bind 0 (leafR 1) (Join 2 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], Use 4 0 [0, 1]]))
   , ("let x = R in distinct of (x join S)'s first column",
       Bind 0 (leafR 1) (Distinct 2 [(0, [ref 3 0])] (Join 5 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], leafS 4])))
-  ]
+  ] ++ map (\(n, pairs) => (n ++ ", its violation query", containmentViolation relR keys01 relS keys01 pairs)) containments
 
 -- The search ------------------------------------------------------------------------------------------------
 
@@ -383,6 +424,71 @@ databases = do
 searchShape : OpShape -> Tally
 searchShape s = foldl (\t, db => addVerdict t (verdictOf db s)) (MkTally 0 0 0 0) databases
 
+||| One containment over every pair of states whose old state holds it: failures of the probes (a new violation they
+||| miss, or one they report that is none), probes the program runs beyond what SetWise declares for its parent, and
+||| each control (one probe dropped) that must miss a violation somewhere.
+record ProbeTally where
+  constructor MkProbeTally
+  cases : Nat
+  failures : Nat
+  undeclared : Nat
+  withoutArrivals : Nat
+  withoutLeavers : Nat
+
+probeSearch : NonEmpty (Col, Col) -> ProbeTally
+probeSearch pairs = foldl one (MkProbeTally 0 0 0 0 0) (filter (\db => isNil (orphans pairs db.oldR db.oldS)) databases)
+  where
+    shape : OpShape
+    shape = containmentViolation relR keys01 relS keys01 pairs
+
+    count : Bool -> Nat
+    count b = if b then 1 else 0
+
+    one : ProbeTally -> DB -> ProbeTally
+    one t db =
+      let ps = containmentProbes (effectsOf db) shape
+          violated = not (isNil (orphans pairs db.newR db.newS))
+          declared = declaredProbes (parentRowsOf db)
+      in MkProbeTally (S t.cases)
+           (t.failures + count (probesFind pairs db ps /= violated))
+           (t.undeclared + count (not (all (\p => elem p declared) ps)))
+           (t.withoutArrivals + count (probesFind pairs db (filter (/= SeekParentOfArrivals) ps) /= violated))
+           (t.withoutLeavers + count (probesFind pairs db (filter (/= SeekChildrenOfLeavers) ps) /= violated))
+
+||| A prefix-closed family over insert-only R, R(k, pred(n)) ⊆ R(k, n) (Check.Schema.Predecessor's, enforced by
+||| SetWise.arrivalsInto), over every pair of states in which R only gains rows and its old state holds it: the arrival
+||| probe (each row that arrived at n > 0 sought at (k, n − 1) in the state at commit) must find exactly the new
+||| violations; the control, seeking in the state before the transaction (as a probe at each statement, before the
+||| predecessor written later in the same transaction, would), must refuse some family written whole.
+record PredTally where
+  constructor MkPredTally
+  cases : Nat
+  failures : Nat
+  beforeCommitFails : Nat
+
+predSearch : PredTally
+predSearch = foldl one (MkPredTally 0 0 0) (filter admitted databases)
+  where
+    lacks : List (List Integer) -> List Integer -> Bool
+    lacks rows r = case r of
+      [k, n] => andB (n > 0) (not (elem [k, n - 1] rows))
+      _ => False
+
+    admitted : DB -> Bool
+    admitted db = andB (all (\r => elem r db.newR) db.oldR) (not (any (lacks db.oldR) db.oldR))
+
+    count : Bool -> Nat
+    count b = if b then 1 else 0
+
+    one : PredTally -> DB -> PredTally
+    one t db =
+      let arrived = filter (\r => not (elem r db.oldR)) db.newR
+          violated = any (lacks db.newR) db.newR
+          probes = probesOf (arrivalsInto relR (MkNonEmpty 0 [1]))
+          found = andB (elem SeekParentOfArrivals probes) (any (lacks db.newR) arrived)
+          early = any (lacks db.oldR) arrived
+      in MkPredTally (S t.cases) (t.failures + count (found /= violated)) (t.beforeCommitFails + count (early /= violated))
+
 main : IO ()
 main = do
   results <- traverse (\e => do
@@ -396,4 +502,16 @@ main = do
       laterOldCaught = sum (map (.laterOld) results)
   putStrLn ("total equation failures " ++ show equationFailures ++ "; controls caught " ++ show allNewCaught ++ " and "
             ++ show laterOldCaught)
-  if equationFailures == 0 && allNewCaught > 0 && laterOldCaught > 0 then exitSuccess else exitFailure
+  probes <- traverse (\(n, pairs) => do
+              let t = probeSearch pairs
+              putStrLn (n ++ ": " ++ show t.cases ++ " state pairs holding it before, probe failures " ++ show t.failures
+                        ++ ", probes beyond SetWise's " ++ show t.undeclared ++ ", controls failing: without arrivals "
+                        ++ show t.withoutArrivals ++ ", without leavers " ++ show t.withoutLeavers)
+              pure t) containments
+  let probesOk = all (\t => andB (t.failures == 0) (andB (t.undeclared == 0) (andB (t.withoutArrivals > 0)
+                                                                                (t.withoutLeavers > 0)))) probes
+  let pt = predSearch
+  putStrLn ("R(k, pred(n)) in R(k, n): " ++ show pt.cases ++ " insert-only state pairs holding it before, probe failures "
+            ++ show pt.failures ++ ", control failing: sought before commit " ++ show pt.beforeCommitFails)
+  let predOk = andB (pt.failures == 0) (pt.beforeCommitFails > 0)
+  if equationFailures == 0 && allNewCaught > 0 && laterOldCaught > 0 && probesOk && predOk then exitSuccess else exitFailure
