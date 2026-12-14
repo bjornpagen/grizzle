@@ -866,46 +866,50 @@ record VerifySpec where
   verifyExplainOn : String
   expected : Json
 
-||| A login's data members, each Emit.Contract's JSON (`loginJson`), printed in this order, the contract's: every
-||| member but `name` (printed from `loginName`, so the value and its type cannot disagree), `verifier` and `roles`,
-||| which the login prints itself, so no member can be missing, repeated or one of those three.
-public export
-record LoginData where
-  constructor MkLoginData
-  bindingFormatVersion : Json
-  fingerprint : Json
-  contractId : Json
-  connections : Json
-  loadConnections : Json
-  slaMillis : Json
-  fence : Json
-  domains : Json
-  prologue : Json
-  handshake : Json
-  cacheProbe : Json
-  lease : Json
-
-||| A login's data members as `(name, value)`, in the contract's order.
-export
-loginDataMembers : LoginData -> List (String, Json)
-loginDataMembers d =
-  [ ("bindingFormatVersion", bindingFormatVersion d), ("fingerprint", fingerprint d), ("contractId", contractId d)
-  , ("connections", connections d), ("loadConnections", loadConnections d), ("slaMillis", slaMillis d)
-  , ("fence", fence d), ("domains", domains d), ("prologue", prologue d), ("handshake", handshake d)
-  , ("cacheProbe", cacheProbe d), ("lease", lease d) ]
-
-||| A login: its export name, the login role's name, its data members, the verifier's lock key, record statement and
-||| cases, and its roles by name, each once by the map.
+||| A login as the module states it: Program's Login (its declared and PostgreSQL names, its members, its verifier's
+||| statements, its roles), each role's claims by the role's name, and the verifier's cases. Every member the module
+||| prints is read from the Login, so the module and the served file (Emit.Contract.loginJson) cannot disagree.
 public export
 record LoginSpec where
   constructor MkLoginSpec
-  loginExport : String
-  loginName : String
-  loginData : LoginData
-  verifierLockKey : String
-  verifierRecord : Json
+  login : Login
+  roleClaims : TotalMap String (TotalMap String Claim)
   verifyCases : List VerifySpec
-  loginRoles : TotalMap String RoleSpec
+
+||| The login's export name: its declared name.
+export
+loginExport : LoginSpec -> String
+loginExport l = userNameText l.login.declared
+
+||| The login role's name, the role the runtime connects as.
+export
+loginName : LoginSpec -> String
+loginName l = identText l.login.name
+
+||| The login's members but `name`, `verifier` and `roles`, as the contract states them (Emit.Contract.loginMembers).
+export
+loginDataMembers : LoginSpec -> List (String, Json)
+loginDataMembers l = loginMembers l.login
+
+||| The verifier's advisory lock key, as its decimal text.
+export
+lockKeyText : LoginSpec -> String
+lockKeyText l = show l.login.verifierLockKey
+
+||| The verifier's record statement.
+export
+verifierRecordJson : LoginSpec -> Json
+verifierRecordJson l = statementJson l.login.recordVerdict
+
+||| Each role the login serves, by its name: its read role and its claims (none when it reads none).
+export
+loginRoles : LoginSpec -> TotalMap String RoleSpec
+loginRoles l =
+  mapFromList (map (\r => let n = userNameText r.role in
+                           (n, MkRoleSpec (identText r.dbRole) (case lookupMap n l.roleClaims of
+                                                                 Found cs => cs
+                                                                 Missing => emptyMap)))
+                   l.login.roles)
 
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).

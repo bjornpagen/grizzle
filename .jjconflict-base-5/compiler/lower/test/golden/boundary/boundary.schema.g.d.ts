@@ -85,4 +85,4 @@ export declare const byKind: R.Read<ByKindInput, ReadonlyArray<ByKindRow>, "read
 
 export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, never, "author">;
 
-export declare const web: R.Login<"web", { readonly author: R.Role<"author", Web_AuthorClaims>; readonly reader: R.Role<"reader", Web_ReaderClaims> }>;
+export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"author", Web_AuthorClaims>; readonly reader: R.Role<"reader", Web_ReaderClaims> }>;

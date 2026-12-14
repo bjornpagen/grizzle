@@ -1,0 +1,11 @@
+package grizzle-index-test
+
+-- Index planning's own checks (lane C-ANALYSIS): a read binding a text of no byte bound with no key is refused
+-- UndigestedText (no btree entry holds the text; grizzle never hashes a key silently), and its key exception.
+-- `idris2 --build grizzle-index-test.ipkg && build/exec/grizzle-index-test`.
+depends = grizzle-core, grizzle-ir, grizzle-analysis
+opts = "--total"
+sourcedir = "src"
+main = IndexTest
+executable = grizzle-index-test
+modules = IndexTest

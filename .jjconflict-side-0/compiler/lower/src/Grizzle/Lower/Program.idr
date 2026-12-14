@@ -648,16 +648,28 @@ lowerPrograms cs cb sp pc =
 ||| access proofs hold) and the write functions, one statement per object, in creation order: the schemas, the domains,
 ||| the tables, the foreign keys, the indexes, the roles and memberships, the authority, the functions.
 export
-installationDdl : CheckedSchema -> LogicalSet -> PolicyViews -> LoweredPrograms -> Outcome (List String)
-installationDdl cs ls views lp =
+installationObjects : CheckedSchema -> LogicalSet -> PolicyViews -> LoweredPrograms -> Outcome (List (DbObject (\_, _ => ())))
+installationObjects cs ls views lp =
   andThen (tupleChecks lp.render (relationsIR ls)) (\tc =>
   andThen (computedSqls lp.render (relationsIR ls)) (\cc =>
   andThen (entailConstraints cs ls) (\plans =>
   andThen (decideStorage cs plans ls) (\sp =>
   andThen (rosterDomains lp.codebook) (\rosters =>
   andThen (authorityObjects lp.render (relationsIR ls) lp.roles views) (\authority =>
-  mapOutcome (\os => map (++ ";") (concatMap (\o => neToList (printDdl o))
+  mapOutcome (\os =>
       (the (List (DbObject (\_, _ => ()))) [DbSchema (spell (InternalsSchema lp.root))] ++ map DbSchema os.schemas
         ++ map DbDomain rosters ++ map DbDomain os.domains ++ map DbTable os.tables
-        ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ lp.roleObjects ++ authority ++ lp.functions)))
+        ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ lp.roleObjects ++ authority ++ lp.functions))
     (schemaObjects cs tc cc lp.indexPlan sp)))))))
+
+||| The DDL of an installation, one statement per object of installationObjects, in its order.
+export
+installationDdl : List (DbObject (\_, _ => ())) -> List String
+installationDdl os = map (++ ";") (concatMap (\o => neToList (printDdl o)) os)
+
+||| The domains an installation creates (each refinement type's and each roster's), in creation order.
+export
+installationDomains : List (DbObject (\_, _ => ())) -> List DomainObj
+installationDomains = concatMap (\o => case o of
+                                         DbDomain d => [d]
+                                         _ => [])

@@ -19,3 +19,4 @@ modules = Grizzle.Emit.Codecs
         , Grizzle.Emit.OpenApi
         , Grizzle.Lower.Locks
         , Grizzle.Lower.Program
+        , Grizzle.Lower.Login

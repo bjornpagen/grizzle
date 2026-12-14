@@ -182,8 +182,8 @@ verifyCaseValue v =
 export
 loginValue : LoginSpec -> TsExpr
 loginValue l =
-  EObject (("name", str (loginName l)) :: map (\(k, j) => (k, jsonExpr j)) (loginDataMembers (loginData l))
-    ++ [ ("verifier", EObject [ ("lockKey", str (verifierLockKey l)), ("record", jsonExpr (verifierRecord l))
+  EObject (("name", str (loginName l)) :: map (\(k, j) => (k, jsonExpr j)) (loginDataMembers l)
+    ++ [ ("verifier", EObject [ ("lockKey", str (lockKeyText l)), ("record", jsonExpr (verifierRecordJson l))
                               , ("cases", EArray (map verifyCaseValue (verifyCases l))) ])
        , ("roles", EObject (map roleValue (mapToList (loginRoles l)))) ])
 

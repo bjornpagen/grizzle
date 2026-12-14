@@ -29,6 +29,9 @@ import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Emit.Dts
 import Grizzle.Lower.Program
+import Grizzle.Lower.Login
+import Grizzle.Ddl.Object
+import Grizzle.Sql.PlPgSql
 import Grizzle.Access.Views
 import Grizzle.Ddl.Roster
 import Grizzle.Program
@@ -104,15 +107,18 @@ filesOf c i =
                 mapOutcome (\lp => (cs, ls, proofViews proofs, lp)) (lowerPrograms cs cb spelling pc)))))))))))) in
   case lowered of
     Done (cs, ls, views, lp) =>
-      let moduleO = andThen (moduleTypes lp.programs []) (\types =>
-                      andThen (moduleValues lp.programs []) (\values => mergeDecls [types, values]))
-          ddlO = installationDdl cs ls views lp in
-      case (moduleO, ddlO) of
-        (Done decls, Done ddl) =>
+      let objectsO = installationObjects cs ls views lp
+          moduleO = andThen objectsO (\os =>
+                    andThen (loginSpecsOf lp.root (checkedDesc cs) (installationDomains os) lp.programs) (\logins =>
+                    andThen (moduleTypes lp.programs logins) (\types =>
+                    andThen (moduleValues lp.programs logins) (\values => mergeDecls [types, values])))) in
+      case (moduleO, objectsO) of
+        (Done decls, Done os) =>
           let m = MkTsModule decls in
           Right [ (c.moduleName ++ ".schema.g.ts", printTs Ts m)
-                , (c.moduleName ++ ".ddl.sql", unlines ddl), (c.moduleName ++ ".statements.sql", unlines (prepares lp.programs)) ]
-        _ => Left (failure moduleO ++ failure ddlO)
+                , (c.moduleName ++ ".ddl.sql", unlines (installationDdl os))
+                , (c.moduleName ++ ".statements.sql", unlines (prepares lp.programs)) ]
+        _ => Left (failure moduleO ++ failure objectsO)
     other => Left (failure other)
 
 covering
