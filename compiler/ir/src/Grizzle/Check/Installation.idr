@@ -15,6 +15,8 @@ import Grizzle.Logical.Build
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Codebook
 import Grizzle.Desc.History
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Name
 import Grizzle.Logical.Rel
@@ -65,11 +67,6 @@ export
 installationCodebook : CheckedInstallation -> Codebook
 installationCodebook = (.codebook)
 
-||| A declaration's node, by kind and name, from the catalogue's slots.
-export
-installationDeclarationPath : CheckedInstallation -> DeclKind -> String -> Lookup JsonPath
-installationDeclarationPath c k n = mapLookup declAt (lookupDecl (installationSchema c) k n)
-
 ||| Every clock of the installation with its one head (its head table's key types and stamp domain), each clock once.
 export
 installationClockHeads : (c : CheckedInstallation)
@@ -97,7 +94,7 @@ installationPublishes : (i : CheckedInstallation) -> Outcome (Publications i)
 installationPublishes i =
   let s = installationSchema i in
   mapOutcome (\ps => case concat ps of { [] => PublishesNothing; (x :: xs) => Publishes (MkNonEmpty x xs) })
-    (gatherAll (offered s) (publications s))
+    (gatherAll (offered s) (declarations (envOf s) KPublication))
   where
     position : List Attribute -> Attribute -> Lookup Nat
     position as x = go 0 as
@@ -117,18 +114,18 @@ installationPublishes i =
           (Found x, Found xs) => Found (x :: xs)
           _ => Missing
 
-    offered : (s : CheckedSchema) -> Decl s DeclPublication -> Outcome (List PublishedRelation)
+    offered : (s : CheckedSchema) -> Decl (envOf s) KPublication -> Outcome (List PublishedRelation)
     offered s p =
-      let q = declName p
-          cols = publicationColumns p in
-      case mkHeading (map (\c => MkAttribute (columnName c) (columnType c)) (neToList cols)) of
-        AttributeTwice _ => Internal (MkIce InCheckCatalogue (TwoWhereOne TwiceAttribute (SubjectDecl (declPath p))))
+      let q = declName (envOf s) p
+          cols = publicationColumns s p in
+      case mkHeading (map (\c => MkAttribute (columnName s c) (columnType s c)) (neToList cols)) of
+        AttributeTwice _ => Internal (MkIce InCheckCatalogue (TwoWhereOne TwiceAttribute (SubjectDecl (declPath (envOf s) p))))
         HeadingOk hd =>
-          let keys = neMap (\k => keyAt (attributes hd) (neMap (\c => MkAttribute (columnName c) (columnType c)) k)) (publicationKeys p) in
+          let keys = neMap (\k => keyAt (attributes hd) (neMap (\c => MkAttribute (columnName s c) (columnType s c)) k)) (publicationKeys s p) in
           case allFound keys of
-            Missing => Internal (MkIce InCheckCatalogue (PastItsEnd MKey (SubjectDecl (declPath p))))
-            Found ks => Done (map (\(r, u) => Publish r u (publicationDefinition p) (MkRelRef q hd ks))
-                                  (neToList (publicationRecipients p)))
+            Missing => Internal (MkIce InCheckCatalogue (PastItsEnd MKey (SubjectDecl (declPath (envOf s) p))))
+            Found ks => Done (map (\(r, u) => Publish r u (publicationDefinition s p) (MkRelRef q hd ks))
+                                  (neToList (publicationRecipients s p)))
       where
         allFound : NonEmpty (Lookup a) -> Lookup (NonEmpty a)
         allFound (MkNonEmpty (Found x) rest) = case foundRest rest of { Found xs => Found (MkNonEmpty x xs); Missing => Missing }

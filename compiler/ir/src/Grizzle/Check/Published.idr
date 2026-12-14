@@ -18,6 +18,8 @@ import Grizzle.Logical.Rel
 import Grizzle.Desc.Interface
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Installation
 
@@ -273,7 +275,7 @@ data BundleCheck : Type where
 
 -- The installation's root.
 rootOf : CheckedInstallation -> RootName
-rootOf i = schemaRoot (installationSchema i)
+rootOf i = schemaRoot (envOf (installationSchema i))
 
 -- An installation's catalog of what it publishes.
 catalogOf : CheckedInstallation -> Either Ice TargetCatalog
@@ -288,16 +290,16 @@ catalogOf i = case installationPublishes i of
     mapCatalog (Left p) = Left (MkIce InCheckPublished (TwoWhereOne TwiceContract (SubjectRelation (publishedName p))))
 
 -- One import of `consumer` resolved against the request's catalogs: its contract, or its refusals at its nodes.
-contractOf : List TargetCatalog -> (s : CheckedSchema) -> Decl s DeclRelation -> ImportSource -> Either (NonEmpty Refusal) ImportContract
+contractOf : List TargetCatalog -> (s : CheckedSchema) -> Decl (envOf s) KRelation -> ImportSource -> Either (NonEmpty Refusal) ImportContract
 contractOf catalogs s r src =
-  let consumer = schemaRoot s
+  let consumer = schemaRoot (envOf s)
       reader = MkSchemaName (userNameText consumer)
       publisher = MkSchemaName (userNameText src.installation)
       readerText = userNameText consumer
       publisherText = userNameText src.installation
-      at = declAt r ++ [AtKey "definition"]
-      wanted = map (\c => MkAttribute (columnName c) (columnType c)) (neToList (columns r))
-      key = neMap (\c => MkAttribute (columnName c) (columnType c)) (primaryKey r)
+      at = declAt (envOf s) r ++ [AtKey "definition"]
+      wanted = map (\c => MkAttribute (columnName s c) (columnType s c)) (neToList (columns s r))
+      key = neMap (\c => MkAttribute (columnName s c) (columnType s c)) (primaryKey s r)
       refused : JsonPath -> RefusalKind -> Either (NonEmpty Refusal) ImportContract
       refused p k = Left (neSingleton (refuseAt p k)) in
   case findFirst (\c => c.publisher == src.installation) catalogs of
@@ -311,9 +313,9 @@ contractOf catalogs s r src =
                 then refused (at ++ [AtKey "source", AtKey "definition"])
                        (PublishedDefinitionChanged reader publisher src.publication (publishedDefinition p))
               else if bindsKey p (KeyedBy key)
-                then Right (MkImportContract consumer (declName r) src.installation src.publication (publishedDefinition p)
+                then Right (MkImportContract consumer (declName (envOf s) r) src.installation src.publication (publishedDefinition p)
                               (neMap (snd . publishedTo) (MkNonEmpty p ps)) wanted key)
-                else refused (declAt r ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
+                else refused (declAt (envOf s) r ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
   where
     positionOf : Attribute -> List Attribute -> Nat
     positionOf x as = go 0 as
@@ -326,10 +328,10 @@ contractOf catalogs s r src =
 importsOf : List TargetCatalog -> CheckedInstallation -> Either (List BundleRefusal) (List ImportContract)
 importsOf catalogs i =
   let s = installationSchema i
-      results = concatMap (\r => case definition r of
+      results = concatMap (\r => case definition s r of
                   ImportedFrom src => [contractOf catalogs s r src]
-                  _ => []) (declarations s DeclRelation)
-      refusals = concatMap (\x => case x of { Left rs => map (MkBundleRefusal (schemaRoot s)) (neToList rs); Right _ => [] }) results
+                  _ => []) (declarations (envOf s) KRelation)
+      refusals = concatMap (\x => case x of { Left rs => map (MkBundleRefusal (schemaRoot (envOf s))) (neToList rs); Right _ => [] }) results
   in case refusals of
        [] => Right (concatMap (\x => case x of { Right c => [c]; Left _ => [] }) results)
        rs => Left rs

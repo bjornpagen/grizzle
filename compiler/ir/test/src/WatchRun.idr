@@ -15,6 +15,8 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Json
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Installation
 import Grizzle.Logical.Program
@@ -35,7 +37,7 @@ import Grizzle.Desc.History
 
 -- A watch built outside the checker.
 failing "MkWatchProgram is private"
-  forged : Decl s DeclWatch -> ReadIR -> Footprint s -> WatchProgram s
+  forged : Decl (envOf s) KWatch -> ReadIR -> Footprint s -> WatchProgram s
   forged w r f = MkWatchProgram w r f
 
 replaceFirst : String -> String -> String -> String
@@ -59,7 +61,7 @@ withWatches = replaceFirst "\"watches\":[]" ("\"watches\":[" ++ watchOf "echoRea
 
 -- The checked watch of the read `q`, `q`Watch.
 checkedWatch : (s : CheckedSchema) -> FunctionVolatility -> String -> ReadIR -> Outcome (WatchProgram s)
-checkedWatch s v q r = case lookupDecl s DeclWatch (q ++ "Watch") of
+checkedWatch s v q r = case findFirst (\d => (declName (envOf s) d).name == q ++ "Watch") (declarations (envOf s) KWatch) of
   Found w => checkWatch s v w r
   Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclWatch)))
 
@@ -81,17 +83,17 @@ bindingText (ToParam p) = "param " ++ p
 bindingText (ToConst _ v) = "const " ++ literalText v
 bindingText (ToClaim c f) = "claim " ++ c ++ "." ++ f
 
-scanText : Scan s -> String
-scanText (MkScan r Whole) = (declName r).name ++ " whole"
-scanText (MkScan r (Bound bs)) =
-  (declName r).name ++ " by " ++ joinBy ", " (map (\(c, b) => userNameText (columnName c) ++ " = " ++ bindingText b) (neToList bs))
+scanText : (s : CheckedSchema) -> Scan s -> String
+scanText s (MkScan r Whole) = (declName (envOf s) r).name ++ " whole"
+scanText s (MkScan r (Bound bs)) =
+  (declName (envOf s) r).name ++ " by " ++ joinBy ", " (map (\(c, b) => userNameText (columnName s c) ++ " = " ++ bindingText b) (neToList bs))
 
-footprintText : Footprint s -> String
-footprintText ClosedRowsOnly = "closed rows only"
-footprintText (Scans ss) = joinBy "; " (map scanText (neToList ss))
+footprintText : (s : CheckedSchema) -> Footprint s -> String
+footprintText _ ClosedRowsOnly = "closed rows only"
+footprintText s (Scans ss) = joinBy "; " (map (scanText s) (neToList ss))
 
-changeText : ChangeRelation s -> String
-changeText (MkChangeRelation r cs) = (declName r).name ++ "(" ++ joinBy ", " (map (userNameText . columnName) cs) ++ ")"
+changeText : (s : CheckedSchema) -> ChangeRelation s -> String
+changeText s (MkChangeRelation r cs) = (declName (envOf s) r).name ++ "(" ++ joinBy ", " (map (userNameText . columnName s) cs) ++ ")"
 
 -- The functions the description declares, by name, with their volatility.
 volatilityOf : CompileInput -> FunctionVolatility
@@ -112,8 +114,8 @@ watched pg q text = case decodeInputBytes (bytesFromUtf8 text) of
     Done c => case readNamed q (logicalPrograms (installationLogical c)) of
       Missing => "no read " ++ q
       Found r => case checkedWatch (installationSchema c) (volatilityOf i) q r of
-        Done w => footprintText (watchFootprint w) ++ " | watched: "
-                  ++ joinBy ", " (map changeText (watchedRelations [w]))
+        Done w => footprintText (installationSchema c) (watchFootprint w) ++ " | watched: "
+                  ++ joinBy ", " (map (changeText (installationSchema c)) (watchedRelations [w]))
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
@@ -191,7 +193,7 @@ callWatched pg vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkInstallation pg) Fresh i of
     Done c => case checkedWatch (installationSchema c) (volatilityOf i) "echoRead" echoRead of
-      Done w => footprintText (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map changeText (watchedRelations [w]))
+      Done w => footprintText (installationSchema c) (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map (changeText (installationSchema c)) (watchedRelations [w]))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
       Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))
@@ -206,7 +208,7 @@ bothWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
                                     checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
-          (Done wa, Done wb) => joinBy ", " (map changeText (watchedRelations [wa, wb]))
+          (Done wa, Done wb) => joinBy ", " (map (changeText (installationSchema c)) (watchedRelations [wa, wb]))
           _ => "a watch refused"
         _ => "a read missing"
     Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))

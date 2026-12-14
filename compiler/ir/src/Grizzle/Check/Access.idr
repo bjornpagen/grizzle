@@ -13,6 +13,10 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Roster
+import Grizzle.Schema.Env
+import Grizzle.Check.Resolve
+import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Logical.Write
@@ -34,6 +38,14 @@ refused : List Refusal -> Outcome a -> Outcome a
 refused [] o = o
 refused (r :: rs) _ = Refused (MkNonEmpty r rs)
 
+-- One NonEmpty's every element checked, every refusal gathered.
+gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
+gatherNE f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
+
+-- Each element with its position.
+numbered : NonEmpty x -> NonEmpty (Nat, x)
+numbered (MkNonEmpty y ys) = MkNonEmpty (0, y) (zip [1 .. length ys] ys)
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- Policies
 
@@ -41,7 +53,7 @@ refused (r :: rs) _ = Refused (MkNonEmpty r rs)
 ||| Its constructors are private: checkPolicies alone builds one, so the claims a CheckedRows s p r reads are HeldClaims
 ||| of that same p (each leaf resolved by Check.Claims.heldBy at admission), never another principal's.
 export
-data CheckedRows : (s : CheckedSchema) -> Decl s DeclPrincipal -> Decl s DeclRelation -> Type where
+data CheckedRows : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> Decl (envOf s) KRelation -> Type where
   EveryRow : CheckedRows s p r
   ||| STUB (its predicate's typing): held at its node with the claims it reads until N-CONSTR's Logical.Typing types it
   ||| here, once; Logical.Build types it today, reading exactly these claims (Check.Claims.heldTermClaims).
@@ -49,7 +61,7 @@ data CheckedRows : (s : CheckedSchema) -> Decl s DeclPrincipal -> Decl s DeclRel
 
 ||| A CheckedRows as its readers take it apart (they cannot build one).
 public export
-data RowsView : (s : CheckedSchema) -> Decl s DeclPrincipal -> Type where
+data RowsView : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> Type where
   AllOf : RowsView s p
   Restricted : (at : JsonPath) -> ExprDesc -> (claims : List (HeldClaim s p)) -> RowsView s p
 
@@ -60,24 +72,24 @@ rowsView (RowsWhere at e hs) = Restricted at e hs
 
 ||| A column of r its caller writes: minted only where the catalogue states the column ByCaller.
 export
-record CallerColumn (s : CheckedSchema) (r : Decl s DeclRelation) where
+record CallerColumn (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
   constructor MkCallerColumn
   column : Column s r
-  0 byCaller : columnRole column = ByCaller
+  0 byCaller : columnRole s column = ByCaller
 
 export
 callerColumn : CallerColumn s r -> Column s r
 callerColumn = (.column)
 
 -- The caller-written column, or Missing where the catalogue states another role.
-asCallerColumn : (c : Column s r) -> Lookup (CallerColumn s r)
-asCallerColumn c with (columnRole c) proof eq
+asCallerColumn : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> (c : Column s r) -> Lookup (CallerColumn s r)
+asCallerColumn s c with (columnRole s c) proof eq
   _ | ByCaller = Found (MkCallerColumn c eq)
   _ | _ = Missing
 
 ||| What a policy of p grants, indexed by the operation it answers.
 public export
-data PolicyRule : (s : CheckedSchema) -> Decl s DeclPrincipal -> Decl s DeclRelation -> Op -> Type where
+data PolicyRule : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> Decl (envOf s) KRelation -> Op -> Type where
   ReadRule : NonEmpty (Column s r) -> CheckedRows s p r -> PolicyRule s p r Read
   InsertRule : CheckedRows s p r -> PolicyRule s p r Insert
   UpdateRule : NonEmpty (CallerColumn s r) -> (visible : CheckedRows s p r) -> (check : CheckedRows s p r) -> PolicyRule s p r Update
@@ -85,7 +97,7 @@ data PolicyRule : (s : CheckedSchema) -> Decl s DeclPrincipal -> Decl s DeclRela
 
 ||| One checked policy, indexed by its principal, relation and operation. Built by checkPolicies alone.
 export
-record Policy (s : CheckedSchema) (p : Decl s DeclPrincipal) (r : Decl s DeclRelation) (op : Op) where
+record Policy (s : CheckedSchema) (p : Decl (envOf s) KPrincipal) (r : Decl (envOf s) KRelation) (op : Op) where
   constructor MkPolicy
   rule : PolicyRule s p r op
 
@@ -97,8 +109,8 @@ policyRule = (.rule)
 public export
 record SomePolicy (s : CheckedSchema) where
   constructor MkSomePolicy
-  principal : Decl s DeclPrincipal
-  relation : Decl s DeclRelation
+  principal : Decl (envOf s) KPrincipal
+  relation : Decl (envOf s) KRelation
   op : Op
   policy : Policy s principal relation op
 
@@ -132,7 +144,7 @@ decEqOp Delete Delete = Yes Refl
 
 ||| The policy answering exactly (p, r, op), its type stating which.
 export
-policyFor : CheckedPolicies s -> (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> (op : Op) -> Lookup (Policy s p r op)
+policyFor : CheckedPolicies s -> (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation) -> (op : Op) -> Lookup (Policy s p r op)
 policyFor cp p r op = go cp.all
   where
     go : List (SomePolicy s) -> Lookup (Policy s p r op)
@@ -147,73 +159,74 @@ opOf (RuleInsert _) = Insert
 opOf (RuleUpdate _ _ _) = Update
 opOf (RuleDelete _) = Delete
 
--- The columns a rule names, each declared; one not declared refused UnknownAttribute at its node.
-columnsOf : (r : Decl s DeclRelation) -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Column s r))
-columnsOf r at (MkNonEmpty a as) =
-  andThen (gatherAll one (zip [0 .. length as] (a :: as))) $ \cs => case cs of
-    (c :: more) => Done (MkNonEmpty c more)
-    [] => Internal (MkIce InCheckAccess (WasEmpty (EmptyOf MColumn) (SubjectRelation (declName r))))
+-- The columns a rule names, each declared; one not declared (no author's name, or no column of r) refused
+-- UnknownAttribute at its node.
+columnsOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Column s r))
+columnsOf s r at ns = gatherNE one (numbered ns)
   where
+    unknown : Nat -> Name -> Outcome (Column s r)
+    unknown j n = Refused (neSingleton (refuseAt (at ++ [AtIndex j]) (UnknownAttribute (declName (envOf s) r) n.text NoNearest)))
     one : (Nat, Name) -> Outcome (Column s r)
-    one (j, n) = case column r n.text of
-      Found c => Done c
-      Missing => Refused (neSingleton (refuseAt (at ++ [AtIndex j]) (UnknownAttribute (declName r) n.text NoNearest)))
+    one (j, n) = case userName n.text of
+      NotUserName _ _ => unknown j n
+      IsUserName u => case column s r u of
+        Found c => Done c
+        Missing => unknown j n
 
 -- The caller-written columns an update names; another refused AttributeNotCallerWritten.
-callerColumnsOf : (r : Decl s DeclRelation) -> JsonPath -> NonEmpty (Column s r) -> Outcome (NonEmpty (CallerColumn s r))
-callerColumnsOf r at (MkNonEmpty c cs) =
-  andThen (gatherAll one (zip [0 .. length cs] (c :: cs))) $ \xs => case xs of
-    (x :: more) => Done (MkNonEmpty x more)
-    [] => Internal (MkIce InCheckAccess (WasEmpty (EmptyOf MColumn) (SubjectRelation (declName r))))
+callerColumnsOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> JsonPath -> NonEmpty (Column s r)
+               -> Outcome (NonEmpty (CallerColumn s r))
+callerColumnsOf s r at cs = gatherNE one (numbered cs)
   where
     one : (Nat, Column s r) -> Outcome (CallerColumn s r)
-    one (j, col) = case asCallerColumn col of
+    one (j, col) = case asCallerColumn s col of
       Found cc => Done cc
-      Missing => Refused (neSingleton (refuseAt (at ++ [AtIndex j]) (AttributeNotCallerWritten (declName r) (userNameText (columnName col)))))
+      Missing => Refused (neSingleton (refuseAt (at ++ [AtIndex j])
+                   (AttributeNotCallerWritten (declName (envOf s) r) (userNameText (columnName s col)))))
 
 -- A rule's condition over r's row and the claims p holds: each claim leaf resolved to a HeldClaim of p (Check.Claims),
 -- one not declared, not held or lacking its field refused at its node.
-rowsOf : (s : CheckedSchema) -> (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> JsonPath -> PolicyTuplesDesc
-      -> Outcome (CheckedRows s p r)
-rowsOf _ _ _ _ PolicyAll = Done EveryRow
-rowsOf s p r at (PolicyWhere e) = let here = at ++ [AtKey "predicate"] in mapOutcome (RowsWhere here e) (heldBy p here e)
+rowsOf : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation)
+      -> JsonPath -> PolicyTuplesDesc -> Outcome (CheckedRows s p r)
+rowsOf _ _ _ _ _ PolicyAll = Done EveryRow
+rowsOf s nt p r at (PolicyWhere e) = let here = at ++ [AtKey "predicate"] in mapOutcome (RowsWhere here e) (heldBy s nt p here e)
 
 -- A rule checked at its operation, its relation's mode admitting it.
-ruleOf : (s : CheckedSchema) -> (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> JsonPath -> JsonPath
-      -> (rule : PolicyRuleDesc) -> Outcome (PolicyRule s p r (opOf rule))
-ruleOf s p r relAt at rule =
-  let mutable = case definition r of { BaseMutable _ _ => True; _ => False }
-      erasedBy = case erasableGroupOf r of
-        Found g => case eraserOf g of { Found by => by.text == (declName p).name; Missing => False }
+ruleOf : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation)
+      -> JsonPath -> JsonPath -> (rule : PolicyRuleDesc) -> Outcome (PolicyRule s p r (opOf rule))
+ruleOf s nt p r relAt at rule =
+  let mutable = case definition s r of { BaseMutable _ _ => True; _ => False }
+      erasedBy = case erasableGroupOf s r of
+        Found g => case eraserOf s g of { Found by => by.text == (declName (envOf s) p).name; Missing => False }
         Missing => False
       notMutable : {0 a : Type} -> Outcome a
-      notMutable = Refused (neSingleton (refuseAt relAt (RelationNotMutable (declName r)))) in
-  case definition r of
+      notMutable = Refused (neSingleton (refuseAt relAt (RelationNotMutable (declName (envOf s) r)))) in
+  case definition s r of
    -- an imported relation is written by its publisher alone, and read through the per-principal barrier views, which
    -- have not landed: a read policy over one is refused until they do
    ImportedFrom _ => case rule of
      RuleRead _ _ => Refused (neSingleton (refuseAt relAt (NotImplemented ReadOfImported)))
-     _ => Refused (neSingleton (refuseAt relAt (ImportNotHeld (declName r) WrittenTo)))
+     _ => Refused (neSingleton (refuseAt relAt (ImportNotHeld (declName (envOf s) r) WrittenTo)))
    _ => case rule of
-    RuleRead as u => andThen (columnsOf r (at ++ [AtKey "attributes"]) as) $ \cs =>
-      mapOutcome (ReadRule cs) (rowsOf s p r (at ++ [AtKey "using"]) u)
-    RuleInsert k => mapOutcome InsertRule (rowsOf s p r (at ++ [AtKey "check"]) k)
+    RuleRead as u => andThen (columnsOf s r (at ++ [AtKey "attributes"]) as) $ \cs =>
+      mapOutcome (ReadRule cs) (rowsOf s nt p r (at ++ [AtKey "using"]) u)
+    RuleInsert k => mapOutcome InsertRule (rowsOf s nt p r (at ++ [AtKey "check"]) k)
     RuleUpdate as u k => if not mutable then notMutable else
-      andThen (columnsOf r (at ++ [AtKey "attributes"]) as) $ \cs =>
-      andThen (callerColumnsOf r (at ++ [AtKey "attributes"]) cs) $ \ccs =>
-      andThen (rowsOf s p r (at ++ [AtKey "using"]) u) $ \vis =>
-      mapOutcome (UpdateRule ccs vis) (rowsOf s p r (at ++ [AtKey "check"]) k)
+      andThen (columnsOf s r (at ++ [AtKey "attributes"]) as) $ \cs =>
+      andThen (callerColumnsOf s r (at ++ [AtKey "attributes"]) cs) $ \ccs =>
+      andThen (rowsOf s nt p r (at ++ [AtKey "using"]) u) $ \vis =>
+      mapOutcome (UpdateRule ccs vis) (rowsOf s nt p r (at ++ [AtKey "check"]) k)
     -- an insert-only relation of an erasable group is deleted by the group's erase program alone, whose principal
     -- holds its delete policy (Check.Erase adds both); no other principal deletes it
-    RuleDelete u => if not (mutable || erasedBy) then notMutable else mapOutcome DeleteRule (rowsOf s p r (at ++ [AtKey "using"]) u)
+    RuleDelete u => if not (mutable || erasedBy) then notMutable else mapOutcome DeleteRule (rowsOf s nt p r (at ++ [AtKey "using"]) u)
 
 -- One policy node checked: its principal and relation declared, its rule at its operation.
-checkPolicy : (s : CheckedSchema) -> (JsonPath, PolicyDesc) -> Outcome (JsonPath, SomePolicy s)
-checkPolicy s (at, pol) =
-  case (lookupDecl s DeclPrincipal pol.principal.text, lookupDecl s DeclRelation pol.relation.text) of
+checkPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> (JsonPath, PolicyDesc) -> Outcome (JsonPath, SomePolicy s)
+checkPolicy s nt (at, pol) =
+  case (lookupName nt KPrincipal pol.principal.text, lookupName nt KRelation pol.relation.text) of
     (Found p, Found r) =>
       mapOutcome (\rule => (at, MkSomePolicy p r (opOf pol.rule) (MkPolicy rule)))
-        (ruleOf s p r (at ++ [AtKey "relation"]) (at ++ [AtKey "rule"]) pol.rule)
+        (ruleOf s nt p r (at ++ [AtKey "relation"]) (at ++ [AtKey "rule"]) pol.rule)
     (Missing, Missing) => Refused (MkNonEmpty noPrincipal [noRelation])
     (Missing, Found _) => Refused (MkNonEmpty noPrincipal [])
     (Found _, Missing) => Refused (MkNonEmpty noRelation [])
@@ -224,17 +237,17 @@ checkPolicy s (at, pol) =
     noRelation = refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pol.relation.text NoNearest)
 
 -- A second policy of one (principal, relation, operation), refused at the later one.
-twice : List (JsonPath, SomePolicy s) -> List Refusal
-twice = go []
+twice : (s : CheckedSchema) -> List (JsonPath, SomePolicy s) -> List Refusal
+twice s = go []
   where
     same : SomePolicy s -> SomePolicy s -> Bool
     same a b = decided (decEqDecl a.principal b.principal) && decided (decEqDecl a.relation b.relation) && decided (decEqOp a.op b.op)
     go : List (SomePolicy s) -> List (JsonPath, SomePolicy s) -> List Refusal
     go _ [] = []
     go seen ((at, x) :: rest) = case findFirst (same x) seen of
-      Found first => refuseAt at (DeclaredTwice DeclPolicy (MkQualName (declName x.principal).schema
-                                    ((declName x.principal).name ++ " on " ++ (declName x.relation).name))
-                                    (declName first.principal).schema)
+      Found first => refuseAt at (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
+                                    ((declName (envOf s) x.principal).name ++ " on " ++ (declName (envOf s) x.relation).name))
+                                    (declName (envOf s) first.principal).schema)
                      :: go seen rest
       Missing => go (x :: seen) rest
 
@@ -242,8 +255,8 @@ twice = go []
 export
 checkPolicies : (s : CheckedSchema) -> Admission s -> Outcome (CheckedPolicies s)
 checkPolicies s adm =
-  andThen (gatherAll (checkPolicy s) (policyNodes adm)) $ \ps =>
-  refused (twice ps) (Done (MkCheckedPolicies (map snd ps)))
+  andThen (gatherAll (checkPolicy s (admissionNames adm)) (policyNodes adm)) $ \ps =>
+  refused (twice s ps) (Done (MkCheckedPolicies (map snd ps)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Bindings
@@ -255,22 +268,18 @@ data BoundProgram : (s : CheckedSchema) -> AdmittedPrograms s -> Type where
   BoundWrite : AdmittedWrite s -> BoundProgram s progs
 
 export
-programClaimsOf : BoundProgram s progs -> List (Decl s DeclClaims)
+programClaimsOf : BoundProgram s progs -> List (Decl (envOf s) KClaims)
 programClaimsOf (BoundQuery q) = queryClaims q
 programClaimsOf (BoundWrite w) = writeClaims w
 
-export
-principalClaimsOf : Decl s DeclPrincipal -> List (Decl s DeclClaims)
-principalClaimsOf = principalClaims
-
 ||| Every claims declaration a program reads is one its principal holds.
 public export
-data ClaimsCovered : (program : List (Decl s DeclClaims)) -> (principal : List (Decl s DeclClaims)) -> Type where
+data ClaimsCovered : (program : List (Decl (envOf s) KClaims)) -> (principal : List (Decl (envOf s) KClaims)) -> Type where
   NoClaimsLeft : ClaimsCovered [] held
   ClaimHeld : Elem c held -> ClaimsCovered cs held -> ClaimsCovered (c :: cs) held
 
 -- The program's claims covered, or the first one its principal lacks.
-covered : (cs : List (Decl s DeclClaims)) -> (held : List (Decl s DeclClaims)) -> Either (Decl s DeclClaims) (ClaimsCovered cs held)
+covered : (cs : List (Decl (envOf s) KClaims)) -> (held : List (Decl (envOf s) KClaims)) -> Either (Decl (envOf s) KClaims) (ClaimsCovered cs held)
 covered [] _ = Right NoClaimsLeft
 covered (c :: cs) held = case elemOfClaims c held of
   Missing => Left c
@@ -281,12 +290,12 @@ covered (c :: cs) held = case elemOfClaims c held of
 export
 record Binding (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkBinding
-  principal : Decl s DeclPrincipal
+  principal : Decl (envOf s) KPrincipal
   program : BoundProgram s progs
-  claims : ClaimsCovered (programClaimsOf program) (principalClaimsOf principal)
+  claims : ClaimsCovered (programClaimsOf program) (principalClaims s principal)
 
 export
-bindingPrincipal : Binding s pol progs -> Decl s DeclPrincipal
+bindingPrincipal : Binding s pol progs -> Decl (envOf s) KPrincipal
 bindingPrincipal = (.principal)
 
 export
@@ -294,7 +303,7 @@ bindingProgram : Binding s pol progs -> BoundProgram s progs
 bindingProgram = (.program)
 
 export
-bindingClaims : (b : Binding s pol progs) -> ClaimsCovered (programClaimsOf (bindingProgram b)) (principalClaimsOf (bindingPrincipal b))
+bindingClaims : (b : Binding s pol progs) -> ClaimsCovered (programClaimsOf (bindingProgram b)) (principalClaims s (bindingPrincipal b))
 bindingClaims = (.claims)
 
 ||| How an endpoint reaches a program.
@@ -378,17 +387,17 @@ auditShaped (BoundWrite w) = case (writeOf w).params of
 
 ||| Whether a login holds a principal.
 public export
-holdsPrincipal : Decl s DeclLoginRole -> Decl s DeclPrincipal -> Bool
-holdsPrincipal l p = any (\q => decided (decEqDecl q p)) (neToList (loginPrincipals l))
+holdsPrincipal : (s : CheckedSchema) -> Decl (envOf s) KLogin -> Decl (envOf s) KPrincipal -> Bool
+holdsPrincipal s l p = any (\q => q == p) (neToList (loginPrincipals s l))
 
 ||| One login an MCP tool runs on: the login, the binding of one of its principals to the tool's program, and the
 ||| proof that the login holds that principal. A door's call runs on the one its caller's claims select.
 public export
 record Served (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkServed
-  login : Decl s DeclLoginRole
+  login : Decl (envOf s) KLogin
   binding : Binding s pol progs
-  0 holds : holdsPrincipal login (bindingPrincipal binding) = True
+  0 holds : holdsPrincipal s login (bindingPrincipal binding) = True
 
 ||| An MCP endpoint's read-only SQL tool, checked: the declared psql login its statements run under, whose name is the
 ||| tool's (no other tool's of its endpoint), its answer's budget in characters (positive by its type), and its audit,
@@ -397,7 +406,7 @@ record Served (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPro
 public export
 record CheckedSqlTool (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkCheckedSqlTool
-  login : Decl s DeclPsqlLogin
+  login : Decl (envOf s) KPsqlLogin
   budget : PositiveInt
   auditProgram : BoundProgram s progs
   0 audits : auditShaped auditProgram = True
@@ -432,7 +441,7 @@ record McpTool (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPr
 public export
 data EndpointBody : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> Type where
   ||| An HTTP endpoint's login (which holds its principal) and its routes, each one of its principal's bindings.
-  HttpBody : Decl s DeclLoginRole -> NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
+  HttpBody : Decl (envOf s) KLogin -> NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
   ||| An MCP door: its node, its tools in its node's order, its SQL tools. It names no login of its own.
   McpBody  : (node : EndpointDesc) -> (0 mcp : IsMcp node) -> NonEmpty (McpTool s pol progs)
           -> List (CheckedSqlTool s pol progs) -> EndpointBody s pol progs
@@ -441,16 +450,16 @@ data EndpointBody : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs :
 export
 record CheckedEndpoint (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkCheckedEndpoint
-  decl : Decl s DeclEndpoint
+  decl : Decl (envOf s) KEndpoint
   body : EndpointBody s pol progs
 
 export
-endpointDecl : CheckedEndpoint s pol progs -> Decl s DeclEndpoint
+endpointDecl : CheckedEndpoint s pol progs -> Decl (envOf s) KEndpoint
 endpointDecl = (.decl)
 
 ||| The logins an endpoint's calls run on: an HTTP endpoint's one; every login an MCP door's tools are served on.
 export
-endpointLogins : CheckedEndpoint s pol progs -> List (Decl s DeclLoginRole)
+endpointLogins : CheckedEndpoint s pol progs -> List (Decl (envOf s) KLogin)
 endpointLogins e = case e.body of
   HttpBody l _ => [l]
   McpBody _ _ ts qs => nubBy (\a, b => decided (decEqDecl a b))
@@ -483,8 +492,8 @@ endpointMembers e = case e.body of
 public export
 record EndpointSlice (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkEndpointSlice
-  login : Decl s DeclLoginRole
-  principal : Decl s DeclPrincipal
+  login : Decl (envOf s) KLogin
+  principal : Decl (envOf s) KPrincipal
   members : NonEmpty (Binding s pol progs, EndpointUse)
 
 ||| An endpoint's slices, in its members' order of first appearance.
@@ -560,31 +569,27 @@ bindingsOf cb p = filter (\b => sameProgram b.program p) cb.all
 
 -- A principal's bindings: each program it reads or calls, admitted, its claims held.
 principalBindings : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s)
-                 -> Decl s DeclPrincipal -> Outcome (List (Binding s pol progs))
+                 -> Decl (envOf s) KPrincipal -> Outcome (List (Binding s pol progs))
 principalBindings s pol progs p =
-  andThen (gatherAll query (concatMap queryOf (principalReads p))) $ \qs =>
-  mapOutcome (qs ++) (gatherAll write (principalUpdates p))
+  andThen (gatherAll query (concatMap queryOf (principalReads s p))) $ \qs =>
+  mapOutcome (qs ++) (gatherAll write (principalUpdates s p))
   where
-    bind : BoundProgram s progs -> DeclPath -> Outcome (Binding s pol progs)
-    bind bp path = case covered (programClaimsOf bp) (principalClaimsOf p) of
+    bind : BoundProgram s progs -> Outcome (Binding s pol progs)
+    bind bp = case covered (programClaimsOf bp) (principalClaims s p) of
       Right ok => Done (MkBinding p bp ok)
-      Left c => Refused (neSingleton (refuseAt (declAt p) (ClaimsNotHeld (declPath p) (declName c))))
+      Left c => Refused (neSingleton (refuseAt (declAt (envOf s) p) (ClaimsNotHeld (declPath (envOf s) p) (declName (envOf s) c))))
     -- a read of a relation is a policy's, no program's
-    queryOf : ReadTarget s -> List (Decl s DeclQuery)
+    queryOf : ReadTarget s -> List (Decl (envOf s) KQuery)
     queryOf (ReadsQuery q) = [q]
     queryOf (ReadsRelation _) = []
-    query : Decl s DeclQuery -> Outcome (Binding s pol progs)
+    query : Decl (envOf s) KQuery -> Outcome (Binding s pol progs)
     query d = case admittedQuery progs d of
-      Found q => bind (BoundQuery q) (MkDeclPath DeclQuery (declName d))
-      Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (MkDeclPath DeclQuery (declName d)))))
-    write : Decl s DeclUpdateProgram -> Outcome (Binding s pol progs)
+      Found q => bind (BoundQuery q)
+      Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) d))))
+    write : Decl (envOf s) KUpdate -> Outcome (Binding s pol progs)
     write d = case admittedWrite progs d of
-      Found w => bind (BoundWrite w) (MkDeclPath DeclUpdateProgram (declName d))
-      Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (MkDeclPath DeclUpdateProgram (declName d)))))
-
--- One NonEmpty's every element checked, every refusal gathered.
-gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
-gatherNE f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
+      Found w => bind (BoundWrite w)
+      Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) d))))
 
 -- A parameter's name, as the checker's name of its node (admission named it from one).
 paramNameOf : ParamSpec -> NameCheck
@@ -639,19 +644,19 @@ everyView (w :: ws) ns with (elem w ns) proof here
 -- One endpoint checked: its login declared and holding its principal, each program one of the principal's bindings,
 -- each HTTP route's path binding its program's parameters as its method demands.
 checkEndpoint : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> Admission s
-             -> List (Binding s pol progs) -> Decl s DeclEndpoint
+             -> List (Binding s pol progs) -> Decl (envOf s) KEndpoint
              -> Outcome (CheckedEndpoint s pol progs)
 checkEndpoint s adm bs e =
   let (at, desc) = endpointNode adm e
-      epath = MkDeclPath DeclEndpoint (declName e) in
+      epath = declPath (envOf s) e in
   case desc of
     EndpointHttp _ login principal routes =>
-      case (lookupDecl s DeclPrincipal principal.text, lookupDecl s DeclLoginRole login.text) of
+      case (lookupName nt KPrincipal principal.text, lookupName nt KLogin login.text) of
         (Missing, _) => Refused (neSingleton (refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal principal.text NoNearest)))
         (_, Missing) => Refused (neSingleton (refuseAt (at ++ [AtKey "loginRole"]) (UnknownDeclaration DeclLoginRole login.text NoNearest)))
         (Found p, Found l) =>
-          let ppath = MkDeclPath DeclPrincipal (declName p)
-              held = if holdsPrincipal l p then [] else [refuseAt (at ++ [AtKey "loginRole"]) (EndpointPrincipalNotInLogin epath ppath (MkDeclPath DeclLoginRole (declName l)))] in
+          let ppath = declPath (envOf s) p
+              held = if holdsPrincipal s l p then [] else [refuseAt (at ++ [AtKey "loginRole"]) (EndpointPrincipalNotInLogin epath ppath (declPath (envOf s) l))] in
           refused held $ mapOutcome (MkCheckedEndpoint e . HttpBody l) (gatherNE (route epath ppath p at) (numbered routes))
     EndpointMcp nm ttl dsc apps tools sqls rs =>
       andThen (both (gatherNE (\(j, t) => mapOutcome (MkMcpTool (toolUse t.ui)) (served epath (at ++ [AtKey "tools", AtIndex j, AtKey "program"]) t.program))
@@ -661,8 +666,8 @@ checkEndpoint s adm bs e =
             door = MkCheckedEndpoint e body in
         refused (twoLogins epath at door) (Done door)
   where
-    numbered : NonEmpty x -> NonEmpty (Nat, x)
-    numbered (MkNonEmpty y ys) = MkNonEmpty (0, y) (zip [1 .. length ys] ys)
+    nt : NameTable (envOf s)
+    nt = admissionNames adm
     toolUse : ToolUiDesc -> EndpointUse
     toolUse UiNone = AppTool
     toolUse (UiApp _ VisibleModel) = ModelTool
@@ -670,20 +675,28 @@ checkEndpoint s adm bs e =
     toolUse (UiViewless VisibleModel) = ModelTool
     toolUse (UiViewless _) = AppTool
     programPath : BoundProgram s progs -> DeclPath
-    programPath (BoundQuery q) = MkDeclPath DeclQuery (declName (queryDecl q))
-    programPath (BoundWrite w) = MkDeclPath DeclUpdateProgram (declName (writeDecl w))
-    member : DeclPath -> DeclPath -> Decl s DeclPrincipal -> (JsonPath, Name, EndpointUse) -> Outcome (Binding s pol progs, EndpointUse)
+    programPath (BoundQuery q) = declPath (envOf s) (queryDecl q)
+    programPath (BoundWrite w) = declPath (envOf s) (writeDecl w)
+    -- Whether a binding's program is the declaration a name resolved to.
+    isDecl : Lookup (Decl (envOf s) k) -> Decl (envOf s) k -> Bool
+    isDecl (Found d) d' = d == d'
+    isDecl Missing _ = False
+    -- A program an endpoint names: resolved by the name table, then found among the principal's bindings by its
+    -- declaration.
+    member : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> (JsonPath, Name, EndpointUse) -> Outcome (Binding s pol progs, EndpointUse)
     member epath ppath p (mat, n, use) =
-      let mine = filter (\b => decided (decEqDecl b.principal p)) bs
+      let q = lookupName nt KQuery n.text
+          u = lookupName nt KUpdate n.text
+          mine = filter (\b => b.principal == p) bs
           named = \b => case b.program of
-                    BoundQuery q => (declName (queryDecl q)).name == n.text
-                    BoundWrite w => (declName (writeDecl w)).name == n.text in
+                    BoundQuery x => isDecl q (queryDecl x)
+                    BoundWrite w => isDecl u (writeDecl w) in
       case findFirst named mine of
         Found b => Done (b, use)
-        Missing => case (lookupDecl s DeclQuery n.text, lookupDecl s DeclUpdateProgram n.text) of
+        Missing => case (q, u) of
           (Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
-          (Found q, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (MkDeclPath DeclQuery (declName q)))))
-          (_, Found u) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (MkDeclPath DeclUpdateProgram (declName u)))))
+          (Found d, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
+          (_, Found d) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
     -- A route's path over its program's parameters: each segment a literal or one of its scalar parameters, a GET
     -- binding every parameter exactly once, a POST each it names at most once.
     pathOf : DeclPath -> DeclPath -> JsonPath -> Method -> (ps : List ParamSpec) -> NonEmpty PathSegmentDesc
@@ -714,7 +727,7 @@ checkEndpoint s adm bs e =
             Found i => case scalarView (index' ps i) of
               IsScalar sc => Done (PathBinds i sc)
               IsRows => refuse sat (PathParamNotScalar n)
-    route : DeclPath -> DeclPath -> Decl s DeclPrincipal -> JsonPath -> (Nat, RouteDesc) -> Outcome (CheckedRoute s pol progs)
+    route : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> JsonPath -> (Nat, RouteDesc) -> Outcome (CheckedRoute s pol progs)
     route epath ppath p at (j, r) =
       let rat = at ++ [AtKey "routes", AtIndex j] in
       andThen (member epath ppath p (rat ++ [AtKey "program"], r.program, RouteUse)) $ \(b, _) =>
@@ -723,15 +736,17 @@ checkEndpoint s adm bs e =
     -- The bindings of a door's program: every principal serving it on every login that holds that principal.
     served : DeclPath -> JsonPath -> Name -> Outcome (NonEmpty (Served s pol progs))
     served epath mat n =
-      let named = \b => case b.program of
-                    BoundQuery q => (declName (queryDecl q)).name == n.text
-                    BoundWrite w => (declName (writeDecl w)).name == n.text
-          on = \b => mapMaybe (\l => case decEq (holdsPrincipal l (bindingPrincipal b)) True of
+      let q = lookupName nt KQuery n.text
+          u = lookupName nt KUpdate n.text
+          named = \b => case b.program of
+                    BoundQuery x => isDecl q (queryDecl x)
+                    BoundWrite w => isDecl u (writeDecl w)
+          on = \b => mapMaybe (\l => case decEq (holdsPrincipal s l (bindingPrincipal b)) True of
                                        Yes ok => Just (MkServed l b ok)
-                                       No _ => Nothing) (declarations s DeclLoginRole) in
+                                       No _ => Nothing) (declarations (envOf s) KLogin) in
       case concatMap on (filter named bs) of
         (x :: xs) => Done (MkNonEmpty x xs)
-        [] => case (lookupDecl s DeclQuery n.text, lookupDecl s DeclUpdateProgram n.text) of
+        [] => case (q, u) of
           (Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
           _ => Refused (neSingleton (refuseAt mat (McpRefused epath (ToolUnserved n))))
     -- A door's principal served under two of its logins: a caller's claims choose the principal, never the login.
@@ -742,12 +757,12 @@ checkEndpoint s adm bs e =
         servedAll d = case d.body of
           McpBody _ _ ts qs => concatMap (\t => neToList t.served) (neToList ts) ++ concatMap (\q => neToList q.audit) qs
           HttpBody _ _ => []
-        go : List (Decl s DeclPrincipal, Decl s DeclLoginRole) -> List (Binding s pol progs) -> List (Served s pol progs) -> List Refusal
+        go : List (Decl (envOf s) KPrincipal, Decl (envOf s) KLogin) -> List (Binding s pol progs) -> List (Served s pol progs) -> List Refusal
         go _ _ [] = []
         go seen bsx (sv :: rest) =
           let p = bindingPrincipal sv.binding in
-          case findFirst (\(q, l) => decided (decEqDecl q p) && not (decided (decEqDecl l sv.login))) seen of
-            Found (_, other) => [refuseAt (at ++ [AtKey "tools"]) (McpRefused epath (PrincipalTwoLogins (declPath p) (declPath other) (declPath sv.login)))]
+          case findFirst (\(q, l) => q == p && l /= sv.login) seen of
+            Found (_, other) => [refuseAt (at ++ [AtKey "tools"]) (McpRefused epath (PrincipalTwoLogins (declPath (envOf s) p) (declPath (envOf s) other) (declPath (envOf s) sv.login)))]
             Missing => go ((p, sv.login) :: seen) bsx rest
     -- An SQL tool: its name, its login's, no other tool's (a program tool's, or another SQL tool's), its login a
     -- declared psql login, its audit an update program taking the call's statements, served as a tool is.
@@ -756,7 +771,7 @@ checkEndpoint s adm bs e =
       let qat = at ++ [AtKey "sqlTools", AtIndex j]
           twice = elem q.login programs || count (== q.login) others > 1 in
       if twice then Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (SqlToolRefused epath q.login SqlToolNamedTwice)))
-      else case lookupDecl s DeclPsqlLogin q.login.text of
+      else case lookupName nt KPsqlLogin q.login.text of
         Missing => Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (UnknownDeclaration DeclPsqlLogin q.login.text NoNearest)))
         Found l => andThen (served epath (qat ++ [AtKey "audit"]) q.audit) $ \svs@(MkNonEmpty sv _) =>
           let prog = sv.binding.program in
@@ -771,14 +786,5 @@ export
 checkBindings : {s : CheckedSchema} -> Admission s -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s)
              -> Outcome (CheckedBindings s pol progs)
 checkBindings adm pol progs =
-  andThen (mapOutcome concat (gatherAll (principalBindings s pol progs) (declarations s DeclPrincipal))) $ \bs =>
-  mapOutcome (MkCheckedBindings bs) (gatherAll (checkEndpoint s adm bs) (declarations s DeclEndpoint))
-
--- ---------------------------------------------------------------------------------------------------------------
--- Reads of the checked policies
-
-||| The principals of s.
-export
-policyPrincipals : {s : CheckedSchema} -> CheckedPolicies s -> List (Decl s DeclPrincipal)
-policyPrincipals {s} _ = declarations s DeclPrincipal
-
+  andThen (mapOutcome concat (gatherAll (principalBindings s pol progs) (declarations (envOf s) KPrincipal))) $ \bs =>
+  mapOutcome (MkCheckedBindings bs) (gatherAll (checkEndpoint s adm bs) (declarations (envOf s) KEndpoint))

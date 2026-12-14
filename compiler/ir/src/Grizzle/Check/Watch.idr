@@ -22,6 +22,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Name
 import Grizzle.Check.Schema.Derived
@@ -143,7 +145,7 @@ eqBinding (ToClaim _ _) _ = False
 ||| Which changes of a scanned relation can change the watch: every change (no column of the scan is bound), or those
 ||| whose bound columns hold each subscription's values.
 public export
-data ScanRoute : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
+data ScanRoute : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
   Whole : ScanRoute s r
   Bound : NonEmpty (Column s r, Binding) -> ScanRoute s r
 
@@ -152,7 +154,7 @@ data ScanRoute : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
 public export
 record Scan (s : CheckedSchema) where
   constructor MkScan
-  relation : Decl s DeclRelation
+  relation : Decl (envOf s) KRelation
   route : ScanRoute s relation
 
 -- The binding a term of a region states, where it is no column of the region.
@@ -223,59 +225,52 @@ planReads r = mapOutcome snd (traverseProgramRels visit (ReadLogical r))
 -- reads, with what its body reads that no write changes. `fuel` is the catalogue's relation count: derived reads are
 -- acyclic (Check.Schema.Derived's view order), so no chain is longer.
 data Under : CheckedSchema -> Type where
-  MkUnder : List (Decl s DeclRelation) -> List Foreign -> Under s
+  MkUnder : List (Decl (envOf s) KRelation) -> List Foreign -> Under s
 
-basesOf : (s : CheckedSchema) -> (fuel : Nat) -> Decl s DeclRelation -> Outcome (Under s)
+basesOf : (s : CheckedSchema) -> (fuel : Nat) -> Decl (envOf s) KRelation -> Outcome (Under s)
 basesOf s Z r = Internal (MkIce InCheckWatch (FuelRanOut FuelDerivedDepth))
-basesOf s (S fuel) r = case definition r of
+basesOf s (S fuel) r = case definition s r of
   BaseInsertOnly _ => Done (MkUnder [r] [])
   BaseMutable _ _ => Done (MkUnder [r] [])
   -- a read of an imported relation is refused by Check.Program until the barrier views land, so no watched read
   -- reaches one
-  ImportedFrom _ => Internal (MkIce InCheckWatch (Unproduced ShapeImportedRead (SubjectRelation (declName r))))
-  DerivedBody d =>
-    let reads = derivedBodyReads d.body in
-    andThen (named (concatMap relationRead reads)) (\rs =>
-      mapOutcome (\us => MkUnder (concatMap (\(MkUnder bs _) => bs) us)
+  ImportedFrom _ => Internal (MkIce InCheckWatch (Unproduced ShapeImportedRead (SubjectRelation (declName (envOf s) r))))
+  DerivedBody _ =>
+    let reads = derivedReadsOf s r in
+    mapOutcome (\us => MkUnder (concatMap (\(MkUnder bs _) => bs) us)
                                  (concatMap foreignRead reads ++ concatMap (\(MkUnder _ fs) => fs) us))
-        (traverseOutcome (basesOf s fuel) rs))
+      (traverseOutcome (basesOf s fuel) (concatMap relationRead reads))
   where
-    relationRead : BodyRead -> List String
-    relationRead (ReadsRelation n) = [n]
-    relationRead (CallsFunction _) = []
-    relationRead ReadsTransactionTime = []
+    relationRead : BodyReadOf s -> List (Decl (envOf s) KRelation)
+    relationRead (ReadsRelationOf d) = [d]
+    relationRead (CallsFunctionNamed _) = []
+    relationRead ReadsClock = []
 
-    foreignRead : BodyRead -> List Foreign
-    foreignRead (ReadsRelation _) = []
-    foreignRead (CallsFunction f) = [Calls f]
-    foreignRead ReadsTransactionTime = [AtClock]
-
-    named : List String -> Outcome (List (Decl s DeclRelation))
-    named [] = Done []
-    named (n :: ns) = case lookupDecl s DeclRelation n of
-      Found d => mapOutcome (d ::) (named ns)
-      Missing => Internal (MkIce InCheckWatch (Missed (LookupKind DeclRelation)))
+    foreignRead : BodyReadOf s -> List Foreign
+    foreignRead (ReadsRelationOf _) = []
+    foreignRead (CallsFunctionNamed f) = [Calls f.text]
+    foreignRead ReadsClock = [AtClock]
 
     traverseOutcome : (a -> Outcome b) -> List a -> Outcome (List b)
     traverseOutcome _ [] = Done []
     traverseOutcome g (x :: xs) = andThen (g x) (\y => mapOutcome (y ::) (traverseOutcome g xs))
 
 -- A relation's column at a heading position.
-columnAt : (r : Decl s DeclRelation) -> Nat -> Lookup (Column s r)
-columnAt r n = findFirst (\c => columnPos c == n) (neToList (columns r))
+columnAt : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Nat -> Lookup (Column s r)
+columnAt s r n = findFirst (\c => columnPos c == n) (neToList (columns s r))
 
 -- The scan of a base relation: its bound columns (each once, first binding kept), or whole.
-routeOf : (r : Decl s DeclRelation) -> List (Nat, Binding) -> Outcome (ScanRoute s r)
-routeOf r bs = mapOutcome route (resolve (firsts [] bs))
+routeOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (Nat, Binding) -> Outcome (ScanRoute s r)
+routeOf s r bs = mapOutcome route (resolve (firsts [] bs))
   where
     firsts : List Nat -> List (Nat, Binding) -> List (Nat, Binding)
     firsts _ [] = []
     firsts seen ((c, b) :: rest) = if elem c seen then firsts seen rest else (c, b) :: firsts (c :: seen) rest
     resolve : List (Nat, Binding) -> Outcome (List (Column s r, Binding))
     resolve [] = Done []
-    resolve ((c, b) :: rest) = case columnAt r c of
+    resolve ((c, b) :: rest) = case columnAt s r c of
       Found col => mapOutcome ((col, b) ::) (resolve rest)
-      Missing => Internal (MkIce InCheckWatch (PastItsEnd MColumn (SubjectRelation (declName r))))
+      Missing => Internal (MkIce InCheckWatch (PastItsEnd MColumn (SubjectRelation (declName (envOf s) r))))
     route : List (Column s r, Binding) -> ScanRoute s r
     route [] = Whole
     route (x :: xs) = Bound (MkNonEmpty x xs)
@@ -316,11 +311,11 @@ footprintOf ss = case distinctScans ss of
 export
 record WatchProgram (s : CheckedSchema) where
   constructor MkWatchProgram
-  theDecl : Decl s DeclWatch
+  theDecl : Decl (envOf s) KWatch
   theRead : ReadIR
   theFootprint : Footprint s
 
-export watchDecl : WatchProgram s -> Decl s DeclWatch
+export watchDecl : WatchProgram s -> Decl (envOf s) KWatch
 watchDecl = theDecl
 export watchRead : WatchProgram s -> ReadIR
 watchRead = theRead
@@ -338,22 +333,22 @@ FunctionVolatility = String -> Lookup Desc.Ast.Volatility
 
 -- Each foreign read, refused: the transaction time; a call to a function that is not immutable (a stable or volatile
 -- body may read relations or the clock; an immutable one reads only its arguments).
-refusalsOf : FunctionVolatility -> Decl s DeclWatch -> Foreign -> Outcome (List Refusal)
-refusalsOf _ w AtClock = Done [MkRefusal (InDescription (declAt w)) (WatchReadsClock (declName w))]
-refusalsOf vol w (Calls f) = case vol f of
+refusalsOf : (s : CheckedSchema) -> FunctionVolatility -> Decl (envOf s) KWatch -> Foreign -> Outcome (List Refusal)
+refusalsOf s _ w AtClock = Done [MkRefusal (InDescription (declAt (envOf s) w)) (WatchReadsClock (declName (envOf s) w))]
+refusalsOf s vol w (Calls f) = case vol f of
   Found VolatilityImmutable => Done []
-  Found VolatilityStable => Done [MkRefusal (InDescription (declAt w)) (WatchCallsFunction (declName w) f)]
-  Found VolatilityVolatile => Done [MkRefusal (InDescription (declAt w)) (WatchCallsFunction (declName w) f)]
+  Found VolatilityStable => Done [MkRefusal (InDescription (declAt (envOf s) w)) (WatchCallsFunction (declName (envOf s) w) f)]
+  Found VolatilityVolatile => Done [MkRefusal (InDescription (declAt (envOf s) w)) (WatchCallsFunction (declName (envOf s) w) f)]
   Missing => Internal (MkIce InCheckWatch (Missed (LookupKind DeclFunction)))
 
 ||| A watch of `read` (the checked read its declaration names), decided: its footprint, or refused at the watch.
 export
-checkWatch : (s : CheckedSchema) -> FunctionVolatility -> Decl s DeclWatch -> ReadIR -> Outcome (WatchProgram s)
+checkWatch : (s : CheckedSchema) -> FunctionVolatility -> Decl (envOf s) KWatch -> ReadIR -> Outcome (WatchProgram s)
 checkWatch s vol w read = andThen (planReads read) (\nodes =>
-  let fuel = S (length (declarations s DeclRelation)) in
+  let fuel = S (length (declarations (envOf s) KRelation)) in
   andThen (all (scansOf fuel) (concatMap (\(MkNodeReads ss _) => ss) nodes)) (\parts =>
     let foreign = concatMap (\(MkNodeReads _ fs) => fs) nodes ++ concatMap snd parts in
-    andThen (mapOutcome concat (all (refusalsOf vol w) foreign)) (\refusals => case refusals of
+    andThen (mapOutcome concat (all (refusalsOf s vol w) foreign)) (\refusals => case refusals of
       (x :: xs) => Refused (MkNonEmpty x xs)
       [] => Done (MkWatchProgram w read (footprintOf (concatMap fst parts))))))
   where
@@ -364,12 +359,12 @@ checkWatch s vol w read = andThen (planReads read) (\nodes =>
     -- A scan of the plan: a base relation's with its route; a derived relation's as whole scans of its bases, with
     -- what its body reads that no write changes.
     scansOf : Nat -> (QualName, List (Nat, Binding)) -> Outcome (List (Scan s), List Foreign)
-    scansOf fuel (q, bs) = case relationEntry s q of
+    scansOf fuel (q, bs) = case relationNamed s q of
       Missing => Internal (MkIce InCheckWatch (Missed (LookupDecl (MkDeclPath DeclRelation q))))
-      Found r => case definition r of
+      Found r => case definition s r of
         DerivedBody _ => mapOutcome (\(MkUnder bases fs) => (map (\b => MkScan b Whole) bases, fs)) (basesOf s fuel r)
-        BaseInsertOnly _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf r bs)
-        BaseMutable _ _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf r bs)
+        BaseInsertOnly _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf s r bs)
+        BaseMutable _ _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf s r bs)
         -- Check.Program refuses a read of an imported relation until the barrier views land
         ImportedFrom _ => Internal (MkIce InCheckWatch (Unproduced ShapeImportedRead (SubjectRelation q)))
 
@@ -378,7 +373,7 @@ checkWatch s vol w read = andThen (planReads read) (\nodes =>
 public export
 record ChangeRelation (s : CheckedSchema) where
   constructor MkChangeRelation
-  changed : Decl s DeclRelation
+  changed : Decl (envOf s) KRelation
   routeColumns : List (Column s changed)
 
 ||| The relations that carry a change relation, from the closed set of the installation's watches: every base relation
@@ -393,7 +388,7 @@ watchedRelations ws = foldl add [] (concatMap scans ws)
       ClosedRowsOnly => []
       Scans ss => neToList ss
 
-    boundColumns : (r : Decl s DeclRelation) -> ScanRoute s r -> List (Column s r)
+    boundColumns : (r : Decl (envOf s) KRelation) -> ScanRoute s r -> List (Column s r)
     boundColumns _ Whole = []
     boundColumns _ (Bound bs) = map fst (neToList bs)
 

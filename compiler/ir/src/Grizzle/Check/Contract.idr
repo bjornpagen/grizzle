@@ -17,6 +17,8 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
 import Grizzle.Desc.Wire.Write
 import Grizzle.Logical.Claim
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Claims
 import Grizzle.Check.Access
@@ -44,32 +46,30 @@ claimJson c = JObject
   , ("path", JArray (map str (forget (claimJsonPath c)))), ("type", str (spellingText (spellTy (claimType c))))
   , ("base", str (spellingText (spellTy (claimBase c)))) ]
 
-rowsJson : CheckedRows s p r -> Json
-rowsJson rows = case rowsView rows of
+rowsJson : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> {0 r : Decl (envOf s) KRelation} -> CheckedRows s p r -> Json
+rowsJson s rows = case rowsView rows of
   AllOf => JObject [("kind", str "all")]
-  Restricted _ e hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec) hs))]
+  Restricted _ e hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec s) hs))]
 
-columnsJson : List (Column s r) -> Json
-columnsJson cs = setJson (map (str . userNameText . columnName) cs)
+columnsJson : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> List (Column s r) -> Json
+columnsJson s cs = setJson (map (str . userNameText . columnName s) cs)
 
-ruleJson : PolicyRule s p r op -> List (String, Json)
-ruleJson (ReadRule cs u) = [("op", str "read"), ("columns", columnsJson (neToList cs)), ("rows", rowsJson u)]
-ruleJson (InsertRule c) = [("op", str "insert"), ("check", rowsJson c)]
-ruleJson (UpdateRule cs u c) =
-  [("op", str "update"), ("columns", columnsJson (map callerColumn (neToList cs))), ("rows", rowsJson u), ("check", rowsJson c)]
-ruleJson (DeleteRule u) = [("op", str "delete"), ("rows", rowsJson u)]
+ruleJson : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> {0 r : Decl (envOf s) KRelation} -> PolicyRule s p r op -> List (String, Json)
+ruleJson s (ReadRule cs u) = [("op", str "read"), ("columns", columnsJson s (neToList cs)), ("rows", rowsJson s u)]
+ruleJson s (InsertRule c) = [("op", str "insert"), ("check", rowsJson s c)]
+ruleJson s (UpdateRule cs u c) =
+  [("op", str "update"), ("columns", columnsJson s (map callerColumn (neToList cs))), ("rows", rowsJson s u), ("check", rowsJson s c)]
+ruleJson s (DeleteRule u) = [("op", str "delete"), ("rows", rowsJson s u)]
 
 ||| The principal's contract, canonical: its claims (anonymous, or every held claim) and its policies, each a set.
 export
-principalContract : {s : CheckedSchema} -> CheckedPolicies s -> Decl s DeclPrincipal -> Json
+principalContract : {s : CheckedSchema} -> CheckedPolicies s -> Decl (envOf s) KPrincipal -> Json
 principalContract cp p = JObject
-  [ ("principal", qual (declName p))
-  , ("claims", case principalSlice p of
+  [ ("principal", qual (declName (envOf s) p))
+  , ("claims", case principalSlice s p of
        Anonymous => JObject [("kind", str "anonymous")]
-       Authenticated hs => JObject [("kind", str "authenticated"), ("held", setJson (map (claimJson . heldSpec) (neToList hs)))])
+       Authenticated hs => JObject [("kind", str "authenticated"), ("held", setJson (map (claimJson . heldSpec s) (neToList hs)))])
   , ("policies", setJson (concatMap policyOf (policies cp))) ]
   where
     policyOf : SomePolicy s -> List Json
-    policyOf (MkSomePolicy q r _ pol) = case decEqDecl q p of
-      Yes _ => [JObject (("relation", qual (declName r)) :: ruleJson (policyRule pol))]
-      No _ => []
+    policyOf (MkSomePolicy q r _ pol) = if q == p then [JObject (("relation", qual (declName (envOf s) r)) :: ruleJson s (policyRule pol))] else []

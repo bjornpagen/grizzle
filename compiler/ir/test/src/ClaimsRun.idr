@@ -21,6 +21,9 @@ import Grizzle.Json
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Logical.Claim
+import Grizzle.Roster
+import Grizzle.Schema.Env
+import Grizzle.Check.Resolve
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Claims
 import Grizzle.Check.Access
@@ -36,31 +39,31 @@ import Grizzle.Desc.History
 
 -- A held claim forged outside the check: its constructor is Check.Claims' own.
 failing "MkHeldClaim"
-  forgedHeld : (p : Decl s DeclPrincipal) -> (c : Decl s DeclClaims) -> ClaimField s c -> HeldClaim s p
+  forgedHeld : (p : Decl (envOf s) KPrincipal) -> (c : Decl (envOf s) KClaims) -> ClaimField s c -> HeldClaim s p
   forgedHeld p c f = MkHeldClaim c ?held f
 
 -- A field forged outside the check.
 failing "MkClaimField"
-  forgedField : (c : Decl s DeclClaims) -> ClaimField s c
+  forgedField : (c : Decl (envOf s) KClaims) -> ClaimField s c
   forgedField c = MkClaimField ?name ?type
 
 -- A policy's rows forged outside the check, claims and all: its constructor is Check.Access's own.
 failing "RowsWhere"
-  forgedRows : (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> List (HeldClaim s p) -> CheckedRows s p r
+  forgedRows : (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation) -> List (HeldClaim s p) -> CheckedRows s p r
   forgedRows p r hs = RowsWhere [] ExprValue hs
 
 -- One principal's held claim is no other's.
 failing "Mismatch between: p1 and p2"
-  otherPrincipal : (p1, p2 : Decl s DeclPrincipal) -> HeldClaim s p1 -> HeldClaim s p2
+  otherPrincipal : (p1, p2 : Decl (envOf s) KPrincipal) -> HeldClaim s p1 -> HeldClaim s p2
   otherPrincipal p1 p2 h = h
 
 -- Nor are its rows: p1's checked rows never stand as p2's, so no claim of p1's reaches p2's policy.
 failing "Mismatch between: p1 and p2"
-  otherRows : (p1, p2 : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> CheckedRows s p1 r -> CheckedRows s p2 r
+  otherRows : (p1, p2 : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation) -> CheckedRows s p1 r -> CheckedRows s p2 r
   otherRows p1 p2 r rows = rows
 
 ||| The control of the controls: the same principal's claims and rows elaborate.
-sameRows : (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> CheckedRows s p r -> CheckedRows s p r
+sameRows : (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation) -> CheckedRows s p r -> CheckedRows s p r
 sameRows _ _ rows = rows
 
 --------------------------------------------------------------------------------
@@ -106,9 +109,9 @@ specText : ClaimSpec -> String
 specText c = claimMember c ++ " " ++ originText (claimOrigin c) ++ " " ++ joinBy "." (forget (claimJsonPath c))
              ++ " " ++ spellingText (spellTy (claimType c))
 
-sliceText : PrincipalClaims s p -> String
-sliceText Anonymous = "anonymous"
-sliceText (Authenticated hs) = joinBy ", " (map (specText . heldSpec) (neToList hs))
+sliceText : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> PrincipalClaims s p -> String
+sliceText _ Anonymous = "anonymous"
+sliceText s (Authenticated hs) = joinBy ", " (map (specText . heldSpec s) (neToList hs))
 
 -- Each policy of the principal named, as `<op> <its claims>`.
 policyClaims : (s : CheckedSchema) -> CheckedPolicies s -> String -> List String
@@ -117,14 +120,14 @@ policyClaims s cp who = concatMap one (policies cp)
     rowsText : CheckedRows s p r -> String
     rowsText rows = case rowsView rows of
       AllOf => "every row"
-      Restricted _ _ hs => joinBy ", " (map (claimMember . heldSpec) hs)
+      Restricted _ _ hs => joinBy ", " (map (claimMember . heldSpec s) hs)
     ruleText : PolicyRule s p r op -> String
     ruleText (ReadRule _ u) = "read " ++ rowsText u
     ruleText (InsertRule c) = "insert " ++ rowsText c
     ruleText (UpdateRule _ u c) = "update " ++ rowsText u ++ " / " ++ rowsText c
     ruleText (DeleteRule u) = "delete " ++ rowsText u
     one : SomePolicy s -> List String
-    one (MkSomePolicy p _ _ pol) = if (declName p).name /= who then [] else [ruleText (policyRule pol)]
+    one (MkSomePolicy p _ _ pol) = if (declName (envOf s) p).name /= who then [] else [ruleText (policyRule pol)]
 
 -- The fixture's checks: its principals' slices and its policies' held claims, and the whole installation admitted.
 fixtureChecks : (0 pg : Pg19Assumed) -> String -> List (String, Either String ())
@@ -134,8 +137,8 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => [("the fixture is admitted", Left (shownRefusals rs))]
     Internal m => [("the fixture is admitted", Left (renderDoc (iceDoc m)))]
     Done (s ** adm) =>
-      let slice = \n => case lookupDecl s DeclPrincipal n of
-                          Found p => sliceText (principalSlice p)
+      let slice = \n => case lookupName (admissionNames adm) KPrincipal n of
+                          Found p => sliceText s (principalSlice s p)
                           Missing => "no principal " ++ n
           is = \want, got => if got == want then Right () else Left ("got [" ++ got ++ "]") in
       [ ("an anonymous principal holds no claim (Anonymous, never an empty slice)", is "anonymous" (slice "visitor"))
@@ -156,7 +159,7 @@ contractOf : (0 pg : Pg19Assumed) -> String -> String -> Either String String
 contractOf pg who text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i => case (checkSchema pg) i of
-    Done (s ** adm) => case (checkPolicies s adm, lookupDecl s DeclPrincipal who) of
+    Done (s ** adm) => case (checkPolicies s adm, lookupName (admissionNames adm) KPrincipal who) of
       (Done cp, Found p) => Right (printJson (principalContract cp p))
       (Done _, Missing) => Left ("no principal " ++ who)
       (Refused rs, _) => Left (shownRefusals rs)
