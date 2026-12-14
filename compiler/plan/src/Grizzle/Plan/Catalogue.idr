@@ -1632,6 +1632,13 @@ fuseInto bound (DJoin DAnti left right AntiOut _) = case (fuseInto bound left, d
   _ => Missing
 fuseInto _ _ = Missing
 
+-- A probe's rows: its body (one region over the let's row) read through the rows it tests, fused into one region
+-- where those are a region (the planner plans a let only over a region under existence tests), else that let.
+probeOn : Rel {r} [] [] l -> Rel {r} [l] [] h -> Rel {r} [] [] h
+probeOn rows body = case fuseInto rows body of
+  Found t => t
+  Missing => mkLet rows body
+
 -- A term of arrivals read as a bag: a probe names each counterexample once whatever its multiplicity, so a set head's
 -- deduplication is dropped from the region under the existence tests.
 asBag : Rel {r} renv cenv h -> Rel {r} renv cenv h
@@ -1677,7 +1684,7 @@ tupleArrivals deps ls w irs c =
   in andThen (gatherAll (definedArrivalsOf w.at d q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
      case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
        Found (kh ** proj) =>
-         gatherAll (\a => let term = mkLet a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead) in
+         gatherAll (\a => let term = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead) in
                           mapOutcome (MkProbeReady ref q kh term) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term))
                    (concat arrivals)
        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
@@ -1779,7 +1786,7 @@ pairProbe h key others a b = case graft b.atoms a.atoms of
                        tested = foldl (testOn hc) base (map (moved la) a.tests ++ map (moved rb) b.tests)
                        body = mkJoin kh (AtomsSnoc AtomsNil (AtomLet hc (MkLetIx 0 Refl)))
                                 [] (substProj (SubstRow la (SubstThin (Drop ThinId))) pk) BagHead
-                   in Found (kh ** mkLet tested body)
+                   in Found (kh ** probeOn tested body)
                  Missing => Missing
              _ => Missing
          _ => Missing
