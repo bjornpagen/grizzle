@@ -24,7 +24,7 @@ export const Tally = g.relation(
 export const Tallies = g.schema("Tallies", [Tally], [])
 
 /** Each group's count, sums, means, least score and latest instant. */
-export const tallied = g.query("tallied", Tallies).rule((r) => {
+export const tallied = g.query("tallied", Tallies).scans(Tally).rule((r) => {
 	const { t } = r.vars({ t: Tally })
 	return r.atom(Tally, { ...t }).project({
 		grp: t.grp,
@@ -41,6 +41,7 @@ export const tallied = g.query("tallied", Tallies).rule((r) => {
 /** The whole relation as one group: its rows above `above`, and their sum (zero over none). */
 export const counted = g
 	.query("counted", Tallies)
+	.scans(Tally)
 	.params({ above: g.int4 })
 	.rule((r, p) => {
 		const { t } = r.vars({ t: Tally })
@@ -53,6 +54,7 @@ export const counted = g
 /** The greatest amount above `above`: a row where some amount is, none elsewhere. */
 export const greatest = g
 	.query("greatest", Tallies)
+	.scans(Tally)
 	.params({ above: g.int4 })
 	.rule((r, p) => {
 		const { t } = r.vars({ t: Tally })
@@ -62,11 +64,40 @@ export const greatest = g
 			.project({ most: r.max(t.amount) })
 	})
 
+/** Each (group, amount) some row holds: a projection dropping `id`, so the rows of one group and amount are one row. */
+export const pairs = g.query("pairs", Tallies).scans(Tally).rule((r) => {
+	const { t } = r.vars({ t: Tally })
+	return r.atom(Tally, { grp: t.grp, amount: t.amount }).project({ grp: t.grp, amount: t.amount })
+})
+
+/**
+ * Each group's amounts, counted over `pairs` bound: each (group, amount) once however many rows hold it (the bound
+ * query read as a set, never unfolded into the count's bag of rows).
+ */
+export const amountsCounted = g.query("amountsCounted", Tallies).scans(Tally).rule((r) => {
+	const held = pairs.bind({})
+	const { p } = r.vars({ p: held })
+	return r.atom(held, { grp: p.grp, amount: p.amount }).project({ grp: p.grp, amounts: r.count() })
+})
+
+/** Each group's row count: a grouped query another counts over. */
+export const groupRows = g.query("groupRows", Tallies).scans(Tally).rule((r) => {
+	const { t } = r.vars({ t: Tally })
+	return r.atom(Tally, { id: t.id, grp: t.grp }).project({ grp: t.grp, rows: r.count() })
+})
+
+/** The two-tier count: how many groups hold each row count, over `groupRows` bound. */
+export const groupsByRows = g.query("groupsByRows", Tallies).scans(Tally).rule((r) => {
+	const sized = groupRows.bind({})
+	const { s } = r.vars({ s: sized })
+	return r.atom(sized, { grp: s.grp, rows: s.rows }).project({ rows: s.rows, groups: r.count() })
+})
+
 export const reader = g.principal(
 	"tally_reader",
 	Tallies,
 	[],
-	[Tally, tallied, counted, greatest],
+	[Tally, tallied, counted, greatest, pairs, amountsCounted, groupRows, groupsByRows],
 	[],
 	[],
 	[]

@@ -3,13 +3,16 @@
  * and applied to a fresh database with `grizzle migrate`, Tally loaded with each case's rows, and each read's statement, as
  * the generated module prepares it, run: `tallied` (each group's count, sums, means, least and greatest), `counted`
  * (the whole relation as one group: a count and a sum, zero over no row) and `greatest` (a max with no group key: one
- * row where some row holds, none where none does). Each answer equals the model's: the same aggregates computed over
+ * row where some row holds, none where none does), `amountsCounted` (a count over a bound query projecting away `id`:
+ * each (group, amount) once however many rows hold it) and `groupsByRows` (a count over a grouped bound query: the
+ * two-tier form). Each answer equals the model's: the same aggregates computed over
  * the rows in JavaScript, at PostgreSQL's result types (a sum of int4 an int8, of int8 a numeric, a mean of int4 a
  * numeric, of float8 a float8, a min of a refinement its value).
  *
  * Oracle: a second implementation, the rows aggregated in JavaScript, each mean compared rounded to six places.
  *
- * Features: a group of one row, of several, the relation empty, a threshold above every amount.
+ * Features: a group of one row, of several, the relation empty, a threshold above every amount, rows repeating a group
+ * and amount (the bound query's projection merging them).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -86,7 +89,12 @@ const row = (
 	at: number
 ): Row => ({ id, grp, amount, big, ratio, score, at })
 
-type Situation = "a group of one row" | "a group of several rows" | "no row" | "nothing above"
+type Situation =
+	| "a group of one row"
+	| "a group of several rows"
+	| "no row"
+	| "nothing above"
+	| "amounts repeated in a group"
 
 /** Each situation's rows and threshold. */
 const drawn: Readonly<Record<Situation, Drawn>> = {
@@ -106,6 +114,18 @@ const drawn: Readonly<Record<Situation, Drawn>> = {
 	"nothing above": {
 		rows: [row(0, "a", 3, 3, 0.75, 33, 2), row(1, "a", 3, 3, 0.75, 34, 2)],
 		above: 3
+	},
+	"amounts repeated in a group": {
+		rows: [
+			row(0, "a", 5, 1, 1, 1, 1),
+			row(1, "a", 5, 2, 1, 2, 2),
+			row(2, "a", 5, 3, 1, 3, 3),
+			row(3, "a", 6, 4, 1, 4, 4),
+			row(4, "b", 5, 5, 1, 5, 5),
+			row(5, "b", 5, 6, 1, 6, 6),
+			row(6, "c", -1, 7, 1, 7, 7)
+		],
+		above: 0
 	}
 }
 
@@ -113,7 +133,8 @@ const situations = [
 	"a group of one row",
 	"a group of several rows",
 	"no row",
-	"nothing above"
+	"nothing above",
+	"amounts repeated in a group"
 ] as const
 
 /** 2026-01-01 00:00:00 UTC in seconds since the Unix epoch: each drawn instant is `at` seconds after it. */
@@ -159,6 +180,32 @@ const tallied = (rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
 			}
 		)
 	)
+
+/** The model's `amountsCounted`: each group's distinct amounts, `grp|amounts`, in group order. */
+const amountsCounted = (rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
+	Arr.flatMap(groups, (g) =>
+		Arr.match(
+			Arr.dedupe(
+				Arr.map(
+					Arr.filter(rs, (r) => r.grp === g),
+					(r) => r.amount
+				)
+			),
+			{ onEmpty: () => [], onNonEmpty: (amounts) => [`${g}|${amounts.length}`] }
+		)
+	)
+
+/** The model's `groupsByRows`: each row count some group holds and how many groups hold it, `rows|groups`, by rows. */
+const groupsByRows = (rs: ReadonlyArray<Row>): ReadonlyArray<string> => {
+	const sizes = Arr.filter(
+		Arr.map(groups, (g) => Arr.filter(rs, (r) => r.grp === g).length),
+		(n) => n > 0
+	)
+	return Arr.map(
+		Arr.sort(Arr.dedupe(sizes), Num.Order),
+		(n) => `${n}|${Arr.filter(sizes, (m) => m === n).length}`
+	)
+}
 
 const insertOf = (r: Row): string =>
 	`(${r.id}, '${r.grp}', ${r.amount}, ${r.big}, ${r.ratio}, ${r.score}, timestamptz '2026-01-01 00:00:00+00' + ${r.at} * interval '1 second')`
@@ -221,6 +268,30 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				),
 				"a max with no group key: a row where one is, none elsewhere"
 			)
+			const amountsRead = yield* q(
+				`SELECT grp, amounts FROM (${statement("amountsCounted", 0)}) AS r ORDER BY grp`
+			)
+			assert.deepEqual(
+				amountsRead,
+				[...amountsCounted(d.rows)],
+				"a count over a bound query counts each of its rows once: rows of one group and amount are one"
+			)
+			// the plan contract: each count reads its set deduplicated below its own grouping, by a Unique or an Aggregate
+			// (DISTINCT or the inner GROUP BY) under the outer one, never the bag of the set's rows
+			for (const name of ["amountsCounted", "groupsByRows"]) {
+				const explained = yield* q(`EXPLAIN (COSTS OFF) ${statement(name, 0)}`)
+				const plan = Arr.join(explained, "\n")
+				const dedups = Arr.filter(Str.split(plan, "\n"), (line) => /(Aggregate|Unique)/.test(line)).length
+				assert.ok(dedups >= 2, `${name} groups a deduplicated set: ${plan}`)
+			}
+			const tiersRead = yield* q(
+				`SELECT rows, groups FROM (${statement("groupsByRows", 0)}) AS r ORDER BY rows`
+			)
+			assert.deepEqual(
+				tiersRead,
+				[...groupsByRows(d.rows)],
+				"a count over a grouped bound query: each group once, by its row count"
+			)
 		})
 	)
 
@@ -244,7 +315,7 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 					})
 				),
 		oracle: { kind: "second-implementation", name: "the rows aggregated in JavaScript" },
-		box: "a grouped read of every aggregate, a key-less count and sum, a key-less max, over a group of one row, groups of several, no row and a threshold above every amount",
+		box: "a grouped read of every aggregate, a key-less count and sum, a key-less max, a count over a bound projection and over a grouped bound query, over a group of one row, groups of several, no row, a threshold above every amount and amounts repeated in a group",
 		kept: [],
 		kills: [
 			{
@@ -260,6 +331,20 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 				replacement:
 					"(BodySingle (MkSelectCore SelectAll (map (\\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) from wh [] having))",
 				why: "The keys are dropped from GROUP BY: PostgreSQL refuses the statement (42803), every grouped read fails."
+			},
+			{
+				file: "compiler/ir/src/Grizzle/Check/Program.idr",
+				original:
+					"    else mapOutcome (\\p => MkSetOut hd (MkSetRel (mkJoin hd atoms sel p SetHead) Refl)) (projFrom (attributes hd) (keyed items)))",
+				replacement:
+					"    else mapOutcome (\\p => MkSetOut hd (MkSetRel (mkJoin hd atoms sel p BagHead) Refl)) (projFrom (attributes hd) (keyed items)))",
+				why: "The bound query's let is a bag: its proof `rowsOf rel = SetHead` no longer holds, so the compiler does not build; bound so, the count would count each row of a merged (group, amount)."
+			},
+			{
+				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				original: "    distinctOf DedupedRows = SelectDistinctAll\n",
+				replacement: "    distinctOf DedupedRows = SelectAll\n",
+				why: "The set a count reads keeps its duplicates: rows of one group and amount are counted apart (amountsCounted answers each group's rows, not its amounts)."
 			}
 		]
 	}
