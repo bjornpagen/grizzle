@@ -17,5 +17,5 @@ fieldOfSlot c s x = fieldSql c s x (const True)
 -- bug S01 (control fieldOfSlot): v1's cell held an absent arm as NULLs, and a field read from it answered NULL; here a
 -- fieldless arm has no slot, so a field read from one is not written.
 failing "Mismatch between: ArmCell and ArmSlot"
-  fieldOfFieldless : SumCell -> Name -> SqlExpr 0 NotNull -> Outcome (SqlExpr 0 NotNull)
-  fieldOfFieldless c h x = fieldSql c (Fieldless h) x (const True)
+  fieldOfFieldless : SumCell -> ArmTag -> SqlExpr 0 NotNull -> Outcome (SqlExpr 0 NotNull)
+  fieldOfFieldless c t x = fieldSql c (Fieldless t) x (const True)

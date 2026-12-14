@@ -285,7 +285,7 @@ const schema = rec({
 			values: sum({ ordered: { values: seq1(str) }, unordered: { values: set1(str) } })
 		})
 	),
-	sums: set(rec({ name: str, arms: seq1(rec({ tag: str, attributes: set(attribute), check })) })),
+	sums: set(rec({ name: str, tags: str, arms: set1(rec({ tag: str, attributes: set(attribute), check })) })),
 	relations: set(relation),
 	constraints: set(constraint),
 	lockGroups: set(

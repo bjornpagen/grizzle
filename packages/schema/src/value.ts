@@ -25,8 +25,8 @@ export interface Refusal {
 export type Order = "ordered" | "unordered"
 
 /**
- * A type tag: a primitive, a named type by its declared name (a refinement and its base's tag, a sum, the arm tag of
- * a sum (text to the engine, one sum's alone to tsc), one value of an enumeration and its order, or a set of its values), a range, a vector of its dimension count, or `free` for a term
+ * A type tag: a primitive, a named type by its declared name (a refinement and its base's tag, a sum and its tags
+ * enumeration's tag, one value of an enumeration and its order, or a set of its values), a range, a vector of its dimension count, or `free` for a term
  * only the engine types. A named type's tag holds the literal its declaration was given, so two refinements of text
  * are two types, and no layer: a type belongs to the layer its readers reach it from (desc-of.ts). A refinement's
  * tag holds its base's, so a catalogue function applies to it at its base (the engine's FnAtBase).
@@ -34,8 +34,7 @@ export type Order = "ordered" | "unordered"
 export type Ty =
 	| readonly ["prim", string]
 	| readonly ["refinement", string, Ty]
-	| readonly ["sum", string]
-	| readonly ["sumTag", string]
+	| readonly ["sum", string, readonly ["enum", string, Order]]
 	| readonly ["enum", string, Order]
 	| readonly ["set", string]
 	| readonly ["range", Ty]

@@ -324,7 +324,7 @@ sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_
     scalar (TypeScalar ScalarInt8) = Done TyInt8
     scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellTy TyInt8))))
     entry : String -> Lookup TypeEntry
-    entry n = if n == sumQ.name then Found (SumType (MkSchemaName "Test") [("a", []), ("b", [])]) else Missing
+    entry n = if n == sumQ.name then Found (SumType (MkSchemaName "Test") (TyEnum (MkQualName (MkSchemaName "Test") "Tag") Ordered) [("a", []), ("b", [])]) else Missing
 
 nameOf : String -> Name
 nameOf s = case mkName s of

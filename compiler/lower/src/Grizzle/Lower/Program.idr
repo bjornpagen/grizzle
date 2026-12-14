@@ -196,14 +196,14 @@ record WireEnv where
   constructor MkWireEnv
   codebook : Codebook
   refinements : TotalMap QualName WireType
-  sums : TotalMap QualName (NonEmpty (Name, List (Name, WireType)))
+  sums : TotalMap QualName (QualName, NonEmpty (Name, List (Name, WireType)))
 
 ||| The catalogue's refinement types by declaration, each with its base's wire type.
 export
 wireEnvOf : Codebook -> CheckedSchema -> WireEnv
 wireEnvOf cb cs =
   MkWireEnv cb (mapFromList (map one (declarations (envOf cs) KRefinement)))
-    (mapFromList (map (\d => (declName (envOf cs) d, neMap (\(h, fs) => (h, map (\(n, t) => (n, typedWire t)) fs)) (sumArmFields cs d))) (declarations (envOf cs) KSum)))
+    (mapFromList (map (\d => (declName (envOf cs) d, (sumTags cs d, neMap (\(h, fs) => (h, map (\(n, t) => (n, typedWire t)) fs)) (sumArmFields cs d)))) (declarations (envOf cs) KSum)))
   where
     typedWire : Typed -> WireType
     typedWire t = MkWireType t.ty t.bytes (contentOfFacts t.facts)
@@ -258,9 +258,16 @@ wireOf env p (MkWireType (TyRefinement q) _ _) = case lookupMap q env.refinement
   Found base => mapOutcome (Domain (MkDomainRef q NoPattern)) (plainWire env p base)
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
 wireOf env p (MkWireType (TySum q) _ _) = case lookupMap q env.sums of
-  Found (MkNonEmpty a as) => andThen (arm a) (\a' => mapOutcome (\as' => Sum (a' ::: as')) (gatherAll arm as))
+  Found (tq, MkNonEmpty a as) => andThen (tagsOf tq) (\hs => andThen (arm a) (\a' => mapOutcome (\as' => Sum hs (a' ::: as')) (gatherAll arm as)))
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
   where
+    -- The tags enumeration's live handles, each with its code.
+    tagsOf : QualName -> Outcome (List1 (Nat, PropKey))
+    tagsOf tq = case enumCodesOf env.codebook tq of
+      Found r => case liveHandles r of
+        (h :: hs) => Done (map handleKey (h ::: hs))
+        [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration tq)))
+      Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration tq))))
     -- An arm's field's wire: a refinement's or its own (a sum inside an arm is refused as plainWire refuses it).
     field : WireType -> Outcome Wire
     field t@(MkWireType (TyRefinement r) _ _) = case lookupMap r env.refinements of

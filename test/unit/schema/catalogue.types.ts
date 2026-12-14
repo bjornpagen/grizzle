@@ -12,8 +12,10 @@ const Score = g.refinement("Score", g.int4)
 const Moment = g.refinement("Moment", g.timestamp)
 const Kind = g.enumeration("Kind", ["a", "b"])
 const Color = g.unorderedEnumeration("Color", ["red", "blue"])
-const Shape = g.sum("Shape", { circle: { radius: g.int4 }, square: { side: g.int4 } })
-const Mark = g.sum("Mark", { circle: { radius: g.int4 } })
+const ShapeTag = g.enumeration("ShapeTag", ["circle", "square"])
+const MarkTag = g.enumeration("MarkTag", ["circle"])
+const Shape = g.sum("Shape", ShapeTag, { circle: { radius: g.int4 }, square: { side: g.int4 } })
+const Mark = g.sum("Mark", MarkTag, { circle: { radius: g.int4 } })
 const shape = g.typed(Shape, "(circle,1)")
 
 const i4 = g.int4.of(1n)
@@ -102,14 +104,12 @@ const Labels = g.constant("Labels", { label: g.str.any }, (r) => [r.label], [
 	{ label: g.str.any.of("a") }
 ])
 declare const code: g.Expr<g.Text, "o.currency">
-declare const shapeOf: g.Expr<readonly ["sum", "Shape"], "s.shape">
+type ShapeTy = readonly ["sum", "Shape", readonly ["enum", "ShapeTag", "ordered"]]
+declare const shapeOf: g.Expr<ShapeTy, "s.shape">
 
 export const sumsAndConstants = {
-	made: Shape.make.circle({ radius: g.int4.of(2n) }) satisfies g.Expr<
-		readonly ["sum", "Shape"],
-		never
-	>,
-	madeReading: Shape.make.square({ side: va }) satisfies g.Expr<readonly ["sum", "Shape"], "a.x">,
+	made: Shape.make.circle({ radius: g.int4.of(2n) }) satisfies g.Expr<ShapeTy, never>,
+	madeReading: Shape.make.square({ side: va }) satisfies g.Expr<ShapeTy, "a.x">,
 	analysed: Shape.cases(shapeOf, {
 		circle: (c) => g.mul(c.radius, 2n),
 		square: (s) => g.add(s.side, va)
@@ -275,7 +275,7 @@ const analysedFree = Shape.cases(shapeOf, {
 const hasFree = g.constantHas(Rates, { code })
 const comparedFree = g.ne(va, 0n)
 export const inferred = {
-	made: madeFree satisfies g.Expr<readonly ["sum", "Shape"], "a.x">,
+	made: madeFree satisfies g.Expr<ShapeTy, "a.x">,
 	analysed: analysedFree satisfies g.Expr<g.Prim<"int4">, "s.shape" | "a.x">,
 	has: hasFree satisfies g.Expr<Bool, "o.currency">,
 	compared: comparedFree satisfies g.Expr<Bool, "a.x">

@@ -115,7 +115,7 @@ readers : List String -> TotalMap String ()
 readers = foldl (\m, r => insertMap r () m) emptyMap
 
 shape : Wire
-shape = Sum (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
+shape = Sum ((0, "Circle") ::: [(1, "Square"), (2, "Dot")]) (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The programs

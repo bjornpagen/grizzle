@@ -56,13 +56,22 @@ derived = derivedNamed view
 describeWith : List RelationDesc -> List ConstraintDesc -> SemanticDesc
 describeWith rs cs = oneLayer (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
--- A schema of the base relation and a sum type (no relation reads it).
+shapeTag : Name
+shapeTag = MkName "ShapeTag" Refl
+
+-- A schema of the base relation, a sum type (no relation reads it) and its tags enumeration ShapeTag, its values
+-- `tags`.
+describeTagged : NonEmpty Name -> SumTypeDesc -> SemanticDesc
+describeTagged tags s =
+  oneLayer (MkSchema layer [] [] [MkEnumeration shapeTag (ValuesOrdered tags)] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+
+-- A schema of the base relation and a sum type, its tags enumeration's values its arms' tags.
 describeSum : SumTypeDesc -> SemanticDesc
-describeSum s = oneLayer (MkSchema layer [] [] [] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+describeSum s = describeTagged (MkNonEmpty (neHead s.arms).tag (nubBy (\a, b => a.text == b.text) (filter (\t => t.text /= (neHead s.arms).tag.text) (map (.tag) (neTail s.arms))))) s
 
 -- Shape: Square(side bool) | Dot: a sum of an arm with a field and a fieldless one.
 shape : List SumArmDesc -> SumTypeDesc
-shape more = MkSumType (MkName "Shape" Refl) (MkNonEmpty (MkSumArm (MkName "square" Refl) [MkAttribute (MkName "side" Refl) boolT] CheckNone)
+shape more = MkSumType (MkName "Shape" Refl) shapeTag (MkNonEmpty (MkSumArm (MkName "square" Refl) [MkAttribute (MkName "side" Refl) boolT] CheckNone)
   (MkSumArm (MkName "dot" Refl) [] CheckNone :: more))
 
 describeAll : List RelationDesc -> SemanticDesc
@@ -165,6 +174,14 @@ derivedChecks = do
   s3 <- check "a sum arm with a field named tag is refused"
           (any (\k => case k of { SumFieldNamedTag _ a => a.text == "circle"; _ => False })
              ((sumKinds pg) (shape [MkSumArm (MkName "circle" Refl) [MkAttribute (MkName "tag" Refl) boolT] CheckNone])))
+  s4 <- check "a sum arm tagged by no value of its tags enumeration is refused, naming the arm"
+          (case (checkSchema pg) (inputOf (describeTagged (MkNonEmpty (MkName "square" Refl) [MkName "dot" Refl]) (shape [MkSumArm (MkName "ring" Refl) [] CheckNone]))) of
+             Refused qs => any (\q => case q.kind of { SumArmNotATag _ _ a => a.text == "ring"; _ => False }) (neToList qs)
+             _ => False)
+  s5 <- check "a value of the tags enumeration no arm is tagged by is refused, naming the value"
+          (case (checkSchema pg) (inputOf (describeTagged (MkNonEmpty (MkName "square" Refl) [MkName "dot" Refl, MkName "ring" Refl]) (shape []))) of
+             Refused qs => any (\q => case q.kind of { SumTagWithoutArm _ _ v => v.text == "ring"; _ => False }) (neToList qs)
+             _ => False)
   d3 <- check "a derived relation over an ordered and taken body is admitted, keyed by its heading"
           (isNil ((kinds pg) [derived (MkNonEmpty x [y])
              (RelTake (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Descending) [])) (CountLiteral (MkSafeInt 1 Refl)))]))
@@ -230,7 +247,7 @@ derivedChecks = do
                                        InDescription p => case nodeIndex d p of { Found _ => True; Missing => False }
                                        _ => False) (neToList rs)
              _ => False)
-  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7]))
+  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7]))
   where
     cycles : (0 pg : Pg19Assumed) -> List RelationDesc -> Nat
     cycles pg rs = length (filter cycle ((kinds pg) rs))
@@ -281,7 +298,7 @@ derivedChecks = do
 
     refusedTuple : (0 pg : Pg19Assumed) -> List RelationDesc -> ExprDesc -> Bool
     refusedTuple pg rs p = case (checkSchema pg) (inputOf $ withCheck rs p) of
-      Refused qs => any (\q => case q.kind of { NotImplemented t => t == "a tuple constraint over a derived relation"; _ => False }) (neToList qs)
+      Refused qs => any (\q => case q.kind of { NotImplemented TupleConstraintOverDerived => True; _ => False }) (neToList qs)
       _ => False
 
     -- View(x, y) :- Base(x, b), y pinned to the literal b by the atom.

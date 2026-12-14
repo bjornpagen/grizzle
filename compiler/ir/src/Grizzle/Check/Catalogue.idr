@@ -554,6 +554,15 @@ record PublicationEntry (h : EnvBase) (rels : Vect h.roster.counts.nRelations (R
 -- The checked schema
 --------------------------------------------------------------------------------
 
+||| A sum decided: its tags enumeration (its name and order: each arm's tag is one of its values, each value tags exactly
+||| one arm) and its arms in that enumeration's order, each its tag and its fields' resolved types.
+public export
+record SumFact where
+  constructor MkSumFact
+  tags : QualName
+  order : OrderState
+  arms : NonEmpty (Name, List (Name, Typed))
+
 ||| The checked schema: one catalogue of every declaration over its slots. Its constructor is private; only
 ||| checkSchema mints one.
 export
@@ -564,9 +573,9 @@ record CheckedSchema where
   ||| base's values, typed over the env.
   refinementFacts : Vect envBase.roster.counts.nRefinements TypeFacts
   refinementChecks : PerVect (\g => RefinementCheck g.baseTy) envBase.refinements
-  ||| Each sum's arms with their fields' resolved types (a text's bound and patterns, a bytea's facts), which the cell's
-  ||| arm composites are typed by; the env holds their scalar types.
-  sumFacts : Vect envBase.roster.counts.nSums (NonEmpty (Name, List (Name, Typed)))
+  ||| Each sum's tags enumeration and its arms in that enumeration's order, with their fields' resolved types (a text's bound
+  ||| and patterns, a bytea's facts), which the cell's arm composites are typed by; the env holds their scalar types.
+  sumFacts : Vect envBase.roster.counts.nSums SumFact
   relations : Vect envBase.roster.counts.nRelations (RelEntry envBase)
   uniques : PerRel envBase relations
   constraints : Vect envBase.roster.counts.nConstraints (ConstraintEntry envBase relations uniques)
@@ -1328,11 +1337,21 @@ export
 refinementFacts : (s : CheckedSchema) -> Decl (envOf s) KRefinement -> TypeFacts
 refinementFacts s d = index (slotIn d) s.refinementFacts
 
-||| A sum's arms in their declared order, each its tag and its fields with their resolved types (a text's bound and
-||| patterns, a bytea's facts), which the cell's arm composites are typed by.
+||| A sum's arms in its tags enumeration's order, each its tag and its fields with their resolved types (a text's bound
+||| and patterns, a bytea's facts), which the cell's arm composites are typed by.
 export
 sumArmFields : (s : CheckedSchema) -> Decl (envOf s) KSum -> NonEmpty (Name, List (Name, Typed))
-sumArmFields s d = index (slotIn d) s.sumFacts
+sumArmFields s d = (index (slotIn d) s.sumFacts).arms
+
+||| A sum's tags enumeration: each arm's tag is one of its values, and the cell's tag is that value's code.
+export
+sumTags : (s : CheckedSchema) -> Decl (envOf s) KSum -> QualName
+sumTags s d = (index (slotIn d) s.sumFacts).tags
+
+||| The type of a sum's tag (`sumTag`): its tags enumeration.
+export
+sumTagTy : (s : CheckedSchema) -> Decl (envOf s) KSum -> ScalarTy
+sumTagTy s d = let f = index (slotIn d) s.sumFacts in TyEnum f.tags f.order
 
 --------------------------------------------------------------------------------
 -- Principals and logins
@@ -1995,30 +2014,57 @@ sumArmsWith sc d = case d.arms of
       (Found a, Found as) => Found (a :: as)
       _ => Missing
 
--- A sum declaration decided: its arms in their declared order, each its tag and its fields, each field's type
--- resolved at its node. Refused at the arm: a tag given twice (SumArmRepeated), a field named `tag`, the name the
--- value's arm is read by on the wire (SumFieldNamedTag), and an arm's own check, which the cell's domain does not
--- state yet.
-sumEntryOf : TypeNames -> Layered SumTypeDesc -> Outcome (NonEmpty (Name, List (Name, Typed)))
+-- A sum's tags: the enumeration a sum names, its layer and its values in order.
+tagsEnumOf : TypeNames -> Name -> Lookup (QualName, NonEmpty Name, OrderState)
+tagsEnumOf sc n = case lookupKind DeclEnumeration n.text sc.declared of
+  Found d => case indexList d.dSlot sc.enumerations of
+    Found e => Found (case e.lDesc.values of
+      ValuesOrdered vs => (MkQualName d.dLayer n.text, vs, Ordered)
+      ValuesUnordered vs => (MkQualName d.dLayer n.text, vs, Unordered))
+    Missing => Missing
+  Missing => Missing
+
+-- A sum declaration decided: its tags enumeration, and its arms in that enumeration's order, each its tag and its
+-- fields, each field's type resolved at its node. Refused at the sum's `tags`: a name that is no enumeration, a value
+-- of it no arm is tagged by (SumTagWithoutArm); at the arm: a tag that is no value of it (SumArmNotATag), a tag given
+-- twice (SumArmRepeated), a field named `tag`, the name the value's arm is read by on the wire (SumFieldNamedTag),
+-- and an arm's own check, which the cell's domain does not state yet.
+sumEntryOf : TypeNames -> Layered SumTypeDesc -> Outcome SumFact
 sumEntryOf sc x =
-  let q = MkQualName x.lLayer x.lDesc.name.text
-      arms = indexed (neToList x.lDesc.arms)
-      armAt = \j => x.lPath ++ [AtKey "arms", AtIndex j]
-      repeated = concatMap (\(j, a) =>
-                   if elem a.tag.text (map (\b => b.tag.text) (take j (neToList x.lDesc.arms)))
-                     then [refuseAt (armAt j ++ [AtKey "tag"]) (SumArmRepeated q a.tag)] else []) arms
-      named = concatMap (\(j, a) =>
-                if any (\f => f.name.text == "tag") a.attributes
-                  then [refuseAt (armAt j ++ [AtKey "attributes"]) (SumFieldNamedTag q a.tag)] else []) arms
-      checked = concatMap (\(j, a) => case a.check of
-                  CheckNone => []
-                  CheckPredicate _ => [refuseAt (armAt j ++ [AtKey "check"]) (NotImplemented SumArmCheck)]) arms
-      field = \j, (k, f) => mapOutcome (\t => (f.name, t))
-                              (typeOf sc (armAt j ++ [AtKey "attributes", AtIndex k, AtKey "type"]) f.type)
-      arm = \(j, a) => mapOutcome (\fs => (a.tag, fs)) (outcomes (map (field j) (indexed a.attributes)))
-      MkNonEmpty a0 as0 = x.lDesc.arms
-  in closeWith (refusing (repeated ++ named ++ checked))
-       (andThen (arm (0, a0)) (\h => mapOutcome (MkNonEmpty h) (outcomes (map (\(j, a) => arm (S j, a)) (indexed as0)))))
+  andThen (known sc (x.lPath ++ [AtKey "tags"]) DeclEnumeration x.lDesc.tags) (\_ => case tagsEnumOf sc x.lDesc.tags of
+    Found (tq, labels, order) => decided tq labels order
+    Missing => ice (Missed (LookupDecl (MkDeclPath DeclEnumeration (MkQualName x.lLayer x.lDesc.tags.text)))))
+  where
+    decided : QualName -> NonEmpty Name -> OrderState -> Outcome SumFact
+    decided tq labels order =
+      let q = MkQualName x.lLayer x.lDesc.name.text
+          arms = indexed (neToList x.lDesc.arms)
+          armAt = \j => x.lPath ++ [AtKey "arms", AtIndex j]
+          repeated = concatMap (\(j, a) =>
+                       if elem a.tag.text (map (\b => b.tag.text) (take j (neToList x.lDesc.arms)))
+                         then [refuseAt (armAt j ++ [AtKey "tag"]) (SumArmRepeated q a.tag)] else []) arms
+          named = concatMap (\(j, a) =>
+                    if any (\f => f.name.text == "tag") a.attributes
+                      then [refuseAt (armAt j ++ [AtKey "attributes"]) (SumFieldNamedTag q a.tag)] else []) arms
+          checked = concatMap (\(j, a) => case a.check of
+                      CheckNone => []
+                      CheckPredicate _ => [refuseAt (armAt j ++ [AtKey "check"]) (NotImplemented SumArmCheck)]) arms
+          field = \j, (k, f) => mapOutcome (\t => (f.name, t))
+                                  (typeOf sc (armAt j ++ [AtKey "attributes", AtIndex k, AtKey "type"]) f.type)
+          arm = \(j, a) => mapOutcome (\fs => (a.tag, fs)) (outcomes (map (field j) (indexed a.attributes)))
+          strange = concatMap (\(j, a) =>
+                      if any (\l => l.text == a.tag.text) (neToList labels) then []
+                        else [refuseAt (armAt j ++ [AtKey "tag"]) (SumArmNotATag q tq a.tag)]) arms
+          armless = concatMap (\l =>
+                      if any (\(_, a) => a.tag.text == l.text) arms then []
+                        else [refuseAt (x.lPath ++ [AtKey "tags"]) (SumTagWithoutArm q tq l)]) (neToList labels)
+          -- Each value's arm, in the enumeration's order: one per value once the refusals above are clear.
+          ofLabel = \l => case findFirst (\(_, a) => a.tag.text == l.text) arms of
+            Found ja => arm ja
+            Missing => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum q))))
+          MkNonEmpty l0 ls = labels
+      in closeWith (refusing (strange ++ armless ++ repeated ++ named ++ checked))
+           (andThen (ofLabel l0) (\h => mapOutcome (\t => MkSumFact tq order (MkNonEmpty h t)) (outcomes (map ofLabel ls))))
 
 -- A claims declaration decided: each field's type at its node, its names the checked UserNames the name rules admitted
 -- (refused there, so here a name that is none is an internal error), and its origin. Its fields are a set the reader
@@ -2084,7 +2130,9 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
           Found e => Found (EnumType d.dLayer (case e.lDesc.values of { ValuesOrdered _ => Ordered; ValuesUnordered _ => Unordered }))
           Missing => Missing
         Missing => case findFirst (\x => x.lDesc.name.text == n) sums of
-          Found x => mapLookup (SumType x.lLayer . neToList) (sumArmsWith scalar x.lDesc)
+          Found x => case tagsEnumOf tn x.lDesc.tags of
+            Found (tq, _, o) => mapLookup (SumType x.lLayer (TyEnum tq o) . neToList) (sumArmsWith scalar x.lDesc)
+            Missing => Missing
           Missing => Missing
 
     function : String -> Lookup FunctionSig
@@ -3440,7 +3488,7 @@ record BaseDecided where
   checks : PerVect (\g => RefinementCheck g.baseTy) base.refinements
 
 -- The rest of the catalogue over its relations, once they are built.
-assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefinements TypeFacts -> PerVect (\g => RefinementCheck g.baseTy) h.refinements -> Vect h.roster.counts.nSums (NonEmpty (Name, List (Name, Typed))) -> TypeResolver -> Declarations -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
+assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefinements TypeFacts -> PerVect (\g => RefinementCheck g.baseTy) h.refinements -> Vect h.roster.counts.nSums SumFact -> TypeResolver -> Declarations -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
         -> (groups : List LockGroupEntry)
         -> (principals : List (PrincipalEntry h.roster.counts))
         -> (logins : List (LoginEntry h.roster.counts)) -> (psqls : List (PsqlEntry h.roster.counts))
@@ -3549,7 +3597,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
      andThen (perOf (\m => m.labelsLess) metas (map (\p => neMap (.text) (snd p)) enumParts)) (\labels =>
-     andThen (perOf (\k => k) arms (map sumArmsOf ss)) (\sumv =>
+     andThen (perOf (\k => k) arms (map (sumArmsOf . (.arms)) ss)) (\sumv =>
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv

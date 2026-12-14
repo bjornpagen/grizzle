@@ -331,16 +331,17 @@ domainOf render d =
 -- Sums ----------------------------------------------------------------------------------------------------------------
 
 -- A sum's objects (Logical.SumCell's cell): one composite per arm with fields, its attributes the fields' base types
--- in declared order; the cell's composite, its tag a text and one array per arm with fields of that arm's composite;
+-- in declared order; the cell's composite, its tag of its tags enumeration's domain (the arm's code) and one array
+-- per arm with fields of that arm's composite;
 -- and the sum's domain over the cell, NOT NULL, whose one CHECK `arms` holds every value to exactly one arm:
 --
 --   num_nulls((VALUE).c_1, …, (VALUE).c_j) = 0
 --   AND CASE (VALUE).c_0
---         WHEN '<arm with fields>' THEN cardinality(<its array>) = 1
+--         WHEN <arm with fields' code> THEN cardinality(<its array>) = 1
 --                                       AND num_nulls(<each field of ((VALUE).<its array>)[1]>) = 0
 --                                       AND <each field's own checks, over that field>
 --                                       AND <every other array> = '{}'
---         WHEN '<fieldless arm>' THEN <every array> = '{}'
+--         WHEN <fieldless arm's code> THEN <every array> = '{}'
 --         ELSE false END
 --
 -- PostgreSQL passes a CHECK whose predicate is NULL, so no conjunct may be NULL where the value is not one arm:
@@ -358,7 +359,7 @@ sumObjects cb render c =
   andThen (armWhen (neHead c.arms)) (\w0 =>
   andThen (gatherAll armWhen (neTail c.arms)) (\ws =>
   andThen (user c.sum.name) (\sumName => andThen (user "arms") (\armsName =>
-    let cell = MkCompositeObj c.composite (MkNonEmpty (MkCompositeField tagColumn (TyBuiltin TText))
+    let cell = MkCompositeObj c.composite (MkNonEmpty (MkCompositeField tagColumn (TyNamed c.tagDomain))
                  (map (\sl => MkCompositeField sl.slot (TyArray (TyNamed sl.composite))) (slots c)))
         tagged = ECaseSimple (EFieldAccess EDomainValue tagColumn) (w0 ::: ws) (ELit (LitBool False))
         pred = case map slotOf (slots c) of
@@ -399,15 +400,10 @@ sumObjects cb render c =
     conj : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
     conj x xs = foldl (EBinOp OpAnd) x xs
 
-    tagLitOf : Name -> Outcome (SqlExpr 0 NotNull)
-    tagLitOf h = case textLit h.text of
-      IsTextLit l => Done (ELit l)
-      TextHasNul => ice (Unadmitted (AdmittedNul (SubjectDecl (MkDeclPath DeclSum c.sum))))
-
     armWhen : ArmCell -> Outcome (SqlExpr 0 NotNull, SqlExpr 0 NotNull)
-    armWhen (Fieldless h) = mapOutcome (\tag => (tag, conj (ELit (LitBool True)) (map empty (slots c)))) (tagLitOf h)
-    armWhen (Slotted h own) =
-      andThen (tagLitOf h) (\tag =>
+    armWhen (Fieldless t) = Done (tagSql c t, conj (ELit (LitBool True)) (map empty (slots c)))
+    armWhen (Slotted t own) =
+      let tag = tagSql c t in
       andThen (gatherAll (\(i, (_, t)) => mapOutcome (\r => map (checkExpr (fieldAt own i) . snd) r.checks) (fieldResolved t))
                  (numbered (neToList own.fields))) (\checks =>
         let fields = map (\(i, _) => fieldAt own i) (numbered (neToList own.fields))
@@ -630,7 +626,7 @@ schemaObjects cs cb render tc ip sp =
       schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name)) (declarations cs DeclSchema)
       domainsO = mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains cb) (traverseO (domainOf render) (declarations cs DeclRefinement)))
       relsO = traverseO (relationObjects cb render tc sp) (declarations cs DeclRelation)
-      sumsO = traverseO (sumObjects {s = cs} cb render) (sumCells render.sqlNames cs) in
+      sumsO = andThen (sumCells render.sqlNames cs) (traverseO (sumObjects {s = cs} cb render)) in
   andThen (both unbuiltO (both schemasO (both domainsO (both sumsO relsO)))) (\(_, schs, ds, sums, rels) =>
   mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap (\(as, _, _) => as) sums ++ map (\(_, cell, _) => cell) sums)
                         (map (\(_, _, d) => d) sums) (concatMap fst rels) (concatMap snd rels) (concat ixs))

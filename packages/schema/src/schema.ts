@@ -146,20 +146,26 @@ export type ReadOf<M> = { [K in keyof M]: M[K] extends Expr<Ty, infer V> ? V : n
 /** No key beyond `Allowed`'s: a record inferred as a type parameter is held to its keys, which inference alone does not. */
 export type NoExtra<M, Allowed> = { readonly [K in Exclude<keyof M, keyof Allowed>]: never }
 
-export interface Sum<N extends string, A extends Readonly<Record<string, Heading>>>
-	extends FieldType<readonly ["sum", N]>, Decl {
+/** An enumeration's type tag: the type a sum's tags are. */
+export type TagTy = readonly ["enum", string, Order]
+
+export interface Sum<N extends string, G extends TagTy, A extends Readonly<Record<string, Heading>>>
+	extends FieldType<readonly ["sum", N, G]>, Decl {
 	readonly name: N
-	/** Each arm's attributes, by its name. */
+	/** Each arm's attributes, by its tag. */
 	readonly arms: A
-	/** Each arm's tag, by its name, compared with `g.sumTag(value)`: `Shape.tag.circle`. */
-	readonly tag: { readonly [K in keyof A & string]: Valued<readonly ["sumTag", N]> }
+	/**
+	 * Each arm's tag, by its name: the value of the sum's tags enumeration it is (`ShapeTag.value.circle`), compared
+	 * with `g.sumTag(value)`: `Shape.tag.circle`.
+	 */
+	readonly tag: { readonly [K in keyof A & string]: Valued<G> }
 	/**
 	 * A value of an arm, every attribute of the arm stated: `Shape.make.circle({ radius: r.size })`.
 	 */
 	readonly make: {
 		readonly [K in keyof A & string]: <const M extends ArmTerms<A[K], string>>(
 			attributes: M & NoExtra<M, A[K]>
-		) => Expr<readonly ["sum", N], ReadOf<M>>
+		) => Expr<readonly ["sum", N, G], ReadOf<M>>
 	}
 	/**
 	 * Case analysis of a value of the sum: one arm per arm of the sum, every arm stated (the record's type demands each),
@@ -172,7 +178,7 @@ export interface Sum<N extends string, A extends Readonly<Record<string, Heading
 		V extends string = never,
 		W extends string = never
 	>(
-		subject: Expr<readonly ["sum", N], V>,
+		subject: Expr<readonly ["sum", N, G], V>,
 		arms: { readonly [K in keyof A & string]: (arm: ArmTerms<A[K], V>) => Expr<T, W> }
 	) => Expr<T, V | W>
 }
@@ -303,20 +309,32 @@ export const unorderedEnumeration = <const N extends string, const Vs extends st
 	values: readonly [Vs, ...Array<Vs>]
 ): Enumeration<N, Vs, "unordered"> => enumerationOf(here(), name, values, "unordered")
 
-/** A sum type: one of its arms, each its tag and attributes. */
-export const sum = <const N extends string, const A extends Readonly<Record<string, Heading>>>(
+/**
+ * A sum type: one of its arms, each its tag and attributes. Its tags are an enumeration's values, each the tag of
+ * exactly one arm (`arms` has a key for each value and no other), and its order is the enumeration's (v1's
+ * g.variant(name, tagEnum, arms)): `g.sum("Shape", ShapeTag, { circle: { radius: g.int4 }, square: { side: g.int4 } })`.
+ */
+export const sum = <
+	const N extends string,
+	E extends string,
+	Vs extends string,
+	O extends Order,
+	const A extends { readonly [K in Vs]: Heading }
+>(
 	name: N,
-	arms: A
-): Sum<N, A> => {
+	tags: Enumeration<E, Vs, O>,
+	arms: A & NoExtra<A, { readonly [K in Vs]: Heading }>
+): Sum<N, readonly ["enum", E, O], A> => {
 	const span = here()
-	const entries = nonEmptyOf(Object.entries(arms))
+	const heads: Readonly<Record<string, Heading>> = arms
+	const entries = nonEmptyOf(Object.entries(heads))
 	const decl = declInfo(
 		"sum",
 		typeLocus,
 		name,
 		span,
 		[
-			...Object.values(arms).flatMap((fields) => Object.values(fields).flatMap((t) => t.refusals)),
+			...Object.values(heads).flatMap((fields) => Object.values(fields).flatMap((t) => t.refusals)),
 			...refusedWhen(
 				entries.kind === "empty",
 				"GZ0101",
@@ -334,20 +352,19 @@ export const sum = <const N extends string, const A extends Readonly<Record<stri
 					const [first, ...rest] = entries.items
 					return {
 						kind: "sum",
-						node: l.spanned({ name, arms: [arm(first), ...rest.map(arm)] }, span)
+						node: l.spanned({ name, tags: l.ref(tags), arms: [arm(first), ...rest.map(arm)] }, span)
 					}
 				})
 			: refusedLowering
 	)
 	const ref: Decl = { decl }
-	const sumTy: readonly ["sum", N] = ["sum", name]
-	const tagTy: readonly ["sumTag", N] = ["sumTag", name]
+	const sumTy: readonly ["sum", N, readonly ["enum", E, O]] = ["sum", name, tags.one.ty]
 	const cases = (
 		subject: Expr<Ty, string>,
 		bodies: Readonly<Record<string, (arm: never) => Expr<Ty, string>>>
 	): Expr<Ty, string> => {
 		const span = here()
-		const stated = Object.entries(arms).flatMap(([tag, fields]) => {
+		const stated = Object.entries(heads).flatMap(([tag, fields]) => {
 			const body = bodies[tag]
 			const attributes = Object.fromEntries(
 				Object.entries(fields).map(([attribute, t]) => [
@@ -416,17 +433,10 @@ export const sum = <const N extends string, const A extends Readonly<Record<stri
 		type: (l) => ({ kind: "sum", name: l.ref(ref) }),
 		arms,
 		make: recordAs(
-			Object.fromEntries(Object.entries(arms).map(([tag, fields]) => [tag, make(tag, fields)]))
+			Object.fromEntries(Object.entries(heads).map(([tag, fields]) => [tag, make(tag, fields)]))
 		),
 		cases: (subject, bodies) => resultAs(cases(subject, bodies)),
-		tag: recordAs(
-			Object.fromEntries(
-				Object.keys(arms).map((arm) => [
-					arm,
-					valued(tagTy, () => ({ kind: "text", text: arm }), [])
-				])
-			)
-		)
+		tag: recordAs(tags.value)
 	}
 }
 

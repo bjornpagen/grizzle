@@ -67,8 +67,9 @@ data Wire : Type where
   ||| A composite: its fields in order.
   Record : List (PropKey, Wire) -> Wire
   Array : Wire -> Wire
-  ||| A sum type: each arm's tag and fields.
-  Sum : List1 (PropKey, List (PropKey, Wire)) -> Wire
+  ||| A sum type: its tags enumeration's live handles, each with its code (the cell's tag holds an arm's code), and each
+  ||| arm's tag and fields.
+  Sum : (tags : List1 (Nat, PropKey)) -> List1 (PropKey, List (PropKey, Wire)) -> Wire
   ||| An enumeration's value: its handle on the wire, its enumeration code (a smallint of the enumerated type's domain, `"schema"."name"`)
   ||| in the database; each live handle with its code (Grizzle.Check.Codebook's Codebook).
   EnumCodes : (domain : String) -> (handles : List1 (Nat, PropKey)) -> Wire

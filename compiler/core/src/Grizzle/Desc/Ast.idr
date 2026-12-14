@@ -644,7 +644,10 @@ public export
 record SumTypeDesc where
   constructor MkSumType
   name : Name
-  ||| The order of its tags: a sequence.
+  ||| The enumeration its tags are: each of its values is the tag of exactly one arm, and the sum's order is its
+  ||| order (v1's g.variant(name, tagEnum, arms)).
+  tags : Name
+  ||| A set, one arm per value of `tags`.
   arms : NonEmpty SumArmDesc
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1816,7 +1819,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 19
+formatVersion = 20
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

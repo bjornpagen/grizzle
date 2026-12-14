@@ -37,7 +37,8 @@ public export
 data TypeEntry : Type where
   RefinementType : SchemaName -> (identity : Bool) -> (base : ScalarTy) -> Widening -> TypeEntry
   EnumType : SchemaName -> OrderState -> TypeEntry
-  SumType : SchemaName -> List (String, List (String, ScalarTy)) -> TypeEntry
+  ||| A sum: its layer, its tag's type (its tags enumeration's TyEnum) and its arms, each its tag and fields.
+  SumType : SchemaName -> (tagTy : ScalarTy) -> List (String, List (String, ScalarTy)) -> TypeEntry
 
 ||| A constant relation (a derived relation of a values body) as a program's lookup reads it: its heading, its key's
 ||| attributes in their stated order (each a slot of the heading, the derived check proved), and its tuples, each a
@@ -374,7 +375,7 @@ sourceRead env _ (SourceBuiltin _) = notYet env ExistenceOverBuiltin
 ||| A sum type's qualified name.
 sumQual : TypeResolver -> String -> Outcome QualName
 sumQual r n = case r.typeEntry n of
-  Found (SumType l _) => Done (MkQualName l n)
+  Found (SumType l _ _) => Done (MkQualName l n)
   _ => ice (Missed (LookupKind DeclSum))
 
 ||| The name of a refinement's checked value.
@@ -694,7 +695,7 @@ attrRef env ctx i a = case env.context of
 
 sumArmAttrs : TermEnv -> ScalarTy -> String -> Outcome (List (String, ScalarTy))
 sumArmAttrs env (TySum q) tag = case env.resolver.typeEntry (qualText q) of
-  Found (SumType _ arms) => case filter (\(t, _) => t == tag) arms of
+  Found (SumType _ _ arms) => case filter (\(t, _) => t == tag) arms of
     ((_, as) :: _) => Done as
     [] => refuse env (ArmNotDeclared q tag)
   _ => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
@@ -731,7 +732,7 @@ argTypes cat ts = map one ts
 -- arm refused at its node, and the missing ones at the case's.
 exactArms : TermEnv -> TermEnv -> ScalarTy -> List (CaseArmDesc, Term ctx) -> Outcome (List (CaseArmDesc, Term ctx))
 exactArms env armsEnv (TySum q) arms = case env.resolver.typeEntry (qualText q) of
-  Found (SumType _ sumArms) =>
+  Found (SumType _ _ sumArms) =>
     let declared = map fst sumArms
         tags = map (\(MkCaseArm tag _, _) => tag.text) arms
         indexed = zip [0 .. length tags] tags
@@ -993,7 +994,9 @@ mutual
         mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed (env.resolver) params raw)
       _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
   inferRaw env ctx (ExprSumTag x) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
-    TySum q => mapOutcome (\e => Typed (MkAnyExpr TyText (ESumTag TyText e))) (termAt (TySum q) x')
+    TySum q => case env.resolver.typeEntry (qualText q) of
+      Found (SumType _ tagTy _) => mapOutcome (\e => Typed (MkAnyExpr tagTy (ESumTag tagTy e))) (termAt (TySum q) x')
+      _ => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
     t => refuse (under env [AtKey "arg"]) (NotASum (spellTy t)))
   inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in

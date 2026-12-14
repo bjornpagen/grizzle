@@ -1059,6 +1059,11 @@ refusalDoc (SumArmRepeated s a) = "the sum " <+> qual s <+> " declares the arm "
 refusalDoc (SumFieldNamedTag s a) =
   "the arm " <+> quoted a.text <+> " of the sum " <+> qual s <+> " has a field named " <+> quoted "tag"
     <+> ", the name its value's arm is read by; rename the field"
+refusalDoc (SumArmNotATag s t a) =
+  "the arm " <+> quoted a.text <+> " of the sum " <+> qual s <+> " is tagged by no value of its tags enumeration " <+> qual t
+    <+> "; tag each arm by one of its values"
+refusalDoc (SumTagWithoutArm s t v) =
+  "the value " <+> quoted v.text <+> " of " <+> qual t <+> ", the sum " <+> qual s <+> "'s tags, tags no arm of it; declare its arm"
 refusalDoc (OverlapNotRange r a) =
   "the overlap term " <+> quoted a <+> " of " <+> qual r <+> " reads an attribute that is no range; only a range's values overlap"
 refusalDoc (RangeOverNonInterval r) =

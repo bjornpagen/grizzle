@@ -151,10 +151,11 @@ armDesc at (MkSumArmOf tag as) =
     (gatherAll (\(n, MkAnyType ft) => attributeDesc at n ft) as)
     (distinctAttributes at (map fst as))
 
-||| `sum "Outcome" [MkSumArmOf "graded" [("score", MkAnyType int4)], ...]`: one of its arms (`g.sum`).
+||| `sum "Outcome" OutcomeTag [MkSumArmOf "graded" [("score", MkAnyType int4)], ...]`: one of its arms, each tagged by a
+||| value of its tags enumeration (`g.sum`).
 public export
-sum : {q : QualName} -> List SumArm -> SumType q
-sum arms =
+sum : {q : QualName} -> {tq : QualName} -> Enumeration tq st vs -> List SumArm -> SumType q
+sum tags arms =
   let at = pathOf DeclSum q
       s = name q
       built = case arms of
@@ -162,9 +163,9 @@ sum arms =
                 (a :: rest) => gatherNE (armDesc at) (MkNonEmpty a rest) in
   MkSumTypeDecl
     (MkTypeDecl q DeclSum
-      (lift3 (\n, as, _ => NodeSum (MkSumType n as)) (nameOf at BearsSumType s) built
+      (lift3 (\(n, t), as, _ => NodeSum (MkSumType n t as)) (lift2 (\n, t => (n, t)) (nameOf at BearsSumType s) (nameOf at BearsEnumeratedType (name tq))) built
         (distinctAttributes at (map (\(MkSumArmOf t _) => t) arms)))
-      (concatMap armTypes arms))
+      (enumerationDecl tags :: concatMap armTypes arms))
 
 ||| The attribute type of a sum type.
 public export

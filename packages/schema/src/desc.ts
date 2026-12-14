@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 19
+export const descVersion = 20
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -278,9 +278,13 @@ export type EnumValues =
 	| { readonly kind: "ordered"; readonly values: NonEmpty<string> }
 	| { readonly kind: "unordered"; readonly values: NonEmpty<string> }
 
-/** A sum type: its arms (a sequence, the order of its tags), each tagged and with its attributes. */
+/**
+ * A sum type: its tags, an enumeration each of whose values tags exactly one arm (its order the sum's), and its arms
+ * (a set, one per value), each tagged and with its attributes.
+ */
 export interface SumType {
 	readonly name: string
+	readonly tags: string
 	readonly arms: NonEmpty<SumArm>
 }
 

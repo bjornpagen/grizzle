@@ -257,7 +257,7 @@ rSchema s =
   MkSchema s.name (reverse s.bases)
     (reverse (map (\r => MkRefinement r.name (rType r.base) (rCheck r.check)) s.refinements))
     (reverse (map enum s.enumerations))
-    (reverse (map (\x => MkSumType x.name (mapNE (\a => MkSumArm a.tag (reverse (map rAttr a.attributes)) (rCheck a.check)) x.arms)) s.sums))
+    (reverse (map (\x => MkSumType x.name x.tags (revNE (mapNE (\a => MkSumArm a.tag (reverse (map rAttr a.attributes)) (rCheck a.check)) x.arms))) s.sums))
     (reverse (map rRelation s.relations)) (reverse (map rConstraint s.constraints)) (reverse s.lockGroups)
     (reverse s.functions) (reverse (map (\c => MkClaims c.name (revNE (mapNE rAttr c.attributes)) c.source) s.claims))
     (reverse (map rPolicy s.policies))
@@ -655,7 +655,7 @@ schema n bases =
   MkSchema (nm n) (map nm bases)
     [MkRefinement (nm "R") text (CheckPredicate pred), MkRefinement (nm "R0") text CheckNone]
     [MkEnumeration (nm "E") (ValuesOrdered (ne (nm "b") [nm "a"])), MkEnumeration (nm "E2") (ValuesUnordered (ne (nm "b") [nm "a"]))]
-    [MkSumType (nm "S") (ne (MkSumArm (nm "y") [attr "b" text, attr "a" text] (CheckPredicate pred)) [MkSumArm (nm "x") [] CheckNone])]
+    [MkSumType (nm "S") (nm "E2") (ne (MkSumArm (nm "y") [attr "b" text, attr "a" text] (CheckPredicate pred)) [MkSumArm (nm "x") [] CheckNone])]
     relations constraints
     [MkLockGroup (nm "G") heading FirstInsertWriteOnce LockingKeyed RetentionKept, MkLockGroup (nm "G2") heading FirstInsertAny LockingBulk RetentionKept]
     [ MkFn (nm "fn") (neToList heading) (ReturnsScalar text) LanguageSql VolatilityImmutable "select 1"

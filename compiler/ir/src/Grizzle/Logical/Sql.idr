@@ -22,12 +22,14 @@ import Grizzle.Logical.Write
 -- spelled is the caller's (`SqlRender`): a read's columns are its FROM items' aliases, a policy's are the checked
 -- row's bare columns, a parameter is the prologue's or the function's, a claim the claims accessor's.
 
-||| How a sum type's value is spelled (Logical.SumCell's typed cell): its tag, a field of an arm (of the cell's sum
-||| type), a made value of an arm, its fields by name.
+||| How a sum type's value is spelled (Logical.SumCell's typed cell): its tag, an arm's tag as a value the tag is
+||| compared with (of the sum type, by its handle), a field of an arm (of the cell's sum type), a made value of an arm,
+||| its fields by name.
 public export
 record SumSpelling where
   constructor MkSumSpelling
   sumTag : {0 a : Nat} -> SqlExpr a NotNull -> SqlExpr a NotNull
+  sumTagOf : {0 a : Nat} -> ScalarTy -> (tag : String) -> Outcome (SqlExpr a NotNull)
   sumField : {0 a : Nat} -> ScalarTy -> SqlExpr a NotNull -> (tag : String) -> (field : String) -> Outcome (SqlExpr a NotNull)
   sumMake : {0 a : Nat} -> ScalarTy -> (tag : String) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
 
@@ -188,13 +190,13 @@ initLast x (y :: ys) = case initLast y ys of
   (i, l) => (x :: i, l)
 
 -- The arms (tag, value) as a simple CASE over the tag, the last arm its ELSE.
-simpleCase : {0 ar : Nat} -> SqlExpr ar NotNull -> (String, SqlExpr ar NotNull) -> List (String, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull)
-simpleCase tag first rest = case initLast first rest of
+simpleCase : {0 ar : Nat} -> (String -> Outcome (SqlExpr ar NotNull)) -> SqlExpr ar NotNull -> (String, SqlExpr ar NotNull) -> List (String, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull)
+simpleCase tagOf tag first rest = case initLast first rest of
   ([], (_, e)) => Done e
   (w :: ws, (_, e)) => andThen (toWhen w) (\w' => mapOutcome (\ws' => ECaseSimple tag (w' ::: ws') e) (outcomeList ws))
   where
     toWhen : (String, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull, SqlExpr ar NotNull)
-    toWhen (h, v) = mapOutcome (\l => (ELit l, v)) (textSql h)
+    toWhen (h, v) = mapOutcome (\l => (l, v)) (tagOf h)
     outcomeList : List (String, SqlExpr ar NotNull) -> Outcome (List (SqlExpr ar NotNull, SqlExpr ar NotNull))
     outcomeList [] = Done []
     outcomeList (x :: xs) = andThen (toWhen x) (\x' => mapOutcome (x' ::) (outcomeList xs))
@@ -227,12 +229,12 @@ mutual
   exprSql r (ESumTag _ x) = mapOutcome (sumTag (sums r)) (exprSql r x)
   exprSql r (ESumField x tag f _) = andThen (exprSql r x) (\x' => sumField (sums r) (exprTy x) x' tag f)
   exprSql r (ESumMake t tag as) = andThen (namedSql r as) (sumMake (sums r) t tag)
-  -- A case analysis evaluates its tag once: CASE tag WHEN 'h1' THEN e1 ... ELSE en END (the arms are exhaustive, so the
+  -- A case analysis evaluates its tag once: CASE tag WHEN <h1's code> THEN e1 ... ELSE en END (the arms are exhaustive, so the
   -- last is the ELSE).
   -- The typer holds a case's arms as its sum's, each once, in the sum's order (Logical.Typing, GZ0234), so the last
   -- arm, the CASE's ELSE, is the sum's last arm and stands for no other.
   exprSql r (ECases x a as) = andThen (both (exprSql r x) (both (armSql r a) (armsSql r as))) (\(x', v, vs) =>
-    simpleCase (sumTag (sums r) x') v vs)
+    simpleCase (sumTagOf (sums r) (exprTy x)) (sumTag (sums r) x') v vs)
 
   argsSql : SqlRender ar -> Args ctx ts -> Outcome (List (SqlExpr ar NotNull))
   argsSql _ ArgNil = Done []

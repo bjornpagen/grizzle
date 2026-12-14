@@ -1257,8 +1257,8 @@ sumArmObj =
 
 public export
 sumTypeObj : Obj SumTypeDesc
-sumTypeObj = recordObj (member "arms" (seq1 (obj sumArmObj)) $ member "name" nameS none)
-  (\[as, n] => MkSumType n as) (\(MkSumType n as) => [as, n]) (\[_, _] => Refl) (\(MkSumType _ _) => Refl) Refl
+sumTypeObj = recordObj (member "arms" (set1 (obj sumArmObj)) $ member "name" nameS $ member "tags" nameS none)
+  (\[as, n, t] => MkSumType n t as) (\(MkSumType n t as) => [as, n, t]) (\[_, _, _] => Refl) (\(MkSumType _ _ _) => Refl) Refl
 
 -- 2.6 Queries
 

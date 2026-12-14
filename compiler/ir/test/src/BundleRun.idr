@@ -47,7 +47,7 @@ publisher recipient =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":19}"
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":20}"
 
 -- The digest of Qti.items' definition (Check.Schema.Publication.publicationDigest), which the consumer pins.
 pinned : String
@@ -210,10 +210,12 @@ domainChecks pg web =
     enumerated ty tag = replaceFirst "\"enumerations\":[]"
       ("\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"" ++ tag ++ "\"]}}]") (withTitle ty)
     variant : String -> String -> String
-    variant n tag = replaceFirst "\"sums\":[]"
-      ("\"sums\":[{\"arms\":[{\"attributes\":[{\"name\":\"key\",\"type\":" ++ named ++
-       "}],\"check\":{\"kind\":\"none\"},\"tag\":\"" ++ tag ++ "\"}],\"name\":\"Data\"}]")
-      (domains (text n) "{\"kind\":\"sum\",\"name\":\"Data\"}")
+    variant n tag = replaceFirst "\"enumerations\":[]"
+      ("\"enumerations\":[{\"name\":\"DataTag\",\"values\":{\"kind\":\"ordered\",\"values\":[\"" ++ tag ++ "\"]}}]")
+      (replaceFirst "\"sums\":[]"
+        ("\"sums\":[{\"arms\":[{\"attributes\":[{\"name\":\"key\",\"type\":" ++ named ++
+         "}],\"check\":{\"kind\":\"none\"},\"tag\":\"" ++ tag ++ "\"}],\"name\":\"Data\",\"tags\":\"DataTag\"}]")
+        (domains (text n) "{\"kind\":\"sum\",\"name\":\"Data\"}"))
     extra : String -> String
     extra = replaceFirst "\"refinements\":[" ("\"refinements\":[" ++ replaceFirst "ItemId" "Extra" (text "16") ++ ",")
     pin : String -> Lookup String

@@ -189,18 +189,20 @@ export const back = (backs: ReadonlyArray<ReadonlyArray<Cells>>, i: number): Rea
 	)
 
 /**
- * A sum type's cell text (the compiler's Logical.SumCell): field 0 the tag, then one array per arm with fields, `slots`
- * naming those arms in order; the tagged arm's array holds its one element, every other is empty. The arm of the tag,
+ * A sum type's cell text (the compiler's Logical.SumCell): field 0 the tag, the code of its tags enumeration's value
+ * (`names` each live code's handle), then one array per arm with fields, `slots` naming those arms in order; the tagged arm's array holds its one element, every other is empty. The arm of the tag,
  * given its element's fields (none for a fieldless arm). Its type is the one its use expects (the sum's union), never
  * inferred from one arm's, so each arm is checked against the whole sum. The arrays are the cell's storage alone: no
  * caller sees one.
  */
 export const sum = <A>(
 	cell: string,
+	names: Readonly<Record<string, string>>,
 	slots: ReadonlyArray<string>,
 	arms: Readonly<Record<string, (fields: Cells) => NoInfer<A>>>
 ): A => {
-	const [tag = "", ...held] = wire.record(cell)
+	const [code = "", ...held] = wire.record(cell)
+	const tag = handleOf(code, names)
 	const arm = arms[tag]
 	if (arm === undefined || held.length !== slots.length) {
 		throw wire.unreadable(`no arm ${tag} of ${slots.length} slots`)
@@ -505,12 +507,14 @@ export interface Check {
 		element: (value: A, c: Check, path: ReadonlyArray<string>) => string
 	) => string
 	/**
-	 * A sum value's cell literal (the compiler's Logical.SumCell), dispatched by its `tag` to its arm's fields: the tag,
+	 * A sum value's cell literal (the compiler's Logical.SumCell), dispatched by its `tag` to its arm's fields: the tag's
+	 * code (`codes`, its tags enumeration's),
 	 * then one array per arm of `slots` (the arms with fields, in order), the tagged arm's of its one element, every
 	 * other empty.
 	 */
 	readonly sumOf: <V extends { readonly tag: string }>(
 		value: V,
+		codes: Readonly<Record<V["tag"], number>>,
 		slots: ReadonlyArray<string>,
 		arms: {
 			readonly [T in V["tag"]]: (
@@ -669,7 +673,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 				Arr.map(values, (value, i) => element(value, c, Arr.append(path, String(i)))),
 				path
 			),
-		sumOf: (value, slots, arms) => {
+		sumOf: (value, codes, slots, arms) => {
 			const fields = armFields(arms, value, c)
 			const held = Arr.map(slots, (slot) =>
 				literal(
@@ -680,7 +684,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 			)
 			return literal(
 				wire.recordLiteral,
-				Arr.prepend(held, c.textNfc(value.tag, Number.MAX_SAFE_INTEGER, [])),
+				Arr.prepend(held, c.handle(value.tag, codes, [])),
 				[]
 			)
 		},
