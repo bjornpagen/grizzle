@@ -1,0 +1,73 @@
+{
+	"name": "grizzle-workspace",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@12.28.0",
+	"devEngines": {
+		"runtime": {
+			"name": "node",
+			"version": ">=26",
+			"onFail": "error"
+		}
+	},
+	"imports": {
+		"#test/*": "./test/*",
+		"#scripts/*": "./scripts/*",
+		"#pg/*": "./packages/pg/src/*",
+		"#cli/*": "./packages/cli/src/*",
+		"#pg.config.ts": "./pg.config.ts",
+		"#test.config.ts": "./test.config.ts",
+		"#oxlint.config.ts": "./oxlint.config.ts",
+		"#toolchain.config.ts": "./toolchain.config.ts",
+		"#run/*": "./packages/run/src/*",
+		"#run-fixtures/*": "./packages/run/test/fixtures/*",
+		"#lower-golden/*": "./compiler/lower/test/golden/*"
+	},
+	"scripts": {
+		"prepare": "effect-tsgo patch",
+		"types": "toolchain-turbo run typecheck --filter=./packages/* --filter=//",
+		"lint": "toolchain-turbo run oxlint --filter=./packages/* --filter=// --continue=dependencies-successful",
+		"check": "toolchain-turbo run typecheck generated workspace-gate oxlint format dead-code architecture dedupe load documents --filter=./packages/* --filter=// --continue=dependencies-successful",
+		"typecheck": "toolchain-typecheck -p tsconfig.json",
+		"workspace-gate": "workspace-gate",
+		"oxlint": "toolchain-oxlint-root",
+		"format": "toolchain-oxfmt --check .",
+		"format:write": "toolchain-oxfmt .",
+		"dead-code": "toolchain-fallow dead-code",
+		"architecture": "toolchain-fallow architecture",
+		"dedupe": "pnpm dedupe --check",
+		"load": "toolchain-test load",
+		"documents": "toolchain-test run test/unit/dev/references.test.ts test/unit/dev/optional-members.test.ts test/unit/dev/retired-names.test.ts test/unit/dev/string-bound.test.ts",
+		"engine:pack": "node scripts/dev/pack-engine.ts",
+		"gen:fixtures": "node test/unit/write-fixtures.ts",
+		"idris": "compiler/test/build.sh",
+		"pg:build": "scripts/pg/build.sh",
+		"pg:source": "scripts/pg/source.sh"
+	},
+	"dependencies": {
+		"@effect/platform-node": "catalog:",
+		"arkregex": "catalog:",
+		"effect": "catalog:"
+	},
+	"devDependencies": {
+		"@bjornpagen/devtools": "link:vendor/toolchain/packages/devtools",
+		"@bjornpagen/grizzle": "link:packages/cli",
+		"@bjornpagen/grizzle-engine": "link:packages/engine",
+		"@bjornpagen/grizzle-oracle": "link:packages/oracle",
+		"@bjornpagen/grizzle-run": "link:packages/run",
+		"@bjornpagen/grizzle-schema": "link:packages/schema",
+		"@bjornpagen/grizzle-text": "link:packages/text",
+		"@bjornpagen/testing": "link:vendor/toolchain/packages/testing",
+		"@effect/language-service": "catalog:",
+		"@effect/tsgo": "catalog:",
+		"@types/node": "catalog:",
+		"@types/pg": "catalog:",
+		"fallow": "catalog:",
+		"oxfmt": "catalog:",
+		"oxlint": "catalog:",
+		"pg": "catalog:",
+		"tsrs": "catalog:",
+		"turbo": "catalog:",
+		"typescript": "catalog:"
+	}
+}

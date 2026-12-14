@@ -10,6 +10,7 @@
 module Den.Lower.Payload
 
 import Data.List
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -20,10 +21,6 @@ import Den.Lower.Names
 import Den.Lower.Schema
 
 %default total
-
-aRoot, aTask : Name
-aRoot = word "root"
-aTask = word "task"
 
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
@@ -43,35 +40,102 @@ roleWhat OutputRole = "output"
 roleWhat ErrorRole = "error"
 
 ||| The end whose result a role's row stands beside.
-roleHow : Role -> How
+export
+roleHow : Role -> OutcomeHow
 roleHow OutputRole = Done_
 roleHow ErrorRole = Failed_
 
-||| The first of `reserved` some field takes, as PostgreSQL compares unquoted identifiers (case aside).
-clash : List Name -> List Name -> Lookup Name
-clash names reserved = findFirst (\x => any (\n => caseless n.text == caseless x.text) names) reserved
+||| The first of the columns a composed shape reserves (den's own, beside the author's) some field takes, as
+||| PostgreSQL compares unquoted identifiers (case aside), and any more the site names.
+clash : List Name -> ComposedShape -> List Name -> Lookup Name
+clash names s more = findFirst (\x => any (\n => caseless n.text == caseless x.text) names)
+                       (map colName (neToList (composedCols s)) ++ more)
 
 ||| A field taking a column den reserves, refused as Twice at the flow (an author's error, never an unlowered form).
 twice : JsonPath -> Name -> String -> Name -> Outcome a
 twice at stem what x = Refused (MkNonEmpty (denRefusal at stem (DTwice what x)) [])
 
-||| A kind's own literal, of the kind enumeration its owner relation holds.
-kindValue : FlowNames -> DenEnumeration -> Name -> ExprDesc
-kindValue ns e k = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration e) SubsetEvery) k.text)
-
 -- Inputs ------------------------------------------------------------------------------------------------------------
 
-||| A task kind's or a group kind's input relation: the kind, the attribute its rows are keyed by beside the root
-||| (`task` for a task, `group` for a group), its name, its fields in declaration order, and its declarations.
+||| What an input relation's rows are keyed by beside the root: a task (its owner a Task row), or a group (a Group row).
+public export
+data InputOwner = OfTask | OfGroup
+
+public export
+inputShape : InputOwner -> ComposedShape
+inputShape OfTask = STaskInput
+inputShape OfGroup = SGroupInput
+
+public export
+ownerRelation : InputOwner -> DenRelation
+ownerRelation OfTask = RTask
+ownerRelation OfGroup = RGroup
+
+||| The column an input's rows are keyed by beside the root, its owner's key column.
+export
+inputKeyCol : InputOwner -> DenCol
+inputKeyCol OfTask = ColTask
+inputKeyCol OfGroup = ColGroup
+
+ownerWord : InputOwner -> String
+ownerWord OfTask = "Task"
+ownerWord OfGroup = "Group"
+
+ownerKinds : InputOwner -> KindEnum
+ownerKinds OfTask = TaskKinds
+ownerKinds OfGroup = GroupKinds
+
+||| An input relation's key, (root, its owner's key column).
+inputKey : (o : InputOwner) -> NonEmpty (ColOf (Composed (inputShape o)))
+inputKey OfTask = MkNonEmpty (MkCol ColRoot) [MkCol ColTask]
+inputKey OfGroup = MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]
+
+||| The owner's key, (root, task) of a Task, (root, group) of a Group.
+ownerKey : (o : InputOwner) -> NonEmpty (ColOf (Fixed (ownerRelation o)))
+ownerKey OfTask = MkNonEmpty (MkCol ColRoot) [MkCol ColTask]
+ownerKey OfGroup = MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]
+
+||| The owner's row is of kind `k`.
+ownerOfKind : FlowNames -> (o : InputOwner) -> Name -> Row (Fixed (ownerRelation o)) -> List ExprDesc
+ownerOfKind ns OfTask k r = [ExprCompare CompareEq (cell r ColKind) (kindValue ns TaskKinds k)]
+ownerOfKind ns OfGroup k r = [ExprCompare CompareEq (cell r ColKind) (kindValue ns GroupKinds k)]
+
+inputHeading : (o : InputOwner) -> Heading (\_ => ColSpec (Composed (inputShape o))) (composedCols (inputShape o))
+inputHeading OfTask = MkHeading (Caller sha256) [Caller sha256]
+inputHeading OfGroup = MkHeading (Caller sha256) [Caller sha256]
+
+||| A task kind's or a group kind's input relation: the kind, what its rows are keyed by beside the root, its name,
+||| its fields in declaration order, and its declarations.
 public export
 record TaskInput where
   constructor MkTaskInput
   task        : Name
-  keyAttr     : Name
+  owner       : InputOwner
   relation    : Name
   fields      : List AttributeDesc
   declared    : RelationDesc
   constraints : List ConstraintDesc
+
+||| An atom of an input relation at its root and its owner's key.
+export
+inputAtom : TaskInput -> (root : ExprDesc) -> (key : ExprDesc) -> AtomDesc
+inputAtom i root key = MkAtom (SourceRelation i.relation) (map bindingOf (keyBinds i.owner))
+  where
+    keyBinds : (o : InputOwner) -> List (BindingOf (Composed (inputShape o)))
+    keyBinds OfTask = [Bind ColRoot root, Bind ColTask key]
+    keyBinds OfGroup = [Bind ColRoot root, Bind ColGroup key]
+
+||| An input row: its root, its owner's key, then its fields.
+export
+inputRow : TaskInput -> List AtomDesc -> List ExprDesc -> (root : ExprDesc) -> (key : ExprDesc) -> List (Name, ExprDesc)
+        -> RuleDesc
+inputRow i as gs root key fs = ruleDesc (head i.owner)
+  where
+    fields : {0 k : ComposedShape} -> List (OutOf (Composed k))
+    fields = map (\(n, e) => OutField n e) fs
+    head : (o : InputOwner) -> RuleOf (Composed (inputShape o))
+    head OfTask = rule as gs (MkNonEmpty (Out ColRoot root) (Out ColTask key :: fields))
+    head OfGroup = rule as gs (MkNonEmpty (Out ColRoot root) (Out ColGroup key :: fields))
 
 fieldOf : JsonPath -> Name -> Payload -> Outcome AttributeDesc
 fieldOf at t (Flat (MkFlowAttr n (Typed ty))) = Done (MkAttribute n ty)
@@ -80,41 +144,32 @@ fieldOf at t (Flat (MkFlowAttr n (Handles _))) =
 fieldOf at t (Sequence n _) = refuse at ("den kind " ++ t.text ++ "'s input sequence field " ++ n.text)
 fieldOf at t (Tagged n _) = refuse at ("den kind " ++ t.text ++ "'s input tagged field " ++ n.text)
 
-aGroup, aKind : Name
-aGroup = word "group"
-aKind = word "kind"
-
 ||| The input relation of a kind of at least one input field, `<stem><K>Input(root, key, f1..fn)` keyed (root, key),
 ||| within its owner's rows of that kind (`<K>InputOf<Task|Group>`) and held by every one of them (`<K>InputHeld`),
 ||| so an owner of kind `k` has exactly one input row and no owner of another kind has one; none for a kind of no field.
-inputOf : JsonPath -> FlowNames -> Name -> Name -> Name -> DenRelation -> DenEnumeration -> String -> Value
-       -> Outcome (Lookup TaskInput)
-inputOf at ns stem k keyAttr owner kinds ownerWord v = case v.fields of
+inputOf : JsonPath -> FlowNames -> Name -> Name -> InputOwner -> Value -> Outcome (Lookup TaskInput)
+inputOf at ns stem k o v = case v.fields of
   [] => Done Missing
   (_ :: _) => gatherAll (fieldOf at k) v.fields `andThen` \fs =>
-    case clash (map (.name) fs) [aRoot, keyAttr] of
+    case clash (map (.name) fs) (inputShape o) [] of
       Found x => twice at stem "input attribute" x
-      Missing => gatherAll (mintComposed at stem) [k.text ++ "Input", k.text ++ "InputOf" ++ ownerWord, k.text ++ "InputHeld"]
+      Missing => gatherAll (mintComposed at stem) [k.text ++ "Input", k.text ++ "InputOf" ++ ownerWord o, k.text ++ "InputHeld"]
         `andThen` \names => case names of
           [rel, ofC, heldC] =>
-            let key = MkNonEmpty aRoot [keyAttr]
-                attr = \n, ty => MkBaseAttribute n ty WritingCaller
-                sha = TypeScalar ScalarSha256
-                relation = MkRelation rel key (DefinitionBase (WriteMutable rootLockGroup)
-                             (MkNonEmpty (attr aRoot sha) (attr keyAttr sha :: map (\f => attr f.name f.type) fs)))
-                ofKind = [ExprCompare CompareEq (ExprRow aKind) (kindValue ns kinds k)]
-                side = \r, w => MkSide r (MkNonEmpty (TermAttribute aRoot) [TermAttribute keyAttr]) w
-                cs = [ MkConstraint ofC Hidden (RuleInclusion (side rel []) (side (ns.relation owner) ofKind))
-                     , MkConstraint heldC Hidden (RuleInclusion (side (ns.relation owner) ofKind) (side rel [])) ] in
-            Done (Found (MkTaskInput k keyAttr rel fs relation cs))
+            let relation = composed (inputShape o) rel (inputKey o) inRoot (inputHeading o) (map field fs)
+                mine = sideOf (Composed (inputShape o)) rel (inputKey o) whole
+                owner = sideOf (Fixed (ownerRelation o)) (ns.relation (ownerRelation o)) (ownerKey o) (ownerOfKind ns o k)
+                cs = [ MkConstraint ofC Hidden (RuleInclusion mine owner)
+                     , MkConstraint heldC Hidden (RuleInclusion owner mine) ] in
+            Done (Found (MkTaskInput k o rel fs relation cs))
           _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
 
 ||| Every task kind's and group kind's input relation of a flow.
 export
 taskInputsOf : JsonPath -> FlowNames -> Flow -> Outcome (List TaskInput)
 taskInputsOf at ns f =
-  both (gatherAll (\t => inputOf at ns f.stem t.name aTask RTask ETaskKind "Task" t.input) f.tasks)
-       (gatherAll (\g => inputOf at ns f.stem g.name aGroup RGroup EGroupKind "Group" g.input) f.groups) `andThen` \(ts, gs) =>
+  both (gatherAll (\t => inputOf at ns f.stem t.name OfTask t.input) f.tasks)
+       (gatherAll (\g => inputOf at ns f.stem g.name OfGroup g.input) f.groups) `andThen` \(ts, gs) =>
   Done (concatMap found (ts ++ gs))
   where
     found : Lookup TaskInput -> List TaskInput
@@ -188,22 +243,19 @@ outputParts at k what v = go v.fields
     go (Tagged n arms :: rest) = go rest `andThen` \(fs, ts, qs) => Done (fs, (n, arms) :: ts, qs)
     go (Sequence n e :: rest) = go rest `andThen` \(fs, ts, qs) => Done (fs, ts, (n, e) :: qs)
 
-aPosition, aPrior, aValue : Name
-aPosition = word "position"
-aPrior = word "prior"
-aValue = word "value"
-
-||| A side of (root, task, extra...) of `r`, under `w`.
-keySide : Name -> List Name -> List ExprDesc -> SideDesc
-keySide r extra w = MkSide r (MkNonEmpty (TermAttribute aRoot) (map TermAttribute (aTask :: extra))) w
-
-||| A sequence field's element as the attributes of its relation: a value is the one attribute `value`; a tuple its
+||| A sequence field's element as the attributes of its relation: a value is den's one column `value`; a tuple its
 ||| attributes (flat).
 elementFields : JsonPath -> Name -> Element -> Outcome (NonEmpty AttributeDesc)
-elementFields at k (SeqValue t) = flatField at k "sequence element" (MkFlowAttr aValue t) `andThen` \a => Done (MkNonEmpty a [])
+elementFields at k (SeqValue t) =
+  flatField at k "sequence element" (MkFlowAttr (colName ColValue) t) `andThen` \a => Done (MkNonEmpty a [])
 elementFields at k (SeqTuple (MkNonEmpty a as)) =
   both (flatField at k "sequence element" a) (gatherAll (flatField at k "sequence element") as) `andThen` \(x, xs) =>
   Done (MkNonEmpty x xs)
+
+||| A value owner's or an arm's key, (root, task).
+ownerKey' : {s : ComposedShape} -> {auto 0 r : HasCol (Composed s) ColRoot} -> {auto 0 t : HasCol (Composed s) ColTask}
+         -> NonEmpty (ColOf (Composed s))
+ownerKey' = MkNonEmpty (MkCol ColRoot) [MkCol ColTask]
 
 ||| A sequence field `s` of a kind's value: `<stem><Kind><Role><S>(root, task, position, prior, e1..en)` keyed
 ||| (root, task, position), within its owner (`...Of`), its positions dense from 0 (`...Dense`: each position past 0
@@ -214,27 +266,26 @@ elementFields at k (SeqTuple (MkNonEmpty a as)) =
 seqOf : JsonPath -> FlowNames -> Name -> Role -> Name -> Name -> (Name, Element)
      -> Outcome (OutputSeq, RelationDesc, List ConstraintDesc)
 seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
-  case clash (map (.name) (neToList es)) [aRoot, aTask, aPosition, aPrior] of
+  case clash (map (.name) (neToList es)) SSeq [] of
     Found x => twice at stem (roleWhat role ++ " sequence attribute") x
     Missing =>
       let base = k.text ++ roleWord role ++ capitalised n in
       gatherAll (mintComposed at stem) [base, base ++ "Of", base ++ "Dense", base ++ "Prior"] `andThen` \names => case names of
         [rel, ofC, denseC, priorC] =>
           let nat = TypeScalar ScalarNatural
-              sha = TypeScalar ScalarSha256
-              attr = \a, ty => MkBaseAttribute a ty WritingCaller
               zero = ExprLiteral (ValueTyped nat "0")
               one' = ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1")
-              successive = ExprOr (MkNonEmpty
-                (ExprAnd (MkNonEmpty (ExprCompare CompareEq (ExprRow aPosition) zero) [ExprCompare CompareEq (ExprRow aPrior) zero]))
-                [ExprCompare CompareEq (ExprCompute FnSub [ExprRow aPosition, ExprRow aPrior]) one'])
-              relation = MkRelation rel (MkNonEmpty aRoot [aTask, aPosition]) (DefinitionBase (WriteMutable rootLockGroup)
-                (MkNonEmpty (attr aRoot sha) ([attr aTask sha, attr aPosition nat, attr aPrior nat]
-                  ++ map (\f => attr f.name f.type) (neToList es))))
-              cs = [ MkConstraint ofC Hidden (RuleInclusion (keySide rel [] []) (keySide owner [] []))
+              successive = \r => ExprOr (MkNonEmpty
+                (ExprAnd (MkNonEmpty (ExprCompare CompareEq (cell r ColPosition) zero) [ExprCompare CompareEq (cell r ColPrior) zero]))
+                [ExprCompare CompareEq (ExprCompute FnSub [cell r ColPosition, cell r ColPrior]) one'])
+              relation = composed SSeq rel (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColPosition]) inRoot
+                (MkHeading (Caller sha256) [Caller sha256, Caller nat, Caller nat]) (map field (neToList es))
+              mine = \cols => sideOf (Composed SSeq) rel cols
+              cs = [ MkConstraint ofC Hidden (RuleInclusion (mine ownerKey' whole) (sideOf (Composed SValueOwner) owner ownerKey' whole))
                    , MkConstraint denseC Hidden (RuleInclusion
-                       (keySide rel [aPrior] [ExprCompare CompareGt (ExprRow aPosition) zero]) (keySide rel [aPosition] []))
-                   , MkConstraint priorC Hidden (RuleTuple rel successive) ] in
+                       (mine (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColPrior]) (\r => [ExprCompare CompareGt (cell r ColPosition) zero]))
+                       (mine (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColPosition]) whole))
+                   , MkConstraint priorC Hidden (tupleOn (Composed SSeq) rel successive) ] in
           Done (MkOutputSeq n rel es, relation, cs)
         _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
 
@@ -253,7 +304,7 @@ taskOutputOf : JsonPath -> FlowNames -> Name -> Role -> Name -> Value -> Outcome
 taskOutputOf at ns stem role k v = case v.fields of
   [] => Done Missing
   (_ :: _) => outputParts at k (roleWhat role) v `andThen` \(fs, ts, qs) =>
-    case clash (map (.name) fs ++ map fst ts) [aRoot, aTask] of
+    case clash (map (.name) fs ++ map fst ts) SValueOwner [] of
       Found x => twice at stem (roleWhat role ++ " attribute") x
       Missing =>
         gatherAll (mintComposed at stem) [k.text ++ roleWord role, k.text ++ roleWord role ++ "OfResult", k.text ++ roleWord role ++ "Held"]
@@ -268,25 +319,19 @@ taskOutputOf at ns stem role k v = case v.fields of
                                                   , sequences := map (\(q, _, _) => q) sqs } o))
           _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
   where
-    key : NonEmpty Name
-    key = MkNonEmpty aRoot [aTask]
-    sha : TypeDesc
-    sha = TypeScalar ScalarSha256
-    attr : Name -> TypeDesc -> BaseAttributeDesc
-    attr n ty = MkBaseAttribute n ty WritingCaller
-    side : Name -> List Name -> List ExprDesc -> SideDesc
-    side r extra w = MkSide r (MkNonEmpty (TermAttribute aRoot) (map TermAttribute (aTask :: extra))) w
+    shaCols : {s : ComposedShape} -> Heading (\_ => ColSpec (Composed s)) (MkNonEmpty ColRoot [ColTask])
+    shaCols = MkHeading (Caller sha256) [Caller sha256]
 
     owner : Name -> Name -> Name -> List AttributeDesc -> Lookup OutputTag -> List EnumerationDesc -> List RelationDesc
          -> List ConstraintDesc -> TaskOutput
     owner rel inc held fs tag es rs cs =
-      let tagAttr = lookupElim [] (\t => [attr t.field (TypeEnum t.enumeration SubsetEvery)]) tag
-          relation = MkRelation rel key (DefinitionBase (WriteMutable rootLockGroup)
-                       (MkNonEmpty (attr aRoot sha) (attr aTask sha :: map (\f => attr f.name f.type) fs ++ tagAttr)))
-          ended = [ ExprCompare CompareEq (ExprRow (word "outcome")) (outcomeValue ns (roleHow role))
-                  , ExprCompare CompareEq (ExprRow aKind) (kindValue ns ETaskKind k) ]
-          ofResult = MkConstraint inc Hidden (RuleInclusion (side rel [] []) (side (ns.relation RResult) [] ended))
-          heldBy = MkConstraint held Hidden (RuleInclusion (side (ns.relation RResult) [] ended) (side rel [] [])) in
+      let tagAttr = lookupElim [] (\t => [MkBaseAttribute t.field (TypeEnum t.enumeration SubsetEvery) WritingCaller]) tag
+          relation = composed SValueOwner rel ownerKey' inRoot shaCols (map field fs ++ tagAttr)
+          ended = \r => [ ExprCompare CompareEq (cell r ColOutcome) (outcomeValue ns (roleHow role))
+                        , ExprCompare CompareEq (cell r ColKind) (kindValue ns TaskKinds k) ]
+          mine = sideOf (Composed SValueOwner) rel ownerKey' whole
+          ofResult = MkConstraint inc Hidden (RuleInclusion mine (side ns RResult taskKey ended))
+          heldBy = MkConstraint held Hidden (RuleInclusion (side ns RResult taskKey ended) mine) in
       MkTaskOutput role k rel fs tag es (relation :: rs) (ofResult :: heldBy :: cs) []
 
     tagged : Name -> Name -> Name -> List AttributeDesc -> Name -> NonEmpty Arm -> Outcome TaskOutput
@@ -296,21 +341,24 @@ taskOutputOf at ns stem role k v = case v.fields of
       let tagType = TypeEnum enumName SubsetEvery
           tagValue = \a => ExprLiteral (ValueTyped tagType a.text) in
       gatherAll (\a => gatherAll (flatField at k (roleWhat role ++ " arm")) a.attributes `andThen` \afs =>
-          case clash (map (.name) afs) [aRoot, aTask, t] of
+          case clash (map (.name) afs) SArm [t] of
             Found x => twice at stem (roleWhat role ++ " arm attribute") x
             Missing => case afs of
-              [] => Done (BareArm a.tag, [], [])
+              [] => Done (BareArm a.tag, the (List RelationDesc) [], the (List ConstraintDesc) [])
               (f0 :: frest) =>
                 let armBase = base ++ a.tag.text in
                 gatherAll (mintComposed at stem) [armBase, armBase ++ "Tag", armBase ++ "Of", armBase ++ "Held"] `andThen` \ns' =>
                 case ns' of
                   [armRel, tagC, ofC, heldC] =>
-                    let relation = MkRelation armRel key (DefinitionBase (WriteMutable rootLockGroup)
-                                     (MkNonEmpty (attr aRoot sha) (attr aTask sha :: attr t tagType :: map (\f => attr f.name f.type) afs)))
-                        isTag = ExprCompare CompareEq (ExprRow t) (tagValue a.tag)
-                        cs = [ MkConstraint tagC Hidden (RuleTuple armRel isTag)
-                             , MkConstraint ofC Hidden (RuleInclusion (side armRel [t] []) (side rel [t] []))
-                             , MkConstraint heldC Hidden (RuleInclusion (side rel [] [isTag]) (side armRel [] [])) ] in
+                    let relation = composed SArm armRel ownerKey' inRoot shaCols
+                                     (MkBaseAttribute t tagType WritingCaller :: map field afs)
+                        isTag : {0 sh : ComposedShape} -> Row (Composed sh) -> ExprDesc
+                        isTag r = ExprCompare CompareEq (fieldCell r t) (tagValue a.tag)
+                        cs = [ MkConstraint tagC Hidden (tupleOn (Composed SArm) armRel isTag)
+                             , MkConstraint ofC Hidden (RuleInclusion (sideWith (Composed SArm) armRel ownerKey' [t] whole)
+                                 (sideWith (Composed SValueOwner) rel ownerKey' [t] whole))
+                             , MkConstraint heldC Hidden (RuleInclusion (sideOf (Composed SValueOwner) rel ownerKey' (\r => [isTag r]))
+                                 (sideOf (Composed SArm) armRel ownerKey' whole)) ] in
                     Done (FieldArm a.tag armRel (MkNonEmpty f0 frest), [relation], cs)
                   _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at))))
         (neToList arms) `andThen` \parts => case parts of

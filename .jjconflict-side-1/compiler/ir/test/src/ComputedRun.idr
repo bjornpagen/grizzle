@@ -1,0 +1,67 @@
+module ComputedRun
+
+import Data.List
+import Data.String
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Desc.Decode
+import Grizzle.Json
+import Grizzle.Check.Installation
+import Grizzle.Desc.History
+
+%default total
+
+replaceFirst : String -> String -> String -> String
+replaceFirst old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
+
+-- The checked installation's answer: admitted, or each refusal's code and message, or the internal error.
+answer : String -> String
+answer text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case checkInstallation Fresh i of
+    Done _ => "admitted"
+    Refused rs => joinBy "; " (map refusalCode (neToList rs))
+    Internal m => "internal: " ++ (formatIce m)
+
+natural : String -> String
+natural n = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ n ++ "\",\"type\":{\"kind\":\"natural\"}}}"
+
+position : String
+position = "{\"attribute\":\"position\",\"kind\":\"row\"}"
+
+covering
+main : IO ()
+main = do
+  Right cond <- readFile "computed/prior-cond.desc"
+    | Left e => do putStrLn ("FAIL computed/prior-cond.desc is unreadable: " ++ show e); exitFailure
+  Right sub <- readFile "computed/prior-sub.desc"
+    | Left e => do putStrLn ("FAIL computed/prior-sub.desc is unreadable: " ++ show e); exitFailure
+  let minus = \n => "{\"args\":[" ++ position ++ "," ++ natural n ++ "],\"fn\":\"sub\",\"kind\":\"compute\"}"
+      condOf = \p, t, f => "{\"kind\":\"cond\",\"pred\":" ++ p ++ ",\"whenFalse\":" ++ f ++ ",\"whenTrue\":" ++ t ++ "}"
+      cmp = \l, op, r => "{\"kind\":\"compare\",\"left\":" ++ l ++ ",\"op\":\"" ++ op ++ "\",\"right\":" ++ r ++ "}"
+      theCond = condOf (cmp position "eq" (natural "0")) (natural "0") (minus "1")
+      cases =
+        [ ("position - 1 where position is not 0 is a natural: cond(position = 0, 0, position - 1) is admitted",
+            answer (trim cond), "admitted")
+        , ("position - 1 unguarded may be -1: refused GZ0205, not admitted", answer (trim sub), "GZ0205")
+        , ("position - 2 where position is not 0 may be -1 (position 1): refused at the arm, never an internal error",
+            answer (replaceFirst theCond (condOf (cmp position "eq" (natural "0")) (natural "0") (minus "2")) (trim cond)), "GZ0205")
+        , ("the guard read where it holds, the literal first: cond(0 < position, position - 1, 0) is admitted",
+            answer (replaceFirst theCond (condOf (cmp (natural "0") "lt" position) (minus "1") (natural "0")) (trim cond)), "admitted")
+        , ("the guard's other arm knows nothing of it: cond(position > 0, 0, position - 1) is refused GZ0205",
+            answer (replaceFirst theCond (condOf (cmp position "gt" (natural "0")) (natural "0") (minus "1")) (trim cond)), "GZ0205") ]
+  results <- traverse (\(l, got, want) => do
+               let ok = got == want
+               putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))
+               pure ok) cases
+  if all id results then putStrLn (show (length results) ++ " guarded computed checks hold") else exitFailure

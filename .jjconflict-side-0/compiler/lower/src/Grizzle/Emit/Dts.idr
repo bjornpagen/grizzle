@@ -1,0 +1,117 @@
+||| The declarations of a generated module (`<m>.schema.g.d.ts`, docs/generated-module.md "The declarations"):
+||| named, exact, monomorphic types, every member readonly and present. Per program `<Prog>Input` and `<Prog>Row`
+||| interfaces; per login and role a `<Login><Role>Claims` interface; per refinement type its alias, the arkregex
+||| type of its pattern (`R.Pattern<"^...$">`, so tsc checks a literal against the pattern and PostgreSQL's domain
+||| CHECK checks every value) or, with no pattern, its base type. No generic helper, conditional, mapped or `infer`
+||| type is printed: the only computation in a generated module's types is the runtime's `R.Pattern`, once per
+||| refinement type.
+|||
+||| Emit.Js declares the values (each `DConst` carries its type, so `.js` and `.d.ts` print from one list); this
+||| module declares the types those values are typed by.
+module Grizzle.Emit.Dts
+
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Emit.TsAst
+import Grizzle.Emit.Contract
+import Grizzle.Emit.Codecs
+import Grizzle.Emit.Runtime
+import Data.Vect
+
+%default total
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Refinement types
+
+||| `export type ItemId = R.Pattern<"^i_[0-9a-z]{1,32}$">`, or its base type with no pattern. A pattern refines a
+||| text only (the domain CHECK's `~`); a pattern over another base is the caller's ICE.
+refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
+refinementAlias (d, base) = case (pattern d, textBase base) of
+  (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) (TRun TyPattern [TLitString src]))
+  (Pattern _,   False) => Internal (MkIce InEmitDts (Mistyping (PatternNotText WholeInstallation)))
+  (NoPattern,   _)     => Done (DTypeAlias (tsIdent (name d)) (wireType base))
+  where
+    textBase : Wire -> Bool
+    textBase (Text _)     = True
+    textBase (Domain _ b) = textBase b
+    textBase _            = False
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Program and claims interfaces
+
+||| A named record type: an interface, or, with no member, the exact empty record (`Readonly<Record<string, never>>`),
+||| since an empty interface is `{}` and admits every value.
+namedRecord : TsName -> List TsField -> TsDecl
+namedRecord n [] = DTypeAlias n (TRecord [])
+namedRecord n fs = DInterface n fs
+
+programInterfaces : ProgramSpec -> List TsDecl
+programInterfaces p =
+  [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
+  , namedRecord (rowTypeName p) (fieldTypes (output p)) ]
+
+claimsInterfaces : LoginSpec -> List TsDecl
+claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
+  where
+    claimsInterface : (String, RoleSpec) -> TsDecl
+    claimsInterface (name, r) =
+      namedRecord (claimsTypeName l name)
+        (map (\(m, c) => MkTsField m (wireType (scalarWire (wire c)))) (mapToList (claims r)))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- One module's declarations
+
+||| What one schema module declares, in the order the module prints them: the runtime import, the refinement types
+||| ascending by name, then per program its interfaces, then per login its claims interfaces.
+export
+moduleTypes : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
+moduleTypes ps ls =
+  if any (\p => fieldsShadowTag (inputFields (input p)) || fieldsShadowTag (output p)) ps
+    then Internal (MkIce InEmitDts (TwoWhereOne TwiceTagField WholeInstallation))
+    else declared
+  where
+    declared : Outcome (List TsDecl)
+    declared = case moduleRefinements ps ls of
+      NameShared n => Internal (MkIce InEmitDts (TwoWhereOne TwiceRefinementName WholeInstallation))
+      Distinct m =>
+        mapOutcome
+          (\aliases => DImport Runtime :: aliases
+                         ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
+          (gatherAll (refinementAlias . snd) (mapToList m))
+
+||| A schema module's programs and logins, by the module the EmitMap names for each, each list in the order given.
+export
+byModule : (ProgramSpec -> String) -> (LoginSpec -> String) -> List ProgramSpec -> List LoginSpec
+        -> TotalMap String (List ProgramSpec, List LoginSpec)
+byModule moduleOfProgram moduleOfLogin ps ls =
+  mapValues reversed (foldl addLogin (foldl addProgram emptyMap ps) ls)
+  where
+    Group : Type
+    Group = (List ProgramSpec, List LoginSpec)
+
+    reversed : Group -> Group
+    reversed (rps, rls) = (reverse rps, reverse rls)
+
+    -- insertWithMap calls its function with the new value first, then the old; each consing is O(1)
+    consProgram : Group -> Group -> Group
+    consProgram (nps, _) (ops, ols) = (nps ++ ops, ols)
+
+    consLogin : Group -> Group -> Group
+    consLogin (_, nls) (ops, ols) = (ops, nls ++ ols)
+
+    addProgram : TotalMap String Group -> ProgramSpec -> TotalMap String Group
+    addProgram m p = insertWithMap consProgram (moduleOfProgram p) ([p], []) m
+
+    addLogin : TotalMap String Group -> LoginSpec -> TotalMap String Group
+    addLogin m l = insertWithMap consLogin (moduleOfLogin l) ([], [l]) m
+
+||| Every module's declarations. A module shared by two installations is merged by the pipeline (Emit.Js
+||| `mergeDecls`) before printing.
+export
+emitDts : TotalMap String (List ProgramSpec, List LoginSpec) -> Outcome (TotalMap String (List TsDecl))
+emitDts groups =
+  mapOutcome mapFromList
+    (gatherAll (\(k, (ps, ls)) => mapOutcome (\ds => (k, ds)) (moduleTypes ps ls)) (mapToList groups))

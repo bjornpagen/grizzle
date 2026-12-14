@@ -1,0 +1,252 @@
+/**
+ * The interpreter's protocols (packages/run/src/run.ts read, write) against a fake pg connection, over every pipeline
+ * the contract tells apart: a call's four messages (BEGIN, the prologue, the statement, COMMIT) all answer ordinarily,
+ * or one of them fails (a refusal's SQLSTATE and constraint, a domain CHECK named by its schema, data type and
+ * constraint, a table's or another schema's CHECK of the same name, the fence, a catalog change, a server timeout, a
+ * session the server ended (FATAL), another server error, a lost connection, silence). Every call ends as the contract's "Errors" table states, sends its messages in
+ * protocol order, gives its client back clean only after a success, and asks a cancellation exactly when the server
+ * fell silent past the deadline.
+ *
+ * Oracle: a model (protocol.fixtures.ts modelOf), the contract's classification restated over the drawing alone.
+ *
+ * Features: each outcome the contract names.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect } from "effect"
+import {
+	deadlineMillis,
+	runShared,
+	runSnapshotRead,
+	scriptedSnapshot,
+	drawingGen,
+	modelOf,
+	ordinary,
+	type Reply,
+	runScripted,
+	type Sent,
+	scriptOf,
+	type Situation,
+	situationOf,
+	situations
+} from "#test/unit/run/protocol.fixtures.ts"
+
+/** Every call ends as the contract states, in protocol order, its client clean only after a success, cancelled only after silence. */
+export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAfterASuccessCancelledOnlyAfterSilence =
+	property.exhaust(finite(drawingGen), {
+		needs: {},
+		situations: situations satisfies ReadonlyArray<Reached<Situation>>,
+		check: (_, c: Case<Situation>) => (drawing) =>
+			Effect.gen(function* () {
+				const expected = modelOf(drawing)
+				const { outcome, record } = yield* runScripted(
+					drawing.call,
+					scriptOf(drawing),
+					deadlineMillis
+				)
+				c.note(situationOf(outcome, drawing))
+				assert.deepEqual(outcome, expected.outcome, "the outcome the contract states")
+				const pipeline = Arr.map(
+					Arr.take(
+						Arr.filter(record.sent, (s) => s.name !== "s_handshake" && s.name !== "s_lease"),
+						4
+					),
+					(s) => (s.name === "" ? s.text : s.name)
+				)
+				const statement = drawing.call === "read" ? "s_titles" : "s_align"
+				assert.deepEqual(
+					pipeline,
+					[
+						drawing.call === "read" ? "BEGIN READ ONLY" : "BEGIN",
+						"s_prologue",
+						statement,
+						"COMMIT"
+					],
+					"one pipeline: BEGIN, the prologue, the statement, COMMIT"
+				)
+				assert.equal(
+					record.releases[1] ?? "none",
+					outcome.tag === "Value" ? "clean" : "destroy",
+					"the call's client goes back clean only after a success"
+				)
+				assert.equal(
+					record.cancels.length > 0,
+					expected.cancels,
+					"a cancellation exactly after silence"
+				)
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the contract's Errors classification restated over the drawn replies"
+		},
+		box: "a read and a write, each with its pipeline answered ordinarily or with one failure (each server error, a lost connection or silence) at one of its four messages",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					'\t\treturn Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))',
+				replacement:
+					'\t\treturn Effect.fail(\n\t\t\tfailure.tag === "Lost"\n\t\t\t\t? unavailable("connection", failure.message)\n\t\t\t\t: new CommitUnknown({ retry: "never", phase: "connection" })\n\t\t)',
+				why: "A write whose connection was lost after its pipeline left reads as retry-safe, and a retry commits it twice."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original: 'const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)',
+				replacement: 'const settledUnknown = failure.tag === "Lost"',
+				why: "A session the server ended while answering COMMIT may have committed; reading it as a rollback invites a second commit."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original: '\t\tcase "Drift":\n\t\t\treturn true\n',
+				replacement: '\t\tcase "Drift":\n\t\t\treturn false\n',
+				why: "A catalog change under the client reads as an unavailable server, never as the stale binding it is."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original: 'lease.release(Exit.isSuccess(exit) ? "clean" : "destroy")',
+				replacement: 'lease.release("clean")',
+				why: "A client whose call failed goes back to the pool with its pipeline's answers still owed."
+			}
+		]
+	})
+
+/**
+ * A lease the installation refuses at the handshake (the fence's SQLSTATE and constraint: the binding is not accepted)
+ * ends the call Stale with the fence's diagnosis, as a call the prologue's fence refuses does, never Unavailable.
+ */
+export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis = property.exhaust(
+	finite((source) => source.draw(element(["read", "write"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (call) =>
+			Effect.gen(function* () {
+				const script = (sent: Sent): Reply =>
+					sent.name === "s_lease"
+						? {
+								tag: "Server",
+								code: "GZ001",
+								schema: "",
+								dataType: "",
+								constraint: "grizzle__fence",
+								detail: "",
+								fatal: false
+							}
+						: ordinary(sent)
+				const { outcome } = yield* runScripted(call, script, deadlineMillis)
+				assert.deepEqual(
+					outcome,
+					{ tag: "Error", error: "Stale", detail: "Migrated" },
+					"Stale, its reason the diagnosis"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "packages/run's contract: a binding the installation does not accept is Stale"
+		},
+		box: "both calls, read and write, whose session's handshake lease the installation refuses",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original: '\t).pipe(Effect.catchTag("NotAnswered", () => diagnose(session)))',
+				replacement:
+					'\t).pipe(Effect.catchTag("NotAnswered", () => Effect.fail(unavailable("handshake", "the lease was refused"))))',
+				why: "A lease the installation refuses reads as an unavailable server, never as the stale binding it is."
+			}
+		]
+	}
+)
+
+/** The leader's deadline in the shared-handshake cases: longer than every follower's. */
+const leaderMillis = 10_000
+
+/**
+ * A cold session's follower waiting on the handshake another call sent ends at its own deadline, Unavailable past the
+ * deadline, while the leader still waits on its own, and sends nothing; the leader then ends at its own.
+ */
+export const aFollowerWaitingOnAnotherCallsHandshakeEndsAtItsOwnDeadline = property.exhaust(
+	finite((source) => source.draw(element([1, 200, 5_000] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (followerMillis) =>
+			Effect.gen(function* () {
+				const run = yield* runShared(leaderMillis, followerMillis)
+				assert.deepEqual(
+					run.follower,
+					{ tag: "Error", error: "Unavailable", detail: "deadline" },
+					"the follower's end"
+				)
+				assert.ok(run.followerFirst, "the follower ends while the leader still waits")
+				assert.equal(run.followerSent, 0, "the follower sends nothing")
+				assert.equal(run.leader.tag, "Error", "the leader's handshake is never answered")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "packages/run's deadline: each call keeps its own, including while another call opens the session"
+		},
+		box: "two reads on one cold session whose handshake the server never answers, the follower's deadline 1, 200 or 5,000 ms, the leader's 10,000 ms",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					'\t\t\t\treturn waitWithin(\n\t\t\t\t\tDeferred.await(learned.answer),\n\t\t\t\t\t"the handshake did not finish by the deadline"\n\t\t\t\t)',
+				replacement: "\t\t\t\treturn Deferred.await(learned.answer)",
+				why: "A follower waits on another call's handshake past its own deadline, until the leader's ends."
+			}
+		]
+	}
+)
+
+/**
+ * A read at its snapshot runs in one REPEATABLE READ READ ONLY transaction whose pipeline reads the snapshot after the
+ * statement and before COMMIT, and answers the rows with that snapshot's text.
+ */
+export const aReadAtItsSnapshotReadsTheSnapshotInItsOwnTransaction = property.exhaust(
+	finite((source) => source.draw(element(["warm"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => () =>
+			Effect.gen(function* () {
+				const run = yield* runSnapshotRead
+				assert.deepEqual(run.outcome, { tag: "Value", value: ["a", "b"] }, "the read's rows")
+				assert.equal(run.snapshot, scriptedSnapshot, "the snapshot it was read at")
+				const pipeline = Arr.map(
+					Arr.filter(run.sent, (s) => s.name !== "s_handshake" && s.name !== "s_lease"),
+					(s) => (s.name === "" ? s.text : s.name)
+				)
+				assert.deepEqual(
+					pipeline,
+					[
+						"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+						"s_prologue",
+						"s_titles",
+						"SELECT pg_catalog.pg_current_snapshot()::text",
+						"COMMIT"
+					],
+					"one pipeline, the snapshot read after the statement and before COMMIT"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "packages/run's readAtSnapshot: one REPEATABLE READ transaction, its snapshot read before COMMIT"
+		},
+		box: "the titles read at its snapshot on a cold session of the ordinary scripted server",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original: '	snapshot: "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"',
+				replacement: '	snapshot: "BEGIN READ ONLY"',
+				why: "A read at its snapshot runs under READ COMMITTED, so a transaction may commit between its rows and its snapshot."
+			}
+		]
+	}
+)

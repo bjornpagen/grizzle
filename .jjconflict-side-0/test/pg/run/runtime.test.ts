@@ -1,0 +1,359 @@
+/**
+ * The runtime against PostgreSQL 19 (packages/run over node-postgres, NodeDb): a drawn sequence of calls of the
+ * hand-written generated module packages/run/test/fixtures/web.schema.g.js on a fresh clone of its installation
+ * (web.install.sql beside it), each call's outcome checked against a model of the
+ * installation's state: loads COPY items through the staging table and apply them, writes align items by calling the
+ * installed function, reads and keyset pages read them back, and a stale installation (its contract dropped) refuses
+ * every call after it. Each outcome is the one docs/generated-module.md "Errors" states: a value, Refused with its
+ * constraint (Item.key, Alignment.key, Alignment.item), DomainRefused naming the schema and domain whose CHECK refused the input,
+ * or Stale.
+ *
+ * Oracle: a model, the installation's items and alignments as sets, and the contract's classification of each call.
+ *
+ * Features: each call's kind and each outcome the contract names.
+ */
+
+import {
+	type CopyDb,
+	Deadline,
+	load,
+	NodeDb,
+	page,
+	type Principal,
+	principal,
+	type QueryDb,
+	read,
+	write
+} from "@bjornpagen/grizzle-run"
+import { assert } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
+import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
+import { type Case, property } from "@bjornpagen/testing/property"
+import {
+	Database,
+	type PgMember,
+	Template,
+	type TemplateDatabase
+} from "@bjornpagen/testing/resources"
+import { Array as Arr, Duration, Effect, FileSystem, Layer } from "effect"
+import * as Pg from "pg"
+import {
+	align,
+	author,
+	type Item,
+	itemsPage,
+	loadItems,
+	titles,
+	web
+} from "#run-fixtures/web.schema.g.js"
+
+/**
+ * The CPU a worker may spend opening the installation's template: one install of a few dozen statements.
+ *
+ * @limitKind provisional
+ * @owner the runtime's PostgreSQL tests (test/pg/run)
+ * @unit milliseconds of CPU
+ * @scope one template build of web.install.sql on one member
+ * @guards a build that hangs or grows holds a worker without bound
+ */
+const templateBudgetMillis = 30_000
+
+/** The installation's SQL file, beside the generated module it binds. */
+const installFile = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url)
+	.pathname
+
+/** The fixture's installation, built once per member by the bootstrap superuser over the member's socket. */
+const installed = Template.database({
+	declaredIn: import.meta,
+	name: "web",
+	content: "packages/run/test/fixtures/web.install.sql",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: (target: TemplateDatabase) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const sql = yield* Effect.orDie(fs.readFileString(installFile))
+			yield* Effect.acquireUseRelease(
+				Effect.promise(() => superuserClient(target.member, target.name)),
+				(client) => Effect.promise(() => client.query(sql)),
+				(client) => Effect.promise(() => client.end())
+			)
+		})
+})
+
+/** A connected session of the member's bootstrap superuser over its socket, in `database`. */
+const superuserClient = (member: PgMember, database: string): Promise<Pg.Client> => {
+	const client = new Pg.Client({
+		host: member.socket,
+		port: member.port,
+		user: bootstrapSuperuser(),
+		database
+	})
+	return client.connect().then(() => client)
+}
+
+/** One call of a drawn sequence. */
+type Call =
+	| { readonly tag: "Load"; readonly items: ReadonlyArray<Item> }
+	| { readonly tag: "Align"; readonly item: string }
+	| { readonly tag: "Titles"; readonly standard: string }
+	| { readonly tag: "Walk"; readonly size: number }
+	| { readonly tag: "Retire" }
+
+const ids = ["i_a", "i_b", "i_c", "i_d", "BAD-ID"] as const
+const standards = ["S.1", "S.2", "bad standard"] as const
+
+const itemGen: Gen<Item> = (source) => ({
+	id: source.draw(element(ids)),
+	title: `t${source.draw(int(0, 9))}`,
+	standard: source.draw(element(["S.1", "S.2"] as const))
+})
+
+const callGen: Gen<Call> = weighted<Call>([
+	[3, (source): Call => ({ tag: "Load", items: source.draw(array(itemGen, { min: 1, max: 3 })) })],
+	[3, (source): Call => ({ tag: "Align", item: source.draw(element(ids)) })],
+	[2, (source): Call => ({ tag: "Titles", standard: source.draw(element(standards)) })],
+	[2, (source): Call => ({ tag: "Walk", size: source.draw(int(1, 3)) })],
+	[1, (): Call => ({ tag: "Retire" })]
+])
+
+const callsGen: Gen<ReadonlyArray<Call>> = array(callGen, { min: 1, max: 8 })
+
+/** An outcome, as the model and the runtime both state it. */
+type Outcome =
+	| { readonly tag: "Value"; readonly value: unknown }
+	| { readonly tag: "Error"; readonly error: string; readonly detail: string }
+
+type Situation =
+	| "a load applied"
+	| "a load refused for a duplicate key"
+	| "an item aligned"
+	| "an alignment refused for its key"
+	| "an alignment refused for a missing item"
+	| "a domain refusal"
+	| "titles read"
+	| "a walk over every page"
+	| "a stale installation"
+
+const situations: ReadonlyArray<Situation> = [
+	"a load applied",
+	"a load refused for a duplicate key",
+	"an item aligned",
+	"an alignment refused for its key",
+	"an alignment refused for a missing item",
+	"a domain refusal",
+	"titles read",
+	"a walk over every page",
+	"a stale installation"
+]
+
+/** The model's state: the items by id, the aligned item ids, whether the installation was retired. */
+interface Model {
+	items: Map<string, Item>
+	aligned: Set<string>
+	retired: boolean
+}
+
+const validId = (id: string): boolean => id !== "BAD-ID"
+
+/** What the contract says `call` answers in `model`, and the model after it. */
+const expect = (
+	model: Model,
+	call: Call
+): { readonly outcome: Outcome; readonly situation: Situation } => {
+	if (model.retired || call.tag === "Retire") {
+		model.retired = true
+		return {
+			outcome: { tag: "Error", error: "Stale", detail: "Migrated" },
+			situation: "a stale installation"
+		}
+	}
+	switch (call.tag) {
+		case "Load": {
+			const seen = new Set<string>()
+			for (const i of call.items) {
+				if (!validId(i.id)) {
+					return {
+						outcome: { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" },
+						situation: "a domain refusal"
+					}
+				}
+				if (seen.has(i.id) || model.items.has(i.id)) {
+					return {
+						outcome: { tag: "Error", error: "Refused", detail: "Item.key" },
+						situation: "a load refused for a duplicate key"
+					}
+				}
+				seen.add(i.id)
+			}
+			for (const i of call.items) {
+				model.items.set(i.id, i)
+			}
+			return {
+				outcome: { tag: "Value", value: BigInt(call.items.length) },
+				situation: "a load applied"
+			}
+		}
+		case "Align": {
+			if (!validId(call.item)) {
+				return {
+					outcome: { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" },
+					situation: "a domain refusal"
+				}
+			}
+			if (!model.items.has(call.item)) {
+				return {
+					outcome: { tag: "Error", error: "Refused", detail: "Alignment.item" },
+					situation: "an alignment refused for a missing item"
+				}
+			}
+			if (model.aligned.has(call.item)) {
+				return {
+					outcome: { tag: "Error", error: "Refused", detail: "Alignment.key" },
+					situation: "an alignment refused for its key"
+				}
+			}
+			model.aligned.add(call.item)
+			return {
+				outcome: { tag: "Value", value: { item: call.item, standard: "S.1" } },
+				situation: "an item aligned"
+			}
+		}
+		case "Titles": {
+			if (call.standard === "bad standard") {
+				return {
+					outcome: { tag: "Error", error: "DomainRefused", detail: "qti.StandardId" },
+					situation: "a domain refusal"
+				}
+			}
+			const rows = Arr.map(
+				Arr.sort(
+					Arr.filter([...model.items.values()], (i) => i.standard === call.standard),
+					(a: Item, b: Item) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+				),
+				(i) => i.title
+			)
+			return { outcome: { tag: "Value", value: rows }, situation: "titles read" }
+		}
+		case "Walk": {
+			const rows = Arr.map(
+				Arr.sort([...model.items.values()], (a: Item, b: Item) =>
+					a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+				),
+				(i) => ({ id: i.id, title: i.title })
+			)
+			return { outcome: { tag: "Value", value: rows }, situation: "a walk over every page" }
+		}
+	}
+}
+
+const detailOf = (error: { readonly _tag: string }): string =>
+	"reason" in error && typeof error.reason === "string"
+		? error.reason
+		: "constraint" in error && typeof error.constraint === "string"
+			? error.constraint
+			: "domain" in error && typeof error.domain === "string" && "schema" in error
+				? `${String(error.schema)}.${error.domain}`
+				: "phase" in error && typeof error.phase === "string"
+					? `${error.phase}${"detail" in error && typeof error.detail === "string" ? ` ${error.detail}` : ""}`
+					: ""
+
+/** A call's outcome: its value, or its error's tag and the one field that tells it apart. */
+const outcomeOf = <A, E extends { readonly _tag: string }, R>(
+	call: Effect.Effect<A, E, R>
+): Effect.Effect<Outcome, never, R> =>
+	call.pipe(
+		Effect.match({
+			onSuccess: (value): Outcome => ({ tag: "Value", value }),
+			onFailure: (e): Outcome => ({ tag: "Error", error: e._tag, detail: detailOf(e) })
+		})
+	)
+
+/** Every page of the items, walked by cursor from the first. */
+const walked = (size: number, who: Principal<"author">) =>
+	Effect.gen(function* () {
+		let next = yield* page(itemsPage, { input: {}, size, from: { tag: "First" } }, who)
+		let rows: ReadonlyArray<{ readonly id: string; readonly title: string }> = next.rows
+		while (next.after.tag === "More") {
+			next = yield* page(
+				itemsPage,
+				{ input: {}, size, from: { tag: "After", cursor: next.after.cursor } },
+				who
+			)
+			rows = Arr.appendAll(rows, next.rows)
+		}
+		return rows
+	})
+
+/** The runtime's outcome of `call`, under a generous deadline. */
+const ran = (
+	call: Call,
+	retire: Effect.Effect<void>
+): Effect.Effect<Outcome, never, QueryDb | CopyDb> => {
+	const who = principal(author, { sub: "user_1" })
+	const within = Deadline.within(Duration.seconds(10))
+	switch (call.tag) {
+		case "Load":
+			return load(loadItems, { items: call.items }, who).pipe(within, outcomeOf)
+		case "Align":
+			return write(align, { item: call.item }, who).pipe(within, outcomeOf)
+		case "Titles":
+			return read(titles, { standard: call.standard }, who).pipe(within, outcomeOf)
+		case "Walk":
+			return walked(call.size, who).pipe(within, outcomeOf)
+		case "Retire":
+			return Effect.andThen(retire, read(titles, { standard: "S.1" }, who).pipe(within, outcomeOf))
+	}
+}
+
+/** Every drawn sequence of calls answers, call by call, what the contract states over the model's state. */
+export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsState =
+	property.explore(callsGen, {
+		needs: { db: Database.fresh(installed) },
+		situations: situations satisfies ReadonlyArray<Reached<Situation>>,
+		check:
+			({ db }, c: Case<Situation>) =>
+			(calls) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const clone = yield* db
+						const member = clone.member
+						const connection: Pg.ClientConfig = {
+							user: "l_qti_web",
+							password: "web",
+							database: clone.name,
+							port: member.port,
+							...(member.tls.kind === "tls"
+								? { host: "localhost", ssl: { ca: member.tls.ca, servername: "localhost" } }
+								: { host: member.socket })
+						}
+						const retire = Effect.acquireUseRelease(
+							Effect.promise(() => superuserClient(member, clone.name)),
+							(client) =>
+								Effect.promise(() =>
+									client.query(`UPDATE "__grizzle_qti".installation SET contracts = '{}'`)
+								),
+							(client) => Effect.promise(() => client.end())
+						).pipe(Effect.asVoid)
+						const model: Model = { items: new Map(), aligned: new Set(), retired: false }
+						const run = Effect.forEach(calls, (call) =>
+							Effect.map(ran(call, retire), (actual) => {
+								const expected = expect(model, call)
+								c.note(expected.situation)
+								assert.deepEqual(actual, expected.outcome, call.tag)
+							})
+						)
+						const services = yield* Layer.build(
+							NodeDb.layer({ login: web, connection, deploymentId: "d_test" })
+						)
+						yield* Effect.provideContext(run, services)
+					})
+				),
+		oracle: {
+			kind: "second-implementation",
+			name: "a model of the installation's items and alignments"
+		},
+		kept: [],
+		kills: []
+	})

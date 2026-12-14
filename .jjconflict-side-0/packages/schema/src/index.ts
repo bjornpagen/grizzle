@@ -1,0 +1,1472 @@
+/**
+ * `@bjornpagen/grizzle-schema`, imported as `g` by schema modules only: layers and their members (schema.ts), reads,
+ * programs and access (query.ts, program.ts), field types, how a base attribute is written, literals and operators.
+ * Every value is plain; the command line runs the schema modules and describes what they export (desc-of.ts descOf) for
+ * the engine (desc.ts).
+ */
+
+import { regex as arkRegex } from "arkregex"
+import { recordAs, resultAs } from "#schema/claim.ts"
+import type * as D from "#schema/desc.ts"
+import type { ArmTerms, Constant, Sum } from "#schema/schema.ts"
+import type { SourceSpan } from "#schema/span.ts"
+import {
+	type BaseField,
+	type Bool,
+	type Expr,
+	expr,
+	type FieldType,
+	type Heading,
+	type Field,
+	nonEmptyOf,
+	type Free,
+	here,
+	leaf,
+	type Literals,
+	type Lower,
+	type Order,
+	type Refusal,
+	refusedWhen,
+	foreignOrigins,
+	foreignFields,
+	isBaseField,
+	type Row,
+	rowOfHeading,
+	type Ty,
+	type WriteKind,
+	type Valued,
+	valued
+} from "#schema/value.ts"
+
+export {
+	allTuples,
+	appsRead,
+	appsReadAndWrite,
+	appResource,
+	appView,
+	borderless,
+	choiceField,
+	call,
+	deletePolicy,
+	elicit,
+	forApp,
+	forModel,
+	forModelAndApp,
+	expected,
+	GET,
+	guarded,
+	keysOf,
+	http,
+	insertPolicy,
+	interactive,
+	load,
+	loginRole,
+	mcp,
+	noView,
+	POST,
+	prefersBorder,
+	principal,
+	psqlLogin,
+	query,
+	queryOne,
+	readPolicy,
+	route,
+	textField,
+	textResource,
+	tool,
+	tuplesOf,
+	tuplesWhere,
+	unconfirmed,
+	updatePolicy,
+	updateProgram,
+	viewless,
+	yesNoField,
+	watch
+} from "#schema/program.ts"
+export type {
+	AppResource,
+	ConfirmField,
+	Endpoint,
+	ExpectedOutcome,
+	TextResource,
+	View,
+	Visibility,
+	LoginRole,
+	Policy,
+	Principal,
+	AnyProgram,
+	AnyQueryProgram,
+	NoParams,
+	ParamSpecs,
+	Program,
+	PsqlLogin,
+	QueryProgram,
+	Watch
+} from "#schema/program.ts"
+export {
+	asc,
+	bidirectional,
+	desc,
+	keyset,
+	many,
+	one,
+	positioned,
+	relationParam
+} from "#schema/query.ts"
+export type { PageForm, Param, RelationParam } from "#schema/query.ts"
+export {
+	anyFirstInsert,
+	attested,
+	bulk,
+	checkedRefinement,
+	claims,
+	constant,
+	denialConstraint,
+	denseSequence,
+	derivedRelation,
+	derivedRelationKeyed,
+	disclosed,
+	enumeration,
+	firstWriterWinsKey,
+	fn,
+	fromToken,
+	fromTokenClaim,
+	hidden,
+	hierarchy,
+	immutable,
+	inclusion,
+	key,
+	keyed,
+	layer,
+	lockGroup,
+	mutable,
+	on,
+	overlap,
+	plpgsql,
+	pred,
+	refinement,
+	relation,
+	relationFn,
+	relationUnder,
+	schema,
+	select,
+	sequence,
+	slots,
+	sql,
+	stable,
+	sum,
+	tupleConstraint,
+	unorderedEnumeration,
+	volatile,
+	writeOnce
+} from "#schema/schema.ts"
+export type {
+	ArmTerms,
+	Claims,
+	Constant,
+	Constraint,
+	Enumeration,
+	Layer,
+	LockGroup,
+	Mode,
+	Refinement,
+	Relation,
+	Sum
+} from "#schema/schema.ts"
+export type {
+	Expr,
+	Field,
+	FieldType,
+	Heading,
+	Member,
+	Order,
+	Refusal,
+	Row,
+	Valued
+} from "#schema/value.ts"
+
+/** A primitive type's tag. */
+export type Prim<K extends string> = readonly ["prim", K]
+
+/** A type and its literals, each of the type's own tag. */
+export type Typed<T extends Ty, V> = FieldType<T> & Literals<T, V>
+
+const scalarType = <K extends D.ScalarKind, V>(
+	kind: K,
+	valueOf: (value: V) => D.Value
+): Typed<Prim<K>, V> => {
+	const ty: Prim<K> = ["prim", kind]
+	return {
+		ty,
+		type: () => ({ kind }),
+		refusals: [],
+		of: (value) => valued(ty, () => valueOf(value), [])
+	}
+}
+
+/** A scalar type whose literals are PostgreSQL's input texts of it. */
+const textual = <K extends D.ScalarKind>(kind: K): Typed<Prim<K>, string> =>
+	scalarType(kind, (value: string) => ({ kind: "typed", type: { kind }, text: value }))
+
+const integerType = <K extends D.ScalarKind>(kind: K): Typed<Prim<K>, bigint> =>
+	scalarType(kind, (value: bigint) => ({ kind: "integer", integer: value.toString() }))
+
+export const bool: Typed<Prim<"bool">, boolean> = scalarType("bool", (value: boolean) => ({
+	kind: "boolean",
+	boolean: value
+}))
+export const int2: Typed<Prim<"int2">, bigint> = integerType("int2")
+export const int4: Typed<Prim<"int4">, bigint> = integerType("int4")
+export const int8: Typed<Prim<"int8">, bigint> = integerType("int8")
+export const natural: Typed<Prim<"natural">, bigint> = integerType("natural")
+export const float4: Typed<Prim<"float4">, string> = textual("float4")
+export const float8: Typed<Prim<"float8">, string> = textual("float8")
+export const money: Typed<Prim<"money">, string> = textual("money")
+export const date: Typed<Prim<"date">, string> = textual("date")
+export const timestamp: Typed<Prim<"timestamp">, string> = textual("timestamp")
+export const uuid: Typed<Prim<"uuid">, string> = textual("uuid")
+export const sha256: Typed<Prim<"sha256">, string> = textual("sha256")
+export const inet: Typed<Prim<"inet">, string> = textual("inet")
+export const cidr: Typed<Prim<"cidr">, string> = textual("cidr")
+
+export type Text = Prim<"text">
+export type Numeric = Prim<"numeric">
+export type Bytea = Prim<"bytea">
+
+const numericTy: Numeric = ["prim", "numeric"]
+
+const numericType = <V extends string | bigint>(
+	precision: D.NumericPrecision
+): Typed<Numeric, V> => ({
+	ty: numericTy,
+	type: () => ({ kind: "numeric", precision }),
+	refusals: [],
+	of: (value) =>
+		valued(
+			numericTy,
+			() => ({ kind: "typed", type: { kind: "numeric", precision }, text: value.toString() }),
+			[]
+		)
+})
+
+/** numeric with no typmod, which holds every numeric value. */
+export const numeric: Typed<Numeric, string> = numericType({ kind: "any" })
+
+/** numeric with no typmod holding only integers, of any size: its literals are bigints, so tsc refuses a fraction. */
+export const integral: Typed<Numeric, bigint> = numericType({ kind: "integral" })
+
+/** numeric(precision, scale). */
+export const numericOf = (precision: number, scale: number): Typed<Numeric, string> =>
+	numericType({ kind: "fixed", precision, scale })
+
+/**
+ * A pattern's source as its author wrote it: RegExp's `source` writes each `/` as `\/` (a regular expression literal's
+ * delimiter), which PostgreSQL's ARE reads as the same `/`; the description holds the `/` itself, so a pattern written
+ * with a `/` is one description however its RegExp spells it.
+ */
+const writtenSource = (source: string): string => {
+	let out = ""
+	for (let i = 0; i < source.length; i += 1) {
+		const c = source[i] ?? ""
+		const next = source[i + 1] ?? ""
+		if (c === "\\" && next === "/") {
+			out += "/"
+			i += 1
+		} else if (c === "\\") {
+			out += c + next
+			i += 1
+		} else {
+			out += c
+		}
+	}
+	return out
+}
+
+const textTy: Text = ["prim", "text"]
+
+/** A text literal: the description's text value, refused at descOf when not NFC (never normalized). */
+const textLiteral = (value: string): Valued<Text> =>
+	valued(textTy, () => ({ kind: "text", text: value }), [])
+
+/**
+ * A pattern of the description: its source and its mode, Unicode always (a pattern reads code points, never UTF-16
+ * halves), and `.` matching a line break only under `g.regexDotAll`. `P` is arkregex's inference of the texts it
+ * matches, a text type's literal type.
+ */
+export interface Pattern<P extends string> {
+	readonly pattern: D.Pattern
+	/** The literal of a text the pattern matches, `P` its inferred type, so tsc refuses one it does not match. */
+	readonly of: (value: P) => Valued<Text>
+}
+
+const patternOf = <P extends string>(
+	src: string,
+	flags: D.NonEmpty<D.PatternFlag>
+): Pattern<P> => ({
+	pattern: { source: writtenSource(new RegExp(src, flags.join("")).source), flags },
+	of: (value) => textLiteral(value)
+})
+
+/** `g.regex("^i_[0-9a-z]{1,32}$")`: a pattern in Unicode mode, tsc refusing a source arkregex cannot parse. */
+export const regex = <const S extends string>(
+	src: arkRegex.validate<S, "u">
+): Pattern<arkRegex.infer<S, "u">> => patternOf(src, ["u"])
+
+/** A pattern in Unicode mode whose `.` also matches a line break. */
+export const regexDotAll = <const S extends string>(
+	src: arkRegex.validate<S, "su">
+): Pattern<arkRegex.infer<S, "su">> => patternOf(src, ["s", "u"])
+
+const textType = <V extends string>(
+	patterns: ReadonlyArray<D.Pattern>,
+	bytes: D.ByteBound,
+	refusals: ReadonlyArray<Refusal>,
+	of: (value: V) => Valued<Text>
+): Typed<Text, V> => ({
+	ty: textTy,
+	type: () => ({ kind: "text", patterns, bytes }),
+	refusals,
+	of
+})
+
+const atMost = (
+	bytes: number,
+	span: SourceSpan
+): { readonly bound: D.ByteBound; readonly refusals: ReadonlyArray<Refusal> } => ({
+	bound: { kind: "atMost", bytes },
+	refusals: refusedWhen(
+		!Number.isSafeInteger(bytes) || bytes < 1,
+		"GZ0102",
+		span,
+		"a byte bound is at least one byte"
+	)
+})
+
+const byteaTy: Bytea = ["prim", "bytea"]
+
+const byteaType = (
+	bytes: D.ByteBound,
+	content: D.ByteContent,
+	refusals: ReadonlyArray<Refusal>
+): Typed<Bytea, string> => ({
+	ty: byteaTy,
+	type: () => ({ kind: "bytea", bytes, content }),
+	refusals,
+	of: (value) =>
+		valued(
+			byteaTy,
+			() => ({ kind: "typed", type: { kind: "bytea", bytes, content }, text: value }),
+			refusals
+		)
+})
+
+/**
+ * Byte strings: any bytes, any bytes within a byte bound, or a valid UTF-8 encoding within one, stored exactly as given
+ * (never normalized); PostgreSQL's CHECKs refuse a value past the bound or not UTF-8. Literals are PostgreSQL's input
+ * texts of bytea.
+ */
+export const bytea: {
+	readonly any: Typed<Bytea, string>
+	readonly bytes: (bytes: number) => Typed<Bytea, string>
+	readonly utf8: (bytes: number) => Typed<Bytea, string>
+} = {
+	any: byteaType({ kind: "unbounded" }, { kind: "opaque" }, []),
+	bytes: (bytes) => {
+		const b = atMost(bytes, here())
+		return byteaType(b.bound, { kind: "opaque" }, b.refusals)
+	},
+	utf8: (bytes) => {
+		const b = atMost(bytes, here())
+		return byteaType(b.bound, { kind: "utf8" }, b.refusals)
+	}
+}
+
+/**
+ * Text types: any text, by byte bound, matching an arkregex pattern, or both. Every text is NFC. A text matching a
+ * pattern takes its literals at the pattern's inferred type, so tsc refuses a literal the pattern does not match; at
+ * run time PostgreSQL's domain CHECK alone checks values.
+ */
+export const str: {
+	readonly any: Typed<Text, string>
+	readonly bytes: (bytes: number) => Typed<Text, string>
+	readonly matching: <P extends string>(pattern: Pattern<P>) => Typed<Text, P>
+	readonly matchingWithin: <P extends string>(pattern: Pattern<P>, bytes: number) => Typed<Text, P>
+} = {
+	any: textType([], { kind: "unbounded" }, [], textLiteral),
+	bytes: (bytes) => {
+		const b = atMost(bytes, here())
+		return textType([], b.bound, b.refusals, textLiteral)
+	},
+	matching: (pattern) => textType([pattern.pattern], { kind: "unbounded" }, [], pattern.of),
+	matchingWithin: (pattern, bytes) => {
+		const b = atMost(bytes, here())
+		return textType([pattern.pattern], b.bound, b.refusals, pattern.of)
+	}
+}
+
+/**
+ * The endpoint types PostgreSQL 19 has built-in range types of (int4range, int8range, numrange, daterange, tstzrange),
+ * and a refinement over one (Scalar.Registry RangeEndpoint); a range over anything else is refused (GZ0233).
+ */
+export type RangeEnd = Prim<"int4" | "int8" | "numeric" | "date" | "timestamp">
+export type RangeEndpoint = RangeEnd | readonly ["refinement", string, RangeEnd]
+
+export const range = <E extends RangeEndpoint>(
+	endpoint: FieldType<E>
+): FieldType<readonly ["range", E]> => ({
+	ty: ["range", endpoint.ty],
+	type: (l) => ({ kind: "range", endpoint: endpoint.type(l) }),
+	refusals: endpoint.refusals
+})
+
+/** A pgvector vector of `dimensions` dimensions, its count in its tag, so cosineDistance takes two of one count. */
+export const vector = <const N extends number>(
+	dimensions: N
+): FieldType<readonly ["vector", N]> => ({
+	ty: ["vector", dimensions],
+	type: () => ({ kind: "vector", dimensions }),
+	refusals: []
+})
+
+export type Search = Prim<"search">
+
+export const search = (configuration: D.SearchConfiguration): FieldType<Search> => ({
+	ty: ["prim", "search"],
+	type: () => ({ kind: "search", configuration }),
+	refusals: []
+})
+
+const written = <T extends Ty, W extends WriteKind>(
+	type: FieldType<T>,
+	writeKind: W,
+	writing: BaseField<T, W>["writing"],
+	refusals: ReadonlyArray<Refusal>
+): BaseField<T, W> => ({
+	ty: type.ty,
+	type: type.type,
+	writeKind,
+	writing,
+	refusals: [...type.refusals, ...refusals]
+})
+
+/** The transaction-time timestamp: the database's commit time of the update program that writes the tuple. */
+export const transactionTime: BaseField<Prim<"timestamp">, "transactionTime"> = written(
+	timestamp,
+	"transactionTime",
+	() => ({ kind: "transactionTime" }),
+	[]
+)
+
+/** How a migration adding a position numbers the tuples it finds: none may share a group. */
+export interface PositionOrder {
+	readonly order: D.PositionOrder
+}
+export const unordered: PositionOrder = { order: { kind: "unordered" } }
+
+/** A position: one past its group's greatest, stamped by the insert that adds the tuple. */
+export const position = (order: PositionOrder): BaseField<Prim<"natural">, "position"> =>
+	written(natural, "position", () => ({ kind: "position", order: order.order }), [])
+
+/**
+ * A computed attribute (a generated column): its type and its expression over the tuple's stored attributes, the row
+ * `g.withComputed` hands its second stage. It is no field type: it stands in a heading only through `g.withComputed`.
+ */
+export interface ComputedAttribute<T extends Ty> {
+	readonly computed: Expr<T, never>
+	readonly type: FieldType<T>
+}
+
+/** `g.computed(g.sha256, g.framedSha256(r.id, r.buyer))`. */
+export const computed = <T extends Ty>(
+	type: FieldType<T>,
+	value: Expr<NoInfer<T>, never>
+): ComputedAttribute<T> => ({ computed: value, type })
+
+/** A heading's attributes none of which is computed: what a computed attribute reads. */
+type StoredOnly<H extends Heading> = {
+	readonly [K in keyof H]: H[K] extends { readonly writeKind: "computed" } ? never : H[K]
+}
+
+/** At least one computed attribute. */
+type NonEmptyRecord<C> = [keyof C] extends [never]
+	? { readonly "g.withComputed states at least one computed attribute": never }
+	: unknown
+
+/** No attribute named twice across the two stages. */
+type NoOverlap<A, B> = { readonly [K in keyof A & keyof B]: never }
+
+/** The computed attributes as base fields of the merged heading. */
+export type ComputedHeading<C> = {
+	readonly [K in keyof C]: C[K] extends ComputedAttribute<infer T>
+		? BaseField<T, "computed">
+		: never
+}
+
+/**
+ * `g.relation("Receipt", g.withComputed({ id: g.int8, buyer: BuyerId }, (r) => ({ digest: g.computed(g.sha256,
+ * g.framedSha256(r.id, r.buyer)) })), (r) => [r.id])`: a heading of stored attributes, then its computed attributes,
+ * each over the stored row. An attribute of both stages is a type error; a computed attribute reading another relation's
+ * field is refused (GZ0103).
+ */
+export const withComputed = <
+	const Stored extends Heading,
+	const C extends Readonly<Record<string, ComputedAttribute<Ty>>>
+>(
+	stored: Stored & StoredOnly<Stored>,
+	extra: (row: Row<Stored>) => C & NoOverlap<Stored, NoInfer<C>> & NonEmptyRecord<NoInfer<C>>
+): Stored & ComputedHeading<C> => {
+	const span = here()
+	const row = rowOfHeading(stored, (attribute) => ({ kind: "field", attribute }))
+	const made = Object.entries(extra(row))
+	const computedFields = Object.fromEntries(
+		made.map(([name, c]): readonly [string, BaseField<Ty, "computed">] => [
+			name,
+			written(c.type, "computed", (l) => ({ kind: "computed", expr: c.computed.expr(l) }), [
+				...c.computed.refusals,
+				...foreignFields(c.computed, row, span, `computed attribute ${name}`),
+				...foreignOrigins([c.computed], [], span, `computed attribute ${name}`),
+				...refusedWhen(
+					Object.hasOwn(stored, name),
+					"GZ0104",
+					span,
+					`attribute ${name} is both stored and computed`
+				)
+			])
+		])
+	)
+	// A stored attribute that is itself computed (a nested g.withComputed) would be read by a computed attribute.
+	const storedFields = Object.fromEntries(
+		Object.entries(stored).map(([name, spec]) => [
+			name,
+			isBaseField(spec) && spec.writeKind === "computed"
+				? {
+						...spec,
+						refusals: [
+							...spec.refusals,
+							...refusedWhen(
+								true,
+								"GZ0102",
+								span,
+								`computed attribute ${name} is read by another computed attribute`
+							)
+						]
+					}
+				: spec
+		])
+	)
+	return recordAs({ ...storedFields, ...computedFields })
+}
+
+/** A value of a stated type, in PostgreSQL's input text. */
+export const typed = <T extends Ty>(type: FieldType<T>, value: string): Valued<T> =>
+	valued(type.ty, (l) => ({ kind: "typed", type: type.type(l), text: value }), type.refusals)
+
+/**
+ * Every tag but `free`: a term some declaration types. The operators and the scalar catalogue below are typed
+ * functions mirroring the engine's Scalar.Registry (its signatures, arithSig/textSig/rangeSig/..., and where PostgreSQL
+ * defines each, fnDefined), so a term tsc accepts is one the engine types. A refinement stands where its base does
+ * (the engine's FnAtBase) and the function answers at the base; only a range's bounds keep the refinement.
+ */
+export type Scalar = Exclude<Ty, Free>
+
+type IntK = "int2" | "int4" | "int8"
+type OrderedK =
+	| "bool"
+	| IntK
+	| "natural"
+	| "float4"
+	| "float8"
+	| "money"
+	| "date"
+	| "timestamp"
+	| "uuid"
+	| "bytea"
+	| "sha256"
+	| "inet"
+	| "cidr"
+	| "numeric"
+	| "text"
+
+/**
+ * The types a query may order (Scalar.Registry isOrderedTy): not a range, vector, search document, sum, set or
+ * unordered enumeration, and not a refinement (compare at its base: `g.cast`).
+ */
+export type Ordered = Prim<OrderedK> | readonly ["enum", string, "ordered"]
+
+/**
+ * The types whose `=` is value identity (the engine's eqIdentity): not a float (-0 = 0), range, vector, search
+ * document, sum or set. A refinement's is its base's, as its catalogue entry states.
+ */
+export type Equatable =
+	| Prim<Exclude<OrderedK, "float4" | "float8">>
+	| readonly ["enum", string, Order]
+	| readonly ["sumTag", string]
+	| readonly ["refinement", string, Ty]
+
+/** A refinement over `B` (the engine applies a function at a refinement's base, once: FnAtBase). */
+export type Refined<B extends Ty> = readonly ["refinement", string, B]
+
+/** A tag's base: a refinement's base, any other tag itself. */
+export type AtBase<T extends Ty> = T extends readonly ["refinement", string, infer B extends Ty]
+	? B
+	: T
+
+/** A host value of a tag, which a comparison or a catalogue function takes beside a term of that tag. */
+export type HostOf<T> =
+	T extends Prim<"bool">
+		? boolean
+		: T extends Prim<IntK | "natural" | "numeric">
+			? bigint
+			: T extends Prim<"text">
+				? string
+				: never
+
+/** A term of type `B`, or of a refinement over `B`, reading `V`. */
+export type Term<B extends Ty, V extends string> = Expr<B | Refined<B>, V>
+
+/** A term of `B` (or a refinement over it), or a host value of `B`. */
+export type Arg<B extends Ty, V extends string> = Term<B, V> | HostOf<B>
+
+/** An operand of tag T: a term of T, or a host value of T. */
+export type Operand<T extends Ty, V extends string> = Expr<T, V> | HostOf<NoInfer<T>>
+
+type Host = bigint | string | boolean
+
+const boolTy: Bool = ["prim", "bool"]
+const int4Ty: Prim<"int4"> = ["prim", "int4"]
+const int8Ty: Prim<"int8"> = ["prim", "int8"]
+const float4Ty: Prim<"float4"> = ["prim", "float4"]
+const float8Ty: Prim<"float8"> = ["prim", "float8"]
+const dateTy: Prim<"date"> = ["prim", "date"]
+const timestampTy: Prim<"timestamp"> = ["prim", "timestamp"]
+const sha256Ty: Prim<"sha256"> = ["prim", "sha256"]
+
+/** A tag's base at run time, as AtBase. */
+const baseOf = (ty: Ty): Ty => (ty[0] === "refinement" ? ty[2] : ty)
+
+const isPrim = (ty: Ty, kind: string): boolean => ty[0] === "prim" && ty[1] === kind
+
+/**
+ * A host value's term. A text, a boolean, and an integer at a slot whose type the engine takes from a sibling
+ * argument (`poly`), are the description's untyped literals; an integer at a slot of a fixed type is a literal of that
+ * type, which the engine would otherwise type at its sibling's (round's scale beside a numeric).
+ */
+const hostTerm = (value: Host, ty: Ty, slot: Slot): Expr<Ty, never> =>
+	typeof value === "string"
+		? textLiteral(value)
+		: typeof value === "boolean"
+			? leaf(ty, { kind: "literal", value: { kind: "boolean", boolean: value } })
+			: slot === "int4" || slot === "int8"
+				? leaf(ty, {
+						kind: "literal",
+						value: { kind: "typed", type: { kind: slot }, text: value.toString() }
+					})
+				: leaf(ty, { kind: "literal", value: { kind: "integer", integer: value.toString() } })
+
+/** An argument slot: of the type the call resolves at (its first argument's), or of a fixed scalar type. */
+type Slot = "poly" | "int4" | "int8" | "text"
+
+const slotTy = (slot: Slot, poly: Ty): Ty =>
+	slot === "poly" ? poly : slot === "int4" ? int4Ty : slot === "int8" ? int8Ty : textTy
+
+/** The term of an argument at its slot. */
+const termAt = <V extends string>(arg: Expr<Ty, V> | Host, slot: Slot, poly: Ty): Expr<Ty, V> =>
+	typeof arg === "object" ? arg : hostTerm(arg, slotTy(slot, poly), slot)
+
+/**
+ * The catalogue function `fn` applied to `args`, each at its slot, of the tag `ty` (the registry's result type, which
+ * the function's TypeScript signature states as `T`). `poly` is the tag the call resolves at, its first argument's.
+ */
+const apply = <T extends Ty, V extends string>(
+	fn: D.ComputeFn,
+	ty: Ty,
+	poly: Ty,
+	args: ReadonlyArray<readonly [Expr<Ty, string> | Host, Slot]>
+): Expr<T, V> => {
+	const terms = args.map(([a, slot]) => termAt(a, slot, poly))
+	return resultAs<T, V>(
+		expr(ty, (l) => ({ kind: "compute", fn, args: terms.map((t) => t.expr(l)) }), terms, [], [])
+	)
+}
+
+/** A function of fixed signature: each argument at its fixed slot. */
+const fixed = <T extends Ty, V extends string>(
+	fn: D.ComputeFn,
+	ty: T,
+	args: ReadonlyArray<readonly [Expr<Ty, string> | Host, Slot]>
+): Expr<T, V> => apply(fn, ty, ty, args)
+
+const termOf = <V extends string>(
+	v: Expr<Ty, V> | Host,
+	sibling: Expr<Ty, string> | Host
+): Expr<Ty, V> => termAt(v, "poly", typeof sibling === "object" ? sibling.ty : textTy)
+
+type Comparison<C extends Ty> = <T extends C, V1 extends string = never, V2 extends string = never>(
+	left: Operand<T, V1>,
+	right: Operand<T, V2>
+) => Expr<Bool, V1 | V2>
+
+const compare =
+	<C extends Ty>(op: D.CompareOp): Comparison<C> =>
+	<T extends C, V1 extends string = never, V2 extends string = never>(
+		left: Operand<T, V1>,
+		right: Operand<T, V2>
+	): Expr<Bool, V1 | V2> => {
+		const a: Expr<Ty, V1 | V2> = termOf(left, right)
+		const b: Expr<Ty, V1 | V2> = termOf(right, left)
+		return expr(
+			boolTy,
+			(l) => ({ kind: "compare", op, left: a.expr(l), right: b.expr(l) }),
+			[a, b],
+			[],
+			[]
+		)
+	}
+
+/** Equality, at a type whose `=` is value identity. */
+export const eq: Comparison<Equatable> = compare("eq")
+export const ne: Comparison<Equatable> = compare("ne")
+/** Orderings, at an ordered type. */
+export const lt: Comparison<Ordered> = compare("lt")
+export const le: Comparison<Ordered> = compare("le")
+export const gt: Comparison<Ordered> = compare("gt")
+export const ge: Comparison<Ordered> = compare("ge")
+
+type Connective = <V extends string>(
+	first: Expr<Bool, V>,
+	...rest: ReadonlyArray<Expr<Bool, V>>
+) => Expr<Bool, V>
+
+const connective =
+	(kind: "and" | "or"): Connective =>
+	(first, ...rest) =>
+		expr(
+			boolTy,
+			(l) => ({ kind, args: [first.expr(l), ...rest.map((a) => a.expr(l))] }),
+			[first, ...rest],
+			[],
+			[]
+		)
+
+export const and: Connective = connective("and")
+export const or: Connective = connective("or")
+
+/** Boolean negation; a relation's antijoin is the rule's `r.antijoin`. */
+export const not = <V extends string>(arg: Expr<Bool, V>): Expr<Bool, V> =>
+	expr(boolTy, (l) => ({ kind: "not", arg: arg.expr(l) }), [arg], [], [])
+
+/** `whenTrue` where `pred` holds, `whenFalse` elsewhere: two terms of one type. */
+export const cond = <T extends Scalar, V extends string>(
+	pred: Expr<Bool, V>,
+	whenTrue: Expr<T, V>,
+	whenFalse: Expr<NoInfer<T>, V>
+): Expr<T, V> =>
+	expr(
+		whenTrue.ty,
+		(l) => ({
+			kind: "cond",
+			pred: pred.expr(l),
+			whenTrue: whenTrue.expr(l),
+			whenFalse: whenFalse.expr(l)
+		}),
+		[pred, whenTrue, whenFalse],
+		[],
+		[]
+	)
+
+/** `low <= arg <= high`, at an ordered type. */
+export const between = <
+	T extends Ordered,
+	V1 extends string = never,
+	V2 extends string = never,
+	V3 extends string = never
+>(
+	arg: Expr<T, V1>,
+	low: Operand<T, V2>,
+	high: Operand<T, V3>
+): Expr<Bool, V1 | V2 | V3> => {
+	const x: Expr<Ty, V1 | V2 | V3> = arg
+	const lo: Expr<Ty, V1 | V2 | V3> = termOf(low, arg)
+	const hi: Expr<Ty, V1 | V2 | V3> = termOf(high, arg)
+	return expr(
+		boolTy,
+		(l) => ({ kind: "between", arg: x.expr(l), low: lo.expr(l), high: hi.expr(l) }),
+		[x, lo, hi],
+		[],
+		[]
+	)
+}
+
+/** A listed value of the tested term's type, or a host value of it. */
+export type Listed<T extends Ty> = Valued<T> | HostOf<T>
+
+const valueOf = (m: Valued<Ty> | Host): ((l: Lower) => D.Value) =>
+	typeof m === "object"
+		? m.value
+		: typeof m === "bigint"
+			? () => ({ kind: "integer", integer: m.toString() })
+			: typeof m === "string"
+				? () => ({ kind: "text", text: m })
+				: () => ({ kind: "boolean", boolean: m })
+
+/** Whether `arg` is one of the values listed, at a type whose `=` is value identity. */
+export const isIn = <T extends Equatable, V extends string>(
+	arg: Expr<T, V>,
+	first: Listed<NoInfer<T>>,
+	...rest: ReadonlyArray<Listed<NoInfer<T>>>
+): Expr<Bool, V> => {
+	const head = valueOf(first)
+	const tail = rest.map(valueOf)
+	const refusals = [first, ...rest].flatMap((m) => (typeof m === "object" ? [m] : []))
+	return expr(
+		boolTy,
+		(l) => ({ kind: "in", arg: arg.expr(l), values: [head(l), ...tail.map((f) => f(l))] }),
+		[arg],
+		refusals,
+		[]
+	)
+}
+
+/** A value of `arg` as the type `to` (PostgreSQL's cast; at a refinement, its CHECK holds the value). */
+export const cast = <T extends Scalar, V extends string>(
+	to: FieldType<T>,
+	arg: Expr<Scalar, V>
+): Expr<T, V> =>
+	expr(to.ty, (l) => ({ kind: "cast", to: to.type(l), arg: arg.expr(l) }), [arg], [to], [])
+
+/**
+ * A sum-typed value's arm tag, compared with the sum's own tags (`g.eq(g.sumTag(shape), Shape.tag.circle)`): a text to
+ * the engine (ESumTag), of its sum alone to tsc.
+ */
+export const sumTag = <N extends string, V extends string>(
+	arg: Expr<readonly ["sum", N], V>
+): Expr<readonly ["sumTag", N], V> => {
+	const ty: readonly ["sumTag", N] = ["sumTag", arg.ty[1]]
+	return expr(ty, (l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [], [])
+}
+
+/**
+ * Case analysis of a sum-typed value: one arm per arm of its sum, every arm stated (the record's type demands each),
+ * each a term of one type over the arm's attributes, which only its own arm reads (an arm's attribute outside its arm
+ * would be a value that may be absent). `g.cases(shape, Shape, { circle: (c) => c.radius, square: (s) => s.side })`.
+ * Over a sum of no arm (itself refused, GZ0101) it is refused too, and never lowers.
+ */
+export const cases = <
+	N extends string,
+	A extends Readonly<Record<string, Heading>>,
+	T extends Scalar,
+	V extends string = never,
+	W extends string = never
+>(
+	subject: Expr<readonly ["sum", N], V>,
+	sum: Sum<N, A>,
+	arms: { readonly [K in keyof A & string]: (arm: ArmTerms<A[K], V>) => Expr<T, W> }
+): Expr<T, V | W> => {
+	const span = here()
+	const stated = Object.entries(sum.arms).flatMap(([tag, fields]) => {
+		const body = arms[tag]
+		const attributes = Object.fromEntries(
+			Object.entries(fields).map(([attribute, t]) => [
+				attribute,
+				expr(
+					t.ty,
+					(l) => ({ kind: "sumAttribute", arg: subject.expr(l), tag, attribute }),
+					[subject],
+					[],
+					[]
+				)
+			])
+		)
+		return body === undefined ? [] : [{ tag, value: body(recordAs(attributes)) }]
+	})
+	const values = nonEmptyOf(stated)
+	const operands: ReadonlyArray<Expr<Ty, V | W>> = [subject, ...stated.map((a) => a.value)]
+	return resultAs<T, V | W>(
+		values.kind === "nonEmpty"
+			? expr(
+					values.items[0].value.ty,
+					(l) => {
+						const [first, ...rest] = values.items
+						const arm = (a: (typeof stated)[number]): D.CaseArm => ({
+							tag: a.tag,
+							value: a.value.expr(l)
+						})
+						return { kind: "cases", subject: subject.expr(l), arms: [arm(first), ...rest.map(arm)] }
+					},
+					operands,
+					[],
+					[]
+				)
+			: expr(
+					sum.ty,
+					(l) => subject.expr(l),
+					operands,
+					[],
+					[{ code: "GZ0101", span, message: `cases over ${sum.name}, a sum of no arm` }]
+				)
+	)
+}
+
+/** A constant relation's key, each of its attributes a term of its type. */
+export type KeyTerms<H extends Heading, K extends keyof H & string, V extends string> = {
+	readonly [A in K]: Expr<H[A]["ty"], V>
+}
+
+const keyTermsOf = <H extends Heading, K extends keyof H & string, V extends string>(
+	constant: Constant<string, H, K>,
+	key: KeyTerms<H, K, V>
+): D.NonEmpty<Expr<Ty, V>> => {
+	const [first, ...rest] = constant.lookupKey
+	return [key[first], ...rest.map((a) => key[a])]
+}
+
+/** Whether a constant relation holds a tuple of this key: `g.constantHas(Featured, { standard: f.standard })`. */
+export const constantHas = <
+	H extends Heading,
+	K extends keyof H & string,
+	V extends string = never
+>(
+	constant: Constant<string, H, K>,
+	key: KeyTerms<H, K, V>
+): Expr<Bool, V> => {
+	const [first, ...rest] = keyTermsOf(constant, key)
+	return expr(
+		boolTy,
+		(l) => ({
+			kind: "constantHas",
+			relation: l.ref(constant),
+			key: [first.expr(l), ...rest.map((t) => t.expr(l))]
+		}),
+		[first, ...rest],
+		[],
+		[]
+	)
+}
+
+/**
+ * An attribute of the constant relation's tuple of this key: `g.constantAt(Rates, { code: o.currency }, (r) => r.rate)`,
+ * the attribute a field of the constant's own row.
+ */
+export const constantAt = <
+	H extends Heading,
+	K extends keyof H & string,
+	A extends keyof H & string,
+	V extends string = never
+>(
+	constant: Constant<string, H, K>,
+	key: KeyTerms<H, K, V>,
+	attribute: (row: Row<H>) => Field<H[A]["ty"], A>
+): Expr<H[A]["ty"], V> => {
+	const field = attribute(constant.row)
+	const [first, ...rest] = keyTermsOf(constant, key)
+	return expr(
+		field.ty,
+		(l) => ({
+			kind: "constantAt",
+			relation: l.ref(constant),
+			attribute: field.attribute,
+			key: [first.expr(l), ...rest.map((t) => t.expr(l))]
+		}),
+		[first, ...rest],
+		[],
+		refusedWhen(
+			!Object.values(constant.row).includes(field),
+			"GZ0105",
+			here(),
+			`constantAt reads ${field.attribute}, a field of another relation than ${constant.name}`
+		)
+	)
+}
+
+/** int2, int4, int8, numeric, float4, float8, natural, money: add and sub. */
+export type Additive = Prim<IntK | "numeric" | "float4" | "float8" | "natural" | "money">
+/** int2, int4, int8, numeric, float4, float8, natural: mul, neg, abs. */
+export type Multiplicative = Prim<IntK | "numeric" | "float4" | "float8" | "natural">
+/** Multiplicative and money: div. */
+export type Divisible = Multiplicative | Prim<"money">
+/** int2, int4, int8, numeric, natural: mod, quot. */
+export type Integral = Prim<IntK | "numeric" | "natural">
+/** numeric, int4, int8, natural: gcd, lcm. */
+export type GcdDomain = Prim<"numeric" | "int4" | "int8" | "natural">
+/** numeric, float8: sign, ceil, floor, sqrt, power, widthBucket. */
+export type Real = Prim<"numeric" | "float8">
+
+type ArithFn =
+	| "add"
+	| "sub"
+	| "mul"
+	| "div"
+	| "mod"
+	| "neg"
+	| "quot"
+	| "abs"
+	| "sign"
+	| "round"
+	| "trunc"
+	| "ceil"
+	| "floor"
+	| "gcd"
+	| "lcm"
+	| "power"
+	| "sqrt"
+	| "widthBucket"
+	| "minScale"
+
+/**
+ * The type PostgreSQL answers (arithResult): quot is int8, widthBucket and minScale int4, a natural's difference and
+ * negation int8, money over money float8, any other the argument's type.
+ */
+export type ArithResult<F extends ArithFn, B extends Ty> = F extends "quot"
+	? Prim<"int8">
+	: F extends "widthBucket" | "minScale"
+		? Prim<"int4">
+		: B extends Prim<"natural">
+			? F extends "sub" | "neg"
+				? Prim<"int8">
+				: B
+			: B extends Prim<"money">
+				? F extends "div"
+					? Prim<"float8">
+					: B
+				: B
+
+const arithResult = (fn: ArithFn, base: Ty): Ty =>
+	fn === "quot"
+		? int8Ty
+		: fn === "widthBucket" || fn === "minScale"
+			? int4Ty
+			: isPrim(base, "natural") && (fn === "sub" || fn === "neg")
+				? int8Ty
+				: isPrim(base, "money") && fn === "div"
+					? float8Ty
+					: base
+
+type Unary<C extends Ty, F extends ArithFn> = <B extends C, V extends string = never>(
+	arg: Term<B, V>
+) => Expr<ArithResult<F, B>, V>
+
+type Binary<C extends Ty, F extends ArithFn> = <
+	B extends C,
+	V1 extends string = never,
+	V2 extends string = never
+>(
+	left: Term<B, V1>,
+	right: Arg<NoInfer<B>, V2>
+) => Expr<ArithResult<F, B>, V1 | V2>
+
+const unary =
+	<C extends Ty, F extends ArithFn>(fn: F): Unary<C, F> =>
+	(arg) => {
+		const base = baseOf(arg.ty)
+		return apply(fn, arithResult(fn, base), base, [[arg, "poly"]])
+	}
+
+const binary =
+	<C extends Ty, F extends ArithFn>(fn: F): Binary<C, F> =>
+	(left, right) => {
+		const base = baseOf(left.ty)
+		return apply(fn, arithResult(fn, base), base, [
+			[left, "poly"],
+			[right, "poly"]
+		])
+	}
+
+export const add: Binary<Additive, "add"> = binary("add")
+export const sub: Binary<Additive, "sub"> = binary("sub")
+export const mul: Binary<Multiplicative, "mul"> = binary("mul")
+export const div: Binary<Divisible, "div"> = binary("div")
+export const mod: Binary<Integral, "mod"> = binary("mod")
+/** Truncating division, an int8. */
+export const quot: Binary<Integral, "quot"> = binary("quot")
+export const gcd: Binary<GcdDomain, "gcd"> = binary("gcd")
+export const lcm: Binary<GcdDomain, "lcm"> = binary("lcm")
+export const power: Binary<Real, "power"> = binary("power")
+export const neg: Unary<Multiplicative, "neg"> = unary("neg")
+export const abs: Unary<Multiplicative, "abs"> = unary("abs")
+export const sign: Unary<Real, "sign"> = unary("sign")
+export const ceil: Unary<Real, "ceil"> = unary("ceil")
+export const floor: Unary<Real, "floor"> = unary("floor")
+export const sqrt: Unary<Real, "sqrt"> = unary("sqrt")
+/** The least scale that represents a numeric exactly, an int4. */
+export const minScale: Unary<Prim<"numeric">, "minScale"> = unary("minScale")
+
+/** A numeric rounded (`round`) or truncated (`trunc`) to `scale` digits, a literal (the engine's IntLiteralArg). */
+type Scaled = <V extends string = never>(arg: Term<Numeric, V>, scale: bigint) => Expr<Numeric, V>
+
+const scaled =
+	(fn: "round" | "trunc"): Scaled =>
+	(arg, scale) =>
+		apply(fn, numericTy, numericTy, [
+			[arg, "poly"],
+			[scale, "int4"]
+		])
+
+export const round: Scaled = scaled("round")
+export const trunc: Scaled = scaled("trunc")
+
+/** The bucket, an int4 in 0 .. count + 1, `arg` falls in among `count` equal buckets from `low` to `high`. */
+export const widthBucket = <
+	B extends Real,
+	V1 extends string = never,
+	V2 extends string = never,
+	V3 extends string = never,
+	V4 extends string = never
+>(
+	arg: Term<B, V1>,
+	low: Arg<NoInfer<B>, V2>,
+	high: Arg<NoInfer<B>, V3>,
+	count: Arg<Prim<"int4">, V4>
+): Expr<Prim<"int4">, V1 | V2 | V3 | V4> =>
+	apply<Prim<"int4">, V1 | V2 | V3 | V4>("widthBucket", int4Ty, baseOf(arg.ty), [
+		[arg, "poly"],
+		[low, "poly"],
+		[high, "poly"],
+		[count, "int4"]
+	])
+
+type Extremum = <B extends Ordered, V1 extends string = never, V2 extends string = never>(
+	left: Term<B, V1>,
+	right: Arg<NoInfer<B>, V2>
+) => Expr<B, V1 | V2>
+
+const extremum =
+	(fn: "least" | "greatest"): Extremum =>
+	(left, right) => {
+		const base = baseOf(left.ty)
+		return apply(fn, base, base, [
+			[left, "poly"],
+			[right, "poly"]
+		])
+	}
+
+/** The lesser of two values of an ordered type, at their base. */
+export const least: Extremum = extremum("least")
+/** The greater of two values of an ordered type, at their base. */
+export const greatest: Extremum = extremum("greatest")
+
+type TextArg<V extends string> = Arg<Text, V>
+
+type TextFn1<R extends Ty> = <V extends string = never>(arg: TextArg<V>) => Expr<R, V>
+type TextFn2<R extends Ty> = <V1 extends string = never, V2 extends string = never>(
+	a: TextArg<V1>,
+	b: TextArg<V2>
+) => Expr<R, V1 | V2>
+type TextFn3<R extends Ty> = <
+	V1 extends string = never,
+	V2 extends string = never,
+	V3 extends string = never
+>(
+	a: TextArg<V1>,
+	b: TextArg<V2>,
+	c: TextArg<V3>
+) => Expr<R, V1 | V2 | V3>
+
+const text1 =
+	<R extends Ty>(fn: D.ComputeFn, ty: R): TextFn1<R> =>
+	(arg) =>
+		fixed(fn, ty, [[arg, "text"]])
+const text2 =
+	<R extends Ty>(fn: D.ComputeFn, ty: R): TextFn2<R> =>
+	(a, b) =>
+		fixed(fn, ty, [
+			[a, "text"],
+			[b, "text"]
+		])
+const text3 =
+	<R extends Ty>(fn: D.ComputeFn, ty: R): TextFn3<R> =>
+	(a, b, c) =>
+		fixed(fn, ty, [
+			[a, "text"],
+			[b, "text"],
+			[c, "text"]
+		])
+
+/** Code points. */
+export const charLength: TextFn1<Prim<"int4">> = text1("charLength", int4Ty)
+/** UTF-8 bytes. */
+export const octetLength: TextFn1<Prim<"int4">> = text1("octetLength", int4Ty)
+/** Its length in UTF-16, a code point past U+FFFF counting two (JavaScript's String length). */
+export const utf16Length: TextFn1<Prim<"int4">> = text1("utf16Length", int4Ty)
+export const concat: TextFn2<Text> = text2("concat", textTy)
+export const startsWith: TextFn2<Bool> = text2("startsWith", boolTy)
+export const endsWith: TextFn2<Bool> = text2("endsWith", boolTy)
+export const contains: TextFn2<Bool> = text2("contains", boolTy)
+/** Whether the text matches the pattern (PostgreSQL's ARE), the pattern a valid one. */
+export const matches: TextFn2<Bool> = text2("matches", boolTy)
+export const translate: TextFn3<Text> = text3("translate", textTy)
+export const lowerAscii: TextFn1<Text> = text1("lowerAscii", textTy)
+export const lowercase: TextFn1<Text> = text1("lowercase", textTy)
+export const collapse: TextFn1<Text> = text1("collapse", textTy)
+export const resolveReference: TextFn2<Text> = text2("resolveReference", textTy)
+export const cutBefore: TextFn2<Text> = text2("cutBefore", textTy)
+export const cutFrom: TextFn2<Text> = text2("cutFrom", textTy)
+export const trim: TextFn1<Text> = text1("trim", textTy)
+export const replace: TextFn3<Text> = text3("replace", textTy)
+export const isXsdPattern: TextFn1<Bool> = text1("isXsdPattern", boolTy)
+/** The float8 a text spells, a finite one. */
+export const parseFloat8: TextFn1<Prim<"float8">> = text1("parseFloat8", float8Ty)
+/** The numeric a text spells, a finite one. */
+export const parseNumeric: TextFn1<Numeric> = text1("parseNumeric", numericTy)
+/** The bytes a base64 text spells. */
+export const fromBase64: TextFn1<Bytea> = text1("fromBase64", byteaTy)
+
+/** The text of UTF-8 bytes, NFC and with no NUL. */
+export const utf8Text = <V extends string = never>(arg: Term<Bytea, V>): Expr<Text, V> =>
+	fixed("utf8Text", textTy, [[arg, "poly"]])
+
+/** The SHA-256 of a text's UTF-8 bytes or of bytes. */
+export const sha256Of = <V extends string = never>(
+	arg: Arg<Text, V> | Term<Bytea, V>
+): Expr<Prim<"sha256">, V> =>
+	fixed("sha256", sha256Ty, [[arg, typeof arg === "string" ? "text" : "poly"]])
+
+type SearchFn<R extends Ty> = <V1 extends string = never, V2 extends string = never>(
+	document: Term<Search, V1>,
+	query: TextArg<V2>
+) => Expr<R, V1 | V2>
+
+const searchFn =
+	<R extends Ty>(fn: D.ComputeFn, ty: R): SearchFn<R> =>
+	(document, query) =>
+		fixed(fn, ty, [
+			[document, "poly"],
+			[query, "text"]
+		])
+
+export const websearchMatches: SearchFn<Bool> = searchFn("websearchMatches", boolTy)
+export const plainMatches: SearchFn<Bool> = searchFn("plainMatches", boolTy)
+export const websearchRank: SearchFn<Prim<"float4">> = searchFn("websearchRank", float4Ty)
+export const plainRank: SearchFn<Prim<"float4">> = searchFn("plainRank", float4Ty)
+export const websearchRankCd: SearchFn<Prim<"float4">> = searchFn("websearchRankCd", float4Ty)
+export const plainRankCd: SearchFn<Prim<"float4">> = searchFn("plainRankCd", float4Ty)
+
+type SetTy<N extends string> = readonly ["set", N]
+
+type SetFn<R extends "set" | "bool"> = <
+	N extends string,
+	V1 extends string = never,
+	V2 extends string = never
+>(
+	a: Expr<SetTy<N>, V1>,
+	b: Expr<SetTy<NoInfer<N>>, V2>
+) => Expr<R extends "set" ? SetTy<N> : Bool, V1 | V2>
+
+const setFn =
+	<R extends "set" | "bool">(fn: D.ComputeFn, result: R): SetFn<R> =>
+	(a, b) =>
+		apply(fn, result === "set" ? a.ty : boolTy, a.ty, [
+			[a, "poly"],
+			[b, "poly"]
+		])
+
+export const union: SetFn<"set"> = setFn("union", "set")
+export const intersection: SetFn<"set"> = setFn("intersection", "set")
+export const difference: SetFn<"set"> = setFn("difference", "set")
+export const subset: SetFn<"bool"> = setFn("subset", "bool")
+export const disjoint: SetFn<"bool"> = setFn("disjoint", "bool")
+
+/** The number of values in a set, an int4. */
+export const cardinality = <N extends string, V extends string = never>(
+	arg: Expr<SetTy<N>, V>
+): Expr<Prim<"int4">, V> => fixed("cardinality", int4Ty, [[arg, "poly"]])
+
+/** The set holding one value of an enumeration. */
+export const singleton = <N extends string, V extends string = never>(
+	arg: Expr<readonly ["enum", N, Order], V>
+): Expr<SetTy<N>, V> => {
+	const ty: SetTy<N> = ["set", arg.ty[1]]
+	return fixed("singleton", ty, [[arg, "poly"]])
+}
+
+type Net = Prim<"inet" | "cidr">
+
+type NetFn = <A extends Net, B extends Net, V1 extends string = never, V2 extends string = never>(
+	a: Term<A, V1>,
+	b: Term<B, V2>
+) => Expr<Bool, V1 | V2>
+
+const netFn =
+	(fn: D.ComputeFn): NetFn =>
+	(a, b) =>
+		fixed(fn, boolTy, [
+			[a, "poly"],
+			[b, "poly"]
+		])
+
+export const netWithin: NetFn = netFn("netWithin")
+export const netStrictlyWithin: NetFn = netFn("netStrictlyWithin")
+export const netContains: NetFn = netFn("netContains")
+export const netStrictlyContains: NetFn = netFn("netStrictlyContains")
+export const netOverlaps: NetFn = netFn("netOverlaps")
+
+type RangeTy<E extends RangeEndpoint> = readonly ["range", E]
+
+/** A range's lower bound, of its endpoint's type; the range not empty and bounded below. */
+export const lower = <E extends RangeEndpoint, V extends string = never>(
+	arg: Expr<RangeTy<E>, V>
+): Expr<E, V> => fixed("lower", arg.ty[1], [[arg, "poly"]])
+
+/** A range's upper bound, of its endpoint's type; the range not empty and bounded above. */
+export const upper = <E extends RangeEndpoint, V extends string = never>(
+	arg: Expr<RangeTy<E>, V>
+): Expr<E, V> => fixed("upper", arg.ty[1], [[arg, "poly"]])
+
+/** The endpoints a range's width is defined at: a tstzrange has none. */
+type WidthEnd = Prim<"int4" | "int8" | "numeric" | "date">
+
+/** A range's width, in its endpoint's difference type (date - date is int4). */
+export type WidthOf<E extends Ty> = AtBase<E> extends Prim<"date"> ? Prim<"int4"> : AtBase<E>
+
+/** A range's width (upper - lower), both bounds finite and the range not empty. */
+export const width = <
+	E extends WidthEnd | readonly ["refinement", string, WidthEnd],
+	V extends string = never
+>(
+	arg: Expr<RangeTy<E>, V>
+): Expr<WidthOf<E>, V> => {
+	const base = baseOf(arg.ty[1])
+	return apply<WidthOf<E>, V>("width", isPrim(base, "date") ? int4Ty : base, base, [[arg, "poly"]])
+}
+
+/** Whether `point` lies in `range`, the point of the range's endpoint type. */
+export const pointIn = <
+	E extends RangeEndpoint,
+	V1 extends string = never,
+	V2 extends string = never
+>(
+	point: Operand<NoInfer<E>, V1>,
+	within: Expr<RangeTy<E>, V2>
+): Expr<Bool, V1 | V2> =>
+	apply("pointIn", boolTy, within.ty[1], [
+		[point, "poly"],
+		[within, "poly"]
+	])
+
+/**
+ * Whether two ranges of one endpoint type stand in one of the Allen relations `mask` names, a literal mask of the 13
+ * (the engine's IntLiteralArg).
+ */
+export const allen = <
+	E extends RangeEndpoint,
+	V1 extends string = never,
+	V2 extends string = never
+>(
+	a: Expr<RangeTy<E>, V1>,
+	mask: bigint,
+	b: Expr<RangeTy<NoInfer<E>>, V2>
+): Expr<Bool, V1 | V2> =>
+	apply("allen", boolTy, a.ty, [
+		[a, "poly"],
+		[mask, "int4"],
+		[b, "poly"]
+	])
+
+type TimestampArg<V extends string> = Term<Prim<"timestamp">, V>
+
+/** A timestamp's wall-clock reading in UTC. */
+export const wall = <V extends string = never>(arg: TimestampArg<V>): Expr<Prim<"timestamp">, V> =>
+	fixed("wall", timestampTy, [[arg, "poly"]])
+
+/** A timestamp's whole microseconds since the Unix epoch (floored), an int8. */
+export const epochMicros = <V extends string = never>(
+	arg: TimestampArg<V>
+): Expr<Prim<"int8">, V> => fixed("epochMicros", int8Ty, [[arg, "poly"]])
+
+/** A timestamp's whole milliseconds since the Unix epoch (floored), an int8. */
+export const epochMillis = <V extends string = never>(
+	arg: TimestampArg<V>
+): Expr<Prim<"int8">, V> => fixed("epochMillis", int8Ty, [[arg, "poly"]])
+
+/** A date's days since 1970-01-01, an int4. */
+export const epochDay = <V extends string = never>(
+	arg: Term<Prim<"date">, V>
+): Expr<Prim<"int4">, V> => fixed("epochDay", int4Ty, [[arg, "poly"]])
+
+/** The date `days` days after 1970-01-01. */
+export const dateOfEpochDay = <V extends string = never>(
+	days: Arg<Prim<"int4">, V>
+): Expr<Prim<"date">, V> => fixed("dateOfEpochDay", dateTy, [[days, "int4"]])
+
+/** The timestamp `millis` milliseconds after `at`. */
+export const plusMillis = <V1 extends string = never, V2 extends string = never>(
+	at: TimestampArg<V1>,
+	millis: Arg<Prim<"int8">, V2>
+): Expr<Prim<"timestamp">, V1 | V2> =>
+	fixed("plusMillis", timestampTy, [
+		[at, "poly"],
+		[millis, "int8"]
+	])
+
+/** A timestamp's UTC hour, an int4. */
+export const utcHour = <V extends string = never>(arg: TimestampArg<V>): Expr<Prim<"int4">, V> =>
+	fixed("utcHour", int4Ty, [[arg, "poly"]])
+
+/** A float8's IEEE 754 bits (float8send), 8 bytes. */
+export const floatBits = <V extends string = never>(arg: Term<Prim<"float8">, V>): Expr<Bytea, V> =>
+	fixed("floatBits", byteaTy, [[arg, "poly"]])
+
+/** pgvector's cosine distance of two vectors of one dimension count, a float8; neither the zero vector. */
+export const cosineDistance = <
+	N extends number,
+	V1 extends string = never,
+	V2 extends string = never
+>(
+	a: Expr<readonly ["vector", N], V1>,
+	b: Expr<readonly ["vector", NoInfer<N>], V2>
+): Expr<Prim<"float8">, V1 | V2> =>
+	fixed("cosineDistance", float8Ty, [
+		[a, "poly"],
+		[b, "poly"]
+	])
+
+/**
+ * The SHA-256 of the arguments' frames in order (each its canonical text's UTF-8 byte length, 8 bytes big-endian,
+ * then that text): an explicit digest the schema states, never one the engine derives. Each argument a term, so its
+ * type, which its canonical text depends on, is stated.
+ */
+export const framedSha256 = <V extends string = never>(
+	first: Expr<Scalar, V>,
+	...rest: ReadonlyArray<Expr<Scalar, V>>
+): Expr<Prim<"sha256">, V> =>
+	fixed(
+		"framedSha256",
+		sha256Ty,
+		[first, ...rest].map((a) => [a, "poly"] as const)
+	)
+
+/** shard's count: an int4 of at least 1 (the engine's FnShard, its count part of the function). */
+const shardCountMax = 2147483647n
+
+/**
+ * The shard, an int4 in [0, count), of the arguments: the first eight bytes of their framedSha256, big-endian and
+ * unsigned, modulo `count`, a literal of 1 ... 2147483647.
+ */
+export const shard = <V extends string = never>(
+	count: bigint,
+	first: Expr<Scalar, V>,
+	...rest: ReadonlyArray<Expr<Scalar, V>>
+): Expr<Prim<"int4">, V> => {
+	const counted = leaf(int4Ty, {
+		kind: "literal",
+		value: { kind: "integer", integer: count.toString() }
+	})
+	const terms = [first, ...rest]
+	return resultAs<Prim<"int4">, V>(
+		expr(
+			int4Ty,
+			(l) => ({
+				kind: "compute",
+				fn: "shard",
+				args: [counted.expr(l), ...terms.map((t) => t.expr(l))]
+			}),
+			terms,
+			[],
+			refusedWhen(
+				count < 1n || count > shardCountMax,
+				"GZ0102",
+				here(),
+				`a shard count is 1 ... ${shardCountMax}, not ${count}`
+			)
+		)
+	)
+}

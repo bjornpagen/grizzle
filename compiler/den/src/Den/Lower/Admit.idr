@@ -11,6 +11,7 @@
 module Den.Lower.Admit
 
 import Data.List
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -25,21 +26,8 @@ import Den.Check
 
 %default total
 
-aRoot, aKind, aOutcome, aGroup, aParent : Name
-aGroup = word "group"
-aParent = word "parent"
-aRoot = word "root"
-aKind = word "kind"
-aOutcome = word "outcome"
-
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
-
-col : Name -> ExprDesc -> ProjectedDesc
-col n e = MkProjected n (HeadTerm e)
-
-own : Name -> ExprDesc
-own = ExprAttribute 0
 
 int4 : Bits32 -> ExprDesc
 int4 n = ExprLiteral (ValueTyped (TypeScalar ScalarInt4) (show n))
@@ -60,17 +48,18 @@ rowsOf at ns f inputs q =
     (ExclusiveBy _ _, _) => refuse at ("den root " ++ r.name.text ++ "'s exclusive seat at admission")
     (_, Idle _) => refuse at ("den root " ++ r.name.text ++ "'s idle precondition at admission")
     (NotExclusive, Unconditional) =>
-      let pending = MkAtom (SourceRelation q.relation.name) []
-          unadmitted = ExprAntijoin (SourceRelation (ns.relation RAdmission)) [MkBinding aRoot (own aRoot)]
-          site = MkSite [pending] (unadmitted :: windowGuards r.window) (own aRoot)
-          row = \cs => MkRule site.atoms site.guards (MkNonEmpty (col aRoot (own aRoot)) cs)
-          rootKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ERootKind) SubsetEvery) r.name.text)
-          groupKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EGroupKind) SubsetEvery) r.name.text)
-          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (own n) else Missing in
-      startRows at ns f inputs site (length f.groups) (own aRoot) carried r.start `andThen` \starts =>
-      Done ([ (ns.relation RRoot, row [col aKind rootKind])
-            , (ns.relation RAdmission, row [col aOutcome (ExprLiteral (admissionValue ns Admitted))])
-            , (ns.relation RGroup, row [col aGroup (own aRoot), col aKind groupKind, col aParent (own aRoot)]) ] ++ starts)
+      let root = requestRoot q
+          pending = MkAtom (SourceRelation q.relation.name) []
+          unadmitted = absent ns RAdmission [Bind ColRoot root]
+          site = MkSite [pending] (unadmitted :: windowGuards r.window) root
+          row : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> RuleDesc
+          row rel cs = ruleDesc (into rel site.atoms site.guards (MkNonEmpty (Out ColRoot root) cs))
+          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (ExprAttribute 0 n) else Missing in
+      startRows at ns f inputs site (length f.groups) root carried r.start `andThen` \starts =>
+      Done ([ (ns.relation RRoot, row RRoot [Out ColKind (kindValue ns RootKinds r.name)])
+            , (ns.relation RAdmission, row RAdmission [Out ColOutcome (ExprLiteral (admissionValue ns Admitted))])
+            , (ns.relation RGroup, row RGroup [Out ColGroup root, Out ColKind (kindValue ns GroupKinds r.name), Out ColParent root]) ]
+            ++ starts)
   where
     attributesOf : RelationDesc -> List BaseAttributeDesc
     attributesOf rel = case rel.definition of

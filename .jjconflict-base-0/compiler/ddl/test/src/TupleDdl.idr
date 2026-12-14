@@ -1,0 +1,115 @@
+module TupleDdl
+
+import Data.List
+import Data.String
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Json
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Name
+import Grizzle.Scalar.Sql
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
+import Grizzle.Check.Schema
+import Grizzle.Check.Program
+import Grizzle.Check.Access
+import Data.Vect
+import Grizzle.Sql.Ast
+import Grizzle.Scalar.Registry
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Write
+import Grizzle.Logical.Tuple
+import Grizzle.Logical.Sql
+import Grizzle.Logical.Build
+import Grizzle.Analysis.Index
+import Grizzle.Analysis.Entails
+import Grizzle.Analysis.Storage
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.Print
+import Grizzle.Sql.PlPgSql
+import System
+import System.File
+
+%default total
+
+-- The installation's names under root `r`: a refinement's type in its layer's schema (this driver's inputs declare none).
+names : RootName -> Codebook -> SqlNames
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
+
+-- What the driver prints: the tables alone (tuple/tuple.sh creates the schema itself), or the whole install in creation
+-- order, its schemas, domains (the enumerations' and the refinements') and tables.
+public export
+data Printed = TablesAlone | WholeInstall
+
+printed : Printed -> SchemaObjects -> List String
+printed TablesAlone os = map (\t => (++ ";") $ neHead (printDdl (the (DbObject (\_, _ => ())) (DbTable t)))) os.tables
+printed WholeInstall os = map (++ ";") (concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+                                          (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables))
+
+||| The schema's objects, printed; or the refusals, each `GZ<code> <path> <message>`.
+export
+tables : Printed -> CompileInput -> Outcome (List String)
+tables what i =
+  andThen (checkSchema i) (\(cs ** adm) =>
+  andThen (checkPolicies cs adm) (\cp =>
+  andThen (admitPrograms cs adm) (\ap =>
+  andThen (checkBindings adm cp ap) (\cb =>
+  andThen (buildLogical cs cp ap cb) (\ls =>
+  let r = schemaRoot cs in
+  case sumFree cs of
+    SumFree free =>
+      andThen (nextCodebook emptyCodebook cs) (\book =>
+      andThen (baseRender cs (names r book) (NoSums free)) (\render =>
+      andThen (tupleChecks render (relationsIR ls)) (\tc =>
+      andThen (entailConstraints cs ls) (\plans =>
+      andThen (decideStorage cs plans ls) (\sp =>
+      mapOutcome (printed what)
+        (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
+    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))))))
+
+||| A CREATE TABLE line's clauses: its columns and constraints, split at the commas between its parentheses (none inside
+||| a quoted literal or a nested parenthesis).
+export
+clauses : String -> List String
+clauses line = map (trim . pack . reverse) (go (unpack line) Z False [] [])
+  where
+    go : List Char -> Nat -> Bool -> List Char -> List (List Char) -> List (List Char)
+    go [] _ _ cur acc = reverse (cur :: acc)
+    go ('\'' :: cs) d q cur acc = go cs d (not q) ('\'' :: cur) acc
+    go ('(' :: cs) Z False _ acc = go cs (S Z) False [] acc
+    go ('(' :: cs) d False cur acc = go cs (S d) False ('(' :: cur) acc
+    go (')' :: cs) (S Z) False cur acc = reverse (cur :: acc)
+    go (')' :: cs) (S d) False cur acc = go cs d False (')' :: cur) acc
+    go (',' :: cs) (S Z) False cur acc = go cs (S Z) False [] (cur :: acc)
+    go (c :: cs) d q cur acc = go cs d q (c :: cur) acc
+
+refusalLine : Refusal -> String
+refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+  where
+    at : RefusalAt -> String
+    at (InDescription p) = printJsonPath p
+    at _ = "?"
+
+covering
+main : IO ()
+main = do
+  (what, path) <- case !getArgs of
+    [_, path] => pure (TablesAlone, path)
+    [_, "install", path] => pure (WholeInstall, path)
+    _ => do putStrLn "usage: grizzle-ddl-tuple [install] <file.desc>"; exitFailure
+  Right text <- readFile path
+    | Left e => do putStrLn ("unreadable: " ++ show e); exitFailure
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn ("not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); exitFailure
+    Decoded i => case tables what i of
+      Done ts => traverse_ putStrLn ts
+      Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
+      Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

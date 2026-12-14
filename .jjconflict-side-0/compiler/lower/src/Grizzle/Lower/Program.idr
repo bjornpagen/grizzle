@@ -1,0 +1,925 @@
+||| The lowering of an installation's planned programs to the generated module's programs (Emit.Codecs' ProgramSpec)
+||| and of its schema to its DDL: what Emit.Js and Emit.Dts print and what `grizzle migrate` installs, from the
+||| pipeline's verified values alone (the checked schema, the logical set, the planner's PlannedCatalogue).
+|||
+||| The planner (Plan.Catalogue) optimizes, orders and plans every proved read against the installation's one index
+||| plan; this module gives it the lowering's spellings (`spellingOf`: the catalogue's names, each read's parameters as
+||| `$n` in declaration order, each relation parameter as one `$n` array of the installation's composite type of its
+||| heading, `t_<content>` in the internals schema, and Ddl's index names) and turns each PlannedRead into one
+||| content-addressed statement (Program.mkStmt) and its ProgramSpec: its input and output wires, its roles (the
+||| principals its proofs serve). The DDL is the schema's objects over the planner's index plan, and the composite
+||| types the reads take.
+|||
+||| What this slice does not lower yet is refused NotImplemented at the program's node, never guessed: a write, a
+||| watch, a claim read by a read, a result column that is no attribute of an atom, a refinement-typed wire.
+module Grizzle.Lower.Program
+
+import Data.List
+import Data.List1
+import Data.Fin
+import Decidable.Equality
+import Data.String
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Encoding.Sha256
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Json
+import Grizzle.Desc.Ast
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Scalar.Sql
+import Grizzle.Check.Schema
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Program
+import Grizzle.Logical.Claim
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Sql
+import Grizzle.Logical.Build
+import Grizzle.Logical.Write
+import Grizzle.Analysis.Index
+import Grizzle.Analysis.Entails
+import Grizzle.Analysis.Storage
+import Grizzle.Access.Views
+import Grizzle.Access.Program
+import Grizzle.Access.Endpoint
+import Grizzle.Plan.Catalogue
+import Grizzle.Plan.Statement
+import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockId
+import Grizzle.Lower.Locks
+import Grizzle.Lower.Login
+import Grizzle.Check.Access
+import Grizzle.Check.Installation
+import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Print
+import Grizzle.Sql.Advice
+import Grizzle.Program
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Function
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.Claims
+import Grizzle.Ddl.ConstraintName
+import Grizzle.Ddl.Computed
+import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Print
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
+import Grizzle.Ddl.EnumCodes
+import Grizzle.Ddl.Role
+import Grizzle.Scalar.Registry
+import Grizzle.Scalar.Helpers
+import Grizzle.Ddl.Functions
+import Grizzle.Ddl.Access
+import Grizzle.Migrate.AdminFunctions
+import Grizzle.Emit.Contract
+import Grizzle.Emit.Codecs
+
+%default total
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Outcomes
+
+notYet : JsonPath -> String -> Outcome a
+notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
+
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLowerProgram f)
+
+traverseO : (a -> Outcome b) -> List a -> Outcome (List b)
+traverseO _ [] = Done []
+traverseO f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseO f xs))
+
+lookups : (a -> Lookup b) -> List a -> Lookup (List b)
+lookups _ [] = Found []
+lookups f (x :: xs) = case (f x, lookups f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+||| A read of the logical set by its path.
+readOfPath : DeclPath -> List (DeclPath, ReadIR) -> Lookup ReadIR
+readOfPath p xs = mapLookup snd (findFirst (\x => fst x == p) xs)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Names
+
+-- The spelling of a name Grizzle.Name cannot spell: unreachable for a checked description, whose every declared name
+-- is an author's name. Reached, PostgreSQL refuses the statement (no object is named `x_4294967295`), never another
+-- object read instead.
+unspellable : SqlIdent
+unspellable = spell (Variable 4294967295)
+
+author : String -> Lookup UserName
+author s = case userName s of
+  IsUserName u => Found u
+  NotUserName _ _ => Missing
+
+||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) in its layer.
+sqlNamesOf : RootName -> Codebook -> SqlNames
+sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb)
+  where
+    named : QualName -> QualIdent
+    named q = case (author q.schema.schemaText, author q.name) of
+      (Found l, Found n) => spellIn (UserSchema l) (UserRelation n)
+      _ => MkQualIdent unspellable unspellable
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Wires: a declared type as the generated module carries it
+
+||| PostgreSQL's largest varlena, the bound of a text or bytea that declares none (1 GB less one byte).
+varlenaMax : Bits64
+varlenaMax = 1073741823
+
+||| What a wire reads of a declared type: its scalar type, its byte bound (a text's or a byte string's) and what a byte
+||| string holds. A column's are the checked catalogue's (Check.Catalogue: columnType, columnBytes); a parameter's its
+||| type node's, checked by the catalogue's typeIn.
+record WireType where
+  constructor MkWireType
+  ty : ScalarTy
+  bytes : ByteBound
+  content : ByteContent
+
+boundOfBytes : ByteBound -> Bits64
+boundOfBytes NoByteBound = varlenaMax
+boundOfBytes (AtMostBytes n) = cast n
+
+bytesOfDesc : ByteBoundDesc -> ByteBound
+bytesOfDesc BytesUnbounded = NoByteBound
+bytesOfDesc (BytesAtMost n) = AtMostBytes (integerToNat (cast n.value))
+
+||| A type node's wire type: the catalogue's type of it (typeIn), its byte bound and content.
+descType : CheckedSchema -> JsonPath -> TypeDesc -> Outcome WireType
+descType cs p t = mapOutcome (\ty => MkWireType ty (bytesOf t) (contentOf t)) (typeIn cs p t)
+  where
+    bytesOf : TypeDesc -> ByteBound
+    bytesOf (TypeText _ b) = bytesOfDesc b
+    bytesOf (TypeBytea b _) = bytesOfDesc b
+    bytesOf _ = NoByteBound
+    contentOf : TypeDesc -> ByteContent
+    contentOf (TypeBytea _ c) = c
+    contentOf _ = ContentOpaque
+
+||| What a byte string's facts say its bytes are: valid UTF-8 or any bytes (every other type's, any).
+contentOfFacts : TypeFacts -> ByteContent
+contentOfFacts (ByteaFacts b) = b.content
+contentOfFacts _ = ContentOpaque
+
+||| A type's byte bound from its facts: a text's or a byte string's, none for any other type (an enumeration's handles
+||| included, whose wire is its code).
+bytesOfFacts : TypeFacts -> ByteBound
+bytesOfFacts (TextFacts t) = t.bytes
+bytesOfFacts (ByteaFacts b) = b.bytes
+bytesOfFacts (SomeHandles _) = NoByteBound
+bytesOfFacts NoFacts = NoByteBound
+
+||| A column's wire type, from the checked catalogue: its scalar type, its byte bound and its bytes' content.
+columnWireType : Column s r -> WireType
+columnWireType c = MkWireType (columnType c) (columnBytes c) (contentOfFacts (columnFacts c))
+
+||| What a declared type's wire reads beyond the type: the codebook's enumerated types and the catalogue's refinement
+||| types by name (each its layer and its base's wire type).
+public export
+record WireEnv where
+  constructor MkWireEnv
+  codebook : Codebook
+  refinements : TotalMap String (String, WireType)
+
+||| The catalogue's refinement types by name, each with its layer and its base's wire type.
+export
+wireEnvOf : Codebook -> CheckedSchema -> WireEnv
+wireEnvOf cb cs = MkWireEnv cb (mapFromList (map one (declarations cs DeclRefinement)))
+  where
+    one : Decl cs DeclRefinement -> (String, (String, WireType))
+    one d = let facts = refinementFacts d in
+            ((declName d).name, ((declName d).schema.schemaText,
+              MkWireType (refinementBaseTy d) (bytesOfFacts facts) (contentOfFacts facts)))
+
+-- A wire type's wire other than a refinement type's (a refinement over a refinement is not built, as Ddl.Objects
+-- refuses it).
+plainWire : WireEnv -> JsonPath -> WireType -> Outcome Wire
+plainWire _ _ (MkWireType TyBool _ _) = Done (Scalar WBool)
+plainWire _ _ (MkWireType TyInt2 _ _) = Done (Scalar WInt2)
+plainWire _ _ (MkWireType TyInt4 _ _) = Done (Scalar WInt4)
+plainWire _ _ (MkWireType TyInt8 _ _) = Done (Scalar WInt8)
+plainWire _ _ (MkWireType TyNatural _ _) = Done (Scalar WNatural)
+plainWire _ _ (MkWireType TyFloat4 _ _) = Done (Scalar WFloat4)
+plainWire _ _ (MkWireType TyFloat8 _ _) = Done (Scalar WFloat8)
+plainWire _ _ (MkWireType TyMoney _ _) = Done (Scalar WMoney)
+plainWire _ _ (MkWireType TyDate _ _) = Done (Scalar WDate)
+plainWire _ _ (MkWireType TyTimestamp _ _) = Done (Scalar WTimestamp)
+plainWire _ _ (MkWireType TyUuid _ _) = Done (Scalar WUuid)
+plainWire _ _ (MkWireType TySha256 _ _) = Done (Scalar WSha256)
+plainWire _ _ (MkWireType TyInet _ _) = Done (Scalar WInet)
+plainWire _ _ (MkWireType TyCidr _ _) = Done (Scalar WCidr)
+plainWire _ _ (MkWireType (TyNumeric pr) _ _) = Done (Scalar (WNumeric pr))
+plainWire _ _ (MkWireType TyText b _) = Done (Text (MkTextFacts (boundOfBytes b) CheckNfc))
+plainWire _ _ (MkWireType TyBytea b ContentOpaque) = Done (Bytea (boundOfBytes b) ContentOpaque)
+plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
+  NoByteBound => notYet p "a UTF-8 bytea without a byte bound"
+  AtMostBytes n => if n >= 1 && n <= 134217727 then Done (Bytea (cast n) ContentUtf8)
+                   else notYet p "a UTF-8 bytea with a byte bound outside 1..134217727"
+plainWire env _ (MkWireType (TyEnum q _) _ _) = case enumCodesOf env.codebook q of
+  Found r => case liveHandles r of
+    (h :: hs) => case (author q.schema.schemaText, author q.name) of
+      (Found l, Found e) => Done (EnumCodes (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (h ::: hs))
+      _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
+    [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration q)))
+  Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
+plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p "a refinement type over a refinement type"
+plainWire _ p _ = notYet p "this type's wire"
+
+||| A wire type's wire: its scalar, its text with its byte bound (NFC checked by the encoder), its bytes with theirs and
+||| its content, an enumeration's enumerated type, a refinement type's domain over its base's wire; every other type is
+||| refused here until its wire is lowered. A refinement over a refinement is not built (as Ddl.Objects refuses it).
+export
+wireOf : WireEnv -> JsonPath -> WireType -> Outcome Wire
+wireOf env p (MkWireType (TyRefinement q) _ _) = case lookupMap q.name env.refinements of
+  Found (layer, base) => mapOutcome (Domain (MkDomainRef layer q.name NoPattern)) (plainWire env p base)
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
+wireOf env p t = plainWire env p t
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- One read's result wires, from the attributes its projection names
+
+||| A read's declared result types, by result attribute name: each projected attribute's (a base relation's column,
+||| from the catalogue, or a relation parameter's field, from its type node). The result's names and order are its
+||| heading's (the IR's); only the byte bounds a wire carries are read here, until the IR's attributes carry them. A
+||| union of rules (each arm a rule of the one head) answers one wire per attribute, so every arm's must be the first's
+||| exactly: the heading's equality compares names and scalar types, not the byte bound or content a wire checks, and an
+||| arm whose wire differs is refused at its projection.
+outputTypes : CheckedSchema -> JsonPath -> QueryDesc -> Outcome (List (String, WireType))
+outputTypes cs p q = case q.body of
+  RelRules (MkNonEmpty r rs) => andThen (arm 0 r) (\first => agree first 1 rs)
+  _ => notYet (p ++ [AtKey "body"]) "a result other than a rule head"
+  where
+    indices : List a -> List Nat
+    indices xs = go 0 xs
+      where
+        go : Nat -> List a -> List Nat
+        go _ [] = []
+        go k (_ :: ys) = k :: go (S k) ys
+
+    atomTypes : AtomDesc -> Outcome (List (String, WireType))
+    atomTypes a = case a.source of
+      SourceRelation n => case lookupDecl cs DeclRelation n.text of
+        Found r => Done (map (\c => (columnName c, columnWireType c)) (neToList (columns r)))
+        Missing => Done []
+      SourceRelationParam n => case findFirst (\x => x.name == n) q.params of
+        Found (MkParam _ (ParamRelation h)) =>
+          traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, w)) (descType cs p t)) (neToList h)
+        _ => Done []
+      _ => Done []
+
+    column : RuleDesc -> JsonPath -> (Nat, ProjectedDesc) -> Outcome (String, WireType)
+    column r at (j, pr) =
+      let here = at ++ [AtIndex j, AtKey "head"] in
+      case pr.head of
+        HeadTerm (ExprAttribute i a) => case indexList i r.atoms of
+          Found atom => andThen (atomTypes atom) (\ts => case lookup a.text ts of
+            Just t => Done (pr.name.text, t)
+            Nothing => notYet here "a result column of an atom this slice does not type")
+          Missing => ice (PastItsEnd MAtom (SubjectNode at))
+        _ => notYet here "a result column that is no attribute of an atom"
+
+    projectionAt : Nat -> JsonPath
+    projectionAt j = p ++ [AtKey "body", AtKey "arms", AtIndex j, AtKey "projection"]
+
+    arm : Nat -> RuleDesc -> Outcome (List (String, WireType))
+    arm j r = let ps = neToList r.projection in traverseO (column r (projectionAt j)) (zip (indices ps) ps)
+
+    sameBytes : ByteBound -> ByteBound -> Bool
+    sameBytes NoByteBound NoByteBound = True
+    sameBytes (AtMostBytes m) (AtMostBytes n) = m == n
+    sameBytes _ _ = False
+
+    sameContent : ByteContent -> ByteContent -> Bool
+    sameContent ContentOpaque ContentOpaque = True
+    sameContent ContentUtf8 ContentUtf8 = True
+    sameContent _ _ = False
+
+    sameWire : WireType -> WireType -> Bool
+    sameWire a b = a.ty == b.ty && sameBytes a.bytes b.bytes && sameContent a.content b.content
+
+    sameAs : List (String, WireType) -> (String, WireType) -> Bool
+    sameAs first (n, w) = case lookup n first of
+      Just f => sameWire f w
+      Nothing => False
+
+    agree : List (String, WireType) -> Nat -> List RuleDesc -> Outcome (List (String, WireType))
+    agree first _ [] = Done first
+    agree first j (r :: more) = andThen (arm j r) (\ts =>
+      if length ts == length first && all (sameAs first) ts
+        then agree first (S j) more
+        else notYet (projectionAt j) "an arm whose result wires differ from the first arm's")
+
+||| A heading's wires, in the heading's order (the IR's), each attribute's from its declared wire type (by its name).
+headingWires : WireEnv -> JsonPath -> List (String, WireType) -> Heading -> Outcome (List (String, Wire))
+headingWires env at declared h = traverseO one h.attributes
+  where
+    one : Attribute -> Outcome (String, Wire)
+    one a = case lookup a.attributeName declared of
+      Just t => mapOutcome (\w => (a.attributeName, w)) (wireOf env at t)
+      Nothing => ice (Missed (LookupMember MAttribute (SubjectRelation h.relation)))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------------------------------------------
+-- A read's spelling: the planner binds each parameter itself
+
+||| A program's statement half: its columns are its FROM items' (the planner's), each parameter the `$n` the planner
+||| binds it to (Plan.Catalogue's params, which override this half's parameter spelling), each claim its side's accessor
+||| in the internals schema (`cr__<claims>__<field>()` over grizzle_r.claims for a read, `cw__…()` over grizzle_w.claims
+||| for a write), never a parameter its caller could send; a correlation row cannot occur in a flat read the checker
+||| admitted, and is spelled so PostgreSQL refuses it (Lower never names another object instead).
+-- Which claims a program's statements read: an update program's, the write side (its function copies the prologue's
+-- claims into grizzle_w.claims); every other's, the read side the prologue sets.
+sideOf : DeclKind -> ClaimSide
+sideOf DeclUpdateProgram = WriterClaims
+sideOf _ = ReaderClaims
+
+statementSpelling : RootName -> ClaimSide -> StatementSpelling
+statementSpelling root side =
+  MkStatementSpelling
+    (\_, _ => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation)))
+    (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
+    (\c => Done (accessorCall root side c))
+    (Done (EFnCall (Catalog FnNow) []))
+
+||| The lowering's spellings the planner reads (Plan.Catalogue.Spelling): the catalogue's names (Logical.Build's
+||| baseRender), each read's statement half, each index's name (Ddl.Objects.indexName, the name CREATE INDEX gives)
+||| and each declared constraint's (Ddl.ConstraintName.constraintIdent, the name a refusal carries).
+export
+spellingOf : CheckedSchema -> Codebook -> Outcome Spelling
+spellingOf cs cb =
+  let root = schemaRoot cs in
+  case sumFree cs of
+    SumFree free =>
+      mapOutcome (\render => MkSpelling render (\p => statementSpelling root (sideOf p.declKind)) (indexName cs) constraintName computedCheckIdent)
+        (baseRender cs (sqlNamesOf root cb) (NoSums free))
+    HoldsSums => notYet [] "an installation declaring a sum type"
+  where
+    -- A declared constraint's name by its slot (Ddl.ConstraintName), a relation's primary key by its relation's.
+    constraintName : DeclPath -> Outcome SqlIdent
+    constraintName (MkDeclPath DeclRelation q) = case lookupDecl cs DeclRelation q.name of
+      Found r => primaryKeyOf r
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+    constraintName (MkDeclPath _ q) = case lookupDecl cs DeclConstraint q.name of
+      Found d => Grizzle.Ddl.ConstraintName.constraintIdent d
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclConstraint q)))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A planned read's program
+
+||| A read's input, in its IR parameters' order: each scalar parameter's member and wire, each relation parameter's
+||| fields in its heading's order (the order the planner binds its arrays, one a field).
+inputOf : CheckedSchema -> WireEnv -> JsonPath -> List ParamDesc -> List ParamSpec -> Outcome (List InputMember)
+inputOf cs env at params ps = traverseO one ps
+  where
+    declared : String -> Lookup ParamTypeDesc
+    declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) params)
+    one : ParamSpec -> Outcome InputMember
+    one (ScalarParam n _) = case declared n of
+      Found (ParamScalar t) => mapOutcome (FieldInput n) (andThen (descType cs at t) (wireOf env at))
+      _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
+    one (RowsParam n h) = case declared n of
+      Found (ParamRelation as) =>
+        andThen (traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, w)) (descType cs at t)) (neToList as)) (\ts =>
+          mapOutcome (RowsInput n) (headingWires env at ts h))
+      _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
+
+||| A statement parameter's SQL type: a scalar's, or a relation parameter's field as the array of the field's type.
+stmtParamType : SqlNames -> StmtParam -> Outcome SqlType
+stmtParamType ns (ScalarArg _ t) = Done (sqlTypeOf ns t)
+stmtParamType ns (RowsField _ a) = Done (TyArray (sqlTypeOf ns a.attributeTy))
+stmtParamType _ (SplitColumn _ _) = ice (Unproduced ShapeSplitRead WholeInstallation)
+
+||| An input member by name, with its position.
+memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
+memberAt [] _ = Missing
+memberAt (m :: ms) n = if memberName m == n then Found FZ else mapLookup FS (memberAt ms n)
+
+||| A statement's parameters as they bind: a scalar argument, or one relation parameter's run of field arrays.
+data Bound = BoundScalar String | BoundRun String (List1 String)
+
+||| A statement's parameters grouped into runs: each relation parameter's consecutive field arrays one run.
+runsOf : List StmtParam -> Outcome (List Bound)
+runsOf [] = Done []
+runsOf (ScalarArg n _ :: rest) = mapOutcome (BoundScalar n ::) (runsOf rest)
+runsOf (RowsField n a :: rest) = mapOutcome join (runsOf rest)
+  where
+    join : List Bound -> List Bound
+    join (BoundRun m (f ::: fs) :: more) =
+      if m == n then BoundRun n (a.attributeName ::: f :: fs) :: more else BoundRun n (a.attributeName ::: []) :: BoundRun m (f ::: fs) :: more
+    join gs = BoundRun n (a.attributeName ::: []) :: gs
+runsOf (SplitColumn _ _ :: _) = ice (Unproduced ShapeSplitRead WholeInstallation)
+
+||| A statement's parameters as the input members they read, each once, in the order they bind: a scalar argument its
+||| field member, a relation parameter's run of field arrays its relation member (every field, in its heading's order;
+||| anything else is an internal error, the planner having bound them so).
+rootParamsOf : (ms : List InputMember) -> List StmtParam -> Outcome (List (RootParam (length ms) root))
+rootParamsOf ms ps = andThen (runsOf ps) (traverseO one)
+  where
+    one : Bound -> Outcome (RootParam (length ms) root)
+    one (BoundScalar n) = case memberAt ms n of
+      Found i => case index' ms i of
+        FieldInput _ _ => Done (FromInput i)
+        RowsInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
+      Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+    one (BoundRun n names) = case memberAt ms n of
+      Found i => case index' ms i of
+        RowsInput _ fs =>
+          if map fst fs == forget names then Done (FromInput i)
+          else ice (LengthsDiffer PairFieldArrays WholeInstallation)
+        FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
+      Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+
+||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
+||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
+lowerRead : (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> PlannedRead v p -> Outcome ProgramSpec
+lowerRead cs admitted env root pr =
+  let path = (readRef pr).path
+      r = readIR pr
+      ns = sqlNamesOf root env.codebook in
+  case (r.readTy, findFirst (\q => declAt (queryDecl q) == r.readAt) (admittedQueries admitted), readShape pr) of
+      (OutNode h _, Found q, Flat) =>
+        andThen (inputOf cs env r.readAt (QueryDesc.params q.desc) r.readParams) (\members =>
+        andThen (andThen (outputTypes cs r.readAt q.desc) (\ts => headingWires env r.readAt ts h)) (\outs =>
+        andThen (traverseO (stmtParamType ns) (readParams pr)) (\types =>
+        andThen (rootParamsOf members (readParams pr)) (\rps =>
+          let stmt = mkStmt (readStatement pr) (readAdvice pr) types
+                       (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
+              roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr))) in
+          mapOutcome (\prepared =>
+            MkProgramSpec path (readRef pr).digest path.declName.name members outs
+              Columns varlenaMax (ReadCase r.readCardinality prepared) roles)
+            (preparedOf stmt members rps)))))
+      (_, Missing, _) => ice (Missed (LookupDecl path))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The installation's grizzle roles and logins
+
+||| Each proved program's principal's grizzle role: its read role (`r__<root>__<principal>`, the role a call runs as)
+||| and its writer role (`w__<root>__<principal>`, the owner of its write functions), named by the naming rule.
+export
+grizzleRolesOf : RootName -> List DeclPath -> Outcome DdlRoles
+grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
+  where
+    one : DeclPath -> Outcome GrizzleRole
+    one p = case author p.declName.name of
+      Found u => Done (MkGrizzleRole p (spell (ReadRole root u)) (spell (WriterRole root u)))
+      Missing => ice (Unadmitted (AdmittedName (SubjectDecl p)))
+
+||| Each declared login of the checked installation, minted once: its role (`l__<root>__<login>`), and the objects
+||| that create it, its CONNECT on the database (owned by the login: granted with it, revoked with it) and its memberships
+||| (each principal it serves, whose read role it enters by SET ROLE alone). The
+||| internals objects grant to the same roles (Migrate.AdminFunctions.internalsObjects), so the CREATE ROLE and every
+||| grant to a login name one role.
+loginObjects : (cs : CheckedSchema) -> RootName -> DdlRoles -> Outcome (List (RoleRef LoginRole), List (DbObject lockEv))
+loginObjects cs root rs =
+  mapOutcome (\ls => (map fst ls, concatMap snd ls)) (traverseO login (declarations cs DeclLoginRole))
+  where
+    login : Decl cs DeclLoginRole -> Outcome (RoleRef LoginRole, List (DbObject lockEv))
+    login l = case author (declName l).name of
+      Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath l))))
+      Found u =>
+        let n = spell (LoginRole root u)
+            ref = roleRef (MkRoleObj n LoginRole) in
+        mapOutcome (\ms => (ref, DbRole (MkRoleObj n LoginRole) :: DbGrant LoginRole (GrantConnect ref) :: ms))
+          (traverseO (member ref) (neToList (loginPrincipals l)))
+      where
+        member : RoleRef LoginRole -> Decl cs DeclPrincipal -> Outcome (DbObject lockEv)
+        member lr p = case rolesOf rs (declPath p) of
+          Found (r, _) => Done (DbMembership (MkMembershipObj r lr))
+          Missing => notYet (declAt l) ("the login " ++ (declName l).name ++ "'s principal " ++ (declName p).name ++ ", which serves no program")
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A planned write's program: one write function a principal, its statements the planner's
+
+||| A data-changing statement as a PL/pgSQL body statement's.
+bodyOf : SqlStmt -> Outcome SqlBody
+bodyOf (StmtSelect q) = Done (BodySelect q)
+bodyOf (StmtInsert i) = Done (BodyInsert i)
+bodyOf (StmtUpdate u) = Done (BodyUpdate u)
+bodyOf (StmtDelete x) = Done (BodyDelete x)
+bodyOf _ = ice (Unproduced ShapeNoStatement WholeInstallation)
+
+-- A probe's statement and key columns: its single SELECT and its select list's labels in order (the planner names each).
+probeKeys : String -> Grizzle.Plan.Statement.Stmt p -> Outcome (SelectStmt, List1 SqlIdent)
+probeKeys what st = case st.sql of
+  StmtSelect q@(MkSelectStmt _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _) =>
+    andThen (label i) (\k => mapOutcome (\ks => (q, k ::: ks)) (traverseO label is))
+  _ => ice (Unproduced ShapeNotOneBlock WholeInstallation)
+  where
+    label : SelectItem -> Outcome SqlIdent
+    label (SelectExpr _ (Labelled n)) = Done n
+    label _ = ice (Unproduced ShapeNotProjecting WholeInstallation)
+
+-- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
+-- holds, re-raised as 23503 naming the key.
+fkRefusal : NativeCheck p -> Outcome NativeRefusal
+fkRefusal c =
+  mapOutcome (\(q, ks) => MkNativeRefusal ForeignKeyViolation c.probe.violation.name ks q c.probe.probe.advice)
+    (probeKeys "a foreign key's probe" c.probe.probe)
+
+-- The changes the planner plans: an insert that skips a submitted row its key already holds (ON CONFLICT DO NOTHING),
+-- accepting it where the stored row is the same (ReplayIdentical's probe, a check) or where the key is the whole row
+-- (IdenticalByKey). A put replaces the non-key columns after checking that the input has one row per key.
+-- A first-writer-wins insert reads the stored row back, which no write lowers yet; an update or a
+-- delete reaching the lowering is an internal error (writeReady refuses them before any statement exists).
+plannedChange : JsonPath -> WriteAccess p -> Outcome ()
+plannedChange _ (InsertRows _ _ IdenticalByKey _) = Done ()
+plannedChange _ (InsertRows _ _ (ReplayIdentical _) _) = Done ()
+plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _) = Done ()
+plannedChange at (InsertRows _ _ FirstWriterWins _) = notYet at "a first-writer-wins insert's read-back"
+plannedChange at (UpdateByKey _ _) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
+plannedChange at (DeleteByKey _) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
+
+-- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
+inputChecksOf : WriteAccess p -> Outcome (List PlStmt)
+inputChecksOf (InsertRows _ _ conflict ccs) =
+  andThen (traverseO (\cc => mapOutcome (\(q, ks) => PlCheck (MkCheckSpec CheckViolation cc.violation.name ks q cc.probe.advice))
+                                (probeKeys "an input check" cc.probe)) ccs) $ \checks =>
+  case conflict of
+    ReplaceByKey _ pr =>
+      mapOutcome (\(q, ks) => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name ks q pr.probe.advice)])
+        (probeKeys "a put's input keys" pr.probe)
+    _ => Done checks
+inputChecksOf _ = Done []
+
+||| One planned statement as its write function's: an insert's input checks first, then a change's statement, run
+||| for its effect under its own advice; one PostgreSQL checks natively (its foreign keys) in a block of its own, each
+||| key's error re-raised with its probe's keys (PlNative); a required row's guard, before the first change, as a check
+||| raising 23514 under grizzle__guard with the submitted keys no source row matches.
+plStmtOf : JsonPath -> PlannedStmt p -> Outcome (List PlStmt)
+-- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
+-- statement runs as it is.
+plStmtOf at (ChangeStmt _ access st checks) =
+  andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre => andThen (bodyOf st.sql) (\b =>
+    mapOutcome (\run => pre ++ [run]) (case checks of
+      [] => Done (PlRun st.advice b NoCapture)
+      (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative st.advice b NoCapture (r ::: rs)) (traverseO fkRefusal cs))))))
+plStmtOf _ (GuardBeforeEffects v st) =
+  mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q st.advice)])
+    (probeKeys "a required row's guard" st)
+plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
+plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
+plStmtOf at (CommitProbeOf _ _) = ice (Unproduced ShapeCommitProbe (SubjectNode at))
+
+||| A statement of the body: every planned statement but a commit-time probe, which is a check (checksOf).
+isBodyStmt : PlannedStmt p -> Bool
+isBodyStmt (CommitProbeOf _ _) = False
+isBodyStmt _ = True
+
+||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
+||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
+||| its violating rows without another read: each commit-time probe (23514, naming the violated constraint), and each
+||| replayed insert's probe (23505, naming the key: a submitted row its key already holds with another row).
+checksOf : List (PlannedStmt p) -> Outcome (List CheckSpec)
+checksOf sts = mapOutcome concat (traverseO one sts)
+  where
+    one : PlannedStmt p -> Outcome (List CheckSpec)
+    one (CommitProbeOf v st) =
+      mapOutcome (\(q, ks) => [MkCheckSpec CheckViolation v.name ks q st.advice]) (probeKeys "a commit-time probe" st)
+    one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _) _ _) =
+      mapOutcome (\(q, ks) => [MkCheckSpec KeyConflict pr.violation.name ks q pr.probe.advice]) (probeKeys "a replayed insert's probe" pr.probe)
+    one _ = Done []
+
+-- A statement parameter's identity: what it binds, by kind and name.
+paramKey : StmtParam -> String
+paramKey (ScalarArg n _) = "s " ++ n
+paramKey (RowsField n a) = "r " ++ n ++ " " ++ a.attributeName
+paramKey (SplitColumn k a) = "x " ++ show k ++ " " ++ a.attributeName
+
+stmtOfPlanned : PlannedStmt p -> Grizzle.Plan.Statement.Stmt p
+stmtOfPlanned (SplitReadAt _ s) = s
+stmtOfPlanned (GuardBeforeEffects _ s) = s
+stmtOfPlanned (ChangeStmt _ _ s _) = s
+stmtOfPlanned (ReadBackStmt s) = s
+stmtOfPlanned (CommitProbeOf _ s) = s
+
+||| A relation input's guard: its field arrays, each the function's parameter of its `$n`, checked before any statement
+||| (one-dimensional, of one cardinality, holding no NULL).
+guardsOf : List StmtParam -> Outcome (List RowsGuard)
+guardsOf ps = mapOutcome (go 1) (runsOf ps)
+  where
+    upTo : Nat -> List Nat
+    upTo Z = []
+    upTo (S j) = upTo j ++ [S j]
+    go : Bits32 -> List Bound -> List RowsGuard
+    go _ [] = []
+    go k (BoundScalar _ :: rest) = go (k + 1) rest
+    go k (BoundRun _ (_ ::: more) :: rest) =
+      MkRowsGuard (spell (ParamName k) ::: map (\j => spell (ParamName (k + cast j))) (upTo (length more)))
+        :: go (k + cast (S (length more))) rest
+
+||| A write function's parameters: `p__<n>` for `$n`, each of its statement parameter's type.
+fnParamsOf : SqlNames -> List StmtParam -> Outcome (List FnParam)
+fnParamsOf ns ps = go 1 ps
+  where
+    go : Bits32 -> List StmtParam -> Outcome (List FnParam)
+    go _ [] = Done []
+    go k (p :: rest) = andThen (stmtParamType ns p) (\t => mapOutcome (MkFnParam (spell (ParamName k)) t ::) (go (k + 1) rest))
+
+||| A write's refusals, one per constraint its call can raise, each its SQLSTATE, the constraint's name and identity, its
+||| key (its probe's columns, each typed by its relation's attribute's wire) and its violating keys from DETAIL (its
+||| probe's): each commit-time probe (23514), each native foreign key (23503) and each replayed insert's key (23505). A
+||| constraint reachable from two statements is one refusal; one name under two SQLSTATEs, identities or keys is an
+||| internal error, so every case names one constraint unambiguously.
+refusalsOf : (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p) -> Outcome (List (RefusalSpec k))
+refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
+  where
+    Entry : Type
+    Entry = (SqlState, String, String, List1 (String, Wire))
+    column : Decl cs DeclRelation -> QualName -> SqlIdent -> Outcome (String, Wire)
+    column r q l = case Grizzle.Check.Catalogue.column r (identText l) of
+      Found c => mapOutcome (\w => (columnName c, w)) (wireOf env [] (columnWireType c))
+      Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
+    entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt p -> Outcome Entry
+    entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case lookupDecl cs DeclRelation v.owner.name of
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
+      Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, v.ref.constraintId, c ::: cs'))
+                   (traverseO (column r v.owner) ls)))
+    replay : WriteAccess p -> Outcome (List Entry)
+    replay (InsertRows _ _ (ReplayIdentical pr) _) =
+      mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
+    replay (InsertRows _ _ (ReplaceByKey _ pr) _) =
+      mapOutcome (\e => [e]) (entry "a put's input keys" (checkSqlstate KeyConflict) pr.violation pr.probe)
+    replay _ = Done []
+    input : WriteAccess p -> Outcome (List Entry)
+    input (InsertRows _ _ _ ccs) =
+      traverseO (\cc => entry "an input check" (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
+    input _ = Done []
+    one : PlannedStmt p -> Outcome (List Entry)
+    one (CommitProbeOf v st) = mapOutcome (\e => [e]) (entry "a commit-time probe" (checkSqlstate CheckViolation) v st)
+    one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
+    one (ChangeStmt _ access _ checks) =
+      andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
+        (\fks => andThen (input access) (\ccs => mapOutcome (\rs => ccs ++ fks ++ rs) (replay access)))
+    one _ = Done []
+    go : List Entry -> List Entry -> Outcome (List (RefusalSpec k))
+    go _ [] = Done []
+    go seen (e@(s, n, i, ks) :: es) = case findFirst (\(_, m, _, _) => m == n) seen of
+      Found (s', _, i', ks') => if s == s' && i == i' && map fst ks == map fst ks' then go seen es
+                                else ice (Disagreed RefusalSpecsDisagree WholeInstallation)
+      Missing => mapOutcome (MkRefusalSpec s n i ks ViolatingFromDetail ::) (go (e :: seen) es)
+
+||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p__k`,
+||| a relation input its field arrays, each its `p__k`, in its heading's order. No claim and no read before the lock
+||| point is lowered yet: a lock key reading one is an internal error at the lock statement, never a weaker lock.
+signatureOf : SqlNames -> List StmtParam -> Outcome Signature
+signatureOf ns ps = mapOutcome (\ins => MkSignature ins [] (\_ => Missing) ns []) (andThen (runsOf ps) (go 1))
+  where
+    upTo : Nat -> List Nat
+    upTo Z = []
+    upTo (S j) = upTo j ++ [S j]
+    tyOf : String -> String -> Outcome ScalarTy
+    tyOf n f = case findFirst (\p => case p of { RowsField m a => m == n && a.attributeName == f; _ => False }) ps of
+      Found (RowsField _ a) => Done a.attributeTy
+      _ => ice (Missed (LookupMember MField WholeInstallation))
+    scalarTy : String -> Outcome ScalarTy
+    scalarTy n = case findFirst (\p => case p of { ScalarArg m _ => m == n; _ => False }) ps of
+      Found (ScalarArg _ t) => Done t
+      _ => ice (Missed (LookupMember MParameter WholeInstallation))
+    go : Bits32 -> List Bound -> Outcome (List (String, InputAt))
+    go _ [] = Done []
+    go k (BoundScalar n :: rest) =
+      andThen (scalarTy n) (\t => mapOutcome ((n, ScalarParam (spell (ParamName k)) t) ::) (go (k + 1) rest))
+    go k (BoundRun n (f ::: fs) :: rest) =
+      andThen (traverseO (\(j, g) => mapOutcome (\t => (MkFieldSpec g t Caller, spell (ParamName (k + cast j)))) (tyOf n g))
+                 (zip (0 :: upTo (length fs)) (f :: fs))) (\fields => case fields of
+        [] => ice (WasEmpty (EmptyOf MField) WholeInstallation)
+        (x :: xs) => mapOutcome ((n, RowsArrays (x ::: xs)) ::) (go (k + cast (S (length fs))) rest))
+
+||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
+||| role alone), its parameters the write's (`$1..`, one array a relation input's field, the same in every statement),
+||| its lock statement the installation's robust plan's for this very program (Lower.Locks.lockStatement, its proof
+||| indexed by the plan and the write's own path, so another program's locks cannot be stated in it), its statements
+||| the planner's in Analysis.Catalogue's order, its commit-time probes its checks, answering the commit mark
+||| (`pg_current_xact_id()`); and the program calling it, `SELECT "<internals>".w__…($1, …)` under each principal's role.
+lowerWrite : (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> DdlRoles -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite v p cat rp
+          -> Outcome (ProgramSpec, List (DbObject (InstallationLocks rp)))
+lowerWrite cs admitted env root rs rp w =
+  let ir = writeIR w
+      path = (writeRef w).path
+      ns = sqlNamesOf root env.codebook
+      sts = writeStatements w in
+  case (findFirst (\u => declAt (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
+    (Missing, _) => ice (Missed (LookupDecl path))
+    (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
+    -- Each statement the lowering cannot take yet is refused at the write first (Neon, shop-v1 finding 3): its
+    -- parameters, which may bind what no lowered statement binds, are read only of a write every statement of which
+    -- is lowered.
+    (Found u, s0 :: _) =>
+      andThen (mapOutcome concat (traverseO (plStmtOf ir.at) (filter isBodyStmt sts))) (\body =>
+      andThen (checksOf sts) (\checks =>
+      let params = (stmtOfPlanned s0).params in
+      if any (\s => map paramKey (stmtOfPlanned s).params /= map paramKey params) sts
+        then ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
+        else
+          andThen (inputOf cs env ir.at u.desc.params ir.params) (\members =>
+          andThen (refusalsOf {k = length members} cs env sts) (\refusals =>
+          andThen (fnParamsOf ns params) (\fps =>
+          andThen (rootParamsOf members params) (\rps =>
+          andThen (signatureOf ns params) (\sig =>
+          andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
+          andThen (traverseO (perRole params members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>
+            mapOutcome (\roles =>
+              (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
+                 (WriteCase refusals) roles, map snd calls))
+              (rolesMap (map fst calls)))))))))))
+  where
+    perRole : List StmtParam -> (members : List InputMember) -> List (RootParam (length members) WholeInput) -> List FnParam
+           -> List PlStmt -> List CheckSpec -> LockStatement (InstallationLocks rp) (writeRef w).path
+           -> WriteProof v (writeRef w) -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (InstallationLocks rp))
+    perRole params members rps fps body checks lock wp =
+      let principal = writePrincipal wp in
+      case rolesOf rs principal of
+        Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
+        Found (readRole, writerRole) =>
+          case (decEq (length fps <= 100) True, guardsOf params) of
+            (No _, _) => notYet (writeIR w).at "a write of more than 100 parameters"
+            (_, Refused e) => Refused e
+            (_, Internal e) => Internal e
+            (Yes fits, Done guards) =>
+              let fbody = MkFnBody [] guards [] lock body checks
+                            (ReturnsValue (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TXid8))
+                  content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
+                              ++ identText (roleIdent writerRole) ++ "\n"
+                              ++ joinBy "," (map (\p => printType p.type) fps) ++ "\n" ++ printFnBody fbody))
+                  name = spellIn (InternalsSchema root) (Content WriteFn content)
+                  spec = MkFnSpec WriteFunction (writeRef w).path name fps fits fbody
+                  call = mkStmt (selectOnly (SelectExpr (EFnCall (Installed name) (map EParam (natsBelow (length fps)))) DerivedLabel ::: []))
+                           noAdvice (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)] in
+              mapOutcome (\prepared => ((principal.declName.name, prepared), fnObject spec writerRole readRole))
+                (preparedOf call members rps)
+      where
+        natsBelow : Nat -> List Nat
+        natsBelow Z = []
+        natsBelow (S k) = natsBelow k ++ [k]
+    rolesMap : List (String, a) -> Outcome (TotalMap String a)
+    rolesMap xs = Done (mapFromList xs)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- An installation
+
+-- What lowering the programs builds before the installation's objects: the programs, the catalogue and its robust lock
+-- plan, the grizzle roles with their objects, and the write functions.
+record Parts where
+  constructor MkParts
+  programs : List ProgramSpec
+  catalogue : Catalogue
+  robust : RobustPlan catalogue
+  roles : DdlRoles
+  roleObjects : List (DbObject (InstallationLocks robust))
+  logins : List (RoleRef LoginRole)
+  functions : List (DbObject (InstallationLocks robust))
+  root : RootName
+
+-- Every planned read and write of an installation lowered, every refusal gathered.
+lowerParts : (ls : LogicalSet) -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome Parts
+lowerParts ls cb sp pc =
+  let root = schemaRoot (schemaOf ls)
+      env = wireEnvOf cb (schemaOf ls) in
+      -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
+      andThen (rolesOf' root) (\rs =>
+      andThen (both (gatherAll (lowerRead (schemaOf ls) (admittedOf ls) env root) (plannedReads pc))
+                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root rs (plannedRobust pc)) (plannedWrites pc))) (\(reads, writes) =>
+      andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
+        Done (MkParts (reads ++ map fst writes) (plannedCatalogueOf pc) (plannedRobust pc) rs
+                (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
+                (the (List (DbObject (InstallationLocks (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap snd writes) root))))
+  where
+    principals : List DeclPath
+    principals = nub (concatMap (\r => map readPrincipal (neToList (readProofs r))) (plannedReads pc)
+                       ++ concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc))
+    rolesOf' : RootName -> Outcome DdlRoles
+    rolesOf' root = grizzleRolesOf root principals
+    -- A write's callers reach its function in the internals schema: USAGE there to each read role that calls one.
+    internalsUsage : RootName -> DdlRoles -> List (DbObject lockEv)
+    internalsUsage root rs =
+      concatMap (\p => case rolesOf rs p of
+                         Found (r, _) => [DbGrant ReadRole (GrantUsage (spell (InternalsSchema root)) r)]
+                         Missing => [])
+        (nub (concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc)))
+
+-- The writer roles granted INSERT or UPDATE on a table, each once: the roles that compute its generated columns.
+writersOf : QualIdent -> List (DbObject lockEv) -> List (RoleRef WriterRole)
+writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer os)
+  where
+    writer : DbObject lockEv -> List (RoleRef WriterRole)
+    writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == t then [w] else []
+    writer (DbGrant WriterRole (GrantUpdate _ q _ w)) = if q == t then [w] else []
+    writer _ = []
+
+||| The installation's helpers (Scalar.Helpers' helpersOf over every computed term's functions), each minted in its
+||| internals schema (Ddl.Function.mintHelper), EXECUTE to the writer roles of every relation whose computed term calls
+||| it (`authority`'s INSERT and UPDATE grants name them).
+helperObjects : CheckedSchema -> CatalogRender -> RootName -> (authority : List (DbObject lockEv)) -> List (DbObject lockEv)
+helperObjects cs render root authority =
+  let rels = map (\r => (computedFns r, writersOf (render.catTable (declName r)) authority)) (declarations cs DeclRelation)
+      callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
+                        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels) in
+  map (\d => DbFunction (mintHelper (spellIn (InternalsSchema root) (Fixed d.helper)) d (callers d.helper)))
+    (helpersOf (concatMap fst rels))
+
+-- The objects of an installation, in creation order: its roles and logins, its internals (Migrate.AdminFunctions'
+-- internalsObjects: the internals schema, role, tables, functions and each login's USAGE), the helpers its computed terms call, its layers' objects (Ddl.Objects, over the
+-- planner's index plan and the storage decided once), the enumerated types' domains, their authority
+-- (Ddl.Access: row security, grants and policies, from the policy views the access proofs hold) and the write
+-- functions: the roles and memberships, the internals, the schemas, the domains, the tables, the foreign keys, the
+-- indexes, the authority, the functions.
+objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
+         -> (ps : Parts) -> Outcome (List (DbObject (InstallationLocks ps.robust)))
+objectsOf cs ls views sp render ip cb ps =
+  andThen (tupleChecks render (relationsIR ls)) (\tc =>
+  andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
+  mapOutcome (\os =>
+      ps.roleObjects ++ internalsObjects ps.root ps.logins ++ helperObjects cs render ps.root authority ++ map DbSchema os.schemas
+        ++ map DbDomain os.domains ++ map DbTable os.tables
+        ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ authority ++ ps.functions)
+    (schemaObjects cs cb render tc ip sp)))
+
+||| The domains among an installation's objects (each refinement type's and each enumerated type's), in creation order.
+export
+installationDomains : List (DbObject lockEv) -> List DomainObj
+installationDomains = concatMap (\o => case o of
+                                         DbDomain d => [d]
+                                         _ => [])
+
+||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
+||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
+||| order, the write functions locking as the installation's robust lock plan orders (each object's lock proof is
+||| that plan's). Indexed by the installation it was lowered from; only `lower` builds one.
+export
+record LoweredPrograms (0 i : CheckedInstallation) where
+  constructor MkLoweredPrograms
+  codebook : Codebook
+  programs : List ProgramSpec
+  logins : List LoginSpec
+  catalogue : Catalogue
+  robust : RobustPlan catalogue
+  objects : List (DbObject (InstallationLocks robust))
+
+||| The codebook it lowered by: the previous one carried to this version, the one the next snapshot stores.
+export
+loweredCodebook : LoweredPrograms i -> Codebook
+loweredCodebook = (.codebook)
+
+||| A lowering's programs.
+export
+loweredPrograms : LoweredPrograms i -> List ProgramSpec
+loweredPrograms = (.programs)
+
+||| A lowering's logins.
+export
+loweredLogins : LoweredPrograms i -> List LoginSpec
+loweredLogins = (.logins)
+
+||| The installation's closed contract members: every login's contract id, each once, in order (N-MIGRATE's one
+||| installation contract is the digest of this set; a login's fence still checks its own member).
+export
+loweredContractMembers : LoweredPrograms i -> List Digest
+loweredContractMembers lp = sort (nub (map (\l => l.login.contractId) lp.logins))
+
+||| The catalogue its write functions' locks are proved over.
+export
+loweredCatalogue : LoweredPrograms i -> Catalogue
+loweredCatalogue = (.catalogue)
+
+||| The robust lock plan its write functions lock as.
+export
+loweredRobust : (lp : LoweredPrograms i) -> RobustPlan (loweredCatalogue lp)
+loweredRobust = (.robust)
+
+||| Every DDL object, in creation order.
+export
+loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (InstallationLocks (loweredRobust lp)))
+loweredObjects = (.objects)
+
+||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
+||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
+||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
+||| literals, the domains' CHECKs and the wire codecs read the same live codes. It is a fresh install's (nextCodebook
+||| over the empty one) until the checked installation holds the committed snapshot's codebook carried to this version
+||| (N-SCHEMA3's Installation), when it is read from the installation.
+export
+lower : (i : CheckedInstallation) -> Outcome (LoweredPrograms i)
+lower i =
+  let ls = installationLogical i
+      cs = schemaOf ls in
+  andThen (entailConstraints cs ls) (\plans =>
+  andThen (decideStorage cs plans ls) (\sp =>
+  andThen (proveAccess cs plans sp ls) (\proofs =>
+  andThen (nextCodebook emptyCodebook cs) (\cb =>
+  andThen (spellingOf cs cb) (\spelling =>
+  andThen (planCatalogue cs ls proofs spelling) (\pc =>
+  andThen (lowerParts ls cb spelling pc) (\ps =>
+  andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb ps) (\os =>
+  mapOutcome (\logins => MkLoweredPrograms cb ps.programs logins ps.catalogue ps.robust os)
+    (loginSpecsOf cs (installationDomains os) ps.programs)))))))))
+
+||| The DDL of an installation, one statement per object, in its order.
+export
+installationDdl : List (DbObject lockEv) -> List String
+installationDdl os = map (++ ";") (concatMap (\o => neToList (printDdl o)) os)

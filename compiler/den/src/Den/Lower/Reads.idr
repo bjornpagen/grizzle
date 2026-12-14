@@ -13,6 +13,7 @@ import Grizzle.Desc.Ast
 import Den.Flow
 import Den.Lower.Names
 import Den.Lower.Payload
+import Den.Lower.Schema
 
 %default total
 
@@ -37,11 +38,9 @@ readQuery at stem app inputs t r = case findFirst (\q => q.name == r.query) app 
   Missing => Refused (MkNonEmpty (MkRefusal (InDescription at) (UnknownDeclaration DeclQuery r.query.text NoNearest)) [])
   Found q => headingOf at t.name q `andThen` \heading =>
     mintComposed at stem ("Read" ++ t.name.text ++ capitalised r.name) `andThen` \name =>
-    let sha = TypeScalar ScalarSha256
-        args = map (\b => MkArgument b.field (readTerm b.value)) r.binds
+    let args = map (\b => MkArgument b.field (readTerm b.value)) r.binds
         (atoms, params, qAt) = case findFirst (\i => i.task == t.name) inputs of
-          Found i => ( [MkAtom (SourceRelation i.relation) [MkBinding (word "root") (ExprParam (word "root")), MkBinding (word "task") (ExprParam (word "task"))]]
-                     , [MkParam (word "root") (ParamScalar sha), MkParam (word "task") (ParamScalar sha)], the Nat 1 )
+          Found i => ( [inputAtom i (param PRoot) (param PTask)], [typed sha256 PRoot, typed sha256 PTask], the Nat 1 )
           Missing => ([], [], 0)
         rule = MkRule (atoms ++ [MkAtom (SourceQuery r.query args) []]) []
                  (neMap (\a => MkProjected a (HeadTerm (ExprAttribute qAt a))) heading) in

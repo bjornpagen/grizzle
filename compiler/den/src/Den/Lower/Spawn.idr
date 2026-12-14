@@ -6,6 +6,7 @@
 module Den.Lower.Spawn
 
 import Data.List
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -16,14 +17,6 @@ import Den.Lower.Schema
 import Den.Lower.Payload
 
 %default total
-
-aRoot, aTask, aKind, aDue, aGroup, aParent : Name
-aRoot = word "root"
-aTask = word "task"
-aKind = word "kind"
-aDue = word "due"
-aGroup = word "group"
-aParent = word "parent"
 
 ||| The rule context a spawn's rows are written in: the spawning row's atoms and guards, and its root.
 public export
@@ -37,9 +30,6 @@ record Site where
 public export
 Rows : Type
 Rows = List (Name, RuleDesc)
-
-col : Name -> ExprDesc -> ProjectedDesc
-col n e = MkProjected n (HeadTerm e)
 
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
@@ -71,36 +61,35 @@ mutual
   spawnNode at ns f inputs site fuel group id target binds = case nodeIn f.tasks f.groups target of
       Missing => Internal (MkIce InDenLower (Missed (LookupMember MFlowKind (SubjectNode at))))
       Found (TaskNode t) =>
-        let kindLit = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) t.name.text)
-            due = case t.due of
+        let due = case t.due of
               AtSpawn => Done ExprTransactionTime
               AfterMillis ms _ => Done (plusMillis ExprTransactionTime (literalNatural (show ms)))
               AtAttribute n => case bound n of
                 Found x => Done x
                 Missing => Internal (MkIce InDenLower (Missed (LookupMember MBinding (SubjectNode at)))) in
-        both due (inputRows t.name aTask) `andThen` \(d, ins) =>
-        Done ([ (ns.relation RTask, row [col aTask id, col aKind kindLit, col aDue d])
-              , (ns.relation RMember, row [col aTask id, col aGroup group]) ] ++ ins)
+        both due (inputRows t.name) `andThen` \(d, ins) =>
+        Done ([ (ns.relation RTask, row RTask [Out ColTask id, Out ColKind (kindValue ns TaskKinds t.name), Out ColDue d])
+              , (ns.relation RMember, row RMember [Out ColTask id, Out ColGroup group]) ] ++ ins)
       Found (GroupNode g) => case fuel of
         Z => Internal (MkIce InDenLower (FuelRanOut FuelGroupNesting))
         S fuel' =>
-          let kindLit = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EGroupKind) SubsetEvery) g.name.text) in
-          both (inputRows g.name aGroup) (startRows at ns f inputs site fuel' id bound g.start) `andThen` \(ins, starts) =>
-          Done ((ns.relation RGroup, row [col aGroup id, col aKind kindLit, col aParent group]) :: ins ++ starts)
+          both (inputRows g.name) (startRows at ns f inputs site fuel' id bound g.start) `andThen` \(ins, starts) =>
+          Done ((ns.relation RGroup, row RGroup [Out ColGroup id, Out ColKind (kindValue ns GroupKinds g.name), Out ColParent group])
+                :: ins ++ starts)
     where
-      row : List ProjectedDesc -> RuleDesc
-      row cs = MkRule site.atoms site.guards (MkNonEmpty (col aRoot site.root) cs)
+      row : (r : DenRelation) -> {auto 0 ok : HasCol (Fixed r) ColRoot} -> List (OutOf (Fixed r)) -> RuleDesc
+      row r cs = ruleDesc (into r site.atoms site.guards (MkNonEmpty (Out ColRoot site.root) cs))
 
       bound : Name -> Lookup ExprDesc
       bound n = mapLookup snd (findFirst (\b => fst b == n) binds)
 
-      inputRows : Name -> Name -> Outcome Rows
-      inputRows k keyAttr = case findFirst (\x => x.task == k) inputs of
+      inputRows : Name -> Outcome Rows
+      inputRows k = case findFirst (\x => x.task == k) inputs of
         Missing => Done []
         Found ti => gatherAll (\fd => case bound fd.name of
-            Found x => Done (col fd.name x)
+            Found x => Done (fd.name, x)
             Missing => Internal (MkIce InDenLower (Missed (LookupMember MBinding (SubjectNode at)))))
-          ti.fields `andThen` \cols => Done [(ti.relation, row (col keyAttr id :: cols))]
+          ti.fields `andThen` \cols => Done [(ti.relation, inputRow ti site.atoms site.guards site.root id cols)]
 
   ||| The rows of a group's start, each child named by the group, its kind and its position, in that group, its binds
   ||| reading the group's input through `resolve`. A start of each of a sequence is refused by name.

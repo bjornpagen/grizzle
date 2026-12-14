@@ -1,0 +1,10 @@
+package grizzle-ddl-keep
+
+-- Migrate.Retention's checks (Bjorn's Keep.idr): an old reader keeps reading through a switch, a rollback emits no
+-- DDL, retained objects become unreferenced only after every pin, and a missing installed object is refused.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = Keep
+executable = grizzle-ddl-keep
+modules = Keep

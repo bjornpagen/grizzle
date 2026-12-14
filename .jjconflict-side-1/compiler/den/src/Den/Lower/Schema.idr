@@ -1,0 +1,587 @@
+||| Den.Lower.Schema: a checked flow's attempts as declarations of the app's schema (slice 1 of den's lowering). Every
+||| attempt of a task is one claim, ended at most once, and a task has at most one result, by keys, not by care:
+|||
+|||   <P>Root(root, kind, at)                     key (root)                insert-only: a root is never forgotten
+|||   <P>Task(root, task, kind, due)              key (root, task)          in DenRoot
+|||   <P>Claim(root, task, attempt, holder, at, until) key (root, task, attempt) in DenRoot: holder names its caller
+|||   <P>AttemptEnd(root, task, attempt, how, at) key (root, task, attempt) in DenRoot: an attempt ends once
+|||   <P>Result(root, task, attempt, outcome, kind) key (root, task)        in DenRoot: a task has one result; its kind
+|||                                               the task's (ResultKind), so a value beside it is held by kind
+|||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor and
+|||                                               its due; next = framedSha256(attempt), computed in the row
+|||   <P>Group(root, group, kind, parent, finish) key (root, group)        in DenRoot: a root's group (group = parent =
+|||                                               root) or a group's (spawned in its parent); finish =
+|||                                               framedSha256(group, kind), computed in the row: its finish task
+|||   <P>Member(root, task, group)                key (root, task)          in DenRoot: the group a task was spawned in
+|||   <P>Pending(root, group)                     key (every attribute)     derived: a group with a member of no result,
+|||                                               or a child group whose finish has no result
+|||   <P>Admission(root, outcome, at)             key (root)                insert-only: what admission decided of a
+|||                                               requested root (Admission); every Root is admitted (RootAdmitted)
+|||   <P>Spent(root, task, spent)                 key (every attribute)     derived: the task's spent ends already
+|||                                               requeued, counted (the end a spend writes is requeued by the
+|||                                               statement that reads the count, so it is never its own input)
+|||
+||| An attempt is named by its predecessor, never counted: a task's first attempt is framedSha256(root, task), each
+||| next one framedSha256 of the attempt it follows, so no arithmetic can overflow and the chain is linear by keys (an
+||| attempt has at most one Requeue, its key). The retry ladder reads the task's spent ends (Spent), never a counter.
+||| A result is an end whose `how` is its outcome (ResultOfEnd), a requeue an end that is not a result
+||| (RequeueOfEnd), and a claim other than the first is the attempt a requeue queued (ClaimAfterEnd), so a commit concurrent with a
+||| lapse of the same attempt meets on AttemptEnd's key: one ends it, the other's end is refused by the key and read
+||| back as AlreadyEnded. Every relation of a root's graph leads its key with the root, under the lock group DenRoot
+||| (written once a key), so every program of one root serializes on its lock and decides on what committed before.
+module Den.Lower.Schema
+
+import Data.List
+import Data.List.Elem
+import Grizzle.Base.Prelude
+import Grizzle.Desc.Ast
+import Grizzle.Types
+import Grizzle.Refusal
+import Den.Flow
+import Den.Check
+import Den.Lower.Names
+
+%default total
+
+-- What a raised constraint means ----------------------------------------------------------------------------------
+
+||| A conflict a program expects under concurrency: answered on its success channel, read back, never a refusal.
+public export
+data Conflict = AlreadyClaimed | AlreadyEnded | AlreadyResulted
+
+public export
+conflicts : List Conflict
+conflicts = [AlreadyClaimed, AlreadyEnded, AlreadyResulted]
+
+||| The success arm a program answers a conflict on.
+public export
+conflictName : Conflict -> Name
+conflictName AlreadyClaimed = MkName "alreadyClaimed" Refl
+conflictName AlreadyEnded = MkName "alreadyEnded" Refl
+conflictName AlreadyResulted = MkName "alreadyResulted" Refl
+
+export
+conflictWordsDistinct : Names.distinctWords (map (\c => (Schema.conflictName c).text) Schema.conflicts) = True
+conflictWordsDistinct = Refl
+
+||| Where an expected conflict is raised: a relation's primary key, or a named constraint. Never "every constraint
+||| of a relation": a constraint not listed here is a refusal.
+public export
+data ConflictSite = PrimaryKeyOf DenRelation | Named DenConstraint
+
+||| The expected conflicts of every attempt program: a second claim of an attempt, a second end of an attempt (by its
+||| key, or by a result or requeue whose end another call already made), a second result of a task. The one table a
+||| program's expected conflict is read from (`expected`).
+public export
+conflictTable : NonEmpty (ConflictSite, Conflict)
+conflictTable = MkNonEmpty (PrimaryKeyOf RClaim, AlreadyClaimed)
+  [ (PrimaryKeyOf RAttemptEnd, AlreadyEnded), (Named CResultOfEnd, AlreadyEnded), (Named CRequeueOfEnd, AlreadyEnded)
+  , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded) ]
+
+||| The conflict the table lists for a named constraint.
+public export
+namedConflict : DenConstraint -> List (ConflictSite, Conflict) -> Lookup Conflict
+namedConflict _ [] = Missing
+namedConflict c ((Named d, x) :: rest) = if constraintWord c == constraintWord d then Found x else namedConflict c rest
+namedConflict c ((PrimaryKeyOf _, _) :: rest) = namedConflict c rest
+
+public export
+listed : Lookup a -> Bool
+listed (Found _) = True
+listed Missing = False
+
+found : (l : Lookup a) -> (0 _ : listed l = True) -> a
+found (Found x) _ = x
+found Missing Refl impossible
+
+-- Admission -------------------------------------------------------------------------------------------------------
+
+||| What admission decided of a requested root, a row of <P>Admission keyed by the root, which the request's caller
+||| reads: admitted (its Root written and its start spawned), or skipped (its exclusive seat was held and its kind
+||| skips contention). A request with no Admission row is pending: its window shut, its precondition unmet, or its seat
+||| held under a kind that waits; never silently dropped.
+public export
+data Admission = Admitted | Skipped
+
+public export
+admissions : NonEmpty Admission
+admissions = MkNonEmpty Admitted [Skipped]
+
+public export
+admissionName : Admission -> Name
+admissionName Admitted = MkName "admitted" Refl
+admissionName Skipped = MkName "skipped" Refl
+
+||| An admission outcome as a literal of the type `outcome` holds.
+export
+admissionValue : FlowNames -> Admission -> ValueDesc
+admissionValue ns a = ValueTyped (TypeEnum (ns.enumeration EAdmission) SubsetEvery) (admissionName a).text
+
+-- How an attempt ended ---------------------------------------------------------------------------------------------
+
+||| An end that is the task's result.
+public export
+data OutcomeHow = Done_ | Failed_
+
+||| An end a live attempt asks for itself with a delay: transient (due now), later (due after the delay it asked),
+||| fenced (its credentials were refused).
+public export
+data AskedHow = Transient | Later | Fenced
+
+||| An end that queues a next attempt: spent (the call failed and its next attempt is due at the ladder's rung), one a
+||| live attempt asked for, or lapsed (its lease ran out before it ended).
+public export
+data RequeueHow = Spent | Asked AskedHow | Lapsed
+
+||| How an attempt ended: with the task's result, or requeued.
+public export
+data How = Resulted OutcomeHow | Requeued RequeueHow
+
+public export
+outcomeHows : NonEmpty OutcomeHow
+outcomeHows = MkNonEmpty Done_ [Failed_]
+
+public export
+askedHows : NonEmpty AskedHow
+askedHows = MkNonEmpty Transient [Later, Fenced]
+
+public export
+requeueHows : NonEmpty RequeueHow
+requeueHows = MkNonEmpty Spent [Asked Transient, Asked Later, Asked Fenced, Lapsed]
+
+public export
+hows : NonEmpty How
+hows = MkNonEmpty (Resulted Done_) (Resulted Failed_ :: map Requeued (neToList requeueHows))
+
+public export
+outcomeName : OutcomeHow -> Name
+outcomeName Done_ = MkName "done" Refl
+outcomeName Failed_ = MkName "failed" Refl
+
+public export
+askedName : AskedHow -> Name
+askedName Transient = MkName "transient" Refl
+askedName Later = MkName "later" Refl
+askedName Fenced = MkName "fenced" Refl
+
+public export
+requeueName : RequeueHow -> Name
+requeueName Spent = MkName "spent" Refl
+requeueName (Asked a) = askedName a
+requeueName Lapsed = MkName "lapsed" Refl
+
+public export
+howName : How -> Name
+howName (Resulted o) = outcomeName o
+howName (Requeued r) = requeueName r
+
+export
+howWordsDistinct : Names.distinctWords (map (\h => (Schema.howName h).text) (neToList Schema.hows)) = True
+howWordsDistinct = Refl
+
+||| A handle of `How` as a literal of the type `how` holds.
+export
+howValue : FlowNames -> How -> ValueDesc
+howValue ns h = ValueTyped (TypeEnum (ns.enumeration EHow) SubsetEvery) (howName h).text
+
+||| The type Result's `outcome` holds: the ends that are a result.
+export
+outcomeType : FlowNames -> TypeDesc
+outcomeType ns = TypeEnum (ns.enumeration EHow) (SubsetSome (neMap outcomeName outcomeHows))
+
+||| The type a requeue's `how` parameter holds: the ends a live attempt asks for.
+export
+askedType : FlowNames -> TypeDesc
+askedType ns = TypeEnum (ns.enumeration EHow) (SubsetSome (neMap askedName askedHows))
+
+||| An outcome as a literal of the type Result's `outcome` holds.
+export
+outcomeValue : FlowNames -> OutcomeHow -> ExprDesc
+outcomeValue ns o = ExprLiteral (ValueTyped (outcomeType ns) (outcomeName o).text)
+
+||| A natural number literal, typed (`ValueTyped`), so the checker reads its text against the type it states.
+export
+literalNatural : String -> ExprDesc
+literalNatural s = ExprLiteral (ValueTyped (TypeScalar ScalarNatural) s)
+
+-- Columns, as the relation that holds them -------------------------------------------------------------------------
+
+||| A row of relation `s`, as a constraint's `where` and a computed column read it.
+export
+data Row : RelShape -> Type where
+  TheRow : Row s
+
+||| Column `c` of the row.
+export
+cell : Row s -> (c : DenCol) -> {auto 0 ok : HasCol s c} -> ExprDesc
+cell _ c = ExprRow (colName c)
+
+||| Column `c` of the rule's atom `i`, which ranges over relation `s`.
+export
+attrOf : (s : RelShape) -> (i : Nat) -> (c : DenCol) -> {auto 0 ok : HasCol s c} -> ExprDesc
+attrOf _ i c = ExprAttribute i (colName c)
+
+||| A binding of column `c` of relation `s` (an atom's, or an antijoin's).
+public export
+data BindingOf : RelShape -> Type where
+  Bind : (c : DenCol) -> {auto 0 ok : HasCol s c} -> ExprDesc -> BindingOf s
+
+export
+bindingOf : BindingOf s -> BindingDesc
+bindingOf (Bind c e) = MkBinding (colName c) e
+
+||| A rule's projected column of the relation it writes: one of den's (a term, or a count), or an author's field (of a
+||| composed relation).
+public export
+data OutOf : RelShape -> Type where
+  Out : (c : DenCol) -> {auto 0 ok : HasCol s c} -> ExprDesc -> OutOf s
+  OutCount : (c : DenCol) -> {auto 0 ok : HasCol s c} -> OutOf s
+  OutField : Name -> ExprDesc -> OutOf (Composed k)
+
+export
+projectedOf : OutOf s -> ProjectedDesc
+projectedOf (Out c e) = MkProjected (colName c) (HeadTerm e)
+projectedOf (OutCount c) = MkProjected (colName c) HeadCount
+projectedOf (OutField n e) = MkProjected n (HeadTerm e)
+
+||| A rule writing relation `s`: its projection is `s`'s row. Built only by `rule`.
+export
+data RuleOf : RelShape -> Type where
+  MkRuleOf : RuleDesc -> RuleOf s
+
+export
+ruleDesc : RuleOf s -> RuleDesc
+ruleDesc (MkRuleOf r) = r
+
+||| A rule writing relation `s`: its atoms, its guards, and the row it projects.
+export
+rule : List AtomDesc -> List ExprDesc -> NonEmpty (OutOf s) -> RuleOf s
+rule as gs ps = MkRuleOf (MkRule as gs (neMap projectedOf ps))
+
+||| A rule writing one of den's relations.
+export
+into : (r : DenRelation) -> List AtomDesc -> List ExprDesc -> NonEmpty (OutOf (Fixed r)) -> RuleOf (Fixed r)
+into _ = rule
+
+||| A rule writing a relation den composes, of shape `s`.
+export
+intoComposed : (s : ComposedShape) -> List AtomDesc -> List ExprDesc -> NonEmpty (OutOf (Composed s)) -> RuleOf (Composed s)
+intoComposed _ = rule
+
+||| Rows inserted into a relation den composes, named `n`, of shape `s`, one rule an arm.
+export
+insertComposed : (s : ComposedShape) -> Name -> NonEmpty (RuleOf (Composed s)) -> ChangeDesc
+insertComposed _ n arms = MkChange ChangeInsert n (TuplesExpr (RelRules (neMap ruleDesc arms))) []
+
+||| A projected column of a read-back's heading, den's column of the same name.
+export
+back : DenCol -> ExprDesc -> ProjectedDesc
+back c e = MkProjected (colName c) (HeadTerm e)
+
+||| One of den's own parameters, as a term.
+export
+param : DenParam -> ExprDesc
+param p = ExprParam (paramName p)
+
+||| One of den's own parameters, declared at its type.
+export
+typed : TypeDesc -> DenParam -> ParamDesc
+typed t p = MkParam (paramName p) (ParamScalar t)
+
+||| An atom of one of den's relations, its bindings that relation's columns.
+export
+atom : FlowNames -> (r : DenRelation) -> List (BindingOf (Fixed r)) -> AtomDesc
+atom ns r bs = MkAtom (SourceRelation (ns.relation r)) (map bindingOf bs)
+
+||| No row of one of den's relations at these bindings.
+export
+absent : FlowNames -> (r : DenRelation) -> List (BindingOf (Fixed r)) -> ExprDesc
+absent ns r bs = ExprAntijoin (SourceRelation (ns.relation r)) (map bindingOf bs)
+
+||| A row of one of den's relations at these bindings.
+export
+present : FlowNames -> (r : DenRelation) -> List (BindingOf (Fixed r)) -> ExprDesc
+present ns r bs = ExprSemijoin (SourceRelation (ns.relation r)) (map bindingOf bs)
+
+||| Rows inserted into one of den's relations, one rule an arm.
+export
+insert : FlowNames -> (r : DenRelation) -> NonEmpty (RuleOf (Fixed r)) -> ChangeDesc
+insert ns r arms = MkChange ChangeInsert (ns.relation r) (TuplesExpr (RelRules (neMap ruleDesc arms))) []
+
+||| An author's field of a composed relation's row.
+export
+fieldCell : Row (Composed k) -> Name -> ExprDesc
+fieldCell _ n = ExprRow n
+
+||| A constraint's side over relation `name` of shape `s`: den's columns of its terms, then an author's (a composed
+||| relation's), then its `where`, reading the side's own row.
+export
+sideWith : (s : RelShape) -> Name -> NonEmpty (ColOf s) -> List Name -> (Row s -> List ExprDesc) -> SideDesc
+sideWith s n ts fs w =
+  let MkNonEmpty t rest = neMap (TermAttribute . colOfName) ts in
+  MkSide n (MkNonEmpty t (rest ++ map TermAttribute fs)) (w TheRow)
+
+||| A constraint's side over relation `name` of shape `s`: its terms, then its `where`, reading the side's own row.
+export
+sideOf : (s : RelShape) -> Name -> NonEmpty (ColOf s) -> (Row s -> List ExprDesc) -> SideDesc
+sideOf s n ts = sideWith s n ts []
+
+||| A constraint's side over one of den's relations.
+export
+side : FlowNames -> (r : DenRelation) -> NonEmpty (ColOf (Fixed r)) -> (Row (Fixed r) -> List ExprDesc) -> SideDesc
+side ns r = sideOf (Fixed r) (ns.relation r)
+
+||| A tuple constraint over relation `name` of shape `s`, its predicate reading the row.
+export
+tupleOn : (s : RelShape) -> Name -> (Row s -> ExprDesc) -> ConstraintRuleDesc
+tupleOn _ n p = RuleTuple n (p TheRow)
+
+||| A side with no `where`.
+export
+whole : Row s -> List ExprDesc
+whole _ = []
+
+-- A relation's heading -----------------------------------------------------------------------------------------------
+
+export
+sha256, timestamp, natural : TypeDesc
+sha256 = TypeScalar ScalarSha256
+timestamp = TypeScalar ScalarTimestamp
+natural = TypeScalar ScalarNatural
+
+||| How a column of a base relation of shape `s` gets its value: its caller's, at a type; the writing transaction's
+||| time; or framedSha256 of columns of its own row (den's, then an author's).
+public export
+data ColSpec : RelShape -> Type where
+  Caller : TypeDesc -> ColSpec s
+  Stamped : ColSpec s
+  FramedOf : NonEmpty (ColOf s) -> List Name -> ColSpec s
+
+||| Each column of a heading, its spec beside it, the heading's columns exactly (`relCols`), in its order.
+public export
+data Heading : (DenCol -> Type) -> NonEmpty DenCol -> Type where
+  MkHeading : {c : DenCol} -> {cs : List DenCol} -> p c -> AllCols p cs -> Heading p (MkNonEmpty c cs)
+
+specAttr : {s : RelShape} -> DenCol -> ColSpec s -> BaseAttributeDesc
+specAttr c (Caller t) = MkBaseAttribute (colName c) t WritingCaller
+specAttr c Stamped = MkBaseAttribute (colName c) timestamp WritingTransactionTime
+specAttr c (FramedOf cs fs) =
+  MkBaseAttribute (colName c) sha256 (WritingComputed (ExprCompute FnFramedSha256 (map (ExprRow . colOfName) (neToList cs) ++ map ExprRow fs)))
+
+||| Each column of a list with its spec, as base attributes.
+export
+attrsOf : {cs : List DenCol} -> ((c : DenCol) -> p c -> a) -> AllCols p cs -> List a
+attrsOf f [] = []
+attrsOf {cs = c :: _} f (x :: xs) = f c x :: attrsOf f xs
+
+export
+headingOf : {ne : NonEmpty DenCol} -> ((c : DenCol) -> p c -> a) -> Heading p ne -> NonEmpty a
+headingOf f (MkHeading {c} x xs) = MkNonEmpty (f c x) (attrsOf f xs)
+
+||| A base relation of shape `s` named `n`: its key, how it is written, and its heading.
+export
+baseOf : (s : RelShape) -> Name -> NonEmpty (ColOf s) -> WriteModeDesc -> Heading (\_ => ColSpec s) (relCols s) -> RelationDesc
+baseOf s n k w h = MkRelation n (neMap colOfName k) (DefinitionBase w (headingOf specAttr h))
+
+||| A base relation of den's, by its constructor.
+base : FlowNames -> (r : DenRelation) -> NonEmpty (ColOf (Fixed r)) -> WriteModeDesc
+    -> Heading (\_ => ColSpec (Fixed r)) (relCols (Fixed r)) -> RelationDesc
+base ns r = baseOf (Fixed r) (ns.relation r)
+
+||| A derived relation of den's: its key, its heading's types, its rules.
+derived : FlowNames -> (r : DenRelation) -> NonEmpty (ColOf (Fixed r)) -> Heading (\_ => TypeDesc) (relCols (Fixed r))
+       -> NonEmpty (RuleOf (Fixed r)) -> RelationDesc
+derived ns r k h rules =
+  MkRelation (ns.relation r) (neMap colOfName k) (DefinitionDerived (headingOf (\c, t => MkAttribute (colName c) t) h) (RelRules (neMap ruleDesc rules)))
+
+||| A caller's attribute of an author's field.
+export
+field : AttributeDesc -> BaseAttributeDesc
+field f = MkBaseAttribute f.name f.type WritingCaller
+
+||| A relation den composes for a flow, of shape `s`, named `n`: its key, how it is written, den's columns, then the
+||| author's (each its caller's).
+export
+composed : (s : ComposedShape) -> Name -> NonEmpty (ColOf (Composed s)) -> WriteModeDesc
+        -> Heading (\_ => ColSpec (Composed s)) (composedCols s) -> List BaseAttributeDesc -> RelationDesc
+composed s n k w h fs =
+  let MkNonEmpty a as = headingOf specAttr h in
+  MkRelation n (neMap colOfName k) (DefinitionBase w (MkNonEmpty a (as ++ fs)))
+
+||| The writing of every relation of a root's graph: mutable, under the root's lock group.
+export
+inRoot : WriteModeDesc
+inRoot = WriteMutable rootLockGroup
+
+||| The kinds of den's enumerations of kinds: a task kind (each finish's among them), a root kind, a group kind.
+public export
+data KindEnum = TaskKinds | RootKinds | GroupKinds
+
+public export
+kindEnumeration : KindEnum -> DenEnumeration
+kindEnumeration TaskKinds = ETaskKind
+kindEnumeration RootKinds = ERootKind
+kindEnumeration GroupKinds = EGroupKind
+
+||| A kind as a literal of its enumeration.
+export
+kindValue : FlowNames -> KindEnum -> Name -> ExprDesc
+kindValue ns e k = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration (kindEnumeration e)) SubsetEvery) k.text)
+
+-- Declarations ---------------------------------------------------------------------------------------------------------
+
+||| Every kind a claim names: each task kind, then each group's and each root's finish.
+taskKinds : Flow -> NonEmpty Name
+taskKinds f =
+  let MkNonEmpty r rs = f.roots in
+  MkNonEmpty r.finish.kind
+    (map (\x => x.finish.kind) rs ++ map (\g => g.finish.kind) f.groups ++ map (\t => t.name) f.tasks)
+
+||| Every kind of group: each root kind (a root is the group of its start) and each group kind.
+export
+groupKinds : Flow -> NonEmpty Name
+groupKinds f = let MkNonEmpty r rs = f.roots in MkNonEmpty r.name (map (.name) rs ++ map (.name) f.groups)
+
+enumerations : FlowNames -> Flow -> List EnumerationDesc
+enumerations ns f =
+  [ MkEnumeration (ns.enumeration ETaskKind) (ValuesUnordered (taskKinds f))
+  , MkEnumeration (ns.enumeration ERootKind) (ValuesUnordered (neMap (.name) f.roots))
+  , MkEnumeration (ns.enumeration EHow) (ValuesUnordered (neMap howName hows))
+  , MkEnumeration (ns.enumeration EAdmission) (ValuesUnordered (neMap admissionName admissions))
+  , MkEnumeration (ns.enumeration EGroupKind) (ValuesUnordered (groupKinds f)) ]
+
+||| Root and task: a task's key, and the leading columns of every relation of a task's graph.
+export
+taskKey : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> NonEmpty (ColOf s)
+taskKey = MkNonEmpty (MkCol ColRoot) [MkCol ColTask]
+
+||| Root, task and attempt: an attempt's key.
+export
+attemptKey : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask}
+          -> {auto 0 a : HasCol s ColAttempt} -> NonEmpty (ColOf s)
+attemptKey = MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt]
+
+||| The root alone.
+export
+rootKey : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> NonEmpty (ColOf s)
+rootKey = MkNonEmpty (MkCol ColRoot) []
+
+relations : FlowNames -> List RelationDesc
+relations ns =
+  let enum : {0 s : RelShape} -> DenEnumeration -> ColSpec s
+      enum e = Caller (TypeEnum (ns.enumeration e) SubsetEvery)
+      sha : {0 s : RelShape} -> ColSpec s
+      sha = Caller sha256 in
+  [ base ns RRoot rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha [enum ERootKind, Stamped])
+  , base ns RTask taskKey inRoot (MkHeading sha [sha, enum ETaskKind, Caller timestamp])
+  , base ns RClaim attemptKey inRoot (MkHeading sha [sha, sha, sha, Stamped, Caller timestamp])
+  , base ns RAttemptEnd attemptKey inRoot (MkHeading sha [sha, sha, enum EHow, Stamped])
+  , base ns RResult taskKey inRoot (MkHeading sha [sha, sha, Caller (outcomeType ns), enum ETaskKind])
+  , base ns RRequeue attemptKey inRoot (MkHeading sha [sha, sha, Caller timestamp, FramedOf (MkNonEmpty (MkCol ColAttempt) []) []])
+  , base ns RAdmission rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha [enum EAdmission, Stamped])
+  , base ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) inRoot
+      (MkHeading sha [sha, enum EGroupKind, sha, FramedOf (MkNonEmpty (MkCol ColGroup) [MkCol ColKind]) []])
+  , base ns RMember taskKey inRoot (MkHeading sha [sha, sha])
+  , derived ns RPending (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) (MkHeading sha256 [sha256])
+      (MkNonEmpty
+        (rule [MkAtom (SourceRelation (ns.relation RMember)) []]
+          [absent ns RResult [Bind ColRoot (attrOf (Fixed RMember) 0 ColRoot), Bind ColTask (attrOf (Fixed RMember) 0 ColTask)]]
+          (MkNonEmpty (Out ColRoot (attrOf (Fixed RMember) 0 ColRoot)) [Out ColGroup (attrOf (Fixed RMember) 0 ColGroup)]))
+        [rule [MkAtom (SourceRelation (ns.relation RGroup)) []]
+          [ ExprCompare CompareNe (attrOf (Fixed RGroup) 0 ColGroup) (attrOf (Fixed RGroup) 0 ColParent)
+          , absent ns RResult [Bind ColRoot (attrOf (Fixed RGroup) 0 ColRoot), Bind ColTask (attrOf (Fixed RGroup) 0 ColFinish)] ]
+          (MkNonEmpty (Out ColRoot (attrOf (Fixed RGroup) 0 ColRoot)) [Out ColGroup (attrOf (Fixed RGroup) 0 ColParent)])])
+  , derived ns RSpent (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColSpent]) (MkHeading sha256 [sha256, natural])
+      (MkNonEmpty (rule
+        [ MkAtom (SourceRelation (ns.relation RAttemptEnd)) []
+        , atom ns RRequeue
+            [ Bind ColRoot (attrOf (Fixed RAttemptEnd) 0 ColRoot), Bind ColTask (attrOf (Fixed RAttemptEnd) 0 ColTask)
+            , Bind ColAttempt (attrOf (Fixed RAttemptEnd) 0 ColAttempt) ] ]
+        [ExprCompare CompareEq (attrOf (Fixed RAttemptEnd) 0 ColHow) (ExprLiteral (howValue ns (Requeued Spent)))]
+        (MkNonEmpty (Out ColRoot (attrOf (Fixed RAttemptEnd) 0 ColRoot))
+          [Out ColTask (attrOf (Fixed RAttemptEnd) 0 ColTask), OutCount ColSpent])) []) ]
+
+||| A task's first attempt: framedSha256(root, task), one framing of two values, so no attempt that follows another
+||| (framedSha256 of one value) is ever a first.
+export
+firstAttempt : ExprDesc -> ExprDesc -> ExprDesc
+firstAttempt root task = ExprCompute FnFramedSha256 [root, task]
+
+||| den's longest lease, as a literal: a claim's `until` is at most this after its `at` (Den.Flow.longestLeaseMillis).
+longestLease : ExprDesc
+longestLease = literalNatural "800000"
+
+constraints : FlowNames -> List ConstraintDesc
+constraints ns =
+  let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule in
+  [ c CTaskOfRoot (RuleInclusion (side ns RTask rootKey whole) (side ns RRoot rootKey whole))
+  , c CClaimOfTask (RuleInclusion (side ns RClaim taskKey whole) (side ns RTask taskKey whole))
+  , c CClaimAfterEnd (RuleInclusion
+      (side ns RClaim attemptKey (\r => [ExprCompare CompareNe (cell r ColAttempt) (firstAttempt (cell r ColRoot) (cell r ColTask))]))
+      (side ns RRequeue (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColNext]) whole))
+  , c CClaimLease (tupleOn (Fixed RClaim) (ns.relation RClaim) (\r => ExprAnd (MkNonEmpty
+      (ExprCompare CompareGt (cell r ColUntil) (cell r ColAt))
+      [ExprCompare CompareLe (cell r ColUntil) (ExprCompute FnPlusMillis [cell r ColAt, longestLease])])))
+  , c CEndOfClaim (RuleInclusion (side ns RAttemptEnd attemptKey whole) (side ns RClaim attemptKey whole))
+  , c CResultOfEnd (RuleInclusion (side ns RResult (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColOutcome]) whole)
+      (side ns RAttemptEnd (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColHow]) whole))
+  , c CRequeueOfEnd (RuleInclusion (side ns RRequeue attemptKey whole)
+      (side ns RAttemptEnd attemptKey (\r => [ExprIn (cell r ColHow) (neMap (howValue ns . Requeued) requeueHows)])))
+  , c CRequeueNext (RuleKey (side ns RRequeue (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColNext]) whole))
+  , c CGroupOfRoot (RuleInclusion (side ns RGroup rootKey whole) (side ns RRoot rootKey whole))
+  , c CGroupParent (RuleInclusion (side ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColParent]) whole)
+      (side ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) whole))
+  , c CGroupFinish (RuleKey (side ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColFinish]) whole))
+  , c CResultKind (RuleInclusion (side ns RResult (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole)
+      (side ns RTask (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole))
+  , c CMemberOfTask (RuleInclusion (side ns RMember taskKey whole) (side ns RTask taskKey whole))
+  , c CMemberOfGroup (RuleInclusion (side ns RMember (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) whole)
+      (side ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) whole))
+  , c CRootAdmitted (RuleInclusion (side ns RRoot rootKey whole)
+      (side ns RAdmission rootKey (\r => [ExprCompare CompareEq (cell r ColOutcome) (ExprLiteral (admissionValue ns Admitted))]))) ]
+
+-- The module ----------------------------------------------------------------------------------------------------------
+
+||| A flow's attempts as declarations, indexed by the flow they lower. Its constructor is private: only
+||| `lowerAttempts` makes one, from a checked flow, so a module of one flow is never passed for another. Its expected
+||| conflicts are `conflictTable`, the one table.
+export
+record DenModule (f : Flow) where
+  constructor MkDenModule
+  names        : FlowNames
+  enumerations : List EnumerationDesc
+  relations    : List RelationDesc
+  constraints  : List ConstraintDesc
+
+export
+lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
+lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns =>
+  Done (MkDenModule ns (enumerations ns c.flow) (relations ns) (constraints ns))
+
+export
+moduleNames : DenModule f -> FlowNames
+moduleNames = (.names)
+
+export
+moduleEnumerations : DenModule f -> List EnumerationDesc
+moduleEnumerations = (.enumerations)
+
+export
+moduleRelations : DenModule f -> List RelationDesc
+moduleRelations = (.relations)
+
+export
+moduleConstraints : DenModule f -> List ConstraintDesc
+moduleConstraints = (.constraints)
+
+||| A program's expected conflict on a named constraint, its arm the one `conflictTable` lists for it: a constraint
+||| the table does not list is no expected conflict (its proof is not `Refl`).
+export
+expected : FlowNames -> (c : DenConstraint) -> {auto 0 ok : listed (namedConflict c (neToList Schema.conflictTable)) = True}
+        -> ExpectedDesc
+expected ns c {ok} = MkExpected (ns.constraint c) (conflictName (found (namedConflict c (neToList Schema.conflictTable)) ok))
+
+||| The installation's one lock group of root graphs, declared in each schema layer that holds a flow.
+export
+rootLockGroupDesc : LockGroupDesc
+rootLockGroupDesc = MkLockGroup rootLockGroup (MkNonEmpty (MkAttribute (colName ColRoot) sha256) []) FirstInsertWriteOnce LockingKeyed

@@ -191,6 +191,211 @@ export
 constraintWordsDistinct : Names.distinctWords (map Names.constraintWord Names.denConstraints) = True
 constraintWordsDistinct = Refl
 
+-- Columns ------------------------------------------------------------------------------------------------------------
+
+||| Every column den itself declares, on its fixed relations and beside an author's fields on the relations it composes
+||| per flow. A den module names a column by its constructor; `colName` is its one spelling.
+public export
+data DenCol
+  = ColRoot | ColTask | ColKind | ColAt | ColDue | ColAttempt | ColUntil | ColHow | ColOutcome | ColNext | ColHolder
+  | ColSpent | ColGroup | ColParent | ColFinish | ColKey | ColPosition | ColPrior | ColValue
+
+public export
+denCols : List DenCol
+denCols =
+  [ ColRoot, ColTask, ColKind, ColAt, ColDue, ColAttempt, ColUntil, ColHow, ColOutcome, ColNext, ColHolder, ColSpent
+  , ColGroup, ColParent, ColFinish, ColKey, ColPosition, ColPrior, ColValue ]
+
+public export
+colName : DenCol -> Name
+colName ColRoot = MkName "root" Refl
+colName ColTask = MkName "task" Refl
+colName ColKind = MkName "kind" Refl
+colName ColAt = MkName "at" Refl
+colName ColDue = MkName "due" Refl
+colName ColAttempt = MkName "attempt" Refl
+colName ColUntil = MkName "until" Refl
+colName ColHow = MkName "how" Refl
+colName ColOutcome = MkName "outcome" Refl
+colName ColNext = MkName "next" Refl
+colName ColHolder = MkName "holder" Refl
+colName ColSpent = MkName "spent" Refl
+colName ColGroup = MkName "group" Refl
+colName ColParent = MkName "parent" Refl
+colName ColFinish = MkName "finish" Refl
+colName ColKey = MkName "key" Refl
+colName ColPosition = MkName "position" Refl
+colName ColPrior = MkName "prior" Refl
+colName ColValue = MkName "value" Refl
+
+export
+inCols : (c : DenCol) -> Elem c Names.denCols
+inCols ColRoot = Here
+inCols ColTask = There Here
+inCols ColKind = There (There Here)
+inCols ColAt = There (There (There Here))
+inCols ColDue = There (There (There (There Here)))
+inCols ColAttempt = There (There (There (There (There Here))))
+inCols ColUntil = There (There (There (There (There (There Here)))))
+inCols ColHow = There (There (There (There (There (There (There Here))))))
+inCols ColOutcome = There (There (There (There (There (There (There (There Here)))))))
+inCols ColNext = There (There (There (There (There (There (There (There (There Here))))))))
+inCols ColHolder = There (There (There (There (There (There (There (There (There (There Here)))))))))
+inCols ColSpent = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
+inCols ColGroup = There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
+inCols ColParent = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
+inCols ColFinish = There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))
+inCols ColKey = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))))
+inCols ColPosition = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))))
+inCols ColPrior = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))))))
+inCols ColValue = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))))))
+
+export
+colWordsDistinct : Names.distinctWords (map (\c => (Names.colName c).text) Names.denCols) = True
+colWordsDistinct = Refl
+
+||| The relations den composes per flow, by the columns den declares on them beside an author's fields: a given root's
+||| request (its key its own), a derived root's (its key the author's fields), a task's or a group's input, a kind's
+||| value (output or typed failure), a sequence field's rows, a commit's relation parameter of a sequence's rows (of
+||| tuples, or of values), and a tagged field's arm.
+public export
+data ComposedShape
+  = SGivenRequest | SDerivedRequest | STaskInput | SGroupInput | SValueOwner | SSeq | SSeqParam | SSeqValueParam | SArm
+
+public export
+composedShapes : List ComposedShape
+composedShapes = [SGivenRequest, SDerivedRequest, STaskInput, SGroupInput, SValueOwner, SSeq, SSeqParam, SSeqValueParam, SArm]
+
+||| A relation of den's by what fixes its own columns: one of den's fixed relations, or a shape it composes.
+public export
+data RelShape = Fixed DenRelation | Composed ComposedShape
+
+public export
+relShapes : List RelShape
+relShapes = map Fixed Names.denRelations ++ map Composed Names.composedShapes
+
+public export
+composedCols : ComposedShape -> NonEmpty DenCol
+composedCols SGivenRequest = MkNonEmpty ColRoot [ColKind, ColKey]
+composedCols SDerivedRequest = MkNonEmpty ColRoot [ColKind]
+composedCols STaskInput = MkNonEmpty ColRoot [ColTask]
+composedCols SGroupInput = MkNonEmpty ColRoot [ColGroup]
+composedCols SValueOwner = MkNonEmpty ColRoot [ColTask]
+composedCols SSeq = MkNonEmpty ColRoot [ColTask, ColPosition, ColPrior]
+composedCols SSeqParam = MkNonEmpty ColPosition [ColPrior]
+composedCols SSeqValueParam = MkNonEmpty ColPosition [ColPrior, ColValue]
+composedCols SArm = MkNonEmpty ColRoot [ColTask]
+
+||| Each relation's own columns, in its heading's order: the one table both its declaration (Den.Lower.Schema's
+||| `heading`, which maps over it) and every reference to its columns (`HasCol`) are read from.
+public export
+relCols : RelShape -> NonEmpty DenCol
+relCols (Fixed RRoot) = MkNonEmpty ColRoot [ColKind, ColAt]
+relCols (Fixed RTask) = MkNonEmpty ColRoot [ColTask, ColKind, ColDue]
+relCols (Fixed RClaim) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColHolder, ColAt, ColUntil]
+relCols (Fixed RAttemptEnd) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColHow, ColAt]
+relCols (Fixed RResult) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColOutcome, ColKind]
+relCols (Fixed RRequeue) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColDue, ColNext]
+relCols (Fixed RSpent) = MkNonEmpty ColRoot [ColTask, ColSpent]
+relCols (Fixed RAdmission) = MkNonEmpty ColRoot [ColOutcome, ColAt]
+relCols (Fixed RPending) = MkNonEmpty ColRoot [ColGroup]
+relCols (Fixed RGroup) = MkNonEmpty ColRoot [ColGroup, ColKind, ColParent, ColFinish]
+relCols (Fixed RMember) = MkNonEmpty ColRoot [ColTask, ColGroup]
+relCols (Composed s) = composedCols s
+
+||| No relation declares a column twice.
+export
+relColsDistinct : all (\s => Names.distinctWords (map (\c => (Names.colName c).text) (neToList (Names.relCols s)))) Names.relShapes = True
+relColsDistinct = Refl
+
+||| Relation `s` declares column `c`: an erased membership in its heading, found by `auto` at each literal use.
+public export
+HasCol : RelShape -> DenCol -> Type
+HasCol s c = Elem c (neToList (relCols s))
+
+||| A column of relation `s`: a reference to a column `s` lacks is not a value.
+public export
+data ColOf : RelShape -> Type where
+  MkCol : (c : DenCol) -> {auto 0 ok : HasCol s c} -> ColOf s
+
+public export
+colOfName : ColOf s -> Name
+colOfName (MkCol c) = colName c
+
+||| A row's value for each column of a list, in its order (a relation's heading, read off `relCols`).
+public export
+data AllCols : (DenCol -> Type) -> List DenCol -> Type where
+  Nil : AllCols p []
+  (::) : p c -> AllCols p cs -> AllCols p (c :: cs)
+
+-- Parameters and read-backs -------------------------------------------------------------------------------------------
+
+||| den's own parameters of the programs it lowers, each one spelling (an end's output and its app commit's parameters
+||| are an author's names, beside these).
+public export
+data DenParam = PRoot | PTask | PAttempt | PHolder | PLease | PDelay | PHow | PRequests
+
+public export
+denParams : List DenParam
+denParams = [PRoot, PTask, PAttempt, PHolder, PLease, PDelay, PHow, PRequests]
+
+public export
+paramName : DenParam -> Name
+paramName PRoot = MkName "root" Refl
+paramName PTask = MkName "task" Refl
+paramName PAttempt = MkName "attempt" Refl
+paramName PHolder = MkName "holder" Refl
+paramName PLease = MkName "lease" Refl
+paramName PDelay = MkName "delay" Refl
+paramName PHow = MkName "how" Refl
+paramName PRequests = MkName "requests" Refl
+
+export
+inParams : (p : DenParam) -> Elem p Names.denParams
+inParams PRoot = Here
+inParams PTask = There Here
+inParams PAttempt = There (There Here)
+inParams PHolder = There (There (There Here))
+inParams PLease = There (There (There (There Here)))
+inParams PDelay = There (There (There (There (There Here))))
+inParams PHow = There (There (There (There (There (There Here)))))
+inParams PRequests = There (There (There (There (There (There (There Here))))))
+
+export
+paramWordsDistinct : Names.distinctWords (map (\p => (Names.paramName p).text) Names.denParams) = True
+paramWordsDistinct = Refl
+
+||| The read-backs of the claim program: the holder's unended claim, another's, the task's result, its next due.
+public export
+data ClaimChannel = RbClaimed | RbHeld | RbResulted | RbDue
+
+public export
+claimChannels : List ClaimChannel
+claimChannels = [RbClaimed, RbHeld, RbResulted, RbDue]
+
+public export
+claimChannelName : ClaimChannel -> Name
+claimChannelName RbClaimed = MkName "claimed" Refl
+claimChannelName RbHeld = MkName "held" Refl
+claimChannelName RbResulted = MkName "resulted" Refl
+claimChannelName RbDue = MkName "due" Refl
+
+export
+inClaimChannels : (c : ClaimChannel) -> Elem c Names.claimChannels
+inClaimChannels RbClaimed = Here
+inClaimChannels RbHeld = There Here
+inClaimChannels RbResulted = There (There Here)
+inClaimChannels RbDue = There (There (There Here))
+
+export
+claimChannelWordsDistinct : Names.distinctWords (map (\c => (Names.claimChannelName c).text) Names.claimChannels) = True
+claimChannelWordsDistinct = Refl
+
+||| What every end reads back: the attempt's end, whoever made it.
+public export
+endedChannel : Name
+endedChannel = MkName "ended" Refl
+
 ||| The lock group of every root's graph, one per installation (not under a stem): keyed by the root, written once a
 ||| key (a retired root's graph never recurs).
 public export
@@ -304,11 +509,6 @@ export
 mintRequestRelation : (at : JsonPath) -> (stem : Name) -> (root : Name) -> Outcome Name
 mintRequestRelation at stem root = mint at stem (root.text ++ requestWord)
 
-||| A task kind's input relation's name, `<stem><Task>Input`, and its inclusion's, `<stem><Task>InputOfTask`, each
-||| refused past 63 bytes at the flow's node.
-export
-mintTaskInput : (at : JsonPath) -> (stem : Name) -> (task : Name) -> Outcome (Name, Name)
-mintTaskInput at stem task = both (mint at stem (task.text ++ "Input")) (mint at stem (task.text ++ "InputOfTask"))
 
 
 
