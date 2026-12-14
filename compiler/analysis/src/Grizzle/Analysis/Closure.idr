@@ -1231,10 +1231,11 @@ mutual
   regionsUnder q (GroupBy hd rh g m) at _ = regionsUnder q rh (AtGroupInput at) (Wants [])
   regionsUnder q (OrderLimit rh (ExactOrder ob lim) m) at _ = regionsUnder q rh (AtOrderInput at) (orderWant ob)
   regionsUnder q (OrderLimit rh (NearestFirst ob n) m) at _ = regionsUnder q rh (AtOrderInput at) (Wants [])
-  regionsUnder q (FacetUnion a b cs m) at _ =
-    andThen (regionsUnder q a (AtUnionFirst at) (Wants [])) (\xs =>
-    andThen (regionsUnder q b (AtUnionSecond at) (Wants [])) (\ys =>
-    mapOutcome (\zs => xs ++ ys ++ zs) (moreArms q cs (\e => AtUnionMore e at))))
+  -- each arm wants the union's order: an ordered union reads each arm in it (Plan.Rel orders and limits each arm as it)
+  regionsUnder q (FacetUnion a b cs m) at w =
+    andThen (regionsUnder q a (AtUnionFirst at) w) (\xs =>
+    andThen (regionsUnder q b (AtUnionSecond at) w) (\ys =>
+    mapOutcome (\zs => xs ++ ys ++ zs) (moreArms q cs w (\e => AtUnionMore e at))))
   regionsUnder q (Fix base arm m) at _ =
     andThen (regionsUnder q base (AtFixBase at) (Wants [])) (\xs => mapOutcome (xs ++) (regionsUnder q arm (AtFixArm at) (Wants [])))
   regionsUnder q (Let d body m) at w =
@@ -1247,11 +1248,11 @@ mutual
       leftWant AntiOut v = v
       leftWant (InnerOut _ _) _ = Wants []
 
-  moreArms : (0 q : (SomeRel r)) -> (cs : List (Rel r' c' h')) -> ({0 c : Rel r' c' h'} -> Elem c cs -> RegionAt {r} q (MkSomeRel r' c' h' c))
+  moreArms : (0 q : (SomeRel r)) -> (cs : List (Rel r' c' h')) -> Want HeadKey -> ({0 c : Rel r' c' h'} -> Elem c cs -> RegionAt {r} q (MkSomeRel r' c' h' c))
           -> Outcome (List (RegionEntry {r} q))
-  moreArms q [] _ = Done []
-  moreArms q (c :: rest) mk =
-    andThen (regionsUnder q c (mk Here) (Wants [])) (\xs => mapOutcome (xs ++) (moreArms q rest (\e => mk (There e))))
+  moreArms q [] _ _ = Done []
+  moreArms q (c :: rest) w mk =
+    andThen (regionsUnder q c (mk Here) w) (\xs => mapOutcome (xs ++) (moreArms q rest w (\e => mk (There e))))
 
 ||| How many regions `regionsUnder` lists for a term, in its walk: a match region one, every other term its children's
 ||| sum. The planner numbers a sub-term's regions by it (the first region of a dependent join's right side is its left

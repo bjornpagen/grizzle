@@ -282,3 +282,50 @@ restrictTo ch ri pairs (FacetUnion a b rest _) =
 restrictTo ch ri pairs (DJoin DSemi left right SemiOut _) = mapLookup (\l => mkDJoin DSemi l right SemiOut) (restrictTo ch ri pairs left)
 restrictTo ch ri pairs (DJoin DAnti left right AntiOut _) = mapLookup (\l => mkDJoin DAnti l right AntiOut) (restrictTo ch ri pairs left)
 restrictTo _ _ _ _ = Missing
+
+------------------------------------------------------------------------------------------------------------------------
+-- Derived reads bound as lets
+------------------------------------------------------------------------------------------------------------------------
+
+mutual
+  -- A term with every read of derived relation `q` by its name read from the let `ix` instead.
+  readFromLet : QualName -> (hq : (Heading r)) -> LetIx {r} renv hq -> Rel {r} renv c h -> Rel {r} renv c h
+  readFromLet q hq ix (Join hd atoms sel p sb _) = mkJoin hd (atomsFromLet q hq ix atoms) sel p sb
+  readFromLet q hq ix (GroupBy hd input g _) = mkGroupBy hd (readFromLet q hq ix input) g
+  readFromLet q hq ix (OrderLimit input spec _) = mkOrderLimit (readFromLet q hq ix input) spec
+  readFromLet q hq ix (FacetUnion a b rest _) = mkFacetUnion (readFromLet q hq ix a) (readFromLet q hq ix b) (armsFromLet q hq ix rest)
+  readFromLet q hq ix (Fix base arm _) = mkFix (readFromLet q hq ix base) (readFromLet q hq (letThin (Drop ThinId) ix) arm)
+  readFromLet q hq ix (Let bound body _) = mkLet (readFromLet q hq ix bound) (readFromLet q hq (letThin (Drop ThinId) ix) body)
+  readFromLet q hq ix (DJoin k left right out _) = mkDJoin k (readFromLet q hq ix left) (readFromLet q hq ix right) out
+
+  armsFromLet : QualName -> (hq : (Heading r)) -> LetIx {r} renv hq -> List (Rel {r} renv c h) -> List (Rel {r} renv c h)
+  armsFromLet _ _ _ [] = []
+  armsFromLet q hq ix (a :: as) = readFromLet q hq ix a :: armsFromLet q hq ix as
+
+  atomsFromLet : QualName -> (hq : (Heading r)) -> LetIx {r} renv hq -> Atoms {r} renv c out -> Atoms {r} renv c out
+  atomsFromLet _ _ _ AtomsNil = AtomsNil
+  atomsFromLet q hq ix (AtomsSnoc rest a) = AtomsSnoc (atomsFromLet q hq ix rest) (atomFromLet q hq ix a)
+  atomsFromLet q hq ix (AtomsBuiltin rest b hd) = AtomsBuiltin (atomsFromLet q hq ix rest) b hd
+
+  atomFromLet : QualName -> (hq : (Heading r)) -> LetIx {r} renv hq -> Atom {r} renv c h -> Atom {r} renv c h
+  atomFromLet q hq ix a@(AtomDerived (MkDerivedRef n hd _)) =
+    if n == q then (case decEq hq hd of { Yes Refl => AtomLet hq ix; No _ => a }) else a
+  atomFromLet _ _ _ a = a
+
+||| A closed term with each derived relation it reads by its name (a test's inner side: Check.Program unfolds a rule's
+||| positive read into the rule) bound once by a let of its definition, every such read reading the let: a planner reads
+||| a derived relation only through its definition, as a statement of its own. The definitions' own reads by name are
+||| bound the same way, round by round to the definitions' depth.
+export
+bindDerivedReads : Definitions r -> Rel {r} [] [] h -> Rel {r} [] [] h
+bindDerivedReads {r} d t0 = rounds (depthOf d) t0
+  where
+    bindOne : Rel {r} [] [] h' -> (QualName, DefinitionOf r) -> Rel {r} [] [] h'
+    bindOne t (q, def) =
+      if elem q (relationsRead t)
+        then mkLet def.defBody (readFromLet q def.defHeading (MkLetIx 0 Refl) (thinLets (Drop ThinId) t))
+        else t
+
+    rounds : Nat -> Rel {r} [] [] h' -> Rel {r} [] [] h'
+    rounds Z t = t
+    rounds (S f) t = rounds f (foldl bindOne t (mapToList d))

@@ -1141,6 +1141,16 @@ readBackChecks w reads (MkPlannedReads _ _ ws) = case filter (\(n, _) => isSuffi
     other => [n ++ ": has " ++ show (length other) ++ " read-backs, not 1"]
   _ => [w ++ " is not planned once: " ++ show (map fst ws)]
 
+-- The let-tested case (ir's rows/stored-rows-atom.desc, served and its scans declared): taggedItems tests each Tag row
+-- against `want`, the rows its reader states for tagged's relation parameter, a let: the let is one statement fence
+-- (a MATERIALIZED CTE) and the test reads it whole, an EXISTS over the CTE keyed by its column.
+letTestedChecks : Planned -> List String
+letTestedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "taggedItems") rs of
+  [rg] => concatMap (\(part, what) => if isInfixOf part rg.sql then [] else ["taggedItems " ++ what ++ ": " ++ rg.sql])
+            [ ("WITH q__4(c__0) AS MATERIALIZED (SELECT DISTINCT g__0.\"tag\" AS \"tag\" FROM \"Web\".\"Tag\" AS g__0 WHERE g__0.\"tag\" = $1)", "does not lay the stated rows as a statement fence")
+            , ("WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\")", "does not test the fence by its column") ]
+  _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1562,6 +1572,8 @@ catalogueFailures = do
   -- a read's cardinality proved where it is planned (Analysis.Cardinality): a held row's key and an inclusion chain from
   -- it admit one row (heldClaim) and at least one (heldSome); a caller's keys, a held relation's key left unbound, and
   -- an atom no inclusion reaches are refused, each naming the half that fails
+  -- an existence test over a let (a bound query's stated rows): the let's statement fence, read by the test once
+  lt <- (fixtureFailures pg) "fixtures/let-tested.desc" letTestedChecks
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"
@@ -1583,4 +1595,4 @@ catalogueFailures = do
           (\p => ownedKindChecks "firstOwnedOfKind" p ++ ownedKindChecks "firstVisible" p ++ sameStatementChecks p
                   ++ flaggedChecks p ++ readBackChecks "claimThenFirstVisible" True p
                   ++ readBackChecks "noteThenFirstVisible" False p)
-  pure (sw ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  pure (sw ++ lt ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

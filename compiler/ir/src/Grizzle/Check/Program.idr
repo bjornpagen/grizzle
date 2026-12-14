@@ -1797,6 +1797,11 @@ orderedRootBy _ r@(OrderLimit _ _ _) = r
 orderedRootBy (KeyedBy cs) r = mkOrderLimit r (ExactOrder (orderByOf h cs) Unlimited)
 orderedRootBy AtMostOneRow r = r
 
+||| A relation without the order it is only sorted by (an order and no limit), which an order over it replaces.
+unordered : Rel {r} renv cenv h -> Rel {r} renv cenv h
+unordered (OrderLimit input (ExactOrder _ Unlimited) _) = input
+unordered q = q
+
 ||| A read's root as it leaves the database: ordered by its result order (resultOrderBy), unless it already is one
 ||| order and limit (an ordered, taken or nearest read) or holds at most one row. Every NestedPlan root a read or a
 ||| read-back holds is built so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
@@ -1907,8 +1912,9 @@ mutual
       andThen (countOf {cenv = cenv} env count) (\n =>
         -- a take of a result of at most one row keeps its row in any order: its whole heading's, as a set's
         case (resultOrderBy (shHeading sh) (shOrder sh) (shRel sh), wholeHeadingKey (shHeading sh)) of
-          (KeyedBy cs, _) => Done ({ shRel := mkOrderLimit (shRel sh) (ExactOrder (orderByOf (shHeading sh) cs) (LimitTo n)) } sh)
-          (AtMostOneRow, KeyedBy cs) => Done ({ shRel := mkOrderLimit (shRel sh) (ExactOrder (orderByOf (shHeading sh) cs) (LimitTo n)) } sh)
+          -- a take of an ordered relation is that order with a limit: one order, never a second sort under it
+          (KeyedBy cs, _) => Done ({ shRel := mkOrderLimit (unordered (shRel sh)) (ExactOrder (orderByOf (shHeading sh) cs) (LimitTo n)) } sh)
+          (AtMostOneRow, KeyedBy cs) => Done ({ shRel := mkOrderLimit (unordered (shRel sh)) (ExactOrder (orderByOf (shHeading sh) cs) (LimitTo n)) } sh)
           (AtMostOneRow, AtMostOneRow) => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation)))
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>

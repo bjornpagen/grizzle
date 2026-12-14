@@ -611,9 +611,11 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
 -- One proved read made ready: optimized (Opt.Passes), an unpaged root and its children or a flat keyset page, its
 -- demands read off the terms that run (so the installation's index plan serves exactly what runs). Its proofs are its
 -- own by their type.
-ready : Dependencies -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> OptFacts (rosterOf (envOf cs)) -> ProvedRead {r = rosterOf (envOf cs)} v -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
-ready deps cs facts pr =
-  andThen (optimizeRead (declaredCallBounds cs) facts (provedReadIR pr)) $ \o =>
+ready : Dependencies -> (cs : CheckedSchema) -> Definitions (rosterOf (envOf cs)) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> OptFacts (rosterOf (envOf cs)) -> ProvedRead {r = rosterOf (envOf cs)} v -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
+ready deps cs defs facts pr =
+  -- a derived relation the read still reads by its name (a test's inner side) is read through its definition, bound
+  -- once as a let of its own statement, before the read is optimized
+  andThen (optimizeRead (declaredCallBounds cs) facts ({ readPlan $= boundPlan } (provedReadIR pr))) $ \o =>
   case optimizedRead o of
     ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order kids) Unpaged _ scans premise) =>
       andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
@@ -627,6 +629,9 @@ ready deps cs facts pr =
     MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) (Paged _) _ _ _ => refuseAt at (NotImplemented PlanPagedNestedRead)
     MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
     MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ _ _ => refuseAt at (NotImplemented PlanPositionedPage)
+  where
+    boundPlan : NestedPlan {r = rosterOf (envOf cs)} [] [] t -> NestedPlan {r = rosterOf (envOf cs)} [] [] t
+    boundPlan (MkNestedPlan root order kids) = MkNestedPlan (bindDerivedReads defs root) order kids
 
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
@@ -810,7 +815,7 @@ planReady names sp iv rd seeks =
           (theirs, rest) = splitSeeks {xs = childDemands grand} rest1
           ps = stmtParamsOf rd.ir.readParams ++ map ParentField p.attributes
           statement = paramSpelling sp ReaderClaims ps
-          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans ds mine (topSizes rd.sizes) sp.catalogue (nameAt names) 0 WholeResult imports [] in
+          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans ds mine (topSizes rd.sizes) sp.catalogue (nameAt names) 0 WholeResult imports [] 0 in
       andThen (planned rd.at (planRel inputs term)) $ \pr =>
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       andThen (projected rd.at statement UnderParents pr.entry) $ \printed =>
@@ -821,7 +826,7 @@ planReady names sp iv rd seeks =
            -> Outcome (PrintedSelect (length ps), List ((Occurrence {r = rosterOf (envOf cs)}) ixp), PlannedRel {r = rosterOf (envOf cs)} ixp rd.head)
     planOne imports ps page =
       let statement = paramSpelling sp ReaderClaims ps
-          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans rd.rootDemands rootSeeks (topSizes rd.sizes) sp.catalogue (nameAt names) 0 page imports [] in
+          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans rd.rootDemands rootSeeks (topSizes rd.sizes) sp.catalogue (nameAt names) 0 page imports [] 0 in
       andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       mapOutcome (\p => (p, occs, pr)) (projected rd.at statement AsPlanned pr.entry)
@@ -2200,7 +2205,7 @@ planProbeStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.i
 planProbeStmt names sp sz w params shape p seeks =
   let statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path w.scans p.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkStmt (BodySelect p.statement) p.advice p.advised occs []) (projected w.at statement shape pr.entry)
@@ -2293,8 +2298,8 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation fa.owner))))
     Found (ix ** member) =>
       let ixName = nameAt names ix member in
-      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap []) groups.term)) $ \gp =>
-      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap []) fresh.term)) $ \fp =>
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0) groups.term)) $ \gp =>
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0) fresh.term)) $ \fp =>
       andThen (occurrencesOf ixp gp.entry) $ \gOccs =>
       andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
       andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
@@ -2326,7 +2331,7 @@ planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path w.scans ir.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -2401,7 +2406,7 @@ planKeyed names sp sz w params kr ss =
   let (seeks, afterKeyed) = splitSeeks {xs = kr.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path w.scans kr.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planAppend names sp sz w params kr.change Removing kr.remove afterKeyed) $ \(removes, rest) =>
@@ -2477,7 +2482,7 @@ planReadBack : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.in
 planReadBack names sp w rb seeks =
   let params = stmtParamsOf w.params
       statement = paramSpelling sp ReaderClaims params
-      inputs = MkPlanInputs (Val cs) w.path w.scans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
+      inputs = MkPlanInputs (Val cs) w.path w.scans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 in
   andThen (planned w.at (planRel inputs rb.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkPlannedReadBack rb.name rb.head params p.statement p.advice p.advised occs) (projected w.at statement AsPlanned pr.entry)
@@ -2553,7 +2558,7 @@ releaseReady deps ls facts k rl reader q =
         -- walks its key index for, which its reader's advice re-roots (a release's entry orders nothing)
         andThen (case k of { ForPublication => orderedRoot ByResultKey body0; ForRelease => Done body0 }) $ \body =>
         andThen (optimizeRead (declaredCallBounds (schemaOf ls)) facts
-                   (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan body ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
+                   (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) body) ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
         case optimizedRead o of
           MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
             andThen (readingWith (MkSite reader path at) owned [MkSomeRel [] [] h' root]) $ \reading =>
@@ -2584,7 +2589,7 @@ planRelease : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews
            -> Outcome (PlannedDerivedRead {r = rosterOf (envOf cs)} k v ixp)
 planRelease names sp rr seeks =
   let statement = paramSpelling sp ReaderClaims []
-      inputs = MkPlanInputs (Val cs) rr.path rr.scans rr.demands seeks (topSizes rr.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
+      inputs = MkPlanInputs (Val cs) rr.path rr.scans rr.demands seeks (topSizes rr.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 in
   andThen (planned rr.at (planRel inputs rr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkPlannedDerivedRead rr.released rr.head rr.releaseGates p.statement p.advice p.advised occs pr.entry rr.columnsRead)
@@ -2616,7 +2621,7 @@ planCatalogue ls ap sp indexName iv =
   let inst = MkInstallationFacts sz incs
       -- a release or a publication is read in a session of its own, under whatever that transaction wrote
       anyTx = atStatement inst AnyTransaction in
-  andThen (gatherAll (ready deps (schemaOf ls) (atStatement inst ReadCall)) (provedReads ap)) $ \rds =>
+  andThen (gatherAll (ready deps (schemaOf ls) (definitionsOf ls) (atStatement inst ReadCall)) (provedReads ap)) $ \rds =>
   andThen (gatherAll (writeReady deps ls inst cat checks) (provedWrites ap)) $ \wrs =>
   andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
   andThen (gatherAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
