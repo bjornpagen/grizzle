@@ -191,7 +191,7 @@ inventories p owners =
           Left _ => False
 
 assert : String -> Bool -> IO ()
-assert label True = pure ()
+assert label True = putStrLn ("grizzle-ddl: holds: " ++ label)
 assert label False = do
   putStrLn ("FAILED: " ++ label)
   exitFailure
@@ -212,6 +212,7 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
       (all id [checkIdentity p x y z | x <- owners, y <- owners, z <- owners, x /= y, y /= z, x /= z])
     assert "the installed roots and declared additions appear exactly once, including owners without reads"
       (inventories p owners)
+    putStrLn "grizzle-ddl: 4 installation checks hold"
   _ => assert "valid installation and principal names" False
 
 main : IO ()
