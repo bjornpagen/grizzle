@@ -355,7 +355,8 @@ toolDoc m t =
           , ("inputSchema", inputSchemaOf p), ("outputSchema", outputSchemaOf p), ("writes", JBool (caseWrites (shape p))) ]
 
 ||| A login's MCP catalogue (`mcp/<root>/<login>.json`): each MCP endpoint, what its apps may call, its tools; none
-||| when the login has no MCP endpoint. Resource URIs, MIME types and tool annotations are the edge's to derive.
+||| when the login has no MCP endpoint. Where an endpoint is reached is its mount's declared protected resource (the
+||| edge's mcpResources), never the catalogue's; resource URIs, MIME types and tool annotations are the edge's to derive.
 export
 mcpCatalogue : (l : LoginSpec) -> List (McpEndpoint l.login.declared) -> List Json
 mcpCatalogue _ [] = []
@@ -364,7 +365,7 @@ mcpCatalogue l ms = [JObject [("login", JString (loginName l)), ("endpoints", JA
     endpointDoc : McpEndpoint l.login.declared -> Json
     endpointDoc m =
       JObject [ ("name", JString (mcpName m)), ("description", JString (description m))
-              , ("path", JString ("/mcp/" ++ mcpName m)), ("appAccess", JString (appsText (apps m)))
+              , ("appAccess", JString (appsText (apps m)))
               , ("tools", JArray (map (toolDoc m) (tools m))) ]
 
 -- ---------------------------------------------------------------------------------------------------------------
