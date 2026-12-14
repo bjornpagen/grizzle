@@ -105,6 +105,15 @@ atomsForeign : Atoms renv cenv out -> List Foreign
 atomsForeign AtomsNil = []
 atomsForeign (AtomsSnoc rest (AtomCall f _ as)) = Calls f :: namedForeign as ++ atomsForeign rest
 atomsForeign (AtomsSnoc rest _) = atomsForeign rest
+-- a builtin is a function of its arguments alone (immutable): what it reads that no write changes is its arguments'
+atomsForeign (AtomsBuiltin rest b hd) = builtinForeign b ++ atomsForeign rest
+  where
+    builtinForeign : Builtin ctx h -> List Foreign
+    builtinForeign (BRest t s) = exprForeign t ++ exprForeign s
+    builtinForeign (BSplit t _) = exprForeign t
+    builtinForeign (BSplitLast t _) = exprForeign t
+    builtinForeign (BTokens t) = exprForeign t
+    builtinForeign (BSeries l h) = exprForeign l ++ exprForeign h
 
 doutForeign : DOut k cenv l r h -> List Foreign
 doutForeign SemiOut = []

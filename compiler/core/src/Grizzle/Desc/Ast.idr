@@ -18,6 +18,7 @@ import Grizzle.Types
 import Grizzle.Encoding.Sha256
 import Grizzle.Json
 import Grizzle.Desc.Wire.Order
+import public Grizzle.Desc.Separator
 
 %default total
 
@@ -299,20 +300,6 @@ export
 Ord ProjectPath where
   compare a b = compare a.text b.text
 
-||| Whether a text is one Unicode scalar value but U+0000: a split's separator.
-public export
-isSeparator : String -> Bool
-isSeparator s = case unpack s of
-  [c] => c /= '\0'
-  _ => False
-
-||| A split's separator (SourceSplit, SourceSplitLast): one Unicode scalar value but U+0000, so an occurrence of its
-||| UTF-8 bytes is the character itself and never bytes inside another, and no split is of the empty separator.
-public export
-record Separator where
-  constructor MkSeparator
-  text : String
-  0 valid : isSeparator text = True
 
 
 ------------------------------------------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import Grizzle.Schema.Names
 import Grizzle.Scalar.Registry
 import Grizzle.Name
 import Grizzle.Logical.Expr
+import Grizzle.Desc.Separator
 
 %default total
 
@@ -89,6 +90,156 @@ export
 derivedRefName : DerivedRef h -> QualName
 derivedRefName (MkDerivedRef q _ _) = q
 
+
+------------------------------------------------------------------------------------------------------------------------
+-- Set-returning builtins
+------------------------------------------------------------------------------------------------------------------------
+
+||| The builtins' attribute names (their headings', and the column names their FROM items print).
+public export
+atName, pieceName, restName, afterName, beforeName, tokenName : UserName
+atName = userNameLit "at"
+pieceName = userNameLit "piece"
+restName = userNameLit "rest"
+afterName = userNameLit "after"
+beforeName = userNameLit "before"
+tokenName = userNameLit "token"
+
+||| r.rest's heading: the text past the prefix.
+public export
+restHeading : Heading r
+restHeading = MkHeading [MkAttribute (Authored restName) TyText] Refl
+
+||| r.split's heading: each piece's place from 0 (int8), and the piece.
+public export
+piecesHeading : Heading r
+piecesHeading = MkHeading [MkAttribute (Authored atName) TyInt8, MkAttribute (Authored pieceName) TyText] Refl
+
+||| r.splitLast's heading: the text after the separator's last occurrence, and the text before it.
+public export
+splitLastHeading : Heading r
+splitLastHeading = MkHeading [MkAttribute (Authored afterName) TyText, MkAttribute (Authored beforeName) TyText] Refl
+
+||| r.tokens' heading: each token's place from 0 (int8), and the token.
+public export
+tokensHeading : Heading r
+tokensHeading = MkHeading [MkAttribute (Authored atName) TyInt8, MkAttribute (Authored tokenName) TyText] Refl
+
+||| r.series' heading: each integer (generate_series(int8, int8)'s element).
+public export
+seriesHeading : Heading r
+seriesHeading = MkHeading [MkAttribute (Authored atName) TyInt8] Refl
+
+||| The set-returning builtins.
+public export
+data BuiltinFn = FRest | FSplit | FSplitLast | FTokens | FSeries
+
+||| A builtin's heading, its PostgreSQL function's row type.
+public export
+builtinHeading : BuiltinFn -> Heading r
+builtinHeading FRest = restHeading
+builtinHeading FSplit = piecesHeading
+builtinHeading FSplitLast = splitLastHeading
+builtinHeading FTokens = tokensHeading
+builtinHeading FSeries = seriesHeading
+
+||| A set-returning builtin's call over a row context `ctx`, indexed by its function, whose heading is its rows'
+||| (`builtinHeading`, so a builtin read at another heading is unwritable), each argument a term over `ctx` at its
+||| parameter's type.
+public export
+data Builtin : List (Heading r) -> BuiltinFn -> Type where
+  ||| One row, the text past `start`, where the text starts with it; none where it does not.
+  BRest : (text : Expr ctx TyText) -> (start : Expr ctx TyText) -> Builtin ctx FRest
+  ||| The pieces between the separator's occurrences, the empty ones kept: the empty text is one empty piece.
+  BSplit : (text : Expr ctx TyText) -> Separator -> Builtin ctx FSplit
+  ||| One row, the text before and after the separator's last occurrence, where it holds one; none otherwise.
+  BSplitLast : (text : Expr ctx TyText) -> Separator -> Builtin ctx FSplitLast
+  ||| The XML-whitespace-collapsed tokens of the text, none of a text of whitespace alone.
+  BTokens : (text : Expr ctx TyText) -> Builtin ctx FTokens
+  ||| Each integer from `low` to `high`, both included, none where `low` lies above `high`.
+  BSeries : (low : Expr ctx TyInt8) -> (high : Expr ctx TyInt8) -> Builtin ctx FSeries
+
+||| How many rows a builtin yields for one row of what its arguments read: at most one (rest, splitLast), or a number
+||| its arguments' values decide, which no schema fact bounds (split, tokens, series).
+public export
+data BuiltinRows = AtMostOneRow | RowsOfItsArguments
+
+export
+builtinRows : Builtin ctx h -> BuiltinRows
+builtinRows (BRest _ _) = AtMostOneRow
+builtinRows (BSplitLast _ _) = AtMostOneRow
+builtinRows (BSplit _ _) = RowsOfItsArguments
+builtinRows (BTokens _) = RowsOfItsArguments
+builtinRows (BSeries _ _) = RowsOfItsArguments
+
+||| A builtin's function, read off its constructor.
+export
+fnOfBuiltin : Builtin ctx f -> BuiltinFn
+fnOfBuiltin (BRest _ _) = FRest
+fnOfBuiltin (BSplit _ _) = FSplit
+fnOfBuiltin (BSplitLast _ _) = FSplitLast
+fnOfBuiltin (BTokens _) = FTokens
+fnOfBuiltin (BSeries _ _) = FSeries
+
+||| How many attributes a builtin's heading has.
+export
+builtinArity : Builtin ctx h -> Nat
+builtinArity (BRest _ _) = 1
+builtinArity (BSplit _ _) = 2
+builtinArity (BSplitLast _ _) = 2
+builtinArity (BTokens _) = 2
+builtinArity (BSeries _ _) = 1
+
+||| The rows of the builtin's context its arguments read.
+export
+builtinMask : Builtin ctx h -> ThinMask
+builtinMask (BRest t s) = maskUnion (exprMask t) (exprMask s)
+builtinMask (BSplit t _) = exprMask t
+builtinMask (BSplitLast t _) = exprMask t
+builtinMask (BTokens t) = exprMask t
+builtinMask (BSeries l h) = maskUnion (exprMask l) (exprMask h)
+
+||| A builtin moved to a larger context.
+export
+thinBuiltin : Thin xs ys -> Builtin xs h -> Builtin ys h
+thinBuiltin t (BRest a b) = BRest (thinExpr t a) (thinExpr t b)
+thinBuiltin t (BSplit a s) = BSplit (thinExpr t a) s
+thinBuiltin t (BSplitLast a s) = BSplitLast (thinExpr t a) s
+thinBuiltin t (BTokens a) = BTokens (thinExpr t a)
+thinBuiltin t (BSeries a b) = BSeries (thinExpr t a) (thinExpr t b)
+
+||| A builtin with its context substituted.
+export
+substBuiltin : Subst xs ys -> Builtin xs h -> Builtin ys h
+substBuiltin s (BRest a b) = BRest (substExpr s a) (substExpr s b)
+substBuiltin s (BSplit a p) = BSplit (substExpr s a) p
+substBuiltin s (BSplitLast a p) = BSplitLast (substExpr s a) p
+substBuiltin s (BTokens a) = BTokens (substExpr s a)
+substBuiltin s (BSeries a b) = BSeries (substExpr s a) (substExpr s b)
+
+public export
+data StrongBuiltinR : List (Heading r) -> BuiltinFn -> Type where
+  StrongBuiltin : Builtin xs h -> StrongBuiltinR xs h
+  BuiltinReadsDropped : StrongBuiltinR xs h
+
+||| A builtin moved to a smaller context, where its arguments read none of the rows the thinning drops.
+export
+strengthenBuiltin : Thin xs ys -> Builtin ys h -> StrongBuiltinR xs h
+strengthenBuiltin t (BRest a b) = case (strengthenExpr t a, strengthenExpr t b) of
+  (Strong a', Strong b') => StrongBuiltin (BRest a' b')
+  _ => BuiltinReadsDropped
+strengthenBuiltin t (BSplit a s) = case strengthenExpr t a of
+  Strong a' => StrongBuiltin (BSplit a' s)
+  ReadsDropped => BuiltinReadsDropped
+strengthenBuiltin t (BSplitLast a s) = case strengthenExpr t a of
+  Strong a' => StrongBuiltin (BSplitLast a' s)
+  ReadsDropped => BuiltinReadsDropped
+strengthenBuiltin t (BTokens a) = case strengthenExpr t a of
+  Strong a' => StrongBuiltin (BTokens a')
+  ReadsDropped => BuiltinReadsDropped
+strengthenBuiltin t (BSeries a b) = case (strengthenExpr t a, strengthenExpr t b) of
+  (Strong a', Strong b') => StrongBuiltin (BSeries a' b')
+  _ => BuiltinReadsDropped
 ------------------------------------------------------------------------------------------------------------------------
 -- Match regions
 ------------------------------------------------------------------------------------------------------------------------
@@ -138,11 +289,15 @@ public export
 data Atoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
   AtomsNil : Atoms renv cenv cenv
   AtomsSnoc : Atoms renv cenv mid -> Atom renv cenv h -> Atoms renv cenv (h :: mid)
+  ||| A set-returning builtin after the atoms before it: its arguments are terms over their rows and the correlation
+  ||| rows below them (`mid`), so it reads only atoms written before it, never itself or a later one.
+  AtomsBuiltin : Atoms renv cenv mid -> Builtin mid f -> (0 heading : builtinHeading f = h) -> Atoms renv cenv (h :: mid)
 
 export
 atomsCount : Atoms renv cenv out -> Nat
 atomsCount AtomsNil = Z
 atomsCount (AtomsSnoc rest _) = S (atomsCount rest)
+atomsCount (AtomsBuiltin rest _ hd) = S (atomsCount rest)
 
 export
 atomMask : Atom renv cenv h -> ThinMask
@@ -153,6 +308,7 @@ export
 atomsMask : Atoms renv cenv out -> ThinMask
 atomsMask AtomsNil = maskEmpty
 atomsMask (AtomsSnoc rest a) = maskUnion (atomsMask rest) (atomMask a)
+atomsMask (AtomsBuiltin rest b hd) = maskUnion (atomsMask rest) (maskDrop (atomsCount rest) (builtinMask b))
 
 ||| Whether a region's head is a set (Datalog's projection: duplicates removed) or a bag (one output row per binding
 ||| of the atoms: the input an aggregation counts and sums over).
@@ -530,6 +686,7 @@ atomUses _ _ = Unused
 atomsUses : Nat -> Atoms renv cenv out -> Uses
 atomsUses _ AtomsNil = Unused
 atomsUses n (AtomsSnoc rest a) = addUses (atomsUses n rest) (atomUses n a)
+atomsUses n (AtomsBuiltin rest _ hd) = atomsUses n rest
 
 mutual
   ||| How often a term reads the relation at a position of its relation environment (a read inside a fixpoint's recursive arm
@@ -616,6 +773,8 @@ data AtomIdentity : (0 r : Roster) -> Type where
   OfValues : List (List Literal) -> (AtomIdentity r)
   ||| A call, by its function and its arguments' keys.
   OfCall : (fn : String) -> List (NamedKey r) -> (AtomIdentity r)
+  ||| A set-returning builtin's rows, by its atom's place in its region: two builtins are never one atom.
+  OfBuiltin : (atom : Nat) -> (AtomIdentity r)
 
 ||| One atom of a region view: its identity, its arity and its declared keys (attribute positions; none for an atom
 ||| that declares none).
@@ -713,6 +872,7 @@ viewAtoms atoms = reverse (go atoms)
     go : Atoms {r} renv cenv o -> List (ViewAtom r)
     go AtomsNil = []
     go (AtomsSnoc rest a) = viewAtom a :: go rest
+    go (AtomsBuiltin rest b hd) = MkViewAtom (OfBuiltin (atomsCount rest)) (builtinArity b) [] :: go rest
 
 -- Rows below n are the region's atoms (row n - 1 - i is atom i); rows at n and above are correlation rows.
 viewCol : (n : Nat) -> Nat -> Nat -> (ViewTerm r)
@@ -794,6 +954,8 @@ thinAtoms : Thin c c' -> Atoms renv c out -> ThinnedAtoms renv c' out
 thinAtoms t AtomsNil = MkThinnedAtoms AtomsNil t
 thinAtoms t (AtomsSnoc rest a) = case thinAtoms t rest of
   MkThinnedAtoms rest' tl => MkThinnedAtoms (AtomsSnoc rest' (thinAtom t a)) (Keep tl)
+thinAtoms t (AtomsBuiltin rest b hd) = case thinAtoms t rest of
+  MkThinnedAtoms rest' tl => MkThinnedAtoms (AtomsBuiltin rest' (thinBuiltin tl b) hd) (Keep tl)
 
 thinGrouping : Thin xs ys -> Grouping xs fs -> Grouping ys fs
 thinGrouping _ GroupNil = GroupNil
@@ -866,6 +1028,11 @@ strengthenAtoms t AtomsNil = StrongAtoms AtomsNil t
 strengthenAtoms t (AtomsSnoc rest a) = case (strengthenAtoms t rest, strengthenAtom t a) of
   (StrongAtoms rest' tl, StrongAtom a') => StrongAtoms (AtomsSnoc rest' a') (Keep tl)
   _ => AtomsReadDropped
+strengthenAtoms t (AtomsBuiltin rest b hd) = case strengthenAtoms t rest of
+  StrongAtoms rest' tl => case strengthenBuiltin tl b of
+    StrongBuiltin b' => StrongAtoms (AtomsBuiltin rest' b' hd) (Keep tl)
+    BuiltinReadsDropped => AtomsReadDropped
+  AtomsReadDropped => AtomsReadDropped
 
 data StrongGroupingR : List (Heading r) -> List (Attribute r) -> Type where
   StrongGrouping : Grouping xs fs -> StrongGroupingR xs fs
@@ -996,6 +1163,7 @@ letsAtom _ (AtomCall fn hd args) = AtomCall fn hd args
 letsAtoms : Thin r r' -> Atoms r c out -> Atoms r' c out
 letsAtoms _ AtomsNil = AtomsNil
 letsAtoms t (AtomsSnoc rest a) = AtomsSnoc (letsAtoms t rest) (letsAtom t a)
+letsAtoms t (AtomsBuiltin rest b hd) = AtomsBuiltin (letsAtoms t rest) b hd
 
 -- Moving atoms to a larger relation environment keeps each atom's correlation reads and their count, so a region's
 -- mask (erased lemmas, by induction).
@@ -1007,13 +1175,15 @@ letsAtomMask _ (AtomRows _ _) = Refl
 letsAtomMask _ (AtomValues _ _) = Refl
 letsAtomMask _ (AtomCall _ _ _) = Refl
 
-0 letsAtomsMask : (t : Thin r r') -> (as : Atoms r c out) -> atomsMask (letsAtoms t as) = atomsMask as
-letsAtomsMask _ AtomsNil = Refl
-letsAtomsMask t (AtomsSnoc rest a) = rewrite letsAtomsMask t rest in rewrite letsAtomMask t a in Refl
-
 0 letsAtomsCount : (t : Thin r r') -> (as : Atoms r c out) -> atomsCount (letsAtoms t as) = atomsCount as
 letsAtomsCount _ AtomsNil = Refl
 letsAtomsCount t (AtomsSnoc rest _) = cong S (letsAtomsCount t rest)
+letsAtomsCount t (AtomsBuiltin rest _ hd) = cong S (letsAtomsCount t rest)
+
+0 letsAtomsMask : (t : Thin r r') -> (as : Atoms r c out) -> atomsMask (letsAtoms t as) = atomsMask as
+letsAtomsMask _ AtomsNil = Refl
+letsAtomsMask t (AtomsSnoc rest a) = rewrite letsAtomsMask t rest in rewrite letsAtomMask t a in Refl
+letsAtomsMask t (AtomsBuiltin rest b hd) = rewrite letsAtomsMask t rest in rewrite letsAtomsCount t rest in Refl
 
 0 letsRegion : (t : Thin r r') -> (as : Atoms r c out) -> (sel : List (Expr out TyBool)) -> (p : Proj out fs)
             -> regionMask as sel p = regionMask (letsAtoms t as) sel p
@@ -1079,6 +1249,7 @@ unletsAtoms _ AtomsNil = Found AtomsNil
 unletsAtoms t (AtomsSnoc rest a) = case (unletsAtoms t rest, unletsAtom t a) of
   (Found rest', Found a') => Found (AtomsSnoc rest' a')
   _ => Missing
+unletsAtoms t (AtomsBuiltin rest b hd) = mapLookup (\rest' => AtomsBuiltin rest' b hd) (unletsAtoms t rest)
 
 mutual
   unlets : Thin r r' -> Rel r' c h -> Lookup (Rel r c h)
@@ -1202,6 +1373,7 @@ letSubAtom _ (AtomCall fn hd args) = AtomCall fn hd args
 letSubAtoms : LetSub r r' -> Atoms r c out -> Atoms r' c out
 letSubAtoms _ AtomsNil = AtomsNil
 letSubAtoms s (AtomsSnoc rest a) = AtomsSnoc (letSubAtoms s rest) (letSubAtom s a)
+letSubAtoms s (AtomsBuiltin rest b hd) = AtomsBuiltin (letSubAtoms s rest) b hd
 
 mutual
   letSubRel : LetSub r r' -> Rel r c h -> Rel r' c h
@@ -1275,6 +1447,8 @@ atomsLinks : Atoms renv cenv out -> List (RowLink out)
 atomsLinks AtomsNil = []
 atomsLinks (AtomsSnoc rest (AtomRel ref)) = map (MkRowLink (MkRowIx 0 Refl)) (relRefDigests ref) ++ map deeper (atomsLinks rest)
 atomsLinks (AtomsSnoc rest _) = map deeper (atomsLinks rest)
+-- a builtin's columns are its function's, no declared digest
+atomsLinks (AtomsBuiltin rest _ _) = map deeper (atomsLinks rest)
 
 -- A field of a head's field list, proved.
 data FieldAt : List (Attribute r) -> (ScalarTy r) -> Type where
@@ -1373,6 +1547,7 @@ atomsRead AtomsNil acc = acc
 atomsRead (AtomsSnoc rest (AtomRel ref)) acc = atomsRead rest (relRefName ref :: acc)
 atomsRead (AtomsSnoc rest (AtomDerived ref)) acc = atomsRead rest (derivedRefName ref :: acc)
 atomsRead (AtomsSnoc rest _) acc = atomsRead rest acc
+atomsRead (AtomsBuiltin rest _ hd) acc = atomsRead rest acc
 
 mutual
   relationsReadOnto : Rel renv cenv h -> List QualName -> List QualName
@@ -1420,6 +1595,15 @@ atomHeadingOf (AtomLet hd _) = MkHeadingOf hd
 atomHeadingOf (AtomRows _ hd) = MkHeadingOf hd
 atomHeadingOf (AtomValues hd _) = MkHeadingOf hd
 atomHeadingOf (AtomCall _ hd _) = MkHeadingOf hd
+
+||| A builtin's heading, its function's.
+export
+builtinHeadingOf : Builtin ctx f -> HeadingOf (builtinHeading f)
+builtinHeadingOf (BRest _ _) = MkHeadingOf restHeading
+builtinHeadingOf (BSplit _ _) = MkHeadingOf piecesHeading
+builtinHeadingOf (BSplitLast _ _) = MkHeadingOf splitLastHeading
+builtinHeadingOf (BTokens _) = MkHeadingOf tokensHeading
+builtinHeadingOf (BSeries _ _) = MkHeadingOf seriesHeading
 
 ||| The catalogue relation an atom reads by its name, stored or derived, with its heading; Missing for any other atom.
 export

@@ -108,6 +108,7 @@ projCols (ProjCons e rest) = exprCols e ++ projCols rest
 atomsN : Atoms renv cenv out -> Nat
 atomsN AtomsNil = Z
 atomsN (AtomsSnoc rest _) = S (atomsN rest)
+atomsN (AtomsBuiltin rest _ _) = S (atomsN rest)
 
 callCols : Atoms renv cenv out -> List Nat
 callCols _ = []

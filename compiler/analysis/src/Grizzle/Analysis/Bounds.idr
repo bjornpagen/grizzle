@@ -271,6 +271,8 @@ data Unproved : Type where
   UncountedValues : (rows : List (List Literal)) -> Unproved
   UnboundedLet : (position : Nat) -> Unproved
   UnboundedCall : (fn : String) -> Unproved
+  ||| A set-returning builtin (split, tokens, series) yields as many rows per call as its arguments' values decide.
+  UnboundedBuiltin : (atom : Nat) -> Unproved
   UnsizedInput : Unsized -> Unproved
   UncataloguedRelation : QualName -> Unproved
 
@@ -598,6 +600,7 @@ atomSize sizes atom = case (atom.atomSource, atom.size) of
                       s => s
   (_, DeclaredRows fn) => callSize fn (sizes.callRows fn)
   (CallRows fn _, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedCall fn) [])
+  (BuiltinRowsAt n, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedBuiltin n) [])
   (RowsParam p, Unbounded) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
   (LetBound n, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])
 

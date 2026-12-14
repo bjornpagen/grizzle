@@ -231,6 +231,7 @@ atomsAt s v eqs used i (AtomsSnoc rest a) =
     one (AtomLet _ _) = Done nothingRead
     one (AtomRows _ _) = Done nothingRead
     one (AtomValues _ _) = Done nothingRead
+atomsAt s v eqs used i (AtomsBuiltin rest _ hd) = atomsAt s v eqs used (S i) rest
 
 ||| The effects of a node's scalar terms (a selection, a projection, a grouping, an order): a call is refused, and a
 ||| term that may raise is recorded wherever it stands, since PostgreSQL may move it next to a hidden row (a subquery
@@ -281,14 +282,41 @@ doutEffects SemiOut = Pure
 doutEffects AntiOut = Pure
 doutEffects (InnerOut _ p) = projEffects p
 
+-- What each builtin of a region reads: its arguments' columns, as rows of the region's whole row context (`above` atoms
+-- are written after it, and its own row is below them), and its arguments' effects (a builtin's own functions raise on
+-- none of their arguments).
+atomsUsed : Nat -> Atoms renv cenv out -> List (Nat, Nat)
+atomsUsed _ AtomsNil = []
+atomsUsed above (AtomsSnoc rest _) = atomsUsed (S above) rest
+atomsUsed above (AtomsBuiltin rest b hd) = map (\(r, c) => (r + S above, c)) (builtinCols b) ++ atomsUsed (S above) rest
+  where
+    builtinCols : Builtin ctx f -> List (Nat, Nat)
+    builtinCols (BRest t s) = exprCols t ++ exprCols s
+    builtinCols (BSplit t _) = exprCols t
+    builtinCols (BSplitLast t _) = exprCols t
+    builtinCols (BTokens t) = exprCols t
+    builtinCols (BSeries l h) = exprCols l ++ exprCols h
+
+atomsEffects : Atoms renv cenv out -> Effects
+atomsEffects AtomsNil = Pure
+atomsEffects (AtomsSnoc rest _) = atomsEffects rest
+atomsEffects (AtomsBuiltin rest b hd) = joinEffects (builtinEffects b) (atomsEffects rest)
+  where
+    builtinEffects : Builtin ctx f -> Effects
+    builtinEffects (BRest t s) = joinEffects (effectsOf t) (effectsOf s)
+    builtinEffects (BSplit t _) = effectsOf t
+    builtinEffects (BSplitLast t _) = effectsOf t
+    builtinEffects (BTokens t) = effectsOf t
+    builtinEffects (BSeries l h) = joinEffects (effectsOf l) (effectsOf h)
+
 mutual
   ||| Every region of a term checked, and what the term reads.
   export
   termReading : Site -> (QualName -> ReadGrant) -> Rel renv cenv h -> Outcome Reading
   termReading s v (Join _ atoms sel proj _ _) =
-    let used = concatMap exprCols sel ++ projCols proj in
+    let used = concatMap exprCols sel ++ projCols proj ++ atomsUsed Z atoms in
     andThen (both (atomsAt s v (claimEqs sel) used Z atoms)
-                  (conditionsOf s (joinEffects (listEffects sel) (projEffects proj)))) $ \(r, c) =>
+                  (conditionsOf s (joinEffects (atomsEffects atoms) (joinEffects (listEffects sel) (projEffects proj))))) $ \(r, c) =>
     Done (withConditions c r)
   termReading s v (GroupBy _ input g _) =
     mapOutcome (uncurry (flip withConditions)) (both (termReading s v input) (conditionsOf s (groupingEffects g)))

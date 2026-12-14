@@ -458,6 +458,14 @@ atomKey (AtomCall fn hd args) = ["C", tk fn, tk (headingKey hd), tk (namedSpelli
 atomsKey : Atoms renv cenv out -> List String
 atomsKey AtomsNil = ["."]
 atomsKey (AtomsSnoc rest a) = "," :: atomKey a ++ atomsKey rest
+atomsKey (AtomsBuiltin rest b hd) = "," :: builtinKey b ++ atomsKey rest
+  where
+    builtinKey : Builtin ctx h -> List String
+    builtinKey (BRest t s) = ["Br", tk (exprSpelling t), tk (exprSpelling s)]
+    builtinKey (BSplit t s) = ["Bs", tk (exprSpelling t), tk s.text]
+    builtinKey (BSplitLast t s) = ["Bl", tk (exprSpelling t), tk s.text]
+    builtinKey (BTokens t) = ["Bt", tk (exprSpelling t)]
+    builtinKey (BSeries l h) = ["Bn", tk (exprSpelling l), tk (exprSpelling h)]
 
 anyKey : AnyExpr ctx -> String
 anyKey (MkAnyExpr t e) = tk (spellingText (spellTy t)) ++ tk (exprSpelling e)

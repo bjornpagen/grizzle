@@ -6,6 +6,7 @@ module Grizzle.Ddl.Key
 
 import Data.List
 import Data.List1
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.PgAxiom
@@ -568,8 +569,13 @@ mutual
   fromRefs (FromInstallerRole _ _ _)         acc = acc
   fromRefs (FromUnadministered ns _ _)       acc = exprRefs ns acc
   fromRefs (FromInstalled f as _ _)         acc = OnObject (fnKey (objIdent f)) :: exprsRefs as acc
+  fromRefs (FromRowsFrom _ as _)            acc = exprsRefsV as acc
   fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
   fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)
+
+  exprsRefsV : Vect n (SqlExpr ar NotNull) -> Acc
+  exprsRefsV [] acc = acc
+  exprsRefsV (e :: es) acc = exprRefs e (exprsRefsV es acc)
 
   rowRefs : List1 (SqlExpr ar NotNull) -> Acc
   rowRefs (e ::: es) acc = exprRefs e (exprsRefs es acc)

@@ -506,6 +506,7 @@ mutual
         IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
       scanned (ParamArrays occ _) _ = one occ StatementRows RowsScan
       scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
+      scanned (BuiltinRows occ _) _ = one occ StatementRows RowsScan
       scanned (ImportView occ _ v _) _ = one occ (Imported v) RowsScan
 
   fenceOccurrences : {fv : Nat} -> (ixp : IndexPlan) -> Tele (FencePlan ixp) fv -> Fin fv -> Outcome (List (Occurrence ixp))

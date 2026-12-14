@@ -43,7 +43,7 @@ data Kw
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
   | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOff | KOffset | KOld | KOn | KOnly
   | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPgLargeobjectMetadata | KLomowner
-  | KPgGetUserbyid | KRolsuper | KRolcreaterole | KPlanAdvice | KPrepare
+  | KPgGetUserbyid | KRolsuper | KRolcreaterole | KPlanAdvice | KPrepare | KGenerateSeries
   | KQuery | KRaise | KRead
   | KRecord | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
   | KStacked | KStdin | KStrict | KTable | KThen | KTrue | KUnion | KUnnest | KUpdate | KUsing | KValue | KValues
@@ -241,6 +241,7 @@ kwText KOrder = "ORDER"
 kwText KOrdinality = "ORDINALITY"
 kwText KPerform = "PERFORM"
 kwText KPgCatalog = "pg_catalog"
+kwText KGenerateSeries = "generate_series"
 kwText KPgSnapshotXip = "pg_snapshot_xip"
 kwText KPgLargeobjectMetadata = "pg_largeobject_metadata"
 kwText KLomowner = "lomowner"
@@ -939,6 +940,21 @@ colAliases : List SqlIdent -> Sql
 colAliases [] = neutral
 colAliases cs = parens (identList cs)
 
+||| `ROWS FROM (pg_catalog.f(...), ...) AS alias(c1, ...)`: each set-returning function beside its column, over its own
+||| arguments of `args` (printed), taken in order, as many as it takes.
+rowsFromSql : (fns : List1 (SrfFn, SqlIdent)) -> Vect (srfsArity fns) Sql -> SqlIdent -> Sql
+rowsFromSql (c ::: cs) args a =
+  kw KRows <~> kw KFrom <~> parens (commaSep (calls (c :: cs) args)) <~> kw KAs <~> ident a <+> colAliases (cols (c :: cs))
+  where
+    calls : (fs : List (SrfFn, SqlIdent)) -> Vect (srfsArityList fs) Sql -> List Sql
+    calls [] [] = []
+    calls ((SrfUnnest, _) :: fs) (x :: xs) = (kw KPgCatalog <+> pu PDot <+> kw KUnnest <+> parens x) :: calls fs xs
+    calls ((SrfSeries, _) :: fs) (l :: h :: xs) =
+      (kw KPgCatalog <+> pu PDot <+> kw KGenerateSeries <+> parens (l <+> pu PComma <~> h)) :: calls fs xs
+    cols : List (SrfFn, SqlIdent) -> List SqlIdent
+    cols [] = []
+    cols ((_, i) :: fs) = i :: cols fs
+
 conflictTarget : ConflictTarget -> Sql
 conflictTarget (ConflictCols cs) = parens (identList (forget cs))
 conflictTarget (ConflictConstraint n) = kws [KOn, KConstraint] <~> ident n
@@ -1159,6 +1175,10 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     args [] = []
     args (e :: es) = fst (expr e) :: args es
 
+    argsV : Vect n (SqlExpr p NotNull) -> Vect n Sql
+    argsV [] = []
+    argsV (e :: es) = fst (expr e) :: argsV es
+
     whens : List (SqlExpr p NotNull, SqlExpr p NotNull) -> Sql
     whens [] = neutral
     whens ((c, v) :: rest) = sp <+> kw KWhen <~> fst (expr c) <~> kw KThen <~> fst (expr v) <+> whens rest
@@ -1267,6 +1287,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     fromItem (FromInstalled f as a cs) =
       qual (objIdent f) <+> parens (commaSep (args as)) <+> ordinality cs <~> kw KAs <~> ident a
         <+> colAliases (fnAliases cs)
+    fromItem (FromRowsFrom fns as a) = rowsFromSql fns (argsV as) a
     fromItem (FromJoin k l r) = fromItem l <+> joinSql k (joinRight r)
 
     -- A join's right side is parenthesized when it is itself a join, so joins associate as the AST states.

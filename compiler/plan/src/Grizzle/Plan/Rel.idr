@@ -97,6 +97,8 @@ public export
 data AtomRead : Type where
   TableRead : RelRef hd -> AtomRead
   RowsRead : RowsSource -> Heading -> AtomRead
+  ||| A set-returning builtin after `before` atoms of its region, its arguments over their rows.
+  BuiltinRead : (before : Nat) -> Builtin ctx f -> AtomRead
   OtherRead : String -> AtomRead
 
 export
@@ -114,11 +116,13 @@ export
 atomReads : Atoms renv cenv out -> List AtomRead
 atomReads AtomsNil = []
 atomReads (AtomsSnoc rest a) = atomReads rest ++ [atomRead a]
+atomReads (AtomsBuiltin rest b hd) = atomReads rest ++ [BuiltinRead (atomsCount rest) b]
 
 export
 headingOfRead : AtomRead -> Lookup Heading
 headingOfRead (TableRead (MkRelRef _ hd _ _)) = Found hd
 headingOfRead (RowsRead _ hd) = Found hd
+headingOfRead (BuiltinRead _ b) = Found (builtinHeading (fnOfBuiltin b))
 headingOfRead (OtherRead _) = Missing
 
 export
@@ -265,7 +269,7 @@ finBelow (S k) (S i) = mapLookup FS (finBelow k i)
 atWidth : (ds : List (DraftRel ip)) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftKey, SortDir)
         -> Either PlanRefusal (AtWidth ip (length ds))
 atWidth ds es ls ks =
-  [| MkAtWidth (traverse rel (fromList ds)) (traverseE edge es)
+  [| MkAtWidth (traverse rel (fromList ds)) allEdges
               (traverseE (\pr => map (MkLocalPred (fst pr)) (at (snd pr))) ls) (traverseE wantKey ks) |]
   where
     at : Nat -> Either PlanRefusal (Fin (length ds))
@@ -307,6 +311,20 @@ atWidth ds es ls ks =
     rel : DraftRel ip -> Either PlanRefusal (RegionRel ip 0 (length ds))
     rel d = case d.accesses of
       MkNonEmpty a as => [| (\x, xs => MkRegionRel d.source d.heading d.columns (MkNonEmpty x xs)) (access a) (traverseE access as) |]
+
+    -- A builtin's reference to each relation its arguments read, as an edge applying no predicate, so the enumeration
+    -- joins it only below them (its FROM item reads their columns, laterally).
+    lateral : (Nat, DraftRel ip) -> Either PlanRefusal (List (Edge (length ds)))
+    lateral (i, d) = case d.source of
+      BuiltinRows _ _ =>
+        traverseE (\p => [| (\x, y => LateralEdge (MkSide x noRels) (MkSide y noRels)) (at p) (at i) |]) d.accesses.neHead.needs
+      _ => Right []
+
+    allEdges : Either PlanRefusal (List (Edge (length ds)))
+    allEdges = case (traverseE edge es, traverseE lateral (zip (natsBelow (length ds)) ds)) of
+      (Right xs, Right ls) => Right (xs ++ concat ls)
+      (Left why, _) => Left why
+      (_, Left why) => Left why
 
 ||| A draft region of at least one relation at its width (`S w`): a region of none is no join problem (Plan.Node's
 ||| OneRow plans a rule of no atom; inside a union or beside an existence test one is not planned yet).
@@ -383,6 +401,23 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor di
 ||| never looked up in the catalogue. The checker admitted every such name; one it did not is the pipeline's error.
 columnIdent : AttrName -> SqlIdent
 columnIdent u = spell (attrColumn u)
+
+||| The names a read's columns are spelled by, in its heading's order, as relOf names its relation's columns: a table's
+||| catalogue attributes, a rows parameter's and a builtin's heading's own.
+namesOf : CatalogRender -> AtomRead -> List SqlIdent
+namesOf cat (TableRead (MkRelRef _ h _ _)) = map (\a => catAttribute cat a.attributeName) h.attributes
+namesOf _ (RowsRead _ h) = map (\a => columnIdent a.attributeName) h.attributes
+namesOf _ (BuiltinRead _ b) = map (\a => columnIdent a.attributeName) (builtinHeading (fnOfBuiltin b)).attributes
+namesOf _ (OtherRead _) = []
+
+||| A builtin's call as its FROM item reads it, each argument a term of the region spelled over the `k` atoms before
+||| it (`earlier`, each beside its columns' names).
+callOf : CatalogRender -> (k : Nat) -> (Nat -> OccId) -> (earlier : List (Nat, List SqlIdent)) -> Builtin ctx f -> BuiltinCall
+callOf cat k occOf earlier (BRest t s) = CallRest (termSpell cat k occOf earlier t) (termSpell cat k occOf earlier s)
+callOf cat k occOf earlier (BSplit t sep) = CallSplit (termSpell cat k occOf earlier t) sep
+callOf cat k occOf earlier (BSplitLast t sep) = CallSplitLast (termSpell cat k occOf earlier t) sep
+callOf cat k occOf earlier (BTokens t) = CallTokens (termSpell cat k occOf earlier t)
+callOf cat k occOf earlier (BSeries l h) = CallSeries (termSpell cat k occOf earlier l) (termSpell cat k occOf earlier h)
 
 ||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a Spell.
 selectList : CatalogRender -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> Heading -> Proj out fs
@@ -788,6 +823,18 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
        in map (\names => MkDraftRel (ParamArrays occ (MkRowsSpell (\st, al, cs => mapOutcome (\arrays => paramRowsItem (sqlNames inp.catalogue) h arrays al cs) (st.stmtParam (rowsKey p) (ParamRows h))))) h (map (\c => (occ, c)) names)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
               (paramColumns h)
+    -- a builtin: its call over the atoms before it (its arguments spelled over their rows, row j atom k - 1 - j), one
+    -- function scan under each row of the atoms its arguments read (`needs`), at most one row a probe for rest and
+    -- splitLast, as many as its arguments decide for split, tokens and series
+    relOf _ n reads _ occOf (i, BuiltinRead k b) =
+      let occ = occOf i
+          h = builtinHeading (fnOfBuiltin b)
+          earlier = zip (natsBelow k) (map (namesOf inp.catalogue) (take k reads))
+          visits = case builtinRows b of
+                     AtMostOneRow => atMost 1
+                     RowsOfItsArguments => MkCardBound 1 [] exponentOne
+       in Right (MkDraftRel (BuiltinRows occ (callOf inp.catalogue k occOf earlier b)) h (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
+                   (MkNonEmpty (MkDraftAccess FunctionScan (atomsReadBy k (builtinMask b)) visits []) []))
     relOf _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
 

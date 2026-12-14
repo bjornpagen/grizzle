@@ -27,6 +27,7 @@ import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
 import Grizzle.Logical.Scan
+import Grizzle.Desc.Separator
 
 %default total
 
@@ -327,6 +328,39 @@ isLateral : FenceKind -> Bool
 isLateral LateralOffsetZero = True
 isLateral MaterializedCte = False
 
+||| A predicate or output column of a statement, spelled only once the occurrences' columns are bound, after
+||| partitioning, by the region that applies it (Plan.Project): `reads` are the occurrences whose columns it reads,
+||| each with its columns' names in its heading's order, and `spelling cols` its SQL with `cols o p` the column at
+||| attribute position `p` of occurrence `o` as that region reaches it: `g_<o>.col` on its own relation, `q_k.c_n`
+||| through the fence exposing it, the enclosing region's alias for a lateral fence's provider. Plan.Project binds
+||| every named column of every occurrence of `reads` by its name before it spells, so `cols` answers exactly the
+||| positions of those headings. It is spelled under the statement that prints it (`StatementSpelling`: its
+||| parameters, claims and stamp), so a plan holds no statement's parameter numbering.
+public export
+record Spell where
+  constructor MkSpell
+  reads : List (OccId, List SqlIdent)
+  spelling : {0 a : Nat} -> StatementSpelling a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
+
+||| A set-returning builtin's call as its FROM item reads it (Logical.Rel's Builtin), each argument a term of its region
+||| (a Spell, bound where Plan.Project prints the item, so it reads its providers' columns there).
+public export
+data BuiltinCall : Type where
+  CallRest : (text : Spell) -> (start : Spell) -> BuiltinCall
+  CallSplit : (text : Spell) -> Separator -> BuiltinCall
+  CallSplitLast : (text : Spell) -> Separator -> BuiltinCall
+  CallTokens : (text : Spell) -> BuiltinCall
+  CallSeries : (low : Spell) -> (high : Spell) -> BuiltinCall
+
+||| The terms a builtin's call reads, in its arguments' order.
+export
+callArgs : BuiltinCall -> List Spell
+callArgs (CallRest t s) = [t, s]
+callArgs (CallSplit t _) = [t]
+callArgs (CallSplitLast t _) = [t]
+callArgs (CallTokens t) = [t]
+callArgs (CallSeries l h) = [l, h]
+
 ||| A relation parameter's rows as a FROM item (Plan.Project's paramRowsItem over its column arrays), spelled under the
 ||| statement that binds them (its `stmtParam`), its alias and columns, so a plan holds no statement's parameter
 ||| numbering and no parameter name.
@@ -415,6 +449,9 @@ data RelSource : (fv : Nat) -> Type where
   ParamArrays : (occurrence : OccId) -> (rows : RowsSpell) -> RelSource fv
   DeltaRows : (occurrence : OccId) -> (variable : SqlIdent) -> RelSource fv
   FencedRel : (sig : FenceSig) -> (fence : Fin fv) -> RelSource fv
+  ||| A set-returning builtin's rows, `ROWS FROM (...) AS g_<occurrence>(columns)` joined below the relations its
+  ||| arguments read (its access's `needs`), so it stands only on the inner side of a join below them.
+  BuiltinRows : (occurrence : OccId) -> (call : BuiltinCall) -> RelSource fv
   ||| An imported relation, read through the calling principal's barrier `view` as `view AS g_<occurrence>`: PostgreSQL
   ||| keeps the security_barrier view a subplan named g_<occurrence>, pushes the read's leakproof predicates into it, and
   ||| flattens the publisher's source view under it, so the publisher's relation is scanned there as g__0 in subplan
@@ -463,6 +500,8 @@ data ScanFor : (0 ip : IndexPlan) -> (0 source : RelSource fv) -> Type where
   ValuesScan : ScanFor ip (ParamArrays occurrence rows)
   DeltaScan : ScanFor ip (DeltaRows occurrence variable)
   FencedScan : ScanFor ip (FencedRel sig fence)
+  ||| A builtin's rows, by a function scan of its call under each row of the relations it needs.
+  FunctionScan : ScanFor ip (BuiltinRows occurrence call)
   ||| An imported relation's barrier view, its plan the publisher's under the read's pushed predicates.
   ViewScan : ScanFor ip (ImportView occurrence relation view read)
 
@@ -473,6 +512,7 @@ liftSource _ (TableRel o r s) = TableRel o r s
 liftSource _ (ParamArrays o rs) = ParamArrays o rs
 liftSource _ (DeltaRows o v) = DeltaRows o v
 liftSource g (FencedRel sig f) = FencedRel sig (g f)
+liftSource _ (BuiltinRows o c) = BuiltinRows o c
 liftSource _ (ImportView o q v r) = ImportView o q v r
 
 ||| A scan of a source, of that source read at another region's fences.
@@ -482,6 +522,7 @@ liftScan _ (IndexScan ts) = IndexScan ts
 liftScan _ ValuesScan = ValuesScan
 liftScan _ DeltaScan = DeltaScan
 liftScan _ FencedScan = FencedScan
+liftScan _ FunctionScan = FunctionScan
 liftScan _ ViewScan = ViewScan
 
 ||| One planned way to read a relation of source `source`. `needs` are the region's relations whose columns the scan's
@@ -503,6 +544,7 @@ accessGrowth : Growth -> Access ip n source -> Growth
 accessGrowth fenceGrowth a =
   case a.scan of
     FencedScan => fenceGrowth
+    FunctionScan => if isBounded a.visits then OConst else OOutputSeek
     ValuesScan => OConst
     DeltaScan => OConst
     ViewScan => if isBounded a.visits then OConst else OFullScan
@@ -520,6 +562,7 @@ fetchesHeap a = case a.scan of
   IndexScan _ => True
   ValuesScan => False
   DeltaScan => False
+  FunctionScan => False
   FencedScan => False
   ViewScan => False
 
@@ -533,6 +576,7 @@ restorable a = case a.scan of
   DeltaScan => False
   FencedScan => False
   ViewScan => False
+  FunctionScan => False
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Regions: one join problem.
@@ -565,20 +609,6 @@ Eq JoinType where
   JoinSemi == JoinSemi = True
   JoinAnti == JoinAnti = True
   _ == _ = False
-
-||| A predicate or output column of a statement, spelled only once the occurrences' columns are bound, after
-||| partitioning, by the region that applies it (Plan.Project): `reads` are the occurrences whose columns it reads,
-||| each with its columns' names in its heading's order, and `spelling cols` its SQL with `cols o p` the column at
-||| attribute position `p` of occurrence `o` as that region reaches it: `g_<o>.col` on its own relation, `q_k.c_n`
-||| through the fence exposing it, the enclosing region's alias for a lateral fence's provider. Plan.Project binds
-||| every named column of every occurrence of `reads` by its name before it spells, so `cols` answers exactly the
-||| positions of those headings. It is spelled under the statement that prints it (`StatementSpelling`: its
-||| parameters, claims and stamp), so a plan holds no statement's parameter numbering.
-public export
-record Spell where
-  constructor MkSpell
-  reads : List (OccId, List SqlIdent)
-  spelling : {0 a : Nat} -> StatementSpelling a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 
 ||| A predicate of a statement where it is applied: its ordinal in the statement (its identity, by which a plan's
 ||| applications are counted) and its SQL. The predicate is held by the edge, local predicate or constant applying it,

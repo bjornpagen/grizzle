@@ -87,6 +87,7 @@ mutual
   readsAtoms : Nat -> Definitions -> ReadHow -> Atoms renv c out -> List (QualName, ReadHow)
   readsAtoms _ _ _ AtomsNil = []
   readsAtoms f d s (AtomsSnoc rest a) = readsAtoms f d s rest ++ readsAtom f d s a
+  readsAtoms f d s (AtomsBuiltin rest _ hd) = readsAtoms f d s rest
 
   readsAtom : Nat -> Definitions -> ReadHow -> Atom renv c h -> List (QualName, ReadHow)
   readsAtom _ _ s (AtomRel (MkRelRef q _ _ _)) = [(q, s)]
@@ -167,6 +168,8 @@ mutual
     let (n', rest') = replaceAtoms q hq target n ix pos rest
         (n'', a') = replaceAtom q hq target n' ix pos a
     in (n'', AtomsSnoc rest' a')
+  replaceAtoms q hq target n ix pos (AtomsBuiltin rest b hd) =
+    let (n', rest') = replaceAtoms q hq target n ix pos rest in (n', AtomsBuiltin rest' b hd)
 
   replaceAtom : QualName -> (hq : Heading) -> Nat -> Nat -> LetIx renv hq -> Bool -> Atom renv c h -> (Nat, Atom renv c h)
   replaceAtom q hq target n ix True a = case namedRead a of
@@ -232,6 +235,8 @@ projOf p (MkColIx pos _ prf) = projAt p pos prf
 liftRow : Atoms renv c out -> RowIx c ch -> RowIx out ch
 liftRow AtomsNil r = r
 liftRow (AtomsSnoc rest _) r = case liftRow rest r of
+  MkRowIx p prf => MkRowIx (S p) prf
+liftRow (AtomsBuiltin rest _ hd) r = case liftRow rest r of
   MkRowIx p prf => MkRowIx (S p) prf
 
 -- `out column = correlation column`, over a region's row context, the correlation row `r` of heading `ch`.

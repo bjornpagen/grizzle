@@ -1062,6 +1062,7 @@ atomSource (AtomCall fn _ _) = FromCall fn
 atomRows : Atoms renv cenv out -> List AtomSource
 atomRows AtomsNil = []
 atomRows (AtomsSnoc rest a) = atomSource a :: atomRows rest
+atomRows (AtomsBuiltin rest _ hd) = FromNothing :: atomRows rest
 
 
 
@@ -1259,12 +1260,18 @@ attributeAt (_ :: fs) (S n) prf = attributeAt fs n prf
 colAttribute : (h : Heading) -> ColIx h tp -> Attribute
 colAttribute h (MkColIx pos _ prf) = attributeAt (attributes h) pos prf
 
--- The atom a row of a region's context is, the region read with no correlation row (a write's input): every row of
--- its context is one of its atoms.
-atomAtRow : Atoms renv [] out -> RowIx out h -> Atom renv [] h
+-- What a row of a region's context is, the region read with no correlation row (a write's input): one of its atoms,
+-- or one of its builtins.
+data RowAt : List (Heading r) -> Heading r -> Type where
+  RowOfAtom : Atom renv [] h -> RowAt renv h
+  RowOfBuiltin : RowAt renv h
+
+atomAtRow : Atoms renv [] out -> RowIx out h -> RowAt renv h
 atomAtRow AtomsNil (MkRowIx _ Refl) impossible
-atomAtRow (AtomsSnoc _ a) (MkRowIx Z Refl) = a
+atomAtRow (AtomsSnoc _ a) (MkRowIx Z Refl) = RowOfAtom a
 atomAtRow (AtomsSnoc rest _) (MkRowIx (S n) prf) = atomAtRow rest (MkRowIx n prf)
+atomAtRow (AtomsBuiltin _ _ hd) (MkRowIx Z Refl) = RowOfBuiltin
+atomAtRow (AtomsBuiltin rest _ hd) (MkRowIx (S n) prf) = atomAtRow rest (MkRowIx n prf)
 
 -- A column of the one row of a one-row context (a change's assignment reads its input row alone).
 onlyRowCol : RowIx [h] h' -> ColIx h' tp -> ColIx h tp
@@ -1278,14 +1285,15 @@ inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt 
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
   SourceCol r c => case atomAtRow atoms r of
-    AtomRows (RowsOfParam p) hd => Found (KeyBatchField p (attrNameText (attributeName (colAttribute hd c))))
+    RowOfAtom (AtomRows (RowsOfParam p) hd) => Found (KeyBatchField p (attrNameText (attributeName (colAttribute hd c))))
     -- a nested read's parent rows feed no write
-    AtomRows RowsOfParent _ => Missing
-    AtomRel _ => Missing
-    AtomDerived _ => Missing
-    AtomLet _ _ => Missing
-    AtomValues _ _ => Missing
-    AtomCall _ _ _ => Missing
+    RowOfAtom (AtomRows RowsOfParent _) => Missing
+    RowOfAtom (AtomRel _) => Missing
+    RowOfAtom (AtomDerived _) => Missing
+    RowOfAtom (AtomLet _ _) => Missing
+    RowOfAtom (AtomValues _ _) => Missing
+    RowOfAtom (AtomCall _ _ _) => Missing
+    RowOfBuiltin => Missing
   SourceOther => Missing
 inputTerm _ _ = Missing
 

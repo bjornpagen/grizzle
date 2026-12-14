@@ -162,6 +162,8 @@ data AtomSource : Type where
   RowsParam : RowsSource -> AtomSource
   ConstantRows : List (List Literal) -> AtomSource
   CallRows : (fn : String) -> List NamedKey -> AtomSource
+  ||| A set-returning builtin's rows, by its atom's place in its region (no two builtins are one source).
+  BuiltinRowsAt : (atom : Nat) -> AtomSource
 
 sourceTag : AtomSource -> Nat
 sourceTag (Table _) = 0
@@ -170,6 +172,7 @@ sourceTag (RowsParam _) = 2
 sourceTag (ConstantRows _) = 3
 sourceTag (CallRows _ _) = 4
 sourceTag (Derived _) = 5
+sourceTag (BuiltinRowsAt _) = 6
 
 sourceCompare : AtomSource -> AtomSource -> Ordering
 sourceCompare (Table q) (Table r) = compare q r
@@ -178,6 +181,7 @@ sourceCompare (LetBound n) (LetBound m) = compare n m
 sourceCompare (RowsParam p) (RowsParam q) = compare p q
 sourceCompare (ConstantRows a) (ConstantRows b) = compare a b
 sourceCompare (CallRows f a) (CallRows g b) = thenCompare (compare f g) (compare a b)
+sourceCompare (BuiltinRowsAt a) (BuiltinRowsAt b) = compare a b
 sourceCompare x y = compare (sourceTag x) (sourceTag y)
 
 ||| Sources by what they read: two atoms read one relation exactly when their sources are equal.
@@ -728,6 +732,7 @@ atomsWidth (AtomsSnoc rest a) = atomsWidth rest + atomWidth (atomHeadingOf a)
   where
     atomWidth : HeadingOf h -> Bits32
     atomWidth (MkHeadingOf h) = cast32 (length (attributes h))
+atomsWidth (AtomsBuiltin rest b hd) = atomsWidth rest + cast32 (builtinArity b)
 
 ||| The term of row `pos`, column `col` of a region's row context: a column of one of its atoms (row 0 is the last
 ||| atom in rule order), with the node its atom's earlier atoms place it at, or a column of a correlated outer row.
@@ -737,6 +742,9 @@ slotTerm AtomsNil           pos   col = TFixed (FOuter (cast32 pos) (cast32 col)
 slotTerm (AtomsSnoc rest _) Z     col =
   TSlot (MkSlot (cast32 (atomsCount rest)) (cast32 col) (atomsWidth rest + cast32 col))
 slotTerm (AtomsSnoc rest _) (S k) col = slotTerm rest k col
+slotTerm (AtomsBuiltin rest _ hd) Z     col =
+  TSlot (MkSlot (cast32 (atomsCount rest)) (cast32 col) (atomsWidth rest + cast32 col))
+slotTerm (AtomsBuiltin rest _ hd) (S k) col = slotTerm rest k col
 
 ||| A typed scalar term of a region as the closure's term: a column by its row in the region's row context, a literal,
 ||| a parameter and a claim as fixed terms, any other term opaque by its view.
@@ -784,6 +792,17 @@ atomOfView v =
         OfRows RowsOfParent => MkRegionAtom (RowsParam RowsOfParent) (cast32 v.arity) keys Duplicates (ParamRows RowsOfParent)
         OfValues rows => MkRegionAtom (ConstantRows rows) (cast32 v.arity) keys Duplicates (Rows (length rows))
         OfCall fn args => MkRegionAtom (CallRows fn args) (cast32 v.arity) keys Duplicates (DeclaredRows fn)
+        -- a builtin view is made by builtinAtom from the builtin itself, which knows its rows per call
+        OfBuiltin n => MkRegionAtom (BuiltinRowsAt n) (cast32 v.arity) keys Duplicates Unbounded
+
+||| A builtin as the closure's atom at its place `n`: its rows may repeat (two provider rows may give one row), no key,
+||| and as many per row of what its arguments read as its function yields: at most one (rest, splitLast; sized as one
+||| row, a factor of its providers' rows in the region's product), or a number no schema fact bounds.
+export
+builtinAtom : Nat -> Builtin ctx h -> RegionAtom
+builtinAtom n b = MkRegionAtom (BuiltinRowsAt n) (cast32 (builtinArity b)) [] Duplicates (case builtinRows b of
+  AtMostOneRow => Rows 1
+  RowsOfItsArguments => Unbounded)
 
 
 
@@ -839,6 +858,9 @@ public export
 data AtomIx : Atoms renv cenv out -> Heading -> Type where
   AtomHere  : {0 rest : Atoms renv cenv mid} -> {0 a : Atom renv cenv h} -> AtomIx (AtomsSnoc rest a) h
   AtomThere : {0 rest : Atoms renv cenv mid} -> {0 a : Atom renv cenv h'} -> AtomIx rest h -> AtomIx (AtomsSnoc rest a) h
+  ||| An atom below a builtin (a builtin is no atom an index names: none is merged with another).
+  BuiltinThere : {0 rest : Atoms renv cenv mid} -> {0 f : BuiltinFn} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h'}
+              -> AtomIx rest h -> AtomIx (AtomsBuiltin rest b hd) h
 
 ||| Each atom of a region with the closure's atom for it, laid out as the atoms are (the last atom outermost).
 public export
@@ -846,6 +868,9 @@ data AtomsAt : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Atoms renv cenv out
   NoAtomsAt   : AtomsAt q at AtomsNil
   AtomsAtSnoc : {0 rest : Atoms renv cenv mid} -> {0 a : Atom renv cenv h} -> AtomsAt q at rest -> AtomAt q at
              -> AtomsAt q at (AtomsSnoc rest a)
+  AtomsAtBuiltin : {0 rest : Atoms renv cenv mid} -> {0 f : BuiltinFn} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h}
+                -> AtomsAt q at rest -> AtomAt q at
+                -> AtomsAt q at (AtomsBuiltin rest b hd)
 
 ||| The closure's atom of each atom of a region: its rule position, what the region states of it, and its first node,
 ||| by the arithmetic `internAtoms` numbers the region's columns with.
@@ -855,12 +880,16 @@ atomsAt AtomsNil = NoAtomsAt
 atomsAt (AtomsSnoc rest a) =
   let v = viewAtom a in
   AtomsAtSnoc (atomsAt rest) (MkAtomAt (cast32 (atomsCount rest)) (atomOfView v) (atomsWidth rest) (cast32 v.arity))
+atomsAt (AtomsBuiltin rest b hd) =
+  AtomsAtBuiltin (atomsAt rest)
+    (MkAtomAt (cast32 (atomsCount rest)) (builtinAtom (atomsCount rest) b) (atomsWidth rest) (cast32 (builtinArity b)))
 
 ||| The closure's atom of an atom, by its place: total, every place is an atom.
 export
 atomAtOf : AtomsAt q at atoms -> AtomIx atoms h -> AtomAt q at
 atomAtOf (AtomsAtSnoc _ x) AtomHere        = x
 atomAtOf (AtomsAtSnoc t _) (AtomThere ix)  = atomAtOf t ix
+atomAtOf (AtomsAtBuiltin t _) (BuiltinThere ix) = atomAtOf t ix
 
 ||| A term of the region at `at` (a column of one of its atoms, or a term its head states) with its node. Made only by
 ||| the region's own facts, so it is always one the region interned.

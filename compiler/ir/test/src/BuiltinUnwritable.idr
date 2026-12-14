@@ -1,0 +1,38 @@
+||| A set-returning builtin (Logical.Rel's AtomsBuiltin) reads only the atoms written before it, at its function's
+||| heading: its arguments are terms over their rows, and its row's heading is `builtinHeading` of its function.
+module BuiltinUnwritable
+
+import Grizzle.UserName.Literal
+import Data.List
+import Data.Nat
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
+
+%default total
+
+hText : Heading
+hText = MkHeading [MkAttribute (userNameLit "t") TyText] Refl
+
+refText : RelRef BuiltinUnwritable.hText
+refText = MkRelRef (MkQualName (MkSchemaName "S") "Texts") hText (MkNonEmpty (MkNonEmpty 0 []) [])
+
+-- The first atom's text, read over the rows after it.
+textOfAtom : Expr [BuiltinUnwritable.hText] TyText
+textOfAtom = ECol (MkRowIx 0 Refl) (MkColIx 0 TyText Refl)
+
+-- The control: a rest of the text of the atom before it, at rest's heading.
+restAfterItsAtom : Atoms [] [] [builtinHeading FRest, BuiltinUnwritable.hText]
+restAfterItsAtom = AtomsBuiltin (AtomsSnoc AtomsNil (AtomRel refText)) (BRest textOfAtom (ELit TyText (LitText "a/"))) Refl
+
+-- A rest before the atom whose text it reads: its arguments are terms over no row.
+failing "Mismatch between: [hText] and []."
+  restBeforeItsAtom : Atoms [] [] [BuiltinUnwritable.hText, builtinHeading FRest]
+  restBeforeItsAtom = AtomsSnoc (AtomsBuiltin AtomsNil (BRest textOfAtom (ELit TyText (LitText "a/"))) Refl) (AtomRel refText)
+
+-- A rest read at the pieces' heading.
+failing "Mismatch between: [] and [MkAttribute pieceName TyText]."
+  restAsPieces : Atoms [] [] [builtinHeading FSplit, BuiltinUnwritable.hText]
+  restAsPieces = AtomsBuiltin (AtomsSnoc AtomsNil (AtomRel refText)) (BRest textOfAtom (ELit TyText (LitText "a/"))) Refl

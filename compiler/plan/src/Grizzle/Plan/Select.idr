@@ -98,6 +98,7 @@ relReads : RelSource fv -> RelReads
 relReads (TableRel o _ _) = OwnOccurrence o
 relReads (ParamArrays o _) = OwnOccurrence o
 relReads (DeltaRows o _) = OwnOccurrence o
+relReads (BuiltinRows o _) = OwnOccurrence o
 relReads (FencedRel _ f) = ThroughFence (finToNat f)
 relReads (ImportView o _ _ _) = OwnOccurrence o
 
@@ -169,6 +170,7 @@ problemFaults p sql =
                                           TableRel o _ _ => [o]
                                           ParamArrays o _ => [o]
                                           DeltaRows o _ => [o]
+                                          BuiltinRows o _ => [o]
                                           ImportView o _ _ _ => [o]
                                           FencedRel _ _ => []) (toList r.rels)
 

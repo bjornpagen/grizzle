@@ -284,11 +284,6 @@ atomGrade (AtomRows _ _)   = Total
 atomGrade (AtomValues _ _) = Total
 atomGrade (AtomCall _ _ _) = MayRaise
 
-public export
-atomsGrade : Atoms renv cenv out -> RaiseGrade
-atomsGrade AtomsNil           = Total
-atomsGrade (AtomsSnoc rest a) = alsoRaise (atomGrade a) (atomsGrade rest)
-
 mutual
   ||| A scalar term's grade: it may raise where it calls a declared function (`ECall`), whose totality the registry does
   ||| not state.
@@ -335,6 +330,21 @@ mutual
   casesGrade : List (CaseArm ctx tp) -> RaiseGrade
   casesGrade []        = Total
   casesGrade (a :: as) = alsoRaise (caseGrade a) (casesGrade as)
+
+builtinGrade : Builtin ctx f -> RaiseGrade
+builtinGrade (BRest t s) = alsoRaise (exprGrade t) (exprGrade s)
+builtinGrade (BSplit t _) = exprGrade t
+builtinGrade (BSplitLast t _) = exprGrade t
+builtinGrade (BTokens t) = exprGrade t
+builtinGrade (BSeries l h) = alsoRaise (exprGrade l) (exprGrade h)
+
+public export
+atomsGrade : Atoms renv cenv out -> RaiseGrade
+atomsGrade AtomsNil           = Total
+atomsGrade (AtomsSnoc rest a) = alsoRaise (atomGrade a) (atomsGrade rest)
+-- a builtin's functions raise on no argument of their types (substr, strpos, string_to_array, generate_series of
+-- int8): it raises where its arguments do
+atomsGrade (AtomsBuiltin rest b hd) = alsoRaise (builtinGrade b) (atomsGrade rest)
 
 public export
 projGrade : Proj ctx fs -> RaiseGrade

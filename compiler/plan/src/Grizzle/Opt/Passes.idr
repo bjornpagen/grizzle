@@ -70,6 +70,7 @@ public export
 atomsWeight : Atoms renv cenv out -> Nat
 atomsWeight AtomsNil           = 0
 atomsWeight (AtomsSnoc rest a) = atomsWeight rest + atomWeight a
+atomsWeight (AtomsBuiltin rest _ hd) = atomsWeight rest + 1
 
 ||| A region's cost under a pass:
 ||| - Simplify: two, one per atom, two per conjunct, one where it reads a correlation row;
@@ -588,6 +589,7 @@ mutual
   atomCalls (AtomsSnoc rest (AtomLet _ _))      = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomRows _ _))     = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomValues _ _))   = atomCalls rest
+  atomCalls (AtomsBuiltin rest _ hd)               = atomCalls rest
 
 ||| A call's row bound: its function's declared one, whatever its arguments, only declared (an estimate, never a proved
 ||| cap) until the emitted SQL checks it as the call runs; for a function that declares none (the checker refuses every

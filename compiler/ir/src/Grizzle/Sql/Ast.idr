@@ -354,7 +354,7 @@ data CatalogFn
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
-  | FnRecordImageNe | FnNumNulls
+  | FnRecordImageNe | FnNumNulls | FnReverse | FnStringToArray | FnRegexpReplace
 
 export
 catalogFnName : CatalogFn -> String
@@ -431,6 +431,9 @@ catalogFnName FnHasDatabasePrivilege = "has_database_privilege"
 catalogFnName FnJsonbExtractPathText = "jsonb_extract_path_text"
 catalogFnName FnRecordImageNe = "record_image_ne"
 catalogFnName FnNumNulls = "num_nulls"
+catalogFnName FnReverse = "reverse"
+catalogFnName FnStringToArray = "string_to_array"
+catalogFnName FnRegexpReplace = "regexp_replace"
 
 ||| An object a statement names: the checked schema's, spelled (`Named`), or the installation's own, an object of its
 ||| root's internals schema (`Internals`). A statement over the internals alone names no `Named` object, by its form.
@@ -461,6 +464,27 @@ data LateralMode = NonLateral | Lateral
 public export
 data FnColumns = FnCols (List SqlIdent) | FnColsOrdinal (List1 SqlIdent) SqlIdent
 
+
+||| A set-returning pg_catalog function of one column, a ROWS FROM entry: `unnest(array)`, a one-dimensional array's
+||| elements in order, or `generate_series(low, high)` of int8s, each integer from low to high.
+public export
+data SrfFn = SrfUnnest | SrfSeries
+
+||| How many arguments a set-returning function takes.
+public export
+srfArity : SrfFn -> Nat
+srfArity SrfUnnest = 1
+srfArity SrfSeries = 2
+
+||| How many arguments the functions of a ROWS FROM take together.
+public export
+srfsArityList : List (SrfFn, SqlIdent) -> Nat
+srfsArityList [] = Z
+srfsArityList ((f, _) :: fs) = srfArity f + srfsArityList fs
+
+public export
+srfsArity : List1 (SrfFn, SqlIdent) -> Nat
+srfsArity (c ::: cs) = srfsArityList (c :: cs)
 ||| The transaction's isolation: READ COMMITTED, the only one grizzle runs (architecture 1.5).
 public export
 data TxIsolation = ReadCommitted
@@ -675,6 +699,11 @@ mutual
     ||| An installed function returning rows.
     FromInstalled : (fn : ObjRef) -> (args : List (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
                  -> FromItem p
+    ||| `ROWS FROM (f1(..), f2(..), ...) AS alias(c1, c2, ...)`: each set-returning function beside its one column's name,
+    ||| their rows read side by side (the k-th row of each together), its arguments in order, as many as the functions
+    ||| take (`srfsArity`), so a call and its column are one entry and no call lacks an argument.
+    FromRowsFrom : (calls : List1 (SrfFn, SqlIdent)) -> (args : Vect (srfsArity calls) (SqlExpr p NotNull)) -> (alias : SqlIdent)
+                -> FromItem p
     FromJoin : (kind : JoinKind p) -> (lhs : FromItem p) -> (rhs : FromItem p) -> FromItem p
 
   ||| A query or a data-changing statement: a CTE's body, a program statement's, a PL/pgSQL statement's.
@@ -954,8 +983,14 @@ mutual
   wFrom (FromUnadministered ns _ _) = join (widths 0 1) (wExpr ns)
   wFrom (FromExtensionsAbsent _ _ _ _) = widths 0 2
   wFrom (FromInstalled fn as _ cs) = join (named fn) $ join (widths (length as) (fnColumnCount cs)) (wExprs as)
+  wFrom (FromRowsFrom (_ ::: cs) as _) = join (widths 2 (S (length cs))) (wExprsV as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)
+
+  public export
+  wExprsV : Vect n (SqlExpr p NotNull) -> Walk
+  wExprsV [] = none
+  wExprsV (e :: es) = join (wExpr e) (wExprsV es)
 
   public export
   wFroms : List (FromItem p) -> Walk

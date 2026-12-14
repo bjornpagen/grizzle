@@ -33,6 +33,7 @@ export
 atomsThin : Atoms renv cenv out -> Thin cenv out
 atomsThin AtomsNil           = ThinId
 atomsThin (AtomsSnoc rest _) = Drop (atomsThin rest)
+atomsThin (AtomsBuiltin rest _ hd) = Drop (atomsThin rest)
 
 ||| A term over a region's output row, read over the region's row context: the output row replaced by the head.
 export
@@ -54,6 +55,8 @@ graft : Atoms renv cenv bout -> Atoms renv cenv mid -> Graft renv cenv bout mid
 graft AtomsNil rest = MkGraft _ rest (atomsThin rest) ThinId
 graft (AtomsSnoc bs b) rest = case graft bs rest of
   MkGraft o atoms tb tm => MkGraft _ (AtomsSnoc atoms b) (Keep tb) (Drop tm)
+graft (AtomsBuiltin bs b hd) rest = case graft bs rest of
+  MkGraft o atoms tb tm => MkGraft _ (AtomsBuiltin atoms (thinBuiltin tb b) hd) (Keep tb) (Drop tm)
 
 ||| The reader's atoms with its one read of the let replaced by the bound region's atoms where it stood: the new row
 ||| context, its atoms, the substitution from the old row context (kept rows kept, the let's row read through the bound
@@ -84,6 +87,9 @@ fuseAtoms batoms bhead (AtomsSnoc rest a) =
   case (unletsAtom (Drop ThinId) a, fuseAtoms batoms bhead rest) of
     (Found a', FusedOnce (MkFused o atoms s tb)) => FusedOnce (MkFused _ (AtomsSnoc atoms a') (SubstKeep s) (Drop tb))
     _ => NotSingleUse
+fuseAtoms batoms bhead (AtomsBuiltin rest b hd) = case fuseAtoms batoms bhead rest of
+  FusedOnce (MkFused o atoms s tb) => FusedOnce (MkFused _ (AtomsBuiltin atoms (substBuiltin s b) hd) (SubstKeep s) (Drop tb))
+  NotSingleUse => NotSingleUse
 
 ||| How a fusion keeps multiplicities, from the reader's head and the bound region's, or that it cannot: a set-headed
 ||| bound region read by a bag-headed reader (the fused atoms would hold a row once per binding, where the set held
@@ -130,12 +136,15 @@ rowOfAtom : (atoms : Atoms renv cenv mid) -> AtomIx atoms h -> Proj mid (attribu
 rowOfAtom (AtomsSnoc {mid = m} _ y) AtomHere = case atomHeadingOf y of
   MkHeadingOf hy => identityProj {ctx = m} hy
 rowOfAtom (AtomsSnoc rest _) (AtomThere ix) = thinProj (Drop ThinId) (rowOfAtom rest ix)
+rowOfAtom (AtomsBuiltin rest _ hd) (BuiltinThere ix) = thinProj (Drop ThinId) (rowOfAtom rest ix)
 
 ||| A pair of atoms of a region, the later one (rule order) read as the earlier one of its heading: the later is the
 ||| snoc where `MergeHere` stands, the earlier an atom below it.
 data AtomPair : Atoms renv cenv out -> Type where
   MergeHere  : {0 rest : Atoms renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomIx rest h -> AtomPair (AtomsSnoc rest x)
   MergeThere : {0 rest : Atoms renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomPair rest -> AtomPair (AtomsSnoc rest x)
+  MergeThereBuiltin : {0 rest : Atoms renv cenv mid} -> {0 f : BuiltinFn} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h}
+                   -> AtomPair rest -> AtomPair (AtomsBuiltin rest b hd)
 
 ||| The atoms without the later atom of a pair, its row read as the earlier one's: the new row context, its atoms, and
 ||| the substitution from the old one.
@@ -149,6 +158,8 @@ mergeAtoms : (atoms : Atoms renv cenv out) -> AtomPair atoms -> Merged renv cenv
 mergeAtoms (AtomsSnoc rest _) (MergeHere ia) = MkMerged _ rest (SubstRow (rowOfAtom rest ia) (SubstThin ThinId))
 mergeAtoms (AtomsSnoc rest x) (MergeThere p) = case mergeAtoms rest p of
   MkMerged o atoms s => MkMerged _ (AtomsSnoc atoms x) (SubstKeep s)
+mergeAtoms (AtomsBuiltin rest b hd) (MergeThereBuiltin p) = case mergeAtoms rest p of
+  MkMerged o atoms s => MkMerged _ (AtomsBuiltin atoms (substBuiltin s b) hd) (SubstKeep s)
 
 ||| An atom of a region with its heading, its index into the region's atoms (lazy: an index is as deep as its atom,
 ||| so only a merged pair's are ever built) and the closure's atom for it.
@@ -165,6 +176,8 @@ entriesOf : {0 top : Atoms renv cenv tout} -> (atoms : Atoms renv cenv out) -> A
 entriesOf AtomsNil NoAtomsAt _ acc = acc
 entriesOf (AtomsSnoc rest x) (AtomsAtSnoc t ax) w acc = case atomHeadingOf x of
   MkHeadingOf hx => entriesOf rest t (\ix => w (AtomThere ix)) (MkEntry hx (delay (w AtomHere)) ax :: acc)
+-- a builtin is no entry: no pair merges one
+entriesOf (AtomsBuiltin rest _ hd) (AtomsAtBuiltin t _) w acc = entriesOf rest t (\ix => w (BuiltinThere ix)) acc
 
 ||| The pair found, or none.
 data PairFound : Atoms renv cenv out -> Type where
@@ -180,6 +193,9 @@ pairOf (AtomsSnoc rest _) (AtomThere ib) (AtomThere ia) = case pairOf rest ib ia
   Paired p => Paired (MergeThere p)
   NoPair   => NoPair
 pairOf (AtomsSnoc _ _) AtomHere AtomHere = NoPair
+pairOf (AtomsBuiltin rest _ hd) (BuiltinThere ib) (BuiltinThere ia) = case pairOf rest ib ia of
+  Paired p => Paired (MergeThereBuiltin p)
+  NoPair   => NoPair
 
 ||| A pair the closure proves one row: the later and the earlier atom's entries, one heading.
 record Candidate (atoms : Atoms renv cenv out) where

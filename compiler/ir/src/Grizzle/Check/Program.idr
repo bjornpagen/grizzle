@@ -343,6 +343,14 @@ atomSubject layer (AtomValues _ _) = MkQualName (MkSchemaName layer) "values"
 atomSubjects : String -> Atoms renv cenv o -> List QualName
 atomSubjects _ AtomsNil = []
 atomSubjects layer (AtomsSnoc as a) = atomSubjects layer as ++ [atomSubject layer a]
+atomSubjects layer (AtomsBuiltin as b hd) = atomSubjects layer as ++ [MkQualName (MkSchemaName layer) (builtinName b)]
+  where
+    builtinName : Builtin ctx h -> String
+    builtinName (BRest _ _) = "rest"
+    builtinName (BSplit _ _) = "split"
+    builtinName (BSplitLast _ _) = "splitLast"
+    builtinName (BTokens _) = "tokens"
+    builtinName (BSeries _ _) = "series"
 
 ||| A relation with its heading.
 public export
@@ -418,14 +426,70 @@ atomOf env renv cenv src = case envSite env of
     wider _ (SourceLet _) = notYet env LetRead
     wider _ (SourceAdded _) = notYet env AddedRead
 
--- Every atom of a rule, each refused at its own `source` node, every refusal gathered.
+-- An atom of a rule as its source gives it: built on its own, or a builtin at its node, its arguments typed over the
+-- atoms before it when the region is folded (buildAtoms).
+data AtomFrom : List Heading -> List Heading -> Type where
+  OwnAtom : SomeAtom renv cenv -> AtomFrom renv cenv
+  BuiltinAt : Env -> BuiltinDesc -> AtomFrom renv cenv
+
+||| A builtin with its function, which fixes its heading.
+record SomeBuiltin (ctx : List Heading) where
+  constructor MkSomeBuiltin
+  builtinFn : BuiltinFn
+  someBuiltin : Builtin ctx builtinFn
+
+-- A builtin's argument at member `key` of its node, a term over `ctx` (a program's a slice operand, as a binding's),
+-- at its refinement's base, then at the parameter's type `t`: one of another type is refused at its node.
+builtinArg : Env -> (ctx : List Heading) -> String -> (t : ScalarTy) -> ExprDesc -> Outcome (Expr ctx t)
+builtinArg env ctx key t v =
+  let at = under env [AtKey key] in
+  andThen (operand at) (\x => andThen (atBase at.term.resolver x) (termFor at.term t))
+  where
+    operand : Env -> Outcome (Term ctx)
+    operand at = case envSite at of
+      ProgramRule _ => andThen (sliceTerm at.term ctx v) (\s => case s of
+        SliceOperand _ x => Done x
+        SlicePredicate _ => notYet at BindingToPredicate)
+      _ => inferRaw at.term ctx v
+
+-- A builtin over `ctx`, the rows of the atoms before it: each argument typed at its parameter (texts for rest, split,
+-- splitLast and tokens, int8 for series), its heading its function's.
+builtinOf : Env -> (ctx : List Heading) -> BuiltinDesc -> Outcome (SomeBuiltin ctx)
+builtinOf env ctx (BuiltinRest t p) =
+  mapOutcome (\(a, b) => MkSomeBuiltin FRest (BRest a b)) (both (builtinArg env ctx "text" TyText t) (builtinArg env ctx "prefix" TyText p))
+builtinOf env ctx (BuiltinSplit t s) = mapOutcome (\a => MkSomeBuiltin FSplit (BSplit a s)) (builtinArg env ctx "text" TyText t)
+builtinOf env ctx (BuiltinSplitLast t s) = mapOutcome (\a => MkSomeBuiltin FSplitLast (BSplitLast a s)) (builtinArg env ctx "text" TyText t)
+builtinOf env ctx (BuiltinTokens t) = mapOutcome (\a => MkSomeBuiltin FTokens (BTokens a)) (builtinArg env ctx "text" TyText t)
+builtinOf env ctx (BuiltinSeries l h) =
+  mapOutcome (\(a, b) => MkSomeBuiltin FSeries (BSeries a b)) (both (builtinArg env ctx "low" TyInt8 l) (builtinArg env ctx "high" TyInt8 h))
+
+-- Every atom of a rule, each refused at its own `source` node, every refusal of an atom built on its own gathered; then
+-- the region folded in rule order, each builtin's arguments typed over the atoms before it (a term reading an atom at or
+-- after it names an atom that region does not hold, refused at its node), so no builtin reads itself or a later atom.
+-- A builtin is read in a program's rule; a derived relation's or a row predicate's is refused (BuiltinRows).
 buildAtoms : Env -> (renv : List Heading) -> (cenv : List Heading) -> List AtomDesc -> Outcome (SomeAtoms renv cenv)
 buildAtoms env renv cenv ds =
-  mapOutcome (foldl snoc (MkSomeAtoms cenv AtomsNil))
-    (gatherAll (\(j, MkAtom src _) => atomOf (under env [AtKey "atoms", AtIndex j, AtKey "source"]) renv cenv src) (indexed ds))
+  andThen (gatherAll (\(j, MkAtom src _) => atomAt (under env [AtKey "atoms", AtIndex j, AtKey "source"]) src) (indexed ds))
+    (folded (MkSomeAtoms cenv AtomsNil))
   where
-    snoc : SomeAtoms renv cenv -> SomeAtom renv cenv -> SomeAtoms renv cenv
-    snoc (MkSomeAtoms out as) (MkSomeAtom h a) = MkSomeAtoms (h :: out) (AtomsSnoc as a)
+    -- the headings of the atoms so far, in rule order
+    prior : Nat -> List Heading -> List Heading
+    prior Z _ = []
+    prior _ [] = []
+    prior (S k) (h :: hs) = prior k hs ++ [h]
+
+    folded : SomeAtoms renv cenv -> List (AtomFrom renv cenv) -> Outcome (SomeAtoms renv cenv)
+    folded acc [] = Done acc
+    folded (MkSomeAtoms out as) (OwnAtom (MkSomeAtom h a) :: rest) = folded (MkSomeAtoms (h :: out) (AtomsSnoc as a)) rest
+    folded (MkSomeAtoms out as) (BuiltinAt at c :: rest) =
+      let k = atomsCount as
+          atA = { term.atoms := RegionAtoms k 0 (zip (atomSubjects (envLayer env) as) (prior k out)) (shiftRows k at).term.atoms } (shiftRows k at) in
+      andThen (builtinOf atA out c) (\(MkSomeBuiltin f b) => folded (MkSomeAtoms (builtinHeading f :: out) (AtomsBuiltin as b Refl)) rest)
+
+    atomAt : Env -> SourceDesc -> Outcome (AtomFrom renv cenv)
+    atomAt at src = case (src, envSite at) of
+      (SourceBuiltin c, ProgramRule _) => Done (BuiltinAt at c)
+      _ => mapOutcome OwnAtom (atomOf at renv cenv src)
 
 -- A binding's value as an operand: a program's is a slice operand (a predicate there is refused at the binding's
 -- node); any other rule's, any term.

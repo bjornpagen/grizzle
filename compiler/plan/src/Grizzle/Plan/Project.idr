@@ -27,6 +27,7 @@ import Grizzle.Scalar.Sql
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
+import Grizzle.Desc.Separator
 
 %default total
 
@@ -138,6 +139,85 @@ paramRowsItem ns h arrays alias cols =
     readBack c t@(TySum _) = SelectExpr (ECast (ECol alias c) (sqlTypeOf ns t)) (Labelled c)
     readBack c _ = SelectExpr (ECol alias c) (Labelled c)
 
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A builtin's FROM item.
+
+builtinFn : {0 ar : Nat} -> CatalogFn -> List (SqlExpr ar NotNull) -> SqlExpr ar NotNull
+builtinFn f as = EFnCall (Catalog f) as
+
+builtinInt : {0 ar : Nat} -> Integer -> SqlExpr ar NotNull
+builtinInt n = ELit (LitInt n)
+
+builtinText : {0 ar : Nat} -> (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr ar NotNull
+builtinText s = ELit (LitText (pgText s))
+
+-- A builtin column's name, its heading attribute's.
+builtinCol : UserName -> SqlIdent
+builtinCol u = spell (attrColumn (Authored u))
+
+-- A one-element text array where `c` holds, the empty one where it does not.
+oneIf : {0 ar : Nat} -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+oneIf c x = ECase ((c, EArray (TyBuiltin TText) [x]) ::: []) (ELit (LitEmptyArray (TyBuiltin TText)))
+
+-- A separator as a text literal (one character but U+0000, so no NUL).
+separatorLit : {0 ar : Nat} -> Separator -> SqlExpr ar NotNull
+separatorLit s = ELit (LitText (MkPgText s.text (separatorNoNul s)))
+
+-- An array's elements, each beside its place from 0: `generate_series(0, cardinality(A) - 1)` as `at`, `unnest(A)` as
+-- `name`, read side by side.
+placed : {0 ar : Nat} -> UserName -> SqlExpr ar NotNull -> SqlIdent -> FromItem ar
+placed name arr a =
+  FromRowsFrom ((SrfSeries, builtinCol atName) ::: [(SrfUnnest, builtinCol name)])
+    [ECast (builtinInt 0) (TyBuiltin TInt8), EBinOp OpSub (ECast (builtinFn FnCardinality [arr]) (TyBuiltin TInt8)) (builtinInt 1), arr] a
+
+||| A builtin's FROM item, `ROWS FROM (...) AS g_<o>(columns)`, its arguments spelled (`arg`) where it is printed, each
+||| column one set-returning call's in its heading's order, so every column is the function's own and the item reads
+||| no subquery:
+|||
+||| - rest: `unnest(CASE WHEN starts_with(t, p) THEN ARRAY[substr(t, char_length(p) + 1)] ELSE '{}'::text[] END)`, one
+|||   row where the text starts with the prefix (code points under C.UTF-8), none where it does not;
+||| - splitLast: i = strpos(reverse(t), s), the separator's place from the end; after = substr(t, char_length(t) - i + 2)
+|||   and before = substr(t, 1, char_length(t) - i), each unnested from a one-element array where i > 0 and an empty one
+|||   where the text holds no separator (one character, so its reversal is itself);
+||| - split: A = CASE WHEN t = '' THEN ARRAY[''] ELSE string_to_array(t, s) END (string_to_array keeps empty pieces and
+|||   yields none of the empty text, which JavaScript's split reads as one empty piece), placed;
+||| - tokens: A = string_to_array(btrim(regexp_replace(t, '[\t\n\r ]+', ' ', 'g'), ' '), ' '), the XML whitespace
+|||   collapse split at its spaces (the collapse of whitespace alone is the empty text, whose array is empty), placed;
+||| - series: generate_series(low, high) of int8s, none where low lies above high.
+builtinItem : {0 ar : Nat} -> (Spell -> Out (SqlExpr ar NotNull)) -> SqlIdent -> BuiltinCall -> Out (FromItem ar)
+builtinItem arg a (CallRest t p) = [| rest (arg t) (arg p) |]
+  where
+    rest : SqlExpr ar NotNull -> SqlExpr ar NotNull -> FromItem ar
+    rest x s =
+      FromRowsFrom ((SrfUnnest, builtinCol restName) ::: [])
+        [oneIf (builtinFn FnStartsWith [x, s]) (builtinFn FnSubstr [x, EBinOp OpAdd (builtinFn FnCharLength [s]) (builtinInt 1)])] a
+builtinItem arg a (CallSplitLast t sep) = map lastOf (arg t)
+  where
+    lastOf : SqlExpr ar NotNull -> FromItem ar
+    lastOf x =
+      let i = builtinFn FnStrpos [builtinFn FnReverse [x], separatorLit sep]
+          len = builtinFn FnCharLength [x]
+          found = EBinOp OpGt i (builtinInt 0)
+       in FromRowsFrom ((SrfUnnest, builtinCol afterName) ::: [(SrfUnnest, builtinCol beforeName)])
+            [ oneIf found (builtinFn FnSubstr [x, EBinOp OpAdd (EBinOp OpSub len i) (builtinInt 2)])
+            , oneIf found (builtinFn FnSubstr [x, builtinInt 1, EBinOp OpSub len i]) ] a
+builtinItem arg a (CallSplit t sep) = map pieces (arg t)
+  where
+    pieces : SqlExpr ar NotNull -> FromItem ar
+    pieces x =
+      placed pieceName (ECase ((EBinOp OpEq x (builtinText ""), EArray (TyBuiltin TText) [builtinText ""]) ::: [])
+                              (builtinFn FnStringToArray [x, separatorLit sep])) a
+builtinItem arg a (CallTokens t) = map tokens (arg t)
+  where
+    tokens : SqlExpr ar NotNull -> FromItem ar
+    tokens x =
+      let collapsed = builtinFn FnBtrim [builtinFn FnRegexpReplace [x, builtinText "[\\t\\n\\r ]+", builtinText " ", builtinText "g"], builtinText " "]
+       in placed tokenName (builtinFn FnStringToArray [collapsed, builtinText " "]) a
+builtinItem arg a (CallSeries l h) = [| series (arg l) (arg h) |]
+  where
+    series : SqlExpr ar NotNull -> SqlExpr ar NotNull -> FromItem ar
+    series x y = FromRowsFrom ((SrfSeries, builtinCol atName) ::: []) [x, y] a
 ||| The plan name a constant probe read as occurrence `o` is planned under: `q_<o>`, its EXISTS subquery's alias.
 ||| Occurrences and fence plan names are numbered apart (fences from past the last occurrence), so it is
 ||| statement-unique.
@@ -158,6 +238,7 @@ relAlias rr = case rr.source of
   TableRel o _ _ => Right (aliasIdent o)
   ParamArrays o _ => Right (aliasIdent o)
   DeltaRows o _ => Right (aliasIdent o)
+  BuiltinRows o _ => Right (aliasIdent o)
   FencedRel sig _ => Right (fenceIdent sig.name)
   ImportView o _ _ _ => Right (aliasIdent o)
 
@@ -181,6 +262,7 @@ colExpr r c =
       ParamArrays o _ => own o rr
       ImportView o _ _ _ => own o rr
       DeltaRows o _ => own o rr
+      BuiltinRows o _ => own o rr
   where
     own : OccId -> RegionRel ip fv n -> Out (SqlExpr ar NotNull)
     own o rr = if andB (o == c.occurrence) (isFound (positionOf (c.occurrence, c.col) rr.columns))
@@ -346,6 +428,7 @@ mutual
                    (aliasIdent o))
         ParamArrays o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
         DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
+        BuiltinRows o call => builtinItem (spellIn st (MkEnclosing r :: outer)) (aliasIdent o) call
         FencedRel sig f => case sig.kind of
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
           LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql (MkEnclosing r :: outer) f)
@@ -652,6 +735,7 @@ nodeItems r tgt (Scan k ak) =
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]
     scanItem _ ValuesScan = []
     scanItem _ DeltaScan = []
+    scanItem _ FunctionScan = []
     scanItem _ FencedScan = []
     scanItem _ ViewScan = []
 nodeItems r tgt (Join m sh _ o i) =

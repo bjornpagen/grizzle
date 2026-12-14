@@ -94,6 +94,10 @@ liftAtoms (MkHeadingOf l) AtomsNil = LiftedTo (AtomsSnoc AtomsNil (AtomLet l (Mk
 liftAtoms hl (AtomsSnoc rest a) = case (liftAtoms hl rest, liftAtom a) of
   (LiftedTo rest', LiftedTo a') => LiftedTo (AtomsSnoc rest' a')
   _                             => CallReadsLeft
+-- a builtin's arguments read the rows below it, where the left row is now the first atom at the same position
+liftAtoms hl (AtomsBuiltin rest b hd) = case liftAtoms hl rest of
+  LiftedTo rest' => LiftedTo (AtomsBuiltin rest' b hd)
+  CallReadsLeft  => CallReadsLeft
 
 ||| Whether a region's rows are one per binding: a bag head, or a set head whose terms determine every atom (no two
 ||| bindings give one row, so removing duplicates removes none; the closure's `uniqueOutput`, resting on `AxUniqueKey`).

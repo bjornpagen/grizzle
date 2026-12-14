@@ -41,6 +41,7 @@ atomEmpty _                 = False
 atomsHaveEmpty : Atoms renv cenv out -> Bool
 atomsHaveEmpty AtomsNil           = False
 atomsHaveEmpty (AtomsSnoc rest a) = atomEmpty a || atomsHaveEmpty rest
+atomsHaveEmpty (AtomsBuiltin rest _ hd) = atomsHaveEmpty rest
 
 ||| Whether a term is empty by its form: a region with an atom of no row. (A region's rows are a subset of the
 ||| product of its atoms, so one empty atom empties it.)
@@ -158,6 +159,7 @@ data Detach : (renv : List Heading) -> (cenv : List Heading) -> (out : List Head
 keepAll : Atoms renv cenv out -> Subst out out
 keepAll AtomsNil           = SubstThin ThinId
 keepAll (AtomsSnoc rest _) = SubstKeep (keepAll rest)
+keepAll (AtomsBuiltin rest _ hd) = SubstKeep (keepAll rest)
 
 detachConstants : Atoms renv cenv out -> Detach renv cenv out
 detachConstants AtomsNil = NoConstantRow
@@ -168,6 +170,9 @@ detachConstants (AtomsSnoc rest a) = case a of
   _ => case detachConstants rest of
     NoConstantRow          => NoConstantRow
     DetachedSome o atoms s => DetachedSome _ (AtomsSnoc atoms a) (SubstKeep s)
+detachConstants (AtomsBuiltin rest b hd) = case detachConstants rest of
+  NoConstantRow          => NoConstantRow
+  DetachedSome o atoms s => DetachedSome _ (AtomsBuiltin atoms (substBuiltin s b) hd) (SubstKeep s)
 
 ||| ConstantRow: a one-row constant atom of a region is that row: every binding of the region takes it, so the region
 ||| without the atom, reading its columns as the row's literals, has the same bindings one for one (bags kept). Measure:

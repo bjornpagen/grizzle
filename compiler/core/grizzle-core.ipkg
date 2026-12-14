@@ -40,3 +40,4 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Desc.Located
         , Grizzle.Desc.Canonical
         , Grizzle.Desc.History
+        , Grizzle.Desc.Separator
