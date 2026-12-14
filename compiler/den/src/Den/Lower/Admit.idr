@@ -41,7 +41,7 @@ windowGuards (UtcHours opens closes _) =
 
 ||| One request's rows: its Root, its Admission (admitted), its root's Group (the root's own: group = parent = root),
 ||| and its start's spawns in that group, every input field read from the request's row (Den.Lower.Spawn).
-rowsOf : JsonPath -> FlowNames -> (f : Flow) -> List TaskInput -> Request f.sigs -> Outcome Rows
+rowsOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> Request f.sigs -> Outcome Rows
 rowsOf at ns f inputs q =
   let r = q.rootKind in
   case (r.exclusive, r.precondition) of
@@ -69,7 +69,7 @@ rowsOf at ns f inputs q =
 
 ||| The flow's admission program, if it has a commanded root: one change a relation it writes.
 export
-admissionOf : JsonPath -> FlowNames -> (f : Flow) -> List TaskInput -> List (Request f.sigs) -> Outcome (List UpdateProgramDesc)
+admissionOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> List (Request f.sigs) -> Outcome (List UpdateProgramDesc)
 admissionOf _ _ _ _ [] = Done []
 admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: qs) `andThen` \rss =>
   case changesOf (concat rss) of

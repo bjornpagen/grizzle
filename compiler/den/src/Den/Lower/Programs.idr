@@ -234,7 +234,7 @@ endHow Fails = Failed_
 ||| arm's row when the arm carries fields, and, for a done end, each edge leaving the kind (a task kind's, or a group's at
 ||| its finish): every EdgeOne spawn and every spawn of the matching arm of a by-arm edge, through Den.Lower.Spawn in
 ||| the source's group (a task's own; a group's parent), bound from the source's input, output and arm.
-commitProgram : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> List TaskInput -> End -> Lookup TaskOutput
+commitProgram : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> End -> Lookup TaskOutput
              -> KindIx f.sigs -> CommitArm -> Outcome UpdateProgramDesc
 commitProgram at ns f app inputs end output ix arm =
   unlowered `andThen` \through =>
@@ -296,17 +296,17 @@ commitProgram at ns f app inputs end output ix arm =
     refuseAt : String -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
 
-    inputAtomOf : Name -> ExprDesc -> List AtomDesc
-    inputAtomOf kind key = lookupElim [] (\i => [inputAtom i (param PRoot) key]) (findFirst (\i => i.task == kind) inputs)
+    inputAtomOf : NodeIx f.sigs -> ExprDesc -> List AtomDesc
+    inputAtomOf n key = map (\i => inputAtom i (param PRoot) key) (heldInput (inputAt inputs n))
 
     -- The end's atoms (the claim at 0, then where the kind lives at 1, then its input at 2) and the group its edges
     -- spawn in: a task kind's group is its Member's; a group's finish reads the group's Group row by its finish task,
     -- its edges spawning in the group's parent; a root's finish has no edge.
     locusOf : AtomDesc -> (List AtomDesc, ExprDesc)
     locusOf claim = case ix of
-      TaskKindIx _ => ( [claim, atom ns RMember theTask] ++ inputAtomOf k (param PTask), attrOf (Fixed RMember) 1 ColGroup )
+      TaskKindIx i => ( [claim, atom ns RMember theTask] ++ inputAtomOf (TaskIx i) (param PTask), attrOf (Fixed RMember) 1 ColGroup )
       GroupFinishIx j => ( [claim, atom ns RGroup [Bind ColRoot (param PRoot), Bind ColFinish (param PTask)]]
-                             ++ inputAtomOf (groupAt f.sigs j).name (attrOf (Fixed RGroup) 1 ColGroup)
+                             ++ inputAtomOf (GroupIx j) (attrOf (Fixed RGroup) 1 ColGroup)
                          , attrOf (Fixed RGroup) 1 ColParent )
       RootFinishIx _ => ([claim], param PRoot)
 
@@ -370,31 +370,23 @@ commitProgram at ns f app inputs end output ix arm =
 ||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
 ||| a kind that fails with a value, its typed failures likewise. A kind that never fails with a value fails through
 ||| the flow's FailAttempt.
-commitPrograms : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> List TaskInput -> List TaskOutput
+commitPrograms : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> FlowOutputs f.sigs
               -> Outcome (List UpdateProgramDesc)
 commitPrograms at ns f app inputs outputs =
-  both (gatherAll (ofKind Commits OutputRole) (kinds f.sigs))
-       (gatherAll (ofKind Fails ErrorRole) (filter typed (kinds f.sigs))) `andThen` \(cs, fs) =>
-  Done (concat cs ++ concat fs)
+  both (gatherAll (\k => ofValue Commits k (outputAt outputs k)) (kinds f.sigs))
+       (gatherAll (\k => ofFailure k (failureAt outputs k)) (kinds f.sigs))
+  `andThen` \(cs, fs) => Done (concat cs ++ concat fs)
   where
-    typed : KindIx f.sigs -> Bool
-    typed k = case kindFailure f.sigs k of
-      FailsWith _ => True
-      NeverFails => False
+    ofValue : End -> KindIx f.sigs -> LoweredValue v -> Outcome (List UpdateProgramDesc)
+    ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns f app inputs end Missing k Untagged)
+    ofValue end k (HasValue o) = case o.tagged of
+      Found t => gatherAll (commitProgram at ns f app inputs end (Found o) k . ArmOf t) (neToList t.arms)
+      Missing => mapOutcome (\p => [p]) (commitProgram at ns f app inputs end (Found o) k Untagged)
 
-    sameRole : Role -> Role -> Bool
-    sameRole OutputRole OutputRole = True
-    sameRole ErrorRole ErrorRole = True
-    sameRole _ _ = False
+    ofFailure : KindIx f.sigs -> LoweredFailure x -> Outcome (List UpdateProgramDesc)
+    ofFailure _ NoErrorEnd = Done []
+    ofFailure k (ErrorEnd v) = ofValue Fails k v
 
-    ofKind : End -> Role -> KindIx f.sigs -> Outcome (List UpdateProgramDesc)
-    ofKind end role k =
-      let value = findFirst (\o => o.kind == kindName f.sigs k && sameRole o.role role) outputs in
-      case value of
-        Found o => case o.tagged of
-          Found t => gatherAll (commitProgram at ns f app inputs end value k . ArmOf t) (neToList t.arms)
-          Missing => mapOutcome (\p => [p]) (commitProgram at ns f app inputs end value k Untagged)
-        Missing => mapOutcome (\p => [p]) (commitProgram at ns f app inputs end value k Untagged)
 
 -- A group's finish --------------------------------------------------------------------------------------------------
 
@@ -585,10 +577,12 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
       f = c.flow in
   both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
   both (admissionOf at ns f inputs rs) (commitPrograms at ns f appPrograms inputs outputs) `andThen` \(admit, commits) =>
-  let relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputs ++ concatMap (.relations) outputs
+  let inputList = inputsList inputs
+      outputList = outputsList outputs
+      relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputList ++ concatMap (.relations) outputList
       programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
-      enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputs
-      constraints = moduleConstraints m ++ concatMap (.constraints) inputs ++ concatMap (.constraints) outputs in
+      enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
+      constraints = moduleConstraints m ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   readsOf at f appQueries inputs `andThen` \reads =>
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).

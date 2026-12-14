@@ -6,6 +6,8 @@
 module Den.Lower.Reads
 
 import Data.List
+import Data.Fin
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -32,17 +34,21 @@ headingOf at t q = case q.body of
   RelRules (MkNonEmpty r _) => Done (neMap (.name) r.projection)
   _ => refuse at ("den task " ++ t.text ++ "'s read of the query " ++ q.name.text ++ ", whose body is no union of rules")
 
+||| A read's atoms, parameters and the query's atom index over the task's input: its input row at the call's root and
+||| task (atom 0, so the query is atom 1), or nothing for a task of no input field.
+inputAtoms : NodeInput o v -> (List AtomDesc, List ParamDesc, Nat)
+inputAtoms (HasInput i) = ([inputAtom i (param PRoot) (param PTask)], [typed sha256 PRoot, typed sha256 PTask], 1)
+inputAtoms NoInput = ([], [], 0)
+
 ||| One read of task kind `t`, as a query of den's.
-readQuery : JsonPath -> Name -> List QueryDesc -> List TaskInput -> TaskKind -> Read -> Outcome QueryDesc
-readQuery at stem app inputs t r = case findFirst (\q => q.name == r.query) app of
+readQuery : JsonPath -> Name -> List QueryDesc -> NodeInput o v -> TaskKind -> Read -> Outcome QueryDesc
+readQuery at stem app input t r = case findFirst (\q => q.name == r.query) app of
   Missing => Refused (MkNonEmpty (MkRefusal (InDescription at) (UnknownDeclaration DeclQuery r.query.text NoNearest)) [])
   Found q => headingOf at t.name q `andThen` \heading =>
     mintComposed at stem ("Read" ++ t.name.text ++ capitalised r.name) `andThen` \name =>
     let args = map (\b => MkArgument b.field (readTerm b.value)) r.binds
-        (atoms, params, qAt) = case findFirst (\i => i.task == t.name) inputs of
-          Found i => ( [inputAtom i (param PRoot) (param PTask)], [typed sha256 PRoot, typed sha256 PTask], the Nat 1 )
-          Missing => ([], [], 0)
-        rule = MkRule (atoms ++ [MkAtom (SourceQuery r.query args) []]) []
+        (atoms, params, qAt) = inputAtoms input
+        rule = MkRule (atoms ++ the (List AtomDesc) [MkAtom (SourceQuery r.query args) []]) []
                  (neMap (\a => MkProjected a (HeadTerm (ExprAttribute qAt a))) heading) in
     case (atoms, any (\b => readsInput b.value) r.binds) of
       ([], True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))
@@ -55,6 +61,6 @@ readQuery at stem app inputs t r = case findFirst (\q => q.name == r.query) app 
 
 ||| Every read of every task kind of a flow.
 export
-readsOf : JsonPath -> Flow -> List QueryDesc -> List TaskInput -> Outcome (List QueryDesc)
+readsOf : JsonPath -> (f : Flow) -> List QueryDesc -> FlowInputs f.sigs -> Outcome (List QueryDesc)
 readsOf at f app inputs =
-  gatherAll (\t => gatherAll (readQuery at f.stem app inputs t) t.reads) (taskList f.sigs) `andThen` \qs => Done (concat qs)
+  gatherAll (\i => let t = taskAt f.sigs i in gatherAll (readQuery at f.stem app (inputAt inputs (TaskIx i)) t) t.reads) (taskIxs f.sigs) `andThen` \qs => Done (concat qs)

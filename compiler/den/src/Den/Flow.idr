@@ -440,23 +440,66 @@ public export
 indices : (n : Nat) -> Vect n (Fin n)
 indices = Data.Vect.allFins
 
+public export
+taskAt : (s : FlowSigs) -> Fin s.nTasks -> TaskKind
+taskAt s i = index i s.tasks
+
+public export
+groupAt : (s : FlowSigs) -> Fin s.nGroups -> GroupKind
+groupAt s i = index i s.groups
+
+public export
+rootAt : (s : FlowSigs) -> Fin (S s.nExtraRoots) -> RootKind
+rootAt s i = index i s.roots
+
+||| The indices of each kind of declaration, in order.
 export
+taskIxs : (s : FlowSigs) -> List (Fin s.nTasks)
+taskIxs s = toList (indices s.nTasks)
+
+export
+groupIxs : (s : FlowSigs) -> List (Fin s.nGroups)
+groupIxs s = toList (indices s.nGroups)
+
+export
+rootIxs : (s : FlowSigs) -> List (Fin (S s.nExtraRoots))
+rootIxs s = toList (indices (S s.nExtraRoots))
+
+||| A table over the indices below `n`, the type of each slot its index's: what a lowering holds of each kind, typed by
+||| that kind's declaration (a kind of no field holds no relation, by its type, not by a lookup that may miss).
+public export
+data FinVect : (n : Nat) -> (Fin n -> Type) -> Type where
+  FVNil : FinVect Z p
+  FVCons : p FZ -> FinVect n (\j => p (FS j)) -> FinVect (S n) p
+
+public export
+fvIndex : (i : Fin n) -> FinVect n p -> p i
+fvIndex FZ (FVCons x _) = x
+fvIndex (FS j) (FVCons _ xs) = fvIndex j xs
+
+||| Each slot, read through `g`, in index order.
+public export
+fvToList : ((i : Fin n) -> p i -> b) -> FinVect n p -> List b
+fvToList _ FVNil = []
+fvToList g (FVCons x xs) = g FZ x :: fvToList (\j, y => g (FS j) y) xs
+
+public export
 nodeName : (s : FlowSigs) -> NodeIx s -> Name
-nodeName s (TaskIx i) = (index i s.tasks).name
-nodeName s (GroupIx i) = (index i s.groups).name
+nodeName s (TaskIx i) = (taskAt s i).name
+nodeName s (GroupIx i) = (groupAt s i).name
 
 ||| What a node is spawned with: a task's input, or a child group's.
-export
+public export
 nodeInput : (s : FlowSigs) -> NodeIx s -> Value
-nodeInput s (TaskIx i) = (index i s.tasks).input
-nodeInput s (GroupIx i) = (index i s.groups).input
+nodeInput s (TaskIx i) = (taskAt s i).input
+nodeInput s (GroupIx i) = (groupAt s i).input
 
 ||| What a node gives the edges that leave it and the finish that reads it: a task's output, or a child group's
 ||| finish's output.
-export
+public export
 nodeOutput : (s : FlowSigs) -> NodeIx s -> Value
-nodeOutput s (TaskIx i) = (index i s.tasks).output
-nodeOutput s (GroupIx i) = (index i s.groups).finish.output
+nodeOutput s (TaskIx i) = (taskAt s i).output
+nodeOutput s (GroupIx i) = (groupAt s i).finish.output
 
 ||| Every edge of a flow with the node it leaves: each task's, then each group's.
 export
@@ -465,29 +508,29 @@ allEdges f =
   concatMap (\i => map (TaskIx i,) (index i f.taskEdges)) (toList (indices f.sigs.nTasks))
   ++ concatMap (\i => map (GroupIx i,) (index i f.groupGraphs).edges) (toList (indices f.sigs.nGroups))
 
-export
+public export
 kindName : (s : FlowSigs) -> KindIx s -> Name
-kindName s (TaskKindIx i) = (index i s.tasks).name
-kindName s (GroupFinishIx i) = (index i s.groups).finish.kind
-kindName s (RootFinishIx i) = (index i s.roots).finish.kind
+kindName s (TaskKindIx i) = (taskAt s i).name
+kindName s (GroupFinishIx i) = (groupAt s i).finish.kind
+kindName s (RootFinishIx i) = (rootAt s i).finish.kind
 
-export
+public export
 kindOutput : (s : FlowSigs) -> KindIx s -> Value
-kindOutput s (TaskKindIx i) = (index i s.tasks).output
-kindOutput s (GroupFinishIx i) = (index i s.groups).finish.output
-kindOutput s (RootFinishIx i) = (index i s.roots).finish.output
+kindOutput s (TaskKindIx i) = (taskAt s i).output
+kindOutput s (GroupFinishIx i) = (groupAt s i).finish.output
+kindOutput s (RootFinishIx i) = (rootAt s i).finish.output
 
-export
+public export
 kindFailure : (s : FlowSigs) -> KindIx s -> Failure
-kindFailure s (TaskKindIx i) = (index i s.tasks).failure
-kindFailure s (GroupFinishIx i) = (index i s.groups).finish.failure
-kindFailure s (RootFinishIx i) = (index i s.roots).finish.failure
+kindFailure s (TaskKindIx i) = (taskAt s i).failure
+kindFailure s (GroupFinishIx i) = (groupAt s i).finish.failure
+kindFailure s (RootFinishIx i) = (rootAt s i).finish.failure
 
 export
 kindCommit : (s : FlowSigs) -> KindIx s -> Commit
-kindCommit s (TaskKindIx i) = (index i s.tasks).commit
-kindCommit s (GroupFinishIx i) = (index i s.groups).finish.commit
-kindCommit s (RootFinishIx i) = (index i s.roots).finish.commit
+kindCommit s (TaskKindIx i) = (taskAt s i).commit
+kindCommit s (GroupFinishIx i) = (groupAt s i).finish.commit
+kindCommit s (RootFinishIx i) = (rootAt s i).finish.commit
 
 ||| The edges a kind's done end spawns: a task kind's own, a group's at its finish; a root's finish spawns nothing.
 export
@@ -510,13 +553,13 @@ groupKinds s = let (r :: rs) = map RootGroupIx (indices (S s.nExtraRoots)) in
 
 export
 groupKindName : (s : FlowSigs) -> GroupKindIx s -> Name
-groupKindName s (RootGroupIx i) = (index i s.roots).name
-groupKindName s (ChildGroupIx i) = (index i s.groups).name
+groupKindName s (RootGroupIx i) = (rootAt s i).name
+groupKindName s (ChildGroupIx i) = (groupAt s i).name
 
 export
 groupFinishName : (s : FlowSigs) -> GroupKindIx s -> Name
-groupFinishName s (RootGroupIx i) = (index i s.roots).finish.kind
-groupFinishName s (ChildGroupIx i) = (index i s.groups).finish.kind
+groupFinishName s (RootGroupIx i) = (rootAt s i).finish.kind
+groupFinishName s (ChildGroupIx i) = (groupAt s i).finish.kind
 
 ||| The task kinds of a flow, as a list.
 export
@@ -527,14 +570,6 @@ taskList s = toList s.tasks
 export
 groupList : FlowSigs -> List GroupKind
 groupList s = toList s.groups
-
-export
-taskAt : (s : FlowSigs) -> Fin s.nTasks -> TaskKind
-taskAt s i = index i s.tasks
-
-export
-groupAt : (s : FlowSigs) -> Fin s.nGroups -> GroupKind
-groupAt s i = index i s.groups
 
 export
 groupGraphAt : (f : Flow) -> Fin f.sigs.nGroups -> GroupGraph f.sigs

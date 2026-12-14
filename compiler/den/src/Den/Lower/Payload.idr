@@ -11,6 +11,8 @@ module Den.Lower.Payload
 
 import Data.List
 import Data.List.Elem
+import Data.Fin
+import Data.Vect
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -105,17 +107,28 @@ inputHeading : (o : InputOwner) -> Heading (\_ => ColSpec (Composed (inputShape 
 inputHeading OfTask = MkHeading (Caller sha256) [Caller sha256]
 inputHeading OfGroup = MkHeading (Caller sha256) [Caller sha256]
 
-||| A task kind's or a group kind's input relation: the kind, what its rows are keyed by beside the root, its name,
+||| A task kind's or a group kind's input relation: what its rows are keyed by beside the root, its name,
 ||| its fields in declaration order, and its declarations.
 public export
 record TaskInput where
   constructor MkTaskInput
-  task        : Name
   owner       : InputOwner
   relation    : Name
   fields      : List AttributeDesc
   declared    : RelationDesc
   constraints : List ConstraintDesc
+
+||| What a node's input lowers to, by its value: no relation for a value of no field, its input relation otherwise.
+public export
+data NodeInput : InputOwner -> Value -> Type where
+  NoInput : NodeInput o (MkValue [])
+  HasInput : TaskInput -> NodeInput o (MkValue (p :: ps))
+
+||| The owner of a node's input rows.
+public export
+nodeOwner : NodeIx s -> InputOwner
+nodeOwner (TaskIx _) = OfTask
+nodeOwner (GroupIx _) = OfGroup
 
 ||| An atom of an input relation at its root and its owner's key.
 export
@@ -148,10 +161,9 @@ fieldOf at t (Tagged n _) = refuse at ("den kind " ++ t.text ++ "'s input tagged
 ||| The input relation of a kind of at least one input field, `<stem><K>Input(root, key, f1..fn)` keyed (root, key),
 ||| within its owner's rows of that kind (`<K>InputOf<Task|Group>`) and held by every one of them (`<K>InputHeld`),
 ||| so an owner of kind `k` has exactly one input row and no owner of another kind has one; none for a kind of no field.
-inputOf : JsonPath -> FlowNames -> Name -> Name -> InputOwner -> Value -> Outcome (Lookup TaskInput)
-inputOf at ns stem k o v = case v.fields of
-  [] => Done Missing
-  (_ :: _) => gatherAll (fieldOf at k) v.fields `andThen` \fs =>
+inputOf : JsonPath -> FlowNames -> Name -> Name -> (o : InputOwner) -> (v : Value) -> Outcome (NodeInput o v)
+inputOf at ns stem k o (MkValue []) = Done NoInput
+inputOf at ns stem k o (MkValue (p :: ps)) = gatherAll (fieldOf at k) (p :: ps) `andThen` \fs =>
     case clash (map (.name) fs) (inputShape o) [] of
       Found x => twice at stem "input attribute" x
       Missing => gatherAll (mintComposed at stem) [k.text ++ "Input", k.text ++ "InputOf" ++ ownerWord o, k.text ++ "InputHeld"]
@@ -162,20 +174,45 @@ inputOf at ns stem k o v = case v.fields of
                 owner = sideOf (Fixed (ownerRelation o)) (ns.relation (ownerRelation o)) (ownerKey o) (ownerOfKind ns o k)
                 cs = [ MkConstraint ofC Hidden (RuleInclusion mine owner)
                      , MkConstraint heldC Hidden (RuleInclusion owner mine) ] in
-            Done (Found (MkTaskInput k o rel fs relation cs))
+            Done (HasInput (MkTaskInput o rel fs relation cs))
           _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
+
+||| Every node's input, by its index.
+public export
+record FlowInputs (0 s : FlowSigs) where
+  constructor MkFlowInputs
+  ofTasks  : FinVect s.nTasks (\i => NodeInput OfTask (taskAt s i).input)
+  ofGroups : FinVect s.nGroups (\i => NodeInput OfGroup (groupAt s i).input)
+
+export
+inputAt : FlowInputs s -> (n : NodeIx s) -> NodeInput (nodeOwner n) (nodeInput s n)
+inputAt ins (TaskIx i) = fvIndex i ins.ofTasks
+inputAt ins (GroupIx i) = fvIndex i ins.ofGroups
+
+||| The input relation a node's input holds, as a list of none or one.
+export
+heldInput : NodeInput o v -> List TaskInput
+heldInput NoInput = []
+heldInput (HasInput i) = [i]
+
+||| Every input relation of a flow: the tasks', then the groups'.
+export
+inputsList : FlowInputs s -> List TaskInput
+inputsList ins = concat (fvToList (\_, x => heldInput x) ins.ofTasks) ++ concat (fvToList (\_, x => heldInput x) ins.ofGroups)
+
+||| A table over the indices below `n`, each slot made by `g`.
+export
+gatherFinVect : {n : Nat} -> {0 p : Fin n -> Type} -> ((i : Fin n) -> Outcome (p i)) -> Outcome (FinVect n p)
+gatherFinVect {n = Z} _ = Done FVNil
+gatherFinVect {n = S _} g = both (g FZ) (gatherFinVect (\j => g (FS j))) `andThen` \(x, xs) => Done (FVCons x xs)
 
 ||| Every task kind's and group kind's input relation of a flow.
 export
-taskInputsOf : JsonPath -> FlowNames -> Flow -> Outcome (List TaskInput)
+taskInputsOf : JsonPath -> FlowNames -> (f : Flow) -> Outcome (FlowInputs f.sigs)
 taskInputsOf at ns f =
-  both (gatherAll (\t => inputOf at ns f.stem t.name OfTask t.input) (taskList f.sigs))
-       (gatherAll (\g => inputOf at ns f.stem g.name OfGroup g.input) (groupList f.sigs)) `andThen` \(ts, gs) =>
-  Done (concatMap found (ts ++ gs))
-  where
-    found : Lookup TaskInput -> List TaskInput
-    found (Found x) = [x]
-    found Missing = []
+  both (gatherFinVect (\i => inputOf at ns f.stem (taskAt f.sigs i).name OfTask (taskAt f.sigs i).input))
+       (gatherFinVect (\i => inputOf at ns f.stem (groupAt f.sigs i).name OfGroup (groupAt f.sigs i).input))
+  `andThen` \(ts, gs) => Done (MkFlowInputs ts gs)
 
 -- Outputs and typed failures ----------------------------------------------------------------------------------------
 
@@ -219,8 +256,6 @@ record OutputTag where
 public export
 record TaskOutput where
   constructor MkTaskOutput
-  role         : Role
-  kind         : Name
   relation     : Name
   fields       : List AttributeDesc
   tagged       : Lookup OutputTag
@@ -228,6 +263,28 @@ record TaskOutput where
   relations    : List RelationDesc
   constraints  : List ConstraintDesc
   sequences    : List OutputSeq
+
+||| What a kind's value lowers to, by the value: no relation for a value of no field, its owner relation otherwise.
+public export
+data LoweredValue : Value -> Type where
+  NoValue : LoweredValue (MkValue [])
+  HasValue : TaskOutput -> LoweredValue (MkValue (p :: ps))
+
+||| What a kind's failure lowers to: no typed end for a kind that never fails with a value, its value's otherwise.
+public export
+data LoweredFailure : Failure -> Type where
+  NoErrorEnd : LoweredFailure NeverFails
+  ErrorEnd : LoweredValue v -> LoweredFailure (FailsWith v)
+
+||| The owner relation a value holds, as a list of none or one.
+export
+heldValue : LoweredValue v -> List TaskOutput
+heldValue NoValue = []
+heldValue (HasValue o) = [o]
+
+heldFailure : LoweredFailure x -> List TaskOutput
+heldFailure NoErrorEnd = []
+heldFailure (ErrorEnd v) = heldValue v
 
 flatField : JsonPath -> Name -> String -> PayloadAttribute -> Outcome AttributeDesc
 flatField at k what (MkFlowAttr n (Typed ty)) = Done (MkAttribute n ty)
@@ -301,10 +358,9 @@ seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
 ||| owner's arm row exists exactly when its tag names it. A field (flat, tagged or an arm's) taking a reserved column
 ||| (`root`, `task`, or an arm's tag `t`, case aside) is refused as Twice.
 export
-taskOutputOf : JsonPath -> FlowNames -> Name -> Role -> Name -> Value -> Outcome (Lookup TaskOutput)
-taskOutputOf at ns stem role k v = case v.fields of
-  [] => Done Missing
-  (_ :: _) => outputParts at k (roleWhat role) v `andThen` \(fs, ts, qs) =>
+taskOutputOf : JsonPath -> FlowNames -> Name -> Role -> Name -> (v : Value) -> Outcome (LoweredValue v)
+taskOutputOf at ns stem role k (MkValue []) = Done NoValue
+taskOutputOf at ns stem role k (MkValue (p :: ps)) = outputParts at k (roleWhat role) (MkValue (p :: ps)) `andThen` \(fs, ts, qs) =>
     case clash (map (.name) fs ++ map fst ts) SValueOwner [] of
       Found x => twice at stem (roleWhat role ++ " attribute") x
       Missing =>
@@ -315,7 +371,7 @@ taskOutputOf at ns stem role k v = case v.fields of
                 [] => Done (owner rel inc held fs Missing [] [] [])
                 [(t, arms)] => tagged rel inc held fs t arms
                 (_ :: (t, _) :: _) => refuse at ("den kind " ++ k.text ++ "'s second tagged " ++ roleWhat role ++ " field " ++ t.text))
-              `andThen` \(sqs, o) => Done (Found ({ relations $= (++ map (\(_, r, _) => r) sqs)
+              `andThen` \(sqs, o) => Done (HasValue ({ relations $= (++ map (\(_, r, _) => r) sqs)
                                                   , constraints $= (++ concatMap (\(_, _, c) => c) sqs)
                                                   , sequences := map (\(q, _, _) => q) sqs } o))
           _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
@@ -333,7 +389,7 @@ taskOutputOf at ns stem role k v = case v.fields of
           mine = sideOf (Composed SValueOwner) rel ownerKey' whole
           ofResult = MkConstraint inc Hidden (RuleInclusion mine (side ns RResult taskKey ended))
           heldBy = MkConstraint held Hidden (RuleInclusion (side ns RResult taskKey ended) mine) in
-      MkTaskOutput role k rel fs tag es (relation :: rs) (ofResult :: heldBy :: cs) []
+      MkTaskOutput rel fs tag es (relation :: rs) (ofResult :: heldBy :: cs) []
 
     tagged : Name -> Name -> Name -> List AttributeDesc -> Name -> NonEmpty Arm -> Outcome TaskOutput
     tagged rel inc held fs t arms =
@@ -355,6 +411,7 @@ taskOutputOf at ns stem role k v = case v.fields of
                                      (MkBaseAttribute t tagType WritingCaller :: map field afs)
                         isTag : {0 sh : ComposedShape} -> Row (Composed sh) -> ExprDesc
                         isTag r = ExprCompare CompareEq (fieldCell r t) (tagValue a.tag)
+                        cs : List ConstraintDesc
                         cs = [ MkConstraint tagC Hidden (tupleOn (Composed SArm) armRel isTag)
                              , MkConstraint ofC Hidden (RuleInclusion (sideWith (Composed SArm) armRel ownerKey' [t] whole)
                                  (sideWith (Composed SValueOwner) rel ownerKey' [t] whole))
@@ -370,10 +427,36 @@ taskOutputOf at ns stem role k v = case v.fields of
             Done (owner rel inc held fs (Found (MkOutputTag t enumName (MkNonEmpty a0 as))) [enum]
               (concatMap (\(_, r, _) => r) (p :: ps)) (concatMap (\(_, _, c) => c) (p :: ps)))
 
-||| Every kind of a flow with its output, in declaration order: each task kind, each group's and each root's finish.
+||| Every kind's output and typed failure, by its index.
+public export
+record FlowOutputs (0 s : FlowSigs) where
+  constructor MkFlowOutputs
+  outTasks  : FinVect s.nTasks (\i => LoweredValue (taskAt s i).output)
+  outGroups : FinVect s.nGroups (\i => LoweredValue (groupAt s i).finish.output)
+  outRoots  : FinVect (S s.nExtraRoots) (\i => LoweredValue (rootAt s i).finish.output)
+  errTasks  : FinVect s.nTasks (\i => LoweredFailure (taskAt s i).failure)
+  errGroups : FinVect s.nGroups (\i => LoweredFailure (groupAt s i).finish.failure)
+  errRoots  : FinVect (S s.nExtraRoots) (\i => LoweredFailure (rootAt s i).finish.failure)
+
 export
-outputKinds : Flow -> List (Name, Value)
-outputKinds f = map (\k => (kindName f.sigs k, kindOutput f.sigs k)) (kinds f.sigs)
+outputAt : FlowOutputs s -> (k : KindIx s) -> LoweredValue (kindOutput s k)
+outputAt os (TaskKindIx i) = fvIndex i os.outTasks
+outputAt os (GroupFinishIx i) = fvIndex i os.outGroups
+outputAt os (RootFinishIx i) = fvIndex i os.outRoots
+
+export
+failureAt : FlowOutputs s -> (k : KindIx s) -> LoweredFailure (kindFailure s k)
+failureAt os (TaskKindIx i) = fvIndex i os.errTasks
+failureAt os (GroupFinishIx i) = fvIndex i os.errGroups
+failureAt os (RootFinishIx i) = fvIndex i os.errRoots
+
+||| Every output relation of a flow, then every typed failure's, each in kind order (tasks, groups, roots).
+export
+outputsList : FlowOutputs s -> List TaskOutput
+outputsList os =
+  concat (fvToList (\_, x => heldValue x) os.outTasks) ++ concat (fvToList (\_, x => heldValue x) os.outGroups) ++ concat (fvToList (\_, x => heldValue x) os.outRoots)
+  ++ concat (fvToList (\_, x => heldFailure x) os.errTasks) ++ concat (fvToList (\_, x => heldFailure x) os.errGroups)
+  ++ concat (fvToList (\_, x => heldFailure x) os.errRoots)
 
 ||| Every kind of a flow with its failure, in declaration order.
 export
@@ -382,12 +465,17 @@ failureKinds f = map (\k => (kindName f.sigs k, kindFailure f.sigs k)) (kinds f.
 
 ||| Every output and every typed failure of a flow.
 export
-taskOutputsOf : JsonPath -> FlowNames -> Flow -> Outcome (List TaskOutput)
+taskOutputsOf : JsonPath -> FlowNames -> (f : Flow) -> Outcome (FlowOutputs f.sigs)
 taskOutputsOf at ns f =
-  both (gatherAll (\(k, v) => taskOutputOf at ns f.stem OutputRole k v) (outputKinds f))
-       (gatherAll errorOf (failureKinds f)) `andThen` \(os, es) =>
-  Done (concatMap (\l => case l of { Found x => [x]; Missing => [] }) (os ++ es))
+  let out = \k, v => taskOutputOf at ns f.stem OutputRole k v in
+  both (both (gatherFinVect (\i => out (taskAt f.sigs i).name (taskAt f.sigs i).output))
+             (both (gatherFinVect (\i => out (groupAt f.sigs i).finish.kind (groupAt f.sigs i).finish.output))
+                   (gatherFinVect (\i => out (rootAt f.sigs i).finish.kind (rootAt f.sigs i).finish.output))))
+       (both (gatherFinVect (\i => errorOf (taskAt f.sigs i).name (taskAt f.sigs i).failure))
+             (both (gatherFinVect (\i => errorOf (groupAt f.sigs i).finish.kind (groupAt f.sigs i).finish.failure))
+                   (gatherFinVect (\i => errorOf (rootAt f.sigs i).finish.kind (rootAt f.sigs i).finish.failure))))
+  `andThen` \((ot, (og, or)), (et, (eg, er))) => Done (MkFlowOutputs ot og or et eg er)
   where
-    errorOf : (Name, Failure) -> Outcome (Lookup TaskOutput)
-    errorOf (_, NeverFails) = Done Missing
-    errorOf (k, FailsWith v) = taskOutputOf at ns f.stem ErrorRole k v
+    errorOf : Name -> (x : Failure) -> Outcome (LoweredFailure x)
+    errorOf _ NeverFails = Done NoErrorEnd
+    errorOf k (FailsWith v) = mapOutcome ErrorEnd (taskOutputOf at ns f.stem ErrorRole k v)
