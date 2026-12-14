@@ -44,6 +44,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Computed
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Codec
@@ -79,7 +80,8 @@ schemaOf i =
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
-      mapOutcome (\os => (r, os)) (schemaObjects cs tc (MkIndexPlan []) sp)))))
+      andThen (computedSqls render (relationsIR ls)) (\cc =>
+      mapOutcome (\os => (r, os)) (schemaObjects cs tc cc (MkIndexPlan []) sp))))))
     (HoldsSums, _) => Internal (MkIce "this driver's inputs declare no sum type")
     (_, NotUserName _ _) => Internal (MkIce "the root is no author name")))))))
 
