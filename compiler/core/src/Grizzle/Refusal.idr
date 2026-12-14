@@ -371,6 +371,9 @@ data RefusalKind : Type where
   ShardCountOutOfRange : (count : Integer) -> RefusalKind
   ||| A `shard(count)` with nothing after its count to shard by.
   ShardNothingToShard : RefusalKind
+  ||| A construct the installation's stated installer cannot make take effect (`what`, under installer class
+  ||| `installer`), though the description admits it; e.g. a REVOKE on pg_catalog by a non-superuser revokes nothing.
+  UnavailableUnderInstaller : (what : String) -> (installer : String) -> RefusalKind
   ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
   ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
   ||| A position attribute its relation's key or type does not hold (PositionRule).
@@ -540,6 +543,7 @@ refusalCodes =
   , (226, "ShardCountNotLiteral")
   , (227, "ShardCountOutOfRange")
   , (228, "ShardNothingToShard")
+  , (229, "UnavailableUnderInstaller")
   , (212, "RefinementNotValueLocal")
   , (214, "PositionRefused")
   , (215, "PatternTooCostly")
@@ -662,6 +666,7 @@ refusalCodeNumber (ComputeAtTypes _ _) = coded 225 "ComputeAtTypes" Refl Refl
 refusalCodeNumber ShardCountNotLiteral = coded 226 "ShardCountNotLiteral" Refl Refl
 refusalCodeNumber (ShardCountOutOfRange _) = coded 227 "ShardCountOutOfRange" Refl Refl
 refusalCodeNumber ShardNothingToShard = coded 228 "ShardNothingToShard" Refl Refl
+refusalCodeNumber (UnavailableUnderInstaller _ _) = coded 229 "UnavailableUnderInstaller" Refl Refl
 refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
 refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
 refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl
