@@ -449,11 +449,8 @@ mutual
     let rr = index k rg.rels in
       case rr.source of
         TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
-        ImportView o _ v _ =>
-          Right (FromSubquery NonLateral
-                   (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable (Named v) (viewPlanName o)] NoWhere [] NoHaving))
-                      [] NoLimit OffsetFence)
-                   (aliasIdent o))
+        -- read as itself, never under OFFSET 0: PostgreSQL pushes the read's predicates into the barrier view (Plan.Node)
+        ImportView o _ v _ => Right (FromTable (Named v) (aliasIdent o))
         ParamArrays o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
         DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
         BuiltinRows o call => builtinItem (spellIn st (MkEnclosing rg :: outer)) (aliasIdent o) call
