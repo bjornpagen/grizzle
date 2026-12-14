@@ -4139,7 +4139,7 @@ const foreignReadWords: { readonly [F in ForeignRead]: string } = {
 /**
  * A source a definition matches or negates that no live reading of one stored relation's rows holds (DefinitionObstacle
  * `source`): an imported query that binds parameters (`boundQuery`), a navigation step, a relation parameter, a
- * context, a declared function's rows, a text's split or a series, which only a unit-local rule reads, or an interior,
+ * context, a declared function's rows, a text's split or a series, which only a rule over one sealed unit reads, or an interior,
  * self, delta or row source (`other`).
  */
 export type UnreadSource =
@@ -4166,9 +4166,9 @@ const definitionSourceText = (verb: "matches" | "negates", source: UnreadSource)
 		case "call":
 			return `${verb} a declared function's rows`
 		case "split":
-			return `${verb} a text's split, which only a unit-local rule reads`
+			return `${verb} a text's split, which only a rule over one sealed unit reads`
 		case "series":
-			return `${verb} a series, which only a unit-local rule reads`
+			return `${verb} a series, which only a rule over one sealed unit reads`
 		case "other":
 			return `${verb} a ${source.source} source`
 	}

@@ -2462,17 +2462,17 @@ export const triggerLawsOver = (model: LawModel, relation: string): ReadonlyArra
 
 /**
  * What holds a rule's occurrences at a write's key (analysis/isolation/facts.ts LawHolding): the declared unit every
- * relation a whole rule reads sits in at its unit, as its discharge decided it (analysis/theory/query.ts WholeRule
- * `declared`, by the schema's region facts' membership, the owned schema's and each stored relation's declared unit);
- * a probed rule, or a whole rule no declared unit holds, is probed.
+ * relation the rule reads sits in at its unit, as its unit analysis decided it whichever strategy judges it
+ * (analysis/theory/query.ts WholeRule `sealed`, ProbedRule `held`, by the schema's region facts' membership, the owned
+ * schema's and each stored relation's declared unit); a rule no declared unit holds is probed.
  */
 const lawHolding = (rule: QueryRule): LawHolding => {
-	if (rule.kind !== "whole") {
-		return probedLaw
+	if (rule.kind === "whole") {
+		return rule.sealed
 	}
-	switch (rule.declared.kind) {
+	switch (rule.held.kind) {
 		case "unit":
-			return rule.declared
+			return rule.held
 		case "none":
 			return probedLaw
 	}

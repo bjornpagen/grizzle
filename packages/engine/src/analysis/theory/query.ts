@@ -238,11 +238,22 @@ export type RuleLaw<S> =
 
 /**
  * A rule at least one of whose sides reads a derived relation, judged at COMMIT by the rule judge (physical/ddl/rules.ts)
- * by the one strategy its kind states, chosen when the schema compiles (analysis/theory/unit.ts): a unit-local rule
- * whole, its violation read once over each unit a transaction wrote (`WholeRule`); any other by its probes of the facts
- * each row a transaction wrote touches (`ProbedRule`).
+ * by the one strategy its kind states, chosen when the schema compiles (analysis/theory/unit.ts): a rule every relation
+ * of whose violation sits in one sealed declared unit whole, its violation read once over each unit a transaction
+ * founded, whose rows are all that transaction's own (`WholeRule`); any other by its probes of the facts each row a
+ * transaction wrote touches (`ProbedRule`), so what a judge reads follows the rows written, never a unit that grows
+ * across transactions.
  */
 export type QueryRule = ProbedRule | WholeRule
+
+/**
+ * The declared unit that holds a rule's occurrences at a write's key, which the borrow rules read
+ * (analysis/isolation/facts.ts LawHolding): `unit`, where the rule is unit-local (analysis/theory/unit.ts ruleUnit) and
+ * every relation it reads sits in that one declared unit, whose key leads the rule's unit, so every occurrence of a
+ * witness through a written row is a row of that unit at the written row's key, which the write borrows exclusively;
+ * `none` otherwise. Decided by the unit analysis alone, whichever strategy judges the rule.
+ */
+export type RuleHeld = { readonly kind: "unit"; readonly unit: string } | { readonly kind: "none" }
 
 /** The law a rule over a query states, whichever strategy judges it: its identity is the law's alone. */
 export const lawOfRule = (rule: QueryRule): RuleLaw<LawSide> => {
@@ -257,16 +268,20 @@ export const lawOfRule = (rule: QueryRule): RuleLaw<LawSide> => {
 }
 
 /**
- * A rule that is not unit-local, which the judge's probes judge, each reading the facts that break it about the rows a
- * write touched (`probe`), its sides read as their arms.
+ * A rule the judge's probes judge, each reading the facts that break it about the rows a write touched (`probe`), its
+ * sides read as their arms, and the declared unit that holds its occurrences (`held`): every rule but one over sealed
+ * units alone (WholeRule), unit-local or not.
  */
-export type ProbedRule = RuleLaw<RuleSide>
+export type ProbedRule = RuleLaw<RuleSide> & { readonly held: RuleHeld }
 
 /**
- * A unit-local rule (analysis/theory/unit.ts), whatever its query reads: every relation it reads immutable, or all of
- * them in one declared unit, and leading its key with one unit key, which every rule of its violation query joins on,
- * so every fact of its violation lies within one unit. The judge reads its violation query, the one the migration that
- * adds it runs, over the units a transaction wrote (`judged`), once whatever rows of them it wrote, never row by row.
+ * A unit-local rule (analysis/theory/unit.ts) every relation of whose violation sits in one sealed declared unit
+ * (analysis/theory/frozen.ts foundedAt), leading its key with that unit's key, which every rule of its violation query
+ * joins on, so every fact of its violation lies within one unit, whose rows are all inserted by the one transaction
+ * that founds it and changed by none after. The judge reads its violation query, the one the migration that adds it
+ * runs, over the units a transaction wrote (`judged`), once, never row by row: the units it reads are the ones the
+ * transaction founded, every row of which it wrote, so the read is bounded by the rows written. A unit that grows
+ * across transactions holds no whole rule: its rules are probed (ProbedRule).
  */
 export interface WholeRule {
 	readonly kind: "whole"
@@ -275,12 +290,11 @@ export interface WholeRule {
 	readonly reads: NonEmptyReadonlyArray<RelationRead>
 	readonly unit: Unit
 	/**
-	 * The declared unit every relation it reads sits in, whose key leads its unit (unit.ts membershipOf), decided once
-	 * where the rule is: `unit`, so every occurrence of a witness through a written row is a row of that unit at the
-	 * written row's key, which the borrow rules read (analysis/isolation/facts.ts LawHolding); `none` where a relation it
-	 * reads sits in no declared unit, two sit in two, or the declared unit is wider than its own.
+	 * The sealed declared unit every relation it reads sits in, whose key leads its unit (unit.ts membershipOf), decided
+	 * once where the rule is: every occurrence of a witness through a written row is a row of that unit at the written
+	 * row's key, which the borrow rules read (analysis/isolation/facts.ts LawHolding).
 	 */
-	readonly declared: { readonly kind: "unit"; readonly unit: string } | { readonly kind: "none" }
+	readonly sealed: { readonly kind: "unit"; readonly unit: string }
 	/** The violation query restricted to the units a transaction wrote (unit.ts restrictToUnits): what the judge runs. */
 	readonly judged: InferredQuery
 	/**
@@ -582,7 +596,7 @@ class Flattener {
 				return this.#stage(relation, stage.input, columns)
 			case "recursive":
 				return this.#refuseKind(
-					"a rule reads a recursion only where it is unit-local: every relation it reads immutable or all of them in one declared unit, every match of it within one unit, and every step carrying the unit from self into its head"
+					"a rule reads a recursion only where every relation it reads sits in one sealed declared unit, every match of it within one unit and every step carrying the unit from self into its head, so the founding write that writes the unit reads it whole"
 				)
 			case "attach":
 				return this.#refuseKind(

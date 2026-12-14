@@ -109,7 +109,7 @@ export const refusals = [
 	"a rule reads a derived relation whose definition joins, selects and projects: this one attaches a nested query",
 	"a rule reads a derived relation whose definition joins, selects and projects: this one orders and takes",
 	"a rule reads a derived relation whose definition joins, selects and projects: this one produces ranges",
-	"a rule reads a recursion only where it is unit-local: every relation it reads immutable or all of them in one declared unit, every match of it within one unit, and every step carrying the unit from self into its head",
+	"a rule reads a recursion only where every relation it reads sits in one sealed declared unit, every match of it within one unit and every step carrying the unit from self into its head, so the founding write that writes the unit reads it whole",
 	"a schema predicate reads no parameter",
 	"a sequence's member is written under its owner: nest it in order at the owner's count field",
 	"a served ChangeSet's facts hold one array for each op and relation: merge the strata's array members of this op and relation into one",

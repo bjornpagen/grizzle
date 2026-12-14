@@ -62,7 +62,7 @@ import {
 	storedSideArm,
 	violationQuery
 } from "#compiler/analysis/theory/query.ts"
-import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
+import { type RegionFacts, ruleHeld, ruleUnit, wholeRule } from "#compiler/analysis/theory/unit.ts"
 import { combineRule, foldPlane } from "#compiler/check/fold.ts"
 import {
 	canonicalEquals,
@@ -1680,9 +1680,10 @@ export class Normalizer {
 	/**
 	 * A rule over a query, kept with its violation query (query.ts violationQuery) as a description the checker reads,
 	 * which the migration that adds it runs, and discharged by the one strategy decided here, once, in order: a
-	 * containment whose target lowers to foreign keys (`#lowering`) by them; a unit-local rule whole (unit.ts wholeRule),
-	 * its violation judged over the units a transaction wrote; any other by its probes, its sides read as arms, a
-	 * definition the probes cannot read refused (query.ts liveArms). Its identity is the rule as its statement states
+	 * containment whose target lowers to foreign keys (`#lowering`) by them; a rule every relation of which sits in one
+	 * sealed declared unit whole (unit.ts wholeRule), its violation judged over the units a transaction founded; any
+	 * other by its probes, its sides read as arms, held by the declared unit its unit analysis finds (unit.ts ruleHeld),
+	 * a definition the probes cannot read refused (query.ts liveArms). Its identity is the rule as its statement states
 	 * it, whichever strategy discharges it.
 	 */
 	#queryRule(
@@ -1696,12 +1697,18 @@ export class Normalizer {
 		const stated = lawSides(law)
 		const violation = violationQuery(stated, this.env.live, loc)
 		const lowering = lowered(law)
-		const whole =
+		const unit =
 			lowering.kind === "foreignKeys"
 				? undefined
-				: wholeRule(stated, violation, this.env.relations, this.env.regionFacts, loc)
-		const discharged: QueryRule =
-			whole ?? lawOver(law, (side) => unwrap(this.#ruleSide(side.declared, side.input, loc)))
+				: ruleUnit(violation, this.env.relations, this.env.regionFacts)
+		const whole =
+			unit === undefined
+				? undefined
+				: wholeRule(stated, violation, unit, this.env.relations, this.env.regionFacts, loc)
+		const discharged: QueryRule = whole ?? {
+			...lawOver(law, (side) => unwrap(this.#ruleSide(side.declared, side.input, loc))),
+			held: ruleHeld(unit)
+		}
 		this.#kept(
 			{
 				identity: {
