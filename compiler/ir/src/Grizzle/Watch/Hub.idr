@@ -81,7 +81,7 @@ core : List1 SelectItem -> List FromItem -> SqlExpr NotNull -> SelectCore
 core items from w = MkSelectCore SelectAll items from (WhereExpr w) [] NoHaving
 
 selectOf : SelectBody -> SelectStmt
-selectOf b = MkSelectStmt False [] b [] NoLimit NoOffset NoRowLock
+selectOf b = MkSelectStmt [] b [] NoLimit NoOffset
 
 s1 : SqlExpr NotNull
 s1 = EVar (param 0)
@@ -145,11 +145,11 @@ watchPoll ty floor scans =
 
     ||| The matched pairs, each once, as two arrays in (subscription, transaction) order.
     arrayOf : Nat -> SqlExpr NotNull
-    arrayOf n = EArraySubquery (MkSelectStmt False []
+    arrayOf n = EArraySubquery (MkSelectStmt []
       (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol (alias 2) (label n)) DerivedLabel ::: [])
          [FromCte matchedName (alias 2)] NoWhere [] NoHaving))
       [MkOrderItem (ECol (alias 2) (label 0)) SortAsc, MkOrderItem (ECol (alias 2) (label 1)) SortAsc]
-      NoLimit NoOffset NoRowLock)
+      NoLimit NoOffset)
 
     headOf : SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull -> List1 SelectItem
     headOf exceeded matched xids =
@@ -163,14 +163,14 @@ watchPoll ty floor scans =
         (headOf exceeded (EArray (TyBuiltin TInt8) []) (EArray (TyBuiltin TXid8) [])) [] NoWhere [] NoHaving))
     polled exceeded (c :: cs) =
       let u = alias 3
-          distinct = MkSelectStmt False []
+          distinct = MkSelectStmt []
                        (BodySingle (MkSelectCore SelectDistinctAll
                           (SelectExpr (ECol u (label 0)) (Labelled (label 0)) ::: [SelectExpr (ECol u (label 1)) (Labelled (label 1))])
                           [FromSubquery False (selectOf (bodyOf c cs)) u] NoWhere [] NoHaving))
-                       [] NoLimit NoOffset NoRowLock
-       in MkSelectStmt False [MkCte matchedName [] CteMaterialized (BodySelect distinct)]
+                       [] NoLimit NoOffset
+       in MkSelectStmt [MkCte matchedName [] CteMaterialized (BodySelect distinct)]
             (BodySingle (MkSelectCore SelectAll (headOf exceeded (arrayOf 0) (arrayOf 1)) [] NoWhere [] NoHaving))
-            [] NoLimit NoOffset NoRowLock
+            [] NoLimit NoOffset
       where
         bodyOf : SelectCore -> List SelectCore -> SelectBody
         bodyOf x [] = BodySingle x

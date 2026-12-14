@@ -81,7 +81,7 @@ importView b =
       MkNonEmpty first rest = (readColumns b)
       body = MkSelectCore SelectAll (item first ::: map item rest)
                           [FromTable (sourceName b) rel] NoWhere [] NoHaving in
-      MkViewObj (importName b) (MkSelectStmt False [] (BodySingle body) [] NoLimit NoOffset NoRowLock)
+      MkViewObj (importName b) (MkSelectStmt [] (BodySingle body) [] NoLimit NoOffset)
 
 ||| The source grants belong in the publisher's snapshot. The consuming role has no write privilege.
 export

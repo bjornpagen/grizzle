@@ -504,7 +504,7 @@ bodyOf _ = ice "a write's statement is no query and no data-changing statement"
 -- A probe's statement and key columns: its single SELECT and its select list's labels in order (the planner names each).
 probeKeys : String -> Grizzle.Plan.Statement.Stmt p -> Outcome (SelectStmt, List1 SqlIdent)
 probeKeys what st = case st.sql of
-  StmtSelect q@(MkSelectStmt _ _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _ _) =>
+  StmtSelect q@(MkSelectStmt _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _) =>
     andThen (label i) (\k => mapOutcome (\ks => (q, k ::: ks)) (traverseO label is))
   _ => ice (what ++ " is no single SELECT")
   where

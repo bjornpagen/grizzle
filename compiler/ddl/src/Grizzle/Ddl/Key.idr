@@ -177,8 +177,6 @@ mutual
   exprRefs (ECurrentSetting _)          acc = acc
   exprRefs (ECurrentSettingMissingOk _) acc = acc
   exprRefs EAggCountStar                acc = acc
-  exprRefs (EAggCount _ e)              acc = exprRefs e acc
-  exprRefs (EAggGrouped a)              acc = aggRefs a acc
   exprRefs (EAggNullable a)             acc = aggRefs a acc
   exprRefs (ECoalesce a b)              acc = exprRefs a (exprRefs b acc)
   exprRefs (ECase (w ::: ws) e)         acc = whenRefs w (whensRefs ws (exprRefs e acc))
@@ -192,7 +190,6 @@ mutual
   exprRefs (EInList a (b ::: bs))       acc = exprRefs a (exprRefs b (exprsRefs bs acc))
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))
   exprRefs (EIsNfc e)                   acc = exprRefs e acc
-  exprRefs (EWindow _ ps (MkOrderItem e _ ::: os)) acc = exprsRefs ps (exprRefs e (ordersRefs os acc))
 
   exprsRefs : List (SqlExpr NotNull) -> Acc
   exprsRefs []        acc = acc
@@ -211,7 +208,6 @@ mutual
 
   aggRefs : AggCall -> Acc
   aggRefs (AggUnary _ _ a os)      acc = exprRefs a (ordersRefs os acc)
-  aggRefs (AggStringCall _ v d os) acc = exprRefs v (exprRefs d (ordersRefs os acc))
 
   ordersRefs : List OrderItem -> Acc
   ordersRefs []                      acc = acc
@@ -219,8 +215,8 @@ mutual
 
   export
   selectRefs : SelectStmt -> Acc
-  selectRefs (MkSelectStmt _ ctes body os NoLimit _ _)       acc = ctesRefs ctes (bodyRefs body (ordersRefs os acc))
-  selectRefs (MkSelectStmt _ ctes body os (LimitExpr e) _ _) acc =
+  selectRefs (MkSelectStmt ctes body os NoLimit _)       acc = ctesRefs ctes (bodyRefs body (ordersRefs os acc))
+  selectRefs (MkSelectStmt ctes body os (LimitExpr e) _) acc =
     ctesRefs ctes (bodyRefs body (ordersRefs os (exprRefs e acc)))
 
   ctesRefs : List Cte -> Acc
@@ -243,18 +239,14 @@ mutual
   coresRefs (c :: cs) acc = coreRefs c (coresRefs cs acc)
 
   coreRefs : SelectCore -> Acc
-  coreRefs (MkSelectCore d (i ::: is) from w gs NoHaving) acc =
-    distinctRefs d (itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs acc)))))
-  coreRefs (MkSelectCore d (i ::: is) from w gs (HavingExpr h)) acc =
-    distinctRefs d (itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs (exprRefs h acc))))))
-
-  distinctRefs : SelectDistinct -> Acc
-  distinctRefs (SelectDistinctOn (e ::: es)) acc = exprRefs e (exprsRefs es acc)
-  distinctRefs _                             acc = acc
+  coreRefs (MkSelectCore _ (i ::: is) from w gs NoHaving) acc =
+    itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs acc))))
+  coreRefs (MkSelectCore _ (i ::: is) from w gs (HavingExpr h)) acc =
+    itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs (exprRefs h acc)))))
 
   itemRefs : SelectItem -> Acc
   itemRefs (SelectExpr e _) acc = exprRefs e acc
-  itemRefs _                acc = acc
+  itemRefs SelectStar       acc = acc
 
   itemsRefs : List SelectItem -> Acc
   itemsRefs []        acc = acc
@@ -269,7 +261,6 @@ mutual
   fromRefs (FromCte _ _)                    acc = acc
   fromRefs (FromSubquery _ q _)             acc = selectRefs q acc
   fromRefs (FromFn _ f as _ _)              acc = rowFnKeys f (exprsRefs as acc)
-  fromRefs (FromValues (r ::: rs) _ _)      acc = rowRefs r (rowsRefs rs acc)
   fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
   fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)
 
@@ -298,7 +289,7 @@ mutual
 
   dmlWhereRefs : DmlWhere -> Acc
   dmlWhereRefs (DmlWhereExpr e) acc = exprRefs e acc
-  dmlWhereRefs _                acc = acc
+  dmlWhereRefs DmlNoWhere       acc = acc
 
   insertRefs : InsertStmt -> Acc
   insertRefs (MkInsertStmt ctes t _ _ (InsertValues (r ::: rs)) oc ret) acc =

@@ -113,7 +113,7 @@ installed base b =
       item = \col => SelectExpr (ECol a col) (Labelled col)
       MkNonEmpty first rest = readColumns b
       select = MkSelectCore SelectAll (item first ::: map item rest) [FromTable base a] NoWhere [] NoHaving
-      source = MkViewObj (sourceName b) (MkSelectStmt False [] (BodySingle select) [] NoLimit NoOffset NoRowLock) in
+      source = MkViewObj (sourceName b) (MkSelectStmt [] (BodySingle select) [] NoLimit NoOffset) in
   DbView source :: boundObjects b
 
 -- What every installation of the test holds whoever reads: the schemas, the base relation, both reader roles.

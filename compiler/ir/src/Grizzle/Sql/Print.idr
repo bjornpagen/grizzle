@@ -179,8 +179,6 @@ rowFnText SrfUnnest = "unnest"
 rowFnText SrfPgSnapshotXip = "pg_catalog.pg_snapshot_xip"
 rowFnText (InstalledRows q) = printQual q
 
-windowFnText : WindowFn -> String
-windowFnText WinRowNumber = "row_number()"
 
 -- `WITH ORDINALITY`, when a FROM function's rows carry their ordinal.
 ordinalityText : FnColumns -> String
@@ -196,23 +194,13 @@ dirText : SortDir -> String
 dirText SortAsc = ""
 dirText SortDesc = " DESC"
 
-rowLockText : RowLockClause -> String
-rowLockText NoRowLock = ""
-rowLockText RowLockKeyShare = " FOR KEY SHARE"
-rowLockText RowLockShare = " FOR SHARE"
-rowLockText RowLockNoKeyUpdate = " FOR NO KEY UPDATE"
-
 doSelectText : DoSelectLock -> String
 doSelectText DoSelectNoLock = " DO SELECT"
 doSelectText DoSelectKeyShare = " DO SELECT FOR KEY SHARE"
 
-distinctWord : Bool -> String
-distinctWord True = "DISTINCT "
-distinctWord False = ""
-
-recursiveWord : Bool -> String
-recursiveWord True = "RECURSIVE "
-recursiveWord False = ""
+quantifierWord : AggQuantifier -> String
+quantifierWord AggAll = ""
+quantifierWord AggDistinct = "DISTINCT "
 
 matWord : CteMat -> String
 matWord CteMaterialized = "MATERIALIZED "
@@ -270,8 +258,6 @@ parameters (param : Nat -> String)
     expr (ECurrentSettingMissingOk s) = ("current_setting(" ++ settingLit s ++ ", true)", 16)
     expr EAggCountStar = ("count(*)", 16)
     expr ESessionUser = ("session_user", 16)
-    expr (EAggCount d e) = ("count(" ++ distinctWord d ++ fst (expr e) ++ ")", 16)
-    expr (EAggGrouped c) = (aggCall c, 16)
     expr (EAggNullable c) = (aggCall c, 16)
     expr (ECoalesce a b) = ("coalesce(" ++ fst (expr a) ++ ", " ++ fst (expr b) ++ ")", 16)
     expr (ECase ((c, v) ::: ws) e) =
@@ -290,13 +276,6 @@ parameters (param : Nat -> String)
     expr (EInList a (b ::: bs)) = (at 8 a ++ " IN (" ++ commaSep (fst (expr b) :: args bs) ++ ")", 6)
     expr (EBetween a lo hi) = (at 8 a ++ " BETWEEN " ++ at 8 lo ++ " AND " ++ at 8 hi, 6)
     expr (EIsNfc e) = (at 6 e ++ " IS NFC NORMALIZED", 4)
-    expr (EWindow f ps (o ::: os)) =
-      (windowFnText f ++ " OVER (" ++ partitionText ps ++ "ORDER BY " ++ commaSep (orderItem o :: orderItems os) ++ ")",
-       16)
-
-    partitionText : List (SqlExpr NotNull) -> String
-    partitionText [] = ""
-    partitionText ps = "PARTITION BY " ++ commaSep (sortKeys ps) ++ " "
 
     -- An operand that must bind at least as tightly as `need`.
     at : Nat -> SqlExpr n -> String
@@ -331,9 +310,7 @@ parameters (param : Nat -> String)
     orderBy (o :: os) = " ORDER BY " ++ commaSep (orderItem o :: orderItems os)
 
     aggCall : AggCall -> String
-    aggCall (AggUnary op d a os) = aggName op ++ "(" ++ distinctWord d ++ fst (expr a) ++ orderBy os ++ ")"
-    aggCall (AggStringCall d v sep os) =
-      "string_agg(" ++ distinctWord d ++ fst (expr v) ++ ", " ++ fst (expr sep) ++ orderBy os ++ ")"
+    aggCall (AggUnary op q a os) = aggName op ++ "(" ++ quantifierWord q ++ fst (expr a) ++ orderBy os ++ ")"
 
     exprText : SqlExpr NotNull -> String
     exprText e = fst (expr e)
@@ -345,7 +322,6 @@ parameters (param : Nat -> String)
     item (SelectExpr e (Labelled l)) = exprText e ++ " AS " ++ printIdent l
     item (SelectExpr e DerivedLabel) = exprText e
     item SelectStar = "*"
-    item (SelectStarOf a) = printIdent a ++ ".*"
 
     items1 : List1 SelectItem -> List String
     items1 (i ::: is) = item i :: items is
@@ -378,8 +354,6 @@ parameters (param : Nat -> String)
     fromItem (FromFn l f as a cs) =
       lateral l ++ rowFnText f ++ "(" ++ commaSep (args as) ++ ")" ++ ordinalityText cs ++ " AS " ++ printIdent a
         ++ colAliases (fnAliases cs)
-    fromItem (FromValues rs a cs) =
-      "(VALUES " ++ commaSep (valuesRows1 rs) ++ ") AS " ++ printIdent a ++ "(" ++ identList (forget cs) ++ ")"
     fromItem (FromJoin k l r) = fromItem l ++ joinText k (joinRight r)
 
     -- A join's right side is parenthesized when it is itself a join, so joins associate as the AST states.
@@ -402,7 +376,6 @@ parameters (param : Nat -> String)
     distinctText : SelectDistinct -> String
     distinctText SelectAll = ""
     distinctText SelectDistinctAll = "DISTINCT "
-    distinctText (SelectDistinctOn es) = "DISTINCT ON (" ++ commaSep (args1 es) ++ ") "
 
     groupText : List (SqlExpr NotNull) -> String
     groupText [] = ""
@@ -467,7 +440,6 @@ parameters (param : Nat -> String)
     dmlWhere : DmlWhere -> String
     dmlWhere DmlNoWhere = ""
     dmlWhere (DmlWhereExpr e) = " WHERE " ++ exprText e
-    dmlWhere (DmlWhereCurrentOf c) = " WHERE CURRENT OF " ++ printIdent c
 
     bodyWith : SqlBody -> String
     bodyWith (BodySelect q) = selectWith q
@@ -482,33 +454,33 @@ parameters (param : Nat -> String)
     ctes [] = []
     ctes (c :: cs) = cte c :: ctes cs
 
-    withText : Bool -> List Cte -> String
-    withText _ [] = ""
-    withText r (c :: cs) = "WITH " ++ recursiveWord r ++ commaSep (cte c :: ctes cs) ++ " "
+    withText : List Cte -> String
+    withText [] = ""
+    withText (c :: cs) = "WITH " ++ commaSep (cte c :: ctes cs) ++ " "
 
     insertWith : InsertStmt -> String
     insertWith (MkInsertStmt cs t a cols src oc ret) =
-      withText False cs ++ "INSERT INTO " ++ printQual t ++ " AS " ++ printIdent a ++ " (" ++ identList (forget cols)
+      withText cs ++ "INSERT INTO " ++ printQual t ++ " AS " ++ printIdent a ++ " (" ++ identList (forget cols)
         ++ ") " ++ source src ++ onConflict oc ++ rowsReturning ret
 
     updateWith : UpdateStmt -> String
     updateWith (MkUpdateStmt cs t a ss fr wh ret) =
-      withText False cs ++ "UPDATE " ++ printQual t ++ " AS " ++ printIdent a ++ " SET "
+      withText cs ++ "UPDATE " ++ printQual t ++ " AS " ++ printIdent a ++ " SET "
         ++ commaSep (sets1 ss) ++ fromText " FROM " fr ++ dmlWhere wh ++ returning ret
 
     deleteWith : DeleteStmt -> String
     deleteWith (MkDeleteStmt cs t a us wh ret) =
-      withText False cs ++ "DELETE FROM " ++ printQual t ++ " AS " ++ printIdent a ++ fromText " USING " us
+      withText cs ++ "DELETE FROM " ++ printQual t ++ " AS " ++ printIdent a ++ fromText " USING " us
         ++ dmlWhere wh ++ rowsReturning ret
 
     selectWith : SelectStmt -> String
-    selectWith (MkSelectStmt r cs b os l o k) =
-      withText r cs ++ selectBody b ++ orderBy os ++ limitText l ++ offsetText o ++ rowLockText k
+    selectWith (MkSelectStmt cs b os l o) =
+      withText cs ++ selectBody b ++ orderBy os ++ limitText l ++ offsetText o
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The exported printers
 
--- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters, a PREPARE's stated types).
+-- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters).
 bare : Nat -> String
 bare i = "$" ++ show (S i)
 
@@ -542,7 +514,7 @@ export
 printDelete : DeleteStmt -> String
 printDelete = deleteWith bare
 
-||| A query's or data-changing statement's text (a CTE's, a PREPARE's, a PL/pgSQL statement's).
+||| A query's or data-changing statement's text (a CTE's, a PL/pgSQL statement's).
 export
 printBody : SqlBody -> String
 printBody = bodyWith bare
@@ -576,15 +548,10 @@ printSql (StmtDelete q) = printDelete q
 printSql (StmtBegin ReadCommitted a) = "BEGIN ISOLATION LEVEL READ COMMITTED" ++ accessText a
 printSql StmtCommit = "COMMIT"
 printSql StmtRollback = "ROLLBACK"
-printSql (StmtSetLocal s _ v) = "SET LOCAL " ++ settingName s ++ " = " ++ printTextLiteral v
 printSql (StmtCopyFromStdin t cs) = "COPY " ++ printQual t ++ " (" ++ identList (forget cs) ++ ") FROM STDIN (FORMAT binary)"
-printSql (StmtPrepare n ts b) =
-  "PREPARE " ++ printIdent n ++ (case ts of { [] => ""; _ => "(" ++ commaSep (map printType ts) ++ ")" }) ++ " AS "
-    ++ printBody b
 printSql (StmtExplainExecute a n ls) =
   "EXPLAIN (COSTS OFF, FORMAT JSON" ++ (case a of { ExplainPlain => ""; ExplainWithAdvice => ", PLAN_ADVICE" }) ++ ") EXECUTE "
     ++ printIdent n ++ (case ls of { [] => ""; _ => "(" ++ commaSep (map printLit ls) ++ ")" })
-printSql (StmtDeallocate n) = "DEALLOCATE " ++ printIdent n
 printSql (StmtLockTable ts m w) =
   "LOCK TABLE " ++ commaSep (map printQual (forget ts)) ++ " IN " ++ lockModeText m ++ " MODE"
     ++ (case w of { Wait => ""; NoWait => " NOWAIT" })
@@ -611,20 +578,19 @@ adviceLine a = line ("SET LOCAL pg_plan_advice.advice = " ++ printTextLiteral (p
 ||| body the function wraps keeps its WITH outside the wrapping.
 record Lifted where
   constructor MkLifted
-  recursive : Bool
   liftedCtes : List Cte
   core : SqlBody
 
 lift : SqlBody -> Lifted
-lift (BodySelect (MkSelectStmt r cs b os l o k)) = MkLifted r cs (BodySelect (MkSelectStmt False [] b os l o k))
-lift (BodyInsert (MkInsertStmt cs t a cols src oc ret)) = MkLifted False cs (BodyInsert (MkInsertStmt [] t a cols src oc ret))
-lift (BodyUpdate (MkUpdateStmt cs t a ss fr wh ret)) = MkLifted False cs (BodyUpdate (MkUpdateStmt [] t a ss fr wh ret))
-lift (BodyDelete (MkDeleteStmt cs t a us wh ret)) = MkLifted False cs (BodyDelete (MkDeleteStmt [] t a us wh ret))
+lift (BodySelect (MkSelectStmt cs b os l o)) = MkLifted cs (BodySelect (MkSelectStmt [] b os l o))
+lift (BodyInsert (MkInsertStmt cs t a cols src oc ret)) = MkLifted cs (BodyInsert (MkInsertStmt [] t a cols src oc ret))
+lift (BodyUpdate (MkUpdateStmt cs t a ss fr wh ret)) = MkLifted cs (BodyUpdate (MkUpdateStmt [] t a ss fr wh ret))
+lift (BodyDelete (MkDeleteStmt cs t a us wh ret)) = MkLifted cs (BodyDelete (MkDeleteStmt [] t a us wh ret))
 
 ||| The lifted WITH list followed by the wrapper's own named bodies.
 withLifted : Lifted -> List String -> String
-withLifted (MkLifted _ [] _) [] = ""
-withLifted (MkLifted r cs _) extra = "WITH " ++ recursiveWord r ++ commaSep (ctes bare cs ++ extra) ++ " "
+withLifted (MkLifted [] _) [] = ""
+withLifted (MkLifted cs _) extra = "WITH " ++ commaSep (ctes bare cs ++ extra) ++ " "
 
 ||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
 countInto : String -> SelectStmt -> String

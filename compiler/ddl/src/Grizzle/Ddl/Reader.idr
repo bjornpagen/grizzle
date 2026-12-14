@@ -168,9 +168,9 @@ entrySelect cat e =
       col = \n => ECol alias (catAttribute cat n)
       items = neMap (\a => SelectExpr (col (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
   in andThen (whereOf alias col e.rows) (\w =>
-     Done (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (catTable cat e.relation.relName) alias]
+     Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (catTable cat e.relation.relName) alias]
                                                              w [] NoHaving))
-                        [] NoLimit NoOffset NoRowLock))
+                        [] NoLimit NoOffset))
   where
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs

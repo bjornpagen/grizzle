@@ -70,7 +70,7 @@ from : RootName -> InternalTable -> SqlIdent -> FromItem
 from r t a = FromTable (tableOf r t) a
 
 selectWhere : List1 SelectItem -> List FromItem -> WhereClause -> SelectStmt
-selectWhere items fs w = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll items fs w [] NoHaving)) [] NoLimit NoOffset NoRowLock
+selectWhere items fs w = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items fs w [] NoHaving)) [] NoLimit NoOffset
 
 trueItem : SelectItem
 trueItem = SelectExpr (ELit (LitBool True)) DerivedLabel

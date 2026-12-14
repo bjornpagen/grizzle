@@ -97,7 +97,6 @@ mutual
   substValue v (EIsNfc e)             = EIsNfc (substValue v e)
   substValue v (EArray t es)          = EArray t (substAll v es)
   substValue v (ERow (e ::: es))      = ERow (substValue v e ::: substAll v es)
-  substValue v (EAggCount d e)        = EAggCount d (substValue v e)
   substValue v (ESetConfig st ok e)   = ESetConfig st ok (substValue v e)
   substValue v (ECase (w ::: ws) e)   = ECase (substWhen v w ::: substWhens v ws) (substValue v e)
   substValue v (ECaseSimple x (w ::: ws) e) =
@@ -112,10 +111,8 @@ mutual
   substValue _ (ECurrentSettingMissingOk st) = ECurrentSettingMissingOk st
   substValue _ EAggCountStar          = EAggCountStar
   substValue _ ESessionUser           = ESessionUser
-  -- A CHECK holds no aggregate, window function or subquery (PostgreSQL refuses each), so these keep their terms.
-  substValue _ (EAggGrouped a)        = EAggGrouped a
+  -- A CHECK holds no aggregate or subquery (PostgreSQL refuses each), so these keep their terms.
   substValue _ (EAggNullable a)       = EAggNullable a
-  substValue _ (EWindow f ps os)      = EWindow f ps os
   substValue _ (EArraySubquery q)     = EArraySubquery q
   substValue _ (EExists q)            = EExists q
   substValue _ (ENotExists q)         = ENotExists q

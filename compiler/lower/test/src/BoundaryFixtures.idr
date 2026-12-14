@@ -94,7 +94,7 @@ prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List Input
 prepared ps cs = preparedOf (mkStmt selectOne noAdvice ps cs)
   where
     selectOne : SelectStmt
-    selectOne = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
+    selectOne = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 itemId : DomainRef
 itemId = MkDomainRef "qti" "ItemId" (Pattern "^i_[0-9a-z]{1,32}$")

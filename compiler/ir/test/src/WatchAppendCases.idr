@@ -19,7 +19,7 @@ namesOf : AppendNames
 namesOf = appendNamesFrom 90
 
 src : SelectStmt
-src = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EParam 0) DerivedLabel ::: [SelectExpr (EParam 1) DerivedLabel]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
+src = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EParam 0) DerivedLabel ::: [SelectExpr (EParam 1) DerivedLabel]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 ||| The statements, by name, over the given author names (app, Tag, tag, item), and the advice case.
 build : UserName -> UserName -> UserName -> UserName -> (List (String, String), String)
@@ -45,14 +45,14 @@ build app tagRel tagCol itemCol =
       sa = spell (Alias 3)
       oldA = spell (LowerAlias 8)
       newA = spell (LowerAlias 9)
-      input = MkCte qs [] CteMaterialized (BodySelect (MkSelectStmt False []
+      input = MkCte qs [] CteMaterialized (BodySelect (MkSelectStmt []
                 (BodySingle (MkSelectCore SelectAll (SelectExpr (ECast (EParam 0) (TyBuiltin TInt8)) (Labelled (spell (FenceColumn 0)))
-                   ::: [SelectExpr (ECast (EParam 1) (TyBuiltin TInt8)) (Labelled (spell (FenceColumn 1)))]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock))
+                   ::: [SelectExpr (ECast (EParam 1) (TyBuiltin TInt8)) (Labelled (spell (FenceColumn 1)))]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset))
       byKey = DmlWhereExpr (EBinOp OpEq (ECol a itemC) (ECol sa (spell (FenceColumn 0))))
       keyedOut = SelectExpr (ECol (spell (LowerAlias 10)) (spell (FenceColumn 0))) DerivedLabel ::: []
-      keyed = \cte, w => printSql (StmtSelect (MkSelectStmt False [input, MkCte qt [] CteDefault w, cte]
+      keyed = \cte, w => printSql (StmtSelect (MkSelectStmt [input, MkCte qt [] CteDefault w, cte]
                 (BodySingle (MkSelectCore SelectAll keyedOut [FromCte qt (spell (LowerAlias 10))] NoWhere [] NoHaving))
-                [] NoLimit NoOffset NoRowLock))
+                [] NoLimit NoOffset))
       keyLabelled = SelectExpr (ECol a itemC) (Labelled (spell (FenceColumn 0)))
       keyedUpdate = \ct =>
         let (route, append) = appendReading keyedNames ct qt (OldAndNew oldA newA) 1

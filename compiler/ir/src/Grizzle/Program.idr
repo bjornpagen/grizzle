@@ -222,7 +222,7 @@ setConfig s ok v = SelectExpr (ESetConfig s ok v) DerivedLabel
 ||| A SELECT of items alone, from no relation.
 export
 selectOnly : List1 SelectItem -> SelectStmt
-selectOnly is = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll is [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
+selectOnly is = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 internalFn : RootName -> FixedObj -> FnRef
 internalFn root f = Installed (spellIn (InternalsSchema root) (Fixed f))
@@ -290,9 +290,9 @@ handshakeStmt root =
   let project = \f => SelectExpr (fst (fact f)) (Labelled (spell (HandshakeColumn f)))
       column = \f => MkColumn (handshakeText f) (snd (fact f)) in
   mkStmt
-    (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (map project allHandshakeFacts)
+    (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map project allHandshakeFacts)
       [FromFn False (InstalledRows (spellIn (InternalsSchema root) (Fixed HandshakeFn))) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))
-      [] NoLimit NoOffset NoRowLock)
+      [] NoLimit NoOffset)
     noAdvice [] (map column (forget allHandshakeFacts))
 
 ||| The cache probe's read: one cacheable row of a counter.
@@ -301,8 +301,8 @@ cacheProbeReadStmt : RootName -> Stmt
 cacheProbeReadStmt root =
   let g = spell (Alias 0) in
   mkStmt
-    (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol g (spell (Fixed CacheProbeCount))) DerivedLabel ::: [])
-      [FromTable (spellIn (InternalsSchema root) (Fixed CacheProbeTable)) g] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock)
+    (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol g (spell (Fixed CacheProbeCount))) DerivedLabel ::: [])
+      [FromTable (spellIn (InternalsSchema root) (Fixed CacheProbeTable)) g] NoWhere [] NoHaving)) [] NoLimit NoOffset)
     noAdvice [] [MkColumn (fixedColumn CacheProbeCount) (TyBuiltin TInt8)]
 
 export

@@ -143,7 +143,7 @@ selectCore : SelectDistinct -> List1 SelectItem -> List FromItem -> SelectCore
 selectCore d items from = MkSelectCore d items from NoWhere [] NoHaving
 
 selectOf : SelectBody -> SelectStmt
-selectOf body = MkSelectStmt False [] body [] NoLimit NoOffset NoRowLock
+selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
 
 xactId : SqlExpr NotNull
 xactId = EFnCall (Catalog FnPgCurrentXactId) []
@@ -265,8 +265,8 @@ appendChanges names ct w advice =
         (e :: es) =>
           let appendedCte = MkCte (appended names) [] CteDefault (BodyInsert append)
               items = map (\(i, _) => SelectExpr (ECol (rows names) (label names i)) DerivedLabel) (numbered1 (e ::: es))
-           in (StmtSelect (MkSelectStmt False (hoisted ++ [writtenCte, appendedCte])
-                (BodySingle (selectCore SelectAll items [FromCte (written names) (rows names)])) [] NoLimit NoOffset NoRowLock),
+           in (StmtSelect (MkSelectStmt (hoisted ++ [writtenCte, appendedCte])
+                (BodySingle (selectCore SelectAll items [FromCte (written names) (rows names)])) [] NoLimit NoOffset),
                adv)
   where
     returnedOf : Write -> List (SqlExpr NotNull)

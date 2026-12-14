@@ -193,23 +193,18 @@ printerGoldens =
   , ("a decimal below one", printExpr (ELit (LitNumeric False 5 3)), "0.005")
   , ("a whole numeric", printExpr (EBinOp OpDiv (ELit (LitNumeric False 5 0)) (ELit (LitInt 2))), "5::numeric / 2")
   , ("IS NFC NORMALIZED of a concatenation", printExpr (EIsNfc (EBinOp OpConcat (p 0) (p 1))), "$1 || $2 IS NFC NORMALIZED")
-  , ("row_number over a partition in an order",
-      printExpr (EWindow WinRowNumber [col 0 "package", col 0 "path"] (MkOrderItem (col 0 "ord") SortAsc ::: [])),
-      "row_number() OVER (PARTITION BY g__0.\"package\", g__0.\"path\" ORDER BY g__0.\"ord\")")
-  , ("row_number over the whole result", printExpr (EWindow WinRowNumber [] (MkOrderItem (p 0) SortDesc ::: [])),
-      "row_number() OVER (ORDER BY $1 DESC)")
   , ("unnest WITH ORDINALITY names its ordinal last",
-      printSql (StmtSelect (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
+      printSql (StmtSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
         [FromFn False SrfUnnest [p 0, p 1] (spell (Alias 0))
            (FnColsOrdinal (spell (UserColumn (user "item")) ::: [spell (UserColumn (user "rank"))]) (spell (UserColumn (user "ord"))))]
-        NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock)),
+        NoWhere [] NoHaving)) [] NoLimit NoOffset)),
       "SELECT * FROM unnest($1, $2) WITH ORDINALITY AS g__0(\"item\", \"rank\", \"ord\")")
   , ("a snapshot's in-progress ids are a FROM item, its xmax a catalog call",
-      printSql (StmtSelect (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll
+      printSql (StmtSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
         (SelectExpr (EFnCall (Catalog FnPgSnapshotXmax) [EFnCall (Catalog FnPgCurrentSnapshot) []]) DerivedLabel ::: [])
         [FromFn False SrfPgSnapshotXip [EFnCall (Catalog FnPgCurrentSnapshot) []] (spell (Alias 0))
            (FnCols [spell (UserColumn (user "xid"))])]
-        NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock)),
+        NoWhere [] NoHaving)) [] NoLimit NoOffset)),
       "SELECT pg_catalog.pg_snapshot_xmax(pg_catalog.pg_current_snapshot()) FROM pg_catalog.pg_snapshot_xip(pg_catalog.pg_current_snapshot()) AS g__0(\"xid\")")
   , ("advice", printAdvice (MkAdvice [ IndexScanItem (MkAdviceTarget (spell (Alias 0)) Outermost) (spellIn (UserSchema (user "qti")) (Derived IndexName (OnUser (user "Item") [user "standard"])))
                                      , NoGatherItem (MkAdviceTarget (spell (Alias 0)) Outermost) ]),
@@ -294,7 +289,7 @@ itemCol : String -> SqlExpr NotNull
 itemCol n = ECol g0 (c n)
 
 select : List1 SelectItem -> List FromItem -> WhereClause -> List OrderItem -> LimitClause -> SelectStmt
-select is fr wh os l = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll is fr wh [] NoHaving)) os l NoOffset NoRowLock
+select is fr wh os l = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is fr wh [] NoHaving)) os l NoOffset
 
 item : String -> SelectItem
 item n = SelectExpr (itemCol n) DerivedLabel

@@ -58,7 +58,7 @@ exporter base b =
       item = \col => SelectExpr (ECol a col) (Labelled col)
       MkNonEmpty first rest = readColumns b
       select = MkSelectCore SelectAll (item first ::: map item rest) [FromTable base a] NoWhere [] NoHaving in
-  MkViewObj (sourceName b) (MkSelectStmt False [] (BodySingle select) [] NoLimit NoOffset NoRowLock)
+  MkViewObj (sourceName b) (MkSelectStmt [] (BodySingle select) [] NoLimit NoOffset)
 
 trustedSql : ViewObj -> String
 trustedSql v = "CREATE VIEW " ++ printQual v.name ++ " WITH (security_barrier=true,security_invoker=false) AS " ++ printSelect v.query

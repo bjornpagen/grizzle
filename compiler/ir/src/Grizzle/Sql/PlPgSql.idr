@@ -144,18 +144,17 @@ data PlResult : Type where
   ||| `RETURN QUERY`, a SETOF the composite type.
   ReturnsQuery : Advice -> SelectStmt -> (type : QualIdent) -> PlResult
 
-||| A WITH entry that only reads: a SELECT that takes no row lock.
+||| A WITH entry that only reads: a SELECT (which takes no row lock: no SELECT can).
 public export
 plainCte : Cte -> Bool
-plainCte (MkCte _ _ _ (BodySelect (MkSelectStmt _ [] _ _ _ _ NoRowLock))) = True
+plainCte (MkCte _ _ _ (BodySelect (MkSelectStmt [] _ _ _ _))) = True
 plainCte _ = False
 
-||| A SELECT that takes no row lock and whose WITH entries only read (PostgreSQL runs a data-changing WITH entry only
+||| A SELECT whose WITH entries only read (PostgreSQL runs a data-changing WITH entry only
 ||| in the outermost statement, so no deeper one exists).
 public export
 isPlainRead : SelectStmt -> Bool
-isPlainRead (MkSelectStmt _ cs _ _ _ _ NoRowLock) = all plainCte cs
-isPlainRead _ = False
+isPlainRead (MkSelectStmt cs _ _ _ _) = all plainCte cs
 
 ||| A read that runs before the lock statement, its rows appended to the array `into` of `rowType`, for a lock key
 ||| the plan computes from them. It takes no row lock, so the lock statement still precedes every row lock.

@@ -270,7 +270,7 @@ bindingCore ref tag sig terms = do
   Right (MkSelectCore SelectAll (SelectExpr (lockIdExpr tag parts) DerivedLabel ::: []) items filter [] NoHaving)
 
 selectOf : SelectBody -> SelectStmt
-selectOf body = MkSelectStmt False [] body [] NoLimit NoOffset NoRowLock
+selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
 
 ||| The SELECT answering one take's lock ids: a whole-relation lock's constant id, or one row per key binding (UNION
 ||| ALL), a row per input row for a key over a relation input. A take that cannot be bound under the signature is

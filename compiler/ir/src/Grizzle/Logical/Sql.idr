@@ -247,8 +247,8 @@ conjunction (x :: xs) = joinWith OpAnd x xs
 
 existsOver : QualIdent -> SqlIdent -> List (SqlExpr NotNull) -> SelectStmt
 existsOver t a conds =
-  MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-    [FromTable t a] (WhereExpr (conjunction conds)) [] NoHaving)) [] NoLimit NoOffset NoRowLock
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+    [FromTable t a] (WhereExpr (conjunction conds)) [] NoHaving)) [] NoLimit NoOffset
 
 -- The renderer under a dependent join's left row. In a row predicate that row has no attribute (its heading is the
 -- empty heading Logical.Build gives the predicate's relation), so no term reads it and row 0 is never rendered.

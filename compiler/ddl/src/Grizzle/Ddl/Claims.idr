@@ -59,8 +59,8 @@ accessorSpec names side c = case textLit (claimMember c) of
     let domain = domainName names.root c
         value = ECast (EFnCall (Catalog FnJsonbExtractPathText)
                          [ECast (ECurrentSetting (settingOf side)) (TyBuiltin TJsonb), ELit member]) (TyNamed domain)
-        body = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr value DerivedLabel)) [] NoWhere [] NoHaving))
-                 [] NoLimit NoOffset NoRowLock in
+        body = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr value DerivedLabel)) [] NoWhere [] NoHaving))
+                 [] NoLimit NoOffset in
     Done (MkAccessorSpec (accessorName names.root side c) domain body)
   TextHasNul => ice "a claim member holding U+0000"
 

@@ -1087,13 +1087,13 @@ planForeignKeys names sp sz w params (fk :: fks) ss =
 -- Group the planned key projection before the insert, retaining all its labels, parameters and source advice.
 duplicates : Stmt p -> Outcome (Stmt p)
 duplicates st = case st.sql of
-  StmtSelect (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll items src wh [] NoHaving))
-              [] NoLimit NoOffset NoRowLock) =>
+  StmtSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items src wh [] NoHaving))
+              [] NoLimit NoOffset) =>
     case everyFound column (forget items) of
       Found (k :: ks) =>
         let dup = HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1)))
             q = MkSelectCore SelectAll items src wh (k :: ks) dup in
-        Done ({ sql := StmtSelect (MkSelectStmt False [] (BodySingle q) [] NoLimit NoOffset NoRowLock) } st)
+        Done ({ sql := StmtSelect (MkSelectStmt [] (BodySingle q) [] NoLimit NoOffset) } st)
       _ => Internal (MkIce "Plan.Catalogue: no labelled key projection")
   _ => Internal (MkIce "Plan.Catalogue: expected one bag of submitted keys")
   where
@@ -1176,7 +1176,7 @@ planInsert names sp sz w params ir ss =
     -- spelled; every written column is an item of that list (Plan.Rel.selectList labels each), checked first, so the
     -- spelling's column lookup never misses
     ordered : List1 SqlIdent -> InsertOrder -> SqlStmt -> Outcome SqlStmt
-    ordered cols (SpelledOrder ks) (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt rec qctes (BodySingle core) [] lim off lk)) oc ret)) =
+    ordered cols (SpelledOrder ks) (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt qctes (BodySingle core) [] lim off)) oc ret)) =
       let MkSelectCore _ items _ _ _ _ = core
           labelled : List (SqlIdent, SqlExpr NotNull)
           labelled = concatMap (\it => case it of { SelectExpr e (Labelled l) => [(l, e)]; _ => [] }) (forget items)
@@ -1189,8 +1189,8 @@ planInsert names sp sz w params ir ss =
       else andThen (gatherAll (\k => case k of
                              WrittenKey n => Done (itemOf n)
                              ComputedKey sp' => sp' sp.catalogue itemOf) (forget ks)) $ \es =>
-      Done (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt rec qctes (BodySingle core)
-              (map (\e => MkOrderItem e SortAsc) es) lim off lk)) oc ret))
+      Done (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt qctes (BodySingle core)
+              (map (\e => MkOrderItem e SortAsc) es) lim off)) oc ret))
     ordered _ (SpelledOrder _) _ = Internal (MkIce "Plan.Catalogue: an insert ordered by a computed key whose query is not one unordered block")
     ordered _ _ stmt = Done stmt
 
@@ -1243,13 +1243,13 @@ planKeyed names sp sz w params kr ss =
           reasonLabel = spell (FenceColumn 0)
           reason = \n => SelectExpr (ELit (LitInt n)) (Labelled reasonLabel)
           unheld = MkSelectCore SelectAll (appendList1 keyItems [reason 1]) [FromCte qs qs]
-                     (WhereExpr (ENotExists (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-                        [FromCte qt qt] (WhereExpr (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset NoRowLock))) [] NoHaving
+                     (WhereExpr (ENotExists (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                        [FromCte qt qt] (WhereExpr (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset))) [] NoHaving
           twice = MkSelectCore SelectAll (appendList1 keyItems [reason 2]) [FromCte qs qs] NoWhere
                     (map (\k => ECol qs (col k)) (forget kr.key)) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
-          missing = \withs => MkSelectStmt False withs (BodyUnion UnionAll unheld (twice ::: []))
+          missing = \withs => MkSelectStmt withs (BodyUnion UnionAll unheld (twice ::: []))
                       (MkOrderItem (EUnqualCol reasonLabel) SortAsc :: map (\k => MkOrderItem (EUnqualCol (col k)) SortAsc) (forget kr.key))
-                      NoLimit NoOffset NoRowLock in
+                      NoLimit NoOffset in
       case (statementOf NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
         (Right src, Right srcAdvice) =>
           let stmt = StmtSelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched])

@@ -12,7 +12,7 @@ import Grizzle.Name
 
 -- The NULL-free SQL grizzle emits, as data; Grizzle.Sql.Print alone turns it into text. What PostgreSQL offers that
 -- grizzle must never ask of it has no constructor: no outer join, no NULL literal, no IS [NOT] NULL or IS DISTINCT
--- FROM, no CASE without ELSE, no grouping sets, no array subscript, no FOR UPDATE, no INTERSECT or
+-- FROM, no CASE without ELSE, no grouping sets, no array subscript, no row lock, no INTERSECT or
 -- EXCEPT, and no isolation but READ COMMITTED. Identifiers are Grizzle.Name's SqlIdent, minted only by its
 -- speller. A `Nullable` expression (an ungrouped aggregate, a scalar
 -- subquery, a missing-ok setting) prints only through `ECoalesce` with a `NotNull` fallback.
@@ -307,10 +307,6 @@ data RowFn : Type where
 public export
 data FnColumns = FnCols (List SqlIdent) | FnColsOrdinal (List1 SqlIdent) SqlIdent
 
-||| A window function. `row_number()` alone: a row's 1-based position within its partition in its window's order.
-public export
-data WindowFn = WinRowNumber
-
 ||| The transaction's isolation: READ COMMITTED, the only one grizzle runs (architecture 1.5).
 public export
 data TxIsolation = ReadCommitted
@@ -319,18 +315,18 @@ data TxIsolation = ReadCommitted
 public export
 data DoSelectLock = DoSelectNoLock | DoSelectKeyShare
 
-||| One-argument aggregates. Inside a GROUP BY (or over a non-empty input) each answers non-NULL; `EAggNullable`
-||| types the ungrouped ones, which answer NULL on no rows. string_agg, of two arguments, is AggCall's own arm.
+||| One-argument aggregates. Each answers NULL on no rows, so an aggregate is `EAggNullable` and prints only through
+||| `ECoalesce`.
 public export
 data AggOp = AggSum | AggMin | AggMax | AggBoolAnd | AggBoolOr | AggArray
+
+||| Whether an aggregate reads every input value or each distinct one once (`agg(DISTINCT x)`).
+public export
+data AggQuantifier = AggAll | AggDistinct
 
 ||| CTE materialization: the planner fence of an ordered lock set or a key-bound sub-problem.
 public export
 data CteMat = CteDefault | CteMaterialized
-
-||| Row locks a SELECT or DO SELECT may take. FOR UPDATE has no constructor (never on a referenced row).
-public export
-data RowLockClause = NoRowLock | RowLockKeyShare | RowLockShare | RowLockNoKeyUpdate
 
 ||| A select item's label: its own, or the one PostgreSQL derives from the expression (a column's or a function's name).
 public export
@@ -362,9 +358,7 @@ mutual
 
   public export
   data AggCall : Type where
-    AggUnary : (op : AggOp) -> (distinct : Bool) -> (arg : SqlExpr NotNull) -> (orderBy : List OrderItem) -> AggCall
-    AggStringCall : (distinct : Bool) -> (value : SqlExpr NotNull) -> (delimiter : SqlExpr NotNull)
-                 -> (orderBy : List OrderItem) -> AggCall
+    AggUnary : (op : AggOp) -> AggQuantifier -> (arg : SqlExpr NotNull) -> (orderBy : List OrderItem) -> AggCall
 
   ||| An SQL expression indexed by its nullity.
   public export
@@ -395,9 +389,6 @@ mutual
     ||| `current_setting(name, true)`: NULL when the setting does not exist.
     ECurrentSettingMissingOk : Setting -> SqlExpr Nullable
     EAggCountStar : SqlExpr NotNull
-    EAggCount : (distinct : Bool) -> SqlExpr NotNull -> SqlExpr NotNull
-    ||| An aggregate inside a GROUP BY: its group is never empty.
-    EAggGrouped : AggCall -> SqlExpr NotNull
     EAggNullable : AggCall -> SqlExpr Nullable
     ECoalesce : SqlExpr Nullable -> SqlExpr NotNull -> SqlExpr NotNull
     ECase : (whens : List1 (SqlExpr NotNull, SqlExpr NotNull)) -> (elseExpr : SqlExpr NotNull) -> SqlExpr NotNull
@@ -416,15 +407,12 @@ mutual
     EBetween : SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull
     ||| `x IS NFC NORMALIZED`: a test of the value's form, never of NULL.
     EIsNfc : SqlExpr NotNull -> SqlExpr NotNull
-    ||| `fn() OVER (PARTITION BY p, … ORDER BY o, …)`: a window function over its partition (none: the whole result)
-    ||| in its order, which is never empty, so a row's position is the order's and never the executor's.
-    EWindow : WindowFn -> (partitionBy : List (SqlExpr NotNull)) -> (orderBy : List1 OrderItem) -> SqlExpr NotNull
 
   public export
-  data SelectDistinct = SelectAll | SelectDistinctAll | SelectDistinctOn (List1 (SqlExpr NotNull))
+  data SelectDistinct = SelectAll | SelectDistinctAll
 
   public export
-  data SelectItem = SelectExpr (SqlExpr NotNull) ItemLabel | SelectStar | SelectStarOf SqlIdent
+  data SelectItem = SelectExpr (SqlExpr NotNull) ItemLabel | SelectStar
 
   ||| Joins. LEFT, RIGHT and FULL have no constructor.
   public export
@@ -439,11 +427,9 @@ mutual
     FromSubquery : (isLateral : Bool) -> (query : SelectStmt) -> (alias : SqlIdent) -> FromItem
     FromFn : (isLateral : Bool) -> (fn : RowFn) -> (args : List (SqlExpr NotNull)) -> (alias : SqlIdent)
           -> (columns : FnColumns) -> FromItem
-    FromValues : (rows : List1 (List1 (SqlExpr NotNull))) -> (alias : SqlIdent) -> (colAliases : List1 SqlIdent)
-              -> FromItem
     FromJoin : (kind : JoinKind) -> (lhs : FromItem) -> (rhs : FromItem) -> FromItem
 
-  ||| A query or a data-changing statement: a CTE's body, a PREPARE's, a PL/pgSQL statement's.
+  ||| A query or a data-changing statement: a CTE's body, a program statement's, a PL/pgSQL statement's.
   public export
   data SqlBody = BodySelect SelectStmt | BodyInsert InsertStmt | BodyUpdate UpdateStmt | BodyDelete DeleteStmt
 
@@ -464,10 +450,12 @@ mutual
   public export
   data SelectBody = BodySingle SelectCore | BodyUnion UnionKind SelectCore (List1 SelectCore)
 
+  ||| A SELECT: its WITH list (never RECURSIVE), its body, its order, LIMIT and OFFSET. It takes no row lock: no
+  ||| FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE or FOR KEY SHARE can be written.
   public export
   data SelectStmt : Type where
-    MkSelectStmt : (recursive : Bool) -> (ctes : List Cte) -> (body : SelectBody) -> (orderBy : List OrderItem)
-                -> (limit : LimitClause) -> (offset : OffsetClause) -> (rowLock : RowLockClause) -> SelectStmt
+    MkSelectStmt : (ctes : List Cte) -> (body : SelectBody) -> (orderBy : List OrderItem) -> (limit : LimitClause)
+                -> (offset : OffsetClause) -> SelectStmt
 
   public export
   data SetAssign = MkSetAssign SqlIdent (SqlExpr NotNull)
@@ -500,9 +488,9 @@ mutual
                 -> (source : InsertSource) -> (onConflict : OnConflict) -> (returning : RowsReturning)
                 -> InsertStmt
 
-  ||| A data-changing statement's row filter. `DmlWhereCurrentOf`: a TID scan at any size.
+  ||| A data-changing statement's row filter.
   public export
-  data DmlWhere = DmlNoWhere | DmlWhereExpr (SqlExpr NotNull) | DmlWhereCurrentOf SqlIdent
+  data DmlWhere = DmlNoWhere | DmlWhereExpr (SqlExpr NotNull)
 
   public export
   data UpdateStmt : Type where
@@ -542,14 +530,10 @@ mutual
     StmtBegin : TxIsolation -> TxAccessMode -> SqlStmt
     StmtCommit : SqlStmt
     StmtRollback : SqlStmt
-    ||| SET LOCAL name = 'value' (a string constant: every assignable setting reads its value from text).
-    StmtSetLocal : (s : Setting) -> (0 ok : Assignable s) -> (value : String) -> SqlStmt
     ||| COPY qualified (columns) FROM STDIN (FORMAT binary): binary only, never ON_ERROR.
     StmtCopyFromStdin : (table : QualIdent) -> (cols : List1 SqlIdent) -> SqlStmt
-    StmtPrepare : (name : SqlIdent) -> (paramTypes : List SqlType) -> (body : SqlBody) -> SqlStmt
     ||| EXPLAIN (COSTS OFF, FORMAT JSON[, PLAN_ADVICE]) EXECUTE name(literals)
     StmtExplainExecute : ExplainAdvice -> (name : SqlIdent) -> (args : List SqlLit) -> SqlStmt
-    StmtDeallocate : (name : SqlIdent) -> SqlStmt
     ||| LOCK TABLE q, ... IN mode MODE [NOWAIT]: a migration's upfront locks.
     StmtLockTable : List1 QualIdent -> TableLockMode -> LockWait -> SqlStmt
 
@@ -613,8 +597,6 @@ mutual
   wExpr (ECurrentSetting _) = none
   wExpr (ECurrentSettingMissingOk _) = none
   wExpr EAggCountStar = none
-  wExpr (EAggCount _ e) = wExpr e
-  wExpr (EAggGrouped c) = wAgg c
   wExpr (EAggNullable c) = wAgg c
   wExpr (ECoalesce a b) = join (wExpr a) (wExpr b)
   wExpr (ECase ((c, v) ::: ws) e) = join (join (wExpr c) (wExpr v)) (join (wPairs ws) (wExpr e))
@@ -629,7 +611,6 @@ mutual
   wExpr (EInList a (b ::: bs)) = join (wExpr a) (join (wExpr b) (wExprs bs))
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
   wExpr (EIsNfc e) = wExpr e
-  wExpr (EWindow _ ps (MkOrderItem e _ ::: os)) = join (wExprs ps) (join (wExpr e) (wOrder os))
 
   wExprs : List (SqlExpr NotNull) -> Widths
   wExprs [] = none
@@ -645,7 +626,6 @@ mutual
 
   wAgg : AggCall -> Widths
   wAgg (AggUnary _ _ a os) = join (MkWidths 0 1 0) (join (wExpr a) (wOrder os))
-  wAgg (AggStringCall _ v d os) = join (MkWidths 0 2 0) (join (wExpr v) (join (wExpr d) (wOrder os)))
 
   wWhere : WhereClause -> Widths
   wWhere NoWhere = none
@@ -654,7 +634,6 @@ mutual
   wItem : SelectItem -> Widths
   wItem (SelectExpr e _) = wExpr e
   wItem SelectStar = none
-  wItem (SelectStarOf _) = none
 
   wItems : List SelectItem -> Widths
   wItems [] = none
@@ -672,7 +651,6 @@ mutual
   wFrom (FromCte _ _) = none
   wFrom (FromSubquery _ q _) = wSelect q
   wFrom (FromFn _ _ as _ cs) = join (MkWidths 0 (length as) (fnColumnCount cs)) (wExprs as)
-  wFrom (FromValues (r ::: rs) _ cs) = join (MkWidths 0 0 (listLength1 cs)) (join (wRow r) (wRows rs))
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)
 
@@ -687,7 +665,6 @@ mutual
         (join (wExprs gb) (wHaving hv)))))))
 
   wDistinct : SelectDistinct -> Widths
-  wDistinct (SelectDistinctOn (e ::: es)) = join (wExpr e) (wExprs es)
   wDistinct SelectAll = none
   wDistinct SelectDistinctAll = none
 
@@ -718,7 +695,7 @@ mutual
   wBody (BodyDelete q) = wDelete q
 
   wSelect : SelectStmt -> Widths
-  wSelect (MkSelectStmt _ cs b os l _ _) = join (wCtes cs) (join (wSelectBody b) (join (wOrder os) (wLimit l)))
+  wSelect (MkSelectStmt cs b os l _) = join (wCtes cs) (join (wSelectBody b) (join (wOrder os) (wLimit l)))
 
   wSets : List SetAssign -> Widths
   wSets [] = none
@@ -748,7 +725,6 @@ mutual
   wDml : DmlWhere -> Widths
   wDml (DmlWhereExpr e) = wExpr e
   wDml DmlNoWhere = none
-  wDml (DmlWhereCurrentOf _) = none
 
   wInsert : InsertStmt -> Widths
   wInsert (MkInsertStmt cs _ _ cols src oc ret) =
@@ -771,14 +747,11 @@ wStmt (StmtInsert q) = wInsert q
 wStmt (StmtUpdate q) = wUpdate q
 wStmt (StmtDelete q) = wDelete q
 wStmt (StmtCopyFromStdin _ cols) = MkWidths 0 0 (listLength1 cols)
-wStmt (StmtPrepare _ ts b) = join (MkWidths (length ts) 0 0) (wBody b)
 -- EXECUTE's arguments are the prepared statement's parameters, bounded by Bind's limit, not FUNC_MAX_ARGS
 wStmt (StmtExplainExecute _ _ as) = MkWidths (length as) 0 0
 wStmt (StmtBegin _ _) = none
 wStmt StmtCommit = none
 wStmt StmtRollback = none
-wStmt (StmtSetLocal _ _ _) = none
-wStmt (StmtDeallocate _) = none
 wStmt (StmtLockTable ts _ _) = none
 
 ||| The parameter slots a SELECT or data-changing statement refers to.
@@ -787,10 +760,9 @@ bodyParamCount : SqlBody -> Nat
 bodyParamCount b = params (wBody b)
 
 ||| The statement's Bind parameter count: its producers number parameters densely from `$1`, so the highest index is
-||| the count. PREPARE and EXECUTE bind none themselves.
+||| the count. EXPLAIN EXECUTE binds none itself.
 export
 paramCount : SqlStmt -> Nat
-paramCount (StmtPrepare _ _ _) = 0
 paramCount (StmtExplainExecute _ _ _) = 0
 paramCount s = params (wStmt s)
 

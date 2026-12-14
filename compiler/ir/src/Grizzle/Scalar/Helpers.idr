@@ -71,8 +71,8 @@ helperParams d = map (\(i, t) => (spell (Variable (cast i)), t)) (zip [0 .. leng
 export
 helperSelect : HelperDef -> SelectStmt
 helperSelect d =
-  MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr d.body DerivedLabel)) [] NoWhere [] NoHaving))
-    [] NoLimit NoOffset NoRowLock
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr d.body DerivedLabel)) [] NoWhere [] NoHaving))
+    [] NoLimit NoOffset
 
 ||| Every helper defined here, in Name's order of the fixed objects (`allFixed`): what an installation installs, each
 ||| once.

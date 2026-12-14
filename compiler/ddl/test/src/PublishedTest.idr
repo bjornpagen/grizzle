@@ -55,8 +55,8 @@ named a col (SelectExpr (ECol b x) label) =
 named _ _ _ = False
 
 projects : QualIdent -> List SqlIdent -> SelectStmt -> Bool
-projects source cols (MkSelectStmt _ [] (BodySingle
-    (MkSelectCore SelectAll items [FromTable t a] NoWhere [] NoHaving)) [] NoLimit _ NoRowLock) =
+projects source cols (MkSelectStmt [] (BodySingle
+    (MkSelectCore SelectAll items [FromTable t a] NoWhere [] NoHaving)) [] NoLimit _) =
   t == source && length cols == length (forget items) && all id (zipWith (named a) cols (forget items))
 projects _ _ _ = False
 

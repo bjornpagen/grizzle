@@ -49,7 +49,7 @@ publisher base b =
       item = \col => SelectExpr (ECol a col) (Labelled col)
       MkNonEmpty first rest = readColumns b
       select = MkSelectCore SelectAll (item first ::: map item rest) [FromTable base a] NoWhere [] NoHaving
-      view = MkViewObj (sourceName b) (MkSelectStmt False [] (BodySingle select) [] NoLimit NoOffset NoRowLock) in
+      view = MkViewObj (sourceName b) (MkSelectStmt [] (BodySingle select) [] NoLimit NoOffset) in
   store (DbView view) :: map (store . DbGrant ReadRole) (neToList (sourceGrants b))
 
 nom : NominalChange -> String

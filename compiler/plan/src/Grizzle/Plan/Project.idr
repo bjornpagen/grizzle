@@ -219,9 +219,9 @@ scanPredicates fps sql region rel =
 export
 existsBody : FromItem -> List (SqlExpr NotNull) -> SelectStmt
 existsBody item ws =
-  MkSelectStmt False []
+  MkSelectStmt []
     (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [item] (whereOf ws) [] NoHaving))
-    [] NoLimit NoOffset NoRowLock
+    [] NoLimit NoOffset
 
 mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence,
@@ -238,9 +238,9 @@ mutual
               Left why => Left why
               Right [] => Left NoOutputColumns
               Right (i :: is) =>
-                Right (MkSelectStmt False []
+                Right (MkSelectStmt []
                          (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
-                         [] NoLimit (if isLateral fp.fence.kind then OffsetFence else NoOffset) NoRowLock)
+                         [] NoLimit (if isLateral fp.fence.kind then OffsetFence else NoOffset))
     where
       exposedItem : JoinRegion -> (Nat, (Bits32, SqlIdent)) -> Out SelectItem
       exposedItem r (n, (o, c)) =
@@ -259,8 +259,8 @@ mutual
         TableRel o _ q => Right (FromTable q (aliasIdent o))
         ImportView o v _ =>
           Right (FromSubquery False
-                   (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable v (viewPlanName o)] NoWhere [] NoHaving))
-                      [] NoLimit OffsetFence NoRowLock)
+                   (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable v (viewPlanName o)] NoWhere [] NoHaving))
+                      [] NoLimit OffsetFence)
                    (aliasIdent o))
         ParamArrays o arrays => Right (paramArraysItem o arrays (map snd rr.columns))
         DeltaRows o v => Right (FromFn False SrfUnnest [EVar v] (aliasIdent o) (FnCols (map snd rr.columns)))
@@ -311,9 +311,9 @@ problemStatement pp offset =
           case traverseOut (\lc => map (\e => SelectExpr e (Labelled (fst lc))) (spellIn fps [top.region] (snd lc))) sql.select of
             Left why => Left why
             Right [] => Left NoOutputColumns
-            Right (i :: is) => Right (MkSelectStmt False ctes
+            Right (i :: is) => Right (MkSelectStmt ctes
                            (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (i ::: is) [item] (whereOf ws) [] NoHaving))
-                           order (limitOf top.region.limit) offset NoRowLock)
+                           order (limitOf top.region.limit) offset)
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
         (_, _, Left why) => Left why
@@ -356,8 +356,8 @@ statementOf offset e = case e.node of
   UnionArms (a0 ::: as) order rk =>
     case (armCore a0, traverseOut armCore as) of
       (Right c0, Right cs) => case cs of
-        [] => Right (MkSelectStmt False [] (BodySingle (singleArm (unionKind rk) c0)) (orderItems order) NoLimit offset NoRowLock)
-        (c1 :: cs') => Right (MkSelectStmt False [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) (orderItems order) NoLimit offset NoRowLock)
+        [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) (orderItems order) NoLimit offset)
+        (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) (orderItems order) NoLimit offset)
       (Left why, _) => Left why
       (_, Left why) => Left why
   where

@@ -42,11 +42,11 @@ col c = spell (Fixed (internalColumn c))
 -- An accepted contract equal to the parameter at `k`: the fence's and the lease's guard.
 accepted : Names -> Nat -> SelectStmt
 accepted ns k =
-  MkSelectStmt False []
+  MkSelectStmt []
     (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitBool True)) DerivedLabel ::: [])
       [FromTable (table ns TableAcceptedContract) g0]
       (WhereExpr (EBinOp OpEq (ECol g0 (col ColContract)) (EParam k))) [] NoHaving))
-    [] NoLimit NoOffset NoRowLock
+    [] NoLimit NoOffset
 
 -- The lease's insert: ($1, $2), a standing lease left as it is.
 lease : Names -> InsertStmt

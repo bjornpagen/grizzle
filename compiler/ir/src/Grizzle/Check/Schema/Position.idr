@@ -102,9 +102,9 @@ groupTop : CatalogRender -> (relation : QualName) -> (group : NonEmpty String) -
 groupTop cat relation group position alias label value =
   let col = \c => ECol alias (catAttribute cat c)
       eqs = neMap (\c => EBinOp OpEq (col c) (value c)) group
-      top = ECoalesce (EAggNullable (AggUnary AggMax False (col position) [])) (ECast (ELit (LitInt (-1))) (TyBuiltin TInt8)) in
-  MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr top (Labelled label)))
-      [FromTable (catTable cat relation) alias] (WhereExpr (conj eqs)) [] NoHaving)) [] NoLimit NoOffset NoRowLock
+      top = ECoalesce (EAggNullable (AggUnary AggMax AggAll (col position) [])) (ECast (ELit (LitInt (-1))) (TyBuiltin TInt8)) in
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr top (Labelled label)))
+      [FromTable (catTable cat relation) alias] (WhereExpr (conj eqs)) [] NoHaving)) [] NoLimit NoOffset
   where
     conj : NonEmpty (SqlExpr NotNull) -> SqlExpr NotNull
     conj (MkNonEmpty x xs) = foldl (EBinOp OpAnd) x xs

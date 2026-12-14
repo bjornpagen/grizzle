@@ -280,7 +280,7 @@ item : SqlIdent -> InternalColumn -> SelectItem
 item a c = SelectExpr (ECol a (colOf c)) (Labelled (colOf c))
 
 select : List1 SelectItem -> List FromItem -> WhereClause -> List OrderItem -> SelectStmt
-select items from w order = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll items from w [] NoHaving)) order NoLimit NoOffset NoRowLock
+select items from w order = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items from w [] NoHaving)) order NoLimit NoOffset
 
 -- A read of one table's given columns, in the given order: its select items and its result columns from one list, so
 -- they cannot differ.
