@@ -55,6 +55,7 @@ import Grizzle.Analysis.Storage
 import Grizzle.Access.Endpoint
 import Grizzle.Access.Program
 import Grizzle.Access.Views
+import Grizzle.Access.ErrorChannel
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Catalogue
@@ -203,6 +204,35 @@ planned d =
   andThen (proveAccess cs cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
   mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf {c = plannedCatalogueOf pc} (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs ls proofs (spellingOf cs cat))
+
+constraintName : DeclPath -> String
+constraintName (MkDeclPath _ q) = q.name
+
+-- Each write's proved error channels: the constraint names its refusals may carry, every principal's.
+channelsOf : SemanticDesc -> Outcome (List String)
+channelsOf d =
+  andThen (checkSchema (MkCompileInput d (MkSpanTable [] []) (MkEmitMap []))) $ \(cs ** adm) =>
+  andThen (checkPolicies cs adm) $ \cp =>
+  andThen (admitPrograms cs adm) $ \ap =>
+  andThen (checkBindings adm cp ap) $ \cb =>
+  andThen (buildLogical cs cp ap cb) $ \ls =>
+  andThen (entailConstraints cs ls) $ \cpl =>
+  andThen (decideStorage cs cpl ls) $ \sp =>
+  mapOutcome (\proofs => concatMap (\w => concatMap (\wp => map (\e => constraintName (entryConstraint e)) (writeChannels wp)) (neToList (provedWriteProofs w))) (provedWrites proofs))
+    (proveAccess cs cpl sp ls)
+
+-- The fixture's write channels name every constraint in `expected`.
+covering
+channelFailures : String -> List String -> IO (List String)
+channelFailures file expected = do
+  Right text <- readFile file
+    | Left e => pure [file ++ ": " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ ": not decoded: " ++ u.message]
+    Decoded i => case channelsOf i.description of
+      Done names => concatMap (\e => if elem e names then [] else [file ++ ": no error channel names " ++ e ++ ": " ++ show names]) expected
+      Refused (MkNonEmpty r rs) => [file ++ " refused: " ++ show (map formatRefusal (r :: rs))]
+      Internal ice => ["internal: " ++ formatIce ice])
 
 -- Every check of the semijoin fixture's tested reads.
 testedChecks : Planned -> List String
@@ -563,4 +593,8 @@ catalogueFailures = do
   l <- fixtureFailures "fixtures/put.desc" putChecks
   m <- refusalFailures "fixtures/put-unguarded.desc" ["a put without its target's full key in the guard"]
   n <- descFailures "fixtures/probe.desc" lookupChecks
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n)
+  -- Slot's overlap key SlotsApart (span, during WITHOUT OVERLAPS, violated as 23P01) reveals whether a stored Slot
+  -- agrees with the written one on span with an overlapping during: addSlots plans, and its proved channels name it
+  x <- fixtureFailures "fixtures/exclusion.desc" (\_ => [])
+  y <- channelFailures "fixtures/exclusion.desc" ["SlotsApart"]
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y)

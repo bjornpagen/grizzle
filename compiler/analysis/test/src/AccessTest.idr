@@ -26,8 +26,25 @@ import Grizzle.Logical.Rel
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
 import Grizzle.Analysis.Catalogue
+import Grizzle.Check.Catalogue
 
 %default total
+
+-- Access.ErrorChannel.relationConstraints classifies every declared constraint by an exhaustive case over
+-- ConstraintRole: every role is classified (classifiesEvery), and a classification that leaves a role out does not
+-- type-check.
+classifiesEvery : ConstraintRole s -> List ()
+classifiesEvery (KeyOf _ _) = [()]
+classifiesEvery (OverlapKeyOf _ _) = [()]
+classifiesEvery (InclusionOf _ _) = [()]
+classifiesEvery (TupleOf _ _) = [()]
+
+-- bug B31 (control classifiesEvery): the error channel's hand-kept list of constraint kinds left out the overlap key (23P01), its channel unproved
+failing "forgetsOverlap is not covering"
+  forgetsOverlap : ConstraintRole s -> List ()
+  forgetsOverlap (KeyOf _ _) = [()]
+  forgetsOverlap (InclusionOf _ _) = [()]
+  forgetsOverlap (TupleOf _ _) = [()]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Fixtures
