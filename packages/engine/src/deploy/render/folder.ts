@@ -78,13 +78,30 @@ type Step<S> =
 	| { readonly kind: "digest"; readonly digest: StatementDigest }
 	| { readonly kind: "confirm"; readonly statements: NonEmptyReadonlyArray<S> }
 
-/** A step as meta.json records it (Step), each statement by its text. */
-export type MetaStep = Step<string>
+/** What a recorded loss loses, by printed name: the rows of the abandoned schemas a schema's first migration leaves
+ * behind, each with its directory. */
+interface MetaLosses {
+	readonly schema: string
+	readonly abandoned: NonEmptyReadonlyArray<{
+		readonly schema: string
+		readonly directory: string
+	}>
+}
+
+/**
+ * A step as meta.json records it (Step), each statement by its text; or `loss`, a statement that loses stored data no
+ * declaration names, with what it loses. meta.json's shape is fixed (core/format-version.ts recordShapes `meta`), so it
+ * keeps the loss a folder of an earlier draft records; this grizzle drafts none (DraftedStep), and reads one as the
+ * statement it records by its text (decisionRecord), written in or left out as the file says.
+ */
+export type MetaStep =
+	| Step<string>
+	| { readonly kind: "loss"; readonly loses: MetaLosses; readonly statement: string }
 
 /** One step of a drafted file as generate drafts it, every statement by its text as the file spells it from its first
  * token, a `statement` holding a placeholder or none: what generate proves its decision record over (provedRecord),
  * before meta.json records it (MetaStep). */
-export type DraftedStep = Exclude<MetaStep, { readonly kind: "digest" }>
+export type DraftedStep = Exclude<MetaStep, { readonly kind: "digest" | "loss" }>
 
 /**
  * A drafted file's steps, in draft order; its lock demand: the most objects one transaction of it holds locked as
@@ -414,7 +431,9 @@ const decisionRecord = (files: RecordedFiles): DecisionRecord =>
 	proved({
 		files: files.map((f) => ({
 			name: f.name,
-			steps: f.steps.map((s) => mapStep(s, spell)),
+			steps: f.steps.map((s): ReadStep =>
+				s.kind === "loss" ? { kind: "statement", statement: spell(s.statement) } : mapStep(s, spell)
+			),
 			locks: f.locks,
 			advice: f.advice
 		}))
