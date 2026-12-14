@@ -32,6 +32,7 @@ import {
 	isBaseField,
 	type Row,
 	rowOfHeading,
+	type TransactionClock,
 	type Ty,
 	type WriteKind,
 	type Valued,
@@ -200,6 +201,7 @@ export type {
 	Order,
 	Refusal,
 	Row,
+	TransactionClock,
 	Valued
 } from "#schema/value.ts"
 
@@ -474,6 +476,18 @@ export const transactionTime: BaseField<Prim<"timestamp">, "transactionTime"> = 
 	() => ({ kind: "transactionTime" }),
 	[]
 )
+
+/**
+ * The transaction's timestamp as a term: the database's clock at the instant the call's transaction began
+ * (PostgreSQL's transaction_timestamp()), one value in every statement and row of the call, never a host's clock. A
+ * program reads it where it would read a parameter bound to the clock: `g.epochMillis(g.transactionTimestamp)` is the
+ * call's instant in milliseconds. It reads the variable every program's rule and guard binds (value.ts
+ * TransactionClock), so a tuple constraint, a computed attribute, a refinement's check or a policy reading it does not
+ * type-check.
+ */
+export const transactionTimestamp: Expr<Prim<"timestamp">, TransactionClock> = leaf(timestamp.ty, {
+	kind: "transactionTime"
+})
 
 /**
  * A position: one past its group's greatest, stamped by the insert that adds the tuple. The dense sequence, sequence

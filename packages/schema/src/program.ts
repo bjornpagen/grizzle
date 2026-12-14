@@ -66,6 +66,7 @@ import {
 	rowOfHeading,
 	type SchemaInfo,
 	thenLower,
+	type TransactionClock,
 	type Ty,
 	type WriteKind
 } from "#schema/value.ts"
@@ -265,7 +266,7 @@ export interface Change {
 /** A change with guards: `.where((row, j) => pred)` adds a guard over each tuple written, a conjunct. */
 export interface GuardedChange<N extends string, H extends Heading> extends Change {
 	readonly where: (
-		guard: (row: Row<H>, joins: Joins<N>) => Expr<Bool, never>
+		guard: (row: Row<H>, joins: Joins<N>) => Expr<Bool, TransactionClock>
 	) => GuardedChange<N, H>
 }
 
@@ -385,7 +386,7 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 						}))(runRule(scope, tuples))
 			const row = rowOfHeading(r.heading, (attribute) => ({ kind: "row", attribute }))
 			const guarded = (
-				guards: ReadonlyArray<Expr<Bool, never>>,
+				guards: ReadonlyArray<Expr<Bool, TransactionClock>>,
 				guardRefusals: ReadonlyArray<Refusal>
 			): GuardedChange<N, H> => ({
 				refusals: [...t.refusals, ...guards.flatMap((g) => g.refusals), ...guardRefusals],

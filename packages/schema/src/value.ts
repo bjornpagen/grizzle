@@ -113,6 +113,15 @@ export interface Expr<T extends Ty, V extends string> extends Refused {
 	readonly expr: (l: Lower) => D.Expr
 }
 
+/**
+ * The variable a program's transaction binds: the database's clock at the instant the call's transaction began
+ * (index.ts transactionTimestamp). Every rule and every change's guard binds it (rule.ts project, program.ts `where`),
+ * so a term reading it types there; a tuple constraint, a computed attribute, a refinement's check and a policy take
+ * an `Expr<_, never>`, which binds no variable, so a term reading the clock is refused there by tsc, as the engine
+ * refuses it (ReadsTransactionTime). No rule's variable has this id: theirs are `alias.column`.
+ */
+export type TransactionClock = "transaction clock"
+
 const freeTy: Free = ["free"]
 
 /**

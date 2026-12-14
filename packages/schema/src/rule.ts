@@ -36,6 +36,7 @@ import {
 	type Refused,
 	refusedWhen,
 	type RuleScope,
+	type TransactionClock,
 	type Ty,
 	type VarRef
 } from "#schema/value.ts"
@@ -189,9 +190,12 @@ export interface Rule<N extends string, B extends string, R extends string> {
 	) => Rule<N, B | BoundIds<M>, R | V | ReadIds<M>>
 	/** A conjunct of the rule's selection (σ). */
 	readonly select: <V extends string>(predicate: Expr<Bool, V>) => Rule<N, B, R | V>
-	/** The rule's projection (π): every variable it and the rule read must be bound by an atom. */
+	/**
+	 * The rule's projection (π): every variable it and the rule read must be bound by an atom, or be the transaction's
+	 * clock, which every rule binds (value.ts TransactionClock).
+	 */
 	readonly project: <const H extends HeadShape>(
-		head: H & NonEmptyHead<H> & CheckBound<R | HeadVars<H>, B>
+		head: H & NonEmptyHead<H> & CheckBound<R | HeadVars<H>, B | TransactionClock>
 	) => Projected<TagsOf<H>>
 }
 
