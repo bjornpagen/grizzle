@@ -93,12 +93,12 @@ export const aSessionOpensUnderTheTlsPolicyWithinItsBound = property.exhaust(
 						"l_qti_web"
 					)
 					const millis = yield* Effect.forEach(Arr.range(1, opens), () =>
-						Effect.promise(async () => {
+						Effect.gen(function* () {
 							const client = new Pg.Client(config)
 							const started = performance.now()
-							await client.connect()
+							yield* Effect.promise(() => client.connect())
 							const took = performance.now() - started
-							await client.end()
+							yield* Effect.promise(() => client.end())
 							return took
 						})
 					)
