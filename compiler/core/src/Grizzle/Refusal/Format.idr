@@ -242,12 +242,24 @@ formatRefusalKind (AggregateOverProjection agg src key) =
     ++ " binds none of its keys: bind (" ++ quotedNames key ++ ") in the match, or aggregate a query of the distinct values"
 formatRefusalKind (NameTooLong n) =
   quoted n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
-formatRefusalKind (ReservedName n EngineIdentifier) = quoted n ++ " is spelt like a name the engine makes; rename the declaration"
 formatRefusalKind (ReservedName n GeneratedProgram) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
 formatRefusalKind (ReservedName n SystemColumn) = quoted n ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 formatRefusalKind (DeclaredTwice k n first) =
   declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
 formatRefusalKind (UnknownBaseLayer b) = "extends schema layer " ++ quoted b ++ ", which the description does not hold; declare it, or drop it from the bases"
+formatRefusalKind (NotAUserName n f) =
+  quoted n ++ " is not a name: " ++ fault f
+    ++ "; a name is ASCII letters and digits, a letter first, in runs joined by single underscores, at most 63 bytes"
+  where
+    fault : NameFault -> String
+    fault NameEmpty = "it is empty"
+    fault (NameNotLetterFirst c) = "it starts with " ++ quoted (pack [c])
+    fault (NameBadChar c) = "it holds " ++ quoted (pack [c])
+    fault NameUnderscoreMisplaced = "an underscore ends it or follows another"
+    fault (NameTooManyBytes b) = "it is " ++ show b ++ " bytes"
+formatRefusalKind (DerivedNameTooLong d n) =
+  quoted n ++ ", the name PostgreSQL gets for " ++ quoted d ++ ", is " ++ show (utf8Length n)
+    ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten " ++ quoted d
 formatRefusalKind (UnreachableLayer l) =
   "the installation lists the schema layer " ++ quoted l ++ ", which its root does not reach through its bases; drop it, or make a base of it"
 formatRefusalKind (LayerCycle cyc) =
