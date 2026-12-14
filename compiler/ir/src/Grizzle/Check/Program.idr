@@ -253,8 +253,9 @@ under env segs = { term := Typing.under env.term segs } env
 -- A program's terms: the slice
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A leaf operand (an attribute or a parameter), a literal (typed by the term it meets, or by its own type), or a
-||| computed operand: a call of a typed function, a conditional, a cast or the transaction's time, typed by its own term.
+||| A leaf operand (an attribute, its parent row's attribute in a nested read, or a parameter), a literal (typed by the
+||| term it meets, or by its own type), or a computed operand: a call of a typed function, a conditional, a cast or the
+||| transaction's time, typed by its own term.
 data OperandKind = LeafOperand | LiteralOperand | ComputedOperand
 
 ||| A program's term, typed in the one walk: an operand, or a predicate (a comparison of two operands, or a
@@ -268,6 +269,7 @@ mutual
   sliceTerm : TermEnv -> (ctx : List Heading) -> ExprDesc -> Outcome (SliceTerm ctx)
   sliceTerm env ctx x@(ExprAttribute _ _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprParam _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprOuter _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprLiteral _) = mapOutcome (SliceOperand LiteralOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprCompute _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprCond _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
@@ -339,16 +341,26 @@ record RelOut (renv : List Heading) (cenv : List Heading) where
   outHeading : Heading
   outRel : Rel renv cenv outHeading
 
-||| A rule's head: a heading the description declares (a derived relation's), or one read off its projection.
+||| A rule's head: a heading the description declares (a derived relation's), one read off its projection, or one read
+||| off its projection whose every head is typed at the attribute of its name of the heading it is written into (an
+||| insert's input, typed at the relation it inserts into).
 public export
 data Target : Type where
   Declared : QualName -> Heading -> Target
   Inferred : QualName -> Target
+  Into : QualName -> (into : Heading) -> Target
+
+-- The type a target demands of a head of a name: its declared or written-into heading's attribute's, where it has one.
+expectedAt : Target -> String -> Lookup Attribute
+expectedAt (Declared _ hd) n = findFirst (\f => userNameText (attributeName f) == n) (attributes hd)
+expectedAt (Into _ hd) n = findFirst (\f => userNameText (attributeName f) == n) (attributes hd)
+expectedAt (Inferred _) _ = Missing
 
 ||| The relation a rule's head is the heading of, as a refusal names it.
 targetName : Target -> QualName
 targetName (Declared q _) = q
 targetName (Inferred q) = q
+targetName (Into q _) = q
 
 truthHeading : Heading
 truthHeading = MkHeading [] Refl
@@ -492,14 +504,13 @@ data HeadItem : List Heading -> Type where
   AggItem : UserName -> (fn : AggFn) -> (result : ScalarTy) -> {a : ScalarTy} -> Expr ctx a
          -> (0 typing : AggTyping fn a result) -> HeadItem ctx
 
--- A head term at its attribute's type: a declared heading's attribute types the term (a literal takes it, so a text
--- literal into an enumeration's attribute is that enumeration's handle, never a text), a term of another type refused
--- at the head; an inferred heading takes the term's own type.
+-- A head term at its attribute's type: a declared or written-into heading's attribute types the term (a literal takes
+-- it, so a text literal into an enumeration's attribute is that enumeration's handle, never a text), a term of another
+-- type refused at the head; with no such attribute the term keeps its own type.
 headTerm : Env -> Target -> UserName -> Term ctx -> Outcome (AnyExpr ctx)
-headTerm env (Declared _ hd) n x = case findFirst (\f => attributeName f == n) (attributes hd) of
+headTerm env target n x = case expectedAt target (userNameText n) of
   Found f => mapOutcome (MkAnyExpr (attributeTy f)) (termFor env.term (attributeTy f) x)
   Missing => Done (termAny env.term.resolver x)
-headTerm env (Inferred _) _ x = Done (termAny env.term.resolver x)
 
 -- Every head of a rule, each at its `projection` node: a program's an attribute or a parameter (a literal, a
 -- predicate and an aggregation refused at the head), any other rule's every head the language has.
@@ -522,17 +533,14 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     baseOf t = t
     -- a declared heading's attribute takes the aggregate at its own type, refused at the head where it differs
     declaredAt : ScalarTy -> Outcome ()
-    declaredAt r = case target of
-      Declared _ hd => case findFirst (\f => userNameText (attributeName f) == nameText n) (attributes hd) of
-        Found f =>
-          if attributeTy f == r then Done () else refuse at.term (TypeMismatch (spellTy (attributeTy f)) (spellTy r))
-        Missing => Done ()
-      Inferred _ => Done ()
+    declaredAt r = case expectedAt target (nameText n) of
+      Found f => if attributeTy f == r then Done () else refuse at.term (TypeMismatch (spellTy (attributeTy f)) (spellTy r))
+      Missing => Done ()
     item : UserName -> RuleSite -> HeadDesc -> Outcome (HeadItem out)
     -- every operand is a head (an attribute, a parameter, a literal its own type types, a computed term); a predicate
     -- is not a term
     item u ProgramRule (HeadTerm v) = andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
-      SliceOperand _ x => Done (KeyItem u (termAny env.term.resolver x))
+      SliceOperand _ x => mapOutcome (KeyItem u) (headTerm (under at [AtKey "value"]) target u x)
       SlicePredicate _ => notYet at "a predicate as a term")
     item u ProgramRule _ = notYet at "an aggregation"
     item u _ (HeadTerm v) = let vat = under at [AtKey "value"] in
@@ -562,6 +570,7 @@ itemField (AggItem n _ r _ _) = MkAttribute n r
 targetHeading : Target -> List (HeadItem ctx) -> Outcome Heading
 targetHeading (Declared _ hd) _ = Done hd
 targetHeading (Inferred q) items = headingNamed q (map itemField items)
+targetHeading (Into q _) items = headingNamed q (map itemField items)
 
 -- The inner relation's name of a grouping term (`k_name`) and of an aggregate's argument (`a_name`): distinct, as
 -- their prefixes differ and a head's names do.
@@ -888,6 +897,7 @@ mutual
   headingFor : Env -> Target -> NonEmpty AttributeDesc -> Outcome Heading
   headingFor _ (Declared _ h) _ = Done h
   headingFor env (Inferred q) as = headingOf (envCat env) q (neToList as)
+  headingFor env (Into q _) as = headingOf (envCat env) q (neToList as)
 
 ||| A relation expression that must be flat: no nested relation, no paging.
 export
@@ -986,8 +996,8 @@ gate : JsonPath -> Bool -> String -> Gathered
 gate at holds what = if holds then neutral else refusing [notYetAt at what]
 
 ||| A query of s, checked and built in one walk: its cardinality, its parameters and its body at their nodes, then its
-||| body (a union of rules, the slice's one relation expression) built under the parameters, its root ordered as it
-||| leaves the database.
+||| body, any relation expression, built under the parameters, its root ordered as it leaves the database (its own
+||| order where it states one).
 queryProgram : CheckedSchema -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
 queryProgram c p at (MkQuery n card params body) =
   let layer = layerOf p
@@ -995,12 +1005,9 @@ queryProgram c p at (MkQuery n card params body) =
       ps = programParams c QueryProgram layer at params in
   closeWith (cardinality <+> gathered ps) (andThen ps (\params' =>
     let env = under (paramsEnv c layer at params') [AtKey "body"] in
-    case body of
-      RelRules arms =>
-        andThen (buildRelExpr env [] [] (Inferred (MkQualName layer (nameText n))) (RelRules arms) `andThen` orderedShape)
-          (\sh => case toPlan sh of
-            MkSomePlan ty plan => Done (MkReadIR p at card params'.specs ty plan (shPage sh)))
-      _ => notYet env "a relation expression other than a union of rules"))
+    andThen (buildRelExpr env [] [] (Inferred (MkQualName layer (nameText n))) body `andThen` orderedShape)
+      (\sh => case toPlan sh of
+        MkSomePlan ty plan => Done (MkReadIR p at card params'.specs ty plan (shPage sh)))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Update programs
@@ -1040,11 +1047,6 @@ assignmentAt at rel kind key modes input fs =
                       InsertingChange => AttributeNotCallerWritten rel (userNameText (attributeName a))
                       _ => UnknownAttribute rel (userNameText (attributeName a)) NoNearest)]
 
-    otherType : RefusalKind
-    otherType = case kind of
-      InsertingChange => NotImplemented "an insert of another type"
-      _ => NotImplemented "an update or delete of another type"
-
     isKey : String -> Bool
     isKey n = elem n key
 
@@ -1052,7 +1054,7 @@ assignmentAt at rel kind key modes input fs =
     given f md a =
       let typed = \mk => case asTyped (attributeTy f) a of
                     IsTyped e => Done (mk e)
-                    NotTyped _ => refusedAt otherType in
+                    NotTyped found => refusedAt (TypeMismatch (spellTy (attributeTy f)) (spellTy found)) in
       case (kind, md) of
         (InsertingChange, GivenByCaller) => typed AssignFrom
         (InsertingChange, FilledComputed) => typed AssignChecked
@@ -1126,14 +1128,14 @@ paramsRead ch = case ch.tuples of
 -- A change's input, at `tuples` (`at`): a relation parameter's rows, refused when the program declares no such relation
 -- parameter; or, for an insert, any relation expression of the slice built at its `body` (rules over relations bound by
 -- parameters or earlier atoms, over a relation parameter, or none; their selections and heads the program's terms),
--- whose heading the assignment matches to the relation's attributes by name and type. An update's or delete's input is
--- a relation parameter.
-inputOf : Env -> (at : JsonPath) -> ChangeKind -> TuplesDesc -> Outcome (RelOut [] [])
-inputOf env at _ (TuplesParam p) = rowsOf env at p
-inputOf env at InsertingChange (TuplesExpr e) =
+-- each head typed at the attribute of its name of the relation it inserts into (`into`), whose heading the assignment
+-- matches to the relation's attributes by name and type. An update's or delete's input is a relation parameter.
+inputOf : Env -> (at : JsonPath) -> (into : Heading) -> ChangeKind -> TuplesDesc -> Outcome (RelOut [] [])
+inputOf env at _ _ (TuplesParam p) = rowsOf env at p
+inputOf env at into InsertingChange (TuplesExpr e) =
   andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
-            (Inferred (MkQualName (MkSchemaName (envLayer env)) "input")) e) flatRel
-inputOf _ at _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at "an update or delete of a relation expression") [])
+            (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
+inputOf _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at "an update or delete of a relation expression") [])
 
 -- A change's guards, at `guards`: none, or one semijoin of a stored relation on fields of the submitted row, built as
 -- a row predicate over the input at the guard's node.
@@ -1207,7 +1209,7 @@ buildChange c env at (MkChange op rel tuples guards) =
     change d =
       let guarded = guardsOf env (at ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
-        andThen (both (inputOf env tuplesAt kind tuples) (columnModes d)) (\(MkRelOut ih irel, modes) =>
+        andThen (both (inputOf env tuplesAt (heading d) kind tuples) (columnModes d)) (\(MkRelOut ih irel, modes) =>
           let op' = changeOpOf d op
               key = map (userNameText . columnName) (neToList (primaryKey d)) in
             (andThen (both (guarded ih guards) (assignmentAt tuplesAt (declName d) kind key modes ih (attributes (heading d))))
