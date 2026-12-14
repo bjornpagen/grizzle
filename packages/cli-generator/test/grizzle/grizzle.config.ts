@@ -20,7 +20,8 @@ class PrefixRefused extends Data.TaggedError("PrefixRefused")<{
 }> {}
 
 export default g.defineConfig({
-	installations: () => import("#test/grizzle/installations.ts"),
+	/** The one installation, under its key `items`: its history in `<migrations>/items/`. */
+	installations: { items: () => import("#test/grizzle/installations.ts") },
 	migrations: Effect.runSync(Config.String("EOCG_GRIZZLE_MIGRATIONS")),
 	/**
 	 * Each twin installs under its clone's database name as its role prefix (twins.ts twinOf): the repository's prefix,

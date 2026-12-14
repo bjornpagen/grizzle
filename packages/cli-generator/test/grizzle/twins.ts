@@ -78,7 +78,7 @@ import { chunkText, streamText } from "#test/support/stdio.ts"
 /** The login's name, as world.ts declares it and `grizzle generate` names its files. */
 const loginName = "server"
 
-/** The installed name of world.ts's schema, whose folder `grizzle generate` writes its files under. */
+/** The key of world.ts's installation (grizzle.config.ts), whose folder `grizzle generate` writes its files under. */
 const schemaFolder = "items"
 
 /** The configuration `grizzle generate`, `grizzle migrate` and `grizzle uninstall` read (grizzle.config.ts). */
