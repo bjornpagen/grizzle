@@ -41,7 +41,6 @@ import type {
 	Read,
 	RefusalMap,
 	RefusalOf,
-	Role,
 	Statement,
 	StaleReason,
 	Prepared,
@@ -58,16 +57,6 @@ import {
 } from "#run/session.ts"
 import { type SqlState, SqlStateCode, sqlStateText } from "#run/sqlstate.ts"
 import * as wire from "#run/wire.ts"
-
-/** The principal a call runs as: the role's database role and its claims' JSON. */
-export const principal = <Name extends string, C>(
-	role: Role<Name, C>,
-	claims: C
-): Principal<Name> => ({
-	role: role.name,
-	dbRole: role.dbRole,
-	claims: role.json(claims)
-})
 
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
 export type Ran =

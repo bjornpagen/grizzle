@@ -294,12 +294,7 @@ export interface Role<Name extends string, C> {
 	readonly json: (claims: C) => string
 }
 
-/** Who a call runs as: a role and its claims' JSON. Made only by `principal` (run.ts) from a role and typed claims. */
-export interface Principal<Name extends string> {
-	readonly role: Name
-	readonly dbRole: string
-	readonly claims: string
-}
+export type { Principal } from "#run/principal.ts"
 
 /** A login: the PostgreSQL login role the runtime connects as, and everything its sessions need. */
 export interface Login<Name extends string, Roles> {

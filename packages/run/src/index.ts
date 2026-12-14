@@ -31,15 +31,8 @@ export {
 	SqlStateCode,
 	sqlStateText
 } from "#run/sqlstate.ts"
-export {
-	load,
-	page,
-	principal,
-	probeCacheOf as probeCache,
-	read,
-	readAtSnapshot,
-	write
-} from "#run/run.ts"
+export { load, page, probeCacheOf as probeCache, read, readAtSnapshot, write } from "#run/run.ts"
+export { principal } from "#run/principal.ts"
 export { watch, type WatchEvent, type WatchPosition, type WatchToken } from "#run/watch.ts"
 export {
 	type Hub,
