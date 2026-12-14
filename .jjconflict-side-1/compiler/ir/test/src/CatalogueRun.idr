@@ -1,0 +1,296 @@
+||| The one checked catalogue: the e2e fixture checked and read through its slots, edits of it refused at their nodes,
+||| and the negative controls, each a `failing` block the type checker must refuse.
+module CatalogueRun
+
+import Data.List
+import Data.Nat
+import Data.String
+import Decidable.Equality
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Codebook
+import Grizzle.Check.Installation
+import Grizzle.Desc.History
+
+%default total
+
+--------------------------------------------------------------------------------
+-- Negative controls: each must fail to elaborate
+--------------------------------------------------------------------------------
+
+-- A declaration built outside the checker: its constructor is the catalogue's own.
+failing "MkDecl"
+  forged : (s : CheckedSchema) -> Decl s DeclRelation
+  forged s = MkDecl s DeclRelation FZ
+
+-- A catalogue built outside the checker.
+failing "MkCheckedSchema"
+  forgedSchema : CheckedSchema
+  forgedSchema = MkCheckedSchema
+
+-- A column of another relation is another type.
+failing "Mismatch between: r1 and r2"
+  otherColumn : (r1, r2 : Decl s DeclRelation) -> Column s r1 -> Column s r2
+  otherColumn r1 r2 c = c
+
+-- A transaction time is a timestamp by construction: a bool one is ill-typed.
+failing "Mismatch between: TyTimestamp and TyBool"
+  boolTransactionTime : ColumnRole s r TyBool
+  boolTransactionTime = AtTransactionTime
+
+-- A slot of one catalogue is no slot of another.
+failing "Mismatch between: s1 and s2"
+  otherCatalogue : (s1, s2 : CheckedSchema) -> Decl s1 DeclRelation -> Decl s2 DeclRelation
+  otherCatalogue s1 s2 d = d
+
+||| The control of the controls: the same column, relation and catalogue elaborate.
+sameColumn : (r : Decl s DeclRelation) -> Column s r -> Column s r
+sameColumn _ c = c
+
+--------------------------------------------------------------------------------
+-- Cases
+--------------------------------------------------------------------------------
+
+replaceFirst : String -> String -> String -> String
+replaceFirst old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
+
+shownRefusals : NonEmpty Refusal -> String
+shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
+
+pathsOf : NonEmpty Refusal -> List (JsonPath, String)
+pathsOf rs = map (\r => case r of
+  MkRefusal (InDescription p) _ => (p, refusalCode r)
+  MkRefusal _ _ => ([], refusalCode r)) (neToList rs)
+
+checked : String -> Either String (s : CheckedSchema ** Admission s)
+checked text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Left "the description does not decode"
+  Decoded i => case checkSchema i of
+    Done sa => Right sa
+    Refused rs => Left ("refused: " ++ shownRefusals rs)
+    Internal (MkIce m) => Left ("internal: " ++ m)
+
+refusedAt : String -> Either String (List (JsonPath, String))
+refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Left "the description does not decode"
+  Decoded i => case checkSchema i of
+    Done _ => Left "admitted"
+    Refused rs => Right (pathsOf rs)
+    Internal (MkIce m) => Left ("internal: " ++ m)
+
+-- Every column of a relation resolves by its own name to itself (resolvesExactly, decided on the real catalogue).
+resolvesExactly : (r : Decl s DeclRelation) -> Bool
+resolvesExactly r = all (\c => case column r (columnName c) of
+                                  Found c' => c' == c
+                                  Missing => False) (neToList (columns r))
+
+roleText : ColumnRole s r t -> String
+roleText ByCaller = "caller"
+roleText AtTransactionTime = "transactionTime"
+roleText (ClockStamp MicrosInt8) = "stamp int8"
+roleText (ClockStamp (MicrosRefined _ _)) = "stamp refined"
+roleText (Computed _) = "computed"
+roleText (Position _) = "position"
+roleText Maintained = "maintained"
+
+roleOfColumn : (r : Decl s DeclRelation) -> String -> String
+roleOfColumn r n = case column r n of
+  Found c => roleText (columnRole c)
+  Missing => "missing"
+
+-- The e2e fixture's one login, site: 10 connections, a 1000 ms deadline.
+loginFacts : List (Integer, Integer)
+loginFacts = [(10, 1000)]
+
+-- The fixture read through its slots.
+fixtureChecks : (s : CheckedSchema) -> List (String, Bool)
+fixtureChecks s =
+  case (lookupDecl s DeclRelation "Item", lookupDecl s DeclRelation "Tag", lookupDecl s DeclConstraint "taggedItem") of
+    (Found item, Found tag, Found inc) =>
+      [ ("Tag's columns are its heading's, by name", map columnName (neToList (columns tag)) == ["item", "tag"])
+      , ("each column's position is its heading slot", map columnPos (neToList (columns tag)) == [0, 1])
+      , ("every column resolves by its name to itself", andB (resolvesExactly item) (resolvesExactly tag))
+      , ("Item's keys: its primary key (id) first, by the primary index",
+          case keys item of
+            MkNonEmpty k [] => andB (map columnName (neToList (keyColumns k)) == ["id"])
+                                    (case keyEnforcer k of { PrimaryIndex => True; _ => False })
+            _ => False)
+      , ("taggedItem is Tag's native inclusion onto Item's primary key, enforced by its index",
+          case constraintRole inc of
+            InclusionOf child (NativeInclusion i) =>
+              andB (declName child == declName tag)
+                   (andB (case nativeTarget i of { TargetPrimary => True; _ => False })
+                         (case nativeEnforcement i of { Immediate OnPrimaryIndex => True; _ => False }))
+            _ => False)
+      , ("Tag's inclusions out are taggedItem; Item's in are taggedItem",
+          andB (length (inclusionsOut tag) == 1) (length (inclusionsIn item) == 1))
+      , ("the emit map's eight exports each name a slot", length (exports s) == 8)
+      , ("a name of another kind is no relation", isMissing (lookupDecl s DeclRelation "itemsByTag"))
+      , ("Tag's columns are written by their callers", roleOfColumn tag "item" == "caller")
+      , ("each login holds its declared connections and deadline",
+          map (\l => ((loginConnections l).value, (loginSlaMillis l).value)) (declarations s DeclLoginRole) == loginFacts) ]
+    _ => [("the fixture's Item, Tag and taggedItem have slots", False)]
+
+-- Item's attributes as the description opens them, and the same with an attribute `at` of the given type and writing
+-- put first (`at` sorts before `id`).
+itemAttributes : String
+itemAttributes = "\"definition\":{\"attributes\":[{\"name\":\"id\""
+
+withAt : String -> String -> String
+withAt ty writing =
+  "\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"" ++ writing ++ "\"}},{\"name\":\"id\""
+
+atAttribute : JsonPath
+atAttribute = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "definition", AtKey "attributes", AtIndex 0]
+
+roleOfAt : String -> String
+roleOfAt text = case checked text of
+  Right (s ** _) => case lookupDecl s DeclRelation "Item" of
+    Found item => roleOfColumn item "at"
+    Missing => "no Item"
+  Left e => e
+
+-- taggedItem made a reference from Tag (item, tag) onto Item (id, title), which holds Item's primary key; and Item's
+-- title made unbounded, so no UNIQUE on (id, title) can be built.
+onSuperkey : String -> String
+onSuperkey = replaceFirst "\"from\":{\"relation\":\"Tag\",\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"}]"
+                          "\"from\":{\"relation\":\"Tag\",\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"},{\"attribute\":\"tag\",\"kind\":\"attribute\"}]"
+           . replaceFirst "\"to\":{\"relation\":\"Item\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}]"
+                          "\"to\":{\"relation\":\"Item\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"title\",\"kind\":\"attribute\"}]"
+
+unboundedTitle : String -> String
+unboundedTitle = replaceFirst "{\"bytes\":{\"bytes\":200,\"kind\":\"atMost\"},\"kind\":\"text\""
+                              "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\""
+
+taggedTo : JsonPath
+taggedTo = [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "to"]
+
+-- How taggedItem is enforced, as the catalogue decided it.
+taggedEnforcement : String -> String
+taggedEnforcement text = case checked text of
+  Right (s ** _) => case lookupDecl s DeclConstraint "taggedItem" of
+    Found inc => case constraintRole inc of
+      InclusionOf _ (NativeInclusion i) =>
+        (case nativeTarget i of { TargetHoldsPrimary => "holds primary"; _ => "other target" }) ++ ", " ++
+        (case nativeEnforcement i of { Immediate (OnUniqueIndex _) => "on its unique"; Immediate OnPrimaryIndex => "on the primary"; AtCommit => "at commit" })
+      _ => "not native"
+    Missing => "no taggedItem"
+  Left e => e
+
+-- A principal reading an enumeration by name: refused at that read, its refusal never lost to an internal error.
+principalReadsEnum : String
+principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"kind\":\"derived\"},\"key\":[\"id\",\"mode\"],\"name\":\"Drafts\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+
+-- Child (id, kind) onto Parent (id, kind), kind an enumeration of handles a and b: Child's kind admits both, Parent's
+-- only a. With the child side selected to kind = 'a' the pairing holds; without it Child's b has no parent.
+childSelectedOntoNarrowParent : String
+childSelectedOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"kind\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"a\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\",\"kind\"],\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\",\"kind\"],\"name\":\"Parent\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+
+childWholeOntoNarrowParent : String
+childWholeOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\",\"kind\"],\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\",\"kind\"],\"name\":\"Parent\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+
+admitted : String -> Bool
+admitted text = case checked text of
+  Right _ => True
+  Left _ => False
+
+-- The e2e fixture with one psql login and one watch, each as given.
+withPsql : String -> String -> String
+withPsql principal = replaceFirst "\"psqlLogins\":[],\"publications\":[]" ("\"psqlLogins\":[{\"name\":\"ops\",\"principals\":[\"" ++ principal ++ "\"]}],\"publications\":[]")
+
+-- The e2e fixture with an enumeration Mode of two handles, so its codebook holds codes.
+withMode : String -> String
+withMode = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}]"
+
+-- The checked installation's codebook, from a history.
+codebookFrom : History -> String -> Lookup Codebook
+codebookFrom h text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Missing
+  Decoded i => case checkInstallation h i of
+    Done c => Found (installationCodebook c)
+    _ => Missing
+
+-- The installation's codebook is its history's codes carried to this version: fresh, nextCodebook over no codes;
+-- installed, nextCodebook over the history's own codebook, which it holds unchanged when the enumerations are.
+codebookCarried : String -> Bool
+codebookCarried text = case (codebookFrom Fresh text, checked text) of
+  (Found fresh, Right (s ** _)) => case (nextCodebook emptyCodebook s, nextCodebook fresh s, codebookFrom (Installed fresh) text) of
+    (Done first, Done again, Found installed) =>
+      andB (not (null (codebookEnums fresh))) (andB (fresh == first) (andB (installed == again) (installed == fresh)))
+    _ => False
+  _ => False
+
+withWatch : String -> String -> String -> String
+withWatch query millis = replaceFirst "\"watches\":[]" ("\"watches\":[{\"freshnessMillis\":" ++ millis ++ ",\"name\":\"fresh\",\"query\":\"" ++ query ++ "\"}]")
+
+-- The psql login's principals and the watch's query and freshness, as the catalogue holds them.
+psqlAndWatch : String -> String
+psqlAndWatch text = case checked text of
+  Right (s ** _) => case (psqlLogins s, watches s) of
+    ([l], [w]) => joinBy "," (map (\d => (declName d).name) (neToList (psqlLoginPrincipals l))) ++ " " ++ (declName (watchQuery w)).name
+                  ++ " " ++ show (fst (watchFreshnessMillis w))
+    _ => "not one psql login and one watch"
+  Left e => e
+
+webAt : String -> Nat -> JsonPath
+webAt member j = [AtKey "schemas", AtIndex 0, AtKey member, AtIndex j]
+
+refusedOnce : String -> JsonPath -> String -> Bool
+refusedOnce text p code = case refusedAt text of
+  Right [(q, c)] => andB (q == p) (c == code)
+  _ => False
+
+covering
+main : IO ()
+main = do
+  Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
+    | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
+  let fixture = case checked text of
+        Right (s ** _) => fixtureChecks s
+        Left e => [("the e2e fixture is admitted (" ++ e ++ ")", False)]
+      edits =
+        [ ("a bool written as the transaction time is refused GZ0216 at its attribute",
+            refusedOnce (replaceFirst itemAttributes (withAt "{\"kind\":\"bool\"}" "transactionTime") text) atAttribute "GZ0216")
+        , ("a timestamp written as the transaction time is its transaction time",
+            roleOfAt (replaceFirst itemAttributes (withAt "{\"kind\":\"timestamp\"}" "transactionTime") text) == "transactionTime")
+        , ("an int8 written as a stamp is a stamp of microseconds",
+            roleOfAt (replaceFirst itemAttributes (withAt "{\"kind\":\"int8\"}" "stamp") text) == "stamp int8")
+        , ("a text written as a stamp is refused GZ0217 at its attribute",
+            refusedOnce (replaceFirst itemAttributes (withAt "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}" "stamp") text) atAttribute "GZ0217")
+        , ("a reference onto a superkey whose UNIQUE fits lands on that UNIQUE",
+            taggedEnforcement (onSuperkey text) == "holds primary, on its unique")
+        , ("a reference onto a superkey whose UNIQUE cannot be built, with no index to probe, is refused GZ0401 at its target",
+            refusedOnce (unboundedTitle (onSuperkey text)) taggedTo "GZ0401")
+        , ("a principal reading an enumeration is refused at that read, never an internal error",
+            refusedOnce principalReadsEnum [AtKey "schemas", AtIndex 0, AtKey "principals", AtIndex 0, AtKey "reads", AtIndex 1] "GZ0105")
+        , ("a child side selected to one handle pairs it with a parent subset holding that handle",
+            admitted childSelectedOntoNarrowParent)
+        , ("a whole child side wider than its parent's subset is refused GZ0402 at the rule",
+            refusedOnce childWholeOntoNarrowParent [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule"] "GZ0402")
+        , ("a psql login holds its principals and a watch its query and freshness, by their slots",
+            psqlAndWatch (withWatch "itemsByTag" "250" (withPsql "visitor" text)) == "visitor itemsByTag 250")
+        , ("a psql login naming no principal is refused at that principal",
+            refusedOnce (withPsql "nobody" text) (webAt "psqlLogins" 0 ++ [AtKey "principals", AtIndex 0]) "GZ0105")
+        , ("a watch naming no query is refused at its query",
+            refusedOnce (withWatch "nothing" "250" text) (webAt "watches" 0 ++ [AtKey "query"]) "GZ0105")
+        , ("the checked installation's codebook is its history's codes carried, fresh or installed",
+            codebookCarried (withMode text))
+        , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
+            refusedOnce (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230") ]
+      results = fixture ++ edits
+  traverse_ (\(l, ok) => putStrLn ((if ok then "ok   " else "FAIL ") ++ l)) results
+  if all snd results then putStrLn (show (length results) ++ " catalogue checks hold") else exitFailure

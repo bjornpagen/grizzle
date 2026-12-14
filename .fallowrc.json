@@ -2,6 +2,8 @@
 	"$schema": "./node_modules/fallow/schema.json",
 	"entry": [
 		"scripts/gen/unicode/main.ts",
+		// Writes every fixture a writer writes (pnpm gen:fixtures).
+		"test/unit/write-fixtures.ts",
 		"packages/pg/src/foreign-postmasters.ts",
 		"scripts/dev/toolchain-imports.ts",
 		"scripts/dev/pack-engine.ts",
