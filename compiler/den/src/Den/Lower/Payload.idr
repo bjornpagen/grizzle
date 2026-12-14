@@ -80,6 +80,14 @@ taskInputsOf at ns f =
     found (Found x) = [x]
     found Missing = []
 
+||| A sequence field of a kind's value: its name, its relation, and its element's attributes.
+public export
+record OutputSeq where
+  constructor MkOutputSeq
+  field    : Name
+  relation : Name
+  elements : List AttributeDesc
+
 ||| One arm of a kind's tagged output field: its tag, its fields (flat), and its relation when it carries any (an arm
 ||| of no field has none: the owner's tag says all, Neon's PART 3 review).
 public export
@@ -127,6 +135,7 @@ record TaskOutput where
   enumerations : List EnumerationDesc
   relations    : List RelationDesc
   constraints  : List ConstraintDesc
+  sequences    : List OutputSeq
 
 flatField : JsonPath -> Name -> String -> PayloadAttribute -> Outcome AttributeDesc
 flatField at k what (MkFlowAttr n (Typed ty)) = Done (MkAttribute n ty)
@@ -147,15 +156,63 @@ flatFields at k what v = gatherAll field v.fields `andThen` \fs =>
     field (Sequence n _) = refuse at ("den kind " ++ k.text ++ "'s " ++ what ++ " sequence field " ++ n.text)
     field (Tagged n _) = refuse at ("den kind " ++ k.text ++ "'s " ++ what ++ " tagged field " ++ n.text)
 
-||| An output's flat fields, and its one tagged field's arms (their fields flat).
-outputParts : JsonPath -> Name -> Value -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm))
+||| An output's flat fields, its tagged fields' arms (their fields flat), and its sequence fields.
+outputParts : JsonPath -> Name -> Value -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm), List (Name, Element))
 outputParts at k v = go v.fields
   where
-    go : List Payload -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm))
-    go [] = Done ([], [])
-    go (Flat a :: rest) = both (flatField at k "output" a) (go rest) `andThen` \(f, (fs, ts)) => Done (f :: fs, ts)
-    go (Tagged n arms :: rest) = go rest `andThen` \(fs, ts) => Done (fs, (n, arms) :: ts)
-    go (Sequence n _ :: _) = refuse at ("den kind " ++ k.text ++ "'s output sequence field " ++ n.text)
+    go : List Payload -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm), List (Name, Element))
+    go [] = Done ([], [], [])
+    go (Flat a :: rest) = both (flatField at k "output" a) (go rest) `andThen` \(f, (fs, ts, qs)) => Done (f :: fs, ts, qs)
+    go (Tagged n arms :: rest) = go rest `andThen` \(fs, ts, qs) => Done (fs, (n, arms) :: ts, qs)
+    go (Sequence n e :: rest) = go rest `andThen` \(fs, ts, qs) => Done (fs, ts, (n, e) :: qs)
+
+aPosition, aPrior, aValue : Name
+aPosition = word "position"
+aPrior = word "prior"
+aValue = word "value"
+
+||| A side of (root, task, extra...) of `r`, under `w`.
+keySide : Name -> List Name -> List ExprDesc -> SideDesc
+keySide r extra w = MkSide r (MkNonEmpty (TermAttribute aRoot) (map TermAttribute (aTask :: extra))) w
+
+||| A sequence field's element as the attributes of its relation: a value is the one attribute `value`; a tuple its
+||| attributes (flat).
+elementFields : JsonPath -> Name -> Element -> Outcome (List AttributeDesc)
+elementFields at k (SeqValue t) = flatField at k "sequence element" (MkFlowAttr aValue t) `andThen` \a => Done [a]
+elementFields at k (SeqTuple as) = gatherAll (flatField at k "sequence element") (neToList as)
+
+||| A sequence field `s` of a kind's value: `<stem><Kind><Role><S>(root, task, position, prior, e1..en)` keyed
+||| (root, task, position), within its owner (`...Of`), its positions dense from 0 (`...Dense`: each position past 0
+||| has its predecessor, `prior`, and the positive filter `position > 0` keeps the head out of the law, so a contiguous
+||| zero-rooted chain is every owner's). `prior` is its writer's, held to the position before by `...Prior` (0 at 0,
+||| else position - prior = 1, an int8 difference of naturals, which never overflows): a natural minus one is an int8,
+||| so no computed natural column can state it.
+seqOf : JsonPath -> FlowNames -> Name -> Role -> Name -> Name -> (Name, Element)
+     -> Outcome (OutputSeq, RelationDesc, List ConstraintDesc)
+seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
+  case filter (\x => any (\f => f.name == x) es) [aRoot, aTask, aPosition, aPrior] of
+    (x :: _) => refuse at ("den kind " ++ k.text ++ "'s sequence " ++ n.text ++ " field named " ++ x.text)
+    [] =>
+      let base = k.text ++ roleWord role ++ capitalised n in
+      gatherAll (mintComposed at stem) [base, base ++ "Of", base ++ "Dense", base ++ "Prior"] `andThen` \names => case names of
+        [rel, ofC, denseC, priorC] =>
+          let nat = TypeScalar ScalarNatural
+              sha = TypeScalar ScalarSha256
+              attr = \a, ty => MkBaseAttribute a ty WritingCaller
+              zero = ExprLiteral (ValueTyped nat "0")
+              one' = ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1")
+              stepped = ExprOr (MkNonEmpty
+                (ExprAnd (MkNonEmpty (ExprCompare CompareEq (ExprRow aPosition) zero) [ExprCompare CompareEq (ExprRow aPrior) zero]))
+                [ExprCompare CompareEq (ExprCompute FnSub [ExprRow aPosition, ExprRow aPrior]) one'])
+              relation = MkRelation rel (MkNonEmpty aRoot [aTask, aPosition]) (DefinitionBase (WriteMutable rootLockGroup)
+                (MkNonEmpty (attr aRoot sha) ([attr aTask sha, attr aPosition nat, attr aPrior nat]
+                  ++ map (\f => attr f.name f.type) es)))
+              cs = [ MkConstraint ofC Hidden (RuleInclusion (keySide rel [] []) (keySide owner [] []))
+                   , MkConstraint denseC Hidden (RuleInclusion
+                       (keySide rel [aPrior] [ExprCompare CompareGt (ExprRow aPosition) zero]) (keySide rel [aPosition] []))
+                   , MkConstraint priorC Hidden (RuleTuple rel stepped) ] in
+          Done (MkOutputSeq n rel es, relation, cs)
+        _ => Internal (MkIce "den minted the wrong number of sequence names")
 
 ||| The output of a kind of at least one output field. A tagged field `t` of arms a1..an is the owner's column `t` of
 ||| the enumeration `<stem><Kind><T>` (the arms' tags, in their order), with `<stem><Kind>Output` keyed again by
@@ -167,15 +224,18 @@ export
 taskOutputOf : JsonPath -> FlowNames -> Name -> Role -> Name -> Value -> Outcome (Lookup TaskOutput)
 taskOutputOf at ns stem role k v = case v.fields of
   [] => Done Missing
-  (_ :: _) => outputParts at k v `andThen` \(fs, ts) =>
+  (_ :: _) => outputParts at k v `andThen` \(fs, ts, qs) =>
     both (mintComposed at stem (k.text ++ roleWord role)) (mintComposed at stem (k.text ++ roleWord role ++ "OfResult"))
     `andThen` \(rel, inc) =>
     case filter (\x => any (\f => f.name == x) fs) [aRoot, aTask] of
       (x :: _) => refuse at ("den kind " ++ k.text ++ "'s output field named " ++ x.text)
-      [] => case ts of
-        [] => Done (Found (owner rel inc fs Missing [] [] []))
-        [(t, arms)] => tagged rel inc fs t arms
-        (_ :: (t, _) :: _) => refuse at ("den kind " ++ k.text ++ "'s second tagged output field " ++ t.text)
+      [] => both (gatherAll (seqOf at ns stem role k rel) qs) (case ts of
+          [] => Done (Found (owner rel inc fs Missing [] [] []))
+          [(t, arms)] => tagged rel inc fs t arms
+          (_ :: (t, _) :: _) => refuse at ("den kind " ++ k.text ++ "'s second tagged output field " ++ t.text))
+        `andThen` \(sqs, o) => Done (mapLookup (\x => { relations $= (++ map (\(_, r, _) => r) sqs)
+                                                        , constraints $= (++ concatMap (\(_, _, c) => c) sqs)
+                                                        , sequences := map (\(q, _, _) => q) sqs } x) o)
   where
     key : NonEmpty Name
     key = MkNonEmpty aRoot [aTask]
@@ -194,7 +254,7 @@ taskOutputOf at ns stem role k v = case v.fields of
                        (MkNonEmpty (attr aRoot sha) (attr aTask sha :: map (\f => attr f.name f.type) fs ++ tagAttr)))
           ended = ExprCompare CompareEq (ExprRow (word "outcome")) (ExprLiteral (howValue ns (roleHow role)))
           ofResult = MkConstraint inc Hidden (RuleInclusion (side rel [] []) (side (ns.relation RResult) [] [ended])) in
-      MkTaskOutput role k rel fs tag es (relation :: rs) (ofResult :: cs)
+      MkTaskOutput role k rel fs tag es (relation :: rs) (ofResult :: cs) []
 
     tagged : Name -> Name -> List AttributeDesc -> Name -> NonEmpty Arm -> Outcome (Lookup TaskOutput)
     tagged rel inc fs t arms =

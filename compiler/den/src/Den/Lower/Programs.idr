@@ -243,10 +243,26 @@ armTerm _ (FromArmAttribute n) = param n
 armTerm _ (Literal v) = ExprLiteral v
 armTerm inAt (Computed fn ps) = ExprCompute fn (assert_total (map (armTerm inAt) ps))
 
+||| A term of an each-spawn's bind over a value element (the sequence's row, atom `elAt`, its `value`).
+valueTerm : Nat -> Nat -> Proj True ValueElement -> ExprDesc
+valueTerm inAt _ (FromInput n) = ExprAttribute inAt n
+valueTerm _ _ (FromOutput n) = param n
+valueTerm _ elAt FromElement = ExprAttribute elAt (word "value")
+valueTerm _ _ (Literal v) = ExprLiteral v
+valueTerm inAt elAt (Computed fn ps) = ExprCompute fn (assert_total (map (valueTerm inAt elAt) ps))
+
+||| A term of an each-spawn's bind over a tuple element (the sequence's row, atom `elAt`, its attributes).
+tupleTerm : Nat -> Nat -> Proj True TupleElement -> ExprDesc
+tupleTerm inAt _ (FromInput n) = ExprAttribute inAt n
+tupleTerm _ _ (FromOutput n) = param n
+tupleTerm _ elAt (FromElementAttribute n) = ExprAttribute elAt n
+tupleTerm _ _ (Literal v) = ExprLiteral v
+tupleTerm inAt elAt (Computed fn ps) = ExprCompute fn (assert_total (map (tupleTerm inAt elAt) ps))
+
 ||| A spawned task: named by its parent task, the edge and the spawn's position, so a commit replayed spawns nothing new.
-childId : Name -> Nat -> ExprDesc
-childId edge i = ExprCompute FnFramedSha256
-  [param pTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), ExprLiteral (ValueTyped natural (show i))]
+childId : Name -> Nat -> List ExprDesc -> ExprDesc
+childId edge i extra = ExprCompute FnFramedSha256
+  ([param pTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), ExprLiteral (ValueTyped natural (show i))] ++ extra)
 
 ||| One end of kind `k`: which arm of its tagged value it records, if its value has a tagged field.
 data CommitArm = Untagged | ArmOf OutputTag OutputArm
@@ -288,7 +304,7 @@ commitProgram at ns f app inputs end output k arm =
       armFields = case arm of { Untagged => []; ArmOf _ a => a.fields }
       claim = atom ns RClaim heldAttempt
       guards = [holds, unresulted ns]
-      rows = lookupElim [] (outputChanges claim guards) output
+      rows = lookupElim [] (outputChanges claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
       (atoms, scope, from) = placeOf claim
       site = MkSite atoms guards (param pRoot)
       edges = case (end, from) of
@@ -296,9 +312,12 @@ commitProgram at ns f app inputs end output k arm =
         _ => [] in
   gatherAll (edgeRows site scope) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns [] (endHow end) in
-  let (appParams, appChanges, appReads, appExpected) = through in
+  let (appParams, appChanges, appReads, appExpected) = through
+      seqs = lookupElim [] (.sequences) output
+      seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (word "position") natural)
+                    (MkAttribute (word "prior") natural :: q.elements)))) seqs in
   Done (MkUpdateProgram name ModeCall
-    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields) ++ appParams)
+    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields) ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (endedBack ns :: appReads)
     (MkExpected (ns.constraint CResultOfEnd) alreadyEnded :: appExpected))
   where
@@ -356,6 +375,13 @@ commitProgram at ns f app inputs end output k arm =
                    , ExprAttribute 1 (word "parent"), Found g.name )
       OfRoot => ([claim], param pRoot, Missing)
 
+    -- A sequence field's rows, each element of the commit's relation parameter of that name at its position.
+    seqChange : AtomDesc -> List ExprDesc -> OutputSeq -> ChangeDesc
+    seqChange claim guards q = MkChange ChangeInsert q.relation (TuplesExpr (RelRules (one (MkRule
+      [claim, MkAtom (SourceRelationParam q.field) []] guards
+      (MkNonEmpty (col aRoot (param pRoot)) (col aTask (param pTask) :: map (\a => col a (ExprAttribute 1 a))
+        (word "position" :: word "prior" :: map (.name) q.elements))))))) []
+
     rowOf : AtomDesc -> List ExprDesc -> Name -> List ProjectedDesc -> ChangeDesc
     rowOf claim guards rel cols = MkChange ChangeInsert rel (TuplesExpr (RelRules (one (MkRule [claim] guards
       (MkNonEmpty (col aRoot (param pRoot)) (col aTask (param pTask) :: cols)))))) []
@@ -370,24 +396,39 @@ commitProgram at ns f app inputs end output k arm =
           rowOf claim guards o.relation (flat ++ [tagCol])
             :: lookupElim [] (\r => [rowOf claim guards r (tagCol :: map (\fd => col fd.name (param fd.name)) a.fields)]) a.relation
 
-    -- The spawns an edge makes at this end, each with its resolved binds, numbered across the edge.
-    spawnsOf : Edge -> Outcome (List (List (Name, ExprDesc)))
-    spawnsOf e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
+    -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
+    -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
+    spawnsOf : Nat -> Edge -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
+    spawnsOf elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
       where
-        one' : EdgeSpawn -> Outcome (List (List (Name, ExprDesc)))
-        one' (EdgeOne bs) = Done [map (\b => (b.field, edgeTerm 2 b.value)) bs]
-        one' (EdgeEach _ _ _ _) = refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of a sequence")
+        each : Name -> Outcome (Lookup OutputSeq)
+        each sq = Done (findFirst (\q => q.field == sq) (lookupElim [] (.sequences) output))
+
+        elemAtom : Name -> (List AtomDesc, List ExprDesc)
+        elemAtom sq = ([MkAtom (SourceRelationParam sq) []], [ExprAttribute elAt (word "position")])
+
+        one' : EdgeSpawn -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
+        one' (EdgeOne bs) = Done [([], [], map (\b => (b.field, edgeTerm 2 b.value)) bs)]
+        one' (EdgeEach OfInput sq _ _) = refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of the input sequence " ++ sq.text)
+        one' (EdgeEach OfOutput sq ValueElement bs) = each sq `andThen` \q => case q of
+          Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
+          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, valueTerm 2 elAt b.value)) bs)]
+        one' (EdgeEach OfOutput sq TupleElement bs) = each sq `andThen` \q => case q of
+          Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
+          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, tupleTerm 2 elAt b.value)) bs)]
+        one' (EdgeEach OfOutput sq _ _) = Internal (MkIce ("den edge " ++ e.name.text ++ "'s each-spawn over " ++ sq.text ++ " ranges over no element"))
         one' (EdgeByArm fld armSpawns) = case arm of
           Untagged => refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of an output with no tagged field")
           ArmOf t a => if fld /= t.field
             then refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of " ++ fld.text ++ ", not the output's tagged field")
             else Done (concatMap (\(MkArmSpawn tag bss) => if tag == a.tag
-                         then map (map (\b => (b.field, armTerm 2 b.value))) bss else [])
+                         then map (\bs => ([], [], map (\b => (b.field, armTerm 2 b.value)) bs)) bss else [])
                        (neToList armSpawns))
 
     edgeRows : Site -> ExprDesc -> Edge -> Outcome Rows
-    edgeRows site scope e = spawnsOf e `andThen` \sps =>
-      gatherAll (\(i, bs) => spawnNode at ns f inputs site (length f.groups) scope (childId e.name i) e.to bs)
+    edgeRows site scope e = spawnsOf (length site.atoms) e `andThen` \sps =>
+      gatherAll (\(i, (extra, ix, bs)) =>
+          spawnNode at ns f inputs ({ atoms $= (++ extra) } site) (length f.groups) scope (childId e.name i ix) e.to bs)
         (zip (rangeFrom 0 (length sps)) sps) `andThen` \rs => Done (concat rs)
 
 ||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
