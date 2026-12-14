@@ -628,6 +628,10 @@ data RefusalKind : Type where
   CaseArmsMismatch : (sum : QualName) -> (fault : CaseArmFault) -> RefusalKind
   ||| A program's `constantAt` or `constantHas` over the relation it names, refused as the fault says.
   ConstantLookup : (relation : QualName) -> (fault : ConstantFault) -> RefusalKind
+  ||| A sum's operation (its tag, an arm's attribute, a case analysis) on a term of no sum type.
+  NotASum : (found : TypeSpelling) -> RefusalKind
+  ||| An arm the sum does not declare, named by a sum's operation.
+  ArmNotDeclared : (sum : QualName) -> (arm : String) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -775,6 +779,8 @@ data RefusalTag : Type where
   TagRangeEndpointUnranged : RefusalTag
   TagCaseArmsMismatch : RefusalTag
   TagConstantLookup : RefusalTag
+  TagNotASum : RefusalTag
+  TagArmNotDeclared : RefusalTag
   TagPositionRefused : RefusalTag
   TagPatternTooCostly : RefusalTag
   TagTransactionTimeNotTimestamp : RefusalTag
@@ -875,6 +881,8 @@ tagCode TagOverlapNotRange = MkBelow32 232 Refl
 tagCode TagRangeEndpointUnranged = MkBelow32 233 Refl
 tagCode TagCaseArmsMismatch = MkBelow32 234 Refl
 tagCode TagConstantLookup = MkBelow32 235 Refl
+tagCode TagNotASum = MkBelow32 238 Refl
+tagCode TagArmNotDeclared = MkBelow32 237 Refl
 tagCode TagPositionRefused = MkBelow32 214 Refl
 tagCode TagPatternTooCostly = MkBelow32 215 Refl
 tagCode TagTransactionTimeNotTimestamp = MkBelow32 216 Refl
@@ -980,6 +988,8 @@ codeOwner 232 = OwnedBy TagOverlapNotRange
 codeOwner 233 = OwnedBy TagRangeEndpointUnranged
 codeOwner 234 = OwnedBy TagCaseArmsMismatch
 codeOwner 235 = OwnedBy TagConstantLookup
+codeOwner 238 = OwnedBy TagNotASum
+codeOwner 237 = OwnedBy TagArmNotDeclared
 codeOwner 214 = OwnedBy TagPositionRefused
 codeOwner 215 = OwnedBy TagPatternTooCostly
 codeOwner 216 = OwnedBy TagTransactionTimeNotTimestamp
@@ -1081,6 +1091,8 @@ codesDistinct TagOverlapNotRange = Refl
 codesDistinct TagRangeEndpointUnranged = Refl
 codesDistinct TagCaseArmsMismatch = Refl
 codesDistinct TagConstantLookup = Refl
+codesDistinct TagNotASum = Refl
+codesDistinct TagArmNotDeclared = Refl
 codesDistinct TagPositionRefused = Refl
 codesDistinct TagPatternTooCostly = Refl
 codesDistinct TagTransactionTimeNotTimestamp = Refl
@@ -1185,6 +1197,8 @@ outsideCliBand TagOverlapNotRange = Refl
 outsideCliBand TagRangeEndpointUnranged = Refl
 outsideCliBand TagCaseArmsMismatch = Refl
 outsideCliBand TagConstantLookup = Refl
+outsideCliBand TagNotASum = Refl
+outsideCliBand TagArmNotDeclared = Refl
 outsideCliBand TagPositionRefused = Refl
 outsideCliBand TagPatternTooCostly = Refl
 outsideCliBand TagTransactionTimeNotTimestamp = Refl
@@ -1286,6 +1300,8 @@ refusalTag (OverlapNotRange _ _) = TagOverlapNotRange
 refusalTag (RangeEndpointUnranged _) = TagRangeEndpointUnranged
 refusalTag (CaseArmsMismatch _ _) = TagCaseArmsMismatch
 refusalTag (ConstantLookup _ _) = TagConstantLookup
+refusalTag (NotASum _) = TagNotASum
+refusalTag (ArmNotDeclared _ _) = TagArmNotDeclared
 refusalTag (PatternTooCostly _ _) = TagPatternTooCostly
 refusalTag (TransactionTimeNotTimestamp _ _) = TagTransactionTimeNotTimestamp
 refusalTag (StampNotMicros _ _) = TagStampNotMicros

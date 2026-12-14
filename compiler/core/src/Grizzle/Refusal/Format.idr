@@ -479,6 +479,9 @@ formatRefusalKind (ConstantLookup r KeyAbsent) =
 formatRefusalKind (ConstantLookup r KeyUnproved) =
   "constantAt in " ++ qual r ++ " yields the attribute of its key's tuple only where the key is proved held: a literal"
     ++ " key a tuple holds, or the key attributes of one atom over " ++ qual r ++ "; test any other key with constantHas"
+formatRefusalKind (NotASum t) =
+  "a sum's tag, arm attribute or case reads a term of " ++ spellingText t ++ ", which is no sum type; apply it to a sum"
+formatRefusalKind (ArmNotDeclared s a) = "the sum " ++ qual s ++ " declares no arm " ++ shown a
 formatRefusalKind (OverlapNotRange r a) =
   "the overlap term " ++ quoted a ++ " of " ++ qual r ++ " reads an attribute that is no range; only a range's values overlap"
 formatRefusalKind (RangeOverNonInterval r) =

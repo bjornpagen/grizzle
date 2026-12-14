@@ -33,6 +33,10 @@ answer text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => joinBy "; " (map refusalCode (neToList rs))
     Internal m => "internal: " ++ (formatIce m)
 
+-- An answer of refusals alone (no admission, no internal error): "refused", else the answer.
+refusedOnly : String -> String
+refusedOnly a = if isPrefixOf "GZ" a then "refused" else a
+
 natural : String -> String
 natural n = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ n ++ "\",\"type\":{\"kind\":\"natural\"}}}"
 
@@ -48,6 +52,7 @@ main = do
     | Left e => do putStrLn ("FAIL computed/prior-sub.desc is unreadable: " ++ show e); exitFailure
   let minus = \n => "{\"args\":[" ++ position ++ "," ++ natural n ++ "],\"fn\":\"sub\",\"kind\":\"compute\"}"
       condOf = \p, t, f => "{\"kind\":\"cond\",\"pred\":" ++ p ++ ",\"whenFalse\":" ++ f ++ ",\"whenTrue\":" ++ t ++ "}"
+      between = \x, lo, hi => "{\"arg\":" ++ x ++ ",\"high\":" ++ hi ++ ",\"kind\":\"between\",\"low\":" ++ lo ++ "}"
       cmp = \l, op, r => "{\"kind\":\"compare\",\"left\":" ++ l ++ ",\"op\":\"" ++ op ++ "\",\"right\":" ++ r ++ "}"
       theCond = condOf (cmp position "eq" (natural "0")) (natural "0") (minus "1")
       cases =
@@ -59,7 +64,11 @@ main = do
         , ("the guard read where it holds, the literal first: cond(0 < position, position - 1, 0) is admitted",
             answer (replaceFirst theCond (condOf (cmp (natural "0") "lt" position) (minus "1") (natural "0")) (trim cond)), "admitted")
         , ("the guard's other arm knows nothing of it: cond(position > 0, 0, position - 1) is refused GZ0205",
-            answer (replaceFirst theCond (condOf (cmp position "gt" (natural "0")) (natural "0") (minus "1")) (trim cond)), "GZ0205") ]
+            answer (replaceFirst theCond (condOf (cmp position "gt" (natural "0")) (natural "0") (minus "1")) (trim cond)), "GZ0205")
+        , ("a sum's tag of a natural is refused GZ0238 at its argument, never an internal error",
+            answer (replaceFirst theCond ("{\"arg\":" ++ position ++ ",\"kind\":\"sumTag\"}") (trim cond)), "GZ0238")
+        , ("a between whose bound is a bool beside a natural is refused, never an internal error",
+            refusedOnly (answer (replaceFirst theCond (condOf (between position (cmp position "eq" (natural "0")) (natural "5")) (natural "0") (natural "1")) (trim cond))), "refused") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

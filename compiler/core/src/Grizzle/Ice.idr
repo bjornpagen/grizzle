@@ -226,8 +226,6 @@ data IceMistyped : Type where
   LiteralKind : (expected : TypeSpelling) -> IceMistyped
   ||| A comparison or an equality not of bool type.
   NotBool : (found : TypeSpelling) -> IceMistyped
-  ||| A sum's operation on a term of no sum type.
-  NotSum : (found : TypeSpelling) -> IceMistyped
   ||| Two headings where the checker typed one.
   TwoHeadings : Subject -> IceMistyped
   ||| A COPY column of a type the runtime writes in no binary form.
@@ -536,7 +534,6 @@ mistypedText : IceMistyped -> String
 mistypedText (TermType e f) = "a term of " ++ spellingText f ++ " where the checker typed " ++ spellingText e
 mistypedText (LiteralKind e) = "a literal of another kind than " ++ spellingText e
 mistypedText (NotBool f) = "a comparison of " ++ spellingText f ++ ", not bool"
-mistypedText (NotSum f) = "a sum's operation on " ++ spellingText f
 mistypedText (TwoHeadings s) = "two headings of " ++ subjectText s ++ " where the checker typed one"
 mistypedText (NoBinaryForm t) = "a COPY column of " ++ spellingText t ++ ", which the runtime writes in no binary form"
 mistypedText (PatternNotText s) = "a pattern of " ++ subjectText s ++ " over a base that is no text"

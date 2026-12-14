@@ -591,13 +591,13 @@ attrRef env ctx i a = case (env.context, env.atoms) of
   (InProgram _,BindingRow row hs) => andThen (atomAttr env hs i a) (\_ => colAt ctx row (flatName i a))
   (InProgram _,NoAtoms) => foreign env ReadsRuleTerm
 
-sumArmAttrs : TypeResolver -> ScalarTy -> String -> Outcome (List (String, ScalarTy))
-sumArmAttrs r (TySum q) tag = case r.typeEntry (qualText q) of
+sumArmAttrs : TermEnv -> ScalarTy -> String -> Outcome (List (String, ScalarTy))
+sumArmAttrs env (TySum q) tag = case env.resolver.typeEntry (qualText q) of
   Found (SumType _ arms) => case filter (\(t, _) => t == tag) arms of
     ((_, as) :: _) => Done as
-    [] => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum q))))
+    [] => refuse env (ArmNotDeclared q tag)
   _ => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
-sumArmAttrs _ t _ = ice (Mistyping (NotSum (spellTy t)))
+sumArmAttrs env t _ = refuse env (NotASum (spellTy t))
 
 attrTyIn : TypeResolver -> List (String, ScalarTy) -> String -> Outcome ScalarTy
 attrTyIn _ as a = case lookupAssoc a as of
@@ -646,7 +646,7 @@ exactArms env armsEnv (TySum q) arms = case env.resolver.typeEntry (qualText q) 
   where
     atArm : Nat -> CaseArmFault -> Refusal
     atArm i f = MkRefusal (InDescription (armsEnv.at ++ [AtIndex i])) (CaseArmsMismatch q f)
-exactArms _ _ t _ = ice (Mistyping (NotSum (spellTy t)))
+exactArms env _ t _ = refuse env (NotASum (spellTy t))
 
 -- Each arm at the case's type; an arm of another type is refused at its node.
 armsFor : TermEnv -> (t : ScalarTy) -> List (CaseArmDesc, Term ctx) -> Outcome (List (CaseArm ctx t))
@@ -818,9 +818,9 @@ mutual
   inferRaw env ctx (ExprBetween x lo hi) =
     andThen (both (inferRaw (under env [AtKey "arg"]) ctx x)
                   (both (inferRaw (under env [AtKey "low"]) ctx lo) (inferRaw (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
-      let t = unifyTy (env.resolver) [x', lo', hi'] in
-      andThen (compareAtTy CmpGe t x' lo') (\a =>
-        mapOutcome (\b => Typed (MkAnyExpr TyBool (EAnd a b []))) (compareAtTy CmpLe t x' hi')))
+      andThen (both (comparedAt (under env [AtKey "low"]) CmpGe x' lo') (comparedAt (under env [AtKey "high"]) CmpLe x' hi')) (\(tl, th) =>
+      andThen (compareAtTy CmpGe tl x' lo') (\a =>
+        mapOutcome (\b => Typed (MkAnyExpr TyBool (EAnd a b []))) (compareAtTy CmpLe th x' hi'))))
   inferRaw env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let t = termTy (env.resolver) x' in
     andThen (termAt t x') (\e => andThen (valueAt (env.resolver) t v) (\l =>
@@ -837,13 +837,13 @@ mutual
       _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
   inferRaw env ctx (ExprSumTag x) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
     TySum q => mapOutcome (\e => Typed (MkAnyExpr TyText (ESumTag TyText e))) (termAt (TySum q) x')
-    t => ice (Mistyping (NotSum (spellTy t))))
+    t => refuse (under env [AtKey "arg"]) (NotASum (spellTy t)))
   inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
-    andThen (sumArmAttrs (env.resolver) st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
+    andThen (sumArmAttrs env st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
       mapOutcome (\e => Typed (MkAnyExpr t (ESumField e (nameText tag) (nameText a) t))) (termAt st x'))))
   inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
-    andThen (sumArmAttrs (env.resolver) (TySum q) (nameText tag)) (\as =>
+    andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
       mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) (nameText tag) na))) (typedNamed (env.resolver) as raw)))
   -- A case over a sum names each of the sum's arms exactly once (an unknown, a repeated or a missing arm is refused
   -- GZ0234), and its arms are held in the sum's own order, so lowering's last arm (its ELSE) is the sum's last arm and
