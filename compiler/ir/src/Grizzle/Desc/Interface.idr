@@ -21,40 +21,11 @@ import Grizzle.Schema.Names
 
 %hide Data.List.NonEmpty
 
-public export
-Eq RangeSpelling where
-  RangeSpellBuiltin a == RangeSpellBuiltin b = a == b
-  RangeSpellRefined q a == RangeSpellRefined p b = q == p && a == b
-  _ == _ = False
-
+||| Two spellings are one type exactly when their canonical texts are one: spellingText is injective (TypeSpelling's
+||| spellingRoundTrip and spellingCanonical), so this equality covers every constructor, a new one included.
 public export
 Eq TypeSpelling where
-  SpellBool == SpellBool = True
-  SpellInt2 == SpellInt2 = True
-  SpellInt4 == SpellInt4 = True
-  SpellInt8 == SpellInt8 = True
-  SpellNatural == SpellNatural = True
-  SpellFloat4 == SpellFloat4 = True
-  SpellFloat8 == SpellFloat8 = True
-  SpellMoney == SpellMoney = True
-  SpellDate == SpellDate = True
-  SpellTimestamp == SpellTimestamp = True
-  SpellUuid == SpellUuid = True
-  SpellBytea == SpellBytea = True
-  SpellSha256 == SpellSha256 = True
-  SpellInet == SpellInet = True
-  SpellCidr == SpellCidr = True
-  SpellNumeric a == SpellNumeric b = a == b
-  SpellText == SpellText = True
-  SpellRange a == SpellRange b = a == b
-  SpellVector a _ == SpellVector b _ = a == b
-  SpellSearch a == SpellSearch b = a == b
-  SpellPattern a == SpellPattern b = a == b
-  SpellRefinement a == SpellRefinement b = a == b
-  SpellSum a == SpellSum b = a == b
-  SpellEnum a o == SpellEnum b p = a == b && o == p
-  SpellSet a == SpellSet b = a == b
-  _ == _ = False
+  a == b = spellingText a == spellingText b
 
 ||| A published column: its name and its type as the boundary spells it.
 public export
