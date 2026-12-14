@@ -4,11 +4,11 @@ import type * as R from "@bjornpagen/grizzle/run";
 
 export type ItemId = R.Pattern<"^i_[0-9a-z]{1,32}$">;
 
-export interface NestedInput {
+export interface nested$Input {
 	readonly org: string;
 }
 
-export interface NestedRow {
+export interface nested$Row {
 	readonly id: ItemId;
 	readonly title: string;
 	readonly meta: { readonly lang: string; readonly tags: ReadonlyArray<string> };
@@ -16,73 +16,73 @@ export interface NestedRow {
 	readonly at: bigint;
 }
 
-export interface ItemsAtInput {
+export interface itemsAt$Input {
 	readonly org: string;
 }
 
-export interface ItemsAtRow {
+export interface itemsAt$Row {
 	readonly position: bigint;
 	readonly title: string;
 }
 
-export interface TagItemInput {
+export interface tagItem$Input {
 	readonly item: ItemId;
 	readonly tags: ReadonlyArray<string>;
 }
 
-export interface TagItemRow {
+export interface tagItem$Row {
 	readonly item: ItemId;
 	readonly tags: ReadonlyArray<string>;
 }
 
-export interface MeasureInput {
+export interface measure$Input {
 	readonly shape: { readonly tag: "Circle"; readonly radius: number } | { readonly tag: "Square"; readonly side: number } | { readonly tag: "Dot" };
 	readonly factor: string;
 	readonly copies: bigint;
 }
 
-export interface MeasureRow {
+export interface measure$Row {
 	readonly shape: { readonly tag: "Circle"; readonly radius: number } | { readonly tag: "Square"; readonly side: number } | { readonly tag: "Dot" };
 	readonly area: string;
 	readonly copies: bigint;
 }
 
-export interface ByKindInput {
+export interface byKind$Input {
 	readonly kind: "draft" | "published";
 }
 
-export interface ByKindRow {
+export interface byKind$Row {
 	readonly kind: "draft" | "published";
 	readonly title: string;
 }
 
-export interface LoadItemsInput {
+export interface loadItems$Input {
 	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint }>;
 }
 
-export interface LoadItemsRow {
+export interface loadItems$Row {
 	readonly loaded: bigint;
 }
 
-export interface Web_AuthorClaims {
+export interface web$author$Claims {
 	readonly org: string;
 	readonly sub: string;
 }
 
-export interface Web_ReaderClaims {
+export interface web$reader$Claims {
 	readonly sub: string;
 }
 
-export declare const nested: R.Read<NestedInput, ReadonlyArray<NestedRow>, "author" | "reader">;
+export declare const nested: R.Read<nested$Input, ReadonlyArray<nested$Row>, "author" | "reader">;
 
-export declare const itemsAt: R.Page<ItemsAtInput, ItemsAtRow, "Positioned", "reader">;
+export declare const itemsAt: R.Page<itemsAt$Input, itemsAt$Row, "Positioned", "reader">;
 
-export declare const tagItem: R.Write<TagItemInput, TagItemRow, { readonly "Tag.key": { readonly item: ItemId; readonly tag: string } }, "author">;
+export declare const tagItem: R.Write<tagItem$Input, tagItem$Row, { readonly "Tag.key": { readonly item: ItemId; readonly tag: string } }, "author">;
 
-export declare const measure: R.Read<MeasureInput, MeasureRow, "reader">;
+export declare const measure: R.Read<measure$Input, measure$Row, "reader">;
 
-export declare const byKind: R.Read<ByKindInput, ReadonlyArray<ByKindRow>, "reader">;
+export declare const byKind: R.Read<byKind$Input, ReadonlyArray<byKind$Row>, "reader">;
 
-export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, Readonly<Record<string, never>>, "author">;
+export declare const loadItems: R.Load<loadItems$Input, loadItems$Row, Readonly<Record<string, never>>, "author">;
 
-export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"author", Web_AuthorClaims>; readonly reader: R.Role<"reader", Web_ReaderClaims> }>;
+export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"author", web$author$Claims>; readonly reader: R.Role<"reader", web$reader$Claims> }>;

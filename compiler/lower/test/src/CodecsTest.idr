@@ -58,3 +58,23 @@ failing "Can't solve constraint between: S (length (l .roles)) and length (l .ro
 -- Its control: claims for exactly the login's roles type-check.
 claimsForEachRole : (l : Login) -> Vect (length l.roles) (TotalMap PropKey Claim) -> LoginSpec
 claimsForEachRole l cs = MkLoginSpec l cs
+
+-- Control: one role's claims type is one name.
+oneClaims : derivedText (RoleClaims "a" "b_C") = derivedText (RoleClaims "a" "b_C")
+oneClaims = Refl
+
+-- bug B03 (control oneClaims): two (login, role) pairs printing one claims type, which `<Login>_<Role>Claims` did for
+-- login a_B, role c and login a, role b_C (both A_B_CClaims); the derived spelling keeps every pair apart.
+failing "Mismatch between: \"a$b_C$Claims\" and \"a_B$c$Claims\""
+  pairsCollide : derivedText (RoleClaims "a_B" "c") = derivedText (RoleClaims "a" "b_C")
+  pairsCollide = Refl
+
+-- Control: one program's input type is one name.
+oneInput : derivedText (ProgramType "foo" PartInput) = derivedText (ProgramType "foo" PartInput)
+oneInput = Refl
+
+-- bug B03 (control oneInput): two programs differing only in their first letter's case printing one input type, which
+-- the capitalized spelling did (foo and Foo, both FooInput).
+failing "Mismatch between: \"Foo$Input\" and \"foo$Input\""
+  caseCollides : derivedText (ProgramType "foo" PartInput) = derivedText (ProgramType "Foo" PartInput)
+  caseCollides = Refl

@@ -36,12 +36,33 @@ import Grizzle.Encoding.Sha256
 -- ---------------------------------------------------------------------------------------------------------------
 -- Names
 
-||| A name with its first letter upper-cased (`titles` -> `Titles`).
+||| Which of a program's types a name derives: its input's or its row's.
+public export
+data ProgramPart = PartInput | PartRow
+
+||| A TypeScript declaration a module derives from declared names, a closed set: a program's input and row types (by
+||| its export name), a role's claims type (by its login's export name and the role's name), a pattern refinement
+||| type's guard (by its name).
+public export
+data DerivedName : Type where
+  ProgramType  : (program : String) -> ProgramPart -> DerivedName
+  RoleClaims   : (login, role : String) -> DerivedName
+  DomainGuard  : (domain : String) -> DerivedName
+
+||| A derived name's spelling: its declared names verbatim, each followed by `$`, then its kind's tag
+||| (`titles$Input`, `web$author$Claims`, `ItemId$Guard`). Injective: a declared name holds no `$` (the checker's
+||| naming rule), so the `$`s split a spelling back into its names and its tag, and the tags are distinct; no case is
+||| folded; and no declared name, which holds no `$`, spells a derived one.
+public export
+derivedText : DerivedName -> String
+derivedText (ProgramType p PartInput) = p ++ "$Input"
+derivedText (ProgramType p PartRow) = p ++ "$Row"
+derivedText (RoleClaims l r) = l ++ "$" ++ r ++ "$Claims"
+derivedText (DomainGuard d) = d ++ "$Guard"
+
 export
-capitalized : String -> String
-capitalized s = case unpack s of
-  [] => ""
-  (c :: cs) => pack (toUpper c :: cs)
+derivedName : DerivedName -> TsName
+derivedName d = tsIdent (derivedText d)
 
 ||| A codec's fixed parameters, a closed set, each spelled once: `a` a sum arm, `d` an error's DETAIL, `e` an element,
 ||| `f` a composite's fields, `i` an input, `j` a JSON body, `k` claims, `o` an output, `p` a payload, `q` an element's
@@ -264,10 +285,10 @@ kitUseFor : List a -> KitUse
 kitUseFor [] = IgnoresKit
 kitUseFor _  = UsesKit
 
-||| A pattern refinement type's guard, declared once per module (Emit.Js `DLocal`): `is<Name>`.
+||| A pattern refinement type's guard, declared once per module (Emit.Js `DLocal`): `<Name>$Guard`.
 export
 guardName : DomainRef -> TsName
-guardName d = tsIdent ("is" ++ capitalized d.decl.name)
+guardName d = derivedName (DomainGuard d.decl.name)
 
 mutual
   ||| The value of one text cell: `R.wire.<reader>(cell)`; a pattern refinement type's text narrowed once by
@@ -973,27 +994,22 @@ caseWrites (WriteCase _)  = True
 caseWrites (LoadCase _ _) = True
 caseWrites _                = False
 
-||| The TypeScript name of a declaration derived from an export name (`titles`, `Input` -> `TitlesInput`).
-export
-typeNameOf : String -> String -> TsName
-typeNameOf base suffix = tsIdent (capitalized base ++ suffix)
-
 -- ---------------------------------------------------------------------------------------------------------------
 -- The names and types Emit.Dts declares and Emit.Js's values are typed by
 
-||| `<Prog>Input`, `<Prog>Row`, `<Login>_<Role>Claims` (the underscore keeps login and role apart, so two pairs never
-||| print one name).
+||| `<prog>$Input`, `<prog>$Row`, `<login>$<role>$Claims` (derivedName: injective, so no two declarations print one
+||| name).
 export
 inputTypeName : ProgramSpec -> TsName
-inputTypeName p = typeNameOf (exportName p) "Input"
+inputTypeName p = derivedName (ProgramType (exportName p) PartInput)
 
 export
 rowTypeName : ProgramSpec -> TsName
-rowTypeName p = typeNameOf (exportName p) "Row"
+rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
 
 export
 claimsTypeName : LoginSpec -> (role : String) -> TsName
-claimsTypeName l r = typeNameOf (loginExport l) ("_" ++ capitalized r ++ "Claims")
+claimsTypeName l r = derivedName (RoleClaims (loginExport l) r)
 
 named : TsName -> TsType
 named n = TRef n []
