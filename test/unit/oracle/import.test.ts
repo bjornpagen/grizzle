@@ -744,16 +744,18 @@ const clausesParam = `{"kind":"param","name":"clauses","heading":{"a":{"kind":"p
  * `rows` binds the callee's parameter to the reader's, never a gap; one bound to a scalar term stays in `bind`.
  */
 export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
-	finite((source) => (source.draw(int(0, 1)) === 0 ? ("same" as const) : ("renamed" as const))),
+	finite((source) => (["same", "renamed", "passed"] as const)[source.draw(int(0, 2))] ?? "same"),
 	{
 		needs: {},
 		situations: [],
 		check: () => (naming) =>
 			Effect.sync(() => {
 				const callee = naming === "same" ? "clauses" : "filters"
+				const own =
+					naming === "passed" ? "" : `,{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}`
 				const innerParam = Str.replace('"name":"clauses"', `"name":"${callee}"`)(clausesParam)
 				const inner = `{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":${innerParam},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}]}}`
-				const program = `{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"query","query":${inner},"bind":{"${callee}":{"kind":"relationParam","name":"clauses"}}},"bindings":{"a":{"kind":"var","var":"y"}}},{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}],"where":[],"head":{"a":{"kind":"var","var":"y"}},"interiors":[],"attach":[]}]}}}`
+				const program = `{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"query","query":${inner},"bind":{"${callee}":{"kind":"relationParam","name":"clauses"}}},"bindings":{"a":{"kind":"var","var":"y"}}}${own}],"where":[],"head":{"a":{"kind":"var","var":"y"}},"interiors":[],"attach":[]}]}}}`
 				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
 				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":[],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
 				const imported = importDesc(
@@ -799,14 +801,107 @@ export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
 			kind: "specification",
 			name: "packages/schema/src/desc.ts Source query rows: each callee relation param bound to one of the reader's"
 		},
-		box: "a query bound to the reader's relation parameter under its own name and under another",
+		box: "a query bound to the reader's relation parameter under its own name and under another, and by a reader that only passes it on",
 		kept: [],
 		kills: [
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: "isObject(heading)\n\t\t\t\t\t\t? jsonObject(",
+				replacement: "false\n\t\t\t\t\t\t? jsonObject(",
+				why: "A reader that only passes its relation parameter on to a query it reads declares no such parameter, so the rows it binds read a parameter of no known heading (QTI's filter readers, 1,184 gaps)."
+			},
 			{
 				file: "packages/oracle/src/import/expr.ts",
 				original: 'atoms: [{ source: { kind: "relationParam", name: param }, bindings: [] }],',
 				replacement: 'atoms: [{ source: { kind: "relationParam", name: name }, bindings: [] }],',
 				why: "A query bound to the reader's relation parameter under another name reads a relation parameter the reader does not declare, the callee's own name for it, so QTI's filter drivers read no rows the caller passes."
+			}
+		]
+	}
+)
+
+/**
+ * A v1 rows value (`{kind: "rows", query, bind}`, QTI's filterFacet matchAll) bound in a test of the reader's rule is
+ * the bound query's rules inline, each of its relation parameters read as the reader's it is bound to; one whose query
+ * binds a scalar is a named gap.
+ */
+export const aRowsValueIsItsQuerysRulesOverTheReadersParameters = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("relations" as const) : ("scalar" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (binding) =>
+			Effect.sync(() => {
+				const rowsParam = Str.replace('"name":"clauses"', '"name":"rows"')(clausesParam)
+				const rowsQuery = `{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":${rowsParam},"bindings":{"a":{"kind":"var","var":"r"}}}],"where":[],"head":{"a":{"kind":"var","var":"r"}},"interiors":[],"attach":[]}]}}`
+				const filtersParam = Str.replace('"name":"clauses"', '"name":"filters"')(clausesParam)
+				const inner = `{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":${filtersParam},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}]}}`
+				const rowsBind =
+					binding === "relations"
+						? `{"rows":{"kind":"relationParam","name":"clauses"}}`
+						: `{"rows":{"kind":"relationParam","name":"clauses"},"k":{"kind":"var","var":"y"}}`
+				const test = `{"kind":"exists","source":{"kind":"query","query":${inner},"bind":{"filters":{"kind":"rows","query":${rowsQuery},"bind":${rowsBind}}}},"bindings":{"a":{"kind":"var","var":"y"}}}`
+				const program = `{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}],"where":[${test}],"head":{"a":{"kind":"var","var":"y"}},"interiors":[],"attach":[]}]}}}`
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":[],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const gaps = Arr.map(imported.gaps, (g) => g.construct)
+				if (binding === "scalar") {
+					assert.deepEqual(
+						gaps,
+						["rows whose query binds a scalar parameter (filters.k)"],
+						"rows binding a scalar is a named gap"
+					)
+					return
+				}
+				assert.deepEqual(gaps, [], "no gap")
+				const reader = defined(
+					Option.getOrUndefined(
+						Arr.findFirst(imported.input.description.schemas[0].queries, (q) => q.name === "p")
+					),
+					"the reader p is imported"
+				)
+				const tests =
+					reader.body.kind === "rules" ? Arr.flatMap(reader.body.arms, (arm) => arm.selection) : []
+				assert.deepEqual(
+					Arr.flatMap(tests, (t) =>
+						t.kind === "semijoin" && t.source.kind === "query" ? t.source.rows : []
+					),
+					[
+						{
+							name: "filters",
+							value: {
+								kind: "rules",
+								arms: [
+									{
+										atoms: [{ source: { kind: "relationParam", name: "clauses" }, bindings: [] }],
+										selection: [],
+										projection: [
+											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } }
+										]
+									}
+								]
+							}
+						}
+					],
+					"the test's callee reads the rows query's rules over the reader's clauses"
+				)
+			}),
+		show: (binding) => binding,
+		oracle: {
+			kind: "specification",
+			name: "Desc v27 RowsArgument (N-AGG-READS): a stated value is the bound query's rules, a let the engine builds once per call"
+		},
+		box: "a rows value bound in a test over the reader's relation parameter, and one binding a scalar",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: "key === \"name\" && renamed !== undefined ? [key, renamed]",
+				replacement: "key === \"name\" && renamed === undefined ? [key, renamed]",
+				why: "The rows query reads its own parameter, which no reader declares, not the reader's it is bound to."
 			}
 		]
 	}

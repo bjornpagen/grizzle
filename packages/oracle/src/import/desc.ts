@@ -38,6 +38,8 @@ import {
 	isRecord,
 	type Lifts,
 	noLifts,
+	noRows,
+	renamedParams,
 	boundArguments,
 	exprOf,
 	handlesOf,
@@ -719,7 +721,24 @@ const ruleOf = (
 		vars,
 		clock,
 		lifts: lift,
-		heading: (param) => Arr.fromIterable(headings.get(paramHeadingKey(param))?.keys() ?? [])
+		heading: (param) => Arr.fromIterable(headings.get(paramHeadingKey(param))?.keys() ?? []),
+		rows: (query, renames) => {
+			const rows = stageOf(
+				g,
+				"untyped",
+				named,
+				headings,
+				clock,
+				lift,
+				renamedParams(at(query, "stage"), renames)
+			)
+			if (Arr.isReadonlyArrayNonEmpty(rows.gates)) {
+				return Result.fail("rows whose rules are gated")
+			}
+			return rows.body.kind === "rules"
+				? Result.succeed(rows.body)
+				: Result.fail(`rows of a ${rows.body.kind} stage`)
+		}
 	}
 	const equalities: Array<Expr> = []
 	for (const r of reading) {
@@ -1172,7 +1191,7 @@ export const importDesc = (shared: Json): Imported => {
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
 			const g = within(top, `relation ${name}`)
-			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [] }
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
 			if (kindOf(r) === "relation") {
 				for (const [field, f] of entriesAt(r, "fields")) {
 					const writing = at(f, "writing")
@@ -1467,7 +1486,7 @@ export const importDesc = (shared: Json): Imported => {
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
 		)) {
-			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [] }
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
 			const i = first + j
 			/**
 			 * A statement's constraint name: its kind and its ordinal among the installation's statements, unique among the

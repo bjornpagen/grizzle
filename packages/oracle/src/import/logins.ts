@@ -32,7 +32,7 @@ import {
 	within
 } from "#oracle/import/read.ts"
 import type { Json } from "#oracle/json.ts"
-import { canonical, isArray, isObject } from "#oracle/json.ts"
+import { canonical, isArray, isObject, jsonNull, jsonObject } from "#oracle/json.ts"
 
 /** A declaration as the import builds it, with the relations it reads (to leave it out after them). */
 export interface Built<T> {
@@ -91,6 +91,40 @@ interface Logins {
  * A program's parameters, read off its parameter leaves (a relation parameter's off its source), each once. A leaf
  * of an inline query its match binds (`bind`) is that binding's, never the program's: the binding's own leaves are.
  */
+/**
+ * The heading a bound query states for its relation parameter `name` where a rule reads it, or where it passes it on to
+ * a query of its own that does, so a reader passing its own relation parameter on (`.bind({ clauses: p.clauses })`)
+ * declares it at that heading; JSON's null where none reads it.
+ */
+const calleeHeading = (node: Json, name: string): Json => {
+	const none: Json = jsonNull
+	if (isArray(node)) {
+		return Arr.reduce(node.items, none, (found: Json, item): Json =>
+			isObject(found) ? found : calleeHeading(item, name)
+		)
+	}
+	if (!isObject(node)) {
+		return jsonNull
+	}
+	if (kindOf(node) === "param" && textAt(node, "name") === name && isObject(at(node, "heading"))) {
+		return at(node, "heading")
+	}
+	const bind = at(node, "bind")
+	const passed = isObject(bind)
+		? Arr.reduce(Arr.fromIterable(bind.members), none, (found: Json, [key, value]): Json =>
+				isObject(found) || kindOf(value) !== "relationParam" || textAt(value, "name") !== name
+					? found
+					: calleeHeading(at(node, "query"), key)
+			)
+		: none
+	if (isObject(passed)) {
+		return passed
+	}
+	return Arr.reduce(Arr.fromIterable(node.members.values()), none, (found: Json, value): Json =>
+		isObject(found) ? found : calleeHeading(value, name)
+	)
+}
+
 export const paramsOf = (
 	g: Gather,
 	named: Named,
@@ -112,9 +146,19 @@ export const paramsOf = (
 			return
 		}
 		const bind = at(node, "bind")
-		if (kindOf(node) === "query" && isObject(bind)) {
-			for (const value of bind.members.values()) {
-				walk(value, bound)
+		if ((kindOf(node) === "query" || kindOf(node) === "rows") && isObject(bind)) {
+			for (const [key, value] of bind.members) {
+				const heading = kindOf(value) === "relationParam" ? calleeHeading(at(node, "query"), key) : jsonNull
+				walk(
+					isObject(heading)
+						? jsonObject([
+								["kind", "param"],
+								["name", textAt(value, "name")],
+								["heading", heading]
+							])
+						: value,
+					bound
+				)
 			}
 			walk(at(node, "query"), new Set([...bound, ...bind.members.keys()]))
 			return

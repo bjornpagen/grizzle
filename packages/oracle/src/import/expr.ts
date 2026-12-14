@@ -8,6 +8,7 @@ import type {
 	MatchFlag,
 	PatternFlag,
 	Refinement,
+	RelationExpr,
 	RowsArgument,
 	Source,
 	SumArm,
@@ -16,7 +17,7 @@ import type {
 	Value
 } from "@bjornpagen/grizzle-schema/desc"
 import { computeFns } from "@bjornpagen/grizzle-schema/desc"
-import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
 import {
 	approximate,
 	at,
@@ -31,7 +32,7 @@ import {
 	textAt,
 	textsAt
 } from "#oracle/import/read.ts"
-import { isArray, isNumber, isObject, type Json } from "#oracle/json.ts"
+import { isArray, isNumber, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
 
 /**
  * The named types the import meets inline in v1's field descriptors (v1 states a domain and a variant where it is
@@ -53,6 +54,31 @@ export interface Leaves {
 	readonly lifts: Lifts
 	/** The attributes of a relation parameter the program declares, by its name: none where it declares none. */
 	readonly heading: (param: string) => ReadonlyArray<string>
+	/**
+	 * A v1 rows value (`{kind: "rows", query, bind}`) as Desc's: the bound query's rules, each of its relation
+	 * parameters read as the reader's it is bound to (`renames`), or the construct that cannot be carried.
+	 */
+	readonly rows: (query: Json, renames: ReadonlyMap<string, string>) => Result.Result<RelationExpr, string>
+}
+
+/** Where no rows value can be carried: a term outside any rule. */
+export const noRows: Leaves["rows"] = () =>
+	Result.fail("a query bound to rows written out outside a rule")
+
+/** A v1 stage with each relation parameter `renames` names read as the one it maps it to. */
+export const renamedParams = (node: Json, renames: ReadonlyMap<string, string>): Json => {
+	if (isArray(node)) {
+		return jsonArray(Arr.map(node.items, (item) => renamedParams(item, renames)))
+	}
+	if (!isObject(node)) {
+		return node
+	}
+	const renamed = kindOf(node) === "param" ? renames.get(textAt(node, "name")) : undefined
+	return jsonObject(
+		Arr.map(Arr.fromIterable(node.members), ([key, value]): readonly [string, Json] =>
+			key === "name" && renamed !== undefined ? [key, renamed] : [key, renamedParams(value, renames)]
+		)
+	)
 }
 
 /** The resolution a v1 clocked parameter counts the database's clock in, since the epoch. */
@@ -268,7 +294,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		return { kind: "natural" }
 	}
 	const predicate = at(desc, "predicate")
-	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [] }
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
 	const refinement: Refinement = {
 		name,
 		base: typeOf(g, named, at(desc, "base")),
@@ -286,7 +312,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
  */
 const sumType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
-	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [] }
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
 	const arms = Arr.map(listAt(desc, "arms"), (arm): SumArm => ({
 		tag: textAt(arm, "handle"),
 		attributes: Arr.map(listAt(arm, "fields"), (f) => ({
@@ -412,13 +438,27 @@ export const boundArguments = (
 	bind: ReadonlyArray<readonly [string, Json]>
 ): { readonly bind: ReadonlyArray<Argument>; readonly rows: ReadonlyArray<RowsArgument> } => ({
 	bind: Arr.flatMap(bind, ([name, term]): ReadonlyArray<Argument> => {
-		if (kindOf(term) === "rows") {
-			gap(g, `a query bound to rows written out (${name})`)
-			return []
-		}
-		return kindOf(term) === "relationParam" ? [] : [{ name, value: exprOf(g, leaves, term) }]
+		return kindOf(term) === "relationParam" || kindOf(term) === "rows"
+			? []
+			: [{ name, value: exprOf(g, leaves, term) }]
 	}),
 	rows: Arr.flatMap(bind, ([name, term]): ReadonlyArray<RowsArgument> => {
+		if (kindOf(term) === "rows") {
+			const bound = entriesAt(term, "bind")
+			const scalar = Arr.findFirst(bound, ([, t]) => kindOf(t) !== "relationParam")
+			if (Option.isSome(scalar)) {
+				gap(g, `rows whose query binds a scalar parameter (${name}.${scalar.value[0]})`)
+				return []
+			}
+			const renames = new Map(Arr.map(bound, ([p, t]) => [p, textAt(t, "name")] as const))
+			return Result.match(leaves.rows(at(term, "query"), renames), {
+				onFailure: (construct) => {
+					gap(g, `${construct} (${name})`)
+					return []
+				},
+				onSuccess: (value) => [{ name, value }]
+			})
+		}
 		if (kindOf(term) !== "relationParam") {
 			return []
 		}
