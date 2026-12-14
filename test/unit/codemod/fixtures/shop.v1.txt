@@ -23,7 +23,8 @@ export const Shop = g.schema(
 		g.law({ name: "stockedProduct", source: "the catalog" }, g.contained(g.on(Stock, "sku"), g.on(Product, "sku"))),
 		g.contained(g.on(Order, "sku", g.pred("at")), g.on(Order, "sku", "at")),
 		g.key(g.on(Product, "name")),
-		g.check("PricePositive", Product, (p) => g.Logic.gt(p.price, 0n)),
+		g.check("PricePositive", Product, (p) => g.Logic.gt(p.price, g.Numeric.of("0"))),
+		g.check("PriceBounded", Product, (p) => g.Logic.le(p.price, g.Numeric.of("9.5"))),
 		g.mirrors(g.on(Discontinued, "sku"), g.on(g.select(Stock, (s) => g.Logic.eq(s.count, 0n)), "sku"))
 	]
 )
@@ -170,3 +171,10 @@ export const listedWithOrders = listedProducts.attach("orders", ordersOf, "array
 /** A sum type: an order's source, a shop or a reseller, its arms the tags of an enumeration. */
 const SourceKind = g.closed.unordered("SourceKind", ["shop", "reseller"])
 export const OrderSource = g.variant("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } })
+
+/** A source's host value, a reseller's source made, the shop's tag and every tag. */
+export type OrderSourceValue = g.VariantValueOf<typeof OrderSource.arms>
+export const resold = OrderSource.make("reseller", { sku: "ABC" })
+export const shopTag = SourceKind.handle("shop")
+export const sourceTags = SourceKind.handles
+export type SourceTags = typeof SourceKind.handles

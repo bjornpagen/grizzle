@@ -283,6 +283,15 @@ const LOGIC_SAME: ReadonlySet<string> = new Set([
 /** A function body selecting one row of values and reading no relation: `SELECT gen_random_uuid()`, a row per call. */
 const ONE_ROW_SELECT = regex("^select\\s(?![\\s\\S]*\\bfrom\\b)[\\s\\S]*$", "iu")
 
+/** The `X.arms>` a v1 `g.VariantValueOf<typeof X.arms>` closes with: Next's `g.SumValueOf<typeof X>` takes the sum. */
+const ARMS_OF = regex("^([A-Za-z_$][\\w$]*)\\.arms>", "u")
+
+/** A v1 enumeration's names read as a type, `typeof Kind.handles`. */
+const HANDLES_OF = regex("typeof ([A-Za-z_$][\\w$]*)\\.handles\\b", "gu")
+
+/** A decimal text of no fraction: a numeric term operand Next writes as its host bigint. */
+const INTEGRAL = regex("^-?[0-9]+$", "u")
+
 /** v1's arithmetic, whose operands Next takes numeric. */
 const ARITHMETIC: ReadonlySet<string> = new Set(["add", "sub", "mul", "div"])
 
@@ -2973,7 +2982,21 @@ export const rewrite = (
 			args[0] !== undefined
 		) {
 			const arg = args[0]
-			const isBig = arg.type === "Literal" && typeof Reflect.get(arg, "value") === "bigint"
+			const value = Reflect.get(arg, "value")
+			const isBig = arg.type === "Literal" && typeof value === "bigint"
+			const operandOf = parents.get(call)
+			const isOperand =
+				operandOf?.type === "CallExpression" &&
+				child(operandOf, "callee") !== call &&
+				gPath(child(operandOf, "callee"))?.[0] === "Logic"
+			if (isOperand && arg.type === "Literal" && (isBig || INTEGRAL.test(String(value)))) {
+				ms.overwrite(call.start, call.end, `${String(value)}n`)
+				return true
+			}
+			if (isOperand) {
+				ms.appendLeft(call.start, `${G}.numeric.of(`)
+				ms.appendLeft(call.end, ")")
+			}
 			renameCallee(isBig ? "Decimal.ofInteger" : "Decimal.fromText")
 			visitArgs()
 			return true
@@ -4377,23 +4400,73 @@ export const rewrite = (
 				return
 			}
 		}
+		const tagCallee = n.type === "CallExpression" ? child(n, "callee") : undefined
+		const tagOf =
+			tagCallee?.type === "MemberExpression" && memberName(tagCallee) === "tag"
+				? identName(child(tagCallee, "object"))
+				: undefined
+		const [tagged] = n.type === "CallExpression" ? childList(n, "arguments") : []
+		if (tagOf !== undefined && tagged !== undefined && project.isNamedType(file, tagOf)) {
+			visit(tagged, scope)
+			ms.overwrite(n.start, n.end, `${G}.sumTag(${slice(tagged)})`)
+			return
+		}
 		const aliased =
 			n.type === "Identifier" && isReference(n) ? aliasLocal(identName(n) ?? "") : undefined
 		if (aliased !== undefined) {
 			ms.overwrite(n.start, n.end, aliased)
 			return
 		}
-		const handles = handlesOf(n)
-		if (handles !== undefined) {
-			const list = handles.map((h) => JSON.stringify(h)).join(", ")
-			ms.overwrite(
-				n.start,
-				n.end,
-				n.type === "TSTypeQuery" ? `readonly [${list}]` : `([${list}] as const)`
+		const enumRead = n.type === "MemberExpression" && memberName(n) === "handles" ? child(n, "object") : undefined
+		const enumMember = child(n, "property")
+		if (enumRead !== undefined && enumMember !== undefined && isEnum(enumRead)) {
+			ms.overwrite(enumMember.start, enumMember.end, "values")
+			visit(enumRead, scope)
+			return
+		}
+		const memberCallee = n.type === "CallExpression" ? child(n, "callee") : undefined
+		const member = memberCallee?.type === "MemberExpression" ? memberName(memberCallee) : undefined
+		const memberArgs = n.type === "CallExpression" ? childList(n, "arguments") : []
+		const [lead, fields] = memberArgs
+		const named = stringValue(lead)
+		const owner = memberCallee === undefined ? undefined : child(memberCallee, "object")
+		if (
+			member === "make" &&
+			memberArgs.length === 2 &&
+			named !== undefined &&
+			lead !== undefined &&
+			fields !== undefined &&
+			owner !== undefined
+		) {
+			visit(owner, scope)
+			visit(fields, scope)
+			ms.overwrite(lead.start, fields.start, "")
+			ms.appendLeft(
+				memberCallee?.end ?? n.start,
+				IDENTIFIER.test(named) ? `.${named}` : `[${JSON.stringify(named)}]`
 			)
 			return
 		}
-		if (n.type === "TSTypeReference" || n.type === "TSTypeQuery" || n.type === "TSQualifiedName") {
+		if (
+			member === "handle" &&
+			memberArgs.length === 1 &&
+			named !== undefined &&
+			owner !== undefined &&
+			isEnum(owner)
+		) {
+			visit(owner, scope)
+			ms.overwrite(
+				owner.end,
+				n.end,
+				IDENTIFIER.test(named) ? `.value.${named}` : `.value[${JSON.stringify(named)}]`
+			)
+			return
+		}
+		if (n.type === "TSType") {
+			const written = typeText(original(n))
+			if (written !== original(n)) {
+				ms.overwrite(n.start, n.end, written)
+			}
 			return
 		}
 		for (const c of childrenOf(n)) {
@@ -4401,24 +4474,24 @@ export const rewrite = (
 		}
 	}
 
-	/**
-	 * The values a read of a v1 enumeration's `.handles` lists (`[...BaseType.handles, "any"]`, `typeof
-	 * BaseType.handles`): Next's enumeration holds no list (N-PIPE, 14 Dec), so the read is the list v1 declared it by.
-	 */
-	const handlesOf = (n: AstNode): ReadonlyArray<string> | undefined => {
-		const target = n.type === "TSTypeQuery" ? child(n, "exprName") : n
-		const isHandles =
-			(target?.type === "MemberExpression" && memberName(target) === "handles") ||
-			(target?.type === "TSQualifiedName" && identName(child(target, "right")) === "handles")
-		const owner =
-			target === undefined
-				? undefined
-				: identName(child(target, target.type === "TSQualifiedName" ? "left" : "object"))
-		const values = !isHandles || owner === undefined ? undefined : project.enumValuesOf(file, owner)
-		return values === undefined || values.some((v) => v === undefined)
-			? undefined
-			: values.flatMap((v) => (v === undefined ? [] : [v]))
+	/** Whether a node names a v1 enumeration (`g.closed.ordered`, `g.closed.unordered`), through imports. */
+	const isEnum = (n: AstNode | undefined): boolean => {
+		const owner = identName(n)
+		return owner !== undefined && project.enumValuesOf(file, owner) !== undefined
 	}
+
+	/**
+	 * A type written in v1's vocabulary in Next's: a sum's host value (`g.VariantValueOf<typeof X.arms>`) is
+	 * `g.SumValueOf<typeof X>`, and an enumeration's names (`typeof Kind.handles`) are `typeof Kind.values`.
+	 */
+	const typeText = (text: string): string =>
+		text
+			.split(`${G}.VariantValueOf<typeof `)
+			.map((part, i) => (i === 0 ? part : part.replace(ARMS_OF, "$1>")))
+			.join(`${G}.SumValueOf<typeof `)
+			.replace(HANDLES_OF, (whole, owner: string) =>
+				project.enumValuesOf(file, owner) === undefined ? whole : `typeof ${owner}.values`
+			)
 
 	/**
 	 * The name this module reads the layer a name aliases by (project.ts aliasOf): its own binding where it declares or

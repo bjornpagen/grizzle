@@ -26,6 +26,7 @@ export const Shop = g.schema(
 		g.inclusion("Order_sku_pred_at_in_Order_sku_at", g.hidden, g.on(Order, (x) => [x.sku, g.pred(x.at)]), g.on(Order, (x) => [x.sku, x.at])),
 		g.key("Product_name_key", g.hidden, g.on(Product, (x) => [x.name])),
 		g.tupleConstraint("PricePositive", g.hidden, Product, (p) => g.gt(p.price, 0n)),
+		g.tupleConstraint("PriceBounded", g.hidden, Product, (p) => g.le(p.price, g.numeric.of(g.Decimal.fromText("9.5")))),
 		g.inclusion("Discontinued_sku_in_Stock_where_sku", g.hidden, g.on(Discontinued, (x) => [x.sku]), g.on(g.select(Stock, (s) => g.eq(s.count, 0n)), (x) => [x.sku])), g.inclusion("Stock_where_sku_in_Discontinued_sku", g.hidden, g.on(g.select(Stock, (s) => g.eq(s.count, 0n)), (x) => [x.sku]), g.on(Discontinued, (x) => [x.sku]))
 	]
 )
@@ -158,3 +159,10 @@ export const listedWithOrders = g.query("listedWithOrders", Shop).rule((r) => { 
 /** A sum type: an order's source, a shop or a reseller, its arms the tags of an enumeration. */
 const SourceKind = g.unorderedEnumeration("SourceKind", ["shop", "reseller"])
 export const OrderSource = g.sum("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } }, { shop: g.noCheck, reseller: g.noCheck })
+
+/** A source's host value, a reseller's source made, the shop's tag and every tag. */
+export type OrderSourceValue = g.SumValueOf<typeof OrderSource>
+export const resold = OrderSource.make.reseller({ sku: "ABC" })
+export const shopTag = SourceKind.value.shop
+export const sourceTags = SourceKind.values
+export type SourceTags = typeof SourceKind.values
