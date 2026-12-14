@@ -239,7 +239,7 @@ evalBound (MkCardBound f as (MkExponent p q _)) tableRows arrayLength =
 
 ||| A fact a bound rests on, each enforced by the installation: a stored table holds at most N rows; a key's unique
 ||| index (the rows of an atom of `relation` agreeing on it are one); a constant relation's row count; a parameter's
-||| length (exact per call); a literal LIMIT; a call's row bound, checked as the call runs; a grouping's one row over no
+||| length (exact per call); a rows parameter being a set; a literal LIMIT; a call's row bound, checked as the call runs; a grouping's one row over no
 ||| input; two distinct canonical constants equated (no row satisfies the selection).
 public export
 data Basis : Type where
@@ -247,6 +247,8 @@ data Basis : Type where
   KeyOf : (relation : QualName) -> (key : NonEmpty Bits32) -> Basis
   LiteralRows : Nat -> Basis
   ParamLength : (param : String) -> Basis
+  ||| A rows parameter is a set: its rows agreeing on every column are one.
+  SetParam : (param : String) -> Basis
   LimitRows : Nat -> Basis
   CheckedCallRows : (fn : String) -> (rows : Nat) -> Basis
   OneGroup : Basis
@@ -600,7 +602,19 @@ atomSize sizes atom = case (atom.atomSource, atom.size) of
 keyBasisOf : AtomSizes -> RegionAtom -> List Basis
 keyBasisOf sizes atom = case atom.atomSource of
   Table q => if readsBaseTable sizes atom then map (KeyOf q) atom.keys else []
+  RowsParam p => case atom.distinctRows of
+    Distinct => [SetParam p]
+    Duplicates => []
   _ => []
+
+-- Whether an atom's rows are their column values, so no private row variable counts them: a base table's (its keys'
+-- unique indexes) and a rows parameter's (a set by construction); any other atom's, a derived relation's included,
+-- are counted as a bag.
+rowsAreValues : AtomSizes -> RegionAtom -> Bool
+rowsAreValues sizes atom = case (atom.distinctRows, atom.atomSource) of
+  (Distinct, RowsParam _) => True
+  (Distinct, _) => readsBaseTable sizes atom
+  (Duplicates, _) => False
 
 boundFrom : Seed -> AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at) -> Size
 boundFrom seedMode sizes f atoms0 given =
@@ -617,11 +631,9 @@ boundFrom seedMode sizes f atoms0 given =
       let atom = atomOf a
           own = determinedWithinAtoms seedMode f atoms (columnClasses f a ++ classesToList given)
           free = filter (\c => not (memberOf c known)) (classesToList own)
-          -- a row of a base table is its column values (its keys' unique indexes); any other atom's rows, a derived
+          -- a row of a base table or a rows parameter is its column values; any other atom's rows, a derived
           -- relation's included, are counted as a bag by a private row variable, so its own size weighs fully
-          row = case (atom.distinctRows, readsBaseTable sizes atom) of
-                  (Distinct, True) => []
-                  _ => [RowVar (atomPosition a)]
+          row = if rowsAreValues sizes atom then [] else [RowVar (atomPosition a)]
        in MkEdge (map (ClassVar . classKey) free ++ row) (atomSize sizes atom) (keyBasisOf sizes atom)
 
     -- an atom whose size is 0 rows makes the join empty
