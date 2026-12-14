@@ -336,9 +336,9 @@ main = do
       checkProbesGolden
       (runChecks pg)
       checkInstallations
-      checkPublished
+      (checkPublished pg)
       checkPublicationNames
       checkVerified
       checkCoordinated
-      checkCallerIsolation
+      (checkCallerIsolation pg)
       checkViewIdentity

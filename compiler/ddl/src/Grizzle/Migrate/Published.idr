@@ -3,6 +3,7 @@
 ||| dependency on exactly the columns its program uses. No grant touches a base relation.
 module Grizzle.Migrate.Published
 
+import Grizzle.PgAxiom
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -57,14 +58,14 @@ readColumns : Binding -> NonEmpty SqlIdent
 readColumns (Bound _ _ _ cs) = cs
 
 export
-bindRead : ReadEdge -> Either PublicationError Binding
-bindRead edge = withReadEdge edge $ \consumer, publisher, principal, h, _ => do
+bindRead : (0 ax : Holds AxNameDataLen) -> ReadEdge -> Either PublicationError Binding
+bindRead ax edge = withReadEdge edge $ \consumer, publisher, principal, h, _ => do
   columns <- projection h
   let owner = InternalsSchema publisher.root
       localSchema = InternalsSchema consumer.root
       reader = Grizzle.Name.ReadRole consumer.root principal
       relation = Content StoredTable (publicationName edge)
-  case checkNames (owner :: localSchema :: reader :: relation :: neToList columns) of
+  case checkNames ax (owner :: localSchema :: reader :: relation :: neToList columns) of
     NameTooLong o => Left (InvalidSpelling o)
     NameUnreadable o => Left (InvalidSpelling o)
     NamesCollide a b => Left (ConflictingNames a b)
@@ -94,12 +95,12 @@ importGrants b = neMap (\c => GrantSelect (importName b) c (readerRole b)) (read
 
 ||| Repeated references in a join share one installed view. Each distinct binding remains a separate object.
 export
-bindings : Candidate -> Either PublicationError (List Binding)
-bindings target = do
+bindings : (0 ax : Holds AxNameDataLen) -> Candidate -> Either PublicationError (List Binding)
+bindings ax target = do
   byName <- foldlM add emptyMap (readDependencies target)
   Right (map snd (mapToList byName))
   where
     add : TotalMap QualIdent Binding -> ReadEdge -> Either PublicationError (TotalMap QualIdent Binding)
     add installed edge = do
-      b <- bindRead edge
+      b <- bindRead ax edge
       Right (insertMap (importName b) b installed)

@@ -1,5 +1,6 @@
 module Keep
 
+import Grizzle.PgAxiom
 import System
 import Data.List
 import Data.List1
@@ -176,6 +177,7 @@ emit base login first second v1 v2 = do
 
 main : IO ()
 main = do
+  pg <- assumePg19
   let (IsUserName q, IsUserName a, IsUserName r, IsUserName item, IsUserName app) =
         (userName "qti",userName "analytics",userName "read",userName "Item",userName "app")
     | _ => exitFailure
@@ -184,8 +186,8 @@ main = do
   let Right old = initial (MkAttribute "label" TyText) | _ => exitFailure
   let Right next = later (MkAttribute "issued" TyDate) | _ => exitFailure
   let Right t = checkTransition old next | _ => exitFailure
-  let Right [first] = bindings (before t) | _ => exitFailure
-  let Right [second] = bindings (after t) | _ => exitFailure
+  let Right [first] = (bindings (axiomHolds pg AxNameDataLen)) (before t) | _ => exitFailure
+  let Right [second] = (bindings (axiomHolds pg AxNameDataLen)) (after t) | _ => exitFailure
   let base = spellIn (UserSchema q) (UserRelation item)
       ro = readerRole first
       account = MkRoleObj (spell (Grizzle.Name.LoginRole a app)) LoginRole

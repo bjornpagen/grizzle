@@ -53,14 +53,14 @@ offer : RootName -> UserName -> PublishedRelation
 offer r who = Publish r who (sha256Utf8 "visible") (MkRelRef item shape (neSingleton (neSingleton 0)))
 
 -- A world where the publisher offers the one projection to each (recipient, principal) and each reads it.
-bindingsOf : RootName -> List (RootName, UserName) -> List Binding
-bindingsOf p readers =
+bindingsOf : (0 pg : Pg19Assumed) -> RootName -> List (RootName, UserName) -> List Binding
+bindingsOf pg p readers =
   let consumers = nub (map fst readers)
       gens = MkGeneration (Initial p) (sha256Utf8 "export") (map (\(r, w) => offer r w) readers) []
              :: map (\c => MkGeneration (Initial c) (sha256Utf8 "reader")
                              [] (map (\(_, w) => Reads p (offer c w)) (filter (\x => fst x == c) readers))) consumers in
   case admit gens of
-    Right cand => case bindings cand of
+    Right cand => case (bindings (axiomHolds pg AxNameDataLen)) cand of
       Right bs => bs
       Left _ => []
     Left _ => []
@@ -181,13 +181,12 @@ rejectsGrouped (a :: _) =
 rejectsGrouped _ = False
 
 export
-checkCallerIsolation : IO ()
-checkCallerIsolation = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
+checkCallerIsolation : (0 pg : Pg19Assumed) -> IO ()
+checkCallerIsolation pg = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
   (IsUserName q, IsUserName a, IsUserName m, IsUserName r, IsUserName au) => do
-    let consumers = bindingsOf q [(a, r), (m, r)]
-        principals = bindingsOf q [(a, r), (a, au)]
+    let consumers = (bindingsOf pg) q [(a, r), (m, r)]
+        principals = (bindingsOf pg) q [(a, r), (a, au)]
         base = spellIn (UserSchema q) (UserRelation q)
-    pg <- assumePg19
     let all = [ ("revoking one of two principals revokes its grants in the migration's own transaction, never by gc, and leaves the other's",
                   revokedAtOnce pg a base principals), ("two consumers sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated consumers)
               , ("two principals of one consumer sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated principals)

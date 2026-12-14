@@ -4,6 +4,7 @@
 ||| Run: `idris2 --build grizzle-ir-test.ipkg && build/exec/grizzle-ir-test` (in compiler/ir/test).
 module IrTest
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.Vect
 import Data.Fin
@@ -118,11 +119,11 @@ roundTrips o = case leftInverse o of
 raises : List InternalRaise
 raises = [FenceRefused, TransitionRefused]
 
-nameChecks : List (String, Bool)
-nameChecks =
+nameChecks : (0 pg : Pg19Assumed) -> List (String, Bool)
+nameChecks pg =
   [ ("every generated object reads back as itself", all roundTrips generatedObjs)
   , ("every generated object's spelling begins with its lead", all leadHolds generatedObjs)
-  , ("the generated objects' names are distinct and fit", case checkNames generatedObjs of { NamesOk _ => True; _ => False })
+  , ("the generated objects' names are distinct and fit", case (checkNames (axiomHolds pg AxNameDataLen)) generatedObjs of { NamesOk _ => True; _ => False })
   , ("an internals table's key and a NOT NULL spell as a user table's",
       andB (identText (spell (InternalConstraint TableMigrationHistory InternalPrimaryKey)) == "migration_history__pkey")
            (identText (spell (InternalConstraint TableInstallation (InternalNotNull ColAdviceMode))) == "advice_mode__not_null"))
@@ -141,12 +142,12 @@ nameChecks =
       andB (map (identText . spell . HandshakeColumn) (forget allHandshakeFacts)
               == [ "mode", "recorded", "server_version_num", "plan_cache_mode", "jit", "geqo", "geqo_threshold"
                  , "join_collapse_limit", "from_collapse_limit", "stash" ])
-           (case checkNames [Fixed VerdictMode, HandshakeColumn HandshakeMode] of { NamesOk _ => True; _ => False }))
+           (case (checkNames (axiomHolds pg AxNameDataLen)) [Fixed VerdictMode, HandshakeColumn HandshakeMode] of { NamesOk _ => True; _ => False }))
   , ("one column's NOT NULL in two internals tables is two names (each table's own namespace)",
-      case checkNames [ InternalConstraint TableInstallation (InternalNotNull ColId)
+      case (checkNames (axiomHolds pg AxNameDataLen)) [ InternalConstraint TableInstallation (InternalNotNull ColId)
                       , InternalConstraint TablePlanVerdict (InternalNotNull ColId) ] of { NamesOk _ => True; _ => False })
   , ("a derived name past 63 bytes is refused",
-      case checkNames [Derived IndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))])] of
+      case (checkNames (axiomHolds pg AxNameDataLen)) [Derived IndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))])] of
         NameTooLong _ => True
         _ => False)
   , ("single underscores make a name", case userName "created_at" of { IsUserName _ => True; NotUserName _ _ => False })
@@ -395,7 +396,8 @@ finish n = die (show n ++ " checks failed")
 
 runChecks : IO ()
 runChecks = do
-  n1 <- report nameChecks
+  pg <- assumePg19
+  n1 <- report (nameChecks pg)
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
   n3 <- report (areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
   n4 <- checkSqlstatesGolden

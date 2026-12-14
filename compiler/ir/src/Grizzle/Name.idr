@@ -1907,8 +1907,8 @@ firstCollision _ = Missing
 
 ||| Decide AllDistinctObjs over a catalogue's objects (an object listed twice is one object, not a collision).
 export
-checkNames : (objs : List Obj) -> NamesCheck objs
-checkNames objs =
+checkNames : (0 _ : Holds AxNameDataLen) -> (objs : List Obj) -> NamesCheck objs
+checkNames _ objs =
   case findFirst (\o => byteLen (bytesFromUtf8 (identText (spell o))) > cast pgMaxIdentifierBytes) objs of
     Found o => NameTooLong o
     Missing => case findFirst (\o => not (isRoundTrip (leftInverse o))) objs of

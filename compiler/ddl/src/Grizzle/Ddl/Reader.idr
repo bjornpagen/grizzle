@@ -210,8 +210,8 @@ entrySelect cat e =
 
 -- An entry's function: its arguments (none for every row), its columns as RETURNS TABLE, its SELECT, callable by the
 -- declared psql logins whose principals it reads for.
-entryFunction : RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
-entryFunction root cat logins e =
+entryFunction : (0 ax : Holds AxNameDataLen) -> RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
+entryFunction _ root cat logins e =
   andThen (user e.principal.declName.name) (\p =>
   andThen (user (relationName e.relation).name) (\r =>
   andThen (entrySelect cat e) (\q =>
@@ -268,10 +268,10 @@ installerClass ManagedAdministrator = "managedAdministrator"
 ||| the reader owner and each declared psql login, the large-object revoke (by the installer's catalog authority), each
 ||| table's SELECT and FOR SELECT policy for the reader owner (with USAGE on its schema), each entry's function, and
 ||| USAGE on the reader schema for each login, its installer holding the catalog's authority.
-surfaceWith : CatalogAuthority -> RootName -> CatalogRender -> NonEmpty PsqlReader -> List (ReaderEntry sch)
+surfaceWith : (0 ax : Holds AxNameDataLen) -> CatalogAuthority -> RootName -> CatalogRender -> NonEmpty PsqlReader -> List (ReaderEntry sch)
            -> Outcome (List (DbObject lockEv))
-surfaceWith authority root cat logins entries =
-  andThen (gatherAll (entryFunction root cat logins) entries) (\fns =>
+surfaceWith ax authority root cat logins entries =
+  andThen (gatherAll (entryFunction ax root cat logins) entries) (\fns =>
   andThen (user "psql") (\pu =>
   andThen (user "reader") (\ru =>
   andThen (gatherAll (tableObjects pu ru) (readColumns cat entries)) (\perTable =>
@@ -305,15 +305,15 @@ surfaceWith authority root cat logins entries =
 ||| installer the installation states (a deployment fact), one out of the catalog's reach refusing the surface up front,
 ||| before any statement. Only the entries of a declared login's principals are made.
 export
-surfaceObjects : List PsqlReader -> InstallerPrivilege -> RootName -> CatalogRender -> List (ReaderEntry sch)
+surfaceObjects : (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> RootName -> CatalogRender -> List (ReaderEntry sch)
               -> Outcome (List (DbObject lockEv))
-surfaceObjects [] _ _ _ _ = Done []
-surfaceObjects (l :: ls) installer root cat entries = case catalogReach installer of
+surfaceObjects _ [] _ _ _ _ = Done []
+surfaceObjects ax (l :: ls) installer root cat entries = case catalogReach installer of
   CatalogOutOfReach =>
     let refusal = \x => MkRefusal (InDescription x.at) (UnavailableUnderInstaller psqlSurfaceConstruct (installerClass installer)) in
     Refused (MkNonEmpty (refusal l) (map refusal ls))
   CatalogRevocable authority =>
-    surfaceWith authority root cat (MkNonEmpty l ls)
+    surfaceWith ax authority root cat (MkNonEmpty l ls)
       (filter (\e => any (\x => elem e.principal (neToList x.principals)) (l :: ls)) entries)
 
 ||| The read-only psql surface's objects, its entries read off the principals' typed views, by the psql logins the
@@ -324,4 +324,4 @@ readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> CatalogRender -> Li
              -> Outcome (List (DbObject lockEv))
 readerObjects s installer cat rels views = andThen (psqlReaders s) (\logins => case logins of
   [] => Done []
-  _ => andThen (readerEntries rels views) (surfaceObjects logins installer (schemaRoot s) cat))
+  _ => andThen (readerEntries rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer (schemaRoot s) cat))

@@ -1,5 +1,6 @@
 module Retire
 
+import Grizzle.PgAxiom
 import System
 import Data.List
 import Data.List1
@@ -70,6 +71,7 @@ report what old new =
 
 main : IO ()
 main = do
+  pg <- assumePg19
   let (IsUserName q, IsUserName a, IsUserName r, IsUserName item) =
         (userName "qti",userName "analytics",userName "read",userName "Item") | _ => exitFailure
   let initial = world q a r (Initial a) "v1"
@@ -78,9 +80,9 @@ main = do
   let Right next = later (MkAttribute "issued" TyDate) | _ => exitFailure
   let Right other = later (MkAttribute "label" TyText) | _ => exitFailure
   let Right t = checkTransition old next | _ => exitFailure
-  let Right [first] = bindings (before t) | _ => exitFailure
-  let Right [second] = bindings (after t) | _ => exitFailure
-  let Right [same] = bindings other | _ => exitFailure
+  let Right [first] = (bindings (axiomHolds pg AxNameDataLen)) (before t) | _ => exitFailure
+  let Right [second] = (bindings (axiomHolds pg AxNameDataLen)) (after t) | _ => exitFailure
+  let Right [same] = (bindings (axiomHolds pg AxNameDataLen)) other | _ => exitFailure
   let base = spellIn (UserSchema q) (UserRelation item)
       a1 = consumer first
       a2 = consumer second

@@ -1,5 +1,6 @@
 module PublishedTest
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import System
@@ -26,8 +27,8 @@ projections = [(a ++ [MkAttribute "id" TyInt4] ++ b, length a)
               | a <- [[], [MkAttribute "extra" TyDate]], b <- [[], [MkAttribute "label" TyText]]]
 
 -- Every demand occurs twice, as in a self-join. Distinct projections must survive coalescing.
-world : RootName -> RootName -> UserName -> Digest -> Predecessor -> Predecessor -> Either String (List Binding)
-world publisher consumer who policy source reader =
+world : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> Digest -> Predecessor -> Predecessor -> Either String (List Binding)
+world pg publisher consumer who policy source reader =
   let q = MkQualName (MkSchemaName "qti") "Item"
       offered = MkHeading q [MkAttribute "extra" TyDate, MkAttribute "id" TyInt4, MkAttribute "label" TyText] Refl
       project = \h, i => Publish consumer who policy (MkRelRef q h (neSingleton (neSingleton i)))
@@ -42,7 +43,7 @@ world publisher consumer who policy source reader =
       c = MkGeneration reader contract [] (reqs ++ reverse reqs)
   case admit [p, c] of
     Left _ => Left "projection refused"
-    Right candidate => case bindings candidate of
+    Right candidate => case (bindings (axiomHolds pg AxNameDataLen)) candidate of
       Left _ => Left "binding refused"
       Right bs => Right bs
 
@@ -83,9 +84,9 @@ correct publisher consumer who b =
 
 -- The same read survives a consumer redeploy. A new recipient, principal, policy or projection must produce another
 -- physical name, leaving the old one intact.
-names : RootName -> RootName -> UserName -> Digest -> Predecessor -> Either String (List SqlIdent)
-names publisher consumer who policy source = do
-  let install = world publisher consumer who policy source
+names : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> Digest -> Predecessor -> Either String (List SqlIdent)
+names pg publisher consumer who policy source = do
+  let install = (world pg) publisher consumer who policy source
   old <- install (Initial consumer)
   new <- install (Following (MkVersion consumer 0 (sha256Utf8 "reader")))
   let expected = sort (map (map attributeName . fst) projections)
@@ -96,22 +97,22 @@ names publisher consumer who policy source = do
       if pairs old /= pairs new then Left "consumer redeploy changed a view name" else Right (map snd (pairs old))
 
 -- A publisher redeploy that changes no projection keeps every name (ruling 1: the name is the projection alone).
-stable : RootName -> RootName -> UserName -> Digest -> Either String (List SqlIdent)
-stable publisher consumer who policy = do
-  first <- names publisher consumer who policy (Initial publisher)
-  later <- names publisher consumer who policy (Following (MkVersion publisher 0 (sha256Utf8 "export")))
+stable : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> Digest -> Either String (List SqlIdent)
+stable pg publisher consumer who policy = do
+  first <- (names pg) publisher consumer who policy (Initial publisher)
+  later <- (names pg) publisher consumer who policy (Following (MkVersion publisher 0 (sha256Utf8 "export")))
   if first == later then Right first else Left "a publisher redeploy renamed a publication"
 
-search : Either String (List SqlIdent)
-search = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
+search : (0 pg : Pg19Assumed) -> Either String (List SqlIdent)
+search pg = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
   (IsUserName p, IsUserName c, IsUserName other, IsUserName r, IsUserName audit) =>
-    map concat (sequence [stable p consumer who (sha256Utf8 policy)
+    map concat (sequence [(stable pg) p consumer who (sha256Utf8 policy)
        | consumer <- [c, other], who <- [r, audit], policy <- ["first", "second"]])
   _ => Left "invalid test names"
 
 export
-checkPublished : IO ()
-checkPublished = case search of
+checkPublished : (0 pg : Pg19Assumed) -> IO ()
+checkPublished pg = case (search pg) of
   Left err => die ("FAILED: " ++ err)
   Right ns => if length (nub ns) == length ns
     then putStrLn ("grizzle-ddl: " ++ show (length ns) ++ " distinct projected reads survive consumer redeploy")

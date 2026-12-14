@@ -552,6 +552,11 @@ record CheckedSchema where
   ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom the catalogue relies on.
   0 assumed : Pg19Assumed
 
+||| An assumption the checked catalogue was checked under: from the entry's Pg19Assumed it carries, erased.
+export
+0 schemaAxiom : (s : CheckedSchema) -> (a : PgAxiomId) -> Holds a
+schemaAxiom s a = axiomHolds s.assumed a
+
 ||| The catalogue's types, functions and claims as Logical.Typing reads them: the resolver the check typed every term
 ||| with, so a later pass (Logical.Build) types against exactly the checker's view, never a second walk.
 export
@@ -1401,8 +1406,8 @@ nameRuleAt p n = case nameRule n of
   FollowsNameRule => []
   BreaksNameRule f => [refuseAt p (NotAUserName n f)]
 
-derivedAt : JsonPath -> String -> List Obj -> List Refusal
-derivedAt p n = concatMap (\o => let t = identText (spell o) in
+derivedAt : (0 _ : Holds AxNameDataLen) -> JsonPath -> String -> List Obj -> List Refusal
+derivedAt _ p n = concatMap (\o => let t = identText (spell o) in
                   if utf8Length t > cast pgMaxIdentifierBytes then [refuseAt p (DerivedNameTooLong n t)] else [])
 
 -- The declarations of one layer that each print a PostgreSQL type of their name in the layer's schema (a relation's
@@ -1418,11 +1423,11 @@ typeNameCollisions layer = go []
       Found (k', _) => refuseAt p (TypeNameShared (MkQualName (MkSchemaName layer.text) n.text) k' k) :: go seen rest
       Missing => go ((k, n) :: seen) rest
 
-nameRefusals : SemanticDesc -> List (Nat, SchemaDesc) -> List Refusal
-nameRefusals d layers =
+nameRefusals : (0 ax : Holds AxNameDataLen) -> SemanticDesc -> List (Nat, SchemaDesc) -> List Refusal
+nameRefusals ax d layers =
   let root = asUser d.root.text in
   (case root of
-     Found r => derivedAt [AtKey "root"] d.root.text [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
+     Found r => derivedAt ax [AtKey "root"] d.root.text [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
                                                       ReaderOwnerRole r, ReaderSchema r, PublisherRole r, ImportRole r,
                                                       PublishedSchema r, ImportsSchema r]
      Missing => [])
@@ -1433,7 +1438,7 @@ nameRefusals d layers =
       let p = at ++ [AtIndex j] in
       userNameAt p a.text
       ++ (case (t, asUser a.text) of
-            (Found tu, Found au) => derivedAt p a.text [TableConstraint tu (NotNullOf au)]
+            (Found tu, Found au) => derivedAt ax p a.text [TableConstraint tu (NotNullOf au)]
             _ => [])) as
 
     layerNames : Lookup UserName -> Nat -> SchemaDesc -> List Refusal
@@ -1458,7 +1463,7 @@ nameRefusals d layers =
               let p = at "relations" j
                   t = asUser r.name.text
               in userNameAt p r.name.text
-                 ++ (case t of { Found tu => derivedAt p r.name.text [Derived PrimaryKeyName (OnUser tu [])]; Missing => [] })
+                 ++ (case t of { Found tu => derivedAt ax p r.name.text [Derived PrimaryKeyName (OnUser tu [])]; Missing => [] })
                  ++ (case r.definition of
                        DefinitionBase _ _ attrs =>
                          attributeNames (p ++ [AtKey "definition", AtKey "attributes"]) t (indexed (map (\a => a.name) (neToList attrs)))
@@ -1476,7 +1481,7 @@ nameRefusals d layers =
               in userNameAt p c.name.text
                  ++ (case (c.rule, k) of
                        (RuleKey side, Found ku) => case asUser side.relation.text of
-                         Found tu => derivedAt p c.name.text [Derived UniqueName (OnUser tu [ku])]
+                         Found tu => derivedAt ax p c.name.text [Derived UniqueName (OnUser tu [ku])]
                          Missing => []
                        _ => []))
               (indexed s.constraints)
@@ -1488,26 +1493,26 @@ nameRefusals d layers =
               ++ concatMap (\(k, a) => let fp = at "claims" j ++ [AtKey "attributes", AtIndex k] in
                    userNameAt fp a.name.text
                    ++ (case (asUser c.name.text, asUser a.name.text) of
-                         (Found cu, Found fu) => derivedAt fp a.name.text [ClaimAccessor ReaderClaims cu fu, ClaimAccessor WriterClaims cu fu, ClaimDomain cu fu]
+                         (Found cu, Found fu) => derivedAt ax fp a.name.text [ClaimAccessor ReaderClaims cu fu, ClaimAccessor WriterClaims cu fu, ClaimDomain cu fu]
                          _ => []))
                    (neIndexed c.attributes))
               (indexed s.claims)
          ++ concatMap (\(j, x) => let p = at "principals" j in
               userNameAt p x.name.text
               ++ (case (root, asUser x.name.text) of
-                    (Found r, Found u) => derivedAt p x.name.text [ReadRole r u, WriterRole r u]
+                    (Found r, Found u) => derivedAt ax p x.name.text [ReadRole r u, WriterRole r u]
                     _ => []))
               (indexed s.principals)
          ++ concatMap (\(j, x) => let p = at "loginRoles" j in
               userNameAt p x.name.text
               ++ (case (root, asUser x.name.text) of
-                    (Found r, Found u) => derivedAt p x.name.text [LoginRole r u]
+                    (Found r, Found u) => derivedAt ax p x.name.text [LoginRole r u]
                     _ => []))
               (indexed s.loginRoles)
          ++ concatMap (\(j, x) => let p = at "psqlLogins" j in
               userNameAt p x.name.text
               ++ (case (root, asUser x.name.text) of
-                    (Found r, Found u) => derivedAt p x.name.text [PsqlLoginRole r u]
+                    (Found r, Found u) => derivedAt ax p x.name.text [PsqlLoginRole r u]
                     _ => []))
               (indexed s.psqlLogins)
          ++ concatMap (\(j, x) => let p = at "publications" j in
@@ -2999,7 +3004,7 @@ checkSchema pg input =
       groups = map (lockGroupOf sc) lGroups
       constraints = checkConstraints (keyLimits pg) layers refs lCons
       rootName = asUser d.root.text
-      first = reverse idx.refusals ++ nameRefusals d layers
+      first = reverse idx.refusals ++ nameRefusals (axiomHolds pg AxNameDataLen) d layers
               ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] d.root.text })
   in andThen (andThen (outcomes refinementEntries) (vectOfLength counts.nRefinements)) (\rv =>
      let h = MkHeader counts (namesOf nm) rv

@@ -63,6 +63,16 @@ failing "MkHolds"
   probeUnassumed : Bool
   probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) [] []
 
+-- Control: names checked under the entry's NAMEDATALEN axiom.
+namesUnderAssumption : (0 pg : Pg19Assumed) -> NamesCheck []
+namesUnderAssumption pg = checkNames (axiomHolds pg AxNameDataLen) []
+
+-- bug B28 (control namesUnderAssumption): identifiers held to 63 bytes with no witness that PostgreSQL truncates past
+-- NAMEDATALEN - 1 (Name.checkNames read pgMaxIdentifierBytes bare).
+failing "MkHolds"
+  namesUnassumed : NamesCheck []
+  namesUnassumed = checkNames MkHolds []
+
 -- A column of another relation is another type.
 failing "Mismatch between: r1 and r2"
   otherColumn : (r1, r2 : Decl s DeclRelation) -> Column s r1 -> Column s r2
