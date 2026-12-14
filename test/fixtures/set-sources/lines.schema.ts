@@ -11,7 +11,29 @@ export const Line = g.relation(
 	(l) => [l.id]
 )
 
-export const Lines = g.schema("Lines", [Line], [])
+/** Each line's integers from its low to the least of its high and 99, a derived relation over a series (metis's
+ * ScoreInstant's shape: a series over a provider's terms, keyed by the provider's key and the place). */
+export const LineSteps = g.derivedRelationKeyed(
+	"LineSteps",
+	(r) => {
+		const { l } = r.vars({ l: Line })
+		const range = r.series(l.low, g.least(l.high, 99n))
+		const { s } = r.vars({ s: range })
+		return r
+			.atom(Line, { id: l.id, low: l.low, high: l.high })
+			.atom(range, { at: s.at })
+			.project({ id: l.id, at: s.at })
+	},
+	(h) => [h.id, h.at]
+)
+
+export const Lines = g.schema("Lines", [Line, LineSteps], [])
+
+/** The derived relation's rows, read by a program: its body unfolded, the series' FROM item with it. */
+export const steps = g.query("steps", Lines).rule((r) => {
+	const { d } = r.vars({ d: LineSteps })
+	return r.atom(LineSteps, { id: d.id, at: d.at }).project({ id: d.id, at: d.at })
+})
 
 /** Each line's text past the prefix `a/`, where it starts with it. */
 export const rests = g.query("rests", Lines).rule((r) => {
@@ -78,13 +100,15 @@ export const reader = g.principal(
 	"lines_reader",
 	Lines,
 	[],
-	[Line, rests, startingWith, halves, pieces, tokens, series],
+	[Line, LineSteps, rests, startingWith, halves, pieces, tokens, series, steps],
 	[],
 	[],
 	[]
 )
 
 export const readerLine = g.readPolicy(reader, Line, (l) => [l.id, l.text, l.low, l.high], g.allTuples)
+
+export const readerLineSteps = g.readPolicy(reader, LineSteps, (s) => [s.id, s.at], g.allTuples)
 
 /** The reader's login: its connections and its deadline. */
 export const lines_app = g.loginRole("lines_app", Lines, [reader], 4, 10_000)

@@ -3,7 +3,8 @@
  * migration drafted and applied to a fresh database with `grizzle migrate`, Line loaded with each case's rows, and each
  * read's statement, as the generated module prepares it, run: `rests` (r.rest), `startingWith` (r.rest bound to
  * nothing, a filter, its prefix a parameter), `halves` (r.splitLast), `pieces` (r.split), `tokens` (r.tokens) and
- * `series` (r.series), each builtin reading the Line atom before it. Each answer equals the model's.
+ * `series` (r.series), each builtin reading the Line atom before it, and `steps`, a read of the derived relation LineSteps
+ * whose body is a series (metis's ScoreInstant shape). Each answer equals the model's.
  *
  * Oracle: a second implementation, each builtin over the rows in JavaScript: String.prototype.startsWith and slice,
  * lastIndexOf, split (n separators n + 1 pieces, the empty text one empty piece), the XML whitespace collapse split at
@@ -187,6 +188,12 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, ls: 
 				seriesRead,
 				Arr.flatMap(ls, (l) => Arr.map(seriesOf(l.low, l.high), (at) => `${l.id}|${at}`)),
 				"series: each integer from low to high, none where low lies above high"
+			)
+			const stepsRead = yield* q(`SELECT id, at FROM (${statement("steps")}) AS r ORDER BY id, at`)
+			assert.deepEqual(
+				stepsRead,
+				Arr.flatMap(ls, (l) => Arr.map(seriesOf(l.low, Math.min(l.high, 99)), (at) => `${l.id}|${at}`)),
+				"steps: the derived relation over a series, read by a program, its body unfolded"
 			)
 		})
 	)
