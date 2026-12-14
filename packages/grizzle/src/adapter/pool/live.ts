@@ -25,7 +25,7 @@ import {
 } from "#adapter/pool/served.ts"
 import type { LoginBase, LiveSourceConfigShape, LiveSourceService } from "#adapter/types/layer.ts"
 import type { AnyLogin } from "#compiler/plan/common.ts"
-import { liveSlotOf, slotCommand } from "#compiler/plan/runtime.ts"
+import { armingSlotOf, liveSlotOf, slotCommand } from "#compiler/plan/runtime.ts"
 import type { ServedLive, ServedSession } from "#compiler/plan/serve.ts"
 
 /**
@@ -102,7 +102,8 @@ const makeLiveSource = (
 					session: parsed.session,
 					source,
 					slot,
-					createSlot: slotCommand(source.createSlot, slot),
+					armingSlot: armingSlotOf(slot),
+					armSlot: slotCommand(source.arm.slot, armingSlotOf(slot)),
 					alterSlot: slotCommand(source.alterSlot, slot),
 					dropSlot: slotCommand(source.dropSlot, slot),
 					start: slotCommand(source.start, slot),

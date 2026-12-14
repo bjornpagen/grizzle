@@ -116,6 +116,8 @@ export {
 	type SealNonce
 } from "#compiler/live/notify.ts"
 export {
+	armingSlotOf,
+	covers,
 	parseSenderDeadline,
 	parseSlotState,
 	parseSnapshot,

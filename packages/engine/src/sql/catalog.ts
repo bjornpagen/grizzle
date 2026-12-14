@@ -108,6 +108,7 @@ export const catalogFunctions = [
 	"pg_advisory_lock",
 	"pg_advisory_unlock",
 	"pg_backend_pid",
+	"pg_copy_logical_replication_slot",
 	"pg_create_logical_replication_slot",
 	"pg_current_snapshot",
 	"pg_current_wal_lsn",

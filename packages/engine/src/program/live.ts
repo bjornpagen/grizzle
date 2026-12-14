@@ -5,7 +5,7 @@ import { prepared } from "#compiler/core/prepared.ts"
 import type { LiveSource } from "#compiler/live/notify.ts"
 import {
 	alterSlotTemplate,
-	createSlotTemplate,
+	armingSlotTemplate,
 	dropSlotTemplate,
 	slotStateWords,
 	startTemplate
@@ -19,6 +19,7 @@ import {
 	arrayParam,
 	catalogCall,
 	asText,
+	bool,
 	type CatalogExpr,
 	caseWhen,
 	cast,
@@ -33,7 +34,8 @@ import {
 	scalar,
 	text
 } from "#compiler/sql/catalog.ts"
-import { emitCatalog, printedCatalog } from "#compiler/sql/emit.ts"
+import { costChosen, emitCatalog, emitText, printedCatalog } from "#compiler/sql/emit.ts"
+import { emptyNameMap } from "#compiler/sql/naming.ts"
 
 /** A prepared catalog read. */
 const preparedRead = (read: CatalogSelect) => prepared(printedCatalog(read))
@@ -142,7 +144,28 @@ export const servedLiveOf = (
 				[eq(settings.col("name"), text("wal_sender_timeout")), eq(settings.col("unit"), text("ms"))]
 			)
 		),
-		createSlot: createSlotTemplate,
+		arm: {
+			begin: emitText(
+				{ kind: "begin", access: "readOnly", snapshot: "transaction" },
+				emptyNameMap,
+				costChosen
+			).text,
+			slot: armingSlotTemplate,
+			commit: emitText({ kind: "commit" }, emptyNameMap, costChosen).text,
+			copy: preparedRead(
+				query(
+					[
+						catalogCall("pg_copy_logical_replication_slot", [
+							param(1, "name"),
+							param(2, "name"),
+							bool(false)
+						])
+					],
+					[],
+					[]
+				)
+			)
+		},
 		alterSlot: alterSlotTemplate,
 		dropSlot: dropSlotTemplate,
 		start: startTemplate(publication),

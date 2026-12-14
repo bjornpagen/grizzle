@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Clock, Data, Deferred, Duration, Effect, Result } from "effect"
+import { Array as Arr, Cause, Clock, Data, Deferred, Duration, Effect, Result, Scope } from "effect"
 import { SecureRandom } from "effect/crypto"
 import type {
 	BatchFailure,
@@ -36,7 +36,8 @@ import {
 	connectSession,
 	type ReplicationFailure,
 	type ReplicationSession,
-	type Session
+	type Session,
+	type SessionSpec
 } from "#adapter/wire/session.ts"
 import type { OutputRows } from "#compiler/plan/common.ts"
 import {
@@ -57,6 +58,7 @@ import {
 	type SenderDeadline,
 	type SlotState,
 	type Snapshot,
+	covers,
 	textArrayParam,
 	textParam,
 	type WalPosition
@@ -75,9 +77,11 @@ import type { ServedLive, ServedSession } from "#compiler/plan/serve.ts"
  * read (live/notify.ts WalPosition), since a slot made now holds no change from before it, so a live read registered
  * over an earlier slot must end, and none registered over the slot it then makes: that slot stands past the position
  * (live/listen.ts heardInvalidation). Then it drops an invalidated slot, since PostgreSQL makes none of a name one
- * holds, and makes the slot, a failover slot; where the slot stands, it alters it into a failover slot at the position
- * it stands at, which loses no change and so ends no read (making; engine live/replication.ts alterSlotTemplate), so
- * the slot it streams is a failover slot whoever made it. Holding the slot, made or found, it fans out `stands`, which releases every
+ * holds, and makes the slot armed (armed): a slot that stands only once every transaction before its position is one
+ * a read sees, since a transaction can commit before a fresh slot's consistent point and still be leaving the proc
+ * array, which the slot never streams and a read registered over it would never see change. It alters the slot into a
+ * failover slot at the position it stands at, made or found, which loses no change and so ends no read (making; engine
+ * live/replication.ts alterSlotTemplate), so the slot it streams is a failover slot whoever made it. Holding the slot, made or found, it fans out `stands`, which releases every
  * source waiting for the slot (live/listen.ts), a candidacy that made the slot and ended before it said so among them,
  * since the next one says so; then streams the slot from the position it last confirmed. Each transaction arrives whole at its commit (live/pgoutput.ts, live/changes.ts), and a round takes every
  * transaction that arrived while the round before it ran, so rounds are paced by the stream and the fan-out alone:
@@ -195,7 +199,8 @@ export interface Candidacy {
 	readonly session: ServedSession
 	readonly source: Extract<ServedLive, { readonly kind: "source" }>
 	readonly slot: string
-	readonly createSlot: ReplicationCommand
+	readonly armingSlot: string
+	readonly armSlot: ReplicationCommand
 	readonly alterSlot: ReplicationCommand
 	readonly dropSlot: ReplicationCommand
 	readonly start: ReplicationCommand
@@ -517,29 +522,101 @@ const rounds = (
 }
 
 /**
+ * What arming a slot does outside its decision (armed): `make` the arming slot on a replication connection of its own
+ * and read the snapshot its consistent point counts committed; read a snapshot now (`shownNow`); `copy` the arming
+ * slot to the installation's slot.
+ */
+export interface ArmIo {
+	readonly make: Effect.Effect<Snapshot, LeaderReason>
+	readonly shownNow: Effect.Effect<Snapshot, LeaderReason>
+	readonly copy: Effect.Effect<void, LeaderReason>
+}
+
+/**
+ * The installation's slot made, armed (engine live/replication.ts armingSlotTemplate): the arming slot made with the
+ * snapshot it uses, then a snapshot read again at once until one shows everything that one shows (covers), since a
+ * transaction still leaving the proc array leaves it by its own completion or when its synchronous standby answers,
+ * and nothing else need follow; then the arming slot copied to the slot, its confirmed position with it. A leader that
+ * ends before the copy leaves no slot (the arming one is temporary), so the next one arms again: a slot that stands
+ * was armed.
+ */
+export const armed = (io: ArmIo): Effect.Effect<void, LeaderReason> =>
+	Effect.gen(function* () {
+		const exported = yield* io.make
+		const shown: Effect.Effect<void, LeaderReason> = Effect.flatMap(io.shownNow, (now) =>
+			covers(now, exported) ? Effect.void : shown
+		)
+		yield* shown
+		yield* io.copy
+	})
+
+/**
+ * Arming over the leader's connections (ArmIo): `make` on a replication connection of the leader's own, closed with the
+ * scope, the arming slot with it: `arm.begin` (READ ONLY, REPEATABLE READ), `armSlot`, `snapshot`'s text, a simple
+ * query, `arm.commit`; `shownNow` and `copy` (`arm.copy` of the arming slot and the slot) on the leader's session.
+ */
+const armIo = (
+	leading: Leading,
+	connection: Omit<SessionSpec, "startup">
+): Effect.Effect<ArmIo, never, Scope.Scope> =>
+	Effect.map(Effect.scope, (scope): ArmIo => {
+		const { candidacy, session } = leading
+		const source = candidacy.source
+		return {
+			make: Effect.gen(function* () {
+				const arming = yield* Scope.provide(connectReplication(connection), scope)
+				yield* arming.run(source.arm.begin)
+				yield* arming.run(candidacy.armSlot)
+				const exported = snapshotOf(yield* arming.read(source.snapshot.sql))
+				yield* arming.run(source.arm.commit)
+				return exported
+			}),
+			shownNow: Effect.map(
+				rowsAlone(session, preparedStatement(source.snapshot, []), unbounded),
+				snapshotOf
+			),
+			copy: Effect.asVoid(
+				rowsAlone(
+					session,
+					preparedStatement(source.arm.copy, [
+						textParam(candidacy.armingSlot),
+						textParam(candidacy.slot)
+					]),
+					unbounded
+				)
+			)
+		}
+	})
+
+/** The slot armed over the leader's connections, the arming connection closed after. */
+const arming = (
+	leading: Leading,
+	connection: Omit<SessionSpec, "startup">
+): Effect.Effect<void, LeaderReason> =>
+	Effect.scoped(Effect.flatMap(armIo(leading, connection), armed))
+
+/**
  * The steps a leader takes to hold its slot, a failover slot, by the state its check found it in: altered where it
  * stands, at its position, so no read ends; where it stands invalidated, `invalidated` fanned out, then it dropped, since
- * PostgreSQL makes no slot of a name an invalidated one holds, and made; where none stands, `invalidated` fanned out and
- * it made.
+ * PostgreSQL makes no slot of a name an invalidated one holds, armed and altered; where none stands, `invalidated`
+ * fanned out, then it armed and altered (armed; a copy holds no failover flag, slotfuncs.c copy_replication_slot).
  */
 const making = (
 	leading: Leading,
 	replication: ReplicationSession,
+	connection: Omit<SessionSpec, "startup">,
 	check: SlotCheck
 ): ReadonlyArray<Effect.Effect<void, LeaderReason>> => {
 	const { candidacy } = leading
 	const invalidate = fanout(leading, [{ kind: "invalidated", before: check.now }])
+	const alter = replication.run(candidacy.alterSlot)
 	switch (check.slot.kind) {
 		case "stands":
-			return [replication.run(candidacy.alterSlot)]
+			return [alter]
 		case "invalidated":
-			return [
-				invalidate,
-				replication.run(candidacy.dropSlot),
-				replication.run(candidacy.createSlot)
-			]
+			return [invalidate, replication.run(candidacy.dropSlot), arming(leading, connection), alter]
 		case "absent":
-			return [invalidate, replication.run(candidacy.createSlot)]
+			return [invalidate, arming(leading, connection), alter]
 	}
 }
 
@@ -607,7 +684,7 @@ export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason
 				secretOf
 			)
 			const leading: Leading = { session, candidacy: running, secret }
-			for (const step of making(leading, replication, check)) {
+			for (const step of making(leading, replication, connection, check)) {
 				yield* step
 			}
 			yield* fanout(leading, [{ kind: "stands" }])

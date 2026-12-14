@@ -1,7 +1,7 @@
 /**
  * The slot an installation's live leader streams is a failover slot, whoever made it (adapter/live/leader.ts making):
- * one the leader makes is made with FAILOVER true, and one it finds standing is altered into a failover slot where it
- * stands (engine live/replication.ts createSlotTemplate, alterSlotTemplate), so a primary whose standbys synchronize
+ * one the leader makes (armed, a copy, which holds no failover flag) and one it finds standing are each altered into a
+ * failover slot where it stands (engine live/replication.ts alterSlotTemplate), so a primary whose standbys synchronize
  * slots keeps it across a failover (PlanetScale's PostgreSQL pauses failovers while a logical slot without failover
  * stands).
  *

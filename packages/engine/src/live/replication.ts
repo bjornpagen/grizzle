@@ -52,26 +52,40 @@ interface StreamOptions {
 const streamOptions: StreamOptions = { proto_version: protocolVersion }
 
 /**
- * The option every slot of an installation holds, the one text CREATE_REPLICATION_SLOT and ALTER_REPLICATION_SLOT state
- * it by: FAILOVER true, so a standby that synchronizes slots (sync_replication_slots) keeps the slot, at its position,
+ * The option every slot of an installation holds, the one text ALTER_REPLICATION_SLOT states it by (a slot is made by
+ * a copy, which holds no failover flag, armingSlotTemplate): FAILOVER true, so a standby that synchronizes slots (sync_replication_slots) keeps the slot, at its position,
  * and a promoted standby streams it on. On a primary with no such standby the slot holds the flag and nothing reads it:
  * PostgreSQL 19 (REL_19_0) reads it where a standby's slot sync fetches the primary's failover slots (slotsync.c, `WHERE
  * failover and NOT temporary`) and where a walsender of a failover slot waits for the standbys synchronized_standby_slots
  * names (walsender.c NeedToWaitForStandbys), none where that setting is empty (slot.c StandbySlotsHaveCaughtup). It
  * refuses the flag only on a standby and on a temporary slot (slot.c ReplicationSlotCreate, ReplicationSlotAlter), and
- * the installation's slot is neither: a leader reaches the primary, and the slot is permanent.
+ * the installation's slot is neither: a leader reaches the primary, and the slot is permanent (its arming slot, the
+ * temporary one, holds no flag).
  */
 const failoverOption = "FAILOVER true"
 
 /**
- * CREATE_REPLICATION_SLOT <slot> LOGICAL pgoutput (SNAPSHOT 'nothing', FAILOVER true): the installation's slot,
- * permanent, of PostgreSQL's own output plugin, exporting no snapshot, since no stream reads its first rows through
- * one, and a failover slot (failoverOption).
+ * CREATE_REPLICATION_SLOT <arming> TEMPORARY LOGICAL pgoutput (SNAPSHOT 'use'): the slot a leader arms the
+ * installation's slot through (armingSlotOf), of PostgreSQL's own output plugin, temporary, so it ends with the
+ * connection that made it, and whose snapshot the transaction it is made in uses, its first command in a READ ONLY
+ * REPEATABLE READ transaction (walsender.c CreateReplicationSlot), so that transaction reads what the slot's
+ * consistent point counts committed: every transaction before it, one still leaving the proc array among them, which
+ * no ordinary snapshot shows yet and the slot never streams (snapbuild.c SnapBuildFindSnapshot: a transaction that
+ * begins after the full snapshot's running xacts and commits before the consistent one, reproduced on PostgreSQL 19
+ * under a synchronous standby that holds its commit). The installation's slot is that slot copied
+ * (pg_copy_logical_replication_slot, its confirmed position with it), only once an ordinary snapshot shows everything
+ * the arming one shows (covers), so a slot that stands has nothing before its position no read can see.
  */
-export const createSlotTemplate: SlotText = {
+export const armingSlotTemplate: SlotText = {
 	before: "CREATE_REPLICATION_SLOT ",
-	after: ` LOGICAL pgoutput (SNAPSHOT 'nothing', ${failoverOption})`
+	after: " TEMPORARY LOGICAL pgoutput (SNAPSHOT 'use')"
 }
+
+/**
+ * The temporary slot the installation's slot `slot` is armed through (armingSlotTemplate): its name and `_arming`, 35
+ * bytes beside the slot's 28 (core/identity.ts liveSlotOf), within a name's 63.
+ */
+export const armingSlotOf = (slot: string): string => `${slot}_arming`
 
 /**
  * ALTER_REPLICATION_SLOT <slot> (FAILOVER true): the installation's slot, where it stands, made a failover slot
@@ -235,4 +249,30 @@ export const placement = (snapshot: Snapshot, xid: number): Placement => {
 		return "ahead"
 	}
 	return snapshot.running.has(full) ? "running" : "seen"
+}
+
+/** Whether `snapshot` shows the transaction of 64-bit id `xid`: below its horizon and not running in it. */
+const shows = (snapshot: Snapshot, xid: bigint): boolean =>
+	xid < snapshot.horizon && !snapshot.running.has(xid)
+
+/**
+ * Whether `later` shows every transaction `earlier` shows, by their 64-bit ids alone: none `later` holds running is
+ * one `earlier` shows, and every id from `later`'s horizon up to `earlier`'s is one `earlier` holds running.
+ */
+export const covers = (later: Snapshot, earlier: Snapshot): boolean => {
+	for (const xid of later.running) {
+		if (shows(earlier, xid)) {
+			return false
+		}
+	}
+	if (later.horizon >= earlier.horizon) {
+		return true
+	}
+	let held = 0n
+	for (const xid of earlier.running) {
+		if (xid >= later.horizon && xid < earlier.horizon) {
+			held += 1n
+		}
+	}
+	return held === earlier.horizon - later.horizon
 }

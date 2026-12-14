@@ -236,16 +236,31 @@ export interface UncoveredRead {
 }
 
 /**
+ * How a leader makes the installation's slot, armed (live/replication.ts armingSlotTemplate): on a replication
+ * connection of its own, `begin` (READ ONLY, REPEATABLE READ), `slot`, CREATE_REPLICATION_SLOT of the arming slot over
+ * its name (live/replication.ts armingSlotOf), temporary, using its snapshot, the source's `snapshot` read in that
+ * transaction, then `commit`; it reads `snapshot` on its session again until one covers that one (live/replication.ts
+ * covers), then `copy`, pg_copy_logical_replication_slot($1::name arming slot, $2::name slot, false) on its session, a
+ * named prepared statement; the arming slot ends with its connection.
+ */
+export interface ServedArm {
+	readonly begin: EmittedText
+	readonly slot: SlotCommand
+	readonly commit: EmittedText
+	readonly copy: Prepared<EmittedText>
+}
+
+/**
  * An installation's live change source as a served file holds it (live/notify.ts LiveSource), emitted at generate
  * (program/live.ts servedLiveOf): none where the login has no live read, every read of it answered (ServedReadLive
  * `answered`); otherwise its names and the texts its leader and its listeners send,
  * since every watch needs the source, a constant read's for the version notice a migration ends it with. The leader is
  * the one process at a time holding `lock`, sent first on the decoder login's replication connection, which takes
  * simple queries alone, each one of this source's texts: `lock`,
- * `senderTimeout`, and `createSlot`, `alterSlot`, `dropSlot` and `start` over the slot's name (SlotCommand). It reads
- * its stream's deadline by `senderTimeout`, creates the slot where `check` finds none, drops and creates it where
- * `check` finds it invalidated, alters it where `check` finds it standing, so the slot it streams is a failover slot
- * whichever it found, streams its decoded changes by
+ * `senderTimeout`, and `alterSlot`, `dropSlot` and `start` over the slot's name (SlotCommand), `arm`'s over its arming
+ * slot's. It reads its stream's deadline by `senderTimeout`, arms the slot where `check` finds none (ServedArm), drops
+ * and arms it where `check` finds it invalidated, then alters it, as it alters it where `check` finds it standing, so
+ * the slot it streams is a failover slot whichever it found, streams its decoded changes by
  * `start`, waits until a `snapshot` sees each decoded transaction, and sends the round's sealed batches by `fanout`. A
  * listener reads `secret`, LISTENs by `listen`, and `check`s that the slot stands, each a named prepared statement.
  *
@@ -262,7 +277,7 @@ export interface UncoveredRead {
  * - `lock`: the session-level advisory lock of the leadership, a simple query;
  * - `senderTimeout`: the replication session's wal_sender_timeout in milliseconds, one row where its unit is `ms`
  *   (live/replication.ts parseSenderDeadline), a simple query;
- * - `createSlot`: CREATE_REPLICATION_SLOT of the slot, a failover slot, `alterSlot`: ALTER_REPLICATION_SLOT of it,
+ * - `arm`: how the slot is made (ServedArm); `alterSlot`: ALTER_REPLICATION_SLOT of it,
  *   making it a failover slot where it stands, `dropSlot`: DROP_REPLICATION_SLOT of it, and `start`:
  *   START_REPLICATION of it from the position it last confirmed, over the publication, each its text around the slot's
  *   name;
@@ -287,7 +302,7 @@ export type ServedLive =
 			readonly listen: Prepared<EmittedText>
 			readonly lock: EmittedText
 			readonly senderTimeout: EmittedText
-			readonly createSlot: SlotCommand
+			readonly arm: ServedArm
 			readonly alterSlot: SlotCommand
 			readonly dropSlot: SlotCommand
 			readonly start: SlotCommand
