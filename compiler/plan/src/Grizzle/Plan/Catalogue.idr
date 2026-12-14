@@ -1463,11 +1463,11 @@ fused rg = Found rg
 ||| (Logical.Definitions.arrivalsThrough, one per positive read of the inserted relation, a union's arm by arm), fused
 ||| into one match region under its existence tests (Opt.Rules.Region.regionFusion) and read as a bag. A term no one
 ||| region holds (a grouping, an order, a lateral join) is refused, never read whole.
-definedArrivalsOf : JsonPath -> Definitions -> (q : QualName) -> (h : Heading) -> InsertReady -> Outcome (List (Rel [] [] h))
+definedArrivalsOf : JsonPath -> Definitions r -> (q : QualName) -> (h : Heading r) -> InsertReady {r} s -> Outcome (List (Rel {r} [] [] h))
 definedArrivalsOf at d q h ir =
   andThen (definitionAt d q h) $ \body =>
   gatherAll (\t => case fused t of
-                     Found r => Done (asBag r)
+                     Found rel => Done (asBag rel)
                      Missing => refuseAt at (NotImplemented ProbeUnfusedDerivedArrivals))
             (arrivalsThrough d ir.target ir.head ir.arrivals body)
 
@@ -1476,65 +1476,63 @@ definedArrivalsOf at d q h ir =
 ||| of it the predicate rejects, `let a = arrivals in π_key σ_¬predicate a`, named by the relation's primary key. The
 ||| arrivals are the inserted rows joined, by the planner's seeks, to the other relations the definition reads, so the
 ||| probe reads no relation whole.
-tupleArrivals : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> WriteIR -> List InsertReady -> DerivedTupleCheck cs
-             -> Outcome (List ProbeReady)
-tupleArrivals deps cs ls w irs c =
+tupleArrivals : Dependencies -> (ls : LogicalSet) -> WriteIR (SetRoster ls) -> List (InsertReady {r = SetRoster ls} (schemaOf ls)) -> DerivedTupleCheck (schemaOf ls)
+             -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+tupleArrivals deps ls w irs c =
   let d = definitionsOf ls
-      r = tupleCheckRelation c
-      q = declName (envOf cs) r
-      h = heading (envOf cs) r
-      MkNonEmpty key _ = keyPositions cs r
-      ref = ConstraintDecl (declName (envOf cs) (tupleCheckPath c))
+      q = declName (envOf (schemaOf ls)) (tupleCheckRelation c)
+      MkNonEmpty key _ = keyPositions (schemaOf ls) (tupleCheckRelation c)
+      ref = ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))
       rejects = exprNot (tupleCheckPred (tupleCheckOf c))
       positive = \t => any (\(x, how) => andB (x == t) (how == ReadsPositively)) (sideReadsOf d q)
-  in andThen (gatherAll (definedArrivalsOf w.at d q h) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
-     case keyHeadOf h (neToList key) of
+  in andThen (gatherAll (definedArrivalsOf w.at d q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
+     case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
        Found (kh ** proj) =>
-         gatherAll (\a => let term = mkLet a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet h (MkLetIx 0 Refl))) [rejects] proj BagHead) in
-                          mapOutcome (MkProbeReady ref q kh term) (demandsOfRel deps w.path w.at term))
+         gatherAll (\a => let term = mkLet a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead) in
+                          mapOutcome (MkProbeReady ref q kh term) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term))
                    (concat arrivals)
        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
 
 ||| One existence test over one table's rows (never a derived relation's: its atom is a RelRef), correlated by the tested
 ||| row (row 1 of its conjuncts' context).
-record OneTest (h : Heading) where
-  constructor MkOneTest
+record SideTest {0 r : Roster} (h : Heading r) where
+  constructor MkSideTest
   anti : Bool
-  th : Heading
-  rel : RelRef th
-  conj : List (Expr [th, h] TyBool)
+  th : Heading r
+  rel : RelRef {r} th
+  conj : List (Expr {r} [th, h] TyBool)
   rows : SetOrBag
 
 ||| A term as the planner plans it (Plan.Rel.tested): one match region over no correlation row, under existence tests
 ||| of one table each, innermost first.
-record Tested (h : Heading) where
+record Tested {0 r : Roster} (h : Heading r) where
   constructor MkTested
-  0 out : List Heading
-  atoms : Atoms [] [] out
-  sel : List (Expr out TyBool)
-  proj : Proj out (attributes h)
-  tests : List (OneTest h)
+  0 out : List (Heading r)
+  atoms : Atoms {r} [] [] out
+  sel : List (Expr {r} out TyBool)
+  proj : Proj {r} out (attributes h)
+  tests : List (SideTest {r} h)
 
 -- A term in the planner's tested form, or Missing (a union, a grouping, an order, a test over several relations).
-testedOf : Rel [] [] h -> Lookup (Tested h)
+testedOf : Rel {r} [] [] h -> Lookup (Tested {r} h)
 testedOf (Join _ atoms sel proj _ _) = Found (MkTested _ atoms sel proj [])
-testedOf (DJoin DSemi l (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ th _))) conj _ sb _) SemiOut _) =
-  mapLookup (\t => { tests := t.tests ++ [MkOneTest False th ref conj sb] } t) (testedOf l)
-testedOf (DJoin DAnti l (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ th _))) conj _ sb _) AntiOut _) =
-  mapLookup (\t => { tests := t.tests ++ [MkOneTest True th ref conj sb] } t) (testedOf l)
+testedOf (DJoin DSemi l (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ th _ _))) conj _ sb _) SemiOut _) =
+  mapLookup (\t => { tests := t.tests ++ [MkSideTest False th ref conj sb] } t) (testedOf l)
+testedOf (DJoin DAnti l (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ th _ _))) conj _ sb _) AntiOut _) =
+  mapLookup (\t => { tests := t.tests ++ [MkSideTest True th ref conj sb] } t) (testedOf l)
 testedOf _ = Missing
 
 -- A heading's column positions, in order.
-positionsOf : Heading -> List Nat
+positionsOf : Heading r -> List Nat
 positionsOf h = map fst (indexed (attributes h))
 
 -- A term's union arms, or the term itself.
 armsOf : Rel renv cenv h -> List (Rel renv cenv h)
 armsOf (FacetUnion a b rest _) = a :: b :: rest
-armsOf r = [r]
+armsOf rel = [rel]
 
 -- `x = y` at type `t`, or Missing where `t` has no equality.
-equalAt : (t : ScalarTy) -> Expr ctx t -> Expr ctx t -> Lookup (Expr ctx TyBool)
+equalAt : (t : ScalarTy r) -> Expr {r} ctx t -> Expr ctx t -> Lookup (Expr ctx TyBool)
 equalAt t x y = case applyFn (FnCompare CmpEq t) [MkAnyExpr t x, MkAnyExpr t y] of
   Found e => case asTyped TyBool e of
     IsTyped b => Found b
@@ -1542,32 +1540,32 @@ equalAt t x y = case applyFn (FnCompare CmpEq t) [MkAnyExpr t x, MkAnyExpr t y] 
   Missing => Missing
 
 -- Column `j` of two rows of heading `h`, each read through its projection, equal.
-columnsEqual : (h : Heading) -> Proj ctx (attributes h) -> Proj ctx (attributes h) -> Nat -> Lookup (Expr ctx TyBool)
+columnsEqual : (h : Heading r) -> Proj {r} ctx (attributes h) -> Proj ctx (attributes h) -> Nat -> Lookup (Expr ctx TyBool)
 columnsEqual h pa pb j = case lookupColAt h j of
   ColFound t (MkColIx pos _ prf) => equalAt t (projAt pa pos prf) (projAt pb pos prf)
   ColMissing => Missing
 
 -- The heading of a pair of rows of `h`: column j of the first as `l<j>`, of the second as `r<j>` (positional names, so
 -- the two never collide).
-pairHeading : Heading -> Lookup Heading
+pairHeading : Heading r -> Lookup (Heading r)
 pairHeading h =
-  case (everyFound (named "l") (indexed (attributes h)), everyFound (named "r") (indexed (attributes h))) of
+  case (everyFound (named "l") (indexed (attributes h)), everyFound (named "rel") (indexed (attributes h))) of
     (Found ls, Found rs) => case mkHeading (ls ++ rs) of
-      HeadingOk hc => Found hc
+      HeadingOk hc _ => Found hc
       _ => Missing
     _ => Missing
   where
-    named : String -> (Nat, Attribute) -> Lookup Attribute
+    named : String -> (Nat, Attribute r) -> Lookup (Attribute r)
     named side (j, a) = case userName (side ++ show j) of
-      IsUserName u => Found (MkAttribute u (attributeTy a))
+      IsUserName u => Found (MkAttribute (Authored u) (attributeTy a))
       NotUserName _ _ => Missing
 
 -- One side of a pair row (`l` or `r`) read as a row of `h`: each of its columns by position.
-sideOf : String -> (h : Heading) -> (hc : Heading) -> Lookup (Proj [hc] (attributes h))
+sideOf : String -> (h : Heading r) -> (hc : Heading r) -> Lookup (Proj {r} [hc] (attributes h))
 sideOf side h hc = projNamed (attributes h) (\u => case findIndex (\a => attributeName a == u) (attributes h) of
   Nothing => Missing
   Just j => case userName (side ++ show (finToNat j)) of
-    IsUserName v => case lookupColNamed hc v of
+    IsUserName v => case lookupColNamed hc (Authored v) of
       ColFound t c => Found (MkAnyExpr t (ECol (MkRowIx 0 Refl) c))
       ColMissing => Missing
     NotUserName _ _ => Missing)
@@ -1576,7 +1574,7 @@ sideOf side h hc = projNamed (attributes h) (\u => case findIndex (\a => attribu
 ||| in the planner's tested form: `let p = (arrivals × arm, the key equal, some other column not) in π_key p.l`, one
 ||| region over both sides' atoms under both sides' tests, each test read through the side of the pair row it tested,
 ||| so the arm's relations are sought by the arrival's key. Missing where a column has no equality.
-pairProbe : (h : Heading) -> (key : List Nat) -> (others : List Nat) -> Tested h -> Tested h -> Lookup (kh ** Rel [] [] kh)
+pairProbe : (h : Heading r) -> (key : List Nat) -> (others : List Nat) -> Tested {r} h -> Tested {r} h -> Lookup (kh ** Rel {r} [] [] kh)
 pairProbe h key others a b = case graft b.atoms a.atoms of
   MkGraft _ atoms fromB fromA =>
     let pa = substProj (SubstThin fromA) a.proj
@@ -1584,7 +1582,7 @@ pairProbe h key others a b = case graft b.atoms a.atoms of
         sel = map (substExpr (SubstThin fromA)) a.sel ++ map (substExpr (SubstThin fromB)) b.sel
     in case (everyFound (columnsEqual h pa pb) key, everyFound (columnsEqual h pa pb) others, pairHeading h) of
          (Found eqs, Found same, Found hc) =>
-           case (sideOf "l" h hc, sideOf "r" h hc, keyHeadOf h key) of
+           case (sideOf "l" h hc, sideOf "rel" h hc, keyHeadOf h key) of
              (Found la, Found rb, Found (kh ** pk)) =>
                case projNamed (attributes hc) (pairColumn pa pb) of
                  Found pc =>
@@ -1598,17 +1596,17 @@ pairProbe h key others a b = case graft b.atoms a.atoms of
          _ => Missing
   where
     -- the pair row's column named `l<j>` or `r<j>`: column j of the arrival's or the arm's head
-    pairColumn : Proj ctx (attributes h) -> Proj ctx (attributes h) -> UserName -> Lookup (AnyExpr ctx)
+    pairColumn : Proj {r} ctx (attributes h) -> Proj ctx (attributes h) -> AttrName -> Lookup (AnyExpr ctx)
     pairColumn pa pb u = firstFound (\(side, p) => firstFound (\j => case userName (side ++ show j) of
-        IsUserName v => if v == u then (case lookupColAt h j of
+        IsUserName v => if Authored v == u then (case lookupColAt h j of
                                           ColFound t (MkColIx pos _ prf) => Found (MkAnyExpr t (projAt p pos prf))
                                           ColMissing => Missing)
                         else Missing
-        NotUserName _ _ => Missing) (positionsOf h)) [("l", pa), ("r", pb)]
+        NotUserName _ _ => Missing) (positionsOf h)) [("l", pa), ("rel", pb)]
     -- a test over a row of `h`, read over the pair row through the side it tested
-    moved : Proj [hc] (attributes h) -> OneTest h -> OneTest hc
-    moved side t = MkOneTest t.anti t.th t.rel (map (substExpr (SubstKeep (SubstRow side (SubstThin (Drop ThinId))))) t.conj) t.rows
-    testOn : (hc : Heading) -> Rel [] [] hc -> OneTest hc -> Rel [] [] hc
+    moved : Proj {r} [hc] (attributes h) -> SideTest {r} h -> SideTest {r} hc
+    moved side t = MkSideTest t.anti t.th t.rel (map (substExpr (SubstKeep (SubstRow side (SubstThin (Drop ThinId))))) t.conj) t.rows
+    testOn : (hc : Heading r) -> Rel {r} [] [] hc -> SideTest {r} hc -> Rel [] [] hc
     testOn hc l t =
       let inner = mkJoin t.th (AtomsSnoc AtomsNil (AtomRel t.rel)) t.conj (identityProj {ctx = [hc]} t.th) t.rows in
       if t.anti then mkDJoin DAnti l inner AntiOut else mkDJoin DSemi l inner SemiOut
@@ -1617,23 +1615,21 @@ pairProbe h key others a b = case graft b.atoms a.atoms of
 ||| insert into a relation the definition reads positively, each term of the relation's arrivals (definedArrivalsOf) and
 ||| each arm of its definition, the arriving rows some row of the arm agrees with on the key and differs from elsewhere
 ||| (pairProbe), named by the key. The arm's relations are sought by the arrival's key: no relation is read whole.
-keyArrivals : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> WriteIR -> List InsertReady -> DerivedKeyCheck cs
-           -> Outcome (List ProbeReady)
-keyArrivals deps cs ls w irs c =
+keyArrivals : Dependencies -> (ls : LogicalSet) -> WriteIR (SetRoster ls) -> List (InsertReady {r = SetRoster ls} (schemaOf ls)) -> DerivedKeyCheck (schemaOf ls)
+           -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+keyArrivals deps ls w irs c =
   let d = definitionsOf ls
-      r = keyCheckRelation c
-      q = declName (envOf cs) r
-      h = heading (envOf cs) r
-      MkNonEmpty key _ = keyPositions cs r
+      q = declName (envOf (schemaOf ls)) (keyCheckRelation c)
+      MkNonEmpty key _ = keyPositions (schemaOf ls) (keyCheckRelation c)
       keyCols = neToList key
-      others = filter (\j => not (elem j keyCols)) (positionsOf h)
+      others = filter (\j => not (elem j keyCols)) (positionsOf (heading (envOf (schemaOf ls)) (keyCheckRelation c)))
       positive = \t => any (\(x, how) => andB (x == t) (how == ReadsPositively)) (sideReadsOf d q)
-  in andThen (definitionAt d q h) $ \body =>
-     andThen (gatherAll (definedArrivalsOf w.at d q h) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
+  in andThen (definitionAt d q (heading (envOf (schemaOf ls)) (keyCheckRelation c))) $ \body =>
+     andThen (gatherAll (definedArrivalsOf w.at d q (heading (envOf (schemaOf ls)) (keyCheckRelation c))) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
      gatherAll (\(a, b) => case (testedOf a, testedOf b) of
-                  (Found ta, Found tb) => case pairProbe h keyCols others ta tb of
+                  (Found ta, Found tb) => case pairProbe (heading (envOf (schemaOf ls)) (keyCheckRelation c)) keyCols others ta tb of
                     Found (kh ** term) =>
-                      mapOutcome (MkProbeReady (PrimaryKeyOf q) q kh term) (demandsOfRel deps w.path w.at term)
+                      mapOutcome (MkProbeReady (PrimaryKeyOf q) q kh term) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
                     Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm)
                   _ => refuseAt w.at (NotImplemented ProbeDerivedKeyArm))
                [(a, b) | a <- concat arrivals, b <- armsOf body]
@@ -1721,10 +1717,10 @@ probeReady _ _ w _ (MkCommitProbe k SeekChildrenOfLeavers) = case checkObligatio
   ProbeThroughDefinitions =>
     refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
   _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
-probeReady deps cs ls w irs (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps cs ls w irs c
-probeReady _ _ _ w _ (DerivedTupleProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-probeReady deps cs ls w irs (DerivedKeyProbe c RowsArrive _) = keyArrivals deps cs ls w irs c
-probeReady _ _ _ w _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+probeReady deps ls w irs (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps ls w irs c
+probeReady _ _ w _ (DerivedTupleProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+probeReady deps ls w irs (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls w irs c
+probeReady _ _ w _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
 
 -- A semijoin required of every submitted row holds exactly when its antijoin is empty.
 -- Substitute away the predicate's one-row term, retaining every typed equality.
