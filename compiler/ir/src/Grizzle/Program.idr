@@ -300,18 +300,25 @@ diagnoseStmt root =
 public export
 data AdviceText = AdviceOffText | AdviceOnText
 
-export
+public export
 adviceLit : {0 ar : Nat} -> AdviceText -> SqlExpr ar NotNull
 adviceLit AdviceOffText = ELit (LitText (pgText "Off"))
 adviceLit AdviceOnText = ELit (LitText (pgText "On"))
+
+||| The plan-advice mode the server gives the session reading it: On where pg_plan_advice is loaded (its
+||| feedback_warnings setting defined, as only the module defines it), Off otherwise. The handshake and `grizzle migrate`'s
+||| installer check read it alike.
+public export
+serverAdviceMode : {0 ar : Nat} -> SqlExpr ar NotNull
+serverAdviceMode =
+  ECase ((EBinOp OpEq (ECoalesce (ECurrentSettingMissingOk FeedbackWarnings) (ELit (LitText (pgText "")))) (ELit (LitText (pgText ""))), adviceLit AdviceOffText) ::: [])
+        (adviceLit AdviceOnText)
 
 -- Each handshake fact read where the handshake statement runs, as the calling session: a SECURITY DEFINER function
 -- runs under its own pinned settings (its plan_cache_mode among them), so a session's settings are never read inside
 -- one. Only the installation's recorded advice mode needs the internals function (the definer reads its row).
 fact : {0 ar : Nat} -> HandshakeFact -> (SqlExpr ar NotNull, SqlType)
-fact HandshakeMode =
-  (ECase ((EBinOp OpEq (ECoalesce (ECurrentSettingMissingOk FeedbackWarnings) (ELit (LitText (pgText "")))) (ELit (LitText (pgText ""))), adviceLit AdviceOffText) ::: [])
-         (adviceLit AdviceOnText), text)
+fact HandshakeMode = (serverAdviceMode, text)
 fact HandshakeRecorded = (ECol (spell (Alias 0)) (spell (HandshakeColumn HandshakeRecorded)), text)
 fact HandshakeServerVersionNum = (ECast (ECurrentSetting ServerVersionNum) (TyBuiltin TInt4), TyBuiltin TInt4)
 fact HandshakePlanCacheMode = (ECurrentSetting PlanCacheMode, text)

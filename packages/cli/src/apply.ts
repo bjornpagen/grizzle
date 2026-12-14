@@ -48,6 +48,7 @@ import {
 	type CliError,
 	ConnectNotGrantable,
 	ExtensionsAbsent,
+	AdvicePreloadMissing,
 	InstallerLacks,
 	type InstallerShortfall,
 	LargeObjectsStored,
@@ -809,6 +810,7 @@ const installerHolds = (
 	root: string,
 	h: AdminHistory,
 	installer: Installer,
+	advice: "Off" | "On",
 	roles: ReadonlyArray<string>
 ): Effect.Effect<void, CliError> =>
 	Effect.gen(function* () {
@@ -818,7 +820,8 @@ const installerHolds = (
 			h.installer.text,
 			[]
 		)
-		const [superuser, createRole, createOnDatabase] = read.rows[0] ?? []
+		const [superuser, createRole, createOnDatabase, serverAdvice, database = ""] =
+			read.rows[0] ?? []
 		const unadministered =
 			installer === "managedAdministrator"
 				? yield* Effect.forEach(roles, (role) =>
@@ -846,6 +849,9 @@ const installerHolds = (
 					]
 		if (Arr.isReadonlyArrayNonEmpty(lacks)) {
 			return yield* cliError(new InstallerLacks({ at: root, installer, lacks }))
+		}
+		if (advice === "On" && serverAdvice !== "On") {
+			return yield* cliError(new AdvicePreloadMissing({ at: root, database }))
 		}
 	})
 
@@ -919,6 +925,7 @@ export const migrate = (
 					l.root,
 					l.admin.history,
 					project.installer,
+					last._tag === "Some" ? last.value.stated.advice : "Off",
 					last._tag === "Some" ? last.value.stated.roles : []
 				)
 				yield* largeObjectsRefused(db, l.root, l.admin.history)

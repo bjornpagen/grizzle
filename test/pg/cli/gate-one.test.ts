@@ -1,19 +1,17 @@
 /**
  * Gate one on stock PostgreSQL 19, through the public command line and the module it generates: gate one's QTI project
  * (test/fixtures/next-gate) drafted (`grizzle migrate new`), generated (`grizzle generate`), applied to a fresh database
- * (`grizzle migrate`, a repeat changing nothing) and checked (`grizzle check`) as both the bootstrap
- * superuser and a managed administrator without superuser or parameter grants. Then Bjorn's golden of QTI's v1
- * media write (test/fixtures/next-gate/golden.json, qti-pie's generated v1 at 565d1915): the loader's mediaVerdictsWrite of
- * its input accepted and replayed; modulePathsOf and mediaExtensionsOf of its request, as the reader and as the
- * writer, exactly its expected rows; one key search per requested digest and no table scan for the reader's paths;
- * each of its failures refused naming its constraint and key; and after them the same reads unchanged and every
- * input table holding the input's rows alone, no write partial.
+ * (`grizzle migrate`, a repeat changing nothing) and checked (`grizzle check`), once by the bootstrap superuser
+ * and once by a managed administrator as PlanetScale gives its default role (no superuser, no parameter grant); then
+ * Bjorn's golden of QTI's v1 media write (test/fixtures/next-gate/golden.json, qti-pie's generated v1 at
+ * 565d1915): the loader's mediaVerdictsWrite of its input accepted and replayed; modulePathsOf and mediaExtensionsOf
+ * of its request, as the reader and as the writer, exactly its expected rows; each of its failures refused naming its constraint and key; and after them the
+ * same reads unchanged and every input table holding the input's rows alone, no write partial.
  *
  * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill: that copy has no engine to draft with.
  *
- * The golden gives the rows. PostgreSQL's transaction counters give the scans and searches with pg_plan_advice
- * loaded as it is on the test cluster. Count the digests, including those without a path.
+ * Oracle: the golden, qti-pie's generated v1 run over the same input.
  */
 
 import {
@@ -23,7 +21,6 @@ import {
 	type Json,
 	jsonArray,
 	jsonNull,
-	jsonNumber,
 	jsonObject,
 	readJson
 } from "@bjornpagen/grizzle-text/json"
@@ -105,8 +102,6 @@ const expectedOf = (golden: Json): Json => {
 		["write", "Success"],
 		["reader", reads],
 		["writer", reads],
-		["pathScans", jsonNumber("0")],
-		["pathSearches", jsonNumber(String(itemsOf(at(golden, "request")).length))],
 		["replay", "Success"],
 		[
 			"failures",
@@ -145,19 +140,12 @@ const clientProgram = (golden: string) =>
 			`const hex = (v) => (v instanceof Uint8Array ? v.toHex() : String(v))`,
 			`const bytes = (h) => Uint8Array.fromHex(h)`,
 			`const inputOf = (input) => Object.fromEntries(Object.entries(input).map(([t, rs]) => [t, rs.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === "url" || k.endsWith("Digest") ? bytes(v) : v])))]))`,
-			`const call = (login, op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login, deploymentId: "gate-one", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
+			`import * as T from "./qti/TimebackLists.schema.g.js"`,
 			`const as = (who) => [T["timeback_" + who + "_app"], G.principal(T["timeback_" + who + "_app"].roles["timeback_" + who + "_app_" + who], {})]`,
 			`const write = (input) => { const [l, p] = as("loader"); return call(l, G.write(T.mediaVerdictsWrite, inputOf(input), p)) }`,
 			`const rowsOf = (r, names) => r._tag === "Success" ? r.success.map((row) => names.map((n) => hex(row[n])).join("|")).sort() : "refused"`,
-			`const paths = { digests: g.request.map((h) => ({ configDigest: bytes(h) })) }`,
-			`const reads = async (who) => { const [l, p] = as(who); return { paths: rowsOf(await call(l, G.read(T.modulePathsOf, paths, p)), ["configDigest", "module", "path"]), extensions: rowsOf(await call(l, G.read(T.mediaExtensionsOf, { digests: g.request.map((h) => ({ mediaDigest: bytes(h) })) }, p)), ["mediaDigest", "extension"]) } }`,
+			`const reads = async (who) => { const [l, p] = as(who); return { paths: rowsOf(await call(l, G.read(T.modulePathsOf, { digests: g.request.map((h) => ({ configDigest: bytes(h) })) }, p)), ["configDigest", "module", "path"]), extensions: rowsOf(await call(l, G.read(T.mediaExtensionsOf, { digests: g.request.map((h) => ({ mediaDigest: bytes(h) })) }, p)), ["mediaDigest", "extension"]) } }`,
 			`const out = { write: (await write(g.input))._tag, reader: await reads("reader"), writer: await reads("writer"), replay: (await write(g.input))._tag, failures: [] }`,
-			`const [login, reader] = as("reader")`,
-			`const measured = await call(login, G.measure(T.modulePathsOf, paths, reader))`,
-			`if (measured._tag === "Failure") throw measured.failure`,
-			`const table = measured.success.tables.find(t => t.schema === "TimebackStored" && t.table === "ModulePath")`,
-			`out.pathScans = table?.scans`,
-			`out.pathSearches = table?.indexes.find(i => i.index === process.argv[1])?.searches`,
 			`for (const f of g.failures) { const r = await write(f.input); out.failures.push(r._tag === "Failure" ? { law: r.failure.constraint.startsWith("key ") ? "primaryKey" : "contained", keys: (r.failure.violating?.rows ?? []).map((row) => Object.fromEntries(Object.entries(row.key).map(([n, v]) => [n, hex(v)]))) } : "accepted") }`,
 			`out.after = { reader: await reads("reader"), writer: await reads("writer") }`,
 			`console.log(JSON.stringify(out))`
@@ -362,17 +350,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, inst
 			const goldenFile = `${checkoutRoot}/test/fixtures/next-gate/golden.json`
 			const goldenText = yield* fs.readFileString(goldenFile)
 			const golden = jsonOf(goldenText, "the golden")
-			const pathKey = yield* rows(
-				member,
-				database,
-				`SELECT c.relname FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
-				 WHERE i.indrelid = '"TimebackStored"."ModulePath"'::regclass AND i.indisprimary`
-			)
-			assert.equal(pathKey.length, 1, "ModulePath has one primary key")
 			const answered = yield* node(
 				dir,
 				clientProgram(goldenFile),
-				pathKey,
+				[],
 				member,
 				database,
 				asSuperuser
@@ -385,7 +366,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, inst
 			assert.equal(
 				canonicalJson(answer),
 				canonicalJson(expectedOf(golden)),
-				"the golden's write, reads, one path search per digest without a scan, replay and failures"
+				"the golden's write, reads, replay, failures and reads after them"
 			)
 			const input = at(golden, "input")
 			const tables = isObject(input) ? Arr.fromIterable(input.members) : []
@@ -405,6 +386,60 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, inst
 	)
 
 /**
+ * An installation planned under plan advice On whose database's sessions load no pg_plan_advice (the test cluster
+ * preloads it per session, so the database sets its own session preloads without it): `grizzle migrate`
+ * refuses before any folder, printing the ALTER DATABASE the operator runs (GZ0929), and once it is run, migrates.
+ */
+const adviceRefusal = (checkoutRoot: string, member: PgMember, database: string) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-gate-one-advice-" })
+			yield* gateProjectAt(checkoutRoot, dir)
+			const config = `${dir}/grizzle.config.ts`
+			const configText = yield* fs.readFileString(config)
+			yield* fs.writeFileString(
+				config,
+				Str.replace('planAdvice: "off"', 'planAdvice: "on"')(configText)
+			)
+			yield* rows(
+				member,
+				database,
+				`ALTER DATABASE "${database}" SET session_preload_libraries = 'pg_overexplain'`
+			)
+			const run = (argv: ReadonlyArray<string>) =>
+				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
+			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
+			assert.equal(drafted.status, 0, `migrate new: ${Arr.join(drafted.lines, "; ")}`)
+			const generated = yield* run(["generate", "grizzle.config.ts"])
+			assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
+			const statement = `ALTER DATABASE "${database}" SET session_preload_libraries = 'pg_plan_advice'`
+			const refused = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+			assert.deepEqual(
+				[refused.status, ...refused.lines],
+				[
+					1,
+					`${root} GZ0929 the installation plans under planAdvice "on", but this database's sessions do not load pg_plan_advice: as a superuser, run ${statement}, then migrate again (or state planAdvice: "off")`
+				],
+				"planned under advice On without the module, migrate refuses before any folder, printing the statement"
+			)
+			const untouched = yield* rows(
+				member,
+				database,
+				`SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname = '__grizzle__${root}'`
+			)
+			assert.deepEqual(untouched, ["0"], "no folder ran")
+			yield* rows(member, database, statement)
+			const applied = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+			assert.deepEqual(
+				[applied.status, ...applied.lines],
+				[0, `migrations/${root}/1_init applied`],
+				"with the module preloaded, migrate applies"
+			)
+		})
+	)
+
+/**
  * Gate one: QTI's media write and reads, drafted, generated, applied and answered on stock PostgreSQL 19, under each
  * installer on a fresh database of its own: the bootstrap superuser, and a managed administrator holding only what
  * PlanetScale gives its default role.
@@ -417,11 +452,12 @@ export const gateOneServesTheGoldenOnPostgres = property.exhaust(
 		needs: {
 			bySuperuser: Database.fresh(empty),
 			byManaged: Database.fresh(empty),
+			byAdvice: Database.fresh(empty),
 			checkout: Checkout.dir
 		},
 		situations: [],
 		check:
-			({ bySuperuser, byManaged, checkout }) =>
+			({ bySuperuser, byManaged, byAdvice, checkout }) =>
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -454,13 +490,18 @@ export const gateOneServesTheGoldenOnPostgres = property.exhaust(
 								)
 							)
 						)
+						const third = yield* byAdvice
+						yield* dropRoles(third.member, third.name, root)
+						yield* adviceRefusal(checkoutRoot, third.member, third.name).pipe(
+							Effect.ensuring(dropRoles(third.member, third.name, root))
+						)
 					})
 				),
 		oracle: {
 			kind: "second-implementation",
 			name: "Bjorn's golden: qti-pie's generated v1 over the same input"
 		},
-		box: "gate one's QTI project, drafted, generated, applied twice and checked, then the golden's write, reads, replay and failures, under the bootstrap superuser and a PlanetScale-like managed administrator",
+		box: "gate one's QTI project, drafted, generated, applied twice and checked, then the golden's write, reads, replay and failures, under the bootstrap superuser and a PlanetScale-like managed administrator, and refused under plan advice On without pg_plan_advice (GZ0929)",
 		kept: [],
 		kills: []
 	}

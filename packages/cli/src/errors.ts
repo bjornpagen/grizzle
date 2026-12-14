@@ -4,7 +4,7 @@
  */
 
 import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
-import { Array as Arr, Data } from "effect"
+import { Array as Arr, Data, String as Str } from "effect"
 import type { ConfigFault } from "#cli/config.ts"
 import { faultText, schemaImports } from "#cli/config.ts"
 
@@ -222,6 +222,16 @@ export class LargeObjectsStored extends Data.TaggedError("LargeObjectsStored")<{
 }> {}
 
 /**
+ * migrate: the installation is planned under plan advice On, but the server does not load pg_plan_advice for its
+ * database, so its definer functions' SET clauses name a setting nothing defines: refused before any folder, printing
+ * the statement the operator runs (a superuser's, or a holder of SET on the parameter's), then a new session (GZ0929).
+ */
+export class AdvicePreloadMissing extends Data.TaggedError("AdvicePreloadMissing")<{
+	readonly at: string
+	readonly database: string
+}> {}
+
+/**
  * migrate cross: the v1 source does not read (its snapshot.json missing or no v1 snapshot), the database holds no table
  * the v1 snapshot names for a relation, or the Next installation is not installed yet (GZ0926).
  */
@@ -264,6 +274,7 @@ export type CliReason =
 	| ExtensionsAbsent
 	| InstallerLacks
 	| LargeObjectsStored
+	| AdvicePreloadMissing
 	| CrossSourceUnfit
 	| DatabaseFault
 
@@ -316,7 +327,9 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * superuser-only extension the installation's types need is absent, naming it and its schema (1); GZ0926 migrate cross: the v1
  * source does not read, the database holds no table it names, or the Next installation is not installed yet (1);
  * GZ0927 migrate: the role running it lacks what its configured installer needs, naming each lack (1); GZ0928 migrate:
- * the database stores large objects, each named with its owner and the lo_unlink the operator runs; none removed (1).
+ * the database stores large objects, each named with its owner and the lo_unlink the operator runs; none removed (1);
+ * GZ0929 migrate: planned under plan advice On, the database's sessions load no pg_plan_advice, naming the ALTER
+ * DATABASE the operator runs (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -479,6 +492,13 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 					(o) =>
 						`${reason.at} GZ0928 large object ${o.id} of ${o.owner} is stored, a write no grizzle program makes; grizzle removes none: to remove it, run SELECT lo_unlink(${o.id}) as its owner or a role acting for it, then migrate again`
 				),
+				status: 1
+			}
+		case "AdvicePreloadMissing":
+			return {
+				lines: [
+					`${reason.at} GZ0929 the installation plans under planAdvice "on", but this database's sessions do not load pg_plan_advice: as a superuser, run ALTER DATABASE "${Str.replaceAll('"', '""')(reason.database)}" SET session_preload_libraries = 'pg_plan_advice', then migrate again (or state planAdvice: "off")`
+				],
 				status: 1
 			}
 		case "CrossSourceUnfit":

@@ -13,8 +13,9 @@ export interface AdminHistory {
 	 */
 	readonly extensionsAbsent: Statement
 	/**
-	 * The running role's standing (`bool` superuser, `bool` may create roles, `bool` may create in the database): read before
-	 * any folder and checked against the installer the configuration states.
+	 * The running role's standing (`bool` superuser, `bool` may create roles, `bool` may create in the database, `text` the
+	 * plan-advice mode the server gives it, Off or On, `text` the database): read before any folder and checked against the
+	 * installer and the plan-advice switch the configuration states.
 	 */
 	readonly installer: Statement
 	/**
