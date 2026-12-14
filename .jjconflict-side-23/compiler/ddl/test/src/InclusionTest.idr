@@ -24,6 +24,8 @@ import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
 import Grizzle.Logical.Build
+import Grizzle.Logical.Sql
+import Grizzle.Scalar.Sql
 import Grizzle.Name
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
@@ -68,7 +70,7 @@ desc ks =
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ relation "ItemMode" ["mode", "package", "path", "root"] ["package", "path", "mode"] ++ ","
     ++ relation "Document" ["package", "path", "root", "slug"] ["package", "path"]
-    ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":3}"
+    ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
 
 checkedOf : List Decl -> Outcome CheckedSchema
 checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of

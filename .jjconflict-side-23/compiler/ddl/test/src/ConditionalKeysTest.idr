@@ -56,7 +56,7 @@ holds left right = case andThen (mapOutcome fst (checkSchema (MkCompileInput (de
                                  (\cs => relRefOf cs "Entry") of
   -- A key over a selection is declined by the check (no partial unique index enforces one yet), so it is never a
   -- fact of the closure: a description holding one is refused, never admitted with that key unconditional.
-  Refused _ => not (isNil left && isNil right)
+  Refused _ => not (null left && null right)
   Done (MkSomeRef hd ref) =>
     let atoms = the (Atoms [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
     case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of
