@@ -17,18 +17,23 @@ import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Access.Views
+import Grizzle.Scalar.Sql
+import Grizzle.Ddl.Claims
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The installation's authority: grants, row security and policies, from the principals' typed views
 
--- A view's rows as a policy's condition: every row is `true`. A claim-bound view is not printed yet (its accessor
--- of the caller's claims is the lowering's): refused by name.
-rowsCondition : ViewRows -> Outcome (SqlExpr NotNull)
-rowsCondition EveryRow = Done (ELit (LitBool True))
-rowsCondition (ClaimBound _) =
-  Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented "row security for a claim-bound policy")) [])
+-- A view's rows as a policy's condition on one claims side: every row is `true`; a claim-bound view's rows are those
+-- whose every bound column equals its claim's accessor on the side of the role the policy is for (Ddl.Claims), so a
+-- missing claim raises in its accessor and never reads as every row.
+rowsCondition : CatalogRender -> ClaimSide -> ViewRows -> Outcome (SqlExpr NotNull)
+rowsCondition _ _ EveryRow = Done (ELit (LitBool True))
+rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => EBinOp OpAnd acc (bound x)) (bound b) bs)
+  where
+    bound : ClaimBinding -> SqlExpr NotNull
+    bound x = EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (accessorCall (cat.sqlNames.root) side x.claim)
 
 user : String -> Outcome UserName
 user s = case userName s of
@@ -64,19 +69,20 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
       NoRead => Done []
       ReadGranted cs rows =>
         andThen (nonEmpty (cols cs)) $ \grant =>
-        andThen (rowsCondition rows) $ \cond =>
+        andThen (rowsCondition cat ReaderClaims rows) $ \cond =>
+        andThen (rowsCondition cat WriterClaims rows) $ \wcond =>
         andThen (name "select") $ \n =>
         andThen (name "writer_select") $ \wn =>
         Done (concatMap (\c => [ DbGrant ReadRole (GrantSelect table c readRole)
                                , DbGrant WriterRole (GrantSelect table c writerRole) ]) (neToList grant)
               ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForSelect ReadRole ReadsAsRead readRole (SelectUsing cond))
-                 , DbRlsPolicy (MkRlsPolicyObj wn table ForSelect WriterRole WriterCommand writerRole (SelectUsing cond)) ])
+                 , DbRlsPolicy (MkRlsPolicyObj wn table ForSelect WriterRole WriterCommand writerRole (SelectUsing wcond)) ])
     inserts : (String -> Outcome SqlIdent) -> QualIdent -> Outcome (List (DbObject lockEv))
     inserts name table = case policyInsert pol of
       NoInsert => Done []
       InsertGranted rows =>
         andThen (nonEmpty allColumns) $ \grant =>
-        andThen (rowsCondition rows) $ \cond =>
+        andThen (rowsCondition cat WriterClaims rows) $ \cond =>
         andThen (name "insert") $ \n =>
         Done (map (\c => DbGrant WriterRole (GrantInsert WriterWrites table c writerRole)) (neToList grant)
               ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForInsert WriterRole WriterCommand writerRole (InsertCheck cond)) ])
@@ -85,8 +91,8 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
       NoUpdate => Done []
       UpdateGranted v =>
         andThen (nonEmpty (cols v.cols)) $ \grant =>
-        andThen (rowsCondition v.oldRows) $ \old =>
-        andThen (rowsCondition v.newRows) $ \new =>
+        andThen (rowsCondition cat WriterClaims v.oldRows) $ \old =>
+        andThen (rowsCondition cat WriterClaims v.newRows) $ \new =>
         andThen (name "update") $ \n =>
         Done (map (\c => DbGrant WriterRole (GrantUpdate WriterWrites table c writerRole)) (neToList grant)
               ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForUpdate WriterRole WriterCommand writerRole (UpdateUsingCheck old new)) ])
@@ -94,7 +100,7 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
     deletes name table = case policyDelete pol of
       NoDelete => Done []
       DeleteGranted rows =>
-        andThen (rowsCondition rows) $ \cond =>
+        andThen (rowsCondition cat WriterClaims rows) $ \cond =>
         andThen (name "delete") $ \n =>
         Done [ DbGrant WriterRole (GrantDelete WriterWrites table writerRole)
              , DbRlsPolicy (MkRlsPolicyObj n table ForDelete WriterRole WriterCommand writerRole (DeleteUsing cond)) ]

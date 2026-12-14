@@ -1,0 +1,115 @@
+module ClaimsDdl
+
+-- The principal contract's driver: a compile input checked into its installation (Check.Installation), and its DDL
+-- printed, one statement a line ending in `;`: its schemas, domains, tables and foreign keys (Ddl.Objects), its
+-- internals schema, each principal's read and writer roles, its authority (grants, row security and policies,
+-- Ddl.Access, a claim-bound policy through its side's accessor) and its claim accessors (Ddl.Claims); or its refusals,
+-- one a line (`build/exec/grizzle-ddl-claims <file.desc>`). test/pg/claims/claims.test.ts installs the DDL on
+-- PostgreSQL 19 and reads and writes under each role with its claims set.
+
+import Data.List
+import Data.String
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Json
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Name
+import Grizzle.Scalar.Sql
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Installation
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Logical.Sql
+import Grizzle.Logical.Build
+import Grizzle.Analysis.Index
+import Grizzle.Analysis.Entails
+import Grizzle.Analysis.Storage
+import Grizzle.Access.Views
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.Access
+import Grizzle.Ddl.Claims
+import Grizzle.Ddl.Print
+import System
+import System.File
+
+%default total
+
+-- The installation's names under root `r`: a named type (a refinement's domain) in its layer's schema, by its name.
+names : RootName -> SqlNames
+names r = MkSqlNames r named
+  where
+    named : QualName -> QualIdent
+    named q = case (userName q.schema.schemaText, userName q.name) of
+      (IsUserName s, IsUserName n) => spellIn (UserSchema s) (UserRelation n)
+      _ => spellIn (UserSchema r) (UserRelation r)
+
+Ev : DeclPath -> List LockKey -> Type
+Ev _ _ = ()
+
+statements : DbObject Ev -> List String
+statements o = map (++ ";") (neToList (printDdl o))
+
+-- Each principal's grizzle role: its read role `r_<root>_<principal>` and writer role `w_<root>_<principal>`.
+grizzleRoles : (s : CheckedSchema) -> Outcome (List GrizzleRole)
+grizzleRoles s = gatherAll one (declarations s DeclPrincipal)
+  where
+    one : Decl s DeclPrincipal -> Outcome GrizzleRole
+    one p = case userName (declName p).name of
+      IsUserName u => Done (MkGrizzleRole (declPath p) (spell (ReadRole (schemaRoot s) u)) (spell (WriterRole (schemaRoot s) u)))
+      NotUserName _ _ => Internal (MkIce ("a principal's name is no author name: " ++ (declName p).name))
+
+ddl : CompileInput -> Outcome (List String)
+ddl i =
+  andThen (checkInstallation i) (\c =>
+  let s = installationSchema c
+      ls = installationLogical c
+      r = schemaRoot s in
+  case sumFree s of
+    SumFree free =>
+      andThen (baseRender s (names r) (NoSums free)) (\render =>
+      andThen (tupleChecks render (relationsIR ls)) (\tc =>
+      andThen (entailConstraints s ls) (\plans =>
+      andThen (decideStorage s plans ls) (\sp =>
+      andThen (schemaObjects s render tc (MkIndexPlan []) sp) (\os =>
+      andThen (buildViews ls) (\views =>
+      andThen (grizzleRoles s) (\gs =>
+      let roles = ddlRoles gs in
+      andThen (claimAccessors s (names r) roles) (\accessors =>
+      mapOutcome (\authority =>
+          concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
+                                ++ map DbForeignKey os.foreignKeys)
+          ++ statements (DbSchema (spell (InternalsSchema r)))
+          ++ concatMap statements (concatMap (\g => [DbRole (readRoleObj g), DbRole (writerRoleObj g)]) gs)
+          ++ concatMap statements accessors
+          ++ concatMap statements authority)
+        (authorityObjects render (relationsIR ls) roles views)))))))))
+    HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))
+
+refusalLine : Refusal -> String
+refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+  where
+    at : RefusalAt -> String
+    at (InDescription p) = printJsonPath p
+    at _ = "?"
+
+covering
+main : IO ()
+main = do
+  [_, path] <- getArgs
+    | _ => do putStrLn "usage: grizzle-ddl-claims <file.desc>"; exitFailure
+  Right text <- readFile path
+    | Left e => do putStrLn ("unreadable: " ++ show e); exitFailure
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn ("not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); exitFailure
+    Decoded i => case ddl i of
+      Done ss => traverse_ putStrLn ss
+      Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
+      Internal (MkIce m) => do putStrLn ("ICE " ++ m); exitFailure

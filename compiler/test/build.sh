@@ -218,6 +218,11 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 				echo "idris: $(basename "$test") is listed built but built no executable" >&2
 				exit 1
 			fi
+			# Kept out of its directory's build, which the next test package of that directory replaces: the gate's
+			# own compiler/test/build/tools/<exe> (its launcher and its _app), what a test outside compiler/ runs.
+			mkdir -p "$compiler/test/build/tools"
+			rm -rf "$compiler/test/build/tools/$exe" "$compiler/test/build/tools/${exe}_app"
+			cp -a "$dir/build/exec/$exe" "$dir/build/exec/${exe}_app" "$compiler/test/build/tools/"
 			;;
 		*) echo "idris: tests.list: $test is neither run, proved nor built" >&2; exit 1 ;;
 	esac

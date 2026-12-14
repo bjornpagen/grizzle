@@ -1,0 +1,98 @@
+||| The installation's claim accessors: one STABLE, fail-closed SQL function per claim a principal holds and side,
+||| reading the claims setting its side's roles carry (`cr_<claims>_<field>` over grizzle_r.claims for read roles,
+||| `cw_<claims>_<field>` over grizzle_w.claims for writer roles), each callable by exactly the roles of the principals
+||| that hold it (Check.Claims.principalSlice). An accessor casts the claim's member of the setting to the claim's NOT
+||| NULL domain, so a setting missing, empty or lacking the member raises: a missing claim never reads as no
+||| restriction. A claim-bound policy compares its column with its side's accessor (Ddl.Access).
+module Grizzle.Ddl.Claims
+
+import Data.List
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Refusal
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Scalar.Sql
+import Grizzle.Logical.Claim
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Functions
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Claims
+
+%default total
+
+ice : String -> Outcome a
+ice m = Internal (MkIce ("Ddl.Claims: " ++ m))
+
+||| A claim's accessor on one side, in the installation's internals schema.
+export
+accessorName : RootName -> ClaimSide -> ClaimSpec -> QualIdent
+accessorName root side c = spellIn (InternalsSchema root) (ClaimAccessor side (claimClaims c) (claimField c))
+
+settingOf : ClaimSide -> Setting
+settingOf ReaderClaims = ClaimsRead
+settingOf WriterClaims = ClaimsWrite
+
+||| A claim's accessor call on one side: what a claim-bound policy compares its column with.
+export
+accessorCall : RootName -> ClaimSide -> ClaimSpec -> SqlExpr NotNull
+accessorCall root side c = EFnCall (Installed (accessorName root side c)) []
+
+-- An accessor's spec: `SELECT (jsonb_extract_path_text(current_setting('<setting>')::jsonb, '<member>'))::<domain>`.
+accessorSpec : SqlNames -> ClaimSide -> ClaimSpec -> Outcome AccessorSpec
+accessorSpec names side c = case (claimType c, textLit (claimMember c)) of
+  (TyRefinement q, IsTextLit member) =>
+    let domain = names.namedType q
+        value = ECast (EFnCall (Catalog FnJsonbExtractPathText)
+                         [ECast (ECurrentSetting (settingOf side)) (TyBuiltin TJsonb), ELit member]) (TyNamed domain)
+        body = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr value DerivedLabel)) [] NoWhere [] NoHaving))
+                 [] NoLimit NoOffset NoRowLock in
+    Done (MkAccessorSpec (accessorName names.root side c) domain body)
+  (TyRefinement _, TextHasNul) => ice "a claim member holding U+0000"
+  _ => ice ("the claim " ++ claimMember c ++ " has a type with no domain, which the checker refuses")
+
+-- Every claim a principal holds, with the principal.
+heldBy : (s : CheckedSchema) -> List (ClaimSpec, DeclPath)
+heldBy s = concatMap one (declarations s DeclPrincipal)
+  where
+    one : Decl s DeclPrincipal -> List (ClaimSpec, DeclPath)
+    one p = case principalSlice p of
+      Anonymous => []
+      Authenticated hs => map (\h => (heldSpec h, declPath p)) (neToList hs)
+
+-- Each claim once, with every principal holding it, in first-held order.
+grouped : List (ClaimSpec, DeclPath) -> List (ClaimSpec, List DeclPath)
+grouped = foldl add []
+  where
+    add : List (ClaimSpec, List DeclPath) -> (ClaimSpec, DeclPath) -> List (ClaimSpec, List DeclPath)
+    add [] (c, p) = [(c, [p])]
+    add ((d, ps) :: rest) (c, p) = if d == c then (d, ps ++ [p]) :: rest else (d, ps) :: add rest (c, p)
+
+||| Every claim accessor of the installation: for each claim a principal holds, its reader accessor callable by the
+||| read roles of exactly the principals holding it, and its writer accessor callable by their writer roles; and USAGE on
+||| the internals schema, where the accessors stand, to each of those roles once.
+export
+claimAccessors : (s : CheckedSchema) -> SqlNames -> DdlRoles -> Outcome (List (DbObject lockEv))
+claimAccessors s names roles =
+  let claims = grouped (heldBy s) in
+  andThen (gatherAll one claims) $ \fns =>
+  andThen (holderRoles (nubPaths [] (concatMap snd claims))) $ \rs =>
+  let internals = spell (InternalsSchema names.root) in
+  Done (concatMap (\(r, w) => [DbGrant ReadRole (GrantUsage internals r), DbGrant WriterRole (GrantUsage internals w)]) rs
+        ++ concat fns)
+  where
+    holderRoles : List DeclPath -> Outcome (List (RoleRef ReadRole, RoleRef WriterRole))
+    holderRoles = gatherAll (\p => case rolesOf roles p of
+      Found rs => Done rs
+      Missing => ice ("principal " ++ p.declName.name ++ " holds a claim and has no grizzle role"))
+    nubPaths : List DeclPath -> List DeclPath -> List DeclPath
+    nubPaths _ [] = []
+    nubPaths seen (p :: ps) = if elem p seen then nubPaths seen ps else p :: nubPaths (p :: seen) ps
+    one : (ClaimSpec, List DeclPath) -> Outcome (List (DbObject lockEv))
+    one (c, ps) =
+      andThen (holderRoles ps) $ \rs =>
+      andThen (accessorSpec names ReaderClaims c) $ \r =>
+      mapOutcome (\w => [readAccessor r (map fst rs), writeAccessor w (map snd rs)]) (accessorSpec names WriterClaims c)
