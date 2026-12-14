@@ -15,7 +15,6 @@ import {
 	refused,
 	Stale,
 	Unavailable,
-	type ViolatingRows,
 	type WriteError
 } from "#run/errors.ts"
 import {
@@ -788,7 +787,8 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 	})
 
 /**
- * A refusal's violating: the keys its DETAIL carries, or the post-rollback read's (none left: a concurrent change).
+ * A refusal's violating: the keys its DETAIL carries (at least one: the DETAIL is the failing write's own, so one naming
+ * none is a defect), or the post-rollback read's (none left: a concurrent change).
  * Generic in the one constraint K it refuses, so its id and its keys are that constraint's, and the refusal is
  * RefusedMap's for K by construction.
  */
@@ -803,23 +803,21 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	RefusedMap<Ks>[K] | InputRefused | DomainRefused | Stale | Unavailable,
 	Deadline
 > => {
-	const refusedWith = (violating: ViolatingRows<Ks[K]>): Effect.Effect<never, RefusedMap<Ks>[K]> =>
-		Effect.fail(refused(refusal.id, violating, refusal.keyJson))
 	const w = refusal.violating
 	if (w.tag === "Detail") {
 		return Effect.flatMap(
 			decoded(() => w.decode(detail)),
 			(keys) =>
-				refusedWith(keys.length === 0 ? { tag: "ConcurrentChange" } : { tag: "Confirmed", keys })
+				Arr.isReadonlyArrayNonEmpty(keys)
+					? Effect.fail(refused(refusal.id, keys, refusal.keyJson))
+					: Effect.die(wire.unreadable("the refused write's DETAIL names no violating key"))
 		)
 	}
 	return Effect.gen(function* () {
 		const params = yield* encoded(w.prepared.encode(input))
 		const rows = yield* readRows(session, who, w.prepared.statement, params)
 		const keys = yield* decoded(() => Arr.map(rows, (row) => w.decode(row)))
-		return yield* refusedWith(
-			keys.length === 0 ? { tag: "ConcurrentChange" } : { tag: "Confirmed", keys }
-		)
+		return yield* refused(refusal.id, keys, refusal.keyJson)
 	})
 }
 

@@ -439,7 +439,7 @@ export const runSnapshotRead: Effect.Effect<SnapshotRun> = Effect.gen(function* 
 const violatingText = (violating: ViolatingRows<{ readonly item: string }>): string =>
 	violating.tag === "Confirmed"
 		? `Confirmed ${Arr.join(
-				Arr.map(violating.keys, (key) => key.item),
+				Arr.map(violating.rows, (row) => row.key.item),
 				","
 			)}`
 		: "ConcurrentChange"

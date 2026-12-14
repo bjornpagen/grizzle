@@ -364,11 +364,7 @@ const modelRuns: Runs<ModelDb> = {
 		Effect.gen(function* () {
 			const db = yield* reachable
 			if (db.items.has(item.id)) {
-				return yield* R.refused(
-					"Item.key",
-					{ tag: "Confirmed", keys: [{ id: item.id }] },
-					itemKeyJson
-				)
+				return yield* R.refused("Item.key", [{ id: item.id }], itemKeyJson)
 			}
 			db.items.set(item.id, item)
 			return { inserted: item }

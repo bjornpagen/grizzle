@@ -137,7 +137,7 @@ const clientProgram = (golden: string) =>
 			`const rowsOf = (r, names) => r._tag === "Success" ? r.success.map((row) => names.map((n) => hex(row[n])).join("|")).sort() : "refused"`,
 			`const reads = async (who) => { const [l, p] = as(who); return { paths: rowsOf(await call(l, G.read(T.modulePathsOf, { digests: g.request.map((h) => ({ configDigest: bytes(h) })) }, p)), ["configDigest", "module", "path"]), extensions: rowsOf(await call(l, G.read(T.mediaExtensionsOf, { digests: g.request.map((h) => ({ mediaDigest: bytes(h) })) }, p)), ["mediaDigest", "extension"]) } }`,
 			`const out = { write: (await write(g.input))._tag, reader: await reads("reader"), writer: await reads("writer"), replay: (await write(g.input))._tag, failures: [] }`,
-			`for (const f of g.failures) { const r = await write(f.input); out.failures.push(r._tag === "Failure" ? { law: r.failure.constraint.startsWith("key ") ? "primaryKey" : "contained", keys: (r.failure.violating?.keys ?? []).map((k) => Object.fromEntries(Object.entries(k).map(([n, v]) => [n, hex(v)]))) } : "accepted") }`,
+			`for (const f of g.failures) { const r = await write(f.input); out.failures.push(r._tag === "Failure" ? { law: r.failure.constraint.startsWith("key ") ? "primaryKey" : "contained", keys: (r.failure.violating?.rows ?? []).map((row) => Object.fromEntries(Object.entries(row.key).map(([n, v]) => [n, hex(v)]))) } : "accepted") }`,
 			`out.after = { reader: await reads("reader"), writer: await reads("writer") }`,
 			`console.log(JSON.stringify(out))`
 		],

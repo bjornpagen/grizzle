@@ -59,55 +59,55 @@ export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
  */
 export type RefusalKeys = { readonly [id: string]: object }
 
-/**
- * What a refusal's violating found: the violating rows' keys, each typed by its constraint's key, or none left because a
- * concurrent change supplied what was missing.
- */
-export type ViolatingRows<Key> =
-	| { readonly tag: "Confirmed"; readonly keys: ReadonlyArray<Key> }
-	| { readonly tag: "ConcurrentChange" }
-
-/** A write or load was refused for one of its constraints; nothing was committed. */
-export class Refused extends Data.TaggedError("Refused")<{
-	readonly constraint: string
-	readonly violating: ViolatingRows<object>
-	/** Each violating key's JSON, each column by its wire, in the keys' order (none for a concurrent change). */
-	readonly keysJson: ReadonlyArray<Json>
-}> {}
-
-/**
- * A refusal for constraint K, its violating keys typed by its key. Refused's own `constraint` and `violating` are
- * omitted, not intersected: an intersection keeps Refused's `object` keys, so a caller reading a typed key's column
- * would not typecheck.
- */
-export type RefusedOf<K extends string, Key extends object> = Omit<
-	Refused,
-	"constraint" | "violating"
-> & {
-	readonly constraint: K
-	readonly violating: ViolatingRows<Key>
+/** One violating row: its key, typed by its constraint's key, and the key's JSON, each column by its wire. */
+export interface ViolatingRow<Key> {
+	readonly key: Key
+	readonly json: Json
 }
 
+/**
+ * What a refusal's violating found: the violating rows, at least one, or none left because a concurrent change supplied
+ * what was missing.
+ */
+export type ViolatingRows<Key> =
+	| { readonly tag: "Confirmed"; readonly rows: Arr.NonEmptyReadonlyArray<ViolatingRow<Key>> }
+	| { readonly tag: "ConcurrentChange" }
+
+/** A constraint a write can be refused for: its id, and the key its violating rows are named by. */
+export interface Refusable {
+	readonly constraint: string
+	readonly key: unknown
+}
+
+/** A write or load was refused for the constraint C names, its violating rows keyed by C's key; nothing was committed. */
+export class Refused<C extends Refusable = Refusable> extends Data.TaggedError("Refused")<{
+	readonly constraint: C["constraint"]
+	readonly violating: ViolatingRows<C["key"]>
+}> {}
+
 /** Each constraint's refusal of Ks, by its id: indexed by one id K, the refusal for K alone. */
-export type RefusedMap<Ks extends RefusalKeys> = { [K in keyof Ks & string]: RefusedOf<K, Ks[K]> }
+export type RefusedMap<Ks extends RefusalKeys> = {
+	[K in keyof Ks & string]: Refused<{ readonly constraint: K; readonly key: Ks[K] }>
+}
 
 /** A refusal for one of the constraints Ks a program can break, each with its own key type. */
 export type RefusedFor<Ks extends RefusalKeys> = RefusedMap<Ks>[keyof Ks & string]
 
-/** The refusal for constraint `constraint`, typed by it and by its key. */
-export const refused = <K extends string, Key extends object>(
+/**
+ * The refusal for constraint `constraint` of the violating keys a read found, each with its JSON: Confirmed, or, where
+ * the read found none, ConcurrentChange.
+ */
+export const refused = <K extends string, Key>(
 	constraint: K,
-	violating: ViolatingRows<Key>,
+	keys: ReadonlyArray<Key>,
 	keyJson: (key: Key) => Json
-): RefusedOf<K, Key> =>
-	Object.assign(
-		new Refused({
-			constraint,
-			violating,
-			keysJson: violating.tag === "Confirmed" ? Arr.map(violating.keys, keyJson) : []
-		}),
-		{ constraint, violating }
-	)
+): Refused<{ readonly constraint: K; readonly key: Key }> =>
+	new Refused({
+		constraint,
+		violating: Arr.isReadonlyArrayNonEmpty(keys)
+			? { tag: "Confirmed", rows: Arr.map(keys, (key) => ({ key, json: keyJson(key) })) }
+			: { tag: "ConcurrentChange" }
+	})
 
 /** Every error a read or page can answer. */
 export type ReadError = InputRefused | DomainRefused | Stale | Unavailable

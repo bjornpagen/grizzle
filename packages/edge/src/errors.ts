@@ -1,6 +1,6 @@
 import type * as R from "@bjornpagen/grizzle-run"
 import { type Json, jsonArray, jsonObject } from "@bjornpagen/grizzle-text/json"
-import { Data } from "effect"
+import { Array as Arr, Data } from "effect"
 
 /** Every error a callable program's run can answer (docs/generated-module.md 5.6). */
 export type CallError = R.WriteError<R.RefusalKeys>
@@ -130,7 +130,7 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 					error.violating.tag === "Confirmed"
 						? jsonObject([
 								["tag", error.violating.tag],
-								["keys", jsonArray(error.keysJson)]
+								["keys", jsonArray(Arr.map(error.violating.rows, (row) => row.json))]
 							])
 						: jsonObject([["tag", error.violating.tag]])
 				]
