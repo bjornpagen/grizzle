@@ -85,6 +85,11 @@ record RosterSpell (0 r : Roster) where
   slotName : {k : SlotKind} -> Slot r k -> QualName
   enumOrder : Slot r KEnum -> OrderState
 
+||| The empty roster's speller: it names no slot, since it has none.
+export
+emptySpell : RosterSpell EmptyRoster
+emptySpell = MkRosterSpell (\d => absurd (noSlot _ d)) (\d => absurd (noSlot KEnum d))
+
 ||| A roster's speller.
 public export
 spellerOf : (n : RosterNames) -> RosterSpell n.roster

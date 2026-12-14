@@ -150,8 +150,9 @@ record Roster where
 ||| The roster of no declaration: what a term over built-in types alone is typed by, where no schema stands (a test's
 ||| hand-built terms).
 public export
-emptyRoster : Roster
-emptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] []
+EmptyRoster : Roster
+EmptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] []
+
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Nominal indices
@@ -240,3 +241,26 @@ slotOfCode _ _ _ = Missing
 export
 0 slotCodeLeftInverse : (r : Roster) -> (k : SlotKind) -> (d : Slot r k) -> slotOfCode r k (slotCode d) = Found d
 slotCodeLeftInverse r k (MkSlot i) = rewrite finFromFin i in Refl
+
+||| The empty roster holds no slot of any kind.
+export
+noSlot : (k : SlotKind) -> Slot EmptyRoster k -> Void
+noSlot KLayer (MkSlot i) = absurd i
+noSlot KRefinement (MkSlot i) = absurd i
+noSlot KEnum (MkSlot i) = absurd i
+noSlot KSum (MkSlot i) = absurd i
+noSlot KRelation (MkSlot i) = absurd i
+noSlot KConstraint (MkSlot i) = absurd i
+noSlot KLockGroup (MkSlot i) = absurd i
+noSlot KFunction (MkSlot i) = absurd i
+noSlot KClaims (MkSlot i) = absurd i
+noSlot KQuery (MkSlot i) = absurd i
+noSlot KUpdate (MkSlot i) = absurd i
+noSlot KPrincipal (MkSlot i) = absurd i
+noSlot KLogin (MkSlot i) = absurd i
+noSlot KEndpoint (MkSlot i) = absurd i
+noSlot KFlow (MkSlot i) = absurd i
+noSlot KPsqlLogin (MkSlot i) = absurd i
+noSlot KWatch (MkSlot i) = absurd i
+noSlot KPublication (MkSlot i) = absurd i
+noSlot KSnapshot (MkSlot i) = absurd i
