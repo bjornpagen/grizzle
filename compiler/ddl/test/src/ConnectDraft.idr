@@ -108,7 +108,7 @@ main = do
   unless (change == alone && length change == 2) (die "a database grant is among column privilege changes")
   Drafted _ _ _ s <- required (draft pg Fresh start noAuthorization) | _ => exitFailure
   added@(Drafted _ _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure
-  unless (length (draftFiles added) == 3) (die "expected login, grant and membership")
+  unless (length (draftFiles added) == 4) (die "expected the extensions, login, grant and membership")
   let SnapshotIs installed = readSnapshot (snapshotJson m) | _ => die "could not roundtrip CONNECT in snapshot"
   let premature : List (Transaction Ev) = case placement [DropStored user, DropStored held] of
         AllInTransaction inTx => [InOne (MkNonEmpty (DropStored user) [DropStored held]) inTx]
@@ -118,7 +118,7 @@ main = do
   unless (actual == user.key && held.deps == [user.key] && opKindOf {lockEv=Ev} (DropStored held) == RevokeOnDatabase)
     (die "wrong database dependency")
   removed@(Drafted _ _ _ back) <- required (draft pg (Installed installed) start noAuthorization) | _ => exitFailure
-  unless (length (draftFiles removed) == 3 && printJson (JArray (map storedJson (snapshotObjects back))) == printJson (JArray (map storedJson (snapshotObjects s)))
+  unless (length (draftFiles removed) == 4 && printJson (JArray (map storedJson (snapshotObjects back))) == printJson (JArray (map storedJson (snapshotObjects s)))
             && (snapshotGeneration back).ordinal == 2 && digestHex (snapshotGeneration back).contract == digestHex (snapshotGeneration s).contract)
     (die "wrong withdrawal result")
   putStrLn "grizzle-ddl-connect: every check holds"

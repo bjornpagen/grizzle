@@ -234,6 +234,9 @@ axiomOf RevokeOnFunction =
 axiomOf CreateSchema =
   inTx []
     "commands/schemacmds.c CreateSchemaCommand: pg_namespace rows only"
+axiomOf CreateExtension =
+  inTx []
+    "commands/extension.c CreateExtension (IF NOT EXISTS, a no-op where the extension stands): pg_extension and the rows its script writes (btree_gist: pg_proc, pg_type, pg_operator, pg_opfamily, pg_opclass, pg_amop, pg_amproc) only"
 axiomOf DropSchema =
   inTx []
     "catalog/dependency.c performDeletion of an empty schema"

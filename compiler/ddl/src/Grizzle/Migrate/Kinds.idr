@@ -113,6 +113,9 @@ data DdlOpKind
   | InsertSelect
   | GrantOnDatabase
   | RevokeOnDatabase
+  -- `CREATE SCHEMA IF NOT EXISTS` the database's extensions schema and `CREATE EXTENSION IF NOT EXISTS` each extension
+  -- in it (Ddl.Alter InstallExtensions): database-wide, the first installation's, a no-op for every later one.
+  | CreateExtension
 
 ||| A distinct number for every statement kind (with its argument): 0, 1, ... in declaration order. Injective, by its
 ||| left inverse `fromOpNumber` (`fromOpNumberLeftInverse`), so `Eq` and `Ord` over it are equality and an order.
@@ -192,6 +195,7 @@ ddlOpNumber UpdateRows                        = 70
 ddlOpNumber InsertSelect                      = 71
 ddlOpNumber GrantOnDatabase                   = 72
 ddlOpNumber RevokeOnDatabase                  = 73
+ddlOpNumber CreateExtension                   = 74
 
 ||| The statement kind of a number, the inverse of `ddlOpNumber`.
 public export
@@ -270,6 +274,7 @@ fromOpNumber 70 = Found UpdateRows
 fromOpNumber 71 = Found InsertSelect
 fromOpNumber 72 = Found GrantOnDatabase
 fromOpNumber 73 = Found RevokeOnDatabase
+fromOpNumber 74 = Found CreateExtension
 fromOpNumber _ = Missing
 
 ||| `fromOpNumber` undoes `ddlOpNumber`, so no two kinds share a number.
@@ -349,6 +354,7 @@ fromOpNumberLeftInverse UpdateRows                        = Refl
 fromOpNumberLeftInverse InsertSelect                      = Refl
 fromOpNumberLeftInverse GrantOnDatabase                   = Refl
 fromOpNumberLeftInverse RevokeOnDatabase                  = Refl
+fromOpNumberLeftInverse CreateExtension                   = Refl
 
 public export
 Eq DdlOpKind where
@@ -435,12 +441,13 @@ allDdlOpKinds =
   , UpdateRows
   , InsertSelect
   , GrantOnDatabase
-  , RevokeOnDatabase ]
+  , RevokeOnDatabase
+  , CreateExtension ]
 
-||| Whether a list holds exactly the kinds numbered `n`, `n + 1`, ... through the last number, 73, in that order.
+||| Whether a list holds exactly the kinds numbered `n`, `n + 1`, ... through the last number, 74, in that order.
 public export
 numberedFrom : Bits32 -> List DdlOpKind -> Bool
-numberedFrom n [] = n == 74
+numberedFrom n [] = n == 75
 numberedFrom n (k :: ks) = ddlOpNumber k == n && numberedFrom (n + 1) ks
 
 ||| `allDdlOpKinds` is the kinds numbered 0 through 73, in `ddlOpNumber` order: no entry repeated, none out of order.
@@ -449,7 +456,7 @@ export
 allDdlOpKindsNumbered = Refl
 
 ||| Every statement kind is in `allDdlOpKinds`, as itself (a membership proof), so a probe suite over the list covers
-||| the whole table; with `allDdlOpKindsNumbered` its 74 entries are the 74 kinds, each once, in number order.
+||| the whole table; with `allDdlOpKindsNumbered` its 75 entries are the 75 kinds, each once, in number order.
 export
 0 allDdlOpKindsElem : (k : DdlOpKind) -> Elem k Kinds.allDdlOpKinds
 allDdlOpKindsElem CreateTable                       = Here
@@ -526,3 +533,4 @@ allDdlOpKindsElem UpdateRows                        = There (There (There (There
 allDdlOpKindsElem InsertSelect                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem GrantOnDatabase                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem RevokeOnDatabase                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem CreateExtension                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))

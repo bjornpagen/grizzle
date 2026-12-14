@@ -58,8 +58,9 @@ main = do
         [ ("a key whose last term is an overlap is UNIQUE (..., range WITHOUT OVERLAPS), named <table>__<columns>__excl",
             (exclusion pg) (withKey [term "attribute" "span", term "overlap" "during"] text),
             "CONSTRAINT \"Item__span__during__excl\" UNIQUE (\"span\", \"during\" WITHOUT OVERLAPS)")
-        , ("an overlap key over a column only btree_gist's GiST operator class holds is refused (no installation installs it)",
-            (exclusion pg) (withKey [term "attribute" "title", term "overlap" "during"] text), "GZ0090")
+        , ("an id and period key is UNIQUE (id, period WITHOUT OVERLAPS): its GiST index holds id by btree_gist, which every installation installs",
+            (exclusion pg) (withKey [term "attribute" "id", term "overlap" "during"] text),
+            "CONSTRAINT \"Item__id__during__excl\" UNIQUE (\"id\", \"during\" WITHOUT OVERLAPS)")
         , ("an overlap term over an attribute that is no range is refused GZ0232",
             (exclusion pg) (withKey [term "attribute" "during", term "overlap" "title"] text), "GZ0232")
         , ("a key whose overlap term is not its last is refused",

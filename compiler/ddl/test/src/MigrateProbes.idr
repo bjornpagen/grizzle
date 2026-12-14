@@ -285,6 +285,8 @@ ddlProbe RevokeOnFunction =
   MkDdlProbe [] "REVOKE EXECUTE ON FUNCTION probe_noop() FROM PUBLIC" (SameTransaction []) RelfilenodeOnly
 ddlProbe CreateSchema =
   MkDdlProbe [] "CREATE SCHEMA probe_s2" (SameTransaction []) RelfilenodeOnly
+ddlProbe CreateExtension =
+  MkDdlProbe [] "CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA probe_s" (SameTransaction []) RelfilenodeOnly
 ddlProbe DropSchema =
   MkDdlProbe ["CREATE SCHEMA probe_s2"] "DROP SCHEMA probe_s2" (SameTransaction []) RelfilenodeOnly
 ddlProbe CreateRole =

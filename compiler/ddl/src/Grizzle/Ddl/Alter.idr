@@ -134,6 +134,11 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange lockEv
   AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
+  ||| The extensions every installation's objects may use, in the database's one extensions schema
+  ||| (Name.ExtensionsSchema), first in every migration that changes anything: btree_gist, whose GiST operator classes
+  ||| hold a WITHOUT OVERLAPS key's non-range equality columns. An extension exists once per database, so the first
+  ||| installation's migration creates it and every later one's finds it standing (IF NOT EXISTS); no uninstall drops it.
+  InstallExtensions        : DdlChange lockEv
 
 -- `ALTER TABLE <t> <rest>`
 alterTable : QualIdent -> Sql -> Sql
@@ -191,3 +196,7 @@ printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
 printChange (AlterDomainAddNotValid d c) = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
 printChange (AlterDomainValidate d n)   = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
 printChange (AlterDomainDropCheck d n)  = one (kws [KAlter, KDomain] <~> qual d <~> kws [KDrop, KConstraint] <~> ident n)
+printChange InstallExtensions           =
+  let schema = ident (spell (Fixed ExtensionsSchema)) in
+  MkNonEmpty (render (kws [KCreate, KSchema, KIf, KNot, KExists] <~> schema))
+    [render (kws [KCreate, KExtension, KIf, KNot, KExists, KBtreeGist, KSchema] <~> schema)]

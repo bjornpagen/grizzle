@@ -59,7 +59,7 @@ data Kw
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
   | KAliasD | KAliasA | KAliasR
   | KLoCreate | KLoCreat | KLoFromBytea | KLowrite | KLoPut | KLoTruncate | KLoTruncate64 | KLoUnlink | KLoImport
-  | KInteger | KDisable | KDrop | KValidate | KValid | KColumn | KRename
+  | KInteger | KDisable | KDrop | KValidate | KValid | KColumn | KRename | KExtension | KBtreeGist
   -- the owner fence's catalogue reads
   | KPgNamespace | KPgClass | KPgProc | KPgType | KPgDepend | KNspname | KNspowner | KRelnamespace | KRelowner
   | KRelkind | KPronamespace | KProowner | KTypnamespace | KTypowner | KTyprelid | KTypelem | KObjid | KDeptype
@@ -383,6 +383,8 @@ kwText KValidate = "VALIDATE"
 kwText KValid = "VALID"
 kwText KColumn = "COLUMN"
 kwText KRename = "RENAME"
+kwText KExtension = "EXTENSION"
+kwText KBtreeGist = "btree_gist"
 
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses).

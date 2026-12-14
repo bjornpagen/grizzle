@@ -464,8 +464,9 @@ fixedText HelperUtf8Text = "utf8_text"
 fixedText HelperShardOf = "shard_of"
 fixedText HelperPlusMillis = "plus_millis"
 fixedText HelperUtcHour = "utc_hour"
--- the one database-wide schema of the extensions grizzle uses (pgvector): an extension exists once per database, so
--- every installation in it shares this schema, which no uninstall drops
+-- the one database-wide schema of the extensions grizzle uses (btree_gist, which every migration installs first,
+-- Ddl.Alter InstallExtensions; pgvector's type is read from it): an extension exists once per database, so every
+-- installation in it shares this schema, which no uninstall drops
 fixedText ExtensionsSchema = "grizzle__extensions"
 fixedText HistoryOrdinal = "ordinal"
 fixedText HistoryFolder = "folder"

@@ -129,6 +129,7 @@ advanceRoles _ rs (ReplaceView _) = Right rs
 advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidate _ _) = Right rs
 advanceRoles _ rs (AlterDomainDropCheck _ _) = Right rs
+advanceRoles _ rs InstallExtensions = Right rs
 
 -- Consume every expected definition exactly once. Anything left over was never retired.
 matchRole : Roles -> (ObjKey, StoredObject) -> Either RoleFault Roles

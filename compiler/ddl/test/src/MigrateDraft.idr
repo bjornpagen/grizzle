@@ -8,7 +8,7 @@
 ||| `grizzle-ddl-migrate draft <file.desc> <out> [<snapshot.json>] [--drop <schema.relation>]...` writes the folder's
 ||| files and `snapshot.json` under `<out>` (fresh when no snapshot is given), or prints the refusals, one per line, and
 ||| exits 2; `unchanged` when nothing is to be written. `grizzle-ddl-migrate install <file.desc>` prints every object's
-||| statements in install order, none CONCURRENTLY (the reference a migrated catalog is compared with). migrate/pg19.sh
+||| statements in install order after the extensions every migration installs first, none CONCURRENTLY (the reference a migrated catalog is compared with). migrate/pg19.sh
 ||| runs both on PostgreSQL 19.
 module MigrateDraft
 
@@ -53,6 +53,7 @@ import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Snapshot
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Alter
 import System
 import System.File
 import TestDesc
@@ -299,11 +300,12 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
                    Found a => draftOf pg (after fresh) full a
                    Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclRelation))) in
     [ ("the modulePathsOf slice drafts a fresh installation's folder", isDrafted fresh)
-    , ("its files are its changes in order, one transaction: the schema, domains and tables, then the foreign key, added valid",
-        fileNames fresh == ["001.sql", "002.sql", "003.sql", "004.sql", "005.sql", "006.sql", "007.sql"]
-          && (case reverse (files fresh) of
-                (l :: _) => isInfixOf "FOREIGN KEY" (folderFileText l) && not (isInfixOf "NOT VALID" (allText fresh))
-                [] => False))
+    , ("its files are its changes in order, one transaction: the extensions, the schema, domains and tables, then the foreign key, added valid",
+        fileNames fresh == ["001.sql", "002.sql", "003.sql", "004.sql", "005.sql", "006.sql", "007.sql", "008.sql"]
+          && (case (files fresh, reverse (files fresh)) of
+                (e :: _, l :: _) => isInfixOf "CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA" (folderFileText e) && isPrefixOf "CREATE SCHEMA IF NOT EXISTS" (folderFileText e)
+                                    && isInfixOf "FOREIGN KEY" (folderFileText l) && not (isInfixOf "NOT VALID" (allText fresh))
+                _ => False))
     , ("redrafted against its own snapshot it is unchanged", isUnchanged again)
     , ("a slice without MediaFile drafts too", isDrafted small)
     , ("growing it by MediaFile is refused: the inclusion over ModulePath's live rows needs a statement outside one transaction",
@@ -311,7 +313,7 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
     , ("growing the bare layer by both relations drafts a folder creating both and no schema",
         case draftOf pg (after (draftOf pg Fresh neither noAuthorization)) full noAuthorization of
           d@(Done (WritesFolder _ _)) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText d)
-                                          && not (isInfixOf "CREATE SCHEMA" (allText d))
+                                          && not (isInfixOf "CREATE SCHEMA \"TimebackStored\"" (allText d))
           _ => False)
     , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) lose)
     , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
@@ -321,7 +323,7 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
         case (onlyMedia, authOf ["TimebackStored.ModulePath"]) of
           (Done om, Found a) => case draftOf pg (after small) om a of
             Done (WritesFolder fs _) => case (fs, reverse fs) of
-              (f :: _, l :: _) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (folderFileText f)
+              (_ :: f :: _, l :: _) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (folderFileText f)
                                     && isInfixOf "DROP TABLE \"TimebackStored\".\"ModulePath\"" (folderFileText l)
                                     && not (isInfixOf "DROP" (folderFileText f))
               _ => False
@@ -406,7 +408,7 @@ installText t =
   let byKey = mapFromList (map (\o => (objKey o, o)) t.objects)
       edges = concatMap (\o => map (\d => (d, objKey o)) (filter (\d => d /= objKey o && memberMap d byKey) (objDeps o))) t.objects in
   case topoSort (graphFromEdges (map objKey t.objects) edges) of
-    Ordered ks => Done (concatMap (\k => case lookupMap k byKey of
+    Ordered ks => Done (map (++ ";") (neToList (printChange {lockEv = NoLocks} InstallExtensions)) ++ concatMap (\k => case lookupMap k byKey of
                                            Found o => map (++ ";") (neToList (printDdl o))
                                            Missing => []) ks)
     Cyclic _ => Internal (MkIce InTestDriver (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))
