@@ -42,7 +42,7 @@ import Grizzle.Plan.Node
 import Grizzle.Plan.Select
 import Grizzle.Plan.Project
 import Grizzle.Plan.Rel
-import Grizzle.Plan.Evidence
+import Grizzle.Plan.Statement
 import Grizzle.Plan.WriteFacts
 import Grizzle.Plan.Dml
 import Grizzle.Opt.Rules.Region
@@ -89,9 +89,9 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List (Occurrence plan)
 
-||| A write planned: the program (its reference, its IR), its place in the installation's catalogue (the index its lock
+||| A write planned: the program (its reference, its IR), its position in the installation's catalogue (the index its lock
 ||| statement is proved for), the proofs of every principal serving it, and its statements in Analysis.Catalogue's
-||| order, each its stage's typed evidence (Plan.Evidence.PlannedStmt). Built by the planner alone.
+||| order, each its part's typed facts (Plan.Statement.PlannedStmt). Built by the planner alone.
 export
 record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalogue) where
   constructor MkPlannedWrite
@@ -244,12 +244,12 @@ projected e = case projectPlan e of
     fault (TermRefused _) = "a refused term"
     fault (TermInternal ice) = ice.iceMessage
 
--- The atom sizes of a read's top-level term: no let binding encloses it.
+-- The atom sizes of a read's outermost term: no let binding encloses it.
 topSizes : SizeEnv -> AtomSizes
 topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relationRows
 
 -- The installation's index names, each spelled once (Spelling.indexName, Ddl's), aligned with its plan's list, so
--- an index of the plan has its name by its place there (Analysis.Index.seekMember).
+-- an index of the plan has its name by its position there (Analysis.Index.seekMember).
 data IndexNames : List Index -> Type where
   NoNames : IndexNames []
   NameFirst : QualIdent -> IndexNames ixs -> IndexNames (ix :: ixs)
@@ -300,7 +300,7 @@ stmtParamsOf = concatMap (\p => case p of
   ScalarParam n t => [ScalarArg n t]
   RowsParam n h => map (RowsField n) h.attributes)
 
--- The $n of each binding, by its place in the read's parameters. A name the read does not bind is unreachable (the
+-- The $n of each binding, by its position in the read's parameters. A name the read does not bind is unreachable (the
 -- statement's terms are the read's own); it is spelled as Logical.Build spells a name its catalogue lacks: a
 -- variable no statement declares, which PostgreSQL refuses.
 unbound : SqlExpr NotNull
@@ -324,7 +324,7 @@ rowsAt ps n _ = case go 0 ps of
     go k (RowsField m _ :: rest) = if m == n then EParam k :: go (S k) rest else go (S k) rest
     go k (_ :: rest) = go (S k) rest
 
--- The plan's own element equal to an index, with its place: the probe's proof that the DDL creates what it seeks.
+-- The plan's own element equal to an index, with its position: the probe's proof that the DDL creates what it seeks.
 elemFor : (ix : Index) -> (xs : List Index) -> Lookup (y ** Elem y xs)
 elemFor _ [] = Missing
 elemFor ix (y :: ys) = if y == ix then Found (y ** Here) else mapLookup (\(z ** e) => (z ** There e)) (elemFor ix ys)
@@ -368,7 +368,7 @@ occurrencesOf ixp e = case e.node of
                                  (forget arms))
 
 -- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
--- projected, its parameters bound $1.. by the planner, and the evidence of every occurrence of the chosen plan.
+-- projected, its parameters bound $1.. by the planner, and the facts of every occurrence of the chosen plan.
 planReady : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rd : Ready v) -> Seeks ixp rd.demands
          -> Outcome (PlannedRead v ixp)
 planReady names sp rd seeks =
@@ -406,7 +406,7 @@ record InsertReady where
   target : QualName
   head : Heading
   term : Rel [] [] head
-  ||| The rows it inserts, unordered: the arrivals a commit-time probe of a containment out of its relation reads.
+  ||| The rows it inserts, unordered: the arrivals a commit-time probe of a set-wise check out of its relation reads.
   arrivals : Rel [] [] head
   ||| The target key's columns, the order a batch's rows are inserted (and locked) in.
   keyColumns : List Nat
@@ -464,13 +464,13 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     immediate Immediate = True
     immediate AtCommit = False
 
--- A commit-time probe made ready: the containment it checks (its constraint and child relation) and its term, the
+-- A commit-time probe made ready: the inclusion dependency it checks (its constraint and child relation) and its term, the
 -- arrivals no parent row holds: `let a = (arrivals ▷ σ_pairs parent) in π_key a`, the arrivals the insert of the
--- child's rows reads (Plan.Rel plans the antijoin's inner side by its own planned seek of the parent), each witness
+-- child's rows reads (Plan.Rel plans the antijoin's inner side by its own planned seek of the parent), each counterexample
 -- named by the child's primary key (the rows a refusal names); its demands read off that term.
 record ProbeReady where
   constructor MkProbeReady
-  containment : DeclPath
+  inclusion : DeclPath
   child : QualName
   head : Heading
   term : Rel [] [] head
@@ -507,7 +507,7 @@ keyHeadOf ch key =
         NotTyped _ => Missing
       ColMissing => Missing
 
--- A write's commit-time probe made ready, or its refusal: this slice plans the probe a containment's arriving child
+-- A write's commit-time probe made ready, or its refusal: this slice plans the probe a set-wise check's arriving child
 -- rows need (SeekParentOfArrivals), the parent read plainly, neither side selected, its arrivals one insert's rows.
 probeReady : Dependencies -> WriteIR -> List InsertReady -> CommitProbe -> Outcome ProbeReady
 probeReady deps w irs (MkCommitProbe k SeekParentOfArrivals) = case (k.parentRead, k.childRows, k.parentRows) of
@@ -523,7 +523,7 @@ probeReady deps w irs (MkCommitProbe k SeekParentOfArrivals) = case (k.parentRea
                 term = mkLet (mkDJoin DAnti ir.arrivals parent AntiOut)
                          (mkJoin kh (AtomsSnoc AtomsNil (AtomLet ir.head (MkLetIx 0 Refl))) [] keyProj BagHead) in
             mapOutcome (MkProbeReady k.path k.child.relName kh term) (demandsOfRel deps w.path w.at term)
-          _ => Internal (MkIce ("Plan.Catalogue: a containment's pairs or key past its headings: " ++ k.path.declName.name))
+          _ => Internal (MkIce ("Plan.Catalogue: an inclusion dependency's pairs or key past its headings: " ++ k.path.declName.name))
       [] => Internal (MkIce ("Plan.Catalogue: a probe of arrivals into " ++ k.child.relName.name ++ " no insert writes"))
       _ => refuseAt w.at (NotImplemented "planning a commit-time probe over several inserts into one relation")
   (LockingProbe _, _, _) => refuseAt w.at (NotImplemented "planning a locking commit-time probe")
@@ -531,9 +531,9 @@ probeReady deps w irs (MkCommitProbe k SeekParentOfArrivals) = case (k.parentRea
 probeReady _ w _ (MkCommitProbe _ SeekChildrenOfLeavers) =
   Internal (MkIce "Plan.Catalogue: a probe of leaving parents in a write of inserts")
 
--- A proved write made ready: its catalogue stages (this slice plans a write of inserts and their commit-time probes:
+-- A proved write made ready: its catalogue parts (this slice plans a write of inserts and their commit-time probes:
 -- no split read, no read-back), each change an insert made ready, then each probe (Analysis.Catalogue.commitProbesOf,
--- in the catalogue's order, as many as its stages count).
+-- in the catalogue's order, as many as its parts count).
 record WriteReady (0 views : PolicyViews) where
   constructor MkWriteReady
   proved : ProvedWrite views
@@ -543,7 +543,7 @@ record WriteReady (0 views : PolicyViews) where
 writeReady : Dependencies -> CheckedSchema -> LogicalSet -> AC.Catalogue -> ProvedWrite v -> Outcome (WriteReady v)
 writeReady deps cs ls cat pw =
   let w = provedWriteIR pw in
-  case writeStagesOf cat w.path of
+  case writePartsOf cat w.path of
     Missing => Internal (MkIce "Plan.Catalogue: a write the catalogue does not hold")
     Found st =>
       if st.splitReads > 0 then refuseAt w.at (NotImplemented "planning a write's split reads")
@@ -570,7 +570,7 @@ writesDemands : List (WriteReady v) -> List SeekDemand -> List SeekDemand
 writesDemands [] ws = ws
 writesDemands (wr :: wrs) ws = insertDemands wr.inserts (probeDemands wr.probes (writesDemands wrs ws))
 
--- The plan's own key index of a relation, with its place: a native foreign key's parent seek.
+-- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : QualName -> (xs : List Index) -> Lookup (y ** Elem y xs)
 keyIndexIn _ [] = Missing
 keyIndexIn q (y :: ys) = if y.indexRel == q && isKey y.indexKind then Found (y ** Here)
@@ -580,7 +580,7 @@ keyIndexIn q (y :: ys) = if y.indexRel == q && isKey y.indexKind then Found (y *
     isKey KeyIndex = True
     isKey (PlannedIndex _) = False
 
--- A native foreign key's evidence: its violation (its DDL name, its relation, its disclosure) and the parent's key
+-- A native foreign key's facts: its violation (its DDL name, its relation, its disclosure) and the parent's key
 -- seek PostgreSQL's ri_FastPathCheck makes, FOR KEY SHARE.
 nativeCheck : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> ResolvedInclusion
            -> Outcome (NativeCheck ixp)
@@ -594,7 +594,7 @@ nativeCheck names sp cp inc =
                  (IndexSeek ix member (nameAt names ix member) KeySeek) KeyShare []))
 
 -- One insert planned: its query planned against the installation's index plan with its own seeks, projected as
--- INSERT INTO <target> (<columns>) <query> (Plan.Dml), refusing a key conflict; its evidence the query's occurrences
+-- INSERT INTO <target> (<columns>) <query> (Plan.Dml), refusing a key conflict; its facts the query's occurrences
 -- and the native foreign keys PostgreSQL checks as it writes.
 planInsert : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv -> WriteIR
           -> List StmtParam -> (ir : InsertReady) -> Seeks ixp ir.demands -> Outcome (PlannedStmt ixp)
@@ -632,18 +632,18 @@ planInserts names sp cp sz w params (ir :: irs) ss =
 
 -- One commit-time probe planned against the installation's index plan with its own seeks: its statement the
 -- arrivals no parent holds (SELECT, the antijoin a NOT EXISTS over the parent's planned seek), binding the write's
--- parameters as its insert does; its evidence the plan's occurrences (the parent's seek unlocked: a plain probe), and
--- the violation a returned row witnesses.
+-- parameters as its insert does; its facts the plan's occurrences (the parent's seek unlocked: a plain probe), and
+-- the violation a returned row is a counterexample of.
 planProbe : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv -> WriteIR
          -> List StmtParam -> (p : ProbeReady) -> Seeks ixp p.demands -> Outcome (PlannedStmt ixp)
 planProbe names sp cp sz w params p seeks =
   let statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
       inputs = MkPlanInputs w.path p.demands (MkPlanned ixp seeks) (topSizes sz)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
-  andThen (sp.constraintIdent p.containment) $ \name =>
+  andThen (sp.constraintIdent p.inclusion) $ \name =>
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\(s, a) => CommitProbeOf (MkViolation (constraintRefFor p.containment) name p.child (disclosureOf cp p.containment))
+  mapOutcome (\(s, a) => CommitProbeOf (MkViolation (constraintRefFor p.inclusion) name p.child (disclosureOf cp p.inclusion))
                                        (MkStmt (StmtSelect s) a params occs []))
     (projected pr.entry)
 

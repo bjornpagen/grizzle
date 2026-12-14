@@ -1,8 +1,8 @@
 ||| The catalogue planner over real QTI programs (fixtures/modulePathsOf.desc: TimebackStored's ModulePath and
 ||| MediaFile with the inclusion between them, the timeback reader's modulePathsOf and the loader's mediaVerdictsWrite as
 ||| the QTI request states them, and modulesOf, the reader's key set projected to its modules): the description runs
-||| through every stage (schema, policies, programs, bindings, logical IR, constraints, storage, access proofs), and
-||| every read is planned against the installation's one index plan. The laws held: each read is planned once, with
+||| through every check (schema, policies, programs, bindings, logical IR, constraints, storage, access proofs), and
+||| every read is planned against the installation's one index plan. The checks held: each read is planned once, with
 ||| its one principal's proof; it seeks ModulePath by its key's index, nested under the parameter's rows; a read whose
 ||| head drops ModulePath's key removes duplicates in its own SELECT (modulesOf); every statement states its ORDER BY.
 |||
@@ -13,7 +13,7 @@
 ||| region read in it), stated once.
 |||
 ||| fixtures/probe.desc (Shop, its review naming its product by a non-key superset of the product's key) holds the
-||| commit-time probe: the containment is checked at commit by one statement, the inserted rows no product holds.
+||| commit-time probe: the inclusion dependency is checked at commit by one statement, the inserted rows no product holds.
 module CatalogueTest
 
 import Data.List
@@ -49,7 +49,7 @@ import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Catalogue
 import Grizzle.Analysis.Catalogue
-import Grizzle.Plan.Evidence
+import Grizzle.Plan.Statement
 import Grizzle.Plan.Node
 
 %default total
@@ -82,13 +82,13 @@ record Read where
   ||| Each advice item as the planner prints it, and the whole advice (for messages).
   items : List String
   advice : String
-  ||| The planned evidence: each occurrence's owner and probe, and the statement's parameters, as text.
-  evidence : List String
+  ||| The planned facts: each occurrence's owner and probe, and the statement's parameters, as text.
+  occurrences : List String
   params : List String
 
--- An occurrence's evidence as text: its owner and its probe (a seek names its index by the plan's name, in its shape).
-evidenceText : List (Index, QualIdent) -> Occurrence p -> String
-evidenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++ show (length o.atScan)
+-- An occurrence's facts as text: its owner and its probe (a seek names its index by the plan's name, in its shape).
+occurrenceText : List (Index, QualIdent) -> Occurrence p -> String
+occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++ show (length o.atScan)
   where
     owner : Owner -> String
     owner (OwnRelation q _) = "own " ++ q.name
@@ -112,7 +112,7 @@ paramText (SplitColumn k a) = show k ++ "." ++ a.attributeName
 readsOf : List (Index, QualIdent) -> List (PlannedRead v p) -> List Read
 readsOf names = map (\r => MkRead (case readRef r of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs r)))
                             (printSelect (readStatement r)) (map printItem (readAdvice r).items) (printAdvice (readAdvice r))
-                            (map (evidenceText names) (readOccurrences r)) (map paramText (readParams r)))
+                            (map (occurrenceText names) (readOccurrences r)) (map paramText (readParams r)))
 
 -- The installation's index names, as the plan carries them.
 record Planned where
@@ -122,13 +122,13 @@ record Planned where
   ||| Each planned write, by name, with its statements' text.
   writes : List (String, List String)
 
--- A statement as text: its stage, its SQL; a change's native check count; a probe's violation and its evidence.
+-- A statement as text: its part, its SQL; a change's native check count; a probe's violation and its occurrences.
 stmtText : List (Index, QualIdent) -> PlannedStmt p -> String
 stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
 stmtText _ (ChangeStmt _ _ st checks) = "change " ++ printSql st.sql ++ " checks " ++ show (length checks)
 stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
 stmtText names (CommitProbeOf v st) =
-  "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " evidence " ++ show (map (evidenceText names) st.occurrences)
+  "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " occurrences " ++ show (map (occurrenceText names) st.occurrences)
 
 writesOf : List (Index, QualIdent) -> List (PlannedWrite v p c) -> List (String, List String)
 writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map (stmtText names) (writeStatements w)))
@@ -157,7 +157,7 @@ isKey ix = case ix.indexKind of
   KeyIndex => True
   PlannedIndex _ => False
 
--- Every stage in order, the first refusal ending it.
+-- Every pipeline check in order, the first refusal ending it.
 planned : SemanticDesc -> Outcome Planned
 planned d =
   andThen (checkSchema d) $ \cs =>
@@ -171,7 +171,7 @@ planned d =
   andThen (renderOf cs) $ \cat =>
   mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf {c = plannedCatalogueOf pc} (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs cp ls proofs (spellingOf cs cat))
 
--- Every law of the semijoin fixture's tested reads.
+-- Every check of the semijoin fixture's tested reads.
 testedChecks : Planned -> List String
 testedChecks (MkPlannedReads rs names _) =
   concatMap one ["timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P136",
@@ -201,16 +201,16 @@ seeksKey names r =
 
 -- The loader's write (mediaVerdictsWrite, its MediaFile and ModulePath changes): planned as one INSERT per change, in
 -- strata order (MediaFile, the parent, first), each a batch from its relation parameter's arrays ordered by its key,
--- and ModulePath's native foreign key onto MediaFile stated as its evidence.
+-- and ModulePath's native foreign key onto MediaFile stated among its facts.
 writeChecks : List (String, List String) -> List String
 writeChecks ws = case ws of
   [(name, [mediaFile, modulePath])] =>
     (if name == "timeback_loader_app_loader_mediaVerdictsWrite" then [] else ["the write planned is " ++ name])
-    ++ law mediaFile "MediaFile" "0" ++ law modulePath "ModulePath" "1"
+    ++ check mediaFile "MediaFile" "0" ++ check modulePath "ModulePath" "1"
   _ => ["the writes planned are " ++ show ws]
   where
-    law : String -> String -> String -> List String
-    law st rel nChecks =
+    check : String -> String -> String -> List String
+    check st rel nChecks =
       (if isPrefixOf "change INSERT INTO " st && isInfixOf (rel ++ "\"") st && isInfixOf " FROM unnest(" st
             && isInfixOf " ORDER BY " st then []
          else [rel ++ ": not a key-ordered INSERT from its parameter's rows: " ++ st])
@@ -222,18 +222,18 @@ checks (MkPlannedReads rs names ws) =
   (if map (.name) rs == ["timeback_reader_app_reader_modulePathsOf", "timeback_reader_app_reader_modulesOf"] then []
      else ["the reads planned are " ++ show (map (.name) rs)])
   ++ concatMap (\r => (if r.principals == 1 then [] else [r.name ++ ": proofs of " ++ show r.principals ++ " principals"])
-                      ++ (if any (isPrefixOf "rows scan") r.evidence
+                      ++ (if any (isPrefixOf "rows scan") r.occurrences
                                && any (\ix => any (\e => isPrefixOf ("own ModulePath seek " ++ identText ix.name ++ " key") e
-                                                      || isPrefixOf ("own ModulePath seek " ++ identText ix.name ++ " prefix") e) r.evidence)
+                                                      || isPrefixOf ("own ModulePath seek " ++ identText ix.name ++ " prefix") e) r.occurrences)
                                       (indexesOf names "ModulePath" isKey)
-                            then [] else [r.name ++ ": evidence is not the key set's scan and ModulePath's key seek: " ++ show r.evidence])
+                            then [] else [r.name ++ ": occurrences are not the key set's scan and ModulePath's key seek: " ++ show r.occurrences])
                       ++ (if r.params == ["digests.configDigest"] then [] else [r.name ++ ": binds " ++ show r.params])
                       ++ (if seeksKey names r then [] else [r.name ++ ": does not seek ModulePath's key: " ++ r.advice])
                       ++ (if isInfixOf " ORDER BY " r.sql then [] else [r.name ++ ": states no ORDER BY: " ++ r.sql])) rs
   ++ concatMap (\r => if r.name == "timeback_reader_app_reader_modulesOf" && not (isPrefixOf "SELECT DISTINCT " r.sql)
                         then [r.name ++ ": a head dropping the key keeps duplicates: " ++ r.sql] else []) rs
 
--- The residual fixture's laws (N-KEYS): A (id its key, body a text of no byte bound) joined to B on B.aid = A.id under
+-- The residual fixture's checks (N-KEYS): A (id its key, body a text of no byte bound) joined to B on B.aid = A.id under
 -- A.body = $p. The text is never a seek column, so it is A's residual whatever A's access: A's occurrence is a filtered
 -- seek with a scan predicate, and both legal access paths stand. bodyJoin walks A under its residual and probes B by
 -- aid; bodyJoinKeyed, B sought by its key, probes A by its key from B. Every expectation is spelled by the planner's
@@ -241,7 +241,7 @@ checks (MkPlannedReads rs names ws) =
 residualChecks : Planned -> List String
 residualChecks (MkPlannedReads rs names _) =
   (if map (\r => r.name) rs == [keyed, plain] then [] else ["the reads planned are " ++ show (map (\r => r.name) rs)])
-  ++ concatMap law rs
+  ++ concatMap check rs
   where
     plain : String
     plain = "probe_reader_app_reader_bodyJoin"
@@ -252,11 +252,11 @@ residualChecks (MkPlannedReads rs names _) =
     scans n ixs = map (\ix => printItem (IndexScanItem (target n) ix)) ixs
 
     filteredA : Read -> Bool
-    filteredA r = any (\e => isPrefixOf "own A seek " e && not (isSuffixOf " at-scan 0" e)) r.evidence
+    filteredA r = any (\e => isPrefixOf "own A seek " e && not (isSuffixOf " at-scan 0" e)) r.occurrences
 
-    law : Read -> List String
-    law r =
-      (if filteredA r then [] else [r.name ++ ": A's residual body = $p is not a predicate at A's scan: " ++ show r.evidence])
+    check : Read -> List String
+    check r =
+      (if filteredA r then [] else [r.name ++ ": A's residual body = $p is not a predicate at A's scan: " ++ show r.occurrences])
       ++ (if r.name == plain
             then (if elem joinsZeroThenOne r.items && elem nestedOne r.items
                      && any (\i => elem i r.items) (scans 1 (indexesOf names "B" (not . isKey)))
@@ -266,38 +266,33 @@ residualChecks (MkPlannedReads rs names _) =
                      && any (\i => elem i r.items) (scans 0 (indexesOf names "A" isKey))
                     then [] else [r.name ++ ": does not probe A by its key from B: " ++ r.advice]))
 
--- The probe fixture's laws (shop-v3): Review's (sku, productName) is included in Product's (sku, name), a non-key
--- superset of Product's key, so the containment is checked at commit. addProducts inserts the parent and runs no probe;
--- addReviews inserts its rows (no native foreign key) and then runs one probe: the arrivals, scanned from its relation
--- parameter's arrays, that no Product row holds, a NOT EXISTS over Product's key seek, naming reviewedProduct.
+-- The probe fixture's checks (shop-v3): Review's (sku, productName) is included in Product's (sku, name), a superkey of
+-- Product's key, so (Check.Schema.Inclusion, N-KEYS) it is a native foreign key onto a UNIQUE on exactly (sku, name):
+-- addReviews inserts its rows with that one native check and runs no commit probe (an inclusion onto a target holding
+-- no key is refused, so commit probes run only for set-wise inclusions, whose selected sides wait on typed selections);
+-- addProducts inserts the parent with none.
 probeChecks : Planned -> List String
-probeChecks (MkPlannedReads _ names ws) = case ws of
-  [(products, [p]), (reviews, [ins, probe])] =>
+probeChecks (MkPlannedReads _ _ ws) = case ws of
+  [(products, [p]), (reviews, [ins])] =>
     (if isSuffixOf "addProducts" products && isSuffixOf "addReviews" reviews then [] else ["the writes planned are " ++ show (map fst ws)])
     ++ (if isPrefixOf "change INSERT INTO " p && isSuffixOf " checks 0" p then [] else ["addProducts: " ++ p])
-    ++ (if isPrefixOf "change INSERT INTO " ins && isSuffixOf " checks 0" ins then [] else ["addReviews' insert: " ++ ins])
-    ++ (if isPrefixOf "probe " probe && isInfixOf "reviewedProduct" probe then [] else ["the probe names no reviewedProduct: " ++ probe])
-    ++ (if isInfixOf "NOT EXISTS (SELECT 1 FROM " probe && isInfixOf " FROM unnest(" probe then []
-        else ["the probe is not the arrivals no Product holds: " ++ probe])
-    ++ (if isInfixOf "rows scan" probe
-           && any (\ix => isInfixOf ("own Product seek " ++ identText ix.name ++ " key") probe) (indexesOf names "Product" isKey)
-          then [] else ["the probe's evidence is not the arrivals' scan and Product's key seek: " ++ probe])
+    ++ (if isPrefixOf "change INSERT INTO " ins && isSuffixOf " checks 1" ins then [] else ["addReviews' insert is not checked natively once: " ++ ins])
   _ => ["the writes planned are " ++ show ws]
 
--- One fixture's failures under its laws.
+-- One fixture's failures under its checks.
 covering
 fixtureFailures : String -> (Planned -> List String) -> IO (List String)
-fixtureFailures file laws = do
+fixtureFailures file checksOf = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
   pure (case decodeInputBytes (bytesFromUtf8 text) of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case planned i.description of
-      Done rs => laws rs
+      Done rs => checksOf rs
       Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
       Internal ice => ["internal: " ++ ice.iceMessage])
 
-||| The fixtures' failures, none when every law holds.
+||| The fixtures' failures, none when every check holds.
 export covering
 catalogueFailures : IO (List String)
 catalogueFailures = do

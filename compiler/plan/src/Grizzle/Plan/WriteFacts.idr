@@ -1,6 +1,6 @@
 ||| The facts a write's planned statements read off Analysis.Catalogue's catalogue (catalogueOf), named here so the
 ||| planner states each once: each change statement's lock-group bindings and whether it writes one row, and which
-||| stages a write function holds. Kept apart from Plan.Catalogue so the catalogue's names (its Access, RelRef, Atom)
+||| parts a write function holds. Kept apart from Plan.Catalogue so the catalogue's names (its Access, RelRef, Atom)
 ||| never meet the planner's.
 module Grizzle.Plan.WriteFacts
 
@@ -18,11 +18,11 @@ record ChangeFact where
   binds : List GroupBinding
   oneRow : Bool
 
-||| A write function's statement stages, as its catalogue states them: its split reads, its change statements' facts
+||| A write function's statement parts, as its catalogue states them: its split reads, its change statements' facts
 ||| (in order), whether it reads back, and how many commit-time probe statements it runs.
 public export
-record WriteStages where
-  constructor MkWriteStages
+record WriteParts where
+  constructor MkWriteParts
   splitReads : Nat
   changes : List ChangeFact
   readsBack : Bool
@@ -44,16 +44,16 @@ changeFact (MkStatement (MkNonEmpty a _)) = MkChangeFact a.binds (case a.op of
   KeyDel OneRow => True
   _ => False)
 
-||| The stages of a write function in the catalogue, by its path; Missing for a path the catalogue holds no write of.
+||| The parts of a write function in the catalogue, by its path; Missing for a path the catalogue holds no write of.
 export
-writeStagesOf : Catalogue -> DeclPath -> Lookup WriteStages
-writeStagesOf cat path = case findFirst (\p => p.path == path) cat.programs of
+writePartsOf : Catalogue -> DeclPath -> Lookup WriteParts
+writePartsOf cat path = case findFirst (\p => p.path == path) cat.programs of
   Found (MkProgramFacts _ (WriteBody splits stmts)) =>
     let all = neToList stmts
         changes = filter (\s => not (isProbe s) && isWrite s) all
         probes = filter isProbe all
         backs = minus (length all) (length changes + length probes) in
-    Found (MkWriteStages (length splits) (map changeFact changes) (backs > 0) (length probes))
+    Found (MkWriteParts (length splits) (map changeFact changes) (backs > 0) (length probes))
   _ => Missing
 
 ||| A constraint's identity as the catalogue names it.

@@ -209,7 +209,7 @@ predExpr fps regions sql k = case indexList k sql.preds of
   Missing => Left (PredicateNotWritten k)
 
 ||| The predicates a region applies at the scan of its relation `rel` (its local predicates, spelled in that region),
-||| for the planned evidence of that occurrence (Plan.Evidence).
+||| for the planned facts of that occurrence (Plan.Statement).
 export
 scanPredicates : List FencePlan -> RegionSql -> JoinRegion -> Nat -> Out (List (SqlExpr NotNull))
 scanPredicates fps sql region rel =

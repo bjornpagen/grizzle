@@ -1,10 +1,10 @@
-||| The planned evidence a lowering reads (NEXT cutover item 2): for each statement of the chosen plan, the relation
+||| The planned statement facts a lowering reads (NEXT cutover item 2): for each statement of the chosen plan, the relation
 ||| occurrences it reads or writes, each with its owner, its probe, its row lock mode and its residual filters; and
 ||| the statement's parameters in the order its text binds them ($1, $2, ...). The planner states these once, from the
 ||| plan it chose. A lowering maps them 1:1 and never reconstructs an owner, a seek, a filter, a lock or a binding
 ||| order from SQL, a description or a name.
 
-module Grizzle.Plan.Evidence
+module Grizzle.Plan.Statement
 
 import Data.List1
 import Data.List.Elem
@@ -33,7 +33,7 @@ data Owner : Type where
   StatementRows : Owner
 
 ||| How an occurrence finds its rows: a seek of one of the installation's planned indexes, the plan's own element (its
-||| place in the index plan is its proof, so the index the DDL creates is the one seeked), in the shape the planner
+||| position in the index plan is its proof, so the index the DDL creates is the one seeked), in the shape the planner
 ||| chose (a key seek, a prefix seek, a filtered seek, an index walk); or a scan of a relation parameter's rows (its
 ||| arrays, unnested), or of a fence's rows.
 public export
@@ -84,7 +84,7 @@ data ReadShape = Flat
 -- ---------------------------------------------------------------------------------------------------------------
 -- Writes: each statement of a write function, in Analysis.Catalogue's order (catalogueOf): its split reads, one
 -- statement per change in strata order (with the native foreign keys PostgreSQL checks as it writes), its read-back,
--- then the commit-time containment probes. Each stage's evidence is its own typed arm, never read back off catalogue
+-- then the commit-time set-wise checks' probes. Each part's facts are its own typed arm, never read back off catalogue
 -- facts.
 
 ||| How many rows a change's statement writes: one row, or a batch, locked and written in its key's order (the sort
@@ -118,7 +118,7 @@ record Violation where
   owner : QualName
   disclosure : Disclosure
 
-||| One statement's text and evidence: its SQL and plan advice, the parameters it binds in $n order, the evidence of
+||| One statement's text and facts: its SQL and plan advice, the parameters it binds in $n order, the facts of
 ||| each occurrence it touches, and the lock groups whose key its terms bind.
 public export
 record Stmt (plan : IndexPlan) where
@@ -130,14 +130,14 @@ record Stmt (plan : IndexPlan) where
   binds : List GroupBinding
 
 ||| A native foreign key PostgreSQL checks as a change writes (ri_FastPathCheck, FOR KEY SHARE on the parent): no
-||| statement of grizzle's own, only its evidence, the parent occurrence it locks and the refusal it raises.
+||| statement of grizzle's own, only its facts, the parent occurrence it locks and the refusal it raises.
 public export
 record NativeCheck (plan : IndexPlan) where
   constructor MkNativeCheck
   violation : Violation
   parent : Occurrence plan
 
-||| One statement of a write function, by its stage.
+||| One statement of a write function, by its part.
 public export
 data PlannedStmt : IndexPlan -> Type where
   SplitReadAt : (change : Nat) -> Stmt plan -> PlannedStmt plan

@@ -510,7 +510,7 @@ demandsOfRegion deps origin node region f = mapOutcome concat (gatherAll atomDem
                     else Done (map (\(cs, p) => MkSeekDemand rel cs [] (ReadsColumns p (allColumns (atomOf a))) origin node) probes)
         _ => Done []
 
--- Each element with its place in the list.
+-- Each element with its position in the list.
 numbered : List a -> List (Nat, a)
 numbered = go 0
   where
@@ -525,7 +525,7 @@ walks origin at region atoms =
                               Table q => [MkSeekDemand q [] [] (ReadsColumns (MkReadProbe region (cast i) BoundAlone []) (allColumns atom)) origin at]
                               _ => []) (numbered atoms)
 
-||| The keyed reads of every region of a program's term, each probe stating its region by its place in
+||| The keyed reads of every region of a program's term, each probe stating its region by its position in
 ||| Analysis.Closure.decompose's list. A region proved empty still runs, each of its tables walked (no column bound); a
 ||| region the closure refuses (a view naming no slot of its own, never one Logical.Rel builds) is an internal error:
 ||| dropping its reads would leave them without an index.

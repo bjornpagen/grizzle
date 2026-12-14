@@ -162,7 +162,7 @@ export
 provedWrites : (ap : AccessProofs) -> List (ProvedWrite (proofViews ap))
 provedWrites ap = ap.writes
 
-||| One program for every principal serving it: a read as its ProvedRead, a write as its ProvedWrite, each served by
+||| One program for every principal serving it: a read as its ProvedRead, a write as its ProvedWrite, each answered for
 ||| at least one principal (a program no principal serves is refused by name).
 data Proved : (0 views : PolicyViews) -> Type where
   ProvedReadOf : ProvedRead views -> Proved views

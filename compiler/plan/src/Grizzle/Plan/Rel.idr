@@ -44,7 +44,7 @@ record PlanInputs where
   planned : Planned demands
   sizes : AtomSizes
   render : SqlRender
-  ||| Each index of the plan's name, by its place in the plan (Analysis.Index.seekMember): every seek's index has one.
+  ||| Each index of the plan's name, by its position in the plan (Analysis.Index.seekMember): every seek's index has one.
   indexIdent : (ix : Index) -> Elem ix planned.plan.indexes -> QualIdent
   rowsArrays : String -> Heading -> List1 (SqlExpr NotNull)
   firstFree : Bits32
@@ -189,7 +189,7 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
       Found at => Right (MkColRef i occ (catAttribute inp.render.catalogue at.attributeName))
       Missing => Left (IndexColumnOutside rel)
 
-    -- A seek's index is named by its place in the plan.
+    -- A seek's index is named by its position in the plan.
     accessFor : (d : SeekDemand ** (ReadProbe, PlannedSeek inp.planned.plan d)) -> Either PlanRefusal Access
     accessFor (d ** (p, s)) =
       if d.demandRel /= rel then Left (TermBroken (MkIce ("Plan.Rel: a probe of atom " ++ show i ++ " reads " ++ d.demandRel.name)))
@@ -258,7 +258,7 @@ selectList r n occOf columnsOf hd p = go hd.attributes p
 paramColumns : Heading -> Either PlanRefusal (List SqlIdent)
 paramColumns h = traverseE (\a => columnIdent a.attributeName) h.attributes
 
-||| An existence test's inner side: one relation parameter's rows, or one relation's (a containment probe's parent).
+||| An existence test's inner side: one relation parameter's rows, or one relation's (a set-wise check's probed parent).
 public export
 data TestSide = TestRows String | TestTable QualName
 
@@ -277,25 +277,25 @@ record RowsTest (out : List Heading) where
 ||| What a region's existence tests add to it: the inner relations a correlated test joins (after the region's own),
 ||| one predicate each (after the region's conjuncts), its semijoin or antijoin edge, and the constant predicates of
 ||| the tests that read no relation of the region (an uncorrelated EXISTS, which PostgreSQL runs once).
-record Placed where
-  constructor MkPlaced
+record TestsAdded where
+  constructor MkTestsAdded
   rels : List RegionRel
   preds : List Spell
   edges : List Edge
   constants : List Nat
 
-||| The region's existence tests placed: test j at occurrence `occOf (n + j)` and predicate ordinal `predBase + j`; a
+||| The region's existence tests added: test j at occurrence `occOf (n + j)` and predicate ordinal `predBase + j`; a
 ||| correlated one a relation of the region (at `relBase` onward) under its semijoin or antijoin edge, the outer
 ||| relations it reads its left side and its column equalities its keys (a relation's inner side read by its planned
 ||| seeks, test j's region being Analysis.Closure's j + 1, each seek under the outer relations it reads); one over a
 ||| relation parameter that reads none of the region's relations an EXISTS (or NOT EXISTS) over its own rows under its
 ||| own conjuncts, a constant predicate PostgreSQL runs once.
-placeTests : PlanInputs -> (n : Nat) -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> List RegionRel -> (predBase : Nat)
-          -> (relBase : Nat) -> List (RowsTest out) -> Either PlanRefusal Placed
-placeTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
+addTests : PlanInputs -> (n : Nat) -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> List RegionRel -> (predBase : Nat)
+          -> (relBase : Nat) -> List (RowsTest out) -> Either PlanRefusal TestsAdded
+addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
   where
-    go : Nat -> Nat -> List (RowsTest out) -> Either PlanRefusal Placed
-    go _ _ [] = Right (MkPlaced [] [] [] [])
+    go : Nat -> Nat -> List (RowsTest out) -> Either PlanRefusal TestsAdded
+    go _ _ [] = Right (MkTestsAdded [] [] [] [])
     go j ri (t :: ts) =
       let occ = occOf (n + j)
           k = predBase + j
@@ -318,7 +318,7 @@ placeTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase test
                     keys = concatMap (keyOf ri occ cols) t.conj
                     keysOnly = length keys == length t.conj
                     edge = MkEdge t.kind (fromMembers outer) (single ri) (Predicate k) keys keysOnly keysOnly keysOnly in
-                map (\rest => MkPlaced (rr :: rest.rels) (termSpell inp.render (S n) occ' columns' whole :: rest.preds)
+                map (\rest => MkTestsAdded (rr :: rest.rels) (termSpell inp.render (S n) occ' columns' whole :: rest.preds)
                                         (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
         TestRows param =>
           let arrays = inp.rowsArrays param t.inner in
@@ -337,7 +337,7 @@ placeTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase test
                      keys = concatMap (keyOf ri occ cols) t.conj
                      keysOnly = length keys == length t.conj
                      edge = MkEdge t.kind (fromMembers outer) (single ri) (Predicate k) keys keysOnly keysOnly keysOnly in
-                 map (\rest => MkPlaced (rel :: rest.rels) (termSpell inp.render (S n) occ' columns' whole :: rest.preds)
+                 map (\rest => MkTestsAdded (rel :: rest.rels) (termSpell inp.render (S n) occ' columns' whole :: rest.preds)
                                          (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
       where
         -- Column p of the test's own row. Its terms are typed against its heading, so p is always one of its columns;
@@ -393,17 +393,17 @@ planRegionOf inp facts hd atoms sel proj sob order limit tests =
                           columnsOf = \i => case indexList i rels of
                                                 Found rr => map snd rr.columns
                                                 Missing => []
-                       in case placeTests inp n occOf columnsOf rels (length conjs) (length rels) tests of
+                       in case addTests inp n occOf columnsOf rels (length conjs) (length rels) tests of
                         Left why => Left why
-                        Right placed => case selectList inp.render n occOf columnsOf hd proj of
+                        Right added => case selectList inp.render n occOf columnsOf hd proj of
                          Left why => Left why
                          Right select =>
                             let next = inp.firstFree + toB32 (n + length tests)
-                                sqlParts = MkRegionSql (map (termSpell inp.render n occOf columnsOf) conjs ++ placed.preds)
+                                sqlParts = MkRegionSql (map (termSpell inp.render n occOf columnsOf) conjs ++ added.preds)
                                              select
-                                allRels = rels ++ placed.rels
-                                allEdges = edges ++ placed.edges
-                                allConstants = constants ++ placed.constants
+                                allRels = rels ++ added.rels
+                                allEdges = edges ++ added.edges
+                                allConstants = constants ++ added.constants
                              in case sob of
                                   BagHead =>
                                     finishRegion (MkJoinRegion hd rowsOf allRels allEdges locals allConstants want limit BagRows)
