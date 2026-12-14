@@ -32,7 +32,7 @@ import {
 } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
-import { dropRoles, gateProjectAt, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { dropRoles, gateProjectAt, rows } from "#test/pg/cli/cli.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 
 const root = "TimebackLists"
@@ -248,12 +248,14 @@ interface Ran {
 const exec = (
 	cwd: string,
 	command: string,
-	args: ReadonlyArray<string>
+	args: ReadonlyArray<string>,
+	env: Readonly<Record<string, string>>
 ): Effect.Effect<Ran, never, ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const handle = yield* ChildProcess.make(command, args, {
 				cwd,
+				env,
 				extendEnv: true,
 				stdin: "ignore"
 			})
@@ -417,18 +419,69 @@ const situations: ReadonlyArray<Reached<Situation>> = [
 	"no fact at all"
 ]
 
-/** Next's command line on `project`, against `database`. */
+/** The Next installer's password: a role of the case's own, owning only Next's installation (the owner fence refuses a superuser beside v1). */
+const installerPassword = "next"
+
+/** The command line's run of `argv`: the checkout's main.ts with the engine the Idris gate built. */
+const nextDriver = (checkoutRoot: string): string =>
+	Arr.join(
+		[
+			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
+			`import { Effect } from "effect"`,
+			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
+			`const executable = "${checkoutRoot}/compiler/compile/build/exec/grizzle-compile"`,
+			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
+		],
+		"\n"
+	)
+
+/** Next's command line on `project`, against `database`, as `installer`; the case fails unless it exits 0. */
 const next = (
 	checkout: string,
 	project: string,
 	member: PgMember,
 	database: string,
+	installer: string,
 	argv: ReadonlyArray<string>
 ) =>
-	Effect.map(grizzle(checkout, project, argv, member, database).pipe(Effect.orDie), (ran) => {
-		assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
-		return ran.lines
-	})
+	Effect.map(
+		exec(
+			project,
+			process.execPath,
+			["--input-type=module", "-e", nextDriver(checkout), "--", ...argv],
+			{
+				PGHOST: member.socket,
+				PGPORT: String(member.port),
+				PGUSER: installer,
+				PGPASSWORD: installerPassword,
+				PGDATABASE: database
+			}
+		),
+		(ran) => {
+			assert.equal(ran.exit, 0, `grizzle ${Arr.join(argv, " ")}: ${ran.stdout}${ran.stderr}`)
+			return ran.stdout
+		}
+	)
+
+/** The project at `dir` (test/fixtures/next-gate), installed by a managed administrator. */
+const managedProjectAt = (checkoutRoot: string, dir: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		yield* gateProjectAt(checkoutRoot, dir)
+		const config = yield* fs.readFileString(`${dir}/grizzle.config.ts`)
+		yield* fs.writeFileString(
+			`${dir}/grizzle.config.ts`,
+			Str.replace(`installer: "bootstrapSuperuser"`, `installer: "managedAdministrator"`)(config)
+		)
+	}).pipe(Effect.orDie)
+
+/** `installer` made able to install Next in `database`: LOGIN CREATEROLE, CREATE and CONNECT WITH GRANT OPTION. */
+const installerIn = (member: PgMember, database: string, installer: string) =>
+	rows(
+		member,
+		database,
+		`GRANT CREATE, CONNECT ON DATABASE "${database}" TO "${installer}" WITH GRANT OPTION`
+	)
 
 /** A v1 installation holding the facts, crossed, holds Next's catalogue and rows of a fresh install holding them. */
 export const crossedEqualsFresh = property.explore(mediaGen, {
@@ -459,14 +512,12 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					const timeback = `${archive}/packages/timeback`
 					const home = yield* Config.String("HOME").pipe(Effect.orDie)
 					const pinDir = `${home}/.cache/grizzle/pins/${t1Pin}`
-					const built = yield* exec(repoRoot, "bash", [
-						"-c",
-						buildScript,
-						"bash",
+					const built = yield* exec(
 						repoRoot,
-						t1Pin,
-						pinDir
-					])
+						"bash",
+						["-c", buildScript, "bash", repoRoot, t1Pin, pinDir],
+						{}
+					)
 					assert.equal(built.exit, 0, `building grizzle ${t1Pin}: ${built.stderr}`)
 					const workspace = yield* Effect.orDie(
 						fs.makeTempDirectoryScoped({ directory: `${pinDir}/test`, prefix: ".fuzz-" })
@@ -484,16 +535,21 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						})
 					)
 					// The crossed side: v1 at T1 holding the facts, Next beside it, the crossing applied.
-					const installed = yield* exec(workspace, process.execPath, [
-						`${workspace}/v1.mjs`,
-						`${timeback}/migrations`,
-						a.member.socket,
-						String(a.member.port),
-						a.name,
-						a.member.owner,
-						prefixOf(a.name),
-						Redacted.value(a.member.password)
-					])
+					const installed = yield* exec(
+						workspace,
+						process.execPath,
+						[
+							`${workspace}/v1.mjs`,
+							`${timeback}/migrations`,
+							a.member.socket,
+							String(a.member.port),
+							a.name,
+							a.member.owner,
+							prefixOf(a.name),
+							Redacted.value(a.member.password)
+						],
+						{}
+					)
 					assert.equal(installed.exit, 0, `v1 migrate: ${installed.stdout}${installed.stderr}`)
 					const v1Snapshot = yield* jsonFile(`${timeback}/migrations/qti/snapshot.json`)
 					yield* inTransaction(
@@ -510,10 +566,23 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					const crossedProject = yield* Effect.orDie(
 						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-crossed-" })
 					)
-					yield* gateProjectAt(checkoutRoot, crossedProject).pipe(Effect.orDie)
+					yield* managedProjectAt(checkoutRoot, crossedProject)
 					yield* dropRoles(a.member, a.name, root)
+					const installer = `${prefixOf(a.name)}_next`
+					yield* rows(
+						a.member,
+						a.name,
+						`CREATE ROLE "${installer}" LOGIN CREATEROLE PASSWORD '${installerPassword}'`
+					)
+					yield* installerIn(a.member, a.name, installer)
+					yield* installerIn(b.member, b.name, installer)
+					yield* rows(
+						a.member,
+						a.name,
+						`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public') LOOP EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', s, '${installer}'); EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I', s, '${installer}'); END LOOP; END $$`
+					)
 					const run = (project: string, db: string, argv: ReadonlyArray<string>) =>
-						next(checkoutRoot, project, a.member, db, argv)
+						next(checkoutRoot, project, a.member, db, installer, argv)
 					yield* run(crossedProject, a.name, ["migrate", "new", "grizzle.config.ts", "init"])
 					yield* run(crossedProject, a.name, ["generate", "grizzle.config.ts"])
 					yield* run(crossedProject, a.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
@@ -532,7 +601,7 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					const freshProject = yield* Effect.orDie(
 						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-fresh-" })
 					)
-					yield* gateProjectAt(checkoutRoot, freshProject).pipe(Effect.orDie)
+					yield* managedProjectAt(checkoutRoot, freshProject)
 					yield* run(freshProject, b.name, ["migrate", "new", "grizzle.config.ts", "init"])
 					yield* run(freshProject, b.name, ["generate", "grizzle.config.ts"])
 					yield* run(freshProject, b.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])

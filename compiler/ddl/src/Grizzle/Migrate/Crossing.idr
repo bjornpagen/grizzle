@@ -682,14 +682,18 @@ accessEnded x g =
   "  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ") THEN "
   ++ raise ("grizzle crossing: no role is named " ++ g.from ++ ", the v1 login " ++ g.to ++ " is declared to replace") ++ " END IF;\n"
   ++ "  SELECT pg_catalog.string_agg(s, E'\\n' ORDER BY s) INTO fix FROM (" ++ memberships ++ " UNION " ++ direct ++ " UNION " ++ toPublic ++ ") AS fixes(s);\n"
-  ++ "  IF EXISTS (" ++ reach ++ ") THEN RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
-  ++ sqlLiteral ("grizzle crossing: " ++ what ++ ", can still read or write the moved v1 tables; as v1's owner, run:")
-  ++ " || E'\\n' || coalesce(fix, " ++ sqlLiteral "(no grant or membership reaches them: it owns them, or is a superuser)" ++ "); END IF;"
+  ++ "  IF EXISTS (" ++ reach ++ ") THEN reached := reached || E'\\n' || "
+  ++ sqlLiteral (what ++ ":") ++ " || E'\\n' || coalesce(fix, "
+  ++ sqlLiteral "(no grant or membership reaches them: it owns them, or is a superuser)" ++ "); END IF;"
 
 ||| The access proof of the declared logins, one block: none when nothing moved or no login is declared.
 loginsEnded : Crossing -> List String
 loginsEnded x = case (x.carries, x.logins) of
-  (_ :: _, _ :: _) => ["DO $grizzle$ DECLARE fix text; BEGIN"] ++ map (accessEnded x) x.logins ++ ["END $grizzle$;"]
+  (_ :: _, _ :: _) =>
+    ["DO $grizzle$ DECLARE fix text; reached text := ''; BEGIN"] ++ map (accessEnded x) x.logins
+    ++ ["  IF reached <> '' THEN RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
+        ++ sqlLiteral "grizzle crossing: v1 logins the installation's logins replace can still read or write the moved v1 tables; as v1's owner, run each login's statements:"
+        ++ " || reached; END IF;", "END $grizzle$;"]
   _ => []
 
 ||| The folder's two files, by name: the crossing and its verification.
