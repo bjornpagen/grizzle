@@ -165,9 +165,9 @@ derivedChecks = do
   s3 <- check "a sum arm with a field named tag is refused"
           (any (\k => case k of { SumFieldNamedTag _ a => a.text == "circle"; _ => False })
              ((sumKinds pg) (shape [MkSumArm (MkName "circle" Refl) [MkAttribute (MkName "tag" Refl) boolT] CheckNone])))
-  d3 <- check "a derived relation over an ordered body is refused"
-          ((refusedWith pg) shapedBody
-             (derived (MkNonEmpty x [y]) (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Ascending) []))))
+  d3 <- check "a derived relation over an ordered and taken body is admitted, keyed by its heading"
+          (isNil ((kinds pg) [derived (MkNonEmpty x [y])
+             (RelTake (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Descending) [])) (CountLiteral (MkSafeInt 1 Refl)))]))
   d4 <- check "a key naming an attribute the heading lacks is refused as unknown, never as narrower"
           (case (kinds pg) [derived (MkNonEmpty x [z]) (RelRules (MkNonEmpty rule []))] of
              [UnknownAttribute _ "z" _] => True

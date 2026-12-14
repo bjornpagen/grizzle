@@ -609,7 +609,7 @@ unimplementedDoc GeneratedReadRestricted = "generated programs of a read policy 
 unimplementedDoc GeneratedInsertRestricted = "generated programs of an insert policy restricted by a predicate"
 unimplementedDoc GeneratedUpdatePrograms = "generated update programs"
 unimplementedDoc GeneratedDeletePrograms = "generated delete programs"
-unimplementedDoc DerivedOverShapedBody = "a derived relation over a nested, ordered, limited, nearest or paged body"
+unimplementedDoc DerivedOverShapedBody = "a derived relation over a nested or paged body"
 unimplementedDoc DerivedReadsItself =
   "a derived relation that reads itself through derived relations (a recursive body reads itself as self)"
 unimplementedDoc TupleConstraintOverDerived = "a tuple constraint over a derived relation"

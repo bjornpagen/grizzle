@@ -52,16 +52,18 @@ numbered : Nat -> List a -> List (Nat, a)
 numbered _ [] = []
 numbered n (x :: xs) = (n, x) :: numbered (S n) xs
 
--- A body that is one flat set.
-flatSet : RelationExprDesc -> Bool
-flatSet (RelRules _) = True
-flatSet (RelValues _ _) = True
-flatSet (RelRecursive _ _ _) = True
-flatSet (RelNest _ _ _ _) = False
-flatSet (RelOrder _ _) = False
-flatSet (RelTake _ _) = False
-flatSet (RelNearest _ _ _) = False
-flatSet (RelPage _ _ _) = False
+-- A body that is one set: a flat one, or an order, a take or a nearest of one (the first n rows of a set by an order
+-- the builder completes with its key are a set, keyed by its heading). A nest holds relations in its rows and a page
+-- answers a window a caller moves, so neither is a relation.
+oneSet : RelationExprDesc -> Bool
+oneSet (RelRules _) = True
+oneSet (RelValues _ _) = True
+oneSet (RelRecursive _ _ _) = True
+oneSet (RelOrder input _) = oneSet input
+oneSet (RelTake input _) = oneSet input
+oneSet (RelNearest input _ _) = oneSet input
+oneSet (RelNest _ _ _ _) = False
+oneSet (RelPage _ _ _) = False
 
 -- The group-by columns of a body of one rule that aggregates: its plain term heads, where at least one other head is an
 -- aggregate or a count and at least one is a term (one row per group; a rule of aggregates alone answers one row, keyed
@@ -90,7 +92,7 @@ checkDerived keys rel r at heading body =
                 (if elem k hs then [] else [refuseAt (keyPath ++ [AtIndex j]) (UnknownAttribute rel k NoNearest)])
                 ++ (if elem k (take j ks) then [refuseAt (keyPath ++ [AtIndex j]) (KeyRepeatsAttribute rel k)] else []))
                 (numbered 0 ks)
-      shape = if flatSet body then []
+      shape = if oneSet body then []
                 else [refuseAt (at ++ [AtKey "body"])
                         (NotImplemented DerivedOverShapedBody)]
       group = groupByOf body
