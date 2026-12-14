@@ -1207,17 +1207,59 @@ planGrouped inp hd input g order limit = case headingOfRel input of
       let entry' = replace {p = PlanEntry ip} out entry
       items <- groupItems (attributes hd) g
       case entry'.node of
-        OneProblem pp => Right (MkPlannedRel (MkPlanEntry (Grouped pp items order limit)) next.planNumber)
+        OneProblem pp => Right (MkPlannedRel (MkPlanEntry (Grouped (OverProblem pp) items order limit)) next.planNumber)
         _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
     Split _ _ _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
+
+export
+planRel : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+
+||| The column of a set (row 0) a projection places at position `k` at type `t`: a plain column of it, or Missing.
+projColumn : Proj {r} (l :: cenv) fs -> Nat -> (t : ScalarTy r) -> Lookup (ColIx {r} l t)
+projColumn ProjNil _ _ = Missing
+projColumn (ProjCons _ rest) (S k) t = projColumn rest k t
+projColumn (ProjCons {f} (ECol (MkRowIx Z prf) c) _) Z t = asColAt t (replace {p = \x => ColIx x (attributeTy f)} (rowZero prf) c)
+  where
+    asColAt : (w : ScalarTy r) -> ColIx {r} h u -> Lookup (ColIx {r} h w)
+    asColAt w (MkColIx pos u ok) = case decEq u w of
+      Yes Refl => Found (MkColIx pos u ok)
+      No _ => Missing
+projColumn (ProjCons _ _) Z _ = Missing
+
+||| An aggregation's items over a set its read binds: each grouping term and aggregate argument a column of the region
+||| reading the set (row 0), read through that region's projection `p` to the set's own column.
+groupItemsOver : (fs : List (Attribute r)) -> Proj {r} (l :: cenv) (attributes inner) -> Grouping {r} (inner :: cenv) fs
+              -> Either PlanRefusal (GroupItems {r} l fs)
+groupItemsOver [] _ GroupNil = Right NoGroupItems
+groupItemsOver (f :: fs) p (GroupKey (ECol (MkRowIx Z _) c) rest) = case projColumn p (colPos c) (attributeTy f) of
+  Found c' => map (GroupKeyItem (columnIdent f.attributeName) c') (groupItemsOver fs p rest)
+  Missing => Left (FormNotPlanned GroupingTermBeyondColumn)
+groupItemsOver (_ :: _) _ (GroupKey _ _) = Left (FormNotPlanned GroupingTermBeyondColumn)
+groupItemsOver (f :: fs) p (GroupAgg AggCount _ typing rest) =
+  map (GroupCountItem (columnIdent f.attributeName) (countIsInt8 typing)) (groupItemsOver fs p rest)
+groupItemsOver (f :: fs) p (GroupAgg fn {a} (ECol (MkRowIx Z _) c) typing rest) = case projColumn p (colPos c) a of
+  Found c' => map (GroupAggItem (columnIdent f.attributeName) fn c' typing) (groupItemsOver fs p rest)
+  Missing => Left (FormNotPlanned AggregateTermBeyondColumn)
+groupItemsOver (_ :: _) _ (GroupAgg _ _ _ _) = Left (FormNotPlanned AggregateTermBeyondColumn)
+
+||| An aggregation over a set its read binds (Check.Program's set let: `let l = bound in γ (π_p l)`): the set planned
+||| as its own statement (DISTINCT unless its problems prove their rows distinct), read in FROM under the next plan name,
+||| its rows grouped by the items composed through `p`. Interim: the fence whose body is a statement replaces OverSet.
+planOverSet : PlanInputs {r} ip -> (hd : (Heading r)) -> Rel {r} renv cenv l -> Proj {r} (l :: cenv) (attributes inner)
+           -> Grouping {r} (inner :: cenv) (attributes hd) -> List (SqlIdent, SortDir) -> (RowLimit r)
+           -> Either PlanRefusal (PlannedRel {r} ip hd)
+planOverSet inp hd bound p g order limit = case headingOfRel bound of
+ MkHeadingOf _ => do
+  set <- planRel inp bound
+  items <- groupItemsOver (attributes hd) p g
+  Right (MkPlannedRel (MkPlanEntry (Grouped (OverSet (MkPlanName set.nextFree) set.entry.node) items order limit))
+                      (set.nextFree + 1))
 
 ||| A limit as the rows a plan keeps.
 rowLimitOf : (CatalogRender r) -> Limit {r} cenv -> (RowLimit r)
 rowLimitOf _ Unlimited = AllRows
 rowLimitOf cat (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender cat st) e))
 
-export
-planRel : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
 planRel inp (FacetUnion a b rest _) = planUnion inp a b rest []
 planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) =
   planUnion inp a b rest (ob.firstKey :: ob.laterKeys)
@@ -1227,6 +1269,12 @@ planRel inp (GroupBy hd input g _) = planGrouped inp hd input g [] AllRows
 planRel inp (OrderLimit (GroupBy hd input g _) (ExactOrder ob lim) _) = do
   order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
   planGrouped inp hd input g order (rowLimitOf inp.catalogue lim)
+-- a rule that aggregates over a set its read binds (Check.Program's set let), the region reading the set its one atom
+planRel inp (Let bound (GroupBy hd (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) [] p _ _) g _) _) =
+  planOverSet inp hd bound p g [] AllRows
+planRel inp (OrderLimit (Let bound (GroupBy hd (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) [] p _ _) g _) _) (ExactOrder ob lim) _) = do
+  order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
+  planOverSet inp hd bound p g order (rowLimitOf inp.catalogue lim)
 planRel inp q = do
   (sh, _) <- prepareRegion inp 0 q
   case sh of

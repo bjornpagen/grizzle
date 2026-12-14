@@ -520,21 +520,23 @@ mutual
     LastOne => occurrencesIn ixp t fp.chosen.region fp.chosen.plan
     Earlier e => fenceOccurrences ixp t e
 
--- The occurrences of a planned statement: its one problem's (a grouped statement's inner one), every arm's, or none (a
--- statement reading no relation); a problem's are its join plan's, then its constant probes' (each its relation's own
--- key seek).
+-- The occurrences of a planned statement: its one problem's (a grouped statement's inner one, or the set it groups),
+-- every arm's, or none (a statement reading no relation); a problem's are its join plan's, then its constant probes'
+-- (each its relation's own key seek).
 occurrencesOf : (ixp : IndexPlan cs) -> PlanEntry {r} ixp h -> Outcome (List ((Occurrence {r}) ixp))
-occurrencesOf {r} ixp e = case e.node of
-  OneProblem pp => problemOccurrences pp
-  UnionArms arms _ _ _ => mapOutcome concat (gatherAll (\(_, pp) => problemOccurrences pp) (forget arms))
-  OneRow _ _ _ => Done []
-  Grouped pp _ _ _ => problemOccurrences pp
+occurrencesOf {r} ixp e = ofNode e.node
   where
     probeOccurrence : ConstProbe {r} ixp -> (Occurrence {r}) ixp
     probeOccurrence p = MkOccurrence p.occurrence (OwnRelation p.relation p.table)
                           (IndexSeek p.seek.index p.seek.member p.seek.spelled p.seek.shape) Unlocked [MkScanPredicate p.pred.spell]
     problemOccurrences : ProblemPlan {r} ixp h' -> Outcome (List ((Occurrence {r}) ixp))
     problemOccurrences pp = mapOutcome (++ map probeOccurrence pp.top.region.probes) (occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
+    ofNode : PlanNode {r} ixp h' -> Outcome (List ((Occurrence {r}) ixp))
+    ofNode (OneProblem pp) = problemOccurrences pp
+    ofNode (UnionArms arms _ _ _) = mapOutcome concat (gatherAll (\(_, pp) => problemOccurrences pp) (forget arms))
+    ofNode (OneRow _ _ _) = Done []
+    ofNode (Grouped (OverProblem pp) _ _ _) = problemOccurrences pp
+    ofNode (Grouped (OverSet _ node) _ _ _) = ofNode node
 
 -- A keyset page's cursor: the result columns its root region's wanted order reads (Analysis.Closure's, each key
 -- the output column it orders by), in that order; the planner's anchor compares its parts with exactly these keys.

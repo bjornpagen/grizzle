@@ -42,3 +42,4 @@ lower/test/grizzle-lower-test.ipkg proved
 oracle/test/grizzle-oracle-test.ipkg run
 plan/test/grizzle-plan-search-test.ipkg run
 plan/test/grizzle-plan-test.ipkg run
+plan/test/grizzle-set-rows-unwritable.ipkg proved

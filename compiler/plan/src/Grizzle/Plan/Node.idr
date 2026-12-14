@@ -1336,28 +1336,40 @@ data ArmsRows : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} 
   ArmsDeduped : ArmsRows {r} RuleSet arms
   ArmsBag : ArmsRows {r} ArmBag arms
 
-||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
-||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
-||| its multiplicity, so UNION ALL is exact for a bag), each arm printed `SELECT ... FROM (arm OFFSET 0) AS q_<name>`
-||| and planned and advised under its own plan name, the union ordered by its output labels `order`. An EXISTS under OR would stay a SubPlan run per outer row
-||| (pull_up_sublinks_qual_recurse recurses only through AND), so no plan ever prints one.
-public export
-data PlanNode : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
-  OneProblem : ProblemPlan {r} ip h -> PlanNode {r} ip h
-  UnionArms : (arms : List1 (PlanName, ProblemPlan {r} ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
-              -> (0 rows : ArmsRows {r} rowsKind arms) -> PlanNode {r} ip h
-  ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
-  ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
-  ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
-  ||| none is built (Plan.Rel's finishRegion takes a region of at least one relation).
-  OneRow : (sql : (RegionSql r)) -> (constants : List (ConstPred r)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
-  ||| An aggregation (γ) over one planned problem: its rows grouped by the group key items' inner columns (GROUP BY
-  ||| them, in the statement's own SELECT over the problem's FROM and WHERE, so a key read stays index-covered), each
-  ||| output column a key, a count or an aggregate, ordered by `order` (output labels) and limited by `limit`. Its rows
-  ||| are distinct by their keys, which GROUP BY forms; with no key it is one row, also over no input, unless it holds a
-  ||| mean, min or max, which has a value only over some row (then one row where the input holds one, none elsewhere).
-  Grouped : {inner : (Heading r)} -> (problem : ProblemPlan {r} ip inner) -> (items : GroupItems {r} inner (attributes h))
-         -> (order : List (SqlIdent, SortDir)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
+mutual
+  ||| What an aggregation groups: one planned problem (its FROM and WHERE read in the grouped SELECT, so a key read stays
+  ||| index-covered), or a set its read binds (a bound query a rule that aggregates reads: Check.Program's set let), that
+  ||| set's own planned statement read in FROM as `q_<name>`, DISTINCT unless its problems prove their rows distinct
+  ||| (RowsKind's SetRows, which only Closure's UniqueOutput builds). OverSet is the interim form of a planned statement
+  ||| read in FROM: the fence whose body is a statement replaces it (R4-WIDTH), so its printing (Plan.Project's
+  ||| groupedStatement), occurrences (Plan.Catalogue's occurrencesOf) and advice (problemsOf) each stand in one place.
+  public export
+  data GroupInput : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
+    OverProblem : ProblemPlan {r} ip inner -> GroupInput {r} ip inner
+    OverSet : (name : PlanName) -> PlanNode {r} ip inner -> GroupInput {r} ip inner
+
+  ||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
+  ||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
+  ||| its multiplicity, so UNION ALL is exact for a bag), each arm printed `SELECT ... FROM (arm OFFSET 0) AS q_<name>`
+  ||| and planned and advised under its own plan name, the union ordered by its output labels `order`. An EXISTS under OR would stay a SubPlan run per outer row
+  ||| (pull_up_sublinks_qual_recurse recurses only through AND), so no plan ever prints one.
+  public export
+  data PlanNode : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
+    OneProblem : ProblemPlan {r} ip h -> PlanNode {r} ip h
+    UnionArms : (arms : List1 (PlanName, ProblemPlan {r} ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
+                -> (0 rows : ArmsRows {r} rowsKind arms) -> PlanNode {r} ip h
+    ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
+    ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
+    ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
+    ||| none is built (Plan.Rel's finishRegion takes a region of at least one relation).
+    OneRow : (sql : (RegionSql r)) -> (constants : List (ConstPred r)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
+    ||| An aggregation (γ) over its input (GroupInput): its rows grouped by the group key items' inner columns (GROUP BY
+    ||| them, in the statement's own SELECT over the problem's FROM and WHERE, so a key read stays index-covered), each
+    ||| output column a key, a count or an aggregate, ordered by `order` (output labels) and limited by `limit`. Its rows
+    ||| are distinct by their keys, which GROUP BY forms; with no key it is one row, also over no input, unless it holds a
+    ||| mean, min or max, which has a value only over some row (then one row where the input holds one, none elsewhere).
+    Grouped : {inner : (Heading r)} -> (input : GroupInput {r} ip inner) -> (items : GroupItems {r} inner (attributes h))
+           -> (order : List (SqlIdent, SortDir)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
 
 ||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
 ||| arm.
@@ -1369,7 +1381,12 @@ problemsOf : PlanNode {r} ip h -> List (ArmName, SomeProblem {r} ip)
 problemsOf (OneProblem p) = [(NoArm, MkSomeProblem p)]
 problemsOf (UnionArms arms _ _ _) = map (\np => (ArmNamed (fst np), MkSomeProblem (snd np))) (forget arms)
 problemsOf (OneRow _ _ _) = []
-problemsOf (Grouped p _ _ _) = [(NoArm, MkSomeProblem p)]
+problemsOf (Grouped (OverProblem p) _ _ _) = [(NoArm, MkSomeProblem p)]
+problemsOf (Grouped (OverSet nm node) _ _ _) = map (\(a, p) => (underSet a, p)) (problemsOf node)
+  where
+    underSet : ArmName -> ArmName
+    underSet NoArm = ArmNamed nm
+    underSet a = a
 
 ||| The rows kind of a statement: its top region's, its union's, or the split semijoin's left side's.
 public export

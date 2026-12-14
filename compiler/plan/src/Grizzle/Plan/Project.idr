@@ -581,21 +581,24 @@ scalarAggregate {r} Grizzle.Logical.Rel.AggSum rg x = map (\t => ECoalesce (EAgg
     zeroType _ = Left AggregateOfNoGroup
 scalarAggregate _ _ _ = Left AggregateOfNoGroup
 
-||| A grouped statement: its inner problem's statement (CTEs, FROM, WHERE as planned) with the grouped items as its
+||| A plan's statement by its node (statementOf's), read by a grouped statement over a set (OverSet).
+nodeStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanNode {r} ip h -> Out (SelectStmt ar)
+
+||| A grouped statement over its input's rows: an inner problem's statement (CTEs, FROM, WHERE as planned), or a set's
+||| own statement read in FROM as `q_<name>` (OverSet, its terms the set's output labels), with the grouped items as its
 ||| select list (each key the inner term at its column, each aggregate over the inner term at its column), GROUP BY the
 ||| keys' inner terms, ordered by the output labels `order` (then by the terms the caller's shape builds over the
 ||| items), limited by `limit`. With no key it is one row, also over no input, but where it holds a mean, min or max,
 ||| which has a value only over some row: then it is that row where the input holds one (HAVING count(*) > 0), none
 ||| where it holds none, as an absent value is an absent row.
-groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ProblemPlan {r} ip inner -> GroupItems {r} inner fs
+groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> {inner : Heading r} -> GroupInput {r} ip inner -> GroupItems {r} inner fs
                 -> List (SqlIdent, SortDir) -> (RowLimit r) -> OffsetClause -> Out (SelectStmt ar)
 groupedStatement _ DuplicateItems _ _ _ _ _ = Left ShapeOverGroups
-groupedStatement {r} st shape pp items order lim offset =
-  case problemStatement st AsPlanned pp NoOffset of
+groupedStatement {r} st shape {inner} input items order lim offset =
+  case grouping input of
     Left why => Left why
-    Right (MkSelectStmt ctes (BodySingle (MkSelectCore _ innerItems from wh _ _)) _ _ _) =>
-      let terms = map itemTerm (forget innerItems)
-          keyed = not (isNil (groupKeyColumns items))
+    Right (ctes, terms, from, wh) =>
+      let keyed = not (isNil (groupKeyColumns items))
           -- a mean, min or max of no group key has a value only over some row: its one row stands where one does
           nonEmpty = keyed || needsRows items
           having = if keyed || not nonEmpty then NoHaving else HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) in
@@ -609,7 +612,6 @@ groupedStatement {r} st shape pp items order lim offset =
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
         (_, _, Left why) => Left why
-    Right _ => Left NoOutputColumns
   where
     needsRows : GroupItems {r} inner gs -> Bool
     needsRows NoGroupItems = False
@@ -647,14 +649,27 @@ groupedStatement {r} st shape pp items order lim offset =
     byShape (OrderedByItems by) es = map (\bs => map (\b => MkOrderItem b SortAsc) (forget bs)) (by es)
     byShape _ _ = Right []
 
+    -- the rows grouped: the problem's FROM and WHERE (its terms its select list's), or the set's statement in FROM
+    grouping : GroupInput {r} ip inner -> Out (List (Cte ar), List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
+    grouping (OverProblem pp) = case problemStatement st AsPlanned pp NoOffset of
+      Left why => Left why
+      Right (MkSelectStmt ctes (BodySingle (MkSelectCore _ innerItems from wh _ _)) _ _ _) =>
+        Right (ctes, map itemTerm (forget innerItems), from, wh)
+      Right _ => Left NoOutputColumns
+    grouping (OverSet nm node) = map (\set => ([], map (\a => Right (EUnqualCol (spell (attrColumn a.attributeName)))) (attributes inner),
+                                                 [FromSubquery NonLateral set (fenceIdent nm)], NoWhere))
+                                      (nodeStatement st AsPlanned NoOffset node)
+
 ||| The statement: its one problem's, shaped as its caller states over its items, or the union of its arms ordered by
 ||| the wanted output labels (a union's items are no one SELECT's, so it takes no shape).
 export
 statementOf : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanEntry {r} ip h -> Out (SelectStmt ar)
-statementOf st shape offset e = case e.node of
+statementOf st shape offset e = nodeStatement st shape offset e.node
+
+nodeStatement st shape offset node = case node of
   OneProblem pp => problemStatement st shape pp offset
   OneRow sql cs lim => oneRowStatement {ip = ip} st shape sql cs lim offset
-  Grouped pp items order lim => groupedStatement st shape pp items order lim offset
+  Grouped input items order lim => groupedStatement st shape input items order lim offset
   UnionArms (a0 ::: as) order rk _ => case shape of
    AsPlanned =>
     case (armCore st a0, traverseOut (armCore st) as) of
