@@ -1029,17 +1029,62 @@ planUnion inp a b rest keys = case headingOfRel a of
     entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order RuleSet RowsDeduped
     Right (MkPlannedRel entry free)
 
+-- The first row of a context is its first heading: a column of row 0 is a column of that heading.
+0 rowZero : {0 inner, h : Heading} -> Found inner = Found h -> h = inner
+rowZero Refl = Refl
+
+-- count(*) is an int8 whatever it counts.
+0 countIsInt8 : AggTyping AggCount a r -> r = TyInt8
+countIsInt8 CountRows = Refl
+
+||| An aggregation's head as a grouped statement's items: each grouping term and aggregate argument a column of the
+||| aggregated input (row 0, Check.Program's inner relation of grouping terms and arguments), a count of no argument.
+groupItems : (fs : List Attribute) -> Grouping (inner :: cenv) fs -> Either PlanRefusal (GroupItems inner fs)
+groupItems [] GroupNil = Right NoGroupItems
+groupItems (f :: fs) (GroupKey (ECol (MkRowIx Z prf) c) rest) =
+  map (GroupKeyItem (columnIdent f.attributeName) (replace {p = \x => ColIx x (attributeTy f)} (rowZero prf) c))
+    (groupItems fs rest)
+groupItems (_ :: _) (GroupKey _ _) = Left (FormNotPlanned "a grouping term other than a column of its input")
+groupItems (f :: fs) (GroupAgg AggCount _ typing rest) =
+  map (GroupCountItem (columnIdent f.attributeName) (countIsInt8 typing)) (groupItems fs rest)
+groupItems (f :: fs) (GroupAgg fn {a} (ECol (MkRowIx Z prf) c) typing rest) =
+  map (GroupAggItem (columnIdent f.attributeName) fn (replace {p = \x => ColIx x a} (rowZero prf) c) typing)
+    (groupItems fs rest)
+groupItems (_ :: _) (GroupAgg _ _ _ _) = Left (FormNotPlanned "an aggregate of a term other than a column of its input")
+
+||| An aggregation (γ) over one region: the region planned as its inner problem (its seeks and fences as any read's),
+||| its head the grouped items, ordered by the output labels `order` and limited by `limit`. Its rows are distinct by
+||| their keys, which its GROUP BY forms; its bound and cost are its inner problem's (one more pass groups its rows).
+planGrouped : PlanInputs ip -> (hd : Heading) -> Rel renv cenv inner
+           -> Grouping (inner :: cenv) (attributes hd) -> List (SqlIdent, SortDir) -> RowLimit
+           -> Either PlanRefusal (PlannedRel ip hd)
+planGrouped inp hd input g order limit = case headingOfRel input of
+ MkHeadingOf _ => do
+  (MkPrepared (MkArmInput next p out sql) d, _) <- prepareRegion inp 0 input
+  entry <- selectPlan p sql d
+  let entry' = replace {p = PlanEntry ip} out entry
+  items <- groupItems (attributes hd) g
+  case entry'.node of
+    OneProblem pp => Right (MkPlannedRel (MkPlanEntry (Grouped pp items order limit) entry'.bound entry'.cost RowsDeduped)
+                                         next.planNumber)
+    _ => Left (FormNotPlanned "an aggregation over a split semijoin's arms")
+
+||| A limit as the rows a plan keeps.
+rowLimitOf : CatalogRender -> Limit cenv -> RowLimit
+rowLimitOf _ Unlimited = AllRows
+rowLimitOf cat (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender cat st) e))
+
 export
 planRel : PlanInputs ip -> Rel renv cenv h -> Either PlanRefusal (PlannedRel ip h)
 planRel inp (FacetUnion a b rest _) = planUnion inp a b rest []
 planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) =
   planUnion inp a b rest (ob.firstKey :: ob.laterKeys)
 planRel inp (Join hd AtomsNil sel proj _ _) = oneRow inp hd sel proj AllRows
-planRel inp (OrderLimit (Join hd AtomsNil sel proj _ _) (ExactOrder _ lim) _) = oneRow inp hd sel proj (limitOf lim)
-  where
-    limitOf : Limit cenv -> RowLimit
-    limitOf Unlimited = AllRows
-    limitOf (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e))
+planRel inp (OrderLimit (Join hd AtomsNil sel proj _ _) (ExactOrder _ lim) _) = oneRow inp hd sel proj (rowLimitOf inp.catalogue lim)
+planRel inp (GroupBy hd input g _) = planGrouped inp hd input g [] AllRows
+planRel inp (OrderLimit (GroupBy hd input g _) (ExactOrder ob lim) _) = do
+  order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
+  planGrouped inp hd input g order (rowLimitOf inp.catalogue lim)
 planRel inp q = do
   (sh, _) <- prepareRegion inp 0 q
   case sh of

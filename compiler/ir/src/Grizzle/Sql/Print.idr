@@ -535,6 +535,7 @@ tokChars (TOp op) = unpack (case op of
   OpCosineDistance => "<=>")
 tokChars (TAgg op) = unpack (case op of
   AggSum => "sum"
+  AggAvg => "avg"
   AggMin => "min"
   AggMax => "max"
   AggBoolAnd => "bool_and"
@@ -1094,6 +1095,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     expr EAggCountStar = (kw KCount <+> parens (pu PStar), PAtom)
     expr ESessionUser = (kw KSessionUser, PAtom)
     expr (EAggNullable c) = (aggCall c, PAtom)
+    expr (EAggOfGroup c) = (aggCall c, PAtom)
     expr (ECoalesce a b) = (kw KCoalesce <+> parens (commaSep [fst (expr a), fst (expr b)]), PAtom)
     expr (ECase ((c, v) ::: ws) e) =
       (kws [KCase, KWhen] <~> fst (expr c) <~> kw KThen <~> fst (expr v) <+> whens ws <~> kw KElse <~> fst (expr e)

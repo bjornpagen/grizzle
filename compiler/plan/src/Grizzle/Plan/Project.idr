@@ -20,6 +20,8 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Scalar.Sql
 import Grizzle.Analysis.Bounds
@@ -31,7 +33,10 @@ import Grizzle.Plan.Node
 ||| What can be missing when a plan is printed: each an internal compiler error, the region builder having handed the
 ||| planner a region whose ordinals and fences are its own, except a term Logical.Sql refuses to spell
 ||| (`TermRefused`, the author's), reported where it is spelled, after partitioning. `ShapeOverArms`: a shape stated over a
-||| statement's select items (SelectShape) asked of a union of arms, whose items are no one SELECT's.
+||| statement's select items (SelectShape) asked of a union of arms, whose items are no one SELECT's. `ShapeOverGroups`: one
+||| row per repeated item tuple asked of a grouped statement, whose GROUP BY is its own. `GroupItemPast`: a grouped
+||| item naming a column past its inner problem's select list. `AggregateOfNoGroup`: a mean, min or max with no group
+||| key, which over no input has no value (Check.Program refuses it).
 public export
 data ProjectionFault
   = ColumnNotExposed OccId
@@ -40,6 +45,9 @@ data ProjectionFault
   | TermRefused (NonEmpty Refusal)
   | TermInternal Ice
   | ShapeOverArms
+  | ShapeOverGroups
+  | GroupItemPast Nat
+  | AggregateOfNoGroup
 
 ||| What a statement's SELECT answers of its select items beyond the plan's rows: the rows as planned; one row per item
 ||| tuple more than one row holds (`GROUP BY` every item `HAVING count(*) > 1`: a replace probe's keys submitted twice);
@@ -420,6 +428,100 @@ armCore st (nm, pp) =
       [] => Left NoOutputColumns
       (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery NonLateral q (fenceIdent nm)] NoWhere [] NoHaving)
 
+||| The SQL aggregate of a grouped item's function over a group GROUP BY formed: count(*), or sum, avg, min or max of
+||| the inner term, never NULL there (EAggOfGroup).
+groupAggregate : AggFn -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+groupAggregate Grizzle.Logical.Rel.AggCount _ = EAggCountStar
+groupAggregate Grizzle.Logical.Rel.AggSum x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])
+groupAggregate Grizzle.Logical.Rel.AggMean x = EAggOfGroup (AggUnary AggAvg AggAll x [])
+groupAggregate Grizzle.Logical.Rel.AggMin x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggMin AggAll x [])
+groupAggregate Grizzle.Logical.Rel.AggMax x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggMax AggAll x [])
+
+||| The SQL aggregate of a grouped item's function over its argument's type with no group key, one row also over no input:
+||| count(*), or a sum COALESCEd to zero at its result type (PostgreSQL's sum of int2 and int4 is int8, of int8, natural
+||| and numeric numeric, of float4, float8 and money itself); a mean, min or max has no value over no input.
+scalarAggregate : AggFn -> ScalarTy -> SqlExpr ar NotNull -> Out (SqlExpr ar NotNull)
+scalarAggregate Grizzle.Logical.Rel.AggCount _ _ = Right EAggCountStar
+scalarAggregate Grizzle.Logical.Rel.AggSum r x = map (\t => ECoalesce (EAggNullable (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])) (ECast (ELit (LitInt 0)) (TyBuiltin t))) (zeroType r)
+  where
+    zeroType : ScalarTy -> Out BuiltinType
+    zeroType TyInt2 = Right TInt8
+    zeroType TyInt4 = Right TInt8
+    zeroType TyInt8 = Right TNumeric
+    zeroType TyNatural = Right TNumeric
+    zeroType (TyNumeric _) = Right TNumeric
+    zeroType TyFloat4 = Right TFloat4
+    zeroType TyFloat8 = Right TFloat8
+    zeroType TyMoney = Right TMoney
+    zeroType _ = Left AggregateOfNoGroup
+scalarAggregate _ _ _ = Left AggregateOfNoGroup
+
+||| A grouped statement: its inner problem's statement (CTEs, FROM, WHERE as planned) with the grouped items as its
+||| select list (each key the inner term at its column, each aggregate over the inner term at its column), GROUP BY the
+||| keys' inner terms, ordered by the output labels `order` (then by the terms the caller's shape builds over the
+||| items), limited by `limit`. With no key it is one row, also over no input, but where it holds a mean, min or max,
+||| which has a value only over some row: then it is that row where the input holds one (HAVING count(*) > 0), none
+||| where it holds none, as an absent value is an absent row.
+groupedStatement : {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> ProblemPlan ip inner -> GroupItems inner fs
+                -> List (SqlIdent, SortDir) -> RowLimit -> OffsetClause -> Out (SelectStmt ar)
+groupedStatement _ DuplicateItems _ _ _ _ _ = Left ShapeOverGroups
+groupedStatement st shape pp items order lim offset =
+  case problemStatement st AsPlanned pp NoOffset of
+    Left why => Left why
+    Right (MkSelectStmt ctes (BodySingle (MkSelectCore _ innerItems from wh _ _)) _ _ _) =>
+      let terms = map itemTerm (forget innerItems)
+          keyed = not (isNil (groupKeyColumns items))
+          -- a mean, min or max of no group key has a value only over some row: its one row stands where one does
+          nonEmpty = keyed || needsRows items
+          having = if keyed || not nonEmpty then NoHaving else HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) in
+      case (traverseOut (termAt terms) (groupKeyColumns items), selectOf terms nonEmpty items, limitOf lim) of
+        (Right keys, Right (t :: ts), Right limit) =>
+          map (\extra => MkSelectStmt ctes
+                (BodySingle (MkSelectCore SelectAll (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) from wh keys having))
+                (map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order ++ extra) limit offset)
+            (byShape shape (map fst (t ::: ts)))
+        (Right _, Right [], _) => Left NoOutputColumns
+        (Left why, _, _) => Left why
+        (_, Left why, _) => Left why
+        (_, _, Left why) => Left why
+    Right _ => Left NoOutputColumns
+  where
+    needsRows : GroupItems inner gs -> Bool
+    needsRows NoGroupItems = False
+    needsRows (GroupKeyItem _ _ rest) = needsRows rest
+    needsRows (GroupCountItem _ _ rest) = needsRows rest
+    needsRows (GroupAggItem _ fn _ _ rest) = case fn of
+      Grizzle.Logical.Rel.AggCount => needsRows rest
+      Grizzle.Logical.Rel.AggSum => needsRows rest
+      _ => True
+
+    itemTerm : SelectItem ar -> Out (SqlExpr ar NotNull)
+    itemTerm (SelectExpr e _) = Right e
+    itemTerm SelectStar = Left NoOutputColumns
+
+    termAt : List (Out (SqlExpr ar NotNull)) -> Nat -> Out (SqlExpr ar NotNull)
+    termAt ts k = case drop k ts of
+      (t :: _) => t
+      [] => Left (GroupItemPast k)
+
+    selectOf : List (Out (SqlExpr ar NotNull)) -> Bool -> GroupItems inner gs -> Out (List (SqlExpr ar NotNull, SqlIdent))
+    selectOf _ _ NoGroupItems = Right []
+    selectOf ts keyed (GroupKeyItem l c rest) =
+      andThen (termAt ts (colPos c)) (\e => map ((e, l) ::) (selectOf ts keyed rest))
+    selectOf ts keyed (GroupCountItem l _ rest) = map ((EAggCountStar, l) ::) (selectOf ts keyed rest)
+    selectOf ts keyed (GroupAggItem l fn {a} c _ rest) =
+      andThen (termAt ts (colPos c)) (\x =>
+        andThen (if keyed then Right (groupAggregate fn x) else scalarAggregate fn a x) (\e =>
+          map ((e, l) ::) (selectOf ts keyed rest)))
+
+    limitOf : RowLimit -> Out (LimitClause ar)
+    limitOf AllRows = Right NoLimit
+    limitOf (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
+
+    byShape : SelectShape ar -> List1 (SqlExpr ar NotNull) -> Out (List (OrderItem ar))
+    byShape (OrderedByItems by) es = map (\bs => map (\b => MkOrderItem b SortAsc) (forget bs)) (by es)
+    byShape _ _ = Right []
+
 ||| The statement: its one problem's, shaped as its caller states over its items, or the union of its arms ordered by
 ||| the wanted output labels (a union's items are no one SELECT's, so it takes no shape).
 export
@@ -427,6 +529,7 @@ statementOf : {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> OffsetCl
 statementOf st shape offset e = case e.node of
   OneProblem pp => problemStatement st shape pp offset
   OneRow sql cs lim => oneRowStatement {ip = ip} st shape sql cs lim offset
+  Grouped pp items order lim => groupedStatement st shape pp items order lim offset
   UnionArms (a0 ::: as) order rk => case shape of
    AsPlanned =>
     case (armCore st a0, traverseOut (armCore st) as) of
@@ -578,8 +681,8 @@ adviceUnder outer e =
     Right items => Right (concat items)
     Left why => Left why
   where
-    problemItems : (ArmName, ProblemPlan ip h) -> Out (List AdviceItem)
-    problemItems (arm, pp) =
+    problemItems : (ArmName, SomeProblem ip) -> Out (List AdviceItem)
+    problemItems (arm, MkSomeProblem pp) =
       let topPlanOf = case arm of
                         NoArm => outer
                         ArmNamed nm => Subplan (fenceIdent nm)

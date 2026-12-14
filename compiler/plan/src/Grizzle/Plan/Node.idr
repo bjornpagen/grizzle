@@ -20,6 +20,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
+import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Analysis.Closure
@@ -1219,6 +1220,35 @@ record ProblemPlan (0 ip : IndexPlan) (h : Heading) where
   sql : RegionSql
   fences : Tele (FencePlan ip) fenceCount
 
+||| One output column of a grouped statement, the attribute `f` of its heading, over the inner problem's output `inner`:
+||| a group key (a column of the inner output, of the attribute's type), the count of the group's rows, or an aggregate
+||| of a column of the inner output at a typing PostgreSQL defines whose result is the attribute's type. `label` is the
+||| attribute's SQL name. Each column is a typed position of the inner heading, never a spelled name.
+public export
+data GroupItems : (inner : Heading) -> List Attribute -> Type where
+  NoGroupItems : GroupItems inner []
+  GroupKeyItem : (label : SqlIdent) -> ColIx inner (attributeTy f) -> GroupItems inner fs -> GroupItems inner (f :: fs)
+  GroupCountItem : (label : SqlIdent) -> (0 isInt8 : attributeTy f = TyInt8) -> GroupItems inner fs
+                -> GroupItems inner (f :: fs)
+  GroupAggItem : (label : SqlIdent) -> (fn : AggFn) -> {a : ScalarTy} -> ColIx inner a
+              -> (0 typing : AggTyping fn a (attributeTy f)) -> GroupItems inner fs -> GroupItems inner (f :: fs)
+
+||| The inner columns a grouped statement groups by, in its heading's order.
+export
+groupKeyColumns : GroupItems inner fs -> List Nat
+groupKeyColumns NoGroupItems = []
+groupKeyColumns (GroupKeyItem _ c rest) = colPos c :: groupKeyColumns rest
+groupKeyColumns (GroupCountItem _ _ rest) = groupKeyColumns rest
+groupKeyColumns (GroupAggItem _ _ _ _ rest) = groupKeyColumns rest
+
+||| A planned problem of some output heading: a grouped statement's inner problem has its own heading, not the
+||| statement's.
+public export
+record SomeProblem (0 ip : IndexPlan) where
+  constructor MkSomeProblem
+  {0 output : Heading}
+  problem : ProblemPlan ip output
+
 ||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
 ||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
 ||| its multiplicity, so UNION ALL is exact for a bag), each arm printed `SELECT ... FROM (arm OFFSET 0) AS q_<name>`
@@ -1234,6 +1264,13 @@ data PlanNode : (0 ip : IndexPlan) -> Heading -> Type where
   ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
   ||| none is built (Plan.Rel's finishRegion takes a region of at least one relation).
   OneRow : (sql : RegionSql) -> (constants : List PredRef) -> (limit : RowLimit) -> PlanNode ip h
+  ||| An aggregation (γ) over one planned problem: its rows grouped by the group key items' inner columns (GROUP BY
+  ||| them, in the statement's own SELECT over the problem's FROM and WHERE, so a key read stays index-covered), each
+  ||| output column a key, a count or an aggregate, ordered by `order` (output labels) and limited by `limit`. Its rows
+  ||| are distinct by their keys, which GROUP BY forms; with no key it is one row, also over no input, unless it holds a
+  ||| mean, min or max, which has a value only over some row (then one row where the input holds one, none elsewhere).
+  Grouped : {inner : Heading} -> (problem : ProblemPlan ip inner) -> (items : GroupItems inner (attributes h))
+         -> (order : List (SqlIdent, SortDir)) -> (limit : RowLimit) -> PlanNode ip h
 
 ||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
 ||| arm.
@@ -1241,10 +1278,11 @@ public export
 data ArmName = NoArm | ArmNamed PlanName
 
 export
-problemsOf : PlanNode ip h -> List (ArmName, ProblemPlan ip h)
-problemsOf (OneProblem p) = [(NoArm, p)]
-problemsOf (UnionArms arms _ _) = map (\np => (ArmNamed (fst np), snd np)) (forget arms)
+problemsOf : PlanNode ip h -> List (ArmName, SomeProblem ip)
+problemsOf (OneProblem p) = [(NoArm, MkSomeProblem p)]
+problemsOf (UnionArms arms _ _) = map (\np => (ArmNamed (fst np), MkSomeProblem (snd np))) (forget arms)
 problemsOf (OneRow _ _ _) = []
+problemsOf (Grouped p _ _ _) = [(NoArm, MkSomeProblem p)]
 
 ||| The rows kind of a statement: its top region's, its union's, or the split semijoin's left side's.
 public export
@@ -1252,12 +1290,13 @@ topRowsKind : PlanNode ip h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
 topRowsKind (UnionArms _ _ rk) = armRowsKind rk
 topRowsKind (OneRow _ _ _) = BagRows
+topRowsKind (Grouped _ _ _ _) = DedupedRows
 
 ||| Whether a plan's rows are a set: by Analysis.Closure's proof that they are distinct, or a bag.
 public export
 data RowsDistinct : RowsKind -> Type where
   RowsAreDistinct : (0 p : DistinctProof) -> RowsDistinct SetRows
-  ||| The statement removes duplicates itself: distinct by its DISTINCT, no proof of the region's.
+  ||| The statement removes duplicates itself: distinct by its DISTINCT or its GROUP BY, no proof of the region's.
   RowsDeduped : RowsDistinct DedupedRows
   RowsMayRepeat : RowsDistinct BagRows
 

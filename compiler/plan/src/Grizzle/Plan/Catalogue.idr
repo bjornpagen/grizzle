@@ -475,7 +475,8 @@ mutual
     LastOne => occurrencesIn ixp t fp.chosen.region fp.chosen.plan
     Earlier e => fenceOccurrences ixp t e
 
--- The occurrences of a planned statement: its one problem's, every arm's, or none (a statement reading no relation).
+-- The occurrences of a planned statement: its one problem's (a grouped statement's inner one), every arm's, or none (a
+-- statement reading no relation).
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry ixp h -> Outcome (List (Occurrence ixp))
 occurrencesOf ixp e = case e.node of
   OneProblem pp => occurrencesIn ixp pp.fences pp.top.region pp.top.plan
@@ -483,6 +484,7 @@ occurrencesOf ixp e = case e.node of
     mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
                                  (forget arms))
   OneRow _ _ _ => Done []
+  Grouped pp _ _ _ => occurrencesIn ixp pp.fences pp.top.region pp.top.plan
 
 -- A keyset page's cursor: the result columns its root region's wanted order reads (Analysis.Closure's, each key
 -- the output column it orders by), in that order; the planner's anchor compares its parts with exactly these keys.

@@ -139,7 +139,7 @@ problemFacts pp =
                  pp.fenceCount (scansOf pp.top.region pp.top.plan) pp.top.rows
 
 planFacts : PlanEntry ip h -> List ProblemFacts
-planFacts e = map (\(_, pp) => problemFacts pp) (problemsOf e.node)
+planFacts e = map (\(_, MkSomeProblem pp) => problemFacts pp) (problemsOf e.node)
 
 ||| A keyset page's statement after its anchor, as a Read's own statement is held: its SQL, its parameters, its plan
 ||| and its cursor's columns.

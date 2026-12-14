@@ -127,6 +127,7 @@ mutual
   substValue _ ESessionUser           = ESessionUser
   -- A CHECK holds no aggregate or subquery (PostgreSQL refuses each), so these keep their terms.
   substValue _ (EAggNullable a)       = EAggNullable a
+  substValue _ (EAggOfGroup a)        = EAggOfGroup a
   substValue _ (EArraySubquery q)     = EArraySubquery q
   substValue _ (EExists q)            = EExists q
   substValue _ (ENotExists q)         = ENotExists q

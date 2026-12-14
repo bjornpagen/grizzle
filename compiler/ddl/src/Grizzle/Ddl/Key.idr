@@ -463,6 +463,7 @@ mutual
   exprRefs (ECurrentSettingMissingOk _) acc = acc
   exprRefs EAggCountStar                acc = acc
   exprRefs (EAggNullable a)             acc = aggRefs a acc
+  exprRefs (EAggOfGroup a)              acc = aggRefs a acc
   exprRefs (ECoalesce a b)              acc = exprRefs a (exprRefs b acc)
   exprRefs (ECase (w ::: ws) e)         acc = whenRefs w (whensRefs ws (exprRefs e acc))
   exprRefs (ECaseSimple x (w ::: ws) e) acc = exprRefs x (whenRefs w (whensRefs ws (exprRefs e acc)))

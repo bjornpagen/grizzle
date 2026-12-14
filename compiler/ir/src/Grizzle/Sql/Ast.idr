@@ -451,10 +451,10 @@ data TxIsolation = ReadCommitted
 public export
 data DoSelectLock = DoSelectNoLock | DoSelectKeyShare
 
-||| One-argument aggregates. Each answers NULL on no rows, so an aggregate is `EAggNullable` and prints only through
-||| `ECoalesce`.
+||| One-argument aggregates (`AggAvg` PostgreSQL's avg). Each answers NULL on no rows, so an aggregate is `EAggNullable`
+||| and prints only through `ECoalesce`, or `EAggOfGroup` over a group GROUP BY formed.
 public export
-data AggOp = AggSum | AggMin | AggMax | AggBoolAnd | AggBoolOr | AggArray
+data AggOp = AggSum | AggAvg | AggMin | AggMax | AggBoolAnd | AggBoolOr | AggArray
 
 ||| Whether an aggregate reads every input value or each distinct one once (`agg(DISTINCT x)`).
 public export
@@ -578,6 +578,9 @@ mutual
     ECurrentSettingMissingOk : Setting -> SqlExpr p Nullable
     EAggCountStar : SqlExpr p NotNull
     EAggNullable : AggCall p -> SqlExpr p Nullable
+    ||| An aggregate of a non-null argument over a group its statement's GROUP BY formed of at least one row: never NULL,
+    ||| so it prints with no COALESCE. Only a grouped statement with a group key writes one (Plan.Project's Grouped).
+    EAggOfGroup : AggCall p -> SqlExpr p NotNull
     ECoalesce : SqlExpr p Nullable -> SqlExpr p NotNull -> SqlExpr p NotNull
     ECase : (whens : List1 (SqlExpr p NotNull, SqlExpr p NotNull)) -> (elseExpr : SqlExpr p NotNull) -> SqlExpr p NotNull
     ||| `CASE subject WHEN v THEN e … ELSE e END`: the subject evaluated once (a sum type's tag).
@@ -817,6 +820,7 @@ mutual
   wExpr (ECurrentSettingMissingOk _) = none
   wExpr EAggCountStar = none
   wExpr (EAggNullable c) = wAgg c
+  wExpr (EAggOfGroup c) = wAgg c
   wExpr (ECoalesce a b) = join (wExpr a) (wExpr b)
   wExpr (ECase ((c, v) ::: ws) e) = join (join (wExpr c) (wExpr v)) (join (wPairs ws) (wExpr e))
   wExpr (ECaseSimple x ((c, v) ::: ws) e) =
