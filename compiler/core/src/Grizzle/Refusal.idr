@@ -908,6 +908,8 @@ data Unimplemented : Type where
   TypeWireUnlowered : Unimplemented
   LoginPrincipalServesNothing : (login : QualName) -> (principal : QualName) -> Unimplemented
   ClaimOfNonScalarType : (kind : String) -> (claims : String) -> (field : String) -> Unimplemented
+  ||| A COPY of a relation input's column whose value is no scalar (a sum, a composite, an array), by its kind and column.
+  CopiedNonScalar : (kind : String) -> (column : String) -> Unimplemented
   FirstWriterWinsReadBack : Unimplemented
   FoundingKeyUnbound : Unimplemented
   WriteReadBack : Unimplemented

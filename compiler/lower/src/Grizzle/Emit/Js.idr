@@ -140,7 +140,7 @@ programValue p logins = valueOf (shape p) (roles p)
 
     ||| A load's COPY: `{ copy, columns, encode }`.
     ||| The fields a COPY streams: its relation input's, each a scalar wire, named as its staging table's columns in
-    ||| their order; anything else is an internal error of the lowering that paired them.
+    ||| their order; a column of another wire (a sum, a composite, an array) is refused naming it (CopiedNonScalar), never an internal error.
     copyFields : StagingTableCopy -> InputMember -> Outcome (PropKey, List1 (PropKey, ScalarWire))
     copyFields st (RowsInput n fs) =
       if map (keyText . fst) fs /= map (identText . fst) (forget st.columns)
@@ -152,7 +152,7 @@ programValue p logins = valueOf (shape p) (roles p)
         scalarField : (PropKey, Wire) -> Outcome (PropKey, ScalarWire)
         scalarField (k, w) = case readScalar w of
           IsScalar sw => Done (k, sw)
-          NotScalar what => ice (Unproduced ShapeNestedRead WholeInstallation)
+          NotScalar what => Refused (neSingleton (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar what (keyText k)))))
     copyFields _ (FieldInput n _) = ice (Missed (LookupMember MParameter WholeInstallation))
 
     ||| A load's COPY: `{ copy, columns, encode }`, its statement and columns the staging table's (Emit.Contract).
