@@ -15,6 +15,7 @@ module Grizzle.Scalar.Send
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Desc.Ast
 import Grizzle.Sql.Ast
 import Grizzle.Name
 
@@ -48,19 +49,37 @@ sendScalar SendTimestamp = TyTimestamp
 sendScalar (SendEnum d) = TyEnum d
 sendScalar (SendSum d _) = TySum d
 
-||| How each sum's cell lays its arms with fields out (Logical.SumCell): for each arm with fields, in the cell's order,
-||| its fields' types at their bases, as the arm's composite stores them; and the number of sums, the longest chain of
-||| sums one nests in another's arm (the checker refuses a sum reaching itself), which bounds the walk below.
+||| A sum as its cell stores it (Logical.SumCell): its tags enumeration, and every arm in that enumeration's order, its
+||| handle (a value of the tags enumeration) and its fields' types at their bases, as the arm's composite stores them.
+public export
+record SumShape (0 r : Roster) where
+  constructor MkSumShape
+  tags : Slot r KEnum
+  arms : NonEmpty (Name, List (ScalarTy r))
+
+||| The arms of a shape that hold fields, in the cell's order: each its fields' types.
+export
+fieldedArms : SumShape r -> List (List1 (ScalarTy r))
+fieldedArms s = concatMap one (neToList s.arms)
+  where
+    one : (Name, List (ScalarTy r)) -> List (List1 (ScalarTy r))
+    one (_, []) = []
+    one (_, f :: fs) = [f ::: fs]
+
+||| How each sum's cell lays its arms out (`shape`), each enumeration's handles (`handles`, its declared values), and
+||| the number of sums, the longest chain of sums one nests in another's arm (the checker refuses a sum reaching
+||| itself), which bounds the walk below.
 public export
 record SumLayout (0 r : Roster) where
   constructor MkSumLayout
   sums : Nat
-  arms : Slot r KSum -> Lookup (List (List1 (ScalarTy r)))
+  shape : Slot r KSum -> Lookup (SumShape r)
+  handles : Slot r KEnum -> Lookup (NonEmpty Name)
 
 ||| A layout of no sum: what a typer over no catalogue reads (every sum unframed).
 export
 noSums : SumLayout r
-noSums = MkSumLayout 0 (\_ => Missing)
+noSums = MkSumLayout 0 (\_ => Missing) (\_ => Missing)
 
 ||| A scalar type's binary form's type, or none: the one admission of a type to a digest or a lock key. A sum has one
 ||| exactly where every field of every arm has one.
@@ -86,8 +105,8 @@ sendTyOf l = go l.sums
         TyEnum d => Found (SendEnum d)
         TySum d => case depth of
           Z => Missing
-          S k => case l.arms d of
-            Found as => mapLookup (SendSum d) (arms k as)
+          S k => case l.shape d of
+            Found s => mapLookup (SendSum d) (arms k (fieldedArms s))
             Missing => Missing
         TyFloat4 => Missing
         TyFloat8 => Missing

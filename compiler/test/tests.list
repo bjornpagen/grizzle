@@ -32,6 +32,7 @@ ir/test/grizzle-check-test.ipkg run
 ir/test/grizzle-claims-test.ipkg run
 ir/test/grizzle-computed-test.ipkg run
 ir/test/grizzle-frame-probes.ipkg built
+ir/test/grizzle-digest-probes.ipkg built
 ir/test/grizzle-ir-test.ipkg run
 ir/test/grizzle-logical-test.ipkg run
 ir/test/grizzle-builtin-unwritable.ipkg proved

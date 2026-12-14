@@ -222,7 +222,7 @@ mutual
     mapOutcome (\(t, xs) => EFnCall (Installed (Internals (root (sqlNames (catalogue r))) (ClockStamp k))) (t :: xs))
       (both (stmtTransactionTime (statement r)) (argsSql r as))
   exprSql r (EApply f as) = andThen (argsSql r as) (\xs => case listVect (fnArity f) xs of
-    Found v => Done (scalarSql (catSpell (catalogue r)) (sqlNames (catalogue r)) f v)
+    Found v => scalarSql (catSpell (catalogue r)) (sqlNames (catalogue r)) f v
     Missing => ice (LengthsDiffer PairArguments WholeInstallation))
   exprSql r (ECall fn t as) = mapOutcome (catCall (catalogue r) fn t) (namedSql r as)
   exprSql r (EAnd x y ys) = mapOutcome (\(x', y', ys') => joinWith OpAnd x' (y' :: ys')) (both (exprSql r x) (both (exprSql r y) (listSql r ys)))

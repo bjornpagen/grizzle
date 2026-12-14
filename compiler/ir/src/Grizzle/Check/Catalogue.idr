@@ -2326,10 +2326,11 @@ checkResolver : TypeNames r -> List (Layered LockGroupDesc) -> List (Layered Sum
              -> (TypeResolver r)
 checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared) tn.spell layout
   where
-    -- Each sum's cell layout: its arms with fields in its tags enumeration's order, each field at its base type (a
-    -- refinement's base), as the arm's composite stores it.
+    -- Each sum's cell layout: its tags enumeration and every arm in that enumeration's order, each its handle and its
+    -- fields at their base types (a refinement's base), as the arm's composite stores them; and each enumeration's
+    -- declared handles.
     layout : SumLayout r
-    layout = MkSumLayout (length sums) cellOf
+    layout = MkSumLayout (length sums) shapeOf handlesOf
       where
         atBase : AttributeDesc -> Lookup (ScalarTy r)
         atBase a = case typeOf tn [] a.type of
@@ -2346,21 +2347,36 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
         fieldsOf (a :: as) = case (atBase a, fieldsOf as) of
           (Found t, Found ts) => Found (t :: ts)
           _ => Missing
-        armsOf : List SumArmDesc -> List Name -> Lookup (List (List1 (ScalarTy r)))
+        armOf : List SumArmDesc -> Name -> Lookup (Name, List (ScalarTy r))
+        armOf arms l = case findFirst (\a => a.tag.text == l.text) arms of
+          Found a => mapLookup (\fs => (l, fs)) (fieldsOf a.attributes)
+          Missing => Missing
+        armsOf : List SumArmDesc -> List Name -> Lookup (List (Name, List (ScalarTy r)))
         armsOf _ [] = Found []
-        armsOf arms (l :: ls) = case (findFirst (\a => a.tag.text == l.text) arms, armsOf arms ls) of
-          (Found a, Found rest) => case fieldsOf a.attributes of
-            Found [] => Found rest
-            Found (t :: ts) => Found ((t ::: ts) :: rest)
-            Missing => Missing
+        armsOf arms (l :: ls) = case (armOf arms l, armsOf arms ls) of
+          (Found a, Found rest) => Found (a :: rest)
           _ => Missing
-        cellOf : Slot r KSum -> Lookup (List (List1 (ScalarTy r)))
-        cellOf sl =
+        enumSlot : Nat -> Lookup (Slot r KEnum)
+        enumSlot i = case tn.slotAt KEnum i of
+          Done s => Found s
+          _ => Missing
+        shapeOf : Slot r KSum -> Lookup (SumShape r)
+        shapeOf sl =
           let q = tn.spell.slotName sl in
           case findFirst (\x => andB (x.lLayer == q.schema) (x.lDesc.name.text == q.name)) sums of
-            Found x => case tagsEnumOf tn x.lDesc.tags of
-              Found (_, labels, _) => armsOf (neToList x.lDesc.arms) (neToList labels)
-              Missing => Missing
+            Found x => case (lookupKind DeclEnumeration x.lDesc.tags.text tn.declared, tagsEnumOf tn x.lDesc.tags) of
+              (Found d, Found (_, MkNonEmpty l ls, _)) => case (enumSlot d.dSlot, armOf (neToList x.lDesc.arms) l, armsOf (neToList x.lDesc.arms) ls) of
+                (Found ts, Found a, Found as) => Found (MkSumShape ts (MkNonEmpty a as))
+                _ => Missing
+              _ => Missing
+            Missing => Missing
+        handlesOf : Slot r KEnum -> Lookup (NonEmpty Name)
+        handlesOf sl =
+          let q = tn.spell.slotName sl in
+          case findFirst (\x => andB (x.lLayer == q.schema) (x.lDesc.name.text == q.name)) tn.enumerations of
+            Found x => Found (case x.lDesc.values of
+              ValuesOrdered vs => vs
+              ValuesUnordered vs => vs)
             Missing => Missing
     -- a refinement an erasable group names its identity reads at no base (Typing's Widening)
     widening : Name -> SchemaName -> Widening

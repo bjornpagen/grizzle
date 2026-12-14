@@ -462,7 +462,7 @@ data ComputeFn
   | FnWebsearchRankCd | FnPlainRankCd | FnUnion | FnIntersection | FnDifference | FnCardinality | FnSubset | FnDisjoint
   | FnSingleton | FnNetWithin | FnNetStrictlyWithin | FnNetContains | FnNetStrictlyContains | FnNetOverlaps | FnWall
   | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour
-  | FnFramedSha256 | FnShard
+  | FnFramedSha256 | FnShard | FnSumDigest | FnHmacSha256
 
 public export
 computeFns : List ComputeFn
@@ -476,7 +476,7 @@ computeFns =
   , FnWebsearchRankCd, FnPlainRankCd, FnUnion, FnIntersection, FnDifference, FnCardinality, FnSubset, FnDisjoint
   , FnSingleton, FnNetWithin, FnNetStrictlyWithin, FnNetContains, FnNetStrictlyContains, FnNetOverlaps, FnWall
   , FnEpoch ResolutionMicros, FnEpoch ResolutionMillis, FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen
-  , FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard ]
+  , FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard, FnSumDigest, FnHmacSha256 ]
 
 public export
 data Direction = Ascending | Descending
@@ -1992,7 +1992,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 37
+formatVersion = 38
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

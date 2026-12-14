@@ -32,6 +32,7 @@ import Grizzle.Schema.Env
 import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
+import Grizzle.Scalar.Image
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Typing
 import Grizzle.Schema.Env
@@ -83,7 +84,11 @@ sumQ = qual "S"
 -- Each slot by its declaration's name, each enumeration at the roster's order.
 -- The roster's one sum, Test.S, whose arms hold no field: its cell lays out no arm.
 layoutR : SumLayout R
-layoutR = MkSumLayout 1 (\_ => Found [])
+layoutR = MkSumLayout 1 (\_ => Found (MkSumShape (MkSlot FZ) (MkNonEmpty (MkName "a" Refl, []) [(MkName "b" Refl, [])]))) (\_ => Missing)
+
+-- The sum laid out with a timestamp in its first arm, a type with no identity image.
+timedR : SumLayout R
+timedR = MkSumLayout 1 (\_ => Found (MkSumShape (MkSlot FZ) (MkNonEmpty (MkName "a" Refl, [TyTimestamp]) [(MkName "b" Refl, [])]))) (\_ => Missing)
 
 spellR : RosterSpell R
 spellR = MkRosterSpell slotQ (enumOrderOf R)
@@ -289,8 +294,10 @@ momentTy = RangeRefined momentSlot RangeInt8 Refl
 -- An epoch reading of the variable x__1, printed.
 epochSql : Resolution -> String
 epochSql res = case userName "Web" of
-  IsUserName root => printExpr {p = 0} ((scalarRendered {r = R} (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
-                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)))
+  IsUserName root => case (scalarRendered {r = R} {ar = 0} (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
+                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) of
+    Done e => printExpr e
+    _ => "no sql"
   NotUserName _ _ => "no root"
 
 -- den's computes (Den.Lower.Schema's lease bound, Root's computed digest) resolve to the registry's functions at their
@@ -301,6 +308,13 @@ computeCases =
   , ("utcHour(timestamp)", resolved (resolveCompute spellR layoutR Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
   , ("framedSha256(text, sha256)", resolved (resolveCompute spellR layoutR Desc.Ast.FnFramedSha256 [TyText, TySha256])
                                             (Scalar.Registry.FnFramedSha256 (SendText ::: [SendSha256])))
+  , ("sumDigest(sum) is a sha256, the sum's identity image", case resolveCompute spellR layoutR Desc.Ast.FnSumDigest [TySum sumSlot] of
+      Found f => fnKey spellR f == fnKey spellR (Scalar.Registry.FnSumDigest (MkSumImage sumSlot (MkSlot FZ) (MkNonEmpty (MkArmImage (MkName "a" Refl) []) [])))
+                   && sigReturn (scalarSig f) == TySha256
+      Missing => False)
+  , ("a sum holding a timestamp has no sumDigest", case resolveCompute spellR timedR Desc.Ast.FnSumDigest [TySum sumSlot] of
+      Found _ => False
+      Missing => True)
   , ("upper of a range of a refinement over int8 is a bound of the refinement", case resolveCompute spellR layoutR Desc.Ast.FnUpper [TyRange momentTy] of
       Found f => fnKey spellR f == fnKey spellR (FnRange Upper momentTy) && sigReturn (scalarSig f) == TyRefinement momentSlot
       Missing => False)

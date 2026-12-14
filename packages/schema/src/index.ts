@@ -1139,6 +1139,21 @@ export const sumTag = <
 	return expr(ty, (l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [], [])
 }
 
+/**
+ * A sum-typed value's identity image, a sha256 (the engine's FnSumDigest): the SHA-256 of its arm's handle's SHA-256,
+ * then each of its arm's fields' images in declared order, so two values have one digest exactly where they are of
+ * one arm and each field is one value (two floats where their bits are, every NaN one). An explicit digest the schema
+ * states, a key a multiple's members are held by; a sum holding a field of a type with no image (a timestamp, bytes,
+ * money, a range, a vector, another sum) has none, refused at the call.
+ */
+export const sumDigest = <
+	N extends string,
+	G extends readonly ["enum", string, Order],
+	V extends string
+>(
+	arg: Expr<readonly ["sum", N, G], V>
+): Expr<Prim<"sha256">, NoInfer<V>> => fixed("sumDigest", sha256Ty, [[arg, "poly"]])
+
 /** A constant relation's key, each of its attributes a term of its type. */
 export type KeyTerms<H extends Heading, K extends keyof H & string, V extends string> = {
 	readonly [A in K]: Expr<H[A]["ty"], V>
@@ -1509,6 +1524,20 @@ export const fromBase64: TextFn1<Bytea> = text1("fromBase64", byteaTy)
 /** The text of UTF-8 bytes, NFC and with no NUL. */
 export const utf8Text = <V extends string = never>(arg: Term<Bytea, V>): Expr<Text, NoInfer<V>> =>
 	fixed("utf8Text", textTy, [[arg, "poly"]])
+
+/**
+ * RFC 2104's HMAC-SHA256 of `message` under `key`, 32 bytes, each a text (its UTF-8 bytes, as stored: NFC), bytes or a
+ * sha256: Node's `createHmac("sha256", key).update(message).digest()`, computed by PostgreSQL's own sha256 (no
+ * extension), so a generated column of it is the digest the host computes.
+ */
+export const hmacSha256 = <V1 extends string = never, V2 extends string = never>(
+	key: Arg<Text, V1> | Term<Bytea, V1> | Term<Prim<"sha256">, V1>,
+	message: Arg<Text, V2> | Term<Bytea, V2> | Term<Prim<"sha256">, V2>
+): Expr<Bytea, NoInfer<V1 | V2>> =>
+	fixed("hmacSha256", byteaTy, [
+		[key, typeof key === "string" ? "text" : "poly"],
+		[message, typeof message === "string" ? "text" : "poly"]
+	])
 
 /** The SHA-256 of a text's UTF-8 bytes or of bytes. */
 export const sha256Of = <V extends string = never>(

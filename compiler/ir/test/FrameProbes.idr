@@ -20,6 +20,7 @@ import Grizzle.Sql.Print
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
 import Grizzle.Scalar.Sql
+import Grizzle.Refusal
 import Grizzle.Scalar.Helpers
 import Grizzle.Schema.Names
 
@@ -94,7 +95,9 @@ caseSql ts = over (length (forget ts))
           args = map (\(i, t) => ECast (EParam i) (sqlTypeOf speller names (sendScalar t))) (zip (fins n) (forget ts))
           f = FnFramedSha256 ts in
       case toVect (fnArity f) args of
-        Just v => "SELECT pg_catalog.encode(" ++ printExpr (scalarSql speller names f v) ++ ", 'hex')"
+        Just v => case scalarSql speller names f v of
+          Done e => "SELECT pg_catalog.encode(" ++ printExpr e ++ ", 'hex')"
+          _ => assert_total (idris_crash "a frame reads no codebook")
         Nothing => assert_total (idris_crash "a case's arity is its types'")
 
 ||| The installed helper's CREATE FUNCTION, from its one definition (Scalar.Helpers).

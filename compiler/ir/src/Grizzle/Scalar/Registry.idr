@@ -13,6 +13,7 @@ import Grizzle.PgAxiom
 import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
 import Grizzle.Scalar.Send
+import Grizzle.Scalar.Image
 
 %default total
 
@@ -76,6 +77,22 @@ data RangeOp = Lower | Upper | Width | PointIn | Allen
 public export
 data TimeOp = Wall | Epoch Resolution | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
 
+||| How an HMAC's key or message reaches its bytes: a bytea and a sha256 as themselves, a text as its UTF-8.
+public export
+data HmacInput = HmacBytea | HmacSha256 | HmacText
+
+||| An HMAC input's type.
+public export
+hmacInputTy : HmacInput -> ScalarTy r
+hmacInputTy HmacBytea = TyBytea
+hmacInputTy HmacSha256 = TySha256
+hmacInputTy HmacText = TyText
+
+hmacInputRank : HmacInput -> Nat
+hmacInputRank HmacBytea = 0
+hmacInputRank HmacSha256 = 1
+hmacInputRank HmacText = 2
+
 ||| A scalar function, resolved to its argument types (typmods included).
 public export
 data ScalarFn : (0 r : Roster) -> Type where
@@ -112,6 +129,13 @@ data ScalarFn : (0 r : Roster) -> Type where
   ||| `shard(count, args)`: the count, 1..2147483647, is part of the function (never a parameter), so a count of 0 or
   ||| past int4 is unrepresentable.
   FnShard : (count : Bits32) -> (0 inRange : (1 <= count && count <= 2147483647) = True) -> (args : List1 (SendTy r)) -> (ScalarFn r)
+  ||| A sum value's identity image (Scalar.Image): the SHA-256 of its arm's handle's digest and its fields' images, the
+  ||| image grizzle v1's Variant.digest computed. Its argument is a sum every field of which has an image (Scalar.Image's
+  ||| imagePartOf), so a digest of a sum holding another type cannot be written.
+  FnSumDigest : SumImage r -> (ScalarFn r)
+  ||| RFC 2104's HMAC-SHA256 of the message under the key, each at its input's bytes (Node's createHmac('sha256')),
+  ||| from PostgreSQL's own sha256 alone: no extension.
+  FnHmacSha256 : (key : HmacInput) -> (message : HmacInput) -> (ScalarFn r)
 
 ||| FnFramedSha256's framing over bytes, its one definition: each part framed by its byte length as int8send writes it
 ||| (eight bytes, big-endian), then its bytes, and the SHA-256 of the frames in order. An installation contract's id is
@@ -452,6 +476,8 @@ fnArity (FnCast _ _) = 1
 fnArity (FnAtBase _ _) = 1
 fnArity (FnFramedSha256 args) = length (forget args)
 fnArity (FnShard _ _ args) = length (forget args)
+fnArity (FnSumDigest _) = 1
+fnArity (FnHmacSha256 _ _) = 2
 
 -- numeric(p, s) where PostgreSQL's typmod bounds hold, else numeric of no typmod.
 public export
@@ -620,6 +646,8 @@ scalarSig (FnCast from to) = MkScalarSig [from] to
 scalarSig (FnAtBase q base) = MkScalarSig [TyRefinement q] base
 scalarSig (FnFramedSha256 args) = MkScalarSig (map sendScalar (fromList (forget args))) TySha256
 scalarSig (FnShard _ _ args) = MkScalarSig (map sendScalar (fromList (forget args))) TyInt4
+scalarSig (FnSumDigest i) = MkScalarSig [TySum i.sum] TySha256
+scalarSig (FnHmacSha256 k m) = MkScalarSig [hmacInputTy k, hmacInputTy m] TyBytea
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Preconditions: what an argument must satisfy for the function to answer a non-NULL value without an error
@@ -887,6 +915,8 @@ fnCongruence (FnArith Sqrt t) = observesOn t
 -- an argument's text is what the digest reads
 fnCongruence (FnFramedSha256 args) = if any (coarseEq . sendScalar) (forget args) then ObservesRepresentation else Congruent
 fnCongruence (FnShard _ _ args) = if any (coarseEq . sendScalar) (forget args) then ObservesRepresentation else Congruent
+-- a float field's bits tell -0 from 0, which `=` equates
+fnCongruence (FnSumDigest _) = ObservesRepresentation
 fnCongruence _ = Congruent
 
 public export
@@ -1070,6 +1100,8 @@ fnKey n (FnCast from to) = "cast(" ++ tyKey n from ++ tyKey n to ++ ")"
 fnKey n (FnAtBase q base) = "atBase(" ++ qualKey (n.slotName q) ++ tyKey n base ++ ")"
 fnKey n (FnFramedSha256 args) = "framedSha256(" ++ concatMap (tyKey n . sendScalar) (forget args) ++ ")"
 fnKey n (FnShard c _ args) = "shard(" ++ show c ++ ":" ++ concatMap (tyKey n . sendScalar) (forget args) ++ ")"
+fnKey n (FnSumDigest i) = "sumDigest(" ++ qualKey (n.slotName i.sum) ++ ")"
+fnKey n (FnHmacSha256 k m) = "hmacSha256(" ++ show (hmacInputRank k) ++ "," ++ show (hmacInputRank m) ++ ")"
 
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1197,6 +1229,8 @@ fnTag (FnAtBase _ _) = 14
 fnTag (FnFramedSha256 _) = 15
 fnTag (FnShard _ _ _) = 16
 fnTag (FnMatches _) = 17
+fnTag (FnSumDigest _) = 18
+fnTag (FnHmacSha256 _ _) = 19
 
 ||| The structural order of functions: by constructor, then by each argument (types by Types' structural order).
 export
@@ -1221,6 +1255,9 @@ fnCompare (FnAtBase q a) (FnAtBase q' b) = thenCompare (compare q q') (compare a
 fnCompare (FnFramedSha256 as) (FnFramedSha256 bs) = compare (map sendScalar (forget as)) (map sendScalar (forget bs))
 fnCompare (FnShard n _ as) (FnShard m _ bs) =
   thenCompare (compare n m) (compare (map sendScalar (forget as)) (map sendScalar (forget bs)))
+-- a sum's image is its declaration's: one sum, one image
+fnCompare (FnSumDigest i) (FnSumDigest j) = compare i.sum j.sum
+fnCompare (FnHmacSha256 k m) (FnHmacSha256 k' m') = thenCompare (compare (hmacInputRank k) (hmacInputRank k')) (compare (hmacInputRank m) (hmacInputRank m'))
 fnCompare f g = compare (fnTag f) (fnTag g)
 
 export

@@ -232,7 +232,10 @@ const termType = (
 					return { kind: "int4" }
 				case "sha256":
 				case "framedSha256":
+				case "sumDigest":
 					return { kind: "sha256" }
+				case "hmacSha256":
+					return { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }
 				default:
 					gap(g, `a head term of the function ${textAt(term, "fn")}`)
 					return { kind: "bool" }

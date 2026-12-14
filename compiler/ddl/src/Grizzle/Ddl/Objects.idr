@@ -818,16 +818,16 @@ clockObjects cs names render owner authority advice =
           h = spell (Alias 1)
           xact : SqlExpr 0 NotNull
           xact = EFnCall (Catalog FnPgCurrentXactId) []
-          now : SqlExpr 0 NotNull
-          now = scalarSql render.catSpell names (FnTime (Epoch ResolutionMicros)) (the (Vect 1 (SqlExpr 0 NotNull)) [EVar (spell (ParamName 0))])
-          values = (EVar (spell (ParamName 1)) ::: (map (\(i, _) => EVar (spell (ParamName (cast (2 + i))))) (zip (rangeFrom 0 (length ks)) ks)
+          nowOf : Outcome (SqlExpr 0 NotNull)
+          nowOf = scalarSql render.catSpell names (FnTime (Epoch ResolutionMicros)) (the (Vect 1 (SqlExpr 0 NotNull)) [EVar (spell (ParamName 0))])
+          valuesOf = \now => (EVar (spell (ParamName 1)) ::: (map (\(i, _) => EVar (spell (ParamName (cast (2 + i))))) (zip (rangeFrom 0 (length ks)) ks)
                     ++ [now, xact]))
           advanced = ECase ((EBinOp OpEq (ECol h xactC) xact, ECol h headC) ::: [])
                        (EFnCall (Catalog FnGreatest) [EExcluded headC, EBinOp OpAdd (ECol h headC) (ELit (LitInt 1))])
-          body = BodyInsert (MkInsertStmt [] (Named headQ) h (k0 ::: (ks ++ [headC, xactC])) (InsertValues (values ::: []))
+          bodyOf = \now => BodyInsert (MkInsertStmt [] (Named headQ) h (k0 ::: (ks ++ [headC, xactC])) (InsertValues (valuesOf now ::: []))
                    (ConflictUpdate (ConflictCols (k0 ::: ks)) (MkSetAssign headC advanced ::: [MkSetAssign xactC xact]) NoWhere)
                    (ReturningRows (SelectExpr (ECol h headC) DerivedLabel ::: []))) in
-      minted params body
+      andThen nowOf (\now => minted params (bodyOf now))
       where
         minted : (ps : List FnParam) -> SqlBody 0 -> Outcome FunctionObj
         minted ps b with (length ps + 0 <= 100) proof fits

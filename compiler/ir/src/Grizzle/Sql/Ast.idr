@@ -364,7 +364,7 @@ data CatalogFn
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
-  | FnRecordImageNe | FnNumNulls | FnReverse | FnStringToArray | FnRegexpReplace
+  | FnRecordImageNe | FnNumNulls | FnReverse | FnStringToArray | FnRegexpReplace | FnInt8Xor
 
 export
 catalogFnName : CatalogFn -> String
@@ -444,6 +444,7 @@ catalogFnName FnNumNulls = "num_nulls"
 catalogFnName FnReverse = "reverse"
 catalogFnName FnStringToArray = "string_to_array"
 catalogFnName FnRegexpReplace = "regexp_replace"
+catalogFnName FnInt8Xor = "int8xor"
 
 ||| An object a statement names: the checked schema's, spelled (`Named`), or the installation's own, an object of its
 ||| root's internals schema (`Internals`). A statement over the internals alone names no `Named` object, by its form.

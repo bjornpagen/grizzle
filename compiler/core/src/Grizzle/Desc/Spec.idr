@@ -101,7 +101,17 @@ computeWords =
       , "extra_float_digits 1 and bytea_output `hex` (a text is itself, an integer its decimal digits). It is an explicit"
       , "digest the schema states, never one the engine derives. `shard(s, a1, ..., an)` is the int4 in [0, s) that is the"
       , "first eight bytes of framedSha256(a1, ..., an), read big-endian and unsigned, modulo `s`, an int4 literal of at"
-      , "least 1: a shard the schema declares, its count stated." ])
+      , "least 1: a shard the schema declares, its count stated. `sumDigest(cell)` is a sha256, a sum value's identity"
+      , "image: the SHA-256 of its arm's handle's SHA-256, then each of the arm's fields' images in declared order, each"
+      , "of the one width its type fixes (a boolean 1 byte; int2, int4, int8 and a natural their big-endian bytes; a float"
+      , "its binary64 bits, a real widened, every NaN 0x7ff8000000000000; a text, an integral numeric's decimal text, any"
+      , "other numeric's trimmed text, an inet's and a cidr's text the SHA-256 of its UTF-8; a sha256 its 32 bytes; an"
+      , "enumeration's handle its SHA-256; a uuid its 16 bytes; a date its days from 2000-01-01 as 4 bytes; a set the"
+      , "SHA-256 of its members' handles' SHA-256s in code point order; no other type has an image, so a sum holding one"
+      , "has no sumDigest), so two values have one image exactly where they are of one arm and every field is one value."
+      , "`hmacSha256(key, message)` is a bytea, RFC 2104's HMAC-SHA256 of the message under the key, each a bytea or a"
+      , "text (its UTF-8): the SHA-256 of the key padded to 64 bytes (a key of more than 64 bytes its SHA-256 first) XOR"
+      , "0x5c repeated, then the SHA-256 of that key XOR 0x36 repeated and the message, 32 bytes." ])
     (descTsName "computeFns")
     computeFns
     (\x => case x of
@@ -184,6 +194,8 @@ computeWords =
        FnUtcHour => "utcHour"
        FnFramedSha256 => "framedSha256"
        FnShard => "shard"
+       FnSumDigest => "sumDigest"
+       FnHmacSha256 => "hmacSha256"
     )
     (\x => case x of
        FnAdd => Refl
@@ -265,6 +277,8 @@ computeWords =
        FnUtcHour => Refl
        FnFramedSha256 => Refl
        FnShard => Refl
+       FnSumDigest => Refl
+       FnHmacSha256 => Refl
     )
 
 ||| AggregateFn's words.

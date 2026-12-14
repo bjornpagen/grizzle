@@ -17,6 +17,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
+import Grizzle.Scalar.Image
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Computed
@@ -319,7 +320,21 @@ candidate sums fn args =
     FnFramedSha256 => mapLookup Scalar.Registry.FnFramedSha256 (sendTys sums args)
     -- shard's count is no argument type: inferRaw reads it (shardTerm), so no type list alone names a shard.
     FnShard => Missing
+    Desc.Ast.FnSumDigest => case args of
+      [TySum d] => mapLookup Scalar.Registry.FnSumDigest (sumImageOf sums d)
+      _ => Missing
+    Desc.Ast.FnHmacSha256 => case args of
+      [k, m] => case (hmacInput k, hmacInput m) of
+        (Found k', Found m') => Found (Scalar.Registry.FnHmacSha256 k' m')
+        _ => Missing
+      _ => Missing
   where
+    hmacInput : ScalarTy r -> Lookup HmacInput
+    hmacInput TyBytea = Found HmacBytea
+    hmacInput TySha256 = Found HmacSha256
+    hmacInput TyText = Found HmacText
+    hmacInput _ = Missing
+
     arith : ArithOp -> Lookup (ScalarTy r) -> Lookup (ScalarFn r)
     arith op (Found t) = Found (FnArith op t)
     arith _ Missing = Missing
