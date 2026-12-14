@@ -212,7 +212,7 @@ record Planned where
 stmtText : {0 ar : Nat} -> List (Index, QualIdent) -> PlannedStmt p ar -> String
 stmtText _ (GuardBeforeEffects v st) = "guard " ++ identText v.name ++ " " ++ printSql st.sql
 stmtText names (ChangeStmt _ access st checks) =
-  "change " ++ printSql st.sql ++ conflictText access ++ computedText access
+  "change " ++ printSql st.sql ++ " change-occ " ++ show (map (occurrenceText names) st.occurrences) ++ conflictText access ++ computedText access
     ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql ++ " fk-occ " ++ show (map (occurrenceText names) nc.probe.probe.occurrences)) checks
     ++ " checks " ++ show (length checks)
   where
@@ -446,6 +446,24 @@ residualChecks (MkPlannedReads rs names _) =
 -- nested read fails unless it reads every relation exactly as its flat counterpart does. courseEnrollments binds a
 -- query to a row of its own rule (den's shape): classEnrollments, the enrollments of a class, read for each current class
 -- of a course, its parameter bound to the class's attribute; it reads as courseEnrollmentsFlat does.
+-- The erase fixture (lane N-KEYS, erasure): eraseLearners deletes every row under a learner, one statement per member
+-- (Note before Learner, its parent), each its target's key index sought by the lead alone: one occurrence of the target,
+-- a prefix seek of its own key index, no scan.
+eraseChecks : Planned -> List String
+eraseChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "eraseLearners" w) ws of
+  [(_, [note, learner])] => one "Note" note ++ one "Learner" learner
+  [(_, sts)] => ["eraseLearners is not two deletes, Note's then Learner's: " ++ show sts]
+  _ => ["eraseLearners is not planned once: " ++ show (map fst ws)]
+  where
+    one : String -> String -> List String
+    one rel st =
+      (if isPrefixOf ("change WITH ") st && isInfixOf ("DELETE FROM \"Learning\".\"" ++ rel ++ "\"") st then []
+       else [rel ++ ": not one delete statement: " ++ st])
+      ++ (if isInfixOf ("change-occ [\"own " ++ rel ++ " seek " ++ rel ++ "__pkey prefix at-scan 0\"") st
+             || isInfixOf ("change-occ [\"own " ++ rel ++ " seek " ++ rel ++ "__pkey key at-scan 0\"") st
+            then [] else [rel ++ ": its delete is not one seek of its key index by the lead: " ++ st])
+      ++ (if isInfixOf "scan\"" st && not (isInfixOf ("seek " ++ rel) st) then [rel ++ ": scans: " ++ st] else [])
+
 nestedChecks : Planned -> List String
 nestedChecks (MkPlannedReads rs names _) =
   (if sort (map (\r => r.name) rs) == sort (map programNamed (["gradeCourses", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
@@ -1055,6 +1073,7 @@ catalogueFailures = do
   nq <- (fixtureFailures pg) "fixtures/nested-query.desc" nestedChecks
   -- metis analytics' levelEndTests: a join never costs an earlier relation its index, LoopSitting probed by its key
   dor <- (fixtureFailures pg) "fixtures/drive-order.desc" driveChecks
+  er <- (fixtureFailures pg) "fixtures/erase.desc" eraseChecks
   -- QTI's owner filter, a disjunction of existence tests: disjoint arms, each test a keyed probe under its outer row
   oe <- (fixtureFailures pg) "fixtures/or-exists.desc" orExistsChecks
   -- the owner read paged by keyset: each page one seek from its anchor, at most its rows, no sort
@@ -1071,4 +1090,4 @@ catalogueFailures = do
   -- computed result columns: dropped from the order behind a key that determines them, else sorted by once
   ca <- (fixtureFailures pg) "fixtures/computed-after-key.desc" (computedChecks False "g__0.\"id\"")
   cf <- (fixtureFailures pg) "fixtures/computed-first.desc" (computedChecks True "\"fold\", g__0.\"id\"")
-  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ ca ++ cf ++ dor)
+  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ er ++ oe ++ zp ++ zd ++ ca ++ cf ++ dor)
