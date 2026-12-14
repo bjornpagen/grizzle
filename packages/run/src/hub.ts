@@ -437,15 +437,15 @@ export const serve = (hub: Hub): Effect.Effect<HubHandle, never, HubDb | Scope.S
  * A watch of `program` at `input` as `who` from `position`, woken by `handle` over `routes` (the read's scans at
  * `input`) at `freshness`: registered before its first read, so no change after its first read is missed.
  */
-export const watched = <I, O, L extends string, R extends string>(
+export const watched = <I, O, L extends string, R extends string, P extends L>(
 	handle: HubHandle,
 	program: Read<I, O, L, R>,
 	input: I,
-	who: Principal<NoInfer<L>, NoInfer<R>>,
+	who: Principal<P, NoInfer<R>>,
 	position: WatchPosition,
 	routes: ReadonlyArray<Route>,
 	freshness: Duration.Duration
-): Stream.Stream<WatchEvent<O>, ReadError | Stale, QueryDb<L> | Deadline> =>
+): Stream.Stream<WatchEvent<O>, ReadError | Stale, QueryDb<P> | Deadline> =>
 	handle.subscribe(routes, freshness).pipe(
 		Effect.map((wakeups) => watch(program, input, who, position, wakeups)),
 		Stream.unwrap

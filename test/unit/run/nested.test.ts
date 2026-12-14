@@ -139,7 +139,7 @@ const runTree = (units: ReadonlyArray<number>) =>
 		}
 		const out = yield* read(courseTree, { org: "o_1" }, principal(author, { sub: "user_1" })).pipe(
 			Deadline.within(Duration.seconds(5)),
-			Effect.provideService(QueryDb.of(courseTree.login), session),
+			Effect.provideService(QueryDb.of(author.login), session),
 			Effect.orDie
 		)
 		return { out, sent }

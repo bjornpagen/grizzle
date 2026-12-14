@@ -188,13 +188,13 @@ const planOf = (answer: Answer): Effect.Effect<ExecutedPlan> => {
 }
 
 /** Runs a read as `who`, measured: its output and its transaction's table counters, rolled back. */
-export const measure = <I, O, L extends string, R extends string>(
+export const measure = <I, O, L extends string, R extends string, P extends L>(
 	program: Read<I, O, L, R>,
 	input: I,
-	who: Principal<NoInfer<L>, NoInfer<R>>
-): Effect.Effect<CallMeasure<O>, ReadError, QueryDb<L> | Deadline> =>
+	who: Principal<P, NoInfer<R>>
+): Effect.Effect<CallMeasure<O>, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb.of(program.login)
+		const session = yield* QueryDb.of(who.login)
 		const tree = yield* readMeasured(session, who, program, input)
 		const output = yield* decoded(() => program.decode(tree.level))
 		const tables = yield* Effect.flatMap(answerAt(tree.tail, 0), tablesOf)
@@ -202,13 +202,13 @@ export const measure = <I, O, L extends string, R extends string>(
 	})
 
 /** Runs a read as `who` under EXPLAIN ANALYZE: the plan it ran, rolled back. */
-export const explain = <I, O, L extends string, R extends string>(
+export const explain = <I, O, L extends string, R extends string, P extends L>(
 	program: Read<I, O, L, R>,
 	input: I,
-	who: Principal<NoInfer<L>, NoInfer<R>>
-): Effect.Effect<ExecutedPlan, ReadError, QueryDb<L> | Deadline> =>
+	who: Principal<P, NoInfer<R>>
+): Effect.Effect<ExecutedPlan, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb.of(program.login)
+		const session = yield* QueryDb.of(who.login)
 		const params = yield* encoded(program.prepared.encode(input))
 		const answers = yield* readAnswers(
 			session,
@@ -226,17 +226,24 @@ export const explain = <I, O, L extends string, R extends string>(
  * Runs a write as `who`, measured: its outcome and its transaction's table counters, rolled back, so it commits
  * nothing. A refusal answers as the write's would; a lost connection is Unavailable, as nothing could have committed.
  */
-export const measureWrite = <I, O, Ks extends RefusalKeys, L extends string, R extends string>(
+export const measureWrite = <
+	I,
+	O,
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	P extends L
+>(
 	program: Write<I, O, Ks, L, R>,
 	input: I,
-	who: Principal<NoInfer<L>, NoInfer<R>>
+	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<
 	CallMeasure<O>,
 	ReadError | NotPermitted | OverShare | RefusedFor<Ks>,
-	QueryDb<L> | Deadline
+	QueryDb<P> | Deadline
 > =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb.of(program.login)
+		const session = yield* QueryDb.of(who.login)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const backs = yield* readBacksOf(program, input)

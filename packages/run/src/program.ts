@@ -192,8 +192,8 @@ export interface Child<I> {
 export interface Read<I, O, L extends string, R extends string> {
 	readonly tag: "Read"
 	readonly name: string
-	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
-	readonly login: L
+	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
+	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
 	readonly prepared: Prepared<I>
 	readonly gate: Gate
@@ -209,8 +209,8 @@ export interface Read<I, O, L extends string, R extends string> {
 export interface RoleRead<I, O, L extends string, R extends string> {
 	readonly tag: "RoleRead"
 	readonly name: string
-	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
-	readonly login: L
+	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
+	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
 	readonly calls: { readonly [K in R]: Prepared<I> }
 	readonly gate: Gate
@@ -240,8 +240,8 @@ export type Levels = ReadonlyMap<string, Level>
 export interface Snapshot<I, O, L extends string, R extends string> {
 	readonly tag: "Snapshot"
 	readonly name: string
-	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
-	readonly login: L
+	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
+	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
 	readonly bodies: NonEmpty<Body<I>>
 	readonly decode: (levels: Levels) => O
@@ -313,8 +313,8 @@ export type PageForm<I> =
 export interface Page<I, Row, F extends PageFormTag, L extends string, R extends string> {
 	readonly tag: "Page"
 	readonly name: string
-	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
-	readonly login: L
+	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
+	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
 	readonly form: Extract<PageForm<I>, { readonly tag: F }>
 	readonly gate: Gate
@@ -337,8 +337,8 @@ export interface PageOf<Row> {
 export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends string> {
 	readonly tag: "Write"
 	readonly name: string
-	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
-	readonly login: L
+	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
+	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
 	/** Each role's call: each role's writer role owns its own function, with that role's row security. */
 	readonly calls: RoleCalls<I, R>
@@ -379,8 +379,8 @@ export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I>
 export interface Load<I, O, Ks extends RefusalKeys, L extends string, R extends string> {
 	readonly tag: "Load"
 	readonly name: string
-	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
-	readonly login: L
+	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
+	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
 	readonly stagingTables: NonEmpty<StagingTable<I>>
 	/** Each role's apply call. */

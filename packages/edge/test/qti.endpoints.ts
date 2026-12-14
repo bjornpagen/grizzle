@@ -62,7 +62,7 @@ const isIdOf = (prefix: string, text: string): boolean => {
 export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "web", "author"> = {
 	tag: "Read",
 	name: "Item.list",
-	login: "web",
+	logins: ["web"],
 	roles: ["author"],
 	prepared: { statement: statement("s-item-list"), encode: () => encoded([]) },
 	gate: { tag: "Ungated" },
@@ -81,7 +81,7 @@ export const itemKeyJson = (key: { readonly id: string }) =>
 export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
 	tag: "Write",
 	name: "Item.insert",
-	login: "web",
+	logins: ["web"],
 	roles: ["author"],
 	calls: { author: { statement: statement("s-item-insert"), encode: () => encoded([]) } },
 	reads: [],

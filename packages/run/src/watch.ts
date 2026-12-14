@@ -50,13 +50,13 @@ const planOf = <I, O, L extends string, R extends string>(program: Read<I, O, L,
  * The events of watching `program` at `input` as `who`, from `position`, re-reading once for each wake-up (the hub's
  * word that a change touched this watch's route values), one wake-up at a time.
  */
-export const watch = <I, O, L extends string, R extends string, E, W>(
+export const watch = <I, O, L extends string, R extends string, E, W, P extends L>(
 	program: Read<I, O, L, R>,
 	input: I,
-	who: Principal<NoInfer<L>, NoInfer<R>>,
+	who: Principal<P, NoInfer<R>>,
 	position: WatchPosition,
 	wakeups: Stream.Stream<void, E, W>
-): Stream.Stream<WatchEvent<O>, ReadError | E, QueryDb<L> | Deadline | W> => {
+): Stream.Stream<WatchEvent<O>, ReadError | E, QueryDb<P> | Deadline | W> => {
 	const plan = planOf(program)
 	const reread = Effect.map(readAtSnapshot(program, input, who), ({ out, snapshot }) => ({
 		value: out,

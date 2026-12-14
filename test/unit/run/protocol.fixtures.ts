@@ -93,7 +93,7 @@ export const login: Login<"web", { readonly author: typeof author }> = {
 const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "web", "author"> = {
 	tag: "Read",
 	name: "titles",
-	login: "web",
+	logins: ["web"],
 	roles: ["author"],
 	gate: { tag: "Ungated" },
 	prepared: {
@@ -121,7 +121,7 @@ const itemJson = (key: { readonly item: string }) => json.object([["item", json.
 const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"> = {
 	tag: "Write",
 	name: "align",
-	login: "web",
+	logins: ["web"],
 	roles: ["author"],
 	calls: {
 		author: {
