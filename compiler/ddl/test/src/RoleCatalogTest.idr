@@ -70,7 +70,9 @@ same (RetainedRoleDrop a) (RetainedRoleDrop b) = a == b
 same (UnexpectedRole a) (UnexpectedRole b) = a == b
 same (DifferentRole a) (DifferentRole b) = a == b
 same (RoleStillUsed a) (RoleStillUsed b) = a == b
-same RoleEdgesDiffer RoleEdgesDiffer = True
+same (UsesStatedTwice a) (UsesStatedTwice b) = a == b
+same (DroppedUsesDiffer a) (DroppedUsesDiffer b) = a == b
+same (FinalUsesDiffer a) (FinalUsesDiffer b) = a == b
 same _ _ = False
 
 refuses : RoleFault -> List StoredObject -> List StoredObject -> List Change -> Bool
@@ -134,7 +136,9 @@ specific f =
       snapshot = catalog f
       g = f.usage
       inUse = refuses (RoleStillUsed r.key)
-      differs = refuses RoleEdgesDiffer
+      twice = \k => refuses (UsesStatedTwice k)
+      dropDiffers = \k => refuses (DroppedUsesDiffer k)
+      finalDiffers = \k => refuses (FinalUsesDiffer k)
       missing = refuses (MissingRole r.key)
       retained = refuses (RetainedRoleDrop r.key) snapshot snapshot
       duplicate = refuses (DuplicateRole r.key)
@@ -156,16 +160,16 @@ specific f =
         inUse snapshot [s,l] [DropStored m, DropStored r])
      , ("revoking the grant still leaves membership",
         inUse snapshot [s,l] [DropStored g, DropStored r])
-     , ("duplicate grant", differs [s,r,g] [s,r,g] [f.allow])
-     , ("revoke unknown grant", differs [s,r] [s,r] [DropStored g])
-     , ("revoke with stale dependencies", differs [s,r,g] [s,r] [DropStored ({deps := []} g)])
-     , ("grant omitted from migration", differs [s,r] [s,r,g] [])
-     , ("revoke omitted from migration", differs [s,r,g] [s,r] [])
-     , ("unexpected new grant", differs [s,r] [s,r] [f.allow])
-     , ("retained role lost grant", differs [s,r,g] [s,r,g] [DropStored g])
-     , ("membership omitted from migration", differs [r,l] [r,l,m] [])
-     , ("membership revoke omitted", differs [r,l,m] [r,l] [])
-     , ("retained role lost membership", differs [r,l,m] [r,l,m] [DropStored m])
+     , ("duplicate grant", twice g.key [s,r,g] [s,r,g] [f.allow])
+     , ("revoke unknown grant", dropDiffers g.key [s,r] [s,r] [DropStored g])
+     , ("revoke with stale dependencies", dropDiffers g.key [s,r,g] [s,r] [DropStored ({deps := []} g)])
+     , ("grant omitted from migration", finalDiffers g.key [s,r] [s,r,g] [])
+     , ("revoke omitted from migration", finalDiffers g.key [s,r,g] [s,r] [])
+     , ("unexpected new grant", finalDiffers g.key [s,r] [s,r] [f.allow])
+     , ("retained role lost grant", finalDiffers g.key [s,r,g] [s,r,g] [DropStored g])
+     , ("membership omitted from migration", finalDiffers m.key [r,l] [r,l,m] [])
+     , ("membership revoke omitted", finalDiffers m.key [r,l,m] [r,l] [])
+     , ("retained role lost membership", finalDiffers m.key [r,l,m] [r,l,m] [DropStored m])
      , ("revoke while retaining roles",
         passes snapshot [s,r,l] (transactions True [DropStored m, DropStored g]))
      , ("retire only after both revokes",

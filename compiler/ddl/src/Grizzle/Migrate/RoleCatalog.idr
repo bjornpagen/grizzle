@@ -27,17 +27,22 @@ data RoleFault
   | UnexpectedRole ObjKey
   | DifferentRole ObjKey
   | RoleStillUsed ObjKey
-  | RoleEdgesDiffer
+  -- An object stating its role uses while it already holds them (created twice, or replaced without its drop).
+  | UsesStatedTwice ObjKey
+  -- A dropped object whose stored role uses are not the ones the plan holds for it (unknown, or stale).
+  | DroppedUsesDiffer ObjKey
+  -- After the plan, an object's role uses are not the next catalog's (a grant or membership omitted, unexpected or lost).
+  | FinalUsesDiffer ObjKey
 
--- Canonical CREATE statements are already the physical definition in the stored graph.
+-- Each role by its stored form, compared member by member (Eq StoredObject).
 Roles : Type
-Roles = TotalMap ObjKey (List String)
+Roles = TotalMap ObjKey StoredObject
 
 declare : Roles -> StoredObject -> Either RoleFault Roles
 declare rs obj = case obj.kind of
   KRole =>
     if memberMap obj.key rs then Left (DuplicateRole obj.key)
-    else Right (insertMap obj.key (neToList obj.statements) rs)
+    else Right (insertMap obj.key obj rs)
   _ => Right rs
 
 -- Store both directions. Removing an object discharges only its own uses. Removing
@@ -68,7 +73,7 @@ attach : RoleTable -> ObjKey -> List ObjKey -> Either RoleFault RoleTable
 attach sc owner deps = case roleDeps deps of
   [] => Right sc
   ks => do
-    if memberMap owner sc.outgoing then Left RoleEdgesDiffer else Right ()
+    if memberMap owner sc.outgoing then Left (UsesStatedTwice owner) else Right ()
     refs <- foldlM add sc.incoming ks
     Right ({ outgoing := insertMap owner ks sc.outgoing, incoming := refs } sc)
   where
@@ -100,8 +105,8 @@ advanceRoles destination sc (DropStored obj) = case obj.kind of
            else Left (MissingRole obj.key)
   _ => case (roleDeps obj.deps, lookupMap obj.key sc.outgoing) of
     ([], Missing) => Right sc
-    (ks, Found current) => if ks == current then Right (forget obj.key sc) else Left RoleEdgesDiffer
-    _ => Left RoleEdgesDiffer
+    (ks, Found current) => if ks == current then Right (forget obj.key sc) else Left (DroppedUsesDiffer obj.key)
+    (_ :: _, Missing) => Left (DroppedUsesDiffer obj.key)
 advanceRoles {lockEv} _ sc (ReplaceFunction f) = replaceUses {lockEv} sc (DbFunction f)
 advanceRoles _ sc (RevokeExecute _ r) =
   if memberMap (roleKey r) sc.names then Right sc else Left (MissingRole (roleKey r))
@@ -126,7 +131,7 @@ advanceRoles _ rs (AlterDomainValidate _ _) = Right rs
 advanceRoles _ rs (AlterDomainDropCheck _ _) = Right rs
 
 -- Consume every expected definition exactly once. Anything left over was never retired.
-matchRole : Roles -> (ObjKey, List String) -> Either RoleFault Roles
+matchRole : Roles -> (ObjKey, StoredObject) -> Either RoleFault Roles
 matchRole rs (k, def) = case lookupMap k rs of
   Missing => Left (MissingRole k)
   Found actual => if actual == def then Right (deleteMap k rs) else Left (DifferentRole k)
@@ -138,7 +143,10 @@ resolve previous destination txs = do
   final <- foldlM (\rs, tx => foldlM (advanceRoles end.names) rs (changesOf tx)) start txs
   extra <- foldlM matchRole final.names (mapToList end.names)
   case mapKeys extra of
-    [] => if mapToList final.outgoing == mapToList end.outgoing then Right () else Left RoleEdgesDiffer
+    [] => case findFirst (\k => lookupMap k final.outgoing /= lookupMap k end.outgoing)
+                         (mapKeys final.outgoing ++ mapKeys end.outgoing) of
+      Missing => Right ()
+      Found k => Left (FinalUsesDiffer k)
     k :: _ => Left (UnexpectedRole k)
 
 export
