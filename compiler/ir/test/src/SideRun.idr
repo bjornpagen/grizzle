@@ -25,6 +25,7 @@ import Grizzle.Logical.Typing
 import Grizzle.Schema.Env
 import Grizzle.Check.Program
 import Grizzle.Check.Access
+import Grizzle.Schema.Env
 
 %default total
 

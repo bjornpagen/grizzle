@@ -734,32 +734,26 @@ targetHeading (Declared _ hd) _ = Done hd
 targetHeading (Inferred q) items = headingNamed q (map itemField items)
 targetHeading (Into q _) items = headingNamed q (map itemField items)
 
--- The inner relation's name of a grouping term (`k_name`) and of an aggregate's argument (`a_name`): distinct, as
--- their prefixes differ and a head's names do.
-keyTermName : UserName -> Outcome UserName
-keyTermName n = attrName ("k_" ++ userNameText n)
-
-aggArgName : UserName -> Outcome UserName
-aggArgName n = attrName ("a_" ++ userNameText n)
-
--- The inner relation of an aggregation: every grouping term and aggregate argument.
-innerNamed : List (HeadItem ctx) -> Outcome (List (UserName, AnyExpr ctx))
-innerNamed [] = Done []
-innerNamed (KeyItem n a :: rest) = andThen (keyTermName n) (\k => mapOutcome ((k, a) ::) (innerNamed rest))
+-- The inner relation of an aggregation: every grouping term and aggregate argument, each named by its head (distinct,
+-- as a head's names are), so no name is minted: a prefixed name (`k_<head>`, `a_<head>`) passed PostgreSQL's 63 bytes
+-- for a head of 62, an internal error.
+innerNamed : List (HeadItem ctx) -> List (UserName, AnyExpr ctx)
+innerNamed [] = []
+innerNamed (KeyItem n a :: rest) = (n, a) :: innerNamed rest
 innerNamed (CountItem _ :: rest) = innerNamed rest
-innerNamed (AggItem n _ _ {a} e _ :: rest) = andThen (aggArgName n) (\k => mapOutcome ((k, MkAnyExpr a e) ::) (innerNamed rest))
+innerNamed (AggItem n _ _ {a} e _ :: rest) = (n, MkAnyExpr a e) :: innerNamed rest
 
 grouping : (ctx : List Heading) -> (fs : List Attribute) -> List (HeadItem out) -> Outcome (Grouping ctx fs)
 grouping _ [] _ = Done GroupNil
 grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
-    (KeyItem n _ :: _) => andThen (andThen (keyTermName n) (colAt ctx 0)) (\a => case asTyped (attributeTy f) a of
+    (KeyItem n _ :: _) => andThen (colAt ctx 0 n) (\a => case asTyped (attributeTy f) a of
       IsTyped e => mapOutcome (GroupKey e) (grouping ctx fs items)
       NotTyped t => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy t))))
     (CountItem _ :: _) =>
       case decEq TyInt8 (attributeTy f) of
         Yes same => mapOutcome (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) (rewrite sym same in CountRows)) (grouping ctx fs items)
         No _ => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy TyInt8)))
-    (AggItem n fn r {a} _ typing :: _) => andThen (andThen (aggArgName n) (colAt ctx 0)) (\col => case (asTyped a col, decEq r (attributeTy f)) of
+    (AggItem n fn r {a} _ typing :: _) => andThen (colAt ctx 0 n) (\col => case (asTyped a col, decEq r (attributeTy f)) of
       (IsTyped e, Yes same) => mapOutcome (GroupAgg fn e (rewrite sym same in typing)) (grouping ctx fs items)
       (NotTyped t, _) => ice (Mistyping (TermType (spellTy a) (spellTy t)))
       (_, No _) => ice (Mistyping (TermType (spellTy (attributeTy f)) (spellTy r))))
@@ -777,12 +771,12 @@ buildHead env renv cenv out atoms sel target ps items sb =
   andThen (targetHeading target items) (\hd =>
   if isAggregating ps
     then
-      andThen (innerNamed items) (\named =>
+      let named = innerNamed items in
       andThen (headingNamed (MkQualName (MkSchemaName (envLayer env)) "grouped")
                  (map (\(n, a) => MkAttribute n (anyTy a)) named)) (\inner =>
       andThen (projFrom (attributes inner) named) (\p =>
         mapOutcome (\g => MkRelOut hd (mkGroupBy hd (mkJoin inner atoms sel p BagHead) g))
-          (grouping (inner :: cenv) (attributes hd) items))))
+          (grouping (inner :: cenv) (attributes hd) items)))
     else mapOutcome (\p => MkRelOut hd (mkJoin hd atoms sel p sb)) (projFrom (attributes hd) (keyed items)))
   where
     keyed : List (HeadItem out) -> List (UserName, AnyExpr out)
@@ -974,24 +968,25 @@ record Called (renv : List Heading) (cenv : List Heading) where
   rows : Rel renv cenv binding
   held : List (Nat, QualName, Heading)
 
--- The binding row's heading over atoms (each by its index and heading): atom i's attribute a as `flatName i a`.
+-- The binding row's heading over atoms (each by its index and heading): atom i's j-th attribute as `bindingName i j`,
+-- its position, never the author's text.
 bindingOf : Env -> List (Nat, Heading) -> Outcome Heading
 bindingOf env atoms =
-  andThen (outcomeList (\(i, f) => mapOutcome (\u => MkAttribute u (attributeTy f)) (flatName i (attributeName f)))
-             (concatMap (\(i, h) => map (\f => (i, f)) (attributes h)) atoms))
+  andThen (outcomeList (\(i, j, f) => mapOutcome (\u => MkAttribute u (attributeTy f)) (bindingName i j))
+             (concatMap (\(i, h) => map (\(j, f) => (i, j, f)) (indexed (attributes h))) atoms))
     (headingNamed (MkQualName (MkSchemaName (envLayer env)) "binding"))
 
 ||| How a row's attributes are named in a projection reading it: as its heading names them, or as atom i's in a
-||| binding row (`flatName i a`).
+||| binding row (`bindingName i j`, the attribute's position j).
 data Naming = AsHeld | OfAtom Nat
 
 -- Every attribute of row `r` of a row context, named as `naming` says.
 columnsNamed : (ctx : List Heading) -> Nat -> Naming -> Outcome (List (UserName, AnyExpr ctx))
 columnsNamed ctx r naming = case lookupRow ctx r of
-  RowFound h rix => mapOutcome concat (outcomeList (\f => case lookupColNamed h (attributeName f) of
+  RowFound h rix => mapOutcome concat (outcomeList (\(j, f) => case lookupColNamed h (attributeName f) of
     ColFound t c => mapOutcome (\u => [(u, MkAnyExpr t (ECol rix c))])
-                      (case naming of { AsHeld => Done (attributeName f); OfAtom i => flatName i (attributeName f) })
-    ColMissing => Done []) (attributes h))
+                      (case naming of { AsHeld => Done (attributeName f); OfAtom i => bindingName i j })
+    ColMissing => Done []) (indexed (attributes h)))
   RowMissing => Done []
 
 -- A rule's atoms that read no named query, each at its own node, every refusal gathered: their region's atoms, and

@@ -14,12 +14,26 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
+import Grizzle.Json
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Logical.Build
+import Grizzle.Logical.Typing
+import Grizzle.UserName
 
 %default total
+
+-- Control: the binding row's name of atom 1's attribute at position 0, minted from positions alone.
+slotOfPosition : Outcome UserName
+slotOfPosition = bindingName 1 0
+
+-- bug B23 (control slotOfPosition): a synthesized row name built from the author's attribute, `a<i>_<attr>`, passed
+-- PostgreSQL's 63 bytes for a 62-byte attribute and reached an internal error; the minter takes positions, so the
+-- author's name is no argument it accepts.
+failing "Mismatch between: UserName and Nat"
+  slotOfAuthorText : Outcome UserName
+  slotOfAuthorText = bindingName 1 (userNameLit "title")
 
 -- The fixture's selection conjunct as the canonical description writes it.
 conjunct : String
@@ -40,7 +54,7 @@ data Answer = Admitted | RefusedWith (List (JsonPath, String)) | Failed String
 
 answer : (0 pg : Pg19Assumed) -> String -> Answer
 answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
-  NotDecoded _ => Failed "the description does not decode"
+  NotDecoded u => Failed ("the description does not decode: " ++ u.message ++ " at " ++ printJsonPath u.path)
   Decoded i => case (checkSchema pg) i of
     Refused rs => RefusedWith (shown rs)
     Internal _ => Failed "the schema check failed internally"
@@ -168,6 +182,25 @@ shardHead : JsonPath
 shardHead = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"]
 
+-- An author's name of `n` bytes: `<first>` then x's.
+nameOf : Nat -> Char -> String
+nameOf n c = pack (c :: replicate (minus n 1) 'x')
+
+-- A derived relation Totals over Item grouping by its id and taking its max, each under a head of `n` bytes: the
+-- aggregation's inner relation names each by its head (its prefixed names, k_ and a_, are gone).
+groupedAt : Nat -> String
+groupedAt n = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"arg\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},\"fn\":\"max\",\"kind\":\"aggregate\"},\"name\":\"" ++ nameOf n 'm' ++ "\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"" ++ nameOf n 'g' ++ "\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"" ++ nameOf n 'g' ++ "\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"" ++ nameOf n 'm' ++ "\",\"type\":{\"kind\":\"int4\"}}],\"key\":{\"attributes\":[\"" ++ nameOf n 'g' ++ "\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Totals\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":12}"
+
+-- The fixture's query reading a third atom, its relation parameter `rows` of one int4 attribute of `n` bytes, its
+-- selection a semijoin over Item: a correlated rule, whose binding row holds every attribute of every atom.
+correlatedOverParam : Nat -> String -> String
+correlatedOverParam n =
+  replaceFirst conjunct (semijoinOn "id")
+  . replaceFirst "\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\""
+      "\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}},{\"bindings\":[],\"source\":{\"kind\":\"relationParam\",\"name\":\"rows\"}}],\"projection\""
+  . replaceFirst "\"params\":[{\"name\":\"tag\",\"type\""
+      ("\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"" ++ nameOf n 'r' ++ "\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"relation\"}},{\"name\":\"tag\",\"type\"")
+
 -- A derived relation Lowered projecting lowerAscii(slug), slug of the refinement Slug over text: lowerAscii takes a
 -- text, and a refinement only narrows its base, so it applies at the base.
 refinedTextFn : String
@@ -202,6 +235,7 @@ wholeCases =
   , ("a union of rules over float8s is refused: its equality is not value identity", unionFloat,
       Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms"],
              "not value identity"))
+  , ("an aggregation under 53-byte heads, the longest a derived relation holds (its NOT NULL names add 10), is admitted, its inner relation named by its heads", groupedAt 53, Missing)
   , ("shard over a typed int4 count is admitted, its count the function's own", shardTyped, Missing)
   , ("shard over a bare integer count is admitted", shardBare, Missing)
   , ("a shard count of 0 is refused at the count", shardZero, Found (shardHead ++ [AtKey "args", AtIndex 0], "not 0"))
@@ -241,6 +275,13 @@ importCases =
       [AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex 1, AtKey "source"],
       "a read of an imported relation") ]
 
+-- Edits of the fixture, each answered as `holds` reads it.
+editCases : List (String, String -> String, Lookup (JsonPath, String))
+editCases =
+  [ ("a correlated rule over a relation parameter with a 62-byte attribute is admitted (its binding row names positions, never an ICE)",
+      correlatedOverParam 62, Missing)
+  , ("control: the same rule over a 1-byte attribute is admitted", correlatedOverParam 1, Missing) ]
+
 -- The refusals hold one at `p` whose message holds `t`.
 refusedSomeAt : Answer -> JsonPath -> String -> Bool
 refusedSomeAt (RefusedWith rs) p t = any (\(q, m) => q == p && isInfixOf t m) rs
@@ -268,4 +309,9 @@ elabChecks = do
           ok = refusedSomeAt a p t
       putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
       pure ok) importCases
-  pure (all id (results ++ wholes ++ imports))
+  edits <- traverse (\(label, edit, expected) => do
+      let a = (answer pg) (edit text)
+          ok = holds a expected
+      putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
+      pure ok) editCases
+  pure (all id (results ++ wholes ++ imports ++ edits))

@@ -383,11 +383,16 @@ attrName a = case userName a of
   IsUserName u => Done u
   NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
-||| Attribute `a` of atom `i` as the binding row of a rule's atoms names it, `a<i>_<a>`: distinct for distinct atoms
-||| and attributes (an author's name starts with a letter, so the atom's digits end at the first underscore).
+||| The j-th attribute of atom i as the binding row of a rule's atoms names it, `a<i>_<j>`: positions, never the
+||| author's text, so no attribute name, however long, lengthens it (an author's 62-byte attribute made `a<i>_<name>`
+||| pass PostgreSQL's 63 bytes, an internal error). Distinct for distinct (i, j): the underscore ends i's digits. Its
+||| text is 3 bytes plus the digits of i and j, so it fits unless the rule holds an atom or an attribute past 10^29;
+||| the decider's other arm is that unreachable case (Idris proves nothing of a String built at run time).
 export
-flatName : Nat -> UserName -> Outcome UserName
-flatName i a = attrName ("a" ++ show i ++ "_" ++ userNameText a)
+bindingName : (atom : Nat) -> (position : Nat) -> Outcome UserName
+bindingName i j = case userName ("a" ++ show i ++ "_" ++ show j) of
+  IsUserName u => Done u
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
 -- A term not yet at a type: a literal waits for its context's type.
 -- A literal written without a type, waiting for its context's (a typed literal states its own).
@@ -646,22 +651,27 @@ export
 colNamedAt : (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
 colNamedAt ctx row a = andThen (attrName a) (colAt ctx row)
 
-||| Atom i's attribute a: refused at the term's node when the rule has no atom i, or its atom (the relation it
-||| reads) lacks the attribute.
-atomAttr : TermEnv -> List (QualName, Heading) -> Nat -> String -> Outcome UserName
+||| Atom i's attribute a, and its position j in the atom's heading: refused at the term's node when the rule has no
+||| atom i, or its atom (the relation it reads) lacks the attribute.
+atomAttr : TermEnv -> List (QualName, Heading) -> Nat -> String -> Outcome (UserName, Nat)
 atomAttr env hs i a = case indexList i hs of
   Missing => notYet env "an attribute of an atom the rule does not hold"
   Found (q, h) => case userName a of
-    IsUserName u => if elem u (map attributeName (attributes h)) then Done u
-                    else refuse env (UnknownAttribute q a NoNearest)
+    IsUserName u => case positionOf u Z (attributes h) of
+      Found j => Done (u, j)
+      Missing => refuse env (UnknownAttribute q a NoNearest)
     NotUserName _ _ => refuse env (UnknownAttribute q a NoNearest)
+  where
+    positionOf : UserName -> Nat -> List Attribute -> Lookup Nat
+    positionOf _ _ [] = Missing
+    positionOf u j (f :: fs) = if attributeName f == u then Found j else positionOf u (S j) fs
 
 export
 attrRef : TermEnv -> (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
 attrRef env ctx i a = case (env.context, env.atoms) of
   (OnRow _ _ _, _) => foreign env ReadsRuleTerm
-  (InProgram _,RegionAtoms n b hs) => andThen (atomAttr env hs i a) (\u => colAt ctx (b + minus (minus n i) 1) u)
-  (InProgram _,BindingRow row hs) => andThen (atomAttr env hs i a) (\u => andThen (flatName i u) (colAt ctx row))
+  (InProgram _,RegionAtoms n b hs) => andThen (atomAttr env hs i a) (\(u, _) => colAt ctx (b + minus (minus n i) 1) u)
+  (InProgram _,BindingRow row hs) => andThen (atomAttr env hs i a) (\(_, j) => andThen (bindingName i j) (colAt ctx row))
   (InProgram _,NoAtoms) => foreign env ReadsRuleTerm
 
 sumArmAttrs : TermEnv -> ScalarTy -> String -> Outcome (List (String, ScalarTy))
