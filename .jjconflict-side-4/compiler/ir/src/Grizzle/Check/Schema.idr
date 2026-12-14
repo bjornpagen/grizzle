@@ -374,7 +374,12 @@ relationCheck ds rs groups cs layer p r =
            (concatMap (\(n, w) => case w of { WritingPositionBy v => map (\x => ((rel, n), x)) (acceptedOf v); _ => [] }) writings)
            []
     DefinitionDerived heading body =>
-      let v = checkDerived rel r (p ++ [AtKey "definition"]) heading body in
+      -- a key of fewer attributes is SetWise's to check at commit; until SetWise decides it, it is refused here
+      let v = case checkDerived rel r (p ++ [AtKey "definition"]) heading body of
+                Accepted d => case d.key of
+                  KeyedByHeading => Accepted d
+                  KeyNeedsCheck _ => declinedAt (p ++ [AtKey "key"]) (NotImplemented "a derived relation keyed by fewer than all its attributes")
+                Declined rs => Declined rs in
       MkRelationCheck
         (concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type)
                    (neIndexed heading)
