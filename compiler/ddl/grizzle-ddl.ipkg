@@ -30,3 +30,5 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
         , Grizzle.Migrate.Installation
+        , Grizzle.Migrate.Published
+        , Grizzle.Ddl.Access
