@@ -23,7 +23,12 @@ import TestDesc
 
 %default total
 
--- bug B19: a migration activated its new write functions beside the committed generation's with no cross-generation lock check (checkAcross had no production caller; R6d, 2026-12-14)
+||| The same program with the check: a restamp over an installed generation, built with its RunsBeside proof.
+checked : {0 lockEv : DeclPath -> List LockKey -> Type} -> (s : Snapshot) -> (t : Target lockEv) -> (0 ok : RunsBeside (Installed s) t)
+       -> Snapshot -> Draft (Installed s) t
+checked s t ok next = Restamped {beside = ok} next
+
+-- bug B19 (control checked): a migration activated its new write functions beside the committed generation's with no cross-generation lock check (checkAcross had no production caller; R6d, 2026-12-14)
 failing "Can't find an implementation for RunsBeside (Installed s) t"
   unchecked : {0 lockEv : DeclPath -> List LockKey -> Type} -> (s : Snapshot) -> (t : Target lockEv) -> Snapshot
            -> Draft (Installed s) t
