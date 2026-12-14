@@ -182,6 +182,7 @@ export {
 	select,
 	sequence,
 	slots,
+	counted,
 	fold,
 	Monoid,
 	sql,

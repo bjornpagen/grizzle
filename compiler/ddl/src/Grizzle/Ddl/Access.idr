@@ -130,9 +130,15 @@ authorityObjects cat rels roles views =
     -- a family's members a principal inserts: its writer's functions advance their owners, each owner's key and
     -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
     -- their own (`<principal>__append_select__policy`, `<principal>__append__policy`): the accumulators no caller writes
+    -- a policy that appends or removes members: an insert or a delete
+    changesMembers : RelationPolicy -> Bool
+    changesMembers pol = case (policyInsert pol, policyDelete pol) of
+      (InsertGranted _, _) => True
+      (_, DeleteGranted _) => True
+      _ => False
     appendObjects : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> (QualName, RelationPolicy) -> Outcome (List (DbObject ev))
-    appendObjects p (_, w) (rel, pol) = case (policyInsert pol, relationEntry sch rel) of
-      (InsertGranted _, Found r) => case sequenceOf r of
+    appendObjects p (_, w) (rel, pol) = case (changesMembers pol, relationEntry sch rel) of
+      (True, Found r) => case sequenceOf r of
         Missing => Done []
         Found sq =>
           let ot = catTable cat (declName sq.owner)

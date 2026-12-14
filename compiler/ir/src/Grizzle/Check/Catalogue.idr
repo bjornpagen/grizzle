@@ -436,6 +436,11 @@ record PlaneSlot (e : RelEntry h) (t : ScalarTy) where
   slot : Fin (Arity e.heading)
   0 typed : attributeTy (atSlot (attributes e.heading) slot) = t
 
+-- A family's order over its member's entry: a natural position, or none (a counted family).
+data RawOrdering : RelEntry h -> Type where
+  RPositioned : PlaneSlot e TyNatural -> RawOrdering e
+  RCounted : RawOrdering e
+
 -- A fold's step over its member's entry: one per member (count), or a value at the plane's type.
 data RawStep : RelEntry h -> MonoidDesc -> ScalarTy -> Type where
   RStepOne : RawStep e MonoidCount t
@@ -460,7 +465,7 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   ||| A sequence: its member's group onto its owner's key (a native inclusion), its member's drawn position and its
   ||| owner's count, both naturals.
   RSequence : (member : Fin h.roster.counts.nRelations) -> (owner : Fin h.roster.counts.nRelations)
-           -> (position : PlaneSlot (index member rels) TyNatural) -> (count : PlaneSlot (index owner rels) TyNatural)
+           -> (ordering : RawOrdering (index member rels)) -> (count : PlaneSlot (index owner rels) TyNatural)
            -> (pairs : NonEmpty (Fin (Arity (index member rels).heading), Fin (Arity (index owner rels).heading)))
            -> TargetKey (neToList (index owner rels).primary) (keyeds (index owner rels)) (parentSlots pairs)
            -> RawEnforcement (neToList (index owner rels).primary) (uniquesAt us owner) (parentSlots pairs)
@@ -1148,6 +1153,12 @@ inclusionOf : (s : CheckedSchema) -> Fin s.envBase.roster.counts.nConstraints ->
 inclusionOf s k (RNative c p pairs t e) = NativeInclusion (MkResolvedInclusion (slotDecl k) (slotDecl c) (slotDecl p) pairs t e)
 inclusionOf s k (RSetWise c p sw) = SetWise {child = slotDecl c} {parent = slotDecl p} sw
 
+||| How a family orders its members: at a natural position (a sequence), or not at all (a counted family).
+public export
+data FamilyOrdering : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  PositionedAt : Column s r -> FamilyOrdering s r
+  Unpositioned : FamilyOrdering s r
+
 ||| A sequence, checked: its member's group onto its owner's key (a native inclusion the database enforces), its
 ||| member's drawn position and its owner's count, which the program appending a member writes (the count before the
 ||| member its position, the count after it its owner's).
@@ -1156,7 +1167,7 @@ record CheckedSequence (s : CheckedSchema) where
   constructor MkCheckedSequence
   member : Decl (envOf s) KRelation
   owner : Decl (envOf s) KRelation
-  position : Column s member
+  ordering : FamilyOrdering s member
   count : Column s owner
   inclusion : ResolvedInclusion s
 
@@ -1215,7 +1226,8 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RDenseSequence r c => DenseSequenceOf (slotDecl r) (MkColumn (slotDecl r) c)
   RProvedTuple r => ProvedTupleOf (slotDecl r)
   RSequence m o p c pairs t e =>
-    SequenceOf (MkCheckedSequence (slotDecl m) (slotDecl o) (MkColumn (slotDecl m) p.slot)
+    SequenceOf (MkCheckedSequence (slotDecl m) (slotDecl o)
+                  (case p of { RPositioned ps => PositionedAt (MkColumn (slotDecl m) ps.slot); RCounted => Unpositioned })
                   (MkColumn (slotDecl o) c.slot)
                   (MkResolvedInclusion (slotDecl (slotIn d)) (slotDecl m) (slotDecl o) pairs t e))
   RFold f m o mo pl ad st pr e =>
@@ -2875,6 +2887,9 @@ checkConstraint kl declared layers refs keyed sequences l p k =
     RuleSequence m slots w => case checkSequence typeEq layers (MkQualName l k.name.text) rp m slots w of
       Accepted sq => Done (DSequence sq)
       Declined rs => Refused rs
+    RuleCounted m slots => case checkCounted typeEq layers (MkQualName l k.name.text) rp m slots of
+      Accepted sq => Done (DSequence sq)
+      Declined rs => Refused rs
     RuleFold family monoid step end =>
       case checkFold layers (sequences l) (MkQualName l k.name.text) rp family monoid step end of
         Accepted fd => Done (DFold fd)
@@ -2894,6 +2909,7 @@ ruleRelations (RuleDenseSequence r _ _) = [([AtKey "relation"], r)]
 ruleRelations (RuleSequence m _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
 ruleRelations (RuleHierarchy m _ _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
 ruleRelations (RuleFold _ _ s e) = [([AtKey "step", AtKey "relation"], s.relation), ([AtKey "end", AtKey "relation"], e.relation)]
+ruleRelations (RuleCounted m _) = [([AtKey "member", AtKey "relation"], m.relation)]
 
 -- A constraint over an imported relation, refused at each side naming one (ImportNotHeld Constrained): its rows are
 -- its publisher's, so no constraint of this installation holds over them.
@@ -2922,6 +2938,12 @@ checkConstraints kl declared layers refs cs =
                       RuleSequence m slots w =>
                         if c.lLayer == l
                           then [(c.lDesc.name.text, case checkSequence typeEq layers (MkQualName c.lLayer c.lDesc.name.text) (c.lPath ++ [AtKey "rule"]) m slots w of
+                                                     Accepted sq => Found sq
+                                                     Declined _ => Missing)]
+                          else []
+                      RuleCounted m slots =>
+                        if c.lLayer == l
+                          then [(c.lDesc.name.text, case checkCounted typeEq layers (MkQualName c.lLayer c.lDesc.name.text) (c.lPath ++ [AtKey "rule"]) m slots of
                                                      Accepted sq => Found sq
                                                      Declined _ => Missing)]
                           else []
@@ -3065,6 +3087,9 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
     planeSlot e t a = andThen (slotOf e.heading a) (\j => case decEq (attributeTy (atSlot (attributes e.heading) j)) t of
       Yes prf => Done (MkPlaneSlot j prf)
       No _ => ice (Mistyping (TwoHeadings WholeInstallation)))
+    orderingAt : (e : RelEntry h) -> OrderingAt -> Outcome (RawOrdering e)
+    orderingAt e (PositionAt a) = mapOutcome RPositioned (planeSlot e TyNatural a)
+    orderingAt _ CountedAt = Done RCounted
     stepAt : (e : RelEntry h) -> (t : ScalarTy) -> StepAt m -> Outcome (RawStep e m t)
     stepAt _ _ StepOne = Done RStepOne
     stepAt e t (StepValue rd a) = mapOutcome (RStepValue rd) (planeSlot e t a.text)
@@ -3096,7 +3121,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r.name)
       DSequence sq => case findFirst (\n => n.constraint == x.slot) natives of
         Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
-        Found n => andThen (planeSlot (index n.child rels) TyNatural sq.position) (\p =>
+        Found n => andThen (orderingAt (index n.child rels) sq.ordering) (\p =>
           mapOutcome (\c => MkConstraintEntry
                               (RSequence n.child n.parent p c n.pairs
                                  (targetKeyOf (index n.parent rels).primary (keyeds (index n.parent rels)) (neMap parentOf n.pairs))

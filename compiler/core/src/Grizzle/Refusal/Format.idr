@@ -512,6 +512,8 @@ familyDoc f (FoldPlaneType a t) =
 familyDoc f (FoldNotAccumulated a) = "the attribute " <+> quoted a.text <+> " the fold " <+> qual f <+> " accumulates in is not written as accumulated"
 familyDoc f (FoldStartNotIdentity a) =
   "the accumulator " <+> quoted a.text <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
+familyDoc f FoldRunningOverCounted =
+  "the fold " <+> qual f <+> " names a running (before, after) pair over a counted family, whose members have no order to run in; name its value alone"
 
 ||| Which literal is invalid, as its message names it.
 public export
@@ -766,6 +768,8 @@ unimplementedDoc FoldOverDerivedOrImported = "a fold over a derived or imported 
 unimplementedDoc FoldRunningPairAppended = "a fold's running (before, after) pair on an appended member"
 unimplementedDoc SequenceDrawingPositions = "a sequence drawing its positions"
 unimplementedDoc PutIntoSequenceMembers = "a put into a sequence's members"
+unimplementedDoc RemovingSequenceMember = "a removal of a sequence's member"
+unimplementedDoc ChangingValuedFoldMember = "a removal or an update of a member whose value a fold reads"
 unimplementedDoc LimitOverDisjointArms = "a limit over the disjoint arms of a disjunction of existence tests"
 unimplementedDoc GuardedChangeFromStoredRows = "a guarded change written from stored rows"
 unimplementedDoc OrderKeyPastColumns = "an order key past its relation's columns"

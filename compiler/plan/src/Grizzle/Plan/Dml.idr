@@ -35,6 +35,11 @@ data KeyedChange = SetKeyed (List1 SqlIdent) | DeleteKeyed | DeleteUnderKeyed
 public export
 data Advance = AdvanceCount | AdvanceSum SqlIdent | AdvanceMax SqlIdent Integer
 
+||| Whether a change appends members (each end combined with their steps) or removes them (each step undone: count
+||| and sum are groups, so removing is subtracting, Check.Schema.Fold.Maintains m RemoveMember).
+public export
+data AdvanceDirection = Appending | Removing
+
 ||| An owner's end and how it advances.
 public export
 record OwnerEnd where
@@ -73,9 +78,11 @@ data DmlShape : (0 ip : IndexPlan) -> (ar : Nat) -> Type where
   ||| A family's owners advanced by the new members their change appends, each owner one keyed update of its ends.
   DmlAdvance :
     (owner : QualIdent) -> (ownerOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
-    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (ends : List1 OwnerEnd) -> DmlShape ip ar
-  ||| The new members whose positions do not continue their owner's count (each owner's n new members at count, …,
-  ||| count + n - 1), by the member's key: a check refusing the call on any row.
+    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (ends : List1 OwnerEnd) ->
+    (direction : AdvanceDirection) -> DmlShape ip ar
+  ||| The new members of no owner, or whose positions do not continue their owner's count (each owner's n new members at
+  ||| count, …, count + n - 1), by the member's key: a check refusing the call on any row, so the sequence's own inclusion
+  ||| needs no probe of its own.
   DmlAppendCheck :
     (owner : QualIdent) -> (ownerOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (position : SqlIdent) ->
@@ -149,9 +156,10 @@ aggregate r (AdvanceSum v) = ECoalesce (EAggNullable (AggUnary AggSum AggAll (EC
 aggregate r (AdvanceMax v least) = ECoalesce (EAggNullable (AggUnary AggMax AggAll (ECol r v) [])) (ELit (LitInt least))
 
 -- An end advanced by its aggregate: added (count, sum), or the greater kept (max).
-combined : {0 ar : Nat} -> Advance -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> SqlExpr ar NotNull
-combined (AdvanceMax _ _) old step = EFnCall (Catalog FnGreatest) [old, step]
-combined _ old step = EBinOp OpAdd old step
+combined : {0 ar : Nat} -> AdvanceDirection -> Advance -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+combined Appending (AdvanceMax _ _) old step = EFnCall (Catalog FnGreatest) [old, step]
+combined Appending _ old step = EBinOp OpAdd old step
+combined Removing _ old step = EBinOp OpSub old step
 
 -- An owner update fed by its members' rows grouped per owner key, in key order (DmlLockOwners, DmlAdvance): the source
 -- the materialized CTE q_s of the plan's rows, the grouped q_d, its sets over the owner `g` and q_d, its aggregates.
@@ -299,16 +307,17 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
 --   advance: WITH q_s AS MATERIALIZED (<new members>) UPDATE <owner> AS g SET <end> = g.<end> ⊕ q_d.<i> …
 --              FROM (SELECT r.<m> AS <k>…, <aggregate i> AS <i>… FROM q_s AS r GROUP BY … ORDER BY …) AS q_d WHERE …
 --   check:   WITH q_s AS MATERIALIZED (<new members>) SELECT r.<m>…, r.<position>
---              FROM (SELECT … count(*) AS n …) AS q_d, <owner> AS g, q_s AS r
---              WHERE g.<k> = q_d.<k> … AND r.<m> = q_d.<k> … AND (r.<position> < g.<count> OR r.<position> >= g.<count> + q_d.n)
+--              FROM (SELECT … count(*) AS n …) AS q_d, q_s AS r WHERE r.<m> = q_d.<k> … AND NOT EXISTS (SELECT g.<k>…
+--              FROM <owner> AS g WHERE g.<k> = q_d.<k> … AND r.<position> >= g.<count> AND r.<position> < g.<count> + q_d.n)
+--            (a member of no owner, or whose position does not continue its owner's count: the owner anti-joined)
 -- Names: the owner's alias its occurrence, q_s and q_d the two plan names after, the CTE's scans r and r' after them.
 projectDml st (DmlLockOwners owner occ _ keyIdent _ group count) e =
   appendProjection st occ keyIdent group e
     (\g, qd => MkSetAssign count (ECol g count) ::: [])
     [] owner
-projectDml st (DmlAdvance owner occ _ keyIdent _ group ends) e =
+projectDml st (DmlAdvance owner occ _ keyIdent _ group ends direction) e =
   appendProjection st occ keyIdent group e
-    (\g, qd => map (\(i, end) => MkSetAssign end.column (combined end.advance (ECol g end.column) (ECol qd (aggLabel i)))) (indexed1 ends))
+    (\g, qd => map (\(i, end) => MkSetAssign end.column (combined direction end.advance (ECol g end.column) (ECol qd (aggLabel i)))) (indexed1 ends))
     (map (\(i, end) => SelectExpr (aggregate (aliasIdent (MkOccId (occ.occNumber + 3))) end.advance) (Labelled (aggLabel i))) (forget (indexed1 ends))) owner
 projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
   case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
@@ -316,11 +325,9 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
       DmlProjected (StmtSelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
                      (BodySingle (MkSelectCore SelectAll (appendList1 (map (\(m, _) => SelectExpr (ECol r m) (Labelled m)) group)
                                                             [SelectExpr (ECol r position) (Labelled position)])
-                                   [FromSubquery NonLateral stats qd, FromTable owner g, FromCte qs r]
-                                   (WhereExpr (EBinOp OpAnd (conjAll1 (map (\(_, k) => EBinOp OpEq (ECol g k) (ECol qd k)) group))
-                                                (EBinOp OpAnd (conjAll1 (map (\(m, k) => EBinOp OpEq (ECol r m) (ECol qd k)) group))
-                                                   (EBinOp OpOr (EBinOp OpLt (ECol r position) (ECol g count))
-                                                      (EBinOp OpGte (ECol r position) (EBinOp OpAdd (ECol g count) (ECol qd nLabel)))))))
+                                   [FromSubquery NonLateral stats qd, FromCte qs r]
+                                   (WhereExpr (EBinOp OpAnd (conjAll1 (map (\(m, k) => EBinOp OpEq (ECol r m) (ECol qd k)) group))
+                                                (ENotExists continued)))
                                    [] NoHaving))
                      [] NoLimit NoOffset))
                    (MkAdvice (srcAdvice ++ outer)) FromItsPlan
@@ -343,6 +350,15 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
     conjAll1 (x ::: xs) = foldl (EBinOp OpAnd) x xs
     appendList1 : List1 a -> List a -> List1 a
     appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
+    -- the owner of r's group whose count r's position continues: none for a member of no owner, or of a gap
+    continued : SelectStmt ar
+    continued = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map (\(_, k) => SelectExpr (ECol g k) (Labelled k)) group)
+                  [FromTable owner g]
+                  (WhereExpr (EBinOp OpAnd (conjAll1 (map (\(_, k) => EBinOp OpEq (ECol g k) (ECol qd k)) group))
+                               (EBinOp OpAnd (EBinOp OpGte (ECol r position) (ECol g count))
+                                  (EBinOp OpLt (ECol r position) (EBinOp OpAdd (ECol g count) (ECol qd nLabel))))))
+                  [] NoHaving))
+                [] NoLimit NoOffset
     stats : SelectStmt ar
     stats = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
                                            (appendList1 (map (\(m, k) => SelectExpr (ECol r' m) (Labelled k)) group)
@@ -354,5 +370,5 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
       let dT = MkAdviceTarget qd Outermost
           gT = MkAdviceTarget g Outermost
           rT = MkAdviceTarget r Outermost in
-      [ JoinOrder (OrderRel dT ::: [OrderRel gT, OrderRel rT]), JoinMethodItem NestedLoopPlainTag (InnerRel gT)
+      [ JoinOrder (OrderRel dT ::: [OrderRel rT, OrderRel gT]), JoinMethodItem NestedLoopPlainTag (InnerRel gT)
       , IndexScanItem gT keyIdent, NoGatherItem dT, NoGatherItem gT, NoGatherItem rT ]

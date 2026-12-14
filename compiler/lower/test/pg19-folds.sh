@@ -3,7 +3,7 @@
 # database; openBags writes each bag's count and folds at their monoids' identities; appendLines appends lines, and
 # every appended line advances its bag's count, its sum and its max in one keyed update of the bag, so bagOf (one
 # keyed read, an index scan under a generic plan) answers them with no scan of the lines; a replayed append advances
-# nothing; lines whose positions do not continue their bag's count are refused whole under the sequence. Usage (after
+# nothing; lines of no bag, or whose positions do not continue their bag's count, are refused whole under the sequence (23514). Usage (after
 # grizzle-lower-qti built and its goldens hold), with PGHOST/PGPORT naming a PostgreSQL 19 server: `pg19-folds.sh`.
 set -euo pipefail
 unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGSSLMODE PGTARGETSESSIONATTRS PGCLIENTENCODING PGDATESTYLE PGTZ PSQLRC CDPATH
@@ -63,10 +63,10 @@ fi
 expect "a line past its bag's count is refused whole under the sequence, nothing advanced" "$(bag 1)" "11|4|26"
 
 orphan=$(call "EXECUTE $an('{0}', '{9}', '{1}')" || true)
-if ! grep -q "23503" <<<"$orphan"; then
-	printf 'pg19-folds: a line of no bag was not refused by its foreign key:\n%s\n' "$orphan" >&2; exit 1
+if ! grep -q "23514" <<<"$orphan" || ! grep -q "CONSTRAINT NAME:  lines" <<<"$orphan"; then
+	printf 'pg19-folds: a line of no bag was not refused under the sequence:\n%s\n' "$orphan" >&2; exit 1
 fi
-echo "pg19-folds: a line of no bag is refused by the sequence's foreign key"
+echo "pg19-folds: a line of no bag is refused under the sequence by its append check"
 
 lines=$(run -c 'SELECT count(*) FROM "Bags"."Line"')
 expect "the lines stored are the five appended" "$lines" "5"

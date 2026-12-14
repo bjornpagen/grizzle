@@ -1547,7 +1547,7 @@ ConstraintRuleArms : List (List Type)
 ConstraintRuleArms =
   [ [SideDesc], [SideDesc, SideDesc], [ExprDesc, Name], [RelationExprDesc], [Name], [Name, Name, SequenceWritingDesc]
   , [SideDesc, SlotsDesc, SequenceWritingDesc], [SideDesc, NonEmpty Name, SlotsDesc, SequenceWritingDesc]
-  , [SideDesc, Name, MonoidDesc, SideDesc] ]
+  , [SideDesc, Name, MonoidDesc, SideDesc], [SideDesc, SlotsDesc] ]
 
 public export
 constraintRuleArms : Arms Outer ConstraintRuleDesc ConstraintRuleArms
@@ -1564,9 +1564,10 @@ constraintRuleArms =
   $ ACons (arm "hierarchy" (kind $ member "member" (obj sideObj) $ member "root" (seq1 nameS) $ member "slots" (obj slotsObj) $
                             member "writing" sequenceWritingS none)
             (\[m, r, s, w] => RuleHierarchy m s r w))
-  $ ALast (arm "fold" (member "end" (obj sideObj) $ member "family" nameS $ kind $ member "monoid" (word monoidWords) $
+  $ ACons (arm "fold" (member "end" (obj sideObj) $ member "family" nameS $ kind $ member "monoid" (word monoidWords) $
                        member "step" (obj sideObj) none)
             (\[e, f, m, s] => RuleFold f m s e))
+  $ ALast (arm "counted" (kind $ member "member" (obj sideObj) $ member "slots" (obj slotsObj) none) (\[m, s] => RuleCounted m s))
 
 public export
 constraintRuleFrom : ConstraintRuleDesc -> Choice ConstraintRuleArms
@@ -1579,6 +1580,7 @@ constraintRuleFrom (RuleDenseSequence r a w) = There (There (There (There (There
 constraintRuleFrom (RuleSequence m s w) = There (There (There (There (There (There (Here [m, s, w]))))))
 constraintRuleFrom (RuleHierarchy m s r w) = There (There (There (There (There (There (There (Here [m, r, s, w])))))))
 constraintRuleFrom (RuleFold f m s e) = There (There (There (There (There (There (There (There (Here [e, f, m, s]))))))))
+constraintRuleFrom (RuleCounted m s) = There (There (There (There (There (There (There (There (There (Here [m, s])))))))))
 
 0 constraintRuleInj : (c : Choice ConstraintRuleArms) -> constraintRuleFrom (injectArms constraintRuleArms c) = c
 constraintRuleInj (Here [_]) = Refl
@@ -1590,6 +1592,7 @@ constraintRuleInj (There (There (There (There (There (Here [_, _, _])))))) = Ref
 constraintRuleInj (There (There (There (There (There (There (Here [_, _, _]))))))) = Refl
 constraintRuleInj (There (There (There (There (There (There (There (Here [_, _, _, _])))))))) = Refl
 constraintRuleInj (There (There (There (There (There (There (There (There (Here [_, _, _, _]))))))))) = Refl
+constraintRuleInj (There (There (There (There (There (There (There (There (There (Here [_, _])))))))))) = Refl
 
 0 constraintRuleCovers : (x : ConstraintRuleDesc) -> injectArms constraintRuleArms (constraintRuleFrom x) = x
 constraintRuleCovers (RuleKey _) = Refl
@@ -1601,6 +1604,7 @@ constraintRuleCovers (RuleDenseSequence _ _ _) = Refl
 constraintRuleCovers (RuleSequence _ _ _) = Refl
 constraintRuleCovers (RuleHierarchy _ _ _ _) = Refl
 constraintRuleCovers (RuleFold _ _ _ _) = Refl
+constraintRuleCovers (RuleCounted _ _) = Refl
 
 public export
 constraintObj : Obj ConstraintDesc

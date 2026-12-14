@@ -128,6 +128,10 @@ data StepAt : MonoidDesc -> Type where
 public export
 data PairAt = PairNone | PairOf Name Name
 
+||| How a family orders its members: by a position (a sequence), or not at all (a counted family).
+public export
+data OrderingAt = PositionAt String | CountedAt
+
 ||| A sequence admitted: its member and owner relations, the member's group attributes paired in order with its
 ||| owner's primary key's, its member's position and its owner's count.
 public export
@@ -136,7 +140,7 @@ record SequenceAt where
   member : QualName
   owner : QualName
   group : NonEmpty (String, String)
-  position : String
+  ordering : OrderingAt
   count : String
 
 ||| A fold admitted: its family, its monoid over its plane's type, its step, its pair and its end.
@@ -243,7 +247,7 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
               (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "terms"]) (UnknownAttribute mq pos.text NoNearest)
               (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute oq slots.count.text NoNearest)
               (Found p, Found n) => case (positionWritten w p.writing, p.type, n.type, startOf n.writing) of
-                (True, TypeScalar ScalarNatural, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs pos.text slots.count.text)
+                (True, TypeScalar ScalarNatural, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs (PositionAt pos.text) slots.count.text)
                 _ => refused SequenceSlotsMiswritten
       (_, _, Missing) => refused FoldSideNotPlain
       _ => declinedAt rp (NotImplemented SequenceOverDerivedOrImported)
@@ -343,7 +347,9 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
         Missing => carrierRefused
         Found t => case carries m t of
           Missing => carrierRefused
-          Found admits =>
+          Found admits => case (sq.ordering, pr) of
+           (CountedAt, PairOf _ _) => refused FoldRunningOverCounted
+           _ =>
             let accs = (case pr of { PairNone => []; PairOf b a => [(mas, b), (mas, a)] }) ++ [(oas, e)] in
             case concatMap (\(as, a) => accumulatorRefusals f rp t admits as a) accs of
               [] => Accepted (MkFoldAt family.text sq m t admits st pr e)
@@ -355,6 +361,7 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
 export
 accumulatorsNamed : ConstraintRuleDesc -> List (String, String)
 accumulatorsNamed (RuleSequence _ slots _) = [(slots.owner.text, slots.count.text)]
+accumulatorsNamed (RuleCounted _ slots) = [(slots.owner.text, slots.count.text)]
 accumulatorsNamed (RuleFold _ m step end) = case (plainTerms step, plainTerms end) of
   (Found sts, Found ets) =>
     let groupLen = minus (neLength ets) 1
@@ -363,3 +370,36 @@ accumulatorsNamed (RuleFold _ m step end) = case (plainTerms step, plainTerms en
     map (\a => (step.relation.text, a.text)) (drop (groupLen + valueLen) (neToList sts)) ++ [(end.relation.text, endAttr.text)]
   _ => []
 accumulatorsNamed _ = []
+
+||| A counted family's check: its member and owner are base relations; its member terms, attributes alone, are its group,
+||| pairing in order and type (`sameType`, the checker's) with its owner's primary key; its count is a natural written
+||| as accumulated from 0. Its members are unordered: no position.
+export
+checkCounted : (sameType : TypeDesc -> TypeDesc -> Bool) -> List (Nat, SchemaDesc) -> (constraint : QualName)
+            -> (rule : JsonPath) -> SideDesc -> SlotsDesc -> Verdict SequenceAt
+checkCounted sameType layers c rp m slots = case (relationNamed layers m.relation.text, relationNamed layers slots.owner.text) of
+    (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "relation"]) (UnknownDeclaration DeclRelation m.relation.text NoNearest)
+    (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "owner"]) (UnknownDeclaration DeclRelation slots.owner.text NoNearest)
+    (Found (mq, md), Found (oq, od)) => case (baseAttributes md, baseAttributes od, plainTerms m) of
+      (Found (_, mas), Found (okey, oas), Found ts) =>
+        let key = map (.text) (neToList okey)
+            gs = map (.text) (neToList ts) in
+        case (gs, key) of
+          (g :: gs', k :: ks) =>
+            if length gs' /= length ks || not (all (typed mas oas) (zip (g :: gs') (k :: ks))) then refused SequenceGroupNotOwnerKey
+            else case attributeNamed oas slots.count.text of
+              Missing => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute oq slots.count.text NoNearest)
+              Found n => case (n.type, startOf n.writing) of
+                (TypeScalar ScalarNatural, Found 0) =>
+                  Accepted (MkSequenceAt mq oq (MkNonEmpty (g, k) (zip gs' ks)) CountedAt slots.count.text)
+                _ => refused SequenceSlotsMiswritten
+          _ => refused SequenceGroupNotOwnerKey
+      (_, _, Missing) => refused FoldSideNotPlain
+      _ => declinedAt rp (NotImplemented SequenceOverDerivedOrImported)
+  where
+    refused : FamilyRule -> Verdict SequenceAt
+    refused k = declinedAt rp (FamilyRefused c k)
+    typed : List BaseAttributeDesc -> List BaseAttributeDesc -> (String, String) -> Bool
+    typed mas oas (a, k) = case (attributeNamed mas a, attributeNamed oas k) of
+      (Found x, Found y) => sameType x.type y.type
+      _ => False

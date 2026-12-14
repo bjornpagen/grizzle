@@ -805,7 +805,8 @@ RefusalEntry = (SqlState, String, String, List1 (PropKey, Wire))
 ||| key (its probe's columns, each typed by its relation's attribute's wire) and its violating keys from DETAIL (its
 ||| probe's): each commit-time probe (23514), each native foreign key (23503), each replayed insert's key (23505) and
 ||| each write-once group's founding (23503, `founded`). A constraint reachable from two statements is one refusal; one
-||| name under two SQLSTATEs, identities or keys is an internal error, so every case names one constraint unambiguously.
+||| identity (the write's refusal record's key) under two SQLSTATEs, names or keys is an internal error, so every case names
+||| one constraint unambiguously.
 refusalsOf : {0 ar : Nat} -> (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p ar) -> List (PlannedProbe p ar) -> (founded : List RefusalEntry)
           -> Outcome (List (RefusalSpec ev k))
 refusalsOf cs env sts probes founded =
@@ -856,8 +857,8 @@ refusalsOf cs env sts probes founded =
     one _ = Done []
     go : List Entry -> List Entry -> Outcome (List (RefusalSpec ev k))
     go _ [] = Done []
-    go seen (e@(s, n, i, ks) :: es) = case findFirst (\(s', m, _, _) => m == n && s' == s) seen of
-      Found (s', _, i', ks') => if s == s' && i == i' && map fst ks == map fst ks' then go seen es
+    go seen (e@(s, n, i, ks) :: es) = case findFirst (\(_, _, j, _) => j == i) seen of
+      Found (s', n', _, ks') => if s == s' && n == n' && map fst ks == map fst ks' then go seen es
                                 else ice (Disagreed RefusalSpecsDisagree WholeInstallation)
       Missing => mapOutcome (MkRefusalSpec s n i ks ViolatingFromDetail ::) (go (e :: seen) es)
 

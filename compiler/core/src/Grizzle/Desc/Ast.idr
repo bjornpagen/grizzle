@@ -941,6 +941,11 @@ data ConstraintRuleDesc : Type where
   ||| of accumulated attributes; `end` is over the family's owner: its primary key's attributes, then one accumulated
   ||| attribute.
   RuleFold : (family : Name) -> (monoid : MonoidDesc) -> (step : SideDesc) -> (end : SideDesc) -> ConstraintRuleDesc
+  ||| A counted family: each owner's members, unordered, its count their number. `member` is over the member relation,
+  ||| its terms the group, paired in order with the owner's primary key; the owner's count is a natural written as
+  ||| accumulated from 0. A fold over it combines its members in any order: its monoid commutes, and it names no
+  ||| running pair.
+  RuleCounted : (member : SideDesc) -> (slots : SlotsDesc) -> ConstraintRuleDesc
 
 ||| Whether a write the constraint refuses may disclose that a tuple its caller cannot read exists: `Disclosed` is the
 ||| author's declaration; `Hidden` the engine proves of every write.
@@ -1811,7 +1816,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 18
+formatVersion = 19
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

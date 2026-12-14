@@ -948,6 +948,16 @@ record EndSpell where
   step : StepSpell
   end : UserName
 
+||| What an append checks of its new members' positions: that they continue their owner's count (a sequence), or nothing
+||| (a counted family's members have none).
+public export
+data PositionCheck = CheckPositions UserName | UnpositionedMembers
+
+-- The member column a check reads.
+checkedNames : PositionCheck -> List UserName
+checkedNames (CheckPositions p) = [p]
+checkedNames UnpositionedMembers = []
+
 ||| A member relation's family, as an insert appending to it advances it: its owner, its group paired in order with the
 ||| owner's key (member column, owner column), its position, its ends (the count first), and the sequence whose rule
 ||| its positions' check refuses under, named on the member relation.
@@ -958,7 +968,7 @@ record FamilyAppend where
   member : QualName
   owner : QualName
   group : List1 (UserName, UserName)
-  position : UserName
+  positions : PositionCheck
   ends : List1 EndSpell
 
 -- A fold's step as the advance aggregates it, and the member column it reads (none for count).
@@ -1066,6 +1076,8 @@ record KeyedReady where
   kind : KeyedKind
   demands : List SeekDemand
   fact : ChangeFact
+  ||| The family its member relation removes from, if any: its owners locked and their counts undone before the delete.
+  remove : AppendReady
 
 ||| A change made ready: an insert, or an update or delete by key.
 data ChangeReady = InsertChange InsertReady | KeyedChange KeyedReady
@@ -1099,10 +1111,18 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         andThen (appendOf atoms sel through row arrivals) $ \ap =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs arity ap)
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact (filter (not . checkedBy ap) fks) cf ccs arity ap)
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
+  where
+    -- a sequence's own inclusion, when its new members' positions are checked: the check refuses a member of no owner
+    -- (23514 under the sequence) before the insert, so its native foreign key never fires and no probe is planned
+    checkedBy : AppendReady -> ForeignKeyReady -> Bool
+    checkedBy (Appends fa _ _) fk = case (fa.positions, fk.inclusion.fkConstraint) of
+      (CheckPositions _, ConstraintDecl q) => q == fa.sequence
+      _ => False
+    checkedBy NoAppend _ = False
   where
     -- the family its member relation appends to: none, or its sequence's owner, group, position and ends (the count
     -- first, then each fold's), with the arrivals' groups (whose owners it locks) and its new members (the arrivals the
@@ -1114,11 +1134,16 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
       Missing => Done NoAppend
       Found r => case sequenceOf r of
         Missing => Done NoAppend
-        Found sq => case c.op of
-          InsertOp RefuseConflict => case (columnRole sq.position, any running (foldsOver sq)) of
-            (ByCaller, False) => familyOf sq
+        Found sq => case (c.op, sq.ordering) of
+          (InsertOp RefuseConflict, PositionedAt pos) => case (columnRole pos, any running (foldsOver sq)) of
+            (ByCaller, False) => familyOf sq (CheckPositions (columnName pos))
             (ByCaller, True) => refuseAt at (NotImplemented FoldRunningPairAppended)
             _ => refuseAt at (NotImplemented SequenceDrawingPositions)
+          -- a counted family's members: inserted, or put where its group lies in the key, so a replaced row keeps its
+          -- owner and only a new key appends
+          (InsertOp RefuseConflict, Unpositioned) => familyOf sq UnpositionedMembers
+          (PutOp, Unpositioned) =>
+            if groupInKey sq then familyOf sq UnpositionedMembers else refuseAt at (NotImplemented PutIntoSequenceMembers)
           _ => refuseAt at (NotImplemented PutIntoSequenceMembers)
       where
         running : CheckedFold cs -> Bool
@@ -1135,14 +1160,18 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         made : Lookup (kh ** Rel [] [] kh) -> Outcome ProbeTerm
         made (Found (kh ** t)) = mapOutcome (MkProbeTerm kh t) (demandsOfRel deps path at t)
         made Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-        familyOf : CheckedSequence cs -> Outcome AppendReady
-        familyOf sq =
+        -- every group column of a counted family's member lies in its primary key
+        groupInKey : CheckedSequence cs -> Bool
+        groupInKey sq = all (\pr => any (\k => columnName k == columnName (childColumn pr)) (neToList (primaryKey sq.member)))
+                            (neToList (nativePairs sq.inclusion))
+        familyOf : CheckedSequence cs -> PositionCheck -> Outcome AppendReady
+        familyOf sq check =
           let MkNonEmpty p0 ps = nativePairs sq.inclusion
               pairName = \pr => (columnName (childColumn pr), columnName (parentColumn pr))
               group = pairName p0 ::: map pairName ps
               folds = foldsOver sq
               ends = MkEndSpell MonoidCount 0 StepCounted (columnName sq.count) ::: map endOf folds
-              named = nub (map fst (forget group) ++ concatMap stepNames folds ++ [columnName sq.position])
+              named = nub (map fst (forget group) ++ concatMap stepNames folds ++ checkedNames check)
               MkNonEmpty primaryKey _ = relRefKeys c.target
               keyPairs = map (\k => (k, k)) (neToList primaryKey) in
           case (everyFound positionOf (map fst (forget group)), everyFound positionOf named) of
@@ -1150,7 +1179,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
               -- the arrivals' groups, read from the change's own region (as an input check reads its keys)
               andThen (made (mapLookup (\(kh ** keyProj) => (kh ** mkJoin kh atoms sel (substProj through (substProj (SubstRow row.full (SubstThin (Drop ThinId))) keyProj)) BagHead)) (keyHeadOf c.targetHeading gpos))) $ \groups =>
               mapOutcome (\fresh => Appends (MkFamilyAppend (declName (nativePath sq.inclusion)) (relRefName c.target) (declName sq.owner)
-                                              group (columnName sq.position) ends) groups fresh)
+                                              group check ends) groups fresh)
                 (made (probeTerm NoParentHolds c.targetHeading arrivals c.targetHeading c.target keyPairs [] npos))
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
 
@@ -1258,12 +1287,56 @@ keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
           Found (o :: os) =>
             let term = mkOrderLimit input (ExactOrder (MkOrderBy o os) Unlimited) in
             andThen (kindOf names) $ \kind =>
-            mapOutcome (\ds => MkKeyedReady i (relRefName c.target) c.inputHeading term names kind ds fact)
+            andThen (removeOf term) $ \remove =>
+            mapOutcome (\ds => MkKeyedReady i (relRefName c.target) c.inputHeading term names kind ds fact remove)
               (demandsOfRel deps path at term)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
   (_ :: _, _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
   _ => refuseAt at (NotImplemented PlanUpdateOrDeleteBeyondOneRegion)
   where
+    -- the family its member relation removes from: none; a counted family whose every fold counts, its stored members
+    -- of the submitted keys (the input semijoin the relation, by its key) the owners it locks and undoes, each count
+    -- less their number (a group, Check.Schema.Fold.Maintains MonoidCount RemoveMember). A sequence's member, a member
+    -- a fold reads a value of, and a delete under a key are refused at the change, never guessed.
+    removeOf : Rel [] [] c.inputHeading -> Outcome AppendReady
+    removeOf term = case relationEntry cs (relRefName c.target) of
+      Missing => Done NoAppend
+      Found r => case sequenceOf r of
+        Missing => Done NoAppend
+        Found sq => case (op, sq.ordering, all counting (foldsOver sq)) of
+          (DeleteOf, Unpositioned, True) => removal sq
+          (UpdateOf, _, True) => Done NoAppend
+          (_, PositionedAt _, _) => refuseAt at (NotImplemented RemovingSequenceMember)
+          _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
+      where
+        counting : CheckedFold cs -> Bool
+        counting f = case f.monoid of
+          MonoidCount => True
+          _ => False
+        inputAt : UserName -> Lookup Nat
+        inputAt n = indexWhere (\a => a.attributeName == n) (attributes c.inputHeading)
+        removal : CheckedSequence cs -> Outcome AppendReady
+        removal sq =
+          let MkNonEmpty p0 ps = nativePairs sq.inclusion
+              pairName = \pr => (columnName (childColumn pr), columnName (parentColumn pr))
+              group = pairName p0 ::: map pairName ps
+              ends = MkEndSpell MonoidCount 0 StepCounted (columnName sq.count)
+                       ::: map (\f => MkEndSpell f.monoid (identity f.admits) (stepSpellOf f.step) (columnName f.end)) (foldsOver sq)
+              MkNonEmpty primaryKey _ = relRefKeys c.target in
+          case (everyFound inputAt (map fst (forget group)),
+                everyFound (\k => case indexList k (attributes c.targetHeading) of
+                                     Found a => mapLookup (\i => (i, k)) (inputAt a.attributeName)
+                                     Missing => Missing)
+                  (neToList primaryKey)) of
+            (Found gpos, Found keyPairs) =>
+              case probeTerm StoredRowDiffers c.inputHeading term c.targetHeading c.target keyPairs [] gpos of
+                Found (kh ** t) =>
+                  mapOutcome (\ds => let gone = MkProbeTerm kh t ds in
+                                     Appends (MkFamilyAppend (declName (nativePath sq.inclusion)) (relRefName c.target) (declName sq.owner)
+                                                group UnpositionedMembers ends) gone gone)
+                    (demandsOfRel deps path at t)
+                Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+            _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
     kindOf : List1 UserName -> Outcome KeyedKind
     kindOf names = case op of
       DeleteOf => Done DeleteRows
@@ -1596,7 +1669,7 @@ oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflic
 
 oneChangeDemands : ChangeReady -> List SeekDemand -> List SeekDemand
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
-oneChangeDemands (KeyedChange kr) ws = kr.demands ++ ws
+oneChangeDemands (KeyedChange kr) ws = kr.demands ++ appendDemands kr.remove ws
 
 insertDemands : List ChangeReady -> List SeekDemand -> List SeekDemand
 insertDemands [] ws = ws
@@ -1719,10 +1792,10 @@ planInputChecks names sp sz w params target (cc :: ccs) ss =
 -- relation does not hold by its key, read after the locks, so a replay advances nothing). One keyed update an owner,
 -- each member read once: O(1) work per appended member, whatever its family holds.
 planAppend : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
-          -> (change : Nat) -> (a : AppendReady) -> {ws : List SeekDemand} -> Seeks ixp (appendDemands a ws)
+          -> (change : Nat) -> AdvanceDirection -> (a : AppendReady) -> {ws : List SeekDemand} -> Seeks ixp (appendDemands a ws)
           -> Outcome (List (PlannedStmt ixp (length params)), Seeks ixp ws)
-planAppend _ _ _ _ _ _ NoAppend ss = Done ([], ss)
-planAppend names sp sz w params change (Appends fa groups fresh) ss =
+planAppend _ _ _ _ _ _ _ NoAppend ss = Done ([], ss)
+planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
   let (gSeeks, rest1) = splitSeeks {xs = groups.demands} ss
       (fSeeks, rest) = splitSeeks {xs = fresh.demands} rest1
       statement = paramSpelling sp WriterClaims params
@@ -1734,16 +1807,20 @@ planAppend names sp sz w params change (Appends fa groups fresh) ss =
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation fa.owner))))
     Found (ix ** member) =>
       let ixName = nameAt names ix member in
-      andThen (planned w.at (planRel (MkPlanInputs w.path groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0) groups.term)) $ \gp =>
-      andThen (planned w.at (planRel (MkPlanInputs w.path fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0) fresh.term)) $ \fp =>
+      andThen (planned w.at (planRel (MkPlanInputs w.path groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult) groups.term)) $ \gp =>
+      andThen (planned w.at (planRel (MkPlanInputs w.path fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult) fresh.term)) $ \fp =>
       andThen (occurrencesOf ixp gp.entry) $ \gOccs =>
       andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
       andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
       let violation = MkViolation (ViolatesConstraint (ConstraintDecl fa.sequence)) seqName fa.member in
       andThen (projected (projectDml statement (DmlLockOwners owner (MkOccId gp.nextFree) ix ixName member group count) gp.entry) gOccs) $ \lock =>
-      andThen (projected (projectDml statement (DmlAppendCheck owner (MkOccId fp.nextFree) ix ixName member group (col fa.position) count) fp.entry) fOccs) $ \check =>
-      mapOutcome (\advance => ([AppendRun change lock, AppendCheck change violation check, AppendRun change advance], rest))
-        (projected (projectDml statement (DmlAdvance owner (MkOccId fp.nextFree) ix ixName member group (map endOf fa.ends)) fp.entry) fOccs)
+      andThen (case fa.positions of
+                 CheckPositions p =>
+                   mapOutcome (\st => [AppendCheck change violation st])
+                     (projected (projectDml statement (DmlAppendCheck owner (MkOccId fp.nextFree) ix ixName member group (col p) count) fp.entry) fOccs)
+                 UnpositionedMembers => Done []) $ \checks =>
+      mapOutcome (\advance => (AppendRun change lock :: checks ++ [AppendRun change advance], rest))
+        (projected (projectDml statement (DmlAdvance owner (MkOccId fp.nextFree) ix ixName member group (map endOf fa.ends) direction) fp.entry) fOccs)
   where
     projected : DmlProjection (length params) -> List (Occurrence ixp) -> Outcome (Stmt ixp (length params))
     projected (DmlProjected s a adv) occs = Done (MkStmt s a adv occs [])
@@ -1770,7 +1847,7 @@ planInsert names sp sz w params ir ss =
   andThen (planForeignKeys names sp sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
   andThen (planConflict names sp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
   andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
-  andThen (planAppend names sp sz w params ir.change ir.append afterChecks) $ \(appends, rest) =>
+  andThen (planAppend names sp sz w params ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
@@ -1832,15 +1909,16 @@ planInsert names sp sz w params ir ss =
 -- submitted keys no stored row held or submitted twice, its rows (the lowering refuses the call on any). The target's
 -- alias is the statement's next free number.
 planKeyed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
-         -> (kr : KeyedReady) -> {ws : List SeekDemand} -> Seeks ixp (kr.demands ++ ws)
-         -> Outcome (PlannedStmt ixp (length params), Seeks ixp ws)
+         -> (kr : KeyedReady) -> {ws : List SeekDemand} -> Seeks ixp (kr.demands ++ appendDemands kr.remove ws)
+         -> Outcome (List (PlannedStmt ixp (length params)), Seeks ixp ws)
 planKeyed names sp sz w params kr ss =
-  let (seeks, rest) = splitSeeks {xs = kr.demands} ss
+  let (seeks, afterKeyed) = splitSeeks {xs = kr.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path kr.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  andThen (planAppend names sp sz w params kr.change Removing kr.remove afterKeyed) $ \(removes, rest) =>
   case keyIndexIn kr.target ixp.indexes of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation kr.target))))
     Found (ix ** member) =>
@@ -1860,7 +1938,7 @@ planKeyed names sp sz w params kr ss =
             DeleteUnderRows => DeleteByKey arity refusals in
       case projectDml statement (DmlKeyed (catTable sp.catalogue kr.target) (MkOccId pr.nextFree) ix (nameAt names ix member)
                                           member (map col kr.key) change) pr.entry of
-        DmlProjected stmt advice adv => Done (ChangeStmt kr.change access (MkStmt stmt advice adv occs kr.fact.binds) [], rest)
+        DmlProjected stmt advice adv => Done (removes ++ [ChangeStmt kr.change access (MkStmt stmt advice adv occs kr.fact.binds) []], rest)
         DmlFailed (TermRefused rs) => Refused rs
         DmlFailed (TermInternal ice) => Internal ice
         DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
@@ -1874,7 +1952,7 @@ planInserts names sp sz w params (InsertChange ir :: irs) ss =
   mapOutcome (\(sts, left) => (st ++ sts, left)) (planInserts names sp sz w params irs rest)
 planInserts names sp sz w params (KeyedChange kr :: irs) ss =
   andThen (planKeyed names sp sz w params kr ss) $ \(st, rest) =>
-  mapOutcome (\(sts, left) => (st :: sts, left)) (planInserts names sp sz w params irs rest)
+  mapOutcome (\(sts, left) => (st ++ sts, left)) (planInserts names sp sz w params irs rest)
 
 -- One commit-time probe planned against the installation's index plan with its own seeks: its statement the
 -- arrivals no parent holds (SELECT, the antijoin a NOT EXISTS over the parent's planned seek), binding the write's

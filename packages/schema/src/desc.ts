@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 18
+export const descVersion = 19
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -453,6 +453,11 @@ export type ConstraintRule =
 			readonly monoid: Monoid
 			readonly step: Side
 			readonly end: Side
+	  }
+	| {
+			readonly kind: "counted"
+			readonly member: Side
+			readonly slots: Slots
 	  }
 
 /** The closed monoids a fold combines by: count adds one per member, sum its value, max keeps the greater. */

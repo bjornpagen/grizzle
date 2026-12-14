@@ -1422,6 +1422,29 @@ export const sequence = <H extends Heading>(
 	)
 }
 
+/**
+ * A counted family: each owner's members, unordered, its count their number, kept by the programs that insert and
+ * delete them. `member`'s terms are the group, paired in order with the owner's key; `of` names the owner and its
+ * count, a `g.accumulated(g.natural, 0n)` attribute.
+ */
+export const counted = <H extends Heading>(
+	name: string,
+	disclosure: Disclosure,
+	member: Side<H, ReadonlyArray<Ty>>,
+	of: Slots
+): Constraint =>
+	constraintValue(
+		name,
+		disclosure,
+		here(),
+		[...member.refusals, ...of.refusals],
+		thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
+			kind: "counted",
+			member: m(l),
+			slots: of.slots(l)
+		}))
+	)
+
 /** The closed monoids a fold combines by: count adds one per member, sum its value, max keeps the greater. */
 export const Monoid: { readonly [M in D.Monoid]: M } = { count: "count", sum: "sum", max: "max" }
 

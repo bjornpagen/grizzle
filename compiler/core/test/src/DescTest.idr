@@ -159,6 +159,7 @@ rConstraint c = MkConstraint c.name c.disclosure (rule c.rule)
     rule (RuleSequence m s w) = RuleSequence (rSide m) s w
     rule (RuleHierarchy m s r w) = RuleHierarchy (rSide m) s r w
     rule (RuleFold f m s e) = RuleFold f m (rSide s) (rSide e)
+    rule (RuleCounted m s) = RuleCounted (rSide m) s
     rule r = r
 
 rRelation : RelationDesc -> RelationDesc
@@ -586,11 +587,11 @@ slots = MkSlots (nm "O") (nm "n")
 
 constraints : List ConstraintDesc
 constraints =
-  zipWith (\i, r => MkConstraint (nm ("c" ++ show i)) (if i == 0 then Disclosed else Hidden) r) [the Nat 0 .. 13]
+  zipWith (\i, r => MkConstraint (nm ("c" ++ show i)) (if i == 0 then Disclosed else Hidden) r) [the Nat 0 .. 14]
     [ RuleKey side, RuleInclusion side side, RuleTuple (nm "T") pred, RuleDenial body, RuleFirstWriterWinsKey (nm "T")
     , RuleDenseSequence (nm "T") (nm "n") SequenceCaller, RuleSequence side slots (SequencePosition PositionUnordered)
     , RuleHierarchy side slots (ne (nm "b") [nm "a"]) (SequencePosition (PositionBy (nm "a")))
-    , RuleFold (nm "c6") MonoidCount side side, RuleFold (nm "c6") MonoidSum side side, RuleFold (nm "c6") MonoidMax side side ]
+    , RuleFold (nm "c6") MonoidCount side side, RuleFold (nm "c6") MonoidSum side side, RuleFold (nm "c6") MonoidMax side side, RuleCounted side slots ]
 
 relations : List RelationDesc
 relations =

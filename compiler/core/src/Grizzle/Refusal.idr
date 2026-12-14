@@ -344,6 +344,8 @@ data FamilyRule : Type where
   FoldNotAccumulated : (attribute : Name) -> FamilyRule
   ||| An accumulator whose start is not its monoid's identity on its type.
   FoldStartNotIdentity : (attribute : Name) -> FamilyRule
+  ||| A fold over a counted family names a running (before, after) pair: its members have no order to run in.
+  FoldRunningOverCounted : FamilyRule
 
 ||| Why a program of a role is refused by the access proofs.
 public export
@@ -811,6 +813,10 @@ data Unimplemented : Type where
   SequenceDrawingPositions : Unimplemented
   ||| A put into a sequence's members.
   PutIntoSequenceMembers : Unimplemented
+  ||| A removal of a sequence's member (its positions would leave a gap).
+  RemovingSequenceMember : Unimplemented
+  ||| A removal or an update of a member of a family a fold over reads a value of.
+  ChangingValuedFoldMember : Unimplemented
   LimitOverDisjointArms : Unimplemented
   GuardedChangeFromStoredRows : Unimplemented
   OrderKeyPastColumns : Unimplemented
