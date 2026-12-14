@@ -363,6 +363,7 @@ data CatalogFn
   | FnTranslate | FnReplace | FnBtrim | FnSubstr | FnSha256 | FnConvertFrom | FnDecode | FnEncode
   | FnFloat8Send | FnToTsvector | FnWebsearchToTsquery | FnPlainToTsquery | FnTsRank | FnTsRankCd | FnCardinality
   | FnArrayToString | FnLowerBound | FnUpperBound | FnRangeMerge | FnIsNormalized
+  | FnInt4Range | FnInt8Range | FnNumRange | FnDateRange | FnTstzRange
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnPgCurrentSnapshot | FnPgSnapshotXmax | FnNow | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
@@ -418,6 +419,11 @@ catalogFnName FnArrayToString = "array_to_string"
 catalogFnName FnLowerBound = "lower"
 catalogFnName FnUpperBound = "upper"
 catalogFnName FnRangeMerge = "range_merge"
+catalogFnName FnInt4Range = "int4range"
+catalogFnName FnInt8Range = "int8range"
+catalogFnName FnNumRange = "numrange"
+catalogFnName FnDateRange = "daterange"
+catalogFnName FnTstzRange = "tstzrange"
 catalogFnName FnIsNormalized = "is_normalized"
 catalogFnName FnPgSnapshotXmin = "pg_snapshot_xmin"
 catalogFnName FnPgVisibleInSnapshot = "pg_visible_in_snapshot"

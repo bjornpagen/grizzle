@@ -95,13 +95,31 @@ main = do
     | Left e => do putStrLn ("FAIL computed/prior-sub.desc is unreadable: " ++ show e); exitFailure
   Right stretch <- readFile "computed/stretch.desc"
     | Left e => do putStrLn ("FAIL computed/stretch.desc is unreadable: " ++ show e); exitFailure
+  Right ranged <- readFile "../../lower/test/fixtures/range-of.desc"
+    | Left e => do putStrLn ("FAIL range-of.desc is unreadable: " ++ show e); exitFailure
   let minus = \n => "{\"args\":[" ++ position ++ "," ++ natural n ++ "],\"fn\":\"sub\",\"kind\":\"compute\"}"
       condOf = \p, t, f => "{\"kind\":\"cond\",\"pred\":" ++ p ++ ",\"whenFalse\":" ++ f ++ ",\"whenTrue\":" ++ t ++ "}"
       between = \x, lo, hi => "{\"arg\":" ++ x ++ ",\"high\":" ++ hi ++ ",\"kind\":\"between\",\"low\":" ++ lo ++ "}"
       cmp = \l, op, r => "{\"kind\":\"compare\",\"left\":" ++ l ++ ",\"op\":\"" ++ op ++ "\",\"right\":" ++ r ++ "}"
       theCond = condOf (cmp position "eq" (natural "0")) (natural "0") (minus "1")
+      castAt = \a => "{\"arg\":{\"atom\":0,\"attribute\":\"" ++ a ++ "\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}}"
+      guardOf = \l, op, r => "\"selection\":[" ++ cmp (castAt l) op (castAt r) ++ "]"
+      theGuard = guardOf "at" "lt" "end"
+      int8Lit = \t => "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ t ++ "\",\"type\":{\"kind\":\"int8\"}}}"
       cases =
-        [ ("position - 1 where position is not 0 is a natural: cond(position = 0, 0, position - 1) is admitted",
+        [ ("rangeOf(at, end) where the selection states lt(cast(int8, at), cast(int8, end)), and rangeOf(at, at + 1): admitted",
+            (answer pg) (trim ranged), "admitted")
+        , ("rangeOf(at, end) where no guard states at below end may be empty: refused GZ0520, never a range of no value",
+            (answer pg) (replaceFirst theGuard "\"selection\":[]" (trim ranged)), "GZ0520")
+        , ("le(at, end) leaves at = end, the empty range [at, at): refused GZ0520",
+            (answer pg) (replaceFirst theGuard (guardOf "at" "le" "end") (trim ranged)), "GZ0520")
+        , ("lt(end, at) states the other order: refused GZ0520",
+            (answer pg) (replaceFirst theGuard (guardOf "end" "lt" "at") (trim ranged)), "GZ0520")
+        , ("gt(end, at) states at below end as lt(at, end) does: admitted",
+            (answer pg) (replaceFirst theGuard (guardOf "end" "gt" "at") (trim ranged)), "admitted")
+        , ("rangeOf(at, at + 0) is empty: refused GZ0520",
+            (answer pg) (replaceFirst (int8Lit "1") (int8Lit "0") (trim ranged)), "GZ0520")
+        , ("position - 1 where position is not 0 is a natural: cond(position = 0, 0, position - 1) is admitted",
             (answer pg) (trim cond), "admitted")
         , ("position - 1 unguarded may be -1: refused GZ0205, not admitted", (answer pg) (trim sub), "GZ0205")
         , ("position - 2 where position is not 0 may be -1 (position 1): refused at the arm, never an internal error",

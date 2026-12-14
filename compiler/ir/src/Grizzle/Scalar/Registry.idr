@@ -67,9 +67,10 @@ netScalarTy : NetTy -> (ScalarTy r)
 netScalarTy NetInet = TyInet
 netScalarTy NetCidr = TyCidr
 
-||| Ranges: their bounds, width, membership and Allen's relations (a mask of the 13).
+||| Ranges: their bounds, width, membership and Allen's relations (a mask of the 13), and the range [lo, hi) of two
+||| endpoints (`Make`), never empty: its typing proves lo below hi where it stands (Logical.Typing's EndsOrdered).
 public export
-data RangeOp = Lower | Upper | Width | PointIn | Allen
+data RangeOp = Lower | Upper | Width | PointIn | Allen | Make
 
 
 ||| Time: a timestamptz's wall-clock reading in UTC, its whole milliseconds or microseconds since the Unix epoch (floored),
@@ -465,6 +466,7 @@ rangeArity Upper = 1
 rangeArity Width = 1
 rangeArity PointIn = 2
 rangeArity Allen = 3
+rangeArity Make = 2
 
 public export
 fnArity : (ScalarFn r) -> Nat
@@ -631,6 +633,7 @@ rangeSig Upper e = MkScalarSig [TyRange e] (rangeElemTy e)
 rangeSig Width e = MkScalarSig [TyRange e] (widthTy e)
 rangeSig PointIn e = MkScalarSig [rangeElemTy e, TyRange e] TyBool
 rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
+rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange e)
 
 ||| Each function's parameter types and result type.
 public export
@@ -751,6 +754,8 @@ rangePre Lower _ = []
 rangePre Upper _ = []
 rangePre Width e = overflowOn (widthTy e)
 rangePre Allen _ = [IntLiteralArg 1]
+-- lo below hi is the typing's proof (EndsOrdered), never a precondition left to a row
+rangePre Make _ = []
 rangePre PointIn _ = []
 
 ||| The preconditions of a function, by argument position (0-based).
@@ -1087,6 +1092,7 @@ rangeKey Upper = "upper"
 rangeKey Width = "width"
 rangeKey PointIn = "pointIn"
 rangeKey Allen = "allen"
+rangeKey Make = "make"
 
 timeKey : TimeOp -> String
 timeKey Wall = "wall"
@@ -1220,6 +1226,7 @@ rangeRank Upper = 1
 rangeRank Width = 2
 rangeRank PointIn = 3
 rangeRank Allen = 4
+rangeRank Make = 5
 
 timeRank : TimeOp -> Nat
 timeRank Wall = 0

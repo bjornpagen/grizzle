@@ -93,7 +93,10 @@ computeWords =
     (descTs "ComputeFn"
       [ "The scalar catalogue: each a function of PostgreSQL's or grizzle's, typed by the engine's registry, taking its"
       , "arguments positionally. `round` and `trunc` take the scale as their second argument and `allen` its mask between its"
-      , "two ranges (int4 literals). `plusMillis(timestamp, int8)` is a timestamp that many milliseconds later;"
+      , "two ranges (int4 literals). `rangeOf(lo, hi)` is the range [lo, hi) of its endpoints' type, never empty: lo below hi"
+      , "is proved where the term stands (a conjunct `lt(lo, hi)` of its rule's selection or of the condition a `cond` arm is"
+      , "taken under, each side seen through casts to its base, or hi `add(lo, k)` of an integer literal k of at least 1),"
+      , "else it is refused. `plusMillis(timestamp, int8)` is a timestamp that many milliseconds later;"
       , "`utcHour(timestamp)` its UTC hour, an int4. `framedSha256(a1, ..., an)` is a sha256: the SHA-256 of the"
       , "concatenation, in argument order and with no separator, of each argument's frame, its canonical text's UTF-8 byte"
       , "length as an 8-byte big-endian unsigned integer and then that text in UTF-8; an argument's canonical text is"
@@ -190,6 +193,7 @@ computeWords =
        FnEpoch ResolutionMillis => "epochMillis"
        FnPointIn => "pointIn"
        FnAllen => "allen"
+       FnRangeOf => "rangeOf"
        FnPlusMillis => "plusMillis"
        FnUtcHour => "utcHour"
        FnFramedSha256 => "framedSha256"
@@ -273,6 +277,7 @@ computeWords =
        FnEpoch ResolutionMillis => Refl
        FnPointIn => Refl
        FnAllen => Refl
+       FnRangeOf => Refl
        FnPlusMillis => Refl
        FnUtcHour => Refl
        FnFramedSha256 => Refl
@@ -2169,16 +2174,16 @@ refinementObj = recordObj refinementTs (member "base" (knot KType) $ member "che
   (\[b, c, n] => MkRefinement n b c) (\(MkRefinement n b c) => [b, c, n]) (\[_, _, _] => Refl) (\(MkRefinement _ _ _) => Refl) Refl
 
 public export
-enumValuesArms : Arms Outer EnumValuesDesc [[NonEmpty Name], [NonEmpty Name]]
-enumValuesArms = ACons (arm "ordered" (kind $ member "values" (seq1 nameS) none) (\[vs] => ValuesOrdered vs))
-               $ ALast (arm "unordered" (kind $ member "values" (set1 nameS) none) (\[vs] => ValuesUnordered vs))
+enumValuesArms : Arms Outer EnumValuesDesc [[List Name], [List Name]]
+enumValuesArms = ACons (arm "ordered" (kind $ member "values" (seqOf nameS) none) (\[vs] => ValuesOrdered vs))
+               $ ALast (arm "unordered" (kind $ member "values" (setOf nameS) none) (\[vs] => ValuesUnordered vs))
 
 public export
-enumValuesFrom : EnumValuesDesc -> Choice [[NonEmpty Name], [NonEmpty Name]]
+enumValuesFrom : EnumValuesDesc -> Choice [[List Name], [List Name]]
 enumValuesFrom (ValuesOrdered vs) = Here [vs]
 enumValuesFrom (ValuesUnordered vs) = There (Here [vs])
 
-0 enumValuesInj : (c : Choice [[NonEmpty Name], [NonEmpty Name]]) -> enumValuesFrom (injectArms enumValuesArms c) = c
+0 enumValuesInj : (c : Choice [[List Name], [List Name]]) -> enumValuesFrom (injectArms enumValuesArms c) = c
 enumValuesInj (Here [_]) = Refl
 enumValuesInj (There (Here [_])) = Refl
 

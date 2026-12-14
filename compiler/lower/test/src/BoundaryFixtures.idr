@@ -176,7 +176,7 @@ measure =
 ||| An enumeration's value in the input and the result: its handle on the wire, its enumeration code (a retired code 1 left
 ||| out) in the statement.
 kind : Wire
-kind = EnumCodes "\"qti\".\"Kind\"" ((0, "draft") ::: [(2, "published")])
+kind = EnumCodes "\"qti\".\"Kind\"" [(0, "draft"), (2, "published")]
 
 byKind : Outcome (ProgramSpec NoBodies)
 byKind =

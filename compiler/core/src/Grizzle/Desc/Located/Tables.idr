@@ -236,7 +236,7 @@ public export
 0 OuterArms : Outer -> List (List Type)
 OuterArms OCheck = checkObj.arms
 OuterArms ORefinement = refinementObj.arms
-OuterArms OEnumValues = [[NonEmpty Name], [NonEmpty Name]]
+OuterArms OEnumValues = [[List Name], [List Name]]
 OuterArms OEnumeration = enumerationObj.arms
 OuterArms OSumArm = sumArmObj.arms
 OuterArms OSumType = sumTypeObj.arms

@@ -157,8 +157,8 @@ const endpointShape: Shape = sum({
 })
 
 const enumValuesShape: Shape = sum({
-	ordered: { values: seq1(str) },
-	unordered: { values: set1(str) }
+	ordered: { values: seq(str) },
+	unordered: { values: set(str) }
 })
 
 const enumerationShape: Shape = rec({ name: str, values: enumValuesShape })

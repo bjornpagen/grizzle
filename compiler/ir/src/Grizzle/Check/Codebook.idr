@@ -16,6 +16,7 @@ import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Desc.Ast
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Desc.History
@@ -94,8 +95,8 @@ refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
 -- unordered one's in canonical order.
 declared : (e : SchemaEnv) -> Decl e KEnum -> (OrderState, List String)
 declared e d = case enumOrder e d of
-  Ordered => (Ordered, neToList (enumLabels e d))
-  Unordered => (Unordered, sort (neToList (enumLabels e d)))
+  Ordered => (Ordered, map (.text) (enumLabels e d))
+  Unordered => (Unordered, sort (map (.text) (enumLabels e d)))
 
 ||| The enumerated type of one enumeration at this version, carried from its previous enumerated type: every previous code kept, a handle
 ||| no longer declared retired, each new handle appended in the enumeration's order. An ordered enumeration that

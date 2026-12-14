@@ -281,7 +281,7 @@ rSchema s =
   where
     enum : EnumerationDesc -> EnumerationDesc
     enum e = case e.values of
-      ValuesUnordered vs => MkEnumeration e.name (ValuesUnordered (revNE vs))
+      ValuesUnordered vs => MkEnumeration e.name (ValuesUnordered (reverse vs))
       v => e
 
 ||| The compile input with every set of the description and the emit map reversed, its layers given in reverse to
@@ -819,7 +819,7 @@ schema : String -> List String -> SchemaDesc
 schema n bases =
   MkSchema (nm n) (nameSet (map nm bases))
     [MkRefinement (nm "R") text (CheckPredicate pred), MkRefinement (nm "R0") text CheckNone]
-    [MkEnumeration (nm "E") (ValuesOrdered (ne (nm "b") [nm "a"])), MkEnumeration (nm "E2") (ValuesUnordered (ne (nm "b") [nm "a"]))]
+    [MkEnumeration (nm "E") (ValuesOrdered [nm "b", nm "a"]), MkEnumeration (nm "E2") (ValuesUnordered [nm "b", nm "a"])]
     [MkSumType (nm "S") (nm "E2") (ne (MkSumArm (nm "y") [attr "b" text, attr "a" text] (CheckPredicate pred)) [MkSumArm (nm "x") [] CheckNone])]
     relations constraints
     [MkLockGroup (nm "G") heading FirstInsertWriteOnce LockingKeyed RetentionKept, MkLockGroup (nm "G2") heading FirstInsertAny (LockingBulk (MkNonEmpty (nm "a") [])) RetentionKept]

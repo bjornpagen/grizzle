@@ -1686,11 +1686,11 @@ refinementName {r = MkRefinement n b c} = shapeStep refinementObj.shape
   (InRecord $ MThere $ MThere MHere)
 
 export
-valuesOrderedValues : {vs : NonEmpty Name} -> At (ValuesOrdered vs) -> At vs
+valuesOrderedValues : {vs : List Name} -> At (ValuesOrdered vs) -> At vs
 valuesOrderedValues = shapeStep (Sum enumValuesArms) (Here [vs]) (InArm (ArmHere (MKind MHere)))
 
 export
-valuesUnorderedValues : {vs : NonEmpty Name} -> At (ValuesUnordered vs) -> At vs
+valuesUnorderedValues : {vs : List Name} -> At (ValuesUnordered vs) -> At vs
 valuesUnorderedValues = shapeStep (Sum enumValuesArms) (There (Here [vs])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export

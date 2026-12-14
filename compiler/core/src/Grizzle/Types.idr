@@ -124,6 +124,23 @@ data ScalarTy : (0 r : Roster) -> Type where
   ||| parameter's attribute's type only, never stored, compared or projected; text on the wire.
   TyPattern : MatchMode -> ScalarTy r
 
+||| A type no value inhabits: one handle of an enumeration of no label, proved by the roster's own count of its labels
+||| (erased). A column of such a type holds no value, so its relation holds no row.
+public export
+data NoValue : (r : Roster) -> ScalarTy r -> Type where
+  EnumOfNone : (d : Slot r KEnum) -> (0 none : enumLabelCount r d = 0) -> NoValue r (TyEnum d)
+
+-- An enumeration of no label, decided from the roster's count.
+enumOfNone : (r : Roster) -> (d : Slot r KEnum) -> (n : Nat) -> (0 eq : enumLabelCount r d = n) -> Lookup (NoValue r (TyEnum d))
+enumOfNone r d Z eq = Found (EnumOfNone d eq)
+enumOfNone _ _ (S _) _ = Missing
+
+||| Whether a type is proved to hold no value: an enumeration of no label, decided from the roster alone.
+export
+noValue : (r : Roster) -> (t : ScalarTy r) -> Lookup (NoValue r t)
+noValue r (TyEnum d) = enumOfNone r d (enumLabelCount r d) Refl
+noValue _ _ = Missing
+
 -- A vector type where pgvector's bound holds, by the decided bound and its proof.
 vectorWith : (d : Bits32) -> (b : Bool) -> (0 _ : validDims d = b) -> Lookup (ScalarTy r)
 vectorWith d True ok = Found (TyVector d ok)

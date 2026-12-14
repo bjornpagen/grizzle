@@ -93,7 +93,7 @@ keyOver s = MkConstraint (MkName "FlaggedKey" Refl) Hidden (RuleKey s)
 
 describe : List ConstraintDesc -> SemanticDesc
 describe cs =
-  oneLayer (MkSchema layer noNames [] [MkEnumeration k (ValuesUnordered (MkNonEmpty a [b]))] [] relations cs
+  oneLayer (MkSchema layer noNames [] [MkEnumeration k (ValuesUnordered [a, b])] [] relations cs
                                     [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 
@@ -158,7 +158,7 @@ rowHeading = case mkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, Mk
   _ => Missing
 
 scalarsOnly : TypeResolver EmptyRoster
-scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undeclared) inT emptySpell noSums
+scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undeclared) inT emptySpell noSums (\_ => Missing)
   where
     scalar : TypeDesc -> Outcome (ScalarTy EmptyRoster)
     scalar (TypeScalar ScalarInt8) = Done TyInt8
@@ -246,7 +246,7 @@ typingChecks =
   , ("a rule term on a row is refused even when the row's environment carries atoms (OnRow decides, never atoms)",
       case rowHeading of
         Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
-                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] [] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] [] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root [] []))
                                    [h] TyInt8 (ExprAttribute (safeNat 0) a)))
                      root
         Missing => False)

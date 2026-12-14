@@ -11,7 +11,7 @@ analysis/test/grizzle-delta-change-test.ipkg run
 analysis/test/grizzle-index-test.ipkg run
 analysis/test/grizzle-prover-test.ipkg run
 core/test/grizzle-core-desc-test.ipkg run
-core/test/grizzle-core-desc-gen.ipkg run
+core/test/grizzle-core-desc-gen.ipkg built
 core/test/grizzle-core-axioms.ipkg built
 core/test/grizzle-core-refusal-test.ipkg proved
 core/test/grizzle-core-unwritable.ipkg proved
@@ -27,7 +27,7 @@ ddl/test/grizzle-ddl-temporal.ipkg run
 ddl/test/grizzle-ddl-tuple.ipkg built
 ddl/test/grizzle-ddl-rank.ipkg run
 ddl/test/grizzle-ddl-crossing.ipkg run
-den/test/grizzle-den-request.ipkg run
+den/test/grizzle-den-request.ipkg built
 ir/test/grizzle-catalogue-test.ipkg run
 ir/test/grizzle-check-test.ipkg run
 ir/test/grizzle-claims-test.ipkg run
@@ -47,7 +47,7 @@ ir/test/grizzle-helper-unwritable.ipkg proved
 ir/test/grizzle-mark-unwritable.ipkg proved
 ir/test/grizzle-refinement-test.ipkg run
 ir/test/grizzle-stamp-test.ipkg run
-lower/test/grizzle-lower-qti.ipkg run
+lower/test/grizzle-lower-qti.ipkg built
 lower/test/grizzle-lower-test.ipkg proved
 oracle/test/grizzle-oracle-test.ipkg run
 plan/test/grizzle-plan-search-test.ipkg run

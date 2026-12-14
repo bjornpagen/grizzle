@@ -8,6 +8,7 @@ import Data.List
 import Data.List1
 import Data.Fin
 import Data.String
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -90,6 +91,8 @@ record TypeResolver (0 r : Roster) where
   spell : RosterSpell r
   ||| How each sum's cell lays out its arms' fields, which a sum's binary form (a digest's or a shard's argument) reads.
   sumLayout : SumLayout r
+  ||| The range of a refinement's values, where the roster ranges it natively (a range of Moments over int8); none else.
+  refinementRange : Slot r KRefinement -> Lookup (RangeTy r)
 
 ||| What a term's leaves read: the rule's atoms (attribute positions), the parent row of a nested relation, the
 ||| checked row (ExprField, ExprRow), a refinement's checked value (ExprValue), the parameters by name, and where a
@@ -159,6 +162,10 @@ record TermEnv (0 r : Roster) where
   ||| The nodes where a claim some arms carry only may stand: one side of an `=` conjunct of the conjunction being typed
   ||| (Check.Claims.armSafeLeaves), none outside one. Any other such claim is refused at its node.
   armSafe : List JsonPath
+  ||| What the guards where a term stands state of order: each pair (lo, hi) of terms, by their keys seen through the
+  ||| casts that keep a value (Computed's orderKeyOf), stated strictly below the other by a conjunct of the rule's selection or
+  ||| of the condition a `cond` arm is taken under. What a range's endpoints are proved by (rangeOf's EndsOrdered).
+  below : List (ExprKey r, ExprKey r)
 
 
 nameText : Name -> String
@@ -272,6 +279,9 @@ candidate sums fn args =
     FnWidth => range Width
     FnPointIn => range PointIn
     FnAllen => range Allen
+    -- a range of two endpoints is typed by its own rule (inferRaw's rangeOf), which proves it never empty: no type list
+    -- alone names one
+    FnRangeOf => Missing
     FnCharLength => Found (FnText CharLength)
     FnOctetLength => Found (FnText OctetLength)
     FnUtf16Length => Found (FnText Utf16Length)
@@ -919,6 +929,54 @@ markRef env ctx no via = case env.atoms of
     findIndexOf _ _ [] = Missing
     findIndexOf p j (q :: qs) = if p == q then Found j else findIndexOf p (S j) qs
 
+--------------------------------------------------------------------------------
+-- Order where a term stands: what makes a range never empty
+--------------------------------------------------------------------------------
+
+||| A type at its refinement's base (a refinement's base type), any other type itself: what order reads (Computed's orderKeyOf).
+export
+refinedBase : TypeResolver r -> ScalarTy r -> ScalarTy r
+refinedBase res t@(TyRefinement q) = case res.typeEntry (res.spell.slotName q).name of
+  Found (RefinementType _ _ b _ _) => b
+  _ => t
+refinedBase _ t = t
+
+||| A proof that one endpoint lies strictly below another where they stand, by their order keys: a guard states it, or
+||| the upper is the lower plus an integer literal of at least 1. Minted only by `below`, which a range of the two
+||| requires (rangeOf), so no range a term builds is empty.
+public export
+data EndsOrdered : (0 lo : ExprKey r) -> (0 hi : ExprKey r) -> Type where
+  Stated : EndsOrdered lo hi
+  Successor : (k : Integer) -> (0 pos : (k >= 1) = True) -> EndsOrdered lo hi
+
+-- An integer literal's value, or none.
+literalInteger : ExprKey r -> Lookup Integer
+literalInteger (KLit _ (LitInteger n)) = Found n
+literalInteger (KLit _ (LitTyped s)) = if isIntegerText s then Found (cast s) else Missing
+literalInteger _ = Missing
+
+-- The upper as the lower plus a literal of at least 1.
+successorOf : TypeResolver r -> ExprKey r -> ExprKey r -> Lookup (EndsOrdered lo hi)
+successorOf res l (KApply (FnArith Add _) [x, y]) =
+  case (orderKeyOf (refinedBase res) x == l, literalInteger y, orderKeyOf (refinedBase res) y == l, literalInteger x) of
+    (True, Found k, _, _) => atLeastOne k
+    (_, _, True, Found k) => atLeastOne k
+    _ => Missing
+  where
+    atLeastOne : Integer -> Lookup (EndsOrdered lo hi)
+    atLeastOne k = case decEq (k >= 1) True of
+      Yes pos => Found (Successor k pos)
+      No _ => Missing
+successorOf _ _ _ = Missing
+
+||| Whether the guards where a term stands prove `lo` below `hi`: a stated guard, else `hi` the successor of `lo`.
+export
+below : TypeResolver r -> List (ExprKey r, ExprKey r) -> (lo, hi : ExprKey r) -> Lookup (EndsOrdered lo hi)
+below res facts lo hi =
+  let l = orderKeyOf (refinedBase res) lo
+      h = orderKeyOf (refinedBase res) hi in
+  if elem (l, h) facts then Found Stated else successorOf res l h
+
 mutual
   ||| A Desc term in a row context, at its own type (a literal stays untyped until its context types it).
   export
@@ -956,6 +1014,27 @@ mutual
   inferRaw env _ ExprTransactionTime = case env.context of
     OnRow _ _ _ => foreign env ReadsTransactionTime
     InProgram _ => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
+  -- The range [lo, hi) of two endpoints, of their one type (a refinement the roster ranges, or a base PostgreSQL ranges),
+  -- typed only where lo is proved below hi (`below`: a guard where it stands states it, or hi is lo plus a literal of at
+  -- least 1), so no range a term builds is empty; else refused at the compute, the precondition named.
+  inferRaw env ctx (ExprCompute Desc.Ast.FnRangeOf [lo, hi]) =
+    andThen (both (inferRaw (under env [AtKey "args", AtIndex 0]) ctx lo) (inferRaw (under env [AtKey "args", AtIndex 1]) ctx hi)) (\(lo', hi') =>
+      andThen (endpointOf (unifyTy env.resolver [lo', hi'])) (\e =>
+        let f = FnRange Make e in
+        andThen (argsAt (paramList (scalarSig f)) [lo', hi']) (\as =>
+          case below env.resolver env.below (keyOf lo') (keyOf hi') of
+            Found _ => Done (Typed (MkAnyExpr _ (EApply f as)))
+            Missing => refuse env (PartialOperation (fnKey env.resolver.spell f) LowerBelowUpper))))
+    where
+      keyOf : Term {r} ctx -> ExprKey r
+      keyOf t = case termAny env.resolver t of MkAnyExpr _ x => exprKey x
+      endpointOf : ScalarTy r -> Outcome (RangeTy r)
+      endpointOf t@(TyRefinement d) = case env.resolver.refinementRange d of
+        Found e => Done e
+        Missing => refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnRangeOf) [spellIn env.resolver.spell t, spellIn env.resolver.spell t])
+      endpointOf t = case rangeBaseOfTy t of
+        IsRangeBase b => Done (RangeBuiltin b)
+        NotRangeBase => refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnRangeOf) [spellIn env.resolver.spell t, spellIn env.resolver.spell t])
   inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
   -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. No arithmetic or ordering is
@@ -1034,8 +1113,12 @@ mutual
   -- Each arm is read where its guard holds (the condition where it is taken, Computed.guardsOf): an integer arm whose
   -- values there all lie within the other's integer type is narrowed to it (`position - 1` where `position` is not 0 is
   -- a natural); an arm of any other type is refused at its node.
+  -- The arm taken where the condition holds is typed under what it states of order (belowFacts), so a range there may
+  -- rest on it.
   inferRaw env ctx (ExprCond p a b) =
-    andThen (both (boolTerm (under env [AtKey "pred"]) ctx p) (both (inferRaw (under env [AtKey "whenTrue"]) ctx a) (inferRaw (under env [AtKey "whenFalse"]) ctx b))) (\(p', a', b') =>
+    let pO = boolTerm (under env [AtKey "pred"]) ctx p
+        holdsBelow = case pO of { Done p' => belowFacts (refinedBase env.resolver) p'; _ => [] } in
+    andThen (both pO (both (inferRaw ({ below $= (holdsBelow ++) } (under env [AtKey "whenTrue"])) ctx a) (inferRaw (under env [AtKey "whenFalse"]) ctx b))) (\(p', a', b') =>
       let (holds, fails) = guardsOf p'
           t = condTy (env.resolver) holds fails a' b' in
       andThen (armAt (under env [AtKey "whenTrue"]) holds t a') (\x =>
@@ -1275,7 +1358,7 @@ inferTerm env ctx x = mapOutcome (termAny env.resolver) (inferRaw env ctx x)
 
 -- A term over one row (position 0 of [h]) of relation `rel` at scope `s`: nothing else is read.
 rowEnv : (TypeResolver r) -> (s : LocalScope) -> TermFaults s -> QualName -> JsonPath -> (TermEnv r)
-rowEnv res s f rel at = MkTermEnv (OnRow rel s f) res (schemaText rel.schema) NoAtoms Missing (Found 0) Missing emptyMap emptyMap at []
+rowEnv res s f rel at = MkTermEnv (OnRow rel s f) res (schemaText rel.schema) NoAtoms Missing (Found 0) Missing emptyMap emptyMap at [] []
 
 -- What a term that is not local reads, refused at `at` as its construct says. A call of a declared function is
 -- refused at its node by the typer on a row (ExprCall), so a typed row term holding one is no shape the typer makes.

@@ -357,12 +357,21 @@ allenSql a mask b =
                (int 4096) in
   EBinOp OpNeq (cat FnInt4And [mask, code]) (int 0)
 
-rangeSql : {0 r : Roster} -> {0 ar : Nat} -> (op : RangeOp) -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered r ar
-rangeSql Lower [r] = done (cat FnLowerBound [r])
-rangeSql Upper [r] = done (cat FnUpperBound [r])
-rangeSql Width [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
-rangeSql PointIn [p, r] = done (EBinOp OpContains r p)
-rangeSql Allen [a, mask, b] = done (allenSql a mask b)
+-- The constructor of a base's range type: [lo, hi) of two endpoints.
+rangeCtor : RangeBase -> CatalogFn
+rangeCtor RangeInt4 = FnInt4Range
+rangeCtor RangeInt8 = FnInt8Range
+rangeCtor RangeNumeric = FnNumRange
+rangeCtor RangeDate = FnDateRange
+rangeCtor RangeTimestamp = FnTstzRange
+
+rangeSql : {0 r : Roster} -> {0 ar : Nat} -> (op : RangeOp) -> RangeBase -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered r ar
+rangeSql Lower _ [r] = done (cat FnLowerBound [r])
+rangeSql Upper _ [r] = done (cat FnUpperBound [r])
+rangeSql Width _ [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
+rangeSql PointIn _ [p, r] = done (EBinOp OpContains r p)
+rangeSql Allen _ [a, mask, b] = done (allenSql a mask b)
+rangeSql Make b [lo, hi] = done (cat (rangeCtor b) [lo, hi, text "[)"])
 
 -- A timestamptz's whole milliseconds or microseconds since the Unix epoch, exact: timestamptz_send is PostgreSQL's signed int8 microseconds
 -- since 2000-01-01 (10957 days after 1970), read by the bytea-to-int8 cast. extract(epoch) is not exact at the ends of
@@ -534,7 +543,7 @@ scalarRendered (FnSearch op c) args = done (searchSql op c args)
 scalarRendered (FnSet op q) args = setSql op q args
 scalarRendered (FnSingleton q) [x] = named (\sp, ns => EArray (TyNamed (namedType ns (sp.slotName q))) [x])
 scalarRendered (FnNet op _ _) [a, b] = done (EBinOp (netOp op) a b)
-scalarRendered (FnRange op _) args = rangeSql op args
+scalarRendered (FnRange op e) args = rangeSql op (rangeBase e) args
 -- the wall clock at UTC is the instant itself: the offset of UTC is zero at every instant
 scalarRendered (FnTime Wall) [a] = done a
 scalarRendered (FnTime (Epoch res)) [a] = done (epochReading res a)

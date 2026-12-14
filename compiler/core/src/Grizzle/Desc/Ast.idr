@@ -472,7 +472,7 @@ data ComputeFn
   | FnCosineDistance | FnTextDocument | FnWebsearchMatches | FnPlainMatches | FnWebsearchRank | FnPlainRank
   | FnWebsearchRankCd | FnPlainRankCd | FnUnion | FnIntersection | FnDifference | FnCardinality | FnSubset | FnDisjoint
   | FnSingleton | FnNetWithin | FnNetStrictlyWithin | FnNetContains | FnNetStrictlyContains | FnNetOverlaps | FnWall
-  | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour
+  | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnRangeOf | FnPlusMillis | FnUtcHour
   | FnFramedSha256 | FnShard | FnSumDigest | FnHmacSha256
 
 public export
@@ -486,7 +486,7 @@ computeFns =
   , FnCosineDistance, FnTextDocument, FnWebsearchMatches, FnPlainMatches, FnWebsearchRank, FnPlainRank
   , FnWebsearchRankCd, FnPlainRankCd, FnUnion, FnIntersection, FnDifference, FnCardinality, FnSubset, FnDisjoint
   , FnSingleton, FnNetWithin, FnNetStrictlyWithin, FnNetContains, FnNetStrictlyContains, FnNetOverlaps, FnWall
-  , FnEpoch ResolutionMicros, FnEpoch ResolutionMillis, FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen
+  , FnEpoch ResolutionMicros, FnEpoch ResolutionMillis, FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen, FnRangeOf
   , FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard, FnSumDigest, FnHmacSha256 ]
 
 public export
@@ -689,10 +689,10 @@ record RefinementDesc where
 
 public export
 data EnumValuesDesc : Type where
-  ||| Their comparison order: a sequence.
-  ValuesOrdered : NonEmpty Name -> EnumValuesDesc
-  ||| A set.
-  ValuesUnordered : NonEmpty Name -> EnumValuesDesc
+  ||| Their comparison order: a sequence, of no value for an uninhabited type.
+  ValuesOrdered : List Name -> EnumValuesDesc
+  ||| A set, of no value for an uninhabited type.
+  ValuesUnordered : List Name -> EnumValuesDesc
 
 public export
 record EnumerationDesc where
@@ -2028,7 +2028,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 43
+formatVersion = 44
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

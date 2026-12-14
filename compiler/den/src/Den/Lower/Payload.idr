@@ -224,7 +224,7 @@ valuesOf at f = go (flowValueSites f.sigs) (MkFlowValues [] [])
     go ((hs, c) :: rest) acc = case findFirst (\(xs, _) => xs == hs) acc.types of
       Found _ => go rest acc
       Missing => mintComposed at f.stem f.sigs c `andThen` \n =>
-        go rest (MkFlowValues (acc.types ++ [(hs, n)]) (acc.enumerations ++ [MkEnumeration n (ValuesOrdered hs)]))
+        go rest (MkFlowValues (acc.types ++ [(hs, n)]) (acc.enumerations ++ [MkEnumeration n (ValuesOrdered (neToList hs))]))
 
 ||| A field's attribute at its declared type, a field of literal values at its flow's enumerated type of them.
 export
@@ -559,7 +559,7 @@ taskOutputOf at vs ns stem s kx role (MkValue (p :: ps)) = outputParts at vs (Mk
                     Done (FieldArm a.tag armRel (MkNonEmpty f0 frest), [relation], cs))
         arms `andThen` \(MkNonEmpty p ps) =>
             let (MkNonEmpty a0 as) = neMap fst (MkNonEmpty p ps)
-                enum = MkEnumeration enumName (ValuesOrdered (neMap (.tag) arms)) in
+                enum = MkEnumeration enumName (ValuesOrdered (map (.tag) (neToList arms))) in
             Done (MkOutputTag t enumName (MkNonEmpty a0 as), [enum],
               concatMap (\(_, r, _) => r) (p :: ps), concatMap (\(_, _, c) => c) (p :: ps))
 

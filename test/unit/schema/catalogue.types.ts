@@ -50,6 +50,11 @@ export const accepted = {
 		never
 	>,
 	dateWidth: g.width(dates) satisfies g.Expr<g.Prim<"int4">, never>,
+	rangeOfMoments: g.rangeOf(Moment.of("2026-01-01 00:00:00+00"), Moment.of("2026-02-01 00:00:00+00")) satisfies g.Expr<
+		readonly ["range", readonly ["refinement", "Moment", g.Prim<"timestamp">]],
+		never
+	>,
+	rangeOfInts: g.rangeOf(i8, g.add(i8, 1n)) satisfies g.Expr<readonly ["range", g.Prim<"int8">], never>,
 	enumOrder: g.lt(Kind.value.a, Kind.value.b) satisfies g.Expr<Bool, never>,
 	refinedEquality: g.eq(sc, Score.of(4n)) satisfies g.Expr<Bool, never>,
 	text: g.charLength(g.concat(txt, "y")) satisfies g.Expr<g.Prim<"int4">, never>,
@@ -83,6 +88,10 @@ export const refused = {
 	floatEquality: g.eq(g.float8.of("1"), g.float8.of("2")),
 	// @ts-expect-error no range type of text
 	textRange: g.range(g.str.any),
+	// @ts-expect-error a range of two endpoint types
+	rangeOfTwoTypes: g.rangeOf(i8, i4),
+	// @ts-expect-error no range of text
+	rangeOfText: g.rangeOf(txt, "y"),
 	// @ts-expect-error a text where an int4 goes
 	textAsInt: g.add(i4, "1"),
 	// @ts-expect-error a refinement and its base are two types to a comparison

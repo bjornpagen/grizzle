@@ -1817,6 +1817,22 @@ export const allen = <
 		[b, "poly"]
 	])
 
+/**
+ * The range [lo, hi) of two endpoints of one type (a refinement's, `g.range(Moment)`, or a base's), never empty: lo is
+ * proved below hi where the term stands, by a conjunct `g.lt(lo, hi)` (or `g.gt(hi, lo)`) of its rule's selection or
+ * of the condition a `g.cond` arm is taken under, each side seen through casts that keep its value
+ * (`g.lt(g.cast(g.int8, lo), g.cast(g.int8, hi))`), or by hi being `g.add(lo, k)` of an integer literal k of at least
+ * 1. Anywhere else the engine refuses it.
+ */
+export const rangeOf = <E extends RangeEndpoint, V1 extends string = never, V2 extends string = never>(
+	lo: Expr<E, V1>,
+	hi: Operand<NoInfer<E>, V2>
+): Expr<RangeTy<E>, NoInfer<V1 | V2>> =>
+	apply<RangeTy<E>, V1 | V2>("rangeOf", ["range", lo.ty], lo.ty, [
+		[lo, "poly"],
+		[hi, "poly"]
+	])
+
 type TimestampArg<V extends string> = Term<Prim<"timestamp">, V>
 
 /** A timestamp's wall-clock reading in UTC. */
