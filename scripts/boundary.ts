@@ -7,14 +7,16 @@
  *    Emit.Js and Emit.Dts) against the packed declarations: its `.g.ts` under isolatedDeclarations, whose declaration
  *    emit must be the `.g.d.ts` and whose types stripped must be the `.g.js`, token for token, so the pair a customer
  *    loads is one module.
- * 3. Runs scripts/boundary/consumer.mjs over the `.g.js` and the packed runtime under the toolchain's hardened Node
- *    flags: every surface entry (Emit.Runtime's allMembers, golden surface.json) a function of its arity on the loaded
- *    JavaScript, then each case's codecs (limits, field positions, invalid text, sums, keys, refusals, claims).
+ * 3. Runs scripts/boundary/surface.mjs (every surface entry, Emit.Runtime's allMembers, a function of its arity on the
+ *    packed runtime's loaded JavaScript) and scripts/boundary/consumer.mjs (each case's codecs: limits, field
+ *    positions, invalid text, sums, keys, refusals, claims) under the toolchain's hardened Node flags.
+ * 4. The dependency closure (CUTOVER-3 T2): removes every @bjornpagen package from the consumer's node_modules and
+ *    runs consumer.mjs again; it must hold, so a deployed app needs no grizzle package. Red until the erasure lands.
  *
  * Prints one line a check and exits non-zero on the first failure, naming it.
  */
 import { execFileSync } from "node:child_process"
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { stripTypeScriptTypes } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { HARDENED_FLAGS } from "@bjornpagen/testing/runner"
@@ -94,6 +96,7 @@ copyFileSync(join(golden, "boundary.schema.g.js"), join(consumer, "js/boundary.s
 copyFileSync(join(golden, "boundary.schema.g.d.ts"), join(consumer, "js/boundary.schema.g.d.ts"))
 copyFileSync(join(golden, "surface.json"), join(consumer, "surface.json"))
 copyFileSync(join(root, "scripts/boundary/consumer.mjs"), join(consumer, "consumer.mjs"))
+copyFileSync(join(root, "scripts/boundary/surface.mjs"), join(consumer, "surface.mjs"))
 writeFileSync(
 	join(consumer, "tsconfig.json"),
 	JSON.stringify({
@@ -151,5 +154,16 @@ sameModule(
 	readFileSync(join(golden, "boundary.schema.g.js"), "utf8")
 )
 
+process.stdout.write(run("node", [...HARDENED_FLAGS, "surface.mjs"], consumer))
 process.stdout.write(run("node", [...HARDENED_FLAGS, "consumer.mjs"], consumer))
 report("the consumer's run holds")
+
+rmSync(join(consumer, "node_modules/@bjornpagen"), { recursive: true, force: true })
+for (const entry of readdirSync(join(consumer, "node_modules/.pnpm"))) {
+	if (entry.startsWith("@bjornpagen+")) {
+		rmSync(join(consumer, "node_modules/.pnpm", entry), { recursive: true, force: true })
+	}
+}
+report("removed every @bjornpagen package from the consumer's node_modules")
+process.stdout.write(run("node", [...HARDENED_FLAGS, "consumer.mjs"], consumer))
+report("the erased run holds: the generated module needs no grizzle package")

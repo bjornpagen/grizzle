@@ -1,10 +1,8 @@
 // The external consumer's run of the generated module (scripts/boundary.ts copies it beside the packed install): every
-// codec the real emitters printed for compiler/lower/test/golden/boundary, called through the module's exports and
-// the packed `@bjornpagen/grizzle/run`, under the hardened Node flags. Plain JavaScript: what a customer's bundle runs.
+// codec the real emitters printed for compiler/lower/test/golden/boundary, called through the module's exports alone,
+// under the hardened Node flags. It imports nothing of grizzle's itself: scripts/boundary.ts runs it once with the
+// packed packages installed and once with every @bjornpagen package removed, where the module must still hold.
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import * as E from "@bjornpagen/grizzle/edge"
-import * as R from "@bjornpagen/grizzle/run"
 import * as m from "./js/boundary.schema.g.js"
 
 const checks = []
@@ -17,39 +15,6 @@ const encoded = (e) => {
 	assert.equal(e.tag, "Encoded", JSON.stringify(e))
 	return e.value
 }
-
-check(
-	"every member of the surface the emitters print through is a function of its arity in the loaded runtime",
-	() => {
-		let copyKit
-		R.kit.copy([0], 1, (_row, c) => {
-			copyKit = c
-			return []
-		})
-		const owners = {
-			R,
-			E,
-			Check: R.kit.encode(1, (c) => c).value,
-			CopyCheck: copyKit,
-			JsonCheck: R.json.decode(1, (c) => c).value
-		}
-		const surface = JSON.parse(readFileSync(new URL("./surface.json", import.meta.url), "utf8"))
-		const missing = []
-		for (const entry of surface) {
-			if (entry.type) continue
-			const value = entry.path.reduce(
-				(at, key) => (at === undefined ? undefined : at[key]),
-				owners[entry.owner]
-			)
-			if (typeof value !== "function" || value.length !== entry.arity) {
-				missing.push(
-					`${entry.owner}.${entry.path.join(".")}/${entry.arity}: ${typeof value === "function" ? `arity ${value.length}` : typeof value}`
-				)
-			}
-		}
-		assert.deepEqual(missing, [])
-	}
-)
 
 check("exports are deeply frozen", () => {
 	for (const v of [m.nested, m.itemsAt, m.tagItem, m.measure, m.itemsLive, m.loadItems, m.web]) {

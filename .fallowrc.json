@@ -38,7 +38,8 @@
 		// The e2e consumer, an application outside grizzle that the e2e harness installs and checks in a directory of its own.
 		"test/e2e/consumer/*/main.ts",
 		// The packed consumer's run, which imports the generated module it is copied beside (scripts/boundary.ts).
-		"scripts/boundary/consumer.mjs"
+		"scripts/boundary/consumer.mjs",
+		"scripts/boundary/surface.mjs"
 	],
 	"boundaries": {
 		// One zone a package, each lane's package joining with its first source: grizzle-text and the PostgreSQL pin import
