@@ -852,6 +852,14 @@ export const ownUsage = (): Cpu => cpuMinus(cpuOf(process.cpuUsage()), observers
 export const ownCpu = (): number => ownUsage().work
 
 /**
+ * This process's own work so far as its cases' guards' CPU leg counts it, in milliseconds: its own (ownUsage) less its
+ * runtime's threads' (ownRuntime), as effortOf takes them out. What a planted runaway spends its deadlines of CPU in
+ * (work.fixtures.ts runawayWork, allocatingWork), so the leg its guard reads has passed its budget by the time it ends,
+ * however much of the process's CPU its runtime's collector threads took beside it.
+ */
+export const judgedCpu = (): number => cpuMinus(ownUsage(), ownRuntime()).work
+
+/**
  * The CPU (ms, both ways: cpu.ts Cpu) this process has spent observing its work, which its own guards leave out of it
  * (ownUsage): its watchdog thread's (live.ts Watchdog observed), where one runs, and its observing (cpu.ts
  * Observing: every reading its guards made, of its works and of the backends around them),

@@ -903,6 +903,41 @@ export const overrun = (work: TreeWork, bound: Bound): Effect.Effect<Overrun> =>
 export const overspentNow = (work: TreeWork, bound: Bound): Effect.Effect<Option.Option<Overrun>> =>
 	Effect.map(work.refresh, ({ effort }) => overspent(work.began, effort, bound))
 
+/** How guarded work came out (guardedEnd): it ended, with what it ended with, or it overran its bound by a leg. */
+export type GuardedEnd<A> =
+	| Readonly<{ kind: "ended"; value: A }>
+	| Readonly<{ kind: "overran"; overrun: Overrun }>
+
+/**
+ * `ended`, the end of `work`, raced against its guard under `bound` (overrun), and, where it ends first, `work`'s CPU leg
+ * read once more as it ends (overspentNow): what it ended with, or the Overrun of the leg that fired, the CPU leg's
+ * however soon the work ended. A case's and a search's case's guard (runner/case.ts guarded, explore.ts), so no case
+ * whose tree spent its CPU budget passes for having ended before the guard's timer read it: overrun reads first at the
+ * work's beginning plus the least of its budget and its stall window of wall time, and again as though the rest were
+ * spent on one CPU, so a tree whose CPU outran the live clock ended unjudged, as a runaway's search of four deadlines
+ * of CPU did, its search explored, in full-suite runs on a loaded machine where alone it was hung (work.test.ts
+ * runawayIsHung on N-PIPE's tc-check5, explore.test.ts searchAllocatorIsHung on its tc-base-suite, 2026-12-14).
+ */
+export const guardedEnd = <A>(
+	ended: Effect.Effect<A>,
+	work: TreeWork,
+	bound: Bound
+): Effect.Effect<GuardedEnd<A>> =>
+	ended.pipe(
+		Effect.flatMap((value) =>
+			Effect.map(
+				overspentNow(work, bound),
+				Option.match({
+					onNone: (): GuardedEnd<A> => ({ kind: "ended", value }),
+					onSome: (ran): GuardedEnd<A> => ({ kind: "overran", overrun: ran })
+				})
+			)
+		),
+		Effect.raceFirst(
+			Effect.map(overrun(work, bound), (ran): GuardedEnd<A> => ({ kind: "overran", overrun: ran }))
+		)
+	)
+
 /**
  * `effect`'s outcome with the CPU this process's work spent from now to its end, in milliseconds: runner/work.ts
  * ownWork, the work set this process's guards read (its CPU, its threads' and its reaped children's, and its live

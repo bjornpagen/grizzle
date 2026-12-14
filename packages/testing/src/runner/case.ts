@@ -25,7 +25,7 @@ import type { Gen } from "#gen.ts"
 import {
 	abandon,
 	awaitWithinGrace,
-	overrun,
+	guardedEnd,
 	begunNow,
 	spansOpenOver,
 	type StoodIn,
@@ -734,9 +734,11 @@ export const stoppedOf = (): Context.Service.Shape<typeof Stopped> => {
 }
 
 /**
- * Runs `effect` in a fiber of its own, raced against `deadline` milliseconds of its work (overrun): an effect that runs
+ * Runs `effect` in a fiber of its own, raced against `deadline` milliseconds of its work, its CPU leg read once more as
+ * it ends (live.ts guardedEnd): an effect that runs
  * to its end synchronously arms no timer and reads no file, its work's beginning noted by two system calls (begunNow)
- * and its work made only once it has yielded (workSince). A hung effect is interrupted, and its cleanup awaited for
+ * and its work made only once it has yielded (workSince), so a yielded effect is read at its end, an effect whose tree
+ * spent its deadline in CPU hung however soon it ended. A hung effect is interrupted, and its cleanup awaited for
  * HUNG_CLEANUP_GRACE (live.ts) before the case is reported; a cleanup that runs longer is held among the process's
  * stopped cases (Stopped), which the process drains before its next unit. From the fork until the race, the evaluation
  * is uninterruptible, so an interruption that arrives in between reaches the race and stops the fiber rather than
@@ -767,16 +769,20 @@ const guarded = <E, R>(
 				running.pipe(abandon, Effect.andThen(Effect.sync(() => stopped.keep(running))))
 			)(
 				restore(
-					running.pipe(
-						Fiber.await,
-						Effect.map(settledOf),
-						Effect.raceFirst(
-							Effect.map(overrun(work, deadlineBound(deadline)), (ran): Settled => ({
-								kind: "hung",
-								overrun: ran,
-								waitedOn: waitedOnNow(),
-								within: spans.innermost()
-							}))
+					guardedEnd(
+						running.pipe(Fiber.await, Effect.map(settledOf)),
+						work,
+						deadlineBound(deadline)
+					).pipe(
+						Effect.map((guarded): Settled =>
+							guarded.kind === "ended"
+								? guarded.value
+								: {
+										kind: "hung",
+										overrun: guarded.overrun,
+										waitedOn: waitedOnNow(),
+										within: spans.innermost()
+									}
 						)
 					)
 				)

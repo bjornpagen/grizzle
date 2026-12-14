@@ -17,6 +17,7 @@ import { array, element, finite, type Gen, int, map } from "#gen.ts"
 import {
 	begunNow,
 	boundOver,
+	guardedEnd,
 	liveSleep,
 	overrun,
 	ownWorkNow,
@@ -42,6 +43,7 @@ import {
 	freshWindow,
 	helpersStated,
 	JUDGED,
+	judgedCpu,
 	judgeOf,
 	type JudgedLeg,
 	type Moving,
@@ -274,33 +276,73 @@ export const runaways: Gen<Runaway> = map(int(0, 1), (step) => ({
 /** How long one burst of a runaway lasts before it yields, in CPU milliseconds. */
 const RUNAWAY_BURST_MILLIS = 5
 
-/** A runaway's work: it spends its deadline's CPU many times over, yielding as it goes, so only a CPU budget stops it;
- * then it ends. */
+/**
+ * Bursts of `burst` (each RUNAWAY_BURST_MILLIS of CPU), a yield after each, until the CPU leg a guard reads of this
+ * process (judgedCpu) has moved `shape`'s deadlines of its deadline: so a runaway ends only once the very leg its guard
+ * judges is that many budgets past, never by a count of bursts some of whose CPU the runtime's threads took, which the
+ * leg leaves out.
+ */
+const spentPastItsDeadlines = (
+	shape: Runaway,
+	burst: (millis: number) => Effect.Effect<void>
+): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const until = judgedCpu() + shape.deadline * shape.deadlines
+		const bursts: Effect.Effect<void> = Effect.suspend(() =>
+			judgedCpu() >= until
+				? Effect.void
+				: burst(RUNAWAY_BURST_MILLIS).pipe(Effect.andThen(Effect.yieldNow), Effect.andThen(bursts))
+		)
+		return bursts
+	})
+
+/** A runaway's work: it spends its deadline's CPU many times over, as its guard's CPU leg counts it (judgedCpu),
+ * yielding as it goes, so only a CPU budget stops it; then it ends. */
 export const runawayWork = (shape: Runaway): Effect.Effect<void> =>
-	Effect.forEach(
-		Array.from(
-			{ length: (shape.deadline * shape.deadlines) / RUNAWAY_BURST_MILLIS },
-			(_, at) => at
-		),
-		() => Effect.andThen(burn(RUNAWAY_BURST_MILLIS), Effect.yieldNow),
-		{ discard: true }
-	)
+	spentPastItsDeadlines(shape, burn)
 
 /**
  * A runaway allocator's work: it allocates and drops arrays of a hundred thousand numbers until its main thread has
- * spent its deadline's CPU many times over, yielding as it goes, so the garbage it makes keeps the runtime's collector
- * threads at work beside it, whose CPU no leg counts (standingOf), and only its main thread's own allocation work spends
- * its CPU budget; then it ends.
+ * spent its deadline's CPU many times over, as its guard's CPU leg counts it (judgedCpu), yielding as it goes, so the
+ * garbage it makes keeps the runtime's collector threads at work beside it, whose CPU no leg counts (standingOf), and
+ * only its main thread's own allocation work spends its CPU budget; then it ends.
  */
 export const allocatingWork = (shape: Runaway): Effect.Effect<void> =>
-	Effect.forEach(
-		Array.from(
-			{ length: (shape.deadline * shape.deadlines) / RUNAWAY_BURST_MILLIS },
-			(_, at) => at
-		),
-		() => Effect.andThen(allocated(RUNAWAY_BURST_MILLIS), Effect.yieldNow),
-		{ discard: true }
-	)
+	spentPastItsDeadlines(shape, allocated)
+
+/** How much of its budget a work has spent as it ends (endJudged): a fifth of it, or twice it. */
+type AtItsEnd = "under" | "over"
+
+/** Both: a work under its budget as it ends, and one over it. */
+export const atItsEnds: Gen<AtItsEnd> = (source) => source.draw(element(["under", "over"]))
+
+/**
+ * A budget, of CPU and of stall window, that no timer of a guard comes due within while a property runs, in
+ * milliseconds: an hour, so a guard of work that ends at once reads it only as it ends (live.ts guardedEnd).
+ */
+const UNREACHED_BUDGET = Duration.toMillis(Duration.hours(1))
+
+/**
+ * How live.ts guardedEnd judges work begun now (ownWorkNow) that ends at once, every reading of it saying its tree
+ * spent `atItsEnd` of its budget (UNREACHED_BUDGET): a tree of many processes or threads, whose CPU outran the live
+ * clock, before the guard's first timer came due: `ended`, or `overran: ` and the leg that fired.
+ */
+export const endJudged = (atItsEnd: AtItsEnd): Effect.Effect<string> =>
+	Effect.gen(function* () {
+		const work = yield* ownWorkNow
+		const spent = atItsEnd === "under" ? UNREACHED_BUDGET / 5 : UNREACHED_BUDGET * 2
+		const effort = (): Effort => ({ ...work.began, cpu: work.began.cpu + spent })
+		const judged = yield* guardedEnd(
+			Effect.void,
+			{
+				...work,
+				effort,
+				refresh: Effect.sync(() => ({ effort: effort(), counted: new Set<string>() }))
+			},
+			boundOver(UNREACHED_BUDGET, UNREACHED_BUDGET)
+		)
+		return judged.kind === "ended" ? "ended" : `overran: ${judged.overrun.kind}`
+	})
 
 /** Allocates and drops arrays until this process's own CPU has moved `millis` (ownCpu). */
 const allocated = (millis: number): Effect.Effect<void> =>

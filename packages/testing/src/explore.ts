@@ -52,7 +52,7 @@ import {
 	abandon,
 	awaitWithinGrace,
 	cpuMeter,
-	overrun,
+	guardedEnd,
 	begunNow,
 	watchdogGraceMillis,
 	watchedCase,
@@ -808,21 +808,18 @@ const runRecorded = <S, T, F extends string, E, R, K>(
 					return finish(settledNow)
 				}
 				const work = yield* workSince(begun)
-				const guards: ReadonlyArray<Effect.Effect<Settled>> = [
-					running.pipe(Fiber.await, Effect.map(settledOf)),
-					Effect.map(
-						overrun(
-							work,
-							Duration.fromInputUnsafe(caseHang).pipe(Duration.toMillis, deadlineBound)
-						),
-						(ran): Settled => ({
-							kind: "hung",
-							overrun: ran,
-							waitedOn: waitedOnNow()
-						})
+				const ended = yield* restore(
+					guardedEnd(
+						running.pipe(Fiber.await, Effect.map(settledOf)),
+						work,
+						Duration.fromInputUnsafe(caseHang).pipe(Duration.toMillis, deadlineBound)
 					)
-				]
-				const ended = yield* restore(Effect.raceAllFirst(guards)).pipe(
+				).pipe(
+					Effect.map((guarded): Settled =>
+						guarded.kind === "ended"
+							? guarded.value
+							: { kind: "hung", overrun: guarded.overrun, waitedOn: waitedOnNow() }
+					),
 					Effect.onInterrupt(() => life.stop(running))
 				)
 				switch (ended.kind) {

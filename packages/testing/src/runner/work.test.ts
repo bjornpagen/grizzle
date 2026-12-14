@@ -50,8 +50,10 @@ import { Checkout } from "#mutate/checkout.ts"
 import { property } from "#property.ts"
 import { searchedAt, verdictKind } from "#runner/search.fixtures.ts"
 import {
+	atItsEnds,
 	childBurns,
 	childCounted,
+	endJudged,
 	helperBurns,
 	helperKeysOf,
 	helperSeen,
@@ -254,6 +256,30 @@ export const runawayIsHung = property.exhaust(finite(runaways), {
 			original: "\tif (spent >= bound.cpu) {",
 			replacement: "\tif (spent >= bound.cpu * 1000) {",
 			why: "The CPU budget is never reached: a runaway that yields moves its CPU in every window and is never stalled, so it runs to its end and passes; the runaway property fails."
+		}
+	]
+})
+
+export const aGuardReadsItsWorksCpuAsItEnds = property.exhaust(finite(atItsEnds), {
+	box: "work ending at once, every reading of it saying its tree spent a fifth of its budget or twice it, an hour of CPU, before any timer of its guard comes due",
+	needs: {},
+	situations: [],
+	check: () => (atItsEnd) =>
+		Effect.gen(function* () {
+			const judged = yield* endJudged(atItsEnd)
+			assert.equal(judged, atItsEnd === "under" ? "ended" : "overran: spent")
+		}),
+	oracle: {
+		kind: "specification",
+		name: "a case's guard reads its work's CPU leg as the work ends (live.ts guardedEnd): work whose tree spent its budget is over it on the CPU leg however soon it ended, before any reading of its guard's timer, as a tree whose CPU outruns the live clock does; work under its budget ends"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/testing/src/live.ts",
+			original: "\t\t\t\toverspentNow(work, bound),\n",
+			replacement: "\t\t\t\tEffect.succeedNone,\n",
+			why: "A guard reads its work on its timer alone, as a case's and a search's case's did: work whose tree spent its budget faster than the live clock and ended before the timer's first reading passes, as runaways of four deadlines of CPU did in loaded full-suite runs (work.test.ts runawayIsHung, explore.test.ts searchAllocatorIsHung, explored, 2026-12-14); the property fails."
 		}
 	]
 })
