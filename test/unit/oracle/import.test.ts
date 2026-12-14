@@ -20,7 +20,7 @@
  * - Property: a v1 NaN or infinite numeric literal is a numeric typed by its text, and a computed numeric's bound of d
  *   integer and s fraction digits is numeric(d + s, s), past 1000 digits numeric of no typmod, an approximation.
  *   Oracle: N-NUMERIC's ruling.
- * - Property: a v1 gate over the login's context alone is its update program's gate, a named gap in a read.
+ * - Property: a v1 gate over the login's context alone is its program's gate, an inline query's its reader's.
  *   Oracle: N-GATES' mapping.
  * - Property: a v1 query bound to the reader's relation parameter is a query source whose rows bind it.
  *   Oracle: Desc's Source query rows.
@@ -340,21 +340,23 @@ const gatedDump = (program: string): string => {
 }
 
 /**
- * A v1 gate over the login's context alone is a gate of the update program whose change it gates, the claim equal to
- * the literal its context binds, never a selection of the change; in a read, which states no claim yet, it is a named
- * gap. Its context, a token's claim object, is the claims of that claim the principal holds.
+ * A v1 gate over the login's context alone is a gate of the program whose rule it gates, the claim equal to the
+ * literal its context binds, never a selection: an update program's (a change's), a query's, and the enclosing
+ * query's where an inline query bound to the reader's parameters states it (a gated atom gates the call). Its context,
+ * a token's claim object, is the claims of that claim the principal holds.
  */
 export const aClaimGateIsItsProgramsGate = property.exhaust(
-	finite((source) => (source.draw(int(0, 1)) === 0 ? ("write" as const) : ("read" as const))),
+	finite((source) => (["write", "read", "inline"] as const)[source.draw(int(0, 2))] ?? "write"),
 	{
 		needs: {},
 		situations: [],
 		check: () => (kind) =>
 			Effect.sync(() => {
+				const inlineRule = `{"vars":[],"matches":[{"source":{"kind":"query","query":{"stage":{"kind":"rules","arms":[${gatedRule}]}},"bind":{"key":{"kind":"param","name":"key","type":{"kind":"pg","type":"int8"}}}},"bindings":{"a":{"kind":"var","var":"y"}}}],"where":[],"head":{"a":{"kind":"var","var":"y"}},"interiors":[],"attach":[]}`
 				const program =
 					kind === "write"
 						? `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"query","query":{"stage":{"kind":"rules","arms":[${gatedRule}]}}}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
-						: `{"kind":"query","query":{"stage":{"kind":"rules","arms":[${gatedRule}]}}}`
+						: `{"kind":"query","query":{"stage":{"kind":"rules","arms":[${kind === "read" ? gatedRule : inlineRule}]}}}`
 				const imported = importDesc(
 					defined(Option.getOrUndefined(parseJson(gatedDump(program))), "the dump is JSON")
 				)
@@ -364,42 +366,34 @@ export const aClaimGateIsItsProgramsGate = property.exhaust(
 					[["AdminRole", { kind: "token", at: { kind: "claim", claim: "staff" } }]],
 					"the claim object is the claims of its claim"
 				)
-				if (kind === "write") {
-					assert.deepEqual(
-						Arr.map(imported.gaps, (g) => g.construct),
-						[],
-						"no gap"
-					)
-					assert.deepEqual(
-						Arr.map(layer.updatePrograms, (u) => u.gates),
-						[
-							[
-								{
-									kind: "compare",
-									op: "eq",
-									left: { kind: "claim", claims: "AdminRole", attribute: "role" },
-									right: { kind: "literal", value: { kind: "text", text: "admin" } }
-								}
-							]
-						],
-						"the gate is the program's"
-					)
-				} else {
-					assert.ok(
-						Arr.some(
-							imported.gaps,
-							(g) => g.construct === "a gate in a read (a read states no claim yet)"
-						),
-						"a read's gate is a named gap"
-					)
-				}
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const gated: ReadonlyArray<Expr> = [
+					{
+						kind: "compare",
+						op: "eq",
+						left: { kind: "claim", claims: "AdminRole", attribute: "role" },
+						right: { kind: "literal", value: { kind: "text", text: "admin" } }
+					}
+				]
+				const programGates: ReadonlyArray<ReadonlyArray<Expr>> =
+					kind === "write"
+						? Arr.map(layer.updatePrograms, (u) => u.gates)
+						: Arr.map(
+								Arr.filter(layer.queries, (q) => q.name === "p"),
+								(q) => q.gates
+							)
+				assert.deepEqual(programGates, [gated], "the gate is the program's")
 			}),
 		show: (kind) => kind,
 		oracle: {
 			kind: "specification",
-			name: "N-GATES' gate mapping: an update program's gates over claims; a read's gate a gap"
+			name: "N-GATES' gate mapping: a program's gates over claims, an inline query's hoisted to its reader"
 		},
-		box: "one gated write and one gated read",
+		box: "a gated write, a gated read, and a read of a gated inline query",
 		kept: [],
 		kills: [
 			{

@@ -323,7 +323,7 @@ interface AtomSource {
  * claim and every other binding of it is an equality in the selection.
  */
 type Reading =
-	| { readonly kind: "atom"; readonly source: AtomSource }
+	| { readonly kind: "atom"; readonly source: AtomSource; readonly gates: ReadonlyArray<Expr> }
 	| { readonly kind: "gapped" }
 	| { readonly kind: "claims"; readonly context: Json }
 	| { readonly kind: "gate"; readonly source: Json }
@@ -516,7 +516,8 @@ const ruleOf = (
 					source: {
 						source: { kind: "relation", name: textAt(source, "name") },
 						heading: textAt(source, "name")
-					}
+					},
+					gates: noGates
 				}
 			case "param":
 				return {
@@ -524,7 +525,8 @@ const ruleOf = (
 					source: {
 						source: { kind: "relationParam", name: textAt(source, "name") },
 						heading: paramHeadingKey(textAt(source, "name"))
-					}
+					},
+					gates: noGates
 				}
 			case "query":
 				if (isGate(m)) {
@@ -533,16 +535,21 @@ const ruleOf = (
 				return Arr.isReadonlyArrayNonEmpty(entriesAt(source, "bind"))
 					? Option.match(lift.query(at(source, "query")), {
 							onNone: (): Reading => ({ kind: "gapped" }),
-							onSome: (name): Reading => ({
+							onSome: (lifted): Reading => ({
 								kind: "atom",
-								source: { source: { kind: "query", name, bind: [], rows: [] }, heading: "" }
+								source: {
+									source: { kind: "query", name: lifted.name, bind: [], rows: [] },
+									heading: ""
+								},
+								gates: lifted.gates
 							})
 						})
 					: Option.match(lift.relation(at(source, "query")), {
 							onNone: (): Reading => ({ kind: "gapped" }),
 							onSome: (name): Reading => ({
 								kind: "atom",
-								source: { source: { kind: "relation", name }, heading: name }
+								source: { source: { kind: "relation", name }, heading: name },
+								gates: noGates
 							})
 						})
 			case "context":
@@ -604,6 +611,11 @@ const ruleOf = (
 	const equalities: Array<Expr> = []
 	const gates: Array<Expr> = []
 	for (const r of reading) {
+		if (r.kind === "atom") {
+			for (const conjunct of r.gates) {
+				gates.push(conjunct)
+			}
+		}
 		if (r.kind === "gate") {
 			const gate = gateOf(g, leaves, r.source)
 			switch (gate.kind) {
@@ -1279,9 +1291,6 @@ export const importDesc = (shared: Json): Imported => {
 				liftsFor(declaration, layerName, qg),
 				at(inner, "stage")
 			)
-			if (Arr.isReadonlyArrayNonEmpty(rules.gates)) {
-				gap(qg, "a gate in an inline query (a read states no claim yet)")
-			}
 			if (gappedSince(before, qg.declaration)) {
 				gap(
 					g,
@@ -1300,7 +1309,7 @@ export const importDesc = (shared: Json): Imported => {
 				},
 				reads: rules.reads
 			})
-			return Option.some(liftedName)
+			return Option.some({ name: liftedName, gates: rules.gates })
 		}
 	})
 	for (const [name, [layerName, query]] of derivedNodes) {

@@ -76,7 +76,13 @@ export type Clock = ReadonlyMap<string, ClockResolution>
  */
 export interface Lifts {
 	readonly relation: (query: Json) => Option.Option<string>
-	readonly query: (query: Json) => Option.Option<string>
+	readonly query: (query: Json) => Option.Option<LiftedQuery>
+}
+
+/** An inline query lifted as a query of its own: its name, and the gates over claims its rules state. */
+export interface LiftedQuery {
+	readonly name: string
+	readonly gates: ReadonlyArray<Expr>
 }
 
 /** Where no inline query can be carried: a term outside any rule (a check, a computed attribute, a side). */
@@ -392,7 +398,13 @@ const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 			const bind = entriesAt(source, "bind")
 			const bound = Arr.isReadonlyArrayNonEmpty(bind)
 			const name = bound
-				? leaves.lifts.query(at(source, "query"))
+				? Option.flatMap(leaves.lifts.query(at(source, "query")), (lifted) => {
+						if (Arr.isReadonlyArrayNonEmpty(lifted.gates)) {
+							gap(g, "a gate of an inline query a term reads (a term states no claim)")
+							return Option.none()
+						}
+						return Option.some(lifted.name)
+					})
 				: leaves.lifts.relation(at(source, "query"))
 			if (Option.isNone(name)) {
 				gap(g, "an inline query source the import cannot carry here")

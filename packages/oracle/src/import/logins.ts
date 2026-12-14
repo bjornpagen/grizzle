@@ -540,7 +540,10 @@ export const importLogins = (
 									cardinality: "many",
 									params: once(Arr.map(params, (p) => p.param)),
 									body: translated.body,
-									gates: Arr.dedupeWith(translated.gates, (a, b) => canonicalText(a) === canonicalText(b))
+									gates: Arr.dedupeWith(
+										translated.gates,
+										(a, b) => canonicalText(a) === canonicalText(b)
+									)
 								},
 								reads: translated.reads
 							})
@@ -576,7 +579,7 @@ export const importLogins = (
 							}
 							const programReads: Array<string> = []
 							const changes: Array<Change> = []
-							/** Each change's gates over claims, which v2 states once for the program. */
+							/** Each change's and read-back's gates over claims, which v2 states once for the program. */
 							const changeGates: Array<ReadonlyArray<Expr>> = []
 							const members = Arr.flatMap(strata, (stratum) => listAt(stratum, "members"))
 							/** The relations the change set's caller-row members write more than once. */
@@ -684,9 +687,7 @@ export const importLogins = (
 								for (const r of translated.reads) {
 									programReads.push(r)
 								}
-								if (Arr.isReadonlyArrayNonEmpty(translated.gates)) {
-									gap(pg, "a gate in a read-back (a read states no claim yet)")
-								}
+								changeGates.push(translated.gates)
 								readBacks.push({ name: textAt(read, "name"), body: translated.body })
 							}
 							const distinct = once(changes)
@@ -697,13 +698,16 @@ export const importLogins = (
 								gap(pg, "a change set of no change")
 								continue
 							}
-							/** The program's gates: the one set every gated change states (v1 gated each change's rule). */
+							/**
+							 * The program's gates: the one set every gated change and read-back states (v1 gated each one's rule;
+							 * v2 refuses the whole call).
+							 */
 							const gateSets = Arr.dedupeWith(
 								Arr.filter(changeGates, (gs) => gs.length > 0),
 								(a: ReadonlyArray<Expr>, b: ReadonlyArray<Expr>) => gateKey(a) === gateKey(b)
 							)
 							if (gateSets.length > 1) {
-								gap(pg, "a change set whose changes are gated differently")
+								gap(pg, "a change set whose changes and read-backs are gated differently")
 							}
 							const gates = Option.getOrElse(Arr.head(gateSets), (): ReadonlyArray<Expr> => [])
 							updatePrograms.push({
