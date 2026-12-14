@@ -2074,6 +2074,40 @@ sumArmsWith sc d = case d.arms of
       (Found a, Found as) => Found (a :: as)
       _ => Missing
 
+-- The sums an arm's fields of a sum declaration are, by name.
+sumsHeld : SumTypeDesc -> List String
+sumsHeld d = concatMap (\a => concatMap (\f => case f.type of { TypeSum n => [n.text]; _ => [] }) a.attributes) (neToList d.arms)
+
+-- Each sum that holds, through its arms' fields and the sums they are, a value of itself, refused at its node with
+-- the sums the chain passes through: such a sum has no finite value, and no cell composite can be created over it.
+-- The search is bounded by the number of sums: a chain longer than that revisits one.
+sumCycles : List (Layered SumTypeDesc) -> List Refusal
+sumCycles sums = concatMap cycleOf sums
+  where
+    held : String -> List String
+    held n = case findFirst (\x => x.lDesc.name.text == n) sums of
+      Found x => sumsHeld x.lDesc
+      Missing => []
+    -- A chain's sum by its name (every name on a chain is a declared sum: `held` reaches only those).
+    qualOf : String -> List QualName
+    qualOf n = case findFirst (\x => x.lDesc.name.text == n) sums of
+      Found x => [MkQualName x.lLayer n]
+      Missing => []
+    -- A chain from one of `from` back to `target`, the sums before it in order, within `fuel` steps.
+    reach : Nat -> String -> List String -> List String -> Lookup (List String)
+    reach Z _ _ _ = Missing
+    reach (S k) target seen [] = Missing
+    reach (S k) target seen (n :: rest) =
+      if n == target then Found []
+        else if elem n seen then reach (S k) target seen rest
+        else case reach k target (n :: seen) (held n) of
+          Found path => Found (n :: path)
+          Missing => reach (S k) target (n :: seen) rest
+    cycleOf : Layered SumTypeDesc -> List Refusal
+    cycleOf x = let n = x.lDesc.name.text in case reach (S (length sums)) n [] (sumsHeld x.lDesc) of
+      Found path => [refuseAt x.lPath (SumNestsItself (MkQualName x.lLayer n) (concatMap qualOf path))]
+      Missing => []
+
 -- A sum's tags: the enumeration a sum names, its layer and its values in order.
 tagsEnumOf : TypeNames r -> Name -> Lookup (QualName, NonEmpty Name, OrderState)
 tagsEnumOf sc n = case lookupKind DeclEnumeration n.text sc.declared of
@@ -3709,7 +3743,7 @@ checkSchema pg input =
          sums = map (sumEntryOf sc0) lSums
          claims = map (claimsEntryOf sc0) lClaims
          fnSigs = map (functionSigOf sc0) lFns
-         baseChecked = refusing first <+> concatMap gathered refinementEntries <+> concatMap gathered sums
+         baseChecked = refusing first <+> refusing (sumCycles lSums) <+> concatMap gathered refinementEntries <+> concatMap gathered sums
                        <+> concatMap gathered claims <+> concatMap gathered fnSigs
      in closeWith baseChecked $
      andThen (outcomes refinementEntries) (\rl =>

@@ -1069,6 +1069,11 @@ refusalDoc (SumArmNotATag s t a) =
     <+> "; tag each arm by one of its values"
 refusalDoc (SumTagWithoutArm s t v) =
   "the value " <+> quoted v.text <+> " of " <+> qual t <+> ", the sum " <+> qual s <+> "'s tags, tags no arm of it; declare its arm"
+refusalDoc (SumNestsItself s []) =
+  "an arm of the sum " <+> qual s <+> " holds a field of " <+> qual s <+> " itself, so no value of it is finite; hold the inner value in a relation of its own"
+refusalDoc (SumNestsItself s (t :: ts)) =
+  "an arm of the sum " <+> qual s <+> " holds, through " <+> joinDocs ", " (map qual (t :: ts)) <+> ", a field of " <+> qual s
+    <+> " itself, so no value of it is finite; hold the inner value in a relation of its own"
 refusalDoc (OverlapNotRange r a) =
   "the overlap term " <+> quoted a <+> " of " <+> qual r <+> " reads an attribute that is no range; only a range's values overlap"
 refusalDoc (RangeOverNonInterval r) =

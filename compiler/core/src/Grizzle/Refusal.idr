@@ -1206,6 +1206,8 @@ data RefusalKind : Type where
   SumArmNotATag : (sum : QualName) -> (tags : QualName) -> (arm : Name) -> RefusalKind
   ||| A value of a sum's tags enumeration no arm of the sum is tagged by.
   SumTagWithoutArm : (sum : QualName) -> (tags : QualName) -> (tag : Name) -> RefusalKind
+  ||| A sum one of whose arms holds, through the sums its fields are, a value of the sum itself: no cell is finite.
+  SumNestsItself : (sum : QualName) -> (through : List QualName) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -1401,6 +1403,7 @@ data RefusalTag : Type where
   TagSumFieldNamedTag : RefusalTag
   TagSumArmNotATag : RefusalTag
   TagSumTagWithoutArm : RefusalTag
+  TagSumNestsItself : RefusalTag
   TagPositionRefused : RefusalTag
   TagPatternTooCostly : RefusalTag
   TagTransactionTimeNotTimestamp : RefusalTag
@@ -1527,6 +1530,7 @@ tagCode TagSumArmRepeated = MkBelow32 239 Refl
 tagCode TagSumFieldNamedTag = MkBelow32 240 Refl
 tagCode TagSumArmNotATag = MkBelow32 241 Refl
 tagCode TagSumTagWithoutArm = MkBelow32 242 Refl
+tagCode TagSumNestsItself = MkBelow32 243 Refl
 tagCode TagPositionRefused = MkBelow32 214 Refl
 tagCode TagPatternTooCostly = MkBelow32 215 Refl
 tagCode TagTransactionTimeNotTimestamp = MkBelow32 216 Refl
@@ -1656,6 +1660,7 @@ codeOwner 239 = OwnedBy TagSumArmRepeated
 codeOwner 240 = OwnedBy TagSumFieldNamedTag
 codeOwner 241 = OwnedBy TagSumArmNotATag
 codeOwner 242 = OwnedBy TagSumTagWithoutArm
+codeOwner 243 = OwnedBy TagSumNestsItself
 codeOwner 214 = OwnedBy TagPositionRefused
 codeOwner 215 = OwnedBy TagPatternTooCostly
 codeOwner 216 = OwnedBy TagTransactionTimeNotTimestamp
@@ -1785,6 +1790,7 @@ codesDistinct TagSumArmRepeated = Refl
 codesDistinct TagSumFieldNamedTag = Refl
 codesDistinct TagSumArmNotATag = Refl
 codesDistinct TagSumTagWithoutArm = Refl
+codesDistinct TagSumNestsItself = Refl
 codesDistinct TagPositionRefused = Refl
 codesDistinct TagPatternTooCostly = Refl
 codesDistinct TagTransactionTimeNotTimestamp = Refl
@@ -1915,6 +1921,7 @@ outsideCliBand TagSumArmRepeated = Refl
 outsideCliBand TagSumFieldNamedTag = Refl
 outsideCliBand TagSumArmNotATag = Refl
 outsideCliBand TagSumTagWithoutArm = Refl
+outsideCliBand TagSumNestsItself = Refl
 outsideCliBand TagPositionRefused = Refl
 outsideCliBand TagPatternTooCostly = Refl
 outsideCliBand TagTransactionTimeNotTimestamp = Refl
@@ -2043,6 +2050,7 @@ refusalTag (SumArmRepeated _ _) = TagSumArmRepeated
 refusalTag (SumFieldNamedTag _ _) = TagSumFieldNamedTag
 refusalTag (SumArmNotATag _ _ _) = TagSumArmNotATag
 refusalTag (SumTagWithoutArm _ _ _) = TagSumTagWithoutArm
+refusalTag (SumNestsItself _ _) = TagSumNestsItself
 refusalTag (PatternTooCostly _ _) = TagPatternTooCostly
 refusalTag (TransactionTimeNotTimestamp _ _) = TagTransactionTimeNotTimestamp
 refusalTag (StampNotMicros _ _) = TagStampNotMicros
