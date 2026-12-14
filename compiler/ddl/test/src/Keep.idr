@@ -29,6 +29,14 @@ import Grizzle.Migrate.Retention
 import TestDesc
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
+-- An object's drop as text.
+printDrop : DbObject lockEv -> String
+printDrop o = render (dropSql o)
+
 
 world : RootName -> RootName -> UserName -> Predecessor -> String -> Attribute -> Either String Candidate
 world p c role previous tag extra =

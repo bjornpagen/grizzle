@@ -29,6 +29,14 @@ import System
 import System.File
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
+-- An object's drop as text.
+printDrop : DbObject lockEv -> String
+printDrop o = render (dropSql o)
+
 
 0 Ev : DeclPath -> List LockKey -> Type
 Ev _ _ = ()

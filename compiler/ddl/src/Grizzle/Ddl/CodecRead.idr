@@ -11,6 +11,7 @@ import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Print
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
@@ -242,7 +243,7 @@ checkGrant rp o = case o.key of
   GrantObjKey (DeleteKey _ _) => starts "REVOKE DELETE ON TABLE "
   GrantObjKey (ColumnKey _ p _ _) => starts ("REVOKE " ++ privilegeText p ++ " (")
   GrantObjKey (PublicRevokeKey r) =>
-    if o.drop == publicRevokeDrop r then StoredIs o else refuse (AtKey "drop" :: rp) ("the grant back " ++ publicRevokeDrop r)
+    if o.drop == render (publicRevokeDrop r) then StoredIs o else refuse (AtKey "drop" :: rp) ("the grant back " ++ render (publicRevokeDrop r))
   _ => StoredIs o
   where
     starts : String -> StoredRead StoredObject

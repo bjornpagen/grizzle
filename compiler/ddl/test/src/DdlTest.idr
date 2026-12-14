@@ -3,6 +3,7 @@ module DdlTest
 -- grizzle-ddl's checks: the committed snapshot is read back as itself, and its reader refuses every text that is
 -- not one snapshot's canonical form.
 
+import Grizzle.Sql.Print
 import Data.List
 import Data.String
 import Grizzle.Check.Codebook
@@ -45,6 +46,10 @@ import Grizzle.Migrate.Kinds
 import TestDesc
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
 
 schemaObject : UserName -> StoredObject
 schemaObject u =

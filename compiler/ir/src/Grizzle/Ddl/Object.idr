@@ -252,15 +252,17 @@ catalogReach ManagedAdministrator = CatalogOutOfReach
 public export
 data PublicRevoke = LargeObjectWrites
 
-||| The pg_catalog functions a revoke names, each by its signature.
+||| The pg_catalog functions that write a large object, each one signature (pg_proc's in PostgreSQL 19); Ddl.Print
+||| spells each.
+public export
+data RevokedFn
+  = LoCreate | LoCreat | LoFromBytea | LoWrite | LoPut | LoTruncate | LoTruncate64 | LoUnlink | LoImport | LoImportOid
+
+||| The pg_catalog functions a revoke names, in the order its statement names them.
 export
-revokedFunctions : PublicRevoke -> NonEmpty String
+revokedFunctions : PublicRevoke -> NonEmpty RevokedFn
 revokedFunctions LargeObjectWrites =
-  MkNonEmpty "pg_catalog.lo_create(oid)"
-    [ "pg_catalog.lo_creat(integer)", "pg_catalog.lo_from_bytea(oid, bytea)", "pg_catalog.lowrite(integer, bytea)"
-    , "pg_catalog.lo_put(oid, bigint, bytea)", "pg_catalog.lo_truncate(integer, integer)"
-    , "pg_catalog.lo_truncate64(integer, bigint)", "pg_catalog.lo_unlink(oid)", "pg_catalog.lo_import(text)"
-    , "pg_catalog.lo_import(text, oid)" ]
+  MkNonEmpty LoCreate [LoCreat, LoFromBytea, LoWrite, LoPut, LoTruncate, LoTruncate64, LoUnlink, LoImport, LoImportOid]
 
 public export
 data DbObject : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where

@@ -12,6 +12,7 @@
 ||| runs both on PostgreSQL 19.
 module MigrateDraft
 
+import Grizzle.Sql.Print
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
@@ -57,6 +58,10 @@ import System.File
 import TestDesc
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
 
 -- The objects ---------------------------------------------------------------------------------------------------------
 

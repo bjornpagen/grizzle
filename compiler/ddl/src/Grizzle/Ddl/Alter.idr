@@ -8,7 +8,6 @@ module Grizzle.Ddl.Alter
 -- default dropped, a dropped object dropped by the statement stored with it (never CASCADE). No change rewrites a
 -- table: a column's type changes by expand and contract. RENAME and SET SCHEMA take ACCESS EXCLUSIVE briefly, no scan.
 
-import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -136,54 +135,59 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
 
-alterTable : QualIdent -> String -> String
-alterTable t rest = "ALTER TABLE " ++ printQual t ++ " " ++ rest
+-- `ALTER TABLE <t> <rest>`
+alterTable : QualIdent -> Sql -> Sql
+alterTable t rest = kws [KAlter, KTable] <~> qual t <~> rest
 
+-- A new statement's text: the stored statements a change carries (a grant's, a revoke's) are already text.
+one : Sql -> NonEmpty String
+one s = neSingleton (render s)
 
 -- Statements, then one more: never empty.
-appendLast : List String -> String -> NonEmpty String
-appendLast [] x = neSingleton x
-appendLast (a :: as) x = MkNonEmpty a (as ++ [x])
+appendLast : List String -> Sql -> NonEmpty String
+appendLast [] x = one x
+appendLast (a :: as) x = MkNonEmpty a (as ++ [render x])
 
 appendRest : NonEmpty String -> List String -> NonEmpty String
 appendRest (MkNonEmpty a as) xs = MkNonEmpty a (as ++ xs)
 
+notValid : Sql -> Sql
+notValid s = s <~> kws [KNot, KValid]
+
 ||| A change's statements, in order, without terminators.
 export
 printChange : DdlChange lockEv -> NonEmpty String
-printChange (Create o _)                = printDdl o
+printChange (Create o _)                = neMap render (ddlSql o)
 printChange (DropStored s)              = neSingleton s.drop
-printChange (AddNotValid (CheckAdd t c _)) = neSingleton (alterTable t ("ADD " ++ printTableConstraint c ++ " NOT VALID"))
-printChange (AddNotValid (ForeignKeyAdd fk)) = neSingleton (printForeignKey fk ++ " NOT VALID")
+printChange (AddNotValid (CheckAdd t c _)) = one (alterTable t (notValid (kw KAdd <~> tableConstraint c)))
+printChange (AddNotValid (ForeignKeyAdd fk)) = one (notValid (foreignKey fk))
 printChange (AddNotValid (NotNullAdd t n c)) =
-  neSingleton (alterTable t ("ADD CONSTRAINT " ++ printIdent n ++ " NOT NULL " ++ printIdent c ++ " NOT VALID"))
-printChange (ValidateConstraint a)      =
-  neSingleton (alterTable (addedTable a) ("VALIDATE CONSTRAINT " ++ printIdent (addedName a)))
-printChange (DropConstraint t n)        = neSingleton (alterTable t ("DROP CONSTRAINT " ++ printIdent n))
+  one (alterTable t (notValid (kws [KAdd, KConstraint] <~> ident n <~> kws [KNot, KNull] <~> ident c)))
+printChange (ValidateConstraint a)      = one (alterTable (addedTable a) (kws [KValidate, KConstraint] <~> ident (addedName a)))
+printChange (DropConstraint t n)        = one (alterTable t (kws [KDrop, KConstraint] <~> ident n))
 printChange (CreateKeyIndex t ix cs _)  =
-  neSingleton ("CREATE UNIQUE INDEX CONCURRENTLY " ++ printIdent ix ++ " ON " ++ printQual t ++ " ("
-    ++ joinBy ", " (map printIdent (neToList cs)) ++ ")")
+  one (kws [KCreate, KUnique, KIndex, KConcurrently] <~> ident ix <~> kw KOn <~> qual t <~> parens (identList (neToList cs)))
 printChange (AddKeyUsingIndex t n k ix) =
-  neSingleton (alterTable t ("ADD CONSTRAINT " ++ printIdent n
-    ++ (case k of { PrimaryKeyKind => " PRIMARY KEY USING INDEX "; UniqueKeyKind => " UNIQUE USING INDEX " }) ++ printIdent ix))
-printChange (CreateIndexConcurrently i) = neSingleton (printIndexWith BuildConcurrently i)
-printChange (CreateIndexPlain i)        = neSingleton (printIndexWith BuildInTransaction i)
-printChange (AddForeignKeyValid fk)     = neSingleton (printForeignKey fk)
+  one (alterTable t (kws [KAdd, KConstraint] <~> ident n
+    <~> (case k of { PrimaryKeyKind => kws [KPrimary, KKey]; UniqueKeyKind => kw KUnique }) <~> kws [KUsing, KIndex] <~> ident ix))
+printChange (CreateIndexConcurrently i) = one (indexSql BuildConcurrently i)
+printChange (CreateIndexPlain i)        = one (indexSql BuildInTransaction i)
+printChange (AddForeignKeyValid fk)     = one (foreignKey fk)
 printChange (AddColumn t n ty nn d g)   =
-  MkNonEmpty (alterTable t ("ADD COLUMN " ++ printColumnDef (StoredColumn n ty nn Supplied) ++ " DEFAULT " ++ printExpr (ELit d)))
-    (grantsOf g)
-printChange (DropDefault t c)           = neSingleton (alterTable t ("ALTER COLUMN " ++ printIdent c ++ " DROP DEFAULT"))
-printChange (DropColumn t c g)          = appendLast (revokesOf g) (alterTable t ("DROP COLUMN " ++ printIdent c))
-printChange (RenameTable t to)          = neSingleton (alterTable t ("RENAME TO " ++ printIdent to))
+  MkNonEmpty (render (alterTable t (kws [KAdd, KColumn] <~> columnDef (StoredColumn n ty nn Supplied) <~> kw KDefault
+    <~> exprOf (ELit d)))) (grantsOf g)
+printChange (DropDefault t c)           = one (alterTable t (kws [KAlter, KColumn] <~> ident c <~> kws [KDrop, KDefault]))
+printChange (DropColumn t c g)          = appendLast (revokesOf g) (alterTable t (kws [KDrop, KColumn] <~> ident c))
+printChange (RenameTable t to)          = one (alterTable t (kws [KRename, KTo] <~> ident to))
 printChange (RenameColumn t from to r g) =
-  appendRest (appendLast (revokesOf r) (alterTable t ("RENAME COLUMN " ++ printIdent from ++ " TO " ++ printIdent to))) (grantsOf g)
-printChange (MoveToSchema t s)             = neSingleton (alterTable t ("SET SCHEMA " ++ printIdent s))
-printChange (ReplaceView v)             = neSingleton (printViewWith CreateOrReplace v)
-printChange (ReplaceFunction f)         = printFunctionWith CreateOrReplace f
+  appendRest (appendLast (revokesOf r) (alterTable t (kws [KRename, KColumn] <~> ident from <~> kw KTo <~> ident to))) (grantsOf g)
+printChange (MoveToSchema t s)          = one (alterTable t (kws [KSet, KSchema] <~> ident s))
+printChange (ReplaceView v)             = one (viewSql CreateOrReplace v)
+printChange (ReplaceFunction f)         = neMap render (functionSql CreateOrReplace f)
 printChange (RevokeExecute f r)         =
-  neSingleton ("REVOKE EXECUTE ON FUNCTION " ++ signatureOf (fnName f) (fnParams f) ++ " FROM " ++ printIdent r)
+  one (kws [KRevoke, KExecute, KOn, KFunction] <~> signature (fnName f) (fnParams f) <~> kw KFrom <~> ident r)
 printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
-  neSingleton ("ALTER POLICY " ++ printIdent n ++ " ON " ++ printQual t ++ " TO " ++ printIdent (roleIdent r) ++ " " ++ clauseWords cl)
-printChange (AlterDomainAddNotValid d c) = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " ADD " ++ printDomainCheck c ++ " NOT VALID")
-printChange (AlterDomainValidate d n)   = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " VALIDATE CONSTRAINT " ++ printIdent n)
-printChange (AlterDomainDropCheck d n)  = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " DROP CONSTRAINT " ++ printIdent n)
+  one (kws [KAlter, KPolicy] <~> ident n <~> kw KOn <~> qual t <~> kw KTo <~> ident (roleIdent r) <~> clauses cl)
+printChange (AlterDomainAddNotValid d c) = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
+printChange (AlterDomainValidate d n)   = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
+printChange (AlterDomainDropCheck d n)  = one (kws [KAlter, KDomain] <~> qual d <~> kws [KDrop, KConstraint] <~> ident n)

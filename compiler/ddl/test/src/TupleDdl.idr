@@ -1,5 +1,6 @@
 module TupleDdl
 
+import Grizzle.Sql.Print
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
@@ -39,6 +40,10 @@ import System
 import System.File
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
 
 -- The installation's names under root `r`: a refinement's type in its layer's schema (this driver's inputs declare none).
 names : RootName -> Codebook -> SqlNames

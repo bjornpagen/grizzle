@@ -195,10 +195,10 @@ storedColumn (StoredColumn n t nn (GeneratedStored e)) =
 storedColumn (XactColumn n nn) = MkStoredColumn (catalogName n) "xid8" (catalogName nn) FillXact
 
 storedConstraint : TableConstraint -> StoredConstraint
-storedConstraint c@(UniqueKey n _)            = MkStoredConstraint UniqueConstraint (MkStoredPart (catalogName n) (printTableConstraint c))
-storedConstraint c@(RowCheck n _)             = MkStoredConstraint CheckConstraint (MkStoredPart (catalogName n) (printTableConstraint c))
+storedConstraint c@(UniqueKey n _)            = MkStoredConstraint UniqueConstraint (MkStoredPart (catalogName n) (render (tableConstraint c)))
+storedConstraint c@(RowCheck n _)             = MkStoredConstraint CheckConstraint (MkStoredPart (catalogName n) (render (tableConstraint c)))
 storedConstraint c@(ColumnCheck n col _ _) =
-  MkStoredConstraint (RefinementConstraint (catalogName col)) (MkStoredPart (catalogName n) (printTableConstraint c))
+  MkStoredConstraint (RefinementConstraint (catalogName col)) (MkStoredPart (catalogName n) (render (tableConstraint c)))
 
 objKind : DbObject lockEv -> ObjKind
 objKind (DbSchema _)         = KSchema
@@ -219,10 +219,10 @@ objKind (DbPublicRevoke _ _) = KGrant
 
 partsOf : (o : DbObject lockEv) -> StoredParts (objKind o)
 partsOf (DbDomain d) =
-  DomainParts (printType d.base) (map (\c => MkStoredPart (catalogName c.name) (printDomainCheck c)) d.checks)
+  DomainParts (printType d.base) (map (\c => MkStoredPart (catalogName c.name) (render (domainCheck c))) d.checks)
 partsOf (DbTable t) =
   TableParts t.persistence (neMap storedColumn t.columns)
-    (MkStoredPart (catalogName (fst t.primaryKey)) (printPrimaryKey t.primaryKey)) (map storedConstraint t.constraints)
+    (MkStoredPart (catalogName (fst t.primaryKey)) (render (primaryKey t.primaryKey))) (map storedConstraint t.constraints)
 partsOf (DbForeignKey fk) = ForeignKeyParts (neMap (\(a, b) => (catalogName a, catalogName b)) (refPairs fk.shape))
 partsOf (DbFunction f) =
   FunctionParts (map (\p => printType p.type) (fnParams f)) (map catalogName (fnCallers f))
@@ -293,7 +293,7 @@ keyOfKind (DbPublicRevoke _ _) = Refl
 export
 storedOf : DbObject lockEv -> StoredObject
 storedOf o =
-  MkStoredObject (objKey o) (objKind o) (sort (nub (objDeps o))) (printDdl o) (printDrop o) (partsOf o) (ownerOf o)
+  MkStoredObject (objKey o) (objKind o) (sort (nub (objDeps o))) (neMap render (ddlSql o)) (render (dropSql o)) (partsOf o) (ownerOf o)
     (namingOf o) (keyOfKind o)
 
 -- Text forms of the closed sums, and their inverses by match (no list to drift) ---------------------------------------

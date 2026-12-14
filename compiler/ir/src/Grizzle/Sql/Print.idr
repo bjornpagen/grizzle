@@ -56,6 +56,8 @@ data Kw
   | KFormatIdent | KAdd
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
   | KAliasD | KAliasA | KAliasR
+  | KLoCreate | KLoCreat | KLoFromBytea | KLowrite | KLoPut | KLoTruncate | KLoTruncate64 | KLoUnlink | KLoImport
+  | KInteger | KDisable | KDrop | KValidate | KValid | KColumn | KRename
 
 ||| Punctuation.
 public export
@@ -331,6 +333,22 @@ kwText KAdd = "ADD"
 kwText KAliasD = "d"
 kwText KAliasA = "a"
 kwText KAliasR = "r"
+kwText KLoCreate = "lo_create"
+kwText KLoCreat = "lo_creat"
+kwText KLoFromBytea = "lo_from_bytea"
+kwText KLowrite = "lowrite"
+kwText KLoPut = "lo_put"
+kwText KLoTruncate = "lo_truncate"
+kwText KLoTruncate64 = "lo_truncate64"
+kwText KLoUnlink = "lo_unlink"
+kwText KLoImport = "lo_import"
+kwText KInteger = "integer"
+kwText KDisable = "DISABLE"
+kwText KDrop = "DROP"
+kwText KValidate = "VALIDATE"
+kwText KValid = "VALID"
+kwText KColumn = "COLUMN"
+kwText KRename = "RENAME"
 
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses).

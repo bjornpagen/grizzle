@@ -7,6 +7,7 @@ module ReaderDdl
 -- the installer the installation states). test/pg/reader/psql-reader.test.ts installs the DDL on PostgreSQL 19 and
 -- reads through the declared psql login.
 
+import Grizzle.Sql.Print
 import Data.List
 import Data.String
 import Grizzle.Desc.History
@@ -41,6 +42,10 @@ import System
 import System.File
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
 
 -- The installation's names under root `r`: a named type (a refinement's domain) in its layer's schema, by its name.
 names : RootName -> Codebook -> SqlNames

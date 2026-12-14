@@ -971,4 +971,4 @@ lower i =
 ||| The DDL of an installation, one statement per object, in its order.
 export
 installationDdl : List (DbObject lockEv) -> List String
-installationDdl os = map (++ ";") (concatMap (\o => neToList (printDdl o)) os)
+installationDdl os = map (++ ";") (concatMap (\o => map render (neToList (ddlSql o))) os)

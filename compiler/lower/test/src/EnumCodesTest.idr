@@ -6,6 +6,7 @@
 ||| states that same domain: the lowering reads the checked installation's codes.
 module EnumCodesTest
 
+import Grizzle.Sql.Print
 import Data.List
 import Data.String
 import System
@@ -29,6 +30,10 @@ import Grizzle.Analysis.LockId
 import Grizzle.Analysis.Robust
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
 
 verdict : QualName
 verdict = MkQualName (MkSchemaName "Shop") "Verdict"

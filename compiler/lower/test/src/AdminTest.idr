@@ -4,6 +4,7 @@
 ||| callers), each SECURITY DEFINER owned by the internals role with PUBLIC's EXECUTE revoked.
 module AdminTest
 
+import Grizzle.Sql.Print
 import Data.List
 import Data.List1
 import Data.String
@@ -20,6 +21,10 @@ import Grizzle.Ddl.Functions
 import Grizzle.Ddl.Print
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
 
 -- The names the functions are printed under: the root and the login.
 record Names where

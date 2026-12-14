@@ -7,6 +7,7 @@ module ClaimsDdl
 -- one a line (`build/exec/grizzle-ddl-claims <file.desc>`). test/pg/claims/claims.test.ts installs the DDL on
 -- PostgreSQL 19 and reads and writes under each role with its claims set.
 
+import Grizzle.Sql.Print
 import Data.List
 import Data.String
 import Grizzle.Check.Codebook
@@ -43,6 +44,10 @@ import System
 import System.File
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
 
 -- The installation's names under root `r`: a named type (a refinement's domain) in its layer's schema, by its name.
 names : RootName -> Codebook -> SqlNames

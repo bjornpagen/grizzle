@@ -10,6 +10,7 @@ module InclusionTest
 -- references it. constraintIdent names each as the built object is named. `grizzle-ddl-test sql` prints the superkey
 -- case's install, which compiler/ddl/test/pg19-inclusion.sh runs on PostgreSQL 19.
 
+import Grizzle.Sql.Print
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
@@ -41,6 +42,10 @@ import Grizzle.Desc.History
 import Grizzle.Check.Codebook
 
 %default total
+-- An object's statements as text.
+printDdl : DbObject lockEv -> NonEmpty String
+printDdl o = neMap render (ddlSql o)
+
 
 text : String
 text = "{\"bytes\":{\"bytes\":200,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}"

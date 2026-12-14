@@ -7,7 +7,6 @@ module Grizzle.Ddl.Print
 
 import Data.List
 import Data.List1
-import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -138,18 +137,19 @@ checkExpr v NfcCheck              = EIsNfc v
 checkExpr v IntegralCheck         = EBinOp OpEq (EFnCall (Catalog FnScale) [v]) (ELit (LitInt 0))
 checkExpr v (PredCheck e)         = substValue v e
 
+export
 namedCheck : SqlIdent -> SqlExpr NotNull -> CheckPred -> Sql
 namedCheck n v p = named n <~> kw KCheck <~> parens (exprOf (checkExpr v p))
 
-||| A domain's check, as CREATE DOMAIN states it.
+||| A domain's check, as CREATE DOMAIN and ALTER DOMAIN state it.
 export
-printDomainCheck : NamedCheck -> String
-printDomainCheck c = render (namedCheck c.name EDomainValue c.pred)
+domainCheck : NamedCheck -> Sql
+domainCheck c = namedCheck c.name EDomainValue c.pred
 
 domainSql : DomainObj -> Sql
 domainSql d =
   kws [KCreate, KDomain] <~> qual d.name <~> kw KAs <~> sqlType d.base <~> kws [KNot, KNull]
-    <+> concatMap (\c => sp <+> namedCheck c.name EDomainValue c.pred) d.checks
+    <+> concatMap (\c => sp <+> domainCheck c) d.checks
 
 compositeField : CompositeField -> Sql
 compositeField f = ident f.name <~> sqlType f.type
@@ -159,6 +159,7 @@ compositeSql c = kws [KCreate, KType] <~> qual c.name <~> kw KAs <~> parens (com
 
 -- Tables ------------------------------------------------------------------------------------------------------------
 
+export
 columnDef : ColumnObj -> Sql
 columnDef (StoredColumn n t nn Supplied) = ident n <~> sqlType t <~> named nn <~> kws [KNot, KNull]
 columnDef (StoredColumn n t nn (GeneratedStored e)) =
@@ -167,32 +168,19 @@ columnDef (XactColumn n nn) =
   ident n <~> builtin TXid8 <~> named nn <~> kws [KNot, KNull, KDefault]
     <~> pgc (catalogFn FnPgCurrentXactId <+> parens neutral)
 
-||| A column's definition, as CREATE TABLE and ADD COLUMN state it.
-export
-printColumnDef : ColumnObj -> String
-printColumnDef c = render (columnDef c)
-
 keyColumns : KeyShape -> Sql
 keyColumns (PlainKey cs _)           = identList (neToList cs)
 keyColumns (TemporalKey cs period _) = commaSep (map ident cs ++ [ident period <~> kws [KWithout, KOverlaps]])
 
+export
 primaryKey : (SqlIdent, KeyShape) -> Sql
 primaryKey (n, k) = named n <~> kws [KPrimary, KKey] <~> parens (keyColumns k)
 
-||| A table's primary key, as CREATE TABLE states it.
 export
-printPrimaryKey : (SqlIdent, KeyShape) -> String
-printPrimaryKey k = render (primaryKey k)
-
 tableConstraint : TableConstraint -> Sql
 tableConstraint (UniqueKey n k)         = named n <~> kw KUnique <~> parens (keyColumns k)
 tableConstraint (RowCheck n e)          = named n <~> kw KCheck <~> parens (exprOf e)
 tableConstraint (ColumnCheck n col _ p) = namedCheck n (EUnqualCol col) p
-
-||| A table constraint, as CREATE TABLE and ADD CONSTRAINT state it.
-export
-printTableConstraint : TableConstraint -> String
-printTableConstraint c = render (tableConstraint c)
 
 tableSql : TableObj -> Sql
 tableSql t =
@@ -210,15 +198,12 @@ refColumns (PeriodRef ps p tp _) =
   ( commaSep (map (ident . fst) ps ++ [kw KPeriod <~> ident p])
   , commaSep (map (ident . snd) ps ++ [kw KPeriod <~> ident tp]), neutral )
 
+export
 foreignKey : ForeignKeyObj -> Sql
 foreignKey fk =
   let (cs, ts, act) = refColumns fk.shape in
   kws [KAlter, KTable] <~> qual fk.table <~> kw KAdd <~> named fk.name <~> kws [KForeign, KKey] <~> parens cs
     <~> kw KReferences <~> qual fk.target <~> parens ts <+> act
-
-export
-printForeignKey : ForeignKeyObj -> String
-printForeignKey fk = render (foreignKey fk)
 
 -- Indexes and views -------------------------------------------------------------------------------------------------
 
@@ -241,6 +226,7 @@ keysWords ks = parens (commaSep (map indexKey (neToList ks)))
 public export
 data IndexBuild = BuildInTransaction | BuildConcurrently
 
+export
 indexSql : IndexBuild -> IndexObj -> Sql
 indexSql build i =
   let on = (case build of { BuildInTransaction => neutral; BuildConcurrently => kw KConcurrently <+> sp })
@@ -255,11 +241,6 @@ indexSql build i =
     GistIndex ks inc _ => kws [KCreate, KIndex] <~> on <+> method KGist <+> keysWords ks <+> includeWords inc <+> rows
     GinIndex ks _ => kws [KCreate, KIndex] <~> on <+> method KGin <+> keysWords ks <+> rows
 
-||| An index's CREATE, built as stated.
-export
-printIndexWith : IndexBuild -> IndexObj -> String
-printIndexWith build i = render (indexSql build i)
-
 ||| Whether a CREATE makes a new object or replaces the one of its name (CREATE OR REPLACE).
 public export
 data CreateMode = CreateNew | CreateOrReplace
@@ -268,16 +249,12 @@ createWords : CreateMode -> Kw -> Sql
 createWords CreateNew k       = kws [KCreate, k]
 createWords CreateOrReplace k = kws [KCreate, KOr, KReplace, k]
 
+export
 viewSql : CreateMode -> ViewObj -> Sql
 viewSql mode v =
   createWords mode KView <~> qual v.name <~> kw KWith
     <~> parens (commaSep [assign (kw KSecurityInvoker) (kw KTrue), assign (kw KSecurityBarrier) (kw KTrue)])
     <~> kw KAs <~> selectSql v.query
-
-||| A view's CREATE, new or replacing.
-export
-printViewWith : CreateMode -> ViewObj -> String
-printViewWith mode v = render (viewSql mode v)
 
 -- Functions ---------------------------------------------------------------------------------------------------------
 
@@ -312,12 +289,9 @@ returnsWords ReturnsVoid      = kws [KReturns, KVoid]
 returnsWords (Returns t)      = kw KReturns <~> sqlType t
 returnsWords (ReturnsSetOf q) = kws [KReturns, KSetof] <~> qual q
 
+export
 signature : QualIdent -> List FnParam -> Sql
 signature n ps = qual n <+> parens (commaSep (map (\p => sqlType p.type) ps))
-
-export
-signatureOf : QualIdent -> List FnParam -> String
-signatureOf n ps = render (signature n ps)
 
 -- CREATE, PUBLIC's EXECUTE revoked, EXECUTE to each caller, then the owner: one function, one parameter list. The
 -- owner comes last because the revoke and grants run as the creating role, whose ACL entries ALTER OWNER then
@@ -342,6 +316,7 @@ securityWords : FnSecurity -> Sql
 securityWords (DefinerOwnedBy _) = definerConfig
 securityWords Invoker            = kws [KSecurity, KInvoker]
 
+export
 functionSql : CreateMode -> FunctionObj -> NonEmpty Sql
 functionSql mode f =
   let sig = signature (fnName f) (fnParams f)
@@ -350,11 +325,6 @@ functionSql mode f =
         <~> resultWords (fnResult f) <~> kw KLanguage <~> kw lang <~> volatilityWord (fnVolatility f)
         <~> securityWords (fnSecurity f) <~> kw KAs <~> text
    in functionStatements create sig (fnSecurity f) (fnCallers f)
-
-||| A function's statements, its CREATE or CREATE OR REPLACE first.
-export
-printFunctionWith : CreateMode -> FunctionObj -> NonEmpty String
-printFunctionWith mode f = neMap render (functionSql mode f)
 
 writeFunctionSql : WriteFunctionObj lockEv -> NonEmpty Sql
 writeFunctionSql w =
@@ -366,6 +336,8 @@ writeFunctionSql w =
 
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 
+||| A column privilege's keyword.
+export
 privilegeWord : ColumnPrivilege -> Kw
 privilegeWord PrivSelect = KSelect
 privilegeWord PrivInsert = KInsert
@@ -384,6 +356,7 @@ columnGrant priv t c r =
 public export
 data ConnectChange = GiveConnect | TakeConnect
 
+export
 connectSql : ConnectChange -> RoleRef LoginRole -> Sql
 connectSql change login =
   let role = esc (EscIdent (roleIdent login))
@@ -409,10 +382,6 @@ connectSql change login =
               <~> kw KExecute <~> pgc (kw KFormatFn) <+> parens (commaSep [esc (EscSql command), currentDb, role]) <+> semi
               <~> after <~> kw KEnd <+> semi))
 
-export
-printConnect : ConnectChange -> RoleRef LoginRole -> String
-printConnect change login = render (connectSql change login)
-
 grantSql : GrantObj k -> Sql
 grantSql (GrantConnect r)                 = connectSql GiveConnect r
 grantSql (GrantUsage s r)                 = kws [KGrant, KUsage, KOn, KSchema] <~> ident s <~> kw KTo <~> ident (roleIdent r)
@@ -428,39 +397,56 @@ commandWord ForInsert = KInsert
 commandWord ForUpdate = KUpdate
 commandWord ForDelete = KDelete
 
+export
 clauses : RlsClauses c -> Sql
 clauses (SelectUsing u)        = kw KUsing <~> parens (exprOf u)
 clauses (InsertCheck c)        = kws [KWith, KCheck] <~> parens (exprOf c)
 clauses (UpdateUsingCheck u c) = kw KUsing <~> parens (exprOf u) <~> kws [KWith, KCheck] <~> parens (exprOf c)
 clauses (DeleteUsing u)        = kw KUsing <~> parens (exprOf u)
 
-export
-clauseWords : RlsClauses c -> String
-clauseWords c = render (clauses c)
-
 policySql : RlsPolicyObj -> Sql
 policySql (MkRlsPolicyObj n t c _ _ r cl) =
   kws [KCreate, KPolicy] <~> ident n <~> kw KOn <~> qual t <~> kws [KAs, KPermissive, KFor, commandWord c]
     <~> kw KTo <~> ident (roleIdent r) <~> clauses cl
 
+-- Large objects -----------------------------------------------------------------------------------------------------
+
+||| A revoked pg_catalog function by its signature, as pg_proc states it in PostgreSQL 19.
+export
+revokedSig : RevokedFn -> Sql
+revokedSig f =
+  let (name, args) = the (Kw, List Sql) $ case f of
+        LoCreate     => (KLoCreate, [kw KOid])
+        LoCreat      => (KLoCreat, [kw KInteger])
+        LoFromBytea  => (KLoFromBytea, [kw KOid, builtin TBytea])
+        LoWrite      => (KLowrite, [kw KInteger, builtin TBytea])
+        LoPut        => (KLoPut, [kw KOid, kw KBigint, builtin TBytea])
+        LoTruncate   => (KLoTruncate, [kw KInteger, kw KInteger])
+        LoTruncate64 => (KLoTruncate64, [kw KInteger, kw KBigint])
+        LoUnlink     => (KLoUnlink, [kw KOid])
+        LoImport     => (KLoImport, [builtin TText])
+        LoImportOid  => (KLoImport, [builtin TText, kw KOid]) in
+  pgc (kw name) <+> parens (commaSep args)
+
 -- The printer -------------------------------------------------------------------------------------------------------
 
 ||| The statements creating one object, in the order they run, without terminators (Migrate.Print joins them).
 export
-printDdl : DbObject lockEv -> NonEmpty String
-printDdl (DbSchema s)        = neSingleton (render (kws [KCreate, KSchema] <~> ident s))
-printDdl (DbRole r)          = neMap render (roleSql r)
-printDdl (DbMembership m)    = neSingleton (render (membershipSql m))
-printDdl (DbDomain d)        = neSingleton (render (domainSql d))
-printDdl (DbComposite c)     = neSingleton (render (compositeSql c))
-printDdl (DbTable t)         = neSingleton (render (tableSql t))
-printDdl (DbForeignKey fk)   = neSingleton (render (foreignKey fk))
-printDdl (DbIndex i)         = neSingleton (render (indexSql BuildInTransaction i))
-printDdl (DbView v)          = neSingleton (render (viewSql CreateNew v))
-printDdl (DbFunction f)      = neMap render (functionSql CreateNew f)
-printDdl (DbWriteFunction w) = neMap render (writeFunctionSql w)
-printDdl (DbGrant _ g)       = neSingleton (render (grantSql g))
-printDdl (DbRlsEnable t)     = neSingleton (render (kws [KAlter, KTable] <~> qual t <~> kws [KEnable, KRow, KLevel, KSecurity]))
-printDdl (DbRlsPolicy p)     = neSingleton (render (policySql p))
-printDdl (DbPublicRevoke _ r) =
-  neSingleton ("REVOKE EXECUTE ON FUNCTION " ++ joinBy ", " (neToList (revokedFunctions r)) ++ " FROM PUBLIC")
+ddlSql : DbObject lockEv -> NonEmpty Sql
+ddlSql (DbSchema s)         = neSingleton (kws [KCreate, KSchema] <~> ident s)
+ddlSql (DbRole r)           = roleSql r
+ddlSql (DbMembership m)     = neSingleton (membershipSql m)
+ddlSql (DbDomain d)         = neSingleton (domainSql d)
+ddlSql (DbComposite c)      = neSingleton (compositeSql c)
+ddlSql (DbTable t)          = neSingleton (tableSql t)
+ddlSql (DbForeignKey fk)    = neSingleton (foreignKey fk)
+ddlSql (DbIndex i)          = neSingleton (indexSql BuildInTransaction i)
+ddlSql (DbView v)           = neSingleton (viewSql CreateNew v)
+ddlSql (DbFunction f)       = functionSql CreateNew f
+ddlSql (DbWriteFunction w)  = writeFunctionSql w
+ddlSql (DbGrant _ g)        = neSingleton (grantSql g)
+ddlSql (DbRlsEnable t)      = neSingleton (kws [KAlter, KTable] <~> qual t <~> kws [KEnable, KRow, KLevel, KSecurity])
+ddlSql (DbRlsPolicy p)      = neSingleton (policySql p)
+ddlSql (DbPublicRevoke _ r) =
+  neSingleton (kws [KRevoke, KExecute, KOn, KFunction] <~> commaSep (map revokedSig (neToList (revokedFunctions r)))
+    <~> kws [KFrom, KPublic])
