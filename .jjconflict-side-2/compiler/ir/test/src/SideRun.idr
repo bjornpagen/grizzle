@@ -12,6 +12,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Verdict
+import Grizzle.Logical.Build
 
 %default total
 
@@ -162,4 +163,12 @@ sideChecks = do
           (case selectionOf [isTrue flag, ExprCompare CompareEq (ExprField kind) (ExprParam a)] of
              Declined (MkNonEmpty (MkRefusal (InDescription (AtIndex 1 :: _)) (TupleNotRowLocal _ ReadsParameter)) []) => True
              _ => False)
-  pure (all id [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11])
+  s12 <- check "an admitted inclusion's child waits for its parent in the write order, read off the checked schema"
+          (case checkSchema (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])]) of
+             Done c => waitsFor (inclusionOrderOf c) == [("Child", "Parent")]
+             _ => False)
+  s13 <- check "negative control: no inclusion, no order"
+          (case checkSchema (describe []) of
+             Done c => isNil (waitsFor (inclusionOrderOf c))
+             _ => False)
+  pure (all id [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13])
