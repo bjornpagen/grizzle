@@ -109,7 +109,7 @@ export const sumsAndConstants = {
 		never
 	>,
 	madeReading: Shape.make.square({ side: va }) satisfies g.Expr<readonly ["sum", "Shape"], "a.x">,
-	analysed: g.cases(shapeOf, Shape, {
+	analysed: Shape.cases(shapeOf, {
 		circle: (c) => g.mul(c.radius, 2n),
 		square: (s) => g.add(s.side, va)
 	}) satisfies g.Expr<g.Prim<"int4">, "s.shape" | "a.x">,
@@ -127,13 +127,13 @@ export const sumsAndConstantsRefused = {
 	// @ts-expect-error an arm the sum does not have
 	noSuchMake: Shape.make.triangle,
 	// @ts-expect-error an arm left out of the case analysis
-	notExhaustive: g.cases(shapeOf, Shape, { circle: (c) => c.radius }),
+	notExhaustive: Shape.cases(shapeOf, { circle: (c) => c.radius }),
 	// @ts-expect-error arms of two types
-	twoTypes: g.cases(shapeOf, Shape, { circle: (c) => c.radius, square: () => g.int8.of(1n) }),
+	twoTypes: Shape.cases(shapeOf, { circle: (c) => c.radius, square: () => g.int8.of(1n) }),
 	// @ts-expect-error a case analysis over another sum's arms
-	otherSum: g.cases(shapeOf, Mark, { circle: (c) => c.radius }),
+	otherSum: Mark.cases(shapeOf, { circle: (c) => c.radius }),
 	// @ts-expect-error an arm reading another arm's attribute
-	otherArmAttribute: g.cases(shapeOf, Shape, { circle: (c) => c.side, square: (s) => s.side }),
+	otherArmAttribute: Shape.cases(shapeOf, { circle: (c) => c.side, square: (s) => s.side }),
 	// @ts-expect-error a key of the wrong type
 	keyType: g.constantHas(Rates, { code: g.int4.of(1n) }),
 	// @ts-expect-error a key attribute missing
@@ -244,4 +244,46 @@ export const finiteRefused = {
 	ofInt: g.isFinite(i4),
 	// @ts-expect-error a refinement is tested at its base
 	ofRefinement: g.isFinite(FiniteShare.of("0.5"))
+}
+
+const Pairs = g.relation("Pairs", { k: g.int8, v: g.int8 }, (r) => [r.k])
+const PairsLayer = g.schema("PairsLayer", [Pairs], [])
+
+/** Operators nested in a projection keep their variables (a host operand never widens them to string). */
+export const nestedHeads = {
+	guarded: g.query("guarded", PairsLayer).rule((r) => {
+		const { t } = r.vars({ t: Pairs })
+		return r
+			.atom(Pairs, { k: t.k, v: t.v })
+			.project({ u: g.cond(g.ne(t.v, 0n), g.div(t.k, t.v), t.k), w: g.greatest(t.k, 1n, t.v) })
+	}),
+	compared: g.query("compared", PairsLayer).rule((r) => {
+		const { t } = r.vars({ t: Pairs })
+		return r
+			.atom(Pairs, { k: t.k, v: t.v })
+			.project({ big: g.gt(t.v, 1n), finite: g.isFinite(g.cast(g.float8, t.v)) })
+	})
+}
+
+/** Terms built with no expected type still read their operands' variables. */
+const madeFree = Shape.make.square({ side: va })
+const analysedFree = Shape.cases(shapeOf, {
+	circle: (c) => c.radius,
+	square: (s) => g.add(s.side, va)
+})
+const hasFree = g.constantHas(Rates, { code })
+const comparedFree = g.ne(va, 0n)
+export const inferred = {
+	made: madeFree satisfies g.Expr<readonly ["sum", "Shape"], "a.x">,
+	analysed: analysedFree satisfies g.Expr<g.Prim<"int4">, "s.shape" | "a.x">,
+	has: hasFree satisfies g.Expr<Bool, "o.currency">,
+	compared: comparedFree satisfies g.Expr<Bool, "a.x">
+}
+
+export const nestedHeadsRefused = {
+	unbound: g.query("unbound", PairsLayer).rule((r) => {
+		const { t, s } = r.vars({ t: Pairs, s: Pairs })
+		// @ts-expect-error a projection reading a variable no atom binds
+		return r.atom(Pairs, { k: t.k, v: t.v }).project({ u: g.cond(g.ne(s.v, 0n), t.k, t.v) })
+	})
 }

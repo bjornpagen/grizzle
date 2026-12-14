@@ -6,9 +6,9 @@
  */
 
 import { regex as arkRegex } from "arkregex"
-import { recordAs, resultAs } from "#schema/claim.ts"
+import { recordAs, resultAs, readingAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
-import type { ArmTerms, Constant, Sum } from "#schema/schema.ts"
+import type { Constant, NoExtra, ReadOf } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -18,7 +18,6 @@ import {
 	type FieldType,
 	type Heading,
 	type Field,
-	nonEmptyOf,
 	type Free,
 	here,
 	leaf,
@@ -182,6 +181,7 @@ export {
 export type {
 	ArmTerms,
 	Claims,
+	ReadOf,
 	Constant,
 	Constraint,
 	Enumeration,
@@ -739,14 +739,14 @@ const termOf = <V extends string>(
 type Comparison<C extends Ty> = <T extends C, V1 extends string = never, V2 extends string = never>(
 	left: Operand<T, V1>,
 	right: Operand<T, V2>
-) => Expr<Bool, V1 | V2>
+) => Expr<Bool, NoInfer<V1 | V2>>
 
 const compare =
 	<C extends Ty>(op: D.CompareOp): Comparison<C> =>
 	<T extends C, V1 extends string = never, V2 extends string = never>(
 		left: Operand<T, V1>,
 		right: Operand<T, V2>
-	): Expr<Bool, V1 | V2> => {
+	): Expr<Bool, NoInfer<V1 | V2>> => {
 		const a: Expr<Ty, V1 | V2> = termOf(left, right)
 		const b: Expr<Ty, V1 | V2> = termOf(right, left)
 		return expr(
@@ -770,7 +770,7 @@ export const ge: Comparison<Ordered> = compare("ge")
 type Connective = <V extends string>(
 	first: Expr<Bool, V>,
 	...rest: ReadonlyArray<Expr<Bool, V>>
-) => Expr<Bool, V>
+) => Expr<Bool, NoInfer<V>>
 
 const connective =
 	(kind: "and" | "or"): Connective =>
@@ -787,7 +787,7 @@ export const and: Connective = connective("and")
 export const or: Connective = connective("or")
 
 /** Boolean negation; a relation's antijoin is the rule's `r.antijoin`. */
-export const not = <V extends string>(arg: Expr<Bool, V>): Expr<Bool, V> =>
+export const not = <V extends string>(arg: Expr<Bool, V>): Expr<Bool, NoInfer<V>> =>
 	expr(boolTy, (l) => ({ kind: "not", arg: arg.expr(l) }), [arg], [], [])
 
 /** `whenTrue` where `pred` holds, `whenFalse` elsewhere: two terms of one type. */
@@ -795,7 +795,7 @@ export const cond = <T extends Scalar, V extends string>(
 	pred: Expr<Bool, V>,
 	whenTrue: Expr<T, V>,
 	whenFalse: Expr<NoInfer<T>, V>
-): Expr<T, V> =>
+): Expr<T, NoInfer<V>> =>
 	expr(
 		whenTrue.ty,
 		(l) => ({
@@ -819,7 +819,7 @@ export const between = <
 	arg: Expr<T, V1>,
 	low: Operand<T, V2>,
 	high: Operand<T, V3>
-): Expr<Bool, V1 | V2 | V3> => {
+): Expr<Bool, NoInfer<V1 | V2 | V3>> => {
 	const x: Expr<Ty, V1 | V2 | V3> = arg
 	const lo: Expr<Ty, V1 | V2 | V3> = termOf(low, arg)
 	const hi: Expr<Ty, V1 | V2 | V3> = termOf(high, arg)
@@ -842,7 +842,7 @@ export type Inexact = Prim<"float4" | "float8" | "numeric">
  */
 export const isFinite = <B extends Inexact, V extends string = never>(
 	arg: Expr<B, V>
-): Expr<Bool, V> => {
+): Expr<Bool, NoInfer<V>> => {
 	const base: Ty = arg.ty
 	const bound = (text: string): Expr<Ty, never> =>
 		leaf(base, {
@@ -891,7 +891,7 @@ export const isIn = <T extends Equatable, V extends string>(
 	arg: Expr<T, V>,
 	first: Listed<NoInfer<T>>,
 	...rest: ReadonlyArray<Listed<NoInfer<T>>>
-): Expr<Bool, V> => {
+): Expr<Bool, NoInfer<V>> => {
 	const head = valueOf(first)
 	const tail = rest.map(valueOf)
 	const refusals = [first, ...rest].flatMap((m) => (typeof m === "object" ? [m] : []))
@@ -908,7 +908,7 @@ export const isIn = <T extends Equatable, V extends string>(
 export const cast = <T extends Scalar, V extends string>(
 	to: FieldType<T>,
 	arg: Expr<Scalar, V>
-): Expr<T, V> =>
+): Expr<T, NoInfer<V>> =>
 	expr(to.ty, (l) => ({ kind: "cast", to: to.type(l), arg: arg.expr(l) }), [arg], [to], [])
 
 /**
@@ -917,71 +917,9 @@ export const cast = <T extends Scalar, V extends string>(
  */
 export const sumTag = <N extends string, V extends string>(
 	arg: Expr<readonly ["sum", N], V>
-): Expr<readonly ["sumTag", N], V> => {
+): Expr<readonly ["sumTag", N], NoInfer<V>> => {
 	const ty: readonly ["sumTag", N] = ["sumTag", arg.ty[1]]
 	return expr(ty, (l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [], [])
-}
-
-/**
- * Case analysis of a sum-typed value: one arm per arm of its sum, every arm stated (the record's type demands each),
- * each a term of one type over the arm's attributes, which only its own arm reads (an arm's attribute outside its arm
- * would be a value that may be absent). `g.cases(shape, Shape, { circle: (c) => c.radius, square: (s) => s.side })`.
- * Over a sum of no arm (itself refused, GZ0101) it is refused too, and never lowers.
- */
-export const cases = <
-	N extends string,
-	A extends Readonly<Record<string, Heading>>,
-	T extends Scalar,
-	V extends string = never,
-	W extends string = never
->(
-	subject: Expr<readonly ["sum", N], V>,
-	sum: Sum<N, A>,
-	arms: { readonly [K in keyof A & string]: (arm: ArmTerms<A[K], V>) => Expr<T, W> }
-): Expr<T, V | W> => {
-	const span = here()
-	const stated = Object.entries(sum.arms).flatMap(([tag, fields]) => {
-		const body = arms[tag]
-		const attributes = Object.fromEntries(
-			Object.entries(fields).map(([attribute, t]) => [
-				attribute,
-				expr(
-					t.ty,
-					(l) => ({ kind: "sumAttribute", arg: subject.expr(l), tag, attribute }),
-					[subject],
-					[],
-					[]
-				)
-			])
-		)
-		return body === undefined ? [] : [{ tag, value: body(recordAs(attributes)) }]
-	})
-	const values = nonEmptyOf(stated)
-	const operands: ReadonlyArray<Expr<Ty, V | W>> = [subject, ...stated.map((a) => a.value)]
-	return resultAs<T, V | W>(
-		values.kind === "nonEmpty"
-			? expr(
-					values.items[0].value.ty,
-					(l) => {
-						const [first, ...rest] = values.items
-						const arm = (a: (typeof stated)[number]): D.CaseArm => ({
-							tag: a.tag,
-							value: a.value.expr(l)
-						})
-						return { kind: "cases", subject: subject.expr(l), arms: [arm(first), ...rest.map(arm)] }
-					},
-					operands,
-					[],
-					[]
-				)
-			: expr(
-					sum.ty,
-					(l) => subject.expr(l),
-					operands,
-					[],
-					[{ code: "GZ0101", span, message: `cases over ${sum.name}, a sum of no arm` }]
-				)
-	)
 }
 
 /** A constant relation's key, each of its attributes a term of its type. */
@@ -989,10 +927,10 @@ export type KeyTerms<H extends Heading, K extends keyof H & string, V extends st
 	readonly [A in K]: Expr<H[A]["ty"], V>
 }
 
-const keyTermsOf = <H extends Heading, K extends keyof H & string, V extends string>(
+const keyTermsOf = <H extends Heading, K extends keyof H & string>(
 	constant: Constant<string, H, K>,
-	key: KeyTerms<H, K, V>
-): D.NonEmpty<Expr<Ty, V>> => {
+	key: KeyTerms<H, K, string>
+): D.NonEmpty<Expr<Ty, string>> => {
 	const [first, ...rest] = constant.lookupKey
 	return [key[first], ...rest.map((a) => key[a])]
 }
@@ -1001,22 +939,24 @@ const keyTermsOf = <H extends Heading, K extends keyof H & string, V extends str
 export const constantHas = <
 	H extends Heading,
 	K extends keyof H & string,
-	V extends string = never
+	const M extends KeyTerms<H, K, string>
 >(
 	constant: Constant<string, H, K>,
-	key: KeyTerms<H, K, V>
-): Expr<Bool, V> => {
+	key: M & NoExtra<M, KeyTerms<H, K, string>>
+): Expr<Bool, ReadOf<M>> => {
 	const [first, ...rest] = keyTermsOf(constant, key)
-	return expr(
-		boolTy,
-		(l) => ({
-			kind: "constantHas",
-			relation: l.ref(constant),
-			key: [first.expr(l), ...rest.map((t) => t.expr(l))]
-		}),
-		[first, ...rest],
-		[],
-		[]
+	return readingAs(
+		expr(
+			boolTy,
+			(l) => ({
+				kind: "constantHas",
+				relation: l.ref(constant),
+				key: [first.expr(l), ...rest.map((t) => t.expr(l))]
+			}),
+			[first, ...rest],
+			[],
+			[]
+		)
 	)
 }
 
@@ -1028,29 +968,31 @@ export const constantAt = <
 	H extends Heading,
 	K extends keyof H & string,
 	A extends keyof H & string,
-	V extends string = never
+	const M extends KeyTerms<H, K, string>
 >(
 	constant: Constant<string, H, K>,
-	key: KeyTerms<H, K, V>,
+	key: M & NoExtra<M, KeyTerms<H, K, string>>,
 	attribute: (row: Row<H>) => Field<H[A]["ty"], A>
-): Expr<H[A]["ty"], V> => {
+): Expr<H[A]["ty"], ReadOf<M>> => {
 	const field = attribute(constant.row)
 	const [first, ...rest] = keyTermsOf(constant, key)
-	return expr(
-		field.ty,
-		(l) => ({
-			kind: "constantAt",
-			relation: l.ref(constant),
-			attribute: field.attribute,
-			key: [first.expr(l), ...rest.map((t) => t.expr(l))]
-		}),
-		[first, ...rest],
-		[],
-		refusedWhen(
-			!Object.values(constant.row).includes(field),
-			"GZ0105",
-			here(),
-			`constantAt reads ${field.attribute}, a field of another relation than ${constant.name}`
+	return readingAs(
+		expr(
+			field.ty,
+			(l) => ({
+				kind: "constantAt",
+				relation: l.ref(constant),
+				attribute: field.attribute,
+				key: [first.expr(l), ...rest.map((t) => t.expr(l))]
+			}),
+			[first, ...rest],
+			[],
+			refusedWhen(
+				!Object.values(constant.row).includes(field),
+				"GZ0105",
+				here(),
+				`constantAt reads ${field.attribute}, a field of another relation than ${constant.name}`
+			)
 		)
 	)
 }
@@ -1154,7 +1096,7 @@ const arithResult = (fn: ArithFn, base: Ty): Ty =>
 
 type Unary<C extends Ty, F extends ArithFn> = <B extends C, V extends string = never>(
 	arg: Term<B, V>
-) => Expr<ArithResult<F, B>, V>
+) => Expr<ArithResult<F, B>, NoInfer<V>>
 
 type Binary<C extends Ty, F extends ArithFn> = <
 	B extends C,
@@ -1163,7 +1105,7 @@ type Binary<C extends Ty, F extends ArithFn> = <
 >(
 	left: Term<B, V1>,
 	right: Arg<NoInfer<B>, V2>
-) => Expr<ArithResult<F, B>, V1 | V2>
+) => Expr<ArithResult<F, B>, NoInfer<V1 | V2>>
 
 const unary =
 	<C extends Ty, F extends ArithFn>(fn: F): Unary<C, F> =>
@@ -1202,7 +1144,10 @@ export const sqrt: Unary<Real, "sqrt"> = unary("sqrt")
 export const minScale: Unary<Prim<"numeric">, "minScale"> = unary("minScale")
 
 /** A numeric rounded (`round`) or truncated (`trunc`) to `scale` digits, a literal (the engine's IntLiteralArg). */
-type Scaled = <V extends string = never>(arg: Term<Numeric, V>, scale: bigint) => Expr<Numeric, V>
+type Scaled = <V extends string = never>(
+	arg: Term<Numeric, V>,
+	scale: bigint
+) => Expr<Numeric, NoInfer<V>>
 
 const scaled =
 	(fn: "round" | "trunc"): Scaled =>
@@ -1227,7 +1172,7 @@ export const widthBucket = <
 	low: Arg<NoInfer<B>, V2>,
 	high: Arg<NoInfer<B>, V3>,
 	count: Arg<Prim<"int4">, V4>
-): Expr<Prim<"int4">, V1 | V2 | V3 | V4> =>
+): Expr<Prim<"int4">, NoInfer<V1 | V2 | V3 | V4>> =>
 	apply<Prim<"int4">, V1 | V2 | V3 | V4>("widthBucket", int4Ty, baseOf(arg.ty), [
 		[arg, "poly"],
 		[low, "poly"],
@@ -1244,7 +1189,7 @@ type Extremum = <
 	first: Term<B, V1>,
 	second: Arg<NoInfer<B>, V2>,
 	...rest: ReadonlyArray<Arg<NoInfer<B>, V3>>
-) => Expr<B, V1 | V2 | V3>
+) => Expr<B, NoInfer<V1 | V2 | V3>>
 
 /**
  * The engine's least or greatest is of two values (FnLeast, FnGreatest); of more, the left fold of it, so the extremum of
@@ -1256,7 +1201,7 @@ const extremum =
 		first: Term<B, V1>,
 		second: Arg<NoInfer<B>, V2>,
 		...rest: ReadonlyArray<Arg<NoInfer<B>, V3>>
-	): Expr<B, V1 | V2 | V3> => {
+	): Expr<B, NoInfer<V1 | V2 | V3>> => {
 		const base = baseOf(first.ty)
 		const pair = (a: Expr<Ty, string> | Host, b: Expr<Ty, string> | Host): Expr<B, V1 | V2 | V3> =>
 			apply(fn, base, base, [
@@ -1273,11 +1218,11 @@ export const greatest: Extremum = extremum("greatest")
 
 type TextArg<V extends string> = Arg<Text, V>
 
-type TextFn1<R extends Ty> = <V extends string = never>(arg: TextArg<V>) => Expr<R, V>
+type TextFn1<R extends Ty> = <V extends string = never>(arg: TextArg<V>) => Expr<R, NoInfer<V>>
 type TextFn2<R extends Ty> = <V1 extends string = never, V2 extends string = never>(
 	a: TextArg<V1>,
 	b: TextArg<V2>
-) => Expr<R, V1 | V2>
+) => Expr<R, NoInfer<V1 | V2>>
 type TextFn3<R extends Ty> = <
 	V1 extends string = never,
 	V2 extends string = never,
@@ -1286,7 +1231,7 @@ type TextFn3<R extends Ty> = <
 	a: TextArg<V1>,
 	b: TextArg<V2>,
 	c: TextArg<V3>
-) => Expr<R, V1 | V2 | V3>
+) => Expr<R, NoInfer<V1 | V2 | V3>>
 
 const text1 =
 	<R extends Ty>(fn: D.ComputeFn, ty: R): TextFn1<R> =>
@@ -1338,19 +1283,19 @@ export const parseNumeric: TextFn1<Numeric> = text1("parseNumeric", numericTy)
 export const fromBase64: TextFn1<Bytea> = text1("fromBase64", byteaTy)
 
 /** The text of UTF-8 bytes, NFC and with no NUL. */
-export const utf8Text = <V extends string = never>(arg: Term<Bytea, V>): Expr<Text, V> =>
+export const utf8Text = <V extends string = never>(arg: Term<Bytea, V>): Expr<Text, NoInfer<V>> =>
 	fixed("utf8Text", textTy, [[arg, "poly"]])
 
 /** The SHA-256 of a text's UTF-8 bytes or of bytes. */
 export const sha256Of = <V extends string = never>(
 	arg: Arg<Text, V> | Term<Bytea, V>
-): Expr<Prim<"sha256">, V> =>
+): Expr<Prim<"sha256">, NoInfer<V>> =>
 	fixed("sha256", sha256Ty, [[arg, typeof arg === "string" ? "text" : "poly"]])
 
 type SearchFn<R extends Ty> = <V1 extends string = never, V2 extends string = never>(
 	document: Term<Search, V1>,
 	query: TextArg<V2>
-) => Expr<R, V1 | V2>
+) => Expr<R, NoInfer<V1 | V2>>
 
 const searchFn =
 	<R extends Ty>(fn: D.ComputeFn, ty: R): SearchFn<R> =>
@@ -1376,7 +1321,7 @@ type SetFn<R extends "set" | "bool"> = <
 >(
 	a: Expr<SetTy<N>, V1>,
 	b: Expr<SetTy<NoInfer<N>>, V2>
-) => Expr<R extends "set" ? SetTy<N> : Bool, V1 | V2>
+) => Expr<R extends "set" ? SetTy<N> : Bool, NoInfer<V1 | V2>>
 
 const setFn =
 	<R extends "set" | "bool">(fn: D.ComputeFn, result: R): SetFn<R> =>
@@ -1395,12 +1340,12 @@ export const disjoint: SetFn<"bool"> = setFn("disjoint", "bool")
 /** The number of values in a set, an int4. */
 export const cardinality = <N extends string, V extends string = never>(
 	arg: Expr<SetTy<N>, V>
-): Expr<Prim<"int4">, V> => fixed("cardinality", int4Ty, [[arg, "poly"]])
+): Expr<Prim<"int4">, NoInfer<V>> => fixed("cardinality", int4Ty, [[arg, "poly"]])
 
 /** The set holding one value of an enumeration. */
 export const singleton = <N extends string, V extends string = never>(
 	arg: Expr<readonly ["enum", N, Order], V>
-): Expr<SetTy<N>, V> => {
+): Expr<SetTy<N>, NoInfer<V>> => {
 	const ty: SetTy<N> = ["set", arg.ty[1]]
 	return fixed("singleton", ty, [[arg, "poly"]])
 }
@@ -1410,7 +1355,7 @@ type Net = Prim<"inet" | "cidr">
 type NetFn = <A extends Net, B extends Net, V1 extends string = never, V2 extends string = never>(
 	a: Term<A, V1>,
 	b: Term<B, V2>
-) => Expr<Bool, V1 | V2>
+) => Expr<Bool, NoInfer<V1 | V2>>
 
 const netFn =
 	(fn: D.ComputeFn): NetFn =>
@@ -1431,12 +1376,12 @@ type RangeTy<E extends RangeEndpoint> = readonly ["range", E]
 /** A range's lower bound, of its endpoint's type; the range not empty and bounded below. */
 export const lower = <E extends RangeEndpoint, V extends string = never>(
 	arg: Expr<RangeTy<E>, V>
-): Expr<E, V> => fixed("lower", arg.ty[1], [[arg, "poly"]])
+): Expr<E, NoInfer<V>> => fixed("lower", arg.ty[1], [[arg, "poly"]])
 
 /** A range's upper bound, of its endpoint's type; the range not empty and bounded above. */
 export const upper = <E extends RangeEndpoint, V extends string = never>(
 	arg: Expr<RangeTy<E>, V>
-): Expr<E, V> => fixed("upper", arg.ty[1], [[arg, "poly"]])
+): Expr<E, NoInfer<V>> => fixed("upper", arg.ty[1], [[arg, "poly"]])
 
 /** The endpoints a range's width is defined at: a tstzrange has none. */
 type WidthEnd = Prim<"int4" | "int8" | "numeric" | "date">
@@ -1450,7 +1395,7 @@ export const width = <
 	V extends string = never
 >(
 	arg: Expr<RangeTy<E>, V>
-): Expr<WidthOf<E>, V> => {
+): Expr<WidthOf<E>, NoInfer<V>> => {
 	const base = baseOf(arg.ty[1])
 	return apply<WidthOf<E>, V>("width", isPrim(base, "date") ? int4Ty : base, base, [[arg, "poly"]])
 }
@@ -1463,7 +1408,7 @@ export const pointIn = <
 >(
 	point: Operand<NoInfer<E>, V1>,
 	within: Expr<RangeTy<E>, V2>
-): Expr<Bool, V1 | V2> =>
+): Expr<Bool, NoInfer<V1 | V2>> =>
 	apply("pointIn", boolTy, within.ty[1], [
 		[point, "poly"],
 		[within, "poly"]
@@ -1481,7 +1426,7 @@ export const allen = <
 	a: Expr<RangeTy<E>, V1>,
 	mask: bigint,
 	b: Expr<RangeTy<NoInfer<E>>, V2>
-): Expr<Bool, V1 | V2> =>
+): Expr<Bool, NoInfer<V1 | V2>> =>
 	apply("allen", boolTy, a.ty, [
 		[a, "poly"],
 		[mask, "int4"],
@@ -1491,46 +1436,49 @@ export const allen = <
 type TimestampArg<V extends string> = Term<Prim<"timestamp">, V>
 
 /** A timestamp's wall-clock reading in UTC. */
-export const wall = <V extends string = never>(arg: TimestampArg<V>): Expr<Prim<"timestamp">, V> =>
-	fixed("wall", timestampTy, [[arg, "poly"]])
+export const wall = <V extends string = never>(
+	arg: TimestampArg<V>
+): Expr<Prim<"timestamp">, NoInfer<V>> => fixed("wall", timestampTy, [[arg, "poly"]])
 
 /** A timestamp's whole microseconds since the Unix epoch (floored), an int8. */
 export const epochMicros = <V extends string = never>(
 	arg: TimestampArg<V>
-): Expr<Prim<"int8">, V> => fixed("epochMicros", int8Ty, [[arg, "poly"]])
+): Expr<Prim<"int8">, NoInfer<V>> => fixed("epochMicros", int8Ty, [[arg, "poly"]])
 
 /** A timestamp's whole milliseconds since the Unix epoch (floored), an int8. */
 export const epochMillis = <V extends string = never>(
 	arg: TimestampArg<V>
-): Expr<Prim<"int8">, V> => fixed("epochMillis", int8Ty, [[arg, "poly"]])
+): Expr<Prim<"int8">, NoInfer<V>> => fixed("epochMillis", int8Ty, [[arg, "poly"]])
 
 /** A date's days since 1970-01-01, an int4. */
 export const epochDay = <V extends string = never>(
 	arg: Term<Prim<"date">, V>
-): Expr<Prim<"int4">, V> => fixed("epochDay", int4Ty, [[arg, "poly"]])
+): Expr<Prim<"int4">, NoInfer<V>> => fixed("epochDay", int4Ty, [[arg, "poly"]])
 
 /** The date `days` days after 1970-01-01. */
 export const dateOfEpochDay = <V extends string = never>(
 	days: Arg<Prim<"int4">, V>
-): Expr<Prim<"date">, V> => fixed("dateOfEpochDay", dateTy, [[days, "int4"]])
+): Expr<Prim<"date">, NoInfer<V>> => fixed("dateOfEpochDay", dateTy, [[days, "int4"]])
 
 /** The timestamp `millis` milliseconds after `at`. */
 export const plusMillis = <V1 extends string = never, V2 extends string = never>(
 	at: TimestampArg<V1>,
 	millis: Arg<Prim<"int8">, V2>
-): Expr<Prim<"timestamp">, V1 | V2> =>
+): Expr<Prim<"timestamp">, NoInfer<V1 | V2>> =>
 	fixed("plusMillis", timestampTy, [
 		[at, "poly"],
 		[millis, "int8"]
 	])
 
 /** A timestamp's UTC hour, an int4. */
-export const utcHour = <V extends string = never>(arg: TimestampArg<V>): Expr<Prim<"int4">, V> =>
-	fixed("utcHour", int4Ty, [[arg, "poly"]])
+export const utcHour = <V extends string = never>(
+	arg: TimestampArg<V>
+): Expr<Prim<"int4">, NoInfer<V>> => fixed("utcHour", int4Ty, [[arg, "poly"]])
 
 /** A float8's IEEE 754 bits (float8send), 8 bytes. */
-export const floatBits = <V extends string = never>(arg: Term<Prim<"float8">, V>): Expr<Bytea, V> =>
-	fixed("floatBits", byteaTy, [[arg, "poly"]])
+export const floatBits = <V extends string = never>(
+	arg: Term<Prim<"float8">, V>
+): Expr<Bytea, NoInfer<V>> => fixed("floatBits", byteaTy, [[arg, "poly"]])
 
 /** pgvector's cosine distance of two vectors of one dimension count, a float8; neither the zero vector. */
 export const cosineDistance = <
@@ -1540,7 +1488,7 @@ export const cosineDistance = <
 >(
 	a: Expr<readonly ["vector", N], V1>,
 	b: Expr<readonly ["vector", NoInfer<N>], V2>
-): Expr<Prim<"float8">, V1 | V2> =>
+): Expr<Prim<"float8">, NoInfer<V1 | V2>> =>
 	fixed("cosineDistance", float8Ty, [
 		[a, "poly"],
 		[b, "poly"]
@@ -1554,7 +1502,7 @@ export const cosineDistance = <
 export const framedSha256 = <V extends string = never>(
 	first: Expr<Scalar, V>,
 	...rest: ReadonlyArray<Expr<Scalar, V>>
-): Expr<Prim<"sha256">, V> =>
+): Expr<Prim<"sha256">, NoInfer<V>> =>
 	fixed(
 		"framedSha256",
 		sha256Ty,
@@ -1572,7 +1520,7 @@ export const shard = <V extends string = never>(
 	count: bigint,
 	first: Expr<Scalar, V>,
 	...rest: ReadonlyArray<Expr<Scalar, V>>
-): Expr<Prim<"int4">, V> => {
+): Expr<Prim<"int4">, NoInfer<V>> => {
 	const counted = leaf(int4Ty, {
 		kind: "literal",
 		value: { kind: "integer", integer: count.toString() }

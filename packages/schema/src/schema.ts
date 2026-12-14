@@ -11,7 +11,7 @@
  * refusals and, where it holds none, its lowering (value.ts DeclInfo).
  */
 
-import { allReadingAs, readingAs, recordAs } from "#schema/claim.ts"
+import { allReadingAs, readingAs, recordAs, resultAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import { noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
@@ -135,10 +135,16 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	readonly set: FieldType<readonly ["set", N]>
 }
 
-/** An arm's attributes, each a term of its type: what makes a value of the arm, and what its arm in `g.cases` reads. */
+/** An arm's attributes, each a term of its type: what makes a value of the arm, and what its arm in `cases` reads. */
 export type ArmTerms<H extends Heading, V extends string> = {
 	readonly [K in keyof H & string]: Expr<H[K]["ty"], V>
 }
+
+/** The variables a record of terms reads: the union of its values'. */
+export type ReadOf<M> = { [K in keyof M]: M[K] extends Expr<Ty, infer V> ? V : never }[keyof M]
+
+/** No key beyond `Allowed`'s: a record inferred as a type parameter is held to its keys, which inference alone does not. */
+export type NoExtra<M, Allowed> = { readonly [K in Exclude<keyof M, keyof Allowed>]: never }
 
 export interface Sum<N extends string, A extends Readonly<Record<string, Heading>>>
 	extends FieldType<readonly ["sum", N]>, Decl {
@@ -151,10 +157,24 @@ export interface Sum<N extends string, A extends Readonly<Record<string, Heading
 	 * A value of an arm, every attribute of the arm stated: `Shape.make.circle({ radius: r.size })`.
 	 */
 	readonly make: {
-		readonly [K in keyof A & string]: <V extends string = never>(
-			attributes: ArmTerms<A[K], V>
-		) => Expr<readonly ["sum", N], V>
+		readonly [K in keyof A & string]: <const M extends ArmTerms<A[K], string>>(
+			attributes: M & NoExtra<M, A[K]>
+		) => Expr<readonly ["sum", N], ReadOf<M>>
 	}
+	/**
+	 * Case analysis of a value of the sum: one arm per arm of the sum, every arm stated (the record's type demands each),
+	 * each a term of one type over the arm's attributes, which only its own arm reads (an arm's attribute outside its arm
+	 * would be a value that may be absent): `Shape.cases(shape, { circle: (c) => c.radius, square: (s) => s.side })`. Over
+	 * a sum of no arm (itself refused, GZ0101) it is refused too, and never lowers.
+	 */
+	readonly cases: <
+		T extends Exclude<Ty, readonly ["free"]>,
+		V extends string = never,
+		W extends string = never
+	>(
+		subject: Expr<readonly ["sum", N], V>,
+		arms: { readonly [K in keyof A & string]: (arm: ArmTerms<A[K], V>) => Expr<T, W> }
+	) => Expr<T, V | W>
 }
 
 const refinementOf = <const N extends string, B extends Ty, V>(
@@ -322,6 +342,52 @@ export const sum = <const N extends string, const A extends Readonly<Record<stri
 	const ref: Decl = { decl }
 	const sumTy: readonly ["sum", N] = ["sum", name]
 	const tagTy: readonly ["sumTag", N] = ["sumTag", name]
+	const cases = (
+		subject: Expr<Ty, string>,
+		bodies: Readonly<Record<string, (arm: never) => Expr<Ty, string>>>
+	): Expr<Ty, string> => {
+		const span = here()
+		const stated = Object.entries(arms).flatMap(([tag, fields]) => {
+			const body = bodies[tag]
+			const attributes = Object.fromEntries(
+				Object.entries(fields).map(([attribute, t]) => [
+					attribute,
+					expr(
+						t.ty,
+						(l) => ({ kind: "sumAttribute", arg: subject.expr(l), tag, attribute }),
+						[subject],
+						[],
+						[]
+					)
+				])
+			)
+			return body === undefined ? [] : [{ tag, value: body(recordAs(attributes)) }]
+		})
+		const values = nonEmptyOf(stated)
+		const operands = [subject, ...stated.map((a) => a.value)]
+		return values.kind === "nonEmpty"
+			? expr(
+					values.items[0].value.ty,
+					(l) => {
+						const [first, ...rest] = values.items
+						const arm = (a: (typeof stated)[number]): D.CaseArm => ({
+							tag: a.tag,
+							value: a.value.expr(l)
+						})
+						return { kind: "cases", subject: subject.expr(l), arms: [arm(first), ...rest.map(arm)] }
+					},
+					operands,
+					[],
+					[]
+				)
+			: expr(
+					sumTy,
+					(l) => subject.expr(l),
+					operands,
+					[],
+					[{ code: "GZ0101", span, message: `cases over ${name}, a sum of no arm` }]
+				)
+	}
 	const make =
 		(tag: string, fields: Heading) =>
 		(attributes: Readonly<Record<string, Expr<Ty, string>>>): Expr<Ty, string> => {
@@ -352,6 +418,7 @@ export const sum = <const N extends string, const A extends Readonly<Record<stri
 		make: recordAs(
 			Object.fromEntries(Object.entries(arms).map(([tag, fields]) => [tag, make(tag, fields)]))
 		),
+		cases: (subject, bodies) => resultAs(cases(subject, bodies)),
 		tag: recordAs(
 			Object.fromEntries(
 				Object.keys(arms).map((arm) => [
