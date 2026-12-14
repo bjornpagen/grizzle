@@ -9,6 +9,10 @@ import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Json
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
 
@@ -83,11 +87,11 @@ readKey rp v =
   bind (exactly rp ["class", "parts"] v) (\ms =>
   bind (field rp ms "class" (lookupText classOf "an object class")) (\c =>
   bind (field rp ms "parts" (elements text)) (\ps => case c of
-    -- A grant's key is one of GrantKey's three shapes exactly: a grouped or table-wide SELECT, INSERT or UPDATE key
+    -- A grant's key is one of GrantKey's four shapes exactly: a grouped or table-wide SELECT, INSERT or UPDATE key
     -- (whose REVOKE would cascade over the table's column grants) is none of them.
     KeyGrant => case readGrantKey ps of
       Found _ => StoredIs (MkObjKey c ps)
-      Missing => refuse (AtKey "parts" :: rp) "a grant key: USAGE on a schema, DELETE on a table, or one privilege on one column"
+      Missing => refuse (AtKey "parts" :: rp) "a grant key: CONNECT for a login, USAGE on a schema, DELETE on a table, or one privilege on one column"
     _ => StoredIs (MkObjKey c ps))))
 
 readPart : List JsonSegment -> Json -> StoredRead StoredPart
@@ -151,12 +155,24 @@ readParts rp v@(JObject ms) = case member "kind" ms of
 readParts rp _ = refuse rp "an object"
 
 -- A grant's stored drop revokes exactly what its key grants: a column key's drop is a one-column REVOKE, so no stored
--- drop can revoke a privilege on the whole table (which would cascade over every column grant).
-grantDrop : List JsonSegment -> ObjKey -> String -> StoredRead ()
-grantDrop rp (MkObjKey KeyGrant ps) dr = case readGrantKey ps of
-  Found g => if isPrefixOf (grantRevokePrefix g) dr then StoredIs () else refuse (AtKey "drop" :: rp) ("a drop beginning " ++ grantRevokePrefix g)
-  Missing => refuse (AtKey "key" :: rp) "a grant key"
-grantDrop _ _ _ = StoredIs ()
+-- drop can revoke a privilege on the whole table (which would cascade over every column grant). A CONNECT grant's
+-- database is named only when it runs, so no prefix identifies it: the stored object must be exactly the one its login
+-- prints (its create, its revoke, its dependency on the login and its kind).
+checkGrant : List JsonSegment -> StoredObject -> StoredRead StoredObject
+checkGrant rp o = case o.key of
+  MkObjKey KeyGrant ps => case readGrantKey ps of
+    Found (ConnectKey r) =>
+      let expected = storedOf {lockEv = \_, _ => ()} (DbGrant LoginRole (GrantConnect r)) in
+      if printJson (storedJson expected) == printJson (storedJson o) then StoredIs o
+        else refuse rp "the database CONNECT grant and revoke for the named login"
+    Found (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
+    Found (DeleteKey _ _ _) => starts "REVOKE DELETE ON TABLE "
+    Found (ColumnKey _ p _ _ _) => starts ("REVOKE " ++ privilegeText p ++ " (")
+    Missing => refuse (AtKey "key" :: rp) "a grant key"
+  _ => StoredIs o
+  where
+    starts : String -> StoredRead StoredObject
+    starts pre = if isPrefixOf pre o.drop then StoredIs o else refuse (AtKey "drop" :: rp) ("a drop beginning " ++ pre)
 
 ||| Reads one stored object strictly, at the given path (the snapshot's `objects[i]`).
 export
@@ -167,8 +183,7 @@ readStored p v =
   bind (field rp ms "deps" (elements readKey)) (\ds =>
   bind (field rp ms "drop" text) (\dr =>
   bind (field rp ms "key" readKey) (\k =>
-  bind (grantDrop rp k dr) (\_ =>
   bind (field rp ms "kind" (lookupText kindOf "an object kind")) (\kd =>
   bind (field rp ms "parts" readParts) (\ps =>
   bind (field rp ms "statements" (elements text)) (\ss =>
-  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => StoredIs (MkStoredObject k kd ds ss1 dr ps))))))))))
+  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => checkGrant rp (MkStoredObject k kd ds ss1 dr ps)))))))))

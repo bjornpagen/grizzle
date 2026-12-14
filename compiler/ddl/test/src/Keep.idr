@@ -138,6 +138,7 @@ emit base login first second v1 v2 = do
       a2 = consumer second
   putStrLn "\\ir setup.sql"
   ddl (DbRole account)
+  ddl (DbGrant LoginRole (GrantConnect login))
   ddl (DbRole (MkRoleObj (roleIdent ro) ReadRole))
   ddl (DbMembership (MkMembershipObj ro login))
   putStrLn "\\ir seed.sql"
@@ -182,7 +183,8 @@ main = do
       ro = readerRole first
       account = MkRoleObj (spell (Grizzle.Name.LoginRole a app)) LoginRole
       login = roleRef (MkRoleObj (spell (Grizzle.Name.LoginRole a app)) LoginRole)
-      chain = map store [ DbSchema (importName first).schema, DbRole account, DbRole (MkRoleObj (roleIdent ro) ReadRole)
+      chain = map store [ DbSchema (importName first).schema, DbRole account
+                        , DbGrant LoginRole (GrantConnect login), DbRole (MkRoleObj (roleIdent ro) ReadRole)
                         , DbMembership (MkMembershipObj ro login), DbGrant ReadRole (GrantUsage (importName first).schema ro) ]
       issuer = store (DbSchema (sourceName first).schema)
       a1 = consumer first

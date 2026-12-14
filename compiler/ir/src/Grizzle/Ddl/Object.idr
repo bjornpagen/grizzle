@@ -192,6 +192,9 @@ data GrantObj : RoleKind -> Type where
   GrantInsert             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
   GrantUpdate             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
   GrantDelete             : TableWriter k -> QualIdent -> RoleRef k -> GrantObj k
+  ||| CONNECT on the installation's database (the one the statement runs in), to a login and to nothing else: a
+  ||| database whose PUBLIC lost CONNECT (an earlier installation's least privilege) admits exactly the declared logins.
+  GrantConnect            : RoleRef LoginRole -> GrantObj LoginRole
 
 public export
 data PolicyCommand = ForSelect | ForInsert | ForUpdate | ForDelete

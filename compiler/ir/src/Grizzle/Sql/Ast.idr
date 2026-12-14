@@ -210,7 +210,7 @@ data CatalogFn
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnNow | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
-  | FnTimestamptzSend
+  | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege
 
 export
 catalogFnName : CatalogFn -> String
@@ -280,6 +280,8 @@ catalogFnName FnDateSend = "date_send"
 catalogFnName FnTimeSend = "time_send"
 catalogFnName FnTimestampSend = "timestamp_send"
 catalogFnName FnTimestamptzSend = "timestamptz_send"
+catalogFnName FnCurrentDatabase = "current_database"
+catalogFnName FnHasDatabasePrivilege = "has_database_privilege"
 
 ||| A function a statement calls: a pg_catalog one (bare; pg_catalog is searched first) or an installed one, qualified
 ||| (grizzle's own functions, each NOT NULL on NOT NULL arguments by its definition).

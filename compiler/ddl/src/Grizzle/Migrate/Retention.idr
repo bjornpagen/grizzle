@@ -56,7 +56,8 @@ pin installed desired (Hold login b) = do
         published <- foldlM (keep src.schema) withSource
           (DbSchema src.schema :: map (DbGrant ReadRole) (neToList (sourceGrants b)))
         foldlM (keep dst.schema) published
-          ([ DbSchema dst.schema, DbRole (MkRoleObj (roleIdent login) LoginRole), DbRole (MkRoleObj (roleIdent reader) ReadRole)
+          ([ DbSchema dst.schema, DbRole (MkRoleObj (roleIdent login) LoginRole)
+          , DbGrant LoginRole (GrantConnect login), DbRole (MkRoleObj (roleIdent reader) ReadRole)
           , DbMembership (MkMembershipObj reader login), DbGrant ReadRole (GrantUsage dst.schema reader)
           , DbView (importView b) ] ++ map (DbGrant ReadRole) (neToList (importGrants b)))
       _ => Left (Conflict k)

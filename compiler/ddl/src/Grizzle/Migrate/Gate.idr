@@ -28,6 +28,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Name
 import Grizzle.Ddl.Key
+import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Graph
@@ -80,6 +81,7 @@ opKindOf (Create (DbView _) _)          = CreateView
 opKindOf (Create (DbFunction _) _)      = CreateFunction
 opKindOf (Create (DbWriteFunction _) _) = CreateFunction
 opKindOf (Create (DbGrant _ (GrantUsage _ _)) _) = GrantOnSchema
+opKindOf (Create (DbGrant _ (GrantConnect _)) _) = GrantOnDatabase
 opKindOf (Create (DbGrant _ _) _)       = GrantOnTable
 opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
 opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
@@ -95,7 +97,10 @@ opKindOf (DropStored s) = case s.kind of
   KView          => DropView
   KFunction      => DropFunction
   KWriteFunction => DropFunction
-  KGrant         => if any isSchema s.deps then RevokeOnSchema else RevokeOnTable
+  KGrant         => case readGrantKey s.key.parts of
+    Found (UsageKey _ _) => RevokeOnSchema
+    Found (ConnectKey _) => RevokeOnDatabase
+    _ => RevokeOnTable
   KRlsEnable     => DisableRowSecurity
   KPolicy        => DropPolicy
 opKindOf (AddNotValid a)               = addKind a

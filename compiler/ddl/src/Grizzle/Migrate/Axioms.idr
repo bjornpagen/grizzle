@@ -177,6 +177,12 @@ axiomOf GrantOnSchema =
 axiomOf RevokeOnSchema =
   inTx []
     "catalog/aclchk.c ExecGrant_Namespace: pg_namespace rows only"
+axiomOf GrantOnDatabase =
+  inTx []
+    "catalog/aclchk.c ExecGrant_Database: pg_database rows only, the DO block's EXECUTE one utility statement"
+axiomOf RevokeOnDatabase =
+  inTx []
+    "catalog/aclchk.c ExecGrant_Database: pg_database rows only, the DO block's EXECUTE one utility statement"
 axiomOf CreateView =
   inTx [eff Target AccessExclusive CatalogOnly, eff Source AccessShare CatalogOnly]
     "commands/view.c DefineView; the view's query is analysed under AccessShareLock on its base tables"

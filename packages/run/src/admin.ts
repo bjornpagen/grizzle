@@ -63,6 +63,11 @@ export interface AdminHistory {
 	 * The installation's one row: its state (`text`, ready or migrating) and advice mode (`text`). A Migrating left
 	 * committed by a failed folder reads as itself.
 	 */
+	/**
+	 * Whether the installer may grant CONNECT on the database (one `bool`): read before a folder that installs or retires
+	 * a login, whose CONNECT it grants or revokes; false refuses the migration, naming the database.
+	 */
+	readonly connectGrantable: Statement
 	readonly installation: Statement
 	/** Every accepted contract (`text`), in order: a rollback-eligible one with no lease included. */
 	readonly accepted: Statement

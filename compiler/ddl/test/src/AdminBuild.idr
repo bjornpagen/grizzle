@@ -14,6 +14,8 @@ import Grizzle.Sql.Print
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
+import Grizzle.Ddl.Drop
+import Grizzle.Ddl.Role
 import Grizzle.Migrate.Admin
 import Grizzle.Program
 import Grizzle.Migrate.AdminFunctions
@@ -31,7 +33,7 @@ statements r =
   , ("rollback", historyRollback r), ("serveFromReady", historyServeFromReady r), ("serveRetry", historyServeRetry r)
   , ("adviceMode", historyAdviceMode r), ("withdraw", historyWithdraw r), ("accept", historyAccept r)
   , ("generation", historyGeneration r), ("live", historyLive r), ("drain", historyDrain r), ("lease", leaseRegister r)
-  , ("installation", historyInstallation r), ("accepted", historyAccepted r), ("generations", historyGenerations r) ]
+  , ("connectGrantable", historyConnectGrantable), ("installation", historyInstallation r), ("accepted", historyAccepted r), ("generations", historyGenerations r) ]
 
 stmtLine : (String, AdminStmt) -> String
 stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType s.params) ++ "\t" ++ printSql s.statement
@@ -60,8 +62,17 @@ fnLine f =
 lockLine : RootName -> String
 lockLine r = "lock\t\t" ++ printSql (historyLock r).statement
 
+-- The test installation's one login: its role and its CONNECT on the database (Ddl.Object.GrantConnect), as an
+-- installation creates them.
+webLogin : RootName -> RoleObj
+webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName u => u; _ => assert_total (idris_crash "web") }))) LoginRole
+
+connectGrant : RootName -> DbObject Ev
+connectGrant r = DbGrant LoginRole (GrantConnect (roleRef (webLogin r)))
+
 ddl : RootName -> List String
 ddl r = map (++ ";") (neToList (printDdl {lockEv = Ev} (DbSchema (spell (InternalsSchema r))))) ++
+  concatMap (\o => map (++ ";") (neToList (printDdl {lockEv = Ev} o))) [DbRole (webLogin r), connectGrant r] ++
   concatMap (\t => map (++ ";") (neToList (printDdl {lockEv = Ev} (DbTable t)))) (internalTables r) ++
   concatMap (\k => map (++ ";") (neToList (printDdl {lockEv = Ev} (DbForeignKey k)))) (internalForeignKeys r)
 
@@ -128,6 +139,10 @@ checks r =
         && (case (transition r).body of { Moved TransitionRefused _ => True; _ => False }))
   , ("every move leaves or reaches ready: migrating to migrating is no edge",
       all (\m => case moveStates m of { (Migrating, Migrating) => False; _ => True }) [Fence, Apply, Retry, Rollback])
+  , ("a login's CONNECT is granted and revoked by name on the database the statement runs in, through a DO block that first refuses an installer without the grant option",
+      isInfixOf "has_database_privilege(pg_catalog.current_database(), ''CONNECT WITH GRANT OPTION'') THEN RAISE insufficient_privilege" tables
+        && isInfixOf "format(E''GRANT CONNECT ON DATABASE %I TO %I'', pg_catalog.current_database(), E''l__Shop__web'')" tables
+        && isInfixOf "format(E''REVOKE CONNECT ON DATABASE %I FROM %I'', pg_catalog.current_database(), E''l__Shop__web'')" (printDrop {lockEv = Ev} (connectGrant r)))
   , ("the internals handshake() answers the recorded advice mode alone: a definer cannot read the session's settings",
       any (\l => isInfixOf "\thandshake\t" l && isInfixOf "TABLE (recorded text)" l) fns)
   , ("the handshake statement reads every fact as the calling session, in the order packages/run reads, from one list",
@@ -144,7 +159,7 @@ checks r =
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
-printed q = ddl q ++ ["-- statements", lockLine q, "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ map fnLine (loginFunctions q ++ migrateFunctions q) ++ map stmtLine (statements q)
+printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {lockEv = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ map fnLine (loginFunctions q ++ migrateFunctions q) ++ map stmtLine (statements q)
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"

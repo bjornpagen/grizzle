@@ -41,6 +41,7 @@ interface Printed {
 	readonly ddl: ReadonlyArray<string>
 	readonly statements: ReadonlyMap<string, string>
 	readonly lock: string
+	readonly roles: ReadonlyArray<string>
 	readonly functions: ReadonlyArray<string>
 }
 
@@ -68,7 +69,16 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 		}
 	}
 	assert.ok(lock !== "", `${golden} holds no lock`)
-	return { ddl: Arr.take(lines, cut), statements, lock, functions }
+	const ddl = Arr.take(lines, cut)
+	const roles = Arr.flatMap(ddl, (line): ReadonlyArray<string> => {
+		const head = 'CREATE ROLE "'
+		if (!Str.startsWith(head)(line)) {
+			return []
+		}
+		const rest = Str.slice(head.length)(line)
+		return [Str.slice(0, Str.indexOf('"')(rest).pipe(Option.getOrElse(() => 0)))(rest)]
+	})
+	return { ddl, statements, lock, roles, functions }
 })
 
 const schema = '"__grizzle__Shop"'
@@ -130,6 +140,38 @@ const session = (member: PgMember, database: string) =>
 		}),
 		(client) => Effect.promise(() => client.end())
 	)
+
+/** A role other than the installer that grants the login CONNECT, so the printed revoke meets an entry it did not make. */
+const grantor = "gz_admin_connect_grantor"
+
+/**
+ * The roles the installation creates and the other grantor, dropped where they stand (a role is the cluster's, not a
+ * database's).
+ */
+const dropRoles = (p: Printed, member: PgMember, database: string) =>
+	Effect.scoped(
+		session(member, database).pipe(
+			Effect.flatMap((admin) =>
+				Effect.forEach(
+					[...p.roles, grantor],
+					(role) => ran(admin, `DROP ROLE IF EXISTS "${role}"`, []),
+					{
+						discard: true
+					}
+				)
+			)
+		)
+	)
+
+/** Whether `user` connects to `database`: `connects`, or the SQLSTATE the server refused it with. */
+const connectsAs = (member: PgMember, database: string, user: string): Effect.Effect<string> =>
+	Effect.promise(() => {
+		const client = new Pg.Client({ ...superuser(member, database), user })
+		return client.connect().then(
+			() => client.end().then(() => "connects"),
+			(error: unknown) => `fails ${codeOf(error)}`
+		)
+	})
 
 /** What a statement did: its rows (each row's cells joined by `|`), or its SQLSTATE. */
 type Done =
@@ -311,7 +353,79 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 			const state = checkInstallation(p)
 			const folder = (f: Folder) => folderOn(p, c, f, Effect.void)
 			const live = Effect.map(leases(p, c), (l) => Arr.join(l, ","))
+			yield* is(
+				sh(c, `REVOKE CONNECT ON DATABASE "${database}" FROM PUBLIC`, []),
+				"",
+				"a database whose PUBLIC lost CONNECT"
+			)
+			yield* is(
+				connectsAs(member, database, "l__Shop__web"),
+				"fails 28000",
+				"before the install no login exists"
+			)
 			yield* installed(p, c)
+			yield* is(sh(c, stmt(p, "connectGrantable"), []), "t", "the installer may grant CONNECT")
+			yield* is(
+				connectsAs(member, database, "l__Shop__web"),
+				"connects",
+				"the declared login connects: its CONNECT is granted by name"
+			)
+			yield* is(
+				sh(c, `SELECT has_database_privilege('public', current_database(), 'CONNECT')::text`, []),
+				"false",
+				"PUBLIC still has no CONNECT"
+			)
+			yield* is(sh(c, stmt(p, "revokeConnect"), []), "", "the login retired: its CONNECT revoked")
+			yield* is(
+				connectsAs(member, database, "l__Shop__web"),
+				"fails 42501",
+				"the retired login cannot connect"
+			)
+			yield* Effect.forEach(
+				[
+					`CREATE ROLE "${grantor}"`,
+					`GRANT CONNECT ON DATABASE "${database}" TO "${grantor}" WITH GRANT OPTION`,
+					`SET ROLE "${grantor}"`,
+					`GRANT CONNECT ON DATABASE "${database}" TO "l__Shop__web"`,
+					"RESET ROLE"
+				],
+				(sql) => is(sh(c, sql, []), "", `another role grants the login CONNECT: ${sql}`),
+				{ discard: true }
+			)
+			yield* is(
+				sh(c, stmt(p, "revokeConnect"), []),
+				"fails 42501",
+				"the printed revoke refuses a CONNECT another role granted: its REVOKE removes only its own role's entries"
+			)
+			yield* is(
+				connectsAs(member, database, "l__Shop__web"),
+				"connects",
+				"the refused revoke changed nothing"
+			)
+			yield* Effect.forEach(
+				[
+					`REVOKE CONNECT ON DATABASE "${database}" FROM "l__Shop__web" GRANTED BY "${grantor}"`,
+					`REVOKE CONNECT ON DATABASE "${database}" FROM "${grantor}" CASCADE`,
+					`DROP ROLE "${grantor}"`
+				],
+				(sql) => is(sh(c, sql, []), "", `the other role's grant withdrawn: ${sql}`),
+				{ discard: true }
+			)
+			yield* is(
+				sh(c, `GRANT CONNECT ON DATABASE "${database}" TO PUBLIC`, []),
+				"",
+				"PUBLIC granted CONNECT again"
+			)
+			yield* is(
+				sh(c, stmt(p, "revokeConnect"), []),
+				"fails 42501",
+				"the printed revoke refuses while PUBLIC still lets the login connect"
+			)
+			yield* is(
+				sh(c, `REVOKE CONNECT ON DATABASE "${database}" FROM PUBLIC`, []),
+				"",
+				"PUBLIC's CONNECT revoked again"
+			)
 			yield* is(
 				sh(c, stmt(p, "fence"), []),
 				"fails GZ002",
@@ -605,18 +719,19 @@ export const internalsHold = property.exhaust(
 					Effect.gen(function* () {
 						const clone = yield* db
 						const p = yield* printed
+						yield* dropRoles(p, clone.member, clone.name)
 						yield* onDatabase(
 							clone.member,
 							clone.name,
 							`${clone.name}_rules`,
 							rules(p, clone.member, `${clone.name}_rules`)
-						)
+						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
 						yield* onDatabase(
 							clone.member,
 							clone.name,
 							`${clone.name}_recovery`,
 							recovery(p, clone.member, `${clone.name}_recovery`)
-						)
+						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
 					})
 				),
 		oracle: { kind: "specification", name: "Grizzle.Migrate.Admin's and AdminFunctions' specs" },

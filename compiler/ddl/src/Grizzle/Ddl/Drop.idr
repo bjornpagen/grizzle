@@ -23,6 +23,7 @@ revokeColumn priv t c r =
   "REVOKE " ++ priv ++ " (" ++ printIdent c ++ ") ON TABLE " ++ printQual t ++ " FROM " ++ printIdent r
 
 revokeGrant : GrantObj k -> String
+revokeGrant (GrantConnect r)                = printConnect TakeConnect r
 revokeGrant (GrantUsage s r)                = "REVOKE USAGE ON SCHEMA " ++ printIdent s ++ " FROM " ++ printIdent (roleIdent r)
 revokeGrant (GrantSelect t c r)             = revokeColumn "SELECT" t c (roleIdent r)
 revokeGrant (GrantStagingTableInsert t c r) = revokeColumn "INSERT" t c (roleIdent r)

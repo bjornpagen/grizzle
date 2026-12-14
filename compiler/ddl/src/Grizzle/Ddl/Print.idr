@@ -336,7 +336,36 @@ columnGrant : String -> QualIdent -> SqlIdent -> SqlIdent -> String
 columnGrant priv t c r =
   "GRANT " ++ priv ++ " " ++ parens (printIdent c) ++ " ON TABLE " ++ printQual t ++ " TO " ++ printIdent r
 
+||| CONNECT given to or taken from a login on the database the statement runs in. GRANT names its database, never an
+||| expression, so a DO block formats current_database() into it inside the migration's transaction. Neither statement
+||| fails where it changes no ACL (a GRANT without the grant option warns; a REVOKE removes only the entries its own role
+||| granted), so the block refuses (42501) an installer without CONNECT WITH GRANT OPTION before it, and after it reads
+||| the database's ACL: a given CONNECT must stand there for the login, and a taken one must leave the login no CONNECT
+||| at all (has_database_privilege: PUBLIC's, an inherited role's or another grantor's entry included).
+public export
+data ConnectChange = GiveConnect | TakeConnect
+
+export
+printConnect : ConnectChange -> RoleRef LoginRole -> String
+printConnect change login =
+  let role = printTextLiteral (identText (roleIdent login))
+      held = "EXISTS (SELECT FROM pg_catalog.pg_database d CROSS JOIN LATERAL pg_catalog.aclexplode(d.datacl) a"
+        ++ " JOIN pg_catalog.pg_roles r ON r.oid = a.grantee WHERE d.datname = pg_catalog.current_database()"
+        ++ " AND r.rolname = " ++ role ++ " AND a.privilege_type = 'CONNECT')"
+      (command, after) = the (String, String) $ case change of
+        GiveConnect => ("GRANT CONNECT ON DATABASE %I TO %I",
+                        "IF NOT " ++ held ++ " THEN RAISE insufficient_privilege USING MESSAGE = 'database CONNECT not granted'; END IF;")
+        TakeConnect => ("REVOKE CONNECT ON DATABASE %I FROM %I",
+                        "IF pg_catalog.has_database_privilege(" ++ role ++ ", pg_catalog.current_database(), 'CONNECT')"
+                          ++ " THEN RAISE insufficient_privilege USING MESSAGE = 'the login still holds CONNECT on the database'; END IF;")
+   in "DO LANGUAGE plpgsql " ++ printTextLiteral
+      ("BEGIN IF NOT pg_catalog.has_database_privilege(pg_catalog.current_database(), 'CONNECT WITH GRANT OPTION')"
+        ++ " THEN RAISE insufficient_privilege USING MESSAGE = 'database CONNECT grant option required'; END IF;"
+        ++ " EXECUTE pg_catalog.format(" ++ printTextLiteral command ++ ", pg_catalog.current_database(), " ++ role ++ "); "
+        ++ after ++ " END;")
+
 printGrant : GrantObj k -> String
+printGrant (GrantConnect r)                 = printConnect GiveConnect r
 printGrant (GrantUsage s r)                = "GRANT USAGE ON SCHEMA " ++ printIdent s ++ " TO " ++ printIdent (roleIdent r)
 printGrant (GrantSelect t c r)             = columnGrant "SELECT" t c (roleIdent r)
 printGrant (GrantStagingTableInsert t c r) = columnGrant "INSERT" t c (roleIdent r)

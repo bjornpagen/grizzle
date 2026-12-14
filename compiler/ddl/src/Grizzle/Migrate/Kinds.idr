@@ -111,6 +111,8 @@ data DdlOpKind
   | RevokeMembership
   | UpdateRows
   | InsertSelect
+  | GrantOnDatabase
+  | RevokeOnDatabase
 
 ||| A distinct number for every statement kind (with its argument): 0, 1, ... in declaration order. Injective, by its
 ||| left inverse `fromOpNumber` (`fromOpNumberLeftInverse`), so `Eq` and `Ord` over it are equality and an order.
@@ -188,6 +190,8 @@ ddlOpNumber GrantMembership                   = 68
 ddlOpNumber RevokeMembership                  = 69
 ddlOpNumber UpdateRows                        = 70
 ddlOpNumber InsertSelect                      = 71
+ddlOpNumber GrantOnDatabase                   = 72
+ddlOpNumber RevokeOnDatabase                  = 73
 
 ||| The statement kind of a number, the inverse of `ddlOpNumber`.
 public export
@@ -264,6 +268,8 @@ fromOpNumber 68 = Found GrantMembership
 fromOpNumber 69 = Found RevokeMembership
 fromOpNumber 70 = Found UpdateRows
 fromOpNumber 71 = Found InsertSelect
+fromOpNumber 72 = Found GrantOnDatabase
+fromOpNumber 73 = Found RevokeOnDatabase
 fromOpNumber _ = Missing
 
 ||| `fromOpNumber` undoes `ddlOpNumber`, so no two kinds share a number.
@@ -341,6 +347,8 @@ fromOpNumberLeftInverse GrantMembership                   = Refl
 fromOpNumberLeftInverse RevokeMembership                  = Refl
 fromOpNumberLeftInverse UpdateRows                        = Refl
 fromOpNumberLeftInverse InsertSelect                      = Refl
+fromOpNumberLeftInverse GrantOnDatabase                   = Refl
+fromOpNumberLeftInverse RevokeOnDatabase                  = Refl
 
 public export
 Eq DdlOpKind where
@@ -425,10 +433,12 @@ allDdlOpKinds =
   , GrantMembership
   , RevokeMembership
   , UpdateRows
-  , InsertSelect ]
+  , InsertSelect
+  , GrantOnDatabase
+  , RevokeOnDatabase ]
 
 ||| Every statement kind is in `allDdlOpKinds`, as itself (a membership proof), so a probe suite over the list covers
-||| the whole table; with `fromOpNumberLeftInverse` (each kind has its own number) the list's 72 entries are the 72
+||| the whole table; with `fromOpNumberLeftInverse` (each kind has its own number) the list's 74 entries are the 74
 ||| kinds, each once.
 export
 0 allDdlOpKindsElem : (k : DdlOpKind) -> Elem k Kinds.allDdlOpKinds
@@ -504,3 +514,5 @@ allDdlOpKindsElem GrantMembership                   = There (There (There (There
 allDdlOpKindsElem RevokeMembership                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem UpdateRows                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem InsertSelect                      = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem GrantOnDatabase                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem RevokeOnDatabase                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))

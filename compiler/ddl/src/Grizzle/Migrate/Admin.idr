@@ -80,6 +80,9 @@ record AdminHistory where
   ||| Ends a deployment's leases (`$1` its id, `text`): the one explicit drain, run when the deployment is gone. A lease
   ||| ends here and nowhere else.
   drain           : AdminStmt
+  ||| Whether the installer may grant CONNECT on this database (`bool`): read before any folder that installs or retires a
+  ||| login, which grants or revokes its CONNECT; false refuses the migration, naming the database, before it runs.
+  connectGrantable : AdminStmt
   ||| The installation's one row: its state (`text`) and advice mode (`text`). readInstallation types it with the
   ||| accepted contracts; a committed Migrating left by a failed folder reads as itself.
   installation    : AdminStmt
@@ -363,6 +366,17 @@ historyDrain r =
     (StmtDelete (MkDeleteStmt [] (tableOf r TableBindingLease) alias []
        (DmlWhereExpr (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
     [text] []
+
+||| Whether the installer may grant CONNECT on the database the statement runs in (one `bool` column): every login's
+||| CONNECT is granted (and revoked) by name in the folder, so the CLI refuses, naming the database, when this is false.
+export
+historyConnectGrantable : AdminStmt
+historyConnectGrantable =
+  MkAdminStmt
+    (StmtSelect (select (SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege)
+                           [EFnCall (Catalog FnCurrentDatabase) [], lit "CONNECT WITH GRANT OPTION"]) (Labelled (spell (Alias 0))) ::: [])
+                        [] NoWhere []))
+    [] [MkColumn (identText (spell (Alias 0))) (TyBuiltin TBool)]
 
 ||| The installation's one row: its state and advice mode.
 export

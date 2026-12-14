@@ -228,6 +228,15 @@ ddlProbe AlterPolicy =
 ddlProbe DropPolicy = onT AccessExclusive "DROP POLICY probe_t_read ON probe_t"
 ddlProbe GrantOnTable = onT AccessShare "GRANT SELECT ON probe_t TO PUBLIC"
 ddlProbe RevokeOnTable = onT AccessShare "REVOKE SELECT ON probe_t FROM PUBLIC"
+ddlProbe GrantOnDatabase =
+  MkDdlProbe ["CREATE ROLE probe_l LOGIN"]
+    "DO $$BEGIN EXECUTE pg_catalog.format('GRANT CONNECT ON DATABASE %I TO probe_l', pg_catalog.current_database()); END$$"
+    (SameTransaction []) RelfilenodeOnly
+ddlProbe RevokeOnDatabase =
+  MkDdlProbe ["CREATE ROLE probe_l LOGIN",
+              "DO $$BEGIN EXECUTE pg_catalog.format('GRANT CONNECT ON DATABASE %I TO probe_l', pg_catalog.current_database()); END$$"]
+    "DO $$BEGIN EXECUTE pg_catalog.format('REVOKE CONNECT ON DATABASE %I FROM probe_l', pg_catalog.current_database()); END$$"
+    (SameTransaction []) RelfilenodeOnly
 ddlProbe GrantOnSchema =
   MkDdlProbe [] "GRANT USAGE ON SCHEMA probe_s TO PUBLIC" (SameTransaction []) RelfilenodeOnly
 ddlProbe RevokeOnSchema =

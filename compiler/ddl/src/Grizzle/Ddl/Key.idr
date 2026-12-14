@@ -9,6 +9,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Ddl.Role
 
 %default total
 
@@ -61,11 +62,13 @@ privilegeText PrivSelect = "SELECT"
 privilegeText PrivInsert = "INSERT"
 privilegeText PrivUpdate = "UPDATE"
 
-||| A grant's identity, typed: USAGE on a schema, DELETE on a table, or one privilege on one column of a table; each
-||| with its grantee. There is no table-wide SELECT, INSERT or UPDATE, so no key can stand for one (its REVOKE would
-||| cascade over every column grant of the table).
+||| A grant's identity, typed: CONNECT on this database, USAGE on a schema, DELETE on a table, or one privilege on one
+||| column of a table; each with its grantee. There is no table-wide SELECT, INSERT or UPDATE, so no key can stand for one
+||| (its REVOKE would cascade over every column grant of the table).
 public export
 data GrantKey : Type where
+  ||| CONNECT on the database the statement runs in: its login, read back only as a login role's name.
+  ConnectKey : RoleRef LoginRole -> GrantKey
   ||| USAGE on a schema: grantee, schema.
   UsageKey : (role : String) -> (schema : String) -> GrantKey
   ||| DELETE on a table: grantee, schema, table.
@@ -79,15 +82,19 @@ classTagText c = show (cast {to = Nat} (objClassTag c))
 ||| A grant key's parts: grantee, privilege, its target's class tag, the target's parts, the column.
 export
 grantKeyParts : GrantKey -> List String
+grantKeyParts (ConnectKey r) = [identText (roleIdent r), "CONNECT"]
 grantKeyParts (UsageKey r s) = [r, "USAGE", classTagText KeySchema, s]
 grantKeyParts (DeleteKey r s t) = [r, "DELETE", classTagText KeyTypeRel, s, t]
 grantKeyParts (ColumnKey r p s t c) = [r, privilegeText p, classTagText KeyTypeRel, s, t, c]
 
-||| A grant key read back from its parts strictly: exactly one of the three shapes, its privilege and its target's class
+||| A grant key read back from its parts strictly: exactly one of the four shapes, its privilege and its target's class
 ||| as the shape states them, and nothing else (a table-wide SELECT, INSERT or UPDATE key is none of them).
 export
 readGrantKey : List String -> Lookup GrantKey
 readGrantKey ps = case ps of
+  [r, "CONNECT"] => case parse RoleSpace r of
+    Found (Name.LoginRole root u) => Found (ConnectKey (roleRef (MkRoleObj (spell (Name.LoginRole root u)) Role.LoginRole)))
+    _ => Missing
   [r, "USAGE", cls, s] => if cls == classTagText KeySchema then Found (UsageKey r s) else Missing
   [r, "DELETE", cls, s, t] => if cls == classTagText KeyTypeRel then Found (DeleteKey r s t) else Missing
   [r, priv, cls, s, t, c] => case (privOf priv, cls == classTagText KeyTypeRel) of
@@ -101,12 +108,6 @@ readGrantKey ps = case ps of
     privOf "UPDATE" = Found PrivUpdate
     privOf _ = Missing
 
-||| A grant key's REVOKE prefix: what its stored drop must begin with, one-column for a column key.
-export
-grantRevokePrefix : GrantKey -> String
-grantRevokePrefix (UsageKey _ _) = "REVOKE USAGE ON SCHEMA "
-grantRevokePrefix (DeleteKey _ _ _) = "REVOKE DELETE ON TABLE "
-grantRevokePrefix (ColumnKey _ p _ _ _) = "REVOKE " ++ privilegeText p ++ " ("
 
 export
 qualParts : QualIdent -> List String

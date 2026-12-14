@@ -18,6 +18,7 @@ import Grizzle.Ddl.Key
 
 -- A grant's typed key (Ddl.Key.GrantKey): a column privilege is keyed independently of every other column on its table.
 grantKeyOf : GrantObj k -> GrantKey
+grantKeyOf (GrantConnect r)                = ConnectKey r
 grantKeyOf (GrantUsage s r)                = UsageKey (identText (roleIdent r)) (identText s)
 grantKeyOf (GrantSelect t c r)             = ColumnKey (identText (roleIdent r)) PrivSelect (identText t.schema) (identText t.name) (identText c)
 grantKeyOf (GrantStagingTableInsert t c r) = ColumnKey (identText (roleIdent r)) PrivInsert (identText t.schema) (identText t.name) (identText c)
@@ -25,22 +26,12 @@ grantKeyOf (GrantInsert _ t c r)           = ColumnKey (identText (roleIdent r))
 grantKeyOf (GrantUpdate _ t c r)           = ColumnKey (identText (roleIdent r)) PrivUpdate (identText t.schema) (identText t.name) (identText c)
 grantKeyOf (GrantDelete _ t r)             = DeleteKey (identText (roleIdent r)) (identText t.schema) (identText t.name)
 
--- What a grant's CREATE resolves: its target (a schema or a table) and its grantee.
-grantTarget : GrantObj k -> ObjKey
-grantTarget (GrantUsage s _)                = schemaKey s
-grantTarget (GrantSelect t _ _)             = typeRelKey t
-grantTarget (GrantStagingTableInsert t _ _) = typeRelKey t
-grantTarget (GrantInsert _ t _ _)           = typeRelKey t
-grantTarget (GrantUpdate _ t _ _)           = typeRelKey t
-grantTarget (GrantDelete _ t _)             = typeRelKey t
-
-grantee : GrantObj k -> SqlIdent
-grantee (GrantUsage _ r)                = roleIdent r
-grantee (GrantSelect _ _ r)             = roleIdent r
-grantee (GrantStagingTableInsert _ _ r) = roleIdent r
-grantee (GrantInsert _ _ _ r)           = roleIdent r
-grantee (GrantUpdate _ _ _ r)           = roleIdent r
-grantee (GrantDelete _ _ r)             = roleIdent r
+-- The current database is already present. Only the login must precede its CONNECT.
+grantDeps : GrantKey -> List ObjKey
+grantDeps (ConnectKey r) = [roleKey (roleIdent r)]
+grantDeps (UsageKey r s) = [MkObjKey KeySchema [s], MkObjKey KeyRole [r]]
+grantDeps (ColumnKey r _ s t _) = [MkObjKey KeyTypeRel [s,t], MkObjKey KeyRole [r]]
+grantDeps (DeleteKey r s t) = [MkObjKey KeyTypeRel [s,t], MkObjKey KeyRole [r]]
 
 grantKey : GrantObj k -> ObjKey
 grantKey g = MkObjKey KeyGrant (grantKeyParts (grantKeyOf g))
@@ -156,6 +147,6 @@ objDeps (DbFunction f)      =
 objDeps (DbWriteFunction w) =
   schemaKey (writeSpec w).name.schema :: paramsRefs (writeSpec w).params (returnsRefs (fnReturns (writeSpec w).body)
     [roleKey (writeOwner w), roleKey (writeCaller w)])
-objDeps (DbGrant _ g)       = [grantTarget g, roleKey (grantee g)]
+objDeps (DbGrant _ g)       = grantDeps (grantKeyOf g)
 objDeps (DbRlsEnable t)     = [typeRelKey t]
 objDeps (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ r cl)) = typeRelKey t :: roleKey (roleIdent r) :: clausesRefs cl []
