@@ -864,6 +864,13 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
 export const crossingObjects = ["schema", "table", "sequence", "view", "role"] as const
 export type CrossingObject = (typeof crossingObjects)[number]
 
+/**
+ * Why a crossing would drop an installed object it carries by name (CrossingRecreates): `recreated`, the migration
+ * creates an object of its kind and name again, which a rename in place carries instead; or `retired`, the target holds
+ * no object to carry it to, a state table this grizzle no longer installs, whose rows no migration may drop unseen.
+ */
+export type CrossingArm = "recreated" | "retired"
+
 /** What renaming an object of the kind `object` keeps, which dropping and creating it would lose. */
 const crossingKeeps = (object: CrossingObject): string => {
 	switch (object) {
@@ -942,9 +949,11 @@ const crossingKeeps = (object: CrossingObject): string => {
  * - `ForeignLevel`: a rule over `over`, a schema or a role, matches a query or a bound import of one written over
  *   `written`, which is none of `over`'s levels: a query reads what its own schema declares, so a rule reads a query only
  *   over a level of its schema, whatever relations the two share.
- * - `CrossingRecreates`: the crossing that carries an installation to installation keys would drop and create the
- *   installed `object` `name` where PostgreSQL renames it in place, keeping its OID and what it holds (CrossingObject):
- *   the crossing renames, never recreates.
+ * - `CrossingRecreates`: the crossing that carries an installation to installation keys would drop the installed
+ *   `object` `name`, by its `arm` (CrossingArm): `recreated`, created again where PostgreSQL renames it in place,
+ *   keeping its OID and what it holds (CrossingObject), so the crossing renames, never recreates; or `retired`, state
+ *   the target holds nowhere, dropped only where a declaration names it (`--drop !<schema>.<table>`) and it holds no
+ *   row, never unseen.
  * - `LevelRefused`: `statement`, stated at the level `level`, reaches `relation`, a relation of the level `below` under
  *   it, in a way a write compiled over `below` would have to know, by the rule `reach` (LevelReach): a process over a
  *   lower level holds none of the levels above it, so a law above reaches its relations only where every write of them
@@ -1146,6 +1155,7 @@ export type CompileReason =
 			readonly at: SourceLoc
 			readonly object: CrossingObject
 			readonly name: string
+			readonly arm: CrossingArm
 	  }
 	| {
 			readonly _tag: "LevelRefused"
@@ -1432,6 +1442,9 @@ export type Named =
 	| { readonly kind: "handle"; readonly roster: DeclaredName; readonly handle: string }
 	| { readonly kind: "login"; readonly login: DeclaredName }
 	| { readonly kind: "level"; readonly level: DeclaredName }
+	/** A table grizzle installed that this grizzle installs no more (CrossingRecreates `retired`), by its schema and its
+	 * name as the record holds them, which only `--drop` names: its drop stated, and run only where it holds no row. */
+	| { readonly kind: "retired"; readonly schema: string; readonly table: string }
 
 /** A name a declaration speaks of, spelled as `--rename` and `--drop` spell it. */
 export const namedSpelling = (n: Named): string => {
@@ -1446,6 +1459,8 @@ export const namedSpelling = (n: Named): string => {
 			return `@${n.login}`
 		case "level":
 			return `%${n.level}`
+		case "retired":
+			return `!${n.schema}.${n.table}`
 	}
 }
 
@@ -1477,8 +1492,8 @@ export type Misdeclaration =
 	| { readonly kind: "writesUndeclared"; readonly written: Named }
 
 /** A name whose rename may name what does not correspond to it (renameAcross): every kind but a login and a level, each
- * one kind of its own. */
-type Corresponding = Exclude<Named, { readonly kind: "login" | "level" }>
+ * one kind of its own, and a retired table, which only a drop names. */
+type Corresponding = Exclude<Named, { readonly kind: "login" | "level" | "retired" }>
 
 /** Why a rename of `from` to a name that does not correspond is refused (Misdeclaration renameAcross), and its repair. */
 const acrossText = (from: Corresponding): string => {
@@ -1743,7 +1758,12 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "ForeignLevel":
 			return `a query over a level of ${reason.over}; it is written over ${reason.written}, which is none of its levels`
 		case "CrossingRecreates":
-			return `the crossing to installation keys would drop and create the ${reason.object} ${reason.name}: it renames an installed object in place (ALTER ${reason.object.toUpperCase()} ... RENAME), which keeps ${crossingKeeps(reason.object)}; declare the object under the name the installation key gives it, or migrate it at the old pin first, so the crossing finds it to rename`
+			switch (reason.arm) {
+				case "recreated":
+					return `the crossing to installation keys would drop and create the ${reason.object} ${reason.name}: it renames an installed object in place (ALTER ${reason.object.toUpperCase()} ... RENAME), which keeps ${crossingKeeps(reason.object)}; declare the object under the name the installation key gives it, or migrate it at the old pin first, so the crossing finds it to rename`
+				case "retired":
+					return `the crossing to installation keys would drop the ${reason.object} ${reason.name}, which this grizzle no longer installs, and with it ${crossingKeeps(reason.object)}: empty it at the old pin, then declare its drop with --drop !${reason.name} and run grizzle generate again`
+			}
 		case "LevelRefused":
 			return `${reason.statement}, stated at level ${reason.level}, reaches ${reason.relation}, a relation of ${reason.below}, a level below it, whose writes are compiled over ${reason.below} alone: ${levelReachText(reason.reach, reason.relation, reason.below)}`
 		case "FragmentRefused":
@@ -1930,12 +1950,13 @@ export const undeclaredRelation = (at: SourceLoc, name: string): CompileReason =
 export const malformedDescription = (at: SourceLoc, what: string): CompileError =>
 	new CompileError(prose("MalformedDescription", at, what))
 
-/** The refusal at `at` of a crossing that would drop and create the installed `object` `name` (CrossingRecreates). */
+/** The refusal at `at` of a crossing that would drop the installed `object` `name`, by its `arm` (CrossingRecreates). */
 export const crossingRecreates = (
 	at: SourceLoc,
 	object: CrossingObject,
-	name: string
-): CompileError => new CompileError({ _tag: "CrossingRecreates", at, object, name })
+	name: string,
+	arm: CrossingArm
+): CompileError => new CompileError({ _tag: "CrossingRecreates", at, object, name, arm })
 
 /** The user's schema or program value, malformed at `at`: `what` is the rule it breaks, by its facts. */
 export const malformedBy = (at: SourceLoc, what: Malformation): CompileError =>
