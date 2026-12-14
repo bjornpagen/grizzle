@@ -89,62 +89,17 @@ statementJson s =
     , ("columns", JArray (map (\c => JObject [("name", jstr (name c)), ("type", jstr (wireTypeText (type c)))]) (stmtColumns s)))
     ]
 
-prepared : Stmt -> Json
-prepared s = JObject [("statement", statementJson s)]
-
-cardinalityJson : Cardinality -> Json
-cardinalityJson One = jstr "One"
-cardinalityJson Many = jstr "Many"
-
-rolesJson : List1 UserName -> Json
-rolesJson rs = JArray (map (jstr . userNameText) (forget rs))
-
-formJson : PageForm -> Json
-formJson (Keyset f a) = JObject [("tag", jstr "Keyset"), ("first", prepared f), ("after", prepared a)]
-formJson (Bidirectional f a l b) =
-  JObject [("tag", jstr "Bidirectional"), ("first", prepared f), ("after", prepared a), ("last", prepared l), ("before", prepared b)]
-formJson (Positioned at) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
-
-violatingJson : Violating -> Json
-violatingJson InDetail = JObject [("tag", jstr "Detail")]
-violatingJson (ReadAfter s) = JObject [("tag", jstr "Read"), ("prepared", prepared s)]
-
-refusalJson : RefusalEntry -> Json
-refusalJson r =
-  JObject
-    [ ("sqlstate", jstr (sqlstate r)), ("constraint", jstr (identText (constraint r))), ("id", jstr (constraintId r))
-    , ("violating", violatingJson (violating r)) ]
-
-callsJson : List1 RoleCall -> Json
-callsJson cs = JObject (map (\c => (userNameText (role c), prepared (call c))) (forget cs))
-
 ||| A staging table's columns as the contract states them: each name and type, in the COPY's order.
 export
 stagingColumnsJson : StagingTableCopy -> Json
 stagingColumnsJson st =
   JArray (map (\(c, t) => JObject [("name", jstr (identText c)), ("type", jstr (wireTypeText t))]) (forget (columns st)))
 
-stagingTableJson : StagingTableCopy -> Json
-stagingTableJson st = JObject [("copy", jstr (copyText st)), ("columns", stagingColumnsJson st)]
-
-header : String -> ProgramMeta -> List (String, Json)
-header tag m = [("tag", jstr tag), ("name", jstr (name m)), ("roles", rolesJson (roles m))]
-
-||| A program's JSON (the data half of its export).
-export
-programJson : Program p d c -> Json
-programJson (ReadProgram m s card) = JObject (header "Read" m ++ [("prepared", prepared s), ("cardinality", cardinalityJson card)])
-programJson (PageProgram m f) = JObject (header "Page" m ++ [("form", formJson f)])
-programJson (WriteProgram m cs rs) = JObject (header "Write" m ++ [("calls", callsJson cs), ("refusals", JArray (map refusalJson rs))])
-programJson (LoadProgram m sts cs rs) =
-  JObject (header "Load" m ++
-    [("stagingTables", JArray (map stagingTableJson (forget sts))), ("calls", callsJson cs), ("refusals", JArray (map refusalJson rs))])
-
 caseJson : VerifyCase -> Json
 caseJson c =
   JObject
     [ ("statement", jstr (identText (statement c))), ("prepare", jstr (prepare c))
-    , ("explain", JObject [("Off", jstr (explainOff c)), ("On", jstr (explainOn c))]) ]
+    , ("explain", JObject [("Off", jstr (explainOff c)), ("On", jstr (explainOn c))]), ("expected", expected c) ]
 
 ||| The fence's SQLSTATE and constraint, which the prologue's fence raises.
 export
@@ -184,18 +139,3 @@ loginJson l =
     , ("roles", JObject (map (\r => (userNameText (role r), JObject [("name", jstr (userNameText (role r))), ("dbRole", jstr (identText (dbRole r)))])) (roles l)))
     ])
 
-||| A program of any capability, for a module's list.
-public export
-data AnyProgram : Type where
-  MkAnyProgram : (path : DeclPath) -> (0 irDigest : Digest) -> (cap : Cap) -> Program path irDigest cap -> AnyProgram
-
-||| A generated module's data: its login and its programs (the JSON fixture form, packages/run/test/fixtures).
-export
-moduleJson : Login -> List AnyProgram -> Json
-moduleJson l ps = JObject [("login", loginJson l), ("programs", JArray (map (\(MkAnyProgram _ _ _ p) => programJson p) ps))]
-
-||| An installation's served files, one a login: its name (the login's declared name, the file `served/<name>.json`) and
-||| its JSON, the login and its programs exactly as a generated module's data (moduleJson).
-export
-servedFiles : List (Login, List AnyProgram) -> List (String, Json)
-servedFiles = map (\(l, ps) => (userNameText (declared l), moduleJson l ps))
