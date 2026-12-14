@@ -50,6 +50,15 @@ derived = derivedNamed view
 describeWith : List RelationDesc -> List ConstraintDesc -> SemanticDesc
 describeWith rs cs = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] [] []) [])
 
+-- A schema of the base relation and a sum type (no relation reads it).
+describeSum : SumTypeDesc -> SemanticDesc
+describeSum s = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] []) [])
+
+-- Shape: Square(side bool) | Dot: a sum of an arm with a field and a fieldless one.
+shape : List SumArmDesc -> SumTypeDesc
+shape more = MkSumType (MkName "Shape" Refl) (MkNonEmpty (MkSumArm (MkName "square" Refl) [MkAttribute (MkName "side" Refl) boolT] CheckNone)
+  (MkSumArm (MkName "dot" Refl) [] CheckNone :: more))
+
 describeAll : List RelationDesc -> SemanticDesc
 describeAll rs = describeWith rs []
 
@@ -59,6 +68,11 @@ describe r = describeAll [r]
 -- A description as the check's input, with no spans and no exports.
 inputOf : SemanticDesc -> CompileInput
 inputOf d = MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])
+
+sumKinds : (0 pg : Pg19Assumed) -> SumTypeDesc -> List RefusalKind
+sumKinds pg s = case (checkSchema pg) (inputOf (describeSum s)) of
+  Refused qs => map (.kind) (neToList qs)
+  _ => []
 
 kinds : (0 pg : Pg19Assumed) -> List RelationDesc -> List RefusalKind
 kinds pg rs = case (checkSchema pg) (inputOf $ describeAll rs) of
@@ -76,7 +90,7 @@ counted : NonEmpty Name -> RelationDesc
 counted key = MkRelation view (DefinitionDerived (DerivedKeyDeclared key)
   (MkNonEmpty (MkAttribute countName (TypeScalar ScalarInt8)) [MkAttribute x boolT])
   (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation base) []] []
-     (MkNonEmpty (MkProjected countName HeadCount) [MkProjected x (HeadTerm (ExprAttribute 0 x))])) [])))
+     (MkNonEmpty (MkProjected countName HeadCount) [MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))])) [])))
 
 notImplied : (0 pg : Pg19Assumed) -> RelationDesc -> Bool
 notImplied pg r = any (\k => case k of { DerivedKeyNotImplied _ _ _ => True; _ => False }) ((kinds pg) [r])
@@ -105,6 +119,16 @@ derivedChecks = do
              _ => False)
   g2 <- check "a counting rule keyed by its count is refused: the count is no key"
           ((notImplied pg) (counted (MkNonEmpty countName [])))
+  s1 <- check "a sum type of an arm with a field and a fieldless arm is admitted"
+          (case (checkSchema pg) (inputOf (describeSum (shape []))) of
+             Done _ => True
+             _ => False)
+  s2 <- check "a sum declaring an arm twice is refused, naming the arm"
+          (any (\k => case k of { SumArmRepeated _ a => a.text == "dot"; _ => False })
+             ((sumKinds pg) (shape [MkSumArm (MkName "dot" Refl) [] CheckNone])))
+  s3 <- check "a sum arm with a field named tag is refused"
+          (any (\k => case k of { SumFieldNamedTag _ a => a.text == "circle"; _ => False })
+             ((sumKinds pg) (shape [MkSumArm (MkName "circle" Refl) [MkAttribute (MkName "tag" Refl) boolT] CheckNone])))
   d3 <- check "a derived relation over an ordered body is refused"
           ((refusedWith pg) "a derived relation over a nested, ordered, limited, nearest or paged body"
              (derived (MkNonEmpty x [y]) (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Ascending) []))))
@@ -148,7 +172,7 @@ derivedChecks = do
                                [MkConstraint (MkName "BaseCheck" Refl) Hidden (RuleTuple base (ExprField x))]) of
              Done _ => True
              _ => False)
-  pure (all id [d1, d2, g1, g2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14])
+  pure (all id [d1, d2, g1, g2, s1, s2, s3, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14])
   where
     cycles : (0 pg : Pg19Assumed) -> List RelationDesc -> Nat
     cycles pg rs = length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False }) ((kinds pg) rs))

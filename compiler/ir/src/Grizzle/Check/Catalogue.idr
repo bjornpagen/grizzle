@@ -207,6 +207,17 @@ record CheckedBytea where
 public export
 data TypeFacts = TextFacts CheckedText | ByteaFacts CheckedBytea | SomeHandles (NonEmpty String) | NoFacts
 
+||| A resolved type: its scalar type, its byte bound and its own text facts.
+public export
+record Typed where
+  constructor MkTyped
+  ty : ScalarTy
+  bytes : ByteBound
+  facts : TypeFacts
+
+plainTyped : ScalarTy -> Typed
+plainTyped t = MkTyped t NoByteBound NoFacts
+
 --------------------------------------------------------------------------------
 -- The header record: every slot's identity, and the refinements a column's type and stamp domain name
 --------------------------------------------------------------------------------
@@ -539,7 +550,7 @@ record CheckedSchema where
   uniques : PerRel header relations
   constraints : Vect header.counts.nConstraints (ConstraintEntry header relations uniques)
   enumerations : Vect header.counts.nEnumerations EnumEntry
-  sums : Vect header.counts.nSums (NonEmpty (String, List (String, ScalarTy)))
+  sums : Vect header.counts.nSums (NonEmpty (String, List (String, Typed)))
   lockGroups : Vect header.counts.nLockGroups LockGroupEntry
   claims : Vect header.counts.nClaims ClaimsEntry
   principals : Vect header.counts.nPrincipals (PrincipalEntry header.counts)
@@ -1162,9 +1173,16 @@ export
 enumLabels : Decl s DeclEnumeration -> NonEmpty String
 enumLabels e = (enumEntry e).labels
 
+||| A sum's arms in their declared order, each its tag and its fields with their resolved types (a text's bound and
+||| patterns, a bytea's facts), which the cell's arm composites are typed by.
+export
+sumArmFields : Decl s DeclSum -> NonEmpty (String, List (String, Typed))
+sumArmFields (MkDecl s DeclSum i) = index i s.sums
+
+||| A sum's arms in their declared order, each its tag and its fields' scalar types.
 export
 sumArms : Decl s DeclSum -> NonEmpty (String, List (String, ScalarTy))
-sumArms (MkDecl s DeclSum i) = index i s.sums
+sumArms d = neMap (\(t, fs) => (t, map (\(n, x) => (n, x.ty)) fs)) (sumArmFields d)
 
 ||| A claims declaration's entry: its fields and their origin, as the check decided them.
 export
@@ -1580,16 +1598,6 @@ checkedPatterns ax p pats = outcomes (map one (indexed pats))
         PatternTooDeep d past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastStackFloor d past))) [])
         PatternTooCostly n past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastCompileBudget n past))) [])
 
--- A resolved type: its scalar type, its byte bound and its own text facts.
-record Typed where
-  constructor MkTyped
-  ty : ScalarTy
-  bytes : ByteBound
-  facts : TypeFacts
-
-plainTyped : ScalarTy -> Typed
-plainTyped t = MkTyped t NoByteBound NoFacts
-
 -- A declared type by its reference, refused at `p` when no declaration of the kind has the name.
 known : TypeNames -> JsonPath -> DeclKind -> Name -> Outcome Declared
 known sc p k n = case lookupKind k n.text sc.declared of
@@ -1665,8 +1673,7 @@ typeOf sc p (TypeRefinement n) =
                             (case refinementNamed n.text sc.refinements of { Found r => boundOfDesc r.base; Missing => NoByteBound })
                             NoFacts)
              (known sc p DeclRefinement n)
-typeOf sc p (TypeSum n) =
-  closeWith (gathered (known sc p DeclSum n) <+> refusing [refuseAt p (NotImplemented "a sum-typed value")]) (Done (plainTyped TyBool))
+typeOf sc p (TypeSum n) = mapOutcome (\d => plainTyped (TySum (MkQualName d.dLayer n.text))) (known sc p DeclSum n)
 typeOf sc p (TypeEnum n only) =
   mapOutcome (\d => MkTyped (TyEnum (MkQualName d.dLayer n.text) (orderOf d)) NoByteBound (handles only)) (known sc p DeclEnumeration n)
   where
@@ -1817,6 +1824,31 @@ sumArmsWith sc d = case d.arms of
     arms (x :: xs) = case (arm x, arms xs) of
       (Found a, Found as) => Found (a :: as)
       _ => Missing
+
+-- A sum declaration decided: its arms in their declared order, each its tag and its fields, each field's type
+-- resolved at its node. Refused at the arm: a tag given twice (SumArmRepeated), a field named `tag`, the name the
+-- value's arm is read by on the wire (SumFieldNamedTag), and an arm's own check, which the cell's domain does not
+-- state yet.
+sumEntryOf : TypeNames -> Layered SumTypeDesc -> Outcome (NonEmpty (String, List (String, Typed)))
+sumEntryOf sc x =
+  let q = MkQualName x.lLayer x.lDesc.name.text
+      arms = indexed (neToList x.lDesc.arms)
+      armAt = \j => x.lPath ++ [AtKey "arms", AtIndex j]
+      repeated = concatMap (\(j, a) =>
+                   if elem a.tag.text (map (\b => b.tag.text) (take j (neToList x.lDesc.arms)))
+                     then [refuseAt (armAt j ++ [AtKey "tag"]) (SumArmRepeated q a.tag)] else []) arms
+      named = concatMap (\(j, a) =>
+                if any (\f => f.name.text == "tag") a.attributes
+                  then [refuseAt (armAt j ++ [AtKey "attributes"]) (SumFieldNamedTag q a.tag)] else []) arms
+      checked = concatMap (\(j, a) => case a.check of
+                  CheckNone => []
+                  CheckPredicate _ => [refuseAt (armAt j ++ [AtKey "check"]) (NotImplemented "a sum arm's check")]) arms
+      field = \j, (k, f) => mapOutcome (\t => (f.name.text, t))
+                              (typeOf sc (armAt j ++ [AtKey "attributes", AtIndex k, AtKey "type"]) f.type)
+      arm = \(j, a) => mapOutcome (\fs => (a.tag.text, fs)) (outcomes (map (field j) (indexed a.attributes)))
+      MkNonEmpty a0 as0 = x.lDesc.arms
+  in closeWith (refusing (repeated ++ named ++ checked))
+       (andThen (arm (0, a0)) (\h => mapOutcome (MkNonEmpty h) (outcomes (map (\(j, a) => arm (S j, a)) (indexed as0)))))
 
 -- A claims declaration decided: each field's type at its node, its names the checked UserNames the name rules admitted
 -- (refused there, so here a name that is none is an internal error), and its origin. Its fields are a set the reader
@@ -2910,15 +2942,9 @@ relationsOf h decided drafts =
 
 -- Every declaration typed by the resolver's own decision; one that does not type was refused at its node, so here it
 -- is an internal error.
-typedAll : (a -> Lookup b) -> DeclKind -> List a -> Outcome (List b)
-typedAll f k [] = Done []
-typedAll f k (x :: xs) = case f x of
-  Found y => mapOutcome (y ::) (typedAll f k xs)
-  Missing => ice (Missed (LookupKind k))
-
 -- The rest of the catalogue over its relations, once they are built.
 assemble : (0 pg : Pg19Assumed) -> RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
-        -> (enums : List EnumEntry) -> (sums : List SumTypeDesc) -> (groups : List LockGroupEntry) -> (claims : List ClaimsEntry)
+        -> (enums : List EnumEntry) -> (sums : List (NonEmpty (String, List (String, Typed)))) -> (groups : List LockGroupEntry) -> (claims : List ClaimsEntry)
         -> (principals : List (PrincipalEntry h.counts))
         -> (logins : List (LoginEntry h.counts)) -> (psqls : List (NonEmpty (Fin h.counts.nPrincipals)))
         -> (watched : List (WatchEntry h.counts)) -> (pubs : List (PublicationEntry h rels)) -> (exported : List (RawExport h.counts))
@@ -2931,7 +2957,7 @@ assemble pg root h res ds rels decided enums sums groups claims principals login
     withUniques natives us =
       andThen (andThen (constraintEntries h res rels us ds decided natives) (vectOfLength h.counts.nConstraints)) (\cs =>
       andThen (vectOfLength h.counts.nEnumerations enums) (\es =>
-      andThen (andThen (typedAll (sumArmsWith res.scalarOf) DeclSum sums) (vectOfLength h.counts.nSums)) (\ss =>
+      andThen (vectOfLength h.counts.nSums sums) (\ss =>
       andThen (vectOfLength h.counts.nLockGroups groups) (\gs =>
       andThen (vectOfLength h.counts.nClaims claims) (\cl =>
       andThen (vectOfLength h.counts.nPrincipals principals) (\ps =>
@@ -3003,7 +3029,7 @@ checkSchema pg input =
       refs = map (.lDesc) lRefs
       sc = MkTypeNames ds refs lEnums pg
       refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns lRels)) lRefs
-      sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
+      sums = map (sumEntryOf sc) lSums
       claims = map (claimsEntryOf sc) lClaims
       groups = map (lockGroupOf sc) lGroups
       constraints = checkConstraints (keyLimits pg) layers refs lCons
@@ -3052,9 +3078,10 @@ checkSchema pg input =
               andThen (outcomes watched) (\ws =>
               andThen (outcomes (map (publicationOf h rels ds layers root) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
-              andThen (assemble pg root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) (map (.lDesc) lSums) gs
+              andThen (outcomes sums) (\ss =>
+              andThen (assemble pg root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) ss gs
                                 cls ps ls qs ws pubs ex) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))))))
+                mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()
@@ -3088,7 +3115,7 @@ typeIn s p t = case t of
   TypeRefinement n => named DeclRefinement n (\d => TyRefinement (declName d))
   TypeEnum n _ => named DeclEnumeration n (\d => TyEnum (declName d) (enumOrdered d))
   TypeSet n => named DeclEnumeration n (\d => TySet (declName d))
-  TypeSum n => closeWith (gathered (named DeclSum n (\_ => TyBool)) <+> refusing [refuseAt p (NotImplemented "a sum-typed value")]) (Done TyBool)
+  TypeSum n => named DeclSum n (\d => TySum (declName d))
   TypeRange e => andThen (typeIn s (p ++ [AtKey "endpoint"]) e) (\x => case x of
     -- a range over a refinement only where its base is ranged and its predicate is an interval of its value
     TyRefinement q => case lookupDecl s DeclRefinement q.name of

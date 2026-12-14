@@ -461,6 +461,9 @@ formatRefusalKind (ConstantLookup r KeyUnproved) =
 formatRefusalKind (NotASum t) =
   "a sum's tag, arm attribute or case reads a term of " ++ spellingText t ++ ", which is no sum type; apply it to a sum"
 formatRefusalKind (ArmNotDeclared s a) = "the sum " ++ qual s ++ " declares no arm " ++ shown a
+formatRefusalKind (SumArmRepeated s a) = "the sum " ++ qual s ++ " declares the arm " ++ quoted a.text ++ " twice; drop the second"
+formatRefusalKind (SumFieldNamedTag s a) =
+  "the arm " ++ quoted a.text ++ " of the sum " ++ qual s ++ " has a field named `tag`, the name its value's arm is read by; rename the field"
 formatRefusalKind (OverlapNotRange r a) =
   "the overlap term " ++ quoted a ++ " of " ++ qual r ++ " reads an attribute that is no range; only a range's values overlap"
 formatRefusalKind (RangeOverNonInterval r) =
