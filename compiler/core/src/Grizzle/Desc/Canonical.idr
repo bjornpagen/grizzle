@@ -753,33 +753,6 @@ spanTableWritten l nodes h (JBool _) t prf = absurd prf
 -- The layers
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A stack's layers, bottom first.
-stackItems : Stack m -> List SchemaDesc
-stackItems Lin = []
-stackItems (st :< l) = stackItems st ++ [l.schema]
-
-0 aboveItems : (st : Stack m) -> (x : SchemaDesc) -> (acc : List SchemaDesc) -> neToList (layersAbove st x acc) = stackItems st ++ (x :: acc)
-aboveItems Lin x acc = Refl
-aboveItems (st :< l) x acc = rewrite aboveItems st l.schema (x :: acc) in appendAssociative (stackItems st) [l.schema] (x :: acc)
-
-0 ontoItems : (st : Stack (S m)) -> (i : Nat) -> (ss : List SchemaDesc) -> (n : Nat) -> (st' : Stack (S n))
-           -> stackOnto st i ss = Right (n ** st') -> stackItems st' = stackItems st ++ ss
-ontoItems st i [] _ _ Refl = sym (appendNilRightNeutral (stackItems st))
-ontoItems st i (s :: rest) n st' prf with (nameIndex st s.name)
-  ontoItems st i (s :: rest) n st' prf | Found _ = absurd prf
-  ontoItems st i (s :: rest) n st' prf | Missing with (resolveBases st i 0 s.bases.names)
-    ontoItems st i (s :: rest) n st' prf | Missing | Left _ = absurd prf
-    ontoItems st i (s :: rest) n st' prf | Missing | Right bs =
-      rewrite ontoItems (st :< MkStackedLayer s bs) (S i) rest n st' prf in sym (appendAssociative (stackItems st) [s] rest)
-
-0 inOrderItems : (ss : Base.Prelude.NonEmpty SchemaDesc) -> (n : Nat) -> (st : Stack (S n)) -> stackInOrder ss = Right (n ** st) -> stackItems st = neToList ss
-inOrderItems (MkNonEmpty s ss) n st prf with (resolveBases Lin 0 0 s.bases.names)
-  inOrderItems (MkNonEmpty s ss) n st prf | Left _ = absurd prf
-  inOrderItems (MkNonEmpty s ss) n st prf | Right bs = ontoItems (Lin :< MkStackedLayer s bs) 1 ss n st prf
-
-0 neListEq : (a, b : Base.Prelude.NonEmpty x) -> neToList a = neToList b -> a = b
-neListEq (MkNonEmpty y ys) (MkNonEmpty y ys) Refl = Refl
-
 0 boolUip : (p, q : b = True) -> p = q
 boolUip Refl Refl = Refl
 
@@ -787,10 +760,10 @@ boolUip Refl Refl = Refl
 nameExt (MkName t p) (MkName t q) Refl = rewrite boolUip p q in Refl
 
 ||| A sealed stack is written as its top's name and its layers.
-0 sealedRaw : (st : Stack (S n)) -> (r : Lookup LayerFault) -> (p : firstLayerFault st = r) -> (d : SemanticDesc)
-           -> sealOf st r p = Holds d -> ((toRaw d).root = topName st, neToList (toRaw d).schemas = stackItems st)
-sealedRaw (st :< top) Missing p _ Refl = (Refl, aboveItems st top.schema [])
-sealedRaw st (Found f) p d prf = absurd prf
+0 sealedRaw : (st : Stack (S n)) -> (r : Lookup LayerFault) -> (p : firstLayerFault st = r) -> (rs : stackInOrder (itemsOf st) = Right (n ** st))
+           -> (d : SemanticDesc) -> sealOf st r p rs = Holds d -> ((toRaw d).root = topName st, neToList (toRaw d).schemas = stackItems st)
+sealedRaw (st :< top) Missing p rs _ Refl = (Refl, aboveItems st top.schema [])
+sealedRaw st (Found f) p rs d prf = absurd prf
 
 0 rawEta : (r : RawDesc) -> r = MkRawDesc r.root r.schemas
 rawEta (MkRawDesc _ _) = Refl
@@ -802,7 +775,7 @@ stackedRaw l (MkRawDesc root ss) d prf with (stackInOrder ss) proof e
   stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) with ((topName st).text == root.text) proof et
     stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) | False = absurd prf
     stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) | True =
-      let (rootIs, itemsAre) = sealedRaw st (firstLayerFault st) Refl d prf
+      let (rootIs, itemsAre) = sealedRaw st (firstLayerFault st) Refl _ d prf
           sameRoot = trans rootIs (nameExt (topName st) root (l.textEq _ _ et))
           sameLayers = neListEq (toRaw d).schemas ss (trans itemsAre (inOrderItems ss n st e)) in
       rewrite sym sameRoot in rewrite sym sameLayers in rawEta (toRaw d)

@@ -259,22 +259,20 @@ topName (_ :< top) = top.schema.name
 
 ||| A stack sealed as a description, its first fault refused.
 public export
-sealOf : {n : Nat} -> (st : Stack (S n)) -> (r : Lookup LayerFault) -> firstLayerFault st = r -> Checked SemanticDesc
-sealOf st Missing p = Holds (MkSemanticDesc st p)
-sealOf st (Found f) _ = layerFails f
-
-public export
-sealedAt : {n : Nat} -> Stack (S n) -> Checked SemanticDesc
-sealedAt st = sealOf st (firstLayerFault st) Refl
+sealOf : {n : Nat} -> (st : Stack (S n)) -> (r : Lookup LayerFault) -> firstLayerFault st = r
+     -> (0 restacks : stackInOrder (itemsOf st) = Right (n ** st)) -> Checked SemanticDesc
+sealOf st Missing p rs = Holds (MkSemanticDesc st rs p)
+sealOf st (Found f) _ _ = layerFails f
 
 ||| The description as written, stacked: its layers in the order written, each base naming an earlier layer, the root
 ||| the last layer and reaching every layer, the layers in their one order.
 public export
 stackDesc : RawDesc -> Checked SemanticDesc
-stackDesc (MkRawDesc root ss) = case stackInOrder ss of
-  Left f => layerFails f
-  Right (n ** st) => if (topName st).text == root.text then sealedAt st
-                     else fails [AtKey "root", AtKey descriptionMember] (RootNotLast (topName st))
+stackDesc (MkRawDesc root ss) with (stackInOrder ss) proof e
+  stackDesc (MkRawDesc root ss) | Left f = layerFails f
+  stackDesc (MkRawDesc root ss) | Right (n ** st) =
+    if (topName st).text == root.text then sealOf st (firstLayerFault st) Refl (restackOf ss n st e)
+    else fails [AtKey "root", AtKey descriptionMember] (RootNotLast (topName st))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The reader
