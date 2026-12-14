@@ -1,0 +1,55 @@
+NOTES: is-normalized-byte-fast-path
+
+Status: draft, NOT filed. Nothing has been sent to any list or posted anywhere. The owner decides whether to file it,
+and files it by hand.
+
+1. What this is.
+   - PostgreSQL 19.0's is_normalized() (varlena.c unicode_is_normalized) counts its input's characters, decodes them
+     into an array of code points and runs the UAX #15 quick check over it, two perfect-hash lookups a code point,
+     before it can answer, even for ASCII; normalize() (unicode_normalize_func) always decomposes, reorders, recomposes
+     and re-encodes. On aarch64 is_normalized(x, 'NFC') costs about 34 ms a MB whatever the text holds, where one pass
+     over its bytes for a byte of 0xCC or above costs about 0.03 to 0.1 ms.
+   - grizzle installs a column CHECK of NFC on every stored text whose language it cannot prove in NFC
+     (packages/engine/src/physical/text/storage.ts nfcText). On stock 19.0 it decides ASCII by
+     octet_length = char_length (about 1.6 ms a MB) and text below U+0300 by one regex match (about 3.1 ms a MB more),
+     and pays is_normalized's 34 ms a MB on any text holding a code point at or past U+0300, a curly quote or a dash
+     among them (test/pg/fields/nfc-cost.test.ts holds each cost). With this patch the CHECK's cost for every text
+     below U+0300 is one vectorized byte scan.
+   - The patch: bytes_below() scans a string a Vector8 at a time; is_normalized() answers true, and normalize()
+     returns its input, when every byte is below 0xCC for NFC (every code point below U+0300: combining class 0,
+     NFC_QC Yes) or below 0x80 for NFD, NFKC and NFKD (ASCII, in every form). Every other string takes the existing
+     path after a scan that stops at its first such byte. The two table generators refuse Unicode data that breaks
+     either fact. The regression test covers each form over the empty string, ASCII and Latin-1 shorter and longer
+     than a vector, the first code point past the limit inside a vector, across a vector boundary and in the tail,
+     three- and four-byte code points, and every code point below U+0300 alone against the slow path.
+   - One series, REL_19_0/v1-0001-*.patch, git format-patch output, made on REL_19_0 (5c839a2, "Stamp 19.0."). It
+     applies there; for pgsql-hackers it goes to master.
+
+2. What was checked, and what was not.
+   - The patched varlena.c passes gcc -fsyntax-only -Wall -Wmissing-prototypes against 19.0's installed server
+     headers; both generator scripts pass perl -c. The regression test's expected output was produced by the stock
+     19.0 server, since the patch changes no answer: the same queries give the same rows with and without it.
+   - Not built, not run: the owner's rule is never to build or run a patched PostgreSQL here (stock 19.0 only). So
+     the patch's speedup and its worst case (a long text below U+0300 with one code point past it at its end, which
+     pays the scan and then the slow path) are unmeasured. Before filing: build it, run make check, and measure
+     is_normalized() and normalize() before and after on x86_64 (SSE2), aarch64 (NEON) and a USE_NO_SIMD build, at
+     sizes from a few bytes to 1 MB, for ASCII, Latin-1, a text whose first byte misses, and the worst case above.
+     A pgsql-hackers reviewer will ask for exactly these numbers.
+   - The generator guards were not run against Unicode data (the build's update-unicode target downloads it).
+     PostgreSQL 19.0's generated tables were read directly: no code point below U+0300 has a nonzero combining class
+     or an NFC_QC entry, and no ASCII code point has a decomposition or a quick-check entry in any form.
+
+3. Review. Neon (Gemini 4 Neon) reviewed the fast path's soundness, bytes_below's bounds in SIMD and USE_NO_SIMD
+   builds, and the generator guards and tests; its raw answers and verdicts are in ~/.cache/grizzle/neon-raw/NFC-COST/
+   (patch-a1, patch-a2, patch-b). Its findings taken: wider tests (vector boundaries, three- and four-byte code points,
+   every form of normalize, the error ordering, every code point below U+0300 against the slow path), ASCII guards in
+   both generators, a size_t loop in bytes_below, and a commit message that states the existing paths exactly.
+   Not taken: emitting the limit from the generators into a header with a static assertion (the stability policy
+   fixes these code points; the guards already fail the build's table update).
+
+4. When the owner files it. Set the author address first: the From: line reads bjorn@REPLACE-ME, a placeholder. In a
+   PostgreSQL checkout of master:
+       git am REL_19_0/*.patch
+       git commit --amend --reset-author --no-edit
+       git format-patch -1 -v1
+   The sending address is deliberately not written anywhere in this public repository.
