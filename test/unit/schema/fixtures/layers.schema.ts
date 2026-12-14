@@ -25,6 +25,20 @@ export const Receipt = Shop.relation(
 	},
 	["id"]
 )
+/** An allowance, granted or waived; an assignment states its kind's tag beside it (g.sumTag over a field). */
+export const Allowance = Shop.sum("Allowance", {
+	granted: { amount: g.int8 },
+	waived: { amount: g.int8 }
+})
+export const Assignment = Shop.relation(
+	"Assignment",
+	{
+		id: g.int8,
+		allowance: Allowance,
+		kind: g.computed(g.str.bytes(16), (row) => g.sumTag(row.field("allowance")))
+	},
+	["id"]
+)
 export const myOrders = Shop.query("myOrders", (q) => {
 	const o = q.atomOn(Order, (m) => m.on("buyer", q.claim(BuyerSession, "sub")))
 	return { id: o.id }

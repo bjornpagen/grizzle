@@ -429,6 +429,11 @@ export const isIn = (arg: Expr<Ty>, first: Literal, ...rest: ReadonlyArray<Liter
 export const cast = <T extends Ty>(to: FieldType<T>, arg: Expr<Ty>): Expr<T> =>
 	expr(to.ty, (l) => ({ kind: "cast", to: to.type(l), arg: arg.expr(l) }), [to, arg], [])
 
+/** A sum-typed value's tag: the name of its arm, typed by the engine against the value's sum. */
+export const sumTag = <S extends string, N extends string>(
+	arg: Expr<readonly ["sum", S, N]> | Expr<Free>
+): Expr<Free> => freeExpr((l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [])
+
 /** A function of the scalar catalogue (desc.ts computeFns), its arguments in order; typed by the engine. */
 export const compute = (fn: D.ComputeFn, ...args: ReadonlyArray<Expr<Ty>>): Expr<Free> =>
 	freeExpr((l) => ({ kind: "compute", fn, args: args.map((a) => a.expr(l)) }), args, [])
