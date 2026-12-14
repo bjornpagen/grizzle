@@ -292,6 +292,7 @@ partsOf (DbRlsPolicy _)      = NoParts PartlessPolicy
 partsOf (DbPublicRevoke _ _) = NoParts PartlessGrant
 
 -- The object an attached object lives and goes with, from its own typed fields.
+export
 ownerOf : (o : DbObject lockEv) -> StoredOwner (objKind o)
 ownerOf (DbForeignKey fk) = OwnedBy AttachedForeignKey (typeRelKey fk.table)
 ownerOf (DbIndex i) = OwnedBy AttachedIndex (typeRelKey i.table)

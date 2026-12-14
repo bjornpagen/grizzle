@@ -19,3 +19,4 @@ modules = DdlTest, DraftBeside
         , VerifiedTest
         , CoordinatedTest
         , ConditionalKeysTest
+        , SequenceTest
