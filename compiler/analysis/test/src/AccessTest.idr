@@ -88,6 +88,14 @@ docOne cenv sel c = mkJoin hOne oneDoc sel (ProjCons (col (hDoc :: cenv) 0 c) Pr
 docTwo : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -> String -> String -> Rel [] cenv AccessTest.hTwo
 docTwo cenv sel a b = mkJoin hTwo oneDoc sel (ProjCons (col (hDoc :: cenv) 0 a) (ProjCons (col (hDoc :: cenv) 0 b) ProjNil)) BagHead
 
+-- A row of a document's id and a float weight: float8's `=` is coarser than its value (-0 = 0).
+hWeighed : Heading
+hWeighed = MkHeading (qual "Weighed") [MkAttribute "w" TyFloat8, MkAttribute "x" TyInt8] Refl
+
+docWeighed : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -> Rel [] cenv AccessTest.hWeighed
+docWeighed cenv sel = mkJoin hWeighed oneDoc sel
+  (ProjCons (ELit TyFloat8 (LitDecimal "1.0")) (ProjCons (col (hDoc :: cenv) 0 "id") ProjNil)) BagHead
+
 bound : (cenv : List Heading) -> Expr (AccessTest.hDoc :: cenv) TyBool
 bound cenv = cmp CmpEq (col (hDoc :: cenv) 0 "org") claim
 
@@ -367,11 +375,15 @@ cases =
       (top (mkOrderLimit ExactOrder (docTwo [] [bound []] "id" "v")
               (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "x")) Asc) [MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc])
               (LimitTo (lit 1)))) Admitted
-  , MkCase "ordered by one column of two, one row kept" tenantAll
+  , MkCase "ordered by one column of two (completed by the row), one row kept" tenantAll
       (top (mkOrderLimit ExactOrder (docTwo [] [bound []] "id" "v")
               (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc) [])
+              (LimitTo (lit 1)))) Admitted
+  , MkCase "ordered over a float attribute (rows equal under = but spelled apart stay tied)" tenantAll
+      (top (mkOrderLimit ExactOrder (docWeighed [] [bound []])
+              (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hWeighed] 0 "x")) Asc) [])
               (LimitTo (lit 1)))) RefusedByLayout
-  , MkCase "nearest first" tenantAll
+  , MkCase "nearest first (an approximate index's answer may depend on hidden rows)" tenantAll
       (top (mkOrderLimit NearestFirst (docTwo [] [bound []] "id" "v")
               (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "x")) Asc) [MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc])
               (LimitTo (lit 1)))) RefusedByLayout

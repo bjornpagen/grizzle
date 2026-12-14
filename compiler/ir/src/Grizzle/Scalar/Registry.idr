@@ -623,8 +623,10 @@ fnVolatility _ = Immutable
 public export
 data Congruence = Congruent | ObservesRepresentation
 
--- Whether `=` at a type is coarser than its value. A refinement or sum of one is decided by its base, which the
--- registry does not see, so it counts as coarse.
+||| Whether `=` at a type is coarser than its value: two values it equates can still be told apart (numeric's scale,
+||| float's signed zero). A refinement, a sum or a set is decided by its base or element, which the registry does not
+||| see, so it counts as coarse.
+export
 coarseEq : ScalarTy -> Bool
 coarseEq (TyNumeric _) = True
 coarseEq TyFloat4 = True
@@ -633,6 +635,7 @@ coarseEq (TyVector _) = True
 coarseEq (TyRange t) = coarseEq t
 coarseEq (TyRefinement _) = True
 coarseEq (TySum _) = True
+coarseEq (TySet _) = True
 coarseEq _ = False
 
 observesOn : ScalarTy -> Congruence

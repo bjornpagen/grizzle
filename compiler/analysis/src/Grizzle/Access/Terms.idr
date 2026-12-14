@@ -127,10 +127,12 @@ projCols (ProjCons e rest) = exprCols e ++ projCols rest
 public export
 data Conditions = AllLeakproof | SomeMayRaise
 
-||| Whether every order of the terms decides every row: an exact order over every column of the ordered relation (two
-||| rows it ties are equal, so their order is unobservable), or an order that may leave ties, which PostgreSQL breaks by
-||| the rows' physical layout, and a hidden row changes that layout (an update that cannot stay on its page moves its
-||| row), so a tie's order and a LIMIT's chosen rows are not a function of the view.
+||| Whether every order of the terms decides every observable row. An exact order is total over its input's rows
+||| (Logical.Rel's orderKeysOf completes it by the whole row), so two rows it ties are equal under `=` on every
+||| attribute; they are one observation unless an attribute's `=` is coarser than its value (Registry.coarseEq: 1.0 and
+||| 1.00, -0 and 0), and then PostgreSQL picks between them by the rows' physical layout, which a hidden row changes (an
+||| update that cannot stay on its page moves its row: RED-TEAM's access-ties probe). A nearest-first order may run on
+||| an approximate index whose answer the hidden rows shape (an HNSW graph's candidates), so it never decides.
 public export
 data RowOrdering = OrdersDecided | TiesByLayout
 
@@ -250,19 +252,11 @@ groupingEffects (GroupKey e rest) = joinEffects (effectsOf e) (groupingEffects r
 groupingEffects (GroupAgg fn (MkAnyExpr t e) rest) =
   joinEffects (raisesUnless (not (orderSensitive fn t))) (joinEffects (effectsOf e) (groupingEffects rest))
 
-||| An exact order over every column of the ordered row (row 0 of its context) decides every row; any other may tie.
-orderingOf : OrderMode -> (h : Heading) -> OrderBy (h :: cenv) -> RowOrdering
-orderingOf NearestFirst _ _ = TiesByLayout
-orderingOf ExactOrder h (MkOrderBy k ks) =
-  let cols = concatMap colOf (k :: ks) in
-  if all (\i => elem i cols) (positions (length (attributes h))) then OrdersDecided else TiesByLayout
-  where
-    colOf : OrderKey (h :: cenv) -> List Nat
-    colOf (MkOrderKey (MkAnyExpr _ (ECol r c)) _) = if rowPos r == 0 then [colPos c] else []
-    colOf _ = []
-    positions : Nat -> List Nat
-    positions Z = []
-    positions (S n) = n :: positions n
+||| An exact order decides every row unless its input has an attribute whose `=` is coarser than its value; a
+||| nearest-first order never does.
+orderingOf : OrderMode -> Heading -> RowOrdering
+orderingOf NearestFirst _ = TiesByLayout
+orderingOf ExactOrder h = if any (coarseEq . attributeTy) (attributes h) then TiesByLayout else OrdersDecided
 
 orderEffects : OrderBy ctx -> Effects
 orderEffects (MkOrderBy k ks) = foldl (\acc, (MkOrderKey (MkAnyExpr _ e) _) => joinEffects acc (effectsOf e)) Pure (k :: ks)
@@ -289,7 +283,7 @@ mutual
   termReading s v (GroupBy _ input g _) =
     mapOutcome (uncurry (flip withConditions)) (both (termReading s v input) (conditionsOf s (groupingEffects g)))
   termReading s v (OrderLimit md input o lim _) =
-    let ord = case headingOfRel input of MkHeadingOf h => orderingOf md h o in
+    let ord = case headingOfRel input of MkHeadingOf h => orderingOf md h in
     mapOutcome (\(r, c) => { ordering $= joinOrdering ord } (withConditions c r))
       (both (termReading s v input) (conditionsOf s (joinEffects (orderEffects o) (limitEffects lim))))
   termReading s v (FacetUnion a b rest _) =
@@ -316,7 +310,7 @@ readingWith s grants terms =
     (_ :: _, SomeMayRaise, _) =>
       notYet s "a term that can raise an error in a program reading a claim-bound relation (PostgreSQL may evaluate it on a hidden row)"
     (_ :: _, _, TiesByLayout) =>
-      notYet s "an order that does not decide every row in a program reading a claim-bound relation (ties are broken by the rows' physical layout, which a hidden row changes)"
+      notYet s "an order whose ties PostgreSQL may break by the rows' physical layout (a nearest-first order, or an input with an attribute whose = is coarser than its value) in a program reading a claim-bound relation"
     _ => Done r
 
 ||| The terms checked against the principal's own views.

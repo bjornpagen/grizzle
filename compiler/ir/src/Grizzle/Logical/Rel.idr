@@ -187,13 +187,42 @@ record OrderKey (ctx : List Heading) where
   orderTerm : AnyExpr ctx
   direction : Direction
 
-||| An order: at least one key. The builder completes every order a result leaves the database by with the ordered
-||| relation's key, so ties never decide a row's position.
+||| An order's own keys: at least one, the author's (a nearest-first order's first key is its distance). An
+||| `OrderLimit` sorts by more than these: by `orderKeysOf`, these keys and then every attribute of the ordered row.
 public export
 record OrderBy (ctx : List Heading) where
   constructor MkOrderBy
   firstKey : OrderKey ctx
   laterKeys : List (OrderKey ctx)
+
+-- Each term of a projection as an ascending key.
+projKeys : (fs : List Attribute) -> Proj ctx fs -> List (OrderKey ctx)
+projKeys [] ProjNil = []
+projKeys (f :: fs) (ProjCons e rest) = MkOrderKey (MkAnyExpr (attributeTy f) e) Asc :: projKeys fs rest
+
+-- The attribute positions of the ordered row (row 0) a key list already orders by as plain columns.
+plainRowCols : List (OrderKey (h :: cenv)) -> List Nat
+plainRowCols [] = []
+plainRowCols (MkOrderKey (MkAnyExpr _ (ECol r c)) _ :: ks) = if rowPos r == 0 then colPos c :: plainRowCols ks else plainRowCols ks
+plainRowCols (_ :: ks) = plainRowCols ks
+
+||| The keys an `OrderLimit` of heading `h` sorts by: its own, then each attribute of the ordered row its own keys do
+||| not already order by as a plain column, ascending, in heading order. The order is total over the rows by
+||| construction, not by a builder's care: two rows it ties are equal on every attribute, so a take of it is a
+||| function of the bag it reads, and rows another reader cannot see never decide which of the visible rows it keeps
+||| (RW-6-6; RED-TEAM's access-ties probe on PostgreSQL 19, where a hidden row's update changed `take 1` of an order
+||| by score). Assumptions: every attribute's type has a B-tree order in PostgreSQL 19 (ORDER BY sorts by it whether or
+||| not the schema's `<` is defined at the type); and two values equal under it are one observation, which holds
+||| exactly where `=` is the value's identity (Registry's coarseEq names the types where it is not: numeric's scale,
+||| float's signed zero, a vector's, a range's, a refinement's or a sum's base), so for an attribute of such a type,
+||| rows equal under `=` but spelled apart stay tied (open: ordering by the spelling too needs a non-column sort key
+||| the planner does not yet print).
+export
+orderKeysOf : (h : Heading) -> OrderBy (h :: cenv) -> List (OrderKey (h :: cenv))
+orderKeysOf h (MkOrderBy k ks) =
+  let own = k :: ks
+      done = plainRowCols own in
+  own ++ filter (\key => not (any (\p => elem p done) (plainRowCols [key]))) (projKeys (attributes h) (identityProj h))
 
 export
 orderMask : OrderBy ctx -> ThinMask
@@ -274,7 +303,8 @@ data Rel : List Heading -> List Heading -> Heading -> Type where
   ||| is one row (the builder admits only aggregates defined on no row there: count).
   GroupBy : (hd : Heading) -> Rel renv cenv l -> Grouping (l :: cenv) (attributes hd) -> (mask : ThinMask)
          -> Rel renv cenv hd
-  ||| The input in an order, then at most a limit of its rows.
+  ||| The input in an order, then at most a limit of its rows. The order is its keys completed by the whole row
+  ||| (`orderKeysOf`), so it is total over the input's rows and its limit keeps a function of them.
   OrderLimit : OrderMode -> Rel renv cenv h -> OrderBy (h :: cenv) -> Limit cenv -> (mask : ThinMask) -> Rel renv cenv h
   ||| ∪ of at least two arms (a set union: the arms of a rule).
   FacetUnion : Rel renv cenv h -> Rel renv cenv h -> List (Rel renv cenv h) -> (mask : ThinMask) -> Rel renv cenv h

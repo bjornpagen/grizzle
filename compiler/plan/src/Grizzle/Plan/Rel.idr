@@ -215,8 +215,8 @@ tableAccesses inp f ai n reads i rel hd occ filtered =
 ||| The SortKeys of an order over a region's output, each key a plain column of the output that the projection takes
 ||| from an atom's column; anything else this slice refuses.
 export
-orderKeys : Nat -> List RegionRel -> Proj out fs -> OrderBy (hd :: cenv) -> Either PlanRefusal (List SortKey)
-orderKeys n rels proj ob = traverseE keyOf (ob.firstKey :: ob.laterKeys)
+orderKeys : Nat -> List RegionRel -> Proj out fs -> List (OrderKey (hd :: cenv)) -> Either PlanRefusal (List SortKey)
+orderKeys n rels proj keys = traverseE keyOf keys
   where
     projCol : Nat -> Proj ctx gs -> Lookup (Nat, Nat)
     projCol _ ProjNil = Missing
@@ -300,7 +300,7 @@ planRegionOf inp facts hd atoms sel proj sob order limit =
     wantOf : List RegionRel -> Either PlanRefusal (List SortKey)
     wantOf rels = case order of
       Missing => Right []
-      Found ob => orderKeys (length rels) rels proj ob
+      Found ob => orderKeys (length rels) rels proj (orderKeysOf hd ob)
 
     colRefAt : List RegionRel -> Nat -> Nat -> Lookup ColRef
     colRefAt rels atom col = case indexList atom rels of

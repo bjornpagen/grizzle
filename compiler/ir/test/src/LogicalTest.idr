@@ -15,6 +15,9 @@
 |||   generation, the export's name or the heading have different program keys and digests (an equally shaped export
 |||   of the wrong owner is another program); equal sources give one key. `relationsRead` names each catalogue
 |||   relation and each import in reading order, through lets, unions and dependent joins.
+||| - Total orders: an OrderLimit sorts by `orderKeysOf`, its own keys then every attribute of the ordered row its own
+|||   keys do not already order by as a plain column, ascending, in heading order (so a take is a function of the bag
+|||   it reads: RW-6-6).
 ||| Any failure exits 1.
 module LogicalTest
 
@@ -327,9 +330,42 @@ importFailures =
                (mkDJoin DSemi (mkFacetUnion (importOf ({ exportName := "IssuedQuestion" } issued)) (importOf issued) [])
                         (mkJoin hT (AtomsSnoc AtomsNil (AtomRel refP)) [] ProjNil SetHead) SemiOut)
 
+------------------------------------------------------------------------------------------------------------------------
+-- Total orders
+------------------------------------------------------------------------------------------------------------------------
+
+-- An order key as text: a plain column of row 0 by its position, anything else by its function, with its direction.
+keyText : OrderKey ctx -> String
+keyText (MkOrderKey (MkAnyExpr _ e) d) = term e ++ (case d of { Asc => "+"; Desc => "-" })
+  where
+    term : Expr ctx t -> String
+    term (ECol r c) = if rowPos r == 0 then show (colPos c) else "outer"
+    term (ECall fn _ _) = fn
+    term _ = "other"
+
+orderOf : List (OrderKey (LogicalTest.hP :: [])) -> List String
+orderOf [] = []
+orderOf (k :: ks) = map keyText (orderKeysOf hP (MkOrderBy k ks))
+
+colKey : Nat -> Logical.Rel.Direction -> OrderKey (LogicalTest.hP :: [])
+colKey p d = case columns [hP] of
+  cols => case drop p cols of
+    (e :: _) => MkOrderKey (MkAnyExpr TyInt8 e) d
+    [] => MkOrderKey (MkAnyExpr TyInt8 (callInt "past")) d
+
+orderCases : List (String, List String, List String)
+orderCases =
+  [ ("one column of two", orderOf [colKey 0 Asc], ["0+", "1+"])
+  , ("the second column, descending", orderOf [colKey 1 Desc], ["1-", "0+"])
+  , ("every column", orderOf [colKey 1 Asc, colKey 0 Desc], ["1+", "0-"])
+  , ("a computed key", orderOf [MkOrderKey (MkAnyExpr TyInt8 (callInt "score")) Desc], ["score-", "0+", "1+"]) ]
+
+orderFailures : List Failure
+orderFailures = concatMap (\(label, got, want) => failIf (got /= want) "orderKeysOf" label) orderCases
+
 main : IO ()
 main = do
-  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures ++ importFailures
+  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures ++ importFailures ++ orderFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")
