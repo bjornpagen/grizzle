@@ -44,6 +44,8 @@ import Grizzle.Access.Program
 import Grizzle.Access.Views
 import Grizzle.Ddl.Objects
 import Grizzle.Plan.Catalogue
+import Grizzle.Plan.Evidence
+import Grizzle.Plan.Node
 
 %default total
 
@@ -55,15 +57,11 @@ user s = case userName s of
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
 spellingOf : CheckedSchema -> CatalogRender -> Spelling
-spellingOf cs cat = MkSpelling cat stmt rows (indexName cs)
+spellingOf cs cat = MkSpelling cat stmt (indexName cs)
   where
     stmt : DeclPath -> StatementSpelling
     stmt _ = MkStatementSpelling (\_, _ => EVar (spell (Variable 0))) (\_, _ => EVar (spell (Variable 1)))
                (\_, _, _ => Internal (MkIce "a claim in the test spelling")) (EVar (spell (Variable 2)))
-    rows : DeclPath -> String -> Heading -> List1 (SqlExpr NotNull)
-    rows _ _ h = case attributes h of
-      [] => EParam 0 ::: []
-      (_ :: as) => EParam 0 ::: zipWith (\k, _ => EParam k) [1 .. length as] as
 
 renderOf : CheckedSchema -> Outcome CatalogRender
 renderOf cs = andThen (catalogOf (checkedDesc cs)) (\cat => andThen (user "timeback") (\root =>
@@ -79,10 +77,38 @@ record Read where
   ||| Each advice item as the planner prints it, and the whole advice (for messages).
   items : List String
   advice : String
+  ||| The planned evidence: each occurrence's owner and probe, and the statement's parameters, as text.
+  evidence : List String
+  params : List String
 
-readsOf : List (PlannedRead v) -> List Read
-readsOf = map (\r => MkRead (case readRef r of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs r)))
-                            (printSelect (readStatement r)) (map printItem (readAdvice r).items) (printAdvice (readAdvice r)))
+-- An occurrence's evidence as text: its owner and its probe (a seek names its index by the plan's name, in its shape).
+evidenceText : List (Index, QualIdent) -> Occurrence p -> String
+evidenceText names o = owner o.owner ++ " " ++ probe o.probe
+  where
+    owner : Owner -> String
+    owner (OwnRelation q _) = "own " ++ q.name
+    owner (Imported v) = "imported " ++ identText v.name
+    owner StatementRows = "rows"
+    shape : SeekShape -> String
+    shape KeySeek = "key"
+    shape PrefixSeek = "prefix"
+    shape FilteredSeek = "filtered"
+    shape IndexWalk = "walk"
+    shape WholeRows = "whole"
+    probe : Probe p -> String
+    probe (IndexSeek ix _ q sh) = "seek " ++ identText q.name ++ " " ++ shape sh
+    probe RowsScan = "scan"
+
+paramText : StmtParam -> String
+paramText (ScalarArg n _) = n
+paramText (RowsField n a) = n ++ "." ++ a.attributeName
+paramText (ClaimArg c f _) = c ++ "." ++ f
+paramText (SplitColumn k a) = show k ++ "." ++ a.attributeName
+
+readsOf : List (Index, QualIdent) -> List (PlannedRead v p) -> List Read
+readsOf names = map (\r => MkRead (case readRef r of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs r)))
+                            (printSelect (readStatement r)) (map printItem (readAdvice r).items) (printAdvice (readAdvice r))
+                            (map (evidenceText names) (readOccurrences r)) (map paramText (readParams r)))
 
 -- The installation's index names, as the plan carries them.
 record Planned where
@@ -126,7 +152,7 @@ planned d =
   andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cs cp cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (plannedReads pc)) (catalogueIndexNames pc)) (planCatalogue cs ls proofs (spellingOf cs cat))
+  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc)) (planCatalogue cs ls proofs (spellingOf cs cat))
 
 -- Every law of the semijoin fixture's tested reads.
 testedChecks : Planned -> List String
@@ -161,6 +187,12 @@ checks (MkPlannedReads rs names) =
   (if map (.name) rs == ["timeback_reader_app_reader_modulePathsOf", "timeback_reader_app_reader_modulesOf"] then []
      else ["the reads planned are " ++ show (map (.name) rs)])
   ++ concatMap (\r => (if r.principals == 1 then [] else [r.name ++ ": proofs of " ++ show r.principals ++ " principals"])
+                      ++ (if elem "rows scan" r.evidence
+                               && any (\ix => elem ("own ModulePath seek " ++ identText ix.name ++ " key") r.evidence
+                                               || elem ("own ModulePath seek " ++ identText ix.name ++ " prefix") r.evidence)
+                                      (indexesOf names "ModulePath" isKey)
+                            then [] else [r.name ++ ": evidence is not the key set's scan and ModulePath's key seek: " ++ show r.evidence])
+                      ++ (if r.params == ["digests.configDigest"] then [] else [r.name ++ ": binds " ++ show r.params])
                       ++ (if seeksKey names r then [] else [r.name ++ ": does not seek ModulePath's key: " ++ r.advice])
                       ++ (if isInfixOf " ORDER BY " r.sql then [] else [r.name ++ ": states no ORDER BY: " ++ r.sql])) rs
   ++ concatMap (\r => if r.name == "timeback_reader_app_reader_modulesOf" && not (isPrefixOf "SELECT DISTINCT " r.sql)

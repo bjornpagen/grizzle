@@ -41,25 +41,26 @@ import Grizzle.Plan.Node
 import Grizzle.Plan.Select
 import Grizzle.Plan.Project
 import Grizzle.Plan.Rel
+import Grizzle.Plan.Evidence
 
 %default total
 
 ||| What the planner reads of the lowering: the catalogue's spelling (Logical.Build.baseRender), each read's statement
-||| half (its columns, parameters, claims and stamp as its installed function binds them), each relation parameter's
-||| arrays as that function spells them for `unnest`, and each planned index's name (Ddl.Objects.indexName).
+||| half for its claims, stamp and correlation rows, and each planned index's name (Ddl.Objects.indexName). A read's
+||| parameters are the planner's own: it binds them $1, $2, ... in the read's parameter order (each field of a relation
+||| parameter one array) and states that order as the read's params, so no lowering spells a parameter.
 public export
 record Spelling where
   constructor MkSpelling
   catalogue : CatalogRender
   statement : DeclPath -> StatementSpelling
-  rowsArrays : DeclPath -> String -> Heading -> List1 (SqlExpr NotNull)
   indexName : Index -> Outcome QualIdent
 
 ||| One read planned: the program it plans (its path and the digest its proofs are indexed by), the proofs of every
 ||| principal serving it (Access.Endpoint's ProvedRead: each at that same reference, by its type), its statement and its
 ||| advice. Built by `planCatalogue` alone, read through its fields.
 export
-record PlannedRead (0 views : PolicyViews) where
+record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   constructor MkPlannedRead
   ref : ProgramRef
   ||| The read as it runs (optimized): its parameters, result type, cardinality and node, which its lowering spells
@@ -68,25 +69,42 @@ record PlannedRead (0 views : PolicyViews) where
   proved : NonEmpty (ReadProof views ref)
   statement : SelectStmt
   advice : Advice
+  ||| The parameters the statement binds, in $n order.
+  params : List StmtParam
+  shape : ReadShape
+  ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
+  occurrences : List (Occurrence plan)
 
 export
-readRef : PlannedRead v -> ProgramRef
+readParams : PlannedRead v p -> List StmtParam
+readParams = (.params)
+
+export
+readShape : PlannedRead v p -> ReadShape
+readShape = (.shape)
+
+export
+readOccurrences : PlannedRead v p -> List (Occurrence p)
+readOccurrences = (.occurrences)
+
+export
+readRef : PlannedRead v p -> ProgramRef
 readRef = (.ref)
 
 export
-readIR : PlannedRead v -> ReadIR
+readIR : PlannedRead v p -> ReadIR
 readIR = (.ir)
 
 export
-readProofs : (r : PlannedRead v) -> NonEmpty (ReadProof v (readRef r))
+readProofs : (r : PlannedRead v p) -> NonEmpty (ReadProof v (readRef r))
 readProofs r = r.proved
 
 export
-readStatement : PlannedRead v -> SelectStmt
+readStatement : PlannedRead v p -> SelectStmt
 readStatement = (.statement)
 
 export
-readAdvice : PlannedRead v -> Advice
+readAdvice : PlannedRead v p -> Advice
 readAdvice = (.advice)
 
 ||| Every proved read of an installation planned against its one index plan. Built by `planCatalogue` alone.
@@ -97,7 +115,7 @@ record PlannedCatalogue (ap : AccessProofs) where
   ||| Each index of the plan with its name, spelled once (Spelling.indexName): the names every read's advice holds, the
   ||| ones the DDL creates.
   indexNames : List (Index, QualIdent)
-  reads : List (PlannedRead (proofViews ap))
+  reads : List (PlannedRead (proofViews ap) installationIndexes)
 
 ||| The installation's index plan: the indexes the DDL creates, the ones every planned read seeks.
 export
@@ -111,8 +129,8 @@ catalogueIndexNames = indexNames
 
 ||| Every planned read, in the catalogue's program order.
 export
-plannedReads : PlannedCatalogue ap -> List (PlannedRead (proofViews ap))
-plannedReads = reads
+plannedReads : (pc : PlannedCatalogue ap) -> List (PlannedRead (proofViews ap) (catalogueIndexes pc))
+plannedReads pc = pc.reads
 
 refuseAt : JsonPath -> RefusalKind -> Outcome a
 refuseAt p k = Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])
@@ -209,16 +227,92 @@ ready deps cs ls pr =
     (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _)), _) => refuseAt at (NotImplemented "planning a paged read")
     _ => Internal (MkIce "Plan.Catalogue: the optimizer changed a read's kind or dropped its relation")
 
--- One ready read planned against the installation's index plan with its own seeks there, its statement and advice
--- projected.
+-- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
+stmtParamsOf : List ParamSpec -> List StmtParam
+stmtParamsOf = concatMap (\p => case p of
+  ScalarParam n t => [ScalarArg n t]
+  RowsParam n h => map (RowsField n) h.attributes)
+
+-- The $n of each binding, by its place in the read's parameters. A name the read does not bind is unreachable (the
+-- statement's terms are the read's own); it is spelled as Logical.Build spells a name its catalogue lacks: a
+-- variable no statement declares, which PostgreSQL refuses.
+unbound : SqlExpr NotNull
+unbound = EVar (spell (Variable 4294967295))
+
+scalarAt : List StmtParam -> String -> SqlExpr NotNull
+scalarAt ps n = go 0 ps
+  where
+    go : Nat -> List StmtParam -> SqlExpr NotNull
+    go _ [] = unbound
+    go k (ScalarArg m _ :: rest) = if m == n then EParam k else go (S k) rest
+    go k (_ :: rest) = go (S k) rest
+
+rowsAt : List StmtParam -> String -> Heading -> List1 (SqlExpr NotNull)
+rowsAt ps n _ = case go 0 ps of
+  (x :: xs) => x ::: xs
+  [] => unbound ::: []
+  where
+    go : Nat -> List StmtParam -> List (SqlExpr NotNull)
+    go _ [] = []
+    go k (RowsField m _ :: rest) = if m == n then EParam k :: go (S k) rest else go (S k) rest
+    go k (_ :: rest) = go (S k) rest
+
+-- The plan's own element equal to an index, with its place: the probe's proof that the DDL creates what it seeks.
+elemFor : (ix : Index) -> (xs : List Index) -> Lookup (y ** Elem y xs)
+elemFor _ [] = Missing
+elemFor ix (y :: ys) = if y == ix then Found (y ** Here) else mapLookup (\(z ** e) => (z ** There e)) (elemFor ix ys)
+
+-- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
+-- occurrences are its chosen plan's.
+occurrencesIn : (ixp : IndexPlan) -> List FencePlan -> RegionSql -> (fuel : Nat) -> JoinRegion -> JoinPlan
+             -> Outcome (List (Occurrence ixp))
+occurrencesIn ixp fps sql Z _ _ = Internal (MkIce "Plan.Catalogue: fences nested past their count")
+occurrencesIn ixp fps sql (S fuel) region (Join _ _ _ o i) =
+  andThen (occurrencesIn ixp fps sql (S fuel) region o) $ \a =>
+  mapOutcome (a ++) (occurrencesIn ixp fps sql (S fuel) region i)
+occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.rels of
+  Missing => Internal (MkIce "Plan.Catalogue: a scan of no relation of its region")
+  Found rr => case indexList k (neToList rr.accesses) of
+    Missing => Internal (MkIce "Plan.Catalogue: a scan by no access of its relation")
+    Found acc => case rr.source of
+      FencedRel f => case indexList f fps of
+        Found fp => occurrencesIn ixp fps sql fuel fp.chosen.region fp.chosen.plan
+        Missing => Internal (MkIce "Plan.Catalogue: a scan of an unplanned fence")
+      TableRel occ rel spelled => case acc.method of
+        IndexScan ix q _ => case elemFor ix ixp.indexes of
+          Found (y ** member) => one occ (OwnRelation rel spelled) (IndexSeek y member q acc.shape)
+          Missing => Internal (MkIce "Plan.Catalogue: a seek of an index outside the installation's plan")
+        _ => Internal (MkIce "Plan.Catalogue: a table read by no index")
+      ParamArrays occ _ => one occ StatementRows RowsScan
+      DeltaRows occ _ => one occ StatementRows RowsScan
+      ImportView occ v _ => one occ (Imported v) RowsScan
+  where
+    one : Bits32 -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
+    one occ owner probe = case scanPredicates fps sql region r of
+      Right ps => Done [MkOccurrence occ owner probe Unlocked (map MkScanPredicate ps)]
+      Left _ => Internal (MkIce "Plan.Catalogue: a scan predicate the statement does not spell")
+
+-- The occurrences of a planned statement: its one problem's, or every arm's.
+occurrencesOf : (ixp : IndexPlan) -> PlanEntry h -> Outcome (List (Occurrence ixp))
+occurrencesOf ixp e = case e.node of
+  OneProblem pp => occurrencesIn ixp pp.fences pp.sql (S (length pp.fences)) pp.top.region pp.top.plan
+  UnionAllArms arms _ _ =>
+    mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences pp.sql (S (length pp.fences)) pp.top.region pp.top.plan)
+                                 (forget arms))
+
+-- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
+-- projected, its parameters bound $1.. by the planner, and the evidence of every occurrence of the chosen plan.
 planReady : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rd : Ready v) -> Seeks ixp rd.demands
-         -> Outcome (PlannedRead v)
+         -> Outcome (PlannedRead v ixp)
 planReady names sp rd seeks =
   let path = rd.ref.path
+      params = stmtParamsOf rd.ir.readParams
+      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement path)
       inputs = MkPlanInputs path rd.demands (MkPlanned ixp seeks) (topSizes rd.sizes)
-                 (MkSqlRender sp.catalogue (sp.statement path)) (nameAt names) (sp.rowsArrays path) 0 in
+                 (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
-  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved s a) (projected pr.entry)
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved s a params Flat occs) (projected pr.entry)
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each
 -- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
@@ -227,7 +321,7 @@ allDemands [] ws = ws
 allDemands (rd :: rds) ws = rd.demands ++ allDemands rds ws
 
 planAll : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rds : List (Ready v)) -> {ws : List SeekDemand}
-       -> Seeks ixp (allDemands rds ws) -> Outcome (List (PlannedRead v))
+       -> Seeks ixp (allDemands rds ws) -> Outcome (List (PlannedRead v ixp))
 planAll _ _ [] _ = Done []
 planAll names sp (rd :: rds) ss =
   let (mine, rest) = splitSeeks {xs = rd.demands} ss in
