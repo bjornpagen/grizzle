@@ -1,4 +1,5 @@
 import type { StoredFor } from "#compiler/core/causes.ts"
+import type { StoredOrigin } from "#compiler/core/identity.ts"
 import type { DagDigest } from "#compiler/ir/dag.ts"
 import {
 	boundRowsLoc,
@@ -231,9 +232,22 @@ export type ServedReach =
 	  }
 	| {
 			readonly kind: "recorded"
-			readonly stored: ReadonlyMap<DagDigest, StoredFor>
+			readonly stored: ReadonlyMap<DagDigest, StoredTable>
 			readonly imports: ReadonlySet<QueryDesc>
 	  }
+
+/**
+ * A canonical form the installation stores, as the compile that stored it decided it (analysis/schema.ts CheckedSchema
+ * `storedForms`): why (core/causes.ts StoredFor), the origin its table is named after (core/identity.ts StoredOrigin),
+ * selected where every level is admitted, and the identifier its table is installed under. A compile of one login over
+ * a lower base, where a declaration above names no form, reads both here, so its statements name the table install
+ * created, never one a smaller base would select.
+ */
+export interface StoredTable {
+	readonly reason: StoredFor
+	readonly origin: StoredOrigin
+	readonly table: string
+}
 
 /** The reach of an installation that serves no program: every derived relation of it live. */
 export const noServedReach: Extract<ServedReach, { readonly kind: "programs" }> = Object.freeze({

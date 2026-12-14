@@ -1,6 +1,18 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { type Census, type Censused, censused, displayOf } from "#compiler/core/identity.ts"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	type Census,
+	type Censused,
+	censused,
+	displayOf,
+	generatedKey,
+	generatedKinds,
+	type Identity,
+	identifierDigest,
+	type InstallationKey,
+	type Provenance
+} from "#compiler/core/identity.ts"
+import type { IdentityKind } from "#compiler/core/ids.ts"
 import {
 	type AlterTableAction,
 	type ColumnDef,
@@ -260,11 +272,22 @@ const targetName = (on: CommentTarget): string => {
 }
 
 /**
- * Each hashed identifier `comments` name, with the display its COMMENT holds (commentsOf): what a record keeps of an
- * installation's comments, whose targets its statements create (deploy/snapshot/recorded.ts recordedComments).
+ * The key a record holds a COMMENT's display under (displaysOf): a hashed identifier, which names one object in the
+ * whole installation, itself; a generated readable one, which another schema's object may share (a whole view its
+ * table's name), its target whole (targetKey).
+ */
+const displayKey = (on: CommentTarget): string => {
+	const name = targetName(on)
+	return identifierDigest(name).kind === "hashed" ? name : targetKey(on)
+}
+
+/**
+ * Each object `comments` name, by its display key (displayKey), with the display its COMMENT holds (commentsOf): what a
+ * record keeps of an installation's comments, whose targets its statements create (deploy/snapshot/recorded.ts
+ * recordedComments).
  */
 export const displaysOf = (comments: ReadonlyArray<Comment>): ReadonlyMap<string, string> =>
-	new Map(comments.map((c) => [targetName(c.on), c.text] as const))
+	new Map(comments.map((c) => [displayKey(c.on), c.text] as const))
 
 /** What a RENAME, a column's or a constraint's names under its new name: none for a statement that renames nothing. */
 const renamedTo = (s: SqlStatement): ReadonlyArray<CommentTarget> => {
@@ -325,21 +348,100 @@ const commentsBy = (
 	return out
 }
 
+/** What a generated object's COMMENT states first, by its provenance (core/identity.ts Provenance), in the
+ * installation of key `key`: nothing past its display where its display states it. */
+const provenanceLead: { readonly [P in Provenance]: (key: InstallationKey) => string } = {
+	ledger: (key) => `migration ledger of installation ${key}: `,
+	state: (key) => `runtime state of installation ${key}: `,
+	runtime: (key) => `generated runtime of installation ${key}: `,
+	displayed: () => ""
+}
+
+/** Where the objects of one installation stand that a generated readable name may name (commentsOf): its internals
+ * schema, every schema of its whole views and every role's schema of query entry views. */
+export interface GeneratedPlaces {
+	readonly key: InstallationKey
+	readonly internals: string
+}
+
 /**
- * The COMMENT of every object `statements` create under a hashed name (core/identity.ts): what its comment holds is its
- * identity's display, the identity spelled out, so a direct SQL writer reads the mapping from the catalog. A readable
- * name spells its identity itself and takes no comment. `census` holds every identifier the installation minted: every
- * object a statement creates is named by one of them. In statement order, each object once.
+ * The generated readable identity `c` is created under, where one is: a word grizzle fixes, for an object of the
+ * internals schema; a whole view, for a view in a schema of whole views; a role's query entry view, for a view in a
+ * role's schema; and that schema itself, for a role's schema. A declaration's own name is none of them.
+ */
+const generatedOf = (
+	census: Census,
+	places: GeneratedPlaces,
+	c: Created
+): ReadonlyArray<Identity<IdentityKind>> => {
+	const find = (kind: IdentityKind): ReadonlyArray<Identity<IdentityKind>> => {
+		const found = census.generated.get(generatedKey(kind, c.identifier))
+		return found === undefined ? [] : [found]
+	}
+	switch (c.on.kind) {
+		case "TABLE":
+		case "DOMAIN":
+		case "TYPE":
+		case "FUNCTION":
+			return c.on.name.schema === places.internals
+				? [...generatedKinds]
+						.filter(([, p]) => p !== "displayed")
+						.flatMap(([kind]) => find(kind))
+						.slice(0, 1)
+				: []
+		case "VIEW": {
+			const schema = census.hashed.get(c.on.name.schema)
+			if (schema?.kind === "wholeSchema") {
+				return find("wholeView")
+			}
+			return census.generated.has(generatedKey("roleSchema", c.on.name.schema))
+				? find("roleView")
+				: []
+		}
+		case "SCHEMA":
+			return find("roleSchema")
+		case "ROLE":
+		case "INDEX":
+		case "COLUMN":
+		case "CONSTRAINT":
+		case "TRIGGER":
+		case "POLICY":
+		case "DOMAIN CONSTRAINT":
+			return []
+	}
+}
+
+/** The COMMENT of an object generated under the readable identity `named` in the installation of key `key`: its
+ * provenance (Provenance), then its display. */
+export const generatedComment = (
+	on: CommentTarget,
+	named: Identity<IdentityKind>,
+	key: InstallationKey
+): Comment => ({
+	kind: "comment",
+	on,
+	text: `${provenanceLead[defined(generatedKinds.get(named.kind), `the provenance of ${named.display}`)](key)}${displayOf(named)}`
+})
+
+/**
+ * The COMMENT of every object `statements` create that grizzle generates, naming the declaration it comes from, so a
+ * direct SQL reader reads each object's provenance from the catalog: under a hashed name (core/identity.ts), its
+ * identity's display, the identity spelled out; under a readable name grizzle generates (Census `generated`), its
+ * provenance (Provenance) then its display. A declaration's own name spells its identity itself and takes no comment.
+ * `census` holds every identifier the installation minted: every object a statement creates is named by one of them.
+ * In statement order, each object once.
  */
 export const commentsOf = (
 	statements: ReadonlyArray<SqlStatement>,
-	census: Census
+	census: Census,
+	places: GeneratedPlaces
 ): ReadonlyArray<Comment> =>
 	commentsBy(statements, (c) => {
 		const named = mintedName(census, c.identifier)
-		return named.form === "hashed"
-			? [{ kind: "comment", on: c.on, text: displayOf(named.identity) }]
-			: []
+		if (named.form === "hashed") {
+			return [{ kind: "comment", on: c.on, text: displayOf(named.identity) }]
+		}
+		return generatedOf(census, places, c).map((g) => generatedComment(c.on, g, places.key))
 	})
 
 /**
@@ -352,6 +454,6 @@ export const commentsFrom = (
 	displays: ReadonlyMap<string, string>
 ): ReadonlyArray<Comment> =>
 	commentsBy(statements, (c) => {
-		const text = displays.get(c.identifier)
+		const text = displays.get(displayKey(c.on))
 		return text === undefined ? [] : [{ kind: "comment", on: c.on, text }]
 	})

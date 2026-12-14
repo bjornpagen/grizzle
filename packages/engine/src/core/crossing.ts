@@ -1936,6 +1936,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane INSTALL-KEY named every installation by its key (core/identity.ts InstallationKey, GRZ-2349), declared once as its configuration's `installations` entry, and snapshot.json records it (deploy/snapshot/types.ts SnapshotJson `key`), where a record before it named its installation by its root level's PostgreSQL schema; the step states the key that schema is (keyed), so a history rooted at `qti`, QTI's, crosses to key `qti` and keeps its empty fingerprint, and one whose root schema is no key is refused",
 		step: keyed
+	},
+	{
+		pin: "4395fc75ead8569cdb944ca5c60b19fd267e1ecc",
+		from: "14:763fef4f100b2e18ced2bb2509e76bb1f41ac3090e48c2b217b1c67d4864f325",
+		to: "14:d335d99ff68f24c5e84e005dd60517180bd22507a91c7348fe83aa4cbb8eb663",
+		change:
+			"lane V1-LAYOUT named each stored canonical relation's table after its origin (core/identity.ts StoredOrigin), the derived relation whose own definition it is, selected once over every level, `stored_<relation>_<digest>` around the same digest, and recorded with each stored form its origin and its installed identifier (deploy/snapshot/types.ts StoredForm `origin`, `table`), which a compile of one login over a lower base reads (schema/reach.ts StoredTable), so its statements name the table install created: which moved the record's type and no record: the stored forms are the snapshot's derived facts, which generate writes again from its compile and no crossing restates; the draft from a record before it carries each stored table to its stemmed name by the relation the record holds it for (deploy/diff/relocate.ts)",
+		step: unchanged
 	}
 ]
 

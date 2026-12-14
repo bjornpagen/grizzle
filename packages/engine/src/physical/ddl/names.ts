@@ -580,7 +580,7 @@ const installedOf = (
 } => {
 	const at = installableOf(owned, canonical, relation)
 	if (at.kind === "canonical") {
-		const named = identity.view(at.relation.digest)
+		const named = at.relation.subject.table
 		return { named, ident: identifierOf(named) }
 	}
 	const r = at.relation

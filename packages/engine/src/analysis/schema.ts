@@ -62,10 +62,10 @@ import { generatedNfcRule } from "#compiler/check/nfc.ts"
 import type { ClosedRelation, SchemaReading } from "#compiler/check/schema.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, refuseWith, sameContent, unwrap } from "#compiler/core/canonical.ts"
-import type { GeneratedRule, LeafName, StoredFor } from "#compiler/core/causes.ts"
+import type { GeneratedRule, LeafName } from "#compiler/core/causes.ts"
 import { type CompileError, malformedBy } from "#compiler/core/errors.ts"
 import { declaredFieldName, type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, type StoredOrigin } from "#compiler/core/identity.ts"
 import { type LawId, type SchemaFingerprint, StoredRelationName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { childLoc, labeledChildLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -177,7 +177,12 @@ import {
 	type OwnedWrite,
 	roleSeesWhole
 } from "#compiler/schema/own.ts"
-import { noServedReach, type ServedReach, writesOf } from "#compiler/schema/reach.ts"
+import {
+	noServedReach,
+	type ServedReach,
+	type StoredTable,
+	writesOf
+} from "#compiler/schema/reach.ts"
 import { claimsFilter } from "#compiler/schema/scope.ts"
 import { closedReadsOf, queryUses } from "#compiler/schema/walk.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
@@ -997,10 +1002,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	/**
 	 * The digest of every canonical relation the installation stores (analysis/derived/storage.ts): what snapshot.json
 	 * records (deploy/snapshot/types.ts CompileFacts `storedForms`), so a compile of one login holds each relation as the
-	 * installation does (schema/reach.ts ServedReach `recorded`), each with why it is stored (core/causes.ts StoredFor).
+	 * installation does (schema/reach.ts ServedReach `recorded`), each with why it is stored (core/causes.ts StoredFor),
+	 * the origin its table is named after and the identifier it is installed under (schema/reach.ts StoredTable).
 	 * Reality's every stored one's, added as its admission stores it; a level's and a role's are their installation's.
 	 */
-	readonly storedForms: ReadonlyMap<DagDigest, StoredFor>
+	readonly storedForms: ReadonlyMap<DagDigest, StoredTable>
 	/**
 	 * Every stored derived relation's analysis in creation order's levels, level then name: a role's are its base's. A
 	 * live derived relation is read as a relation too (`relation`), its rows its definition's (ir/derived.ts), and a
@@ -1337,7 +1343,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		this.#canonicalNamed = canonicalNamed
 		const tables = new Set<DagDigest>()
 		this.#tables = tables
-		const storedForms = new Map<DagDigest, StoredFor>()
+		const storedForms = new Map<DagDigest, StoredTable>()
 		this.storedForms = storedForms
 		/** The relations a stored relation's unit-locality reads (storage.ts HoldingInput `known`): the schema's ordinary
 		 * and closed ones, and each stored derived relation admitted so far, each one a definition reads before it. */
@@ -1508,7 +1514,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 						const { reach } = reading
 						switch (reach.kind) {
 							case "recorded":
-								return (digest) => reach.stored.get(digest)?.kind ?? "none"
+								return (digest) => reach.stored.get(digest)?.reason.kind ?? "none"
 							case "programs": {
 								const servedReach = formReached((name) => reach.derived.has(name), reach.imports)
 								return (digest, subject) =>
@@ -1552,15 +1558,44 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				formedPeers.set(key, formed)
 				return namedForms.get(digest)
 			}
-			/** The subject of the canonical relation of form `digest` and definition `query`: the derived relation's whose
-			 * definition it is where one's is (`nameOf`), its canonical name otherwise, placed where `at` reads it. */
+			/** The stored tables the snapshot records where this compile reads the reach recorded (ServedReach `recorded`), each
+			 * with the origin its table was named after over every level; none where the compile decides its own reach. */
+			const recordedTables: ReadonlyMap<DagDigest, StoredTable> =
+				read.reading.kind === "analyzed" && read.reading.reach.kind === "recorded"
+					? read.reading.reach.stored
+					: new Map()
+			/**
+			 * The subject of the canonical relation of form `digest` and definition `query`: the derived relation's whose
+			 * definition it is where one's is (`nameOf`), its canonical name otherwise, placed where `at` reads it. Its table
+			 * is named after its origin (core/identity.ts StoredOrigin): the one the snapshot records where it records the
+			 * form, selected over every level, so a login over a lower base, where a declaration above names the form, names
+			 * the table install created; otherwise the derived relation `nameOf` selects, or none.
+			 */
 			const subjectOf = (digest: DagDigest, query: QueryDesc, at: Placement): DerivedSubject => {
 				const reads = closedReadsOf(query)
 				const named = nameOf(digest, reads, query)
+				const recorded = recordedTables.get(digest)
+				const origin: StoredOrigin =
+					recorded !== undefined
+						? recorded.origin
+						: named === undefined
+							? { kind: "unnamed" }
+							: {
+									kind: "declared",
+									level: defined(owned.levels[named.desc.level], `the level of ${named.name}`).name,
+									relation: named.name
+								}
+				const table = identity.view(digest, origin)
+				if (recorded !== undefined && identifierOf(table) !== recorded.table) {
+					return defect(
+						`the stored table of form ${digest} named ${identifierOf(table)} where the snapshot records ${recorded.table}`
+					)
+				}
 				return {
 					name: named?.name ?? canonicalName(digest),
 					loc: named?.loc ?? at.loc,
-					table: identity.view(digest),
+					table,
+					origin,
 					level: named?.desc.level ?? at.level,
 					reads: named?.reads ?? reads,
 					query: named?.desc.query ?? query
@@ -1641,7 +1676,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				switch (holding.kind) {
 					case "stored":
 						tables.add(digest)
-						storedForms.set(digest, holding.reason)
+						storedForms.set(digest, {
+							reason: holding.reason,
+							origin: subject.origin,
+							table: identifierOf(subject.table)
+						})
 						derived.push(holding.analysis)
 						known.set(subject.name, holding.relation)
 						storedDefinitions.set(subject.name, reading)

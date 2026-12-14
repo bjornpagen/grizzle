@@ -263,7 +263,12 @@ export const recordedReading = (
 	kind: "analyzed",
 	reach: {
 		kind: "recorded",
-		stored: new Map(Arr.map(derived.storedForms, (f) => [f.form, f.reason] as const)),
+		stored: new Map(
+			Arr.map(
+				derived.storedForms,
+				(f) => [f.form, { reason: f.reason, origin: f.origin, table: f.table }] as const
+			)
+		),
 		imports
 	}
 })

@@ -44,6 +44,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import {
 	bookkeepingTables,
+	fileNameDomainDdl,
 	fileNameDomainObject,
 	fileNameDomainRevoke,
 	ledgerPrivilegesObject,
@@ -114,6 +115,7 @@ import type { LivePlan, LiveSource } from "#compiler/live/notify.ts"
 import type { ClosedNames, NamedClosed } from "#compiler/physical/ddl/constants.ts"
 import { type TextDomainNames, textDomainNames } from "#compiler/physical/ddl/domains.ts"
 import { definitionMeanings } from "#compiler/physical/derived/meaning.ts"
+import { generatedComment } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import { namedEdges, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
@@ -1013,7 +1015,7 @@ export const derivedFacts = (
 	library,
 	storedForms: [...model.checked.storedForms]
 		.toSorted(([a], [b]) => compareStrings(a, b))
-		.map(([form, reason]) => ({ form, reason }))
+		.map(([form, { reason, origin, table }]) => ({ form, reason, origin, table }))
 })
 
 /** The target snapshot's content, built from the compiled installation of the current schema and workload, with the
@@ -1093,7 +1095,22 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 				...installation.manifest,
 				objects,
 				edges,
-				publicRevokes: [...installation.manifest.publicRevokes, fileNameDomainRevoke(schema)]
+				publicRevokes: [...installation.manifest.publicRevokes, fileNameDomainRevoke(schema)],
+				comments: [
+					...installation.manifest.comments,
+					generatedComment(
+						{ kind: "DOMAIN", name: fileNameDomainDdl(schema).name },
+						identity.ledgerFileName(),
+						installation.settings.key
+					),
+					...bookkeepingTables.map((b) =>
+						generatedComment(
+							{ kind: "TABLE", name: { schema, name: b.name } },
+							b.identity,
+							installation.settings.key
+						)
+					)
+				]
 			},
 			constraintToLaw: {
 				tables: sortedOwners(installation.constraintToLaw.tables),

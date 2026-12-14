@@ -1697,7 +1697,60 @@ export const contentCensus = (
 export interface Census {
 	readonly hashed: ReadonlyMap<string, Identity<IdentityKind>>
 	readonly readable: ReadonlySet<string>
+	/**
+	 * Each readable identity grizzle generates rather than a declaration spells (`generatedKinds`), by its kind and its
+	 * identifier (`generatedKey`): a word it fixes in the internals schema, a whole view, a role's schema or its query
+	 * entry's view, each of whose COMMENT names what it is generated from (physical/install/comments.ts commentsOf).
+	 */
+	readonly generated: ReadonlyMap<string, Identity<IdentityKind>>
 }
+
+/**
+ * The provenance a generated readable identity's COMMENT states before its display (physical/install/comments.ts): the
+ * migration ledger's tables, the state the installation's runtime keeps, or its runtime's code and types; a whole view,
+ * a role's schema and its query entry's view state theirs in their display alone.
+ */
+export type Provenance = "ledger" | "state" | "runtime" | "displayed"
+
+/** The readable kinds grizzle generates, each with its provenance: every other readable kind is a declaration's own
+ * name, which spells its identity and takes no COMMENT. */
+export const generatedKinds: ReadonlyMap<IdentityKind, Provenance> = new Map<
+	IdentityKind,
+	Provenance
+>([
+	["ledger", "ledger"],
+	["ledgerFiles", "ledger"],
+	["ledgerHead", "ledger"],
+	["ledgerRun", "ledger"],
+	["proofs", "ledger"],
+	["ledgerFileName", "ledger"],
+	["sessions", "state"],
+	["judgeSecret", "state"],
+	["judgeMarker", "state"],
+	["liveSecret", "state"],
+	["digestDomain", "runtime"],
+	["refusal", "runtime"],
+	["borrow", "runtime"],
+	["borrowEscalating", "runtime"],
+	["borrowCounts", "runtime"],
+	["snapshotGuard", "runtime"],
+	["sessionSeal", "runtime"],
+	["claimsEntry", "runtime"],
+	["claimsReader", "runtime"],
+	["clockNow", "runtime"],
+	["clockMoved", "runtime"],
+	["lockProtocol", "runtime"],
+	["truncateGuard", "runtime"],
+	["dataStepRecheck", "runtime"],
+	["ruleJudge", "runtime"],
+	["wholeView", "displayed"],
+	["roleSchema", "displayed"],
+	["roleView", "displayed"]
+])
+
+/** The key the census holds a generated readable identity under (Census `generated`). */
+export const generatedKey = (kind: IdentityKind, identifier: string): string =>
+	`${kind}\u0001${identifier}`
 
 /**
  * The census of every identity an installation minted, or its refusal. The one site of the fact that distinct hashed
@@ -1729,7 +1782,12 @@ export const censusOf = (
 	}
 	return Result.ok({
 		hashed: byIdentifier,
-		readable: new Set(identities.filter((i) => i.form === "readable").map((i) => i.identifier))
+		readable: new Set(identities.filter((i) => i.form === "readable").map((i) => i.identifier)),
+		generated: new Map(
+			identities
+				.filter((i) => i.form === "readable" && generatedKinds.has(i.kind))
+				.map((i) => [generatedKey(i.kind, i.identifier), i] as const)
+		)
 	})
 }
 
@@ -1996,6 +2054,16 @@ export const isRuleDeltaOf = (
 	i.parts[ruleDeltaAt.relation] === conversionOf(relation) &&
 	i.parts[ruleDeltaAt.side] === side
 
+/**
+ * Where a stored canonical relation's table comes from (identity.view), selected once where the relation is admitted
+ * (analysis/schema.ts subjectOf, the first derived relation in level and name order whose definition it is) and carried
+ * with it to every reader, the snapshot's stored forms among them, never selected again: `declared`, a derived
+ * relation's own definition, by its level's and its declared name; `unnamed`, a closed import no declaration names.
+ */
+export type StoredOrigin =
+	| { readonly kind: "declared"; readonly level: string; readonly relation: string }
+	| { readonly kind: "unnamed" }
+
 export const identity = Object.freeze({
 	/**
 	 * The client schema of level `level` in the installation of key `key`, `<key>_<conversion>`: readable, so it may pass
@@ -2162,12 +2230,32 @@ export const identity = Object.freeze({
 	rowFunction: (digest: DefinitionDigest): Identity<"rowFunction"> =>
 		mint("rowFunction", [digest], ["row"], `row function ${digest}`, hashed),
 	/**
-	 * A canonical relation's stored table (analysis/derived/canonical.ts), named by the digest of its canonical form alone:
-	 * every derived relation's definition and every closed import of one built alike, named or not, is one table, and a
-	 * changed definition is a new one.
+	 * A canonical relation's stored table (analysis/derived/canonical.ts), identified by the digest of its canonical form
+	 * alone: every derived relation's definition and every closed import of one built alike, named or not, is one table,
+	 * and a changed definition is a new one. Its name's stem is its origin's (StoredOrigin): the derived relation whose
+	 * own definition it is, `stored_<relation>_<digest>`, or `stored_<digest>` for one no declaration names; the digest
+	 * is the identity's either way, so a stem changed around it is the same table.
 	 */
-	view: (digest: string): Identity<"view"> =>
-		mint("view", [digest], ["stored"], `stored canonical relation ${digest}`, hashed),
+	view: (digest: string, origin: StoredOrigin): Identity<"view"> => {
+		switch (origin.kind) {
+			case "declared":
+				return mint(
+					"view",
+					[digest],
+					["stored", ...nameSegments(origin.relation)],
+					`stored table of derived relation ${origin.level}.${origin.relation} (canonical relation ${digest})`,
+					hashed
+				)
+			case "unnamed":
+				return mint(
+					"view",
+					[digest],
+					["stored"],
+					`stored table of a canonical relation no declaration names, imported by a definition (canonical relation ${digest})`,
+					hashed
+				)
+		}
+	},
 	/** A field's column, in whatever table or view holds it: its name alone, so renaming a relation renames no column. */
 	column: (field: DeclaredName): Identity<"column"> =>
 		readableAs("column", field, `field ${field}`),
@@ -2618,7 +2706,7 @@ export const identity = Object.freeze({
 			"roleView",
 			[role, entry],
 			segments,
-			`view ${entry} of ${role.display}`,
+			`query entry ${entry} of ${role.display}`,
 			readable(joined(segments))
 		)
 	},
@@ -2649,7 +2737,11 @@ export const identity = Object.freeze({
 	/** A relation's whole view, in its level's schema of whole views (`wholeSchema`), by the relation's declared name,
 	 * its table's. */
 	wholeView: (relation: DeclaredName): Identity<"wholeView"> =>
-		readableAs("wholeView", relation, `whole view of relation ${relation}`),
+		readableAs(
+			"wholeView",
+			relation,
+			`whole view (generated projection) of declared relation ${relation}`
+		),
 	/**
 	 * The whole view of a relation or roster whose name a library derives (ir/desc.ts RelationNaming and RosterNaming
 	 * `derived`), in its level's schema of whole views, hashed over the name as its table or domain is (derivedAs),
@@ -2659,7 +2751,12 @@ export const identity = Object.freeze({
 		relation: DerivedName,
 		spelling: ReadonlyArray<string>
 	): Identity<"wholeView"> =>
-		derivedAs("wholeView", relation, spelling, `whole view of relation ${relation}`),
+		derivedAs(
+			"wholeView",
+			relation,
+			spelling,
+			`whole view (generated projection) of declared relation ${relation}`
+		),
 	/** A writable entry's filter function. */
 	filter: (role: Identity<"role">, entry: string): Identity<"filter"> =>
 		mint(

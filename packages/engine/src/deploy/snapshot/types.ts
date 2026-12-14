@@ -7,7 +7,7 @@ import { type EncodeOptions, unwrap } from "#compiler/core/canonical.ts"
 import type { StoredFor, UncheckedDelta, UnitLocalityCondition } from "#compiler/core/causes.ts"
 import type { LockClasses } from "#compiler/core/certificate.ts"
 import { type DigestDomain, digest } from "#compiler/core/fingerprint.ts"
-import type { InstallationKey } from "#compiler/core/identity.ts"
+import type { InstallationKey, StoredOrigin } from "#compiler/core/identity.ts"
 import type {
 	ColumnIdent,
 	Identifier,
@@ -511,6 +511,10 @@ export interface CompileFacts {
 export interface StoredForm {
 	readonly form: DagDigest
 	readonly reason: StoredFor
+	/** The origin its table is named after (core/identity.ts StoredOrigin), selected once over every level. */
+	readonly origin: StoredOrigin
+	/** The identifier its table is installed under, which every login compiled from the snapshot names it by. */
+	readonly table: string
 }
 
 /**

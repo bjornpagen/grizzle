@@ -27,7 +27,8 @@ import {
 	DeclaredNamespace,
 	type Identity,
 	identifierOf,
-	identity
+	identity,
+	type StoredOrigin
 } from "#compiler/core/identity.ts"
 import type { ConstraintName } from "#compiler/core/ids.ts"
 import { labeledChildLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -231,6 +232,8 @@ export interface DerivedSubject {
 	readonly name: string
 	readonly loc: SourceLoc
 	readonly table: Identity<"view">
+	/** The origin its table is named after (core/identity.ts StoredOrigin), which the snapshot records with it. */
+	readonly origin: StoredOrigin
 	readonly level: number
 	readonly reads: ReadonlyArray<string>
 	readonly query: QueryDesc

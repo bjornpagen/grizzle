@@ -715,7 +715,10 @@ export const installationOfPlan = (
 			)
 		}))
 		const created = objects.flatMap((o) => o.ddl)
-		const comments = commentsOf(created, census)
+		const comments = commentsOf(created, census, {
+			key: plan.names.key,
+			internals: plan.names.schema
+		})
 		const manifest = { ...ordered, objects, comments }
 		const statements = [
 			...wholeTables(created),
