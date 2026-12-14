@@ -1,0 +1,31 @@
+{
+	"name": "@bjornpagen/grizzle-engine",
+	"private": true,
+	"description": "grizzle's engine, grizzle-compile, prebuilt for every target grizzle runs on, and its protocol (packages/engine/src/protocol.ts): each target's artifact and manifest under targets/, the module that picks a target, reads its manifest and computes its digest, and the request and answer lines the command line exchanges with it",
+	"license": "0BSD",
+	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
+	"type": "module",
+	"engines": {
+		"node": ">=26"
+	},
+	"imports": {
+		"#engine/*": "./src/*"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./protocol": "./src/protocol.ts",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"src",
+		"targets"
+	],
+	"sideEffects": false,
+	"scripts": {
+		"typecheck": "rm -rf types && toolchain-typecheck -p tsconfig.json",
+		"oxlint": "toolchain-oxlint"
+	},
+	"dependencies": {
+		"@bjornpagen/grizzle-text": "workspace:*"
+	}
+}

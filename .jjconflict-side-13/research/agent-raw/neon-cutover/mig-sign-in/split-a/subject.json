@@ -1,0 +1,7 @@
+{
+	"subject_files": [
+		"packages/grizzle/src/adapter/migrate/sign-in.ts",
+		"packages/grizzle/src/adapter/served/login.ts"
+	],
+	"reference_files": []
+}
