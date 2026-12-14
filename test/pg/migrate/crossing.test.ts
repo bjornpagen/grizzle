@@ -76,6 +76,7 @@ import {
 	storedGrantPinText,
 	writtenAtCutover
 } from "#test/pg/migrate/crossing.fixtures.ts"
+import { letterKey } from "#test/pg/migrate/v1-adoption.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { parsedKey } from "#test/support/kernel/key.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
@@ -177,7 +178,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
 							const old = yield* treeAt(at.pin, at.members)
-							const crossed = yield* substrate.schema({ create: false, label: "crossed" })
+							const crossed = yield* letterKey("crossed")
 							const fresh = yield* substrate.schema({ create: false, label: "crossed_fresh" })
 							const connection = ownerOn(substrate.cluster, substrate.database)
 							/** A workspace of this tree configured for the schema `name` at `stage`. */
@@ -385,7 +386,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 				},
 				{
 					file: "packages/grizzle/src/adapter/migrate/apply.ts",
-					original: "\t\t\t\t: firstLedgerPlace(plan.schema, first.folder.files)\n",
+					original: "\t\t\t\t: firstLedgerPlace(root, first.folder.files)\n",
 					replacement: '\t\t\t\t: "internals"\n',
 					why: "A fresh installation records every folder in the internals schema: the cutover's folder creates its ledger in the root schema under its former name, so its first file's rows find no ledger (42P01) and migrate refuses at stage record."
 				},

@@ -91,6 +91,7 @@ import {
 	itemsOf,
 	writtenAtCutover
 } from "#test/pg/migrate/crossing.fixtures.ts"
+import { letterKey } from "#test/pg/migrate/v1-adoption.fixtures.ts"
 import { bounded, leaseOf } from "#test/support/deadline.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { parsedKey } from "#test/support/kernel/key.ts"
@@ -133,7 +134,7 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
 							const old = yield* treeAt(cutover, cutoverMembers)
-							const crossed = yield* substrate.schema({ create: false, label: "sessions" })
+							const crossed = yield* letterKey("sessions")
 							const connection = ownerOn(substrate.cluster, substrate.database)
 							const spec = {
 								schemas: [{ name: crossed, fixture: "crossing", stage: "repinned" }],
@@ -255,7 +256,7 @@ export const aSessionTheFormerLayoutSealedAliveIntoTheCrossingRefusesItTypedAndO
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
 							const old = yield* treeAt(cutover, cutoverMembers)
-							const crossed = yield* substrate.schema({ create: false, label: "colour" })
+							const crossed = yield* letterKey("colour")
 							const connection = ownerOn(substrate.cluster, substrate.database)
 							const spec = {
 								schemas: [{ name: crossed, fixture: "crossing", stage: "repinned" }],
@@ -392,7 +393,7 @@ export const aDbOfTheTargetBetweenTheCrossingAndTheFolderAfterItReadsMigratingNe
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
 							const old = yield* treeAt(cutover, cutoverMembers)
-							const crossed = yield* substrate.schema({ create: false, label: "between" })
+							const crossed = yield* letterKey("between")
 							const connection = ownerOn(substrate.cluster, substrate.database)
 							const spec = {
 								schemas: [{ name: crossed, fixture: "crossing", stage: "repinned" }],
@@ -606,7 +607,7 @@ export const aReplayedCustomDataStepOfTheCutoverFindsItsLayoutsRecheckRefusedAtI
 						const fs = yield* FileSystem.FileSystem
 						const caFile = substrate.cluster.tls.caFile
 						const old = yield* treeAt(cutover, cutoverMembers)
-						const root = yield* substrate.schema({ create: false, label: "replayed" })
+						const root = yield* letterKey("replayed")
 						const connection = ownerOn(substrate.cluster, substrate.database)
 						const spec = {
 							schemas: [{ name: root, fixture: "recheck family" }],
