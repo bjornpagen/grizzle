@@ -126,6 +126,7 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "author"> = {
 	},
 	reads: [],
 	outcome: (rows) => rows[0]?.[0] ?? "",
+	footprint: { fixed: 4, perRow: [] },
 	refusals: [
 		{
 			sqlstate: "23505",
@@ -175,7 +176,10 @@ export type Sent = { readonly name: string; readonly text: string }
 
 const text = (s: string): string => s
 
-/** The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8. */
+/**
+ * The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8, and a
+ * transaction's share of the lock table, 64 entries.
+ */
 const handshakeRow: ReadonlyArray<string> = [
 	"Off",
 	"Off",
@@ -186,7 +190,8 @@ const handshakeRow: ReadonlyArray<string> = [
 	"12",
 	"8",
 	"8",
-	""
+	"",
+	"64"
 ]
 
 /** The default reply: each statement's ordinary answer. */
@@ -463,6 +468,10 @@ const detailOf = (error: WriteError<AlignKeys>): string => {
 			return `${error.constraint} ${violatingText(error.violating)}`
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
+		case "NotPermitted":
+			return "NotPermitted"
+		case "OverShare":
+			return `${error.taking} of ${error.share}`
 	}
 }
 

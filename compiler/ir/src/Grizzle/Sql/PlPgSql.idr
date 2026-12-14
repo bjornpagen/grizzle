@@ -222,12 +222,20 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
 ||| lock statement exists only for the keys the robustness proof ordered for that program, and this module does not
 ||| import the analysis. Its keys may be empty (a write the proof needs no lock for; the printer then prints nothing),
 ||| but never absent: a function cannot omit the locks its plan requires. Printed, under its advice (the lock keys'
-||| queries may read tables): `FOR __lock IN SELECT DISTINCT ON (id) … ORDER BY id, x DESC LOOP PERFORM
-||| pg_advisory_xact_lock[_shared](__lock.id); END LOOP`, `__lock` the printer's own record variable.
+||| queries may read tables): `FOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON
+||| (id) … ORDER BY id, x DESC) AS __d ORDER BY __d.__id LOOP IF __lock.__ns > current_setting('max_locks_per_transaction')::int4
+||| - reserve THEN RAISE (GZ005) END IF; PERFORM pg_advisory_xact_lock[_shared](__lock.id); END LOOP`, `__lock` the
+||| printer's own record variable. Its admission: the count of distinct ids is known, the window over all of them, before
+||| the first lock is taken; a call whose ids and `reserve` pass its transaction's share (max_locks_per_transaction, read
+||| from the server, never a number of grizzle's) is refused GZ005 lock_share_exceeded (its DETAIL the count) holding no
+||| advisory lock, so no session fills the shared lock table (Grizzle.LockTable.sharesFit). Every source a key scales with
+||| counts here, a split read's rows among them, which no caller can know before the call.
 public export
 record LockStatement (0 ev : Evidence) (path : DeclPath) where
   constructor MkLockStatement
   keys : List LockKey
+  ||| The entries its transaction holds in the lock table beside these keys' (Grizzle.LockTable.ownEntries).
+  reserve : Nat
   advice : Advice
   0 ordered : ev.locks path keys advice
 

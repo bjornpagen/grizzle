@@ -15,6 +15,7 @@ import type { Deadline } from "#run/deadline.ts"
 import {
 	CommitUnknown,
 	type NotPermitted,
+	type OverShare,
 	type ReadError,
 	type RefusalKeys,
 	type RefusedFor,
@@ -229,7 +230,7 @@ export const measureWrite = <I, O, Ks extends RefusalKeys, R extends string>(
 	program: Write<I, O, Ks, R>,
 	input: I,
 	who: Principal<R>
-): Effect.Effect<CallMeasure<O>, ReadError | NotPermitted | RefusedFor<Ks>, QueryDb | Deadline> =>
+): Effect.Effect<CallMeasure<O>, ReadError | NotPermitted | OverShare | RefusedFor<Ks>, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
 		const call = program.calls[who.role]
@@ -251,7 +252,7 @@ export const measureWrite = <I, O, Ks extends RefusalKeys, R extends string>(
 							new Unavailable({ retry: "safe", phase: "connection", detail: ran.failure.message })
 						)
 					: failedWrite(session, who, program.refusals, ran.failure, input, false).pipe(
-							Effect.mapError((e): ReadError | NotPermitted | RefusedFor<Ks> =>
+							Effect.mapError((e): ReadError | NotPermitted | OverShare | RefusedFor<Ks> =>
 								e instanceof CommitUnknown
 									? new Unavailable({
 											retry: "safe",

@@ -52,6 +52,17 @@ public export
 shareOf : LockTable -> Nat
 shareOf t = t.locksPerTransaction
 
+||| The entries a write's transaction may hold beside its lock statement's advisory locks, whatever its sizes: its
+||| transaction id's lock (lock.c XactLockTableInsert, held to its end once it writes), its virtual transaction id's
+||| once another backend waits on it (moved out of its fast-path slot), and one held only while a statement runs, at
+||| most one at a time (a tuple lock while it waits on a row, a speculative insertion's, a relation extension's). Its
+||| relations' and indexes' weak locks take fast-path slots, not entries: PostgreSQL 19 sizes them from
+||| max_locks_per_transaction (FastPathLockGroupsPerBackend groups of 16, keyed by the relation's oid), so a write
+||| takes an entry for one only where more than 16 of its relations meet in one group.
+public export
+ownEntries : Nat
+ownEntries = 3
+
 ||| The sum of a vector, by its own recursion (so `sharesFit` reduces by it).
 public export
 sum' : Vect k Nat -> Nat
@@ -78,6 +89,24 @@ record Footprint (n : Nat) where
   constructor MkFootprint
   fixed : Nat
   perRow : Vect n Nat
+
+||| A footprint over its sources, each named by an `s`: the i-th coefficient is per row of the i-th source.
+public export
+record Sourced (s : Type) where
+  constructor MkSourced
+  {sourceCount : Nat}
+  sources : Vect sourceCount s
+  footprint : Footprint sourceCount
+
+||| A footprint of `fixed` entries and, per source, the entries one of its rows adds, in the list's order.
+public export
+sourced : (fixed : Nat) -> List (s, Nat) -> Sourced s
+sourced fixed along = let (ss, per) = unzip (fromList along) in MkSourced ss (MkFootprint fixed per)
+
+||| Each source with the entries one of its rows adds, in order.
+public export
+perSource : Sourced s -> List (s, Nat)
+perSource sd = toList (zip sd.sources sd.footprint.perRow)
 
 ||| The dot product of the coefficients and the sizes.
 public export

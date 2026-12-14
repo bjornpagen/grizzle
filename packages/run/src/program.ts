@@ -300,6 +300,23 @@ export interface Write<I, O, Ks extends RefusalKeys, R extends string> {
 	/** The outcome: each read-back's rows (`backs`, in the read-backs' order) decoded, beside the call's own rows. */
 	readonly outcome: (rows: ReadonlyArray<Cells>, backs: ReadonlyArray<ReadonlyArray<Cells>>) => O
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
+	readonly footprint: LockFootprint<I>
+}
+
+/** The members of an input I that are relation inputs: arrays of its rows. */
+export type RowsMember<I> = {
+	[K in keyof I & string]: I[K] extends ReadonlyArray<unknown> ? K : never
+}[keyof I & string]
+
+/**
+ * A write's or load's lock footprint (the compiler's Grizzle.LockTable.Footprint over its relation inputs): `fixed`, the
+ * entries one call's transaction takes in the server's shared lock table whatever its relation inputs' sizes, and per
+ * relation input the entries each of its rows adds. A call is admitted by it before it is sent, and a batch packed to
+ * it (locks.ts); a split read's rows, which no caller knows, the function's lock statement admits itself (GZ005).
+ */
+export interface LockFootprint<I> {
+	readonly fixed: number
+	readonly perRow: ReadonlyArray<{ readonly input: RowsMember<I>; readonly entries: number }>
 }
 
 /** A write's read-back: its outcome field's name and its statement over the write's input. */
@@ -321,6 +338,7 @@ export interface Load<I, O, Ks extends RefusalKeys, R extends string> {
 	readonly calls: RoleCalls<I, R>
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
+	readonly footprint: LockFootprint<I>
 }
 
 /**

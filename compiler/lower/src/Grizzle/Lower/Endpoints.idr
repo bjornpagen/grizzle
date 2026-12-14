@@ -71,8 +71,8 @@ routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (RoleReadCase _) = IsRoute RouteRoleRead
 routable (PageCase _) = IsRoute RoutePage
-routable (WriteCase _ _) = IsRoute RouteWrite
-routable (LoadCase _ _) = IsLoad
+routable (WriteCase _ _ _) = IsRoute RouteWrite
+routable (LoadCase _ _ _) = IsLoad
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).
 isMember : ParamSpec -> InputMember -> Bool
@@ -114,7 +114,7 @@ routeOf s specs r =
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
     (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
-    (IsRoute _, MethodGet, WriteCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
+    (IsRoute _, MethodGet, WriteCase _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))
         (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
@@ -195,7 +195,7 @@ fieldOf ep at tool ms f = case f of
 confirmOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> (c : CaseSpec ev (length ms)) -> ConfirmDesc
          -> Outcome (Confirm (length ms) c)
 confirmOf _ _ _ _ _ ConfirmNone = Done NoConfirm
-confirmOf ep at tool ms (WriteCase rs bs) (ConfirmElicit m fs) = case checkBool (m == "") of
+confirmOf ep at tool ms (WriteCase rs bs _) (ConfirmElicit m fs) = case checkBool (m == "") of
   IsTrue _ => mcpRefuse at ep (MessageEmpty tool)
   IsFalse said => mapOutcome (Elicit (MkMessage m said)) (gatherAll (fieldOf ep at tool ms) fs)
 confirmOf ep at tool _ _ (ConfirmElicit _ _) = mcpRefuse at ep (ConfirmOfRead tool)

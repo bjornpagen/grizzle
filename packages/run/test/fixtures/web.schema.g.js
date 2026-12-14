@@ -275,6 +275,7 @@ export const align = Object.freeze({
 	}),
 	reads: Object.freeze([]),
 	outcome: (rows) => Object.freeze({ item: text(rows[0]?.[0]), standard: text(rows[0]?.[1]) }),
+	footprint: Object.freeze({ fixed: 4, perRow: Object.freeze([]) }),
 	refusals: Object.freeze([
 		Object.freeze({
 			sqlstate: "23505",
@@ -385,6 +386,7 @@ export const loadItems = Object.freeze({
 		})
 	}),
 	outcome: (rows) => wire.int8(rows[0]?.[0] ?? "0"),
+	footprint: Object.freeze({ fixed: 3, perRow: Object.freeze([]) }),
 	refusals: Object.freeze([
 		Object.freeze({
 			sqlstate: "23505",

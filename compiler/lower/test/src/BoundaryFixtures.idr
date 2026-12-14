@@ -155,7 +155,7 @@ tagItem =
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
-                            [MkReadBackSpec "tagged" back taggedRow])
+                            [MkReadBackSpec "tagged" back taggedRow] (MkCallFootprint 3 []))
       (singletonMap "author" call))
     (prepared [(qtiType "ItemId"), (TyArray tText)] [col "item" (qtiType "ItemId"), col "tag" tText] input (everyMember input)))
 
@@ -196,7 +196,7 @@ loadItems =
   mapOutcome (\call =>
     MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
       [("loaded", Scalar WInt8)]
-      OneRecord 4096 (LoadCase (MkCopySpec table FZ ::: []) []) (singletonMap "author" call))
+      OneRecord 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" call))
     (prepared [] [col "loadItems" (qtiType "loadItemsRow")] loadInput [])
 
 programs : Outcome (List (ProgramSpec NoBodies))

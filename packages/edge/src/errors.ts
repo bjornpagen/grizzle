@@ -1,5 +1,5 @@
 import type * as R from "@bjornpagen/grizzle-run"
-import { type Json, jsonArray, jsonObject } from "@bjornpagen/grizzle-text/json"
+import { type Json, jsonArray, jsonNumber, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Data } from "effect"
 
 /** Every error a callable program's run can answer (docs/generated-module.md 5.6). */
@@ -7,7 +7,8 @@ export type CallError = R.WriteError<R.RefusalKeys>
 
 /**
  * The status each runtime error is answered with: an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
- * refuse 409; an installation that does not serve the deployed binding, or a call that reached no COMMIT, nothing
+ * refuse 409; a call past its transaction's share of the server's lock table, which the same input meets again, 413; an
+ * installation that does not serve the deployed binding, or a call that reached no COMMIT, nothing
  * committed and safe to retry, 503; a COMMIT whose answer never came, which may have committed, 500. Total over the
  * runtime's tags, so a tag the runtime adds fails the edge's typecheck until it is given its status.
  */
@@ -18,7 +19,8 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
 	Stale: 503,
 	Unavailable: 503,
 	CommitUnknown: 500,
-	NotPermitted: 403
+	NotPermitted: 403,
+	OverShare: 413
 }
 
 /**
@@ -124,6 +126,12 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 			])
 		case "NotPermitted":
 			return jsonObject([["_tag", error._tag]])
+		case "OverShare":
+			return jsonObject([
+				["_tag", error._tag],
+				["taking", jsonNumber(String(error.taking))],
+				["share", jsonNumber(String(error.share))]
+			])
 		case "Refused":
 			return jsonObject([
 				["_tag", error._tag],

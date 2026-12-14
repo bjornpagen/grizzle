@@ -10,6 +10,7 @@ import {
 	DomainRefused,
 	InputRefused,
 	NotPermitted,
+	OverShare,
 	type ReadError,
 	type RefusalKeys,
 	type RefusedMap,
@@ -19,6 +20,7 @@ import {
 	type WriteError
 } from "#run/errors.ts"
 import * as kit from "#run/kit.ts"
+import { admit } from "#run/locks.ts"
 import {
 	type Answer,
 	type Connection,
@@ -150,12 +152,13 @@ const waitWithin = <A, E>(
  * the client (docs/generated-module.md section 5.5), an integrity violation no refusal of the call claims (an update
  * or delete by key's unheld key, P0002, and doubled key, 21000, among them), a deadline
  * the server enforced (statement_timeout or lock_timeout, transaction_timeout), a deadlock, a write's gate its caller does
- * not meet (GZ003, raised before any statement), or the server's own error.
+ * not meet (GZ004, raised before any statement), a lock statement past its transaction's share of the lock table (GZ005,
+ * raised before its first lock), or the server's own error.
  * A deadlock (40P01) is no outcome a call can meet: every write function takes its locks in one canonical order the
  * compiler proved deadlock free (Analysis.Robust's DeadlockFree), reads take none a write's wait could cycle through,
  * and only grizzle's programs write. One met is that proof broken, a defect, never a refusal or a retry.
  */
-export type CallClass = "Fence" | "Drift" | "Gate" | "Integrity" | "Timeout" | "Deadlock" | "Server"
+export type CallClass = "Fence" | "Drift" | "Gate" | "LockShare" | "Integrity" | "Timeout" | "Deadlock" | "Server"
 
 export const callClassOf = (code: SqlState): CallClass => {
 	switch (code.tag) {
@@ -163,6 +166,8 @@ export const callClassOf = (code: SqlState): CallClass => {
 			return "Fence"
 		case SqlStateCode.GateRefused:
 			return "Gate"
+		case SqlStateCode.LockShareExceeded:
+			return "LockShare"
 		case SqlStateCode.FeatureNotSupported:
 		case SqlStateCode.InvalidSqlStatementName:
 		case SqlStateCode.DuplicatePreparedStatement:
@@ -228,6 +233,7 @@ const fenced = (session: Session, failure: Failure): boolean => {
 		case "Drift":
 			return true
 		case "Gate":
+		case "LockShare":
 		case "Integrity":
 		case "Timeout":
 		case "Deadlock":
@@ -1083,6 +1089,13 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	if (failure.tag === "Ended") {
 		return Effect.fail(unavailable("connection", sessionGone(failure)))
 	}
+	/** The lock statement refused the call before its first lock, past its transaction's share (GZ005, DETAIL its entries). */
+	if (callClassOf(failure.code) === "LockShare") {
+		const taking = Number(failure.detail)
+		return Effect.flatMap(factsOf(session), (facts) =>
+			Effect.fail(new OverShare({ taking, share: facts.lockShare }))
+		)
+	}
 	/** Only a table's constraint is a write's refusal: a domain's CHECK names its data type, and is the input's. */
 	const { code, target } = failure
 	if (target.tag !== "Constraint") {
@@ -1131,6 +1144,8 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const backs = yield* readBacksOf(program, input)
+		const facts = yield* factsOf(session)
+		yield* admit(program.footprint, facts.lockShare, input)
 		const ran = yield* transact(session, who, "write", ungated, call.statement, params, backs, "Commit")
 		switch (ran.tag) {
 			case "Answered": {
@@ -1151,6 +1166,11 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 				return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
 		}
 	})
+
+/** A transaction's share of the server's lock table, as the session's handshake read it: what `pack` packs a batch to. */
+export const lockShare: Effect.Effect<number, Stale | Unavailable, QueryDb | Deadline> = Effect.flatMap(QueryDb, (session) =>
+	Effect.map(factsOf(session), (facts) => facts.lockShare)
+)
 
 /** One staging table's COPY, settled by the deadline. */
 const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, never, Deadline> =>
@@ -1195,7 +1215,8 @@ export const load = <I, O, Ks extends RefusalKeys, R extends string>(
 		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
 			encoded(stagingTable.encode(input))
 		)
-		yield* factsOf(session)
+		const facts = yield* factsOf(session)
+		yield* admit(program.footprint, facts.lockShare, input)
 		const prologue = yield* prologueParams(session, who, call.statement.advice)
 		yield* notPast
 		const out = yield* leased(session, (lease) =>

@@ -928,6 +928,24 @@ foundingFor cs env root sig path at changes (ChangeStmt i _ _ _) = case drop i c
     wire col = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs col)), w)) (wireOf env [] (columnWireType cs col))
 foundingFor _ _ _ _ _ _ _ _ = Done ([], [])
 
+||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf) over its relation
+||| inputs, each by its index among the inputs. A split read's rows are no caller's to know: the function's lock
+||| statement admits them (GZ005), so the contract states none.
+callFootprintOf : DeclPath -> (ms : List InputMember) -> ProgramFootprint -> Outcome (CallFootprint (length ms))
+callFootprintOf path ms fp =
+  let (fixed, scaled) = footprintParts fp in
+  mapOutcome (MkCallFootprint fixed . concat) (traverseO one scaled)
+  where
+    indexOf : PropKey -> (xs : List InputMember) -> Lookup (Fin (length xs))
+    indexOf _ [] = Missing
+    indexOf n (m :: rest) = if memberName m == n then Found FZ else mapLookup FS (indexOf n rest)
+
+    one : (Source, Nat) -> Outcome (List (Fin (length ms), Nat))
+    one (ReadRows _, _) = Done []
+    one (InputRows name, n) = case indexOf (propKey name) ms of
+      Found i => Done [(i, n)]
+      Missing => ice (Missed (LookupMember MParameter (SubjectDecl path)))
+
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
 ||| role alone), its parameters the ones its caller sends (`p_k` for the statements' `$k`, one array a relation
 ||| input's field, the same in every statement), each split read's columns locals it fills itself (one statement a split
@@ -977,12 +995,15 @@ lowerWrite cs admitted env root cr rs advice rp w =
           andThen (rootParamsOf members wholeRoot sent) (\rps =>
           andThen (signatureOf cs ns sent reads) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
+          andThen (case footprintOf rp (writeProgramIx w) of
+                     Right fp => callFootprintOf path members fp
+                     Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
           andThen (traverseO (perRole members rps (fnParamsOf ns sent) binds gates before stmts checks lock) (neToList (writeProofs w))) (\calls =>
             mapOutcome (\roles =>
               (MkProgramSpec path (writeRef w).digest path.declName.name members
                  (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
-                 (WriteCase refusals backs) roles Ungated, map snd calls))
-              (rolesMap (map fst calls)))))))))))))))))
+                 (WriteCase refusals backs footprint) roles Ungated, map snd calls))
+              (rolesMap (map fst calls))))))))))))))))))
   where
     -- A read-back lowered as a read is: its prepared statement over the write's whole input (run after the call, in the
     -- write's transaction) and its rows' wires, from its result's wire facts recorded at admission.

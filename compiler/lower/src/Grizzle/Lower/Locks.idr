@@ -43,6 +43,7 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
+import Grizzle.LockTable
 import Grizzle.Scalar.Sql
 import Grizzle.Scalar.Send
 
@@ -145,32 +146,17 @@ lockIdExpr tag parts =
 ------------------------------------------------------------------------------------------------------------------------
 -- One key binding's SELECT
 
--- What a key reads its batch fields from: nothing (every term a scalar), or one relation input's rows.
-public export
-data KeyFrom = NoRows | RowsOf String | ReadOf Nat
-
 export
 rowsAlias : SqlIdent
 rowsAlias = spell (Alias 0)
 
+||| The rows a key binding reads its terms from (Analysis.LockId.keySourceOf, the one its footprint counts), or the
+||| internal error of a key over two sources.
 export
-termInput : KeyTerm t -> KeyFrom
-termInput (KeyBatchField input _) = RowsOf input
-termInput (KeyFromRead n _) = ReadOf n
-termInput (KeyParam _) = NoRows
-termInput (KeyClaim _) = NoRows
-termInput (KeyConst _) = NoRows
-
-export
-joinFrom : LockGroupRef -> KeyFrom -> KeyFrom -> Either Ice KeyFrom
-joinFrom _ NoRows k = Right k
-joinFrom _ k NoRows = Right k
-joinFrom ref (RowsOf a) (RowsOf b) =
-  if a == b then Right (RowsOf a) else Left (lockIce ref (Rejected KeyFromMixedSources))
-joinFrom ref (ReadOf a) (ReadOf b) =
-  if a == b then Right (ReadOf a)
-  else Left (lockIce ref (Rejected KeyFromMixedSources))
-joinFrom ref _ _ = Left (lockIce ref (Rejected KeyFromMixedSources))
+keyFromOf : LockGroupRef -> GroupKey -> Either Ice KeyFrom
+keyFromOf ref k = case keySourceOf k of
+  KeyAlong f => Right f
+  KeyMixes _ _ => Left (lockIce ref (Rejected KeyFromMixedSources))
 
 colIdent : LockGroupRef -> UserName -> Either Ice SqlIdent
 colIdent _ c = Right (spell (UserColumn c))
@@ -234,9 +220,8 @@ keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
 
 -- One binding: `SELECT <id> [FROM <rows>]`.
 bindingCore : LockGroupRef -> Digest -> Signature -> GroupKey -> Either Ice (SelectCore 0)
-bindingCore ref tag sig (MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
-  let ts = (k0 ** t0) :: keyTermsOf rest
-  from <- foldlM (\acc, (_ ** t) => joinFrom ref acc (termInput t)) NoRows ts
+bindingCore ref tag sig key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
+  from <- keyFromOf ref key
   p <- termExpr ref sig k0 t0
   ps <- traverse (\(k ** t) => termExpr ref sig k t) (keyTermsOf rest)
   let parts = MkNonEmpty p ps
@@ -304,6 +289,6 @@ lockStatement : (rp : RobustPlan cat) -> {dp : DeclPath} -> (ix : ProgramIx cat 
 lockStatement rp ix sig =
   if all (\r => fst r < lockPointOf rp ix) sig.reads
     then case orderLocks rp ix (takeSql sig) of
-      LocksOrdered keys ordered => Right (MkLockStatement keys noAdvice ordered)
+      LocksOrdered keys ordered => Right (MkLockStatement keys ownEntries noAdvice ordered)
       LockUnresolved at fault => Left (MkIce InLowerLocks fault)
     else Left (MkIce InLowerLocks (Rejected KeyReadAfterLock (SubjectDecl dp)))

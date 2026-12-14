@@ -123,7 +123,7 @@ prepares ps = nub (concatMap prepare ps)
         gated : CallGate ev -> List String
         gated Ungated = []
         gated (GatedBy s) = [line s]
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ backs) roles _) =
+    prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ backs _) roles _) =
       map (\(_, sp) => line sp.statement) (mapToList roles) ++ map (\b => line b.prepared.statement) backs
     prepare _ = []
 

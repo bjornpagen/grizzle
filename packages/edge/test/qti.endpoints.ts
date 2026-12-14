@@ -84,6 +84,7 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "a
 	calls: { author: { statement: statement("s-item-insert"), encode: () => encoded([]) } },
 	reads: [],
 	outcome: () => ({ inserted: { id: "", title: "" } }),
+	footprint: { fixed: 3, perRow: [] },
 	refusals: []
 }
 

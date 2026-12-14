@@ -82,6 +82,7 @@ data Punct
 public export
 data Message
   = ArraysNotOneRow | WritesReadCommitted | GateNotMet | ConnectNotGranted | ConnectStillHeld | ConnectGrantOptionRequired
+  | LockShareExceeded
 
 ||| A standard string constant, `'…'` (its `'` doubled), of a fixed text: a SQLSTATE, a setting's name, a fixed message,
 ||| a setting's value, a privilege, the empty array.
@@ -470,6 +471,7 @@ sqlstateChars SqlNoDataFound = ['P', '0', '0', '0', '2']
 sqlstateChars SqlCardinalityViolation = ['2', '1', '0', '0', '0']
 sqlstateChars SqlLargeObjectStored = ['G', 'Z', '0', '0', '3']
 sqlstateChars SqlGateRefused = ['G', 'Z', '0', '0', '4']
+sqlstateChars SqlLockShareExceeded = ['G', 'Z', '0', '0', '5']
 
 ||| A SQLSTATE's condition name: PostgreSQL 19's (Appendix A; EXCEPTION WHEN names it), or, for grizzle's own, the one
 ||| packages/run names it by.
@@ -487,6 +489,7 @@ conditionChars SqlNoDataFound = unpack "no_data_found"
 conditionChars SqlCardinalityViolation = unpack "cardinality_violation"
 conditionChars SqlLargeObjectStored = unpack "large_object_stored"
 conditionChars SqlGateRefused = unpack "gate_refused"
+conditionChars SqlLockShareExceeded = unpack "lock_share_exceeded"
 
 -- The characters of statement text, before `acc` (declared here: a token of a body holds the body).
 chars : Sql -> List Char -> List Char
@@ -571,6 +574,7 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainMessage ConnectNotGranted => "database CONNECT not granted"
   PlainMessage ConnectStillHeld => "the login still holds CONNECT on the database"
   PlainMessage ConnectGrantOptionRequired => "database CONNECT grant option required"
+  PlainMessage LockShareExceeded => "grizzle: the call's locks pass its transaction's share of the lock table"
   PlainUtc => "UTC"
   PlainIsoYmd => "ISO, YMD"
   PlainPostgres => "postgres"
@@ -1651,20 +1655,37 @@ rankArm (MkLockKey _ m q) =
   kw KSelect <~> localDot LocalL LocalId <~> kw KAs <~> local LocalId <+> pu PComma <~> modeFlag m <~> kw KAs <~> local LocalX
     <~> kw KFrom <~> parens (selectSql q) <~> kw KAs <~> local LocalL <+> parens (local LocalId)
 
--- Every id once, in its strongest requested mode, in id order alone: one global order whatever the ranks.
+-- Every id once, in its strongest requested mode, in id order alone: one global order whatever the ranks. Admitted first:
+-- the window counts every distinct id before the first is locked, and a call past its transaction's share of the lock
+-- table (max_locks_per_transaction, the server's own) by its ids and what its transaction holds beside them is refused
+-- GZ005, its DETAIL the entries it would take, holding no advisory lock.
 lockLines : LockStatement ev dp -> List Line
-lockLines (MkLockStatement [] _ _) = []
-lockLines (MkLockStatement (k :: ks) a _) =
+lockLines (MkLockStatement [] _ _ _) = []
+lockLines (MkLockStatement (k :: ks) reserve a _) =
   adviceLine a
-    ++ line (kw KFor <~> local LocalLock <~> kw KIn <~> kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
-      <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX] <~> kw KFrom
-      <~> parens (sepBy (sp <+> kws [KUnion, KAll] <+> sp) (map rankArm (k :: ks))) <~> kw KAs <~> local LocalK
-      <~> kws [KOrder, KBy] <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX <~> kw KDesc] <~> kw KLoop)
+    ++ line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+      <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
+                   , kw KCount <+> parens (pu PStar) <~> kw KOver <~> parens neutral <~> kw KAs <~> local LocalN ]
+      <~> kw KFrom <~> parens (kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
+        <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX] <~> kw KFrom
+        <~> parens (sepBy (sp <+> kws [KUnion, KAll] <+> sp) (map rankArm (k :: ks))) <~> kw KAs <~> local LocalK
+        <~> kws [KOrder, KBy] <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX <~> kw KDesc])
+      <~> kw KAs <~> local LocalD <~> kws [KOrder, KBy] <~> localDot LocalD LocalId <~> kw KLoop)
+    ++ deeper (line (kw KIf <~> taking <~> op OpGt
+         <~> castTo (kw KCurrentSetting <+> parens (plain (PlainSetting MaxLocksPerTransaction))) (TyBuiltin TInt4) <~> kw KThen))
+    ++ deeper (deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlLockShareExceeded))
+                                   , assign (kw KMessage) (plain (PlainMessage LockShareExceeded))
+                                   , assign (kw KDetail) (castTo (parens taking) (TyBuiltin TText)) ])))
+    ++ deeper endIf
     ++ deeper (line (kw KIf <~> localDot LocalLock LocalX <~> kw KThen
       <~> kw KPerform <~> catalogFn FnAdvisoryXactLock <+> parens (localDot LocalLock LocalId) <+> semi
       <~> kw KElse <~> kw KPerform <~> catalogFn FnAdvisoryXactLockShared <+> parens (localDot LocalLock LocalId) <+> semi
       <~> kws [KEnd, KIf] <+> semi))
     ++ line (kws [KEnd, KLoop] <+> semi)
+  where
+    -- the entries the call's transaction would take: its distinct ids and what it holds beside them
+    taking : Sql
+    taking = localDot LocalLock LocalN <~> op OpAdd <~> nat reserve
 
 declLines : (SqlIdent, SqlType) -> List Line
 declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)

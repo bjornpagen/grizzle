@@ -133,13 +133,13 @@ typeHome (TyArray t) = typeHome t
 ||| foreign_key_violation, 23505 unique_violation, 23514 check_violation, 23P01 exclusion_violation: a temporal key's
 ||| WITHOUT OVERLAPS), 22023 invalid_parameter_value (a relation parameter's arrays not one row each), 25Z01 (grizzle's
 ||| own, of class 25: a write outside READ COMMITTED), and grizzle's class GZ: an internals function's refusals (GZ001
-||| the fence, GZ002 a state transition, GZ004 a write's gate its caller does not meet). Sql.Print spells each, its five characters and its condition name, the one
+||| the fence, GZ002 a state transition, GZ004 a write's gate its caller does not meet, GZ005 a lock statement past its transaction's share of the lock table, raised before its first lock). Sql.Print spells each, its five characters and its condition name, the one
 ||| place a SQLSTATE is written.
 public export
 data SqlState
   = SqlForeignKeyViolation | SqlUniqueViolation | SqlCheckViolation | SqlExclusionViolation | SqlInvalidParameterValue
   | SqlReadCommittedRequired | SqlFenceRefused | SqlTransitionRefused | SqlNoDataFound | SqlCardinalityViolation
-  | SqlLargeObjectStored | SqlGateRefused
+  | SqlLargeObjectStored | SqlGateRefused | SqlLockShareExceeded
 
 sqlstateTag : SqlState -> Nat
 sqlstateTag SqlForeignKeyViolation = 0
@@ -154,6 +154,7 @@ sqlstateTag SqlNoDataFound = 8
 sqlstateTag SqlCardinalityViolation = 9
 sqlstateTag SqlLargeObjectStored = 10
 sqlstateTag SqlGateRefused = 11
+sqlstateTag SqlLockShareExceeded = 12
 
 export
 Eq SqlState where
@@ -175,15 +176,16 @@ isRefusalState SqlNoDataFound = True
 isRefusalState SqlCardinalityViolation = True
 isRefusalState SqlLargeObjectStored = False
 isRefusalState SqlGateRefused = False
+isRefusalState SqlLockShareExceeded = False
 
 ||| Every SQLSTATE, by code (compiler/ir/test/golden/sqlstates.tsv prints them; packages/run's SqlStateCode is tested
-||| against it): twelve entries, each constructor among them, so none twice.
+||| against it): thirteen entries, each constructor among them, so none twice.
 public export
 allSqlStates : List SqlState
 allSqlStates =
   [ SqlCardinalityViolation, SqlInvalidParameterValue, SqlForeignKeyViolation, SqlUniqueViolation, SqlCheckViolation
   , SqlExclusionViolation, SqlReadCommittedRequired, SqlFenceRefused, SqlTransitionRefused, SqlLargeObjectStored
-  , SqlGateRefused, SqlNoDataFound ]
+  , SqlGateRefused, SqlLockShareExceeded, SqlNoDataFound ]
 
 0 everyStateListed : (s : SqlState) -> Elem s Grizzle.Sql.Ast.allSqlStates
 everyStateListed SqlCardinalityViolation = Here
@@ -197,10 +199,11 @@ everyStateListed SqlFenceRefused = There (There (There (There (There (There (The
 everyStateListed SqlTransitionRefused = There (There (There (There (There (There (There (There Here)))))))
 everyStateListed SqlLargeObjectStored = There (There (There (There (There (There (There (There (There Here))))))))
 everyStateListed SqlGateRefused = There (There (There (There (There (There (There (There (There (There Here)))))))))
-everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
+everyStateListed SqlLockShareExceeded = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
+everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
 
-0 twelveStates : length Grizzle.Sql.Ast.allSqlStates = 12
-twelveStates = Refl
+0 thirteenStates : length Grizzle.Sql.Ast.allSqlStates = 13
+thirteenStates = Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Settings: the closed list of configuration parameters grizzle sets or reads. No isolation setting can be assigned,
@@ -210,7 +213,7 @@ public export
 data Setting
   = SetRole | StatementTimeout | LockTimeout | ClaimsRead | ClaimsWrite | PlanAdvice
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
-  | ServerVersionNum | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
+  | ServerVersionNum | MaxLocksPerTransaction | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
   | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | DefaultTransactionReadOnly
   | TransactionReadOnly
 
@@ -228,6 +231,7 @@ settingName SearchPath = "search_path"
 settingName RowSecurity = "row_security"
 settingName PlanCacheMode = "plan_cache_mode"
 settingName ServerVersionNum = "server_version_num"
+settingName MaxLocksPerTransaction = "max_locks_per_transaction"
 settingName Jit = "jit"
 settingName Geqo = "geqo"
 settingName GeqoThreshold = "geqo_threshold"

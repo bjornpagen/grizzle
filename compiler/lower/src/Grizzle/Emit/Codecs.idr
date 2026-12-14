@@ -923,6 +923,16 @@ data ChildSpec : (0 ev : Evidence) -> Nat -> Type where
   MkChildSpec : (field : PropKey) -> Cardinality -> PreparedSpec ev k ChildInput -> (output : List (PropKey, Wire))
              -> List (ChildSpec ev k) -> ChildSpec ev k
 
+||| A write's or load's lock footprint as its caller packs a batch (Grizzle.LockTable): `fixed`, the entries one call's
+||| transaction takes in the shared lock table whatever its relation inputs' sizes, and per relation input, by its index
+||| among the program's inputs, the entries one of its rows adds. A split read's rows no caller knows: the function's
+||| lock statement admits those itself (GZ005 lock_share_exceeded, before its first lock).
+public export
+record CallFootprint (k : Nat) where
+  constructor MkCallFootprint
+  fixed : Nat
+  perRow : List (Fin k, Nat)
+
 ||| What a program is, by its case, with what each case alone holds.
 public export
 data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
@@ -932,18 +942,19 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| which each principal reads through its own barrier view.
   RoleReadCase : Cardinality -> CaseSpec ev k
   PageCase  : PageSpec ev k -> CaseSpec ev k
-  ||| A write: its refusals and its read-backs (each role's call of its own write function is the program's `roles`,
-  ||| `CallOf`).
-  WriteCase : List (RefusalSpec ev k) -> List (ReadBackSpec ev k) -> CaseSpec ev k
-  ||| A load: its COPYs and its refusals (each role's call of its own apply function is the program's `roles`).
-  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CaseSpec ev k
+  ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
+  ||| program's `roles`, `CallOf`).
+  WriteCase : List (RefusalSpec ev k) -> List (ReadBackSpec ev k) -> CallFootprint k -> CaseSpec ev k
+  ||| A load: its COPYs, its refusals and its lock footprint (each role's call of its own apply function is the program's
+  ||| `roles`).
+  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> CaseSpec ev k
 
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
 public export
 CallOf : {k : Nat} -> CaseSpec ev k -> Type
-CallOf (WriteCase _ _)  = PreparedSpec ev k WholeInput
-CallOf (LoadCase _ _) = PreparedSpec ev k WholeInput
+CallOf (WriteCase _ _ _)  = PreparedSpec ev k WholeInput
+CallOf (LoadCase _ _ _) = PreparedSpec ev k WholeInput
 CallOf (ReadCase _ _ _) = ()
 CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
 CallOf (PageCase _)    = ()
@@ -1111,8 +1122,8 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
 ||| Emit.Http's `RouteCase`).
 public export
 caseWrites : CaseSpec ev k -> Bool
-caseWrites (WriteCase _ _)  = True
-caseWrites (LoadCase _ _) = True
+caseWrites (WriteCase _ _ _)  = True
+caseWrites (LoadCase _ _ _) = True
 caseWrites _                = False
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1158,8 +1169,8 @@ programType p =
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
-       WriteCase refusals _   => TRun TyWrite [i, row, refusalKeys refusals, rs]
-       LoadCase _ refusals    => TRun TyLoad [i, row, refusalKeys refusals, rs]
+       WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, rs]
+       LoadCase _ refusals _  => TRun TyLoad [i, row, refusalKeys refusals, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
     refusalKeys : List (RefusalSpec ev k) -> TsType

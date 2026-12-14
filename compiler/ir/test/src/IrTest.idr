@@ -150,7 +150,7 @@ nameChecks pg =
   , ("the handshake's result columns are its facts' settings names, in their own namespace beside plan_verdict's mode",
       andB (map (identText . spell . HandshakeColumn) (forget allHandshakeFacts)
               == [ "mode", "recorded", "server_version_num", "plan_cache_mode", "jit", "geqo", "geqo_threshold"
-                 , "join_collapse_limit", "from_collapse_limit", "stash" ])
+                 , "join_collapse_limit", "from_collapse_limit", "stash", "max_locks_per_transaction" ])
            (case (checkNames (axiomHolds pg AxNameDataLen)) [Fixed VerdictMode, HandshakeColumn HandshakeMode] of { NamesOk _ => True; _ => False }))
   , ("one column's NOT NULL in two internals tables is two names (each table's own namespace)",
       case (checkNames (axiomHolds pg AxNameDataLen)) [ InternalConstraint TableInstallation (InternalNotNull ColId)
@@ -327,7 +327,7 @@ observes f = case fnCongruence f of
 guardedBody : String
 guardedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
-    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] noAdvice ()) [] []
+    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] 3 noAdvice ()) [] []
       ReturnsNothing))
 
 guardChecks : List (String, Bool)
@@ -337,6 +337,26 @@ guardChecks =
   , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
       isInfixOf "IF cardinality(p__1) <> cardinality(p__0) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN" guardedBody)
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
+
+-- A body whose lock statement takes one key per element of its one int8 array parameter (`unnest(p__0)`), exclusive.
+lockedBody : String
+lockedBody =
+  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "load")) 0)
+    (MkFnBody [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] ReturnsNothing))
+  where
+    keys : SelectStmt 0
+    keys = MkSelectStmt []
+      (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol (spell (Alias 0)) (spell (Fixed LocalV))) DerivedLabel ::: [])
+        [FromUnnest (EVar (spell (ParamName 0)) ::: []) (spell (Alias 0)) (FnCols [spell (Fixed LocalV)])] NoWhere [] NoHaving))
+      [] NoLimit NoOffset
+
+lockChecks : List (String, Bool)
+lockChecks =
+  [ ("a lock statement counts its distinct ids before its first lock",
+      isInfixOf "count(*) OVER () AS __ns" lockedBody)
+  , ("a lock statement past its transaction's share of the lock table is refused GZ005 before any lock",
+      isInfixOf "IF __lock.__ns + 3 > current_setting('max_locks_per_transaction')::int4 THEN" lockedBody
+        && isInfixOf "ERRCODE = 'GZ005'" lockedBody) ]
 
 congruenceChecks : List (String, Bool)
 congruenceChecks =
@@ -447,7 +467,7 @@ runChecks = do
   pg <- assumePg19
   n1 <- report (nameChecks pg)
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (nfcChecks pg ++ areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ fixedResultChecks ++ guardChecks)
+  n3 <- report (nfcChecks pg ++ areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ fixedResultChecks ++ guardChecks ++ lockChecks)
   n4 <- checkSqlstatesGolden
   finish (n1 + n2 + n3 + n4)
 
@@ -456,4 +476,5 @@ main = do
   args <- getArgs
   case drop 1 args of
     ["sqlstates"] => putStr sqlstatesTsv
+    ["lockbody"] => putStr lockedBody
     _ => runChecks

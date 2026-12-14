@@ -5,6 +5,7 @@ module Grizzle.Emit.LoginData
 
 import Data.List
 import Data.List1
+import Data.Fin
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -47,6 +48,12 @@ refusalJson r =
 stagingTableJson : CopySpec k -> Json
 stagingTableJson c = JObject [("copy", jstr (copyText c.table)), ("columns", stagingTableColumnsJson c.table)]
 
+||| A write's or load's lock footprint: `{ fixed, perRow: [{ input, entries }] }`, each relation input by its name.
+footprintJson : (ms : List InputMember) -> CallFootprint (length ms) -> Json
+footprintJson ms fp =
+  JObject [ ("fixed", JInt (natToInteger fp.fixed))
+          , ("perRow", JArray (map (\(i, n) => JObject [("input", jstr (keyText (memberName (index' ms i)))), ("entries", JInt (natToInteger n))]) fp.perRow)) ]
+
 header : String -> (ProgramSpec ev) -> List (String, Json)
 header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArray (map jstr (mapKeys p.roles)))]
 
@@ -75,14 +82,14 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g) =
   JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                   , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs) calls _) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp) calls _) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                , ("reads", JArray (map readBack bs))
-                               , ("refusals", JArray (map refusalJson rs)) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs) calls _) =
+                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
                               , ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
-                              , ("refusals", JArray (map refusalJson rs)) ])
+                              , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 
 ||| An installation's login data files, one a login: its declared name (its file `<name>.json`) and its JSON, its
 ||| login (Emit.Contract.loginJson, the members the module prints) and the programs it serves.

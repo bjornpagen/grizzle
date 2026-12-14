@@ -16,7 +16,10 @@ import { author, courseTree, web } from "#run-fixtures/web.schema.g.js"
 import type { Answer } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 
-/** The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8. */
+/**
+ * The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8, and a
+ * transaction's share of the lock table, 64 entries.
+ */
 const handshakeRow: ReadonlyArray<string> = Object.freeze([
 	"Off",
 	"Off",
@@ -27,7 +30,8 @@ const handshakeRow: ReadonlyArray<string> = Object.freeze([
 	"12",
 	"8",
 	"8",
-	""
+	"",
+	"64"
 ])
 
 /** A course's id, by its position. */

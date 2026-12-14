@@ -44,10 +44,10 @@ toList1 (MkNonEmpty x xs) = x ::: xs
 export
 foundingStmts : {ar : Nat} -> RootName -> Signature -> (decl : QualName) -> (layer, group : UserName) -> (columns : NonEmpty SqlIdent)
              -> GroupKey -> Either Ice (List (PlStmt ar))
-foundingStmts root sig q l n columns (MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
+foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
   let ref = KeyedGroup (Declared q)
       terms = (k0 ** t0) :: keyTermsOf rest
-  from <- foldlM (\acc, (_ ** t) => joinFrom ref acc (termInput t)) NoRows terms
+  from <- keyFromOf ref key
   values <- traverse (\(k ** t) => keyValueExpr ref sig k t) terms
   (items, filter) <- keyFromItems ref sig from
   labelled <- labels (values) (neToList columns)

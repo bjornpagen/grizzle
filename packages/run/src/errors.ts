@@ -28,6 +28,27 @@ export class DomainRefused extends Data.TaggedError("DomainRefused")<{
  */
 export class NotPermitted extends Data.TaggedError("NotPermitted")<Record<never, never>> {}
 
+/**
+ * The call would take more of the server's lock table than its transaction's share (its `max_locks_per_transaction`):
+ * `taking` entries against `share`. Refused before anything was sent where the input alone passes the share (the
+ * program's footprint), or by the function's lock statement before its first lock (GZ005, a split read's rows); nothing
+ * was committed and the same input is refused again. A batch is packed into calls that fit (`pack`).
+ */
+export class OverShare extends Data.TaggedError("OverShare")<{
+	readonly taking: number
+	readonly share: number
+}> {}
+
+/**
+ * A batch cannot be packed: one row of `along` alone, beside the rest of the input, takes `taking` entries of the lock
+ * table, more than a transaction's `share`, so no call can carry it.
+ */
+export class NoRowFits extends Data.TaggedError("NoRowFits")<{
+	readonly along: string
+	readonly taking: number
+	readonly share: number
+}> {}
+
 /** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
@@ -120,4 +141,4 @@ export const refused = <K extends string, Key>(
 export type ReadError = InputRefused | DomainRefused | NotPermitted | Stale | Unavailable
 
 /** Every error a write or load of constraints Ks can answer. */
-export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | RefusedFor<Ks>
+export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | OverShare | RefusedFor<Ks>

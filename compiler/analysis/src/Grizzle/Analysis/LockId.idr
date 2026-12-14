@@ -3,6 +3,7 @@
 module Grizzle.Analysis.LockId
 
 import Data.List
+import Grizzle.LockTable
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -86,62 +87,95 @@ export
 lockTakes : RobustPlan cat -> ProgramIx cat dp -> List LockTake
 lockTakes rp ix = takesAt rp (programIndexOf ix)
 
-||| The advisory locks one call takes: a fixed count, plus counts per row of a batch input (the product of the
-||| named inputs' rows where a key draws on several).
+-- ===========================================================================================================
+-- A program's lock footprint
+-- ===========================================================================================================
+
+||| What one key binding's lock ids are drawn from: nothing (one id a call), a relation input's rows, or a split read's
+||| rows (one id a row of it). Lowering reads its rows from the same place (Lower.Locks).
 public export
-record LockCount where
-  constructor MkLockCount
-  fixedLocks : Nat
-  perRows : List (NonEmpty String, Nat)
-
-batchesOf : GroupKey -> List String
-batchesOf k = sort (nub (concatMap (\(_ ** t) => batch t) (keyTermsOf k.terms)))
-  where
-    batch : KeyTerm t -> List String
-    batch (KeyBatchField b _) = [b]
-    batch (KeyParam _) = []
-    batch (KeyClaim _) = []
-    batch (KeyConst _) = []
-    batch (KeyFromRead _ _) = []
-
-addScaled : NonEmpty String -> List (NonEmpty String, Nat) -> List (NonEmpty String, Nat)
-addScaled bs [] = [(bs, 1)]
-addScaled bs ((cs, n) :: rest) = if bs == cs then (cs, S n) :: rest else (cs, n) :: addScaled bs rest
-
-||| The count of what the lock statement takes, summed over its takes.
-countTakes : List LockTake -> LockCount
-countTakes ts = foldl add (MkLockCount 0 []) ts
-  where
-    addKey : LockCount -> GroupKey -> LockCount
-    addKey c k = case batchesOf k of
-      [] => { fixedLocks $= S } c
-      (b :: bs) => { perRows $= addScaled (MkNonEmpty b bs) } c
-
-    add : LockCount -> LockTake -> LockCount
-    add c t = case t.target of
-      RelationTake _ => { fixedLocks $= S } c
-      GroupTake _ ks => foldl addKey c (neToList ks)
+data KeyFrom = NoRows | RowsOf String | ReadOf Nat
 
 export
-lockCountOf : RobustPlan cat -> ProgramIx cat dp -> LockCount
-lockCountOf rp ix = countTakes (lockTakes rp ix)
+Eq KeyFrom where
+  NoRows == NoRows = True
+  RowsOf a == RowsOf b = a == b
+  ReadOf a == ReadOf b = a == b
+  _ == _ = False
 
-||| One program's locks, as the lock report prints them.
-public export
-record ProgramLockReport where
-  constructor MkProgramLockReport
-  program : DeclPath
-  takes : List LockTake
-  count : LockCount
-
-||| Every program's lock statement and lock count, in catalogue order; the global order is `rankedGroups`.
+||| What one key term draws on.
 export
-lockReport : {cat : Catalogue} -> RobustPlan cat -> List ProgramLockReport
-lockReport rp = go 0 cat.programs
+termInput : KeyTerm t -> KeyFrom
+termInput (KeyBatchField input _) = RowsOf input
+termInput (KeyFromRead n _) = ReadOf n
+termInput (KeyParam _) = NoRows
+termInput (KeyClaim _) = NoRows
+termInput (KeyConst _) = NoRows
+
+||| A key binding's one source, or the first two sources its terms mix: a lock id is one per row of one source, so a
+||| key over two is no lock statement (Lower.Locks refuses it, KeyFromMixedSources).
+public export
+data KeySource = KeyAlong KeyFrom | KeyMixes KeyFrom KeyFrom
+
+export
+keySourceOf : GroupKey -> KeySource
+keySourceOf k = foldl join (KeyAlong NoRows) (map (\(_ ** t) => termInput t) (keyTermsOf k.terms))
   where
-    go : Nat -> List ProgramFacts -> List ProgramLockReport
-    go _ [] = []
-    go i (p :: ps) = let ts = takesAt rp i in MkProgramLockReport p.path ts (countTakes ts) :: go (S i) ps
+    join : KeySource -> KeyFrom -> KeySource
+    join (KeyMixes a b) _ = KeyMixes a b
+    join (KeyAlong NoRows) f = KeyAlong f
+    join (KeyAlong f) NoRows = KeyAlong f
+    join (KeyAlong f) g = if f == g then KeyAlong f else KeyMixes f g
+
+||| A source a program's lock footprint scales with: a relation input's rows (its caller knows them, and packs a batch
+||| along them) or a split read's rows (known inside the call alone; the lock statement admits them, GZ005).
+public export
+data Source = InputRows String | ReadRows Nat
+
+export
+Eq Source where
+  InputRows a == InputRows b = a == b
+  ReadRows a == ReadRows b = a == b
+  _ == _ = False
+
+||| A program's lock footprint: its sources and, over them, the entries one call's transaction takes in the shared lock
+||| table (Grizzle.LockTable.Footprint): its own entries (ownEntries), one a whole-relation take, one a key binding over
+||| no rows, and per row of each source one a key binding drawing on it. Each binding counts once a row although two
+||| may answer one id (the statement takes each id once), so the footprint bounds the entries from above.
+public export
+ProgramFootprint : Type
+ProgramFootprint = Sourced Source
+
+-- The entries per row of each source so far, each source once, in the order the takes first name them.
+addAlong : Source -> List (Source, Nat) -> List (Source, Nat)
+addAlong s [] = [(s, 1)]
+addAlong s ((t, n) :: rest) = if s == t then (t, S n) :: rest else (t, n) :: addAlong s rest
+
+||| A program's lock footprint under the plan, from its lock statement's takes; or the lock group a key of which mixes
+||| two sources (an engine fault: no lock statement takes it either).
+export
+footprintOf : RobustPlan cat -> ProgramIx cat dp -> Either LockGroupRef ProgramFootprint
+footprintOf rp ix = map close (foldlM add (ownEntries, []) (lockTakes rp ix))
+  where
+    addKey : LockGroupRef -> (Nat, List (Source, Nat)) -> GroupKey -> Either LockGroupRef (Nat, List (Source, Nat))
+    addKey ref (fixed, scaled) k = case keySourceOf k of
+      KeyMixes _ _ => Left ref
+      KeyAlong NoRows => Right (S fixed, scaled)
+      KeyAlong (RowsOf input) => Right (fixed, addAlong (InputRows input) scaled)
+      KeyAlong (ReadOf n) => Right (fixed, addAlong (ReadRows n) scaled)
+
+    add : (Nat, List (Source, Nat)) -> LockTake -> Either LockGroupRef (Nat, List (Source, Nat))
+    add (fixed, scaled) t = case t.target of
+      RelationTake _ => Right (S fixed, scaled)
+      GroupTake g ks => foldlM (addKey (KeyedGroup g)) (fixed, scaled) (neToList ks)
+
+    close : (Nat, List (Source, Nat)) -> ProgramFootprint
+    close (fixed, scaled) = sourced fixed scaled
+
+||| A footprint's entries whatever its sizes, and each source with the entries one of its rows adds.
+export
+footprintParts : ProgramFootprint -> (Nat, List (Source, Nat))
+footprintParts fp = (fp.footprint.fixed, perSource fp)
 
 -- ===========================================================================================================
 -- The lock statement's proof

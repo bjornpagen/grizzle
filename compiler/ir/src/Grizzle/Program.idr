@@ -309,6 +309,7 @@ fact HandshakeGeqoThreshold = (ECast (ECurrentSetting GeqoThreshold) (TyBuiltin 
 fact HandshakeJoinCollapseLimit = (ECast (ECurrentSetting JoinCollapseLimit) (TyBuiltin TInt4), TyBuiltin TInt4)
 fact HandshakeFromCollapseLimit = (ECast (ECurrentSetting FromCollapseLimit) (TyBuiltin TInt4), TyBuiltin TInt4)
 fact HandshakeStash = (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText (pgText ""))), text)
+fact HandshakeMaxLocksPerTransaction = (ECast (ECurrentSetting MaxLocksPerTransaction) (TyBuiltin TInt4), TyBuiltin TInt4)
 
 ||| The handshake's one row, every column one of allHandshakeFacts in its order, from one list: the projection and the
 ||| wire columns cannot differ. The session's settings are read as the calling session; the recorded advice mode is the

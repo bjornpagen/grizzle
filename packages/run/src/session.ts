@@ -43,6 +43,11 @@ export interface Transport {
 export interface ServerFacts {
 	readonly mode: PlanAdviceMode
 	readonly recorded: PlanAdviceMode
+	/**
+	 * A transaction's share of the server's lock table: its `max_locks_per_transaction`. Every call is packed and admitted to it
+	 * (locks.ts), so no session fills the table PostgreSQL shares among all of them.
+	 */
+	readonly lockShare: number
 }
 
 /**
@@ -126,7 +131,7 @@ const joinProblemCap = 8
 const cellAt = (cells: ReadonlyArray<string>, i: number): string => {
 	const cell = cells[i]
 	if (cell === undefined) {
-		throw wire.unreadable(`the handshake answers 10 columns, not ${cells.length}`)
+		throw wire.unreadable(`the handshake answers 11 columns, not ${cells.length}`)
 	}
 	return cell
 }
@@ -134,7 +139,7 @@ const cellAt = (cells: ReadonlyArray<string>, i: number): string => {
 /**
  * The handshake's row facts: the facts, or the first setting that refuses the server. Columns, in order: mode,
  * recorded, server_version_num, plan_cache_mode, jit, geqo, geqo_threshold, join_collapse_limit, from_collapse_limit,
- * stash.
+ * stash, max_locks_per_transaction.
  */
 export const handshakeFacts = (cells: ReadonlyArray<string>): ServerFacts | Unavailable => {
 	const version = wire.int4(cellAt(cells, 2))
@@ -162,7 +167,8 @@ export const handshakeFacts = (cells: ReadonlyArray<string>): ServerFacts | Unav
 	return (
 		refusal ?? {
 			mode: modeOf(wire.text(cellAt(cells, 0))),
-			recorded: modeOf(wire.text(cellAt(cells, 1)))
+			recorded: modeOf(wire.text(cellAt(cells, 1))),
+			lockShare: wire.int4(cellAt(cells, 10))
 		}
 	)
 }

@@ -10,6 +10,7 @@ module Grizzle.Emit.Js
 
 import Data.List
 import Data.List1
+import Data.Fin
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -170,6 +171,14 @@ programValue p = valueOf (shape p) (roles p)
     gateValue Ungated = EObject [("tag", str "Ungated")]
     gateValue (GatedBy s) = EObject [("tag", str "Gated"), ("statement", jsonExpr (statementJson s))]
 
+    ||| A write's or load's lock footprint, `{ fixed, perRow: [{ input, entries }] }`: the entries one call takes whatever its
+    ||| relation inputs' sizes, and per row of each relation input, by its name, the entries the row adds (packages/run packs
+    ||| a batch and admits a call by it).
+    footprint : CallFootprint (length (input p)) -> TsExpr
+    footprint fp =
+      EObject [ ("fixed", EInteger (natToInteger fp.fixed))
+              , ("perRow", EArray (map (\(i, n) => EObject [("input", str (keyText (memberName (index' (input p) i)))), ("entries", EInteger (natToInteger n))]) fp.perRow)) ]
+
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
     valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
     valueOf (ReadCase card ps kids) _ =
@@ -181,15 +190,15 @@ programValue p = valueOf (shape p) (roles p)
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", readDecoder card out [])]))
     valueOf (PageCase form) _ =
       Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
-    valueOf (WriteCase refusals backs) calls =
+    valueOf (WriteCase refusals backs fp) calls =
       Done (EObject (common "Write" ++
           [ ("calls", byRole calls), ("reads", EArray (map readBack backs)), ("outcome", writeOutcome backs)
-          , ("refusals", EArray (map refusal refusals)) ]))
-    valueOf (LoadCase copies refusals) calls =
+          , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
+    valueOf (LoadCase copies refusals fp) calls =
       mapOutcome
         (\tables => EObject (common "Load" ++
            [ ("stagingTables", EArray tables), ("calls", byRole calls), ("outcome", rowsDecoder One src out)
-           , ("refusals", EArray (map refusal refusals)) ]))
+           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
         (gatherAll copyTable (forget copies))
 
 export

@@ -723,18 +723,21 @@ Eq InternalConstraintName where
   _ == _ = False
 
 ||| A fact the handshake function answers, one column of its result (`RETURNS TABLE`): the installation's mode and what
-||| it recorded, the server's version, the planner settings a binding was verified under, and the binding's stash.
+||| it recorded, the server's version, the planner settings a binding was verified under, the binding's stash, and the server's max_locks_per_transaction: a
+||| transaction's share of the lock table, which a call's footprint is packed and admitted to (Grizzle.LockTable).
 public export
 data HandshakeFact
   = HandshakeMode | HandshakeRecorded | HandshakeServerVersionNum | HandshakePlanCacheMode | HandshakeJit | HandshakeGeqo
   | HandshakeGeqoThreshold | HandshakeJoinCollapseLimit | HandshakeFromCollapseLimit | HandshakeStash
+  | HandshakeMaxLocksPerTransaction
 
 ||| Every handshake fact, in the result's column order.
 export
 allHandshakeFacts : List1 HandshakeFact
 allHandshakeFacts =
   HandshakeMode ::: [ HandshakeRecorded, HandshakeServerVersionNum, HandshakePlanCacheMode, HandshakeJit, HandshakeGeqo
-  , HandshakeGeqoThreshold, HandshakeJoinCollapseLimit, HandshakeFromCollapseLimit, HandshakeStash ]
+  , HandshakeGeqoThreshold, HandshakeJoinCollapseLimit, HandshakeFromCollapseLimit, HandshakeStash
+  , HandshakeMaxLocksPerTransaction ]
 
 ||| A handshake fact's column name, as PostgreSQL's settings name it.
 export
@@ -749,6 +752,7 @@ handshakeText HandshakeGeqoThreshold = "geqo_threshold"
 handshakeText HandshakeJoinCollapseLimit = "join_collapse_limit"
 handshakeText HandshakeFromCollapseLimit = "from_collapse_limit"
 handshakeText HandshakeStash = "stash"
+handshakeText HandshakeMaxLocksPerTransaction = "max_locks_per_transaction"
 
 export
 Eq HandshakeFact where
