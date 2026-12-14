@@ -33,6 +33,7 @@ import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Coordinated
 import System
 import TestDesc
+import Grizzle.Ddl.Key
 import DraftBeside
 
 %default total
@@ -55,7 +56,7 @@ offer reader who h = Publish reader who (sha256Utf8 "visible") (MkRelRef item h 
 
 -- The installation contract a test generation serves: one login's member, named.
 serving : String -> InstallationContract
-serving contract = singleContract (MkMember "l__test__app" (sha256Utf8 contract))
+serving contract = singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 contract))
 
 -- Its id, as a generation states it.
 idOf : String -> Digest
@@ -192,7 +193,7 @@ overlapMatrix pg q a m who =
                                          else MkHeading [MkAttribute (userNameLit "revision") TyInt4] Refl) (neSingleton (neSingleton 0)))
 
     service : RootName -> String -> InstallationContract
-    service r label = singleContract (MkMember (identText (spell (LoginRole r who))) (sha256Utf8 label))
+    service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
     serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook

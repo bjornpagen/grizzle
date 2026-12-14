@@ -15,6 +15,7 @@
 ||| codebook.
 module Grizzle.Compile.Pipeline
 
+import Grizzle.Ddl.Key
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Data.List1
@@ -257,10 +258,10 @@ draftedOf pg auth i =
   andThen (checkedOf pg i) (\(prev, c) =>
   andThen (lower c) (\lp =>
   andThen (committedOf pg prev) (\committed =>
-  case map (\l => MkMember (identText l.login.name) l.login.contractId) (loweredLogins lp) of
+  case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] "migration without a login contract"
     m :: ms => case mkContract (m ::: ms) of
-      RepeatedLogin n => refuseNotYet [] ("repeated login " ++ n)
+      RepeatedLogin n => refuseNotYet [] ("repeated login " ++ catalogText n)
       ContractIs bundle =>
         let retaining = others prev bundle
             target = MkTarget (schemaRoot (installationSchema c)) i.input.description i.advice

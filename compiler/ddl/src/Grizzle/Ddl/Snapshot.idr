@@ -12,6 +12,7 @@ module Grizzle.Ddl.Snapshot
 
 import Data.DPair
 import Data.List
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Json
@@ -74,13 +75,13 @@ digestBelow a b = compareDigest a b == LT
 public export
 record Member where
   constructor MkMember
-  login  : String
+  login  : CatalogName
   member : Digest
 
 ||| Members by their logins' UTF-8 bytes, the order PostgreSQL's C collation and the id's framing both use.
 public export
 loginBelow : Member -> Member -> Bool
-loginBelow a b = compareBytes (bytesFromUtf8 a.login) (bytesFromUtf8 b.login) == LT
+loginBelow a b = compareBytes (bytesFromUtf8 (catalogText a.login)) (bytesFromUtf8 (catalogText b.login)) == LT
 
 ||| Members in strictly increasing login order: one member per login.
 public export
@@ -100,7 +101,7 @@ record InstallationContract where
 ||| order, each its login's UTF-8 name then its member's 32 bytes.
 export
 contractId : InstallationContract -> Digest
-contractId c = framedSha256 (concatMap (\m => [bytesFromUtf8 m.login, digestBytes m.member]) (forget c.members))
+contractId c = framedSha256 (concatMap (\m => [bytesFromUtf8 (catalogText m.login), digestBytes m.member]) (forget c.members))
 
 export
 contractMembers : InstallationContract -> List1 Member
@@ -113,12 +114,12 @@ singleContract m = MkInstallationContract (m ::: []) Refl
 
 ||| An installation contract of these members, put in login order, or the login given twice (never one dropped).
 public export
-data ContractBuild = ContractIs InstallationContract | RepeatedLogin String
+data ContractBuild = ContractIs InstallationContract | RepeatedLogin CatalogName
 
 export
 mkContract : List1 Member -> ContractBuild
 mkContract ms =
-  case sortBy (\a, b => compareBytes (bytesFromUtf8 a.login) (bytesFromUtf8 b.login)) (forget ms) of
+  case sortBy (\a, b => compareBytes (bytesFromUtf8 (catalogText a.login)) (bytesFromUtf8 (catalogText b.login))) (forget ms) of
     [] => RepeatedLogin (head ms).login
     (m :: rest) => case orderOf loginBelow (m :: rest) of
       InOrder p => ContractIs (MkInstallationContract (m ::: rest) p)
@@ -244,18 +245,81 @@ export
 contractJson : InstallationContract -> Json
 contractJson c =
   JObject [ ("id", JString (digestHex (contractId c)))
-          , ("members", JArray (map (\m => JObject [("login", JString m.login), ("member", JString (digestHex m.member))]) (forget c.members))) ]
+          , ("members", JArray (map (\m => JObject [("login", JString (catalogText m.login)), ("member", JString (digestHex m.member))]) (forget c.members))) ]
 
-||| The snapshot as canonical JSON (members in name order, as printJson prints them).
+||| The snapshot's members, one table: the writer states each of them, the reader holds exactly them.
+public export
+data SnapshotField = FAccepted | FAdviceMode | FCodebook | FDescription | FFormat | FGeneration | FObjects | FRoot | FVersion
+
+public export
+fieldText : SnapshotField -> String
+fieldText FAccepted = "accepted"
+fieldText FAdviceMode = "adviceMode"
+fieldText FCodebook = "codebook"
+fieldText FDescription = "description"
+fieldText FFormat = "format"
+fieldText FGeneration = "generation"
+fieldText FObjects = "objects"
+fieldText FRoot = "root"
+fieldText FVersion = "version"
+
+||| Every member, in name order.
+public export
+snapshotFields : List SnapshotField
+snapshotFields = [FAccepted, FAdviceMode, FCodebook, FDescription, FFormat, FGeneration, FObjects, FRoot, FVersion]
+
+-- Every member is in the table, once each in name order (a member added to the sum and not the list fails to build).
+0 fieldListed : (f : SnapshotField) -> Elem f Grizzle.Ddl.Snapshot.snapshotFields
+fieldListed FAccepted = Here
+fieldListed FAdviceMode = There Here
+fieldListed FCodebook = There (There Here)
+fieldListed FDescription = There (There (There Here))
+fieldListed FFormat = There (There (There (There Here)))
+fieldListed FGeneration = There (There (There (There (There Here))))
+fieldListed FObjects = There (There (There (There (There (There Here)))))
+fieldListed FRoot = There (There (There (There (There (There (There Here))))))
+fieldListed FVersion = There (There (There (There (There (There (There (There Here)))))))
+
+0 fieldsInNameOrder : map Grizzle.Ddl.Snapshot.fieldText Grizzle.Ddl.Snapshot.snapshotFields
+                      = ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "root", "version"]
+fieldsInNameOrder = Refl
+
+||| The snapshot's format and version, as written and as read.
+public export
+snapshotFormat : Json
+snapshotFormat = JString "grizzle.snapshot"
+
+public export
+snapshotVersion : Integer
+snapshotVersion = 3
+
+||| The advice mode's text read back, its inverse by match.
+public export
+adviceModeOf : String -> Lookup AdviceMode
+adviceModeOf "off" = Found AdviceOff
+adviceModeOf "on" = Found AdviceOn
+adviceModeOf _ = Missing
+
+0 adviceModeRoundTrip : (m : AdviceMode) -> adviceModeOf (adviceModeText m) = Found m
+adviceModeRoundTrip AdviceOff = Refl
+adviceModeRoundTrip AdviceOn = Refl
+
+fieldJson : Snapshot -> SnapshotField -> Json
+fieldJson s FAccepted = JArray (map contractJson s.accepted)
+fieldJson s FAdviceMode = JString (adviceModeText s.adviceMode)
+fieldJson s FCodebook = codebookJson s.codebook
+fieldJson s FDescription = encodeDescJson s.description
+fieldJson s FFormat = snapshotFormat
+fieldJson s FGeneration =
+  JObject [("contract", JString (digestHex s.generation.contract)), ("ordinal", JInt (natToInteger s.generation.ordinal))]
+fieldJson s FObjects = JArray (map storedJson s.objects)
+fieldJson s FRoot = JString (userNameText s.root)
+fieldJson s FVersion = JInt snapshotVersion
+
+||| The snapshot as canonical JSON: every member of the table (in name order, as printJson prints them).
 export
 snapshotJson : Snapshot -> Json
-snapshotJson s =
-  JObject [ ("accepted", JArray (map contractJson s.accepted)), ("adviceMode", JString (adviceModeText s.adviceMode))
-          , ("codebook", codebookJson s.codebook)
-          , ("description", encodeDescJson s.description), ("format", JString "grizzle.snapshot")
-          , ("generation", JObject [("contract", JString (digestHex s.generation.contract)), ("ordinal", JInt (natToInteger s.generation.ordinal))])
-          , ("objects", JArray (map storedJson s.objects)), ("root", JString (userNameText s.root))
-          , ("version", JInt 3) ]
+snapshotJson s = JObject (map (\f => (fieldText f, fieldJson s f)) snapshotFields)
 
 -- Reading -----------------------------------------------------------------------------------------------------------
 
@@ -264,9 +328,7 @@ public export
 data SnapshotRead = SnapshotIs Snapshot | SnapshotUnreadable JsonPath String
 
 readMode : List JsonSegment -> Json -> StoredRead AdviceMode
-readMode _ (JString "off") = StoredIs AdviceOff
-readMode _ (JString "on") = StoredIs AdviceOn
-readMode rp _ = refuse rp "\"off\" or \"on\""
+readMode = lookupText adviceModeOf "\"off\" or \"on\""
 
 readRoot : List JsonSegment -> Json -> StoredRead RootName
 readRoot rp v = bind (text rp v) (\t => case userName t of
@@ -282,9 +344,12 @@ readDigest rp v = bind (text rp v) (\t => case fromHex t of
   _ => refuse rp "a SHA-256 digest of 64 lowercase hexadecimal digits")
 
 readVersion : List JsonSegment -> Json -> StoredRead ()
-readVersion _ (JInt 3) = StoredIs ()
-readVersion rp (JInt 2) = refuse rp "3 (a version 2 snapshot holds no codebook; no installation holding data holds one: uninstall it at its pin and regenerate)"
-readVersion rp (JInt 1) = refuse rp "3 (a version 1 snapshot holds no generation, no contract members and no codebook; no next installation holds one: uninstall it at its pin and regenerate)"
+readVersion rp (JInt n) = if n == snapshotVersion then StoredIs () else older rp n
+  where
+    older : List JsonSegment -> Integer -> StoredRead ()
+    older rp 2 = refuse rp "3 (a version 2 snapshot holds no codebook; no installation holding data holds one: uninstall it at its pin and regenerate)"
+    older rp 1 = refuse rp "3 (a version 1 snapshot holds no generation, no contract members and no codebook; no next installation holds one: uninstall it at its pin and regenerate)"
+    older rp _ = refuse rp "3"
 readVersion rp _ = refuse rp "3"
 
 readOrdinal : List JsonSegment -> Json -> StoredRead Nat
@@ -300,7 +365,7 @@ readGeneration rp v =
 readMember : List JsonSegment -> Json -> StoredRead Member
 readMember rp v =
   bind (exactly rp ["login", "member"] v) (\ms =>
-  bind (field rp ms "login" text) (\l =>
+  bind (field rp ms "login" catalog) (\l =>
   bind (field rp ms "member" readDigest) (\m => StoredIs (MkMember l m))))
 
 -- One contract: its members in strictly increasing login order, at least one, and its id exactly their digest.
@@ -329,8 +394,9 @@ readBook rp v = case readCodebook v of
   Left (MkCodebookUnreadable p what) => refuse (reverse p ++ rp) what
 
 readFormat : List JsonSegment -> Json -> StoredRead ()
-readFormat _ (JString "grizzle.snapshot") = StoredIs ()
-readFormat rp _ = refuse rp "\"grizzle.snapshot\""
+readFormat rp v = case (v, snapshotFormat) of
+  (JString given, JString format) => if given == format then StoredIs () else refuse rp "\"grizzle.snapshot\""
+  _ => refuse rp "\"grizzle.snapshot\""
 
 readContracts : List JsonSegment -> Json -> StoredRead (Subset (List InstallationContract) ContractsIncreasing)
 readContracts rp v = bind (elements readContract rp v) (\cs => case orderOf contractBelow cs of
@@ -350,7 +416,7 @@ generationAccepted g cs with (holdsContract g.contract cs) proof held
 
 -- The members of the snapshot's object, whatever they are: its format and version are read before its shape, so a
 -- snapshot of another version, which holds other members, is refused for its version.
-objectOf : Json -> StoredRead (List (String, Json))
+objectOf : Json -> StoredRead Members
 objectOf (JObject ms) = StoredIs ms
 objectOf _ = refuse [] "an object"
 
@@ -362,17 +428,17 @@ readSnapshot v =
   let rp = the (List JsonSegment) [] in
   let read =
         bind (objectOf v) (\given =>
-        bind (field rp given "format" readFormat) (\_ =>
-        bind (field rp given "version" readVersion) (\_ =>
-        bind (exactly rp ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "root", "version"] v) (\ms =>
-        bind (field rp ms "adviceMode" readMode) (\m =>
-        bind (field rp ms "accepted" readContracts) (\(Element cs cp) =>
-        bind (field rp ms "generation" readGeneration) (\g =>
+        bind (field rp given (fieldText FFormat) readFormat) (\_ =>
+        bind (field rp given (fieldText FVersion) readVersion) (\_ =>
+        bind (exactly rp (map fieldText snapshotFields) v) (\ms =>
+        bind (field rp ms (fieldText FAdviceMode) readMode) (\m =>
+        bind (field rp ms (fieldText FAccepted) readContracts) (\(Element cs cp) =>
+        bind (field rp ms (fieldText FGeneration) readGeneration) (\g =>
         bind (generationAccepted g cs) (\ga =>
-        bind (field rp ms "description" readDesc) (\d =>
-        bind (field rp ms "objects" readObjects) (\(Element os op) =>
-        bind (field rp ms "codebook" readBook) (\cb =>
-        bind (field rp ms "root" readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op cb))))))))))))) in
+        bind (field rp ms (fieldText FDescription) readDesc) (\d =>
+        bind (field rp ms (fieldText FObjects) readObjects) (\(Element os op) =>
+        bind (field rp ms (fieldText FCodebook) readBook) (\cb =>
+        bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op cb))))))))))))) in
   case read of
     StoredIs s => SnapshotIs s
     StoredUnreadable p msg => SnapshotUnreadable p msg

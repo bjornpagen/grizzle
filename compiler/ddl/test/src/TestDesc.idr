@@ -5,6 +5,8 @@
 module TestDesc
 
 import Grizzle.Base.Prelude
+import Grizzle.Name
+import Grizzle.Ddl.Key
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Analysis.Catalogue
@@ -30,3 +32,8 @@ plannedOf cat = case planLocks cat of
 export
 committedOwn : Catalogue -> Committed
 committedOwn cat = CommittedPlan cat (plannedOf cat)
+
+||| A fixture's login name as a catalog name (each fixture's literal is one; any other reads as g_0).
+export
+testLogin : String -> CatalogName
+testLogin t = lookupElim (catalogName (spell (Alias 0))) id (readCatalogName t)

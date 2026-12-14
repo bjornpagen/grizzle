@@ -44,7 +44,7 @@ Ev _ _ = ()
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
   let cat = MkCatalogue [] [] in
-  MkTarget r testDesc AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook
+  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook
 
 required : Outcome a -> IO a
 required (Done x) = pure x

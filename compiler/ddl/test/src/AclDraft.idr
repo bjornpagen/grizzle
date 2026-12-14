@@ -51,7 +51,7 @@ target root rel user key title projection =
       selection = MkNonEmpty (col key) (case projection of IdOnly => []; IdAndTitle => [col title]; IdAndTitleTwice => [col title, col key, col title]; TitleDropped => [])
       cat = MkCatalogue [] []
       summary = case projection of IdOnly => "id"; IdAndTitle => "id,title"; IdAndTitleTwice => "id,title"; TitleDropped => "id, no title"
-  in MkTarget root testDesc AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 summary))) []
+  in MkTarget root testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 summary))) []
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))

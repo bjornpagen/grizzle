@@ -70,7 +70,7 @@ Ev _ _ = ()
 
 targetOf : RootName -> Catalogue -> Committed -> Target Ev
 targetOf r cat c =
-  MkTarget r testDesc AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 "beside"))) []
+  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 "beside"))) []
     [DbSchema (spell (UserSchema r))] cat (plannedOf cat) c emptyCodebook
 
 refusedBeside : Outcome (Draft p t) -> Bool

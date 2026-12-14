@@ -95,7 +95,8 @@ readKey rp v =
       KeyGrant => "a grant key: CONNECT for a login, USAGE on a schema, DELETE on a table, one privilege on one column, or a revoke from PUBLIC"
       _ => "the names of a " ++ classText c ++ " key"))))
 
--- A name PostgreSQL could hold.
+||| A name PostgreSQL could hold.
+export
 catalog : List JsonSegment -> Json -> StoredRead CatalogName
 catalog rp v = bind (text rp v) (\t => case readCatalogName t of
   Found n => StoredIs n

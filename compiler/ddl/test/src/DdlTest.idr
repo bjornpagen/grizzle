@@ -61,7 +61,7 @@ contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
 
 -- An installation contract of one login's member.
 installed : String -> InstallationContract
-installed s = singleContract (MkMember "l__q__app" (contract s))
+installed s = singleContract (MkMember (testLogin "l__q__app") (contract s))
 
 -- A codebook of one ordered enumeration with a retired code, so the snapshot's codebook is read back slot by slot.
 book : Codebook

@@ -14,6 +14,7 @@
 ||| what the engine's admission re-checks against the next publications before any file runs.
 module Grizzle.Migrate.Admin
 
+import Grizzle.Ddl.Key
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
@@ -496,7 +497,7 @@ record LeaseRow where
 
 -- Whether an installation contract has the lease's login with the lease's member.
 covers : LeaseRow -> InstallationContract -> Bool
-covers l c = any (\m => m.login == l.login && digestHex m.member == l.member) (forget (contractMembers c))
+covers l c = any (\m => catalogText m.login == l.login && digestHex m.member == l.member) (forget (contractMembers c))
 
 ||| Every live lease covered by an installation contract the folder accepts (its snapshot's `accepted`): a lease whose
 ||| login and member no accepted contract holds would lose its binding, so each such lease is refused, never guessed. A

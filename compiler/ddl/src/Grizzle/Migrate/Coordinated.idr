@@ -30,6 +30,7 @@ import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Gate
+import Grizzle.Ddl.Key
 import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.ViewIdentity
 import Grizzle.Migrate.RoleCatalog

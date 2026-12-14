@@ -19,6 +19,8 @@ import Grizzle.Ddl.Print
 import Grizzle.Ddl.Drop
 import Grizzle.Ddl.Role
 import Grizzle.Migrate.Admin
+import Grizzle.Ddl.Key
+import TestDesc
 import Grizzle.Program
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.Ddl.Snapshot
@@ -93,9 +95,9 @@ webName r = identText (roleIdent (roleRef (webLogin r)))
 
 -- One installation contract of the given (login, member label) pairs.
 contractOf : List1 (String, String) -> InstallationContract
-contractOf ps = case mkContract (map (\(l, m) => MkMember l (memberOf m)) ps) of
+contractOf ps = case mkContract (map (\(l, m) => MkMember (testLogin l) (memberOf m)) ps) of
   ContractIs c => c
-  RepeatedLogin l => assert_total (idris_crash ("a test contract repeats " ++ l))
+  RepeatedLogin l => assert_total (idris_crash ("a test contract repeats " ++ catalogText l))
 
 -- The test's contracts by label: A, C, D, W and Q each the web login's own member, X another login's member.
 fixtures : RootName -> List (String, InstallationContract)
@@ -106,7 +108,7 @@ fixtures r =
 -- `fixture <label> <id> <login> <member>`, one line per member, for test/pg/admin/admin.test.ts.
 contractLines : RootName -> List String
 contractLines r =
-  concatMap (\(l, c) => map (\m => joinBy "\t" ["fixture", l, digestHex (contractId c), m.login, digestHex m.member]) (forget (contractMembers c))) (fixtures r)
+  concatMap (\(l, c) => map (\m => joinBy "\t" ["fixture", l, digestHex (contractId c), catalogText m.login, digestHex m.member]) (forget (contractMembers c))) (fixtures r)
 
 -- The framing's vectors, `vector <label> <part hex,...> <digest hex>`: no part, a multi-byte login and a member, and a
 -- contract of two members (its parts, in login order), which test/pg/admin/admin.test.ts recomputes in PostgreSQL.
@@ -114,7 +116,7 @@ framedVectors : RootName -> List (String, List Bytes)
 framedVectors r =
   [ ("empty", [])
   , ("multibyte", [bytesFromUtf8 "l__Shop__w\233b\10003", digestBytes (memberOf "A")])
-  , ("contract", concatMap (\m => [bytesFromUtf8 m.login, digestBytes m.member]) (forget (contractMembers pair))) ]
+  , ("contract", concatMap (\m => [bytesFromUtf8 (catalogText m.login), digestBytes m.member]) (forget (contractMembers pair))) ]
   where
     pair : InstallationContract
     pair = contractOf ((webName r, "A") ::: [("l__Shop__other", "C")])
@@ -138,12 +140,12 @@ checks r =
   , ("holding a contract, a member or an acceptance again changes nothing",
       all (\n => isInfixOf "ON CONFLICT" (stmt n) && isInfixOf "DO NOTHING" (stmt n)) ["contract", "member", "accept"])
   , ("a contract's id is the framed digest of its members in login order, whatever order they are given in",
-      case (mkContract (MkMember "b" (memberOf "1") ::: [MkMember "a" (memberOf "2")]), mkContract (MkMember "a" (memberOf "2") ::: [MkMember "b" (memberOf "1")])) of
+      case (mkContract (MkMember (testLogin "b") (memberOf "1") ::: [MkMember (testLogin "a") (memberOf "2")]), mkContract (MkMember (testLogin "a") (memberOf "2") ::: [MkMember (testLogin "b") (memberOf "1")])) of
         (ContractIs x, ContractIs y) => contractId x == contractId y
           && contractId x == framedSha256 [bytesFromUtf8 "a", digestBytes (memberOf "2"), bytesFromUtf8 "b", digestBytes (memberOf "1")]
         _ => False)
   , ("a login is one member of a contract: given twice, it is refused, never dropped",
-      case mkContract (MkMember "a" (memberOf "1") ::: [MkMember "a" (memberOf "2")]) of { RepeatedLogin "a" => True; _ => False })
+      case mkContract (MkMember (testLogin "a") (memberOf "1") ::: [MkMember (testLogin "a") (memberOf "2")]) of { RepeatedLogin n => catalogText n == "a"; _ => False })
   , ("two logins with one member are two members, and the id is the login's too",
       contractId (contractOf (("a", "1") ::: [("b", "1")])) /= contractId (contractOf (("a", "1") ::: []))
         && contractId (contractOf (("a", "1") ::: [])) /= contractId (contractOf (("b", "1") ::: [])))
