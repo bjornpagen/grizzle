@@ -26,7 +26,7 @@ import {
 } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
-import { keylessPins } from "#test/pg/migrate/v1-adoption.fixtures.ts"
+import { keylessPins, pinnedMigrate } from "#test/pg/migrate/v1-adoption.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
 import { parsedKey } from "#test/support/kernel/key.ts"
@@ -518,5 +518,6 @@ export const laterMembers: ReadonlyArray<string> = [
 export const crossedCutovers = Arr.map(keylessPins, (pin) => ({
 	pin,
 	members: laterMembers,
-	text: storedGrantPinText
+	text: storedGrantPinText,
+	migrate: pinnedMigrate[pin]
 }))

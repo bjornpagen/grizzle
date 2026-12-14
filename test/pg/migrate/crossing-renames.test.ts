@@ -73,7 +73,10 @@ export const aRetiredTablesDeclaredDropRunsOnlyOverAnEmptyTable = property.exhau
 						)
 					}
 					assert.deepEqual(stands, [true], "the retired table holding rows stands")
-					const [count] = yield* s.admin.queryValues(`SELECT pg_catalog.count(*)::int FROM ${qualified}`, [])
+					const [count] = yield* s.admin.queryValues(
+						`SELECT pg_catalog.count(*)::int FROM ${qualified}`,
+						[]
+					)
 					assert.deepEqual(count, [heldRows], "every row stands")
 				}).pipe(
 					Effect.scoped,
@@ -91,7 +94,7 @@ export const aRetiredTablesDeclaredDropRunsOnlyOverAnEmptyTable = property.exhau
 			{
 				file: "packages/engine/src/sql/catalog.ts",
 				original:
-					"\t\t\t\t\t\tcondition: valueBinary(\"<>\", { kind: \"plVar\", name: held }, lit.text(\"0\", types.text)),\n",
+					'\t\t\t\t\t\tcondition: valueBinary("<>", { kind: "plVar", name: held }, lit.text("0", types.text)),\n',
 				replacement: "\t\t\t\t\t\tcondition: lit.bool(false),\n",
 				why: "The block never refuses: a retired table holding rows is dropped, its history lost."
 			}

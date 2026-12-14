@@ -145,9 +145,20 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									return ws
 								})
 							const ran = (root: string, ws: string, command: string, what: string) =>
-								Effect.flatMap(treeBin(root, ws, [command], caFile), (r) =>
+								ranArgs(root, ws, [command], what)
+							const ranArgs = (
+								root: string,
+								ws: string,
+								argv: ReadonlyArray<string>,
+								what: string
+							) =>
+								Effect.flatMap(treeBin(root, ws, argv, caFile), (r) =>
 									Effect.sync(() =>
-										assert.equal(r.status, 0, `${what}: grizzle ${command}: ${r.stderr}${r.stdout}`)
+										assert.equal(
+											r.status,
+											0,
+											`${what}: grizzle ${Arr.join(argv, " ")}: ${r.stderr}${r.stdout}`
+										)
 									)
 								)
 							const facts = { Item: Arr.map(items, (i: ItemFact) => ({ ...i })) }
@@ -163,7 +174,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							)
 							yield* ran(old.root, before, "generate", "at the cutover")
 							if (path !== "a fresh installation through the crossing") {
-								yield* ran(old.root, before, "migrate", "at the cutover")
+								yield* ranArgs(old.root, before, at.migrate, "at the cutover")
 							}
 							const crossedPlan = yield* crossingPlanOf(crossed, "repinned")
 							if (path !== "a fresh installation through the crossing") {
