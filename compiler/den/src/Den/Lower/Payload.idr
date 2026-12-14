@@ -322,8 +322,8 @@ seqOf at ns stem s kx role owner (n, e) = let k = kindName s kx in elementFields
            (both (mintComposed at stem s (SeqDecl kx role n SeqDense)) (mintComposed at stem s (SeqDecl kx role n SeqPrior)))
       `andThen` \((rel, ofC), (denseC, priorC)) =>
           let nat = TypeScalar ScalarNatural
-              zero = ExprLiteral (ValueTyped nat "0")
-              one' = ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1")
+              zero = literalNatural 0
+              one' = literalInt8 1
               successive = \r => ExprOr (MkNonEmpty
                 (ExprAnd (MkNonEmpty (ExprCompare CompareEq (cell r ColPosition) zero) [ExprCompare CompareEq (cell r ColPrior) zero]))
                 [ExprCompare CompareEq (ExprCompute FnSub [cell r ColPosition, cell r ColPrior]) one'])

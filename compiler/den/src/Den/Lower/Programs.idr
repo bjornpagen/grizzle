@@ -218,7 +218,7 @@ tupleLeaf _ elAt (FromElementAttribute n) = ExprAttribute elAt n
 ||| A spawned task: named by its parent task, the edge and the spawn's position, so a commit replayed spawns nothing new.
 childId : Name -> Nat -> List ExprDesc -> ExprDesc
 childId edge i extra = ExprCompute FnFramedSha256
-  ([param PTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), ExprLiteral (ValueTyped natural (show i))] ++ extra)
+  ([param PTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), literalNatural i] ++ extra)
 
 ||| One end of kind `k`: which arm of its tagged value it writes, if its value has a tagged field.
 data CommitArm = Untagged | ArmOf OutputTag OutputArm
@@ -430,11 +430,11 @@ ladderRungs = go 64 0
       if r >= denLadder.lastMillis then [] else (c, r) :: go fuel (S c)
 
 millis : Bits64 -> ExprDesc
-millis b = literalNatural (show b)
+millis = literalMillis
 
 ||| The rung after `count` prior spent ends, as a term: the ladder's table, its last rung past every arm.
 rungOf : ExprDesc -> ExprDesc
-rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalNatural (show c))) (millis r) rest)
+rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalNatural c)) (millis r) rest)
                      (millis denLadder.lastMillis) ladderRungs
 
 ||| A spent end: AttemptEnd(spent) and its Requeue, due now plus the ladder's rung for the task's prior spent ends
@@ -447,7 +447,7 @@ spendProgram ns =
       counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RSpent theTask] guards
                   (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 1) ColSpent))))
       first = into RRequeue [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
-                (requeueRow (plusMillis now (rungOf (literalNatural "0")))) in
+                (requeueRow (plusMillis now (rungOf (literalNatural 0)))) in
   MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) [])))
       [insert ns RRequeue (MkNonEmpty counted [first])])

@@ -34,14 +34,11 @@ Rows = List (Name, RuleDesc)
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
-natural : Nat -> ExprDesc
-natural n = ExprLiteral (ValueTyped (TypeScalar ScalarNatural) (show n))
-
 ||| A start's child: named by its group, its kind and its position in the start.
 export
 startChild : FlowNames -> ExprDesc -> Name -> Nat -> ExprDesc
 startChild ns group k i =
-  ExprCompute FnFramedSha256 [group, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) k.text), natural i]
+  ExprCompute FnFramedSha256 [group, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) k.text), literalNatural i]
 
 ||| A start bind's term, its input fields read through `resolve` (the spawning group's input as the site states it).
 startTerm : (Name -> Lookup ExprDesc) -> Proj False NoElement -> Outcome ExprDesc
@@ -64,7 +61,7 @@ mutual
         let t = taskAt f.sigs ti in
         let due = case t.due of
               AtSpawn => Done ExprTransactionTime
-              AfterMillis ms _ => Done (plusMillis ExprTransactionTime (literalNatural (show ms)))
+              AfterMillis ms _ => Done (plusMillis ExprTransactionTime (literalMillis ms))
               AtAttribute n => case bound n of
                 Found x => Done x
                 Missing => Internal (MkIce InDenLower (Missed (LookupMember MBinding (SubjectNode at)))) in

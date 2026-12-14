@@ -29,15 +29,12 @@ import Den.Check
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
-int4 : Bits32 -> ExprDesc
-int4 n = ExprLiteral (ValueTyped (TypeScalar ScalarInt4) (show n))
-
 ||| The guards a root kind's window adds: none always; else the call's UTC hour in `[opens, closes)`.
 windowGuards : Window -> List ExprDesc
 windowGuards Always = []
 windowGuards (UtcHours opens closes _) =
   let hour = ExprCompute FnUtcHour [ExprTransactionTime] in
-  [ExprCompare CompareGe hour (int4 opens), ExprCompare CompareLt hour (int4 closes)]
+  [ExprCompare CompareGe hour (literalInt4 opens), ExprCompare CompareLt hour (literalInt4 closes)]
 
 ||| One request's rows: its Root, its Admission (admitted), its root's Group (the root's own: group = parent = root),
 ||| and its start's spawns in that group, every input field read from the request's row (Den.Lower.Spawn).

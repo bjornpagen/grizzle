@@ -205,10 +205,26 @@ export
 outcomeValue : FlowNames -> OutcomeHow -> ExprDesc
 outcomeValue ns o = ExprLiteral (ValueTyped (outcomeType ns) (outcomeName o).text)
 
-||| A natural number literal, typed (`ValueTyped`), so the checker reads its text against the type it states.
+||| A natural number literal, typed (`ValueTyped`), so the checker reads its text against the type it states: its text is
+||| the number's own, never a caller's.
 export
-literalNatural : String -> ExprDesc
-literalNatural s = ExprLiteral (ValueTyped (TypeScalar ScalarNatural) s)
+literalNatural : Nat -> ExprDesc
+literalNatural n = ExprLiteral (ValueTyped (TypeScalar ScalarNatural) (show n))
+
+||| A count of milliseconds as a natural literal.
+export
+literalMillis : Bits64 -> ExprDesc
+literalMillis n = ExprLiteral (ValueTyped (TypeScalar ScalarNatural) (show n))
+
+||| An int4 literal.
+export
+literalInt4 : Bits32 -> ExprDesc
+literalInt4 n = ExprLiteral (ValueTyped (TypeScalar ScalarInt4) (show n))
+
+||| An int8 literal.
+export
+literalInt8 : Int8 -> ExprDesc
+literalInt8 n = ExprLiteral (ValueTyped (TypeScalar ScalarInt8) (show n))
 
 -- Columns, as the relation that holds them -------------------------------------------------------------------------
 
@@ -519,7 +535,7 @@ firstAttempt root task = ExprCompute FnFramedSha256 [root, task]
 
 ||| den's longest lease, as a literal: a claim's `until` is at most this after its `at` (Den.Flow.longestLeaseMillis).
 longestLease : ExprDesc
-longestLease = literalNatural "800000"
+longestLease = literalMillis longestLeaseMillis
 
 constraints : FlowNames -> List ConstraintDesc
 constraints ns =
