@@ -355,6 +355,13 @@ data RawRead : Counts -> Type where
   RReadsQuery : Fin c.nQueries -> RawRead c
   RReadsRelation : Fin c.nRelations -> RawRead c
 
+-- A login role: the principals it serves, its most connections and its calls' deadline in milliseconds, as declared.
+record LoginEntry (c : Counts) where
+  constructor MkLoginEntry
+  principals : NonEmpty (Fin c.nPrincipals)
+  connections : SafeInt
+  slaMillis : SafeInt
+
 record PrincipalEntry (c : Counts) where
   constructor MkPrincipalEntry
   claims : List (Fin c.nClaims)
@@ -388,7 +395,7 @@ record CheckedSchema where
   lockGroups : Vect header.counts.nLockGroups LockGroupEntry
   claims : Vect header.counts.nClaims (NonEmpty (String, ScalarTy))
   principals : Vect header.counts.nPrincipals (PrincipalEntry header.counts)
-  logins : Vect header.counts.nLogins (NonEmpty (Fin header.counts.nPrincipals))
+  logins : Vect header.counts.nLogins (LoginEntry header.counts)
   exported : List (RawExport header.counts)
   byName : TotalMap (DeclKind, String) Nat
   ||| The term typer's view of the declared types, functions and claims, built once by the check.
@@ -989,7 +996,17 @@ principalUpdates p = map (sibling p DeclUpdateProgram) (principalEntry p).update
 
 export
 loginPrincipals : Decl s DeclLoginRole -> NonEmpty (Decl s DeclPrincipal)
-loginPrincipals (MkDecl s DeclLoginRole i) = neMap (MkDecl s DeclPrincipal) (index i s.logins)
+loginPrincipals (MkDecl s DeclLoginRole i) = neMap (MkDecl s DeclPrincipal) (index i s.logins).principals
+
+||| A login role's most connections, as declared.
+export
+loginConnections : Decl s DeclLoginRole -> Integer
+loginConnections (MkDecl s DeclLoginRole i) = (index i s.logins).connections.value
+
+||| A login role's calls' deadline in milliseconds, as declared.
+export
+loginSlaMillis : Decl s DeclLoginRole -> Integer
+loginSlaMillis (MkDecl s DeclLoginRole i) = (index i s.logins).slaMillis.value
 
 --------------------------------------------------------------------------------
 -- The admission token: the raw nodes the later check passes read, once
@@ -2167,14 +2184,14 @@ principalOf c ds (MkLayered _ p pr) =
        (Done cs, Done rs, Done us) => Done (MkPrincipalEntry cs rs us)
        (a, b, u) => closeWith (gathered a <+> gathered b <+> gathered u) (ice "a principal refused with no refusal")
 
-loginOf : (c : Counts) -> Declarations -> Layered LoginRoleDesc -> Outcome (NonEmpty (Fin c.nPrincipals))
+loginOf : (c : Counts) -> Declarations -> Layered LoginRoleDesc -> Outcome (LoginEntry c)
 loginOf c ds (MkLayered _ p l) =
   let ps = map (\(j, n) => case lookupKind DeclPrincipal n.text ds of
                   Found d => finOf c.nPrincipals d.dSlot
                   Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "principals", AtIndex j]) (UnknownDeclaration DeclPrincipal n.text NoNearest)) []))
                (neIndexed l.principals)
   in andThen (outcomes ps) (\xs => case xs of
-       (x :: rest) => Done (MkNonEmpty x rest)
+       (x :: rest) => Done (MkLoginEntry (MkNonEmpty x rest) l.connections l.slaMillis)
        [] => ice "a login of no principal")
 
 exportOf : (c : Counts) -> Declarations -> Export -> Outcome (RawExport c)
@@ -2211,7 +2228,7 @@ typedAll f what (x :: xs) = case f x of
 assemble : RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
         -> (enums : List EnumEntry) -> (sums : List SumTypeDesc) -> (groups : List LockGroupEntry) -> (claims : List ClaimsDesc)
         -> (principals : List (PrincipalEntry h.counts))
-        -> (logins : List (NonEmpty (Fin h.counts.nPrincipals))) -> (exported : List (RawExport h.counts))
+        -> (logins : List (LoginEntry h.counts)) -> (exported : List (RawExport h.counts))
         -> Outcome CheckedSchema
 assemble root h res ds rels decided enums sums groups claims principals logins exported =
   andThen (nativesOf h ds rels decided) (\natives =>

@@ -108,6 +108,10 @@ roleOfColumn r n = case column r n of
   Found c => roleText (columnRole c)
   Missing => "missing"
 
+-- The e2e fixture's one login, site: 10 connections, a 1000 ms deadline.
+loginFacts : List (Integer, Integer)
+loginFacts = [(10, 1000)]
+
 -- The fixture read through its slots.
 fixtureChecks : (s : CheckedSchema) -> List (String, Bool)
 fixtureChecks s =
@@ -132,7 +136,9 @@ fixtureChecks s =
           andB (length (inclusionsOut tag) == 1) (length (inclusionsIn item) == 1))
       , ("the emit map's eight exports each name a slot", length (exports s) == 8)
       , ("a name of another kind is no relation", isMissing (lookupDecl s DeclRelation "itemsByTag"))
-      , ("Tag's columns are written by their callers", roleOfColumn tag "item" == "caller") ]
+      , ("Tag's columns are written by their callers", roleOfColumn tag "item" == "caller")
+      , ("each login holds its declared connections and deadline",
+          map (\l => (loginConnections l, loginSlaMillis l)) (declarations s DeclLoginRole) == loginFacts) ]
     _ => [("the fixture's Item, Tag and taggedItem have slots", False)]
 
 -- Item's attributes as the description opens them, and the same with an attribute `at` of the given type and writing
