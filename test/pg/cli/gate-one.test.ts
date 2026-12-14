@@ -204,8 +204,8 @@ const managedDropped = (database: string): ReadonlyArray<string> => [
 
 /**
  * A managed installation's second folder, served through the state transition, then what `grizzle migrate` refuses
- * before any folder: a large object a login stored (one no grizzle program writes) is removed and named with its owner,
- * and the next run finds nothing (GZ0928); a role that holds no ADMIN OPTION on the installation's roles is refused,
+ * before any folder: a large object a login stored (one no grizzle program writes) is refused, named with its owner and
+ * the statement that removes it, and stands after (GZ0928), and once the operator runs that statement the next run is clean; a role that holds no ADMIN OPTION on the installation's roles is refused,
  * naming each (GZ0927); and a configuration stating the bootstrap superuser, run by a role that is none, is refused
  * (GZ0927).
  */
@@ -250,21 +250,24 @@ const refusals = (
 		)
 		const stored = yield* rows(member, database, `SELECT lo_from_bytea(0, 'x'::bytea)::text`)
 		yield* rows(member, database, `ALTER LARGE OBJECT ${stored[0] ?? "0"} OWNER TO "${login}"`)
+		const id = stored[0] ?? ""
 		const breach = yield* migrate(runner)
 		assert.deepEqual(
 			[breach.status, ...breach.lines],
 			[
 				1,
-				`${root} GZ0928 large object ${stored[0] ?? ""} of ${login} was stored, a write no grizzle program makes, and is removed`
+				`${root} GZ0928 large object ${id} of ${login} is stored, a write no grizzle program makes; grizzle removes none: to remove it, run SELECT lo_unlink(${id}) as its owner or a role acting for it, then migrate again`
 			],
-			"a stored large object is removed and named with its owner"
+			"a stored large object is refused, named with its owner and the statement that removes it"
 		)
-		const left = yield* rows(
-			member,
-			database,
-			"SELECT count(*) FROM pg_catalog.pg_largeobject_metadata"
+		const kept = yield* rows(member, database, `SELECT pg_catalog.lo_get(${id})::text`)
+		assert.deepEqual(
+			kept,
+			["\\x78"],
+			"the refusal removes nothing: the large object and its bytes stand"
 		)
-		assert.deepEqual(left, ["0"], "no large object is left")
+		const unlinked = yield* rows(member, database, `SELECT lo_unlink(${id})`)
+		assert.deepEqual(unlinked, ["1"], "the operator runs the named statement")
 		const after = yield* migrate(runner)
 		assert.deepEqual(
 			[after.status, ...after.lines],

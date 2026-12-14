@@ -96,8 +96,8 @@ data Plain
   | PlainDepAuto | PlainKindIndex | PlainKindPartitionedIndex | PlainKindToast
   -- a setting's value `on`
   | PlainOn
-  -- the large-object removal's: pg_has_role's USAGE and MEMBER WITH ADMIN OPTION
-  | PlainUsage | PlainMemberAdmin
+  -- the installer probe's: pg_has_role's MEMBER WITH ADMIN OPTION
+  | PlainMemberAdmin
 
 mutual
   ||| An escaped string constant, `E'…'`, by where its text comes from (a statement's own: a function's body).
@@ -584,7 +584,6 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainConnect => "CONNECT"
   PlainConnectGrantOption => "CONNECT WITH GRANT OPTION"
   PlainMember => "MEMBER"
-  PlainUsage => "USAGE"
   PlainMemberAdmin => "MEMBER WITH ADMIN OPTION"
   PlainPgPrefix => "pg_"
   PlainInformationSchema => "information_schema"

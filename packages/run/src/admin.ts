@@ -32,8 +32,6 @@ export interface AdminHistory {
 	readonly unadministered: Statement
 	/** Every stored large object (`int8` id, `text` owner), in id order: grizzle writes none. */
 	readonly largeObjects: Statement
-	/** Removes every stored large object the running role can act for (one DO block). */
-	readonly unlinkLargeObjects: UtilityStatement
 	/**
 	 * The schemas outside the installation's own, and outside those of the installations its publications and imports
 	 * connect it to (which the same transaction migrates), that the migrating role owns, or holds an object it owns in,

@@ -32,18 +32,16 @@ import Grizzle.Base.Collections
 %default total
 
 ||| A utility statement: run as itself, never prepared (PostgreSQL cannot PREPARE it: 42601), with no parameter and no
-||| result. N-EMIT prints it as text alone: a top statement, or the removal of every stored large object the installer
-||| can act for (Ddl.Print.unlinkLargeObjectsSql, a DO block).
+||| result. N-EMIT prints it as text alone.
 public export
-data UtilityStmt : Type where
-  MkUtilityStmt : SqlStmt 0 -> UtilityStmt
-  UnlinkLargeObjects : UtilityStmt
+record UtilityStmt where
+  constructor MkUtilityStmt
+  statement : SqlStmt 0
 
 ||| A utility statement's text, as the runtime runs it.
 export
 utilityText : UtilityStmt -> String
-utilityText (MkUtilityStmt q) = printSql q
-utilityText UnlinkLargeObjects = render unlinkLargeObjectsSql
+utilityText u = printSql u.statement
 
 ||| One admin statement, run prepared: its `$n` parameters' types in order, the statement over exactly those, and its
 ||| result columns.
@@ -70,11 +68,9 @@ record AdminHistory where
   ||| The role `$1` (`text`, one of the committed snapshot's) if it stands and the running role holds no ADMIN OPTION on it
   ||| (`text`): a managed administrator acts for each role it owns objects through (Ddl.Print.actingFor).
   unadministered  : AdminStmt
-  ||| Every stored large object (`int8` id, `text` owner): grizzle writes none, so `grizzle migrate` removes them
-  ||| (unlinkLargeObjects) and refuses, naming each and its owner, before any folder.
+  ||| Every stored large object (`int8` id, `text` owner): grizzle writes none, so `grizzle migrate` refuses, naming each,
+  ||| its owner and the statement that removes it, before any folder; it never removes one itself.
   largeObjects    : AdminStmt
-  ||| The removal of every stored large object the running role can act for.
-  unlinkLargeObjects : UtilityStmt
   ||| After a refused lock: per table, a waiting SHARE UPDATE EXCLUSIVE request; a row names each table still held.
   autovacuumProbe : AdminStmt
   ||| Every applied file: folder, file, digest, in application order.
@@ -483,8 +479,8 @@ historyUnadministered =
     [MkColumn (identText (spell (Alias 1))) text]
 
 ||| Every stored large object, its id (`int8`) and its owner (`text`), in id order: grizzle writes none (Ddl.Reader), so
-||| `grizzle migrate` removes each it can act for (historyUnlinkLargeObjects) and refuses, naming every one, before any
-||| folder.
+||| `grizzle migrate` refuses, naming every one, its owner and the statement that removes it, before any folder: removing
+||| data is the operator's, never grizzle's.
 export
 historyLargeObjects : AdminStmt
 historyLargeObjects =
@@ -494,11 +490,6 @@ historyLargeObjects =
                         [FromLargeObjects alias (spell (Alias 1)) (spell (Alias 2))] NoWhere
                         [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
     [MkColumn (identText (spell (Alias 1))) (TyBuiltin TInt8), MkColumn (identText (spell (Alias 2))) text]
-
-||| The removal of every stored large object the running role can act for (Ddl.Print.unlinkLargeObjectsSql).
-export
-historyUnlinkLargeObjects : UtilityStmt
-historyUnlinkLargeObjects = UnlinkLargeObjects
 
 ||| The superuser-only extensions (Sql.Ast extensionTrust) the installation's types live in that the database's
 ||| extensions schema does not hold, each as its name and that schema (two `text` columns, by name): `grizzle migrate`

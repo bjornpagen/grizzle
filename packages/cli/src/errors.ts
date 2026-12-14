@@ -212,14 +212,13 @@ export interface StoredLargeObject {
 }
 
 /**
- * migrate: the database stored large objects, which no grizzle program writes (a psql login that set its read-only
- * default back, or another role): each the installer could act for was removed, each other kept, and the migration is
- * refused so a person sees who wrote them (GZ0928).
+ * migrate: the database stores large objects, which no grizzle program writes (a psql login that set its read-only
+ * default back, or another role): refused before any folder, each named with its owner and the statement that removes
+ * it, which the operator runs; grizzle removes none (GZ0928).
  */
 export class LargeObjectsStored extends Data.TaggedError("LargeObjectsStored")<{
 	readonly at: string
-	readonly removed: ReadonlyArray<StoredLargeObject>
-	readonly kept: ReadonlyArray<StoredLargeObject>
+	readonly objects: Arr.NonEmptyReadonlyArray<StoredLargeObject>
 }> {}
 
 /**
@@ -317,8 +316,7 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * superuser-only extension the installation's types need is absent, naming it and its schema (1); GZ0926 migrate cross: the v1
  * source does not read, the database holds no table it names, or the Next installation is not installed yet (1);
  * GZ0927 migrate: the role running it lacks what its configured installer needs, naming each lack (1); GZ0928 migrate:
- * the database stored large objects, each removed where the installer could act for its owner, each named with its
- * owner (1).
+ * the database stores large objects, each named with its owner and the lo_unlink the operator runs; none removed (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -476,18 +474,11 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			}
 		case "LargeObjectsStored":
 			return {
-				lines: [
-					...Arr.map(
-						reason.removed,
-						(o) =>
-							`${reason.at} GZ0928 large object ${o.id} of ${o.owner} was stored, a write no grizzle program makes, and is removed`
-					),
-					...Arr.map(
-						reason.kept,
-						(o) =>
-							`${reason.at} GZ0928 large object ${o.id} of ${o.owner} is stored, a write no grizzle program makes, and the installer cannot act for ${o.owner} to remove it`
-					)
-				],
+				lines: Arr.map(
+					reason.objects,
+					(o) =>
+						`${reason.at} GZ0928 large object ${o.id} of ${o.owner} is stored, a write no grizzle program makes; grizzle removes none: to remove it, run SELECT lo_unlink(${o.id}) as its owner or a role acting for it, then migrate again`
+				),
 				status: 1
 			}
 		case "CrossSourceUnfit":
