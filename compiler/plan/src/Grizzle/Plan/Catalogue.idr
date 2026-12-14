@@ -337,21 +337,23 @@ occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.r
   Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MRelation WholeInstallation))
   Found rr => case indexList k (neToList rr.accesses) of
     Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MAccess WholeInstallation))
-    Found acc => case rr.source of
-      FencedRel f => case indexList f fps of
-        Found fp => occurrencesIn ixp fps sql fuel fp.chosen.region fp.chosen.plan
-        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MFence WholeInstallation))
-      TableRel occ rel spelled => case acc.method of
-        IndexScan ix member q _ => one occ (OwnRelation rel spelled) (IndexSeek ix member q acc.shape)
-        _ => Internal (MkIce InPlanCatalogue (Disagreed IndexMissesDemand (SubjectRelation rel)))
-      ParamArrays occ _ => one occ StatementRows RowsScan
-      DeltaRows occ _ => one occ StatementRows RowsScan
-      ImportView occ v _ => one occ (Imported v) RowsScan
+    Found acc => scanned rr.source acc
   where
     one : Bits32 -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
     one occ owner probe = case scanPredicates fps sql region r of
       Right ps => Done [MkOccurrence occ owner probe Unlocked (map MkScanPredicate ps)]
       Left _ => Internal (MkIce InPlanCatalogue (Rejected PredicateUnspelt WholeInstallation))
+
+    -- A table is read by its own index seek, by its type.
+    scanned : (source : RelSource) -> Access ixp source -> Outcome (List (Occurrence ixp))
+    scanned (FencedRel f) _ = case indexList f fps of
+      Found fp => occurrencesIn ixp fps sql fuel fp.chosen.region fp.chosen.plan
+      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MFence WholeInstallation))
+    scanned (TableRel occ rel spelled) acc = case acc.scan of
+      IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
+    scanned (ParamArrays occ _) _ = one occ StatementRows RowsScan
+    scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
+    scanned (ImportView occ v _) _ = one occ (Imported v) RowsScan
 
 -- The occurrences of a planned statement: its one problem's, or every arm's.
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry ixp h -> Outcome (List (Occurrence ixp))

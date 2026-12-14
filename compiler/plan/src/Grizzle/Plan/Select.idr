@@ -170,18 +170,18 @@ regionFaults fs spot below r sql =
                                             Found sp => if length sp.reads == 1 then [LocalAboveItsOccurrence spot k] else []
                                             Missing => []) (edgePreds e.pred)
 
-    firstAccess : Nat -> Lookup (Access ip)
-    firstAccess rel = case indexList rel r.rels of
-      Found rr => Found rr.accesses.neHead
+    firstNeeds : Nat -> Lookup RelSet
+    firstNeeds rel = case indexList rel r.rels of
+      Found rr => Found rr.accesses.neHead.needs
       Missing => Missing
 
     order : (Nat, Nat) -> List ProblemFault
     order (rel, f) =
       if f < below
-        then case (indexList f fs, firstAccess rel) of
-               (Found fence, Found a) => case fence.kind of
-                 LateralOffsetZero => if isNone a.needs then [FenceProvidersDiffer spot rel] else []
-                 MaterializedCte => if isNone a.needs then [] else [FenceProvidersDiffer spot rel]
+        then case (indexList f fs, firstNeeds rel) of
+               (Found fence, Found needs) => case fence.kind of
+                 LateralOffsetZero => if isNone needs then [FenceProvidersDiffer spot rel] else []
+                 MaterializedCte => if isNone needs then [] else [FenceProvidersDiffer spot rel]
                _ => [FenceProvidersDiffer spot rel]
         else [FenceReadOutOfOrder spot f]
 
@@ -196,8 +196,8 @@ regionFaults fs spot below r sql =
     escapes (rel, f) = case indexList f fs of
       Found fence => case fence.kind of
         LateralOffsetZero =>
-          let ps = case firstAccess rel of
-                     Found a => a.needs
+          let ps = case firstNeeds rel of
+                     Found needs => needs
                      Missing => noRels in
           if all (\e => orB (e.kind == JoinInner) (orB (not (member rel e.right)) (subsetOf ps e.right))) r.edges
             then [] else [LateralEscapesExists spot rel]

@@ -418,12 +418,13 @@ nodeItems : JoinRegion ip -> (Nat -> Out AdviceTarget) -> JoinPlan -> Out (List 
 nodeItems r tgt (Scan k ak) =
   case accessOf r k ak of
     Missing => Left (AccessNotPlanned k)
-    Found a => map (\t => scanItem t a.method ++ [NoGatherItem t]) (tgt k)
+    Found a => map (\t => scanItem t a.access.scan ++ [NoGatherItem t]) (tgt k)
   where
-    scanItem : AdviceTarget -> ScanMethod ip -> List AdviceItem
-    scanItem t (IndexScan _ _ q _) = [IndexScanItem t q]
+    scanItem : AdviceTarget -> ScanFor ip source -> List AdviceItem
+    scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]
     scanItem _ ValuesScan = []
-    scanItem _ (FencedScan _) = []
+    scanItem _ DeltaScan = []
+    scanItem _ FencedScan = []
     scanItem _ ViewScan = []
 nodeItems r tgt (Join m sh _ o i) =
   andThen (nodeItems r tgt o) (\io =>

@@ -198,13 +198,14 @@ fencedCost rows plan fc = { worstRows := largerBound fc.worstRows rows, tieBreak
 
 ||| The candidates scanning relation `i` by its access number `k`: one, or for a fenced scan one per alternative of
 ||| its fence's frontier (`fenceAlts` by fence index; a fence with none yields none).
-leafCand : JoinRegion ip -> List (List PlanCost) -> Nat -> Nat -> Access ip -> List Cand
-leafCand r fenceAlts i k a =
-  let rows = r.rowsOf (single i) a.needs
+leafCand : JoinRegion ip -> List (List PlanCost) -> Nat -> Nat -> RelAccess ip -> List Cand
+leafCand r fenceAlts i k ra =
+  let a = ra.access
+      rows = r.rowsOf (single i) a.needs
       plan = Scan i k
       mk = \c, ch => MkCand plan (single i) a.needs noRels rows a.order c ch
-   in case a.method of
-        FencedScan f => case indexList f fenceAlts of
+   in case ra.rel.source of
+        FencedRel f => case indexList f fenceAlts of
           Found fcs => zipWith (\j, fc => mk (fencedCost rows plan fc) [(f, j)]) (natsBelow (length fcs)) fcs
           Missing => []
         _ =>
@@ -217,7 +218,8 @@ leafCands : JoinRegion ip -> List (List PlanCost) -> Nat -> List Cand
 leafCands r fenceAlts i =
   case indexList i r.rels of
     Missing => []
-    Found rr => concat (zipWith (leafCand r fenceAlts i) (natsBelow (length (neToList rr.accesses))) (neToList rr.accesses))
+    Found rr => concat (zipWith (\k, a => leafCand r fenceAlts i k (MkRelAccess rr a)) (natsBelow (length (neToList rr.accesses)))
+                                  (neToList rr.accesses))
 
 ||| The class of a join by method `m` of an outer side of class `go` whose rows are bounded when `outerBounded`, and an
 ||| inner side of class `gi` whose rows are bounded when `innerBounded`; `probed` holds when the inner side is a
@@ -515,7 +517,7 @@ reKey f k = { column := reCol f k.column } k
 reEdge : (Nat -> Nat) -> (RelSet -> RelSet) -> Edge -> Edge
 reEdge f fs e = { left := fs e.left, right := fs e.right, keys := map (\kv => (reCol f (fst kv), reCol f (snd kv))) e.keys } e
 
-reAccess : (Nat -> Nat) -> (RelSet -> RelSet) -> Access ip -> Access ip
+reAccess : (Nat -> Nat) -> (RelSet -> RelSet) -> Access ip source -> Access ip source
 reAccess f fs a = { needs := fs a.needs, order := map (reKey f) a.order } a
 
 ||| Why a region could not be fenced: a relation of a materialized fence whose every planned access reads a relation
@@ -609,7 +611,7 @@ buildFence r cs k nm c =
                      innerLocals [] [] AllRows BagRows
           exposes = concatMap exposedOf rels
           kind = if lateral then LateralOffsetZero else MaterializedCte
-          scan = MkAccess (FencedScan k) FenceOk WholeRows (landSet n cs providers) (r.rowsOf c providers) []
+          scan = MkAccess FencedScan (landSet n cs providers) (r.rowsOf c providers) []
        in Right (MkBuilt (MkFence kind nm region exposes)
                          (MkRegionRel (FencedRel k) region.output exposes (MkNonEmpty scan []))
                          (if lateral then boundary else []))
@@ -645,7 +647,7 @@ buildFence r cs k nm c =
     providers : RelSet
     providers = if lateral then foldl (\acc, e => union acc (snd (probeSide c e))) noRels boundary else noRels
 
-    keepAccess : Access ip -> Bool
+    keepAccess : Access ip source -> Bool
     keepAccess a = subsetOf a.needs (union c providers)
 
     innerRel : Nat -> Either FenceRefusal (RegionRel ip)

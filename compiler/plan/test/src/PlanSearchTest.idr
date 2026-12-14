@@ -8,6 +8,7 @@ module PlanSearchTest
 import Data.List
 import Data.List1
 import Decidable.Decidable
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -72,19 +73,26 @@ fixture =
 TestPlan : IndexPlan
 TestPlan = fixture.plan
 
+||| Table i's occurrence, and its spelled name.
+occOf : Nat -> Bits32
+occOf i = fromInteger (natToInteger i)
+
+tableOf : Nat -> QualIdent
+tableOf i = MkQualIdent (spell (SubplanName 0)) (spell (Alias (occOf i)))
+
 ||| Table i's key-index access, its probes reading the relations `needs` (a parameterized seek when nonempty).
-probeOf : Nat -> RelSet -> List (Access TestPlan)
+probeOf : (i : Nat) -> RelSet -> List (Access TestPlan (TableRel (occOf i) (qn i) (tableOf i)))
 probeOf i needs = case fixture.seekOf i of
-  Found (d ** s) =>
-    [MkAccess (IndexScan (seekIndex s) (seekMember s)
-                (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger i))))) SortAsc)
-              (SeekPlanned (MkSeekProof d s Refl)) IndexWalk needs (MkCardBound 1 [] exponentOne) []]
+  Found (d ** s) => case decEq (seekIndex s).indexRel (qn i) of
+    Yes onRel =>
+      [MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl) onRel (tableOf i) SortAsc IndexWalk))
+                needs (MkCardBound 1 [] exponentOne) []]
+    No _ => []
   Missing => []
 
 relNeeding : Nat -> RelSet -> Lookup (RegionRel TestPlan)
 relNeeding i needs = case probeOf i needs of
-  (a :: as) => Found (MkRegionRel (TableRel (fromInteger (natToInteger i)) (qn i)
-                                    (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger i))))))
+  (a :: as) => Found (MkRegionRel (TableRel (occOf i) (qn i) (tableOf i))
                                   (headingOf i) [(fromInteger (natToInteger i), spell (FenceColumn 0))] (MkNonEmpty a as))
   [] => Missing
 
@@ -408,7 +416,7 @@ importRel o v =
       exporterAdvice = [SeqScanItem (MkAdviceTarget inner Outermost), NoGatherItem (MkAdviceTarget inner Outermost)]
    in Found (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) exporterAdvice)
                (headingOf o) [(occ, spell (FenceColumn 0))]
-               (MkNonEmpty (MkAccess ViewScan ViewOk WholeRows noRels (MkCardBound 1 [] exponentOne) []) []))
+               (MkNonEmpty (MkAccess ViewScan noRels (MkCardBound 1 [] exponentOne) []) []))
 
 ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
 importsRegion : Bool -> JoinRegion TestPlan

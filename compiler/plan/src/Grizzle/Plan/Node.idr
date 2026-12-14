@@ -233,92 +233,6 @@ isLateral : FenceKind -> Bool
 isLateral LateralOffsetZero = True
 isLateral MaterializedCte = False
 
-||| A relation's scan, by PostgreSQL's plan node, in a statement planned against the index plan `ip`. An index scan
-||| holds its index as the plan's own element (`member`, its position in `ip`'s indexes), so the index a scan seeks is
-||| one the DDL creates by its type, and nothing reading the plan looks it up. `FencedScan f` reads fence `f` (a CTE
-||| scan or a subquery scan).
-public export
-data ScanMethod : (0 ip : IndexPlan) -> Type where
-  IndexScan : (index : Index) -> (member : Elem index ip.indexes) -> (spelled : QualIdent) -> SortDir -> ScanMethod ip
-  ValuesScan : ScanMethod ip
-  FencedScan : (fence : Nat) -> ScanMethod ip
-  ||| Another installation's export view, read whole as a subquery under OFFSET 0 (its own plan, the exporter's).
-  ViewScan : ScanMethod ip
-
-||| Why a scan may stand: an index scan only on Analysis.Index's planned seek of `ip` on that very index (an index-only
-||| scan has no constructor until Analysis.Index proves an index returns every column read); a values scan and a fenced
-||| scan read no table (the validator ties each to its relation's source). No sequential scan stands: every table is
-||| read through a planned seek, a constant one included (a two-page seek, never chosen from statistics).
-public export
-data AccessOk : ScanMethod ip -> Type where
-  SeekPlanned : (0 p : SeekProof ip ix) -> AccessOk (IndexScan {ip} ix m q d)
-  ValuesOk : AccessOk ValuesScan
-  FenceOk : AccessOk (FencedScan f)
-  ViewOk : AccessOk ViewScan
-
-||| What a scan's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows are
-||| all output (every predicate of the relation is in the seek); a prefix whose rows a residual predicate filters; an
-||| ordered walk of the whole index; or rows read whole (values, a fence).
-public export
-data SeekShape = KeySeek | PrefixSeek | FilteredSeek | IndexWalk | WholeRows
-
-export
-Eq SeekShape where
-  KeySeek == KeySeek = True
-  PrefixSeek == PrefixSeek = True
-  FilteredSeek == FilteredSeek = True
-  IndexWalk == IndexWalk = True
-  WholeRows == WholeRows = True
-  _ == _ = False
-
-||| One planned way to read a relation. `needs` are the region's relations whose columns the scan's bound columns read
-||| (a parameterized probe: it stands only on the inner side of a nested loop below them); `visits` bounds the rows
-||| one probe reads from the index or heap before any residual predicate (Analysis.Bounds, given the seek's bound
-||| columns only); `order` is the order it delivers.
-public export
-record Access (0 ip : IndexPlan) where
-  constructor MkAccess
-  method : ScanMethod ip
-  0 ok : AccessOk method
-  shape : SeekShape
-  needs : RelSet
-  visits : CardBound
-  order : List SortKey
-
-||| The class of one probe of an access: its work is the rows it visits, whatever its output. A fenced scan's class is
-||| its fence plan's, which the caller passes.
-export
-accessGrowth : Growth -> Access ip -> Growth
-accessGrowth fenceGrowth a =
-  case a.method of
-    FencedScan _ => fenceGrowth
-    ValuesScan => OConst
-    ViewScan => if isBounded a.visits then OConst else OFullScan
-    _ => case a.shape of
-           KeySeek => OLogSeek
-           PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
-           FilteredSeek => if isBounded a.visits then OLogSeek else OFullScan
-           IndexWalk => OFullScan
-           WholeRows => OFullScan
-
-||| Whether the scan reads heap pages beside the index.
-export
-fetchesHeap : Access ip -> Bool
-fetchesHeap a = case a.method of
-  IndexScan _ _ _ _ => True
-  _ => False
-
-||| Whether the path supports mark and restore, so a plain merge join may have it as its inner side: a btree index
-||| scan not parameterized by the outer side (ExecSupportsMarkRestore; CTE, subquery and function scans do not).
-export
-restorable : Access ip -> Bool
-restorable a = case a.method of
-  IndexScan _ _ _ _ => isNone a.needs
-  _ => False
-
--- ---------------------------------------------------------------------------------------------------------------
--- Regions: one join problem.
-
 ||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as the
 ||| lowering spells them), or a write function's captured
 ||| delta of a relation (`unnest(<variable>)`, Name's delta variable, spelled by the region builder), each a relation
@@ -337,26 +251,118 @@ data RelSource : Type where
   ||| view's own query (targets relative to it), is printed re-rooted under q_<occurrence>.
   ImportView : (occurrence : Bits32) -> (view : QualIdent) -> (advice : List AdviceItem) -> RelSource
 
+||| What an index seek's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows
+||| are all output (every predicate of the relation is in the seek); a prefix whose rows a residual predicate filters;
+||| or an ordered walk of the whole index.
+public export
+data SeekShape = KeySeek | PrefixSeek | FilteredSeek | IndexWalk
+
+export
+Eq SeekShape where
+  KeySeek == KeySeek = True
+  PrefixSeek == PrefixSeek = True
+  FilteredSeek == FilteredSeek = True
+  IndexWalk == IndexWalk = True
+  _ == _ = False
+
+||| A table's index seek in a statement planned against the index plan `ip`: its index, held as the plan's own element
+||| (`member`, its position in `ip`'s indexes, so the index a scan seeks is one the DDL creates and nothing reading the
+||| plan looks it up), Analysis.Index's planned seek on that very index (an index-only scan has no form until
+||| Analysis.Index proves an index returns every column read), the index on the scanned table itself, the index's
+||| spelled name (Ddl's), its direction and its shape.
+public export
+record TableSeek (0 ip : IndexPlan) (0 relation : QualName) where
+  constructor MkTableSeek
+  index : Index
+  member : Elem index ip.indexes
+  0 seek : SeekProof ip index
+  0 onRelation : index.indexRel = relation
+  spelled : QualIdent
+  dir : SortDir
+  shape : SeekShape
+
+||| A relation's scan, by PostgreSQL's plan node, as its source admits it: a table by an index seek of its own, a
+||| relation parameter's arrays or a delta by a values scan, a fence by a CTE or subquery scan of that fence, an import
+||| by a subquery scan of its view. No sequential scan stands: every table is read through a planned seek, a constant
+||| one included (a two-page seek, never chosen from statistics).
+public export
+data ScanFor : (0 ip : IndexPlan) -> (0 source : RelSource) -> Type where
+  IndexScan : TableSeek ip relation -> ScanFor ip (TableRel occurrence relation table)
+  ValuesScan : ScanFor ip (ParamArrays occurrence arrays)
+  DeltaScan : ScanFor ip (DeltaRows occurrence variable)
+  FencedScan : ScanFor ip (FencedRel fence)
+  ||| Another installation's export view, read whole as a subquery under OFFSET 0 (its own plan, the exporter's).
+  ViewScan : ScanFor ip (ImportView occurrence view advice)
+
+||| One planned way to read a relation of source `source`. `needs` are the region's relations whose columns the scan's
+||| bound columns read (a parameterized probe: it stands only on the inner side of a nested loop below them); `visits`
+||| bounds the rows one probe reads from the index or heap before any residual predicate (Analysis.Bounds, given the
+||| seek's bound columns only); `order` is the order it delivers.
+public export
+record Access (0 ip : IndexPlan) (0 source : RelSource) where
+  constructor MkAccess
+  scan : ScanFor ip source
+  needs : RelSet
+  visits : CardBound
+  order : List SortKey
+
+||| The class of one probe of an access: its work is the rows it visits, whatever its output. A fenced scan's class is
+||| its fence plan's, which the caller passes.
+export
+accessGrowth : Growth -> Access ip source -> Growth
+accessGrowth fenceGrowth a =
+  case a.scan of
+    FencedScan => fenceGrowth
+    ValuesScan => OConst
+    DeltaScan => OConst
+    ViewScan => if isBounded a.visits then OConst else OFullScan
+    IndexScan ts => case ts.shape of
+      KeySeek => OLogSeek
+      PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
+      FilteredSeek => if isBounded a.visits then OLogSeek else OFullScan
+      IndexWalk => OFullScan
+
+||| Whether the scan reads heap pages beside the index.
+export
+fetchesHeap : Access ip source -> Bool
+fetchesHeap a = case a.scan of
+  IndexScan _ => True
+  ValuesScan => False
+  DeltaScan => False
+  FencedScan => False
+  ViewScan => False
+
+||| Whether the path supports mark and restore, so a plain merge join may have it as its inner side: a btree index
+||| scan not parameterized by the outer side (ExecSupportsMarkRestore; CTE, subquery and function scans do not).
+export
+restorable : Access ip source -> Bool
+restorable a = case a.scan of
+  IndexScan _ => isNone a.needs
+  ValuesScan => False
+  DeltaScan => False
+  FencedScan => False
+  ViewScan => False
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Regions: one join problem.
+
 ||| A relation of a region: its source, its heading, its columns (each its occurrence and spelled name, in the heading's
-||| order; a fence's columns are those it exposes, in its select list's order) and its planned accesses.
+||| order; a fence's columns are those it exposes, in its select list's order) and its planned accesses, each a scan its
+||| source admits.
 public export
 record RegionRel (0 ip : IndexPlan) where
   constructor MkRegionRel
   source : RelSource
   heading : Heading
   columns : List (Bits32, SqlIdent)
-  accesses : NonEmpty (Access ip)
+  accesses : NonEmpty (Access ip source)
 
-||| Whether an access's scan is one its relation's source admits: an index scan of a table, a values
-||| scan of array parameters or a delta, the fenced scan of its own fence.
-export
-methodFits : RelSource -> ScanMethod ip -> Bool
-methodFits (TableRel _ n _) (IndexScan ix _ _ _) = ix.indexRel == n
-methodFits (ParamArrays _ _) ValuesScan = True
-methodFits (DeltaRows _ _) ValuesScan = True
-methodFits (FencedRel f) (FencedScan g) = f == g
-methodFits (ImportView _ _ _) ViewScan = True
-methodFits _ _ = False
+||| A planned access beside the relation it reads.
+public export
+record RelAccess (0 ip : IndexPlan) where
+  constructor MkRelAccess
+  rel : RegionRel ip
+  access : Access ip rel.source
 
 ||| PostgreSQL's join types grizzle plans (JOIN_INNER, JOIN_SEMI, JOIN_ANTI); outer joins do not exist.
 public export
@@ -453,11 +459,11 @@ export
 regionWidth : JoinRegion ip -> Nat
 regionWidth r = length r.rels
 
-||| The access `k` of relation `rel`.
+||| The access `k` of relation `rel`, beside its relation.
 export
-accessOf : JoinRegion ip -> Nat -> Nat -> Lookup (Access ip)
+accessOf : JoinRegion ip -> Nat -> Nat -> Lookup (RelAccess ip)
 accessOf r rel k = case indexList rel r.rels of
-  Found rr => indexList k (neToList rr.accesses)
+  Found rr => mapLookup (MkRelAccess rr) (indexList k (neToList rr.accesses))
   Missing => Missing
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -651,7 +657,6 @@ public export
 data Mismatch
   = LeavesDiffer (List Nat) (List Nat)
   | AccessMissing Nat Nat
-  | AccessWrongForSource Nat
   | PredicateLost Nat
   | PredicateTwice Nat
   | PredicateAtWrongJoin Nat
@@ -704,7 +709,7 @@ edgesAcross r so si =
 export
 restorableInner : JoinRegion ip -> JoinPlan -> Bool
 restorableInner r (Scan rel k) = case accessOf r rel k of
-  Found a => restorable a
+  Found a => restorable a.access
   Missing => False
 restorableInner _ (Join _ _ _ _ _) = False
 
@@ -712,7 +717,7 @@ restorableInner _ (Join _ _ _ _ _) = False
 export
 needsOf : JoinRegion ip -> JoinPlan -> RelSet
 needsOf r (Scan rel k) = case accessOf r rel k of
-  Found a => a.needs
+  Found a => a.access.needs
   Missing => noRels
 needsOf r (Join _ _ _ x y) = union (needsOf r x) (needsOf r y)
 
@@ -729,7 +734,7 @@ outputRels (Join _ _ _ o _) = outputRels o
 export
 deliveredOrder : JoinRegion ip -> JoinPlan -> List SortKey
 deliveredOrder r (Scan rel k) = case accessOf r rel k of
-  Found a => a.order
+  Found a => a.access.order
   Missing => []
 deliveredOrder r (Join m sh _ o _) =
   case (m, sh) of
@@ -787,8 +792,7 @@ mismatchesBelow r avail (Scan rel k) =
     Found rr => case indexList k (neToList rr.accesses) of
       Missing => ([AccessMissing rel k], [])
       Found a =>
-        ( (if methodFits rr.source a.method then [] else [AccessWrongForSource rel])
-          ++ (if subsetOf a.needs avail then [] else [ProbeUnbound rel])
+        ( (if subsetOf a.needs avail then [] else [ProbeUnbound rel])
         , map (.pred) (filter (\l => l.rel == rel) r.locals) )
 mismatchesBelow r avail (Join m sh ps o i) =
   let so = relsOf o
@@ -803,9 +807,9 @@ mismatchesBelow r avail (Join m sh ps o i) =
    in (mo ++ mi ++ here ++ shaped ++ viable, po ++ pi ++ ps)
 
 ||| Every mismatch of a join plan against its region: its leaves are the region's relations, once each, each scanned by
-||| a planned access its source admits; every edge and local predicate is applied exactly once, where it may be (so
-||| no semijoin is lost to an inner join's duplicates); every method is viable; every probe runs below the nested
-||| loop whose outer side binds it.
+||| a planned access (one its source admits, by its type); every edge and local predicate is applied exactly once, where
+||| it may be (so no semijoin is lost to an inner join's duplicates); every method is viable; every probe runs below the
+||| nested loop whose outer side binds it.
 export
 planMismatches : JoinRegion ip -> JoinPlan -> List Mismatch
 planMismatches r p =

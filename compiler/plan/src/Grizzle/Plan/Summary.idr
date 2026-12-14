@@ -57,15 +57,16 @@ shapeText ShapeSemi = " Semi"
 shapeText ShapeSemiUniqueInner = " (inner side made unique)"
 shapeText ShapeSemiUniqueOuter = " (outer side made unique)"
 
-scanText : ScanMethod ip -> String
-scanText (IndexScan _ _ q _) = "Index Scan using " ++ identText q.schema ++ "." ++ identText q.name
+scanText : ScanFor ip source -> String
+scanText (IndexScan ts) = "Index Scan using " ++ identText ts.spelled.schema ++ "." ++ identText ts.spelled.name
 scanText ValuesScan = "Function Scan on unnest"
-scanText (FencedScan _) = "Subquery or CTE Scan"
+scanText DeltaScan = "Function Scan on unnest"
+scanText FencedScan = "Subquery or CTE Scan"
 scanText ViewScan = "Subquery Scan on an export view"
 
 planLines : JoinRegion ip -> String -> JoinPlan -> List String
 planLines r pad (Scan k ak) = case accessOf r k ak of
-  Found a => [pad ++ scanText a.method ++ " (relation " ++ show k ++ ")"]
+  Found a => [pad ++ scanText a.access.scan ++ " (relation " ++ show k ++ ")"]
   Missing => [pad ++ "(relation " ++ show k ++ ": access " ++ show ak ++ " not planned)"]
 planLines r pad (Join m sh _ o i) =
   (pad ++ methodText m ++ shapeText sh) :: (planLines r (pad ++ "  ") o ++ planLines r (pad ++ "  ") i)

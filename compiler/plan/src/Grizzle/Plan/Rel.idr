@@ -6,6 +6,7 @@ module Grizzle.Plan.Rel
 
 import Data.List
 import Data.List1
+import Decidable.Equality
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -173,8 +174,9 @@ classesOfAtoms f is = concatMap (\b => case atomAt f b of
 ||| derives a seek again.
 export
 tableAccesses :
-  (PlanInputs ip) -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : RelSet) -> Nat
-  -> QualName -> Heading -> Bits32 -> (filtered : Bool) -> Either PlanRefusal (List (Access ip))
+  PlanInputs ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : RelSet) -> Nat
+  -> (rel : QualName) -> Heading -> (occ : Bits32) -> (filtered : Bool)
+  -> Either PlanRefusal (List (Access ip (TableRel occ rel tbl)))
 tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
   traverseE accessFor (probesOf inp.demands inp.seeks region (toB32 atom))
   where
@@ -184,11 +186,11 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
       Found at => Right (MkColRef i occ (catAttribute inp.render.catalogue at.attributeName))
       Missing => Left (IndexColumnOutside rel)
 
-    -- A seek's index is named by its position in the plan.
-    accessFor : (d : SeekDemand ** (ReadProbe, PlannedSeek ip d)) -> Either PlanRefusal (Access ip)
-    accessFor (d ** (p, s)) =
-      if d.demandRel /= rel then Left (TermBroken (MkIce InPlanRel (Missed (LookupMember MProbe (SubjectRelation rel)))))
-      else
+    -- A seek's index is named by its position in the plan, and is the scanned table's own.
+    accessFor : (d : SeekDemand ** (ReadProbe, PlannedSeek ip d)) -> Either PlanRefusal (Access ip (TableRel occ rel tbl))
+    accessFor (d ** (p, s)) = case decEq (seekIndex s).indexRel rel of
+      No _ => Left (TermBroken (MkIce InPlanRel (Missed (LookupMember MProbe (SubjectRelation rel)))))
+      Yes onRel =>
         let ident = inp.indexIdent (seekIndex s) (seekMember s)
             needs = case p.outer of
                       BoundAlone => outerRels
@@ -197,8 +199,8 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
                       KeyPrefix => KeySeek
                       ExactPrefix => if isNil d.eqCols then IndexWalk
                                      else (if orB filtered (not (isNil p.residual)) then FilteredSeek else PrefixSeek)
-         in map (\order => MkAccess (IndexScan (seekIndex s) (seekMember s) ident SortAsc) (SeekPlanned (MkSeekProof d s Refl)) shape needs
-                                    (visitsOf d.eqCols) order)
+         in map (\order => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl) onRel ident SortAsc shape))
+                                    needs (visitsOf d.eqCols) order)
                 (traverseE (\c => map (\r => MkSortKey r SortAsc) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
 
 ||| The SortKeys of an order over a region's output, each key a plain column of the output that the projection takes
@@ -328,7 +330,7 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
                  map (\rest => { preds := spell :: rest.preds, constants := k :: rest.constants } rest) (go (S j) ri ts)
                (_ :: _, _) =>
                  let rel = MkRegionRel (ParamArrays occ arrays) t.inner (map (\c => (occ, c)) cols)
-                             (MkNonEmpty (MkAccess ValuesScan ValuesOk WholeRows noRels t.visits []) [])
+                             (MkNonEmpty (MkAccess ValuesScan noRels t.visits []) [])
                      keys = concatMap (keyOf ri occ cols) t.conj
                      keysOnly = length keys == length t.conj
                      edge = MkEdge t.kind (fromMembers outer) (single ri) (Predicate k) keys keysOnly keysOnly keysOnly in
@@ -509,7 +511,7 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
        in map (\names => MkRegionRel (ParamArrays occ (inp.rowsArrays p h)) h (map (\c => (occ, c)) names)
-                           (MkNonEmpty (MkAccess ValuesScan ValuesOk WholeRows noRels visits []) []))
+                           (MkNonEmpty (MkAccess ValuesScan noRels visits []) []))
               (paramColumns h)
     relOf _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 

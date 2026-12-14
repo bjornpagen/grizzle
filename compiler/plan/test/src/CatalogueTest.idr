@@ -119,7 +119,6 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
     shape PrefixSeek = "prefix"
     shape FilteredSeek = "filtered"
     shape IndexWalk = "walk"
-    shape WholeRows = "whole"
     probe : Probe p -> String
     probe (IndexSeek ix _ q sh) = "seek " ++ identText q.name ++ " " ++ shape sh
     probe RowsScan = "scan"
