@@ -43,7 +43,6 @@ historyJson r own es = JObject
   , ("installer", prepared historyInstaller)
   , ("unadministered", prepared historyUnadministered)
   , ("largeObjects", prepared historyLargeObjects)
-  , ("unlinkLargeObjects", utility historyUnlinkLargeObjects)
   , ("ownerForeign", prepared (historyOwnerForeign own))
   , ("lock", utility (historyLock r))
   , ("applied", prepared (historyApplied r))

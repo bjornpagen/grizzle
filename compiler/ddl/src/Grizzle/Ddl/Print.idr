@@ -474,36 +474,6 @@ policySql (MkRlsPolicyObj n t c _ _ r cl) =
 
 -- Large objects -----------------------------------------------------------------------------------------------------
 
-||| `grizzle migrate`'s removal of every stored large object its installer can act for (a write no grizzle program
-||| makes: Ddl.Reader), one DO block run before any folder: for each owner the installer has the privileges of (itself,
-||| or every role for the bootstrap superuser) or administers (a login it created), it takes the owner's privileges if
-||| it lacks them, unlinks every large object of that owner (lo_unlink needs ownership, be-fsstubs.c), and gives them
-||| back. An owner it neither is nor administers keeps its objects, which the CLI's report names.
-export
-unlinkLargeObjectsSql : Sql
-unlinkLargeObjectsSql =
-  let x = local LocalX
-      lent = local LocalL
-      meta = pgc (kw KPgLargeobjectMetadata)
-      hasRole = \o, p => pgc (kw KPgHasRole) <+> parens (commaSep [kw KCurrentUser, o, plain p])
-      owner = pgc (kw KPgGetUserbyid) <+> parens x
-      formatted = \c => kw KExecute <~> pgc (kw KFormatFn) <+> parens (commaSep [esc (EscSql c), owner]) <+> semi
-      lend = kws [KGrant, KFormatIdent, KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KTrueWord], kws [KSet, KFalseWord]]
-      takeBack = kws [KRevoke, KFormatIdent, KFrom, KCurrentUser] in
-  kws [KDo, KLanguage, KPlpgsql] <~> esc (EscSql (
-    kw KDeclare <~> x <~> kw KOid <+> semi <~> lent <~> builtin TBool <+> semi
-    <~> kw KBegin
-    <~> kw KFor <~> x <~> kws [KIn, KSelect, KDistinct, KLomowner, KFrom] <~> meta
-      <~> kw KWhere <~> hasRole (kw KLomowner) PlainUsage <~> kw KOr <~> hasRole (kw KLomowner) PlainMemberAdmin
-      <~> kw KLoop
-    <~> lent <~> pu PAssign <~> kw KNot <~> hasRole x PlainUsage <+> semi
-    <~> kws [KIf] <~> lent <~> kw KThen <~> formatted lend <~> kws [KEnd, KIf] <+> semi
-    <~> kw KPerform <~> pgc (kw KLoUnlink) <+> parens (kw KOid) <~> kw KFrom <~> meta
-      <~> kw KWhere <~> assign (kw KLomowner) x <+> semi
-    <~> kws [KIf] <~> lent <~> kw KThen <~> formatted takeBack <~> kws [KEnd, KIf] <+> semi
-    <~> kws [KEnd, KLoop] <+> semi
-    <~> kw KEnd <+> semi))
-
 ||| A revoked pg_catalog function by its signature, as pg_proc states it in PostgreSQL 19.
 export
 revokedSig : RevokedFn -> Sql

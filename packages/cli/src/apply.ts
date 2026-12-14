@@ -759,38 +759,29 @@ const installerHolds = (
 	})
 
 /**
- * Every stored large object, removed where the installer can act for its owner and refused either way, naming each
- * (GZ0928): grizzle writes none, so one is a breach of the read-only surface or of "only grizzle writes", and a person
- * sees who wrote it. The removal is its own statement, committed before the refusal.
+ * Every stored large object refused before any folder, each named with its owner and the statement that removes it
+ * (GZ0928): grizzle writes none, so one is a breach of the read-only surface or of "only grizzle writes". grizzle never
+ * removes one: deleting data is the operator's, who runs the named statements and migrates again.
  */
-const largeObjectsRemoved = (
+const largeObjectsRefused = (
 	db: Connection,
 	root: string,
 	h: AdminHistory
 ): Effect.Effect<void, CliError> =>
 	Effect.gen(function* () {
-		const objectsOf = (
-			rows: ReadonlyArray<ReadonlyArray<string>>
-		): ReadonlyArray<StoredLargeObject> => Arr.map(rows, ([id = "", owner = ""]) => ({ id, owner }))
-		const before = yield* statement(
+		const stored = yield* statement(
 			db,
 			`${root}: reading the stored large objects`,
 			h.largeObjects.text,
 			[]
 		)
-		if (Arr.isReadonlyArrayEmpty(before.rows)) {
-			return
+		const objects = Arr.map(stored.rows, ([id = "", owner = ""]): StoredLargeObject => ({
+			id,
+			owner
+		}))
+		if (Arr.isReadonlyArrayNonEmpty(objects)) {
+			return yield* cliError(new LargeObjectsStored({ at: root, objects }))
 		}
-		yield* utility(db, `${root}: removing the stored large objects`, h.unlinkLargeObjects.utility)
-		const after = yield* statement(
-			db,
-			`${root}: reading the large objects left`,
-			h.largeObjects.text,
-			[]
-		)
-		const kept = objectsOf(after.rows)
-		const removed = Arr.filter(objectsOf(before.rows), (o) => !Arr.some(kept, (k) => k.id === o.id))
-		return yield* cliError(new LargeObjectsStored({ at: root, removed, kept }))
 	})
 
 /** `grizzle migrate`: every installation's committed folders applied, in order of root, each folder in its order. */
@@ -809,7 +800,7 @@ export const migrate = (
 				const folders = yield* foldersOf(project, i.root)
 				const stated = yield* statedOf(project, i.root)
 				yield* installerHolds(db, i.root, admin.history, project.installer, stated.roles)
-				yield* largeObjectsRemoved(db, i.root, admin.history)
+				yield* largeObjectsRefused(db, i.root, admin.history)
 				if (BigInt(folders.length) !== stated.ordinal + 1n) {
 					return yield* cliError(
 						new Diverged({
