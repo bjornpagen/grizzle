@@ -1,0 +1,246 @@
+/**
+ * den's runtime: the typed binding of a flow's task handlers to the programs den generates for it (compiler/den,
+ * Den.Lower.Programs), which replaces v1's generated ledger. A flow's manifest (`Flow`) is what `grizzle generate` emits
+ * for it into the generated module: per kind its due query, its done and failed ends (one program per output or failure
+ * arm, chosen by the ending's tag), and its lease; and the flow's fixed programs. This module drives them:
+ *
+ * - `housekeep` lapses the claims whose lease passed (`expired`, then `lapse` each), admits pending requests and starts
+ *   the finishes of settled groups, each once per call; its own cadence, never inside a worker's claiming loop.
+ * - `work` takes up to `limit` due tasks of one kind, claims each under a holder minted for that claim (a SHA-256 of
+ *   32 random bytes: a holder is the claim's, never the worker's), runs its handler under a deadline its lease bounds,
+ *   and ends the attempt as the handler's ending says: done or failed through the kind's ends, later or transient as a
+ *   requeue, a defect or a deadline passed as spent. A claim another holder holds, a resulted task, or one not yet due
+ *   is skipped; a commit whose outcome is unknown is never run again (the lapse returns the task if it did not land).
+ *
+ * Every handler is the app's: its external effects are at least once, keyed by the task's (root, task), never by its
+ * attempt; den's own rows and the app's rows a commit writes through its program are exactly once.
+ */
+
+import { Clock, Duration, Effect } from "effect"
+import { Hex } from "effect/encoding"
+import { Deadline } from "#run/deadline.ts"
+import type { CommitUnknown, ReadError, WriteError } from "#run/errors.ts"
+import type { RefusalKeys } from "#run/errors.ts"
+import type { Principal } from "#run/principal.ts"
+
+/** A task, by its root and its own digest (hex): stable across its attempts. */
+export interface TaskRef {
+	readonly root: string
+	readonly task: string
+}
+
+/** One attempt of a task, as its claim names it, and the holder that claimed it. */
+export interface Attempt extends TaskRef {
+	readonly attempt: string
+	readonly holder: string
+}
+
+/** A due task of a kind, with its input. */
+export interface DueTask<In> extends TaskRef {
+	readonly input: In
+}
+
+/** What a claim came to: this holder's claim until `until` (epoch milliseconds), or the task is not this call's. */
+export type ClaimOutcome =
+	| { readonly tag: "Claimed"; readonly attempt: string; readonly untilMillis: number }
+	| { readonly tag: "Held" }
+	| { readonly tag: "Resulted" }
+	| { readonly tag: "NotDue" }
+
+/** How an attempt ended, as its end program read it back, or that its lease was lost before it ended. */
+export type EndOutcome =
+	| {
+			readonly tag: "Ended"
+			readonly how: "done" | "failed" | "spent" | "transient" | "later" | "lapsed"
+	  }
+	| { readonly tag: "LeaseLost" }
+
+/** A task's handler's ending: its output, its failure, or a requeue after `delayMillis`. */
+export type Ending<Out, Fail> =
+	| { readonly tag: "Done"; readonly output: Out }
+	| { readonly tag: "Failed"; readonly failure: Fail }
+	| { readonly tag: "Later"; readonly delayMillis: number }
+	| { readonly tag: "Transient"; readonly delayMillis: number }
+
+/** A kind that fails with no value: its failure is this one value. */
+export const bare = { tag: "Bare" } as const
+export type Bare = typeof bare
+
+/** What a handler sees of its task: its identity and attempt, and when its lease passes (epoch milliseconds). */
+export interface TaskContext extends TaskRef {
+	readonly attempt: string
+	readonly untilMillis: number
+}
+
+/** A program call as the flow's writer `R`, in the environment `Env` its calls run in (a session and a deadline). */
+type Call<R extends string, A, E, Env> = (who: Principal<R>) => Effect.Effect<A, E, Env>
+
+/** One task kind's programs, as the generated module states them. */
+export interface KindPrograms<R extends string, In, Out, Fail, Env> {
+	/** The kind's due, unclaimed, unresulted tasks, at most `limit`. */
+	readonly due: (limit: number) => Call<R, ReadonlyArray<DueTask<In>>, ReadError, Env>
+	/** The attempt ended done with `output` (the commit program of its arm). */
+	readonly done: (
+		attempt: Attempt,
+		output: Out
+	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
+	/** The attempt ended failed with `failure` (FailAttempt, or the fail program of its arm). */
+	readonly failed: (
+		attempt: Attempt,
+		failure: Fail
+	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
+}
+
+/** Any kind of a flow, whatever its payloads (its ends take what its own kind declares). */
+export type AnyKind<R extends string, Env> = KindPrograms<R, unknown, never, never, Env>
+
+/** A flow's manifest: its kinds' programs, and its fixed programs. */
+export interface Flow<
+	R extends string,
+	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	Env
+> {
+	readonly kinds: Kinds
+	readonly claim: (
+		task: TaskRef,
+		holder: string,
+		leaseMillis: number
+	) => Call<R, ClaimOutcome, WriteError<RefusalKeys>, Env>
+	readonly requeue: (
+		attempt: Attempt,
+		how: "transient" | "later",
+		delayMillis: number
+	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
+	readonly spend: (attempt: Attempt) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
+	readonly expired: (limit: number) => Call<R, ReadonlyArray<AttemptRef>, ReadError, Env>
+	readonly lapse: (attempt: AttemptRef) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
+	readonly admit: Call<R, void, WriteError<RefusalKeys>, Env>
+	readonly finishGroups: Call<R, void, WriteError<RefusalKeys>, Env>
+}
+
+/** An attempt by its task and attempt digest, whoever holds it. */
+export interface AttemptRef extends TaskRef {
+	readonly attempt: string
+}
+
+type InOf<K> = K extends KindPrograms<string, infer In, infer _O, infer _F, infer _E> ? In : never
+type OutOf<K> =
+	K extends KindPrograms<string, infer _I, infer Out, infer _F, infer _E> ? Out : never
+type FailOf<K> =
+	K extends KindPrograms<string, infer _I, infer _O, infer Fail, infer _E> ? Fail : never
+
+/** A kind's handler: its task's input and context to its ending, under the app's services `R`. */
+export interface Handler<In, Out, Fail, S> {
+	/** How long one claim holds the task: more than the handler's longest run and its commit. */
+	readonly leaseMillis: number
+	/** What the commit keeps of the lease: the handler's deadline is the lease's end less this. */
+	readonly headroomMillis: number
+	readonly run: (input: In, task: TaskContext) => Effect.Effect<Ending<Out, Fail>, ReadError, S>
+}
+
+/** One handler per kind of the flow, keyed by kind: none missing, none twice, each typed by its kind. */
+export type Handlers<Kinds, S> = {
+	readonly [Name in keyof Kinds]: Handler<
+		InOf<Kinds[Name]>,
+		OutOf<Kinds[Name]>,
+		FailOf<Kinds[Name]>,
+		S
+	>
+}
+
+/** A deadline of `millis` for one program call. */
+const callWithin = (millis: number) => Deadline.within(Duration.millis(millis))
+
+/** A holder for one claim: 32 random bytes as hex, the claim's own. */
+const mintHolder: Effect.Effect<string> = Effect.map(
+	Effect.sync(() => crypto.getRandomValues(new Uint8Array(32))),
+	Hex.encode
+)
+
+/** What one task of a `work` call came to. */
+export type Worked =
+	| { readonly tag: "Skipped"; readonly claim: Exclude<ClaimOutcome, { readonly tag: "Claimed" }> }
+	| { readonly tag: "Ended"; readonly end: EndOutcome }
+	| { readonly tag: "Unknown"; readonly unknown: CommitUnknown }
+
+/**
+ * One pass of `kind`: up to `limit` due tasks claimed, run and ended, one after another. A call's failures that are the
+ * database's (unavailable, stale) fail the pass; a commit whose outcome is unknown is reported, never retried.
+ */
+export const work = <R extends string, In, Out, Fail, Env, S>(
+	flow: Flow<R, Readonly<Record<string, AnyKind<R, Env>>>, Env>,
+	programs: KindPrograms<R, In, Out, Fail, Env>,
+	handler: Handler<In, Out, Fail, S>,
+	who: Principal<R>,
+	limit: number,
+	callMillis: number
+): Effect.Effect<ReadonlyArray<Worked>, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S> =>
+	Effect.gen(function* () {
+		const due = yield* callWithin(callMillis)(programs.due(limit)(who))
+		return yield* Effect.forEach(due, (task) =>
+			Effect.gen(function* () {
+				const holder = yield* mintHolder
+				const claimed = yield* callWithin(callMillis)(
+					flow.claim(task, holder, handler.leaseMillis)(who)
+				)
+				if (claimed.tag !== "Claimed") {
+					return { tag: "Skipped", claim: claimed } satisfies Worked
+				}
+				const attempt: Attempt = {
+					root: task.root,
+					task: task.task,
+					attempt: claimed.attempt,
+					holder
+				}
+				const now = yield* Clock.currentTimeMillis
+				const budget = Math.max(0, claimed.untilMillis - handler.headroomMillis - now)
+				const ran = yield* handler
+					.run(task.input, {
+						root: task.root,
+						task: task.task,
+						attempt: claimed.attempt,
+						untilMillis: claimed.untilMillis
+					})
+					.pipe(Effect.timeout(Duration.millis(budget)), Effect.exit)
+				const end =
+					ran._tag === "Failure"
+						? flow.spend(attempt)
+						: ran.value.tag === "Done"
+							? programs.done(attempt, ran.value.output)
+							: ran.value.tag === "Failed"
+								? programs.failed(attempt, ran.value.failure)
+								: flow.requeue(
+										attempt,
+										ran.value.tag === "Later" ? "later" : "transient",
+										ran.value.delayMillis
+									)
+				return yield* callWithin(callMillis)(end(who)).pipe(
+					Effect.map((outcome): Worked => ({ tag: "Ended", end: outcome })),
+					Effect.catchTag("CommitUnknown", (unknown) =>
+						Effect.succeed<Worked>({ tag: "Unknown", unknown })
+					)
+				)
+			})
+		)
+	})
+
+/** One housekeeping pass: lapse up to `limit` expired claims, admit pending requests, start settled finishes. */
+export const housekeep = <
+	R extends string,
+	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	Env
+>(
+	flow: Flow<R, Kinds, Env>,
+	who: Principal<R>,
+	limit: number,
+	callMillis: number
+): Effect.Effect<ReadonlyArray<EndOutcome>, WriteError<RefusalKeys>, Exclude<Env, Deadline>> =>
+	Effect.gen(function* () {
+		const expired = yield* callWithin(callMillis)(flow.expired(limit)(who))
+		const lapsed = yield* Effect.forEach(expired, (attempt) =>
+			callWithin(callMillis)(flow.lapse(attempt)(who))
+		)
+		yield* callWithin(callMillis)(flow.admit(who))
+		yield* callWithin(callMillis)(flow.finishGroups(who))
+		return lapsed
+	})

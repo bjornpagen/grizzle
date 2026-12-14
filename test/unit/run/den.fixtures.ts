@@ -1,0 +1,194 @@
+/**
+ * What den.test.ts reads: an in-memory flow of one task kind (its programs answer from a script and record every
+ * call), and a handler whose ending each case states, so a pass of packages/run's den.work is observed end to end: which
+ * programs it called, with which holders, and what it reported.
+ */
+
+import { CommitUnknown, den, principal, type Principal } from "@bjornpagen/grizzle-run"
+import type { Role } from "@bjornpagen/grizzle-run"
+import { assert } from "@bjornpagen/testing/assert"
+import { regex } from "arkregex"
+import { Array as Arr, Clock, Duration, Effect, Fiber, Result } from "effect"
+import { TestClock } from "effect/testing"
+
+const writer: Role<"writer", { readonly sub: string }> = {
+	name: "writer",
+	dbRole: "r_writer",
+	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
+	json: (claims) => `{"sub":"${claims.sub}"}`
+}
+
+const who: Principal<"writer"> = principal(writer, { sub: "den" })
+
+/** What a case's one due task's claim answers. */
+export type ClaimAnswer = "claimed" | "held" | "resulted" | "notDue"
+
+/** What a case's handler does: end one way, die, or run past its lease. */
+export type Run = "done" | "failed" | "later" | "transient" | "dies" | "overruns"
+
+/** What its end program answers: the attempt's end, or an unknown commit. */
+export type EndAnswer = "ended" | "unknown"
+
+export interface DenCase {
+	readonly claim: ClaimAnswer
+	readonly run: Run
+	readonly end: EndAnswer
+}
+
+/** One program call the flow saw. */
+type Seen =
+	| { readonly program: "due" | "admit" | "finishGroups" | "expired" }
+	| { readonly program: "claim"; readonly holder: string }
+	| { readonly program: "done" | "failed" | "spend"; readonly holder: string }
+	| {
+			readonly program: "requeue"
+			readonly how: "transient" | "later"
+			readonly delayMillis: number
+	  }
+
+/** A claim's lease: it ends at this many milliseconds of the test clock, which starts at 0. */
+const leaseMillis = 200
+
+/** A holder's spelling: 32 bytes of lower-case hex. */
+const hex64 = regex("^[0-9a-f]{64}$")
+
+/**
+ * One pass over two due tasks under the case: the programs it called in order, the handler's runs, and what it
+ * reported per task.
+ */
+export const passOf = (c: DenCase) =>
+	Effect.gen(function* () {
+		const seen: Array<Seen> = []
+		const runs: Array<string> = []
+		const ended = (holder: string, program: "done" | "failed" | "spend") =>
+			Effect.suspend(() => {
+				seen.push({ program, holder })
+				return c.end === "unknown"
+					? Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
+					: Effect.succeed<den.EndOutcome>({
+							tag: "Ended",
+							how: program === "spend" ? "spent" : program
+						})
+			})
+		const kind: den.KindPrograms<
+			"writer",
+			{ readonly n: number },
+			{ readonly n: number },
+			den.Bare,
+			never
+		> = {
+			due: () => () =>
+				Effect.sync(() => {
+					seen.push({ program: "due" })
+					return [
+						{ root: "r", task: "t1", input: { n: 1 } },
+						{ root: "r", task: "t2", input: { n: 2 } }
+					]
+				}),
+			done: (attempt) => () => ended(attempt.holder, "done"),
+			failed: (attempt) => () => ended(attempt.holder, "failed")
+		}
+		const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
+			kinds: { Step: kind },
+			claim: (_task, holder) => () =>
+				Effect.sync(() => {
+					seen.push({ program: "claim", holder })
+					const answers: Record<ClaimAnswer, den.ClaimOutcome> = {
+						claimed: { tag: "Claimed", attempt: "a0", untilMillis: leaseMillis },
+						held: { tag: "Held" },
+						resulted: { tag: "Resulted" },
+						notDue: { tag: "NotDue" }
+					}
+					return answers[c.claim]
+				}),
+			requeue: (_attempt, how, delayMillis) => () =>
+				Effect.sync(() => {
+					seen.push({ program: "requeue", how, delayMillis })
+					return { tag: "Ended", how } as const
+				}),
+			spend: (attempt) => () => ended(attempt.holder, "spend"),
+			expired: () => () => Effect.succeed([]),
+			lapse: () => () => Effect.succeed({ tag: "LeaseLost" } as const),
+			admit: () => Effect.void,
+			finishGroups: () => Effect.void
+		}
+		const handler: den.Handler<{ readonly n: number }, { readonly n: number }, den.Bare, never> = {
+			leaseMillis,
+			headroomMillis: 50,
+			run: (input, task) =>
+				Effect.gen(function* () {
+					runs.push(task.task)
+					switch (c.run) {
+						case "done":
+							return { tag: "Done", output: { n: input.n } } as const
+						case "failed":
+							return { tag: "Failed", failure: den.bare } as const
+						case "later":
+							return { tag: "Later", delayMillis: 60_000 } as const
+						case "transient":
+							return { tag: "Transient", delayMillis: 5000 } as const
+						case "dies":
+							return yield* Effect.die("the handler's defect")
+						case "overruns":
+							return yield* Duration.millis(leaseMillis * 2).pipe(
+								Effect.sleep,
+								Effect.as({
+									tag: "Done",
+									output: { n: input.n }
+								} as const)
+							)
+					}
+				})
+		}
+		const fiber = yield* Effect.forkChild(den.work(flow, flow.kinds.Step, handler, who, 2, 1000))
+		while (fiber.pollUnsafe() === undefined) {
+			yield* TestClock.adjust(Duration.millis(leaseMillis))
+		}
+		const worked = yield* Fiber.join(fiber)
+		return { seen, runs, worked }
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+/** The program a case's attempts end by. */
+const endOf = (run: Run): Seen["program"] =>
+	run === "done"
+		? "done"
+		: run === "failed"
+			? "failed"
+			: run === "later" || run === "transient"
+				? "requeue"
+				: "spend"
+
+/** The case's observed pass against what den's runtime must do. */
+export const passIsDensContract = (c: DenCase) =>
+	Effect.gen(function* () {
+		const { seen, runs, worked } = yield* passOf(c)
+		const holders = Arr.filterMap(seen, (s) =>
+			s.program === "claim" ? Result.succeed(s.holder) : Result.failVoid
+		)
+		assert.equal(holders.length, 2, "each due task is claimed once")
+		assert.equal(new Set(holders).size, 2, "each claim has its own holder")
+		assert.ok(
+			Arr.every(holders, (h) => hex64.test(h)),
+			"a holder is 32 bytes of hex"
+		)
+		if (c.claim !== "claimed") {
+			assert.deepEqual(runs, [], "a task not claimed is never run")
+			assert.ok(
+				Arr.every(worked, (w) => w.tag === "Skipped"),
+				"and is reported skipped"
+			)
+			return
+		}
+		assert.deepEqual(runs, ["t1", "t2"], "each claimed task runs once, never again")
+		const expected = endOf(c.run)
+		const ends = Arr.filter(seen, (s) => s.program !== "due" && s.program !== "claim")
+		assert.ok(
+			ends.length === 2 && Arr.every(ends, (s) => s.program === expected),
+			`each attempt ends by ${expected}`
+		)
+		const reported = c.end === "unknown" && expected !== "requeue" ? "Unknown" : "Ended"
+		assert.ok(
+			Arr.every(worked, (w) => w.tag === reported),
+			`and is reported ${reported}`
+		)
+	})
