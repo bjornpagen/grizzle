@@ -3,6 +3,8 @@
  * imports grizzle v1 (`@bjornpagen/grizzle`) into Next's API, in place (rewrite.ts). Every module is read first, by
  * TypeScript's native parser (syntax.ts), so a program takes the name its workload serves it under (project.ts). It
  * prints one line per gap left, `file:line construct awaits feature`, then the count of each construct's gaps. A
+ * unit whose mutable relations another module declares becomes a lock group module of its own beside it
+ * (`<unit>.group.ts`), which the unit's module and the relations' import. A
  * directory is walked whole but for `node_modules` and dot-directories. A module under a `generated` directory is a
  * generator's (den's): it is read, never rewritten; its generator writes it again. The rewrite is deterministic: run
  * twice, the second run changes nothing.
@@ -10,7 +12,7 @@
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { projectOf } from "#scripts/codemod/project.ts"
+import { noProject, projectOf } from "#scripts/codemod/project.ts"
 import { type Gap, rewrite } from "#scripts/codemod/rewrite.ts"
 import { nextSurface } from "#scripts/codemod/surface.ts"
 import { treesOf } from "#scripts/codemod/syntax.ts"
@@ -60,6 +62,15 @@ const run = (paths: ReadonlyArray<string>): void => {
 			return [{ kind: "failed", file, cause: String(cause).split("\n")[0] ?? "" }]
 		}
 	})
+	const groupTrees =
+		project.groupModules.length === 0
+			? []
+			: treesOf(project.groupModules.map((g) => ({ file: g.module, text: g.v1 })))
+	for (const { file, text, tree } of groupTrees) {
+		if (tree !== undefined) {
+			writeFileSync(file, rewrite(file, text, tree, nextSurface, noProject).code)
+		}
+	}
 	const gaps = outcomes.flatMap((o) => (o.kind === "rewritten" ? o.gaps : []))
 	const lines = [
 		...outcomes.flatMap((o) =>
@@ -74,7 +85,7 @@ const run = (paths: ReadonlyArray<string>): void => {
 		[
 			...lines,
 			"",
-			`${String(changed)} modules rewritten, ${String(gaps.length)} gaps; ${String(generated)} generated modules left for their generator`,
+			`${String(changed)} modules rewritten, ${String(groupTrees.length)} lock group modules written, ${String(gaps.length)} gaps; ${String(generated)} generated modules left for their generator`,
 			...[...counts]
 				.toSorted((a, b) => b[1].length - a[1].length)
 				.map(([construct, list]) => `${String(list.length)}\t${construct}`),

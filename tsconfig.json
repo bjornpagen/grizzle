@@ -240,6 +240,7 @@
 							"scripts/codemod/syntax.ts",
 							"scripts/codemod/edits.ts",
 							"scripts/codemod/resolve.ts",
+							"scripts/codemod/ast.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
 						"options": {

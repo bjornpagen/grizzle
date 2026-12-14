@@ -8,7 +8,7 @@
  */
 
 import * as ts from "typescript/ast"
-import type { AstNode } from "#scripts/codemod/rewrite.ts"
+import type { AstNode } from "#scripts/codemod/ast.ts"
 import { withNativeSyntax } from "#scripts/dev/shared/native-syntax.ts"
 
 /** A module to read: its path and its text. */
@@ -216,10 +216,12 @@ const layOut = (sf: ts.SourceFile): AstNode => {
 
 /** Reads every module in one compiler session; a module with a syntax error has no tree. */
 export const treesOf = (modules: ReadonlyArray<ModuleText>): ReadonlyArray<ModuleTree> =>
-	withNativeSyntax(modules, (sources) =>
-		sources.map((s) => ({
-			file: s.file,
-			text: s.text,
-			tree: s.diagnostics.length > 0 ? undefined : layOut(s.sourceFile)
-		}))
-	)
+	modules.length === 0
+		? []
+		: withNativeSyntax(modules, (sources) =>
+				sources.map((s) => ({
+					file: s.file,
+					text: s.text,
+					tree: s.diagnostics.length > 0 ? undefined : layOut(s.sourceFile)
+				}))
+			)

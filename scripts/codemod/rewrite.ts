@@ -35,9 +35,19 @@
  * disclosure is `g.hidden`, the engine-proved form, as no v1 refusal disclosed a tuple its caller could not read.
  */
 
+import { dirname, relative } from "node:path"
 import { regex } from "arkregex"
+import {
+	type AstNode,
+	child,
+	childList,
+	childrenOf,
+	identName,
+	memberName,
+	stringValue
+} from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
-import type { Project } from "#scripts/codemod/project.ts"
+import { type Clock, clockSpec, type GroupRef, type Project } from "#scripts/codemod/project.ts"
 
 /** A construct the codemod left as a gap: what it is, the Next feature it waits on, and where it stood. */
 export interface Gap {
@@ -54,52 +64,6 @@ export interface Rewritten {
 
 /** What Next's API exports, by path: `["str", "matching"]` is `g.str.matching`. */
 export type Surface = (path: ReadonlyArray<string>) => boolean
-
-export interface AstNode {
-	readonly type: string
-	readonly start: number
-	readonly end: number
-}
-
-export const isNode = (v: unknown): v is AstNode =>
-	typeof v === "object" && v !== null && typeof Reflect.get(v, "type") === "string"
-
-export const child = (n: AstNode, k: string): AstNode | undefined => {
-	const v: unknown = Reflect.get(n, k)
-	return isNode(v) ? v : undefined
-}
-
-export const childList = (n: AstNode, k: string): ReadonlyArray<AstNode> => {
-	const v: unknown = Reflect.get(n, k)
-	return Array.isArray(v) ? v.filter(isNode) : []
-}
-
-const textOf = (n: AstNode, k: string): string | undefined => {
-	const v: unknown = Reflect.get(n, k)
-	return typeof v === "string" ? v : undefined
-}
-
-export const childrenOf = (n: AstNode): ReadonlyArray<AstNode> =>
-	Object.entries(n).flatMap(([k, v]: readonly [string, unknown]) =>
-		k === "parent" ? [] : Array.isArray(v) ? v.filter(isNode) : isNode(v) ? [v] : []
-	)
-
-/** A string literal's value. */
-export const stringValue = (n: AstNode | undefined): string | undefined =>
-	n?.type === "Literal"
-		? typeof Reflect.get(n, "value") === "string"
-			? textOf(n, "value")
-			: undefined
-		: undefined
-
-export const identName = (n: AstNode | undefined): string | undefined =>
-	n?.type === "Identifier" ? textOf(n, "name") : undefined
-
-/** A member access's property name, where it is a plain one. */
-export const memberName = (n: AstNode | undefined): string | undefined =>
-	n?.type === "MemberExpression" && Reflect.get(n, "computed") === false
-		? identName(child(n, "property"))
-		: undefined
 
 const isFunction = (n: AstNode | undefined): n is AstNode =>
 	n !== undefined && (n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression")
@@ -147,7 +111,8 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["g.login", "loginRole"],
 	["g.answered", "principal_reads_by_name"],
 	["g.paged", "page_form"],
-	["g.clocked", "transactionTime_leaf"],
+	["g.clocked", "program_served_clocked_and_unclocked"],
+	["series.over_a_refinement", "dense_sequence_over_a_refinement"],
 	["g.derived", "derivedRelation_by_name"],
 	["g.derivedRoster", "constant_relation"],
 	["g.domain", "refinement_by_name"],
@@ -317,12 +282,16 @@ interface RuleScopeCtx {
 	readonly r: string
 	readonly query: QueryCtx
 	readonly fn: AstNode
+	/** The names a rule destructures from a session's claims (`const { sub } = g.v(Session, "s")`), each a claim. */
+	readonly claimVars: Set<string>
 }
 
 interface QueryCtx {
 	readonly params: Map<string, string>
 	readonly paramsName: string
 	readonly usesParams: Set<AstNode>
+	/** The parameters every workload serving the program binds to the database's clock. */
+	readonly clock: ReadonlyMap<string, Clock>
 	conflict: boolean
 }
 
@@ -708,7 +677,7 @@ export const rewrite = (
 		if (first === undefined || r === undefined) {
 			return
 		}
-		const scope: RuleScopeCtx = { r, query, fn }
+		const scope: RuleScopeCtx = { r, query, fn, claimVars: new Set() }
 		const body = child(fn, "body")
 		if (body !== undefined) {
 			visit(body, scope)
@@ -765,6 +734,7 @@ export const rewrite = (
 			params: new Map(),
 			paramsName,
 			usesParams: new Set(),
+			clock: clockOf(outer),
 			conflict: false
 		}
 		visit(layer, undefined)
@@ -799,6 +769,34 @@ export const rewrite = (
 		}
 		scope.query.params.set(name, had ?? typeText)
 		scope.query.usesParams.add(scope.fn)
+	}
+
+	/**
+	 * A read of a program's parameter: the database's clock where every workload binds it to the clock (as epoch
+	 * milliseconds or microseconds, cast to its domain where v1 typed it by one), the hoisted parameter otherwise.
+	 */
+	const paramRead = (scope: RuleScopeCtx, name: string, typeText: string): string => {
+		const clock = scope.query.clock.get(name)
+		if (clock !== undefined) {
+			const reading = `${G}.${clock.unit === "millis" ? "epochMillis" : "epochMicros"}(${G}.transactionTimestamp)`
+			return clock.keyed ? `${G}.cast(${typeText}, ${reading})` : reading
+		}
+		hoist(scope, name, typeText)
+		return `${scope.query.paramsName}${IDENTIFIER.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`}`
+	}
+
+	/** Programs a clocked wrapper in this module serves, each with the parameters it binds to the clock. */
+	const pendingClock = new Map<AstNode, ReadonlyMap<string, Clock>>()
+
+	/** The clock a program's parameters are bound to: its wrapper's here, or every workload's that serves it. */
+	const clockOf = (outer: AstNode): ReadonlyMap<string, Clock> => {
+		const here = pendingClock.get(outer)
+		if (here !== undefined) {
+			return here
+		}
+		const bound = boundName(outer)
+		const served = bound === undefined ? undefined : project.clockOf(file, bound)
+		return served?.kind === "clocked" ? served.params : new Map()
 	}
 
 	/** A parameter declared once and read by rules: `const kind = g.param("kind", T)`. */
@@ -996,6 +994,18 @@ export const rewrite = (
 		return list?.type === "ArrayExpression" ? childList(list, "elements").map(stringValue) : []
 	}
 
+	/** Whether a source is a session's claims: a v1 context, declared here or imported. */
+	const isClaims = (n: AstNode | undefined): boolean => {
+		const id = identName(n)
+		if (id === undefined) {
+			return false
+		}
+		const init = constants.get(id)
+		const path =
+			init?.type === "CallExpression" ? gPath(child(init, "callee"))?.join(".") : undefined
+		return path?.startsWith("context.") === true || project.kindOf(file, id) === "claims"
+	}
+
 	const plan = (): void => {
 		const walk = (n: AstNode): void => {
 			if (n.type === "CallExpression") {
@@ -1094,7 +1104,10 @@ export const rewrite = (
 		const walkMutables = (n: AstNode): void => {
 			if (n.type === "CallExpression" && gPath(child(n, "callee"))?.join(".") === "mutable") {
 				const target = identName(childList(n, "arguments")[0])
-				const r = target === undefined ? undefined : relations.get(target)
+				const r =
+					target === undefined || project.isGrouped(file, target)
+						? undefined
+						: relations.get(target)
 				const matching =
 					r === undefined
 						? []
@@ -1144,6 +1157,24 @@ export const rewrite = (
 				ms.appendLeft(first.start, `const ${group} = ${lockGroupText(u)}\n\n`)
 			}
 		}
+	}
+
+	/** Imports a lock group module's group into this module, once, after its last import. */
+	const imported = new Set<string>()
+	const importGroup = (group: GroupRef): void => {
+		if (imported.has(group.name)) {
+			return
+		}
+		imported.add(group.name)
+		const last = childList(program, "body")
+			.filter((d) => d.type === "ImportDeclaration")
+			.at(-1)
+		const path = relative(dirname(file), group.module)
+		const specifier = path.startsWith(".") ? path : `./${path}`
+		ms.appendLeft(
+			last?.end ?? 0,
+			`${last === undefined ? "" : "\n"}import { ${group.name} } from ${JSON.stringify(specifier)}${last === undefined ? "\n" : ""}`
+		)
 	}
 
 	/** Removes an element of an array literal with its separator. */
@@ -1257,7 +1288,13 @@ export const rewrite = (
 		const taken = namesIn(outer)
 		const paramsName = PARAMS_CANDIDATES.find((c) => !taken.has(c)) ?? "$$params"
 		const u = ["u", "update", "$u"].find((c) => !taken.has(c)) ?? "$update"
-		const ctx: QueryCtx = { params: new Map(), paramsName, usesParams: new Set(), conflict: false }
+		const ctx: QueryCtx = {
+			params: new Map(),
+			paramsName,
+			usesParams: new Set(),
+			clock: clockOf(outer),
+			conflict: false
+		}
 		visit(layer, undefined)
 		ms.overwrite(
 			head.call.start,
@@ -1486,6 +1523,24 @@ export const rewrite = (
 			ms.overwrite(arg.end, call.end, "")
 			return true
 		}
+		if (key === "clocked" && args.length === 2 && args[0] !== undefined) {
+			const [program0, spec] = args
+			const params = clockSpec(spec)
+			const local = identName(program0)
+			const served = local === undefined ? undefined : project.clockOf(file, local)
+			if (
+				params !== undefined &&
+				(local === undefined
+					? queryChain(program0) !== undefined || changeSetChain(program0) !== undefined
+					: served?.kind === "clocked")
+			) {
+				pendingClock.set(program0, params)
+				visit(program0, scope)
+				ms.overwrite(call.start, program0.start, "")
+				ms.overwrite(program0.end, call.end, "")
+				return true
+			}
+		}
 		if ((key === "clocked" || key === "paged") && args.length > 0) {
 			gapWrapper(call, `g.${key}`, scope)
 			return true
@@ -1511,6 +1566,22 @@ export const rewrite = (
 			ms.overwrite(call.start, decl.start, note)
 			ms.overwrite(decl.end, call.end, "")
 			visit(decl, scope)
+			return true
+		}
+		const unitGroup =
+			key === "unit" || key === "unit.sealed" ? project.groupOfUnit(file, call.start) : undefined
+		if (unitGroup !== undefined) {
+			importGroup(unitGroup)
+			ms.overwrite(call.start, call.end, unitGroup.name)
+			return true
+		}
+		if (
+			key === "mutable" &&
+			args.length === 1 &&
+			identName(args[0]) !== undefined &&
+			project.isGrouped(file, identName(args[0]) ?? "") &&
+			removeElement(call)
+		) {
 			return true
 		}
 		if ((key === "unit" || key === "unit.sealed") && args.length === 3) {
@@ -1578,7 +1649,13 @@ export const rewrite = (
 			) {
 				args.forEach((a) => visit(a, scope))
 				const declared = [...relations.values()].find((r) => r.call === call)
-				const group = declared === undefined ? undefined : mutableOf.get(declared.id)?.group
+				const shared =
+					declared === undefined ? undefined : project.groupOfRelation(file, declared.id)
+				if (shared !== undefined) {
+					importGroup(shared)
+				}
+				const group =
+					shared?.name ?? (declared === undefined ? undefined : mutableOf.get(declared.id)?.group)
 				ms.overwrite(
 					call.start,
 					call.end,
@@ -1608,6 +1685,7 @@ export const rewrite = (
 					params: new Map(),
 					paramsName: "p",
 					usesParams: new Set(),
+					clock: new Map(),
 					conflict: false
 				}
 				rewriteRule(fn, ctx)
@@ -1636,6 +1714,14 @@ export const rewrite = (
 				gap(call, "g.v")
 				return true
 			}
+			if (isClaims(source0)) {
+				const declarator = parents.get(call)
+				const names =
+					declarator?.type === "VariableDeclarator" ? patternNames(child(declarator, "id")) : []
+				names.forEach((v) => scope.claimVars.add(v))
+				ms.overwrite(call.start, call.end, `${original(source0)}.claim`)
+				return true
+			}
 			visit(source0, scope)
 			ms.overwrite(
 				call.start,
@@ -1652,12 +1738,7 @@ export const rewrite = (
 				return true
 			}
 			visit(type, scope)
-			hoist(scope, n, slice(type))
-			ms.overwrite(
-				call.start,
-				call.end,
-				`${scope.query.paramsName}${IDENTIFIER.test(n) ? `.${n}` : `[${JSON.stringify(n)}]`}`
-			)
+			ms.overwrite(call.start, call.end, paramRead(scope, n, slice(type)))
 			return true
 		}
 		if (ns0 === "Logic" && ns1 !== undefined && ns1 !== "when" && path.length === 2) {
@@ -1694,6 +1775,105 @@ export const rewrite = (
 			}
 			gap(call, `g.${key}`)
 			return true
+		}
+		if (
+			key === "context.claims" &&
+			args.length === 2 &&
+			args[0] !== undefined &&
+			args[1] !== undefined
+		) {
+			renameCallee("claims")
+			ms.appendLeft(args[1].end, `, ${G}.fromToken`)
+			visitArgs()
+			return true
+		}
+		if (key === "context.claim" && args.length === 3) {
+			const [name, claim, heading] = args
+			if (name !== undefined && claim !== undefined && heading !== undefined) {
+				visit(heading, scope)
+				ms.overwrite(
+					call.start,
+					call.end,
+					`${G}.claims(${original(name)}, ${slice(heading)}, ${G}.fromTokenClaim(${original(claim)}))`
+				)
+				return true
+			}
+		}
+		if (key === "Numeric.zero") {
+			renameCallee("Decimal.zero")
+			return true
+		}
+		if (
+			(key === "Numeric.of" || key === "Numeric.fromString" || key === "Numeric.parse") &&
+			args.length === 1 &&
+			args[0] !== undefined
+		) {
+			const arg = args[0]
+			const isBig = arg.type === "Literal" && typeof Reflect.get(arg, "value") === "bigint"
+			renameCallee(isBig ? "Decimal.ofInteger" : "Decimal.fromText")
+			visitArgs()
+			return true
+		}
+		if (key === "drawn" && args.length >= 1 && args[0] !== undefined) {
+			const written = args[0]
+			visit(written, scope)
+			ms.overwrite(call.start, call.end, slice(written))
+			return true
+		}
+		if (
+			key === "fin" &&
+			args.length === 2 &&
+			args[0] !== undefined &&
+			stringValue(args[1]) !== undefined
+		) {
+			const owner = args[0]
+			visit(owner, scope)
+			ms.overwrite(
+				call.start,
+				call.end,
+				`${G}.slots(${slice(owner)}, (o) => o.${stringValue(args[1]) ?? ""})`
+			)
+			return true
+		}
+		if (key === "ordered" && args.length === 2 && args[0] !== undefined && args[1] !== undefined) {
+			const [member, fin] = args
+			const memberOf = childList(member, "arguments")[0]
+			const terms = expandTerms(childList(member, "arguments").slice(1))
+			const at = stringValue(terms.at(-1))
+			const owner =
+				fin.type === "CallExpression" && gPath(child(fin, "callee"))?.join(".") === "fin"
+					? childList(fin, "arguments")[0]
+					: undefined
+			if (memberOf !== undefined && at !== undefined && owner !== undefined) {
+				visit(member, scope)
+				visit(fin, scope)
+				const name = uniqueName(
+					`${original(memberOf)}_${at}_in_${original(owner)}`.replaceAll(NON_WORD_RUN, "_")
+				)
+				ms.overwrite(
+					call.start,
+					call.end,
+					`${G}.sequence(${JSON.stringify(name)}, ${G}.hidden, ${slice(member)}, ${slice(fin)}, () => ${G}.callerWritten)`
+				)
+				return true
+			}
+		}
+		if (key === "series" && args.length === 1 && args[0] !== undefined) {
+			const target = identName(args[0])
+			const r = target === undefined ? undefined : relations.get(target)
+			const [k, ...more] = r?.keys ?? []
+			if (target !== undefined && k !== undefined && more.length === 0) {
+				if (r?.types.get(k) !== `${G}.natural`) {
+					gap(call, "series.over_a_refinement")
+					return true
+				}
+				ms.overwrite(
+					call.start,
+					call.end,
+					`${G}.denseSequence(${JSON.stringify(`${target}_${k}_series`)}, ${G}.hidden, ${target}, (r) => r.${k}, () => ${G}.callerWritten)`
+				)
+				return true
+			}
 		}
 		if (key === "Crypto.sha256" && args.length === 1) {
 			renameCallee("sha256Of")
@@ -1841,7 +2021,12 @@ export const rewrite = (
 			visit(name, scope)
 			visit(heading, scope)
 			const declared = [...relations.values()].find((r) => r.call === call)
-			const group = declared === undefined ? undefined : mutableOf.get(declared.id)?.group
+			const shared = declared === undefined ? undefined : project.groupOfRelation(file, declared.id)
+			if (shared !== undefined) {
+				importGroup(shared)
+			}
+			const group =
+				shared?.name ?? (declared === undefined ? undefined : mutableOf.get(declared.id)?.group)
 			if (group !== undefined) {
 				renameCallee("mutable")
 				ms.appendLeft(name.start, `${group}, `)
@@ -1993,6 +2178,44 @@ export const rewrite = (
 		}
 		const args = childList(call, "arguments")
 		const direct = identName(child(callee ?? call, "object")) === scope.r
+		const object = callee === undefined ? undefined : child(callee, "object")
+		if (method === "match" && object !== undefined && args.length === 2 && isClaims(args[0])) {
+			const [source0, bindings] = args
+			const pairs =
+				bindings === undefined
+					? []
+					: childList(bindings, "properties").map(
+							(p) =>
+								[
+									identName(child(p, "key")) ?? stringValue(child(p, "key")),
+									child(p, "value")
+								] as const
+						)
+			visit(object, scope)
+			const claimed = pairs.every(([, v]) => {
+				const id = identName(v)
+				return id !== undefined && scope.claimVars.has(id)
+			})
+			if (claimed) {
+				ms.overwrite(object.end, call.end, "")
+				return true
+			}
+			pairs.forEach(([, v]) => {
+				if (v !== undefined) {
+					visit(v, scope)
+				}
+			})
+			const conjuncts = pairs.map(
+				([k, v]) =>
+					`${G}.eq(${v === undefined ? "" : slice(v)}, ${original(source0 ?? call)}.claim.${k ?? ""})`
+			)
+			ms.overwrite(
+				object.end,
+				call.end,
+				`.select(${conjuncts.length === 1 ? (conjuncts[0] ?? "") : `${G}.and(${conjuncts.join(", ")})`})`
+			)
+			return true
+		}
 		const renamed: Record<string, string> = { match: "atom", where: "select", find: "project" }
 		const to =
 			renamed[method] ?? (direct ? { not: "antijoin", exists: "semijoin" }[method] : undefined)
@@ -2002,6 +2225,10 @@ export const rewrite = (
 			if (object !== undefined) {
 				visit(object, scope)
 			}
+			args.forEach((a) => visit(a, scope))
+			return true
+		}
+		if (direct && ["count", "sum", "mean", "min", "max"].includes(method)) {
 			args.forEach((a) => visit(a, scope))
 			return true
 		}
@@ -2059,8 +2286,7 @@ export const rewrite = (
 				pc !== undefined &&
 				(n.type === "Property" ? parents.get(n)?.type === "ObjectExpression" : isReference(n))
 			) {
-				hoist(scope, pc.name, paramTypeText(pc))
-				const read = `${scope.query.paramsName}${IDENTIFIER.test(pc.name) ? `.${pc.name}` : `[${JSON.stringify(pc.name)}]`}`
+				const read = paramRead(scope, pc.name, paramTypeText(pc))
 				ms.overwrite(n.start, n.end, n.type === "Property" ? `${id ?? ""}: ${read}` : read)
 				pc.replaced += 1
 				return

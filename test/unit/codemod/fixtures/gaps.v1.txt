@@ -6,7 +6,7 @@ import { Order, Product, Shop } from "./shop.next.ts"
 /** A lock group: v1 states neither its first insert nor its retention. */
 export const rules = [g.unit("Product", { sku: Product.fields.sku }, "keyed"), g.mutable(Product)]
 
-/** An aggregate in a head; a guarded term, which Next writes as a conditional. */
+/** Aggregates in a head; a guarded term, which Next writes as a conditional. */
 export const orderCounts = g.query(Shop).rule((r) => {
 	const { sku, at } = g.v(Order, "order")
 	return r.match(Order, { sku, at }).find({

@@ -6,12 +6,12 @@ import { Order, Product, Shop } from "./shop.next.ts"
 /** A lock group: v1 states neither its first insert nor its retention. */
 export const rules = [g.lockGroup("Product", { sku: Product.fields.sku }, g.anyFirstInsert, g.keyed, g.kept), __v1_g_mutable__awaits_mutable_relation_under_its_lockGroup(/* v1: g.mutable(Product) */)]
 
-/** An aggregate in a head; a guarded term, which Next writes as a conditional. */
+/** Aggregates in a head; a guarded term, which Next writes as a conditional. */
 export const orderCounts = g.query("orderCounts", Shop).rule((r) => {
 	const { sku, at } = r.vars({ order: Order }).order
 	return r.atom(Order, { sku, at }).project({
 		sku,
-		orders: __v1_rule_count__awaits_aggregate_head(/* v1: r.count() */),
+		orders: r.count(),
 		atLeastOne: g.greatest(at, g.natural.of(1n)),
 		next: g.cond(g.between(at, 0n, 9n), g.cast(g.natural, g.add((at), 1n)), at)
 	})
