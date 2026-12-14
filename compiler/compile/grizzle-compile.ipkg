@@ -1,8 +1,8 @@
 package grizzle-compile
 
--- The executable grizzle-compile (docs/engine.md): the request and answer codec, the pipeline, Main.
+-- The executable grizzle-compile: the request and answer codec, the pipeline, Main.
 -- Modules are listed as they land on next, each only once `idris2 --check` passes (ruling 1, 13 Dec); the
--- module map is research IDRIS-NEON-FILES/MODULES.md (architecture v6 section 12.3, with docs/names.md's names).
+-- module map is research IDRIS-NEON-FILES/MODULES.md (architecture v6 section 12.3).
 
 depends = grizzle-core
         , grizzle-ir
@@ -13,8 +13,7 @@ depends = grizzle-core
         , grizzle-den
 opts = "--total"
 sourcedir = "src"
-modules = Grizzle.Compile.Fixture
-        , Grizzle.Compile.Cli
+modules = Grizzle.Compile.Cli
         , Grizzle.Compile.Answer
         , Grizzle.Compile.Pipeline
         , Main

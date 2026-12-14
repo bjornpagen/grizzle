@@ -1,13 +1,12 @@
-||| The engine's protocol (docs/engine.md, formats `grizzle.engine.request` and `grizzle.engine.answer`, version 1):
-||| one request line read to a `Request`, one `Answer` written as its line. The engine takes no argument; every request
-||| is one canonical JSON text (docs/desc.md section 1) and every answer is one too.
+||| The engine's protocol (formats `grizzle.engine.request` and `grizzle.engine.answer`, version 2; its one statement is
+||| packages/engine/src/protocol.ts): one request line read to a `Request`. The engine takes no argument; every request
+||| is one canonical JSON text (Grizzle.Json.readCanonical).
 |||
 ||| Reading is one pass, left to right in the order of the text, and names the first offending node by its JSON path
-||| from the line's root: a line that is not the canonical text of one JSON value (Grizzle.Json's readCanonical: UTF-8,
-||| NFC strings, ASCII member names in ascending order, no whitespace), or not exactly the request's shape, is
-||| `NonCanonical` (GZ0001); an unknown `format` or `version` is `UnknownFormat` (GZ0002). Each installation
-||| is read in its members' order, `history` then `input`, and its input is decoded by `Grizzle.Desc.Decode` where it
-||| stands, so the installations' order by root is checked after each one is read and the pipeline decodes nothing.
+||| from the line's root: a line that is not the canonical text of one JSON value, or not exactly a request's shape, is
+||| `NonCanonical` (GZ0001); an unknown `format` or `version` is `UnknownFormat` (GZ0002). A request's `kind` is read
+||| before its other members, which it decides. Each installation's input is decoded by `Grizzle.Desc.Decode` where it
+||| stands, after its root is held against the installation before it, so the pipeline decodes nothing.
 module Grizzle.Compile.Cli
 
 import Grizzle.Base.Prelude
@@ -27,27 +26,54 @@ import Grizzle.Desc.Encode
 -- The request
 
 ||| An installation's history: no folder `migrations/<root>/` yet, or the value of its committed `snapshot.json`
-||| (the engine's own format, read by the pipeline; its strings NFC and its member names ASCII, as the line's).
+||| (the engine's own format, read by the pipeline).
 public export
 data History : Type where
   Fresh     : History
   Installed : (snapshot : Json) -> History
 
-||| One installation of a request, at its position in the request's sequence.
+||| One installation of a request, at its position in the request's sequence: its CompileInput as
+||| Grizzle.Desc.Decode read it, and the path of that input in the request line.
 public export
 record Installation where
   constructor MkInstallation
-  ||| Its position in `request.installations`, the index of every path that names a node of it.
   ordinal : Nat
-  history : History
-  ||| Its CompileInput as Grizzle.Desc.Decode read it.
+  inputAt : JsonPath
   input   : CompileInput
 
-||| A request of the protocol. `generate` is its one kind: every installation the project declares, ascending by
-||| root, each once.
+||| An installation of `migrateNew`: its history and the folder its draft is written as (`<n>_<name>`).
+public export
+record Drafting where
+  constructor MkDrafting
+  installation : Installation
+  history      : History
+  folder       : String
+
+||| An installation of `plan`: its history.
+public export
+record Planning where
+  constructor MkPlanning
+  installation : Installation
+  history      : History
+
+||| What the author declares that no schema can state, request-wide, for `migrateNew` and `plan`: renames, drops and
+||| fills (an attribute's value for the tuples a relation already holds; the value a Desc Value's canonical value).
+||| Each a set in canonical order.
+public export
+record Authorization where
+  constructor MkAuthorization
+  renames : List (String, String)
+  drops   : List String
+  fills   : List (String, Json)
+
+||| A request: `generate` (every installation's input), `migrateNew` (each with its history and folder) or `plan`
+||| (each with its history), the latter two with the request's authorization; every installation of the project,
+||| ascending by root, each once.
 public export
 data Request : Type where
-  Generate : NonEmpty Installation -> Request
+  Generate   : NonEmpty Installation -> Request
+  MigrateNew : NonEmpty Drafting -> Authorization -> Request
+  Plan       : NonEmpty Planning -> Authorization -> Request
 
 ||| A request line read: the request, or the first reason it is no request of this version.
 public export
@@ -61,18 +87,10 @@ export
 installationRoot : Installation -> String
 installationRoot i = i.input.description.root.text
 
-installationPath : Nat -> JsonPath
-installationPath i = [AtKey "request", AtKey "installations", AtIndex i]
-
 ||| The path of an installation's `input`, the prefix of every path into its CompileInput.
 export
 inputPath : Installation -> JsonPath
-inputPath i = installationPath i.ordinal ++ [AtKey "input"]
-
-||| The path of an installation's committed snapshot, under which a snapshot that does not read is named.
-export
-snapshotPath : Installation -> JsonPath
-snapshotPath i = installationPath i.ordinal ++ [AtKey "history", AtKey "snapshot"]
+inputPath i = i.inputAt
 
 -- One reading: a value, or the first unreadable node.
 data Reading : Type -> Type where
@@ -126,16 +144,63 @@ envelope ms = do
     _ => nonCanonical [AtKey "format"] "not a string"
   version <- required [] "version" ms
   case version of
-    JInt 1 => Ok ()
-    JInt _ => unknownFormat [AtKey "version"] "not version 1 of grizzle.engine.request"
+    JInt 2 => Ok ()
+    JInt _ => unknownFormat [AtKey "version"] "not version 2 of grizzle.engine.request"
     _      => nonCanonical [AtKey "version"] "not an integer"
 
-history : JsonPath -> Json -> Reading History
-history at (JObject [("kind", JString "fresh")]) = Ok Fresh
-history at (JObject [("kind", JString "installed"), ("snapshot", snapshot)]) = Ok (Installed snapshot)
-history at (JObject (("kind", _) :: _)) =
-  nonCanonical (at ++ [AtKey "kind"]) "not a history: {kind: fresh} or {kind: installed, snapshot}"
-history at _ = nonCanonical at "not a history: {kind: fresh} or {kind: installed, snapshot}"
+readHistory : JsonPath -> Json -> Reading History
+readHistory at (JObject ms) = do
+  kind <- required at "kind" ms
+  case (kind, ms) of
+    (JString "fresh", [("kind", _)]) => Ok Fresh
+    (JString "fresh", _) => nonCanonical at "not a fresh history: {kind}"
+    (JString "installed", [("kind", _), ("snapshot", snapshot)]) => Ok (Installed snapshot)
+    (JString "installed", _) => nonCanonical at "not an installed history: {kind, snapshot}"
+    _ => nonCanonical (at ++ [AtKey "kind"]) "not a history kind (fresh or installed)"
+readHistory at _ = nonCanonical at "not a history: {kind: fresh} or {kind: installed, snapshot}"
+
+readText : JsonPath -> Json -> Reading String
+readText _  (JString s) = Ok s
+readText at _           = nonCanonical at "not a string"
+
+-- A set's elements, in one pass in the order of the text: each read by `one` at its path, then its canonical text
+-- held after the one before it (a set is ascending by its elements' canonical texts, each once), so the first
+-- offending node is named whether it is an element's own shape or its position.
+setOf : JsonPath -> (JsonPath -> Json -> Reading a) -> Json -> Reading (List a)
+setOf at _   (JArray [])        = Ok []
+setOf at one (JArray (x :: xs)) = do
+  v <- one (at ++ [AtIndex 0]) x
+  each 1 (printJson x) xs [v]
+  where
+    each : Nat -> String -> List Json -> List a -> Reading (List a)
+    each _ _      []        acc = Ok (reverse acc)
+    each i before (y :: ys) acc = do
+      v <- one (at ++ [AtIndex i]) y
+      let here = printJson y
+      if before < here then Ok () else nonCanonical (at ++ [AtIndex i]) "a set out of order or repeated"
+      each (S i) here ys (v :: acc)
+setOf at _ _ = nonCanonical at "not an array"
+
+rename : JsonPath -> Json -> Reading (String, String)
+rename at (JObject [("from", f), ("to", t)]) = do
+  from <- readText (at ++ [AtKey "from"]) f
+  to <- readText (at ++ [AtKey "to"]) t
+  Ok (from, to)
+rename at _ = nonCanonical at "not a rename: {from, to}"
+
+fill : JsonPath -> Json -> Reading (String, Json)
+fill at (JObject [("column", c), ("value", v)]) = do
+  column <- readText (at ++ [AtKey "column"]) c
+  Ok (column, v)
+fill at _ = nonCanonical at "not a fill: {column, value}"
+
+authorization : JsonPath -> Json -> Reading Authorization
+authorization at (JObject [("drops", d), ("fills", f), ("renames", r)]) = do
+  drops <- setOf (at ++ [AtKey "drops"]) readText d
+  fills <- setOf (at ++ [AtKey "fills"]) fill f
+  renames <- setOf (at ++ [AtKey "renames"]) rename r
+  Ok (MkAuthorization renames drops fills)
+authorization at _ = nonCanonical at "not an authorization: {drops, fills, renames}"
 
 -- Where the installations' order stands: before the first, no root to follow; after one, its root.
 data After : Type where
@@ -146,8 +211,10 @@ follows : After -> String -> Bool
 follows First       _ = True
 follows (AfterOf b) r = b < r
 
+
 -- An input's root as its text stands (`input.description.root`), read before the input is decoded: the root is the
--- first node of the description, so an installation out of order is named there, before any later node of its input.
+-- input's first node in the order of its text, so an installation out of order is named there, before any later node
+-- of its input. A root that is no string is left to the decoder, which names it.
 rawRoot : Json -> Lookup String
 rawRoot (JObject ms) = case member descriptionMember ms of
   Found (JObject ds) => case member "root" ds of
@@ -156,57 +223,82 @@ rawRoot (JObject ms) = case member descriptionMember ms of
   _ => Missing
 rawRoot _ = Missing
 
--- An installation, its members in the order of the text: `history`, then `input`; the input's root is held against
--- the installation before it, then the input decoded where it stands.
-installation : After -> Nat -> Json -> Reading Installation
-installation after i (JObject ms) = do
-  let at = installationPath i
-  exactly at ["history", "input"] ms
-  h <- required at "history" ms >>= history (at ++ [AtKey "history"])
-  raw <- required at "input" ms
+-- An input at its path: its root held against the installation before it, then decoded where it stands.
+readInput : After -> Nat -> JsonPath -> Json -> Reading Installation
+readInput after i at raw = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
-        else nonCanonical (at ++ [AtKey "input", AtKey descriptionMember, AtKey "root"])
+        else nonCanonical (at ++ [AtKey descriptionMember, AtKey "root"])
                "installations not ascending by root, each root once"
     Missing => Ok ()
   case decodeDesc raw of
-    NotDecoded (MkUnreadable code path message) =>
-      Stop (MkUnreadable code (at ++ [AtKey "input"] ++ path) message)
-    Decoded input => Ok (MkInstallation i h input)
-installation _ i _ = nonCanonical (installationPath i) "not an object"
+    NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
+    Decoded decoded => Ok (MkInstallation i at decoded)
 
--- The installations in the order of the text, each after the one before it by root, each root once.
-installations : Nat -> After -> List Json -> Reading (List Installation)
-installations _ _     []        = Ok []
-installations i after (x :: xs) = do
-  one <- installation after i x
-  rest <- installations (S i) (AfterOf (installationRoot one)) xs
-  Ok (one :: rest)
+-- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
+-- its path), each after the one before it by root.
+sequenceOf : JsonPath -> (a -> Installation) -> (After -> Nat -> JsonPath -> Json -> Reading a) -> Json
+          -> Reading (NonEmpty a)
+sequenceOf at installationOf one (JArray (x :: xs)) = do
+  first <- one First 0 (at ++ [AtIndex 0]) x
+  rest <- more 1 (AfterOf (installationRoot (installationOf first))) xs
+  Ok (MkNonEmpty first rest)
+  where
+    more : Nat -> After -> List Json -> Reading (List a)
+    more _ _     []        = Ok []
+    more i after (y :: ys) = do
+      v <- one after i (at ++ [AtIndex i]) y
+      vs <- more (S i) (AfterOf (installationRoot (installationOf v))) ys
+      Ok (v :: vs)
+sequenceOf at _ _ (JArray []) = nonCanonical at "no installation"
+sequenceOf at _ _ _           = nonCanonical at "not an array"
+
+drafting : After -> Nat -> JsonPath -> Json -> Reading Drafting
+drafting after i at (JObject [("folder", f), ("history", h), ("input", raw)]) = do
+  folder <- readText (at ++ [AtKey "folder"]) f
+  hist <- readHistory (at ++ [AtKey "history"]) h
+  inst <- readInput after i (at ++ [AtKey "input"]) raw
+  Ok (MkDrafting inst hist folder)
+drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input}"
+
+planning : After -> Nat -> JsonPath -> Json -> Reading Planning
+planning after i at (JObject [("history", h), ("input", raw)]) = do
+  hist <- readHistory (at ++ [AtKey "history"]) h
+  inst <- readInput after i (at ++ [AtKey "input"]) raw
+  Ok (MkPlanning inst hist)
+planning _ _ at _ = nonCanonical at "not an installation: {history, input}"
+
+-- The request's body, by its kind (read first: it decides the body's other members).
+body : Json -> Reading Request
+body (JObject ms) = do
+  let at = [AtKey "request"]
+  kind <- required at "kind" ms
+  case kind of
+    JString "generate" => case ms of
+      [("inputs", is), ("kind", _)] =>
+        map Generate (sequenceOf (at ++ [AtKey "inputs"]) id readInput is)
+      _ => nonCanonical at "not a generate request: {inputs, kind}"
+    JString "migrateNew" => case ms of
+      [("authorization", a), ("installations", is), ("kind", _)] => do
+        auth <- authorization (at ++ [AtKey "authorization"]) a
+        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) drafting is
+        Ok (MigrateNew insts auth)
+      _ => nonCanonical at "not a migrateNew request: {authorization, installations, kind}"
+    JString "plan" => case ms of
+      [("authorization", a), ("installations", is), ("kind", _)] => do
+        auth <- authorization (at ++ [AtKey "authorization"]) a
+        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) planning is
+        Ok (Plan insts auth)
+      _ => nonCanonical at "not a plan request: {authorization, installations, kind}"
+    _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate, migrateNew or plan)"
+body _ = nonCanonical [AtKey "request"] "not an object"
 
 request : Json -> Reading Request
 request (JObject ms) = do
   envelope ms
   exactly [] ["format", "request", "version"] ms
-  r <- required [] "request" ms
-  let at = [AtKey "request"]
-  case r of
-    JObject rs => do
-      exactly at ["installations", "kind"] rs
-      list <- required at "installations" rs
-      let listAt = at ++ [AtKey "installations"]
-      insts <- case list of
-        JArray (x :: xs) => do
-          first <- installation First 0 x
-          rest <- installations 1 (AfterOf (installationRoot first)) xs
-          Ok (MkNonEmpty first rest)
-        JArray [] => nonCanonical listAt "no installation"
-        _         => nonCanonical listAt "not an array"
-      kind <- required at "kind" rs
-      case kind of
-        JString "generate" => Ok (Generate insts)
-        _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate)"
-    _ => nonCanonical at "not an object"
+  required [] "request" ms >>= body
 request _ = nonCanonical [] "not an object"
 
 ||| Reads one request line, its bytes without the newline that ended it: the canonical text of one JSON value, read

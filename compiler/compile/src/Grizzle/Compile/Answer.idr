@@ -1,6 +1,6 @@
-||| The engine's answer (docs/engine.md section 3, format `grizzle.engine.answer`, version 1): its data and its one
-||| printer. The generated modules and the documents are maps by their keys, so those sequences are ascending and each
-||| key once by construction; the refusals are a non-empty sequence in the pipeline's order (installations by root,
+||| The engine's answer (format `grizzle.engine.answer`, version 2; its one statement is packages/engine/src/protocol.ts):
+||| its data and its one printer. The generated modules, documents, admin modules and reports are maps by their keys,
+||| so those sequences are ascending and each key once by construction; the refusals are a non-empty sequence in the pipeline's order (installations by root,
 ||| each installation's refusals in its passes' order), the same for the same request.
 module Grizzle.Compile.Answer
 
@@ -69,14 +69,25 @@ record Outputs where
   modules   : TotalMap String ModulePair
   ||| By file; each value the document, a JSON value printed canonically with its final newline.
   documents : TotalMap DocumentKey Json
+  ||| By installation root: the text of `admin/<root>.ts`, the installation's deploy statements.
+  admin     : TotalMap String String
+  ||| By installation root and report name: the text of `reports/<root>/<name>`.
+  reports   : TotalMap (String, String) String
 
-||| One of the author's mistakes, at a node of an installation's description by its preorder index (docs/desc.md
-||| section 1.10): docs/engine.md v1's `Refusal` (code, root, node, message).
+||| Where a refusal stands: a node of an installation's description, by its preorder index (the index of its `{` among
+||| every object's in the description's canonical text); a node of an installation's history snapshot, by its path; or
+||| an entry of the request's authorization, by its path, which belongs to the whole request.
+public export
+data AnswerAt : Type where
+  AtNode          : (root : String) -> (node : Nat) -> AnswerAt
+  AtSnapshot      : (root : String) -> JsonPath -> AnswerAt
+  AtAuthorization : JsonPath -> AnswerAt
+
+||| One of the author's mistakes, where it stands.
 public export
 record Located where
   constructor MkLocated
-  root    : String
-  node    : Nat
+  at      : AnswerAt
   refusal : Refusal
 
 ||| The engine's answer to one request.
@@ -94,24 +105,37 @@ moduleJson : (String, ModulePair) -> Json
 moduleJson (m, MkModulePair js dts) =
   JObject [("dts", JString dts), ("js", JString js), ("module", JString m)]
 
--- A document's file text: its value's canonical text and the newline every generated file ends in (section 3).
+-- A document's file text: its value's canonical text and the newline every generated file ends in.
 documentJson : (DocumentKey, Json) -> Json
 documentJson (MkDocumentKey k r n, d) =
   JObject [ ("kind", JString (documentKindName k)), ("name", JString n), ("root", JString r)
           , ("text", JString (printJson d ++ "\n")) ]
 
+atJson : AnswerAt -> Json
+atJson (AtNode r n)        = JObject [("kind", JString "node"), ("node", natJson n), ("root", JString r)]
+atJson (AtSnapshot r p)    =
+  JObject [("kind", JString "snapshot"), ("path", JString (printJsonPath p)), ("root", JString r)]
+atJson (AtAuthorization p) = JObject [("kind", JString "authorization"), ("path", JString (printJsonPath p))]
+
 locatedJson : Located -> Json
-locatedJson (MkLocated root node refusal) =
-  JObject [ ("code", JString (refusalCode refusal))
-          , ("message", JString (formatRefusal refusal))
-          , ("node", natJson node)
-          , ("root", JString root) ]
+locatedJson (MkLocated at refusal) =
+  JObject [ ("at", atJson at)
+          , ("code", JString (refusalCode refusal))
+          , ("message", JString (formatRefusal refusal)) ]
+
+adminJson : (String, String) -> Json
+adminJson (r, t) = JObject [("root", JString r), ("text", JString t)]
+
+reportJson : ((String, String), String) -> Json
+reportJson ((r, n), t) = JObject [("name", JString n), ("root", JString r), ("text", JString t)]
 
 answerJson : Answer -> Json
-answerJson (AnswerGenerated (MkOutputs ms ds)) =
-  JObject [ ("documents", JArray (map documentJson (mapToList ds)))
+answerJson (AnswerGenerated (MkOutputs ms ds as rs)) =
+  JObject [ ("admin", JArray (map adminJson (mapToList as)))
+          , ("documents", JArray (map documentJson (mapToList ds)))
           , ("kind", JString "generated")
-          , ("modules", JArray (map moduleJson (mapToList ms))) ]
+          , ("modules", JArray (map moduleJson (mapToList ms)))
+          , ("reports", JArray (map reportJson (mapToList rs))) ]
 answerJson (AnswerRefused (MkNonEmpty r rs)) =
   JObject [("kind", JString "refused"), ("refusals", JArray (map locatedJson (r :: rs)))]
 answerJson (AnswerUnreadable (MkUnreadable code path message)) =
@@ -122,9 +146,9 @@ answerJson (AnswerUnreadable (MkUnreadable code path message)) =
 answerJson (AnswerIce ice) =
   JObject [("kind", JString "ice"), ("message", JString (formatIce ice))]
 
-||| The answer's line (without its newline): one canonical JSON text of `grizzle.engine.answer` version 1.
+||| The answer's line (without its newline): one canonical JSON text of `grizzle.engine.answer` version 2.
 export
 printAnswer : Answer -> String
 printAnswer a = printJson (JObject [ ("answer", answerJson a)
                                    , ("format", JString "grizzle.engine.answer")
-                                   , ("version", JInt 1) ])
+                                   , ("version", JInt 2) ])

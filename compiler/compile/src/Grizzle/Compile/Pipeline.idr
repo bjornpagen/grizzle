@@ -1,10 +1,13 @@
 ||| The stub of grizzle-compile's pipeline: it answers every request the protocol admits with what the engine can
 ||| already decide, until lane C-MAIN replaces this module with the whole pipeline (architecture v6 section 3).
 |||
-||| What it decides: a name declared twice in one namespace of an installation (docs/desc.md section 2.1) is refused,
-||| GZ0104, at the later declaration's node, naming the first's schema; otherwise every schema module an
-||| installation's EmitMap names is answered with one fixed module pair, `Grizzle.Compile.Fixture`'s, and no
-||| document. Each installation's input arrives decoded (Grizzle.Compile.Cli); the committed snapshot is not read.
+||| What it decides: every refusal of Check.Schema's checkSchema, at the innermost node of its path; a name declared
+||| twice in one namespace of an installation, GZ0104, at the later declaration's node, naming the first's schema; and,
+||| for an installation refused nothing, its admin module, documents and reports at the description itself, and each
+||| export of its EmitMap at the node of the declaration it exports, refused GZ0090 (this engine generates no output
+||| yet). So every generate request is answered refused: the stub never answers an output it did not compute.
+||| migrateNew and plan are refused GZ0090 for each installation at its description. Each installation's input arrives
+||| decoded (Grizzle.Compile.Cli); the committed snapshot is not read.
 module Grizzle.Compile.Pipeline
 
 import Grizzle.Base.Prelude
@@ -15,9 +18,9 @@ import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
+import Grizzle.Check.Schema
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
-import Grizzle.Compile.Fixture
 
 %default total
 
@@ -37,7 +40,7 @@ Ord NameKey where
     o  => o
 
 -- The kind of declaration each array member of a Schema node holds, for the kinds whose every member has a name
--- unique across the Desc (docs/desc.md section 2.1). Constraints (named only as tuple constraints, per relation) and
+-- unique across the Desc. Constraints (named only as tuple constraints, per relation) and
 -- policies (no name) are not declarations of a namespace.
 arrayKind : String -> Lookup DeclKind
 arrayKind "refinements"    = Found DeclRefinement
@@ -85,16 +88,20 @@ declaredInSchema sc i ((m, v) :: ms) acc = case (arrayKind m, v) of
   (Found k, JArray ds) => declaredInSchema sc i ms (declaredIn sc i m k 0 ds acc)
   _                    => declaredInSchema sc i ms acc
 
--- The layers' own names are distinct by Grizzle.Desc.Decode (a second layer of one name is no description).
+-- Each layer is itself a declaration (a schema export names it), at its own node; the layers' names are distinct by
+-- Grizzle.Desc.Decode (a second layer of one name is no description), in a namespace of their own.
 declaredInSchemas : Nat -> List Json -> List Declared -> List Declared
 declaredInSchemas _ []        acc = acc
 declaredInSchemas i (s :: ss) acc = case (s, nameOf s) of
-  (JObject ms, Found n) => declaredInSchemas (S i) ss (declaredInSchema (MkSchemaName n) i ms acc)
+  (JObject ms, Found n) =>
+    let sc = MkSchemaName n in
+    declaredInSchemas (S i) ss
+      (declaredInSchema sc i ms (MkDeclared DeclSchema (MkQualName sc n) [AtKey "schemas", AtIndex i] :: acc))
   _                     => declaredInSchemas (S i) ss acc
 
--- Every named declaration of a description, in the order of its canonical text.
-declarations : SemanticDesc -> List Declared
-declarations desc = case encodeDescJson desc of
+-- Every named declaration of a description (its canonical value), in the order of its canonical text.
+declarations : Json -> List Declared
+declarations json = case json of
   JObject ms => case member "schemas" ms of
     Found (JArray ss) => reverse (declaredInSchemas 0 ss [])
     _                 => []
@@ -109,52 +116,129 @@ twice seen (d :: ds) acc = case lookupMap (keyOf d) seen of
   Found first =>
     twice seen ds ((d.path, MkRefusal (InDescription d.path) (DeclaredTwice d.kind d.name first)) :: acc)
 
--- The checks' outcome over every installation.
-data Checked : Type where
-  Accepted : Checked
-  Rejected : NonEmpty Located -> Checked
-  Broken   : Ice -> Checked
+-- An export the stub cannot generate: refused at the node of the declaration it exports (by kind and name); an export
+-- of no declaration of the description at the description itself (node 0).
+unimplemented : List Declared -> Export -> (JsonPath, Refusal)
+unimplemented declared e =
+  let path = exported declared in
+  (path, MkRefusal (InDescription path) (NotImplemented ("generating the schema module " ++ e.modulePath.text)))
+  where
+    exported : List Declared -> JsonPath
+    exported [] = []
+    exported (d :: ds) = if d.kind == e.kind && d.name.name == e.name.text then d.path else exported ds
 
-finish : List Located -> Checked
-finish acc = case reverse acc of
-  []        => Accepted
-  (l :: ls) => Rejected (MkNonEmpty l ls)
+-- A refusal of the description, at its path. Check.Schema refuses only nodes of the description; a refusal anywhere
+-- else is an internal error of this stub, which reads nothing else.
+describedAt : Refusal -> Either Ice (JsonPath, Refusal)
+describedAt r = case r.at of
+  InDescription p => Right (p, r)
+  _ => Left (MkIce "Compile.Pipeline: a refusal of checkSchema stands outside the description")
 
--- Each refusal at the node its path names in the installation's description; the node indices come from one pass
--- over it (Desc.Encode.nodeIndexes), in the refusals' order.
-locate : String -> List (JsonPath, Refusal) -> List (Lookup Nat) -> List Located -> Checked
-locate _    []             _               acc = finish acc
-locate root ((_, r) :: rs) (Found n :: ns) acc = locate root rs ns (MkLocated root n r :: acc)
-locate _    ((p, _) :: _)  (Missing :: _)  _   =
-  Broken (MkIce ("a refusal's path names no node of its description: " ++ printJsonPath p))
-locate _    ((p, _) :: _)  []              _   =
-  Broken (MkIce ("no node index answered for the refusal at " ++ printJsonPath p))
+-- Check.Schema's refusals of a description, each at its path.
+schemaRefusals : SemanticDesc -> Either Ice (List (JsonPath, Refusal))
+schemaRefusals desc = case checkSchema desc of
+  Done _ => Right []
+  Refused (MkNonEmpty r rs) => traverse describedAt (r :: rs)
+  Internal ice => Left ice
 
--- The installations' refusals in the request's order, onto `acc` reversed; an internal error ends the run.
-checkAll : List Installation -> List Located -> Checked
-checkAll []        acc = finish acc
-checkAll (i :: is) acc =
-  let desc = i.input.description
-      refusals = twice emptyMap (declarations desc) [] in
-  case refusals of
-    [] => checkAll is acc
-    _  => case locate (installationRoot i) refusals (nodeIndexes desc (map fst refusals)) [] of
-      Accepted                   => checkAll is acc
-      Rejected (MkNonEmpty l ls) => checkAll is (reverse (l :: ls) ++ acc)
-      Broken ice                 => Broken ice
+-- What the stub cannot generate for an installation beside its modules: its admin module, documents and reports,
+-- refused at the description itself (node 0), so no installation is answered with outputs it did not compute.
+installationUnimplemented : String -> (JsonPath, Refusal)
+installationUnimplemented root =
+  ([], MkRefusal (InDescription []) (NotImplemented ("generating installation " ++ root ++ "'s admin module, documents and reports")))
 
-addExports : List Export -> TotalMap String ModulePair -> TotalMap String ModulePair
-addExports []        m = m
-addExports (e :: es) m = addExports es (insertMap e.modulePath.text (MkModulePair fixtureJs fixtureDts) m)
+-- An installation's refusals, each at its path, never none: Check.Schema's and the names declared twice; else, the
+-- installation refused nothing, its own outputs and every export of its EmitMap, which this stub does not compute.
+-- So the stub answers no generated output at all: a generate request is answered refused.
+installationRefusals : Json -> Installation -> Either Ice (NonEmpty (JsonPath, Refusal))
+installationRefusals json i = do
+  checked <- schemaRefusals i.input.description
+  let declared = declarations json
+  Right (case checked ++ twice emptyMap declared [] of
+           (r :: rs) => MkNonEmpty r rs
+           []        => MkNonEmpty (installationUnimplemented (installationRoot i))
+                          (map (unimplemented declared) i.input.emit.exports))
 
-addInstallations : List Installation -> TotalMap String ModulePair -> TotalMap String ModulePair
-addInstallations []        m = m
-addInstallations (i :: is) m = addInstallations is (addExports i.input.emit.exports m)
+-- Whether `path` names a value of `json`.
+reaches : Json -> JsonPath -> Bool
+reaches _            []               = True
+reaches (JObject ms) (AtKey k :: p)   = case member k ms of
+  Found v => reaches v p
+  Missing => False
+reaches (JArray xs)  (AtIndex n :: p) = case indexList n xs of
+  Found v => reaches v p
+  Missing => False
+reaches _            _                = False
+
+-- Each refusal at the innermost node of its path: the deepest prefix of the path that names an object of the
+-- installation's description. A node is an object (the protocol's At, which the command line locates through the
+-- input's SpanTable at the TypeScript line that built it), so a refusal of a member that is no object (a relation's
+-- key, one name of it) is answered at the object holding it; the description itself, node 0, holds every path. A path
+-- naming no value of the description is an internal error. Every prefix of every path is indexed in one pass over the
+-- description (Desc.Encode.nodeIndexes).
+prefixesLongest : JsonPath -> List JsonPath
+prefixesLongest p = go (reverse p)
+  where
+    go : List JsonSegment -> List JsonPath
+    go []          = [[]]
+    go (s :: rest) = reverse (s :: rest) :: go rest
+
+-- The innermost node among a path's `k` prefixes' indices (longest first), and the indices after them.
+innermost : Lookup Nat -> Nat -> List (Lookup Nat) -> Either Ice (Lookup Nat, List (Lookup Nat))
+innermost got       Z     ns        = Right (got, ns)
+innermost _         (S _) []        = Left (MkIce "Compile.Pipeline: nodeIndexes answered fewer indices than paths")
+innermost Missing   (S k) (n :: ns) = innermost n k ns
+innermost (Found m) (S k) (_ :: ns) = innermost (Found m) k ns
+
+locate : SemanticDesc -> Json -> String -> NonEmpty (JsonPath, Refusal) -> Either Ice (NonEmpty Located)
+locate d json root (MkNonEmpty r rs) = do
+  (l, after) <- one r (nodeIndexes d (concatMap (prefixesLongest . fst) (r :: rs)))
+  (ls, rest) <- many rs after
+  case rest of
+    [] => Right (MkNonEmpty l ls)
+    _  => Left (MkIce "Compile.Pipeline: nodeIndexes answered more indices than paths")
+  where
+    one : (JsonPath, Refusal) -> List (Lookup Nat) -> Either Ice (Located, List (Lookup Nat))
+    one (p, x) ns =
+      if not (reaches json p)
+        then Left (MkIce ("Compile.Pipeline: a refusal's path names nothing of its description: " ++ printJsonPath p))
+        else do
+          (node, later) <- innermost Missing (length (prefixesLongest p)) ns
+          case node of
+            Found n => Right (MkLocated (AtNode root n) x, later)
+            Missing => Left (MkIce ("Compile.Pipeline: no node holds the refusal at " ++ printJsonPath p))
+    many : List (JsonPath, Refusal) -> List (Lookup Nat) -> Either Ice (List Located, List (Lookup Nat))
+    many []        ns = Right ([], ns)
+    many (y :: ys) ns = do
+      (l, after) <- one y ns
+      (ls, rest) <- many ys after
+      Right (l :: ls, rest)
+
+-- One installation's refusals, each at its node.
+refusedOf : Installation -> Either Ice (NonEmpty Located)
+refusedOf i =
+  let described = i.input.description
+      json = encodeDescJson described in
+  installationRefusals json i >>= locate described json (installationRoot i)
+
+-- Every installation's refusals, in the request's order.
+checkAll : NonEmpty Installation -> Either Ice (NonEmpty Located)
+checkAll (MkNonEmpty i is) = do
+  first <- refusedOf i
+  rest <- traverse refusedOf is
+  Right (neConcat (MkNonEmpty first rest))
+
+-- A request kind the pipeline does not compute yet: refused for each installation at its description (node 0), never
+-- answered with a fixed output.
+notYet : String -> NonEmpty Installation -> Answer
+notYet construct is =
+  AnswerRefused (neMap (\i => MkLocated (AtNode (installationRoot i) 0) (MkRefusal (InDescription []) (NotImplemented construct))) is)
 
 ||| The answer to one request.
 export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
-answer _ (Generate (MkNonEmpty i is)) = case checkAll (i :: is) [] of
-  Broken ice  => AnswerIce ice
-  Rejected rs => AnswerRefused rs
-  Accepted    => AnswerGenerated (MkOutputs (addInstallations (i :: is) emptyMap) emptyMap)
+answer _ (Generate is) = case checkAll is of
+  Left ice => AnswerIce ice
+  Right rs => AnswerRefused rs
+answer _ (MigrateNew ds _) = notYet "grizzle migrate new (drafting a migration)" (neMap (.installation) ds)
+answer _ (Plan ps _)       = notYet "grizzle plan (deciding the drafts against the running bindings)" (neMap (.installation) ps)
