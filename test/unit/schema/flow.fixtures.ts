@@ -12,6 +12,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 import * as analyticsRefresh from "#test/unit/schema/fixtures/analytics-refresh.schema.ts"
+import * as installationRefresh from "#test/unit/schema/fixtures/installation-refresh.schema.ts"
 import * as mediaCopy from "#test/unit/schema/fixtures/media-copy.schema.ts"
 import * as mediaGrant from "#test/unit/schema/fixtures/media-grant.schema.ts"
 import * as poolCarved from "#test/unit/schema/fixtures/pool-carved.schema.ts"
@@ -188,7 +189,12 @@ export const portedFlows = [
 		exports: timebackText,
 		fixture: ""
 	},
-	{ module: "test/unit/schema/fixtures/rollup.schema.ts", exports: rollup, fixture: "" }
+	{ module: "test/unit/schema/fixtures/rollup.schema.ts", exports: rollup, fixture: "" },
+	{
+		module: "test/unit/schema/fixtures/installation-refresh.schema.ts",
+		exports: installationRefresh,
+		fixture: ""
+	}
 ] as const
 
 /** A ported flow's module is described with no refusal, and its canonical text reads back as itself. */

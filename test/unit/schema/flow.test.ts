@@ -55,7 +55,7 @@ export const thePortedFlowsAreDescribed = property.exhaust(
 		situations: [],
 		check: () => thePortedFlowIsDescribed,
 		oracle: { kind: "specification", name: "the description's reader, against the writer's text" },
-		box: "every ported flow: speech, media grant, media copy, analytics refresh, timeback text, rollups",
+		box: "every ported flow: speech, media grant, media copy, analytics refresh, timeback text, rollups, installation refresh",
 		kept: [],
 		kills: []
 	}
