@@ -20,7 +20,9 @@ import {
 /** Every claim answer, every ending, every end answer: den.work keeps den's contract. */
 export const aPassKeepsDensAttemptContract = property.exhaust(
 	finite((source) => ({
-		claim: source.draw(element(["claimed", "held", "resulted", "due", "alreadyClaimed"] as const)),
+		claim: source.draw(
+			element(["claimed", "held", "resulted", "due", "alreadyClaimed", "resourceBusy"] as const)
+		),
 		run: source.draw(
 			element(["done", "failed", "later", "transient", "dies", "overruns"] as const)
 		),

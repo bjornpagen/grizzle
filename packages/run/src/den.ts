@@ -43,7 +43,8 @@ export interface DueTask<In> extends TaskRef {
 /**
  * What a claim came to, one arm per outcome den's claim program answers (its read-back channels and its expected
  * conflict, each tag the Desc's name): this holder's claim until `untilMillis` (epoch milliseconds); another holder's
- * live claim; the task already resulted; the task not due before `dueMillis`; or a concurrent claim of the same attempt.
+ * live claim; the task already resulted; the task not due before `dueMillis`; a concurrent claim of the same attempt; or
+ * no seat of a resource the kind holds is free (resourceBusy: the claim took no slot and wrote nothing).
  */
 export type ClaimOutcome =
 	| { readonly tag: "claimed"; readonly attempt: string; readonly untilMillis: number }
@@ -51,6 +52,7 @@ export type ClaimOutcome =
 	| { readonly tag: "resulted" }
 	| { readonly tag: "due"; readonly dueMillis: number }
 	| { readonly tag: "alreadyClaimed" }
+	| { readonly tag: "resourceBusy" }
 
 /**
  * What an end program came to, one arm per outcome den's end programs answer (each tag the Desc's name): this call

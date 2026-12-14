@@ -117,7 +117,8 @@ export const passOf = (c: DenCase) =>
 						held: { tag: "held" },
 						resulted: { tag: "resulted" },
 						due: { tag: "due", dueMillis: leaseMillis },
-						alreadyClaimed: { tag: "alreadyClaimed" }
+						alreadyClaimed: { tag: "alreadyClaimed" },
+						resourceBusy: { tag: "resourceBusy" }
 					}
 					return answers[c.claim]
 				}),
