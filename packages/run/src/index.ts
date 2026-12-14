@@ -76,6 +76,8 @@ export {
 	type SqlToolLogin,
 	type SqlToolSession,
 	type StatementAnswer,
+	SqlToolDb,
+	noSqlTools,
 	StatementRefused,
 	sqlTool
 } from "#run/sql-tool.ts"

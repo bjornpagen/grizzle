@@ -1,3 +1,4 @@
+import type * as R from "@bjornpagen/grizzle-run"
 import { type JsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Effect, type Layer, Record as Rec, Result } from "effect"
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
@@ -164,7 +165,10 @@ const metadataAnswer = (request: Request, resource: ProtectedResource): Answer =
  * MCP endpoint's, at its resource's path, a grant for its resource. An endpoint's input is the members its path binds
  * and, for a POST, its body (serve.ts inputJson).
  */
-const route = <S>(routes: Routes<S>, serving: Serving<S>, request: Request): Routed<S> => {
+/** What a module's calls need beyond its endpoints' own: an SQL tool's read, its login's session and its deadline. */
+export type Served<S> = S | R.SqlToolDb | R.Deadline
+
+const route = <S>(routes: Routes<S>, serving: Serving<Served<S>>, request: Request): Routed<Served<S>> => {
 	const path = new URL(request.url).pathname
 	const described = routes.metadata.get(path)
 	if (described !== undefined) {
@@ -236,7 +240,7 @@ export const handlerOf = <S>(
 	module: Endpoints<S>,
 	mcpSettings: { readonly [name: string]: string },
 	resources: McpResources
-): Handler<S> => {
+): Handler<Served<S>> => {
 	const tables = Result.getOrThrowWith(
 		tablesOf(module, mcpSettings),
 		(fault) => new Error(`grizzle-edge: the endpoints module is not the engine's: ${fault}`)
@@ -245,7 +249,7 @@ export const handlerOf = <S>(
 		routesOf(tables, resources),
 		(fault) => new Error(`grizzle-edge: the MCP endpoints' protected resource: ${fault}`)
 	)
-	const appFor = (serving: Serving<S>) =>
+	const appFor = (serving: Serving<Served<S>>) =>
 		Effect.gen(function* () {
 			const source = (yield* Http.HttpServerRequest.HttpServerRequest).source
 			if (!(source instanceof Request)) {

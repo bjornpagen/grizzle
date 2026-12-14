@@ -431,12 +431,13 @@ endpointKind e = case e.body of
   McpBody (EndpointMcp _ _ _ _ _ AppsReadsAndWrites _ _ _) _ _ _ => McpReadsAndWrites
   McpBody (EndpointHttp _ _ _ _) ItIsMcp _ _ impossible
 
-||| Each member of an endpoint: a route's binding, or a tool's with how an app reaches it.
+||| Each member of an endpoint: a route's binding, or a tool's with how an app reaches it, then each SQL tool's audit
+||| (the model's alone: no app calls it), so the endpoint's proof covers every program it runs, its tools' first.
 export
 endpointMembers : CheckedEndpoint s pol progs -> NonEmpty (Binding s pol progs, EndpointUse)
 endpointMembers e = case e.body of
   HttpBody rs => neMap (\r => (r.binding, RouteUse)) rs
-  McpBody _ _ ms _ => ms
+  McpBody _ _ (MkNonEmpty m ms) qs => MkNonEmpty m (ms ++ map (\q => (q.audit, ModelTool)) qs)
 
 ||| An HTTP endpoint's routes, each with its checked path; an MCP endpoint has none.
 export

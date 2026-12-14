@@ -86,7 +86,25 @@ export interface McpEndpoint {
 	readonly appAccess: "reads" | "readsAndWrites"
 	readonly maxRequestBytes: number
 	readonly tools: ReadonlyArray<McpTool>
+	readonly sqlTools: ReadonlyArray<McpSqlTool>
 	readonly resources: ReadonlyArray<McpResource>
+}
+
+/**
+ * A read-only SQL tool (Grizzle.Emit.Mcp McpSqlTool): its name (its psql login's), the PostgreSQL login it runs
+ * under, its cursor function's call (`$1` the statements as a text[]), its answer's budget in characters, and its
+ * audit: an HTTP endpoint of the module, by path, which the edge commits with the call's statements (its input
+ * member `auditRows`, rows of one member `auditStatement`) before any statement is opened; an audit refused reads
+ * nothing.
+ */
+export interface McpSqlTool {
+	readonly name: string
+	readonly login: string
+	readonly call: string
+	readonly budget: number
+	readonly audit: string
+	readonly auditRows: string
+	readonly auditStatement: string
 }
 
 /**

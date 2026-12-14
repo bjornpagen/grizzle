@@ -1,5 +1,5 @@
 import * as R from "@bjornpagen/grizzle-run"
-import { Duration, Effect, Layer, Result, type Scope } from "effect"
+import { Array as Arr, Duration, Effect, Layer, Result, type Scope } from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import type * as Pg from "pg"
@@ -39,6 +39,8 @@ export interface NodeHost<Env> {
 	readonly credential: R.Credential
 	readonly pool: R.PoolShare
 	readonly deploymentId: string
+	/** Each SQL tool's psql login the module serves: its connections, reach and credential (none when it serves none). */
+	readonly sqlTools: ReadonlyArray<R.SqlToolPoolOptions>
 }
 
 export interface VercelHost<Env> {
@@ -47,6 +49,7 @@ export interface VercelHost<Env> {
 	readonly credential: R.Credential
 	readonly pool: R.PoolShare
 	readonly deploymentId: string
+	readonly sqlTools: ReadonlyArray<R.SqlToolPoolOptions>
 	readonly attachDatabasePool: (pool: Pg.Pool) => void
 	readonly waitUntil: (promise: Promise<unknown>) => void
 }
@@ -94,6 +97,9 @@ const workers = <Env>(
 	clerk: ClerkConfig<Env>,
 	host: WorkersHost<Env>
 ): Worker<Env> => {
+	if (Arr.some(module.mcp, (mcp) => mcp.sqlTools.length > 0)) {
+		throw new Error("grizzle-edge: a Worker serves no SQL tool (Hyperdrive reaches the module's one login)")
+	}
 	const sla = Duration.millis(module.login.slaMillis)
 	const isolates = new Map<string, R.CloudflareIsolate>()
 	return {
@@ -107,7 +113,7 @@ const workers = <Env>(
 				R.CloudflareDb.layer(isolate, {
 					connectionString: host.hyperdrive(env).connectionString,
 					waitUntil: (promise) => context.waitUntil(promise)
-				})
+				}).pipe(Layer.merge(R.noSqlTools))
 			)
 			if (new URL(request.url).pathname === probePath) {
 				if (!deployAdmitted(request, host.deployToken(env))) {
@@ -139,7 +145,7 @@ const pooled = <Env>(
 	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>,
 	env: Env,
-	pools: Layer.Layer<R.QueryDb | R.CopyDb>
+	pools: Layer.Layer<R.QueryDb | R.CopyDb | R.SqlToolDb>
 ): Mounted => {
 	const sla = Duration.millis(module.login.slaMillis)
 	const services = kept(pools.pipe(Layer.merge(clerkServices)))
@@ -169,6 +175,24 @@ interface MountedBy<Env> {
 	readonly vercel: Mounted
 }
 
+/**
+ * The SQL tools' logins a long-lived host serves, each SQL tool of the module among them; a module whose SQL tool's login
+ * the host does not reach throws, so a host that would answer it with no session never starts.
+ */
+const sqlToolsServed = (
+	module: Endpoints<Query>,
+	logins: ReadonlyArray<R.SqlToolPoolOptions>
+): ReadonlyArray<R.SqlToolPoolOptions> => {
+	for (const mcp of module.mcp) {
+		for (const tool of mcp.sqlTools) {
+			if (!Arr.some(logins, (l) => l.login.name === tool.login)) {
+				throw new Error(`grizzle-edge: the host reaches no session for the SQL tool ${tool.name}'s login ${tool.login}`)
+			}
+		}
+	}
+	return logins
+}
+
 /** Each host's mount, by its kind. */
 const mounters = <Env>(
 	module: Endpoints<Query>,
@@ -188,7 +212,7 @@ const mounters = <Env>(
 				credential: host.credential,
 				pool: host.pool,
 				deploymentId: host.deploymentId
-			})
+			}).pipe(Layer.merge(R.NodeDb.sqlTools(sqlToolsServed(module, host.sqlTools))))
 		)
 		return { ...mounted, listen: (port) => listen(mounted.fetch, port) }
 	},
@@ -206,7 +230,7 @@ const mounters = <Env>(
 				deploymentId: host.deploymentId,
 				attachDatabasePool: host.attachDatabasePool,
 				waitUntil: host.waitUntil
-			})
+			}).pipe(Layer.merge(R.NodeDb.sqlTools(sqlToolsServed(module, host.sqlTools))))
 		)
 })
 

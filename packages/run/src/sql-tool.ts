@@ -13,7 +13,7 @@
  * @module
  */
 import { type Json, readJson } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Data, Effect } from "effect"
+import { Array as Arr, Context, Data, Effect, Layer } from "effect"
 import type { Deadline } from "#run/deadline.ts"
 import { Unavailable } from "#run/errors.ts"
 import { exchanged } from "#run/run.ts"
@@ -32,6 +32,16 @@ export interface SqlToolSession {
 	readonly login: SqlToolLogin
 	readonly transport: Transport
 }
+
+/**
+ * The SQL tools' sessions of a deployment, by their psql login's name: each one its mount built from the login's
+ * declared connections (NodeDb.sqlTools), every SQL tool of the module it serves among them (the mount refuses one
+ * that is not).
+ */
+export class SqlToolDb extends Context.Service<
+	SqlToolDb,
+	{ readonly sessions: ReadonlyMap<string, SqlToolSession> }
+>()("@bjornpagen/grizzle-run/sql-tool/SqlToolDb") {}
 
 /**
  * An SQL tool as its generated module states it: its name (its psql login's), its cursor function's call (`$1` the
@@ -123,3 +133,6 @@ export const sqlTool = (
 			),
 		(lease) => lease.release("destroy")
 	)
+
+/** A deployment that serves no SQL tool: no session, which its mount checks against the module it serves. */
+export const noSqlTools: Layer.Layer<SqlToolDb> = Layer.succeed(SqlToolDb, { sessions: new Map() })

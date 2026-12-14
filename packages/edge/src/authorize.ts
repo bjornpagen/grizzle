@@ -4,8 +4,8 @@ import { Effect } from "effect"
 import type { CallError } from "#edge/errors.ts"
 import type { EndpointCall } from "#edge/generated.ts"
 
-/** What a generated endpoint's calls need: the runtime's QueryDb and the call's Deadline. */
-export type Query = R.QueryDb | R.Deadline
+/** What a generated endpoint's calls need: the runtime's QueryDb, the call's Deadline, and its SQL tools' sessions. */
+export type Query = R.QueryDb | R.Deadline | R.SqlToolDb
 
 /** An endpoint's authorization: a verified session's payload to its call, or the role's refusal of its claims. */
 export type Authorize = (payload: JsonObject) => R.Encoded<EndpointCall<Query>>

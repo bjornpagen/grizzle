@@ -16,6 +16,7 @@ import type {
 	HttpEndpoint,
 	PreparedCall,
 	McpEndpoint,
+	McpSqlTool,
 	McpTool,
 	PathSegment
 } from "#edge/generated.ts"
@@ -35,6 +36,8 @@ export interface McpRoute<S> {
 	readonly mcp: McpEndpoint
 	readonly admission: Route<S>
 	readonly tools: ReadonlyMap<string, { readonly tool: McpTool; readonly route: Route<S> }>
+	/** Its read-only SQL tools by name, each with the endpoint of its audit, which writes as the endpoint's role. */
+	readonly sqlTools: ReadonlyMap<string, { readonly tool: McpSqlTool; readonly audit: Route<S> }>
 	readonly resources: ReadonlyMap<string, MountedResource>
 }
 
@@ -269,11 +272,30 @@ export const tablesOf = <S>(
 				`MCP endpoint ${mcp.name} serves role ${first.route.endpoint.role} and role ${other.value.route.endpoint.role}: an MCP endpoint is one principal's`
 			)
 		}
+		const sqlTools = new Map<string, { readonly tool: McpSqlTool; readonly audit: Route<S> }>()
+		for (const tool of mcp.sqlTools) {
+			const audit = posted.get(tool.audit)
+			if (audit === undefined) {
+				return Result.fail(
+					`MCP endpoint ${mcp.name}'s SQL tool ${tool.name} is audited by ${tool.audit}, which is no endpoint`
+				)
+			}
+			if (tools.has(tool.name) || sqlTools.has(tool.name)) {
+				return Result.fail(`MCP endpoint ${mcp.name} holds two tools named ${tool.name}`)
+			}
+			if (audit.endpoint.program.tag !== "Write" || audit.endpoint.role !== first.route.endpoint.role) {
+				return Result.fail(
+					`MCP endpoint ${mcp.name}'s SQL tool ${tool.name} is audited by ${tool.audit}, which is no write of role ${first.route.endpoint.role}`
+				)
+			}
+			sqlTools.set(tool.name, { tool, audit })
+		}
 		mcpEndpoints.set(path, {
 			login: module.login.name,
 			mcp,
 			admission: first.route,
 			tools,
+			sqlTools,
 			resources
 		})
 	}

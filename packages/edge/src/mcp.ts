@@ -1,5 +1,6 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import {
+	isArray,
 	isObject,
 	type Json,
 	type JsonNumber,
@@ -11,6 +12,7 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { regex } from "arkregex"
+import * as R from "@bjornpagen/grizzle-run"
 import { Array as Arr, Effect } from "effect"
 import { toolUi } from "#edge/apps.ts"
 import { requestJson } from "#edge/body.ts"
@@ -22,9 +24,9 @@ import {
 	formElicitation
 } from "#edge/confirm.ts"
 import { type CallError, RequestRefused, errorJson, statusOf } from "#edge/errors.ts"
-import type { McpTool } from "#edge/generated.ts"
+import type { McpSqlTool, McpTool } from "#edge/generated.ts"
 import { type ChallengeError, challenge, type ProtectedResource } from "#edge/oauth/resource.ts"
-import { admitted, type McpRoute, prepareEndpoint, type Route } from "#edge/serve.ts"
+import { admitted, callEndpoint, type McpRoute, prepareEndpoint, type Route } from "#edge/serve.ts"
 
 /** An answer as data: its status, its headers and its JSON body, or none (a 202). */
 export interface Answer {
@@ -272,10 +274,44 @@ const headerMismatch = (request: Request, message: Message): string | undefined 
 
 const strings = (values: ReadonlyArray<string>): Json => jsonArray(values)
 
-/** An MCP endpoint's tools as `tools/list` lists them, each with its MCP Apps view where it renders one. */
+/**
+ * An SQL tool as `tools/list` lists it: its statements (at least one text), each a statement that returns rows, run
+ * read-only as its login, its answer each statement's columns, its rows that fit its budget and how many it left out.
+ */
+const sqlToolListing = (tool: McpSqlTool): Json =>
+	jsonObject([
+		["name", tool.name],
+		[
+			"description",
+			`Read-only SQL as ${tool.login}: each statement one query that returns rows, over what that login may read. Answers each statement's columns, its rows as JSON arrays of their cells' texts while they fit ${String(tool.budget)} characters, and how many rows it left out. Every call is audited first.`
+		],
+		[
+			"inputSchema",
+			jsonObject([
+				["type", "object"],
+				[
+					"properties",
+					jsonObject([
+						[
+							"statements",
+							jsonObject([
+								["type", "array"],
+								["items", jsonObject([["type", "string"]])],
+								["minItems", jsonNumber("1")]
+							])
+						]
+					])
+				],
+				["required", jsonArray(["statements"])],
+				["additionalProperties", false]
+			])
+		]
+	])
+
+/** An MCP endpoint's tools as `tools/list` lists them, each with its MCP Apps view where it renders one, then its SQL tools. */
 const toolList = <S>(route: McpRoute<S>): Json =>
-	jsonArray(
-		Arr.map(Arr.fromIterable(route.tools.values()), ({ tool, route: target }) =>
+	jsonArray([
+		...Arr.map(Arr.fromIterable(route.tools.values()), ({ tool, route: target }) =>
 			jsonObject([
 				["name", tool.name],
 				["description", tool.title],
@@ -283,8 +319,9 @@ const toolList = <S>(route: McpRoute<S>): Json =>
 				["outputSchema", target.endpoint.outputSchema],
 				...toolUi(route.login, tool.ui)
 			])
-		)
-	)
+		),
+		...Arr.map(Arr.fromIterable(route.sqlTools.values()), ({ tool }) => sqlToolListing(tool))
+	])
 
 const capabilities = (): JsonObject =>
 	jsonObject([
@@ -307,7 +344,7 @@ export const answerMcp = <S>(
 	route: McpRoute<S>,
 	payload: JsonObject,
 	request: Request
-): Effect.Effect<Answer, never, S> =>
+): Effect.Effect<Answer, never, S | R.SqlToolDb | R.Deadline> =>
 	Effect.gen(function* () {
 		yield* admitted(route.admission, payload)
 		const header = request.headers.get("mcp-protocol-version")
@@ -356,7 +393,7 @@ const answerRequest = <S>(
 	payload: JsonObject,
 	era: Era,
 	message: Extract<Message, { readonly kind: "request" }>
-): Effect.Effect<Answer, never, S> => {
+): Effect.Effect<Answer, never, S | R.SqlToolDb | R.Deadline> => {
 	const to: Answering = { kind: "request", id: message.id }
 	/** A failure the client caused: 400 when stateless, the HTTP status speaking for it; 200 after initialize. */
 	const clientStatus = era === "stateless" ? 400 : 200
@@ -430,6 +467,10 @@ const answerRequest = <S>(
 		}
 		case "tools/call": {
 			const name = message.params.members.get("name")
+			const sql = typeof name === "string" ? route.sqlTools.get(name) : undefined
+			if (sql !== undefined) {
+				return callSqlTool(sql, payload, message.params.members.get("arguments") ?? jsonObject([]), complete)
+			}
 			const tool = typeof name === "string" ? route.tools.get(name) : undefined
 			if (tool === undefined) {
 				return Effect.succeed(
@@ -606,4 +647,97 @@ export const originAdmitted = (
 ): boolean => {
 	const origin = request.headers.get("origin")
 	return origin === null || Arr.contains(authorizedParties, origin)
+}
+
+/** A call's statements: `arguments.statements`, at least one, each a text; or none, when the arguments are other. */
+const statementsOf = (args: Json): Arr.NonEmptyReadonlyArray<string> | undefined => {
+	const statements = isObject(args) ? args.members.get("statements") : undefined
+	if (statements === undefined || !isArray(statements)) {
+		return undefined
+	}
+	const texts = Arr.flatMap(statements.items, (item) => (typeof item === "string" ? [item] : []))
+	return texts.length === statements.items.length && Arr.isReadonlyArrayNonEmpty(texts) ? texts : undefined
+}
+
+/**
+ * An SQL tool's call, in this order, nothing of the read before the audit: its statements read from its arguments (a
+ * malformed one is the tool's error, nothing run); its audit, the endpoint's own write of the statements as its role
+ * under the caller's claims, run and committed (refused, it is the tool's error and nothing is read); then the read
+ * (R.sqlTool) on the SQL tool's login's session, its answer each statement's columns, rows and rows left out, a
+ * statement the database refused the tool's error with its SQLSTATE.
+ */
+const callSqlTool = <S>(
+	entry: { readonly tool: McpSqlTool; readonly audit: Route<S> },
+	payload: JsonObject,
+	args: Json,
+	complete: (members: ReadonlyArray<readonly [string, Json]>) => Answer
+): Effect.Effect<Answer, never, S | R.SqlToolDb | R.Deadline> => {
+	const statements = statementsOf(args)
+	if (statements === undefined) {
+		return Effect.succeed(
+			complete(
+				toolError(
+					"arguments.statements is at least one statement, each a text",
+					jsonObject([["_tag", "InputRefused"]])
+				)
+			)
+		)
+	}
+	const { tool, audit } = entry
+	const audited = jsonObject([
+		[tool.auditRows, jsonArray(Arr.map(statements, (s) => jsonObject([[tool.auditStatement, s]])))]
+	])
+	return callEndpoint(audit, payload, Effect.succeed(audited)).pipe(
+		Effect.flatMap(() =>
+			Effect.gen(function* () {
+				const db = yield* R.SqlToolDb
+				const session = db.sessions.get(tool.login)
+				if (session === undefined) {
+					return yield* Effect.die(`grizzle-edge: no session serves the SQL tool login ${tool.login}`)
+				}
+				const answers = yield* R.sqlTool(
+					session,
+					{ name: tool.name, call: tool.call, budget: tool.budget },
+					statements
+				).pipe(
+					Effect.map((ss): Answer =>
+						complete(
+							toolOutput(
+								jsonObject([
+									[
+										"statements",
+										jsonArray(
+											Arr.map(ss, (s) =>
+												jsonObject([
+													["columns", jsonArray(s.columns)],
+													["rows", s.rows],
+													["rowsLeftOut", jsonNumber(String(s.rowsLeftOut))]
+												])
+											)
+										)
+									]
+								])
+							)
+						)
+					),
+					Effect.catchTag("StatementRefused", (refused) =>
+						Effect.succeed(
+							complete(
+								toolError(
+									refused.message,
+									jsonObject([
+										["_tag", "StatementRefused"],
+										["code", refused.code],
+										["message", refused.message]
+									])
+								)
+							)
+						)
+					)
+				)
+				return answers
+			})
+		),
+		Effect.catch((error) => Effect.succeed(complete(toolError(error.message, errorJson(error)))))
+	)
 }

@@ -339,6 +339,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 					}
 				}
 			],
+			sqlTools: [],
 			resources: [
 				{
 					kind: "app",

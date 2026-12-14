@@ -1,5 +1,6 @@
+import * as R from "@bjornpagen/grizzle-run"
 import { isObject, type JsonObject, readJson } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
+import { Array as Arr, Duration, Effect, Record as Rec, type Scope } from "effect"
 import { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf } from "#edge/host.ts"
@@ -69,7 +70,13 @@ export const serveOracle = <S>(
 				handler(request, {
 					sessions: oracleSessions,
 					authorizedParties: [],
-					provide: services.provide
+					provide: (self) =>
+						services.provide(
+							self.pipe(
+								Effect.provideService(R.SqlToolDb, { sessions: new Map() }),
+								R.Deadline.within(Duration.millis(module.login.slaMillis))
+							)
+						)
 				}),
 			port
 		),

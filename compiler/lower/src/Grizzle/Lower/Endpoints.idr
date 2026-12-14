@@ -5,6 +5,7 @@
 module Grizzle.Lower.Endpoints
 
 import Data.Fin
+import Data.Nat
 import Data.List
 import Data.List1
 import Data.List.Quantifiers
@@ -26,6 +27,7 @@ import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.Contract
 import Grizzle.Emit.Http
 import Grizzle.Emit.Mcp
 
@@ -229,10 +231,27 @@ legalAll : DeclPath -> (a : McpApps e) -> (ts : List (Tool n)) -> Outcome (Tools
 legalAll _ _ [] = Done []
 legalAll ep a (t :: ts) = andThen (legalOf ep a (ui t) (shape (program (route t)))) (\p => mapOutcome (p ::) (legalAll ep a ts))
 
+-- An SQL tool as the export states it: its login's name and role, its cursor function in the reader schema (Ddl.SqlTool),
+-- its budget, and its audit's route (a tool route of the endpoint's principal).
+sqlToolOf : RootName -> List ProgramSpec -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs) -> Outcome McpSqlTool
+sqlToolOf root specs ep at (j, q) =
+  let qat = at ++ [AtKey "sqlTools", AtIndex j, AtKey "audit"] in
+  andThen (case userName (declName q.login).name of
+             IsUserName u => Done u
+             NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath q.login))))) $ \u =>
+  andThen (specOf specs (boundPath (bindingProgram q.audit))) $ \spec => case routable (shape spec) of
+    IsLoad => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented "a load auditing an SQL tool")))
+    IsRoute ok => case (isItSucc (integerToNat q.budget.value), spec.input) of
+      (Yes pos, [RowsInput rows [(statement, _)]]) =>
+        Done (MkMcpSqlTool u (spell (PsqlLoginRole root u)) (spellIn (ReaderSchema root) (SqlToolFn u))
+                (integerToNat q.budget.value) pos (MkRoute spec ok ToolRoute) rows statement)
+      -- Check.Access proved the audit takes one relation of one text attribute, and the budget positive.
+      _ => ice (Disagreed AdmissionAccess (SubjectDecl (declPath q.login)))
+
 -- An MCP endpoint under its proof: its resources (texts and views, each name once), its tools in its proof's order.
-mcpOf : List ProgramSpec -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
-     -> NonEmpty (Binding s pol progs, EndpointUse) -> Outcome (McpEndpoint lg)
-mcpOf specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms =
+mcpOf : RootName -> List ProgramSpec -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
+     -> NonEmpty (Binding s pol progs, EndpointUse) -> List (CheckedSqlTool s pol progs) -> Outcome (McpEndpoint lg)
+mcpOf root specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms qs =
   let ep = provedEndpointPath pe in
   case provedEndpointApps pe of
     HttpRoutes => ice (Disagreed AdmissionAccess (SubjectDecl ep))
@@ -246,13 +265,16 @@ mcpOf specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms =
             No _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl ep))
             Yes distinct =>
               andThen (gatherAll (toolOf specs ep at views) (zip [0 .. length (neToList tools)] (zip (neToList ms) (neToList tools)))) $ \ts =>
-                if length ts /= length (neToList tools) || map (\t => programPath (program (route t))) ts /= map (.path) (provedEndpointPrograms pe)
+              andThen (gatherAll (sqlToolOf root specs ep at) (zip [0 .. length qs] qs)) $ \sqs =>
+                if length ts /= length (neToList tools)
+                   || map (\t => programPath (program (route t))) ts ++ map (\q => programPath (program q.audit)) sqs
+                        /= map (.path) (provedEndpointPrograms pe)
                   then ice (LengthsDiffer PairNames (SubjectDecl ep))
-                  else case decEq (length ts) (length (provedEndpointPrograms pe)) of
+                  else case decEq (length ts + length sqs) (length (provedEndpointPrograms pe)) of
                     No _ => ice (LengthsDiffer PairNames (SubjectDecl ep))
                     Yes counted =>
-                      mapOutcome (\legal => MkMcpEndpoint pe about apps texts views distinct ts legal counted) (legalAll ep apps ts)
-mcpOf _ _ _ (EndpointHttp _ _ _ _) ItIsMcp _ impossible
+                      mapOutcome (\legal => MkMcpEndpoint pe about apps texts views distinct ts legal sqs counted) (legalAll ep apps ts)
+mcpOf _ _ _ _ (EndpointHttp _ _ _ _) ItIsMcp _ _ impossible
 
 -- Whether an endpoint is a login's.
 mine : LoginSpec -> CheckedEndpoint s pol progs -> Bool
@@ -280,5 +302,5 @@ loginEndpointsOf ls proofs specs logins = gatherAll forLogin logins
                                   McpBody _ _ _ _ => Done []) es)
               (gatherAll (\e => case endpointBody e of
                                   HttpBody _ => Done []
-                                  McpBody node mcp ms _ =>
-                                    andThen (proofOf proofs e) (\pe => mapOutcome (\m => [m]) (mcpOf specs pe (declAt (endpointDecl e)) node mcp ms))) es))
+                                  McpBody node mcp ms qs =>
+                                    andThen (proofOf proofs e) (\pe => mapOutcome (\m => [m]) (mcpOf (schemaRoot (schemaOf ls)) specs pe (declAt (endpointDecl e)) node mcp ms qs))) es))

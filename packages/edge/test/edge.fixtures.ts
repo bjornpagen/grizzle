@@ -16,6 +16,7 @@ import {
 import {
 	Array as Arr,
 	Context,
+	Duration,
 	Effect,
 	Layer,
 	Option,
@@ -425,13 +426,15 @@ const worker =
 				organizations: [staffOrganization]
 			}),
 			authorizedParties: [appOrigin],
-			provide: providing(
-				Layer.mergeAll(
-					clerkCrypto,
-					Layer.succeed(HttpClient.HttpClient, clerkBackend),
-					Layer.succeed(ModelDb, store)
-				)
-			)
+			provide: (self) =>
+				providing(
+					Layer.mergeAll(
+						clerkCrypto,
+						Layer.succeed(HttpClient.HttpClient, clerkBackend),
+						Layer.succeed(ModelDb, store),
+						R.noSqlTools
+					)
+				)(self.pipe(R.Deadline.within(Duration.seconds(30))))
 		})
 
 const envOf = (k: Keys): Env => ({
@@ -1828,7 +1831,7 @@ export const hostAnswer = (
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "node",
-						host: { env, ...unreachable, deploymentId: "test" }
+						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
 					})
 					yield* fetched(node)
 					if (c.host === "node") {
@@ -1854,6 +1857,7 @@ export const hostAnswer = (
 							env,
 							...unreachable,
 							deploymentId: "test",
+							sqlTools: [],
 							attachDatabasePool: () => {
 								attached += 1
 							},

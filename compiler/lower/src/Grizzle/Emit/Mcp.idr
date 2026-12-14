@@ -29,6 +29,8 @@ import Grizzle.Program
 import Grizzle.Emit.Http
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
+import Grizzle.Sql.Print
+import Data.Nat
 
 %default total
 
@@ -87,7 +89,7 @@ record Message where
 public export
 data Confirm : (k : Nat) -> CaseSpec k -> Type where
   NoConfirm : Confirm k c
-  Elicit    : Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs)
+  Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs)
 
 ||| A tool of an endpoint holding `apps` app resources: the route it calls (as the MCP endpoint's principal; its name is
 ||| the route's program's), how it meets MCP Apps, its confirmation.
@@ -172,6 +174,23 @@ public export
 ToolsLegal : McpApps e -> List (Tool apps) -> Type
 ToolsLegal a tools = All (ToolLegal a) tools
 
+||| An MCP endpoint's read-only SQL tool as the export states it (edge `McpSqlTool`): its name (its psql login's), the
+||| PostgreSQL login role its statements run under, its cursor function (Ddl.SqlTool), its answer's budget in characters
+||| (positive by an erased proof), and the route of its audit, the endpoint principal's update program the edge commits
+||| with the call's statements before the read.
+public export
+record McpSqlTool where
+  constructor MkMcpSqlTool
+  name : UserName
+  loginRole : SqlIdent
+  function : QualIdent
+  budget : Nat
+  0 positive : IsSucc budget
+  audit : Route
+  ||| The audit's one input member, a relation, and its rows' one attribute: where the edge puts the statements.
+  auditRows : PropKey
+  auditStatement : PropKey
+
 ||| An MCP endpoint declaration (its name is the declaration's) with what its apps may call, its resources (its text
 ||| resources and its app views, their names distinct), its tools (each legal under its apps, each app tool rendered in
 ||| one of its app views) and its proof (indexed by exactly its tools' programs, as an HTTP endpoint's is).
@@ -186,7 +205,9 @@ record McpEndpoint (0 login : UserName) where
   0 distinctResources : ResourcesDistinct texts views
   tools : List (Tool (length views))
   0 legal : ToolsLegal apps tools
-  0 counted : length tools = length (provedEndpointPrograms proved)
+  sqlTools : List McpSqlTool
+  ||| Its proof's programs are its tools', then its SQL tools' audits.
+  0 counted : length tools + length sqlTools = length (provedEndpointPrograms proved)
 
 ||| An MCP endpoint's name: its declaration's.
 mcpName : McpEndpoint lg -> String
@@ -298,7 +319,8 @@ envelopeBytes = 16384
 export
 maxRequestBytes : McpEndpoint lg -> Bits64
 maxRequestBytes m =
-  envelopeBytes + foldl max 0 (map (\t => cast (length (toolName t)) + bodyBytesOf (program (route t))) (tools m))
+  envelopeBytes + foldl max 0 (map (\t => cast (length (toolName t)) + bodyBytesOf (program (route t))) (tools m)
+                                ++ map (\q => cast (length (userNameText q.name)) + bodyBytesOf (program q.audit)) (sqlTools m))
 
 ||| An MCP endpoint's value in the login's endpoints export (Emit.Http's `endpointsDecls` takes the list): its text
 ||| resources, then its app views.
@@ -307,7 +329,19 @@ mcpValue l m =
   EObject [ ("name", EString (mcpName m)), ("description", EString (description m))
           , ("appAccess", EString (appsText (apps m))), ("maxRequestBytes", EInteger (cast (maxRequestBytes m)))
           , ("tools", EArray (map (toolValue l m) (tools m)))
+          , ("sqlTools", EArray (map sqlToolValue (sqlTools m)))
           , ("resources", EArray (map textValue (texts m) ++ map appValue (views m))) ]
+  where
+    -- A SQL tool: its name, its login role, its cursor function's call (one row per statement: its ordinal, columns,
+    -- rows shown and rows left out), its budget, and its audit's route.
+    sqlToolValue : McpSqlTool -> TsExpr
+    sqlToolValue q =
+      let out = \n => printIdent (spell (Variable n)) in
+      EObject [ ("name", EString (userNameText q.name)), ("login", EString (printIdent q.loginRole))
+              , ("call", EString ("SELECT " ++ out 0 ++ ", " ++ out 1 ++ ", " ++ out 2 ++ ", " ++ out 3
+                                   ++ " FROM " ++ printQual q.function ++ "($1::text[])"))
+              , ("budget", EInteger (natToInteger q.budget)), ("audit", EString (routePath l (mcpRole m) q.audit))
+              , ("auditRows", EString (keyText q.auditRows)), ("auditStatement", EString (keyText q.auditStatement)) ]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The catalogue document
@@ -336,12 +370,19 @@ mcpCatalogue l ms = [JObject [("login", JString (loginName l)), ("endpoints", JA
 -- ---------------------------------------------------------------------------------------------------------------
 -- The login's endpoints export
 
+-- A list's length after another's.
+appendLength : (xs, ys : List a) -> length (xs ++ ys) = length xs + length ys
+appendLength [] _ = Refl
+appendLength (_ :: xs) ys = cong S (appendLength xs ys)
+
 ||| The routes an MCP endpoint's tools call, as an HTTP endpoint of the login holding them under the same proof (the
 ||| edge resolves a tool's `endpoint` among the export's routes).
 export
 toolRoutes : (l : LoginSpec) -> McpEndpoint l.login.declared -> EndpointRoutes l.login.declared
 toolRoutes l m =
-  MkEndpointRoutes m.proved (map route (tools m)) (trans (lengthMap (tools m)) (counted m))
+  MkEndpointRoutes m.proved (map route (tools m) ++ map (.audit) (sqlTools m))
+    (trans (trans (appendLength (map route (tools m)) (map (.audit) (sqlTools m)))
+                  (cong2 (+) (lengthMap (tools m)) (lengthMap (sqlTools m)))) (counted m))
 
 ||| A login's endpoints export: its HTTP endpoints' routes and its MCP endpoints' tool routes (each path once, Emit.Http)
 ||| and its MCP endpoints; nothing when the login has no endpoint.

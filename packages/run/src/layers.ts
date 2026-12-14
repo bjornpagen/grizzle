@@ -11,7 +11,7 @@
  *   background work goes to the request's `ctx.waitUntil`. What a session learns once (the handshake's facts and
  *   the lease) lives in an isolate made once at the top of the module, so it is learned once per isolate, not per request.
  */
-import { Context, Effect, Layer, type Scope } from "effect"
+import { Array as Arr, Context, Effect, Layer, type Scope } from "effect"
 import * as Pg from "pg"
 import { from as copyFrom } from "pg-copy-streams"
 import { Unavailable } from "#run/errors.ts"
@@ -43,7 +43,7 @@ import {
 	type Transport
 } from "#run/session.ts"
 import { SqlStateCode } from "#run/sqlstate.ts"
-import type { SqlToolLogin, SqlToolSession } from "#run/sql-tool.ts"
+import { SqlToolDb, type SqlToolLogin, type SqlToolSession } from "#run/sql-tool.ts"
 
 /** Any login, as a layer takes it. */
 type AnyLogin = Login<string, unknown>
@@ -259,7 +259,21 @@ export const NodeDb = Object.freeze({
 	 * An MCP endpoint's SQL tool's session (sql-tool.ts): its psql login over a pipelined pool of the login's declared
 	 * connections. Every call destroys the session it ran on, so the pool opens one per call.
 	 */
-	sqlTool: (options: SqlToolPoolOptions): Effect.Effect<SqlToolSession, never, Scope.Scope> => {
+	/** The SQL tools' sessions, one per psql login (each NodeDb.sqlTool), by the login's name. */
+	sqlTools: (options: ReadonlyArray<SqlToolPoolOptions>): Layer.Layer<SqlToolDb> =>
+		Layer.effect(
+			SqlToolDb,
+			Effect.forEach(options, sqlToolSession).pipe(
+				Effect.map((sessions) => ({
+					sessions: new Map(Arr.map(sessions, (s) => [s.login.name, s] as const))
+				}))
+			)
+		),
+	sqlTool: (options: SqlToolPoolOptions): Effect.Effect<SqlToolSession, never, Scope.Scope> => sqlToolSession(options)
+})
+
+/** An SQL tool's session over its own pool (NodeDb.sqlTool). */
+const sqlToolSession = (options: SqlToolPoolOptions): Effect.Effect<SqlToolSession, never, Scope.Scope> => {
 		const connection = clientConfigOf(options.reach, options.credential, options.login.name)
 		return Effect.acquireRelease(
 			Effect.sync(() => new Pg.Pool({ ...connection, max: options.connections, pipeline: true, types: rawTypes })),
@@ -275,8 +289,7 @@ export const NodeDb = Object.freeze({
 				}
 			}))
 		)
-	}
-})
+}
 
 /** What a Vercel deployment passes beside its pool options: `@vercel/functions`' two functions. */
 export interface VercelOptions extends PoolOptions {
