@@ -36,6 +36,28 @@ export interface Project {
 	readonly closedKeysOf: (file: string, local: string) => ReadonlyArray<string> | undefined
 	/** Whether a name a module reads is a named type (an enumeration, a domain, a sum): one no Next layer lists. */
 	readonly isNamedType: (file: string, local: string) => boolean
+	/** A v1 role a module reads (`g.role(L, "name", reads, options)`): its name and its declaration's place. */
+	readonly roleOf: (
+		file: string,
+		local: string
+	) => { readonly name: string; readonly file: string; readonly binding: string } | undefined
+	/**
+	 * A v1 workload a module reads (`g.workload(Role, { key: program, ... })`): its role's declaration and each entry,
+	 * a read (a query) or an update program, by its key.
+	 */
+	readonly workloadOf: (
+		file: string,
+		local: string
+	) =>
+		| {
+				readonly role: { readonly file: string; readonly binding: string } | undefined
+				readonly entries: ReadonlyArray<{
+					readonly key: string
+					readonly kind: Kind | undefined
+					readonly text: string
+				}>
+		  }
+		| undefined
 	/** Whether a module's top-level binding is a record of programs a v1 login serves as a workload, by its keys. */
 	readonly isWorkload: (file: string, binding: string) => boolean
 	/**
@@ -145,6 +167,8 @@ export const noProject: Project = {
 	kindOf: () => undefined,
 	closedKeysOf: () => undefined,
 	isNamedType: () => false,
+	roleOf: () => undefined,
+	workloadOf: () => undefined,
 	isWorkload: () => false,
 	clockOf: () => ({ kind: "unclocked" }),
 	factoryOf: () => undefined,
@@ -1013,6 +1037,58 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 					? undefined
 					: gPathOf(m.ns, child(init, "callee"))
 			return path !== undefined && NAMED_TYPES.has(path)
+		},
+		roleOf: (file, local) => {
+			const at = modules.has(file) ? declared(file, local, 0) : undefined
+			const m = at === undefined ? undefined : modules.get(at[0])
+			const init = at === undefined ? undefined : m?.bindings.get(at[1])
+			const path =
+				m === undefined || init?.type !== "CallExpression"
+					? undefined
+					: gPathOf(m.ns, child(init, "callee"))
+			const name =
+				path === "role"
+					? stringValue(init === undefined ? undefined : childList(init, "arguments")[1])
+					: undefined
+			return at === undefined || name === undefined
+				? undefined
+				: { name, file: at[0], binding: at[1] }
+		},
+		workloadOf: (file, local) => {
+			const at = modules.has(file) ? declared(file, local, 0) : undefined
+			const m = at === undefined ? undefined : modules.get(at[0])
+			const init = at === undefined ? undefined : m?.bindings.get(at[1])
+			const path =
+				m === undefined || init?.type !== "CallExpression"
+					? undefined
+					: gPathOf(m.ns, child(init, "callee"))
+			const [roleArg, record] = init?.type === "CallExpression" ? childList(init, "arguments") : []
+			if (
+				at === undefined ||
+				m === undefined ||
+				path !== "workload" ||
+				record?.type !== "ObjectExpression"
+			) {
+				return undefined
+			}
+			const roleName = identName(roleArg)
+			const roleAt = roleName === undefined ? undefined : declared(at[0], roleName, 0)
+			return {
+				role: roleAt === undefined ? undefined : { file: roleAt[0], binding: roleAt[1] },
+				entries: childList(record, "properties").flatMap((q) => {
+					const key = identName(child(q, "key")) ?? stringValue(child(q, "key"))
+					const value = child(q, "value")
+					return key === undefined || value === undefined || q.type !== "Property"
+						? []
+						: [
+								{
+									key,
+									kind: kindOfValue(at[0], value, 0),
+									text: m.text.slice(value.start, value.end)
+								}
+							]
+				})
+			}
 		},
 		isWorkload: (file, binding) => workloads.has(`${file}\u0000${binding}`),
 		clockOf: (file, binding) => clocks.get(`${file}\u0000${binding}`) ?? { kind: "unclocked" }

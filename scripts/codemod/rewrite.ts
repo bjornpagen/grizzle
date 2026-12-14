@@ -116,9 +116,9 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["changeSet.put.tuples", "change_tuples_form"],
 	["changeSet.update.tuples", "change_tuples_form"],
 	["changeSet.delete.tuples", "change_tuples_form"],
-	["g.workload", "principal_reads_and_updates_by_name"],
 	["watch.freshness", "freshness_the_consumer_states"],
 	["g.role", "principal_and_policies"],
+	["g.login.principals", "workload_entry_kinds"],
 	["g.login", "loginRole"],
 	["g.answered", "principal_reads_by_name"],
 	["g.paged", "page_form"],
@@ -2482,14 +2482,8 @@ export const rewrite = (
 		) {
 			const [role, record] = args
 			if (role !== undefined) {
-				const awaits = awaitsOf("g.workload")
-				gaps.push({ construct: "g.workload", awaits, line: lineOf(call.start) })
-				ms.overwrite(
-					call.start,
-					record.start,
-					`${gapName("g.workload", awaits)}(/* v1 role: ${original(role)} */ `
-				)
-				ms.overwrite(record.end, call.end, ")")
+				ms.overwrite(call.start, record.start, "")
+				ms.overwrite(record.end, call.end, "")
 				if (record.type === "ObjectExpression") {
 					workloadEntries(record, scope)
 				}
@@ -3123,11 +3117,22 @@ export const rewrite = (
 			connections !== undefined
 		) {
 			args.forEach((a) => visit(a, scope))
+			const principals = principalsOf(loginLayer, loginRoles, optionOf("workload"))
+			if (principals === undefined) {
+				gap(call, "g.login.principals")
+				return true
+			}
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${G}.loginRole(${slice(loginName)}, ${slice(loginLayer)}, ${slice(loginRoles)}, ${slice(connections)}, (${slice(sla)}).millis)`
+				`${G}.loginRole(${slice(loginName)}, ${slice(loginLayer)}, [${principals.join(", ")}], ${slice(connections)}, (${slice(sla)}).millis)`
 			)
+			return true
+		}
+		if (key === "role" && args.length === 4 && args[0] !== undefined) {
+			const layer = args[0]
+			visit(layer, scope)
+			ms.overwrite(call.start, call.end, slice(layer))
 			return true
 		}
 		if (key === "range" && args.length === 1) {
@@ -3336,6 +3341,55 @@ export const rewrite = (
 				.map(slice)
 				.join(", ")}]`
 		)
+	}
+
+	/**
+	 * A login's principals (the lead's ruling on g.role, 14 Dec): each v1 role it names is `g.principal` of the role's
+	 * name over the login's layer, reading exactly the queries and updating exactly the programs the login's v1 workload
+	 * serves under that role; v1's relation grants are not ported (authorization is per program). Undefined where a
+	 * role, a workload or an entry's kind is not known.
+	 */
+	const principalsOf = (
+		layer: AstNode,
+		roles: AstNode,
+		workload: AstNode | undefined
+	): ReadonlyArray<string> | undefined => {
+		const listed = roles.type === "ArrayExpression" ? childList(roles, "elements") : []
+		const loads = workload?.type === "ArrayExpression" ? childList(workload, "elements") : []
+		const out: Array<string> = []
+		for (const r of listed) {
+			const local = identName(r)
+			const role = local === undefined ? undefined : project.roleOf(file, local)
+			if (role === undefined) {
+				return undefined
+			}
+			const readable: Array<string> = []
+			const updates: Array<string> = []
+			for (const w of loads) {
+				const wl = identName(w)
+				const of = wl === undefined ? undefined : project.workloadOf(file, wl)
+				if (wl === undefined || of === undefined) {
+					return undefined
+				}
+				if (of.role?.file !== role.file || of.role.binding !== role.binding) {
+					continue
+				}
+				for (const e of of.entries) {
+					const member = `${wl}${IDENTIFIER.test(e.key) ? `.${e.key}` : `[${JSON.stringify(e.key)}]`}`
+					if (e.kind === "read" || e.kind === "answeredRead") {
+						readable.push(member)
+					} else if (e.kind === "write") {
+						updates.push(member)
+					} else {
+						return undefined
+					}
+				}
+			}
+			out.push(
+				`${G}.principal(${JSON.stringify(role.name)}, ${slice(layer)}, [], [${readable.join(", ")}], [${updates.join(", ")}], [], [])`
+			)
+		}
+		return out
 	}
 
 	/** Rewrites a call on a rule (`r.match(...)`, `r.not(...)`), or gaps it; true where it was handled. */
