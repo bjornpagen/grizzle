@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, String as Str } from "effect"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -61,21 +62,34 @@ const schemaOf = (map: TextMap, name: string) => {
 	)
 }
 
-/** The CREATE INDEX statements of the box's fresh installation under `name`. */
-const indexesUnder = (map: TextMap, name: string): ReadonlyArray<CreateIndex> => {
+/**
+ * The CREATE INDEX statements of the box's fresh installation under `name`, and the schema that installation places its
+ * types in, its domains among them (physical/ddl/names.ts InstallNames `types`), as its own names state it.
+ */
+const indexesUnder = (
+	map: TextMap,
+	name: string
+): { readonly indexes: ReadonlyArray<CreateIndex>; readonly types: string } => {
 	const owned = owning(schemaOf(map, name))
 	const installation = succeeded(
 		fixtureInstallation(owned, installOptions(owned, "pinned")),
 		`the box installed under ${name}`
 	)
-	return Arr.flatMap(installation.statements, (s) => (s.kind === "createIndex" ? [s] : []))
+	return {
+		indexes: Arr.flatMap(installation.statements, (s) => (s.kind === "createIndex" ? [s] : [])),
+		types: installation.names.types
+	}
 }
 
 /**
  * The installation under `name` creates an index of a key computed from Source's text, the map Image computes cast to
- * the text domain the law relabels its sides to, so the index's expression reads the installation's own schema.
+ * the text domain the law relabels its sides to, so the index's expression reads the schema the installation places its
+ * types in, `types` as its names state it, never a schema the test spells.
  */
-const castsToItsDomain = (name: string, indexes: ReadonlyArray<CreateIndex>): void => {
+const castsToItsDomain = (
+	name: string,
+	{ indexes, types }: { readonly indexes: ReadonlyArray<CreateIndex>; readonly types: string }
+): void => {
 	const computed = Arr.flatMap(indexes, (index) =>
 		Arr.flatMap(index.keys, (k) => (k.key.kind === "expr" ? [printExpr(k.key.expr)] : []))
 	)
@@ -84,7 +98,7 @@ const castsToItsDomain = (name: string, indexes: ReadonlyArray<CreateIndex>): vo
 		`the installation under ${name} creates an index of a key computed from Source's text, Image's map of it`
 	)
 	assert.ok(
-		Arr.every(computed, (text) => Str.includes(`"${name}".`)(text)),
+		Arr.every(computed, (text) => Str.includes(`${quoteIdent(types)}.`)(text)),
 		`each computed key of the installation under ${name} casts to its own domain: ${Arr.join(computed, "; ")}`
 	)
 }
@@ -105,8 +119,8 @@ export const judged = (map: TextMap, note: (f: Feature) => void): void => {
 	castsToItsDomain(two, second)
 	note("a key cast to the installation's domain")
 	assertThat(
-		namesOf(first),
-		multisetOf(namesOf(second)),
+		namesOf(first.indexes),
+		multisetOf(namesOf(second.indexes)),
 		`the installations under ${one} and ${two} name their indexes alike, whatever schema a computed key's cast reads`
 	)
 	note(map)

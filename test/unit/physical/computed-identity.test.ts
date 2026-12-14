@@ -48,6 +48,14 @@ export const anIndexOfAComputedKeyIsNamedAlikeInEveryInstallation = property.exh
 				original: "\t\t\t\t\t\t\ttext: printExpr(digested.expr(side.expr)),\n",
 				replacement: "\t\t\t\t\t\t\ttext: side.text,\n",
 				why: "The computed key's text is its expression as bound, its cast naming the installation's schema's text domain, so its index is named __source_ix_pg_catalog_btrim_pg_catalog_replace_pg_s4pdyfp5bk under worlds_one and ..._dptr55np25 under worlds_two; the property fails."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/names.ts",
+				original:
+					"\t\ttextDomain: (regex) => ({ schema: types, name: identifierOf(textNamed(regex)) }),\n",
+				replacement:
+					"\t\ttextDomain: (regex) => ({ schema: installationTypes(root), name: identifierOf(textNamed(regex)) }),\n",
+				why: "A computed key's cast names its text domain in the root schema, where the installation creates none: the key casts to a schema its installation's names do not place its types in, and the property fails."
 			}
 		]
 	}
