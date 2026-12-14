@@ -19,7 +19,7 @@
 import { Array as Arr, Clock, DateTime, Duration, Effect, Option, Record as Rec } from "effect"
 import { Hex } from "effect/encoding"
 import { Deadline } from "#run/deadline.ts"
-import type { CommitUnknown, ReadError, WriteError } from "#run/errors.ts"
+import type { CommitUnknown, ReadError, Refused, WriteError } from "#run/errors.ts"
 import type { RefusalKeys } from "#run/errors.ts"
 import type { Principal } from "#run/principal.ts"
 
@@ -120,6 +120,8 @@ export interface Flow<
 	/** Admits pending requests: `SeatTaken` when a concurrent admission took a seat first (den's expected `seatTaken`), retried next pass. */
 	readonly admit: Call<R, AdmitOutcome, WriteError<RefusalKeys>, Env>
 	readonly finishGroups: Call<R, void, WriteError<RefusalKeys>, Env>
+	/** Each scheduled root kind of the flow (`tick`). */
+	readonly schedules: ReadonlyArray<Schedule<R, Env>>
 }
 
 /** An attempt by its task and attempt digest, whoever holds it. */
@@ -140,6 +142,12 @@ export interface Handler<In, Out, Fail, S> {
 	/** What the commit keeps of the lease: the handler's deadline is the lease's end less this. */
 	readonly headroomMillis: number
 	readonly run: (input: In, task: TaskContext) => Effect.Effect<Ending<Out, Fail>, ReadError, S>
+	/**
+	 * What the attempt fails with when an app law refuses its done commit (a refusal the commit's program does not
+	 * expect): the attempt alone is ended failed through the kind's fail end, as v1 recorded `failed: law`, and no other
+	 * attempt is touched. A kind that fails with no value answers `bare`.
+	 */
+	readonly refused: (refusal: Refused) => Fail
 }
 
 /** One handler per kind of the flow, keyed by kind: none missing, none twice, each typed by its kind. */
@@ -165,6 +173,7 @@ const mintHolder: Effect.Effect<string> = Effect.map(
 export type Worked =
 	| { readonly tag: "Skipped"; readonly claim: Exclude<ClaimOutcome, { readonly tag: "Claimed" }> }
 	| { readonly tag: "Ended"; readonly end: EndOutcome }
+	| { readonly tag: "Refused"; readonly refusal: Refused; readonly end: EndOutcome }
 	| { readonly tag: "Unknown"; readonly unknown: CommitUnknown }
 
 /**
@@ -206,20 +215,31 @@ export const work = <R extends string, In, Out, Fail, Env, S>(
 						untilMillis: claimed.untilMillis
 					})
 					.pipe(Effect.timeout(Duration.millis(budget)), Effect.exit)
-				const end =
+				const ended = (call: Call<R, EndOutcome, WriteError<RefusalKeys>, Env>) =>
+					callWithin(callMillis)(call(who)).pipe(
+						Effect.map((end): Worked => ({ tag: "Ended", end }))
+					)
+				const outcome =
 					ran._tag === "Failure"
-						? flow.spend(attempt)
+						? ended(flow.spend(attempt))
 						: ran.value.tag === "Done"
-							? programs.done(attempt, ran.value.output)
-							: ran.value.tag === "Failed"
-								? programs.failed(attempt, ran.value.failure)
-								: flow.requeue(
-										attempt,
-										ran.value.tag === "Later" ? "later" : "transient",
-										ran.value.delayMillis
+							? ended(programs.done(attempt, ran.value.output)).pipe(
+									Effect.catchTag("Refused", (refusal) =>
+										callWithin(callMillis)(
+											programs.failed(attempt, handler.refused(refusal))(who)
+										).pipe(Effect.map((end): Worked => ({ tag: "Refused", refusal, end })))
 									)
-				return yield* callWithin(callMillis)(end(who)).pipe(
-					Effect.map((outcome): Worked => ({ tag: "Ended", end: outcome })),
+								)
+							: ran.value.tag === "Failed"
+								? ended(programs.failed(attempt, ran.value.failure))
+								: ended(
+										flow.requeue(
+											attempt,
+											ran.value.tag === "Later" ? "later" : "transient",
+											ran.value.delayMillis
+										)
+									)
+				return yield* outcome.pipe(
 					Effect.catchTag("CommitUnknown", (unknown) =>
 						Effect.succeed<Worked>({ tag: "Unknown", unknown })
 					)
@@ -394,3 +414,64 @@ export const drain = <
 		}
 		return { passes, worked }
 	})
+
+/** A wake of a flow: a hint that it may have work at the UTC minute `minuteMillis`, its schedules' tick included. */
+export interface Wake {
+	readonly flow: string
+	readonly minuteMillis: number
+}
+
+/** What one wake came to: the schedules' requests it made, and its drain. */
+export interface Woken {
+	readonly requested: number
+	readonly drained: Drained
+}
+
+/**
+ * One wake's work, what a host's queue consumer or cron hook calls on delivery: the flow's schedules ticked for the
+ * wake's minute, then a drain (housekeeping and every kind's due work) until nothing is due. A wake is a hint: what runs
+ * is what the database holds due, so a lost wake delays work until the next and a duplicate one finds nothing more to
+ * do (a schedule's request of a key already requested is den's identical replay; a claim is the task's once).
+ */
+export const wake = <
+	R extends string,
+	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	Env,
+	S
+>(
+	flow: Flow<R, Kinds, Env>,
+	bound: ReadonlyArray<Worker<R, Env, S>>,
+	who: Principal<R>,
+	woken: Wake,
+	limit: number,
+	callMillis: number
+): Effect.Effect<Woken, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S> =>
+	Effect.gen(function* () {
+		const requested = yield* tick(flow.schedules, who, woken.minuteMillis, callMillis)
+		const drained = yield* drain(flow, bound, who, limit, callMillis)
+		return { requested, drained }
+	})
+
+/** The UTC minute starting at or before `millis`. */
+export const minuteOf = (millis: number): number => millis - (millis % 60_000)
+
+/**
+ * The in-process wake, for tests and scripts (v1's `inProcess` transport): every wake rung is delivered at once, in
+ * order, through `deliver`, until none is left. A host instead rings its queue (Vercel Queues, a cron hook) and delivers
+ * each wake to `wake` on whichever instance consumes it.
+ */
+export const inProcess = <E, Rq>(deliver: (w: Wake) => Effect.Effect<Woken, E, Rq>) => {
+	const rung: Array<Wake> = []
+	return {
+		ring: (w: Wake): Effect.Effect<void> => Effect.sync(() => void rung.push(w)),
+		deliverAll: Effect.gen(function* () {
+			const woken: Array<Woken> = []
+			while (rung.length > 0) {
+				const batch = rung.splice(0)
+				const delivered = yield* Effect.forEach(batch, deliver)
+				woken.push(...delivered)
+			}
+			return woken
+		})
+	}
+}

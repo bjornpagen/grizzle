@@ -24,7 +24,7 @@ export const aPassKeepsDensAttemptContract = property.exhaust(
 		run: source.draw(
 			element(["done", "failed", "later", "transient", "dies", "overruns"] as const)
 		),
-		end: source.draw(element(["ended", "unknown"] as const))
+		end: source.draw(element(["ended", "unknown", "refused"] as const))
 	})),
 	{
 		needs: {},
@@ -51,7 +51,7 @@ export const aTickRequestsEachMatchingScheduleOncePerMember = property.exhaust(
 	}
 )
 
-/** A drain runs each due task once and ends at the first pass that finds nothing due. */
+/** A wake drains each due task once, ending at the first pass that finds nothing; a duplicate wake does nothing more. */
 export const aDrainRunsEachTaskOnceAndEnds = property.exhaust(
 	finite((source) => source.draw(element(drainSizes))),
 	{

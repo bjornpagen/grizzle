@@ -4,7 +4,15 @@
  * programs it called, with which holders, and what it reported.
  */
 
-import { CommitUnknown, den, principal, type Principal } from "@bjornpagen/grizzle-run"
+import {
+	CommitUnknown,
+	den,
+	principal,
+	type Principal,
+	type RefusalKeys,
+	Refused,
+	type WriteError
+} from "@bjornpagen/grizzle-run"
 import type { Role } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
@@ -27,7 +35,7 @@ export type ClaimAnswer = "claimed" | "held" | "resulted" | "notDue"
 export type Run = "done" | "failed" | "later" | "transient" | "dies" | "overruns"
 
 /** What its end program answers: the attempt's end, or an unknown commit. */
-export type EndAnswer = "ended" | "unknown"
+export type EndAnswer = "ended" | "unknown" | "refused"
 
 export interface DenCase {
 	readonly claim: ClaimAnswer
@@ -64,11 +72,20 @@ export const passOf = (c: DenCase) =>
 			Effect.suspend(() => {
 				seen.push({ program, holder })
 				return c.end === "unknown"
-					? Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
-					: Effect.succeed<den.EndOutcome>({
-							tag: "Ended",
-							how: program === "spend" ? "spent" : program
-						})
+					? Effect.fail<WriteError<RefusalKeys>>(
+							new CommitUnknown({ retry: "never", phase: "connection" })
+						)
+					: c.end === "refused" && program === "done"
+						? Effect.fail<WriteError<RefusalKeys>>(
+								new Refused<{ readonly constraint: string; readonly key: object }>({
+									constraint: "law",
+									violating: { tag: "ConcurrentChange" }
+								})
+							)
+						: Effect.succeed<den.EndOutcome>({
+								tag: "Ended",
+								how: program === "spend" ? "spent" : program
+							})
 			})
 		const kind: den.KindPrograms<
 			"writer",
@@ -110,11 +127,13 @@ export const passOf = (c: DenCase) =>
 			expired: () => () => Effect.succeed([]),
 			lapse: () => () => Effect.succeed({ tag: "LeaseLost" } as const),
 			admit: () => Effect.succeed({ tag: "Admitted" } as const),
-			finishGroups: () => Effect.void
+			finishGroups: () => Effect.void,
+			schedules: []
 		}
 		const handler: den.Handler<{ readonly n: number }, { readonly n: number }, den.Bare, never> = {
 			leaseMillis,
 			headroomMillis: 50,
+			refused: () => den.bare,
 			run: (input, task) =>
 				Effect.gen(function* () {
 					runs.push(task.task)
@@ -181,12 +200,23 @@ export const passIsDensContract = (c: DenCase) =>
 		}
 		assert.deepEqual(runs, ["t1", "t2"], "each claimed task runs once, never again")
 		const expected = endOf(c.run)
-		const ends = Arr.filter(seen, (s) => s.program !== "due" && s.program !== "claim")
-		assert.ok(
-			ends.length === 2 && Arr.every(ends, (s) => s.program === expected),
-			`each attempt ends by ${expected}`
+		const lawRefused = c.end === "refused" && expected === "done"
+		const ends = Arr.map(
+			Arr.filter(seen, (s) => s.program !== "due" && s.program !== "claim"),
+			(s) => s.program
 		)
-		const reported = c.end === "unknown" && expected !== "requeue" ? "Unknown" : "Ended"
+		assert.deepEqual(
+			ends,
+			lawRefused ? ["done", "failed", "done", "failed"] : [expected, expected],
+			lawRefused
+				? "a done commit an app law refuses ends its attempt failed, that attempt alone"
+				: `each attempt ends by ${expected}`
+		)
+		const reported = lawRefused
+			? "Refused"
+			: c.end === "unknown" && expected !== "requeue"
+				? "Unknown"
+				: "Ended"
 		assert.ok(
 			Arr.every(worked, (w) => w.tag === reported),
 			`and is reported ${reported}`
@@ -251,8 +281,9 @@ export const tickRequestsMatchingMembers = (moment: (typeof moments)[number]) =>
 export const drainSizes = [[], ["t1"], ["t1", "t2", "t3"]] as const
 
 /**
- * A drain of a flow of one kind whose `n` due tasks each end done on their first claim runs each once and ends after
- * the pass that found nothing: n > 0 takes two passes, none one.
+ * A wake rung twice for a flow of one kind whose `n` due tasks each end done on their first claim runs each once: the
+ * first wake's drain ends after
+ * the pass that found nothing (n > 0 takes two passes, none one), and the duplicate wake finds nothing.
  */
 export const drainRunsEachTaskOnce = (tasks: (typeof drainSizes)[number]) =>
 	Effect.gen(function* () {
@@ -286,12 +317,14 @@ export const drainRunsEachTaskOnce = (tasks: (typeof drainSizes)[number]) =>
 			expired: () => () => Effect.succeed([]),
 			lapse: () => () => Effect.succeed({ tag: "LeaseLost" } as const),
 			admit: () => Effect.succeed({ tag: "Admitted" } as const),
-			finishGroups: () => Effect.void
+			finishGroups: () => Effect.void,
+			schedules: []
 		}
 		const bound = den.workers(flow, {
 			Step: {
 				leaseMillis,
 				headroomMillis: 50,
+				refused: () => den.bare,
 				run: (input, task) =>
 					Effect.sync(() => {
 						runs.push(task.task)
@@ -299,8 +332,15 @@ export const drainRunsEachTaskOnce = (tasks: (typeof drainSizes)[number]) =>
 					})
 			}
 		})
-		const drained = yield* den.drain(flow, bound, who, 10, 1000)
-		assert.equal(runs.length, n, "each task runs once")
+		const bell = den.inProcess((w: den.Wake) => den.wake(flow, bound, who, w, 10, 1000))
+		yield* bell.ring({ flow: "Flow", minuteMillis: 0 })
+		yield* bell.ring({ flow: "Flow", minuteMillis: 0 })
+		const woken = yield* bell.deliverAll
+		assert.equal(runs.length, n, "each task runs once, though its wake was rung twice")
 		assert.equal(new Set(runs).size, n, "and no task twice")
-		assert.equal(drained.passes, n > 0 ? 2 : 1, "a drain ends at the pass that finds nothing")
+		assert.deepEqual(
+			Arr.map(woken, (w) => w.drained.passes),
+			[n > 0 ? 2 : 1, 1],
+			"the first wake drains to the pass that finds nothing; the duplicate finds nothing at once"
+		)
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
