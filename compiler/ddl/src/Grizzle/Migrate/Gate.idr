@@ -106,6 +106,8 @@ opKindOf (AddKeyUsingIndex _ _ k _)     = case k of
   PrimaryKeyKind => AddPrimaryKeyUsingIndex
   UniqueKeyKind  => AddUniqueUsingIndex
 opKindOf (CreateIndexConcurrently _)    = CreateIndexConcurrently
+opKindOf (CreateIndexPlain _)           = CreateIndex
+opKindOf (AddForeignKeyValid _)         = AddForeignKey Validated
 opKindOf (AddColumn _ _ _ _ _)          = AddColumn MissingValueDefault
 opKindOf (DropDefault _ _)              = DropDefault
 opKindOf (DropColumn _ _)               = DropColumn
@@ -211,6 +213,8 @@ subjectsOf (DropConstraint t _)         = on t
 subjectsOf (CreateKeyIndex t _ _ _)     = on t
 subjectsOf (AddKeyUsingIndex t _ _ _)   = on t
 subjectsOf (CreateIndexConcurrently i)  = on i.table
+subjectsOf (CreateIndexPlain i)         = on i.table
+subjectsOf (AddForeignKeyValid fk)      = constraintSubjects (ForeignKeyAdd fk)
 subjectsOf (AddColumn t _ _ _ _)        = on t
 subjectsOf (DropDefault t _)            = on t
 subjectsOf (DropColumn t _)             = on t
@@ -266,6 +270,7 @@ notNullKey t n = (typeRelKey t, identText n)
 public export
 advance : Prefix -> DdlChange lockEv -> Prefix
 advance p (AddNotValid (ForeignKeyAdd fk))       = { liveFks $= (addedFk fk ::) } p
+advance p (AddForeignKeyValid fk)                = { liveFks $= (addedFk fk ::) } p
 advance p (AddNotValid (NotNullAdd t n _))       = { notNullsOpen $= (notNullKey t n ::) } p
 advance p (ValidateConstraint (NotNullAdd t n _)) = { notNullsOpen $= filter (/= notNullKey t n) } p
 advance p (DropStored s)                         = { liveFks $= filter (\fk => fk.key /= s.key) } p

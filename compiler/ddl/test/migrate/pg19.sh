@@ -3,11 +3,11 @@
 # catalog compared with the reference install of the same schema (every object's own CREATE, in install order, no
 # migration), by pg_dump --schema-only:
 # - fresh: the slice's first folder installs the catalog the reference does;
-# - grown: the slice without MediaFile, then the folder drafted against its snapshot, equals the whole slice's;
+# - grown: the bare layer, then the folder drafted against its snapshot creating both relations, equals the whole slice's;
 # - dropped: the whole slice holding rows, then the folder drafted with --drop TimebackStored.MediaFile, equals the
 #   slice without it, and ModulePath's rows stand;
 # - unchanged: a redraft against a folder's own snapshot writes nothing.
-# A `-transaction.sql` file runs in one transaction (psql --single-transaction), an `-alone.sql` file outside any.
+# A folder runs as one transaction (psql --single-transaction), its files in name order.
 # Usage (from compiler/ddl/test, after the Idris gate built grizzle-ddl-migrate): migrate/pg19.sh, with PGHOST/PGPORT
 # naming a PostgreSQL 19 server.
 set -euo pipefail
@@ -24,17 +24,8 @@ trap cleanup EXIT
 fail=0
 newdb() { local d="gz_migrate_${1}_$$"; psql -X -q -d postgres -c "CREATE DATABASE $d"; dbs+=("$d"); echo "$d"; }
 sql() { psql -X -q -d "$1" -v ON_ERROR_STOP=1 "${@:2}"; }
-# apply <db> <folder>: every file of the folder in name order, each as its name says.
-apply() {
-	local f
-	for f in "$2"/*.sql; do
-		case "$f" in
-			*-transaction.sql) sql "$1" --single-transaction -f "$f" ;;
-			*-alone.sql) sql "$1" -f "$f" ;;
-			*) echo "FAILED: $f is no folder file"; exit 1 ;;
-		esac
-	done
-}
+# apply <db> <folder>: the folder is one transaction, its files in name order.
+apply() { cat "$2"/*.sql | sql "$1" --single-transaction; }
 catalog() { pg_dump --schema-only --no-owner --no-privileges -d "$1" | grep -v '^--' | grep -v '^SET \|^SELECT pg_catalog.set_config\|^\\restrict\|^\\unrestrict' | sed '/^$/d'; }
 same() {
 	if ! catalog "$3" | grep -q '^CREATE TABLE '; then echo "FAILED: $1: $3 holds no table"; fail=1; return; fi
@@ -54,13 +45,15 @@ fresh=$(newdb fresh)
 apply "$fresh" "$work/fresh"
 same "a fresh installation's folder installs the reference catalog" "$ref_full" "$fresh"
 
-# grown
-draft small "$work/small.desc"
-draft grow "$work/full.desc" "$work/small/snapshot.json"
+# grown: the bare layer, then both relations (an inclusion over live rows is refused, typed: the grizzle-ddl-migrate checks)
+"$exe" slice "$desc" ModulePath MediaFile > "$work/bare.desc"
+draft bare "$work/bare.desc"
+draft grow "$work/full.desc" "$work/bare/snapshot.json"
 grown=$(newdb grown)
-apply "$grown" "$work/small"
+apply "$grown" "$work/bare"
 apply "$grown" "$work/grow"
-same "the slice grown by MediaFile equals the whole slice" "$ref_full" "$grown"
+same "the bare layer grown by both relations equals the whole slice" "$ref_full" "$grown"
+draft small "$work/small.desc"
 
 # dropped, over rows
 dropped=$(newdb dropped)
@@ -87,5 +80,5 @@ for s in fresh grow drop; do
 	out=$("$exe" draft "$src" "$work/again-$s" "$work/$s/snapshot.json" 2>&1 || true)
 	if [ "$out" = unchanged ]; then echo "ok: a redraft against $s's snapshot is unchanged"; else echo "FAILED: redraft against $s: $out"; fail=1; fi
 done
-for s in fresh small grow drop; do echo "folder $s: $(cd "$work/$s" && ls | tr '\n' ' ')"; done
+for s in fresh bare grow drop; do echo "folder $s: $(cd "$work/$s" && ls | tr '\n' ' ')"; done
 exit $fail

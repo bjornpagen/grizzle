@@ -1,22 +1,23 @@
 ||| `grizzle migrate new`'s drafter: an installation's next migration folder and snapshot, from its committed snapshot
 ||| (or none, a fresh installation) and the objects its accepted schema installs.
 |||
-||| The next objects are stored (Ddl.Codec) and diffed against the committed snapshot's (Migrate.Graph); the changes are
-||| put in one plan, expand before contract, whose order is derived, never chosen per case: every creation in one
-||| transaction, each object after what its CREATE resolves, a foreign key added NOT VALID; each index built
-||| CONCURRENTLY alone; each foreign key added validated in a transaction of its own (no scan holds the snapshot of
-||| another); then the contraction: each index of a surviving table dropped CONCURRENTLY alone, and every other drop in
-||| one transaction, dependents first (an index of a dropped table goes with its table). So nothing the next schema
-||| holds is missing while a file runs, and no row is dropped before every new constraint has been verified. The plan
-||| exists only with the gate's proof that it is safe on a live installation (Migrate.Gate `PlanSafe`) over the
-||| previous snapshot's foreign keys and the domains of both, and the folder's files are printed from the plan itself,
-||| one file per transaction, so no file states what the gate did not check.
+||| A folder is one transaction (Bjorn, 14 Dec): its statements, every receipt and the served binding commit together or
+||| not at all, so a failure leaves nothing to recover. The plan is one transaction by construction (`Drafted` holds a
+||| non-empty list of changes, never a transaction boundary), and what it proves is exactly what runs: Migrate.Verified
+||| over that one transaction (the lock gate, the views' identity and the roles), against the previous snapshot's
+||| objects and the next ones. Its order is derived, never chosen per case: every creation, each after what its CREATE
+||| resolves, an index built in the transaction and a foreign key added and validated at once (both safe only where the
+||| transaction created the tables, which the gate checks); then every drop, dependents first (an index or foreign key
+||| of a dropped table goes with its table). A change that needs a step outside a transaction (an index on a live
+||| table, a foreign key over live rows) is refused where the gate finds it, typed, never split into a folder that
+||| could stop half-way.
 |||
 ||| A table the committed snapshot holds and the next does not loses its rows: it is dropped only when the author's
 ||| authorization names it (`--drop`, GZ1001 otherwise), and an authorization entry the plan never uses is refused.
 ||| Not drafted yet, each refused GZ0090 where it stands, never guessed: an object changed in place (a table gaining a
 ||| column, a retyped domain), an object replaced under its key by one of another kind, a rename, and a drop that a
-||| content-addressed object the installation keeps for `grizzle gc` still depends on.
+||| content-addressed object the installation keeps for `grizzle gc` still depends on. A content-addressed object the
+||| next schema no longer names stays installed until `grizzle gc`, so the next snapshot keeps it.
 module Grizzle.Migrate.Draft
 
 import Data.List
@@ -42,6 +43,7 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Gate
+import Grizzle.Migrate.Verified
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Kinds
 
@@ -97,34 +99,37 @@ export
 folderFileText : FolderFile -> String
 folderFileText = fileText
 
-||| The foreign keys a previous snapshot holds: the live ones a plan starts from.
+||| The objects the previous snapshot holds.
 public export
-previousFks : Previous -> List StoredObject
-previousFks FreshInstallation = []
-previousFks (Installed s) = filter (\o => case o.kind of { KForeignKey => True; _ => False }) (snapshotObjects s)
+previousObjects : Previous -> List StoredObject
+previousObjects FreshInstallation = []
+previousObjects (Installed s) = snapshotObjects s
 
-domainKeys : List (DbObject lockEv) -> List ObjKey
-domainKeys [] = []
-domainKeys (DbDomain d :: os) = objKey (the (DbObject lockEv) (DbDomain d)) :: domainKeys os
-domainKeys (_ :: os) = domainKeys os
+||| The previous snapshot's content-addressed objects the target no longer names: still installed, kept for
+||| `grizzle gc`.
+export
+retainedOf : Previous -> List StoredObject -> List StoredObject
+retainedOf prior next =
+  let olds = previousObjects prior
+      names = mapFromList (map (\o => (o.key, ())) next) in
+  filter (\o => not (memberMap o.key names)) (contentObjects olds)
 
-||| The domains of the previous snapshot and of the target.
-public export
-draftDomains : Previous -> Target lockEv -> List ObjKey
-draftDomains FreshInstallation t = domainKeys t.objects
-draftDomains (Installed s) t =
-  map (.key) (filter (\o => case o.kind of { KDomain => True; _ => False }) (snapshotObjects s)) ++ domainKeys t.objects
+||| The objects the installation holds after the migration: the target's, and the retained ones.
+export
+nextObjects : Previous -> Target lockEv -> List StoredObject
+nextObjects prior goal = let next = map storedOf goal.objects in next ++ retainedOf prior next
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the served contracts changed and no installed object did, or a
-||| fresh installation installs no object), or a folder: a plan the gate passed over this previous snapshot's foreign
-||| keys and both sides' domains, which its files are printed from, and the snapshot after it.
+||| fresh installation installs no object), or a folder: one transaction's changes, verified (locks, views, roles) as
+||| exactly that transaction against the previous objects and the next ones, which its files are printed from, and the
+||| snapshot after it.
 public export
-data Draft : Previous -> Target lockEv -> Type where
-  Unchanged : Draft prior goal
-  Restamped : (next : Snapshot) -> Draft prior goal
-  Drafted   : (plan : NonEmpty (Transaction lockEv))
-           -> (0 safe : PlanSafe (previousFks prior) (draftDomains prior goal) (neToList plan))
+data Draft : {0 lockEv : DeclPath -> List LockKey -> Type} -> Previous -> Target lockEv -> Type where
+  Unchanged : {0 prior : Previous} -> {0 goal : Target lockEv} -> Draft prior goal
+  Restamped : {0 prior : Previous} -> {0 goal : Target lockEv} -> (next : Snapshot) -> Draft prior goal
+  Drafted   : {0 prior : Previous} -> {0 goal : Target lockEv} -> (plan : NonEmpty (DdlChange lockEv))
+           -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan])
            -> (next : Snapshot) -> Draft prior goal
 
 -- Printing a plan ---------------------------------------------------------------------------------------------------
@@ -135,27 +140,19 @@ digitsOf n = length (show n)
 padded : Nat -> Nat -> String
 padded width n = let s = show n in replicate (minus width (length s)) '0' ++ s
 
-statementsText : List (DdlChange lockEv) -> String
-statementsText cs = concatMap (\c => concatMap (\s => s ++ ";\n") (neToList (printChange c))) cs
+-- One change's file: its statements, each ended. Every file of a folder runs in the folder's one transaction, in name
+-- order; the ordinals are zero-padded to one width, so the names ascend in the plan's order.
+fileOf : Nat -> (Nat, DdlChange lockEv) -> FolderFile
+fileOf width (i, c) = MkFolderFile (padded width i ++ ".sql") (concatMap (\s => s ++ ";\n") (neToList (printChange c)))
 
--- A transaction's file: `<n>-transaction.sql` holds statements run in one transaction; `<n>-alone.sql` holds the one
--- statement that runs outside any transaction block. The ordinals are zero-padded to one width, so the files' names
--- ascend in the plan's order.
-fileOf : Nat -> (Nat, Transaction lockEv) -> FolderFile
-fileOf width (i, InOne cs) = MkFolderFile (padded width i ++ "-transaction.sql") (statementsText (neToList cs))
-fileOf width (i, Alone c)  = MkFolderFile (padded width i ++ "-alone.sql") (statementsText [c])
-
-planFiles : NonEmpty (Transaction lockEv) -> List FolderFile
-planFiles txs =
-  let width = max 4 (digitsOf (neLength txs))
-      MkNonEmpty t ts = txs in
-  fileOf width (1, t) :: map (fileOf width) (zip [2 .. S (length ts)] ts)
-
-||| A draft's folder files, one per transaction of its plan, in the plan's order, numbered from 1; none for a draft
-||| that writes no folder.
+||| A draft's folder files, one per change of its one transaction, in the plan's order, numbered from 1; none for a
+||| draft that writes no folder. Only a verified plan prints.
 export
 draftFiles : Draft prior goal -> List FolderFile
-draftFiles (Drafted plan _ _) = planFiles plan
+draftFiles (Drafted plan _ _) =
+  let width = max 3 (digitsOf (neLength plan))
+      MkNonEmpty c cs = plan in
+  fileOf width (1, c) :: map (fileOf width) (zip [2 .. S (length cs)] cs)
 draftFiles _ = []
 
 -- Building the plan -------------------------------------------------------------------------------------------------
@@ -165,9 +162,6 @@ notYet at construct = MkRefusal at (NotImplemented construct)
 
 keyText : ObjKey -> String
 keyText k = joinBy "." k.parts
-
-kindName : ObjKind -> String
-kindName = kindText
 
 -- A stored table's relation, by its key's schema and name.
 relationOfKey : ObjKey -> Lookup QualName
@@ -211,19 +205,19 @@ authorizationRefusals auth dropped =
 
 -- An object changed in place under one key: not drafted yet.
 changedRefusal : StoredObject -> Refusal
-changedRefusal o = notYet (InDescription []) ("changing the installed " ++ kindName o.kind ++ " " ++ keyText o.key ++ " in place")
+changedRefusal o = notYet (InDescription []) ("changing the installed " ++ kindText o.kind ++ " " ++ keyText o.key ++ " in place")
 
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
 replacedRefusal o =
-  notYet (InDescription []) ("replacing the installed " ++ kindName o.kind ++ " " ++ keyText o.key ++ " by an object of another kind")
+  notYet (InDescription []) ("replacing the installed " ++ kindText o.kind ++ " " ++ keyText o.key ++ " by an object of another kind")
 
 -- A drop a retained content-addressed object (kept for `grizzle gc`) depends on: PostgreSQL refuses it (no CASCADE).
 retainedRefusals : List StoredObject -> StoredObject -> List Refusal
 retainedRefusals retained o = case filter (\r => any (== o.key) r.deps) retained of
   [] => []
-  (r :: _) => [notYet (InDescription []) ("dropping the installed " ++ kindName o.kind ++ " " ++ keyText o.key
-                 ++ " while " ++ kindName r.kind ++ " " ++ keyText r.key ++ ", kept for grizzle gc, depends on it")]
+  (r :: _) => [notYet (InDescription []) ("dropping the installed " ++ kindText o.kind ++ " " ++ keyText o.key
+                 ++ " while " ++ kindText r.kind ++ " " ++ keyText r.key ++ ", kept for grizzle gc, depends on it")]
 
 -- What the gate refused, in words.
 unsafetyText : Unsafety -> String
@@ -248,88 +242,45 @@ ordered keyOf depsOf os =
     Cyclic (MkNonEmpty k ks) =>
       Internal (MkIce ("Migrate.Draft: the objects' dependencies form a cycle through " ++ joinBy ", " (map keyText (k :: ks))))
 
--- How one created object enters the plan: created in the creating transaction, a foreign key added NOT VALID there and
--- validated in the last transaction, an index built CONCURRENTLY alone.
-data Entry : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
-  Creates   : DdlChange lockEv -> Entry lockEv
-  AddsFk    : ForeignKeyObj -> Entry lockEv
-  BuildsIdx : IndexObj -> Entry lockEv
+-- How one created object enters the transaction: created by its own CREATE, an index built in the transaction, a
+-- foreign key added and validated at once.
+createChange : DbObject lockEv -> DdlChange lockEv
+createChange (DbForeignKey fk)     = AddForeignKeyValid fk
+createChange (DbIndex i)           = CreateIndexPlain i
+createChange o@(DbSchema _)        = Create o Refl
+createChange o@(DbRole _)          = Create o Refl
+createChange o@(DbMembership _)    = Create o Refl
+createChange o@(DbDomain _)        = Create o Refl
+createChange o@(DbComposite _)     = Create o Refl
+createChange o@(DbTable _)         = Create o Refl
+createChange o@(DbView _)          = Create o Refl
+createChange o@(DbFunction _)      = Create o Refl
+createChange o@(DbWriteFunction _) = Create o Refl
+createChange o@(DbGrant _ _)       = Create o Refl
+createChange o@(DbRlsEnable _)     = Create o Refl
+createChange o@(DbRlsPolicy _)     = Create o Refl
+createChange o@(DbPublication _)   = Create o Refl
 
-entryOf : DbObject lockEv -> Entry lockEv
-entryOf (DbForeignKey fk) = AddsFk fk
-entryOf (DbIndex i)       = BuildsIdx i
-entryOf o@(DbSchema _)        = Creates (Create o Refl)
-entryOf o@(DbRole _)          = Creates (Create o Refl)
-entryOf o@(DbMembership _)    = Creates (Create o Refl)
-entryOf o@(DbDomain _)        = Creates (Create o Refl)
-entryOf o@(DbComposite _)     = Creates (Create o Refl)
-entryOf o@(DbTable _)         = Creates (Create o Refl)
-entryOf o@(DbView _)          = Creates (Create o Refl)
-entryOf o@(DbFunction _)      = Creates (Create o Refl)
-entryOf o@(DbWriteFunction _) = Creates (Create o Refl)
-entryOf o@(DbGrant _ _)       = Creates (Create o Refl)
-entryOf o@(DbRlsEnable _)     = Creates (Create o Refl)
-entryOf o@(DbRlsPolicy _)     = Creates (Create o Refl)
-entryOf o@(DbPublication _)   = Creates (Create o Refl)
+-- Whether an object belongs to a dropped table: an index or a foreign key of it, which its DROP TABLE removes.
+ofDroppedTable : TotalMap ObjKey () -> StoredObject -> Bool
+ofDroppedTable gone o = case o.kind of
+  KIndex      => any (\d => memberMap d gone) (ownedBy o)
+  KForeignKey => any (\d => memberMap d gone) (ownedBy o)
+  _           => False
 
--- The changes of the creating transaction: each object created or its foreign key added NOT VALID, in install order.
-creating : List (Entry lockEv) -> List (DdlChange lockEv)
-creating = concatMap (\e => case e of
-  Creates c => [c]
-  AddsFk fk => [AddNotValid (ForeignKeyAdd fk)]
-  BuildsIdx _ => [])
-
-building : List (Entry lockEv) -> List (Transaction lockEv)
-building = concatMap (\e => case e of
-  BuildsIdx i => [Alone (CreateIndexConcurrently i)]
-  _ => [])
-
-validating : List (Entry lockEv) -> List (Transaction lockEv)
-validating = concatMap (\e => case e of
-  AddsFk fk => [InOne (neSingleton (ValidateConstraint (ForeignKeyAdd fk)))]
-  _ => [])
-
-isIndex : StoredObject -> Bool
-isIndex o = case o.kind of
-  KIndex => True
-  _      => False
-
-isTable : StoredObject -> Bool
-isTable o = case o.kind of
-  KTable => True
-  _      => False
-
-inOne : List (DdlChange lockEv) -> List (Transaction lockEv)
-inOne cs = case neFromList cs of
-  HasElements ne => [InOne ne]
-  EmptyList      => []
-
--- The plan's transactions, expand before contract: the creations in one transaction (a foreign key added NOT VALID),
--- each index built alone, each foreign key validated in a transaction of its own; then each index of a surviving
--- table dropped alone, and every other drop, dependents first, in one transaction. An index of a dropped table is
--- dropped with its table.
-transactions : (drops : List StoredObject) -> (creates : List (DbObject lockEv)) -> List (Transaction lockEv)
-transactions drops creates =
-  let entries = map entryOf creates
-      goneTables = map (.key) (filter isTable drops)
-      ownIndex = \o => isIndex o && any (\d => any (== d) goneTables) o.deps in
-  inOne (creating entries)
-    ++ building entries
-    ++ validating entries
-    ++ map (Alone . DropStored) (filter (\o => isIndex o && not (ownIndex o)) drops)
-    ++ inOne (map DropStored (filter (not . isIndex) drops))
+-- The transaction's changes: every creation in install order, then every drop, dependents first.
+changes : (drops : List StoredObject) -> (creates : List (DbObject lockEv)) -> List (DdlChange lockEv)
+changes drops creates =
+  let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
+  map createChange creates ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
 -- The next snapshot, or the engine's own fault (a contract id or an object key given twice).
-nextSnapshot : Target lockEv -> Outcome Snapshot
-nextSnapshot t =
-  case mkSnapshot t.root t.description t.adviceMode t.contracts (map storedOf t.objects) t.catalogue t.locks of
+nextSnapshot : Previous -> Target lockEv -> Outcome Snapshot
+nextSnapshot prior t =
+  case mkSnapshot t.root t.description t.adviceMode t.contracts (nextObjects prior t) t.catalogue t.locks of
     Built s => Done s
     DuplicateContract _ => Internal (MkIce "Migrate.Draft: the target serves one contract id twice")
     DuplicateObject k => Internal (MkIce ("Migrate.Draft: the target installs two objects under " ++ keyText k))
-
-previousObjects : Previous -> List StoredObject
-previousObjects FreshInstallation = []
-previousObjects (Installed s) = snapshotObjects s
 
 -- Whether the next snapshot's text is the committed one's.
 sameSnapshot : Previous -> Snapshot -> Bool
@@ -340,20 +291,25 @@ refusedOr : List Refusal -> Outcome a -> Outcome a
 refusedOr [] o = o
 refusedOr (r :: rs) _ = Refused (MkNonEmpty r rs)
 
--- The plan through the gate: its proof over the previous snapshot's foreign keys and both sides' domains, or what the
--- gate refused (the drafter's own fault: it schedules only what the gate passes).
-gated : (0 pg : Pg19Assumed) -> (previous : Previous) -> (target : Target lockEv) -> NonEmpty (Transaction lockEv) -> Snapshot
-     -> Outcome (Draft previous target)
-gated pg previous target plan next =
-  case decidePlan (axiomHolds pg AxDdlLockTable) (previousFks previous) (draftDomains previous target) (neToList plan) of
-    PlanPasses safe => Done (Drafted plan safe next)
-    PlanFails (MkNonEmpty u us) =>
-      Internal (MkIce ("Migrate.Draft: the gate refused the drafted plan: " ++ joinBy "; " (map unsafetyText (u :: us))))
+-- What the gate refused, as the author's refusal: the change needs a step this folder cannot take in one transaction.
+lockRefusal : Unsafety -> Refusal
+lockRefusal u = notYet (InDescription []) ("a migration step outside one transaction (" ++ unsafetyText u ++ ")")
+
+-- The plan verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
+-- refusal is the author's change needing a non-transactional step; a view or role refusal is the drafter's own fault.
+verified : (0 pg : Pg19Assumed) -> (prior : Previous) -> (goal : Target lockEv) -> NonEmpty (DdlChange lockEv) -> Snapshot
+        -> Outcome (Draft prior goal)
+verified pg prior goal plan next =
+  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan] of
+    MigrationPasses ok => Done (Drafted plan ok next)
+    LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
+    ViewsRejected _ => Internal (MkIce "Migrate.Draft: the drafted plan loses a retained view's identity")
+    RolesRejected _ => Internal (MkIce "Migrate.Draft: the drafted plan breaks a role the catalogs hold")
 
 -- The previous snapshot names the target's installation.
 sameRoot : Previous -> Target lockEv -> Bool
 sameRoot FreshInstallation _ = True
-sameRoot (Installed s) t = userNameText (snapshotRoot s) == userNameText t.root
+sameRoot (Installed s) t = snapshotRoot s == t.root
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization. O((n + m) log (n + m)) in the previous and next objects, plus the
@@ -363,19 +319,20 @@ draft : (0 pg : Pg19Assumed) -> (previous : Previous) -> (target : Target lockEv
      -> Outcome (Draft previous target)
 draft pg previous target auth =
   if not (sameRoot previous target) then Internal (MkIce "Migrate.Draft: the committed snapshot is another installation's") else
-  andThen (nextSnapshot target) (\next =>
+  andThen (nextSnapshot previous target) (\next =>
   let olds = previousObjects previous
       news = snapshotObjects next in
   case diffStored olds news of
     Malformed _ => Internal (MkIce "Migrate.Draft: the committed snapshot and the next one do not diff")
     Diffed nominal content =>
-      let createdKeys = concatMap (\c => case c of { Created n => [n.key]; _ => [] }) nominal
+      let createdKeys = mapFromList (map (\k => (k, ())) (concatMap (\c => case c of { Created n => [n.key]; _ => [] }) nominal))
           droppedAll = concatMap (\c => case c of { Dropped o => [o]; _ => [] }) nominal
-          replaced = filter (\o => any (== o.key) createdKeys) droppedAll
-          dropped = filter (\o => not (any (== o.key) createdKeys)) droppedAll
+          replaced = filter (\o => memberMap o.key createdKeys) droppedAll
+          dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
-          retained = filter (\o => case addressingOf olds o of { ContentAddressed => True; Nominal => False }) olds
-          creating = mapFromList (map (\k => (k, ())) (createdKeys ++ concatMap (\c => case c of { Install n => [n.key]; _ => [] }) content))
+          retained = contentObjects olds
+          installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
+          creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
           refusals = map changedRefusal changed ++ map replacedRefusal replaced
                        ++ concatMap (retainedRefusals retained) dropped
                        ++ concatMap (dropRefusals auth.drops) dropped
@@ -383,6 +340,6 @@ draft pg previous target auth =
       refusedOr refusals (
         andThen (ordered (.key) (.deps) dropped) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) target.objects)) (\createOrder =>
-        case neFromList (transactions (reverse dropOrder) createOrder) of
+        case neFromList (changes (reverse dropOrder) createOrder) of
           EmptyList => Done (if sameSnapshot previous next then Unchanged else Restamped next)
-          HasElements plan => gated pg previous target plan next))))
+          HasElements plan => verified pg previous target plan next))))

@@ -245,6 +245,10 @@ refusedWith : String -> Outcome Written -> Bool
 refusedWith code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)
 refusedWith _ _ = False
 
+files : Outcome Written -> List FolderFile
+files (Done (WritesFolder fs _)) = fs
+files _ = []
+
 fileNames : Outcome Written -> List String
 fileNames (Done (WritesFolder fs _)) = map folderFileName fs
 fileNames _ = []
@@ -281,13 +285,20 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
                    Found a => draftOf pg (after fresh) full a
                    Missing => Internal (MkIce "the drop is no relation name") in
     [ ("the modulePathsOf slice drafts a fresh installation's folder", isDrafted fresh)
-    , ("its files are one creating transaction, then the validation of its foreign key",
-        fileNames fresh == ["0001-transaction.sql", "0002-transaction.sql"])
+    , ("its files are its changes in order, one transaction: the schema, domains and tables, then the foreign key, added valid",
+        fileNames fresh == ["001.sql", "002.sql", "003.sql", "004.sql", "005.sql", "006.sql", "007.sql"]
+          && (case reverse (files fresh) of
+                (l :: _) => isInfixOf "FOREIGN KEY" (folderFileText l) && not (isInfixOf "NOT VALID" (allText fresh))
+                [] => False))
     , ("redrafted against its own snapshot it is unchanged", isUnchanged again)
     , ("a slice without MediaFile drafts too", isDrafted small)
-    , ("growing it by MediaFile drafts a folder creating MediaFile and not ModulePath",
-        isDrafted grown && isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText grown)
-          && not (isInfixOf "CREATE TABLE \"TimebackStored\".\"ModulePath\"" (allText grown)))
+    , ("growing it by MediaFile is refused: the inclusion over ModulePath's live rows needs a step outside one transaction",
+        refusedWith "GZ0090" grown)
+    , ("growing the bare layer by both relations drafts a folder creating both and no schema",
+        case draftOf pg (after (draftOf pg FreshInstallation neither noAuthorization)) full noAuthorization of
+          d@(Done (WritesFolder _ _)) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText d)
+                                          && not (isInfixOf "CREATE SCHEMA" (allText d))
+          _ => False)
     , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkQualName (MkSchemaName "") "") WholeRelation))) lose)
     , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
     , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused ""))) unused)

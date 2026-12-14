@@ -152,6 +152,20 @@ export
 addressingOf : List StoredObject -> StoredObject -> Addressing
 addressingOf snapshot = addressingIn (contentKeys snapshot)
 
+||| A snapshot's content-addressed objects (named by content, or attached to one), in one pass.
+export
+contentObjects : List StoredObject -> List StoredObject
+contentObjects os =
+  let cs = contentKeys os in
+  filter (\o => case addressingIn cs o of { ContentAddressed => True; Nominal => False }) os
+
+||| The object an attached object lives and goes with (`ownerOf`), or none for an object that is its own.
+export
+ownedBy : StoredObject -> List ObjKey
+ownedBy o = case ownerOf o of
+  Found k => [k]
+  Missing => []
+
 -- The diff
 
 ||| A nominal object's change between the two snapshots.

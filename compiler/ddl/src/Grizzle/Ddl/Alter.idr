@@ -82,6 +82,12 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
                           -> (0 fits : (neLength cols <= 32) = True) -> DdlChange lockEv
   AddKeyUsingIndex         : (table : QualIdent) -> (name : SqlIdent) -> KeyKind -> (index : SqlIdent) -> DdlChange lockEv
   CreateIndexConcurrently  : IndexObj -> DdlChange lockEv
+  ||| An index built in the transaction (SHARE on its table while it builds): safe only on a table the same
+  ||| transaction created, which no other session sees; the gate refuses it on any other.
+  CreateIndexPlain         : IndexObj -> DdlChange lockEv
+  ||| A foreign key added and validated at once (both tables scanned): safe only where both tables are the
+  ||| transaction's own; the gate refuses it on any other.
+  AddForeignKeyValid       : ForeignKeyObj -> DdlChange lockEv
   ||| A supplied column added with a constant default (the missing value, no rewrite); its default then dropped. A
   ||| computed or staging-table column is only ever created with its table.
   AddColumn                : (table : QualIdent) -> (name : SqlIdent) -> (type : SqlType) -> (notNull : SqlIdent)
@@ -123,6 +129,8 @@ printChange (AddKeyUsingIndex t n k ix) =
   neSingleton (alterTable t ("ADD CONSTRAINT " ++ printIdent n
     ++ (case k of { PrimaryKeyKind => " PRIMARY KEY USING INDEX "; UniqueKeyKind => " UNIQUE USING INDEX " }) ++ printIdent ix))
 printChange (CreateIndexConcurrently i) = neSingleton (printIndexWith True i)
+printChange (CreateIndexPlain i)        = neSingleton (printIndexWith False i)
+printChange (AddForeignKeyValid fk)     = neSingleton (printForeignKey fk)
 printChange (AddColumn t n ty nn d)     =
   neSingleton (alterTable t ("ADD COLUMN " ++ printColumnDef (StoredColumn n ty nn Supplied) ++ " DEFAULT " ++ printExpr (ELit d)))
 printChange (DropDefault t c)           = neSingleton (alterTable t ("ALTER COLUMN " ++ printIdent c ++ " DROP DEFAULT"))
