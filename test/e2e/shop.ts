@@ -183,7 +183,7 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 			setup: false,
 			needs: ["generate"],
 			body: Effect.gen(function* () {
-				const written = yield* migrationWritten(run, "migration-written", shop, [])
+				const written = yield* migrationWritten(run, "migration-written", shop, "init", [])
 				state.migrationsV1 = written.files
 				return written.detail
 			})
@@ -297,7 +297,7 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 			setup: false,
 			needs: ["v2-generate"],
 			body: Effect.map(
-				migrationWritten(run, "v2-migration-written", shop, state.migrationsV1),
+				migrationWritten(run, "v2-migration-written", shop, "reviews", state.migrationsV1),
 				(written) => written.detail
 			)
 		},

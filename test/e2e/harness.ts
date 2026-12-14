@@ -333,25 +333,35 @@ const filesOf = (
 		return Arr.sortWith(Arr.flatten(files), ([file]) => file, Order.String)
 	})
 
+/**
+ * Whether a file under migrations/ lies in a migration folder, migrations/<key>/<n>_<name>/<file>: a folder is written
+ * once and never rewritten, while an installation's snapshot.json and interface.json, beside its folders, move with
+ * each draft.
+ */
+const inFolder = (path: string): boolean => Str.split("/")(path).length >= 3
+
 /** The migration files generate wrote beside the ones before it: at least one new, each a non-empty SQL text. */
 const newMigrations = (
 	before: ReadonlyArray<readonly [string, string]>,
 	after: ReadonlyArray<readonly [string, string]>
 ): Effect.Effect<string, DevtoolFailure> => {
-	const changed = Arr.filter(before, ([p, t]) => !Arr.some(after, ([q, u]) => p === q && t === u))
+	const changed = Arr.filter(
+		before,
+		([p, t]) => inFolder(p) && !Arr.some(after, ([q, u]) => p === q && t === u)
+	)
 	if (Arr.isArrayNonEmpty(changed)) {
 		return fail(
-			`generate changed or deleted applied migration files: ${Arr.join(
+			`grizzle migrate new changed or deleted a written migration folder's files: ${Arr.join(
 				Arr.map(changed, ([p]) => p),
 				", "
 			)}`
 		)
 	}
 	const added = Arr.filter(after, ([p]) => !Arr.some(before, ([q]) => p === q))
-	const sqlFiles = Arr.filter(added, ([p]) => Str.endsWith(".sql")(p))
+	const sqlFiles = Arr.filter(added, ([p]) => inFolder(p) && Str.endsWith(".sql")(p))
 	if (!Arr.isArrayNonEmpty(sqlFiles)) {
 		return fail(
-			`generate wrote no migration to review under migrations/ (new files: ${
+			`grizzle migrate new wrote no migration folder of SQL to review under migrations/ (new files: ${
 				Arr.isArrayNonEmpty(added)
 					? Arr.join(
 							Arr.map(added, ([p]) => p),
@@ -591,26 +601,44 @@ export const generate = (
 			`grizzle generate grizzle.config.ts: ${oneLine(`${ran.stderr}\n${ran.stdout}`) || "done"}`
 	)
 
-/** `grizzle migrate grizzle.config.ts` in the consumer, required to succeed. */
+/**
+ * How long `grizzle migrate` may wait on the migration history table's lock, a required input of the command.
+ *
+ * @limitKind derived
+ * @owner the e2e harness (test/e2e)
+ * @unit seconds
+ * @scope one grizzle migrate of one e2e consumer
+ * @derivation a run's consumer is its database's only migrator, so the lock is never held by another; any wait past
+ *   one deadlock_timeout retry is unused, and this bounds only a harness fault holding it
+ */
+const lockWaitSeconds = 30
+
+/** `grizzle migrate grizzle.config.ts --lock-wait <seconds>` in the consumer, required to succeed. */
 export const migrate = (
 	run: Run,
 	phase: string,
 	consumer: Consumer
 ): Effect.Effect<string, DevtoolFailure, Services> =>
 	Effect.map(
-		succeed(run, phase, at(consumer), grizzleOf(consumer), ["migrate", "grizzle.config.ts"]),
+		succeed(run, phase, at(consumer), grizzleOf(consumer), [
+			"migrate",
+			"grizzle.config.ts",
+			"--lock-wait",
+			`${lockWaitSeconds}`
+		]),
 		(ran) => `grizzle migrate grizzle.config.ts: ${oneLine(ran.stdout) || "done"}`
 	)
 
 /**
- * `grizzle migrate new grizzle.config.ts` in the consumer, required to succeed, and the migration it wrote for a person
- * to review before it is applied: at least one new non-empty SQL file under migrations/, every file there before it
- * unchanged. Answers what it observed and every migration file after it, the next migration's `before`.
+ * `grizzle migrate new grizzle.config.ts <name>` in the consumer, required to succeed, and the migration it wrote for a
+ * person to review before it is applied: a new folder holding at least one non-empty SQL file, every earlier folder's
+ * files unchanged. Answers what it observed and every migration file after it, the next migration's `before`.
  */
 export const migrationWritten = (
 	run: Run,
 	phase: string,
 	consumer: Consumer,
+	name: string,
 	before: ReadonlyArray<readonly [string, string]>
 ): Effect.Effect<
 	{ readonly detail: string; readonly files: ReadonlyArray<readonly [string, string]> },
@@ -621,7 +649,8 @@ export const migrationWritten = (
 		yield* succeed(run, phase, at(consumer), grizzleOf(consumer), [
 			"migrate",
 			"new",
-			"grizzle.config.ts"
+			"grizzle.config.ts",
+			name
 		])
 		const files = yield* filesOf(`${consumer.dir}/migrations`)
 		const detail = yield* newMigrations(before, files)

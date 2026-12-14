@@ -72,7 +72,7 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 			setup: false,
 			needs: ["blueprint-generate"],
 			body: Effect.map(
-				migrationWritten(run, "blueprint-migration-written", blueprint, []),
+				migrationWritten(run, "blueprint-migration-written", blueprint, "init", []),
 				(written) => written.detail
 			)
 		},
