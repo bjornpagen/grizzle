@@ -39,7 +39,7 @@ contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
 digest : Digest
 digest = sha256 (bytesFromUtf8 "desc")
 
-built : UserName -> LockPlan -> List StoredObject -> SnapshotBuild
+built : RootName -> LockPlan -> List StoredObject -> SnapshotBuild
 built r lp os = mkSnapshot r digest AdviceOff [contract "b", contract "a"] os (MkCatalogue [] []) lp
 
 readsBack : Snapshot -> Bool
@@ -61,7 +61,7 @@ withMember _ _ j = j
 noLocks : Lookup LockPlan
 noLocks = lockPlanFromJson (JObject [("holdings", JArray []), ("points", JArray [])])
 
-snapshotChecks : UserName -> LockPlan -> StoredObject -> StoredObject -> List (String, Bool)
+snapshotChecks : RootName -> LockPlan -> StoredObject -> StoredObject -> List (String, Bool)
 snapshotChecks q lp z a = case built q lp [z, a] of
   DuplicateObject _ => [("two distinct objects build", False)]
   DuplicateContract _ => [("two distinct contract ids build", False)]
@@ -93,7 +93,9 @@ snapshotChecks q lp z a = case built q lp [z, a] of
 
 checks : List (String, Bool)
 checks = case (userName "qti", userName "zeta", userName "alpha", noLocks) of
-  (IsUserName q, IsUserName z, IsUserName a, Found lp) => snapshotChecks q lp (schemaObject z) (schemaObject a)
+  (IsUserName q, IsUserName z, IsUserName a, Found lp) => case rootName q of
+    IsRootName r => snapshotChecks r lp (schemaObject z) (schemaObject a)
+    RootTooLong _ => [("the test's root is a root", False)]
   _ => [("the test's names are author names and the empty lock plan reads", False)]
 
 -- A login role's statements, for a probe login of the given name.

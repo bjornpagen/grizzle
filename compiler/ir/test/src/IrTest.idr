@@ -41,6 +41,21 @@ user s = case userName s of
       IsUserName u => u
       NotUserName _ _ => fallback
 
+rootNamed : String -> RootName
+rootNamed s = case rootName (user s) of
+  IsRootName r => r
+  RootTooLong _ => fallback
+  where
+    fallback : RootName
+    fallback = case rootName (user "Fallback") of
+      IsRootName r => r
+      RootTooLong _ => fallback
+
+ord : Bits32 -> Ordinal
+ord v = case mkBelow32 v 1000 of
+  FitsBelow32 o => o
+  ExceedsBelow32 _ _ => ord 0
+
 content : ContentKind -> String -> ContentName
 content k s = contentOf k (bytesFromUtf8 s)
 
@@ -58,10 +73,10 @@ generatedObjs =
             , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
             , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
             , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema ]
-  ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
-                       ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u, Publication u,
-                       ReplicationSlot u]) users
-  ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
+  ++ concatMap (\u => [UserSchema u, UserRelation u, UserColumn u, UserFunction u]) users
+  ++ concatMap (\r => [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r, Publication r,
+                       ReplicationSlot r]) (map rootNamed (the (List String) ["Item", "qti", "Q2", "a1", "Alignment", "x", "standard", "ZZ"]))
+  ++ concatMap (\u => [LoginRole (rootNamed "qti") u, ReadRole (rootNamed "qti") u, WriterRole (rootNamed "Q2") u]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared])
   ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, DeltaOf DeltaMinus n,
@@ -73,8 +88,12 @@ generatedObjs =
      , Derived CheckName (OnUser (user "Item") [user "standard", user "nfc"])
      , Derived PolicyName (OnUser (user "Item") [user "author", user "select"])
      , Derived PolicyName (OnUser (user "Alignment") [user "author", user "delete"])
-     , Derived PrimaryKeyName (OnContent StoredTableOf (content StoredTable "d") 0)
-     , Derived IndexName (OnContent StagingTableOf (content StagingTable "st") 99)
+     , PartOf StoredTableOf (content StoredTable "d") PartPrimaryKey
+     , PartOf StoredTableOf (content StoredTable "d") (PartIndex (ord 7))
+     , PartOf StagingTableOf (content StagingTable "st") PartXactIndex
+     , PartOf StagingTableOf (content StagingTable "st") (PartNotNull (ord 999))
+     , PartOf StagingTableOf (content StagingTable "st") (PartCheck (ord 999) BytesCheck)
+     , PartOf StagingTableOf (content StagingTable "st") (PartCheck (ord 0) NfcCheck)
      , UserRelation (user "installation"), UserFunction (user "fence"), UserColumn (user "n")
      , ClaimAccessor ReaderClaims (user "Session") (user "sub"), ClaimAccessor WriterClaims (user "Session") (user "org") ]
 
@@ -93,6 +112,15 @@ nameChecks =
         _ => False)
   , ("an underscore is no author's name", case userName "created_at" of { NotUserName _ _ => True; IsUserName _ => False })
   , ("a content prefix is no author's name", case userName "st" of { NotUserName _ _ => True; IsUserName _ => False })
+  , ("a root past 49 bytes is no root", case rootName (user (pack (replicate 50 'a'))) of
+      RootTooLong _ => True
+      IsRootName _ => False)
+  , ("a root whose lowered form passes 55 bytes is no root", case rootName (user (pack (replicate 30 'A'))) of
+      RootTooLong _ => True
+      IsRootName _ => False)
+  , ("a part ordinal past 999 does not read back", case parse ConstraintSpace (identText (spell (Content StagingTable (content StagingTable "st"))) ++ "_1000_nn") of
+      Missing => True
+      Found _ => False)
   , ("a role prefix is no author's name", case userName "r" of { NotUserName _ _ => True; IsUserName _ => False })
   , ("content names are 52 base32 characters", length (identText (spell (Content Statement (content Statement "x")))) == 54)
   , ("only a lowered root reads back as a slot", case parse SlotSpace "grizzle_Qti" of { Missing => True; Found _ => False })
@@ -108,7 +136,7 @@ p : Nat -> SqlExpr NotNull
 p = EParam
 
 qtiNames : SqlNames
-qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item")))
+qtiNames = MkSqlNames (rootNamed "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item")))
 
 printerGoldens : List (String, String, String)
 printerGoldens =
@@ -134,7 +162,7 @@ printerGoldens =
   , ("multiplication over addition", printExpr (EBinOp OpMul (EBinOp OpAdd (p 0) (p 1)) (p 2)), "($1 + $2) * $3")
   , ("text literal escaping", printExpr (ELit (LitText "it's a \\ test" Refl)), "E'it''s a \\\\ test'")
   , ("quoted identifier", printQual (spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))), "\"qti\".\"Item\"")
-  , ("internals schema", printIdent (spell (InternalsSchema (user "qti"))), "\"__grizzle_qti\"")
+  , ("internals schema", printIdent (spell (InternalsSchema (rootNamed "qti"))), "\"__grizzle_qti\"")
   , ("total CASE", printExpr (ECase ((p 0, p 1) ::: []) (p 2)), "CASE WHEN $1 THEN $2 ELSE $3 END")
   , ("empty array", printExpr (EArray (TyBuiltin TText) []), "'{}'::text[]")
   , ("coalesce of a missing-ok setting",
@@ -186,7 +214,7 @@ guardChecks =
   [ ("a relation parameter's arrays are checked one-dimensional",
       isInfixOf "IF coalesce(array_ndims(p_1), 1) <> 1 THEN" guardedBody)
   , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
-      isInfixOf "IF cardinality(p_1) <> cardinality(p_0) OR array_position(p_1, NULL) IS NOT NULL THEN" guardedBody)
+      isInfixOf "IF cardinality(p_1) <> cardinality(p_0) OR EXISTS (SELECT FROM pg_catalog.unnest(p_1) AS __e(v) WHERE v IS NULL) THEN" guardedBody)
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
 
 congruenceChecks : List (String, Bool)
@@ -246,10 +274,10 @@ titles =
     noGather [domainType "StandardId"] [MkColumn "title" text]
 
 internal : FixedObj -> QualIdent
-internal f = spellIn (InternalsSchema qti) (Fixed f)
+internal f = spellIn (InternalsSchema (rootNamed "qti")) (Fixed f)
 
 fnIn : ContentKind -> String -> QualIdent
-fnIn k s = spellIn (InternalsSchema qti) (Content k (content k s))
+fnIn k s = spellIn (InternalsSchema (rootNamed "qti")) (Content k (content k s))
 
 callOf : QualIdent -> List (SqlExpr NotNull) -> List SqlType -> List Column -> Stmt
 callOf f as ps cs =
@@ -312,7 +340,7 @@ webCase = case verifyCase titles [LitText "S.1" Refl] of
 
 webLogin : Login
 webLogin =
-  mkLogin qti
+  mkLogin (rootNamed "qti")
     (MkLoginDecl (user "web") "f_1" (sha256 (bytesFromUtf8 "web contract")) 2 1 2000 86400000 7368
       [ MkDomainCheck (spell (Derived CheckName (OnUser (user "ItemId") []))) (spell (UserRelation (user "ItemId")))
       , MkDomainCheck (spell (Derived CheckName (OnUser (user "StandardId") []))) (spell (UserRelation (user "StandardId"))) ]

@@ -152,7 +152,7 @@ snapshotJson s =
   JObject [ ("adviceMode", JString (adviceModeText s.adviceMode)), ("catalogue", catalogueJson s.catalogue)
           , ("contracts", JArray (map (JString . digestHex) s.contracts))
           , ("description", JString (digestHex s.description)), ("format", JString "grizzle.snapshot")
-          , ("locks", lockPlanJson s.locks), ("objects", JArray (map storedJson s.objects)), ("root", JString (userNameText s.root))
+          , ("locks", lockPlanJson s.locks), ("objects", JArray (map storedJson s.objects)), ("root", JString (rootText s.root))
           , ("version", JInt 1) ]
 
 -- Reading -----------------------------------------------------------------------------------------------------------
@@ -168,7 +168,9 @@ readMode rp _ = refuse rp "\"off\" or \"on\""
 
 readRoot : List JsonSegment -> Json -> StoredRead RootName
 readRoot rp v = bind (text rp v) (\t => case userName t of
-  IsUserName u => StoredIs u
+  IsUserName u => case rootName u of
+    IsRootName r => StoredIs r
+    RootTooLong _ => refuse rp "a root name of at most 49 bytes"
   NotUserName _ _ => refuse rp "a root name")
 
 -- fromHex reads only lowercase digits, so a digest has one spelling.

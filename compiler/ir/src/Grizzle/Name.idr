@@ -303,11 +303,26 @@ userName s = case unpack s of
         else if isReservedPrefix s then NotUserName s ReservedPrefix
         else IsUserName (MkUserName s)
 
-||| An installation's root: the name of its root schema layer, an author's name. Its internals live in the
-||| PostgreSQL schema `__grizzle_<root>`.
+||| An installation's root: the name of its root schema layer, an author's name short enough that every name built
+||| from it fits 63 bytes: at most 49 bytes (`<root>_policy_reader`), and at most 55 once each uppercase letter is
+||| written `_` and its lowercase (`grizzle_<lowered root>`, the publication and slot). Made only by rootName. Its
+||| internals live in the PostgreSQL schema `__grizzle_<root>`.
+export
+record RootName where
+  constructor MkRootName
+  rootUser : UserName
+
+export
+rootText : RootName -> String
+rootText r = userNameText (rootUser r)
+
+export
+Eq RootName where
+  a == b = rootUser a == rootUser b
+
+||| A root, or the author's name that is too long to be one (its byte length).
 public export
-RootName : Type
-RootName = UserName
+data RootNameCheck = IsRootName RootName | RootTooLong Nat
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Objects
@@ -492,10 +507,44 @@ Eq ContentTable where
   StoredTableOf == StoredTableOf = True
   _ == _ = False
 
-||| What a derived name is derived from: an author's table (or domain) and the columns (or a tuple constraint's name),
-||| or a content-addressed table and the ordinal of the constraint or index on it (its columns' names would not fit).
+||| What a derived name is derived from: an author's table (or domain) and the columns (or a tuple constraint's name).
+||| A content-addressed table's constraints and indexes are ContentPart (their names, PostgreSQL's spelling over a
+||| 55-byte table name, would not fit 63 bytes).
 public export
-data DerivedOn = OnUser UserName (List UserName) | OnContent ContentTable ContentName Bits32
+data DerivedOn = OnUser UserName (List UserName)
+
+||| An attribute's position on a content-addressed table: below 1000, so every part's name fits 63 bytes (`st_`, 52
+||| symbols, `_`, at most three digits and a two-letter tag is at most 62); the staging table's builder refuses a wider
+||| heading at its node.
+public export
+Ordinal : Type
+Ordinal = Below32 1000
+
+||| The two CHECKs a text attribute of a staging table carries: its byte bound and its NFC form.
+public export
+data CheckTag = BytesCheck | NfcCheck
+
+export
+Eq CheckTag where
+  BytesCheck == BytesCheck = True
+  NfcCheck == NfcCheck = True
+  _ == _ = False
+
+||| A constraint or index of a content-addressed table, in the short forms that fit: `<t>_<i>_nn` (NOT NULL),
+||| `<t>_<i>_cb` / `<t>_<i>_cn` (the byte and NFC CHECKs), `<t>_xi` (the staging table's index on __xact), `<t>_pkey`,
+||| `<t>_<i>_ix` (a planned index).
+public export
+data ContentPart
+  = PartNotNull Ordinal | PartCheck Ordinal CheckTag | PartXactIndex | PartPrimaryKey | PartIndex Ordinal
+
+export
+Eq ContentPart where
+  PartNotNull i == PartNotNull j = i == j
+  PartCheck i a == PartCheck j b = andB (i == j) (a == b)
+  PartXactIndex == PartXactIndex = True
+  PartPrimaryKey == PartPrimaryKey = True
+  PartIndex i == PartIndex j = i == j
+  _ == _ = False
 
 eqUserNames : List UserName -> List UserName -> Bool
 eqUserNames [] [] = True
@@ -505,8 +554,6 @@ eqUserNames _ _ = False
 export
 Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
-  OnContent k n i == OnContent l m j = andB (k == l) (andB (n == m) (i == j))
-  _ == _ = False
 
 ||| Which claims setting a claim accessor reads: the read role's `grizzle_r.claims` (set by the prologue) or the writer
 ||| role's `grizzle_w.claims` (set by a write function from the prologue's).
@@ -555,6 +602,8 @@ data Obj : Type where
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
+  ||| A content-addressed table's constraint or index.
+  PartOf : ContentTable -> ContentName -> ContentPart -> Obj
   ||| A statement-local relation alias, by its occurrence number in the statement: `g_<n>`. No relation's name can
   ||| take this form (an author's name has no `_`; the internals' tables are digit-free words; content names are
   ||| t_/st_/d_ and 52 base32 characters), so a column reference qualified by an alias never binds a table's row.
@@ -599,6 +648,7 @@ Eq Obj where
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
+  PartOf k n p == PartOf l m q = andB (k == l) (andB (n == m) (p == q))
   Alias a == Alias b = a == b
   SubplanName a == SubplanName b = a == b
   Variable a == Variable b = a == b
@@ -695,6 +745,26 @@ derivedSpace ExclusionName = RelationSpace
 derivedSpace NotNullName = ConstraintSpace
 derivedSpace PolicyName = ConstraintSpace
 
+contentTableText : ContentTable -> ContentName -> String
+contentTableText k n = contentPrefix (contentTableKind k) ++ "_" ++ contentText n
+
+partText : ContentPart -> String
+partText (PartNotNull i) = show i ++ "_nn"
+partText (PartCheck i BytesCheck) = show i ++ "_cb"
+partText (PartCheck i NfcCheck) = show i ++ "_cn"
+partText PartXactIndex = "xi"
+partText PartPrimaryKey = "pkey"
+partText (PartIndex i) = show i ++ "_ix"
+
+-- Indexes (a primary key's included) live in their table's schema's relation namespace; NOT NULLs and CHECKs in
+-- the constraint namespace.
+partSpace : ContentPart -> Space
+partSpace (PartNotNull _) = ConstraintSpace
+partSpace (PartCheck _ _) = ConstraintSpace
+partSpace PartXactIndex = InternalRelationSpace
+partSpace PartPrimaryKey = InternalRelationSpace
+partSpace (PartIndex _) = InternalRelationSpace
+
 ||| The namespace an object's name lives in.
 export
 spaceOf : Obj -> Space
@@ -712,6 +782,7 @@ spaceOf (InternalsRole _) = RoleSpace
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
+spaceOf (PartOf _ _ p) = partSpace p
 spaceOf (Alias _) = LocalSpace
 spaceOf (SubplanName _) = LocalSpace
 spaceOf (Variable _) = LocalSpace
@@ -731,16 +802,24 @@ underscored = joinBy "_"
 
 derivedOnText : DerivedOn -> String
 derivedOnText (OnUser t cs) = underscored (userNameText t :: map userNameText cs)
-derivedOnText (OnContent k n i) = underscored [contentPrefix (contentTableKind k), contentText n, show i]
 
-derivedQuoting : DerivedOn -> Quoting
-derivedQuoting (OnUser _ _) = Quoted
-derivedQuoting (OnContent _ _ _) = Bare
 
 -- A root in [a-z0-9_]: each uppercase letter as `_` and its lowercase. Injective, since an author's name has no `_`;
 -- `unlowered` reads only that form back (an uppercase letter is never one `lowered` writes).
 lowered : UserName -> String
 lowered r = pack (concatMap (\c => if andB (c >= 'A') (c <= 'Z') then ['_', toLower c] else [c]) (unpack (userNameText r)))
+
+||| The root an author's name makes, if every name built from it fits.
+export
+rootName : UserName -> RootNameCheck
+rootName u =
+  if andB (length (userNameText u) <= 49) (length (lowered u) <= 55) then IsRootName (MkRootName u)
+  else RootTooLong (length (userNameText u))
+
+rootOf : UserName -> Lookup RootName
+rootOf u = case rootName u of
+  IsRootName r => Found r
+  RootTooLong _ => Missing
 
 unlowered : String -> Lookup UserName
 unlowered t = case go (unpack t) of
@@ -762,19 +841,20 @@ unlowered t = case go (unpack t) of
 export
 spelling : Obj -> (Quoting, String)
 spelling (UserSchema u) = (Quoted, userNameText u)
-spelling (InternalsSchema r) = (Quoted, "__grizzle_" ++ userNameText r)
+spelling (InternalsSchema r) = (Quoted, "__grizzle_" ++ rootText r)
 spelling (UserRelation u) = (Quoted, userNameText u)
 spelling (UserColumn u) = (Quoted, userNameText u)
 spelling (UserFunction u) = (Quoted, userNameText u)
-spelling (LoginRole r u) = (Quoted, "l_" ++ userNameText r ++ "_" ++ userNameText u)
-spelling (ReadRole r u) = (Quoted, "r_" ++ userNameText r ++ "_" ++ userNameText u)
-spelling (WriterRole r u) = (Quoted, "w_" ++ userNameText r ++ "_" ++ userNameText u)
-spelling (MaintainerRole r) = (Quoted, userNameText r ++ "_maintainer")
-spelling (PolicyReaderRole r) = (Quoted, userNameText r ++ "_policy_reader")
-spelling (InternalsRole r) = (Quoted, userNameText r ++ "_internals")
+spelling (LoginRole r u) = (Quoted, "l_" ++ rootText r ++ "_" ++ userNameText u)
+spelling (ReadRole r u) = (Quoted, "r_" ++ rootText r ++ "_" ++ userNameText u)
+spelling (WriterRole r u) = (Quoted, "w_" ++ rootText r ++ "_" ++ userNameText u)
+spelling (MaintainerRole r) = (Quoted, rootText r ++ "_maintainer")
+spelling (PolicyReaderRole r) = (Quoted, rootText r ++ "_policy_reader")
+spelling (InternalsRole r) = (Quoted, rootText r ++ "_internals")
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, contentPrefix k ++ "_" ++ contentText n)
-spelling (Derived k on) = (derivedQuoting on, derivedOnText on ++ "_" ++ derivedSuffix k)
+spelling (Derived k on) = (Quoted, derivedOnText on ++ "_" ++ derivedSuffix k)
+spelling (PartOf k n p) = (Bare, contentTableText k n ++ "_" ++ partText p)
 spelling (Alias n) = (Bare, "g_" ++ show n)
 spelling (SubplanName n) = (Bare, "q_" ++ show n)
 spelling (Variable n) = (Bare, "x_" ++ show n)
@@ -785,8 +865,8 @@ spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored ["cr", userName
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored ["cw", userNameText c, userNameText f])
 spelling (DeltaOf DeltaMinus n) = (Bare, "dm_" ++ show n)
 spelling (DeltaOf DeltaPlus n) = (Bare, "dp_" ++ show n)
-spelling (Publication r) = (Bare, "grizzle_" ++ lowered r)
-spelling (ReplicationSlot r) = (Bare, "grizzle_" ++ lowered r)
+spelling (Publication r) = (Bare, "grizzle_" ++ lowered (rootUser r))
+spelling (ReplicationSlot r) = (Bare, "grizzle_" ++ lowered (rootUser r))
 
 ||| The one speller: every SqlIdent grizzle prints is `spell` of an object.
 export
@@ -802,7 +882,7 @@ spellIn schema o = MkQualIdent (spell schema) (spell o)
 export
 isContentAddressed : Obj -> Bool
 isContentAddressed (Content _ _) = True
-isContentAddressed (Derived _ (OnContent _ _ _)) = True
+isContentAddressed (PartOf _ _ _) = True
 isContentAddressed _ = False
 
 ||| The content name of bytes, domain-separated by kind, so equal bytes of two kinds never share a name.
@@ -846,6 +926,15 @@ userSeg s = case userName s of
   IsUserName u => Found u
   NotUserName _ _ => Missing
 
+rootSeg : String -> Lookup RootName
+rootSeg s = case userSeg s of
+  Found u => rootOf u
+  Missing => Missing
+
+rootFrom : Lookup UserName -> Lookup RootName
+rootFrom (Found u) = rootOf u
+rootFrom Missing = Missing
+
 userSegs : List String -> Lookup (List UserName)
 userSegs [] = Found []
 userSegs (s :: ss) = case userSeg s of
@@ -883,18 +972,32 @@ contentTableOf StagingTable = Found StagingTableOf
 contentTableOf StoredTable = Found StoredTableOf
 contentTableOf _ = Missing
 
-derivedOn : List String -> Lookup DerivedOn
-derivedOn [p, b, i] = case (kindOfPrefix p, parseContent b, parseBits32 i) of
-  (Found k, Found n, Found j) => case contentTableOf k of
-    Found t => Found (OnContent t n j)
+parseOrdinal : String -> Lookup Ordinal
+parseOrdinal s = case parseBits32 s of
+  Found v => case mkBelow32 v 1000 of
+    FitsBelow32 o => Found o
+    ExceedsBelow32 _ _ => Missing
+  Missing => Missing
+
+partOf : List String -> Lookup ContentPart
+partOf ["xi"] = Found PartXactIndex
+partOf ["pkey"] = Found PartPrimaryKey
+partOf [i, "nn"] = mapLookup PartNotNull (parseOrdinal i)
+partOf [i, "cb"] = mapLookup (\o => PartCheck o BytesCheck) (parseOrdinal i)
+partOf [i, "cn"] = mapLookup (\o => PartCheck o NfcCheck) (parseOrdinal i)
+partOf [i, "ix"] = mapLookup PartIndex (parseOrdinal i)
+partOf _ = Missing
+
+-- A content table's part: its table's prefix and content name, then the part.
+partIn : Space -> List String -> Lookup Obj
+partIn sp (p :: b :: rest) = case (kindOfPrefix p, parseContent b, partOf rest) of
+  (Found k, Found n, Found part) => case contentTableOf k of
+    Found t => if partSpace part == sp then Found (PartOf t n part) else Missing
     Missing => Missing
-  _ => onUser [p, b, i]
-  where
-    onUser : List String -> Lookup DerivedOn
-    onUser (t :: cs) = case (userSeg t, userSegs cs) of
-      (Found u, Found us) => Found (OnUser u us)
-      _ => Missing
-    onUser [] = Missing
+  _ => Missing
+partIn _ _ = Missing
+
+derivedOn : List String -> Lookup DerivedOn
 derivedOn (t :: cs) = case (userSeg t, userSegs cs) of
   (Found u, Found us) => Found (OnUser u us)
   _ => Missing
@@ -939,24 +1042,26 @@ export
 parse : Space -> String -> Lookup Obj
 parse SchemaSpace t =
   if t == fixedText ExtensionsSchema then Found (Fixed ExtensionsSchema)
-  else if isPrefixOf "__grizzle_" t then mapLookup InternalsSchema (userSeg (substr 10 (length t) t))
+  else if isPrefixOf "__grizzle_" t then mapLookup InternalsSchema (rootSeg (substr 10 (length t) t))
   else mapLookup UserSchema (userSeg t)
 parse RoleSpace t = case segments t of
   ["l", r, u] => rootRole LoginRole r u
   ["r", r, u] => rootRole ReadRole r u
   ["w", r, u] => rootRole WriterRole r u
-  [r, "maintainer"] => mapLookup MaintainerRole (userSeg r)
-  [r, "policy", "reader"] => mapLookup PolicyReaderRole (userSeg r)
-  [r, "internals"] => mapLookup InternalsRole (userSeg r)
+  [r, "maintainer"] => mapLookup MaintainerRole (rootSeg r)
+  [r, "policy", "reader"] => mapLookup PolicyReaderRole (rootSeg r)
+  [r, "internals"] => mapLookup InternalsRole (rootSeg r)
   _ => Missing
   where
     rootRole : (RootName -> UserName -> Obj) -> String -> String -> Lookup Obj
-    rootRole k r u = case (userSeg r, userSeg u) of
+    rootRole k r u = case (rootSeg r, userSeg u) of
       (Found a, Found b) => Found (k a b)
       _ => Missing
 parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
-parse InternalRelationSpace t = firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t)]
-parse ConstraintSpace t = firstFound id [fixedIn ConstraintSpace t, derivedIn ConstraintSpace (segments t)]
+parse InternalRelationSpace t =
+  firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), partIn InternalRelationSpace (segments t)]
+parse ConstraintSpace t =
+  firstFound id [fixedIn ConstraintSpace t, derivedIn ConstraintSpace (segments t), partIn ConstraintSpace (segments t)]
 parse FunctionSpace t = mapLookup UserFunction (userSeg t)
 parse InternalFunctionSpace t =
   firstFound id [fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t)]
@@ -966,9 +1071,9 @@ parse StatementSpace t = contentIn StatementSpace (segments t)
 parse PreparedSpace t = contentIn PreparedSpace (segments t)
 parse InternalColumnSpace t = fixedIn InternalColumnSpace t
 parse PublicationSpace t =
-  if isPrefixOf "grizzle_" t then mapLookup Publication (unlowered (substr 8 (length t) t)) else Missing
+  if isPrefixOf "grizzle_" t then mapLookup Publication (rootFrom (unlowered (substr 8 (length t) t))) else Missing
 parse SlotSpace t =
-  if isPrefixOf "grizzle_" t then mapLookup ReplicationSlot (unlowered (substr 8 (length t) t)) else Missing
+  if isPrefixOf "grizzle_" t then mapLookup ReplicationSlot (rootFrom (unlowered (substr 8 (length t) t))) else Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided

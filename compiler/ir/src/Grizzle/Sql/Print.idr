@@ -654,8 +654,9 @@ resultText (ReturnsRow vs t) =
 resultText (ReturnsValue e _) = line ("RETURN " ++ printExpr e ++ ";")
 resultText (ReturnsQuery a q _) = adviceLine a ++ line ("RETURN QUERY " ++ printSelect q ++ ";") ++ line "RETURN;"
 
--- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
--- own error), then each array's cardinality against the first's and its NULLs.
+-- One relation parameter's arrays checked: dimensions first, then each array's cardinality against the first's and
+-- its NULLs. The NULL test reads the elements (array_position(a, NULL) coerces the NULL to the element type, which a
+-- NOT NULL domain refuses on every call).
 guardText : RowsGuard -> String
 guardText (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
   where
@@ -665,8 +666,8 @@ guardText (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
     arrayGuard : SqlIdent -> SqlIdent -> String
     arrayGuard first x =
       line ("IF coalesce(array_ndims(" ++ printIdent x ++ "), 1) <> 1 THEN") ++ line raise ++ line "END IF;"
-        ++ line ("IF cardinality(" ++ printIdent x ++ ") <> cardinality(" ++ printIdent first ++ ") OR array_position("
-             ++ printIdent x ++ ", NULL) IS NOT NULL THEN")
+        ++ line ("IF cardinality(" ++ printIdent x ++ ") <> cardinality(" ++ printIdent first
+             ++ ") OR EXISTS (SELECT FROM pg_catalog.unnest(" ++ printIdent x ++ ") AS __e(v) WHERE v IS NULL) THEN")
         ++ line raise ++ line "END IF;"
 
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,

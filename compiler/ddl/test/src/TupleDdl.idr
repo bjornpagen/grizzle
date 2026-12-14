@@ -39,8 +39,16 @@ import System.File
 %default total
 
 -- The installation's names under root `r`: a refinement's type in its layer's schema (this driver's inputs declare none).
-names : RootName -> SqlNames
-names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
+names : UserName -> RootName -> SqlNames
+names u r = MkSqlNames r (\q => spellIn (UserSchema u) (UserRelation u))
+
+-- The installation's root, with the author name it is.
+rootOfText : String -> Lookup (UserName, RootName)
+rootOfText t = case userName t of
+  IsUserName u => case rootName u of
+    IsRootName r => Found (u, r)
+    RootTooLong _ => Missing
+  NotUserName _ _ => Missing
 
 -- Every table of the schema, printed; or the refusals, each `GZ<code> <path> <message>`.
 tables : CompileInput -> Outcome (List String)
@@ -51,16 +59,16 @@ tables i =
   andThen (checkBindings cp ap) (\cb =>
   andThen (buildLogical cs cp ap cb) (\ls =>
   andThen (catalogOf (checkedDesc cs)) (\cat =>
-  case (sumFree cat, userName (checkedDesc cs).root.text) of
-    (SumFree free, IsUserName r) =>
-      andThen (baseRender cat (names r) (NoSums free)) (\render =>
+  case (sumFree cat, rootOfText (checkedDesc cs).root.text) of
+    (SumFree free, Found (u, r)) =>
+      andThen (baseRender cat (names u r) (NoSums free)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
       mapOutcome (\os => map (\t => (++ ";") $ neHead (printDdl (the (DbObject (\_, _ => ())) (DbTable t)))) os.tables)
         (schemaObjects cs tc (MkIndexPlan []) sp)))))
     (HoldsSums, _) => Internal (MkIce "this driver's inputs declare no sum type")
-    (_, NotUserName _ _) => Internal (MkIce "the root is no author name")))))))
+    (_, Missing) => Internal (MkIce "the root is no author name of at most 49 bytes")))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
