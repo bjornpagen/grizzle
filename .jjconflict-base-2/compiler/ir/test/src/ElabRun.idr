@@ -40,11 +40,11 @@ data Answer = Admitted | RefusedWith (List (JsonPath, String)) | Failed String
 answer : String -> Answer
 answer text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Failed "the description does not decode"
-  Decoded i => case checkSchema i.description of
+  Decoded i => case checkSchema i of
     Refused rs => RefusedWith (shown rs)
     Internal _ => Failed "the schema check failed internally"
-    Done cs => case (checkPolicies cs, admitPrograms cs) of
-      (Done cp, Done ap) => case checkBindings cp ap of
+    Done (cs ** adm) => case (checkPolicies cs adm, admitPrograms cs adm) of
+      (Done cp, Done ap) => case checkBindings adm cp ap of
         Done cb => case buildLogical cs cp ap cb of
           Done _ => Admitted
           Refused rs => RefusedWith (shown rs)
