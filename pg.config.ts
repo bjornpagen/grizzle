@@ -156,29 +156,6 @@ const busyBackendBytes = 102_005_760
 const predicateRoomPerWorker = 60
 
 /**
- * A transaction's share of a member's lock table, its max_locks_per_transaction: what `grizzle migrate` refuses a
- * migration past before BEGIN (GZ0930, apply.ts lockShareHolds), against the sum of its installations' migrationLocks
- * (Migrate.Demand). It holds the largest migration a test runs, a bundle's two installations in one transaction among
- * them, and nothing a call takes comes near it (a call's lock statement is admitted at the share, GZ005).
- *
- * @limitKind measured
- * @owner grizzle's network test tier (pg.config.ts)
- * @unit lock-table entries one transaction may hold
- * @scope one transaction of a member: a test's `grizzle migrate` or a call
- * @evidence lane N-LOCKBUDGET2's runs on a throwaway PostgreSQL 19.0, ~/.cache/grizzle/N-LOCKBUDGET/measure-*.log:
- *   generated admin modules' migrationLocks, each equal to the measured pg_locks of its fresh install
- * @observed 2026-12-14, 22:00 to 23:00 UTC
- * @environment metis-box, PostgreSQL 19.0 (Ubuntu 19.0-2.pgdg26.04+1), grizzle next at 2cc40c25 with this change
- * @workload test/fixtures/next-gate (gate one, every test that installs it: 445), test/fixtures/snapshot (403); the
- *   bundle tests' two one-login installations, each below gate one's
- * @result 445 the largest one installation's, two of a bundle at most 890
- * @decision the next power of two above a bundle of two gate-one-sized installations: 1,024 (FastPathLockGroupsPerBackend
- *   rounds max_locks_per_transaction to a power of two anyway)
- * @revalidate a test installing a larger project, or a bundle of more installations; a PostgreSQL repin
- */
-const lockSharePerTransaction = 1024
-
-/**
  * The first port a family's members claim from (@bjornpagen/testing/pg family.ts): each member's, the lowest from it
  * that no family claims and nothing listens at, where grizzle's network transport connects (verify-full TLS at
  * localhost, packages/grizzle/src/adapter/types/layer.ts DirectTlsTransport; its Unix socket transport reaches the
@@ -236,7 +213,7 @@ export default localCluster({
 		connections: { kind: "capacity", backendBytes: busyBackendBytes },
 		replication: { kind: "capacity" },
 		sharedBuffers: { kind: "perWorker", bytes: workerDatabaseBytes },
-		locks: { kind: "perTransaction", locks: lockSharePerTransaction },
+		locks: { kind: "default" },
 		predicateLocks: { kind: "perWorker", targets: predicateRoomPerWorker }
 	}
 })

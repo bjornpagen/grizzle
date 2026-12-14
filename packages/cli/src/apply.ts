@@ -52,7 +52,7 @@ import {
 	InstallerLacks,
 	type InstallerShortfall,
 	LargeObjectsStored,
-	LockShareShort,
+	LockTableShort,
 	type StoredLargeObject,
 	OwnerBridges,
 	cliError,
@@ -317,13 +317,14 @@ const isFresh = (db: Connection, root: string, h: AdminHistory): Effect.Effect<b
 	)
 
 /**
- * A first install's lock demand held against a transaction's share of the server's lock table, before BEGIN: the sum
- * of the fresh installations' migrationLocks (each exactly what its first install holds, the compiler's Migrate.Demand),
- * against max_locks_per_transaction; passing it is refused (LockShareShort), so a first install never meets 53200
- * midway and never fills the table the other sessions share. An installed installation's pending folders take what
- * their own statements lock, which no fresh-install count bounds, so it adds nothing here.
+ * A first install's lock demand held against the server's whole lock table, before BEGIN: the sum of the fresh
+ * installations' migrationLocks (each exactly what its first install holds, the compiler's Migrate.Demand) against the
+ * table's capacity (lockCapacity, PostgreSQL 19's NLOCKENTS, every transaction's together). Past it no server state
+ * could run the install, so it is refused (LockTableShort); below it the transaction runs, and where live sessions crowd
+ * the table PostgreSQL's own 53200 rolls it back whole. An installed installation's pending folders take what their own
+ * statements lock, far below any table that holds its first install, so it adds nothing here.
  */
-const lockShareHolds = (
+const lockTableHolds = (
 	db: Connection,
 	byRoot: ReadonlyArray<Loaded>
 ): Effect.Effect<void, CliError> =>
@@ -343,13 +344,13 @@ const lockShareHolds = (
 		}
 		const read = yield* statement(
 			db,
-			"reading max_locks_per_transaction",
-			first.admin.history.lockShare.text,
+			"reading the lock table's capacity",
+			first.admin.history.lockCapacity.text,
 			[]
 		)
-		const share = Number(read.rows[0]?.[0] ?? "0")
-		if (demand > share) {
-			return yield* cliError(new LockShareShort({ demand, share }))
+		const capacity = Number(read.rows[0]?.[0] ?? "0")
+		if (demand > capacity) {
+			return yield* cliError(new LockTableShort({ demand, capacity }))
 		}
 	})
 
@@ -963,7 +964,7 @@ export const migrate = (
 				)
 				yield* largeObjectsRefused(db, l.root, l.admin.history)
 			}
-			yield* lockShareHolds(db, byRoot)
+			yield* lockTableHolds(db, byRoot)
 			const now = yield* Clock.monotonicTimeNanos
 			const until = now + lockWait.nanos
 			const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))

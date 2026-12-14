@@ -217,7 +217,8 @@ public export
 data Setting
   = SetRole | StatementTimeout | LockTimeout | ClaimsRead | ClaimsWrite | PlanAdvice
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
-  | ServerVersionNum | MaxLocksPerTransaction | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
+  | ServerVersionNum | MaxLocksPerTransaction | MaxConnections | AutovacuumWorkerSlots | MaxWorkerProcesses
+  | MaxWalSenders | MaxPreparedTransactions | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
   | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | DefaultTransactionReadOnly
   | TransactionReadOnly
 
@@ -236,6 +237,11 @@ settingName RowSecurity = "row_security"
 settingName PlanCacheMode = "plan_cache_mode"
 settingName ServerVersionNum = "server_version_num"
 settingName MaxLocksPerTransaction = "max_locks_per_transaction"
+settingName MaxConnections = "max_connections"
+settingName AutovacuumWorkerSlots = "autovacuum_worker_slots"
+settingName MaxWorkerProcesses = "max_worker_processes"
+settingName MaxWalSenders = "max_wal_senders"
+settingName MaxPreparedTransactions = "max_prepared_transactions"
 settingName Jit = "jit"
 settingName Geqo = "geqo"
 settingName GeqoThreshold = "geqo_threshold"

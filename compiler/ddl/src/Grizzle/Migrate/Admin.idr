@@ -653,14 +653,25 @@ readInstallation st cs =
     stateOf other = Left (UnknownState other)
 
 
-||| A transaction's share of the server's lock table, its `max_locks_per_transaction` (one `int4` column): `grizzle
-||| migrate` reads it before the migration's transaction and refuses, before BEGIN, a migration whose lock demand (the
-||| sum of its installations' `migrationLocks`, Migrate.Demand) passes it, so no migration fills the table every session
-||| shares (Grizzle.LockTable.sharesFit) or meets 53200 midway.
+||| The server's lock table's capacity, the entries every transaction shares (one `int8` column): PostgreSQL 19.0's
+||| lock.c NLOCKENTS, max_locks_per_transaction x (MaxBackends + max_prepared_transactions), MaxBackends postinit.c's
+||| max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + NUM_SPECIAL_WORKER_PROCS (2,
+||| proc.h), each setting read in this one statement. One transaction may hold any share of it while the others leave
+||| room, so `grizzle migrate` refuses, before BEGIN, only a first install whose `migrationLocks` (Migrate.Demand) passes
+||| it, which no server state could run; below it the transaction runs, and a table other sessions crowd rolls it back
+||| whole with 53200.
 export
-historyLockShare : AdminStmt
-historyLockShare =
+historyLockCapacity : AdminStmt
+historyLockCapacity =
   MkAdminStmt []
-    (BodySelect (select (SelectExpr (ECast (ECurrentSetting MaxLocksPerTransaction) (TyBuiltin TInt4)) (Labelled (spell (Alias 1))) ::: [])
+    (BodySelect (select (SelectExpr (EBinOp OpMul (setting MaxLocksPerTransaction)
+                                       (foldl (EBinOp OpAdd) (ELit (LitInt 2))
+                                          (map setting backends)))
+                                     (Labelled (spell (Alias 1))) ::: [])
                         [] NoWhere []))
-    [MkColumn (identText (spell (Alias 1))) (TyBuiltin TInt4)]
+    [MkColumn (identText (spell (Alias 1))) (TyBuiltin TInt8)]
+  where
+    setting : Setting -> SqlExpr 0 NotNull
+    setting s = ECast (ECurrentSetting s) (TyBuiltin TInt8)
+    backends : List Setting
+    backends = [MaxConnections, AutovacuumWorkerSlots, MaxWorkerProcesses, MaxWalSenders, MaxPreparedTransactions]

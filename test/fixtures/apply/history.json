@@ -1,14 +1,14 @@
 {
 	"migrationLocks": 445,
-	"lockShare": {
-		"name": "s__yvlfedrdizthmg5qo35ohzom2vi5xifndgd3hampc3es5i3px32q",
-		"text": "SELECT current_setting(E'max_locks_per_transaction')::int4 AS g__1",
+	"lockCapacity": {
+		"name": "s__modbqly4lygebqcbunpdhwlrgst7usdkkgizhmztdrvrwtt3ezja",
+		"text": "SELECT current_setting(E'max_locks_per_transaction')::int8 * (2 + current_setting(E'max_connections')::int8 + current_setting(E'autovacuum_worker_slots')::int8 + current_setting(E'max_worker_processes')::int8 + current_setting(E'max_wal_senders')::int8 + current_setting(E'max_prepared_transactions')::int8) AS g__1",
 		"advice": "",
 		"params": [],
 		"columns": [
 			{
 				"name": "g__1",
-				"type": "int4"
+				"type": "int8"
 			}
 		]
 	},

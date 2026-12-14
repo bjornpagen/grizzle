@@ -232,13 +232,13 @@ export class AdvicePreloadMissing extends Data.TaggedError("AdvicePreloadMissing
 }> {}
 
 /**
- * migrate: the migration's one transaction would hold more lock-table entries than a transaction's share of the server's
- * table, its max_locks_per_transaction (`demand`, the sum of its fresh installations' migrationLocks, a first install's, against
- * `share`): refused before BEGIN, never 53200 midway (GZ0930).
+ * migrate: a first install would hold more lock-table entries in its one transaction (`demand`, the sum of its fresh
+ * installations' migrationLocks) than the server's whole lock table holds (`capacity`, PostgreSQL 19's NLOCKENTS): no
+ * server state could run it, so it is refused before BEGIN (GZ0930).
  */
-export class LockShareShort extends Data.TaggedError("LockShareShort")<{
+export class LockTableShort extends Data.TaggedError("LockTableShort")<{
 	readonly demand: number
-	readonly share: number
+	readonly capacity: number
 }> {}
 
 /**
@@ -285,7 +285,7 @@ export type CliReason =
 	| InstallerLacks
 	| LargeObjectsStored
 	| AdvicePreloadMissing
-	| LockShareShort
+	| LockTableShort
 	| CrossSourceUnfit
 	| DatabaseFault
 
@@ -340,7 +340,7 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * GZ0927 migrate: the role running it lacks what its configured installer needs, naming each lack (1); GZ0928 migrate:
  * the database stores large objects, each named with its owner and the lo_unlink the operator runs; none removed (1);
  * GZ0929 migrate: planned under plan advice On, the database's sessions load no pg_plan_advice, naming the ALTER
- * DATABASE the operator runs (1); GZ0930 migrate: the migration's lock demand passes max_locks_per_transaction (1).
+ * DATABASE the operator runs (1); GZ0930 migrate: a first install's lock demand passes the server's whole lock table (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -512,10 +512,10 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 				],
 				status: 1
 			}
-		case "LockShareShort":
+		case "LockTableShort":
 			return {
 				lines: [
-					`grizzle GZ0930 the first install holds ${reason.demand} lock-table entries in its one transaction, more than max_locks_per_transaction (${reason.share}) allows one transaction: set max_locks_per_transaction to at least ${reason.demand} and restart the server, then migrate again`
+					`grizzle GZ0930 the first install holds ${reason.demand} lock-table entries in its one transaction, more than the server's whole lock table holds (${reason.capacity}: max_locks_per_transaction x (max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + 2 + max_prepared_transactions)): raise max_locks_per_transaction and restart the server, then migrate again`
 				],
 				status: 1
 			}

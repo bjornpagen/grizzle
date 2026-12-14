@@ -43,7 +43,7 @@ export
 historyJson : RootName -> List1 SqlIdent -> List Extension -> (migrationLocks : Nat) -> Json
 historyJson r own es locks = JObject
   [ ("migrationLocks", JInt (natToInteger locks))
-  , ("lockShare", prepared historyLockShare)
+  , ("lockCapacity", prepared historyLockCapacity)
   , ("extensionsAbsent", prepared (historyExtensionsAbsent es))
   , ("installer", prepared historyInstaller)
   , ("unadministered", prepared historyUnadministered)

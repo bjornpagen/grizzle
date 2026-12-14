@@ -6,7 +6,7 @@
  * record, the transaction's tags once its last statement that can take a new one ran, is exactly `migrationLocks`
  * (every tag one entry, as if none took a fast-path slot). The probe's own schema starts with pg_
  * (allow_system_table_mods), which the owner fence skips; its table and that table's TOAST are left out of each record.
- * The refusal of a demand past max_locks_per_transaction (GZ0930, before BEGIN) is apply.ts lockShareHolds.
+ * The refusal of a first install past the server's whole lock table (GZ0930, before BEGIN) is apply.ts lockTableHolds.
  *
  * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill.
