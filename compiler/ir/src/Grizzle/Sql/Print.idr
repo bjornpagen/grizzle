@@ -29,74 +29,101 @@ import Grizzle.Scalar.Sql
 ------------------------------------------------------------------------------------------------------------------------
 -- The vocabulary
 
-||| A keyword of SQL or PL/pgSQL the printer writes, or a pg_catalog name that is no CatalogFn (a grammar form's, a
-||| PL/pgSQL type's).
+||| A keyword of SQL, PL/pgSQL or DDL the printers write, or a pg_catalog name that is no CatalogFn (a grammar form's, a
+||| PL/pgSQL type's, a catalog relation's or column's, a setting's value word).
+public export
 data Kw
   = KAccess | KAll | KAnd | KAny | KArray | KArrayNdims | KAs | KBegin | KBetween | KBigint | KBinary | KBy | KCase
   | KCast | KCommitted | KCommit | KConflict | KConstraint | KConstraintName | KCopy | KCoalesce | KCosts | KCount
   | KCross | KCurrentSetting | KDeclare | KDelete | KDesc | KDetail | KDiagnostics | KDistinct | KDo | KElse | KElsif
-  | KEnd | KErrcode | KException | KExclusive | KExcluded | KExecute | KExists | KExplain | KFalse | KFilter | KFor | KFormat
-  | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation | KJoin
-  | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage | KMode
-  | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOff | KOffset | KOld | KOn | KOnly | KOperator
-  | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPlanAdvice | KQuery | KRaise | KRead | KRecord
-  | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
+  | KEnd | KErrcode | KException | KExclusive | KExcluded | KExecute | KExists | KExplain | KFalse | KFilter | KFor
+  | KFormat | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation
+  | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
+  | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOff | KOffset | KOld | KOn | KOnly
+  | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPlanAdvice | KQuery | KRaise | KRead
+  | KRecord | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
   | KStacked | KStdin | KStrict | KTable | KThen | KTrue | KUnion | KUnnest | KUpdate | KUsing | KValue | KValues
   | KVector | KWhen | KWhere | KWith
+  -- DDL
+  | KCreate | KRole | KLogin | KNologin | KNoinherit | KNobypassrls | KAlter | KGrant | KTo | KInherit | KTrueWord
+  | KFalseWord | KDomain | KType | KUnlogged | KPrimary | KUnique | KCheck | KGenerated | KAlways | KStored | KDefault
+  | KWithout | KOverlaps | KPeriod | KForeign | KReferences | KCascade | KIndex | KConcurrently | KBtree | KHash
+  | KGist | KGin | KInclude | KView | KOr | KReplace | KSecurityInvoker | KSecurityBarrier | KFunction | KVolatile
+  | KStable | KImmutable | KSecurity | KDefiner | KInvoker | KPgTemp | KOnWord | KForceGenericPlan | KReturns | KVoid
+  | KSetof | KLanguage | KSqlLanguage | KPlpgsql | KRevoke | KPublic | KOwner | KUsage | KSchema | KPolicy
+  | KPermissive | KEnable | KHeap | KDatabase | KConnect | KOption | KInsufficientPrivilege | KFormatFn
+  | KAclexplode | KPgDatabase | KPgRoles | KDatacl | KDatname | KGrantee | KOid | KRolname | KPrivilegeType
+  | KFormatIdent | KAdd
 
 ||| Punctuation.
-data Punct = PLParen | PRParen | PLBracket | PRBracket | PComma | PDot | PDoubleColon | PSemi | PStar | PMinus | PAssign | PDollar
+public export
+data Punct
+  = PLParen | PRParen | PLBracket | PRBracket | PComma | PDot | PDoubleColon | PSemi | PStar | PMinus | PAssign
+  | PDollar
 
-||| The printer's own PL/pgSQL locals and its subqueries' aliases and columns, fixed: a body declares no author's name
-||| beginning with `__`.
-data Local = LKeys | LTwice | LDiscard | LConstraint | LLock | LC | LV | LK | LL | LE | LId | LX
+||| The printers' own names: PL/pgSQL locals, subqueries' aliases and columns, a catalog read's aliases. A body declares
+||| no author's name beginning with `__`.
+public export
+data Local = LKeys | LTwice | LDiscard | LConstraint | LLock | LC | LV | LK | LL | LE | LId | LX | LD | LA | LR
 
-||| A refusal's MESSAGE the printer states itself.
-data Message = ArraysNotOneRow | WritesReadCommitted
+||| A refusal's MESSAGE the printers state themselves.
+public export
+data Message
+  = ArraysNotOneRow | WritesReadCommitted | ConnectNotGranted | ConnectStillHeld | ConnectGrantOptionRequired
 
 ||| A standard string constant, `'…'` (its `'` doubled), of a fixed text: a SQLSTATE, a setting's name, a fixed message,
-||| a setting's value, the empty array.
-data Plain = PlainState SqlState | PlainSetting Setting | PlainMessage Message | PlainReadCommitted | PlainEmptyArray
+||| a setting's value, a privilege, the empty array.
+public export
+data Plain
+  = PlainState SqlState | PlainSetting Setting | PlainMessage Message | PlainReadCommitted | PlainEmptyArray
+  | PlainUtc | PlainIsoYmd | PlainPostgres | PlainEmpty | PlainConnect | PlainConnectGrantOption
 
-||| An escaped string constant, `E'…'`, by where its text comes from.
-data Esc
-  = EscText PgText
-  | EscAscii AsciiText
-  | EscBytes Bytes
-  | EscIdent SqlIdent
-  | EscSetting Setting
-  | EscAdvice Advice
-  | EscState SqlState
-  | EscRaiseMessage InternalRaise
+mutual
+  ||| An escaped string constant, `E'…'`, by where its text comes from (a statement's own: a function's body).
+  public export
+  data Esc
+    = EscText PgText
+    | EscAscii AsciiText
+    | EscBytes Bytes
+    | EscIdent SqlIdent
+    | EscSetting Setting
+    | EscAdvice Advice
+    | EscState SqlState
+    | EscRaiseMessage InternalRaise
+    | EscSql Sql
 
-||| One token of statement text.
-data Tok
-  = TKw Kw
-  | TPunct Punct
-  | TSpace
-  | TNewline
-  | TTab
-  | TIdent SqlIdent
-  | TOp BinOp
-  | TAgg AggOp
-  | TBuiltin BuiltinType
-  | TCatalogFn CatalogFn
-  | TSettingName Setting
-  | TCondition SqlState
-  | TLocal Local
-  | TNat Nat
-  | TInteger Integer
-  -- an exact decimal's digits with its point: its unscaled number and its scale (at least 1)
-  | TDecimal Nat Nat
-  | TPlain Plain
-  | TEsc Esc
+  ||| One token of statement text.
+  public export
+  data Tok
+    = TKw Kw
+    | TPunct Punct
+    | TSpace
+    | TNewline
+    | TTab
+    | TIdent SqlIdent
+    | TOp BinOp
+    | TAgg AggOp
+    | TBuiltin BuiltinType
+    | TCatalogFn CatalogFn
+    | TSettingName Setting
+    | TCondition SqlState
+    | TLocal Local
+    | TNat Nat
+    | TInteger Integer
+    -- an exact decimal's digits with its point: its unscaled number and its scale (at least 1)
+    | TDecimal Nat Nat
+    | TPlain Plain
+    | TEsc Esc
 
-||| Statement text, as the tokens it is made of.
-data Sql = SEmpty | STok Tok | SCat Sql Sql
+  ||| Statement text, as the tokens it is made of.
+  export
+  data Sql = SEmpty | STok Tok | SCat Sql Sql
 
+export
 Semigroup Sql where
   (<+>) = SCat
 
+export
 Monoid Sql where
   neutral = SEmpty
 
@@ -224,6 +251,87 @@ kwText KVector = "vector"
 kwText KWhen = "WHEN"
 kwText KWhere = "WHERE"
 kwText KWith = "WITH"
+kwText KCreate = "CREATE"
+kwText KRole = "ROLE"
+kwText KLogin = "LOGIN"
+kwText KNologin = "NOLOGIN"
+kwText KNoinherit = "NOINHERIT"
+kwText KNobypassrls = "NOBYPASSRLS"
+kwText KAlter = "ALTER"
+kwText KGrant = "GRANT"
+kwText KTo = "TO"
+kwText KInherit = "INHERIT"
+kwText KTrueWord = "TRUE"
+kwText KFalseWord = "FALSE"
+kwText KDomain = "DOMAIN"
+kwText KType = "TYPE"
+kwText KUnlogged = "UNLOGGED"
+kwText KPrimary = "PRIMARY"
+kwText KUnique = "UNIQUE"
+kwText KCheck = "CHECK"
+kwText KGenerated = "GENERATED"
+kwText KAlways = "ALWAYS"
+kwText KStored = "STORED"
+kwText KDefault = "DEFAULT"
+kwText KWithout = "WITHOUT"
+kwText KOverlaps = "OVERLAPS"
+kwText KPeriod = "PERIOD"
+kwText KForeign = "FOREIGN"
+kwText KReferences = "REFERENCES"
+kwText KCascade = "CASCADE"
+kwText KIndex = "INDEX"
+kwText KConcurrently = "CONCURRENTLY"
+kwText KBtree = "btree"
+kwText KHash = "hash"
+kwText KGist = "gist"
+kwText KGin = "gin"
+kwText KInclude = "INCLUDE"
+kwText KView = "VIEW"
+kwText KOr = "OR"
+kwText KReplace = "REPLACE"
+kwText KSecurityInvoker = "security_invoker"
+kwText KSecurityBarrier = "security_barrier"
+kwText KFunction = "FUNCTION"
+kwText KVolatile = "VOLATILE"
+kwText KStable = "STABLE"
+kwText KImmutable = "IMMUTABLE"
+kwText KSecurity = "SECURITY"
+kwText KDefiner = "DEFINER"
+kwText KInvoker = "INVOKER"
+kwText KPgTemp = "pg_temp"
+kwText KOnWord = "on"
+kwText KForceGenericPlan = "force_generic_plan"
+kwText KReturns = "RETURNS"
+kwText KVoid = "void"
+kwText KSetof = "SETOF"
+kwText KLanguage = "LANGUAGE"
+kwText KSqlLanguage = "sql"
+kwText KPlpgsql = "plpgsql"
+kwText KRevoke = "REVOKE"
+kwText KPublic = "PUBLIC"
+kwText KOwner = "OWNER"
+kwText KUsage = "USAGE"
+kwText KSchema = "SCHEMA"
+kwText KPolicy = "POLICY"
+kwText KPermissive = "PERMISSIVE"
+kwText KEnable = "ENABLE"
+kwText KHeap = "heap"
+kwText KDatabase = "DATABASE"
+kwText KConnect = "CONNECT"
+kwText KOption = "OPTION"
+kwText KInsufficientPrivilege = "insufficient_privilege"
+kwText KFormatFn = "format"
+kwText KAclexplode = "aclexplode"
+kwText KPgDatabase = "pg_database"
+kwText KPgRoles = "pg_roles"
+kwText KDatacl = "datacl"
+kwText KDatname = "datname"
+kwText KGrantee = "grantee"
+kwText KOid = "oid"
+kwText KRolname = "rolname"
+kwText KPrivilegeType = "privilege_type"
+kwText KFormatIdent = "%I"
+kwText KAdd = "ADD"
 
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses).
@@ -275,6 +383,9 @@ conditionChars SqlFenceRefused = unpack "fence_refused"
 conditionChars SqlTransitionRefused = unpack "transition_refused"
 conditionChars SqlNoDataFound = unpack "no_data_found"
 conditionChars SqlCardinalityViolation = unpack "cardinality_violation"
+
+-- The characters of statement text, before `acc` (declared here: a token of a body holds the body).
+chars : Sql -> List Char -> List Char
 
 -- The characters of a token.
 tokChars : Tok -> List Char
@@ -350,7 +461,10 @@ tokChars (TLocal l) = unpack (case l of
   LL => "__l"
   LE => "__e"
   LId => "id"
-  LX => "x")
+  LX => "x"
+  LD => "d"
+  LA => "a"
+  LR => "r")
 tokChars (TNat n) = unpack (show n)
 tokChars (TInteger n) = unpack (show n)
 tokChars (TDecimal u sc) =
@@ -364,6 +478,15 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainSetting s => settingName s
   PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's arrays are not one row each"
   PlainMessage WritesReadCommitted => "grizzle writes run under READ COMMITTED"
+  PlainMessage ConnectNotGranted => "database CONNECT not granted"
+  PlainMessage ConnectStillHeld => "the login still holds CONNECT on the database"
+  PlainMessage ConnectGrantOptionRequired => "database CONNECT grant option required"
+  PlainUtc => "UTC"
+  PlainIsoYmd => "ISO, YMD"
+  PlainPostgres => "postgres"
+  PlainEmpty => ""
+  PlainConnect => "CONNECT"
+  PlainConnectGrantOption => "CONNECT WITH GRANT OPTION"
   PlainReadCommitted => "read committed"
   PlainEmptyArray => "{}")) ++ ['\'']
 tokChars (TEsc e) = unpack (printTextLiteral (case e of
@@ -374,48 +497,57 @@ tokChars (TEsc e) = unpack (printTextLiteral (case e of
   EscSetting s => settingName s
   EscAdvice a => printAdvice a
   EscState s => pack (sqlstateChars s)
-  EscRaiseMessage r => raiseMessage r))
+  EscRaiseMessage r => raiseMessage r
+  EscSql s => pack (chars s [])))
   where
     hexByte : Bits8 -> List Char
     hexByte b = [hexDigit (cast b `div` 16), hexDigit (cast b `mod` 16)]
 
+chars SEmpty acc = acc
+chars (STok t) acc = tokChars t ++ acc
+chars (SCat a b) acc = chars a (chars b acc)
+
 ||| A statement's text.
+export
 render : Sql -> String
-render s = pack (go s [])
-  where
-    go : Sql -> List Char -> List Char
-    go SEmpty acc = acc
-    go (STok t) acc = tokChars t ++ acc
-    go (SCat a b) acc = go a (go b acc)
+render s = pack (chars s [])
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Building statement text
 
+export
 kw : Kw -> Sql
 kw k = STok (TKw k)
 
+export
 pu : Punct -> Sql
 pu x = STok (TPunct x)
 
+export
 sp : Sql
 sp = STok TSpace
 
 -- Two pieces with a space between.
-private infixl 8 <~>
+export infixl 8 <~>
+export
 (<~>) : Sql -> Sql -> Sql
 a <~> b = a <+> sp <+> b
 
 -- Keywords with a space between each two.
+export
 kws : List Kw -> Sql
 kws [] = neutral
 kws (k :: ks) = foldl (\acc, x => acc <~> kw x) (kw k) ks
 
+export
 op : BinOp -> Sql
 op o = STok (TOp o)
 
+export
 nat : Nat -> Sql
 nat n = STok (TNat n)
 
+export
 local : Local -> Sql
 local l = STok (TLocal l)
 
@@ -423,44 +555,60 @@ local l = STok (TLocal l)
 localDot : Local -> Local -> Sql
 localDot l c = local l <+> pu PDot <+> local c
 
+export
 builtin : BuiltinType -> Sql
 builtin b = STok (TBuiltin b)
 
+export
 catalogFn : CatalogFn -> Sql
 catalogFn f = STok (TCatalogFn f)
 
+export
+settingTok : Setting -> Sql
+settingTok s = STok (TSettingName s)
+
+export
 plain : Plain -> Sql
 plain x = STok (TPlain x)
 
+export
 esc : Esc -> Sql
 esc e = STok (TEsc e)
 
+export
 sepBy : Sql -> List Sql -> Sql
 sepBy _ [] = neutral
 sepBy s (x :: xs) = foldl (\acc, y => acc <+> s <+> y) x xs
 
+export
 commaSep : List Sql -> Sql
 commaSep = sepBy (pu PComma <+> sp)
 
+export
 parens : Sql -> Sql
 parens s = pu PLParen <+> s <+> pu PRParen
 
 -- `name = value`, a RAISE option's or an assignment's.
+export
 assign : Sql -> Sql -> Sql
 assign n v = n <~> op OpEq <~> v
 
+export
 semi : Sql
 semi = pu PSemi
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Names, types, literals
 
+export
 ident : SqlIdent -> Sql
 ident i = STok (TIdent i)
 
+export
 qual : QualIdent -> Sql
 qual (MkQualIdent s n) = ident s <+> pu PDot <+> ident n
 
+export
 identList : List SqlIdent -> Sql
 identList is = commaSep (map ident is)
 
@@ -468,6 +616,7 @@ identList is = commaSep (map ident is)
 extensions : Sql
 extensions = ident (spell (Fixed ExtensionsSchema))
 
+export
 sqlType : SqlType -> Sql
 sqlType (TyBuiltin b) = builtin b
 sqlType (TyNumeric p s) = builtin TNumeric <+> parens (STok (TInteger (cast p)) <+> pu PComma <~> STok (TInteger (cast s)))
@@ -476,6 +625,7 @@ sqlType (TyNamed q) = qual q
 sqlType (TyArray t) = sqlType t <+> pu PLBracket <+> pu PRBracket
 
 -- `<x>::<type>`
+export
 castTo : Sql -> SqlType -> Sql
 castTo x t = x <+> pu PDoubleColon <+> sqlType t
 
@@ -951,6 +1101,7 @@ parameters (param : Nat -> (Sql, SqlPrec))
 -- The exported printers
 
 -- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters).
+export
 dollar : Nat -> Sql
 dollar i = pu PDollar <+> nat (S i)
 
@@ -984,6 +1135,11 @@ printBody b = render (bodyWith bare b)
 export
 printExpr : SqlExpr NotNull -> String
 printExpr e = render (exprSql bare e)
+
+||| An expression's tokens, for a statement another printer writes around it (a CHECK, an index's predicate).
+export
+exprOf : SqlExpr NotNull -> Sql
+exprOf = exprSql bare
 
 lockMode : TableLockMode -> Sql
 lockMode AccessShare = kws [KAccess, KShare]
@@ -1042,15 +1198,18 @@ deeper = map (\l => MkLine (S (depth l)) (text l))
 block : List Line -> Sql
 block = concatMap (\l => concat (replicate (S (depth l)) (STok TTab)) <+> text l <+> STok TNewline)
 
+export
 nl : Sql
 nl = STok TNewline
 
 endIf : List Line
 endIf = line (kws [KEnd, KIf] <+> semi)
 
+export
 selectSql : SelectStmt -> Sql
 selectSql = selectWith bare
 
+export
 bodySql : SqlBody -> Sql
 bodySql = bodyWith bare
 
@@ -1266,9 +1425,9 @@ guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
 ||| then the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
-printFnBody : FnBody lockEv dp -> String
-printFnBody (MkFnBody ds gs rs lk ss cs res) =
-  render (kw KDeclare <+> nl
+fnBodySql : FnBody lockEv dp -> Sql
+fnBodySql (MkFnBody ds gs rs lk ss cs res) =
+  kw KDeclare <+> nl
     <+> block (line (local LKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LLock <~> kw KRecord <+> semi) ++ line (local LDiscard <~> kw KBigint <+> semi)
       ++ (if any isNative ss then line (local LConstraint <~> builtin TText <+> semi) else [])
@@ -1289,7 +1448,11 @@ printFnBody (MkFnBody ds gs rs lk ss cs res) =
       ++ concatMap stmtLines ss
       ++ concatMap checkLines cs
       ++ resultLines res)
-    <+> kw KEnd)
+    <+> kw KEnd
+
+export
+printFnBody : FnBody lockEv dp -> String
+printFnBody b = render (fnBodySql b)
 
 raiseLines : InternalRaise -> List Line
 raiseLines r =
@@ -1303,10 +1466,14 @@ unlessLines r q = line (kws [KIf, KNot, KExists] <~> parens (selectSql q) <~> kw
 ||| A refusing internals function's PL/pgSQL body, `BEGIN … END`: its statements, each raise `RAISE EXCEPTION USING
 ||| ERRCODE, CONSTRAINT, MESSAGE` of its InternalRaise, then `RETURN true;`.
 export
-printRefusing : InternalRaise -> Refusing -> String
-printRefusing r how = render (kw KBegin <+> nl <+> block (body how ++ line (kws [KReturn, KTrue] <+> semi)) <+> kw KEnd)
+refusingSql : InternalRaise -> Refusing -> Sql
+refusingSql r how = kw KBegin <+> nl <+> block (body how ++ line (kws [KReturn, KTrue] <+> semi)) <+> kw KEnd
   where
     body : Refusing -> List Line
     body (Fenced q) = unlessLines r q
     body (WriteFenced w q) = line (insertWith bare w <+> semi) ++ unlessLines r q
     body (Moved u) = line (updateWith bare u <+> semi) ++ line (kws [KIf, KNot, KFound, KThen]) ++ raiseLines r ++ endIf
+
+export
+printRefusing : InternalRaise -> Refusing -> String
+printRefusing r how = render (refusingSql r how)
