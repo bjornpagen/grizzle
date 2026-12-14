@@ -351,7 +351,7 @@ record ImportSource where
 -- clock; in reading order, repeats kept.
 data RawBodyRead : Counts -> Type where
   RReadsRel : Fin c.nRelations -> RawBodyRead c
-  RCallsFn : String -> RawBodyRead c
+  RCallsFn : Name -> RawBodyRead c
   RReadsClock : RawBodyRead c
 
 data RawDefinition : Counts -> Nat -> Type where
@@ -915,7 +915,7 @@ definition s r = case (relEntry s r).definition of
 public export
 data BodyReadOf : CheckedSchema -> Type where
   ReadsRelationOf : Decl (envOf s) KRelation -> BodyReadOf s
-  CallsFunctionNamed : String -> BodyReadOf s
+  CallsFunctionNamed : Name -> BodyReadOf s
   ReadsClock : BodyReadOf s
 
 ||| Everything a derived relation's body reads, in reading order, repeats kept (none for any other relation): each

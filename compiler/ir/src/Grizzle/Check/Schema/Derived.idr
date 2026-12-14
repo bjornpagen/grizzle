@@ -117,7 +117,7 @@ checkDerived keys rel r at heading body =
 public export
 data BodyRead : Type where
   ReadsRelation : String -> BodyRead
-  CallsFunction : String -> BodyRead
+  CallsFunction : Name -> BodyRead
   ReadsTransactionTime : BodyRead
 
 mutual
@@ -127,7 +127,7 @@ mutual
   sourceReads (SourceQuery _ bind) = argsReads bind
   sourceReads (SourceRelationParam _) = []
   sourceReads SourceSelf = []
-  sourceReads (SourceCall f args) = CallsFunction f.text :: argsReads args
+  sourceReads (SourceCall f args) = CallsFunction f :: argsReads args
 
   exprReads : ExprDesc -> List BodyRead
   exprReads (ExprSemijoin s bs) = sourceReads s ++ bindingsReads bs
@@ -141,7 +141,7 @@ mutual
   exprReads (ExprBetween x lo hi) = exprReads x ++ exprReads lo ++ exprReads hi
   exprReads (ExprIn x _) = exprReads x
   exprReads (ExprCast _ x) = exprReads x
-  exprReads (ExprCall f args) = CallsFunction f.text :: argsReads args
+  exprReads (ExprCall f args) = CallsFunction f :: argsReads args
   exprReads (ExprConstantAt r _ (MkNonEmpty x xs)) = ReadsRelation r.text :: exprReads x ++ exprsReads xs
   exprReads (ExprConstantHas r (MkNonEmpty x xs)) = ReadsRelation r.text :: exprReads x ++ exprsReads xs
   exprReads (ExprSumTag x) = exprReads x
