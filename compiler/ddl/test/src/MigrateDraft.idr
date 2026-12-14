@@ -339,7 +339,7 @@ readJson path = do
     | Left e => do putStrLn ("unreadable: " ++ path ++ ": " ++ show e); exitFailure
   case readCanonical (bytesFromUtf8 (trim text)) of
     Canonical j => pure j
-    NotCanonical u => do putStrLn ("not canonical: " ++ path ++ " " ++ printJsonPath u.path); exitFailure
+    NotCanonical p _ => do putStrLn ("not canonical: " ++ path ++ " " ++ printJsonPath p); exitFailure
 
 covering
 runChecks : Pg19Assumed -> IO ()

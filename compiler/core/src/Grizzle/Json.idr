@@ -191,20 +191,90 @@ isDigitChar c = let n = ord c in if n >= 48 then n <= 57 else False
 -- Canonical reading: one pass over the code points, refusing the first byte that is not canonical, at its node
 ------------------------------------------------------------------------------
 
+||| Why a text is not the canonical text of a value, at a code point: one arm per rule of the canonical form.
+public export
+data JsonSyntax : Type where
+  UnterminatedString : JsonSyntax
+  StringNotNfc : JsonSyntax
+  EscapedNul : JsonSyntax
+  ShortEscapeWrittenLong : JsonSyntax
+  EscapedSurrogate : JsonSyntax
+  EscapedPrintable : JsonSyntax
+  MalformedUnicodeEscape : JsonSyntax
+  UnknownEscape : JsonSyntax
+  UnescapedCharacter : JsonSyntax
+  Fraction : JsonSyntax
+  Exponent : JsonSyntax
+  NegativeZero : JsonSyntax
+  OutsideSafeRange : JsonSyntax
+  LeadingZero : JsonSyntax
+  NotAValue : JsonSyntax
+  EndWhereValueDue : JsonSyntax
+  NestedTooDeeply : JsonSyntax
+  CommaBeforeBracket : JsonSyntax
+  WhitespaceInArray : JsonSyntax
+  NotCommaOrBracket : JsonSyntax
+  EndInsideArray : JsonSyntax
+  MemberOutOfOrder : JsonSyntax
+  NotCommaOrBrace : JsonSyntax
+  NotColon : JsonSyntax
+  NotMemberName : JsonSyntax
+  TextAfterValue : JsonSyntax
+
+||| Why bytes are not one canonical JSON text: ill-formed UTF-8 at a byte, or a rule broken at a code point.
+public export
+data JsonFault : Type where
+  IllFormedUtf8 : (byte : Nat) -> JsonFault
+  NotCanonicalAt : JsonSyntax -> (codePoint : Nat) -> JsonFault
+
+syntaxText : JsonSyntax -> String
+syntaxText UnterminatedString = "unterminated string"
+syntaxText StringNotNfc = "a string not in Normalization Form C"
+syntaxText EscapedNul = "NUL, which no text of PostgreSQL's holds"
+syntaxText ShortEscapeWrittenLong = "an escape JSON.stringify writes short"
+syntaxText EscapedSurrogate = "a \\u escape of a surrogate, which is no character"
+syntaxText EscapedPrintable = "an escape of a character JSON.stringify writes as itself"
+syntaxText MalformedUnicodeEscape = "a \\u escape not of four lowercase hexadecimal digits"
+syntaxText UnknownEscape = "an escape JSON.stringify does not write"
+syntaxText UnescapedCharacter = "a character JSON.stringify escapes"
+syntaxText Fraction = "a fraction (only integers are admitted)"
+syntaxText Exponent = "an exponent (only integers are admitted)"
+syntaxText NegativeZero = "-0"
+syntaxText OutsideSafeRange = "an integer outside the safe range"
+syntaxText LeadingZero = "a leading zero"
+syntaxText NotAValue = "not a value of the format"
+syntaxText EndWhereValueDue = "the end of the input where a value is due"
+syntaxText NestedTooDeeply = "nested too deeply"
+syntaxText CommaBeforeBracket = "a comma before ] (an element is due)"
+syntaxText WhitespaceInArray = "whitespace (not canonical)"
+syntaxText NotCommaOrBracket = "not , or ] after an element (whitespace is not canonical)"
+syntaxText EndInsideArray = "the end of the input inside an array"
+syntaxText MemberOutOfOrder = "a member out of order or repeated (names ascend by their UTF-8 bytes)"
+syntaxText NotCommaOrBrace = "not , or } after a member (whitespace is not canonical)"
+syntaxText NotColon = "not : after a member name"
+syntaxText NotMemberName = "not a member name"
+syntaxText TextAfterValue = "text after the value"
+
+||| A fault as the engine reports it.
+export
+jsonFaultText : JsonFault -> String
+jsonFaultText (IllFormedUtf8 b) = "ill-formed UTF-8 at byte " ++ show b
+jsonFaultText (NotCanonicalAt s cp) = syntaxText s ++ " at code point " ++ show cp
+
 ||| What a canonical read found: the value, or the first node that is not canonical (its path, in text order) and why.
 public export
 data CanonicalRead : Type where
   Canonical : Json -> CanonicalRead
-  NotCanonical : Unreadable -> CanonicalRead
+  NotCanonical : JsonPath -> JsonFault -> CanonicalRead
 
 ||| What a canonical reader read: a value and the input after it with its offset, or the offending path and why. The
 ||| path is kept reversed while reading (a segment is pushed in O(1)) and turned once, when a refusal is made.
 data Strict : Type -> Type where
   Took : a -> List Char -> Nat -> Strict a
-  Refuse : JsonPath -> String -> Strict a
+  Refuse : JsonPath -> JsonFault -> Strict a
 
-refuseAt : List JsonSegment -> Nat -> String -> Strict a
-refuseAt revPath off msg = Refuse (reverse revPath) (msg ++ " at code point " ++ show off)
+refuseAt : List JsonSegment -> Nat -> JsonSyntax -> Strict a
+refuseAt revPath off s = Refuse (reverse revPath) (NotCanonicalAt s off)
 
 ||| How JSON.stringify writes a code point inside a string: as itself, as a two-character escape, or as \u00xx.
 data Escape = AsItself | ShortEscape | UnicodeEscape
@@ -228,10 +298,10 @@ strictString : List JsonSegment -> List Char -> Nat -> Strict String
 strictString revPath input start = go input start []
   where
     go : List Char -> Nat -> List Char -> Strict String
-    go [] off _ = refuseAt revPath off "unterminated string"
+    go [] off _ = refuseAt revPath off UnterminatedString
     go ('"' :: rest) off acc =
       let s = pack (reverse acc) in
-      if isNfc s then Took s rest (S off) else refuseAt revPath start "a string not in Normalization Form C"
+      if isNfc s then Took s rest (S off) else refuseAt revPath start StringNotNfc
     go ('\\' :: '"' :: rest) off acc = go rest (off + 2) ('"' :: acc)
     go ('\\' :: '\\' :: rest) off acc = go rest (off + 2) ('\\' :: acc)
     go ('\\' :: 'b' :: rest) off acc = go rest (off + 2) ('\b' :: acc)
@@ -243,18 +313,18 @@ strictString revPath input start = go input start []
       (Found a, Found b, Found c, Found d) =>
         let n = ((a * 16 + b) * 16 + c) * 16 + d in
         -- decided on the number: a surrogate is no character, and JSON.stringify writes every other as itself
-        if n == 0 then refuseAt revPath off "NUL, which no text of PostgreSQL's holds"
-        else if orB (n == 0x22) (n == 0x5C) then refuseAt revPath off "an escape JSON.stringify writes short"
-        else if inRange 0xD800 0xDFFF n then refuseAt revPath off "a \\u escape of a surrogate, which is no character"
-        else if n >= 0x20 then refuseAt revPath off "an escape of a character JSON.stringify writes as itself"
+        if n == 0 then refuseAt revPath off EscapedNul
+        else if orB (n == 0x22) (n == 0x5C) then refuseAt revPath off ShortEscapeWrittenLong
+        else if inRange 0xD800 0xDFFF n then refuseAt revPath off EscapedSurrogate
+        else if n >= 0x20 then refuseAt revPath off EscapedPrintable
         else case stringifyEscape (chr n) of
           UnicodeEscape => go rest (off + 6) (chr n :: acc)
-          _ => refuseAt revPath off "an escape JSON.stringify writes short"
-      _ => refuseAt revPath off "a \\u escape not of four lowercase hexadecimal digits"
-    go ('\\' :: _) off _ = refuseAt revPath off "an escape JSON.stringify does not write"
+          _ => refuseAt revPath off ShortEscapeWrittenLong
+      _ => refuseAt revPath off MalformedUnicodeEscape
+    go ('\\' :: _) off _ = refuseAt revPath off UnknownEscape
     go (c :: rest) off acc = case stringifyEscape c of
       AsItself => go rest (S off) (c :: acc)
-      _ => refuseAt revPath off "a character JSON.stringify escapes"
+      _ => refuseAt revPath off UnescapedCharacter
 
 ||| An integer in canonical form: an optional minus, then 0 or a nonzero digit and at most 15 more, read as it is
 ||| scanned (a 17th digit is refused unread); not -0; within the safe range; no fraction or exponent after it.
@@ -265,28 +335,28 @@ strictInteger revPath input start = case input of
   where
     finish : Bool -> Integer -> List Char -> Nat -> Strict Integer
     finish negative magnitude rest off = case rest of
-      ('.' :: _) => refuseAt revPath off "a fraction (only integers are admitted)"
-      ('e' :: _) => refuseAt revPath off "an exponent (only integers are admitted)"
-      ('E' :: _) => refuseAt revPath off "an exponent (only integers are admitted)"
+      ('.' :: _) => refuseAt revPath off Fraction
+      ('e' :: _) => refuseAt revPath off Exponent
+      ('E' :: _) => refuseAt revPath off Exponent
       _ =>
-        if andB negative (magnitude == 0) then refuseAt revPath start "-0"
-        else if magnitude > maxSafeInteger then refuseAt revPath start "an integer outside the safe range"
+        if andB negative (magnitude == 0) then refuseAt revPath start NegativeZero
+        else if magnitude > maxSafeInteger then refuseAt revPath start OutsideSafeRange
         else Took (if negative then negate magnitude else magnitude) rest off
     more : Bool -> Nat -> Integer -> List Char -> Nat -> Strict Integer
     more negative count magnitude (c :: cs) off =
       if isDigitChar c
-        then (if count >= 16 then refuseAt revPath start "an integer outside the safe range"
+        then (if count >= 16 then refuseAt revPath start OutsideSafeRange
               else more negative (S count) (magnitude * 10 + cast (ord c - 48)) cs (S off))
         else finish negative magnitude (c :: cs) off
     more negative _ magnitude [] off = finish negative magnitude [] off
     digits : Bool -> List Char -> Nat -> Strict Integer
     digits negative ('0' :: rest) off = case rest of
-      (c :: _) => if isDigitChar c then refuseAt revPath start "a leading zero" else finish negative 0 rest (S off)
+      (c :: _) => if isDigitChar c then refuseAt revPath start LeadingZero else finish negative 0 rest (S off)
       [] => finish negative 0 rest (S off)
     digits negative (c :: rest) off =
       if isDigitChar c then more negative 1 (cast (ord c - 48)) rest (S off)
-      else refuseAt revPath start "not a value of the format"
-    digits _ [] off = refuseAt revPath off "the end of the input where a value is due"
+      else refuseAt revPath start NotAValue
+    digits _ [] off = refuseAt revPath off EndWhereValueDue
 
 ||| Whether a character may continue a bare word (so `true0` or `falsehood` is no boolean).
 wordChar : Char -> Bool
@@ -295,9 +365,9 @@ wordChar c = if isIdentPart c then True else c == '-'
 mutual
   ||| A value with nothing around it. The fuel bounds the calls on any path: every second call consumes a code point.
   strictValue : Nat -> List JsonSegment -> List Char -> Nat -> Strict Json
-  strictValue Z revPath _ off = refuseAt revPath off "nested too deeply"
+  strictValue Z revPath _ off = refuseAt revPath off NestedTooDeeply
   strictValue (S f) revPath input off = case input of
-    [] => refuseAt revPath off "the end of the input where a value is due"
+    [] => refuseAt revPath off EndWhereValueDue
     ('{' :: '}' :: rest) => Took (JObject []) rest (off + 2)
     ('{' :: rest) => strictMembers f revPath rest (S off) []
     ('[' :: ']' :: rest) => Took (JArray []) rest (off + 2)
@@ -313,39 +383,39 @@ mutual
     where
       boolean : Bool -> List Char -> Nat -> Strict Json
       boolean b rest o = case rest of
-        (c :: _) => if wordChar c then refuseAt revPath off "not a value of the format" else Took (JBool b) rest o
+        (c :: _) => if wordChar c then refuseAt revPath off NotAValue else Took (JBool b) rest o
         [] => Took (JBool b) rest o
 
   strictElements : Nat -> List JsonSegment -> List Char -> Nat -> List Json -> Nat -> Strict Json
-  strictElements Z revPath _ off _ _ = refuseAt revPath off "nested too deeply"
+  strictElements Z revPath _ off _ _ = refuseAt revPath off NestedTooDeeply
   strictElements (S f) revPath input off acc i = case input of
-    (']' :: _) => refuseAt revPath off "a comma before ] (an element is due)"
+    (']' :: _) => refuseAt revPath off CommaBeforeBracket
     (c :: _) =>
-      if isJsonWhitespace c then refuseAt revPath off "whitespace (not canonical)"
+      if isJsonWhitespace c then refuseAt revPath off WhitespaceInArray
       else case strictValue f (AtIndex i :: revPath) input off of
         Refuse p m => Refuse p m
         Took v (',' :: r) o => strictElements f revPath r (S o) (v :: acc) (S i)
         Took v (']' :: r) o => Took (JArray (reverse (v :: acc))) r (S o)
-        Took _ _ o => refuseAt revPath o "not , or ] after an element (whitespace is not canonical)"
-    [] => refuseAt revPath off "the end of the input inside an array"
+        Took _ _ o => refuseAt revPath o NotCommaOrBracket
+    [] => refuseAt revPath off EndInsideArray
 
   ||| Members, each name strictly after the one before it (the head of the members read) in code point order, so
   ||| sorted and distinct; the order is checked before anything after the name.
   strictMembers : Nat -> List JsonSegment -> List Char -> Nat -> List (String, Json) -> Strict Json
-  strictMembers Z revPath _ off _ = refuseAt revPath off "nested too deeply"
+  strictMembers Z revPath _ off _ = refuseAt revPath off NestedTooDeeply
   strictMembers (S f) revPath ('"' :: input) off acc = case strictString revPath input (S off) of
     Refuse p m => Refuse p m
     Took k rest o =>
       if (case acc of { ((p, _) :: _) => compareNames k p /= GT; [] => False })
-        then refuseAt (AtKey k :: revPath) off "a member out of order or repeated (names ascend by their UTF-8 bytes)"
+        then refuseAt (AtKey k :: revPath) off MemberOutOfOrder
         else case rest of
           (':' :: r) => case strictValue f (AtKey k :: revPath) r (S o) of
             Refuse p m => Refuse p m
             Took v (',' :: r2) o2 => strictMembers f revPath r2 (S o2) ((k, v) :: acc)
             Took v ('}' :: r2) o2 => Took (JObject (reverse ((k, v) :: acc))) r2 (S o2)
-            Took _ _ o2 => refuseAt revPath o2 "not , or } after a member (whitespace is not canonical)"
-          _ => refuseAt (AtKey k :: revPath) o "not : after a member name"
-  strictMembers (S f) revPath _ off _ = refuseAt revPath off "not a member name"
+            Took _ _ o2 => refuseAt revPath o2 NotCommaOrBrace
+          _ => refuseAt (AtKey k :: revPath) o NotColon
+  strictMembers (S f) revPath _ off _ = refuseAt revPath off NotMemberName
 
 ||| Read the canonical text of one JSON value from UTF-8 bytes, in one pass over its code points: every character
 ||| where canonical JSON has it, member names ascending, strings NFC; refused at the first node that is not, by its
@@ -353,13 +423,13 @@ mutual
 export
 readCanonical : Bytes -> CanonicalRead
 readCanonical bs = case utf8Decode bs of
-  Utf8Invalid off => NotCanonical (MkUnreadable NonCanonical [] ("ill-formed UTF-8 at byte " ++ show off))
+  Utf8Invalid off => NotCanonical [] (IllFormedUtf8 off)
   Utf8Text s =>
     let cs = unpack s in
     case strictValue (2 * length cs + 2) [] cs 0 of
-      Refuse p m => NotCanonical (MkUnreadable NonCanonical p m)
+      Refuse p f => NotCanonical p f
       Took v [] _ => Canonical v
-      Took _ _ o => NotCanonical (MkUnreadable NonCanonical [] ("text after the value at code point " ++ show o))
+      Took _ _ o => NotCanonical [] (NotCanonicalAt TextAfterValue o)
 
 ------------------------------------------------------------------------------
 -- Reading values of a node

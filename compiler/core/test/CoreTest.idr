@@ -210,17 +210,17 @@ readText s = readCanonical (bytesFromUtf8 s)
 canonical : String -> Bool
 canonical s = case readText s of
   Canonical v => printJson v == s
-  NotCanonical _ => False
+  NotCanonical _ _ => False
 
 refusedAt : String -> JsonPath -> Bool
 refusedAt s p = case readText s of
   Canonical _ => False
-  NotCanonical u => path u == p
+  NotCanonical q _ => q == p
 
 refused : String -> Bool
 refused s = case readText s of
   Canonical _ => False
-  NotCanonical _ => True
+  NotCanonical _ _ => True
 
 checkJson : Tally -> Tally
 checkJson t =
@@ -443,7 +443,7 @@ roundTripMillis text = go 3 (-1) True
       t0 <- clockTime Process
       let ok = case readCanonical (bytesFromUtf8 text) of
             Canonical v => printJson v == text
-            NotCanonical _ => False
+            NotCanonical _ _ => False
       t1 <- if ok then clockTime Process else clockTime Process
       pure (toNano (timeDifference t1 t0) `div` 1000000, ok)
     go : Nat -> Integer -> Bool -> IO (Integer, Bool)

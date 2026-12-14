@@ -311,7 +311,7 @@ request _ = nonCanonical [] "not an object"
 export
 readRequest : Bytes -> RequestRead
 readRequest line = case readCanonical line of
-  NotCanonical u => RequestUnreadable u
+  NotCanonical p f => RequestUnreadable (MkUnreadable NonCanonical p (jsonFaultText f))
   Canonical v => case request v of
     Ok r   => ReadRequest r
     Stop u => RequestUnreadable u

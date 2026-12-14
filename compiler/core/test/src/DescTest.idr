@@ -371,7 +371,7 @@ refusals file text t =
       t10 = c "a missing member" NonCanonical (replaceFirst "\"root\":" "\"rout\":" text) t9
       swapped = case readCanonical (bytesFromUtf8 text) of
         Canonical j => printJson (swapExports j)
-        NotCanonical _ => text
+        NotCanonical _ _ => text
       d = decodeText swapped
       t11 = if swapped == text then t10 else check (file ++ ": a set out of order or holding a duplicate is refused at its first element " ++ describe d)
                   (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 0] d)) t10
@@ -380,7 +380,7 @@ refusals file text t =
 -- Only objects take a number. Across nested arrays a scalar still belongs to the nearest enclosing object.
 sourceLocations : Tally -> Tally
 sourceLocations t = case readCanonical (bytesFromUtf8 "{\"a\":[{},[{\"b\":[]},false]],\"c\":{\"d\":[[7],{\"e\":0}]},\"f\":{}}") of
-  NotCanonical _ => check "the source fixture is canonical" False t
+  NotCanonical _ _ => check "the source fixture is canonical" False t
   Canonical src =>
     let a = [AtKey "a"]
         b = a ++ [AtIndex 1, AtIndex 0, AtKey "b"]

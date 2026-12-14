@@ -44,7 +44,7 @@ expectedText text = case readCanonical (bytesFromUtf8 text) of
   Canonical j => case catalogueFromJson j of
     Found c => Right (printJson (catalogueJson c))
     Missing => Left "the expected text is no catalogue"
-  NotCanonical _ => Left "the expected text is not canonical JSON"
+  NotCanonical _ _ => Left "the expected text is not canonical JSON"
 
 record Case where
   constructor MkCase

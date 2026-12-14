@@ -1342,5 +1342,5 @@ decodeDesc _ = nonCanonical [] "is not an object"
 export
 decodeInputBytes : Bytes -> DescRead
 decodeInputBytes bs = case readCanonical bs of
-  NotCanonical u => NotDecoded u
+  NotCanonical p f => NotDecoded (MkUnreadable NonCanonical p (jsonFaultText f))
   Canonical j => decodeDesc j
