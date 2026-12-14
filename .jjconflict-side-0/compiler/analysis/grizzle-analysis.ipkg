@@ -23,6 +23,7 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Analysis.Cycles
         , Grizzle.Analysis.Delta
         , Grizzle.Analysis.Delta.Shape
+        , Grizzle.Analysis.Delta.FromRel
         , Grizzle.Analysis.Delta.Term
         , Grizzle.Analysis.Entails
         , Grizzle.Analysis.Index
