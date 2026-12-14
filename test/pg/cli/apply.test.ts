@@ -152,7 +152,11 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	return folders
 })
 
-/** `grizzle migrate grizzle.config.ts --lock-wait 2`, the checkout's bin.ts, in `dir`, against the database. */
+/**
+ * `grizzle migrate grizzle.config.ts --lock-wait 2`, the checkout's bin.ts run by this process's own Node, in `dir`,
+ * against the database: its environment exactly the member's PostgreSQL variables and nothing of the run's, so the case
+ * runs alike from a shell, a unit or a worker.
+ */
 const migrate = (checkoutRoot: string, dir: string, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -169,7 +173,7 @@ const migrate = (checkoutRoot: string, dir: string, member: PgMember, database: 
 					],
 					{
 						cwd: dir,
-						extendEnv: true,
+						extendEnv: false,
 						env: {
 							PGHOST: member.socket,
 							PGPORT: String(member.port),
