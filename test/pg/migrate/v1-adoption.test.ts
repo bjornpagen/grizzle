@@ -111,6 +111,17 @@ const planOf = (key: string, naming: Naming) => {
 	)
 }
 
+/** The names the roles of OIDs `oids` stand under now, those that exist. */
+const rolesByOid = (oids: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const rows = yield* substrate.admin.queryValues(
+			"SELECT r.rolname::pg_catalog.text FROM pg_catalog.pg_roles AS r WHERE r.oid = ANY ($1::pg_catalog.oid[]) ORDER BY 1",
+			[oids]
+		)
+		return Arr.map(rows, (r) => String(r[0]))
+	})
+
 /** Every role's name by its OID, as text, PUBLIC's (0) as `public`: what a grant's grantee OID names. */
 const roleNames = Effect.gen(function* () {
 	const substrate = yield* Substrate
@@ -344,7 +355,15 @@ const adoptionCase = (
 		yield* ranOk(repoRoot, ws, ["drift"], "adopting", caFile)
 		const prefixed = yield* rolesLedBy(old.prefix)
 		const keyed = yield* rolesLedBy(old.key)
-		const newRoles = Arr.dedupe([...prefixed, ...keyed])
+		/** Every role the pin installed, by its OID, under whatever name it stands now: a hashed role (`__live_<digest>`)
+		 * moves from the pin's prefixed space to the stems space, led by neither the prefix nor the key. */
+		const carried = yield* rolesByOid(
+			Arr.map(
+				Arr.filter(before.held, (h) => h.kind === "role"),
+				(h) => h.oid
+			)
+		)
+		const newRoles = Arr.dedupe([...prefixed, ...keyed, ...carried])
 		const newSchemas = yield* schemasOf(old.key)
 		const after = yield* standing(newSchemas, newRoles)
 		/** Each level's schema the pin installed, by OID, stands under the name V1 gives its level, `<key>_<level>`. */
