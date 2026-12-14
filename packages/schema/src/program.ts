@@ -195,9 +195,18 @@ export interface QueryBody<N extends string, P extends ParamSpecs> {
 	) => Nested<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
 }
 
-/** A query's start: its parameters, then its first stage; or its first stage, with no parameters. */
-export interface QueryStart<N extends string> extends QueryBody<N, NoParams> {
+/** A query's start past its declared scans: its parameters, then its rules; or its rules, with no parameters. */
+export interface QueryScanned<N extends string> extends QueryBody<N, NoParams> {
 	readonly params: <const P extends ParamSpecs>(params: P) => QueryBody<N, P>
+}
+
+/**
+ * A query's start: the relations it reads whole (`scans`), then its parameters and rules; or those, scanning
+ * none. A read binding no column of a relation (no key, no index prefix) reads every row; a query does so only of a
+ * relation it declares here, which states that cost (Next refuses any other as GZ0307).
+ */
+export interface QueryStart<N extends string> extends QueryScanned<N> {
+	readonly scans: (first: AnyRelation, ...rest: ReadonlyArray<AnyRelation>) => QueryScanned<N>
 }
 
 const queryStart = <N extends string>(
@@ -206,6 +215,18 @@ const queryStart = <N extends string>(
 	cardinality: D.Query["cardinality"]
 ): QueryStart<N> => {
 	const span = here()
+	const scanned = (scans: ReadonlyArray<AnyRelation>): QueryScanned<N> =>
+		queryScanned(name, layer, cardinality, span, scans)
+	return { ...scanned([]), scans: (first, ...rest) => scanned([first, ...rest]) }
+}
+
+const queryScanned = <N extends string>(
+	name: string,
+	layer: ReadLayer<N>,
+	cardinality: D.Query["cardinality"],
+	span: SourceSpan,
+	scans: ReadonlyArray<AnyRelation>
+): QueryScanned<N> => {
 	const finishing =
 		<P extends ParamSpecs, Tags>(
 			specs: P,
@@ -226,7 +247,17 @@ const queryStart = <N extends string>(
 					[...params.refusals, ...e.refusals],
 					thenLower(e.body, (l, body) => ({
 						kind: "query",
-						node: l.spanned({ name, cardinality, params: params.lower(l), body, gates: [] }, span)
+						node: l.spanned(
+							{
+								name,
+								cardinality,
+								params: params.lower(l),
+								body,
+								gates: [],
+								scans: scans.map((r) => l.ref(r))
+							},
+							span
+						)
 					}))
 				),
 				bind: (given) => {
@@ -1088,7 +1119,9 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 									strata: [stratumOf(first), ...rest.map(stratumOf)],
 									reads: lowered.reads,
 									expected: expected.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm })),
-									gates: []
+									gates: [],
+									// a write declaring a scan is described, not yet written by this surface (N-SURFACE's transitions)
+									scans: []
 								},
 								span
 							)

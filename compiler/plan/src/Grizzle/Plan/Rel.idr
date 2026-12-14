@@ -23,6 +23,7 @@ import Grizzle.Logical.Sql
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
+import Grizzle.Logical.Scan
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
@@ -69,6 +70,8 @@ public export
 record PlanInputs (0 ip : IndexPlan) where
   constructor MkPlanInputs
   origin : DeclPath
+  ||| The relations the program declares it reads whole: the only tables a seek binding no column may read.
+  scans : DeclaredScans
   demands : List SeekDemand
   seeks : Seeks ip demands
   sizes : AtomSizes
@@ -327,8 +330,18 @@ tableAccesses :
   -> (rel : QualName) -> Heading -> (occ : OccId) -> (filtered : Bool) -> (anchor : List Bits32) -> (dir : SortDir)
   -> Either PlanRefusal (List (DraftAccess ip (TableRel occ rel tbl)))
 tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor dir =
-  traverseE accessFor (probesOf inp.demands inp.seeks region (toB32 atom))
+  map concat (traverseE accessFor (probesOf inp.demands inp.seeks region (toB32 atom)))
   where
+    -- What restricts a seek's rows: a column it binds, or the program's declared scan of the relation; a seek binding no
+    -- column of an undeclared relation is no access (Analysis.Index refused every region needing one: an atom such a
+    -- seek would read is reached by a probe binding a column).
+    restrictions : (d : SeekDemand) -> List (Restricted d)
+    restrictions d with (isNil d.eqCols) proof binds
+      _ | False = [BindsColumn binds]
+      _ | True = case scanDecision inp.scans d.demandRel of
+        Declared declared => [DeclaredWhole declared]
+        Undeclared => []
+
     -- An index column by its heading position; one past the heading is the index plan's error, refused by name.
     colRef : Bits32 -> Either PlanRefusal DraftCol
     colRef c = case indexList (toNat c) hd.attributes of
@@ -345,7 +358,7 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor di
       (SortDesc, True) => SortAsc
 
     -- A seek's index is named by its position in the plan, and is the scanned table's own.
-    accessFor : (d : SeekDemand ** (ReadProbe, PlannedSeek ip d)) -> Either PlanRefusal (DraftAccess ip (TableRel occ rel tbl))
+    accessFor : (d : SeekDemand ** (ReadProbe, PlannedSeek ip d)) -> Either PlanRefusal (List (DraftAccess ip (TableRel occ rel tbl)))
     accessFor (d ** (p, s)) = case decEq (seekIndex s).indexRel rel of
       No _ => Left (TermBroken (MkIce InPlanRel (Missed (LookupMember MProbe (SubjectRelation rel)))))
       Yes onRel =>
@@ -361,8 +374,8 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor di
                       ExactPrefix => if fromAnchor then (if plain then AnchoredSeek else FilteredSeek)
                                      else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
                                      else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
-         in map (\order => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl) onRel ident dir shape))
-                                    needs (visitsOf d.eqCols) order)
+         in map (\order => map (\r => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl r) onRel ident dir shape))
+                                                   needs (visitsOf d.eqCols) order) (restrictions d))
                 (traverseE (\c => map (\r => (r, columnDir (seekIndex s) c)) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
 
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by

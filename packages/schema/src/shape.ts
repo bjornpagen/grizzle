@@ -287,7 +287,9 @@ const schema = rec({
 			values: sum({ ordered: { values: seq1(str) }, unordered: { values: set1(str) } })
 		})
 	),
-	sums: set(rec({ name: str, tags: str, arms: set1(rec({ tag: str, attributes: set(attribute), check })) })),
+	sums: set(
+		rec({ name: str, tags: str, arms: set1(rec({ tag: str, attributes: set(attribute), check })) })
+	),
 	relations: set(relation),
 	constraints: set(constraint),
 	lockGroups: set(
@@ -332,7 +334,14 @@ const schema = rec({
 		})
 	),
 	queries: set(
-		rec({ name: str, cardinality: oneOf(["many", "one"]), params: set(param), body: relationExpr, gates: set(expr) })
+		rec({
+			name: str,
+			cardinality: oneOf(["many", "one"]),
+			params: set(param),
+			body: relationExpr,
+			gates: set(expr),
+			scans: set(str)
+		})
 	),
 	snapshots: set(
 		rec({
@@ -369,7 +378,8 @@ const schema = rec({
 			),
 			reads: set(rec({ name: str, body: relationExpr })),
 			expected: set(rec({ arm: str, constraint: str })),
-			gates: set(expr)
+			gates: set(expr),
+			scans: set(str)
 		})
 	),
 	principals: set(

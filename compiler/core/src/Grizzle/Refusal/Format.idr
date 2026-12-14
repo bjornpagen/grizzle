@@ -1097,6 +1097,9 @@ refusalDoc (KeyTooManyAttributes r n limit _) =
 refusalDoc (UndigestedText r a) =
   "a read binds the text " <+> quoted a <+> " of " <+> qual r <+> " by equality, but it has no byte bound, " <+> qual r
     <+> " declares no digest of it and the read binds no key; declare a SHA-256 digest field beside it and read by it"
+refusalDoc (UndeclaredScan p r) =
+  qual p <+> " reads " <+> qual r <+> " whole: it binds no key or index prefix of " <+> qual r <+> ", so every row is read; bind one, or declare "
+    <+> qual r <+> " among the program's scans, which states that cost"
 refusalDoc (InclusionDependencyUnindexed from to) =
   "the inclusion dependency from " <+> qual from <+> " to " <+> qual to <+> " names attributes no key of " <+> qual to <+> " covers; declare that key"
 refusalDoc (InclusionDependencyTypes from to a) =

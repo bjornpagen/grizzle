@@ -41,6 +41,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
+import Grizzle.Logical.Scan
 import Grizzle.Logical.Typing
 import Grizzle.Check.Claims
 import Grizzle.Check.Catalogue
@@ -1614,11 +1615,22 @@ inheritedGatesOf : (c : CheckedSchema) -> NameTable (envOf c) -> Env -> LogicalP
 inheritedGatesOf c nt env prog =
   mapOutcome concat (gatherAll (\(at, gs) => gatesOf c nt env at gs) (inheritedGates c nt prog))
 
+||| A program's declared scans: each name of its `scans` set resolved to a relation of the schema at its node, an
+||| unknown name refused there (an author's refusal at the text, never an internal error later).
+scansAt : (c : CheckedSchema) -> NameTable (envOf c) -> JsonPath -> List Name -> Outcome DeclaredScans
+scansAt c nt at ns = mapOutcome (declaredScans . map (declName (envOf c))) (gatherAll relationAt (indexed ns))
+  where
+    relationAt : (Nat, Name) -> Outcome (Decl (envOf c) KRelation)
+    relationAt (j, n) = case lookupName nt KRelation (nameText n) of
+      Found r => Done r
+      Missing => Refused (neSingleton (refuseAt (at ++ [AtKey "scans", AtIndex j]) (UnknownDeclaration DeclRelation (nameText n) NoNearest)))
+
 ||| A query of s, checked and built in one walk: its cardinality, its parameters and its body at their nodes, then its
 ||| body (any relation expression) built under the parameters, its root ordered as it leaves the database (its own
 ||| order where it states one), and its parameters' and result's wire facts recorded beside it. Its gates are checked beside its body.
 queryProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome BuiltRead
-queryProgram c nt qs p at (MkQuery n card params body gates) =
+queryProgram c nt qs p at (MkQuery n card params body gates scans) =
+  andThen (scansAt c nt at scans) $ \scans' =>
   let layer = layerOf p
       cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { One => False; Many => True }) QueryOfExactlyOne
       ps = programParams c nt QueryProgram layer at params in
@@ -1629,7 +1641,7 @@ queryProgram c nt qs p at (MkQuery n card params body gates) =
                   (gatesOf c nt penv at gates)) (\(sh, gs) =>
       andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
         MkSomePlan (OutNode h kids) plan =>
-          let ir0 = MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh) gs in
+          let ir0 = MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh) gs scans' in
           andThen (inheritedGatesOf c nt penv (ReadLogical ir0)) (\igs =>
           mapOutcome (\rf => MkBuiltRead ({ readGates := gs ++ igs } ir0) params'.facts rf)
             (factsAlong (attributes h) (\a => case authoredAssoc a.attributeName ws of
@@ -1948,11 +1960,12 @@ orderChanges (MkInclusionOrder incl) cs =
 ||| parameters' wire facts recorded beside it.
 writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
             -> Outcome (w : WriteIR ** (ParamFacts w.params, List (List (Attribute, WireFacts))))
-writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty _ (_ :: _)) _ _ _) =
+writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty _ (_ :: _)) _ _ _ _) =
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 1]) WriteStrata) [])
-writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty (MkStratumDesc (_ :: _) _) []) _ _ _) =
+writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty (MkStratumDesc (_ :: _) _) []) _ _ _ _) =
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 0, AtKey "lets", AtIndex 0]) WriteLet) [])
-writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (MkStratumDesc [] (MkNonEmpty ch chs)) []) reads _ gates) =
+writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (MkStratumDesc [] (MkNonEmpty ch chs)) []) reads _ gates scans) =
+  andThen (scansAt c nt at scans) $ \scans' =>
   let layer = layerOf p
       changes = ch :: chs
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) LoadWrite
@@ -1967,7 +1980,7 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (M
                         (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
                                    (indexed reads)))
                   (gatesOf c nt env at gates)) (\((built, backs), gs) =>
-      let w0 = MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs) gs in
+      let w0 = MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs) gs scans' in
       andThen (inheritedGatesOf c nt env (WriteLogical w0)) (\igs =>
       closeWith (refusing (twice (indexed built)))
         (Done ({ gates := gs ++ igs } w0 ** (params'.facts, map snd backs)))))))

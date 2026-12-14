@@ -1310,7 +1310,9 @@ export const importDesc = (shared: Json): Imported => {
 					cardinality: "many",
 					params: Arr.map(params, (p) => p.param),
 					body: rules.body,
-					gates: []
+					gates: [],
+					// v1 declared no scan: a whole read the import carries is refused by Next until its author binds a key or declares it
+					scans: []
 				},
 				reads: rules.reads
 			})

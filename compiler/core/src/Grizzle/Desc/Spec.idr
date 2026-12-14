@@ -1299,9 +1299,9 @@ public export
 queryObj : Obj QueryDesc
 queryObj =
   recordObj (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "gates" (setOf (knot KExpr)) $
-             member "name" nameS $ member "params" (setOf (obj paramObj)) none)
-    (\[b, c, g, n, ps] => MkQuery n c ps b g) (\(MkQuery n c ps b g) => [b, c, g, n, ps]) (\[_, _, _, _, _] => Refl)
-    (\(MkQuery _ _ _ _ _) => Refl) Refl
+             member "name" nameS $ member "params" (setOf (obj paramObj)) $ member "scans" (setOf nameS) none)
+    (\[b, c, g, n, ps, sc] => MkQuery n c ps b g sc) (\(MkQuery n c ps b g sc) => [b, c, g, n, ps, sc]) (\[_, _, _, _, _, _] => Refl)
+    (\(MkQuery _ _ _ _ _ _) => Refl) Refl
 
 public export
 snapshotBodyObj : Obj SnapshotBodyDesc
@@ -1736,9 +1736,9 @@ updateProgramObj : Obj UpdateProgramDesc
 updateProgramObj =
   recordObj (member "expected" (setOf (obj expectedObj)) $
              member "gates" (setOf (knot KExpr)) $ member "mode" (word programModeWords) $ member "name" nameS $ member "params" (setOf (obj paramObj)) $
-             member "reads" (setOf (obj readBackObj)) $ member "strata" (seq1 (obj stratumObj)) none)
-    (\[e, g, m, n, p, r, c] => MkUpdateProgram n m p c r e g) (\(MkUpdateProgram n m p c r e g) => [e, g, m, n, p, r, c])
-    (\[_, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _) => Refl) Refl
+             member "reads" (setOf (obj readBackObj)) $ member "scans" (setOf nameS) $ member "strata" (seq1 (obj stratumObj)) none)
+    (\[e, g, m, n, p, r, sc, c] => MkUpdateProgram n m p c r e g sc) (\(MkUpdateProgram n m p c r e g sc) => [e, g, m, n, p, r, sc, c])
+    (\[_, _, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _ _) => Refl) Refl
 
 -- 2.8 Access
 

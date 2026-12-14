@@ -90,7 +90,8 @@ cases =
   , MkCase "fixtures/constant-parent.desc" "golden/constant-parent/" "shop"
   , MkCase "fixtures/gated.desc" "golden/gated/" "web"
   , MkCase "fixtures/sums.desc" "golden/sums/" "sums"
-  , MkCase "fixtures/ruled-correlated.desc" "golden/ruled-correlated/" "shop" ]
+  , MkCase "fixtures/ruled-correlated.desc" "golden/ruled-correlated/" "shop"
+  , MkCase "fixtures/scan.desc" "golden/scan/" "shop" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

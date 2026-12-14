@@ -525,3 +525,41 @@ if required "$g/shelves.ddl.sql"; then
 	[ "$(skus s4)" = "b" ] || { printf 'pg19-qti: the rolled-back race left %s\n' "$(skus s4)" >&2; exit 1; }
 	echo "pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds"
 fi
+# Keyed restriction (metis's PlanetScale triage, 14 Dec: the cutover loader read 581 million rows to answer a few
+# hundred keys). The bound: a read restricted by its keys is O(keys * log n + rows returned), one btree descent per key;
+# a declared scan reads all n. golden/scan: reviewsOfSkus, the loader's shape, reads Review for a set of skus; with
+# 200,000 reviews stored and 300 skus asked, its generic plan seeks Review by its key once per sku (the index scan's
+# loops are exactly the keys) and no node reads a table sequentially; products, its program's declared scan of
+# Product, reads Product's rows once.
+g="$here/golden/scan"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install scan "$g/shop.ddl.sql"
+	seq 1 40000 | awk '{ print "p" $1 "\ts" $1 }' | run "$d" -c "COPY \"Shop\".\"Product\" FROM STDIN"
+	seq 1 40000 | awk '{ for (j = 1; j <= 5; j++) print "a" j "\tb\tp" $1 "\ts" $1 }' \
+		| run "$d" -c "COPY \"Shop\".\"Review\" FROM STDIN"
+	run "$d" -c "ANALYZE"
+	keyed=$(grep "PREPARE [^(]*(\"Shop\".\"Sku\"\[\])" "$g/shop.statements.sql" | grep -v "SELECT \"__grizzle__" | head -1)
+	whole=$(sed -n 1p "$g/shop.statements.sql")
+	kname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$keyed")
+	wname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$whole")
+	skus="'{$(seq -s, -f '"s%g"' 1 133 40000 | cut -d, -f1-300)}'"
+	asked=$(tr -cd , <<<"$skus" | wc -c); asked=$((asked + 1))
+	as=(-c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan")
+	plan=$(run "$d" "${as[@]}" -c "$keyed" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $kname($skus)")
+	rows=$(run "$d" "${as[@]}" -c "$keyed" -c "EXECUTE $kname($skus)" | wc -l)
+	if grep -q "Seq Scan" <<<"$plan" || ! grep -q "Index.*Scan using \"\{0,1\}Review__pkey\"\{0,1\} .*loops=$asked)" <<<"$plan" \
+		|| [ "$rows" != $((asked * 5)) ]; then
+		printf 'pg19-qti: reviewsOfSkus over %s skus is not one seek of Review__pkey per sku (%s rows):\n%s\n' "$asked" "$rows" "$plan" >&2
+		exit 1
+	fi
+	echo "pg19-qti: reviewsOfSkus seeks Review__pkey once per key ($asked keys, $rows rows), no sequential scan"
+	plan=$(run "$d" "${as[@]}" -c "$whole" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $wname")
+	# Its cost is the one it states: Product's 40,000 rows read once. (The plan's advised walk of Product__pkey is no
+	# path PostgreSQL builds for an order the index does not serve, so it runs as a sequential scan; R4 has it.)
+	if ! grep -q "Scan.* on \"Product\" .*(actual rows=40000.00 loops=1)" <<<"$plan"; then
+		printf 'pg19-qti: products'"'"' declared scan does not read Product once, whole:\n%s\n' "$plan" >&2
+		exit 1
+	fi
+	echo "pg19-qti: products' declared scan reads Product's 40000 rows once"
+fi

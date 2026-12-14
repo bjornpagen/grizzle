@@ -545,7 +545,12 @@ export const accumulated = <T extends Prim<"int2" | "int4" | "int8" | "natural">
 	type: FieldType<T>,
 	start: bigint
 ): BaseField<T, "accumulated"> =>
-	written(type, "accumulated", () => ({ kind: "accumulated", start: { kind: "integer", integer: start.toString() } }), [])
+	written(
+		type,
+		"accumulated",
+		() => ({ kind: "accumulated", start: { kind: "integer", integer: start.toString() } }),
+		[]
+	)
 
 /**
  * A computed attribute (a generated column): its type and its expression over the tuple's stored attributes, the row
@@ -959,7 +964,11 @@ export const cast = <T extends Scalar, V extends string>(
  * A sum-typed value's arm tag, a value of its sum's tags enumeration (ESumTag), compared with the sum's tags
  * (`g.eq(g.sumTag(shape), Shape.tag.circle)`).
  */
-export const sumTag = <N extends string, G extends readonly ["enum", string, Order], V extends string>(
+export const sumTag = <
+	N extends string,
+	G extends readonly ["enum", string, Order],
+	V extends string
+>(
 	arg: Expr<readonly ["sum", N, G], V>
 ): Expr<G, NoInfer<V>> => {
 	const ty: G = arg.ty[2]

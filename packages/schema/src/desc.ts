@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 22
+export const descVersion = 23
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -837,6 +837,11 @@ export interface Query {
 	readonly body: RelationExpr
 	/** Predicates over the caller's claims and literals every call meets before the read runs, else it is refused (NotPermitted), never answered fewer rows; none for a read every bound caller may make. */
 	readonly gates: ReadonlyArray<Expr>
+	/**
+	 * A set: the relations the query reads whole, binding no column of them (no key, no index prefix), each a read of
+	 * every row the query states it pays. A whole read of a relation this set does not name is refused (GZ0307).
+	 */
+	readonly scans: ReadonlyArray<string>
 }
 
 /** One body of a snapshot: its field of the snapshot's result, its cardinality and its read over the snapshot's parameters. */
@@ -926,6 +931,8 @@ export interface UpdateProgram {
 	readonly expected: ReadonlyArray<Expected>
 	/** Predicates over the caller's claims and literals every call must meet before any statement, else it is refused (NotPermitted); none for a program every bound caller may call. */
 	readonly gates: ReadonlyArray<Expr>
+	/** A set: the relations the program reads whole, in any of its terms or its laws (Query.scans). */
+	readonly scans: ReadonlyArray<string>
 }
 
 /**

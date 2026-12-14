@@ -34,6 +34,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
+import Grizzle.Logical.Scan
 
 %default total
 
@@ -606,6 +607,48 @@ demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll at
                     else Done (map (\(cs, p) => MkSeekDemand rel cs (orderFor p.outer) (ReadsColumns p (allColumns (atomOf a))) origin node) probes)
         _ => Done []
 
+||| The table atoms of a region that no keyed probe reaches, each its position and relation: the atoms a plan of the
+||| region must read whole. A region's rows are reached from its seeds, the atoms whose rows are bounded without a
+||| table walked (a relation parameter's, a VALUES list's, a let binding's, a call's) and the tables whose own probe
+||| binds a column, then by every probe that binds a column of an atom from a reached atom's row (the planner's
+||| accesses are exactly these probes, demandsOfRegion's). A text of no byte bound binds no seek column (it filters
+||| after one), so it reaches nothing. Of the atoms left, the first in region order is one a plan must walk: it is
+||| named, taken as reached and the rest closed again, so a join of two unbound tables names the first alone.
+export
+wholeReads : Dependencies -> Facts q at -> List (Bits32, QualName)
+wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter (bindsFrom []) (atomsOf f)))
+  where
+    -- whether the region's bound classes and `given` fix a seek column of the atom (every atom but a table: its rows
+    -- are bounded by its input)
+    bindsFrom : List (ClassAt q at) -> AtomAt q at -> Bool
+    bindsFrom given a = case (atomOf a).atomSource of
+      Table rel => case lookupMap rel deps.relations of
+        Found rd => let fixed = fixedColumns f given a in case rd.storage of
+          OwnTable => any (\c => not (elem c rd.noByteBound)) fixed
+          -- another installation's rows, read through its barrier view by its publisher's key indexes alone (it asks no
+          -- seek demand here): bound only where a whole declared key is fixed
+          PublishedRows => any (\k => all (\c => elem c fixed) (neToList k)) (neToList rd.relKeys)
+        Missing => False
+      _ => True
+
+    -- the reached atoms closed under probes from a reached atom's row, one round per atom at most
+    close : Nat -> List (AtomAt q at) -> List (AtomAt q at)
+    close Z reached = reached
+    close (S k) reached =
+      case filter (\a => andB (not (elem a reached)) (any (\b => bindsFrom (columnClasses f b) a) reached)) (atomsOf f) of
+        [] => reached
+        more => close k (reached ++ more)
+
+    go : Nat -> List (AtomAt q at) -> List (Bits32, QualName)
+    go Z _ = []
+    go (S k) reached = case filter (\a => not (elem a reached)) (atomsOf f) of
+      [] => []
+      (a :: _) =>
+        let rest = go k (close (length (atomsOf f)) (a :: reached)) in
+        case (atomOf a).atomSource of
+          Table rel => (atomPosition a, rel) :: rest
+          _ => rest
+
 -- Each element with its position in the list.
 numbered : List a -> List (Nat, a)
 numbered = go 0
@@ -624,15 +667,24 @@ walks origin at region atoms =
 ||| The keyed reads of every region of a program's term, each probe stating its region by its position in
 ||| Analysis.Closure.decompose's list. A region proved empty still runs, each of its tables walked (no column bound); a
 ||| region the closure refuses (a view naming no slot of its own, never one Logical.Rel builds) is an internal error:
-||| dropping its reads would leave them without an index.
+||| dropping its reads would leave them without an index. A region one of whose tables no keyed probe reaches
+||| (wholeReads) reads it whole, which only a program declaring that scan may do (`scans`, its description's): any
+||| other is refused UndeclaredScan at the read's node, naming the program and the relation.
 export
-demandsOfRel : Dependencies -> DeclPath -> JsonPath -> Rel renv cenv h -> Outcome (List SeekDemand)
-demandsOfRel deps origin at r =
+demandsOfRel : Dependencies -> DeclaredScans -> DeclPath -> JsonPath -> Rel renv cenv h -> Outcome (List SeekDemand)
+demandsOfRel deps scans origin at r =
   andThen (decompose r) (\rs => mapOutcome concat (gatherAll entryDemands (numbered rs.regions)))
   where
+    undeclared : QualName -> Bool
+    undeclared rel = case scanDecision scans rel of
+      Declared _ => False
+      Undeclared => True
+
     entryDemands : (Nat, RegionEntry (whole r)) -> Outcome (List SeekDemand)
     entryDemands (k, e) = case e.closure of
-      Consistent f => demandsOfRegion deps origin at k e.want f
+      Consistent f => andThen (demandsOfRegion deps origin at k e.want f) $ \ds => case nub (filter undeclared (map snd (wholeReads deps f))) of
+        [] => Done ds
+        (w :: ws) => Refused (neMap (\rel => MkRefusal (InDescription at) (UndeclaredScan origin.declName rel)) (MkNonEmpty w ws))
       EmptyRegion e => Done (walks origin at k (emptyAtoms e))
 
 ||| A region's probes of one atom and their planned seeks, in the demands' order: each demand whose probe is the
@@ -694,4 +746,4 @@ demandsOf deps set = mapOutcome concat (gatherAll programDemands (logicalProgram
     programDemands : LogicalProgram -> Outcome (List SeekDemand)
     programDemands p =
       mapOutcome (\ds => concat ds ++ targetDemands p)
-                 (gatherAll (\t => demandsOfRel deps (programPath p) (programAt p) t.someRel) (programTerms p))
+                 (gatherAll (\t => demandsOfRel deps (programScans p) (programPath p) (programAt p) t.someRel) (programTerms p))

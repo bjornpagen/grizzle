@@ -26,12 +26,23 @@ import Grizzle.Logical.Sql
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
+import Grizzle.Logical.Scan
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The analyses' proofs a plan carries, at quantity 0. Each is named once here, so the plan package states which
 -- proof it consumes in one spot.
+
+||| What bounds the rows a table seek reads (keyed restriction, the dual of "a keyed read without a covering index is
+||| an internal error"): a column its demand binds, a key or an index prefix, so the seek reads O(log n + rows returned);
+||| or its program's declaration that it reads the relation whole (Logical.Scan), all n rows, the cost the program
+||| states. A seek binding no column of an undeclared relation has no Restricted, so no plan reads a table whole by
+||| default.
+public export
+data Restricted : (0 d : SeekDemand) -> Type where
+  BindsColumn : (0 binds : isNil d.eqCols = False) -> Restricted d
+  DeclaredWhole : (0 declared : ScanDeclared d.demandRel) -> Restricted d
 
 ||| Analysis.Index's proof that a keyed seek runs on index `ix`, covering its bound columns: one planned seek of the
 ||| installation's index plan `ip` (the plan every scan of the statement is indexed by, so no scan proves its seek
@@ -42,6 +53,7 @@ record SeekProof (0 ip : IndexPlan) (ix : Index) where
   0 demand : SeekDemand
   0 seek : PlannedSeek ip demand
   0 isIndex : seekIndex seek = ix
+  0 restricted : Restricted demand
 
 ||| Analysis.Closure's proof that a result's rows are distinct (its output terms hold a key of the region).
 public export

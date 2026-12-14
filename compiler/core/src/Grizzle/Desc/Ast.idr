@@ -919,6 +919,10 @@ record QueryDesc where
   ||| A set of predicates every call must meet before the read runs, else the call is refused (NotPermitted), never
   ||| answered fewer rows: each reads the caller's claims and literals alone (none: every caller its principals grant).
   gates : List ExprDesc
+  ||| A set: the relations the query reads whole, binding no column of them (a key nor an index prefix), each a read
+  ||| of every row the query states it pays. A read of a relation binding no column that this set does not name is
+  ||| refused (UndeclaredScan).
+  scans : List Name
 
 ||| One body of a snapshot: its name (its field of the snapshot's result), its cardinality and its read, any relation
 ||| expression a query's body may be, over the snapshot's parameters.
@@ -1290,12 +1294,14 @@ record UpdateProgramDesc where
   ||| A set of predicates every call must meet before any statement runs, else the call is refused (NotPermitted):
   ||| each reads the caller's claims and literals alone (none: every caller its principals grant may call).
   gates : List ExprDesc
+  ||| A set: the relations the program reads whole (QueryDesc.scans), in any of its terms or its laws.
+  scans : List Name
 
-||| An update program of one stratum of `changes` and no let.
+||| An update program of one stratum of `changes`, no let and no declared scan.
 public export
 oneStratumProgram : Name -> ProgramMode -> List ParamDesc -> NonEmpty ChangeDesc -> List ReadBackDesc -> List ExpectedDesc
                     -> List ExprDesc -> UpdateProgramDesc
-oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs
+oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs []
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.8 Access
@@ -2015,7 +2021,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 22
+formatVersion = 23
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

@@ -14,6 +14,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
+import Grizzle.Logical.Scan
 
 %default total
 
@@ -120,11 +121,11 @@ itemRead : List (Expr [HeadItem] TyBool) -> Rel [] [] HeadItem
 itemRead sel = mkJoin HeadItem (AtomsSnoc AtomsNil (AtomRel RefItem)) sel itemHead SetHead
 
 planRel : Rel [] [] h -> Outcome (Planned [])
-planRel r = andThen (demandsOfRel relDeps origin nodeAt r) (\ds => mapOutcome (\p => MkPlanned p.plan []) (planIndexes (keyIx relDeps) relDeps ds))
+planRel r = andThen (demandsOfRel relDeps noScans origin nodeAt r) (\ds => mapOutcome (\p => MkPlanned p.plan []) (planIndexes (keyIx relDeps) relDeps ds))
 
 -- The same rule through a region: Item.title = $1 alone is refused at the read's node.
 regionUndigestedRefused : List Failure
-regionUndigestedRefused = case demandsOfRel relDeps origin nodeAt (itemRead [eqOf TyText (itemTitle) (EParam "title" TyText)]) of
+regionUndigestedRefused = case demandsOfRel relDeps noScans origin nodeAt (itemRead [eqOf TyText (itemTitle) (EParam "title" TyText)]) of
   Refused (MkNonEmpty r []) => if isUndigested r then [] else [MkFailure "a region binding Item.title alone was refused, but not as UndigestedText title"]
   _ => [MkFailure "a region binding Item.title alone must be refused UndigestedText"]
 
@@ -150,7 +151,7 @@ joinPlanned = case planRel joinRead of
 -- residual) and probed by its key from Tag's row (seek on id, Item.title still its residual), so Item can be walked
 -- under its residual with Tag probed from it, or probed by its key from Tag; never a seek on the title.
 probesCarried : List Failure
-probesCarried = case demandsOfRel relDeps origin nodeAt joinRead of
+probesCarried = case demandsOfRel relDeps noScans origin nodeAt joinRead of
   Done ds =>
     let itemProbes = concatMap (\d => case d.fetch of
                                         ReadsColumns p _ => if d.demandRel == item then [(d.eqCols, p.outer, p.residual)] else []
@@ -170,19 +171,47 @@ selfJoin =
 
 selfJoinRefused : List Failure
 selfJoinRefused =
-  case demandsOfRel relDeps origin nodeAt selfJoin of
+  case demandsOfRel relDeps noScans origin nodeAt selfJoin of
     Refused rs => if all isUndigested (neToList rs) then [] else [MkFailure "Item joined on its title alone was refused, but not as UndigestedText title"]
     _ => [MkFailure "Item joined to itself on its title alone must be refused UndigestedText"]
 
 -- A region proved empty (Item.id = 1 and Item.id = 2) still runs: Item is walked, one demand binding no column.
 emptyWalked : List Failure
 emptyWalked =
-  case demandsOfRel relDeps origin nodeAt
+  case demandsOfRel relDeps noScans origin nodeAt
          (itemRead [ eqOf TyInt8 (itemId) (ELit TyInt8 (LitInteger 1))
                    , eqOf TyInt8 (itemId) (ELit TyInt8 (LitInteger 2)) ]) of
     Done [d] => if d.demandRel == item && isNil d.eqCols then [] else [MkFailure "the empty region's demand is not a walk of Item"]
     Done _ => [MkFailure "the empty region must ask exactly one walk of Item"]
     _ => [MkFailure "the empty region's walk must not be refused"]
+
+-- Keyed restriction: a read binding no column of Item (every row read) is refused UndeclaredScan at the read's node,
+-- naming its program and Item, unless the program declares Item's scan; declared, its one demand is the walk. Tag
+-- joined to Item by Item's key with neither bound: a plan must walk one of them, and the first, Tag, is named alone.
+isUndeclaredScan : QualName -> Refusal -> Bool
+isUndeclaredScan rel r = case (r.at, r.kind) of
+  (InDescription p, UndeclaredScan prog q) => p == nodeAt && prog == item && q == rel
+  _ => False
+
+unboundJoin : Rel [] [] HeadItem
+unboundJoin =
+  mkJoin HeadItem (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefTag)) (AtomRel RefItem))
+    [eqOf TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (itemId)] itemHead SetHead
+
+wholeReadChecks : List Failure
+wholeReadChecks =
+  (case demandsOfRel relDeps noScans origin nodeAt (itemRead []) of
+     Refused (MkNonEmpty r []) => if isUndeclaredScan item r then [] else [MkFailure "Item read whole was refused, but not as UndeclaredScan of Item"]
+     _ => [MkFailure "Item read whole with no declared scan must be refused UndeclaredScan"])
+  ++ (case demandsOfRel relDeps (declaredScans [item]) origin nodeAt (itemRead []) of
+        Done [d] => if d.demandRel == item && isNil d.eqCols then [] else [MkFailure "Item's declared scan is not one walk of Item"]
+        _ => [MkFailure "Item read whole under its declared scan must ask exactly one walk"])
+  ++ (case demandsOfRel relDeps noScans origin nodeAt unboundJoin of
+        Refused (MkNonEmpty r []) => if isUndeclaredScan tag r then [] else [MkFailure "the unbound join was refused, but not as UndeclaredScan of Tag alone"]
+        _ => [MkFailure "the unbound join must be refused UndeclaredScan of Tag alone"])
+  ++ (case demandsOfRel relDeps (declaredScans [tag]) origin nodeAt unboundJoin of
+        Done _ => []
+        _ => [MkFailure "the unbound join under Tag's declared scan must plan: Item is reached by its key from Tag"])
 
 -- A bounded column is never refused.
 boundedPlanned : List Failure
@@ -192,7 +221,7 @@ boundedPlanned = case planIndexes (keyIx deps) deps [demand [0]] of
 
 allChecks : List Failure
 allChecks = undigestedRefused ++ keyedTextPlanned ++ orderedTextRefused ++ regionUndigestedRefused ++ joinPlanned ++ probesCarried
-         ++ selfJoinRefused ++ emptyWalked ++ boundedPlanned
+         ++ selfJoinRefused ++ emptyWalked ++ boundedPlanned ++ wholeReadChecks
 
 main : IO ()
 main = case allChecks of

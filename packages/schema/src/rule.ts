@@ -233,7 +233,6 @@ export const projectionHeading = <Tags>(
 	return { heading: recordAs(heading), refusals }
 }
 
-
 // ---------------------------------------------------------------------------------------------------------------
 // Set-returning builtins
 
@@ -266,7 +265,10 @@ export type RestHeading = { readonly rest: typeof textColumn }
 /** A split's heading (Rule.split): each piece's place from 0, and the piece. */
 export type PiecesHeading = { readonly at: typeof int8Column; readonly piece: typeof textColumn }
 /** A split at the last separator's heading (Rule.splitLast): the text before it and the text after it. */
-export type SplitLastHeading = { readonly before: typeof textColumn; readonly after: typeof textColumn }
+export type SplitLastHeading = {
+	readonly before: typeof textColumn
+	readonly after: typeof textColumn
+}
 /** A token split's heading (Rule.tokens): each token's place from 0, and the token. */
 export type TokensHeading = { readonly at: typeof int8Column; readonly token: typeof textColumn }
 /** A series' heading (Rule.series): each integer. */
@@ -278,7 +280,9 @@ type TextArg<V extends string> = Arg<Text, V>
 type Int8Arg<V extends string> = Term<Int8, V> | bigint
 
 /** A separator is no empty text (one Unicode scalar value but U+0000, which the builder holds it to). */
-type OneSeparator<S extends string> = S extends "" ? { readonly "a separator of one character": S } : unknown
+type OneSeparator<S extends string> = S extends ""
+	? { readonly "a separator of one character": S }
+	: unknown
 
 /** A builtin, a source the rule matches: its heading, its arguments' terms, its node. */
 export type BuiltinOf<H extends Heading, V extends string> = Source<never, H, V>
@@ -347,7 +351,10 @@ const separatorRefusals = (separator: string): ReadonlyArray<Refusal> =>
 	)
 
 export const builtins: Builtins = {
-	rest: <V extends string = never, W extends string = never>(text: TextArg<V>, prefix: TextArg<W>) => {
+	rest: <V extends string = never, W extends string = never>(
+		text: TextArg<V>,
+		prefix: TextArg<W>
+	) => {
 		const t: Expr<Ty, V | W> = textArg(text)
 		const p: Expr<Ty, V | W> = textArg(prefix)
 		return builtinOf({ rest: textColumn }, [t, p], [], (l) => ({
@@ -358,11 +365,16 @@ export const builtins: Builtins = {
 	},
 	split: (text, separator) => {
 		const t = textArg(text)
-		return builtinOf({ at: int8Column, piece: textColumn }, [t], separatorRefusals(separator), (l) => ({
-			kind: "split",
-			text: t.expr(l),
-			separator
-		}))
+		return builtinOf(
+			{ at: int8Column, piece: textColumn },
+			[t],
+			separatorRefusals(separator),
+			(l) => ({
+				kind: "split",
+				text: t.expr(l),
+				separator
+			})
+		)
 	},
 	splitLast: (text, separator) => {
 		const t = textArg(text)
@@ -380,7 +392,10 @@ export const builtins: Builtins = {
 			text: t.expr(l)
 		}))
 	},
-	series: <V extends string = never, W extends string = never>(low: Int8Arg<V>, high: Int8Arg<W>) => {
+	series: <V extends string = never, W extends string = never>(
+		low: Int8Arg<V>,
+		high: Int8Arg<W>
+	) => {
 		const lo: Expr<Ty, V | W> = int8Arg(low)
 		const hi: Expr<Ty, V | W> = int8Arg(high)
 		return builtinOf({ at: int8Column }, [lo, hi], [], (l) => ({

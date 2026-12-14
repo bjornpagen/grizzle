@@ -561,7 +561,7 @@ pathKey : DeclPath -> String
 pathKey (MkDeclPath k q) = nk (cast (declKindIndex k)) ++ tk (qualNameKey q)
 
 readKey : String -> ReadIR -> List String
-readKey tag (MkReadIR p _ card ps _ plan pg gs) =
+readKey tag (MkReadIR p _ card ps _ plan pg gs _) =
   tag :: pathKey p :: (case card of { One => "1"; Many => "*" }) :: nk (length ps) :: concatMap paramKey ps
   ++ planKey plan ++ pageKey pg
   -- an ungated read's key is its key before gates existed, so its digest stands
@@ -571,7 +571,7 @@ readKey tag (MkReadIR p _ card ps _ plan pg gs) =
 export
 programKey : LogicalProgram -> String
 programKey (ReadLogical r) = fastConcat (readKey "r" r)
-programKey (WriteLogical (MkWriteIR p _ md ps strata rbs gs)) = fastConcat
+programKey (WriteLogical (MkWriteIR p _ md ps strata rbs gs _)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap paramKey ps
    ++ nk (length strata) :: concatMap (\st => nk (length (stratumChanges st)) :: concatMap changeKey (stratumChanges st)) strata
    ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey plan) rbs

@@ -26,6 +26,7 @@ import Grizzle.Logical.Build
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+import Grizzle.Logical.Scan
 import Grizzle.Check.Watch
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -169,7 +170,7 @@ nowHeading = MkHeading [MkAttribute (Authored (userNameLit "now")) TyTimestamp] 
 nowRead : ReadIR
 nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "nowRead")) [] One []
   (OutNode nowHeading []) (MkNestedPlan (mkJoin nowHeading AtomsNil [] (ProjCons ETransactionTime ProjNil) BagHead)
-                                         ByResultKey NoChildren) Unpaged []
+                                         ByResultKey NoChildren) Unpaged [] noScans
 
 clockWatched : (0 pg : Pg19Assumed) -> String -> String
 clockWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
@@ -216,7 +217,7 @@ withCopies =
       copy2 = relationAtom "TagCopy" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
       rule = relationAtom "TagCopy2" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
       query = "{\"body\":{\"arms\":[{\"atoms\":[" ++ rule
-              ++ ",\"cardinality\":\"many\",\"gates\":[],\"name\":\"copies\",\"params\":[]}" in
+              ++ ",\"cardinality\":\"many\",\"gates\":[],\"name\":\"copies\",\"params\":[],\"scans\":[]}" in
   replaceFirst "\"kind\":\"insertOnly\"}},\"name\":\"Tag\"}]"
     ("\"kind\":\"insertOnly\"}},\"name\":\"Tag\"}," ++ derived "TagCopy" copy ++ "," ++ derived "TagCopy2" copy2 ++ "]")
   . replaceFirst "\"patterns\":[]}}}]}],\"refinements\"" ("\"patterns\":[]}}}]}," ++ query ++ "],\"refinements\"")
@@ -229,7 +230,7 @@ echo = MkHeading [MkAttribute (Authored (userNameLit "t")) TyText] Refl
 echoRead : ReadIR
 echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echoRead")) [] Many []
   (OutNode echo []) (MkNestedPlan (mkJoin echo (AtomsSnoc AtomsNil (AtomCall "echo" echo (NamedCons "t" TyText (EParam "t" TyText) NamedNil))) []
-                                        (ProjCons (ECol (MkRowIx Z Refl) (MkColIx Z TyText Refl)) ProjNil) BagHead) ByResultKey NoChildren) Unpaged []
+                                        (ProjCons (ECol (MkRowIx Z Refl) (MkColIx Z TyText Refl)) ProjNil) BagHead) ByResultKey NoChildren) Unpaged [] noScans
 
 callWatched : (0 pg : Pg19Assumed) -> String -> String -> String
 callWatched pg vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of

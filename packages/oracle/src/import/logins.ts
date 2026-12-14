@@ -543,7 +543,9 @@ export const importLogins = (
 									gates: Arr.dedupeWith(
 										translated.gates,
 										(a, b) => canonicalText(a) === canonicalText(b)
-									)
+									),
+									// v1 declared no scan: Next refuses a whole read until its author binds a key or declares it
+									scans: []
 								},
 								reads: translated.reads
 							})
@@ -717,7 +719,8 @@ export const importLogins = (
 									strata: [{ lets: [], changes: distinct }],
 									reads: once(readBacks),
 									expected: [],
-									gates: Arr.dedupeWith(gates, (a, b) => canonicalText(a) === canonicalText(b))
+									gates: Arr.dedupeWith(gates, (a, b) => canonicalText(a) === canonicalText(b)),
+									scans: []
 								},
 								reads: programReads
 							})

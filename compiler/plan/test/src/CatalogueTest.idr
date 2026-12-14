@@ -114,6 +114,8 @@ record ScanFacts where
   ordered : Nat
   visits : CardBound
   bound : Bool
+  ||| The class of one probe's work (Plan.Node.accessGrowth): a walk of a whole index is a full read.
+  growth : Growth
 
 ||| One planned problem of a read, as its plan states it: whether a sort runs above its join plan, how many fences it
 ||| has, its scans in the plan's preorder, and the worst-case rows of its join.
@@ -130,8 +132,8 @@ scansOf r (Scan rel k) = scanned (relAt r rel).source (accessAt (relAt r rel).ac
   where
     scanned : (source : RelSource fv) -> Access ip n source -> List ScanFacts
     scanned (TableRel _ q _) acc = case acc.scan of
-      IndexScan ts => [MkScanFacts q.name (neToList ts.index.indexCols) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs))]
-    scanned _ acc = [MkScanFacts "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs))]
+      IndexScan ts => [MkScanFacts q.name (neToList ts.index.indexCols) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+    scanned _ acc = [MkScanFacts "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
 
 problemFacts : ProblemPlan ip h -> ProblemFacts
 problemFacts pp =
@@ -1003,6 +1005,50 @@ reversedAttributes d = either (const d) id (stackLayers (neMap schema (layerList
     schema : SchemaDesc -> SchemaDesc
     schema s = { relations := map relation s.relations } s
 
+-- Keyed restriction (metis's PlanetScale triage, 14 Dec: the cutover loader read 581 million rows to answer a few
+-- hundred keys, up to 43 s a call). The bound first: a read restricted by its keys costs O(keys * log n + rows
+-- returned), one btree descent per key; a read binding no column of a table costs n, every row. fixtures/scan.desc:
+-- products declares its scan of Product and plans as one walk of Product's key index, its class a full read
+-- (OFullScan), bound by no other relation; reviewsOfSkus is the loader's shape, a set of keys (its rows parameter)
+-- against a table: Review is read by one prefix seek of its key (sku, author) per key, bound by the rows (a
+-- parameterized probe, never a walk), its class O(log n) per probe. A plan walking Review, or a declared scan planned
+-- as anything but a walk, fails it.
+scanChecks : Planned -> List String
+scanChecks (MkPlannedReads rs _ _) = one "products" declared ++ one "reviewsOfSkus" keyed
+  where
+    tables : Read -> List ScanFacts
+    tables r = filter (\s => s.relation /= "") (concatMap (.scans) r.plan)
+
+    one : String -> (Read -> List String) -> List String
+    one n f = case filter (\r => r.name == n) rs of
+      [r] => f r
+      _ => [n ++ " is not planned once"]
+
+    declared : Read -> List String
+    declared r = case tables r of
+      [s] => (if s.relation == "Product" then [] else ["products scans " ++ s.relation])
+             ++ (if s.shape == Found IndexWalk then [] else ["products' declared scan is not a walk of an index"])
+             ++ (if s.growth == OFullScan then [] else ["products' declared scan is not costed as a full read"])
+             ++ (if s.bound then ["products' declared scan is bound by another relation"] else [])
+      ss => ["products scans " ++ show (length ss) ++ " tables"]
+
+    keyed : Read -> List String
+    keyed r = case tables r of
+      [s] => (if s.relation == "Review" then [] else ["reviewsOfSkus scans " ++ s.relation])
+             ++ (if s.shape == Found PrefixSeek || s.shape == Found KeySeek then [] else ["reviewsOfSkus does not seek Review by its key's prefix"])
+             ++ (if s.bound then [] else ["reviewsOfSkus' seek of Review is not one probe per key of its rows"])
+             ++ (if growthRank s.growth < growthRank OFullScan then [] else ["reviewsOfSkus reads Review whole"])
+      ss => ["reviewsOfSkus scans " ++ show (length ss) ++ " tables"]
+
+-- scan.desc with products' declared scan removed: the same whole read, undeclared.
+undeclaredScan : SemanticDesc -> SemanticDesc
+undeclaredScan d = either (const d) id (stackLayers (neMap schema (layerList d)))
+  where
+    query : QueryDesc -> QueryDesc
+    query q = if q.name.text == "products" then { scans := [] } q else q
+    schema : SchemaDesc -> SchemaDesc
+    schema s = { queries := map query s.queries } s
+
 -- One fixture's failures under its checks, its description first transformed.
 covering
 fixtureFailuresWith : (0 pg : Pg19Assumed) -> (SemanticDesc -> SemanticDesc) -> String -> (Planned -> List String) -> IO (List String)
@@ -1026,20 +1072,25 @@ descFailures file checksOf = do
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => checksOf i.description)
 
--- A fixture the pipeline must refuse, each expected text in its refusals: none when it is refused so.
+-- A fixture the pipeline must refuse once its description is transformed, each expected text in its refusals.
 covering
-refusalFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
-refusalFailures pg file expected = do
+refusalFailuresWith : (0 pg : Pg19Assumed) -> (SemanticDesc -> SemanticDesc) -> String -> List String -> IO (List String)
+refusalFailuresWith pg t file expected = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
   pure (case decodeInputBytes (bytesFromUtf8 text) of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
-    Decoded i => case (planned pg) i.description of
+    Decoded i => case (planned pg) (t i.description) of
       Done _ => [file ++ " is planned, expected refused: " ++ show expected]
       Refused (MkNonEmpty r rs) =>
         let texts = map (renderDoc . refusalMessage) (r :: rs) in
         concatMap (\e => if any (isInfixOf e) texts then [] else [file ++ ": no refusal names " ++ e ++ ": " ++ show texts]) expected
       Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
+
+-- A fixture the pipeline must refuse, each expected text in its refusals: none when it is refused so.
+covering
+refusalFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
+refusalFailures pg = refusalFailuresWith pg id
 
 ||| The fixtures' failures, none when every check holds.
 export covering
@@ -1110,4 +1161,9 @@ catalogueFailures = do
   mx <- (fixtureFailures pg) "fixtures/liveowner-mixed.desc" mixedChecks
   ca <- (fixtureFailures pg) "fixtures/computed-after-key.desc" (computedChecks False "g__0.\"id\"")
   cf <- (fixtureFailures pg) "fixtures/computed-first.desc" (computedChecks True "\"fold\", g__0.\"id\"")
-  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor)
+  -- keyed restriction: a declared scan plans as a full read, the loader's keys as one probe each, and the same whole
+  -- read undeclared is refused, naming the program, the relation and the fix
+  sc <- (fixtureFailures pg) "fixtures/scan.desc" scanChecks
+  su' <- (refusalFailuresWith pg) undeclaredScan "fixtures/scan.desc"
+           ["`Shop.products` reads `Shop.Product` whole", "declare `Shop.Product` among the program's scans"]
+  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')

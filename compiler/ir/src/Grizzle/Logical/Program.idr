@@ -11,6 +11,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+import Grizzle.Logical.Scan
 
 %default total
 
@@ -43,6 +44,8 @@ record ReadIR where
   ||| Its gates: predicates over the caller's claims and literals in the empty context (as a write's), checked by the
   ||| read's call before its statement runs: a caller failing one is refused NotPermitted, never answered fewer rows.
   readGates : List (Expr [] TyBool)
+  ||| The relations the read declares it reads whole (Logical.Scan).
+  readScans : DeclaredScans
 
 public export
 data LogicalProgram : Type where
@@ -58,6 +61,12 @@ export
 programAt : LogicalProgram -> JsonPath
 programAt (ReadLogical r) = readAt r
 programAt (WriteLogical w) = at w
+
+||| The relations a program declares it reads whole.
+export
+programScans : LogicalProgram -> DeclaredScans
+programScans (ReadLogical r) = readScans r
+programScans (WriteLogical w) = scans w
 
 mutual
   ||| Every relation of a nested plan, each under the rows of its ancestors.
@@ -105,7 +114,7 @@ travChange f (MkChange op th tref ih irel gs asg) = andThen (f irel) (\ir =>
 ||| Every relation of a read replaced by a pass, at every nesting depth: the read stays a read.
 export
 traverseReadRels : Visit a -> ReadIR -> Outcome (ReadIR, List a)
-traverseReadRels f (MkReadIR p at card ps ty plan pg gs) = mapOutcome (\pr => (MkReadIR p at card ps ty (Builtin.fst pr) pg gs, Builtin.snd pr)) (travPlan f plan)
+traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc) = mapOutcome (\pr => (MkReadIR p at card ps ty (Builtin.fst pr) pg gs sc, Builtin.snd pr)) (travPlan f plan)
 
 ||| Every relation of a program replaced by a pass, in `programTerms`' order: a read's plan at every nesting depth, a
 ||| write's inputs and guards, then its read-backs.

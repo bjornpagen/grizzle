@@ -8,6 +8,7 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Scan
 
 %default total
 
@@ -175,6 +176,8 @@ record WriteIR (0 r : Roster) where
   ||| relation is no term of the empty context they are typed in, so a gate cannot read one). A call failing any is
   ||| refused NotPermitted before its lock is taken.
   gates : List (Expr {r} [] TyBool)
+  ||| The relations the program declares it reads whole (Logical.Scan).
+  scans : DeclaredScans
 
 export
 writeChanges : (WriteIR r) -> List (Change r)

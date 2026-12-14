@@ -49,7 +49,7 @@ readQuery at stem s i app input r = let t = taskAt s i in case findFirst (\q => 
                  (neMap (\a => MkProjected a (HeadTerm (ExprAttribute qAt a))) heading) in
     case (atoms, any (\b => anyLeaf readsInput b.value) r.binds) of
       ([], True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))
-      _ => Done (MkQuery name Many params (RelRules (MkNonEmpty rule [])) [])
+      _ => Done (MkQuery name Many params (RelRules (MkNonEmpty rule [])) [] [])
   where
     readsInput : Leaf False NoElement -> Bool
     readsInput (FromInput _) = True

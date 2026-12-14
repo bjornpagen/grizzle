@@ -53,9 +53,9 @@ colOf i = MkColRef i (occOf (finToNat i)) (spell (FenceColumn 0))
 tableCount : Nat
 tableCount = 12
 
-||| Table i's walk of its key's index.
+||| Table i's probe of its key's index, binding its key (a seek binding no column is a declared scan's alone).
 demandOf : Nat -> SeekDemand
-demandOf i = MkSeekDemand (qn i) [] [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) []
+demandOf i = MkSeekDemand (qn i) [0] [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) []
 
 ||| The fixtures' one index plan, every table's key index planned over one demand per table, and each table's seek in
 ||| it: every region the test builds scans elements of this one plan, as a statement's scans are its installation's.
@@ -85,13 +85,19 @@ TestPlan = fixture.plan
 tableOf : Nat -> QualIdent
 tableOf i = MkQualIdent (spell (SubplanName 0)) (spell (Alias (occOf i).occNumber))
 
+||| What restricts a fixture seek: the key column it binds.
+restrictionsOf : (d : SeekDemand) -> List (Restricted d)
+restrictionsOf d with (isNil d.eqCols) proof binds
+  _ | False = [BindsColumn binds]
+  _ | True = []
+
 ||| Table i's key-index access, its probes reading the relations `needs` (a parameterized seek when nonempty).
 probeOf : (i : Nat) -> RelSet n -> List (Access TestPlan n (TableRel (occOf i) (qn i) (tableOf i)))
 probeOf i needs = case fixture.seekOf i of
   Found (d ** s) => case decEq (seekIndex s).indexRel (qn i) of
     Yes onRel =>
-      [MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl) onRel (tableOf i) SortAsc IndexWalk))
-                needs (MkCardBound 1 [] exponentOne) []]
+      map (\r => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl r) onRel (tableOf i) SortAsc KeySeek))
+                needs (MkCardBound 1 [] exponentOne) []) (restrictionsOf d)
     No _ => []
   Missing => []
 

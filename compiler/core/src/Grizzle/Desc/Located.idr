@@ -1151,6 +1151,10 @@ export
 queryParams : {q : QueryDesc} -> At q -> At q.params
 queryParams = listStep "params"
 
+export
+queryScans : {q : QueryDesc} -> At q -> At q.scans
+queryScans = listStep "scans"
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: relations
 ------------------------------------------------------------------------------------------------------------------------
@@ -1573,6 +1577,10 @@ updateProgramName = leafStep "name"
 export
 updateProgramParams : {u : UpdateProgramDesc} -> At u -> At u.params
 updateProgramParams = listStep "params"
+
+export
+updateProgramScans : {u : UpdateProgramDesc} -> At u -> At u.scans
+updateProgramScans = listStep "scans"
 
 export
 updateProgramReads : {u : UpdateProgramDesc} -> At u -> At u.reads

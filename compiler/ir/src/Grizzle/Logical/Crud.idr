@@ -18,6 +18,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
+import Grizzle.Logical.Scan
 import Grizzle.Logical.Build
 
 %default total
@@ -103,7 +104,7 @@ listProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome L
 listProgram s r = andThen (keyOrder (primaryPositions s r)) (\cols =>
   let byKey = ByColumns cols in
   mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "list") (declAt (envOf s) r) Many []
-      (OutNode (heading (envOf s) r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset) []))
+      (OutNode (heading (envOf s) r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset) [] (declaredScans [declName (envOf s) r])))
     (orderedRoot byKey (wholeRelation s r)))
   where
     col : Nat -> Outcome (ColOrder (heading (envOf s) r))
@@ -132,7 +133,7 @@ getProgram s r =
   andThen (keyEqualities (heading (envOf s) r) (primaryPositions s r)) (\(sel, ps) =>
       let r0 = mkJoin (heading (envOf s) r) (AtomsSnoc AtomsNil (AtomRel (relRef s r))) sel (identityProj {ctx = []} (heading (envOf s) r)) SetHead in
       mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "get") (declAt (envOf s) r) One ps
-        (OutNode (heading (envOf s) r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged [])) (orderedRoot ByResultKey r0))
+        (OutNode (heading (envOf s) r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged [] noScans)) (orderedRoot ByResultKey r0))
 
 insertProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome LogicalProgram
 insertProgram s r =
@@ -143,7 +144,7 @@ insertProgram s r =
     (\hin =>
       let input = mkJoin hin (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "rows") hin)) [] (identityProj {ctx = []} hin) BagHead in
       mapOutcome (\asg => WriteLogical (MkWriteIR (programAt DeclUpdateProgram (declName (envOf s) r) "insert") (declAt (envOf s) r) CallMode
-          [RowsParam "rows" hin] [MkStratum (MkChange op (heading (envOf s) r) (relRef s r) hin input [] asg) []] [] []))
+          [RowsParam "rows" hin] [MkStratum (MkChange op (heading (envOf s) r) (relRef s r) hin input [] asg) []] [] [] noScans))
         (assignmentAt (declAt (envOf s) r) (declName (envOf s) r) InsertingChange [] modes hin (attributes (heading (envOf s) r)))))
   where
     -- Whether the caller writes the attribute (every attribute of the input rows, nothing the database fills).

@@ -1223,6 +1223,10 @@ data RefusalKind : Type where
   ||| A read that binds a text of no byte bound by equality, binds no key, and whose relation declares no digest of
   ||| the text to seek by; the fix is a SHA-256 digest field beside it, read by it.
   UndigestedText : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A program reading `relation` whole (no column of it bound: neither a key nor an index prefix, so every row is read)
+  ||| that its description does not declare among its scans; the fix is to bind a key or an index prefix of it, or to
+  ||| declare the scan, which states the read's cost.
+  UndeclaredScan : (program : QualName) -> (relation : QualName) -> RefusalKind
   -- GZ04xx: constraints
   ||| An inclusion dependency whose referenced side no key or unique constraint covers.
   InclusionDependencyUnindexed : (from : QualName) -> (to : QualName) -> RefusalKind
@@ -1415,6 +1419,7 @@ data RefusalTag : Type where
   TagDerivedKeyNotImplied : RefusalTag
   TagKeyTooManyAttributes : RefusalTag
   TagUndigestedText : RefusalTag
+  TagUndeclaredScan : RefusalTag
   TagInclusionDependencyUnindexed : RefusalTag
   TagInclusionDependencyTypes : RefusalTag
   TagKeyOutsideLockGroup : RefusalTag
@@ -1540,6 +1545,7 @@ tagCode TagKeyRepeatsAttribute = MkBelow32 303 Refl
 tagCode TagDerivedKeyNotImplied = MkBelow32 306 Refl
 tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
 tagCode TagUndigestedText = MkBelow32 305 Refl
+tagCode TagUndeclaredScan = MkBelow32 307 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
 tagCode TagInclusionDependencyTypes = MkBelow32 402 Refl
 tagCode TagKeyOutsideLockGroup = MkBelow32 403 Refl
@@ -1671,6 +1677,7 @@ codeOwner 303 = OwnedBy TagKeyRepeatsAttribute
 codeOwner 304 = OwnedBy TagKeyTooManyAttributes
 codeOwner 305 = OwnedBy TagUndigestedText
 codeOwner 306 = OwnedBy TagDerivedKeyNotImplied
+codeOwner 307 = OwnedBy TagUndeclaredScan
 codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
 codeOwner 403 = OwnedBy TagKeyOutsideLockGroup
@@ -1796,6 +1803,7 @@ codesDistinct TagKeyRepeatsAttribute = Refl
 codesDistinct TagDerivedKeyNotImplied = Refl
 codesDistinct TagKeyTooManyAttributes = Refl
 codesDistinct TagUndigestedText = Refl
+codesDistinct TagUndeclaredScan = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
 codesDistinct TagInclusionDependencyTypes = Refl
 codesDistinct TagKeyOutsideLockGroup = Refl
@@ -1925,6 +1933,7 @@ outsideCliBand TagKeyRepeatsAttribute = Refl
 outsideCliBand TagDerivedKeyNotImplied = Refl
 outsideCliBand TagKeyTooManyAttributes = Refl
 outsideCliBand TagUndigestedText = Refl
+outsideCliBand TagUndeclaredScan = Refl
 outsideCliBand TagInclusionDependencyUnindexed = Refl
 outsideCliBand TagInclusionDependencyTypes = Refl
 outsideCliBand TagKeyOutsideLockGroup = Refl
@@ -2051,6 +2060,7 @@ refusalTag (KeyRepeatsAttribute _ _) = TagKeyRepeatsAttribute
 refusalTag (DerivedKeyNotImplied _ _ _) = TagDerivedKeyNotImplied
 refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
 refusalTag (UndigestedText _ _) = TagUndigestedText
+refusalTag (UndeclaredScan _ _) = TagUndeclaredScan
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed
 refusalTag (InclusionDependencyTypes _ _ _) = TagInclusionDependencyTypes
 refusalTag (KeyOutsideLockGroup _ _) = TagKeyOutsideLockGroup

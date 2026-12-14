@@ -71,7 +71,7 @@ dueQuery at ns f ins k = mintComposed at f.stem f.sigs (DueQuery k) `andThen` \n
                 [ ExprCompare CompareLe (requeue ColDue) now
                 , absent ns RClaim (theTask ++ [Bind ColAttempt (requeue ColNext)]), absent ns RResult theTask ]
                 (MkNonEmpty (den ColRoot (task ColRoot)) (den ColTask (task ColTask) :: den ColDue (requeue ColDue) :: inCols)) in
-  Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty first [again]) ColDue))
+  Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty first [again]) ColDue) [] [])
 
 ||| `<stem>Expired(limit)`.
 export
@@ -84,4 +84,4 @@ expiredQuery at ns f = mintComposed at f.stem f.sigs ExpiredQuery `andThen` \nam
                , absent ns RAttemptEnd [Bind ColRoot (claim ColRoot), Bind ColTask (claim ColTask), Bind ColAttempt (claim ColAttempt)] ]
                (MkNonEmpty (den ColRoot (claim ColRoot))
                  [den ColTask (claim ColTask), den ColAttempt (claim ColAttempt), den ColUntil (claim ColUntil)]) in
-  Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty rule []) ColUntil))
+  Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty rule []) ColUntil) [] [])
