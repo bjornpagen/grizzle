@@ -136,6 +136,13 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	 * attribute of it to `"draft"` as it binds it to `Kind.value.draft`, a name of no value refused by tsc.
 	 */
 	readonly one: FieldType<readonly ["enum", N, O]> & Literals<readonly ["enum", N, O], Vs>
+	/**
+	 * `Role.only(["admin"])`: one value of the enumerated type among `values` alone, as an attribute's type; a value
+	 * outside them is refused where it is written, its literals `values`' names. A name of no value does not type-check.
+	 */
+	readonly only: <const Ws extends Vs>(
+		values: readonly [Ws, ...Array<Ws>]
+	) => FieldType<readonly ["enum", N, O]> & Literals<readonly ["enum", N, O], Ws>
 	/** A set of its values, as an attribute's type. */
 	readonly set: FieldType<readonly ["set", N]>
 }
@@ -303,6 +310,33 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 			refusals: [],
 			type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } }),
 			of: member
+		},
+		only: (chosen) => {
+			const span = here()
+			const [first, ...rest] = chosen
+			return {
+				ty,
+				refusals: [
+					...refusedWhen(
+						chosen.some((v) => !values.includes(v)),
+						"GZ0102",
+						span,
+						`${name}.only names a value of no value of ${name}`
+					),
+					...refusedWhen(
+						new Set(chosen).size !== chosen.length,
+						"GZ0104",
+						span,
+						`${name}.only names a value twice`
+					)
+				],
+				type: (l) => ({
+					kind: "enum",
+					name: l.ref(ref),
+					only: { kind: "some", values: [first, ...rest] }
+				}),
+				of: member
+			}
 		},
 		set: {
 			ty: ["set", name],
