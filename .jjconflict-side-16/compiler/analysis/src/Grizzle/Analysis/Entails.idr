@@ -32,6 +32,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Analysis.Cover
 import Grizzle.Check.Schema
+import Grizzle.Logical.Tuple
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
@@ -95,26 +96,35 @@ positionsOf deps q names = case lookupMap q deps.relations of
     position _ [] _ = Missing
     position i (m :: ms) n = if m == n then Found i else position (i + 1) ms n
 
-||| The constraints a checked schema declares, each relation's in its listing order: its keys (the primary key first),
-||| its outgoing inclusion dependencies (as the dependencies resolved them, by path), and its dense sequences and tuple
-||| constraints over all its columns (the widest reach, so never under-reached).
+||| The constraints a checked schema declares, read from its catalogue, each relation's in its listing order: its keys
+||| (the primary key first, at the relation's path, then each declared key at its constraint's), its outgoing native
+||| inclusion dependencies (as the dependencies resolved them, by path), and its tuple constraints over all its columns
+||| (the widest reach, so never under-reached).
 export
 declaredConstraints : CheckedSchema -> Dependencies -> Outcome (List DeclaredConstraint)
-declaredConstraints c deps = mapOutcome concat (gatherAll ofRelation (mapKeys deps.relations))
+declaredConstraints c deps = mapOutcome concat (gatherAll ofRelation (declarations c DeclRelation))
   where
-    ofRelation : QualName -> Outcome (List DeclaredConstraint)
-    ofRelation q = mapOutcome concat (gatherAll one (relationConstraints c q))
+    pos : Column c r -> Bits32
+    pos col = cast (columnPos col)
+
+    declaredKeys : (r : Decl c DeclRelation) -> List (DeclPath, NonEmpty Bits32)
+    declaredKeys r = concatMap one (declarations c DeclConstraint)
       where
-        one : SchemaConstraint -> Outcome (List DeclaredConstraint)
-        one (KeyOf path cols) = andThen (positionsOf deps q cols) (\ps => case neFromList ps of
-          HasElements k => Done [MkDeclaredConstraint path (KeyConstraint q k)]
-          EmptyList => ice ("a key of " ++ q.name ++ " of no column"))
-        one (InclusionOut path _ _) = case findFirst (\d => d.incPath == path) deps.inclusions of
-          Found d => Done [MkDeclaredConstraint path (InclusionConstraint d)]
-          Missing => ice ("an inclusion dependency of " ++ q.name ++ " the dependencies do not hold")
-        one (InclusionIn _ _ _ _) = Done []
-        one (DenseSequenceOf path _) = mapOutcome (\cs => [MkDeclaredConstraint path (DenialConstraint [MkDenialRead q NonMonotoneRead cs])]) (allColumns deps q)
-        one (TupleOf path) = mapOutcome (\cs => [MkDeclaredConstraint path (TupleConstraint q cs)]) (allColumns deps q)
+        one : Decl c DeclConstraint -> List (DeclPath, NonEmpty Bits32)
+        one d = case constraintRole d of
+          KeyOf r' k => case decEqDecl r' r of
+            Yes Refl => [(declPath d, neMap pos (keyColumns k))]
+            No _ => []
+          _ => []
+
+    ofRelation : Decl c DeclRelation -> Outcome (List DeclaredConstraint)
+    ofRelation r =
+      let q = declName r
+          primary = MkDeclaredConstraint (declPath r) (KeyConstraint q (neMap pos (primaryKey r)))
+          keyCs = map (\(path, cols) => MkDeclaredConstraint path (KeyConstraint q cols)) (declaredKeys r)
+          incCs = map (\d => MkDeclaredConstraint d.incPath (InclusionConstraint d)) (filter (\d => d.incDep.from == q) deps.inclusions) in
+      andThen (allColumns deps q) (\cs =>
+        Done (primary :: keyCs ++ incCs ++ map (\(d, _) => MkDeclaredConstraint (declPath d) (TupleConstraint q cs)) (tupleConstraints r)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Effects
@@ -319,12 +329,12 @@ eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionE
         if not (restricts d.incAction) then go st tx rest acc else
           let st' = dropPremise d.incPath st
               tx' = dropPremise d.incPath tx
-           in case d.incEnforcement of
-                Immediate => case implies st' d.incDep of
+           in case d.incBoundary of
+                StatementEnd => case implies st' d.incDep of
                   Proved prf => go st' tx' rest (ByImplication c.constraintPath StatementEnd (implicationPath prf) :: acc)
                   NotProved => go st tx rest acc
                   Malformed why => ice why
-                AtCommit => case implies tx' d.incDep of
+                TransactionEnd => case implies tx' d.incDep of
                   Proved prf => go st' tx' rest (ByImplication c.constraintPath TransactionEnd (implicationPath prf) :: acc)
                   NotProved => go st tx rest acc
                   Malformed why => ice why
@@ -386,7 +396,7 @@ checkEliminations cs es =
     one _ _ live (ByImplication path b hops) =
       case declared path of
         Found (InclusionConstraint d) =>
-          if restricts d.incAction && not (memberMap d.incPath live.atCommit) && sameBoundary b (boundaryOf d.incEnforcement)
+          if restricts d.incAction && not (memberMap d.incPath live.atCommit) && sameBoundary b d.incBoundary
              && replays live b d.incDep hops
             then Done (admit d live) else ice "an inclusion elimination the check refuses"
         _ => ice "an inclusion elimination of no declared inclusion dependency"
