@@ -1,0 +1,1 @@
+GZ0407 $.schemas[0].constraints[4].rule.predicate.right the tuple constraint `Metis.StampedLater` reads the transaction time, which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes

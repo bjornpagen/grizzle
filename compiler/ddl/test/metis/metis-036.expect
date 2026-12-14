@@ -1,0 +1,7 @@
+GZ0090 $.schemas[0].relations[0].definition.attributes[5].type this engine does not implement a sum-typed value yet
+GZ0090 $.schemas[0].relations[0].definition.attributes[4].writing this engine does not implement a computed attribute yet
+GZ0090 $.schemas[0].refinements[0].check this engine does not implement a refinement type's predicate yet
+GZ0090 $.schemas[0].refinements[1].check this engine does not implement a refinement type's predicate yet
+GZ0090 $.schemas[0].refinements[2].check this engine does not implement a refinement type's predicate yet
+GZ0090 $.schemas[0].refinements[3].check this engine does not implement a refinement type's predicate yet
+GZ0090 $.schemas[0].sums[0] this engine does not implement a sum type yet

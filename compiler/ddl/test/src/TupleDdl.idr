@@ -3,6 +3,7 @@ module TupleDdl
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
+import DdlPipeline
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -37,37 +38,6 @@ import System
 import System.File
 
 %default total
-
--- The installation's names under root `r`: a refinement's type in its layer's schema (this driver's inputs declare none).
-names : RootName -> SqlNames
-names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
-
--- Every table of the schema, printed; or the refusals, each `GZ<code> <path> <message>`.
-tables : CompileInput -> Outcome (List String)
-tables i =
-  andThen (checkSchema i.description) (\cs =>
-  andThen (checkPolicies cs) (\cp =>
-  andThen (admitPrograms cs) (\ap =>
-  andThen (checkBindings cp ap) (\cb =>
-  andThen (buildLogical cs cp ap cb) (\ls =>
-  andThen (catalogOf (checkedDesc cs)) (\cat =>
-  case (sumFree cat, userName (checkedDesc cs).root.text) of
-    (SumFree free, IsUserName r) =>
-      andThen (baseRender cat (names r) (NoSums free)) (\render =>
-      andThen (tupleChecks render (relationsIR ls)) (\tc =>
-      andThen (entailConstraints cs ls) (\plans =>
-      andThen (decideStorage cs plans ls) (\sp =>
-      mapOutcome (\os => map (\t => (++ ";") $ neHead (printDdl (the (DbObject (\_, _ => ())) (DbTable t)))) os.tables)
-        (schemaObjects cs tc (MkIndexPlan []) sp)))))
-    (HoldsSums, _) => Internal (MkIce "this driver's inputs declare no sum type")
-    (_, NotUserName _ _) => Internal (MkIce "the root is no author name")))))))
-
-refusalLine : Refusal -> String
-refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
-  where
-    at : RefusalAt -> String
-    at (InDescription p) = printJsonPath p
-    at _ = "?"
 
 covering
 main : IO ()

@@ -1,0 +1,1 @@
+GZ0407 $.schemas[0].constraints[4].rule.predicate the tuple constraint `Metis.StampedAsText` reads the stable function `cast(9:timestamp4:text)`, which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes

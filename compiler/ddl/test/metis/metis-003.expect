@@ -1,0 +1,3 @@
+GZ0090 $.schemas[0].enumerations[0] this engine does not implement an enumeration type yet
+GZ0090 $.schemas[0].relations[0].definition.attributes[0].type this engine does not implement an enumeration-typed value yet
+GZ0090 $.schemas[0].relations[0].definition.attributes[1].type this engine does not implement the scalar type natural yet

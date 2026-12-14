@@ -10,3 +10,4 @@ sourcedir = "src"
 main = TupleDdl
 executable = grizzle-ddl-tuple
 modules = TupleDdl
+        , DdlPipeline

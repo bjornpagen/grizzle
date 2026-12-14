@@ -298,7 +298,11 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "variant", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "scope", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "stage", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "law", why: metisCallers },
 	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "fold", why: metisNames },
+	{ file: "compiler/ddl/test/metis/index.txt", phrase: "fold", why: metisNames },
+	{ file: "compiler/ddl/test/metis/index.txt", phrase: "place", why: metisNames },
+	{ file: "compiler/ddl/test/metis/index.txt", phrase: "series", why: metisNames },
 	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "series", why: metisNames },
 	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "place", why: metisNames },
 	{

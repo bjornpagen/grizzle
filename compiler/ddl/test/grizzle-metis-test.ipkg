@@ -1,0 +1,11 @@
+package grizzle-metis-test
+
+-- metis's schema requirements on real compile inputs cut from metis 3e6661a83d (metis/), each held to its
+-- expected pipeline output; the gate runs it from this directory with no arguments once its runner lands (compiler/test/tests.list).
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = MetisTest
+executable = grizzle-metis-test
+modules = MetisTest
+        , DdlPipeline
