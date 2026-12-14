@@ -522,7 +522,6 @@ unimplementedDoc : Unimplemented -> Doc
 unimplementedDoc ReadNoPrincipalServes = "a read no principal serves"
 unimplementedDoc WriteNoPrincipalServes = "a write no principal serves"
 unimplementedDoc StoredMaintenanceWriteAccess = "a stored relation's maintenance write (its access proof)"
-unimplementedDoc UnresolvedPolicyClaim = "a claim its policy's admission did not resolve"
 unimplementedDoc CallWhereAccessProofReads =
   "a function call where an access proof reads (its body's reads are not yet known to the access proofs)"
 unimplementedDoc RaisingTermOverHiddenRow =

@@ -565,7 +565,6 @@ data Unimplemented : Type where
   ReadNoPrincipalServes : Unimplemented
   WriteNoPrincipalServes : Unimplemented
   StoredMaintenanceWriteAccess : Unimplemented
-  UnresolvedPolicyClaim : Unimplemented
   CallWhereAccessProofReads : Unimplemented
   RaisingTermOverHiddenRow : Unimplemented
   UndecidedOrderOverHiddenRow : Unimplemented

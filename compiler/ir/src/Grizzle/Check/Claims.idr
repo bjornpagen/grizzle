@@ -15,14 +15,16 @@ import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Typing
-import Grizzle.Check.Catalogue
+import Grizzle.Roster
 import Grizzle.Schema.Env
+import Grizzle.Check.Resolve
+import Grizzle.Check.Catalogue
 
 %default total
 
 ||| One field of one claims declaration: minted only by fieldNamed, from the declaration's own checked fields.
 export
-record ClaimField (s : CheckedSchema) (c : Decl s DeclClaims) where
+record ClaimField (s : CheckedSchema) (c : Decl (envOf s) KClaims) where
   constructor MkClaimField
   entry : ClaimFieldEntry
 
@@ -31,24 +33,24 @@ claimFieldName : ClaimField s c -> UserName
 claimFieldName f = f.entry.name
 
 -- The field of a claims declaration named n, or Missing.
-fieldNamed : (c : Decl s DeclClaims) -> String -> Lookup (ClaimField s c)
-fieldNamed c n = mapLookup MkClaimField (findFirst (\e => userNameText e.name == n) (neToList (claimsEntry c).fields))
+fieldNamed : (s : CheckedSchema) -> (c : Decl (envOf s) KClaims) -> String -> Lookup (ClaimField s c)
+fieldNamed s c n = mapLookup MkClaimField (findFirst (\e => userNameText e.name == n) (neToList (claimsSig (envOf s) c).fields))
 
 -- Every field of a claims declaration, in its declared order.
-fieldsOf : (c : Decl s DeclClaims) -> NonEmpty (ClaimField s c)
-fieldsOf c = neMap MkClaimField (claimsEntry c).fields
+fieldsOf : (s : CheckedSchema) -> (c : Decl (envOf s) KClaims) -> NonEmpty (ClaimField s c)
+fieldsOf s c = neMap MkClaimField (claimsSig (envOf s) c).fields
 
 ||| A field of claims the principal p holds: the claims declaration, proof p names it among its claims, and the field.
 ||| Its constructor is private: holdClaim and principalSlice mint it, so a HeldClaim s p is one of p's and no other's.
 export
-record HeldClaim (s : CheckedSchema) (p : Decl s DeclPrincipal) where
+record HeldClaim (s : CheckedSchema) (p : Decl (envOf s) KPrincipal) where
   constructor MkHeldClaim
-  claims : Decl s DeclClaims
-  0 held : Elem claims (principalClaims p)
+  claims : Decl (envOf s) KClaims
+  0 held : Elem claims (principalClaims s p)
   field : ClaimField s claims
 
 export
-heldClaims : HeldClaim s p -> Decl s DeclClaims
+heldClaims : HeldClaim s p -> Decl (envOf s) KClaims
 heldClaims = (.claims)
 
 export
@@ -57,15 +59,15 @@ heldField h = h.field.entry.name
 
 ||| The ClaimSpec of a held claim: the one mint of a ClaimSpec.
 export
-heldSpec : HeldClaim s p -> ClaimSpec
-heldSpec h =
-  let e = claimsEntry h.claims
+heldSpec : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> HeldClaim s p -> ClaimSpec
+heldSpec s h =
+  let e = claimsSig (envOf s) h.claims
       f = h.field.entry in
-  mintClaimSpec (declName h.claims) e.name f.name e.origin f.type f.base
+  mintClaimSpec (declName (envOf s) h.claims) e.name f.name e.origin f.type f.base
 
 ||| Where a claims declaration stands in a list, or Missing.
 export
-elemOfClaims : (c : Decl s DeclClaims) -> (xs : List (Decl s DeclClaims)) -> Lookup (Elem c xs)
+elemOfClaims : (c : Decl (envOf s) KClaims) -> (xs : List (Decl (envOf s) KClaims)) -> Lookup (Elem c xs)
 elemOfClaims _ [] = Missing
 elemOfClaims c (x :: xs) = case decEqDecl c x of
   Yes Refl => Found Here
@@ -75,37 +77,37 @@ elemOfClaims c (x :: xs) = case decEqDecl c x of
 ||| (UnknownDeclaration), declared but not among p's (ClaimsNotHeld), or held but lacking the field (ClaimNotDeclared).
 ||| No outcome reads as "no restriction".
 export
-holdClaim : {s : CheckedSchema} -> (p : Decl s DeclPrincipal) -> (claims : String) -> (field : String)
+holdClaim : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (claims : String) -> (field : String)
          -> Either RefusalKind (HeldClaim s p)
-holdClaim p c f = case lookupDecl s DeclClaims c of
+holdClaim s nt p c f = case lookupName nt KClaims c of
   Missing => Left (UnknownDeclaration DeclClaims c NoNearest)
-  Found d => case elemOfClaims d (principalClaims p) of
-    Missing => Left (ClaimsNotHeld (declPath p) (declName d))
-    Found e => case fieldNamed d f of
+  Found d => case elemOfClaims d (principalClaims s p) of
+    Missing => Left (ClaimsNotHeld (declPath (envOf s) p) (declName (envOf s) d))
+    Found e => case fieldNamed s d f of
       Missing => Left (ClaimNotDeclared c f)
       Found fd => Right (MkHeldClaim d e fd)
 
 ||| What a principal may read: nothing (anonymous: it names no claims), or every field of every claims it names
 ||| (authenticated: at least one, since each claims declaration has a field). Never an empty map standing for either.
 public export
-data PrincipalClaims : (s : CheckedSchema) -> Decl s DeclPrincipal -> Type where
+data PrincipalClaims : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> Type where
   Anonymous : PrincipalClaims s p
   Authenticated : NonEmpty (HeldClaim s p) -> PrincipalClaims s p
 
 -- Every field of a held claims declaration, each its HeldClaim.
-heldFields : (p : Decl s DeclPrincipal) -> (c : Decl s DeclClaims) -> Elem c (principalClaims p) -> NonEmpty (HeldClaim s p)
-heldFields p c e = neMap (MkHeldClaim c e) (fieldsOf c)
+heldFields : (s : CheckedSchema) -> (p : Decl (envOf s) KPrincipal) -> (c : Decl (envOf s) KClaims) -> Elem c (principalClaims s p) -> NonEmpty (HeldClaim s p)
+heldFields s p c e = neMap (MkHeldClaim c e) (fieldsOf s c)
 
 -- The held fields of a suffix of p's claims, each with its proof.
-slice : (p : Decl s DeclPrincipal) -> (cs : List (Decl s DeclClaims)) -> ({0 c : Decl s DeclClaims} -> Elem c cs -> Elem c (principalClaims p))
+slice : (s : CheckedSchema) -> (p : Decl (envOf s) KPrincipal) -> (cs : List (Decl (envOf s) KClaims)) -> ({0 c : Decl (envOf s) KClaims} -> Elem c cs -> Elem c (principalClaims s p))
      -> List (HeldClaim s p)
-slice _ [] _ = []
-slice p (c :: cs) into = neToList (heldFields p c (into Here)) ++ slice p cs (\e => into (There e))
+slice _ _ [] _ = []
+slice s p (c :: cs) into = neToList (heldFields s p c (into Here)) ++ slice s p cs (\e => into (There e))
 
 ||| A principal's whole slice: Anonymous when it names no claims, else every field of every claims it names.
 export
-principalSlice : (p : Decl s DeclPrincipal) -> PrincipalClaims s p
-principalSlice p = case slice p (principalClaims p) id of
+principalSlice : (s : CheckedSchema) -> (p : Decl (envOf s) KPrincipal) -> PrincipalClaims s p
+principalSlice s p = case slice s p (principalClaims s p) id of
   [] => Anonymous
   (h :: hs) => Authenticated (MkNonEmpty h hs)
 
@@ -177,10 +179,10 @@ mutual
 ||| Every claim a term of p's policy reads, each held by p, or every leaf's refusal at its node. One HeldClaim a
 ||| distinct (claims, field), in first-read order.
 export
-heldBy : {s : CheckedSchema} -> (p : Decl s DeclPrincipal) -> JsonPath -> ExprDesc -> Outcome (List (HeldClaim s p))
-heldBy p at e =
+heldBy : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> JsonPath -> ExprDesc -> Outcome (List (HeldClaim s p))
+heldBy s nt p at e =
   let leaves = claimLeaves at e
-      decided = map (\(q, c, f) => case holdClaim p c.text f.text of
+      decided = map (\(q, c, f) => case holdClaim s nt p c.text f.text of
                        Right h => Done h
                        Left k => Refused (MkNonEmpty (MkRefusal (InDescription q) k) [])) leaves
   in mapOutcome distinct (gather decided)
@@ -194,7 +196,7 @@ heldBy p at e =
       Internal i => Internal i
       Done _ => Refused r
     same : HeldClaim s p -> HeldClaim s p -> Bool
-    same a b = declName a.claims == declName b.claims && a.field.entry.name == b.field.entry.name
+    same a b = a.claims == b.claims && a.field.entry.name == b.field.entry.name
     distinct : List (HeldClaim s p) -> List (HeldClaim s p)
     distinct = go []
       where
@@ -203,45 +205,45 @@ heldBy p at e =
         go acc (x :: xs) = if any (same x) acc then go acc xs else go (x :: acc) xs
 
 ||| The claims a term of p's policy may read, whose leaves are exactly the held claims hs: a leaf among them is its
-||| spec; any other cannot reach the typer (admission resolved every leaf into hs), so it is refused at its node by
-||| holdClaim's own decision rather than read as anything.
+||| spec; any other names no field the policy holds (admission resolved every leaf into hs, by the name table, so none
+||| reaches the typer), refused as an undeclared claim rather than read as anything. No name is resolved here.
 export
-heldTermClaims : {s : CheckedSchema} -> (p : Decl s DeclPrincipal) -> List (HeldClaim s p) -> TermClaims
-heldTermClaims p hs = HeldClaims (\c, f => case findFirst (\h => (declName h.claims).name == c && userNameText h.field.entry.name == f) hs of
-  Found h => ClaimHeld (heldSpec h)
-  Missing => case holdClaim p c f of
-    Left k => ClaimRefused k
-    Right _ => ClaimRefused (NotImplemented UnresolvedPolicyClaim))
+heldTermClaims : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> List (HeldClaim s p) -> TermClaims
+heldTermClaims s hs = HeldClaims (\c, f => case findFirst (\h => (declName (envOf s) h.claims).name == c && userNameText h.field.entry.name == f) hs of
+  Found h => ClaimHeld (heldSpec s h)
+  Missing => ClaimRefused (ClaimNotDeclared c f))
 
 ||| A claim leaf `claims.field` read by a program's term: its claims declaration and its ClaimSpec, or the refusal its
-||| node takes (claims not declared, or a field they lack). A program holds no claims of its own: whether each caller
-||| holds them is its binding's (Check.Access's ClaimsCovered over the program's claims read), so no principal lacking
-||| them is bound to the program, and the claim is read through its accessor, callable by the holders' roles alone.
+||| node takes (claims not declared, or a field they lack), the claims resolved by the admission's name table. A program
+||| holds no claims of its own: whether each caller holds them is its binding's (Check.Access's ClaimsCovered over the
+||| program's claims read), so no principal lacking them is bound to the program, and the claim is read through its
+||| accessor, callable by the holders' roles alone.
 export
-programClaim : {s : CheckedSchema} -> (claims : String) -> (field : String) -> Either RefusalKind (Decl s DeclClaims, ClaimSpec)
-programClaim c f = case lookupDecl s DeclClaims c of
+programClaim : (s : CheckedSchema) -> NameTable (envOf s) -> (claims : String) -> (field : String)
+            -> Either RefusalKind (Decl (envOf s) KClaims, ClaimSpec)
+programClaim s nt c f = case lookupName nt KClaims c of
   Missing => Left (UnknownDeclaration DeclClaims c NoNearest)
-  Found d => case fieldNamed d f of
+  Found d => case fieldNamed s d f of
     Missing => Left (ClaimNotDeclared c f)
     Found fd =>
-      let e = claimsEntry d
+      let e = claimsSig (envOf s) d
           fe = fd.entry in
-      Right (d, mintClaimSpec (declName d) e.name fe.name e.origin fe.type fe.base)
+      Right (d, mintClaimSpec (declName (envOf s) d) e.name fe.name e.origin fe.type fe.base)
 
 ||| The claims a program's terms read: every field of every declared claims (programClaim's), held or not by a caller
 ||| as each binding decides.
 export
-programTermClaims : {s : CheckedSchema} -> TermClaims
-programTermClaims = HeldClaims (\c, f => case programClaim {s} c f of
+programTermClaims : (s : CheckedSchema) -> NameTable (envOf s) -> TermClaims
+programTermClaims s nt = HeldClaims (\c, f => case programClaim s nt c f of
   Left k => ClaimRefused k
   Right (_, spec) => ClaimHeld spec)
 
 ||| The claims declarations a program's terms read, each once, in first-read order (the set each binding's
 ||| ClaimsCovered is over). A leaf naming no declared claims reads none: the typer refused it at its node.
 export
-programClaimsRead : {s : CheckedSchema} -> List ExprDesc -> List (Decl s DeclClaims)
-programClaimsRead es =
-  reverse (foldl (\acc, (_, c, f) => case programClaim {s} c.text f.text of
+programClaimsRead : (s : CheckedSchema) -> NameTable (envOf s) -> List ExprDesc -> List (Decl (envOf s) KClaims)
+programClaimsRead s nt es =
+  reverse (foldl (\acc, (_, c, f) => case programClaim s nt c.text f.text of
                       Left _ => acc
                       Right (d, _) => case elemOfClaims d acc of
                         Found _ => acc

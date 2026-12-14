@@ -19,6 +19,8 @@ import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Desc.History
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 
 %default total
@@ -90,17 +92,17 @@ refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
 
 -- An enumeration's declared labels and whether their order is meaningful: an ordered one's in declaration order, an
 -- unordered one's in canonical order.
-declared : Decl s DeclEnumeration -> (OrderState, List String)
-declared d = case enumOrdered d of
-  Ordered => (Ordered, neToList (enumLabels d))
-  Unordered => (Unordered, sort (neToList (enumLabels d)))
+declared : (e : SchemaEnv) -> Decl e KEnum -> (OrderState, List String)
+declared e d = case enumOrder e d of
+  Ordered => (Ordered, neToList (enumLabels e d))
+  Unordered => (Unordered, sort (neToList (enumLabels e d)))
 
 ||| The enumerated type of one enumeration at this version, carried from its previous enumerated type: every previous code kept, a handle
 ||| no longer declared retired, each new handle appended in the enumeration's order. An ordered enumeration that
 ||| declares a new handle before a kept one, reorders kept ones, or changes its order state, is refused at its node.
-nextEnumCodes : JsonPath -> QualName -> Lookup EnumCodes -> Decl s DeclEnumeration -> Outcome EnumCodes
-nextEnumCodes at q prev e =
-  let (st, hs) = declared e in
+nextEnumCodes : (e : SchemaEnv) -> JsonPath -> QualName -> Lookup EnumCodes -> Decl e KEnum -> Outcome EnumCodes
+nextEnumCodes env at q prev e =
+  let (st, hs) = declared env e in
   case prev of
     Missing => fits (MkEnumCodes q st (map Live hs))
     Found r =>
@@ -135,8 +137,9 @@ nextEnumCodes at q prev e =
 export
 nextCodebook : Codebook -> (s : CheckedSchema) -> Outcome Codebook
 nextCodebook prev s =
-  mapOutcome MkCodebook (gatherAll (\d => nextEnumCodes (declAt d) (declName d) (enumCodesOf prev (declName d)) d)
-                                   (declarations s DeclEnumeration))
+  mapOutcome MkCodebook (gatherAll (\d => nextEnumCodes (envOf s) (declAt (envOf s) d) (declName (envOf s) d)
+                                                      (enumCodesOf prev (declName (envOf s) d)) d)
+                                   (declarations (envOf s) KEnum))
 
 -- The snapshot's form ---------------------------------------------------------------------------------------------
 
