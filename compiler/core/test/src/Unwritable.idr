@@ -10,6 +10,8 @@ import Grizzle.Encoding.Text
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Located
+import Grizzle.Desc.Spec
+import Grizzle.Desc.Wire.Spec
 
 %default total
 
@@ -130,3 +132,19 @@ failing "Mismatch between: Authored (userNameLit \"a0_1\") and Positional 0 1"
 failing "Mismatch between: UserName and Nat"
   placeOfAuthorText : AttrName
   placeOfAuthorText = Positional 1 (userNameLit "title")
+
+-- Control: a relation's definition at its place, its member derived from the spec (relationObj's first field).
+relationDefinitionPlace : {n : Name} -> {d : DefinitionDesc} -> At (MkRelation n d) -> At d
+relationDefinitionPlace = shapeStep relationObj.shape (Here [d, n]) (InRecord MHere)
+
+-- bug B23 (control relationDefinitionPlace): a step walking another member than the one its type names. Located's steps
+-- named their member by a string beside a hand-chosen kind, so a Desc change left them stale (next's core broke at
+-- 2cb28109): a step is the spec's member, so the wrong member is a type error.
+failing "Mismatch between: n and d"
+  relationDefinitionWrong : {n : Name} -> {d : DefinitionDesc} -> At (MkRelation n d) -> At d
+  relationDefinitionWrong = shapeStep relationObj.shape (Here [d, n]) (InRecord (MThere MHere))
+
+-- bug B23 (control relationDefinitionPlace): a step for a member the spec does not have.
+failing "Mismatch between: ?t :: ?ts and []"
+  relationGhost : {n : Name} -> {d : DefinitionDesc} -> At (MkRelation n d) -> At d
+  relationGhost = shapeStep relationObj.shape (Here [d, n]) (InRecord (MThere (MThere MHere)))

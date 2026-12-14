@@ -9,10 +9,12 @@
 ||| from the values the steps passed through, never searched for. The computation is lazy: a pass that refuses
 ||| nothing pays nothing for it.
 |||
-||| Steps follow the spec's members: a member that is a knot or an object of its own (`objStep`), a sequence or set of
-||| values (`listStep`, whose elements are entered by `places`/`places1`), or a leaf (a name, a word, a number:
-||| `leafStep`, which stands at the object holding it, as a refusal of a leaf always did). A member's place counts the
-||| objects of the members before it in the canonical order of names, read off its parent's encoding.
+||| Steps follow the spec's members: each is `shapeStep` over a shape of the spec (a knot's, an object's, or an inline
+||| sum's), the choice that builds the step's parent, and a `ShapeMember` naming one member of the arm it picks, so a
+||| step names only a member its spec has and enters only the value that member holds. A member that is a knot or an
+||| object is a node of its own; a sequence or a set (whose elements are entered by `places`/`places1`) or a leaf (a
+||| name, a word, a number) stands at the object holding it, as a refusal of a leaf always did. A member's place counts
+||| the objects of the members before it in the spec's field order, which is the canonical order of names.
 |||
 ||| A place counts a list's elements in the order the value holds them, which is the description's own for a
 ||| description as read (Desc.Decode refuses a set out of canonical order); an expanded description (den's) is
@@ -84,8 +86,90 @@ Show Placed where
   show p = "node " ++ show p.node ++ " at " ++ show (length p.path) ++ " segments"
 
 ------------------------------------------------------------------------------------------------------------------------
--- The step primitives (this module's own)
+-- The step primitives: a member of the spec, its place derived from the spec alone
 ------------------------------------------------------------------------------------------------------------------------
+
+||| A member of an object's fields holding a value of type `t`, by its position in the spec's field order: `MKind`
+||| passes an arm's `kind`, which holds no value.
+public export
+data Member : {0 v : Stratum} -> {0 h : HasKind} -> {0 ts : List Type} -> Fields v h ts -> Type -> Type where
+  MHere : {0 n : WireName} -> {0 s : Spec v t} -> {0 fs : Fields v h ts} -> Member (FMember n s fs) t
+  MThere : {0 n : WireName} -> {0 s : Spec v u} -> {0 fs : Fields v h ts} -> Member fs t -> Member (FMember n s fs) t
+  MKind : {0 fs : Fields v NoKind ts} -> Member fs t -> Member (FKind fs) t
+
+||| A member of the arm a choice picks, by the arm's position among the sum's arms.
+public export
+data ArmMember : Arms v a tss -> Choice tss -> Type -> Type where
+  ArmLast : {0 arm : ArmSpec v a ts} -> Member arm.fields t -> ArmMember (ALast arm) (Here hs) t
+  ArmHere : {0 arm : ArmSpec v a ts} -> Member arm.fields t -> ArmMember (ACons arm rest) (Here hs) t
+  ArmThere : ArmMember rest c t -> ArmMember (ACons arm rest) (There c) t
+
+||| A member of a shape: of a record's fields, or of the arm a choice picks.
+public export
+data ShapeMember : Shape v a tss -> Choice tss -> Type -> Type where
+  InRecord : {0 fs : Fields v NoKind ts} -> Member fs t -> ShapeMember (Record fs b) (Here hs) t
+  InArm : ArmMember as c t -> ShapeMember (Sum as) c t
+
+||| The value a member names among its object's values.
+public export
+valueAt : {fs : Fields v h ts} -> Member fs t -> All ts -> t
+valueAt {fs = FMember _ _ _} MHere (x :: _) = x
+valueAt {fs = FMember _ _ _} (MThere m) (_ :: xs) = valueAt m xs
+valueAt {fs = FKind _} (MKind m) xs = valueAt m xs
+
+||| The value a member of a shape names, in the arm its choice picks.
+public export
+memberValue : {sh : Shape v a tss} -> {c : Choice tss} -> ShapeMember sh c t -> t
+memberValue {sh = Record fs _} {c = Here hs} (InRecord m) = valueAt m hs
+memberValue {sh = Sum as} (InArm m) = go m
+  where
+    go : {as' : Arms v a uss} -> {c' : Choice uss} -> ArmMember as' c' t -> t
+    go {as' = ALast arm} {c' = Here hs} (ArmLast m') = valueAt m' hs
+    go {as' = ACons arm _} {c' = Here hs} (ArmHere m') = valueAt m' hs
+    go {as' = ACons _ rest} {c' = There c''} (ArmThere m') = go m'
+
+-- A spec's value encoded, in its stratum.
+encodeAt : {v : Stratum} -> Spec v a -> a -> Json
+encodeAt {v = Inner} s x = encodeIn s x
+encodeAt {v = Outer} s x = encodeOut encodeKnot s x
+
+-- Where a member stands: a node of its own (a knot or an object), or at the object holding it (a list or a leaf).
+data Stands = OwnNode | AtParent
+
+stands : Spec v a -> Stands
+stands (SLeaf _) = AtParent
+stands (SList _ _) = AtParent
+stands (SList1 _ _) = AtParent
+stands (SKnot _) = OwnNode
+stands (SObj _) = OwnNode
+
+-- A member's name, where it stands, and the objects of the members before it.
+facts : {v : Stratum} -> {fs : Fields v h ts} -> Member fs t -> All ts -> (String, Stands, Nat)
+facts {fs = FMember n s _} MHere _ = (n.text, stands s, 0)
+facts {fs = FMember _ s _} (MThere m) (x :: xs) = let (k, d, c) = facts m xs in (k, d, objectCount (encodeAt s x) + c)
+facts {fs = FKind _} (MKind m) xs = facts m xs
+
+-- The facts of a member of the arm a choice picks.
+shapeFacts : {v : Stratum} -> {sh : Shape v a tss} -> {c : Choice tss} -> ShapeMember sh c t -> (String, Stands, Nat)
+shapeFacts {sh = Record fs _} {c = Here hs} (InRecord m) = facts m hs
+shapeFacts {sh = Sum as} (InArm m) = go m
+  where
+    go : {as' : Arms v a uss} -> {c' : Choice uss} -> ArmMember as' c' t -> (String, Stands, Nat)
+    go {as' = ALast arm} {c' = Here hs} (ArmLast m') = facts m' hs
+    go {as' = ACons arm _} {c' = Here hs} (ArmHere m') = facts m' hs
+    go {as' = ACons _ rest} {c' = There c''} (ArmThere m') = go m'
+
+||| The place of a member of the value a shape and a choice build: its name, and whether it is a node of its own, read
+||| off the spec, and the objects before it counted from the values the choice holds. A step names only a member the
+||| spec has, and enters only the value that member holds.
+export
+shapeStep : {v : Stratum} -> (sh : Shape v a tss) -> (c : Choice tss) -> (m : ShapeMember sh c t)
+         -> At (injectOf sh c) -> At (memberValue m)
+shapeStep sh c m (MkAt tr ns) =
+  let (k, d, n) = shapeFacts m in
+  MkAt (AtKey k :: tr) (let o = fst (Force ns) in case d of
+    OwnNode => (S o + n, S (S o + n))
+    AtParent => (o, S o + n))
 
 -- The objects of the members of an object before member `m`, in the canonical order of names.
 before : String -> Json -> Nat
@@ -96,23 +180,15 @@ before m (JObject ms) = go ms
     go ((k, j) :: rest) = if compareNames k m == LT then objectCount j + go rest else Z
 before _ _ = Z
 
+-- A list or leaf member named by its wire name, for the members no `Member` reaches: a constant relation's `heading`
+-- and `tuples` (FValues, read as one value) and the description's own `root` and `schemas` (written as `toRaw d`).
+namedStep : Encoded p => {parent : p} -> String -> At parent -> At child
+namedStep m (MkAt t ns) = MkAt (AtKey m :: t) (let o = fst (Force ns) in (o, S o + before m (encoding parent)))
+
 -- The place a value takes at preorder index `here`, inside the object at `owner`: its own when it is an object.
 placeAt : (owner : Nat) -> (here : Nat) -> Json -> (Nat, Nat)
 placeAt _ here (JObject _) = (here, S here)
 placeAt owner here _ = (owner, here)
-
--- A member holding a knot or an object: a node of its own.
-objStep : Encoded p => {parent : p} -> String -> At parent -> At child
-objStep m (MkAt t ns) =
-  MkAt (AtKey m :: t) (let here = S (fst (Force ns)) + before m (encoding parent) in (here, S here))
-
--- A member holding a sequence or a set: it stands at its object, its elements from the index after the members before.
-listStep : Encoded p => {parent : p} -> String -> At parent -> At child
-listStep m (MkAt t ns) = MkAt (AtKey m :: t) (let o = fst (Force ns) in (o, S o + before m (encoding parent)))
-
--- A member holding a leaf: it stands at its object.
-leafStep : String -> At parent -> At child
-leafStep m (MkAt t ns) = MkAt (AtKey m :: t) ns
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Lists: each element's place, in a view that recurses with the list
@@ -241,87 +317,148 @@ export Encoded ArmSpawnsDesc where encoding = encodeKnot KArmSpawns
 
 export
 numericPrecision : {p : NumericPrecisionDesc} -> At (TypeNumeric p) -> At p
-numericPrecision = objStep "precision"
+numericPrecision = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 fixedPrecision : {p, s : SafeInt} -> At (PrecisionFixed p s) -> At p
-fixedPrecision = leafStep "precision"
+fixedPrecision = shapeStep (knotShape KNumericPrecision)
+  (There $ There $ Here [p, s])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MKind MHere)
 
 export
 fixedScale : {p, s : SafeInt} -> At (PrecisionFixed p s) -> At s
-fixedScale = leafStep "scale"
+fixedScale = shapeStep (knotShape KNumericPrecision)
+  (There $ There $ Here [p, s])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MKind $ MThere MHere)
 
 export
 atMostBytes : {b : SafeInt} -> At (BytesAtMost b) -> At b
-atMostBytes = leafStep "bytes"
+atMostBytes = shapeStep (knotShape KByteBound) (There (Here [b])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 someValues : {vs : NonEmpty Name} -> At (SubsetSome vs) -> At vs
-someValues = listStep "values"
+someValues = shapeStep (knotShape KEnumSubset) (There (Here [vs])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 textPatterns : {ps : List PatternDesc} -> {b : ByteBoundDesc} -> At (TypeText ps b) -> At ps
-textPatterns = listStep "patterns"
+textPatterns = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ Here [b, ps])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 textBytes : {ps : List PatternDesc} -> {b : ByteBoundDesc} -> At (TypeText ps b) -> At b
-textBytes = objStep "bytes"
+textBytes = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ Here [b, ps])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 rangeEndpoint : {e : TypeDesc} -> At (TypeRange e) -> At e
-rangeEndpoint = objStep "endpoint"
+rangeEndpoint = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ Here [e])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 vectorDimensions : {d : SafeInt} -> At (TypeVector d) -> At d
-vectorDimensions = leafStep "dimensions"
+vectorDimensions = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ Here [d])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 byteaBytes : {b : ByteBoundDesc} -> {c : ByteContent} -> At (TypeBytea b c) -> At b
-byteaBytes = objStep "bytes"
+byteaBytes = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ Here [b, c])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 byteaContent : {b : ByteBoundDesc} -> {c : ByteContent} -> At (TypeBytea b c) -> At c
-byteaContent = objStep "content"
+byteaContent = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ Here [b, c])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 searchConfiguration : {c : SearchConfig} -> At (TypeSearch c) -> At c
-searchConfiguration = leafStep "configuration"
+searchConfiguration = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ Here [c])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 refinementTypeName : {n : Name} -> At (TypeRefinement n) -> At n
-refinementTypeName = leafStep "name"
+refinementTypeName = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmHere $ MKind MHere)
 
 export
 sumTypeName : {n : Name} -> At (TypeSum n) -> At n
-sumTypeName = leafStep "name"
+sumTypeName = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmHere $ MKind MHere)
 
 export
 enumTypeName : {n : Name} -> {o : EnumSubsetDesc} -> At (TypeEnum n o) -> At n
-enumTypeName = leafStep "name"
+enumTypeName = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ Here [n, o])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 enumTypeOnly : {n : Name} -> {o : EnumSubsetDesc} -> At (TypeEnum n o) -> At o
-enumTypeOnly = objStep "only"
+enumTypeOnly = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ Here [n, o])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmHere $ MKind $ MThere MHere)
 
 export
 setTypeEnumeration : {e : Name} -> At (TypeSet e) -> At e
-setTypeEnumeration = leafStep "enumeration"
+setTypeEnumeration = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 patternSource : {s : String} -> {f : PatternFlags} -> At (MkPattern s f) -> At s
-patternSource = leafStep "source"
+patternSource = shapeStep (knotShape KPattern) (Here [f, s]) (InRecord (MThere MHere))
 
 export
 patternFlags : {s : String} -> {f : PatternFlags} -> At (MkPattern s f) -> At f
-patternFlags = leafStep "flags"
+patternFlags = shapeStep (knotShape KPattern) (Here [f, s]) (InRecord MHere)
 
 export
 attributeName : {n : Name} -> {t : TypeDesc} -> At (MkAttribute n t) -> At n
-attributeName = leafStep "name"
+attributeName = shapeStep (knotShape KAttribute) (Here [n, t]) (InRecord MHere)
 
 export
 attributeType : {n : Name} -> {t : TypeDesc} -> At (MkAttribute n t) -> At t
-attributeType = objStep "type"
+attributeType = shapeStep (knotShape KAttribute) (Here [n, t]) (InRecord (MThere MHere))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: values and expressions
@@ -329,328 +466,580 @@ attributeType = objStep "type"
 
 export
 valueTextText : {t : String} -> At (ValueText t) -> At t
-valueTextText = leafStep "text"
+valueTextText = shapeStep (knotShape KValue) (Here [t]) (InArm (ArmHere (MKind MHere)))
 
 export
 valueIntegerText : {i : IntegerText} -> At (ValueInteger i) -> At i
-valueIntegerText = leafStep "integer"
+valueIntegerText = shapeStep (knotShape KValue) (There (Here [i])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 valueDecimalText : {d : DecimalText} -> At (ValueDecimal d) -> At d
-valueDecimalText = leafStep "decimal"
+valueDecimalText = shapeStep (knotShape KValue) (There (There (Here [d]))) (InArm (ArmThere (ArmThere (ArmHere MHere))))
 
 export
 valueBooleanValue : {b : Bool} -> At (ValueBoolean b) -> At b
-valueBooleanValue = leafStep "boolean"
+valueBooleanValue = shapeStep (knotShape KValue)
+  (There $ There $ There $ Here [b])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 typedValueType : {t : TypeDesc} -> {x : String} -> At (ValueTyped t x) -> At t
-typedValueType = objStep "type"
+typedValueType = shapeStep (knotShape KValue)
+  (There $ There $ There $ There $ Here [x, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind $ MThere MHere)
 
 export
 typedValueText : {t : TypeDesc} -> {x : String} -> At (ValueTyped t x) -> At x
-typedValueText = leafStep "text"
+typedValueText = shapeStep (knotShape KValue)
+  (There $ There $ There $ There $ Here [x, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind MHere)
 
 export
 attributeAtom : {a : SafeNat} -> {n : Name} -> At (ExprAttribute a n) -> At a
-attributeAtom = leafStep "atom"
+attributeAtom = shapeStep (knotShape KExpr) (Here [a, n]) (InArm (ArmHere MHere))
 
 export
 attributeAttribute : {a : SafeNat} -> {n : Name} -> At (ExprAttribute a n) -> At n
-attributeAttribute = leafStep "attribute"
+attributeAttribute = shapeStep (knotShape KExpr) (Here [a, n]) (InArm (ArmHere (MThere MHere)))
 
 export
 outerAttribute : {n : Name} -> At (ExprOuter n) -> At n
-outerAttribute = leafStep "attribute"
+outerAttribute = shapeStep (knotShape KExpr) (There (Here [n])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 paramName : {n : Name} -> At (ExprParam n) -> At n
-paramName = leafStep "name"
+paramName = shapeStep (knotShape KExpr) (There (There (Here [n]))) (InArm (ArmThere (ArmThere (ArmHere (MKind MHere)))))
 
 export
 claimClaims : {c, a : Name} -> At (ExprClaim c a) -> At c
-claimClaims = leafStep "claims"
+claimClaims = shapeStep (knotShape KExpr)
+  (There $ There $ There $ Here [a, c])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 claimAttribute : {c, a : Name} -> At (ExprClaim c a) -> At a
-claimAttribute = leafStep "attribute"
+claimAttribute = shapeStep (knotShape KExpr)
+  (There $ There $ There $ Here [a, c])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 fieldAttribute : {n : Name} -> At (ExprField n) -> At n
-fieldAttribute = leafStep "attribute"
+fieldAttribute = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 rowAttribute : {n : Name} -> At (ExprRow n) -> At n
-rowAttribute = leafStep "attribute"
+rowAttribute = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 inputAttribute : {n : Name} -> At (ExprInput n) -> At n
-inputAttribute = leafStep "attribute"
+inputAttribute = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 outputAttribute : {n : Name} -> At (ExprOutput n) -> At n
-outputAttribute = leafStep "attribute"
+outputAttribute = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 elementAttribute : {n : Name} -> At (ExprElementAttribute n) -> At n
-elementAttribute = leafStep "attribute"
+elementAttribute = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmHere MHere)
 
 export
 literalValue : {v : ValueDesc} -> At (ExprLiteral v) -> At v
-literalValue = objStep "value"
+literalValue = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [v])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 computeFn : {fn : ComputeFn} -> {as : List ExprDesc} -> At (ExprCompute fn as) -> At fn
-computeFn = leafStep "fn"
+computeFn = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [as, fn])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 computeArgs : {fn : ComputeFn} -> {as : List ExprDesc} -> At (ExprCompute fn as) -> At as
-computeArgs = listStep "args"
+computeArgs = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [as, fn])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 compareOp : {op : CompareOp} -> {l, r : ExprDesc} -> At (ExprCompare op l r) -> At op
-compareOp = leafStep "op"
+compareOp = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [l, op, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere MHere)
 
 export
 compareLeft : {op : CompareOp} -> {l, r : ExprDesc} -> At (ExprCompare op l r) -> At l
-compareLeft = objStep "left"
+compareLeft = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [l, op, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 compareRight : {op : CompareOp} -> {l, r : ExprDesc} -> At (ExprCompare op l r) -> At r
-compareRight = objStep "right"
+compareRight = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [l, op, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere $ MThere MHere)
 
 export
 andArgs : {as : NonEmpty ExprDesc} -> At (ExprAnd as) -> At as
-andArgs = listStep "args"
+andArgs = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ Here [as])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 orArgs : {as : NonEmpty ExprDesc} -> At (ExprOr as) -> At as
-orArgs = listStep "args"
+orArgs = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ Here [as])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 notArg : {a : ExprDesc} -> At (ExprNot a) -> At a
-notArg = objStep "arg"
+notArg = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ Here [a])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 condPred : {p, t, f : ExprDesc} -> At (ExprCond p t f) -> At p
-condPred = objStep "pred"
+condPred = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ Here [p, f, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 condWhenTrue : {p, t, f : ExprDesc} -> At (ExprCond p t f) -> At t
-condWhenTrue = objStep "whenTrue"
+condWhenTrue = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ Here [p, f, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere $
+   MThere MHere)
 
 export
 condWhenFalse : {p, t, f : ExprDesc} -> At (ExprCond p t f) -> At f
-condWhenFalse = objStep "whenFalse"
+condWhenFalse = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ Here [p, f, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $
+   MThere MHere)
 
 export
 betweenArg : {a, lo, hi : ExprDesc} -> At (ExprBetween a lo hi) -> At a
-betweenArg = objStep "arg"
+betweenArg = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ Here [a, hi, lo])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 betweenLow : {a, lo, hi : ExprDesc} -> At (ExprBetween a lo hi) -> At lo
-betweenLow = objStep "low"
+betweenLow = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ Here [a, hi, lo])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $
+   MThere $ MKind MHere)
 
 export
 betweenHigh : {a, lo, hi : ExprDesc} -> At (ExprBetween a lo hi) -> At hi
-betweenHigh = objStep "high"
+betweenHigh = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ Here [a, hi, lo])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MThere MHere)
 
 export
 inArg : {a : ExprDesc} -> {vs : NonEmpty ValueDesc} -> At (ExprIn a vs) -> At a
-inArg = objStep "arg"
+inArg = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ Here [a, vs])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmHere MHere)
 
 export
 inValues : {a : ExprDesc} -> {vs : NonEmpty ValueDesc} -> At (ExprIn a vs) -> At vs
-inValues = listStep "values"
+inValues = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ Here [a, vs])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmHere $ MThere $ MKind MHere)
 
 export
 castTo : {t : TypeDesc} -> {a : ExprDesc} -> At (ExprCast t a) -> At t
-castTo = objStep "to"
+castTo = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ Here [a, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 castArg : {t : TypeDesc} -> {a : ExprDesc} -> At (ExprCast t a) -> At a
-castArg = objStep "arg"
+castArg = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ Here [a, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmHere MHere)
 
 export
 semijoinSource : {s : SourceDesc} -> {bs : List BindingDesc} -> At (ExprSemijoin s bs) -> At s
-semijoinSource = objStep "source"
+semijoinSource = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ Here [bs, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 semijoinBindings : {s : SourceDesc} -> {bs : List BindingDesc} -> At (ExprSemijoin s bs) -> At bs
-semijoinBindings = listStep "bindings"
+semijoinBindings = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ Here [bs, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 antijoinSource : {s : SourceDesc} -> {bs : List BindingDesc} -> At (ExprAntijoin s bs) -> At s
-antijoinSource = objStep "source"
+antijoinSource = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [bs, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 antijoinBindings : {s : SourceDesc} -> {bs : List BindingDesc} -> At (ExprAntijoin s bs) -> At bs
-antijoinBindings = listStep "bindings"
+antijoinBindings = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [bs, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 callFunction : {f : Name} -> {as : List ArgumentDesc} -> At (ExprCall f as) -> At f
-callFunction = leafStep "function"
+callFunction = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [as, f])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 callArgs : {f : Name} -> {as : List ArgumentDesc} -> At (ExprCall f as) -> At as
-callArgs = listStep "args"
+callArgs = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [as, f])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 constantAtRelation : {r, a : Name} -> {k : NonEmpty ExprDesc} -> At (ExprConstantAt r a k) -> At r
-constantAtRelation = leafStep "relation"
+constantAtRelation = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [a, k, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MThere $ MKind MHere)
 
 export
 constantAtAttribute : {r, a : Name} -> {k : NonEmpty ExprDesc} -> At (ExprConstantAt r a k) -> At a
-constantAtAttribute = leafStep "attribute"
+constantAtAttribute = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [a, k, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 constantAtKey : {r, a : Name} -> {k : NonEmpty ExprDesc} -> At (ExprConstantAt r a k) -> At k
-constantAtKey = listStep "key"
+constantAtKey = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [a, k, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 constantHasRelation : {r : Name} -> {k : NonEmpty ExprDesc} -> At (ExprConstantHas r k) -> At r
-constantHasRelation = leafStep "relation"
+constantHasRelation = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [k, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 constantHasKey : {r : Name} -> {k : NonEmpty ExprDesc} -> At (ExprConstantHas r k) -> At k
-constantHasKey = listStep "key"
+constantHasKey = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [k, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 sumTagArg : {a : ExprDesc} -> At (ExprSumTag a) -> At a
-sumTagArg = objStep "arg"
+sumTagArg = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [a])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 sumAttributeArg : {a : ExprDesc} -> {t, n : Name} -> At (ExprSumAttribute a t n) -> At a
-sumAttributeArg = objStep "arg"
+sumAttributeArg = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [a, n, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 sumAttributeTag : {a : ExprDesc} -> {t, n : Name} -> At (ExprSumAttribute a t n) -> At t
-sumAttributeTag = leafStep "tag"
+sumAttributeTag = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [a, n, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MThere $
+   MKind MHere)
 
 export
 sumAttributeAttribute : {a : ExprDesc} -> {t, n : Name} -> At (ExprSumAttribute a t n) -> At n
-sumAttributeAttribute = leafStep "attribute"
+sumAttributeAttribute = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [a, n, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 sumMakeSum : {s, t : Name} -> {as : List ArgumentDesc} -> At (ExprSumMake s t as) -> At s
-sumMakeSum = leafStep "sum"
+sumMakeSum = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ Here [as, s, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $
+   MKind MHere)
 
 export
 sumMakeTag : {s, t : Name} -> {as : List ArgumentDesc} -> At (ExprSumMake s t as) -> At t
-sumMakeTag = leafStep "tag"
+sumMakeTag = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ Here [as, s, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $
+   MKind $ MThere MHere)
 
 export
 sumMakeAttributes : {s, t : Name} -> {as : List ArgumentDesc} -> At (ExprSumMake s t as) -> At as
-sumMakeAttributes = listStep "attributes"
+sumMakeAttributes = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ Here [as, s, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 casesSubject : {s : ExprDesc} -> {as : NonEmpty CaseArmDesc} -> At (ExprCases s as) -> At s
-casesSubject = objStep "subject"
+casesSubject = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ Here [as, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmLast $ MThere $ MKind MHere)
 
 export
 casesArms : {s : ExprDesc} -> {as : NonEmpty CaseArmDesc} -> At (ExprCases s as) -> At as
-casesArms = listStep "arms"
+casesArms = shapeStep (knotShape KExpr)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ Here [as, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmLast MHere)
 
 export
 bindingAttribute : {a : Name} -> {v : ExprDesc} -> At (MkBinding a v) -> At a
-bindingAttribute = leafStep "attribute"
+bindingAttribute = shapeStep (knotShape KBinding) (Here [a, v]) (InRecord MHere)
 
 export
 bindingValue : {a : Name} -> {v : ExprDesc} -> At (MkBinding a v) -> At v
-bindingValue = objStep "value"
+bindingValue = shapeStep (knotShape KBinding) (Here [a, v]) (InRecord (MThere MHere))
 
 export
 argumentName : {n : Name} -> {v : ExprDesc} -> At (MkArgument n v) -> At n
-argumentName = leafStep "name"
+argumentName = shapeStep (knotShape KArgument) (Here [n, v]) (InRecord MHere)
 
 export
 argumentValue : {n : Name} -> {v : ExprDesc} -> At (MkArgument n v) -> At v
-argumentValue = objStep "value"
+argumentValue = shapeStep (knotShape KArgument) (Here [n, v]) (InRecord (MThere MHere))
 
 export
 caseArmTag : {t : Name} -> {v : ExprDesc} -> At (MkCaseArm t v) -> At t
-caseArmTag = leafStep "tag"
+caseArmTag = shapeStep (knotShape KCaseArm) (Here [t, v]) (InRecord MHere)
 
 export
 caseArmValue : {t : Name} -> {v : ExprDesc} -> At (MkCaseArm t v) -> At v
-caseArmValue = objStep "value"
+caseArmValue = shapeStep (knotShape KCaseArm) (Here [t, v]) (InRecord (MThere MHere))
 
 export
 sourceRelationName : {n : Name} -> At (SourceRelation n) -> At n
-sourceRelationName = leafStep "name"
+sourceRelationName = shapeStep (knotShape KSource) (Here [n]) (InArm (ArmHere (MKind MHere)))
 
 export
 sourceQueryName : {n : Name} -> {bs : List ArgumentDesc} -> {rs : List RowsArgumentDesc} -> At (SourceQuery n bs rs) -> At n
-sourceQueryName = leafStep "name"
+sourceQueryName = shapeStep (knotShape KSource)
+  (There $ Here [bs, n, rs])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 sourceQueryBind : {n : Name} -> {bs : List ArgumentDesc} -> {rs : List RowsArgumentDesc} -> At (SourceQuery n bs rs) -> At bs
-sourceQueryBind = listStep "bind"
+sourceQueryBind = shapeStep (knotShape KSource) (There (Here [bs, n, rs])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 sourceQueryRows : {n : Name} -> {bs : List ArgumentDesc} -> {rs : List RowsArgumentDesc} -> At (SourceQuery n bs rs) -> At rs
-sourceQueryRows = listStep "rows"
+sourceQueryRows = shapeStep (knotShape KSource)
+  (There $ Here [bs, n, rs])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
 
 export
 rowsArgumentName : {n, p : Name} -> At (MkRowsArgument n p) -> At n
-rowsArgumentName = leafStep "name"
+rowsArgumentName = shapeStep (knotShape KRowsArgument) (Here [n, p]) (InRecord MHere)
 
 export
 rowsArgumentParam : {n, p : Name} -> At (MkRowsArgument n p) -> At p
-rowsArgumentParam = leafStep "param"
+rowsArgumentParam = shapeStep (knotShape KRowsArgument) (Here [n, p]) (InRecord (MThere MHere))
 
 ||| A set-returning builtin's members stand on its source's own node (the wire flattens the call into the source's arm).
 export
 restText : {t, p : ExprDesc} -> At (SourceBuiltin (BuiltinRest t p)) -> At t
-restText = objStep "text"
+restText = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ Here [p, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere MHere)
 
 export
 restPrefix : {t, p : ExprDesc} -> At (SourceBuiltin (BuiltinRest t p)) -> At p
-restPrefix = objStep "prefix"
+restPrefix = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ Here [p, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 seriesLow : {l, h : ExprDesc} -> At (SourceBuiltin (BuiltinSeries l h)) -> At l
-seriesLow = objStep "low"
+seriesLow = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ Here [h, l])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 seriesHigh : {l, h : ExprDesc} -> At (SourceBuiltin (BuiltinSeries l h)) -> At h
-seriesHigh = objStep "high"
+seriesHigh = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ Here [h, l])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 splitText : {t : ExprDesc} -> {s : Separator} -> At (SourceBuiltin (BuiltinSplit t s)) -> At t
-splitText = objStep "text"
+splitText = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [s, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $
+   MThere MHere)
 
 export
 splitSeparator : {t : ExprDesc} -> {s : Separator} -> At (SourceBuiltin (BuiltinSplit t s)) -> At s
-splitSeparator = leafStep "separator"
+splitSeparator = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [s, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind MHere)
 
 export
 splitLastText : {t : ExprDesc} -> {s : Separator} -> At (SourceBuiltin (BuiltinSplitLast t s)) -> At t
-splitLastText = objStep "text"
+splitLastText = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [s, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere MHere)
 
 export
 splitLastSeparator : {t : ExprDesc} -> {s : Separator} -> At (SourceBuiltin (BuiltinSplitLast t s)) -> At s
-splitLastSeparator = leafStep "separator"
+splitLastSeparator = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [s, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind MHere)
 
 export
 tokensText : {t : ExprDesc} -> At (SourceBuiltin (BuiltinTokens t)) -> At t
-tokensText = objStep "text"
+tokensText = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmLast $ MKind MHere)
 
 export
 sourceLetName : {n : Name} -> At (SourceLet n) -> At n
-sourceLetName = leafStep "name"
+sourceLetName = shapeStep (knotShape KSource)
+  (There $ There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 sourceRelationParamName : {n : Name} -> At (SourceRelationParam n) -> At n
-sourceRelationParamName = leafStep "name"
+sourceRelationParamName = shapeStep (knotShape KSource)
+  (There $ There $ Here [n])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 sourceCallFunction : {f : Name} -> {as : List ArgumentDesc} -> At (SourceCall f as) -> At f
-sourceCallFunction = leafStep "function"
+sourceCallFunction = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ Here [as, f])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 sourceCallArgs : {f : Name} -> {as : List ArgumentDesc} -> At (SourceCall f as) -> At as
-sourceCallArgs = listStep "args"
+sourceCallArgs = shapeStep (knotShape KSource)
+  (There $ There $ There $ There $ There $ Here [as, f])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: relation expressions and spawns
@@ -658,179 +1047,229 @@ sourceCallArgs = listStep "args"
 
 export
 headTermValue : {v : ExprDesc} -> At (HeadTerm v) -> At v
-headTermValue = objStep "value"
+headTermValue = shapeStep (knotShape KHead) (Here [v]) (InArm (ArmHere (MKind MHere)))
 
 export
 headAggregateFn : {f : AggregateFn} -> {a : ExprDesc} -> At (HeadAggregate f a) -> At f
-headAggregateFn = leafStep "fn"
+headAggregateFn = shapeStep (knotShape KHead)
+  (There $ There $ Here [a, f])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere MHere)
 
 export
 headAggregateArg : {f : AggregateFn} -> {a : ExprDesc} -> At (HeadAggregate f a) -> At a
-headAggregateArg = objStep "arg"
+headAggregateArg = shapeStep (knotShape KHead)
+  (There $ There $ Here [a, f])
+  (InArm $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 projectedName : {n : Name} -> {h : HeadDesc} -> At (MkProjected n h) -> At n
-projectedName = leafStep "name"
+projectedName = shapeStep (knotShape KProjected) (Here [h, n]) (InRecord (MThere MHere))
 
 export
 projectedHead : {n : Name} -> {h : HeadDesc} -> At (MkProjected n h) -> At h
-projectedHead = objStep "head"
+projectedHead = shapeStep (knotShape KProjected) (Here [h, n]) (InRecord MHere)
 
 export
 atomSource : {s : SourceDesc} -> {bs : List BindingDesc} -> At (MkAtom s bs) -> At s
-atomSource = objStep "source"
+atomSource = shapeStep (knotShape KAtom) (Here [bs, s]) (InRecord (MThere MHere))
 
 export
 atomBindings : {s : SourceDesc} -> {bs : List BindingDesc} -> At (MkAtom s bs) -> At bs
-atomBindings = listStep "bindings"
+atomBindings = shapeStep (knotShape KAtom) (Here [bs, s]) (InRecord MHere)
 
 export
 ruleAtoms : {as : List AtomDesc} -> {s : List ExprDesc} -> {p : NonEmpty ProjectedDesc} -> At (MkRule as s p) -> At as
-ruleAtoms = listStep "atoms"
+ruleAtoms = shapeStep (knotShape KRule) (Here [as, p, s]) (InRecord MHere)
 
 export
 ruleSelection : {as : List AtomDesc} -> {s : List ExprDesc} -> {p : NonEmpty ProjectedDesc} -> At (MkRule as s p) -> At s
-ruleSelection = listStep "selection"
+ruleSelection = shapeStep (knotShape KRule) (Here [as, p, s]) (InRecord (MThere (MThere MHere)))
 
 export
 ruleProjection : {as : List AtomDesc} -> {s : List ExprDesc} -> {p : NonEmpty ProjectedDesc} -> At (MkRule as s p) -> At p
-ruleProjection = listStep "projection"
+ruleProjection = shapeStep (knotShape KRule) (Here [as, p, s]) (InRecord (MThere MHere))
 
 export
 orderingAttribute : {a : Name} -> {d : Direction} -> At (MkOrdering a d) -> At a
-orderingAttribute = leafStep "attribute"
+orderingAttribute = shapeStep (knotShape KOrdering) (Here [a, d]) (InRecord MHere)
 
 export
 orderingDirection : {a : Name} -> {d : Direction} -> At (MkOrdering a d) -> At d
-orderingDirection = leafStep "direction"
+orderingDirection = shapeStep (knotShape KOrdering) (Here [a, d]) (InRecord (MThere MHere))
 
 export
 countLiteral : {n : SafeInt} -> At (CountLiteral n) -> At n
-countLiteral = leafStep "count"
+countLiteral = shapeStep (knotShape KCount) (Here [n]) (InArm (ArmHere MHere))
 
 export
 countParamName : {n : Name} -> At (CountParam n) -> At n
-countParamName = leafStep "name"
+countParamName = shapeStep (knotShape KCount) (There (Here [n])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 rulesArms : {rs : NonEmpty RuleDesc} -> At (RelRules rs) -> At rs
-rulesArms = listStep "arms"
+rulesArms = shapeStep (knotShape KRelation) (Here [rs]) (InArm (ArmHere MHere))
 
 export
 relValuesHeading : {h : NonEmpty AttributeDesc} -> {0 o : keysAscend (attributeKeys (neToList h)) = True} -> {ts : List (Vect (neLength h) ValueDesc)} -> At (RelValues h o ts) -> At h
-relValuesHeading = listStep "heading"
+-- By name: FValues reads `heading` and `tuples` as one value, so no `Member` reaches either.
+relValuesHeading = namedStep "heading"
 
 export
 relValuesTuples : {h : NonEmpty AttributeDesc} -> {0 o : keysAscend (attributeKeys (neToList h)) = True} -> {ts : List (Vect (neLength h) ValueDesc)} -> At (RelValues h o ts) -> At ts
-relValuesTuples = listStep "tuples"
+-- By name: FValues reads `heading` and `tuples` as one value, so no `Member` reaches either.
+relValuesTuples = namedStep "tuples"
 
 export
 recursiveHeading : {h : NonEmpty AttributeDesc} -> {b, i : NonEmpty RuleDesc} -> At (RelRecursive h b i) -> At h
-recursiveHeading = listStep "heading"
+recursiveHeading = shapeStep (knotShape KRelation)
+  (There $ There $ Here [b, h, i])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 recursiveBase : {h : NonEmpty AttributeDesc} -> {b, i : NonEmpty RuleDesc} -> At (RelRecursive h b i) -> At b
-recursiveBase = listStep "base"
+recursiveBase = shapeStep (knotShape KRelation)
+  (There $ There $ Here [b, h, i])
+  (InArm $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 recursiveInductive : {h : NonEmpty AttributeDesc} -> {b, i : NonEmpty RuleDesc} -> At (RelRecursive h b i) -> At i
-recursiveInductive = listStep "inductive"
+recursiveInductive = shapeStep (knotShape KRelation)
+  (There $ There $ Here [b, h, i])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MThere $ MThere MHere)
 
 export
 nestInput : {i, ch : RelationExprDesc} -> {n : Name} -> {c : Cardinality} -> At (RelNest i n c ch) -> At i
-nestInput = objStep "input"
+nestInput = shapeStep (knotShape KRelation)
+  (There $ There $ There $ Here [c, ch, i, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MThere MHere)
 
 export
 nestName : {i, ch : RelationExprDesc} -> {n : Name} -> {c : Cardinality} -> At (RelNest i n c ch) -> At n
-nestName = leafStep "name"
+nestName = shapeStep (knotShape KRelation)
+  (There $ There $ There $ Here [c, ch, i, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MThere $ MThere $ MKind MHere)
 
 export
 nestCardinality : {i, ch : RelationExprDesc} -> {n : Name} -> {c : Cardinality} -> At (RelNest i n c ch) -> At c
-nestCardinality = leafStep "cardinality"
+nestCardinality = shapeStep (knotShape KRelation)
+  (There $ There $ There $ Here [c, ch, i, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 nestChild : {i, ch : RelationExprDesc} -> {n : Name} -> {c : Cardinality} -> At (RelNest i n c ch) -> At ch
-nestChild = objStep "child"
+nestChild = shapeStep (knotShape KRelation)
+  (There $ There $ There $ Here [c, ch, i, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 orderInput : {i : RelationExprDesc} -> {by : NonEmpty OrderingDesc} -> At (RelOrder i by) -> At i
-orderInput = objStep "input"
+orderInput = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ Here [by, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 orderBy : {i : RelationExprDesc} -> {by : NonEmpty OrderingDesc} -> At (RelOrder i by) -> At by
-orderBy = listStep "by"
+orderBy = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ Here [by, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 takeInput : {i : RelationExprDesc} -> {c : CountDesc} -> At (RelTake i c) -> At i
-takeInput = objStep "input"
+takeInput = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ There $ Here [c, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 takeCount : {i : RelationExprDesc} -> {c : CountDesc} -> At (RelTake i c) -> At c
-takeCount = objStep "count"
+takeCount = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ There $ Here [c, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 nearestInput : {i : RelationExprDesc} -> {by : Name} -> {c : CountDesc} -> At (RelNearest i by c) -> At i
-nearestInput = objStep "input"
+nearestInput = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ There $ There $ Here [by, c, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MThere MHere)
 
 export
 nearestBy : {i : RelationExprDesc} -> {by : Name} -> {c : CountDesc} -> At (RelNearest i by c) -> At by
-nearestBy = leafStep "by"
+nearestBy = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ There $ There $ Here [by, c, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 nearestCount : {i : RelationExprDesc} -> {by : Name} -> {c : CountDesc} -> At (RelNearest i by c) -> At c
-nearestCount = objStep "count"
+nearestCount = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ There $ There $ Here [by, c, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 pageInput : {i : RelationExprDesc} -> {by : NonEmpty OrderingDesc} -> {f : PageForm} -> At (RelPage i by f) -> At i
-pageInput = objStep "input"
+pageInput = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ There $ There $ There $ Here [by, f, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MThere $ MThere MHere)
 
 export
 pageBy : {i : RelationExprDesc} -> {by : NonEmpty OrderingDesc} -> {f : PageForm} -> At (RelPage i by f) -> At by
-pageBy = listStep "by"
+pageBy = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ There $ There $ There $ Here [by, f, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 pageFormOf : {i : RelationExprDesc} -> {by : NonEmpty OrderingDesc} -> {f : PageForm} -> At (RelPage i by f) -> At f
-pageFormOf = leafStep "form"
+pageFormOf = shapeStep (knotShape KRelation)
+  (There $ There $ There $ There $ There $ There $ There $ Here [by, f, i])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MThere MHere)
 
 export
 spawnOneTarget : {t : Name} -> {i : List ArgumentDesc} -> At (SpawnOne t i) -> At t
-spawnOneTarget = leafStep "target"
+spawnOneTarget = shapeStep (knotShape KSpawn) (Here [i, t]) (InArm (ArmHere (MThere (MKind MHere))))
 
 export
 spawnOneInput : {t : Name} -> {i : List ArgumentDesc} -> At (SpawnOne t i) -> At i
-spawnOneInput = listStep "input"
+spawnOneInput = shapeStep (knotShape KSpawn) (Here [i, t]) (InArm (ArmHere MHere))
 
 export
 spawnEachOf : {o : SpawnOf} -> {s, t : Name} -> {i : List ArgumentDesc} -> At (SpawnEach o s t i) -> At o
-spawnEachOf = leafStep "of"
+spawnEachOf = shapeStep (knotShape KSpawn)
+  (There $ Here [i, o, s, t])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 spawnEachSequence : {o : SpawnOf} -> {s, t : Name} -> {i : List ArgumentDesc} -> At (SpawnEach o s t i) -> At s
-spawnEachSequence = leafStep "sequence"
+spawnEachSequence = shapeStep (knotShape KSpawn)
+  (There $ Here [i, o, s, t])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
 
 export
 spawnEachTarget : {o : SpawnOf} -> {s, t : Name} -> {i : List ArgumentDesc} -> At (SpawnEach o s t i) -> At t
-spawnEachTarget = leafStep "target"
+spawnEachTarget = shapeStep (knotShape KSpawn)
+  (There $ Here [i, o, s, t])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind $ MThere $ MThere MHere)
 
 export
 spawnEachInput : {o : SpawnOf} -> {s, t : Name} -> {i : List ArgumentDesc} -> At (SpawnEach o s t i) -> At i
-spawnEachInput = listStep "input"
+spawnEachInput = shapeStep (knotShape KSpawn) (There (Here [i, o, s, t])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 spawnByArmAttribute : {a : Name} -> {as : NonEmpty ArmSpawnsDesc} -> At (SpawnByArm a as) -> At a
-spawnByArmAttribute = leafStep "attribute"
+spawnByArmAttribute = shapeStep (knotShape KSpawn)
+  (There $ There $ Here [as, a])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere MHere)
 
 export
 spawnByArmArms : {a : Name} -> {as : NonEmpty ArmSpawnsDesc} -> At (SpawnByArm a as) -> At as
-spawnByArmArms = listStep "arms"
+spawnByArmArms = shapeStep (knotShape KSpawn)
+  (There $ There $ Here [as, a])
+  (InArm $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 armSpawnsTag : {t : Name} -> {ss : List SpawnDesc} -> At (MkArmSpawns t ss) -> At t
-armSpawnsTag = leafStep "tag"
+armSpawnsTag = shapeStep (knotShape KArmSpawns) (Here [ss, t]) (InRecord (MThere MHere))
 
 export
 armSpawnsSpawns : {t : Name} -> {ss : List SpawnDesc} -> At (MkArmSpawns t ss) -> At ss
-armSpawnsSpawns = listStep "spawns"
+armSpawnsSpawns = shapeStep (knotShape KArmSpawns) (Here [ss, t]) (InRecord MHere)
 ------------------------------------------------------------------------------------------------------------------------
 -- Encodings: outside the knots
 ------------------------------------------------------------------------------------------------------------------------
@@ -956,12 +1395,14 @@ export Encoded EmitMap where encoding = encodeOut encodeKnot (SObj emitMapObj)
 ||| The root's name: the root layer's (the description is written as `toRaw d`).
 export
 descriptionRoot : {d : SemanticDesc} -> At d -> At (rootLayer d).name
-descriptionRoot = leafStep "root"
+-- By name: the description is written as `toRaw d`, so its place is not one `descriptionObj` builds.
+descriptionRoot = namedStep "root"
 
 ||| The layers, each after its bases, the root last.
 export
 descriptionSchemas : {d : SemanticDesc} -> At d -> At (layerList d)
-descriptionSchemas = listStep "schemas"
+-- By name: the description is written as `toRaw d`, so its place is not one `descriptionObj` builds.
+descriptionSchemas = namedStep "schemas"
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: the schema layers
@@ -969,87 +1410,143 @@ descriptionSchemas = listStep "schemas"
 
 export
 schemaBases : {s : SchemaDesc} -> At s -> At s.bases
-schemaBases = listStep "bases"
+schemaBases {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord MHere)
 
 export
 schemaClaims : {s : SchemaDesc} -> At s -> At s.claims
-schemaClaims = listStep "claims"
+schemaClaims {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere MHere)
 
 export
 schemaConstraints : {s : SchemaDesc} -> At s -> At s.constraints
-schemaConstraints = listStep "constraints"
+schemaConstraints {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} =
+  shapeStep schemaObj.shape
+    (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+    (InRecord $ MThere $ MThere MHere)
 
 export
 schemaEndpoints : {s : SchemaDesc} -> At s -> At s.endpoints
-schemaEndpoints = listStep "endpoints"
+schemaEndpoints {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 schemaEnumerations : {s : SchemaDesc} -> At s -> At s.enumerations
-schemaEnumerations = listStep "enumerations"
+schemaEnumerations {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} =
+  shapeStep schemaObj.shape
+    (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+    (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaFlows : {s : SchemaDesc} -> At s -> At s.flows
-schemaFlows = listStep "flows"
+schemaFlows {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaFunctions : {s : SchemaDesc} -> At s -> At s.functions
-schemaFunctions = listStep "functions"
+schemaFunctions {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaLockGroups : {s : SchemaDesc} -> At s -> At s.lockGroups
-schemaLockGroups = listStep "lockGroups"
+schemaLockGroups {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaLoginRoles : {s : SchemaDesc} -> At s -> At s.loginRoles
-schemaLoginRoles = listStep "loginRoles"
+schemaLoginRoles {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaNameAt : {s : SchemaDesc} -> At s -> At s.name
-schemaNameAt = leafStep "name"
+schemaNameAt {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaPolicies : {s : SchemaDesc} -> At s -> At s.policies
-schemaPolicies = listStep "policies"
+schemaPolicies {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaPrincipals : {s : SchemaDesc} -> At s -> At s.principals
-schemaPrincipals = listStep "principals"
+schemaPrincipals {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaPsqlLogins : {s : SchemaDesc} -> At s -> At s.psqlLogins
-schemaPsqlLogins = listStep "psqlLogins"
+schemaPsqlLogins {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+   MThere MHere)
 
 export
 schemaPublications : {s : SchemaDesc} -> At s -> At s.publications
-schemaPublications = listStep "publications"
+schemaPublications {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} =
+  shapeStep schemaObj.shape
+    (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+    (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+     MThere $ MThere MHere)
 
 export
 schemaQueries : {s : SchemaDesc} -> At s -> At s.queries
-schemaQueries = listStep "queries"
+schemaQueries {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+   MThere $ MThere $ MThere MHere)
 
 export
 schemaSnapshots : {s : SchemaDesc} -> At s -> At s.snapshots
-schemaSnapshots = listStep "snapshots"
+schemaSnapshots {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+   MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaRefinements : {s : SchemaDesc} -> At s -> At s.refinements
-schemaRefinements = listStep "refinements"
+schemaRefinements {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} =
+  shapeStep schemaObj.shape
+    (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+    (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+     MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaRelations : {s : SchemaDesc} -> At s -> At s.relations
-schemaRelations = listStep "relations"
+schemaRelations {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+   MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaSums : {s : SchemaDesc} -> At s -> At s.sums
-schemaSums = listStep "sums"
+schemaSums {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+   MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaUpdatePrograms : {s : SchemaDesc} -> At s -> At s.updatePrograms
-schemaUpdatePrograms = listStep "updatePrograms"
+schemaUpdatePrograms {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} =
+  shapeStep schemaObj.shape
+    (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+    (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+     MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 schemaWatches : {s : SchemaDesc} -> At s -> At s.watches
-schemaWatches = listStep "watches"
+schemaWatches {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w} = shapeStep schemaObj.shape
+  (Here [b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $
+   MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: refinement, enumerated and sum types
@@ -1057,59 +1554,61 @@ schemaWatches = listStep "watches"
 
 export
 checkPredicateAt : {p : ExprDesc} -> At (CheckPredicate p) -> At p
-checkPredicateAt = objStep "predicate"
+checkPredicateAt = shapeStep (Sum checkArms) (There (Here [p])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 refinementBase : {r : RefinementDesc} -> At r -> At r.base
-refinementBase = objStep "base"
+refinementBase {r = MkRefinement n b c} = shapeStep refinementObj.shape (Here [b, c, n]) (InRecord MHere)
 
 export
 refinementCheck : {r : RefinementDesc} -> At r -> At r.check
-refinementCheck = objStep "check"
+refinementCheck {r = MkRefinement n b c} = shapeStep refinementObj.shape (Here [b, c, n]) (InRecord (MThere MHere))
 
 export
 refinementName : {r : RefinementDesc} -> At r -> At r.name
-refinementName = leafStep "name"
+refinementName {r = MkRefinement n b c} = shapeStep refinementObj.shape
+  (Here [b, c, n])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 valuesOrderedValues : {vs : NonEmpty Name} -> At (ValuesOrdered vs) -> At vs
-valuesOrderedValues = listStep "values"
+valuesOrderedValues = shapeStep (Sum enumValuesArms) (Here [vs]) (InArm (ArmHere (MKind MHere)))
 
 export
 valuesUnorderedValues : {vs : NonEmpty Name} -> At (ValuesUnordered vs) -> At vs
-valuesUnorderedValues = listStep "values"
+valuesUnorderedValues = shapeStep (Sum enumValuesArms) (There (Here [vs])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 enumerationName : {e : EnumerationDesc} -> At e -> At e.name
-enumerationName = leafStep "name"
+enumerationName {e = MkEnumeration n v} = shapeStep enumerationObj.shape (Here [n, v]) (InRecord MHere)
 
 export
 enumerationValues : {e : EnumerationDesc} -> At e -> At e.values
-enumerationValues = objStep "values"
+enumerationValues {e = MkEnumeration n v} = shapeStep enumerationObj.shape (Here [n, v]) (InRecord (MThere MHere))
 
 export
 sumArmAttributes : {a : SumArmDesc} -> At a -> At a.attributes
-sumArmAttributes = listStep "attributes"
+sumArmAttributes {a = MkSumArm t as c} = shapeStep sumArmObj.shape (Here [as, c, t]) (InRecord MHere)
 
 export
 sumArmCheck : {a : SumArmDesc} -> At a -> At a.check
-sumArmCheck = objStep "check"
+sumArmCheck {a = MkSumArm t as c} = shapeStep sumArmObj.shape (Here [as, c, t]) (InRecord (MThere MHere))
 
 export
 sumArmTag : {a : SumArmDesc} -> At a -> At a.tag
-sumArmTag = leafStep "tag"
+sumArmTag {a = MkSumArm t as c} = shapeStep sumArmObj.shape (Here [as, c, t]) (InRecord (MThere (MThere MHere)))
 
 export
 sumTypeTags : {s : SumTypeDesc} -> At s -> At s.tags
-sumTypeTags = leafStep "tags"
+sumTypeTags {s = MkSumType n t as} = shapeStep sumTypeObj.shape (Here [as, n, t]) (InRecord (MThere (MThere MHere)))
 
 export
 sumTypeArms : {s : SumTypeDesc} -> At s -> At s.arms
-sumTypeArms = listStep "arms"
+sumTypeArms {s = MkSumType n t as} = shapeStep sumTypeObj.shape (Here [as, n, t]) (InRecord MHere)
 
 export
 sumTypeNameAt : {s : SumTypeDesc} -> At s -> At s.name
-sumTypeNameAt = leafStep "name"
+sumTypeNameAt {s = MkSumType n t as} = shapeStep sumTypeObj.shape (Here [as, n, t]) (InRecord (MThere MHere))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: queries
@@ -1117,43 +1616,51 @@ sumTypeNameAt = leafStep "name"
 
 export
 paramScalarType : {t : TypeDesc} -> At (ParamScalar t) -> At t
-paramScalarType = objStep "type"
+paramScalarType = shapeStep (Sum paramTypeArms) (Here [t]) (InArm (ArmHere (MKind MHere)))
 
 export
 paramRelationHeading : {h : NonEmpty AttributeDesc} -> At (ParamRelation h) -> At h
-paramRelationHeading = listStep "heading"
+paramRelationHeading = shapeStep (Sum paramTypeArms) (There (Here [h])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 paramNameAt : {p : ParamDesc} -> At p -> At p.name
-paramNameAt = leafStep "name"
+paramNameAt {p = MkParam n t} = shapeStep paramObj.shape (Here [n, t]) (InRecord MHere)
 
 export
 paramTypeAt : {p : ParamDesc} -> At p -> At p.type
-paramTypeAt = objStep "type"
+paramTypeAt {p = MkParam n t} = shapeStep paramObj.shape (Here [n, t]) (InRecord (MThere MHere))
 
 export
 queryBody : {q : QueryDesc} -> At q -> At q.body
-queryBody = objStep "body"
+queryBody {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape (Here [b, c, g, n, ps, sc]) (InRecord MHere)
 
 export
 queryCardinality : {q : QueryDesc} -> At q -> At q.cardinality
-queryCardinality = leafStep "cardinality"
+queryCardinality {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape (Here [b, c, g, n, ps, sc]) (InRecord (MThere MHere))
 
 export
 queryName : {q : QueryDesc} -> At q -> At q.name
-queryName = leafStep "name"
+queryName {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, sc])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 queryGates : {q : QueryDesc} -> At q -> At q.gates
-queryGates = listStep "gates"
+queryGates {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, sc])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 queryParams : {q : QueryDesc} -> At q -> At q.params
-queryParams = listStep "params"
+queryParams {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, sc])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 queryScans : {q : QueryDesc} -> At q -> At q.scans
-queryScans = listStep "scans"
+queryScans {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, sc])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: relations
@@ -1161,121 +1668,153 @@ queryScans = listStep "scans"
 
 export
 clockUnderGroupLockGroup : {g : Name} -> At (ClockUnderGroup g) -> At g
-clockUnderGroupLockGroup = leafStep "lockGroup"
+clockUnderGroupLockGroup = shapeStep (Sum clockingArms) (There (Here [g])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 writeInsertOnlyClock : {c : ClockingDesc} -> At (WriteInsertOnly c) -> At c
-writeInsertOnlyClock = objStep "clock"
+writeInsertOnlyClock = shapeStep (Sum writeModeArms) (Here [c]) (InArm (ArmHere MHere))
 
 export
 writeMutableLockGroup : {g : Name} -> At (WriteMutable g) -> At g
-writeMutableLockGroup = leafStep "lockGroup"
+writeMutableLockGroup = shapeStep (Sum writeModeArms) (There (Here [g])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 positionByAttribute : {a : Name} -> At (PositionBy a) -> At a
-positionByAttribute = leafStep "attribute"
+positionByAttribute = shapeStep (Sum positionOrderArms) (There (Here [a])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 writingComputedExpr : {e : ExprDesc} -> At (WritingComputed e) -> At e
-writingComputedExpr = objStep "expr"
+writingComputedExpr = shapeStep (Sum writingArms)
+  (There $ There $ There $ Here [e])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 writingAccumulatedStart : {v : ValueDesc} -> At (WritingAccumulated v) -> At v
-writingAccumulatedStart = objStep "start"
+writingAccumulatedStart = shapeStep (Sum writingArms)
+  (There $ There $ There $ There $ There $ Here [v])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind MHere)
 
 export
 sequencePositionOrder : {o : PositionOrderDesc} -> At (SequencePosition o) -> At o
-sequencePositionOrder = objStep "order"
+sequencePositionOrder = shapeStep (Sum sequenceWritingArms)
+  (There $ Here [o])
+  (InArm $ ArmThere $ ArmLast $ MKind MHere)
 
 export
 baseAttributeName : {a : BaseAttributeDesc} -> At a -> At a.name
-baseAttributeName = leafStep "name"
+baseAttributeName {a = MkBaseAttribute n t w} = shapeStep baseAttributeObj.shape (Here [n, t, w]) (InRecord MHere)
 
 export
 baseAttributeType : {a : BaseAttributeDesc} -> At a -> At a.type
-baseAttributeType = objStep "type"
+baseAttributeType {a = MkBaseAttribute n t w} = shapeStep baseAttributeObj.shape
+  (Here [n, t, w])
+  (InRecord $ MThere MHere)
 
 export
 baseAttributeWriting : {a : BaseAttributeDesc} -> At a -> At a.writing
-baseAttributeWriting = objStep "writing"
+baseAttributeWriting {a = MkBaseAttribute n t w} = shapeStep baseAttributeObj.shape
+  (Here [n, t, w])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 importSourceDefinition : {s : ImportSourceDesc} -> At s -> At s.definition
-importSourceDefinition = leafStep "definition"
+importSourceDefinition {s = MkImportSource i s0 p d} = shapeStep importSourceObj.shape
+  (Here [d, i, p, s0])
+  (InRecord MHere)
 
 export
 importSourceInstallation : {s : ImportSourceDesc} -> At s -> At s.installation
-importSourceInstallation = leafStep "installation"
+importSourceInstallation {s = MkImportSource i s0 p d} = shapeStep importSourceObj.shape
+  (Here [d, i, p, s0])
+  (InRecord $ MThere MHere)
 
 export
 importSourcePublication : {s : ImportSourceDesc} -> At s -> At s.publication
-importSourcePublication = leafStep "publication"
+importSourcePublication {s = MkImportSource i s0 p d} = shapeStep importSourceObj.shape
+  (Here [d, i, p, s0])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 importSourcePublicationSchema : {s : ImportSourceDesc} -> At s -> At s.publicationSchema
-importSourcePublicationSchema = leafStep "publicationSchema"
+importSourcePublicationSchema {s = MkImportSource i s0 p d} = shapeStep importSourceObj.shape
+  (Here [d, i, p, s0])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 derivedKeyDeclaredAttributes : {as : NonEmpty Name} -> At (DerivedKeyDeclared as) -> At as
-derivedKeyDeclaredAttributes = listStep "attributes"
+derivedKeyDeclaredAttributes = shapeStep (Sum derivedKeyArms) (There (Here [as])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 definitionBaseAttributes : {k : NonEmpty Name} -> {m : WriteModeDesc} -> {as : NonEmpty BaseAttributeDesc}
                         -> At (DefinitionBase k m as) -> At as
-definitionBaseAttributes = listStep "attributes"
+definitionBaseAttributes = shapeStep (Sum definitionArms) (Here [as, k, m]) (InArm (ArmHere MHere))
 
 export
 definitionBaseKey : {k : NonEmpty Name} -> {m : WriteModeDesc} -> {as : NonEmpty BaseAttributeDesc}
                  -> At (DefinitionBase k m as) -> At k
-definitionBaseKey = listStep "key"
+definitionBaseKey = shapeStep (Sum definitionArms) (Here [as, k, m]) (InArm (ArmHere (MThere MHere)))
 
 export
 definitionBaseWriteMode : {k : NonEmpty Name} -> {m : WriteModeDesc} -> {as : NonEmpty BaseAttributeDesc}
                        -> At (DefinitionBase k m as) -> At m
-definitionBaseWriteMode = objStep "writeMode"
+definitionBaseWriteMode = shapeStep (Sum definitionArms)
+  (Here [as, k, m])
+  (InArm $ ArmHere $ MThere $ MThere $ MKind MHere)
 
 export
 definitionDerivedBody : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
                      -> At (DefinitionDerived k h b g) -> At b
-definitionDerivedBody = objStep "body"
+definitionDerivedBody = shapeStep (Sum definitionArms) (There (Here [b, g, h, k])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 definitionDerivedHeading : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
                         -> At (DefinitionDerived k h b g) -> At h
-definitionDerivedHeading = listStep "heading"
+definitionDerivedHeading = shapeStep (Sum definitionArms)
+  (There $ Here [b, g, h, k])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MThere MHere)
 
 export
 definitionDerivedGates : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
                       -> At (DefinitionDerived k h b g) -> At g
-definitionDerivedGates = listStep "gates"
+definitionDerivedGates = shapeStep (Sum definitionArms)
+  (There $ Here [b, g, h, k])
+  (InArm $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 definitionDerivedKey : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
                     -> At (DefinitionDerived k h b g) -> At k
-definitionDerivedKey = objStep "key"
+definitionDerivedKey = shapeStep (Sum definitionArms)
+  (There $ Here [b, g, h, k])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MThere $ MThere MHere)
 
 export
 definitionImportedHeading : {k : NonEmpty Name} -> {s : ImportSourceDesc} -> {h : NonEmpty AttributeDesc}
                          -> At (DefinitionImported k s h) -> At h
-definitionImportedHeading = listStep "heading"
+definitionImportedHeading = shapeStep (Sum definitionArms)
+  (There $ There $ Here [h, k, s])
+  (InArm $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 definitionImportedKey : {k : NonEmpty Name} -> {s : ImportSourceDesc} -> {h : NonEmpty AttributeDesc}
                      -> At (DefinitionImported k s h) -> At k
-definitionImportedKey = listStep "key"
+definitionImportedKey = shapeStep (Sum definitionArms)
+  (There $ There $ Here [h, k, s])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere MHere)
 
 export
 definitionImportedSource : {k : NonEmpty Name} -> {s : ImportSourceDesc} -> {h : NonEmpty AttributeDesc}
                         -> At (DefinitionImported k s h) -> At s
-definitionImportedSource = objStep "source"
+definitionImportedSource = shapeStep (Sum definitionArms)
+  (There $ There $ Here [h, k, s])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MThere $ MKind MHere)
 
 export
 relationDefinition : {r : RelationDesc} -> At r -> At r.definition
-relationDefinition = objStep "definition"
+relationDefinition {r = MkRelation n d} = shapeStep relationObj.shape (Here [d, n]) (InRecord MHere)
 
 export
 relationNameAt : {r : RelationDesc} -> At r -> At r.name
-relationNameAt = leafStep "name"
+relationNameAt {r = MkRelation n d} = shapeStep relationObj.shape (Here [d, n]) (InRecord (MThere MHere))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: constraints, lock groups, functions
@@ -1283,208 +1822,275 @@ relationNameAt = leafStep "name"
 
 export
 termAttributeAttribute : {a : Name} -> At (TermAttribute a) -> At a
-termAttributeAttribute = leafStep "attribute"
+termAttributeAttribute = shapeStep (Sum termArms) (Here [a]) (InArm (ArmHere MHere))
 
 export
 termOverlapAttribute : {a : Name} -> At (TermOverlap a) -> At a
-termOverlapAttribute = leafStep "attribute"
+termOverlapAttribute = shapeStep (Sum termArms) (There (Here [a])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 termPredAttribute : {a : Name} -> At (TermPred a) -> At a
-termPredAttribute = leafStep "attribute"
+termPredAttribute = shapeStep (Sum termArms) (There (There (Here [a]))) (InArm (ArmThere (ArmThere (ArmLast MHere))))
 
 export
 sideRelation : {s : SideDesc} -> At s -> At s.relation
-sideRelation = leafStep "relation"
+sideRelation {s = MkSide r t w} = shapeStep sideObj.shape (Here [r, t, w]) (InRecord MHere)
 
 export
 sideTerms : {s : SideDesc} -> At s -> At s.terms
-sideTerms = listStep "terms"
+sideTerms {s = MkSide r t w} = shapeStep sideObj.shape (Here [r, t, w]) (InRecord (MThere MHere))
 
 ||| The wire's `where`: the side's conjuncts.
 export
 sideWhere : {s : SideDesc} -> At s -> At s.whereConjuncts
-sideWhere = listStep "where"
+sideWhere {s = MkSide r t w} = shapeStep sideObj.shape (Here [r, t, w]) (InRecord (MThere (MThere MHere)))
 
 export
 slotsCount : {s : SlotsDesc} -> At s -> At s.count
-slotsCount = leafStep "count"
+slotsCount {s = MkSlots o c} = shapeStep slotsObj.shape (Here [c, o]) (InRecord MHere)
 
 export
 slotsOwner : {s : SlotsDesc} -> At s -> At s.owner
-slotsOwner = leafStep "owner"
+slotsOwner {s = MkSlots o c} = shapeStep slotsObj.shape (Here [c, o]) (InRecord (MThere MHere))
 
 export
 ruleKeySide : {s : SideDesc} -> At (RuleKey s) -> At s
-ruleKeySide = objStep "side"
+ruleKeySide = shapeStep (Sum constraintRuleArms) (Here [s]) (InArm (ArmHere (MKind MHere)))
 
 export
 ruleInclusionFrom : {f, t : SideDesc} -> At (RuleInclusion f t) -> At f
-ruleInclusionFrom = objStep "from"
+ruleInclusionFrom = shapeStep (Sum constraintRuleArms) (There (Here [f, t])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 ruleInclusionTo : {f, t : SideDesc} -> At (RuleInclusion f t) -> At t
-ruleInclusionTo = objStep "to"
+ruleInclusionTo = shapeStep (Sum constraintRuleArms)
+  (There $ Here [f, t])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 ruleTuplePredicate : {r : Name} -> {p : ExprDesc} -> At (RuleTuple r p) -> At p
-ruleTuplePredicate = objStep "predicate"
+ruleTuplePredicate = shapeStep (Sum constraintRuleArms)
+  (There $ There $ Here [p, r])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 ruleTupleRelation : {r : Name} -> {p : ExprDesc} -> At (RuleTuple r p) -> At r
-ruleTupleRelation = leafStep "relation"
+ruleTupleRelation = shapeStep (Sum constraintRuleArms)
+  (There $ There $ Here [p, r])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere MHere)
 
 export
 ruleDenialViolations : {v : RelationExprDesc} -> At (RuleDenial v) -> At v
-ruleDenialViolations = objStep "violations"
+ruleDenialViolations = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ Here [v])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 ruleFirstWriterWinsKeyRelation : {r : Name} -> At (RuleFirstWriterWinsKey r) -> At r
-ruleFirstWriterWinsKeyRelation = leafStep "relation"
+ruleFirstWriterWinsKeyRelation = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ Here [r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 ruleDenseSequenceAttribute : {r, a : Name} -> {w : SequenceWritingDesc} -> At (RuleDenseSequence r a w) -> At a
-ruleDenseSequenceAttribute = leafStep "attribute"
+ruleDenseSequenceAttribute = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ Here [a, r, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 ruleDenseSequenceRelation : {r, a : Name} -> {w : SequenceWritingDesc} -> At (RuleDenseSequence r a w) -> At r
-ruleDenseSequenceRelation = leafStep "relation"
+ruleDenseSequenceRelation = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ Here [a, r, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 ruleDenseSequenceWriting : {r, a : Name} -> {w : SequenceWritingDesc} -> At (RuleDenseSequence r a w) -> At w
-ruleDenseSequenceWriting = objStep "writing"
+ruleDenseSequenceWriting = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ Here [a, r, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
 
 export
 ruleSequenceMember : {m : SideDesc} -> {s : SlotsDesc} -> {w : SequenceWritingDesc} -> At (RuleSequence m s w) -> At m
-ruleSequenceMember = objStep "member"
+ruleSequenceMember = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ Here [m, s, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 ruleSequenceSlots : {m : SideDesc} -> {s : SlotsDesc} -> {w : SequenceWritingDesc} -> At (RuleSequence m s w) -> At s
-ruleSequenceSlots = objStep "slots"
+ruleSequenceSlots = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ Here [m, s, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere MHere)
 
 export
 ruleSequenceWriting : {m : SideDesc} -> {s : SlotsDesc} -> {w : SequenceWritingDesc} -> At (RuleSequence m s w) -> At w
-ruleSequenceWriting = objStep "writing"
+ruleSequenceWriting = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ Here [m, s, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere $ MThere MHere)
 
 export
 ruleHierarchyMember : {m : SideDesc} -> {s : SlotsDesc} -> {r : NonEmpty Name} -> {w : SequenceWritingDesc}
                    -> At (RuleHierarchy m s r w) -> At m
-ruleHierarchyMember = objStep "member"
+ruleHierarchyMember = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ Here [m, r, s, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind MHere)
 
 export
 ruleHierarchyRoot : {m : SideDesc} -> {s : SlotsDesc} -> {r : NonEmpty Name} -> {w : SequenceWritingDesc}
                  -> At (RuleHierarchy m s r w) -> At r
-ruleHierarchyRoot = listStep "root"
+ruleHierarchyRoot = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ Here [m, r, s, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere MHere)
 
 export
 ruleHierarchySlots : {m : SideDesc} -> {s : SlotsDesc} -> {r : NonEmpty Name} -> {w : SequenceWritingDesc}
                   -> At (RuleHierarchy m s r w) -> At s
-ruleHierarchySlots = objStep "slots"
+ruleHierarchySlots = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ Here [m, r, s, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere $
+   MThere MHere)
 
 export
 ruleHierarchyWriting : {m : SideDesc} -> {s : SlotsDesc} -> {r : NonEmpty Name} -> {w : SequenceWritingDesc}
                     -> At (RuleHierarchy m s r w) -> At w
-ruleHierarchyWriting = objStep "writing"
+ruleHierarchyWriting = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ Here [m, r, s, w])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MKind $ MThere $
+   MThere $ MThere MHere)
 
 export
 ruleCountedMember : {m : SideDesc} -> {s : SlotsDesc} -> At (RuleCounted m s) -> At m
-ruleCountedMember = objStep "member"
+ruleCountedMember = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [m, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $
+   MKind MHere)
 
 export
 ruleCountedSlots : {m : SideDesc} -> {s : SlotsDesc} -> At (RuleCounted m s) -> At s
-ruleCountedSlots = objStep "slots"
+ruleCountedSlots = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [m, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $
+   MKind $ MThere MHere)
 
 export
 ruleFoldEnd : {f : Name} -> {m : MonoidDesc} -> {s, e : SideDesc} -> At (RuleFold f m s e) -> At e
-ruleFoldEnd = objStep "end"
+ruleFoldEnd = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [e, f, m, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 ruleFoldFamily : {f : Name} -> {m : MonoidDesc} -> {s, e : SideDesc} -> At (RuleFold f m s e) -> At f
-ruleFoldFamily = leafStep "family"
+ruleFoldFamily = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [e, f, m, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MThere MHere)
 
 export
 ruleFoldMonoid : {f : Name} -> {m : MonoidDesc} -> {s, e : SideDesc} -> At (RuleFold f m s e) -> At m
-ruleFoldMonoid = leafStep "monoid"
+ruleFoldMonoid = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [e, f, m, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $
+   MThere $ MKind MHere)
 
 export
 ruleFoldStep : {f : Name} -> {m : MonoidDesc} -> {s, e : SideDesc} -> At (RuleFold f m s e) -> At s
-ruleFoldStep = objStep "step"
+ruleFoldStep = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [e, f, m, s])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $
+   MThere $ MKind $ MThere MHere)
 
 export
 constraintDisclosure : {c : ConstraintDesc} -> At c -> At c.disclosure
-constraintDisclosure = leafStep "disclosure"
+constraintDisclosure {c = MkConstraint n d r} = shapeStep constraintObj.shape (Here [d, n, r]) (InRecord MHere)
 
 export
 constraintName : {c : ConstraintDesc} -> At c -> At c.name
-constraintName = leafStep "name"
+constraintName {c = MkConstraint n d r} = shapeStep constraintObj.shape (Here [d, n, r]) (InRecord (MThere MHere))
 
 export
 constraintRuleAt : {c : ConstraintDesc} -> At c -> At c.rule
-constraintRuleAt = objStep "rule"
+constraintRuleAt {c = MkConstraint n d r} = shapeStep constraintObj.shape
+  (Here [d, n, r])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 retentionErasableBy : {i, b : Name} -> At (RetentionErasable i b) -> At b
-retentionErasableBy = leafStep "by"
+retentionErasableBy = shapeStep (Sum retentionArms) (There (Here [b, i])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 retentionErasableIdentity : {i, b : Name} -> At (RetentionErasable i b) -> At i
-retentionErasableIdentity = leafStep "identity"
+retentionErasableIdentity = shapeStep (Sum retentionArms)
+  (There $ Here [b, i])
+  (InArm $ ArmThere $ ArmLast $ MThere MHere)
 
 export
 lockGroupFirstInsert : {g : LockGroupDesc} -> At g -> At g.firstInsert
-lockGroupFirstInsert = leafStep "firstInsert"
+lockGroupFirstInsert {g = MkLockGroup n k f l r} = shapeStep lockGroupObj.shape (Here [f, k, l, n, r]) (InRecord MHere)
 
 export
 lockGroupKey : {g : LockGroupDesc} -> At g -> At g.key
-lockGroupKey = listStep "key"
+lockGroupKey {g = MkLockGroup n k f l r} = shapeStep lockGroupObj.shape (Here [f, k, l, n, r]) (InRecord (MThere MHere))
 
 export
 lockGroupLocking : {g : LockGroupDesc} -> At g -> At g.locking
-lockGroupLocking = leafStep "locking"
+lockGroupLocking {g = MkLockGroup n k f l r} = shapeStep lockGroupObj.shape
+  (Here [f, k, l, n, r])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 lockGroupName : {g : LockGroupDesc} -> At g -> At g.name
-lockGroupName = leafStep "name"
+lockGroupName {g = MkLockGroup n k f l r} = shapeStep lockGroupObj.shape
+  (Here [f, k, l, n, r])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 lockGroupRetention : {g : LockGroupDesc} -> At g -> At g.retention
-lockGroupRetention = objStep "retention"
+lockGroupRetention {g = MkLockGroup n k f l r} = shapeStep lockGroupObj.shape
+  (Here [f, k, l, n, r])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 returnsScalarType : {t : TypeDesc} -> At (ReturnsScalar t) -> At t
-returnsScalarType = objStep "type"
+returnsScalarType = shapeStep (Sum returnsArms) (Here [t]) (InArm (ArmHere (MKind MHere)))
 
 export
 returnsRelationHeading : {h : NonEmpty AttributeDesc} -> {r : PositiveInt} -> At (ReturnsRelation h r) -> At h
-returnsRelationHeading = listStep "heading"
+returnsRelationHeading = shapeStep (Sum returnsArms) (There (Here [h, r])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 returnsRelationRows : {h : NonEmpty AttributeDesc} -> {r : PositiveInt} -> At (ReturnsRelation h r) -> At r
-returnsRelationRows = leafStep "rows"
+returnsRelationRows = shapeStep (Sum returnsArms)
+  (There $ Here [h, r])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 fnArgs : {f : FnDesc} -> At f -> At f.args
-fnArgs = listStep "args"
+fnArgs {f = MkFn n a r l v b} = shapeStep fnObj.shape (Here [a, b, l, n, r, v]) (InRecord MHere)
 
 export
 fnBody : {f : FnDesc} -> At f -> At f.body
-fnBody = leafStep "body"
+fnBody {f = MkFn n a r l v b} = shapeStep fnObj.shape (Here [a, b, l, n, r, v]) (InRecord (MThere MHere))
 
 export
 fnLanguage : {f : FnDesc} -> At f -> At f.language
-fnLanguage = leafStep "language"
+fnLanguage {f = MkFn n a r l v b} = shapeStep fnObj.shape (Here [a, b, l, n, r, v]) (InRecord (MThere (MThere MHere)))
 
 export
 fnName : {f : FnDesc} -> At f -> At f.name
-fnName = leafStep "name"
+fnName {f = MkFn n a r l v b} = shapeStep fnObj.shape
+  (Here [a, b, l, n, r, v])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 fnReturns : {f : FnDesc} -> At f -> At f.returns
-fnReturns = objStep "returns"
+fnReturns {f = MkFn n a r l v b} = shapeStep fnObj.shape
+  (Here [a, b, l, n, r, v])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 fnVolatility : {f : FnDesc} -> At f -> At f.volatility
-fnVolatility = leafStep "volatility"
+fnVolatility {f = MkFn n a r l v b} = shapeStep fnObj.shape
+  (Here [a, b, l, n, r, v])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: update programs
@@ -1492,99 +2098,115 @@ fnVolatility = leafStep "volatility"
 
 export
 tuplesParamName : {n : Name} -> At (TuplesParam n) -> At n
-tuplesParamName = leafStep "name"
+tuplesParamName = shapeStep (Sum tuplesArms) (Here [n]) (InArm (ArmHere (MKind MHere)))
 
 export
 tuplesLetName : {n : Name} -> At (TuplesLet n) -> At n
-tuplesLetName = leafStep "name"
+tuplesLetName = shapeStep (Sum tuplesArms) (There (Here [n])) (InArm (ArmThere (ArmHere (MKind MHere))))
 
 export
 tuplesExprBody : {b : RelationExprDesc} -> At (TuplesExpr b) -> At b
-tuplesExprBody = objStep "body"
+tuplesExprBody = shapeStep (Sum tuplesArms) (There (There (Here [b]))) (InArm (ArmThere (ArmThere (ArmLast MHere))))
 
 export
 branchGuards : {b : BranchDesc} -> At b -> At b.guards
-branchGuards = listStep "guards"
+branchGuards {b = MkBranchDesc t g} = shapeStep branchObj.shape (Here [g, t]) (InRecord MHere)
 
 export
 branchTuples : {b : BranchDesc} -> At b -> At b.tuples
-branchTuples = objStep "tuples"
+branchTuples {b = MkBranchDesc t g} = shapeStep branchObj.shape (Here [g, t]) (InRecord (MThere MHere))
 
 export
 letName : {l : LetDesc} -> At l -> At l.name
-letName = leafStep "name"
+letName {l = MkLetDesc n b} = shapeStep letObj.shape (Here [b, n]) (InRecord (MThere MHere))
 
 export
 letBody : {l : LetDesc} -> At l -> At l.body
-letBody = objStep "body"
+letBody {l = MkLetDesc n b} = shapeStep letObj.shape (Here [b, n]) (InRecord MHere)
 
 export
 stratumLets : {s : StratumDesc} -> At s -> At s.lets
-stratumLets = listStep "lets"
+stratumLets {s = MkStratumDesc l c} = shapeStep stratumObj.shape (Here [c, l]) (InRecord (MThere MHere))
 
 export
 stratumChanges : {s : StratumDesc} -> At s -> At s.changes
-stratumChanges = listStep "changes"
+stratumChanges {s = MkStratumDesc l c} = shapeStep stratumObj.shape (Here [c, l]) (InRecord MHere)
 
 export
 changeBranches : {c : ChangeDesc} -> At c -> At c.branches
-changeBranches = listStep "branches"
+changeBranches {c = MkChange o r b} = shapeStep changeObj.shape (Here [b, o, r]) (InRecord MHere)
 
 export
 changeOpAt : {c : ChangeDesc} -> At c -> At c.op
-changeOpAt = leafStep "op"
+changeOpAt {c = MkChange o r b} = shapeStep changeObj.shape (Here [b, o, r]) (InRecord (MThere MHere))
 
 export
 changeRelation : {c : ChangeDesc} -> At c -> At c.relation
-changeRelation = leafStep "relation"
+changeRelation {c = MkChange o r b} = shapeStep changeObj.shape (Here [b, o, r]) (InRecord (MThere (MThere MHere)))
 
 export
 readBackBody : {r : ReadBackDesc} -> At r -> At r.body
-readBackBody = objStep "body"
+readBackBody {r = MkReadBack n b} = shapeStep readBackObj.shape (Here [b, n]) (InRecord MHere)
 
 export
 readBackName : {r : ReadBackDesc} -> At r -> At r.name
-readBackName = leafStep "name"
+readBackName {r = MkReadBack n b} = shapeStep readBackObj.shape (Here [b, n]) (InRecord (MThere MHere))
 
 export
 expectedArm : {e : ExpectedDesc} -> At e -> At e.arm
-expectedArm = leafStep "arm"
+expectedArm {e = MkExpected c a} = shapeStep expectedObj.shape (Here [a, c]) (InRecord MHere)
 
 export
 expectedConstraint : {e : ExpectedDesc} -> At e -> At e.constraint
-expectedConstraint = leafStep "constraint"
+expectedConstraint {e = MkExpected c a} = shapeStep expectedObj.shape (Here [a, c]) (InRecord (MThere MHere))
 
 export
 updateProgramStrata : {u : UpdateProgramDesc} -> At u -> At u.strata
-updateProgramStrata = listStep "strata"
+updateProgramStrata {u = MkUpdateProgram n m p c r e g sc} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, p, r, sc, c])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 updateProgramExpected : {u : UpdateProgramDesc} -> At u -> At u.expected
-updateProgramExpected = listStep "expected"
+updateProgramExpected {u = MkUpdateProgram n m p c r e g sc} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, p, r, sc, c])
+  (InRecord MHere)
 
 export
 updateProgramGates : {u : UpdateProgramDesc} -> At u -> At u.gates
-updateProgramGates = listStep "gates"
+updateProgramGates {u = MkUpdateProgram n m p c r e g sc} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, p, r, sc, c])
+  (InRecord $ MThere MHere)
 
 export
 updateProgramMode : {u : UpdateProgramDesc} -> At u -> At u.mode
-updateProgramMode = leafStep "mode"
+updateProgramMode {u = MkUpdateProgram n m p c r e g sc} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, p, r, sc, c])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 updateProgramName : {u : UpdateProgramDesc} -> At u -> At u.name
-updateProgramName = leafStep "name"
+updateProgramName {u = MkUpdateProgram n m p c r e g sc} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, p, r, sc, c])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 updateProgramParams : {u : UpdateProgramDesc} -> At u -> At u.params
-updateProgramParams = listStep "params"
+updateProgramParams {u = MkUpdateProgram n m p c r e g sc} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, p, r, sc, c])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 updateProgramScans : {u : UpdateProgramDesc} -> At u -> At u.scans
-updateProgramScans = listStep "scans"
+updateProgramScans {u = MkUpdateProgram n m p c r e g sc} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, p, r, sc, c])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 updateProgramReads : {u : UpdateProgramDesc} -> At u -> At u.reads
-updateProgramReads = listStep "reads"
+updateProgramReads {u = MkUpdateProgram n m p c r e g sc} = shapeStep updateProgramObj.shape
+  (Here [e, g, m, n, p, r, sc, c])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: access
@@ -1592,160 +2214,197 @@ updateProgramReads = listStep "reads"
 
 export
 tokenAtClaim : {c : Name} -> At (AtClaim c) -> At c
-tokenAtClaim = leafStep "claim"
+tokenAtClaim = shapeStep (Sum tokenAtArms) (There (Here [c])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 sourceTokenAt : {a : TokenAtDesc} -> At (SourceToken a) -> At a
-sourceTokenAt = objStep "at"
+sourceTokenAt = shapeStep (Sum claimsSourceArms) (Here [a]) (InArm (ArmHere MHere))
 
 export
 claimsAttributes : {c : ClaimsDesc} -> At c -> At c.attributes
-claimsAttributes = listStep "attributes"
+claimsAttributes {c = MkClaims n a s} = shapeStep claimsObj.shape (Here [a, n, s]) (InRecord MHere)
 
 export
 claimsName : {c : ClaimsDesc} -> At c -> At c.name
-claimsName = leafStep "name"
+claimsName {c = MkClaims n a s} = shapeStep claimsObj.shape (Here [a, n, s]) (InRecord (MThere MHere))
 
 export
 claimsSource : {c : ClaimsDesc} -> At c -> At c.source
-claimsSource = objStep "source"
+claimsSource {c = MkClaims n a s} = shapeStep claimsObj.shape (Here [a, n, s]) (InRecord (MThere (MThere MHere)))
 
 export
 policyWherePredicate : {p : ExprDesc} -> At (PolicyWhere p) -> At p
-policyWherePredicate = objStep "predicate"
+policyWherePredicate = shapeStep (Sum policyTuplesArms) (There (Here [p])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 ruleReadAttributes : {a : NonEmpty Name} -> {u : PolicyTuplesDesc} -> At (RuleRead a u) -> At a
-ruleReadAttributes = listStep "attributes"
+ruleReadAttributes = shapeStep (Sum policyRuleArms) (Here [a, u]) (InArm (ArmHere MHere))
 
 export
 ruleReadUsing : {a : NonEmpty Name} -> {u : PolicyTuplesDesc} -> At (RuleRead a u) -> At u
-ruleReadUsing = objStep "using"
+ruleReadUsing = shapeStep (Sum policyRuleArms) (Here [a, u]) (InArm (ArmHere (MThere (MKind MHere))))
 
 export
 ruleInsertCheck : {c : PolicyTuplesDesc} -> At (RuleInsert c) -> At c
-ruleInsertCheck = objStep "check"
+ruleInsertCheck = shapeStep (Sum policyRuleArms) (There (Here [c])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 ruleUpdateAttributes : {a : NonEmpty Name} -> {u, c : PolicyTuplesDesc} -> At (RuleUpdate a u c) -> At a
-ruleUpdateAttributes = listStep "attributes"
+ruleUpdateAttributes = shapeStep (Sum policyRuleArms)
+  (There $ There $ Here [a, c, u])
+  (InArm $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 ruleUpdateCheck : {a : NonEmpty Name} -> {u, c : PolicyTuplesDesc} -> At (RuleUpdate a u c) -> At c
-ruleUpdateCheck = objStep "check"
+ruleUpdateCheck = shapeStep (Sum policyRuleArms)
+  (There $ There $ Here [a, c, u])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 ruleUpdateUsing : {a : NonEmpty Name} -> {u, c : PolicyTuplesDesc} -> At (RuleUpdate a u c) -> At u
-ruleUpdateUsing = objStep "using"
+ruleUpdateUsing = shapeStep (Sum policyRuleArms)
+  (There $ There $ Here [a, c, u])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MThere $ MThere $ MKind MHere)
 
 export
 ruleDeleteUsing : {u : PolicyTuplesDesc} -> At (RuleDelete u) -> At u
-ruleDeleteUsing = objStep "using"
+ruleDeleteUsing = shapeStep (Sum policyRuleArms)
+  (There $ There $ There $ Here [u])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind MHere)
 
 export
 policyPrincipal : {p : PolicyDesc} -> At p -> At p.principal
-policyPrincipal = leafStep "principal"
+policyPrincipal {p = MkPolicy p0 r u} = shapeStep policyObj.shape (Here [p0, r, u]) (InRecord MHere)
 
 export
 policyRelation : {p : PolicyDesc} -> At p -> At p.relation
-policyRelation = leafStep "relation"
+policyRelation {p = MkPolicy p0 r u} = shapeStep policyObj.shape (Here [p0, r, u]) (InRecord (MThere MHere))
 
 export
 policyRuleAt : {p : PolicyDesc} -> At p -> At p.rule
-policyRuleAt = objStep "rule"
+policyRuleAt {p = MkPolicy p0 r u} = shapeStep policyObj.shape (Here [p0, r, u]) (InRecord (MThere (MThere MHere)))
 
 ||| A release's relation, in either arm (its kind is its tag, no member).
 export
 releaseRelation : {r : ReleaseDesc} -> At r -> At r.relation
-releaseRelation = leafStep "relation"
+releaseRelation {r = MkRelease r0 ReleaseGuarded} = shapeStep (Sum releaseArms)
+  (Here [r0])
+  (InArm $ ArmHere $ MKind MHere)
+releaseRelation {r = MkRelease r0 ReleaseInteractive} = shapeStep (Sum releaseArms)
+  (There $ Here [r0])
+  (InArm $ ArmThere $ ArmLast $ MKind MHere)
 
 export
 principalClaims : {p : PrincipalDesc} -> At p -> At p.claims
-principalClaims = listStep "claims"
+principalClaims {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape (Here [c, h, n, r, l, u]) (InRecord MHere)
 
 export
 principalHiddenReads : {p : PrincipalDesc} -> At p -> At p.hiddenReads
-principalHiddenReads = listStep "hiddenReads"
+principalHiddenReads {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, u])
+  (InRecord $ MThere MHere)
 
 export
 principalName : {p : PrincipalDesc} -> At p -> At p.name
-principalName = leafStep "name"
+principalName {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, u])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 principalReads : {p : PrincipalDesc} -> At p -> At p.reads
-principalReads = listStep "reads"
+principalReads {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, u])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 principalReleases : {p : PrincipalDesc} -> At p -> At p.releases
-principalReleases = listStep "releases"
+principalReleases {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, u])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 principalUpdates : {p : PrincipalDesc} -> At p -> At p.updates
-principalUpdates = listStep "updates"
+principalUpdates {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, u])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 loginRoleConnections : {l : LoginRoleDesc} -> At l -> At l.connections
-loginRoleConnections = leafStep "connections"
+loginRoleConnections {l = MkLoginRole n p c s} = shapeStep loginRoleObj.shape (Here [c, n, p, s]) (InRecord MHere)
 
 export
 loginRoleName : {l : LoginRoleDesc} -> At l -> At l.name
-loginRoleName = leafStep "name"
+loginRoleName {l = MkLoginRole n p c s} = shapeStep loginRoleObj.shape (Here [c, n, p, s]) (InRecord (MThere MHere))
 
 export
 loginRolePrincipals : {l : LoginRoleDesc} -> At l -> At l.principals
-loginRolePrincipals = listStep "principals"
+loginRolePrincipals {l = MkLoginRole n p c s} = shapeStep loginRoleObj.shape
+  (Here [c, n, p, s])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 loginRoleSlaMillis : {l : LoginRoleDesc} -> At l -> At l.slaMillis
-loginRoleSlaMillis = leafStep "slaMillis"
+loginRoleSlaMillis {l = MkLoginRole n p c s} = shapeStep loginRoleObj.shape
+  (Here [c, n, p, s])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 psqlLoginConnections : {l : PsqlLoginDesc} -> At l -> At l.connections
-psqlLoginConnections = leafStep "connections"
+psqlLoginConnections {l = MkPsqlLogin n p c} = shapeStep psqlLoginObj.shape (Here [c, n, p]) (InRecord MHere)
 
 export
 psqlLoginName : {l : PsqlLoginDesc} -> At l -> At l.name
-psqlLoginName = leafStep "name"
+psqlLoginName {l = MkPsqlLogin n p c} = shapeStep psqlLoginObj.shape (Here [c, n, p]) (InRecord (MThere MHere))
 
 export
 psqlLoginPrincipals : {l : PsqlLoginDesc} -> At l -> At l.principals
-psqlLoginPrincipals = listStep "principals"
+psqlLoginPrincipals {l = MkPsqlLogin n p c} = shapeStep psqlLoginObj.shape
+  (Here [c, n, p])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 recipientInstallation : {r : RecipientDesc} -> At r -> At r.installation
-recipientInstallation = leafStep "installation"
+recipientInstallation {r = MkRecipient i p} = shapeStep recipientObj.shape (Here [i, p]) (InRecord MHere)
 
 export
 recipientPrincipal : {r : RecipientDesc} -> At r -> At r.principal
-recipientPrincipal = leafStep "principal"
+recipientPrincipal {r = MkRecipient i p} = shapeStep recipientObj.shape (Here [i, p]) (InRecord (MThere MHere))
 
 export
 publicationAttributes : {p : PublicationDesc} -> At p -> At p.attributes
-publicationAttributes = listStep "attributes"
+publicationAttributes {p = MkPublication n r a rs} = shapeStep publicationObj.shape
+  (Here [a, n, rs, r])
+  (InRecord MHere)
 
 export
 publicationName : {p : PublicationDesc} -> At p -> At p.name
-publicationName = leafStep "name"
+publicationName {p = MkPublication n r a rs} = shapeStep publicationObj.shape
+  (Here [a, n, rs, r])
+  (InRecord $ MThere MHere)
 
 export
 publicationRecipients : {p : PublicationDesc} -> At p -> At p.recipients
-publicationRecipients = listStep "recipients"
+publicationRecipients {p = MkPublication n r a rs} = shapeStep publicationObj.shape
+  (Here [a, n, rs, r])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 publicationRelation : {p : PublicationDesc} -> At p -> At p.relation
-publicationRelation = leafStep "relation"
+publicationRelation {p = MkPublication n r a rs} = shapeStep publicationObj.shape
+  (Here [a, n, rs, r])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 watchFreshnessMillis : {w : WatchDesc} -> At w -> At w.freshnessMillis
-watchFreshnessMillis = leafStep "freshnessMillis"
+watchFreshnessMillis {w = MkWatch n q f} = shapeStep watchObj.shape (Here [f, n, q]) (InRecord MHere)
 
 export
 watchName : {w : WatchDesc} -> At w -> At w.name
-watchName = leafStep "name"
+watchName {w = MkWatch n q f} = shapeStep watchObj.shape (Here [f, n, q]) (InRecord (MThere MHere))
 
 export
 watchQuery : {w : WatchDesc} -> At w -> At w.query
-watchQuery = leafStep "query"
+watchQuery {w = MkWatch n q f} = shapeStep watchObj.shape (Here [f, n, q]) (InRecord (MThere (MThere MHere)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: endpoints
@@ -1753,210 +2412,250 @@ watchQuery = leafStep "query"
 
 export
 uiAppResource : {r : Name} -> {v : Visibility} -> At (UiApp r v) -> At r
-uiAppResource = leafStep "resource"
+uiAppResource = shapeStep (Sum toolUiArms) (There (Here [r, v])) (InArm (ArmThere (ArmHere (MKind MHere))))
 
 export
 uiAppVisibility : {r : Name} -> {v : Visibility} -> At (UiApp r v) -> At v
-uiAppVisibility = leafStep "visibility"
+uiAppVisibility = shapeStep (Sum toolUiArms) (There (Here [r, v])) (InArm (ArmThere (ArmHere (MKind (MThere MHere)))))
 
 export
 uiViewlessVisibility : {v : Visibility} -> At (UiViewless v) -> At v
-uiViewlessVisibility = leafStep "visibility"
+uiViewlessVisibility = shapeStep (Sum toolUiArms)
+  (There $ There $ Here [v])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MKind MHere)
 
 export
 confirmOptionTitle : {o : ConfirmOptionDesc} -> At o -> At o.title
-confirmOptionTitle = leafStep "title"
+confirmOptionTitle {o = MkConfirmOption v t} = shapeStep confirmOptionObj.shape (Here [t, v]) (InRecord MHere)
 
 export
 confirmOptionValue : {o : ConfirmOptionDesc} -> At o -> At o.value
-confirmOptionValue = leafStep "value"
+confirmOptionValue {o = MkConfirmOption v t} = shapeStep confirmOptionObj.shape (Here [t, v]) (InRecord (MThere MHere))
 
 export
 fieldBooleanDescription : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At d
-fieldBooleanDescription = leafStep "description"
+fieldBooleanDescription = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere MHere))
 
 export
 fieldBooleanName : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At n
-fieldBooleanName = leafStep "name"
+fieldBooleanName = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere (MThere (MKind MHere))))
 
 export
 fieldBooleanTitle : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At t
-fieldBooleanTitle = leafStep "title"
+fieldBooleanTitle = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere (MThere (MKind (MThere MHere)))))
 
 export
 fieldTextDescription : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At d
-fieldTextDescription = leafStep "description"
+fieldTextDescription = shapeStep (Sum confirmFieldArms) (There (Here [d, n, t])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 fieldTextName : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At n
-fieldTextName = leafStep "name"
+fieldTextName = shapeStep (Sum confirmFieldArms)
+  (There $ Here [d, n, t])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 fieldTextTitle : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At t
-fieldTextTitle = leafStep "title"
+fieldTextTitle = shapeStep (Sum confirmFieldArms)
+  (There $ Here [d, n, t])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
 
 export
 fieldChoiceDescription : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At d
-fieldChoiceDescription = leafStep "description"
+fieldChoiceDescription = shapeStep (Sum confirmFieldArms)
+  (There $ There $ Here [d, n, o, t])
+  (InArm $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 fieldChoiceName : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At n
-fieldChoiceName = leafStep "name"
+fieldChoiceName = shapeStep (Sum confirmFieldArms)
+  (There $ There $ Here [d, n, o, t])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 fieldChoiceOptions : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At o
-fieldChoiceOptions = listStep "options"
+fieldChoiceOptions = shapeStep (Sum confirmFieldArms)
+  (There $ There $ Here [d, n, o, t])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind $ MThere MHere)
 
 export
 fieldChoiceTitle : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At t
-fieldChoiceTitle = leafStep "title"
+fieldChoiceTitle = shapeStep (Sum confirmFieldArms)
+  (There $ There $ Here [d, n, o, t])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind $ MThere $ MThere MHere)
 
 export
 confirmElicitFields : {m : String} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At fs
-confirmElicitFields = listStep "fields"
+confirmElicitFields = shapeStep (Sum confirmArms) (There (Here [fs, m])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 confirmElicitMessage : {m : String} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At m
-confirmElicitMessage = leafStep "message"
+confirmElicitMessage = shapeStep (Sum confirmArms)
+  (There $ Here [fs, m])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 toolConfirm : {t : ToolDesc} -> At t -> At t.confirm
-toolConfirm = objStep "confirm"
+toolConfirm {t = MkTool p t0 c u} = shapeStep toolObj.shape (Here [c, p, t0, u]) (InRecord MHere)
 
 export
 toolProgram : {t : ToolDesc} -> At t -> At t.program
-toolProgram = leafStep "program"
+toolProgram {t = MkTool p t0 c u} = shapeStep toolObj.shape (Here [c, p, t0, u]) (InRecord (MThere MHere))
 
 export
 toolTitle : {t : ToolDesc} -> At t -> At t.title
-toolTitle = leafStep "title"
+toolTitle {t = MkTool p t0 c u} = shapeStep toolObj.shape (Here [c, p, t0, u]) (InRecord (MThere (MThere MHere)))
 
 export
 toolUi : {t : ToolDesc} -> At t -> At t.ui
-toolUi = objStep "ui"
+toolUi {t = MkTool p t0 c u} = shapeStep toolObj.shape (Here [c, p, t0, u]) (InRecord (MThere (MThere (MThere MHere))))
 
 export
 sqlToolAudit : {q : SqlToolDesc} -> At q -> At q.audit
-sqlToolAudit = leafStep "audit"
+sqlToolAudit {q = MkSqlTool l b a} = shapeStep sqlToolObj.shape (Here [a, b, l]) (InRecord MHere)
 
 export
 sqlToolBudget : {q : SqlToolDesc} -> At q -> At q.budget
-sqlToolBudget = leafStep "budget"
+sqlToolBudget {q = MkSqlTool l b a} = shapeStep sqlToolObj.shape (Here [a, b, l]) (InRecord (MThere MHere))
 
 export
 sqlToolLogin : {q : SqlToolDesc} -> At q -> At q.login
-sqlToolLogin = leafStep "login"
+sqlToolLogin {q = MkSqlTool l b a} = shapeStep sqlToolObj.shape (Here [a, b, l]) (InRecord (MThere (MThere MHere)))
 
 export
 cspBaseUri : {c : CspDesc} -> At c -> At c.baseUri
-cspBaseUri = listStep "baseUri"
+cspBaseUri {c = MkCsp c0 r f b} = shapeStep cspObj.shape (Here [b, c0, f, r]) (InRecord MHere)
 
 export
 cspConnect : {c : CspDesc} -> At c -> At c.connect
-cspConnect = listStep "connect"
+cspConnect {c = MkCsp c0 r f b} = shapeStep cspObj.shape (Here [b, c0, f, r]) (InRecord (MThere MHere))
 
 export
 cspFrame : {c : CspDesc} -> At c -> At c.frame
-cspFrame = listStep "frame"
+cspFrame {c = MkCsp c0 r f b} = shapeStep cspObj.shape (Here [b, c0, f, r]) (InRecord (MThere (MThere MHere)))
 
 export
 cspResource : {c : CspDesc} -> At c -> At c.resource
-cspResource = listStep "resource"
+cspResource {c = MkCsp c0 r f b} = shapeStep cspObj.shape
+  (Here [b, c0, f, r])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 resourceTextName : {n : Name} -> {t : String} -> At (ResourceText n t) -> At n
-resourceTextName = leafStep "name"
+resourceTextName = shapeStep (Sum resourceArms) (Here [n, t]) (InArm (ArmHere (MKind MHere)))
 
 export
 resourceTextText : {n : Name} -> {t : String} -> At (ResourceText n t) -> At t
-resourceTextText = leafStep "text"
+resourceTextText = shapeStep (Sum resourceArms) (Here [n, t]) (InArm (ArmHere (MKind (MThere MHere))))
 
 export
 resourceAppBorder : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At b
-resourceAppBorder = leafStep "border"
+resourceAppBorder = shapeStep (Sum resourceArms) (There (Here [b, c, h, n])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 resourceAppCsp : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At c
-resourceAppCsp = objStep "csp"
+resourceAppCsp = shapeStep (Sum resourceArms) (There (Here [b, c, h, n])) (InArm (ArmThere (ArmLast (MThere MHere))))
 
 export
 resourceAppHtml : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At h
-resourceAppHtml = leafStep "html"
+resourceAppHtml = shapeStep (Sum resourceArms)
+  (There $ Here [b, c, h, n])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MThere MHere)
 
 export
 resourceAppName : {n : Name} -> {h : String} -> {c : CspDesc} -> {b : Border} -> At (ResourceApp n h c b) -> At n
-resourceAppName = leafStep "name"
+resourceAppName = shapeStep (Sum resourceArms)
+  (There $ Here [b, c, h, n])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MThere $ MThere $ MKind MHere)
 
 export
 pathLiteralText : {t : Name} -> At (PathLiteral t) -> At t
-pathLiteralText = leafStep "text"
+pathLiteralText = shapeStep (Sum pathSegmentArms) (Here [t]) (InArm (ArmHere (MKind MHere)))
 
 export
 pathParamName : {n : Name} -> At (PathParam n) -> At n
-pathParamName = leafStep "name"
+pathParamName = shapeStep (Sum pathSegmentArms) (There (Here [n])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 routeMethod : {r : RouteDesc} -> At r -> At r.method
-routeMethod = leafStep "method"
+routeMethod {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord MHere)
 
 export
 routePath : {r : RouteDesc} -> At r -> At r.path
-routePath = listStep "path"
+routePath {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord (MThere MHere))
 
 export
 routeProgram : {r : RouteDesc} -> At r -> At r.program
-routeProgram = leafStep "program"
+routeProgram {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord (MThere (MThere MHere)))
 
 export
 endpointMcpApps : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At a
-endpointMcpApps = leafStep "apps"
+endpointMcpApps = shapeStep (Sum endpointArms) (Here [a, d, n, rs, qs, t, ts]) (InArm (ArmHere MHere))
 
 export
 endpointMcpDescription : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                       -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At d
-endpointMcpDescription = leafStep "description"
+endpointMcpDescription = shapeStep (Sum endpointArms) (Here [a, d, n, rs, qs, t, ts]) (InArm (ArmHere (MThere MHere)))
 
 export
 endpointMcpName : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At n
-endpointMcpName = leafStep "name"
+endpointMcpName = shapeStep (Sum endpointArms)
+  (Here [a, d, n, rs, qs, t, ts])
+  (InArm $ ArmHere $ MThere $ MThere $ MKind MHere)
 
 export
 endpointMcpResources : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                     -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At rs
-endpointMcpResources = listStep "resources"
+endpointMcpResources = shapeStep (Sum endpointArms)
+  (Here [a, d, n, rs, qs, t, ts])
+  (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere MHere)
 
 export
 endpointMcpSqlTools : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                    -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At qs
-endpointMcpSqlTools = listStep "sqlTools"
+endpointMcpSqlTools = shapeStep (Sum endpointArms)
+  (Here [a, d, n, rs, qs, t, ts])
+  (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere MHere)
 
 export
 endpointMcpTitle : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                 -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At t
-endpointMcpTitle = leafStep "title"
+endpointMcpTitle = shapeStep (Sum endpointArms)
+  (Here [a, d, n, rs, qs, t, ts])
+  (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere $ MThere MHere)
 
 export
 endpointMcpTools : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                 -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At ts
-endpointMcpTools = listStep "tools"
+endpointMcpTools = shapeStep (Sum endpointArms)
+  (Here [a, d, n, rs, qs, t, ts])
+  (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 endpointHttpLoginRole : {n, l, p : Name} -> {rs : NonEmpty RouteDesc} -> At (EndpointHttp n l p rs) -> At l
-endpointHttpLoginRole = leafStep "loginRole"
+endpointHttpLoginRole = shapeStep (Sum endpointArms)
+  (There $ Here [l, n, p, rs])
+  (InArm $ ArmThere $ ArmLast $ MKind MHere)
 
 export
 endpointHttpName : {n, l, p : Name} -> {rs : NonEmpty RouteDesc} -> At (EndpointHttp n l p rs) -> At n
-endpointHttpName = leafStep "name"
+endpointHttpName = shapeStep (Sum endpointArms)
+  (There $ Here [l, n, p, rs])
+  (InArm $ ArmThere $ ArmLast $ MKind $ MThere MHere)
 
 export
 endpointHttpPrincipal : {n, l, p : Name} -> {rs : NonEmpty RouteDesc} -> At (EndpointHttp n l p rs) -> At p
-endpointHttpPrincipal = leafStep "principal"
+endpointHttpPrincipal = shapeStep (Sum endpointArms)
+  (There $ Here [l, n, p, rs])
+  (InArm $ ArmThere $ ArmLast $ MKind $ MThere $ MThere MHere)
 
 export
 endpointHttpRoutes : {n, l, p : Name} -> {rs : NonEmpty RouteDesc} -> At (EndpointHttp n l p rs) -> At rs
-endpointHttpRoutes = listStep "routes"
+endpointHttpRoutes = shapeStep (Sum endpointArms)
+  (There $ Here [l, n, p, rs])
+  (InArm $ ArmThere $ ArmLast $ MKind $ MThere $ MThere $ MThere MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: den flows
@@ -1964,351 +2663,439 @@ endpointHttpRoutes = listStep "routes"
 
 export
 flowTypeOfType : {t : TypeDesc} -> At (FlowTypeOf t) -> At t
-flowTypeOfType = objStep "type"
+flowTypeOfType = shapeStep (Sum flowTypeArms) (Here [t]) (InArm (ArmHere (MKind MHere)))
 
 export
 flowTypeValuesValues : {vs : NonEmpty Name} -> At (FlowTypeValues vs) -> At vs
-flowTypeValuesValues = listStep "values"
+flowTypeValuesValues = shapeStep (Sum flowTypeArms) (There (Here [vs])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 flowAttributeName : {a : FlowAttributeDesc} -> At a -> At a.name
-flowAttributeName = leafStep "name"
+flowAttributeName {a = MkFlowAttribute n t} = shapeStep flowAttributeObj.shape (Here [n, t]) (InRecord MHere)
 
 export
 flowAttributeType : {a : FlowAttributeDesc} -> At a -> At a.type
-flowAttributeType = objStep "type"
+flowAttributeType {a = MkFlowAttribute n t} = shapeStep flowAttributeObj.shape (Here [n, t]) (InRecord (MThere MHere))
 
 export
 elementValueType : {t : FlowTypeDesc} -> At (ElementValue t) -> At t
-elementValueType = objStep "type"
+elementValueType = shapeStep (Sum elementArms) (Here [t]) (InArm (ArmHere (MKind MHere)))
 
 export
 elementTupleAttributes : {as : NonEmpty FlowAttributeDesc} -> At (ElementTuple as) -> At as
-elementTupleAttributes = listStep "attributes"
+elementTupleAttributes = shapeStep (Sum elementArms) (There (Here [as])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 taggedArmAttributes : {a : TaggedArmDesc} -> At a -> At a.attributes
-taggedArmAttributes = listStep "attributes"
+taggedArmAttributes {a = MkTaggedArm t as} = shapeStep taggedArmObj.shape (Here [as, t]) (InRecord MHere)
 
 export
 taggedArmTag : {a : TaggedArmDesc} -> At a -> At a.tag
-taggedArmTag = leafStep "tag"
+taggedArmTag {a = MkTaggedArm t as} = shapeStep taggedArmObj.shape (Here [as, t]) (InRecord (MThere MHere))
 
 export
 payloadFlatName : {n : Name} -> {t : FlowTypeDesc} -> At (PayloadFlat n t) -> At n
-payloadFlatName = leafStep "name"
+payloadFlatName = shapeStep (Sum payloadAttributeArms) (Here [n, t]) (InArm (ArmHere (MKind MHere)))
 
 export
 payloadFlatType : {n : Name} -> {t : FlowTypeDesc} -> At (PayloadFlat n t) -> At t
-payloadFlatType = objStep "type"
+payloadFlatType = shapeStep (Sum payloadAttributeArms) (Here [n, t]) (InArm (ArmHere (MKind (MThere MHere))))
 
 export
 payloadSequenceElement : {n : Name} -> {e : ElementDesc} -> At (PayloadSequence n e) -> At e
-payloadSequenceElement = objStep "element"
+payloadSequenceElement = shapeStep (Sum payloadAttributeArms) (There (Here [e, n])) (InArm (ArmThere (ArmHere MHere)))
 
 export
 payloadSequenceName : {n : Name} -> {e : ElementDesc} -> At (PayloadSequence n e) -> At n
-payloadSequenceName = leafStep "name"
+payloadSequenceName = shapeStep (Sum payloadAttributeArms)
+  (There $ Here [e, n])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
 payloadTaggedArms : {n : Name} -> {as : NonEmpty TaggedArmDesc} -> At (PayloadTagged n as) -> At as
-payloadTaggedArms = listStep "arms"
+payloadTaggedArms = shapeStep (Sum payloadAttributeArms)
+  (There $ There $ Here [as, n])
+  (InArm $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 payloadTaggedName : {n : Name} -> {as : NonEmpty TaggedArmDesc} -> At (PayloadTagged n as) -> At n
-payloadTaggedName = leafStep "name"
+payloadTaggedName = shapeStep (Sum payloadAttributeArms)
+  (There $ There $ Here [as, n])
+  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 payloadAttributes : {p : PayloadDesc} -> At p -> At p.attributes
-payloadAttributes = listStep "attributes"
+payloadAttributes {p = MkPayload as} = shapeStep payloadObj.shape (Here [as]) (InRecord MHere)
 
 export
 errorPayloadPayload : {p : PayloadDesc} -> At (ErrorPayload p) -> At p
-errorPayloadPayload = objStep "payload"
+errorPayloadPayload = shapeStep (Sum errorPayloadArms) (There (Here [p])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 dueAfterMillis : {m : SafeInt} -> At (DueAfter m) -> At m
-dueAfterMillis = leafStep "millis"
+dueAfterMillis = shapeStep (Sum dueArms) (There (Here [m])) (InArm (ArmThere (ArmHere (MKind MHere))))
 
 export
 dueAtAttribute : {a : Name} -> At (DueAt a) -> At a
-dueAtAttribute = leafStep "attribute"
+dueAtAttribute = shapeStep (Sum dueArms) (There (There (Here [a]))) (InArm (ArmThere (ArmThere (ArmLast MHere))))
 
 export
 clockEntryParam : {c : ClockEntryDesc} -> At c -> At c.param
-clockEntryParam = leafStep "param"
+clockEntryParam {c = MkClockEntry p r} = shapeStep clockEntryObj.shape (Here [p, r]) (InRecord MHere)
 
 export
 clockEntryResolution : {c : ClockEntryDesc} -> At c -> At c.resolution
-clockEntryResolution = leafStep "resolution"
+clockEntryResolution {c = MkClockEntry p r} = shapeStep clockEntryObj.shape (Here [p, r]) (InRecord (MThere MHere))
 
 export
 commitThroughClock : {u : Name} -> {c : List ClockEntryDesc} -> At (CommitThrough u c) -> At c
-commitThroughClock = listStep "clock"
+commitThroughClock = shapeStep (Sum commitArms) (There (Here [c, u])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 commitThroughUpdateProgram : {u : Name} -> {c : List ClockEntryDesc} -> At (CommitThrough u c) -> At u
-commitThroughUpdateProgram = leafStep "updateProgram"
+commitThroughUpdateProgram = shapeStep (Sum commitArms)
+  (There $ Here [c, u])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 flowReadBind : {r : FlowReadDesc} -> At r -> At r.bind
-flowReadBind = listStep "bind"
+flowReadBind {r = MkFlowRead n q b} = shapeStep flowReadObj.shape (Here [b, n, q]) (InRecord MHere)
 
 export
 flowReadName : {r : FlowReadDesc} -> At r -> At r.name
-flowReadName = leafStep "name"
+flowReadName {r = MkFlowRead n q b} = shapeStep flowReadObj.shape (Here [b, n, q]) (InRecord (MThere MHere))
 
 export
 flowReadQuery : {r : FlowReadDesc} -> At r -> At r.query
-flowReadQuery = leafStep "query"
+flowReadQuery {r = MkFlowRead n q b} = shapeStep flowReadObj.shape (Here [b, n, q]) (InRecord (MThere (MThere MHere)))
 
 export
 awaitKey : {a : AwaitDesc} -> At a -> At a.key
-awaitKey = listStep "key"
+awaitKey {a = MkAwait r k} = shapeStep awaitObj.shape (Here [k, r]) (InRecord MHere)
 
 export
 awaitRelation : {a : AwaitDesc} -> At a -> At a.relation
-awaitRelation = leafStep "relation"
+awaitRelation {a = MkAwait r k} = shapeStep awaitObj.shape (Here [k, r]) (InRecord (MThere MHere))
 
 export
 taskAwaits : {t : TaskDesc} -> At t -> At t.awaits
-taskAwaits = listStep "awaits"
+taskAwaits {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord MHere)
 
 export
 taskCommit : {t : TaskDesc} -> At t -> At t.commit
-taskCommit = objStep "commit"
+taskCommit {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere MHere)
 
 export
 taskDue : {t : TaskDesc} -> At t -> At t.due
-taskDue = objStep "due"
+taskDue {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 taskError : {t : TaskDesc} -> At t -> At t.error
-taskError = objStep "error"
+taskError {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 taskInput : {t : TaskDesc} -> At t -> At t.input
-taskInput = objStep "input"
+taskInput {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 taskName : {t : TaskDesc} -> At t -> At t.name
-taskName = leafStep "name"
+taskName {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 taskOutput : {t : TaskDesc} -> At t -> At t.output
-taskOutput = objStep "output"
+taskOutput {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 taskReads : {t : TaskDesc} -> At t -> At t.reads
-taskReads = listStep "reads"
+taskReads {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 taskRetry : {t : TaskDesc} -> At t -> At t.retry
-taskRetry = objStep "retry"
+taskRetry {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 taskUses : {t : TaskDesc} -> At t -> At t.uses
-taskUses = listStep "uses"
+taskUses {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 taskWaits : {t : TaskDesc} -> At t -> At t.waits
-taskWaits = objStep "waits"
+taskWaits {t = MkTask n i o e r aw u re w d c} = shapeStep taskObj.shape
+  (Here [aw, c, d, e, i, n, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 finishCommit : {f : FinishDesc} -> At f -> At f.commit
-finishCommit = objStep "commit"
+finishCommit {f = MkFinish r o e u re w c} = shapeStep finishObj.shape (Here [c, e, o, r, re, u, w]) (InRecord MHere)
 
 export
 finishError : {f : FinishDesc} -> At f -> At f.error
-finishError = objStep "error"
+finishError {f = MkFinish r o e u re w c} = shapeStep finishObj.shape
+  (Here [c, e, o, r, re, u, w])
+  (InRecord $ MThere MHere)
 
 export
 finishOutput : {f : FinishDesc} -> At f -> At f.output
-finishOutput = objStep "output"
+finishOutput {f = MkFinish r o e u re w c} = shapeStep finishObj.shape
+  (Here [c, e, o, r, re, u, w])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 finishReads : {f : FinishDesc} -> At f -> At f.reads
-finishReads = listStep "reads"
+finishReads {f = MkFinish r o e u re w c} = shapeStep finishObj.shape
+  (Here [c, e, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 finishRetry : {f : FinishDesc} -> At f -> At f.retry
-finishRetry = objStep "retry"
+finishRetry {f = MkFinish r o e u re w c} = shapeStep finishObj.shape
+  (Here [c, e, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 finishUses : {f : FinishDesc} -> At f -> At f.uses
-finishUses = listStep "uses"
+finishUses {f = MkFinish r o e u re w c} = shapeStep finishObj.shape
+  (Here [c, e, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 finishWaits : {f : FinishDesc} -> At f -> At f.waits
-finishWaits = objStep "waits"
+finishWaits {f = MkFinish r o e u re w c} = shapeStep finishObj.shape
+  (Here [c, e, o, r, re, u, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 taskGroupFinish : {g : TaskGroupDesc} -> At g -> At g.finish
-taskGroupFinish = objStep "finish"
+taskGroupFinish {g = MkTaskGroup n i s f} = shapeStep taskGroupObj.shape (Here [f, i, n, s]) (InRecord MHere)
 
 export
 taskGroupInput : {g : TaskGroupDesc} -> At g -> At g.input
-taskGroupInput = objStep "input"
+taskGroupInput {g = MkTaskGroup n i s f} = shapeStep taskGroupObj.shape (Here [f, i, n, s]) (InRecord (MThere MHere))
 
 export
 taskGroupName : {g : TaskGroupDesc} -> At g -> At g.name
-taskGroupName = leafStep "name"
+taskGroupName {g = MkTaskGroup n i s f} = shapeStep taskGroupObj.shape
+  (Here [f, i, n, s])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 taskGroupStart : {g : TaskGroupDesc} -> At g -> At g.start
-taskGroupStart = listStep "start"
+taskGroupStart {g = MkTaskGroup n i s f} = shapeStep taskGroupObj.shape
+  (Here [f, i, n, s])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 cronAtValues : {vs : NonEmpty SafeInt} -> At (CronAt vs) -> At vs
-cronAtValues = listStep "values"
+cronAtValues = shapeStep (Sum cronFieldArms) (There (Here [vs])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 cronDayOfMonth : {c : CronDesc} -> At c -> At c.dayOfMonth
-cronDayOfMonth = objStep "dayOfMonth"
+cronDayOfMonth {c = MkCron mi h dm mo dw} = shapeStep cronObj.shape (Here [dm, dw, h, mi, mo]) (InRecord MHere)
 
 export
 cronDayOfWeek : {c : CronDesc} -> At c -> At c.dayOfWeek
-cronDayOfWeek = objStep "dayOfWeek"
+cronDayOfWeek {c = MkCron mi h dm mo dw} = shapeStep cronObj.shape (Here [dm, dw, h, mi, mo]) (InRecord (MThere MHere))
 
 export
 cronHour : {c : CronDesc} -> At c -> At c.hour
-cronHour = objStep "hour"
+cronHour {c = MkCron mi h dm mo dw} = shapeStep cronObj.shape
+  (Here [dm, dw, h, mi, mo])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 cronMinute : {c : CronDesc} -> At c -> At c.minute
-cronMinute = objStep "minute"
+cronMinute {c = MkCron mi h dm mo dw} = shapeStep cronObj.shape
+  (Here [dm, dw, h, mi, mo])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 cronMonth : {c : CronDesc} -> At c -> At c.month
-cronMonth = objStep "month"
+cronMonth {c = MkCron mi h dm mo dw} = shapeStep cronObj.shape
+  (Here [dm, dw, h, mi, mo])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 triggerScheduleCron : {c : CronDesc} -> {m : NonEmpty Name} -> At (TriggerSchedule c m) -> At c
-triggerScheduleCron = objStep "cron"
+triggerScheduleCron = shapeStep (Sum triggerArms) (Here [c, m]) (InArm (ArmHere MHere))
 
 export
 triggerScheduleMembers : {c : CronDesc} -> {m : NonEmpty Name} -> At (TriggerSchedule c m) -> At m
-triggerScheduleMembers = listStep "members"
+triggerScheduleMembers = shapeStep (Sum triggerArms) (Here [c, m]) (InArm (ArmHere (MThere (MKind MHere))))
 
 export
 rootDerivedKey : {k : NonEmpty FlowAttributeDesc} -> {q : Name} -> At (RootDerived k q) -> At k
-rootDerivedKey = listStep "key"
+rootDerivedKey = shapeStep (Sum rootSourceArms) (There (Here [k, q])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 rootDerivedQuery : {k : NonEmpty FlowAttributeDesc} -> {q : Name} -> At (RootDerived k q) -> At q
-rootDerivedQuery = leafStep "query"
+rootDerivedQuery = shapeStep (Sum rootSourceArms)
+  (There $ Here [k, q])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 exclusiveContended : {k : ExprDesc} -> {c : Contended} -> At (Exclusive k c) -> At c
-exclusiveContended = leafStep "contended"
+exclusiveContended = shapeStep (Sum exclusiveArms) (There (Here [c, k])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 exclusiveKey : {k : ExprDesc} -> {c : Contended} -> At (Exclusive k c) -> At k
-exclusiveKey = objStep "key"
+exclusiveKey = shapeStep (Sum exclusiveArms) (There (Here [c, k])) (InArm (ArmThere (ArmLast (MThere MHere))))
 
 export
 windowUtcHoursCloses : {o, c : SafeInt} -> At (WindowUtcHours o c) -> At c
-windowUtcHoursCloses = leafStep "closes"
+windowUtcHoursCloses = shapeStep (Sum windowArms) (There (Here [c, o])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 windowUtcHoursOpens : {o, c : SafeInt} -> At (WindowUtcHours o c) -> At o
-windowUtcHoursOpens = leafStep "opens"
+windowUtcHoursOpens = shapeStep (Sum windowArms)
+  (There $ Here [c, o])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 preconditionIdleFlows : {fs : NonEmpty Name} -> At (PreconditionIdle fs) -> At fs
-preconditionIdleFlows = listStep "flows"
+preconditionIdleFlows = shapeStep (Sum preconditionArms) (There (Here [fs])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 rootExclusive : {r : RootDesc} -> At r -> At r.exclusive
-rootExclusive = objStep "exclusive"
+rootExclusive {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord MHere)
 
 export
 rootFinish : {r : RootDesc} -> At r -> At r.finish
-rootFinish = objStep "finish"
+rootFinish {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord $ MThere MHere)
 
 export
 rootInput : {r : RootDesc} -> At r -> At r.input
-rootInput = objStep "input"
+rootInput {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 rootName : {r : RootDesc} -> At r -> At r.name
-rootName = leafStep "name"
+rootName {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 rootPrecondition : {r : RootDesc} -> At r -> At r.precondition
-rootPrecondition = objStep "precondition"
+rootPrecondition {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 rootSourceAt : {r : RootDesc} -> At r -> At r.source
-rootSourceAt = objStep "source"
+rootSourceAt {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 rootStart : {r : RootDesc} -> At r -> At r.start
-rootStart = listStep "start"
+rootStart {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 rootTrigger : {r : RootDesc} -> At r -> At r.trigger
-rootTrigger = objStep "trigger"
+rootTrigger {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 rootWindow : {r : RootDesc} -> At r -> At r.window
-rootWindow = objStep "window"
+rootWindow {r = MkRoot n t s i st f e w p} = shapeStep rootObj.shape
+  (Here [e, f, i, n, p, s, st, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 edgeFrom : {e : EdgeDesc} -> At e -> At e.from
-edgeFrom = leafStep "from"
+edgeFrom {e = MkEdge n f t s} = shapeStep edgeObj.shape (Here [f, n, s, t]) (InRecord MHere)
 
 export
 edgeName : {e : EdgeDesc} -> At e -> At e.name
-edgeName = leafStep "name"
+edgeName {e = MkEdge n f t s} = shapeStep edgeObj.shape (Here [f, n, s, t]) (InRecord (MThere MHere))
 
 export
 edgeSpawns : {e : EdgeDesc} -> At e -> At e.spawns
-edgeSpawns = listStep "spawns"
+edgeSpawns {e = MkEdge n f t s} = shapeStep edgeObj.shape (Here [f, n, s, t]) (InRecord (MThere (MThere MHere)))
 
 export
 edgeTo : {e : EdgeDesc} -> At e -> At e.to
-edgeTo = leafStep "to"
+edgeTo {e = MkEdge n f t s} = shapeStep edgeObj.shape (Here [f, n, s, t]) (InRecord (MThere (MThere (MThere MHere))))
 
 export
 flowResourceName : {r : FlowResourceDesc} -> At r -> At r.name
-flowResourceName = leafStep "name"
+flowResourceName {r = MkFlowResource n s} = shapeStep flowResourceObj.shape (Here [n, s]) (InRecord MHere)
 
 export
 flowResourceSeats : {r : FlowResourceDesc} -> At r -> At r.seats
-flowResourceSeats = leafStep "seats"
+flowResourceSeats {r = MkFlowResource n s} = shapeStep flowResourceObj.shape (Here [n, s]) (InRecord (MThere MHere))
 
 export
 flowEdges : {f : FlowDesc} -> At f -> At f.edges
-flowEdges = listStep "edges"
+flowEdges {f = MkFlow n w t g ro e r p} = shapeStep flowObj.shape (Here [e, g, n, p, r, ro, t, w]) (InRecord MHere)
 
 export
 flowGroups : {f : FlowDesc} -> At f -> At f.groups
-flowGroups = listStep "groups"
+flowGroups {f = MkFlow n w t g ro e r p} = shapeStep flowObj.shape
+  (Here [e, g, n, p, r, ro, t, w])
+  (InRecord $ MThere MHere)
 
 export
 flowName : {f : FlowDesc} -> At f -> At f.name
-flowName = leafStep "name"
+flowName {f = MkFlow n w t g ro e r p} = shapeStep flowObj.shape
+  (Here [e, g, n, p, r, ro, t, w])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 flowPauseHandles : {f : FlowDesc} -> At f -> At f.pauseHandles
-flowPauseHandles = listStep "pauseHandles"
+flowPauseHandles {f = MkFlow n w t g ro e r p} = shapeStep flowObj.shape
+  (Here [e, g, n, p, r, ro, t, w])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 flowResources : {f : FlowDesc} -> At f -> At f.resources
-flowResources = listStep "resources"
+flowResources {f = MkFlow n w t g ro e r p} = shapeStep flowObj.shape
+  (Here [e, g, n, p, r, ro, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 flowRoots : {f : FlowDesc} -> At f -> At f.roots
-flowRoots = listStep "roots"
+flowRoots {f = MkFlow n w t g ro e r p} = shapeStep flowObj.shape
+  (Here [e, g, n, p, r, ro, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 flowTasks : {f : FlowDesc} -> At f -> At f.tasks
-flowTasks = listStep "tasks"
+flowTasks {f = MkFlow n w t g ro e r p} = shapeStep flowObj.shape
+  (Here [e, g, n, p, r, ro, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 flowWriter : {f : FlowDesc} -> At f -> At f.writer
-flowWriter = leafStep "writer"
+flowWriter {f = MkFlow n w t g ro e r p} = shapeStep flowObj.shape
+  (Here [e, g, n, p, r, ro, t, w])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: the compile input's sidecars
@@ -2317,20 +3104,177 @@ flowWriter = leafStep "writer"
 ||| An export's `export` member: the identifier its module exports it by.
 export
 exportExport : {x : Export} -> At x -> At x.exportName
-exportExport = leafStep "export"
+exportExport {x = MkExport DeclSchema Refl n m e} = shapeStep (Sum exportArms) (Here [e, m, n]) (InArm (ArmHere MHere))
+exportExport {x = MkExport DeclRefinement Refl n m e} = shapeStep (Sum exportArms)
+  (There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclEnumeration Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclSum Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclRelation Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclLockGroup Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclFunction Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclClaims Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclQuery Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclUpdateProgram Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmHere MHere)
+exportExport {x = MkExport DeclPrincipal Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmHere MHere)
+exportExport {x = MkExport DeclLoginRole Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclEndpoint Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclFlow Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+exportExport {x = MkExport DeclSnapshot Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
 
 ||| An export's `module` member.
 export
 exportModule : {x : Export} -> At x -> At x.modulePath
-exportModule = leafStep "module"
+exportModule {x = MkExport DeclSchema Refl n m e} = shapeStep (Sum exportArms)
+  (Here [e, m, n])
+  (InArm $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclRefinement Refl n m e} = shapeStep (Sum exportArms)
+  (There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclEnumeration Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclSum Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclRelation Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclLockGroup Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclFunction Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclClaims Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclQuery Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $
+   MKind MHere)
+exportModule {x = MkExport DeclUpdateProgram Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MThere $ MKind MHere)
+exportModule {x = MkExport DeclPrincipal Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclLoginRole Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclEndpoint Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclFlow Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind MHere)
+exportModule {x = MkExport DeclSnapshot Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
 exportNameAt : {x : Export} -> At x -> At x.name
-exportNameAt = leafStep "name"
+exportNameAt {x = MkExport DeclSchema Refl n m e} = shapeStep (Sum exportArms)
+  (Here [e, m, n])
+  (InArm $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclRefinement Refl n m e} = shapeStep (Sum exportArms)
+  (There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclEnumeration Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclSum Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclRelation Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclLockGroup Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclFunction Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclClaims Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $
+   MThere MHere)
+exportNameAt {x = MkExport DeclQuery Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $
+   MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclUpdateProgram Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclPrincipal Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclLoginRole Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclEndpoint Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclFlow Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
+exportNameAt {x = MkExport DeclSnapshot Refl n m e} = shapeStep (Sum exportArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   Here [e, m, n])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind $ MThere MHere)
 
 export
 emitMapExports : {m : EmitMap} -> At m -> At m.exports
-emitMapExports = listStep "exports"
+emitMapExports {m = MkEmitMap es} = shapeStep emitMapObj.shape (Here [es]) (InRecord MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: snapshots
@@ -2338,24 +3282,30 @@ emitMapExports = listStep "exports"
 
 export
 snapshotNameAt : {s : SnapshotDesc} -> At s -> At s.name
-snapshotNameAt = leafStep "name"
+snapshotNameAt {s = MkSnapshot n ps bs} = shapeStep snapshotObj.shape (Here [bs, n, ps]) (InRecord (MThere MHere))
 
 export
 snapshotParams : {s : SnapshotDesc} -> At s -> At s.params
-snapshotParams = listStep "params"
+snapshotParams {s = MkSnapshot n ps bs} = shapeStep snapshotObj.shape
+  (Here [bs, n, ps])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 snapshotBodies : {s : SnapshotDesc} -> At s -> At s.bodies
-snapshotBodies = listStep "bodies"
+snapshotBodies {s = MkSnapshot n ps bs} = shapeStep snapshotObj.shape (Here [bs, n, ps]) (InRecord MHere)
 
 export
 snapshotBodyName : {b : SnapshotBodyDesc} -> At b -> At b.name
-snapshotBodyName = leafStep "name"
+snapshotBodyName {b = MkSnapshotBody n c b0} = shapeStep snapshotBodyObj.shape
+  (Here [b0, c, n])
+  (InRecord $ MThere $ MThere MHere)
 
 export
 snapshotBodyCardinality : {b : SnapshotBodyDesc} -> At b -> At b.cardinality
-snapshotBodyCardinality = leafStep "cardinality"
+snapshotBodyCardinality {b = MkSnapshotBody n c b0} = shapeStep snapshotBodyObj.shape
+  (Here [b0, c, n])
+  (InRecord $ MThere MHere)
 
 export
 snapshotBodyRelation : {b : SnapshotBodyDesc} -> At b -> At b.body
-snapshotBodyRelation = objStep "body"
+snapshotBodyRelation {b = MkSnapshotBody n c b0} = shapeStep snapshotBodyObj.shape (Here [b0, c, n]) (InRecord MHere)
