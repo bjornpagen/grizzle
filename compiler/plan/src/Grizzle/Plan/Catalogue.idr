@@ -635,8 +635,11 @@ data KeySpelling = WrittenKey SqlIdent | ComputedKey SpellOver
 ||| How a batch insert puts its rows in its key's order (the order its row locks are taken in, Analysis.Catalogue's
 ||| KeyOrder): by its planned query's own ORDER BY (every key column one it writes), or by an ORDER BY its SELECT states
 ||| over its select list, a key column the database computes spelled by its term over the written columns (the key's
-||| btree order is its value's, so the rows lock in the key index's order); one row needs none.
-data InsertOrder = QueryOrdered | SpelledOrder (List1 KeySpelling) | OneRowInsert
+||| btree order is its value's, so the rows lock in the key index's order).
+data BatchOrder = QueryOrdered | SpelledOrder (List1 KeySpelling)
+
+||| How many rows an insert writes: one (which needs no order), or a batch, put in its key's order.
+data InsertArity = OneRowInsert | BatchInsert BatchOrder
 
 data InputRule = SuppliedComputed String | TupleRule ConstraintRef
 
@@ -686,8 +689,8 @@ record InsertReady where
   conflict : ConflictReady
   ||| Check computed values before applying the tuple rules to the full row.
   inputChecks : List InputCheckReady
-  ||| How its rows are put in its key's order.
-  order : InsertOrder
+  ||| How many rows it writes, and how a batch's are put in its key's order.
+  arity : InsertArity
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -733,14 +736,14 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
             arrivals = mkJoin c.targetHeading atoms sel (substProj through row.full) BagHead in
         -- a batch inserts its rows in its key's order, the order its row locks are taken in (Analysis.Catalogue's
         -- KeyOrder), a computed key column by its term over the written row; one row needs none
-        andThen (insertOrder row (neToList key) region) $ \(term, order) =>
+        andThen (insertOrder row (neToList key) region) $ \(term, arity) =>
         andThen (demandsOfRel deps path at term) $ \ds =>
         andThen (nativeFksOf cs q) $ \checks =>
         andThen (gatherAll (foreignKey key arrivals) checks) $ \fks =>
         andThen (tupleFailures cs q row) $ \rules =>
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs order)
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs arity)
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented "a write with unplanned guards")
   (_, [], _) => refuseAt at (NotImplemented "a write of a term other than one match region")
@@ -748,15 +751,15 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     -- a batch's key order: the planned query's ORDER BY where every key column is written, else its SELECT's ORDER BY
     -- over the select list, a computed key column by its term (the planner orders by output columns alone)
     insertOrder : (row : InsertRow c.inputHeading c.targetHeading) -> List Nat -> Rel [] [] row.stored
-               -> Outcome (Rel [] [] row.stored, InsertOrder)
+               -> Outcome (Rel [] [] row.stored, InsertArity)
     insertOrder row cols r =
       if fact.oneRow then Done (r, OneRowInsert)
       else case everyFound (\p => indexList p (attributes c.targetHeading)) cols of
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
         Found as => case everyFound written as of
-          Found (k :: ks) => Done (mkOrderLimit ExactOrder r (MkOrderBy k ks) Unlimited, QueryOrdered)
+          Found (k :: ks) => Done (mkOrderLimit ExactOrder r (MkOrderBy k ks) Unlimited, BatchInsert QueryOrdered)
           _ => case everyFound spelled as of
-            Found (k :: ks) => Done (r, SpelledOrder (k ::: ks))
+            Found (k :: ks) => Done (r, BatchInsert (SpelledOrder (k ::: ks)))
             _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectRelation (relRefName c.target)))))
       where
         written : Attribute -> Lookup (OrderKey [row.stored])
@@ -1161,8 +1164,8 @@ planInsert names sp sz w params ir ss =
   case projectDml (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols onKey NoRowsReturned) pr.entry of
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice =>
-      andThen (ordered cols ir.order stmt) $ \stmt' =>
-      Done (ChangeStmt ir.change (InsertRows (if ir.fact.oneRow then OneRowWritten else InKeyOrder keys) OnPrimaryKey conflict inputChecks)
+      andThen (arranged cols keys ir.arity stmt) $ \(arity, stmt') =>
+      Done (ChangeStmt ir.change (InsertRows arity OnPrimaryKey conflict inputChecks)
               (MkStmt stmt' advice params occs ir.fact.binds) checks, rest)
   where
     keyIdents : Heading -> List Nat -> Outcome (List1 SqlIdent)
@@ -1172,8 +1175,8 @@ planInsert names sp sz w params ir ss =
     -- the SELECT's ORDER BY over its select list (each item labelled by the column it writes), where the order is
     -- spelled; every written column is an item of that list (Plan.Rel.selectList labels each), checked first, so the
     -- spelling's column lookup never misses
-    ordered : List1 SqlIdent -> InsertOrder -> SqlStmt -> Outcome SqlStmt
-    ordered cols (SpelledOrder ks) (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt qctes (BodySingle core) [] lim off)) oc ret)) =
+    ordered : List1 SqlIdent -> List1 KeySpelling -> SqlStmt -> Outcome SqlStmt
+    ordered cols ks (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt qctes (BodySingle core) [] lim off)) oc ret)) =
       let MkSelectCore _ items _ _ _ _ = core
           labelled : List (SqlIdent, SqlExpr NotNull)
           labelled = concatMap (\it => case it of { SelectExpr e (Labelled l) => [(l, e)]; _ => [] }) (forget items)
@@ -1188,8 +1191,12 @@ planInsert names sp sz w params ir ss =
                              ComputedKey sp' => sp' sp.catalogue itemOf) (forget ks)) $ \es =>
       Done (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt qctes (BodySingle core)
               (map (\e => MkOrderItem e SortAsc) es) lim off)) oc ret))
-    ordered _ (SpelledOrder _) _ = Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectRelation ir.target)))
-    ordered _ _ stmt = Done stmt
+    ordered _ _ _ = Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectRelation ir.target)))
+    -- the statement's arity: one row as it stands, a batch in its key's order (its query's own, or spelled on its SELECT)
+    arranged : List1 SqlIdent -> List1 SqlIdent -> InsertArity -> SqlStmt -> Outcome (WriteArity, SqlStmt)
+    arranged _ _ OneRowInsert stmt = Done (OneRowWritten, stmt)
+    arranged _ keys (BatchInsert QueryOrdered) stmt = Done (InKeyOrder keys, stmt)
+    arranged cols keys (BatchInsert (SpelledOrder ks)) stmt = mapOutcome (\s => (InKeyOrder keys, s)) (ordered cols ks stmt)
 
     columnsOf : List Attribute -> Outcome (List1 SqlIdent)
     columnsOf [] = Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation ir.target)))
