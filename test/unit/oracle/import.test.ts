@@ -564,8 +564,11 @@ export const aDrawnPositionIsWrittenByItsCaller = property.exhaust(
 	}
 )
 
-/** A login's program: a query, a clocked query reading the clock, or a change set inserting the caller's rows. */
-type Program = "query" | "clockedQuery" | "insert"
+/**
+ * A login's program: a query, a clocked query reading the clock in micros or in millis, a query whose head reads a
+ * variable no atom binds (refused), or a change set inserting the caller's rows.
+ */
+type Program = "query" | "clockedQuery" | "clockedMillisQuery" | "unboundQuery" | "insert"
 
 const programDump = (p: Program): string => {
 	const rule = (head: string) =>
@@ -575,6 +578,10 @@ const programDump = (p: Program): string => {
 			return `{"kind":"answered","query":{"stage":{"kind":"rules","arms":[${rule('{"a":{"kind":"param","name":"key","type":{"kind":"pg","type":"int8"}}}')}]}}}`
 		case "clockedQuery":
 			return `{"kind":"clocked","clock":{"now":"micros"},"program":{"kind":"answered","query":{"stage":{"kind":"rules","arms":[${rule('{"at":{"kind":"param","name":"now","type":{"kind":"pg","type":"int8"}}}')}]}}}}`
+		case "clockedMillisQuery":
+			return `{"kind":"clocked","clock":{"now":"millis"},"program":{"kind":"answered","query":{"stage":{"kind":"rules","arms":[${rule('{"at":{"kind":"param","name":"now","type":{"kind":"pg","type":"int8"}}}')}]}}}}`
+		case "unboundQuery":
+			return `{"kind":"answered","query":{"stage":{"kind":"rules","arms":[${rule('{"a":{"kind":"var","var":"x"}}')}]}}}`
 		case "insert":
 			return `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"array","slot":"s"}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
 	}
@@ -641,20 +648,15 @@ const sharing = {
 	},
 	aRefusedDeclaration: {
 		workloads: [
-			["user", "clockedQuery"],
-			["admin", "clockedQuery"]
+			["user", "unboundQuery"],
+			["admin", "unboundQuery"]
 		],
 		programs: [
 			["app_user", []],
 			["app_admin", []]
 		],
 		routes: [],
-		gaps: [
-			[
-				"query p",
-				"a parameter bound to the database's clock in integer micros since the epoch (now): Next has no exact epoch micros of the transaction time, and a timestamp is not that integer"
-			]
-		]
+		gaps: [["query p", "a variable no atom binds (x)"]]
 	},
 	oneRoleTwice: {
 		workloads: [
@@ -770,11 +772,15 @@ export const aProgramStatedByTwoRolesIsDeclaredOnce = property.exhaust(
 
 /**
  * A login's role is a principal serving its programs at their routes, each program carried as its kind; a clocked
- * query reading its clock is left out with its one named gap (Next has no exact epoch resolution of the transaction time).
+ * query's clock reads the transaction time since the epoch in its resolution (epochMicros, epochMillis),
+ * never a parameter the caller states; a query reading a variable no atom binds is left out with its one named gap.
  */
 export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exhaust(
 	finite(
-		(source) => (["query", "clockedQuery", "insert"] as const)[source.draw(int(0, 2))] ?? "query"
+		(source) =>
+			(["query", "clockedQuery", "clockedMillisQuery", "unboundQuery", "insert"] as const)[
+				source.draw(int(0, 4))
+			] ?? "query"
 	),
 	{
 		needs: {},
@@ -787,18 +793,13 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 				const layer = imported.input.description.schemas[0]
 				const principal = defined(layer.principals[0], "the role is a principal")
 				assert.equal(principal.name, "app_user")
-				if (p === "clockedQuery") {
+				if (p === "unboundQuery") {
 					assert.deepEqual(
 						Arr.map(imported.gaps, (g) => [g.declaration, g.construct]),
-						[
-							[
-								"query p",
-								"a parameter bound to the database's clock in integer micros since the epoch (now): Next has no exact epoch micros of the transaction time, and a timestamp is not that integer"
-							]
-						],
-						"a read of a clocked parameter is its one named gap"
+						[["query p", "a variable no atom binds (x)"]],
+						"a read of an unbound variable is its one named gap"
 					)
-					assert.deepEqual(layer.queries, [], "the clocked query is left out")
+					assert.deepEqual(layer.queries, [], "the refused query is left out")
 					assert.deepEqual(layer.endpoints, [], "no route serves a left-out program")
 					return
 				}
@@ -833,17 +834,29 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 					const heads =
 						query.body.kind === "rules"
 							? Arr.flatMap(query.body.arms[0].projection, (x) =>
-									x.head.kind === "term" ? [x.head.value.kind] : []
+									x.head.kind === "term" ? [x.head.value] : []
 								)
 							: []
-					assert.deepEqual(heads, ["param"])
+					assert.deepEqual(
+						heads,
+						p === "query"
+							? [{ kind: "param", name: "key" }]
+							: [
+									{
+										kind: "compute",
+										fn: p === "clockedQuery" ? "epochMicros" : "epochMillis",
+										args: [{ kind: "transactionTime" }]
+									}
+								],
+						"a clocked parameter reads the transaction time since the epoch in its resolution"
+					)
 				}
 			}),
 		oracle: {
 			kind: "specification",
 			name: "the v2 description's principals, endpoints and programs, one per v1 role and program"
 		},
-		box: "a query, a clocked query and a change set of one role",
+		box: "a query, a clocked query in micros and in millis, a query reading an unbound variable and a change set of one role",
 		kept: [],
 		kills: [
 			{
@@ -854,9 +867,16 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 			},
 			{
 				file: "packages/oracle/src/import/expr.ts",
-				original: '\t\t\t\tOption.fromNullishOr(leaves.clock.get(textAt(e, "name")))',
-				replacement: "\t\t\t\tOption.none()",
-				why: "A clocked parameter is read as a plain parameter, so the caller states the clock the database owns, where it is a named gap."
+				original:
+					'\t\t\treturn Option.match(Option.fromNullishOr(leaves.clock.get(textAt(e, "name"))), {\n',
+				replacement: '\t\t\treturn Option.match(Option.none<"micros" | "millis">(), {\n',
+				why: "A clocked parameter is read as a plain parameter, so the caller states the clock the database owns."
+			},
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: '\tmicros: "epochMicros",\n',
+				replacement: '\tmicros: "epochMillis",\n',
+				why: "A clock v1 reads in microseconds is read in milliseconds, so two writes of one millisecond order alike."
 			}
 		]
 	}

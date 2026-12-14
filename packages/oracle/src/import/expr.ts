@@ -54,7 +54,18 @@ export interface Leaves {
 /** The resolution a v1 clocked parameter counts the database's clock in, since the epoch. */
 type ClockResolution = "millis" | "micros"
 
-/** A clocked program's parameters bound to the database's clock, each by its resolution. */
+/** The function that reads the transaction time since the epoch in each resolution, one each. */
+const epochOf: { readonly [R in ClockResolution]: "epochMicros" | "epochMillis" } = {
+	micros: "epochMicros",
+	millis: "epochMillis"
+}
+
+/**
+ * A clocked program's parameters bound to the database's clock, each by its resolution: each reads as the transaction
+ * time since the epoch in that resolution, exactly (epochMicros or epochMillis of transactionTime), never a value the
+ * caller states and never rounded at import, so a program ordering by the raw reading keeps it and a label rounds where
+ * it is declared.
+ */
 export type Clock = ReadonlyMap<string, ClockResolution>
 
 /**
@@ -396,16 +407,14 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		case "parent":
 			return { kind: "outer", attribute: textAt(e, "column") }
 		case "param":
-			for (const resolution of Option.toArray(
-				Option.fromNullishOr(leaves.clock.get(textAt(e, "name")))
-			)) {
-				gap(
-					g,
-					`a parameter bound to the database's clock in integer ${resolution} since the epoch (${textAt(e, "name")}): Next has no exact epoch ${resolution} of the transaction time, and a timestamp is not that integer`
-				)
-				return noExpr
-			}
-			return { kind: "param", name: textAt(e, "name") }
+			return Option.match(Option.fromNullishOr(leaves.clock.get(textAt(e, "name"))), {
+				onNone: (): Expr => ({ kind: "param", name: textAt(e, "name") }),
+				onSome: (resolution): Expr => ({
+					kind: "compute",
+					fn: epochOf[resolution],
+					args: [{ kind: "transactionTime" }]
+				})
+			})
 		case "literal":
 			return { kind: "literal", value: valueOf(g, at(e, "value")) }
 		case "compute": {
