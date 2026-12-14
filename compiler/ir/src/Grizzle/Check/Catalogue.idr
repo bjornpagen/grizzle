@@ -1950,9 +1950,23 @@ claimsEntryOf tn (MkLayered layer p d) =
     originOf SourceAttested = FromAttested
 
 -- The typer's resolver at check time, over the descriptions' types: every name it resolves is one the header declared.
-checkResolver : TypeNames -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered RelationDesc) -> TypeResolver
-checkResolver tn sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared)
+checkResolver : TypeNames -> List (Layered LockGroupDesc) -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered RelationDesc)
+             -> TypeResolver
+checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared)
   where
+    -- a refinement an erasable group names its identity reads at no base (Typing's Widening)
+    widening : Name -> SchemaName -> Widening
+    widening n layer = case findFirst (\l => case l.lDesc.retention of
+                                               RetentionErasable i _ => andB (i.text == n.text) (declaredIn i)
+                                               RetentionKept => False) groups of
+      Found l => ErasedWith (MkQualName l.lLayer l.lDesc.name.text)
+      Missing => Widens
+      where
+        declaredIn : Name -> Bool
+        declaredIn i = case lookupKind DeclRefinement i.text tn.declared of
+          Found d => d.dLayer == layer
+          Missing => False
+
     scalar : TypeDesc -> Outcome ScalarTy
     scalar t = mapOutcome (.ty) (typeOf tn [] t)
 
@@ -1963,7 +1977,7 @@ checkResolver tn sums fns rels = MkTypeResolver scalar entry function constant (
     entry n = case lookupKind DeclRefinement n tn.declared of
       Found d => case refinementNamed n tn.refinements of
         Found r => case scalar r.base of
-          Done b => Found (RefinementType d.dLayer (baseIdentity r.base) b)
+          Done b => Found (RefinementType d.dLayer (baseIdentity r.base) b (widening r.name d.dLayer))
           _ => Missing
         Missing => Missing
       Missing => case lookupKind DeclEnumeration n tn.declared of
@@ -3355,7 +3369,7 @@ checkSchema pg input =
       counts = countsOf nm
       refs = map (.lDesc) lRefs
       sc = MkTypeNames ds refs lEnums pg
-      refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns lRels)) lRefs
+      refinementEntries = map (refinementOf sc (checkResolver sc lGroups lSums lFns lRels)) lRefs
       sums = map (sumEntryOf sc) lSums
       claims = map (claimsEntryOf sc) lClaims
       groups = map (lockGroupOf sc) lGroups
@@ -3385,7 +3399,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
          MkBaseDecided h facts checks' = MkBaseDecided (MkEnvBase root (MkRoster counts metas arms ranges) (namesOf nm) labels sigs fv cv sumv) (map (.facts) rv) checks
-         cx = MkCtx sc lGroups (checkResolver sc lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
+         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls

@@ -511,6 +511,12 @@ refusedWith pg text p code = case (refusedAt pg) text of
   Right rs => any (\(q, c) => andB (q == p) (c == code)) rs
   _ => False
 
+-- Some refusal of `code` at a path under `p`.
+refusedUnder : (0 pg : Pg19Assumed) -> String -> JsonPath -> String -> Bool
+refusedUnder pg text p code = case (refusedAt pg) text of
+  Right rs => any (\(q, c) => andB (take (length p) q == p) (c == code)) rs
+  _ => False
+
 -- The e2e fixture with a lock group Items keyed by an ItemId `item`, its retention as given (erasure, N-KEYS).
 withItems : String -> String -> String -> String
 withItems firstInsert retention = replaceFirst "\"lockGroups\":[]"
@@ -532,6 +538,12 @@ main = do
   pg <- assumePg19
   Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
+  Right learning <- readFile "../../lower/test/fixtures/erase.desc"
+    | Left e => do putStrLn ("FAIL the erase fixture is unreadable: " ++ show e); exitFailure
+  -- the erase fixture with Note gaining `copy`, a text computed as its learner cast to the LearnerId's base: the
+  -- identity widened, so its value would outlive its learner's erase (Note sorts first among its relations)
+  Right widened <- readFile "erasure/learner-widened.desc"
+    | Left e => do putStrLn ("FAIL the widened erase fixture is unreadable: " ++ show e); exitFailure
   let fixture = case (checked pg) text of
         Right (s ** _) => fixtureChecks s
         Left e => [("the e2e fixture is admitted (" ++ e ++ ")", False)]
@@ -666,6 +678,10 @@ main = do
         , ("an erasable group naming no declared principal is refused at its eraser",
             (refusedWith pg) (withItems "any" "{\"by\":\"nobody\",\"identity\":\"ItemId\",\"kind\":\"erasable\"}" text)
                          (webAt "lockGroups" 0 ++ [AtKey "retention", AtKey "by"]) "GZ0105")
+        , ("an erasable group's identity cast to its base in a computed attribute is refused GZ0408 at its term",
+            (refusedUnder pg) widened (webAt "relations" 0) "GZ0408")
+        , ("control: the erase fixture holding no widening is admitted",
+            (admitted pg) learning)
         , ("control: a kept group holding the same key refuses nothing of erasure",
             not ((refusedWith pg) (withItems "any" "{\"kind\":\"kept\"}" text) itemIdAt "GZ0408")) ]
       results = fixture ++ edits ++ erasure

@@ -26,9 +26,16 @@ import Grizzle.Schema.Env
 
 ||| A declared type name as the typer needs it: a refinement (whether its `=` is value identity), an enumeration (its
 ||| order state), or a sum (each arm's tag and typed attributes), each with its declaring layer.
+||| Whether a refinement's terms may be read at its base: an erasable lock group's identity may not (its value at the base
+||| would leave the group, unerased by its erase), every other refinement may.
+public export
+data Widening : Type where
+  Widens : Widening
+  ErasedWith : (group : QualName) -> Widening
+
 public export
 data TypeEntry : Type where
-  RefinementType : SchemaName -> (identity : Bool) -> (base : ScalarTy) -> TypeEntry
+  RefinementType : SchemaName -> (identity : Bool) -> (base : ScalarTy) -> Widening -> TypeEntry
   EnumType : SchemaName -> OrderState -> TypeEntry
   SumType : SchemaName -> List (String, List (String, ScalarTy)) -> TypeEntry
 
@@ -529,10 +536,11 @@ termAny cat (Untyped v) = MkAnyExpr (defaultTy cat v) (ELit (defaultTy cat v) (u
 
 ||| A term at its refinement's base, when it is of a refinement type (FnAtBase); any other term as it is.
 export
-atBase : TypeResolver -> Term ctx -> Outcome (Term ctx)
-atBase r t@(Typed (MkAnyExpr (TyRefinement q) _)) = case r.typeEntry q.name of
-  Found (RefinementType _ _ b) => let f = FnAtBase q b in
+atBase : TermEnv -> Term ctx -> Outcome (Term ctx)
+atBase env t@(Typed (MkAnyExpr (TyRefinement q) _)) = case env.resolver.typeEntry q.name of
+  Found (RefinementType _ _ b Widens) => let f = FnAtBase q b in
     mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [t])
+  Found (RefinementType _ _ _ (ErasedWith g)) => refuse env (ErasureRefused (IdentityWidened g))
   _ => Done t
 atBase _ t = Done t
 
@@ -583,7 +591,7 @@ eqIdentity _ (TySearch _) = False
 eqIdentity _ (TySum _) = False
 eqIdentity _ (TySet _) = False
 eqIdentity r (TyRefinement q) = case r.typeEntry (qualText q) of
-  Found (RefinementType _ identity _) => identity
+  Found (RefinementType _ identity _ _) => identity
   _ => False
 eqIdentity _ _ = True
 
@@ -607,7 +615,7 @@ comparedAt env op l r = case (l, r) of
     -- refinement, orders as an int8).
     ordered : ScalarTy -> Bool
     ordered (TyRefinement q) = case (env.resolver).typeEntry (qualText q) of
-      Found (RefinementType _ _ base) => fnDefined (FnCompare op base)
+      Found (RefinementType _ _ base _) => fnDefined (FnCompare op base)
       _ => False
     ordered t = fnDefined (FnCompare op t)
 
@@ -895,7 +903,7 @@ mutual
       computeOf : List (Term ctx) -> Outcome (Term ctx)
       computeOf ts = case resolveCompute fn (argTypes (env.resolver) ts) of
           Found f => applied f ts
-          Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs =>
+          Missing => andThen (gatherAll (atBase env) ts) (\bs =>
             case resolveCompute fn (argTypes (env.resolver) bs) of
               Found f => applied f bs
               Missing => case joined bs of
@@ -935,8 +943,14 @@ mutual
     andThen (termAt t x') (\e => andThen (valueAt (env.resolver) t v) (\l =>
       mapOutcome (\ls => Typed (MkAnyExpr TyBool (EIn e l ls))) (outcomeList (valueAt (env.resolver) t) vs))))
   inferRaw env ctx (ExprCast to x) = andThen (both (inferRaw (under env [AtKey "arg"]) ctx x) (env.resolver.scalarOf to)) (\(x', target) =>
-    let f = FnCast (termTy (env.resolver) x') target in
-    mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x']))
+    let from = termTy (env.resolver) x'
+        f = FnCast from target in
+    case (from, target == from) of
+      -- an erasable group's identity is cast to nothing else (its value would leave the group, unerased)
+      (TyRefinement q, False) => case env.resolver.typeEntry q.name of
+        Found (RefinementType _ _ _ (ErasedWith g)) => refuse env (ErasureRefused (IdentityWidened g))
+        _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x'])
+      _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x']))
   inferRaw env ctx (ExprCall fn args) = case env.context of
    OnRow _ _ _ => foreignNamed env DeclFunction fn (\q => CallsFunction q)
    InProgram _ => andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed (under env [AtKey "args"]) 0 ctx args)) (\(fd, raw) =>
@@ -1039,7 +1053,7 @@ mutual
         Found ss => let f = Scalar.Registry.FnShard n inRange ss in
           mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts)
         -- a refinement-typed argument shards at its base, as a compute resolves at its arguments' bases
-        Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs => case sendTys (argTypes (env.resolver) bs) of
+        Missing => andThen (gatherAll (atBase env) ts) (\bs => case sendTys (argTypes (env.resolver) bs) of
           Found ss => let f = Scalar.Registry.FnShard n inRange ss in
             mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) bs)
           Missing => refuse env (ComputeAtTypes "shard" (map spellTy tys)))))

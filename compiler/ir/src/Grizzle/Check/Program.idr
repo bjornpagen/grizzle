@@ -677,13 +677,13 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     at = under env [AtKey "projection", AtIndex j, AtKey "head"]
     -- a sum or a mean of a refinement's values is a new value, read at the refinement's base
     argOf : AggregateFn -> Term out -> Outcome (Term out)
-    argOf AggregateSum x = atBase env.term.resolver x
-    argOf AggregateMean x = atBase env.term.resolver x
+    argOf AggregateSum x = atBase at.term x
+    argOf AggregateMean x = atBase at.term x
     argOf _ x = Done x
     -- a refinement's base type, which orders its min and max
     baseOf : ScalarTy -> ScalarTy
     baseOf t@(TyRefinement q) = case env.term.resolver.typeEntry q.name of
-      Found (RefinementType _ _ b) => b
+      Found (RefinementType _ _ b _) => b
       _ => t
     baseOf t = t
     -- a declared heading's attribute takes the aggregate at its own type, refused at the head where it differs
