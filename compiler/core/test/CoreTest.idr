@@ -373,9 +373,9 @@ sampleTys : List TypeSpelling
 sampleTys =
   [ SpellBool, SpellInt2, SpellInt4, SpellInt8, SpellNatural, SpellFloat4, SpellFloat8, SpellMoney, SpellDate, SpellTimestamp, SpellUuid, SpellBytea
   , SpellSha256, SpellInet, SpellCidr, SpellNumeric NumericAny, SpellNumeric NumericIntegral, SpellNumeric (NumericFixed 1000 (-1000) Refl), SpellNumeric (NumericFixed 1 0 Refl)
-  , SpellText, SpellRange (RangeSpellBuiltin RangeInt4), SpellRange (RangeSpellBuiltin RangeNumeric), SpellRange (RangeSpellBuiltin RangeTimestamp), SpellVector 1 Refl, SpellVector 16000 Refl
+  , SpellText, SpellRange (RangeSpellBuiltin AnyExtent RangeInt4), SpellRange (RangeSpellBuiltin AnyExtent RangeNumeric), SpellRange (RangeSpellBuiltin BoundedExtent RangeTimestamp), SpellVector 1 Refl, SpellVector 16000 Refl
   , SpellSearch SearchSimple, SpellSearch SearchEnglish, SpellRefinement sampleQual, SpellSum (MkQualName (MkSchemaName "") "")
-  , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined sampleQual RangeDate)
+  , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined AnyExtent sampleQual RangeDate), SpellRange (RangeSpellRefined BoundedExtent sampleQual RangeInt8)
   , SpellPattern (MkMatchMode False False), SpellPattern (MkMatchMode False True), SpellPattern (MkMatchMode True False)
   , SpellPattern (MkMatchMode True True) ]
 
@@ -387,7 +387,7 @@ roundTrips t = mapLookup spellingText (readSpellingText (spellingText t)) == Fou
 spelt : List (TypeSpelling, String)
 spelt =
   [ (SpellNumeric (NumericFixed 12 2 Refl), "numeric(12,2)"), (SpellNumeric (NumericFixed 5 (-3) Refl), "numeric(5,-3)")
-  , (SpellNumeric NumericIntegral, "numeric(integral)"), (SpellRange (RangeSpellBuiltin RangeInt8), "range(int8)")
+  , (SpellNumeric NumericIntegral, "numeric(integral)"), (SpellRange (RangeSpellBuiltin AnyExtent RangeInt8), "range(int8)"), (SpellRange (RangeSpellBuiltin BoundedExtent RangeInt8), "boundedrange(int8)")
   , (SpellVector 16000 Refl, "vector(16000)"), (SpellSearch SearchEnglish, "search(english)")
   , (SpellEnum sampleQual Unordered, "enum(unordered,6:a(b),c4:d:)e)"), (SpellSet (MkQualName (MkSchemaName "") ""), "set(0:0:)")
   , (SpellRefinement sampleQual, "refinement(6:a(b),c4:d:)e)"), (SpellSum sampleQual, "sum(6:a(b),c4:d:)e)")

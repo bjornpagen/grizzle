@@ -46,7 +46,7 @@ withMicros check text =
 withDuring : String -> String -> String -> String
 withDuring check endpoint text =
   replaceFirst "{\"name\":\"id\""
-    ("{\"name\":\"during\",\"type\":{\"endpoint\":" ++ endpoint ++ ",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
+    ("{\"name\":\"during\",\"type\":{\"endpoint\":" ++ endpoint ++ ",\"extent\":\"any\",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
     (withMicros check text)
 
 -- The e2e fixture with Item's column `at` of `type` (first: it sorts before `id`).

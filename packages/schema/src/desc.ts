@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 42
+export const descVersion = 44
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -202,7 +202,7 @@ export type Type =
 	| { readonly kind: ScalarKind }
 	| { readonly kind: "numeric"; readonly precision: NumericPrecision }
 	| { readonly kind: "text"; readonly bytes: ByteBound; readonly patterns: ReadonlyArray<Pattern> }
-	| { readonly kind: "range"; readonly endpoint: Type }
+	| { readonly kind: "range"; readonly endpoint: Type; readonly extent: RangeExtent }
 	| { readonly kind: "vector"; readonly dimensions: number }
 	| { readonly kind: "bytea"; readonly bytes: ByteBound; readonly content: ByteContent }
 	| { readonly kind: "search"; readonly configuration: SearchConfiguration }
@@ -259,6 +259,13 @@ export interface Pattern {
 
 export const patternFlags = ["s", "u"] as const
 export type PatternFlag = (typeof patternFlags)[number]
+
+/**
+ * A range type's extent: any range of its endpoint, or a bounded one, never empty and both its bounds
+ * finite, so its lower and upper bounds are values (a column of it is checked so).
+ */
+export const rangeExtents = ["any", "bounded"] as const
+export type RangeExtent = (typeof rangeExtents)[number]
 
 /**
  * What a bytea's bytes are: any bytes, or a valid UTF-8 encoding, PostgreSQL's CHECK refusing any other, stored exactly
@@ -447,7 +454,10 @@ export type Value =
 /**
  * The scalar catalogue: each a function of PostgreSQL's or grizzle's, typed by the engine's registry, taking its
  * arguments positionally. `round` and `trunc` take the scale as their second argument and `allen` its mask between its
- * two ranges (int4 literals). `plusMillis(timestamp, int8)` is a timestamp that many milliseconds later;
+ * two ranges (int4 literals). `rangeOf(lo, hi)` is the range [lo, hi) of its endpoints' type, never empty: lo below hi
+ * is proved where the term stands (a conjunct `lt(lo, hi)` of its rule's selection or of the condition a `cond` arm is
+ * taken under, each side seen through casts to its base, or hi `add(lo, k)` of an integer literal k of at least 1),
+ * else it is refused. `plusMillis(timestamp, int8)` is a timestamp that many milliseconds later;
  * `utcHour(timestamp)` its UTC hour, an int4. `framedSha256(a1, ..., an)` is a sha256: the SHA-256 of the
  * concatenation, in argument order and with no separator, of each argument's frame, its canonical text's UTF-8 byte
  * length as an 8-byte big-endian unsigned integer and then that text in UTF-8; an argument's canonical text is
@@ -543,6 +553,7 @@ export const computeFns = [
 	"dateOfEpochDay",
 	"pointIn",
 	"allen",
+	"rangeOf",
 	"plusMillis",
 	"utcHour",
 	"framedSha256",
@@ -879,8 +890,8 @@ export interface Enumeration {
 }
 
 export type EnumValues =
-	| { readonly kind: "ordered"; readonly values: NonEmpty<string> }
-	| { readonly kind: "unordered"; readonly values: NonEmpty<string> }
+	| { readonly kind: "ordered"; readonly values: ReadonlyArray<string> }
+	| { readonly kind: "unordered"; readonly values: ReadonlyArray<string> }
 
 /** A den flow: its writer principal, its task, task group and root kinds, edges, resources and pause handles (sets). */
 export interface Flow {

@@ -390,12 +390,20 @@ textBytes = shapeStep (knotShape KType)
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
-rangeEndpoint : {e : TypeDesc} -> At (TypeRange e) -> At e
+rangeEndpoint : {e : TypeDesc} -> {x : RangeExtent} -> At (TypeRange x e) -> At e
 rangeEndpoint = shapeStep (knotShape KType)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
-   There $ There $ Here [e])
+   There $ There $ Here [e, x])
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+
+export
+rangeExtentOf : {e : TypeDesc} -> {x : RangeExtent} -> At (TypeRange x e) -> At x
+rangeExtentOf = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ Here [e, x])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 vectorDimensions : {d : SafeInt} -> At (TypeVector d) -> At d
@@ -1686,11 +1694,11 @@ refinementName {r = MkRefinement n b c} = shapeStep refinementObj.shape
   (InRecord $ MThere $ MThere MHere)
 
 export
-valuesOrderedValues : {vs : NonEmpty Name} -> At (ValuesOrdered vs) -> At vs
+valuesOrderedValues : {vs : List Name} -> At (ValuesOrdered vs) -> At vs
 valuesOrderedValues = shapeStep (Sum enumValuesArms) (Here [vs]) (InArm (ArmHere (MKind MHere)))
 
 export
-valuesUnorderedValues : {vs : NonEmpty Name} -> At (ValuesUnordered vs) -> At vs
+valuesUnorderedValues : {vs : List Name} -> At (ValuesUnordered vs) -> At vs
 valuesUnorderedValues = shapeStep (Sum enumValuesArms) (There (Here [vs])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export

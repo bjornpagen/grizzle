@@ -1637,7 +1637,7 @@ grainDomain s tys = foldl times (FiniteGrain 1) (map values (neToList tys))
   where
     values : ScalarTy (rosterOf (envOf s)) -> GrainDomain
     values TyBool = FiniteGrain 2
-    values (TyEnum d) = FiniteGrain (neLength (enumLabels (envOf s) (MkDecl d)))
+    values (TyEnum d) = FiniteGrain (length (enumLabels (envOf s) (MkDecl d)))
     values _ = OpenGrain
     times : GrainDomain -> GrainDomain -> GrainDomain
     times (FiniteGrain a) (FiniteGrain b) = FiniteGrain (a * b)
@@ -2135,10 +2135,20 @@ probesFor s d effects founded checks tuples keys =
 ||| of the installation's ordered checks (orderedChecks) its changes can break, with each probe its violation delta
 ||| needs, but those of arrivals the keys it founds prove empty (`founded`: the per-call write's foundedBy; a load founds
 ||| no key). The catalogue's probe statements are these, so the planner reads the same probes, never a recount.
+||| A relation proved empty (Check.Catalogue's ProvedEmpty) is changed by no write that commits (its every insert is
+||| refused by its column's type), so its changes are no effect; and a check whose violation needs a row of it (its
+||| child, or the derived relation a probed tuple constraint or key is over) holds by construction and probes nothing.
 export
 commitProbesOf : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> (founded : List (Founded s))
               -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
-commitProbesOf d checks founded w = probesFor s d (effectsOf s (writeChanges w)) founded checks (derivedTupleChecks s) (derivedKeyChecks s)
+commitProbesOf d checks founded w =
+  probesFor s d (effectsOf s (filter (\c => not (elem (relRefName c.target) (emptyRelations s))) (writeChanges w))) founded
+    (filter (\k => mayHoldRows (checkChild k)) checks)
+    (filter (\c => mayHoldRows (tupleCheckRelation c)) (derivedTupleChecks s))
+    (filter (\c => mayHoldRows (keyCheckRelation c)) (derivedKeyChecks s))
+  where
+    mayHoldRows : Decl (envOf s) KRelation -> Bool
+    mayHoldRows r = case provedEmpty s r of { Found _ => False; Missing => True }
 
 -- A probe through derived relations' definitions: one statement reading each relation they read, every attribute (the
 -- relations its planned probe seeks, Plan.Catalogue), never a derived relation's own name, which no write touches; each

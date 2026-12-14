@@ -67,9 +67,10 @@ netScalarTy : NetTy -> (ScalarTy r)
 netScalarTy NetInet = TyInet
 netScalarTy NetCidr = TyCidr
 
-||| Ranges: their bounds, width, membership and Allen's relations (a mask of the 13).
+||| Ranges: their bounds, width, membership and Allen's relations (a mask of the 13), and the range [lo, hi) of two
+||| endpoints (`Make`), never empty: its typing proves lo below hi where it stands (Logical.Typing's Below).
 public export
-data RangeOp = Lower | Upper | Width | PointIn | Allen
+data RangeOp = Lower | Upper | Width | PointIn | Allen | Make
 
 
 ||| Time: a timestamptz's wall-clock reading in UTC, its whole milliseconds or microseconds since the Unix epoch (floored),
@@ -331,6 +332,8 @@ data Widens : (ScalarTy r) -> (ScalarTy r) -> Type where
   IntegerFloat8 : (0 isInt : IntegerTy a) -> Widens a TyFloat8
   Float4Float8 : Widens TyFloat4 TyFloat8
   NumericFits : (0 fits : numericFits p q = True) -> Widens (TyNumeric p) (TyNumeric q)
+  ||| A bounded range to the range of every value of its endpoint: a bounded range is one (one built-in range type).
+  RangeLoosened : Widens (TyRange a) (TyRange b)
 
 ||| Whether `a` widens to `t`, with the widening.
 export
@@ -345,6 +348,8 @@ widens (TyNumeric p) (TyNumeric q) = fitting (numericFits p q) Refl
     fitting : (b : Bool) -> (0 _ : numericFits p q = b) -> Lookup (Widens (TyNumeric p) (TyNumeric q))
     fitting True fits = Found (NumericFits fits)
     fitting False _ = Missing
+widens (TyRange a) (TyRange b) =
+  if rangeExtent a == BoundedExtent && rangeExtent b == AnyExtent && boundedOf b == a then Found RangeLoosened else Missing
 widens a (TyNumeric NumericAny) = mapLookup (\i => IntegerNumeric i) (integerTy a)
 widens a TyFloat8 = mapLookup (\i => IntegerFloat8 i) (integerTy a)
 widens _ _ = Missing
@@ -465,6 +470,7 @@ rangeArity Upper = 1
 rangeArity Width = 1
 rangeArity PointIn = 2
 rangeArity Allen = 3
+rangeArity Make = 2
 
 public export
 fnArity : (ScalarFn r) -> Nat
@@ -631,6 +637,7 @@ rangeSig Upper e = MkScalarSig [TyRange e] (rangeElemTy e)
 rangeSig Width e = MkScalarSig [TyRange e] (widthTy e)
 rangeSig PointIn e = MkScalarSig [rangeElemTy e, TyRange e] TyBool
 rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
+rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange (boundedOf e))
 
 ||| Each function's parameter types and result type.
 public export
@@ -751,11 +758,19 @@ textPre FromBase64 = [ValidBase64Text 0]
 textPre Utf8Text = [ValidNfcUtf8 0]
 textPre _ = []
 
+-- A bounded range's bounds are values by its type (never empty, both finite); any other range's are only where proved.
+boundsPre : BoundNeed -> RangeTy r -> List (Precondition r)
+boundsPre need e = case rangeExtent e of
+  BoundedExtent => []
+  AnyExtent => [BoundedNonEmptyRange need 0]
+
 rangePre : RangeOp -> (RangeTy r) -> List (Precondition r)
-rangePre Lower _ = [BoundedNonEmptyRange NeedLower 0]
-rangePre Upper _ = [BoundedNonEmptyRange NeedUpper 0]
-rangePre Width e = BoundedNonEmptyRange NeedBoth 0 :: overflowOn (widthTy e)
+rangePre Lower e = boundsPre NeedLower e
+rangePre Upper e = boundsPre NeedUpper e
+rangePre Width e = boundsPre NeedBoth e ++ overflowOn (widthTy e)
 rangePre Allen _ = [IntLiteralArg 1]
+-- lo below hi is the typing's proof (EndsOrdered), never a precondition left to a row
+rangePre Make _ = []
 rangePre PointIn _ = []
 
 ||| The preconditions of a function, by argument position (0-based).
@@ -908,9 +923,9 @@ coarseEq (TyNumeric _) = True
 coarseEq TyFloat4 = True
 coarseEq TyFloat8 = True
 coarseEq (TyVector _ _) = True
-coarseEq (TyRange (RangeBuiltin RangeNumeric)) = True
-coarseEq (TyRange (RangeBuiltin _)) = False
-coarseEq (TyRange (RangeRefined _ _ _)) = True
+coarseEq (TyRange (RangeBuiltin _ RangeNumeric)) = True
+coarseEq (TyRange (RangeBuiltin _ _)) = False
+coarseEq (TyRange (RangeRefined _ _ _ _)) = True
 coarseEq (TyRefinement _) = True
 coarseEq (TySum _) = True
 coarseEq _ = False
@@ -1092,6 +1107,7 @@ rangeKey Upper = "upper"
 rangeKey Width = "width"
 rangeKey PointIn = "pointIn"
 rangeKey Allen = "allen"
+rangeKey Make = "make"
 
 timeKey : TimeOp -> String
 timeKey Wall = "wall"
@@ -1225,6 +1241,7 @@ rangeRank Upper = 1
 rangeRank Width = 2
 rangeRank PointIn = 3
 rangeRank Allen = 4
+rangeRank Make = 5
 
 timeRank : TimeOp -> Nat
 timeRank Wall = 0

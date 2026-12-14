@@ -101,8 +101,8 @@ spellerOf n = MkRosterSpell name (enumOrderOf n.roster)
 ||| A range's spelling: a built-in base, or a refinement by its declaration's name.
 public export
 spellRange : RosterSpell r -> RangeTy r -> RangeSpelling
-spellRange _ (RangeBuiltin b) = RangeSpellBuiltin b
-spellRange n (RangeRefined d b _) = RangeSpellRefined (n.slotName d) b
+spellRange _ (RangeBuiltin x b) = RangeSpellBuiltin x b
+spellRange n (RangeRefined x d b _) = RangeSpellRefined x (n.slotName d) b
 
 ||| A type's spelling at the print and refusal boundary: every built-in type, and a user type by its declaration's
 ||| qualified name (an enumeration with its roster order).

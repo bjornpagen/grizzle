@@ -182,6 +182,12 @@ export
 domainType : DomainRef -> TsType
 domainType d = TRef (tsIdent d.decl.name) []
 
+||| A union of string literals, `never` when empty (an uninhabited enumeration's handles).
+export
+literals : List String -> TsType
+literals [] = TNever
+literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
+
 mutual
   ||| The TypeScript type of a wire value. Composites and sums print inline here; Emit.Dts names the composites of
   ||| a program's input and output (`<Prog>Input`, `<Prog>Row` and their members) and refers to them by name.
@@ -194,7 +200,7 @@ mutual
   wireType (Record fs)  = TRecord (fieldTypes fs)
   wireType (Array w)      = TArray (wireType w)
   wireType (Sum _ (a ::: as)) = TUnion (armType a ::: armTypes as)
-  wireType (EnumCodes _ hs)  = TUnion (map (TLitString . keyText . snd) hs)
+  wireType (EnumCodes _ hs)  = literals (map (keyText . snd) hs)
 
   export
   fieldTypes : List (PropKey, Wire) -> List TsField
@@ -274,13 +280,13 @@ readTagOf (DomainOf _ w) = readTagOf w
 
 ||| An enumerated type's live handles by their codes' texts (`R.kit.handleOf`'s names): `{ "0": "a", "2": "c" }`.
 export
-handleNames : List1 (Nat, PropKey) -> TsExpr
-handleNames hs = EObject (map (\(c, h) => (propKey (show c), EString (keyText h))) (forget hs))
+handleNames : List (Nat, PropKey) -> TsExpr
+handleNames hs = EObject (map (\(c, h) => (propKey (show c), EString (keyText h))) hs)
 
 ||| An enumerated type's live codes by their handles (`c.handle`'s codes): `{ a: 0, c: 2 }`.
 export
-handleCodes : List1 (Nat, PropKey) -> TsExpr
-handleCodes hs = EObject (map (\(c, h) => (h, natExpr c)) (forget hs))
+handleCodes : List (Nat, PropKey) -> TsExpr
+handleCodes hs = EObject (map (\(c, h) => (h, natExpr c)) hs)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Decoders: a row's text cells to fixed-shape object literals
@@ -324,7 +330,7 @@ mutual
     ERun KitComposite [cell, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))]
   readCell (Array w)        cell =
     EMap (ERun WireArray [cell]) (EArrow [param PElem] (readCell w (local PElem)))
-  readCell (Sum hs (a ::: as)) cell = ERun KitSum [cell, handleNames hs, sumSlots (a :: as), EObject (armReader a :: armReaders as)]
+  readCell (Sum hs (a ::: as)) cell = ERun KitSum [cell, handleNames (forget hs), sumSlots (a :: as), EObject (armReader a :: armReaders as)]
   readCell (EnumCodes _ hs)    cell = ERun KitHandleOf [cell, handleNames hs]
 
   ||| The members of `fields`, member n read from cell n of `row` (an expression of `Cells`).
@@ -481,7 +487,7 @@ mutual
   writeParam _ (Array w)        v p =
     EKit MArray
       [v, pathExpr p, EKitArrow [param PValue] UsesKit [param PPath] (writeParam InLiteral w (local PValue) (Under (param PPath) []))]
-  writeParam _ (Sum hs (a ::: as)) v p = EKit MSumOf [v, handleCodes hs, sumSlots (a :: as), EObject (armWriter p a :: armWriters p as)]
+  writeParam _ (Sum hs (a ::: as)) v p = EKit MSumOf [v, handleCodes (forget hs), sumSlots (a :: as), EObject (armWriter p a :: armWriters p as)]
   writeParam _ (EnumCodes _ hs)    v p = EKit {k = EncodeKit} MHandle [v, handleCodes hs, pathExpr p]
 
   ||| A composite's fields, each in a literal, its path the composite's and the field's name.
@@ -610,7 +616,7 @@ preparedEncoder maxBytes ms ps =
 public export
 data ElementWire : Type where
   ElementScalar : ScalarWire -> ElementWire
-  ElementHandle : (handles : List1 (Nat, PropKey)) -> ElementWire
+  ElementHandle : (handles : List (Nat, PropKey)) -> ElementWire
 
 ||| One column a load's COPY writes for each row of its relation input, past the stage's own `__o`, `__document` and
 ||| `__settled` (Lower.LoadStage lays them out; packages/run's `kit.copy` writes those three): a scalar field its own
@@ -620,7 +626,7 @@ data ElementWire : Type where
 public export
 data CopyCell : Type where
   CopyScalar   : (field : PropKey) -> ScalarWire -> CopyCell
-  CopyHandle   : (field : PropKey) -> (handles : List1 (Nat, PropKey)) -> CopyCell
+  CopyHandle   : (field : PropKey) -> (handles : List (Nat, PropKey)) -> CopyCell
   CopySumTag   : (field : PropKey) -> (tags : List1 (Nat, PropKey)) -> CopyCell
   CopySumField : (field : PropKey) -> (arm : PropKey) -> (armField : PropKey) -> ElementWire -> (oid : Bits32) -> CopyCell
 
@@ -691,7 +697,7 @@ copyEncoder maxBytes member cs =
     cell : CopyCell -> Outcome TsExpr
     cell (CopyScalar k w) = copyScalar w (EProp (local PElem) k) (at [k])
     cell (CopyHandle k hs) = Done (EKit {k = CopyKit} MHandle [EProp (local PElem) k, handleCodes hs, pathExpr (at [k])])
-    cell (CopySumTag k hs) = Done (EKit {k = CopyKit} MHandle [EProp (EProp (local PElem) k) "tag", handleCodes hs, pathExpr (at [k, "tag"])])
+    cell (CopySumTag k hs) = Done (EKit {k = CopyKit} MHandle [EProp (EProp (local PElem) k) "tag", handleCodes (forget hs), pathExpr (at [k, "tag"])])
     cell (CopySumField k arm f el oid) =
       mapOutcome
         (\e => EKit MArmField [EProp (local PElem) k, EString (keyText arm), EInteger (cast oid), EKitArrow [param PArm] UsesKit [] e])
@@ -1331,12 +1337,6 @@ claimsTypeName l r = derivedName (RoleClaims (loginExport l) r)
 
 named : TsName -> TsType
 named n = TRef n []
-
-||| A union of string literals, `never` when empty.
-export
-literals : List String -> TsType
-literals [] = TNever
-literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
 ||| The type of a program's export: `R.Read<I, O, L, R>`, `R.Page<I, Row, F, L, R>`, `R.Write<I, O, Ks, L, R>`,
 ||| `R.Load<I, Ks, L, R>` (I one document, Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins

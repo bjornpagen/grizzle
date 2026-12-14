@@ -18,6 +18,7 @@ import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Desc.Ast
 import Grizzle.TypeSpelling
 import public Grizzle.Roster
 import public Grizzle.Schema.Names
@@ -143,7 +144,7 @@ record EnvBase where
   roster : Roster
   names : KindTables roster.counts Named
   top : LayerRoot names.layers
-  labels : PerVect (\m => Vect (S m.labelsLess) String) roster.enums
+  labels : PerVect (\m => Vect m.labelCount Name) roster.enums
   refinements : Vect roster.counts.nRefinements (RefinementSig roster)
   functions : Vect roster.counts.nFunctions (FunctionSig roster)
   claims : Vect roster.counts.nClaims (ClaimsEntry roster)
@@ -301,9 +302,8 @@ enumOrder e d = enumOrderOf (rosterOf e) d.declSlot
 
 ||| An enumeration's labels, in their declared order.
 export
-enumLabels : (e : SchemaEnv) -> Decl e KEnum -> NonEmpty String
-enumLabels e (MkDecl (MkSlot i)) = case perAt e.base.labels i of
-  (l :: ls) => MkNonEmpty l (toList ls)
+enumLabels : (e : SchemaEnv) -> Decl e KEnum -> List Name
+enumLabels e (MkDecl (MkSlot i)) = toList (perAt e.base.labels i)
 
 ||| A sum's arms in their declared order, each its tag and its fields' scalar types.
 export

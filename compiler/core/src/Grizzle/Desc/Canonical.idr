@@ -1514,7 +1514,7 @@ mutual
   0 acceptType : PrimLaws -> (x : TypeDesc) -> Accepts (SKnot {v = Inner} KType) (encodeType x)
   acceptType lw (TypeNumeric p) = armAccept lw typeNumericA [p] (acceptNumericPrecision lw p, ())
   acceptType lw (TypeText ps b) = armAccept lw typeTextA [b, ps] (acceptByteBound lw b, (acceptIn lw ((setOf (knot KPattern))) ps, ()))
-  acceptType lw (TypeRange e) = armAccept lw typeRangeA [e] (acceptType lw e, ())
+  acceptType lw (TypeRange x e) = armAccept lw typeRangeA [e, x] (acceptType lw e, (acceptIn lw ((word rangeExtentWords)) x, ()))
   acceptType lw (TypeVector d) = armAccept lw typeVectorA [d] (acceptIn lw (intS) d, ())
   acceptType lw (TypeBytea b c) = armAccept lw typeByteaA [b, c] (acceptByteBound lw b, (acceptByteContent lw c, ()))
   acceptType lw (TypeSearch c) = armAccept lw typeSearchA [c] (acceptIn lw ((word searchWords)) c, ())

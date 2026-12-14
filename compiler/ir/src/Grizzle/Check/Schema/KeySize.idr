@@ -93,7 +93,7 @@ mutual
   plainDatum beside (TypeText patterns bytes) = textDatum beside patterns bytes
   plainDatum beside (TypeRefinement _) = Unsized KeyOverNestedRefinement
   plainDatum beside (TypeEnum _ _) = Datum 4 Align4
-  plainDatum beside (TypeRange e) = rangeDatum e
+  plainDatum beside (TypeRange _ e) = rangeDatum e
   plainDatum beside (TypeVector _) = Unsized KeyOverVector
   plainDatum beside (TypeBytea (BytesAtMost n) _) = Datum (4 + cast n.value) Align4
   plainDatum beside (TypeBytea BytesUnbounded _) = Unsized KeyOverUnboundedBytea
@@ -146,8 +146,8 @@ datumWith : (beside : NonEmpty TypeDesc -> KeyDatum) -> List RefinementDesc -> T
 datumWith beside rs (TypeRefinement n) = case refinementNamed n.text rs of
   Found r => plainDatum beside r.base
   Missing => Unresolved
-datumWith beside rs (TypeRange (TypeRefinement n)) = case refinementNamed n.text rs of
-  Found r => plainDatum beside (TypeRange r.base)
+datumWith beside rs (TypeRange x (TypeRefinement n)) = case refinementNamed n.text rs of
+  Found r => plainDatum beside (TypeRange x r.base)
   Missing => Unresolved
 datumWith beside _ t = plainDatum beside t
 

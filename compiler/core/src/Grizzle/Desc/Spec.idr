@@ -42,6 +42,22 @@ searchWords =
        SearchEnglish => Refl
     )
 
+||| RangeExtent's words.
+public export
+rangeExtentWords : Words RangeExtent
+rangeExtentWords =
+  MkWords (descTs "RangeExtent" ["A range type's extent: any range of its endpoint, or a bounded one, never empty and both its bounds"
+                                 , "finite, so its lower and upper bounds are values (a column of it is checked so)."])
+    (descTsName "rangeExtents") [AnyExtent, BoundedExtent]
+    (\x => case x of
+       AnyExtent => "any"
+       BoundedExtent => "bounded"
+    )
+    (\x => case x of
+       AnyExtent => Refl
+       BoundedExtent => Refl
+    )
+
 ||| MatchFlag's words.
 public export
 matchFlagWords : Words MatchFlag
@@ -93,7 +109,10 @@ computeWords =
     (descTs "ComputeFn"
       [ "The scalar catalogue: each a function of PostgreSQL's or grizzle's, typed by the engine's registry, taking its"
       , "arguments positionally. `round` and `trunc` take the scale as their second argument and `allen` its mask between its"
-      , "two ranges (int4 literals). `plusMillis(timestamp, int8)` is a timestamp that many milliseconds later;"
+      , "two ranges (int4 literals). `rangeOf(lo, hi)` is the range [lo, hi) of its endpoints' type, never empty: lo below hi"
+      , "is proved where the term stands (a conjunct `lt(lo, hi)` of its rule's selection or of the condition a `cond` arm is"
+      , "taken under, each side seen through casts to its base, or hi `add(lo, k)` of an integer literal k of at least 1),"
+      , "else it is refused. `plusMillis(timestamp, int8)` is a timestamp that many milliseconds later;"
       , "`utcHour(timestamp)` its UTC hour, an int4. `framedSha256(a1, ..., an)` is a sha256: the SHA-256 of the"
       , "concatenation, in argument order and with no separator, of each argument's frame, its canonical text's UTF-8 byte"
       , "length as an 8-byte big-endian unsigned integer and then that text in UTF-8; an argument's canonical text is"
@@ -190,6 +209,7 @@ computeWords =
        FnEpoch ResolutionMillis => "epochMillis"
        FnPointIn => "pointIn"
        FnAllen => "allen"
+       FnRangeOf => "rangeOf"
        FnPlusMillis => "plusMillis"
        FnUtcHour => "utcHour"
        FnFramedSha256 => "framedSha256"
@@ -273,6 +293,7 @@ computeWords =
        FnEpoch ResolutionMillis => Refl
        FnPointIn => Refl
        FnAllen => Refl
+       FnRangeOf => Refl
        FnPlusMillis => Refl
        FnUtcHour => Refl
        FnFramedSha256 => Refl
@@ -716,8 +737,8 @@ typeTextA = arm "text" (member "bytes" (knot KByteBound) $ kind $ member "patter
   (\[b, ps] => TypeText ps b)
 
 public export
-typeRangeA : ArmSpec Inner TypeDesc [TypeDesc]
-typeRangeA = arm "range" (member "endpoint" (knot KType) $ kind none) (\[e] => TypeRange e)
+typeRangeA : ArmSpec Inner TypeDesc [TypeDesc, RangeExtent]
+typeRangeA = arm "range" (member "endpoint" (knot KType) $ member "extent" (word rangeExtentWords) $ kind none) (\[e, x] => TypeRange x e)
 
 public export
 typeVectorA : ArmSpec Inner TypeDesc [SafeInt]
@@ -1154,7 +1175,7 @@ public export
 KnotArms : Knot -> List (List Type)
 KnotArms KType =
   [ [], [], [], [], [], [], [], [], [], [], [], [], [], []
-  , [NumericPrecisionDesc], [ByteBoundDesc, List PatternDesc], [TypeDesc], [SafeInt], [ByteBoundDesc, ByteContent]
+  , [NumericPrecisionDesc], [ByteBoundDesc, List PatternDesc], [TypeDesc, RangeExtent], [SafeInt], [ByteBoundDesc, ByteContent]
   , [SearchConfig], [Name], [Name], [Name, EnumSubsetDesc], [Name], [List MatchFlag], [] ]
 KnotArms KNumericPrecision = [[], [], [SafeInt, SafeInt]]
 KnotArms KByteBound = [[], [SafeInt], [NonEmpty TypeDesc]]
@@ -1406,7 +1427,7 @@ mutual
   encodeType (TypeScalar k) = armNode (scalarA k) []
   encodeType (TypeNumeric p) = armNode typeNumericA [encodeNumericPrecision p]
   encodeType (TypeText ps b) = armNode typeTextA [encodeByteBound b, encodeIn (setOf (knot KPattern)) ps]
-  encodeType (TypeRange e) = armNode typeRangeA [encodeType e]
+  encodeType (TypeRange x e) = armNode typeRangeA [encodeType e, encodeIn (word rangeExtentWords) x]
   encodeType (TypeVector d) = armNode typeVectorA [encodeIn intS d]
   encodeType (TypeBytea b c) = armNode typeByteaA [encodeByteBound b, encodeByteContent c]
   encodeType (TypeSearch c) = armNode typeSearchA [encodeIn (word searchWords) c]
@@ -2169,16 +2190,16 @@ refinementObj = recordObj refinementTs (member "base" (knot KType) $ member "che
   (\[b, c, n] => MkRefinement n b c) (\(MkRefinement n b c) => [b, c, n]) (\[_, _, _] => Refl) (\(MkRefinement _ _ _) => Refl) Refl
 
 public export
-enumValuesArms : Arms Outer EnumValuesDesc [[NonEmpty Name], [NonEmpty Name]]
-enumValuesArms = ACons (arm "ordered" (kind $ member "values" (seq1 nameS) none) (\[vs] => ValuesOrdered vs))
-               $ ALast (arm "unordered" (kind $ member "values" (set1 nameS) none) (\[vs] => ValuesUnordered vs))
+enumValuesArms : Arms Outer EnumValuesDesc [[List Name], [List Name]]
+enumValuesArms = ACons (arm "ordered" (kind $ member "values" (seqOf nameS) none) (\[vs] => ValuesOrdered vs))
+               $ ALast (arm "unordered" (kind $ member "values" (setOf nameS) none) (\[vs] => ValuesUnordered vs))
 
 public export
-enumValuesFrom : EnumValuesDesc -> Choice [[NonEmpty Name], [NonEmpty Name]]
+enumValuesFrom : EnumValuesDesc -> Choice [[List Name], [List Name]]
 enumValuesFrom (ValuesOrdered vs) = Here [vs]
 enumValuesFrom (ValuesUnordered vs) = There (Here [vs])
 
-0 enumValuesInj : (c : Choice [[NonEmpty Name], [NonEmpty Name]]) -> enumValuesFrom (injectArms enumValuesArms c) = c
+0 enumValuesInj : (c : Choice [[List Name], [List Name]]) -> enumValuesFrom (injectArms enumValuesArms c) = c
 enumValuesInj (Here [_]) = Refl
 enumValuesInj (There (Here [_])) = Refl
 
@@ -3711,7 +3732,7 @@ data ShapeAgrees : {0 a : Type} -> {0 tss : List (List Type)} -> (a -> Json) -> 
 ||| place or a value's writer that differed would not reduce to the same node, so this fails to compile.
 public export
 agree : (k : Knot) -> ShapeAgrees (encodeKnot k) (knotShape k)
-agree KType = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[] => Refl)
+agree KType = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[] => Refl)
 agree KNumericPrecision = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
 agree KByteBound = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KByteContent = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[] => Refl)

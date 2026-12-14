@@ -45,7 +45,7 @@ kind = MkQualName (MkSchemaName "frames") "Kind"
 
 ||| The probes' roster: one enumeration, `frames.Kind`, unordered.
 R : Roster
-R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 0] [] [] []
+R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 1] [] [] []
 
 ||| The enumeration's slot.
 kindSlot : Slot R KEnum

@@ -92,7 +92,7 @@ paramSchemas sp ps = concatMap param ps
     ty (TyEnum d) = [(sp.slotName d).schema]
     ty (TySet d) = [(sp.slotName d).schema]
     ty (TySum d) = [(sp.slotName d).schema]
-    ty (TyRange (RangeRefined d _ _)) = [(sp.slotName d).schema]
+    ty (TyRange (RangeRefined _ d _ _)) = [(sp.slotName d).schema]
     ty _ = []
     param : ParamSpec r -> List SchemaName
     param (ScalarParam _ t) = ty t
