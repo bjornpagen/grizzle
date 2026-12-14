@@ -23,6 +23,7 @@ import {
 	endpointsOver,
 	insertedJson,
 	insertItem,
+	itemKeyJson,
 	type Item,
 	itemOf,
 	listItems,
@@ -363,7 +364,11 @@ const modelRuns: Runs<ModelDb> = {
 		Effect.gen(function* () {
 			const db = yield* reachable
 			if (db.items.has(item.id)) {
-				return yield* R.refused("Item.key", { tag: "Confirmed", keys: [item.id] })
+				return yield* R.refused(
+					"Item.key",
+					{ tag: "Confirmed", keys: [{ id: item.id }] },
+					itemKeyJson
+				)
 			}
 			db.items.set(item.id, item)
 			return { inserted: item }
@@ -793,7 +798,7 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 				"Refused",
 				(json) =>
 					member(json, "constraint") === "Item.key" &&
-					member(json, "violating", "keys", 0) === "i_a"
+					member(json, "violating", "keys", 0, "id") === "i_a"
 			),
 			holds: "Refused Item.key, violating i_a"
 		}

@@ -61,8 +61,8 @@ export const authorize = Object.freeze({
 		output: (output: R.PageOf<Row>) => Json
 	): Authorize =>
 		authorizeWith(role, input, output, (decoded, who) => R.page(program, decoded, who)),
-	write: <I, O, K extends string, Name extends string, C>(
-		program: R.Write<I, O, K, Name>,
+	write: <I, O, Ks extends R.RefusalKeys, Name extends string, C>(
+		program: R.Write<I, O, Ks, Name>,
 		role: R.Role<Name, C>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json

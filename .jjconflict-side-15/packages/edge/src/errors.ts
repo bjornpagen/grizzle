@@ -3,7 +3,7 @@ import { type Json, jsonArray, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Data } from "effect"
 
 /** Every error a callable program's run can answer (docs/generated-module.md 5.6). */
-export type CallError = R.WriteError<string>
+export type CallError = R.WriteError<R.RefusalKeys>
 
 /**
  * The status each runtime error is answered with: an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
@@ -129,7 +129,7 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 					error.violating.tag === "Confirmed"
 						? jsonObject([
 								["tag", error.violating.tag],
-								["keys", jsonArray(error.violating.keys)]
+								["keys", jsonArray(error.keysJson)]
 							])
 						: jsonObject([["tag", error.violating.tag]])
 				]
