@@ -342,12 +342,13 @@ record Endpoint (0 q : QualName) where
   constructor MkEndpointDecl
   endpointDecl : Declared
 
-||| `mcp "qti" Qti "QTI items" Web Author "..." appsReadAndWrite [tools] [sqlTools] []` (`g.mcp`): at least one tool.
+||| `mcp "qti" Qti "QTI items" "..." appsReadAndWrite [tools] [sqlTools] []` (`g.mcp`): at least one tool, each run on
+||| every login whose principal serves its program.
 export
 mcp :
-  {q : QualName} -> Layer (schema q) -> (title : String) -> LoginRole lr -> Principal ps ->
+  {q : QualName} -> Layer (schema q) -> (title : String) ->
   (description : String) -> Apps -> List Tool -> List SqlTool -> List McpResourceDesc -> Endpoint q
-mcp _ title lr p description apps tools sqlTools resources =
+mcp _ title description apps tools sqlTools resources =
   let at = pathOf DeclEndpoint q
       sqlToolDesc = \(MkSqlTool' l b ok a) => lift2 (\ln, an => MkSqlTool ln (MkPositiveInt b ok) an) (psqlLoginName l) (programName a)
       toolDesc = \(MkTool' prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)
@@ -356,8 +357,8 @@ mcp _ title lr p description apps tools sqlTools resources =
                 (t :: rest) => gatherNE toolDesc (MkNonEmpty t rest) in
   MkEndpointDecl
     (MkDecl at
-      (Done (\nm, l, pr, ts, qs => NodeEndpoint (EndpointMcp nm title l pr description apps ts qs resources))
-        <**> nameOf at "an endpoint" (name q) <**> loginRoleName lr <**> principalName p <**> built
+      (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm title description apps ts qs resources))
+        <**> nameOf at "an endpoint" (name q) <**> built
         <**> gatherAll sqlToolDesc sqlTools)
       neutral)
 

@@ -384,6 +384,11 @@ data McpFault : Type where
   ResourceTwice : (resource : Name) -> McpFault
   MessageEmpty : (tool : Name) -> McpFault
   ResourceUnnamed : (resource : Name) -> McpFault
+  ||| No login holds a principal serving the tool's program, so the door can run it on none.
+  ToolUnserved : (tool : Name) -> McpFault
+  ||| A principal the door's tools run under, held by two of their logins: a caller's claims choose the principal, so
+  ||| the door could not choose which login's connection serves it.
+  PrincipalTwoLogins : (principal : DeclPath) -> (login : DeclPath) -> (other : DeclPath) -> McpFault
 
 ||| Why an MCP endpoint's SQL tool is refused: its name is another tool's of the endpoint (a program's, or another SQL
 ||| tool's); or its audit is a query, or a program whose parameters are not one relation of one text

@@ -116,8 +116,6 @@ export const QtiMcp = g.mcp(
 	"qti",
 	Qti,
 	"QTI items",
-	Web,
-	author,
 	"Find QTI items by standard and align your own items.",
 	g.appsReadAndWrite,
 	[

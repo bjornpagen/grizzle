@@ -61,13 +61,15 @@ data EndpointApps : (endpoint : DeclPath) -> Type where
   HttpRoutes : EndpointApps e
   McpTools : McpApps e -> EndpointApps e
 
-||| An endpoint proved for its principal: the programs it serves (their references, in its members' order), its proof
-||| and its apps. Built by `proveEndpoint` alone (no caller pairs one endpoint's apps with another's proof), read through
-||| its accessors.
+||| One login's part of an endpoint proved for its principal: the login its calls run on, the programs it serves there
+||| (their references, in its members' order), its proof and its apps. An HTTP endpoint is one; an MCP door one per
+||| principal it serves on each login, a call running on the one its caller's claims select. Built by `proveEndpoint`
+||| alone (no caller pairs one endpoint's apps with another's proof), read through its accessors.
 export
 record ProvedEndpoint where
   constructor MkProvedEndpoint
   endpoint : DeclPath
+  login : DeclPath
   principal : DeclPath
   programs : List ProgramRef
   0 endpointProof : EndpointProof endpoint principal programs
@@ -80,6 +82,11 @@ provedEndpointPath = endpoint
 export
 provedEndpointPrincipal : ProvedEndpoint -> DeclPath
 provedEndpointPrincipal = principal
+
+||| The login this part of the endpoint runs its calls on.
+export
+provedEndpointLogin : ProvedEndpoint -> DeclPath
+provedEndpointLogin = login
 
 export
 provedEndpointPrograms : ProvedEndpoint -> List ProgramRef
@@ -205,14 +212,8 @@ isWrite access = case payloadOf access of
 ||| the endpoint's principal is the pipeline's bug (Check.Access admitted only programs the principal serves, and every
 ||| such program was proved for it or refused before this).
 proveEndpoint : {s : CheckedSchema} -> {pol : CheckedPolicies s} -> {progs : AdmittedPrograms s}
-             -> TotalMap DeclPath (List (ProvedProgram views)) -> CheckedEndpoint s pol progs -> Outcome ProvedEndpoint
-proveEndpoint proved e =
-  let ep = declPath (endpointDecl e)
-      first = fst (neHead (endpointMembers e))
-      pr = declPath (bindingPrincipal first) in
-  andThen (gatherAll member (neToList (endpointMembers e))) $ \members =>
-  andThen (appsOf ep (endpointKind e) members) $ \apps =>
-  Done (MkProvedEndpoint ep pr (map (\(pp, _) => pp.ref) members) MkEndpointProof apps)
+             -> TotalMap DeclPath (List (ProvedProgram views)) -> CheckedEndpoint s pol progs -> Outcome (List ProvedEndpoint)
+proveEndpoint proved e = gatherAll slice (neToList (endpointSlices e))
   where
     programPath : BoundProgram s progs -> DeclPath
     programPath (BoundQuery q) = declPath (queryDecl q)
@@ -221,10 +222,10 @@ proveEndpoint proved e =
     member (b, use) = case proofFor proved (declPath (bindingPrincipal b)) (programPath (bindingProgram b)) of
       Found pp => Done (pp, use)
       Missing => Internal (MkIce InAccessEndpoint (Missed (LookupMember MProof (SubjectDecl (programPath (bindingProgram b))))))
-    appsOf : (ep : DeclPath) -> EndpointKind -> List (ProvedProgram views, EndpointUse) -> Outcome (EndpointApps ep)
-    appsOf _ HttpEndpoint _ = Done HttpRoutes
-    appsOf _ McpReadsAndWrites _ = Done (McpTools Endpoint.AppsReadsAndWrites)
-    appsOf ep McpReadsOnly ms =
+    appsOf : (ep : DeclPath) -> DeclPath -> EndpointKind -> List (ProvedProgram views, EndpointUse) -> Outcome (EndpointApps ep)
+    appsOf _ _ HttpEndpoint _ = Done HttpRoutes
+    appsOf _ _ McpReadsAndWrites _ = Done (McpTools Endpoint.AppsReadsAndWrites)
+    appsOf ep pr McpReadsOnly ms =
       case filter (\(pp, use) => case use of { AppTool => isWrite pp.access; RouteUse => False; ModelTool => False }) ms of
         [] => Done (McpTools (AppsReadsOnly MkAppsRead))
         ((pp, _) :: rest) =>
@@ -232,7 +233,15 @@ proveEndpoint proved e =
       where
         refusalOf : ProvedProgram views -> Refusal
         refusalOf pp = MkRefusal (InDescription (declAt (endpointDecl e)))
-                         (AccessRefused (declPath (bindingPrincipal (fst (neHead (endpointMembers e))))) pp.ref.path (AppToolWrites pp.ref.path))
+                         (AccessRefused pr pp.ref.path (AppToolWrites pp.ref.path))
+    -- one slice: each member's program proved for the slice's principal, the apps' reads checked
+    slice : EndpointSlice s pol progs -> Outcome ProvedEndpoint
+    slice sl =
+      let ep = declPath (endpointDecl e)
+          pr = declPath sl.principal in
+      andThen (gatherAll member (neToList sl.members)) $ \members =>
+      andThen (appsOf ep pr (endpointKind e) members) $ \apps =>
+      Done (MkProvedEndpoint ep (declPath sl.login) pr (map (\(pp, _) => pp.ref) members) MkEndpointProof apps)
 
 ||| A Read policy on a derived relation is implied where the principal's base grants read its body: the body proved read
 ||| within them (Access.Terms.readingWith, the reads proof every program takes), refused at the policy's node otherwise.
@@ -254,7 +263,7 @@ proveAccess cs _ sp ls =
   andThen (both (buildViews (impliedByBase ls) ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
   andThen (gatherAll (proveProgram cs views) (servedPrograms ls)) $ \all =>
   let proved = mapFromList (map provedEntry all) in
-  mapOutcome (MkAccessProofs views proved (readsOf all) (writesOf all))
+  mapOutcome (MkAccessProofs views proved (readsOf all) (writesOf all) . concat)
     (gatherAll (proveEndpoint proved) (endpoints (Logical.Build.bindingsOf ls)))
   where
     readsOf : List (Proved v) -> List (ProvedRead v)

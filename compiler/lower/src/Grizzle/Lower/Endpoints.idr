@@ -235,14 +235,15 @@ legalAll ep a (t :: ts) = andThen (legalOf ep a (ui t) (shape (program (route t)
 
 -- An SQL tool as the export states it: its login's name and role, its cursor function in the reader schema (Ddl.SqlTool),
 -- its budget, and its audit's route (a tool route of the endpoint's principal).
-sqlToolOf : (s : CheckedSchema) -> List ProgramSpec -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs) -> Outcome McpSqlTool
-sqlToolOf s specs ep at (j, q) =
+sqlToolOf : (s : CheckedSchema) -> List ProgramSpec -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
+         -> Outcome McpSqlTool
+sqlToolOf s specs ep at (j, q, audit) =
   let root = schemaRoot (envOf s)
       qat = at ++ [AtKey "sqlTools", AtIndex j, AtKey "audit"] in
   andThen (case userName (declName (envOf s) q.login).name of
              IsUserName u => Done u
              NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) q.login))))) $ \u =>
-  andThen (specOf specs (boundPath s (bindingProgram q.audit))) $ \spec => case routable (shape spec) of
+  andThen (specOf specs (boundPath s (bindingProgram audit))) $ \spec => case routable (shape spec) of
     IsLoad => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented "a load auditing an SQL tool")))
     IsRoute ok => case (isItSucc (integerToNat q.budget.value), spec.input) of
       (Yes pos, [RowsInput rows [(statement, _)]]) =>
@@ -253,8 +254,9 @@ sqlToolOf s specs ep at (j, q) =
 
 -- An MCP endpoint under its proof: its resources (texts and views, each name once), its tools in its proof's order.
 mcpOf : (s : CheckedSchema) -> List ProgramSpec -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
-     -> NonEmpty (Binding s pol progs, EndpointUse) -> List (CheckedSqlTool s pol progs) -> Outcome (McpEndpoint lg)
-mcpOf s specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms qs =
+     -> NonEmpty ((Binding s pol progs, EndpointUse), ToolDesc) -> List (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
+     -> Outcome (McpEndpoint lg)
+mcpOf s specs pe at (EndpointMcp _ _ about _ _ _ resources) ItIsMcp tms qs =
   let ep = provedEndpointPath pe in
   case provedEndpointApps pe of
     HttpRoutes => ice (Disagreed AdmissionAccess (SubjectDecl ep))
@@ -267,9 +269,9 @@ mcpOf s specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms q
           case distinctCols (map userNameText (map textName texts ++ map appName views)) of
             No _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl ep))
             Yes distinct =>
-              andThen (gatherAll (toolOf s specs ep at views) (zip [0 .. length (neToList tools)] (zip (neToList ms) (neToList tools)))) $ \ts =>
-              andThen (gatherAll (sqlToolOf s specs ep at) (zip [0 .. length qs] qs)) $ \sqs =>
-                if length ts /= length (neToList tools)
+              andThen (gatherAll (toolOf s specs ep at views) (zip [0 .. length (neToList tms)] (neToList tms))) $ \ts =>
+              andThen (gatherAll (sqlToolOf s specs ep at) qs) $ \sqs =>
+                if length ts /= length (neToList tms)
                    || map (\t => programPath (program (route t))) ts ++ map (\q => programPath (program q.audit)) sqs
                         /= map (.path) (provedEndpointPrograms pe)
                   then ice (LengthsDiffer PairNames (SubjectDecl ep))
@@ -277,33 +279,65 @@ mcpOf s specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms q
                     No _ => ice (LengthsDiffer PairNames (SubjectDecl ep))
                     Yes counted =>
                       mapOutcome (\legal => MkMcpEndpoint pe about apps texts views distinct ts legal sqs counted) (legalAll ep apps ts)
-mcpOf _ _ _ _ (EndpointHttp _ _ _ _) ItIsMcp _ _ impossible
 
--- Whether an endpoint is a login's.
-mine : (s : CheckedSchema) -> LoginSpec -> CheckedEndpoint s pol progs -> Bool
-mine s l e = (declName (envOf s) (endpointLogin e)).name == userNameText l.login.declared
+-- Whether a login is the one named.
+isLogin : LoginSpec -> DeclPath -> Bool
+isLogin l (MkDeclPath _ q) = q.name == userNameText l.login.declared
 
--- An endpoint's proof.
-proofOf : (s : CheckedSchema) -> AccessProofs -> CheckedEndpoint s pol progs -> Outcome ProvedEndpoint
-proofOf s proofs e =
+-- An endpoint's proofs on a login: one per principal it serves there.
+proofsOn : (s : CheckedSchema) -> AccessProofs -> LoginSpec -> CheckedEndpoint s pol progs -> List ProvedEndpoint
+proofsOn s proofs l e =
   let path = declPath (envOf s) (endpointDecl e) in
-  case findFirst (\pe => provedEndpointPath pe == path) (provedEndpoints proofs) of
-    Missing => ice (Missed (LookupDecl path))
-    Found pe => Done pe
+  filter (\pe => provedEndpointPath pe == path && isLogin l (provedEndpointLogin pe)) (provedEndpoints proofs)
+
+-- Whether a door's binding runs on one proved part: its login and principal the part's.
+onPart : (s : CheckedSchema) -> ProvedEndpoint -> Served s pol progs -> Bool
+onPart s pe sv = declPath (envOf s) sv.login == provedEndpointLogin pe
+                 && declPath (envOf s) (bindingPrincipal sv.binding) == provedEndpointPrincipal pe
+
+-- An MCP door's SQL tools whose audits run on one proved part, each with its index and its audit's binding there.
+auditsOn : (s : CheckedSchema) -> ProvedEndpoint -> List (CheckedSqlTool s pol progs) -> List (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
+auditsOn s pe qs = concatMap one (zip [0 .. length qs] qs)
+  where
+    one : (Nat, CheckedSqlTool s pol progs) -> List (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
+    one (j, q) = case filter (onPart s pe) (neToList q.audit) of
+      (sv :: _) => [(j, q, sv.binding)]
+      [] => []
+
+-- An MCP door's tools on one proved part: each tool served on its login for its principal, with its node.
+toolsOn : (s : CheckedSchema) -> ProvedEndpoint -> NonEmpty (McpTool s pol progs) -> NonEmpty ToolDesc -> List ((Binding s pol progs, EndpointUse), ToolDesc)
+toolsOn s pe ts ds = concatMap one (zip (neToList ts) (neToList ds))
+  where
+    one : (McpTool s pol progs, ToolDesc) -> List ((Binding s pol progs, EndpointUse), ToolDesc)
+    one (t, d) = case filter (onPart s pe) (neToList t.served) of
+      (sv :: _) => [((sv.binding, t.use), d)]
+      [] => []
 
 ||| Each login's endpoints: its HTTP endpoints' routes and its MCP endpoints, each under its proof.
 export
 loginEndpointsOf : (ls : LogicalSet) -> AccessProofs -> List ProgramSpec -> List LoginSpec -> Outcome (List LoginEndpoints)
 loginEndpointsOf ls proofs specs logins = gatherAll forLogin logins
   where
+    -- an MCP door's part on this login: its tools served here under the one principal proved here; a caller's claims
+    -- choose among a door's principals on one login (the edge's choice, lane R6e's descriptor), not yet served
+    doorOn : JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node) -> NonEmpty (McpTool s pol progs)
+          -> List (CheckedSqlTool s pol progs) -> List ProvedEndpoint -> Outcome (List (McpEndpoint lg))
+    doorOn _ _ _ _ _ [] = Done []
+    doorOn at (EndpointMcp n t d a ds q r) ItIsMcp ts sqls [pe] = case toolsOn (schemaOf ls) pe ts ds of
+      (x :: xs) => mapOutcome (\m => [m]) (mcpOf (schemaOf ls) specs pe at (EndpointMcp n t d a ds q r) ItIsMcp (MkNonEmpty x xs)
+                                               (auditsOn (schemaOf ls) pe sqls))
+      [] => Done []
+    doorOn at _ _ _ _ (_ :: _ :: _) =
+      Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented "an MCP door serving two principals on one login")))
     forLogin : LoginSpec -> Outcome LoginEndpoints
     forLogin l =
-      let es = filter (mine (schemaOf ls) l) (endpoints (bindingsOf ls)) in
+      let es = endpoints (bindingsOf ls) in
       mapOutcome (\(hs, mcps) => MkLoginEndpoints l (concat hs) (concat mcps))
-        (both (gatherAll (\e => case endpointBody e of
-                                  HttpBody rs => andThen (proofOf (schemaOf ls) proofs e) (\pe => mapOutcome (\r => [r]) (httpRoutesOf (schemaOf ls) specs pe (neToList rs)))
-                                  McpBody _ _ _ _ => Done []) es)
+        (both (gatherAll (\e => case (endpointBody e, proofsOn (schemaOf ls) proofs l e) of
+                                  (HttpBody _ rs, [pe]) => mapOutcome (\r => [r]) (httpRoutesOf (schemaOf ls) specs pe (neToList rs))
+                                  (HttpBody _ _, []) => Done []
+                                  (HttpBody _ _, _ :: _ :: _) => ice (TwoWhereOne TwiceArtifact (SubjectDecl (declPath (envOf (schemaOf ls)) (endpointDecl e))))
+                                  (McpBody _ _ _ _, _) => Done []) es)
               (gatherAll (\e => case endpointBody e of
-                                  HttpBody _ => Done []
-                                  McpBody node mcp ms qs =>
-                                    andThen (proofOf (schemaOf ls) proofs e) (\pe => mapOutcome (\m => [m]) (mcpOf (schemaOf ls) specs pe (declAt (envOf (schemaOf ls)) (endpointDecl e)) node mcp ms qs))) es))
+                                  HttpBody _ _ => Done []
+                                  McpBody node mcp ts qs => doorOn (declAt (envOf (schemaOf ls)) (endpointDecl e)) node mcp ts qs (proofsOn (schemaOf ls) proofs l e)) es))

@@ -1485,11 +1485,13 @@ export const importDesc = (shared: Json): Imported => {
 		return Arr.isReadonlyArrayNonEmpty(held) ? [{ ...l, principals: held }] : []
 	})
 	const endpoints = Arr.flatMap(kept(logins.endpoints), (e): ReadonlyArray<Endpoint> => {
+		if (e.kind !== "http") {
+			// an MCP door names no principal: it keeps the tools whose programs it kept
+			const tools = Arr.filter(e.tools, (t) => programs.has(t.program))
+			return Arr.isReadonlyArrayNonEmpty(tools) ? [{ ...e, tools }] : []
+		}
 		if (!principalNames.has(e.principal)) {
 			return []
-		}
-		if (e.kind !== "http") {
-			return [e]
 		}
 		const routes = Arr.filter(e.routes, (r) => programs.has(r.program))
 		return Arr.isReadonlyArrayNonEmpty(routes) ? [{ ...e, routes }] : []

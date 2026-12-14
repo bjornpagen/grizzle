@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 12
+export const descVersion = 13
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -952,16 +952,15 @@ export interface LoginRole {
 }
 
 /**
- * An endpoint serving one principal under one login role: an MCP endpoint (its title, description, tools and resources;
- * under `apps: "reads"`, an app-visible tool whose program writes is refused), or HTTP routes.
+ * An endpoint: an MCP door (its title, description, tools and resources; under `apps: "reads"`, an app-visible tool whose
+ * program writes is refused), each tool run on every login whose principal serves its program, the caller's claims
+ * choosing one; or HTTP routes serving one principal under one login role.
  */
 export type Endpoint =
 	| {
 			readonly kind: "mcp"
 			readonly name: string
 			readonly title: string
-			readonly loginRole: string
-			readonly principal: string
 			readonly description: string
 			readonly apps: "reads" | "readsAndWrites"
 			readonly tools: NonEmpty<Tool>

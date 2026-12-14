@@ -40,8 +40,6 @@ export const doorMcp = g.mcp(
 	"reviewDoor",
 	Review,
 	"Review",
-	door,
-	staff,
 	"Reads the review projection.",
 	g.appsRead,
 	[g.tool(items, "Items", g.unconfirmed, g.noView)],

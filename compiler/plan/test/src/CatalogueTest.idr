@@ -290,6 +290,35 @@ channelsOf pg d =
   mapOutcome (\proofs => concatMap (\w => concatMap (\wp => map (\e => constraintName (entryConstraint e)) (writeChannels wp)) (neToList (provedWriteProofs w))) (provedWrites proofs))
     (proveAccess cs cpl sp ls)
 
+-- Each endpoint's proved parts: its name, the login and principal of each, and the programs each serves there.
+doorsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
+doorsOf pg d =
+  andThen ((checkSchema pg) (unspanned d (MkEmitMap []))) $ \(cs ** adm) =>
+  andThen (checkPolicies cs adm) $ \cp =>
+  andThen (admitPrograms cs adm) $ \ap =>
+  andThen (checkBindings adm cp ap) $ \cb =>
+  andThen (buildLogical cs cp ap cb) $ \ls =>
+  andThen (entailConstraints cs ls) $ \cpl =>
+  andThen (decideStorage cs cpl ls) $ \sp =>
+  mapOutcome (\proofs => map (\pe => constraintName (provedEndpointPath pe) ++ " on " ++ constraintName (provedEndpointLogin pe)
+                                      ++ " as " ++ constraintName (provedEndpointPrincipal pe) ++ ": "
+                                      ++ joinBy ", " (map (\r => constraintName r.path) (provedEndpointPrograms pe)))
+                             (provedEndpoints proofs))
+    (proveAccess cs cpl sp ls)
+
+-- The fixture's endpoint parts are exactly `expected`, in order.
+covering
+doorFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
+doorFailures pg file expected = do
+  Right text <- readFile file
+    | Left e => pure [file ++ ": " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ ": not decoded: " ++ u.message]
+    Decoded i => case (doorsOf pg) i.description of
+      Done parts => if parts == expected then [] else [file ++ ": the door's parts are " ++ show parts ++ ", expected " ++ show expected]
+      Refused (MkNonEmpty r rs) => [file ++ " refused: " ++ show (map formatRefusal (r :: rs))]
+      Internal ice => ["internal: " ++ formatIce ice])
+
 -- The fixture's write channels name every constraint in `expected`.
 covering
 channelFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
@@ -964,4 +993,11 @@ catalogueFailures = do
   oe <- (fixtureFailures pg) "fixtures/or-exists.desc" orExistsChecks
   -- the owner read paged by keyset: each page one seek from its anchor, at most its rows, no sort
   zp <- (fixtureFailures pg) "fixtures/liveowner-page.desc" pageChecks
-  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp)
+  -- N7: one MCP door served on two logins, each tool on every login whose principal serves its program: the clerk's
+  -- till serves products and addReviews, the auditor's desk products alone, each part proved under its own principal
+  dr1 <- (doorFailures pg) "fixtures/door.desc" ["shopDoor on till as clerk: addReviews, products", "shopDoor on auditDesk as auditor: products"]
+  -- a principal two of the door's logins hold (the caller's claims choose a principal, never a pool): refused
+  dr2 <- (refusalFailures pg) "fixtures/door-two-logins.desc" ["under two logins"]
+  -- a tool whose program no login's principal serves: refused at the tool
+  dr3 <- (refusalFailures pg) "fixtures/door-unserved.desc" ["calls a program no login's principal serves"]
+  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp)

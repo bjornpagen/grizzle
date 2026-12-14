@@ -1964,33 +1964,33 @@ routeObj =
 public export
 EndpointArms : List (List Type)
 EndpointArms =
-  [ [Apps, String, Name, Name, Name, List McpResourceDesc, List SqlToolDesc, String, NonEmpty ToolDesc]
+  [ [Apps, String, Name, List McpResourceDesc, List SqlToolDesc, String, NonEmpty ToolDesc]
   , [Name, Name, Name, NonEmpty RouteDesc] ]
 
 public export
 endpointArms : Arms Outer EndpointDesc EndpointArms
 endpointArms =
-  ACons (arm "mcp" (member "apps" (word appsWords) $ member "description" textS $ kind $ member "loginRole" nameS $
-                    member "name" nameS $ member "principal" nameS $
+  ACons (arm "mcp" (member "apps" (word appsWords) $ member "description" textS $ kind $
+                    member "name" nameS $
                     member "resources" (setOf (obj (sumObj resourceArms resourceFrom resourceInj resourceCovers Refl))) $
                     member "sqlTools" (setOf (obj sqlToolObj)) $
                     member "title" textS $ member "tools" (set1 (obj toolObj)) none)
-          (\[a, d, l, n, p, rs, qs, t, ts] => EndpointMcp n t l p d a ts qs rs))
+          (\[a, d, n, rs, qs, t, ts] => EndpointMcp n t d a ts qs rs))
   $ ALast (arm "http" (kind $ member "loginRole" nameS $ member "name" nameS $ member "principal" nameS $
                        member "routes" (set1 (obj routeObj)) none)
             (\[l, n, p, rs] => EndpointHttp n l p rs))
 
 public export
 endpointFrom : EndpointDesc -> Choice EndpointArms
-endpointFrom (EndpointMcp n t l p d a ts qs rs) = Here [a, d, l, n, p, rs, qs, t, ts]
+endpointFrom (EndpointMcp n t d a ts qs rs) = Here [a, d, n, rs, qs, t, ts]
 endpointFrom (EndpointHttp n l p rs) = There (Here [l, n, p, rs])
 
 0 endpointInj : (c : Choice EndpointArms) -> endpointFrom (injectArms endpointArms c) = c
-endpointInj (Here [_, _, _, _, _, _, _, _, _]) = Refl
+endpointInj (Here [_, _, _, _, _, _, _]) = Refl
 endpointInj (There (Here [_, _, _, _])) = Refl
 
 0 endpointCovers : (x : EndpointDesc) -> injectArms endpointArms (endpointFrom x) = x
-endpointCovers (EndpointMcp _ _ _ _ _ _ _ _ _) = Refl
+endpointCovers (EndpointMcp _ _ _ _ _ _ _) = Refl
 endpointCovers (EndpointHttp _ _ _ _) = Refl
 
 public export

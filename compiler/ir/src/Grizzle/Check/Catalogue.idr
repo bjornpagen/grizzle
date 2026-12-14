@@ -1428,7 +1428,7 @@ declare sc k n p st =
 
 endpointName : EndpointDesc -> Name
 endpointName (EndpointHttp n _ _ _) = n
-endpointName (EndpointMcp n _ _ _ _ _ _ _ _) = n
+endpointName (EndpointMcp n _ _ _ _ _ _) = n
 
 -- A policy is identified by its principal, relation and rule; it has no name and no slot.
 declareLayer : Indexing -> (Nat, SchemaDesc) -> Indexing

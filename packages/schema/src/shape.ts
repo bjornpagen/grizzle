@@ -369,8 +369,6 @@ const schema = rec({
 			mcp: {
 				name: str,
 				title: str,
-				loginRole: str,
-				principal: str,
 				description: str,
 				apps: oneOf(["reads", "readsAndWrites"]),
 				tools: set1(

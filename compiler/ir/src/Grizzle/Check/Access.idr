@@ -376,16 +376,32 @@ auditShaped (BoundWrite w) = case (writeOf w).params of
     _ => False
   _ => False
 
+||| Whether a login holds a principal.
+public export
+holdsPrincipal : Decl s DeclLoginRole -> Decl s DeclPrincipal -> Bool
+holdsPrincipal l p = any (\q => decided (decEqDecl q p)) (neToList (loginPrincipals l))
+
+||| One login an MCP tool runs on: the login, the binding of one of its principals to the tool's program, and the
+||| proof that the login holds that principal. A door's call runs on the one its caller's claims select.
+public export
+record Served (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
+  constructor MkServed
+  login : Decl s DeclLoginRole
+  binding : Binding s pol progs
+  0 holds : holdsPrincipal login (bindingPrincipal binding) = True
+
 ||| An MCP endpoint's read-only SQL tool, checked: the declared psql login its statements run under, whose name is the
 ||| tool's (no other tool's of its endpoint), its answer's budget in characters (positive by its type), and its audit,
-||| one of the endpoint's principal's bindings, an update program taking the call's statements (by its erased proof).
+||| an update program taking the call's statements (by its erased proof), served like a program tool on every login
+||| whose principal serves it.
 public export
 record CheckedSqlTool (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkCheckedSqlTool
   login : Decl s DeclPsqlLogin
   budget : PositiveInt
-  audit : Binding s pol progs
-  0 audits : auditShaped audit.program = True
+  auditProgram : BoundProgram s progs
+  0 audits : auditShaped auditProgram = True
+  audit : NonEmpty (Served s pol progs)
 
 ||| A route's program's parameters, which its path binds.
 public export
@@ -400,62 +416,115 @@ routeCheckedPath r = r.path
 ||| An endpoint node that is an MCP endpoint's.
 public export
 data IsMcp : EndpointDesc -> Type where
-  ItIsMcp : IsMcp (EndpointMcp n t l p d a ts qs rs)
+  ItIsMcp : IsMcp (EndpointMcp n t d a ts qs rs)
 
 ||| What an endpoint serves: an HTTP endpoint its routes; an MCP endpoint its node (its apps, description, tools' titles,
 ||| views and confirmations and its resources, as checked), its tools (each with how an app reaches it, in its node's
 ||| order) and its SQL tools.
+||| One tool of an MCP door: how an app reaches it, and every login it runs on (each a principal serving its program,
+||| at least one).
+public export
+record McpTool (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
+  constructor MkMcpTool
+  use : EndpointUse
+  served : NonEmpty (Served s pol progs)
+
 public export
 data EndpointBody : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> Type where
-  HttpBody : NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
-  McpBody  : (node : EndpointDesc) -> (0 mcp : IsMcp node) -> NonEmpty (Binding s pol progs, EndpointUse)
+  ||| An HTTP endpoint's login (which holds its principal) and its routes, each one of its principal's bindings.
+  HttpBody : Decl s DeclLoginRole -> NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
+  ||| An MCP door: its node, its tools in its node's order, its SQL tools. It names no login of its own.
+  McpBody  : (node : EndpointDesc) -> (0 mcp : IsMcp node) -> NonEmpty (McpTool s pol progs)
           -> List (CheckedSqlTool s pol progs) -> EndpointBody s pol progs
 
-||| A checked endpoint: its declaration, its login (which holds its principal) and what it serves, each member one of
-||| its principal's bindings.
+||| A checked endpoint: its declaration and what it serves.
 export
 record CheckedEndpoint (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkCheckedEndpoint
   decl : Decl s DeclEndpoint
-  login : Decl s DeclLoginRole
   body : EndpointBody s pol progs
 
 export
 endpointDecl : CheckedEndpoint s pol progs -> Decl s DeclEndpoint
 endpointDecl = (.decl)
 
+||| The logins an endpoint's calls run on: an HTTP endpoint's one; every login an MCP door's tools are served on.
 export
-endpointLogin : CheckedEndpoint s pol progs -> Decl s DeclLoginRole
-endpointLogin = (.login)
+endpointLogins : CheckedEndpoint s pol progs -> List (Decl s DeclLoginRole)
+endpointLogins e = case e.body of
+  HttpBody l _ => [l]
+  McpBody _ _ ts qs => nubBy (\a, b => decided (decEqDecl a b))
+                             (concatMap (\t => map (.login) (neToList t.served)) (neToList ts)
+                               ++ concatMap (\q => map (.login) (neToList q.audit)) qs)
 
 export
 endpointKind : CheckedEndpoint s pol progs -> EndpointKind
 endpointKind e = case e.body of
-  HttpBody _ => HttpEndpoint
-  McpBody (EndpointMcp _ _ _ _ _ AppsReads _ _ _) _ _ _ => McpReadsOnly
-  McpBody (EndpointMcp _ _ _ _ _ AppsReadsAndWrites _ _ _) _ _ _ => McpReadsAndWrites
+  HttpBody _ _ => HttpEndpoint
+  McpBody (EndpointMcp _ _ _ AppsReads _ _ _) _ _ _ => McpReadsOnly
+  McpBody (EndpointMcp _ _ _ AppsReadsAndWrites _ _ _) _ _ _ => McpReadsAndWrites
   McpBody (EndpointHttp _ _ _ _) ItIsMcp _ _ impossible
 
-||| Each member of an endpoint: a route's binding, or a tool's with how an app reaches it, then each SQL tool's audit
-||| (the model's alone: no app calls it), so the endpoint's proof covers every program it runs, its tools' first.
+||| Each member of an endpoint: a route's binding, or each binding a tool runs under with how an app reaches it (a
+||| tool's every login's), then each SQL tool's audit's (the model's alone: no app calls it), each proved under its own
+||| principal.
 export
 endpointMembers : CheckedEndpoint s pol progs -> NonEmpty (Binding s pol progs, EndpointUse)
 endpointMembers e = case e.body of
-  HttpBody rs => neMap (\r => (r.binding, RouteUse)) rs
-  McpBody _ _ (MkNonEmpty m ms) qs => MkNonEmpty m (ms ++ map (\q => (q.audit, ModelTool)) qs)
+  HttpBody _ rs => neMap (\r => (r.binding, RouteUse)) rs
+  McpBody _ _ (MkNonEmpty t ts) qs =>
+    let one = \x => neMap (\sv => (sv.binding, x.use)) x.served
+        MkNonEmpty b bs = one t in
+    MkNonEmpty b (bs ++ concatMap (neToList . one) ts ++ concatMap (\q => map (\sv => (sv.binding, ModelTool)) (neToList q.audit)) qs)
+
+||| One login's part of an endpoint: the login, its principal, and that principal's members on it (its bindings in the
+||| endpoint's order, each with how an app reaches it). An HTTP endpoint is one slice; an MCP door has one per
+||| principal it serves on each login, each proved under its own principal.
+public export
+record EndpointSlice (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
+  constructor MkEndpointSlice
+  login : Decl s DeclLoginRole
+  principal : Decl s DeclPrincipal
+  members : NonEmpty (Binding s pol progs, EndpointUse)
+
+||| An endpoint's slices, in its members' order of first appearance.
+export
+endpointSlices : CheckedEndpoint s pol progs -> NonEmpty (EndpointSlice s pol progs)
+endpointSlices e = case e.body of
+  HttpBody l rs@(MkNonEmpty r _) => singleton (MkEndpointSlice l (bindingPrincipal r.binding) (neMap (\x => (x.binding, RouteUse)) rs))
+  McpBody _ _ ts qs =>
+    let all = concatMap (\t => map (\sv => (sv, t.use)) (neToList t.served)) (neToList ts)
+                ++ concatMap (\q => map (\sv => (sv, ModelTool)) (neToList q.audit)) qs in
+    case group all of
+      (x :: xs) => MkNonEmpty x xs
+      [] => let MkNonEmpty t _ = ts
+                MkNonEmpty sv _ = t.served in
+            singleton (MkEndpointSlice sv.login (bindingPrincipal sv.binding) (singleton (sv.binding, t.use)))
+  where
+    singleton : a -> NonEmpty a
+    singleton x = MkNonEmpty x []
+    same : Served s pol progs -> EndpointSlice s pol progs -> Bool
+    same sv sl = decided (decEqDecl sv.login sl.login) && decided (decEqDecl (bindingPrincipal sv.binding) sl.principal)
+    add : List (EndpointSlice s pol progs) -> (Served s pol progs, EndpointUse) -> List (EndpointSlice s pol progs)
+    add [] (sv, u) = [MkEndpointSlice sv.login (bindingPrincipal sv.binding) (singleton (sv.binding, u))]
+    add (sl :: rest) (sv, u) =
+      if same sv sl then { members := let MkNonEmpty m ms = sl.members in MkNonEmpty m (ms ++ [(sv.binding, u)]) } sl :: rest
+      else sl :: add rest (sv, u)
+    group : List (Served s pol progs, EndpointUse) -> List (EndpointSlice s pol progs)
+    group = foldl add []
 
 ||| An HTTP endpoint's routes, each with its checked path; an MCP endpoint has none.
 export
 endpointRoutes : CheckedEndpoint s pol progs -> List (CheckedRoute s pol progs)
 endpointRoutes e = case e.body of
-  HttpBody rs => neToList rs
+  HttpBody _ rs => neToList rs
   McpBody _ _ _ _ => []
 
 ||| An MCP endpoint's SQL tools; an HTTP endpoint has none.
 export
 endpointSqlTools : CheckedEndpoint s pol progs -> List (CheckedSqlTool s pol progs)
 endpointSqlTools e = case e.body of
-  HttpBody _ => []
+  HttpBody _ _ => []
   McpBody _ _ _ qs => qs
 
 ||| What an endpoint serves.
@@ -574,16 +643,23 @@ checkEndpoint : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs :
              -> Outcome (CheckedEndpoint s pol progs)
 checkEndpoint s adm bs e =
   let (at, desc) = endpointNode adm e
-      (login, principal) = heads desc
       epath = MkDeclPath DeclEndpoint (declName e) in
-  case (lookupDecl s DeclPrincipal principal.text, lookupDecl s DeclLoginRole login.text) of
-    (Missing, _) => Refused (neSingleton (refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal principal.text NoNearest)))
-    (_, Missing) => Refused (neSingleton (refuseAt (at ++ [AtKey "loginRole"]) (UnknownDeclaration DeclLoginRole login.text NoNearest)))
-    (Found p, Found l) =>
-      let ppath = MkDeclPath DeclPrincipal (declName p)
-          holds = any (\q => decided (decEqDecl q p)) (neToList (loginPrincipals l))
-          held = if holds then [] else [refuseAt (at ++ [AtKey "loginRole"]) (EndpointPrincipalNotInLogin epath ppath (MkDeclPath DeclLoginRole (declName l)))] in
-      refused held $ mapOutcome (MkCheckedEndpoint e l) (bodyOf epath ppath p at desc)
+  case desc of
+    EndpointHttp _ login principal routes =>
+      case (lookupDecl s DeclPrincipal principal.text, lookupDecl s DeclLoginRole login.text) of
+        (Missing, _) => Refused (neSingleton (refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal principal.text NoNearest)))
+        (_, Missing) => Refused (neSingleton (refuseAt (at ++ [AtKey "loginRole"]) (UnknownDeclaration DeclLoginRole login.text NoNearest)))
+        (Found p, Found l) =>
+          let ppath = MkDeclPath DeclPrincipal (declName p)
+              held = if holdsPrincipal l p then [] else [refuseAt (at ++ [AtKey "loginRole"]) (EndpointPrincipalNotInLogin epath ppath (MkDeclPath DeclLoginRole (declName l)))] in
+          refused held $ mapOutcome (MkCheckedEndpoint e . HttpBody l) (gatherNE (route epath ppath p at) (numbered routes))
+    EndpointMcp nm ttl dsc apps tools sqls rs =>
+      andThen (both (gatherNE (\(j, t) => mapOutcome (MkMcpTool (toolUse t.ui)) (served epath (at ++ [AtKey "tools", AtIndex j, AtKey "program"]) t.program))
+                              (numbered tools))
+                    (gatherAll (sqlTool epath at (map (.program) (neToList tools)) (map (.login) sqls)) (zip [0 .. length sqls] sqls))) $ \(ts, qs) =>
+        let body = McpBody (EndpointMcp nm ttl dsc apps tools sqls rs) ItIsMcp ts qs
+            door = MkCheckedEndpoint e body in
+        refused (twoLogins epath at door) (Done door)
   where
     numbered : NonEmpty x -> NonEmpty (Nat, x)
     numbered (MkNonEmpty y ys) = MkNonEmpty (0, y) (zip [1 .. length ys] ys)
@@ -593,9 +669,6 @@ checkEndpoint s adm bs e =
     toolUse (UiApp _ _) = AppTool
     toolUse (UiViewless VisibleModel) = ModelTool
     toolUse (UiViewless _) = AppTool
-    heads : EndpointDesc -> (Name, Name)
-    heads (EndpointHttp _ lr pr _) = (lr, pr)
-    heads (EndpointMcp _ _ lr pr _ _ _ _ _) = (lr, pr)
     programPath : BoundProgram s progs -> DeclPath
     programPath (BoundQuery q) = MkDeclPath DeclQuery (declName (queryDecl q))
     programPath (BoundWrite w) = MkDeclPath DeclUpdateProgram (declName (writeDecl w))
@@ -647,30 +720,50 @@ checkEndpoint s adm bs e =
       andThen (member epath ppath p (rat ++ [AtKey "program"], r.program, RouteUse)) $ \(b, _) =>
         mapOutcome (MkCheckedRoute b)
           (pathOf epath (programPath b.program) (rat ++ [AtKey "path"]) r.method (boundParams b.program) r.path)
-    bodyOf : DeclPath -> DeclPath -> Decl s DeclPrincipal -> JsonPath -> EndpointDesc -> Outcome (EndpointBody s pol progs)
-    bodyOf epath ppath p at (EndpointHttp _ _ _ routes) = mapOutcome HttpBody (gatherNE (route epath ppath p at) (numbered routes))
-    bodyOf epath ppath p at (EndpointMcp nm ttl lr pr dsc apps tools sqls rs) =
-      andThen (both (gatherNE (\(j, t) => member epath ppath p (at ++ [AtKey "tools", AtIndex j, AtKey "program"], t.program, toolUse t.ui))
-                              (numbered tools))
-                    (gatherAll (sqlTool epath ppath p at (map (.program) (neToList tools)) (map (.login) sqls))
-                               (zip [0 .. length sqls] sqls))) $ \(ms, qs) =>
-        Done (McpBody (EndpointMcp nm ttl lr pr dsc apps tools sqls rs) ItIsMcp ms qs)
+    -- The bindings of a door's program: every principal serving it on every login that holds that principal.
+    served : DeclPath -> JsonPath -> Name -> Outcome (NonEmpty (Served s pol progs))
+    served epath mat n =
+      let named = \b => case b.program of
+                    BoundQuery q => (declName (queryDecl q)).name == n.text
+                    BoundWrite w => (declName (writeDecl w)).name == n.text
+          on = \b => mapMaybe (\l => case decEq (holdsPrincipal l (bindingPrincipal b)) True of
+                                       Yes ok => Just (MkServed l b ok)
+                                       No _ => Nothing) (declarations s DeclLoginRole) in
+      case concatMap on (filter named bs) of
+        (x :: xs) => Done (MkNonEmpty x xs)
+        [] => case (lookupDecl s DeclQuery n.text, lookupDecl s DeclUpdateProgram n.text) of
+          (Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
+          _ => Refused (neSingleton (refuseAt mat (McpRefused epath (ToolUnserved n))))
+    -- A door's principal served under two of its logins: a caller's claims choose the principal, never the login.
+    twoLogins : DeclPath -> JsonPath -> CheckedEndpoint s pol progs -> List Refusal
+    twoLogins epath at door = go [] (concatMap (\(b, _) => [b]) (neToList (endpointMembers door))) (servedAll door)
       where
-        -- An SQL tool: its name, its login's, no other tool's (a program tool's, or another SQL tool's), its login a
-        -- declared psql login, its audit an update program of the endpoint's principal taking the call's statements.
-        sqlTool : DeclPath -> DeclPath -> Decl s DeclPrincipal -> JsonPath -> List Name -> List Name -> (Nat, SqlToolDesc)
-               -> Outcome (CheckedSqlTool s pol progs)
-        sqlTool epath ppath p at programs others (j, q) =
-          let qat = at ++ [AtKey "sqlTools", AtIndex j]
-              twice = elem q.login programs || count (== q.login) others > 1 in
-          if twice then Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (SqlToolRefused epath q.login SqlToolNamedTwice)))
-          else case lookupDecl s DeclPsqlLogin q.login.text of
-            Missing => Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (UnknownDeclaration DeclPsqlLogin q.login.text NoNearest)))
-            Found l => andThen (member epath ppath p (qat ++ [AtKey "audit"], q.audit, ModelTool)) $ \(b, _) =>
-              case decEq (auditShaped b.program) True of
-                Yes shaped => Done (MkCheckedSqlTool l q.budget b shaped)
-                No _ => Refused (neSingleton (refuseAt (qat ++ [AtKey "audit"])
-                          (SqlToolRefused epath q.login (SqlToolAuditUnshaped (programPath b.program)))))
+        servedAll : CheckedEndpoint s pol progs -> List (Served s pol progs)
+        servedAll d = case d.body of
+          McpBody _ _ ts qs => concatMap (\t => neToList t.served) (neToList ts) ++ concatMap (\q => neToList q.audit) qs
+          HttpBody _ _ => []
+        go : List (Decl s DeclPrincipal, Decl s DeclLoginRole) -> List (Binding s pol progs) -> List (Served s pol progs) -> List Refusal
+        go _ _ [] = []
+        go seen bsx (sv :: rest) =
+          let p = bindingPrincipal sv.binding in
+          case findFirst (\(q, l) => decided (decEqDecl q p) && not (decided (decEqDecl l sv.login))) seen of
+            Found (_, other) => [refuseAt (at ++ [AtKey "tools"]) (McpRefused epath (PrincipalTwoLogins (declPath p) (declPath other) (declPath sv.login)))]
+            Missing => go ((p, sv.login) :: seen) bsx rest
+    -- An SQL tool: its name, its login's, no other tool's (a program tool's, or another SQL tool's), its login a
+    -- declared psql login, its audit an update program taking the call's statements, served as a tool is.
+    sqlTool : DeclPath -> JsonPath -> List Name -> List Name -> (Nat, SqlToolDesc) -> Outcome (CheckedSqlTool s pol progs)
+    sqlTool epath at programs others (j, q) =
+      let qat = at ++ [AtKey "sqlTools", AtIndex j]
+          twice = elem q.login programs || count (== q.login) others > 1 in
+      if twice then Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (SqlToolRefused epath q.login SqlToolNamedTwice)))
+      else case lookupDecl s DeclPsqlLogin q.login.text of
+        Missing => Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (UnknownDeclaration DeclPsqlLogin q.login.text NoNearest)))
+        Found l => andThen (served epath (qat ++ [AtKey "audit"]) q.audit) $ \svs@(MkNonEmpty sv _) =>
+          let prog = sv.binding.program in
+          case decEq (auditShaped prog) True of
+            Yes shaped => Done (MkCheckedSqlTool l q.budget prog shaped svs)
+            No _ => Refused (neSingleton (refuseAt (qat ++ [AtKey "audit"])
+                      (SqlToolRefused epath q.login (SqlToolAuditUnshaped (programPath prog)))))
 
 ||| Every principal bound to each admitted program it serves and every endpoint checked, or every refusal gathered
 ||| (Admission s: only checkInstallation runs this).

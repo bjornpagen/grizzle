@@ -424,6 +424,11 @@ mcpDoc e (MessageEmpty t) =
   declDoc e <+> "'s tool " <+> Shown t.text <+> " asks a confirmation of no message; state what the person confirms"
 mcpDoc e (ResourceUnnamed r) =
   declDoc e <+> "'s resource " <+> Shown r.text <+> " is no name of the naming rule; name it as a declaration is named"
+mcpDoc e (ToolUnserved t) =
+  declDoc e <+> "'s tool " <+> Shown t.text <+> " calls a program no login's principal serves; name it in a principal a login holds"
+mcpDoc e (PrincipalTwoLogins p l o) =
+  declDoc e <+> " runs tools for " <+> declDoc p <+> " under two logins, " <+> declDoc l <+> " and " <+> declDoc o
+    <+> ", and a caller's claims choose only the principal; hold it in one of the door's logins"
 
 ||| Names as a message lists them, quoted, or none.
 public export

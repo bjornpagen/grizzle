@@ -994,15 +994,14 @@ export const sqlTool = (login: PsqlLogin, budget: number, audit: AnyProgram): Sq
 const resourceName = (r: D.McpResource): string => r.name
 
 /**
- * `g.mcp("qti", Qti, "QTI items", Web, Author, "...", g.appsReadAndWrite, tools, sqlTools, texts)`: its resources are
- * its text resources and the app views its tools show (each once, by value), so no tool names a view the endpoint lacks.
+ * `g.mcp("qti", Qti, "QTI items", "...", g.appsReadAndWrite, tools, sqlTools, texts)`: its resources are its text
+ * resources and the app views its tools show (each once, by value), so no tool names a view the endpoint lacks. A door
+ * names no login: each tool runs on every login whose principal serves its program, the caller's claims choosing one.
  */
 export const mcp = (
 	name: string,
 	layer: ReadLayer<string>,
 	title: string,
-	loginRole: LoginRole,
-	principal: Principal,
 	description: string,
 	apps: Apps,
 	tools: readonly [Tool, ...Array<Tool>],
@@ -1097,8 +1096,6 @@ export const mcp = (
 							kind: "mcp",
 							name,
 							title,
-							loginRole: l.ref(loginRole),
-							principal: l.ref(principal),
 							description,
 							apps: apps.apps,
 							tools: [toolOf(first), ...rest.map(toolOf)],

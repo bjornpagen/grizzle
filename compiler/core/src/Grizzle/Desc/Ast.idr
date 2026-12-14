@@ -1271,8 +1271,9 @@ record SqlToolDesc where
 
 public export
 data EndpointDesc : Type where
-  ||| `tools`, `sqlTools` and `resources` sets.
-  EndpointMcp : (name : Name) -> (title : String) -> (loginRole : Name) -> (principal : Name) -> (description : String) -> (apps : Apps)
+  ||| `tools`, `sqlTools` and `resources` sets. A door names no login of its own: each tool runs on every login whose
+  ||| principal serves its program, the call's claims choosing one (Check.Access).
+  EndpointMcp : (name : Name) -> (title : String) -> (description : String) -> (apps : Apps)
              -> (tools : NonEmpty ToolDesc) -> (sqlTools : List SqlToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
   ||| `routes` a set.
   EndpointHttp : (name : Name) -> (loginRole : Name) -> (principal : Name) -> (routes : NonEmpty RouteDesc)
@@ -1747,7 +1748,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 12
+formatVersion = 13
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.
