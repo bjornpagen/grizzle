@@ -13,8 +13,8 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { LoginDesc, RoleDesc } from "#compiler/ir/desc.ts"
 
 /**
- * A login's or a role's stem: the PostgreSQL role its identity spells under the schema it is over (core/identity.ts
- * loginIdentity, roleIdentity), which `grizzle generate` commits and every installation installs under its role space
+ * A login's or a role's stem: the PostgreSQL role its identity spells under its installation's key, `<key>__<name>`
+ * (core/identity.ts loginIdentity, roleIdentity), which `grizzle generate` commits and every installation installs under its role space
  * (core/identity.ts roleInSpace). login(...) and role(...) compute it once, as they build the value, which carries it,
  * its refusal too (types/schema/world.ts AnyLogin, AnyRole `stem`), for roleNameOf to read.
  */
@@ -28,9 +28,9 @@ const worldName = (
 	admitDeclaredName(name, `${kind} name ${JSON.stringify(name)}`, loc)
 
 /**
- * A login's stem in the installation of key `key`, minted by the installer's function (core/identity.ts loginIdentity)
- * under the client schema its base's declared name gives there (schema/own.ts schemaInstallation): the role its migration creates, the one its layer's
- * pool logs in as and admission judges, at the stem; or its refusal, a name the naming door refuses or a role past
+ * A login's stem in the installation of key `key`, `<key>__<login>`, minted by the installer's function
+ * (core/identity.ts loginIdentity): the role its migration creates, the one its layer's pool logs in as and admission
+ * judges, at the stem; or its refusal, a name the naming door refuses or a role past
  * PostgreSQL's 63 bytes (IdentifierTooLong).
  */
 export const loginStem = (

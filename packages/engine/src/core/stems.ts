@@ -4,9 +4,9 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { type Fitted, identifierOf, type InstallationKey } from "#compiler/core/identity.ts"
 
 /**
- * A login's or a role's stem in one installation, the PostgreSQL role its identity spells under the client schema of
- * the level it is over, `<key>_<level>__<name>`, which `grizzle generate` commits: an installation installs it under its
- * role prefix (roleNameOf). Its refusal, a declared name the naming door refuses or a role past PostgreSQL's 63 bytes,
+ * A login's or a role's stem in one installation, the PostgreSQL role its identity spells under the installation's key,
+ * `<key>__<name>`, whatever level it is over, which `grizzle generate` commits: an installation installs it under its
+ * role space (roleNameOf). Its refusal, a declared name the naming door refuses or a role past PostgreSQL's 63 bytes,
  * is kept as the stem, for roleNameOf to throw and generate to report.
  */
 export type WorldStem = Result.Result<string, CompileError>
