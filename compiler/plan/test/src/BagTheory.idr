@@ -172,6 +172,8 @@ data Q : List Type -> Type -> Type where
   Exists   : Q env a -> (a -> Q env b) -> Q env a
   ||| An antijoin (NOT EXISTS): the left rows at which the right side holds none.
   NotExists : Q env a -> (a -> Q env b) -> Q env a
+  ||| A relation bound once and read by the body as relation 0 (`Base Here`).
+  Let      : Q env l -> Q (l :: env) a -> Q env a
 
 public export
 pairs : List a -> List b -> List (a, b)
@@ -213,12 +215,82 @@ mutual
   eval db (FlatMap l f)  = lateral db f (eval db l)
   eval db (Exists l f)   = filter (\x => holdsRow (eval db (f x))) (eval db l)
   eval db (NotExists l f) = filter (\x => not (holdsRow (eval db (f x)))) (eval db l)
+  eval db (Let b y)      = eval (ECons (eval db b) db) y
 
   ||| Each left row paired with the right side's rows at it.
   public export
   lateral : Env env -> (a -> Q env b) -> List a -> List (a, b)
   lateral db f []        = []
   lateral db f (x :: xs) = map (\y => (x, y)) (eval db (f x)) ++ lateral db f xs
+
+--------------------------------------------------------------------------------------------------------------------
+-- Renaming and substitution of base relations (what a let binds is a relation of the database the body reads)
+
+||| A renaming: each relation of one schema is a relation of another.
+public export
+0 Renaming : List Type -> List Type -> Type
+Renaming env env' = {0 t : Type} -> Elem t env -> Elem t env'
+
+public export
+liftRenaming : Renaming env env' -> Renaming (l :: env) (l :: env')
+liftRenaming r Here      = Here
+liftRenaming r (There i) = There (r i)
+
+public export
+rename : Renaming env env' -> Q env a -> Q env' a
+rename r (Base i)       = Base (r i)
+rename r (Select p q)   = Select p (rename r q)
+rename r (Project f q)  = Project f (rename r q)
+rename r (Product a b)  = Product (rename r a) (rename r b)
+rename r (UnionAll a b) = UnionAll (rename r a) (rename r b)
+rename r Empty          = Empty
+rename r (Values xs)    = Values xs
+rename r (Distinct q)   = Distinct (rename r q)
+rename r (FlatMap l f)  = FlatMap (rename r l) (\x => rename r (f x))
+rename r (Exists l f)   = Exists (rename r l) (\x => rename r (f x))
+rename r (NotExists l f) = NotExists (rename r l) (\x => rename r (f x))
+rename r (Let b y)      = Let (rename r b) (rename (liftRenaming r) y)
+
+||| A substitution: each relation of one schema is a query over another.
+public export
+0 Substitution : List Type -> List Type -> Type
+Substitution env env' = {0 t : Type} -> Elem t env -> Q env' t
+
+public export
+liftSubstitution : Substitution env env' -> Substitution (l :: env) (l :: env')
+liftSubstitution s Here      = Base Here
+liftSubstitution s (There i) = rename There (s i)
+
+public export
+substitute : Substitution env env' -> Q env a -> Q env' a
+substitute s (Base i)       = s i
+substitute s (Select p q)   = Select p (substitute s q)
+substitute s (Project f q)  = Project f (substitute s q)
+substitute s (Product a b)  = Product (substitute s a) (substitute s b)
+substitute s (UnionAll a b) = UnionAll (substitute s a) (substitute s b)
+substitute s Empty          = Empty
+substitute s (Values xs)    = Values xs
+substitute s (Distinct q)   = Distinct (substitute s q)
+substitute s (FlatMap l f)  = FlatMap (substitute s l) (\x => substitute s (f x))
+substitute s (Exists l f)   = Exists (substitute s l) (\x => substitute s (f x))
+substitute s (NotExists l f) = NotExists (substitute s l) (\x => substitute s (f x))
+substitute s (Let b y)      = Let (substitute s b) (substitute (liftSubstitution s) y)
+
+||| A body read with no let: its relations shifted past the binding.
+public export
+weaken : Q env a -> Q (l :: env) a
+weaken = rename There
+
+||| The substitution reading relation 0 as a bound query and every other relation as itself.
+public export
+bindHere : Q env l -> Substitution (l :: env) env
+bindHere b Here      = b
+bindHere b (There j) = Base j
+
+||| The let's bound query substituted for its reads.
+public export
+inline : Q env l -> Q (l :: env) a -> Q env a
+inline b = substitute (bindHere b)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Derivations
@@ -299,6 +371,11 @@ data Rewrite : Q env a -> Q env a -> Type where
   ExistsOneRow    : Rewrite (Exists l (\x => Select (PAtom (\_ => holds p x)) (Values [u]))) (Select p l)
   NotExistsOneRow : Rewrite (NotExists l (\x => Select (PAtom (\_ => holds p x)) (Values [u])))
                             (Select (PAtom (\x => not (holds p x))) l)
+  ||| A let is its bound query substituted for its reads (the IR's RegionFusion, EmptyBinding: a let's value is a bag, read
+  ||| as itself wherever it is read).
+  LetInline     : Rewrite (Let b y) (inline b y)
+  ||| A let its body never reads is the body (the IR's LetDead).
+  LetDead       : Rewrite (Let b (weaken y)) y
   ||| Bag-equal inputs have one set: the set theorems are built on the bag ones.
   UnderDistinct : {auto eq : DecEq a} -> Rewrite q q' -> Rewrite (Distinct @{eq} q) (Distinct @{eq} q')
   UnderFlatMapL : Rewrite l l' -> Rewrite (FlatMap l f) (FlatMap l' f)
@@ -307,6 +384,8 @@ data Rewrite : Q env a -> Q env a -> Type where
   UnderExistsR  : ((x : a) -> Rewrite (f x) (g x)) -> Rewrite (Exists l f) (Exists l g)
   UnderNotExistsL : Rewrite l l' -> Rewrite (NotExists l f) (NotExists l' f)
   UnderNotExistsR : ((x : a) -> Rewrite (f x) (g x)) -> Rewrite (NotExists l f) (NotExists l g)
+  UnderLetBound : Rewrite b b' -> Rewrite (Let b y) (Let b' y)
+  UnderLetBody  : Rewrite y y' -> Rewrite (Let b y) (Let b y')
 
 --------------------------------------------------------------------------------------------------------------------
 -- Lemmas over lists
@@ -608,6 +687,140 @@ oneRowHolds True  u = Refl
 oneRowHolds False u = Refl
 
 --------------------------------------------------------------------------------------------------------------------
+-- Renaming and substitution keep a query's bag
+
+mutual
+  0 renameEval : (r : Renaming env env') -> (db : Env env) -> (db' : Env env')
+              -> ({0 t : Type} -> (i : Elem t env) -> lookupEnv (r i) db' = lookupEnv i db)
+              -> (q : Q env a) -> eval db' (rename r q) = eval db q
+  renameEval r db db' h (Base i)       = h i
+  renameEval r db db' h (Select p q)   = cong (filter (holds p)) (renameEval r db db' h q)
+  renameEval r db db' h (Project f q)  = cong (map f) (renameEval r db db' h q)
+  renameEval r db db' h (Product a b)  = rewrite renameEval r db db' h a in rewrite renameEval r db db' h b in Refl
+  renameEval r db db' h (UnionAll a b) = rewrite renameEval r db db' h a in rewrite renameEval r db db' h b in Refl
+  renameEval r db db' h Empty          = Refl
+  renameEval r db db' h (Values xs)    = Refl
+  renameEval r db db' h (Distinct q)   = cong dedup (renameEval r db db' h q)
+  renameEval r db db' h (FlatMap l f)  =
+    rewrite renameEval r db db' h l in renameLateral r db db' h f (eval db l)
+  renameEval r db db' h (Exists l f)   =
+    rewrite renameEval r db db' h l in
+    filterExt (\x => cong holdsRow (renameEval r db db' h (f x))) (eval db l)
+  renameEval r db db' h (NotExists l f) =
+    rewrite renameEval r db db' h l in
+    filterExt (\x => cong (not . holdsRow) (renameEval r db db' h (f x))) (eval db l)
+  renameEval r db db' h (Let b y) =
+    rewrite renameEval r db db' h b in
+    renameEval (liftRenaming r) (ECons (eval db b) db) (ECons (eval db b) db') (liftHyp h) y
+    where
+      liftHyp : ({0 t : Type} -> (i : Elem t env) -> lookupEnv (r i) db' = lookupEnv i db)
+             -> {0 t : Type} -> (i : Elem t (l :: env))
+             -> lookupEnv (liftRenaming r i) (ECons xs db') = lookupEnv i (ECons xs db)
+      liftHyp h' Here      = Refl
+      liftHyp h' (There i) = h' i
+
+  0 renameLateral : (r : Renaming env env') -> (db : Env env) -> (db' : Env env')
+                 -> ({0 t : Type} -> (i : Elem t env) -> lookupEnv (r i) db' = lookupEnv i db)
+                 -> (f : a -> Q env b) -> (xs : List a)
+                 -> lateral db' (\x => rename r (f x)) xs = lateral db f xs
+  renameLateral r db db' h f []        = Refl
+  renameLateral r db db' h f (x :: xs) =
+    rewrite renameEval r db db' h (f x) in cong (map (\y => (x, y)) (eval db (f x)) ++) (renameLateral r db db' h f xs)
+
+mutual
+  0 substituteEval : (s : Substitution env env') -> (db : Env env) -> (db' : Env env')
+                  -> ({0 t : Type} -> (i : Elem t env) -> eval db' (s i) = lookupEnv i db)
+                  -> (q : Q env a) -> eval db' (substitute s q) = eval db q
+  substituteEval s db db' h (Base i)       = h i
+  substituteEval s db db' h (Select p q)   = cong (filter (holds p)) (substituteEval s db db' h q)
+  substituteEval s db db' h (Project f q)  = cong (map f) (substituteEval s db db' h q)
+  substituteEval s db db' h (Product a b)  =
+    rewrite substituteEval s db db' h a in rewrite substituteEval s db db' h b in Refl
+  substituteEval s db db' h (UnionAll a b) =
+    rewrite substituteEval s db db' h a in rewrite substituteEval s db db' h b in Refl
+  substituteEval s db db' h Empty          = Refl
+  substituteEval s db db' h (Values xs)    = Refl
+  substituteEval s db db' h (Distinct q)   = cong dedup (substituteEval s db db' h q)
+  substituteEval s db db' h (FlatMap l f)  =
+    rewrite substituteEval s db db' h l in substituteLateral s db db' h f (eval db l)
+  substituteEval s db db' h (Exists l f)   =
+    rewrite substituteEval s db db' h l in
+    filterExt (\x => cong holdsRow (substituteEval s db db' h (f x))) (eval db l)
+  substituteEval s db db' h (NotExists l f) =
+    rewrite substituteEval s db db' h l in
+    filterExt (\x => cong (not . holdsRow) (substituteEval s db db' h (f x))) (eval db l)
+  substituteEval s db db' h (Let b y) =
+    rewrite substituteEval s db db' h b in
+    substituteEval (liftSubstitution s) (ECons (eval db b) db) (ECons (eval db b) db') (liftHyp h) y
+    where
+      liftHyp : ({0 t : Type} -> (i : Elem t env) -> eval db' (s i) = lookupEnv i db)
+             -> {0 t : Type} -> (i : Elem t (l :: env))
+             -> eval (ECons xs db') (liftSubstitution s i) = lookupEnv i (ECons xs db)
+      liftHyp h' Here      = Refl
+      liftHyp h' (There i) = trans (renameEval There db' (ECons xs db') (\_ => Refl) (s i)) (h' i)
+
+  0 substituteLateral : (s : Substitution env env') -> (db : Env env) -> (db' : Env env')
+                     -> ({0 t : Type} -> (i : Elem t env) -> eval db' (s i) = lookupEnv i db)
+                     -> (f : a -> Q env b) -> (xs : List a)
+                     -> lateral db' (\x => substitute s (f x)) xs = lateral db f xs
+  substituteLateral s db db' h f []        = Refl
+  substituteLateral s db db' h f (x :: xs) =
+    rewrite substituteEval s db db' h (f x) in
+    cong (map (\y => (x, y)) (eval db (f x)) ++) (substituteLateral s db db' h f xs)
+
+0 inlineEval : (db : Env env) -> (b : Q env l) -> (y : Q (l :: env) a)
+            -> eval db (inline b y) = eval (ECons (eval db b) db) y
+inlineEval db b y = substituteEval (bindHere b) (ECons (eval db b) db) db hyp y
+  where
+    hyp : {0 t : Type} -> (i : Elem t (l :: env)) -> eval db (bindHere b i) = lookupEnv i (ECons (eval db b) db)
+    hyp Here      = Refl
+    hyp (There j) = Refl
+
+0 weakenEval : (db : Env env) -> (xs : List l) -> (y : Q env a) -> eval (ECons xs db) (weaken y) = eval db y
+weakenEval db xs y = renameEval There db (ECons xs db) (\_ => Refl) y
+
+-- Two databases holding bag-equal relations give every query bag-equal answers: a let's bound query may be rewritten
+-- under its body.
+mutual
+  0 evalBag : (db, db' : Env env) -> ({0 t : Type} -> (i : Elem t env) -> Perm (lookupEnv i db) (lookupEnv i db'))
+           -> (q : Q env a) -> Perm (eval db q) (eval db' q)
+  evalBag db db' h (Base i)       = h i
+  evalBag db db' h (Select p q)   = permFilter (holds p) (evalBag db db' h q)
+  evalBag db db' h (Project f q)  = permMap f (evalBag db db' h q)
+  evalBag db db' h (Product a b)  =
+    PTrans (permPairsLeft (eval db b) (evalBag db db' h a)) (permPairsRight (eval db' a) (evalBag db db' h b))
+  evalBag db db' h (UnionAll a b) = permApp (evalBag db db' h a) (evalBag db db' h b)
+  evalBag db db' h Empty          = PNil
+  evalBag db db' h (Values xs)    = permRefl xs
+  evalBag db db' h (Distinct q)   =
+    countPerm _ _ (\v => trans (countDedup v (eval db q))
+                         (trans (cong atMostOne (permCount v (evalBag db db' h q))) (sym (countDedup v (eval db' q)))))
+  evalBag db db' h (FlatMap l f)  =
+    PTrans (permLateralLeft db f (evalBag db db' h l)) (lateralBag db db' h f (eval db' l))
+  evalBag db db' h (Exists l f)   =
+    PTrans (permFilter _ (evalBag db db' h l))
+           (permOfEq (filterExt (\x => holdsRowBag (evalBag db db' h (f x))) (eval db' l)))
+  evalBag db db' h (NotExists l f) =
+    PTrans (permFilter _ (evalBag db db' h l))
+           (permOfEq (filterExt (\x => cong not (holdsRowBag (evalBag db db' h (f x)))) (eval db' l)))
+  evalBag db db' h (Let b y) =
+    evalBag (ECons (eval db b) db) (ECons (eval db' b) db') (liftHyp (evalBag db db' h b)) y
+    where
+      liftHyp : Perm xs ys -> {0 t : Type} -> (i : Elem t (l :: env)) -> Perm (lookupEnv i (ECons xs db)) (lookupEnv i (ECons ys db'))
+      liftHyp p Here      = p
+      liftHyp p (There i) = h i
+
+  0 lateralBag : (db, db' : Env env) -> ({0 t : Type} -> (i : Elem t env) -> Perm (lookupEnv i db) (lookupEnv i db'))
+              -> (f : a -> Q env b) -> (xs : List a) -> Perm (lateral db f xs) (lateral db' f xs)
+  lateralBag db db' h f []        = PNil
+  lateralBag db db' h f (x :: xs) = permApp (permMap (\y => (x, y)) (evalBag db db' h (f x))) (lateralBag db db' h f xs)
+
+||| A database with a bag-equal relation bound in front.
+0 bindPerm : Perm xs ys -> {0 t : Type} -> (i : Elem t (l :: env)) -> Perm (lookupEnv i (ECons xs db)) (lookupEnv i (ECons ys db))
+bindPerm p Here      = p
+bindPerm p (There i) = permRefl _
+
+--------------------------------------------------------------------------------------------------------------------
 -- Soundness
 
 ||| Every derivation preserves the bag its query denotes, at every database.
@@ -652,6 +865,8 @@ sound db (NotExistsEmpty {l})        = permOfEq (filterTrue (eval db l))
 sound db (ExistsOneRow {l} {p} {u})  = permOfEq (filterExt (\x => oneRowHolds (holds p x) u) (eval db l))
 sound db (NotExistsOneRow {l} {p} {u}) =
   permOfEq (filterExt (\x => cong not (oneRowHolds (holds p x) u)) (eval db l))
+sound db (LetInline {b} {y})         = permOfEq (sym (inlineEval db b y))
+sound db (LetDead {b} {y})           = permOfEq (weakenEval db (eval db b) y)
 sound db (SelectIdem {p} {q})        = permOfEq (filterExt (\x => andSelf (holds p x)) (eval db q))
 sound db (UnionComm {a} {b})         = permAppComm (eval db a) (eval db b)
 sound db (UnionAssoc {a} {b} {c})    = permOfEq (appAssoc (eval db a) (eval db b) (eval db c))
@@ -673,6 +888,8 @@ sound db (UnderExistsL r)         = permFilter _ (sound db r)
 sound db (UnderExistsR {l} h)     = permOfEq (filterExt (\x => holdsRowBag (sound db (h x))) (eval db l))
 sound db (UnderNotExistsL r)      = permFilter _ (sound db r)
 sound db (UnderNotExistsR {l} h)  = permOfEq (filterExt (\x => cong not (holdsRowBag (sound db (h x)))) (eval db l))
+sound db (UnderLetBound {y} r)       = evalBag _ _ (bindPerm (sound db r)) y
+sound db (UnderLetBody {b} r)        = sound (ECons (eval db b) db) r
 
 ||| The milestone: a derivation preserves the multiplicity of every row at every database, so for arbitrary finite
 ||| inputs.
