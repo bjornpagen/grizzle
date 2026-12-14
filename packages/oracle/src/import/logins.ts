@@ -533,16 +533,14 @@ export const importLogins = (
 								)
 							}
 							const translated = schema.body(pg, name, local, clock, at(inner, "query"))
-							if (Arr.isReadonlyArrayNonEmpty(translated.gates)) {
-								gap(pg, "a gate in a read (a read states no claim yet)")
-							}
 							queries.push({
 								declaration: pg.declaration,
 								value: {
 									name,
 									cardinality: "many",
 									params: once(Arr.map(params, (p) => p.param)),
-									body: translated.body
+									body: translated.body,
+									gates: Arr.dedupeWith(translated.gates, (a, b) => canonicalText(a) === canonicalText(b))
 								},
 								reads: translated.reads
 							})

@@ -1013,6 +1013,14 @@ nestedJsonEncoder fs kids@(_ :: _) = EArrow [param POut] (nodeJson fs kids (loca
         EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (EArrow [param PElem] (nodeJson out grand (local PElem)))]]
           :: kidsJson rest v
 
+||| What a call runs after its prologue and before its own statements: nothing, or its gate statement,
+||| `SELECT <internals>.gate(<its gates over the read side's claim accessors>)`, which refuses the call (GZ004,
+||| NotPermitted) before any of its statements runs. A read's or a page's; a write's gates run inside its function.
+public export
+data CallGate : (0 ev : Evidence) -> Type where
+  Ungated : CallGate ev
+  GatedBy : Stmt ev -> CallGate ev
+
 ||| One program of a generated module: its declaration (its program name is the declaration's) and (erased) the digest
 ||| of the IR it was lowered from (the access proofs' index), its export name, its input's members (each once; every
 ||| statement parameter that reads one names it by position) and output fields, where its result fields come from, its
@@ -1030,6 +1038,7 @@ record ProgramSpec (0 ev : Evidence) where
   maxInputBytes : Bits64
   shape : CaseSpec ev (length input)
   roles : TotalMap String (CallOf shape)
+  gate : CallGate ev
 
 ||| A program's name: its declaration's.
 export

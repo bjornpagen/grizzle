@@ -396,7 +396,7 @@ const withRefinements = (f: (items: ReadonlyArray<string>) => ReadonlyArray<stri
 const mutated: Readonly<Record<Mutation, () => string>> = {
 	whitespace: () => swapped(qtiText, '{"description"', '{ "desc"'),
 	"members out of order": () =>
-		`{"version":${descVersion},${Str.slice(1)(swapped(qtiText, `,"version":${descVersion}}`, "}"))}`,
+		`{"version":18${descVersion},${Str.slice(1)(swapped(qtiText, `,"version":18${descVersion}}`, "}"))}`,
 	"a set out of order": () => withRefinements(Arr.reverse),
 	"a duplicate set element": () =>
 		withRefinements((items) => Arr.prependAll(items, Arr.take(items, 1))),

@@ -20,6 +20,7 @@ import Grizzle.Logical.Claim
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Functions
+import Grizzle.Ddl.Function
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Claims
 
@@ -85,16 +86,28 @@ grouped = foldl add []
 ||| callable by the read roles of exactly the principals holding it, and its writer accessor callable by their writer
 ||| roles; and USAGE on the internals schema, where the domains and accessors stand, to each of those roles once.
 export
-claimAccessors : (s : CheckedSchema) -> SqlNames -> DdlRoles -> Outcome (List (DbObject ev))
-claimAccessors s names roles =
+||| Whether any read of the installation is gated (Check.Program's readGates): then the read gate function stands beside
+||| the accessors.
+public export
+data ReadGates = NoReadGated | SomeReadGated
+
+claimAccessors : (s : CheckedSchema) -> SqlNames -> DdlRoles -> ReadGates -> Outcome (List (DbObject ev))
+claimAccessors s names roles gated =
   let claims = grouped (heldBy s) in
   andThen (gatherAll one claims) $ \fns =>
   andThen (holderRoles (nubPaths [] (concatMap snd claims))) $ \rs =>
   let internals = spell (InternalsSchema names.root) in
   Done (map (\(c, _) => DbDomain (claimDomain names c)) claims
         ++ concatMap (\(r, w) => [DbGrant ReadRole (GrantUsage internals r), DbGrant WriterRole (GrantUsage internals w)]) rs
-        ++ concat fns)
+        ++ concat fns
+        ++ gateFunction (map fst rs))
   where
+    -- The read gate function (Ddl.Function.mintGate), callable by every claim-holding read role: a gated read's
+    -- principal holds the claims its gates read (its binding's ClaimsCovered), so its read role is among them.
+    gateFunction : List (RoleRef ReadRole) -> List (DbObject ev)
+    gateFunction readers = case gated of
+      NoReadGated => []
+      SomeReadGated => [DbFunction (mintGate (spellIn (InternalsSchema names.root) (Fixed GateFn)) readers)]
     holderRoles : List DeclPath -> Outcome (List (RoleRef ReadRole, RoleRef WriterRole))
     holderRoles = gatherAll (\p => case rolesOf roles p of
       Found rs => Done rs

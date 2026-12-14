@@ -91,6 +91,7 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author
 	tag: "Read",
 	name: "titles",
 	roles: ["author"],
+	gate: { tag: "Ungated" },
 	prepared: {
 		statement: statement(
 			"s_titles",

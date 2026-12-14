@@ -560,9 +560,11 @@ pathKey : DeclPath -> String
 pathKey (MkDeclPath k q) = nk (cast (declKindIndex k)) ++ tk (qualNameKey q)
 
 readKey : String -> ReadIR -> List String
-readKey tag (MkReadIR p _ card ps _ plan pg) =
+readKey tag (MkReadIR p _ card ps _ plan pg gs) =
   tag :: pathKey p :: (case card of { One => "1"; Many => "*" }) :: nk (length ps) :: concatMap paramKey ps
   ++ planKey plan ++ pageKey pg
+  -- an ungated read's key is its key before gates existed, so its digest stands
+  ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling) gs })
 
 ||| A program's canonical key: its path and its whole IR, a prefix code (equal keys, equal programs).
 export

@@ -26,32 +26,34 @@ import {
 	failureOf,
 	type StatementFailed
 } from "#run/pg.ts"
-import type {
-	Cells,
-	Child,
-	Edge,
-	Encoded,
-	Level,
-	Load,
-	Nest,
-	Page,
-	BidirectionalFrom,
-	PageCall,
-	PageForm,
-	PageFormTag,
-	PageRequest,
-	PlanVerdict,
-	PageOf,
-	Param,
-	Principal,
-	Read,
-	RefusalMap,
-	RefusalOf,
-	RoleRead,
-	Statement,
-	StaleReason,
-	Prepared,
-	Write
+import {
+	type Cells,
+	type Child,
+	type Edge,
+	type Encoded,
+	type Gate,
+	ungated,
+	type Level,
+	type Load,
+	type Nest,
+	type Page,
+	type BidirectionalFrom,
+	type PageCall,
+	type PageForm,
+	type PageFormTag,
+	type PageRequest,
+	type PlanVerdict,
+	type PageOf,
+	type Param,
+	type Principal,
+	type Read,
+	type RefusalMap,
+	type RefusalOf,
+	type RoleRead,
+	type Statement,
+	type StaleReason,
+	type Prepared,
+	type Write
 } from "#run/program.ts"
 import {
 	CopyDb,
@@ -286,11 +288,15 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 const unclaimed = (
 	session: Session,
 	failure: Failure
-): Effect.Effect<never, DomainRefused | Stale | Unavailable, Deadline> => {
+): Effect.Effect<never, DomainRefused | NotPermitted | Stale | Unavailable, Deadline> => {
 	if (failure.tag !== "Server") {
 		return Effect.fail(unavailable("connection", sessionGone(failure)))
 	}
 	const { code, target } = failure
+	/** The call's gate refused the caller before its own statements: nothing ran. */
+	if (callClassOf(code) === "Gate") {
+		return Effect.fail(new NotPermitted())
+	}
 	const domain =
 		code.tag === SqlStateCode.CheckViolation && target.tag === "Domain"
 			? Arr.findFirst(
@@ -644,6 +650,7 @@ export const transact = (
 	session: Session,
 	who: Principal<string>,
 	form: TxForm,
+	gate: Gate,
 	statement: Statement,
 	params: ReadonlyArray<Param>,
 	after: ReadonlyArray<After>,
@@ -659,6 +666,7 @@ export const transact = (
 				const messages = [
 					c.utility(beginOf[form]),
 					c.statement(p.name, p.text, prologue),
+					...(gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []),
 					end === "Explain"
 						? c.statement(
 								`${statement.name}_explained`,
@@ -683,7 +691,7 @@ export const transact = (
 							: commit?.command !== last
 								? `${last} answered ${commit?.command ?? "nothing"}`
 								: ""
-					return ended === "" ? ran : { tag: "Failed", failure: protocolViolation(ended), at: 0 }
+					return ended === "" ? ungatedAnswers(ran, gate) : { tag: "Failed", failure: protocolViolation(ended), at: 0 }
 				}
 				return exchanged(session, c, messages).pipe(Effect.map(checked), Effect.flatMap(answered))
 			})
@@ -691,16 +699,24 @@ export const transact = (
 		Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
 	)
 
+/**
+ * A gated call's answers as an ungated call's: its gate statement's answer (after BEGIN and the prologue) dropped, so every
+ * reader indexes the call's own statements alike.
+ */
+const ungatedAnswers = (ran: Ran & { readonly tag: "Answered" }, gate: Gate): Ran =>
+	gate.tag === "Gated" ? { ...ran, answers: [...ran.answers.slice(0, 2), ...ran.answers.slice(3)] } : ran
+
 /** A read transaction's answers, or the read's error: a failure no refusal claims, or silence past the deadline. */
 export const readAnswers = (
 	session: Session,
 	who: Principal<string>,
 	form: "read" | "snapshot",
+	gate: Gate,
 	statement: Statement,
 	params: ReadonlyArray<Param>,
 	end: TxEnd
-): Effect.Effect<ReadonlyArray<Answer>, DomainRefused | Stale | Unavailable, Deadline> =>
-	Effect.flatMap(transact(session, who, form, statement, params, [], end), (ran) => {
+): Effect.Effect<ReadonlyArray<Answer>, DomainRefused | NotPermitted | Stale | Unavailable, Deadline> =>
+	Effect.flatMap(transact(session, who, form, gate, statement, params, [], end), (ran) => {
 		switch (ran.tag) {
 			case "Answered":
 				return Effect.succeed(ran.answers)
@@ -717,15 +733,16 @@ export const readAnswers = (
 const readRows = (
 	session: Session,
 	who: Principal<string>,
+	gate: Gate,
 	statement: Statement,
 	params: ReadonlyArray<Param>
 ): Effect.Effect<
 	ReadonlyArray<ReadonlyArray<string>>,
-	DomainRefused | Stale | Unavailable,
+	DomainRefused | NotPermitted | Stale | Unavailable,
 	Deadline
 > =>
 	Effect.map(
-		readAnswers(session, who, "read", statement, params, "Commit"),
+		readAnswers(session, who, "read", gate, statement, params, "Commit"),
 		(answers) => answers[2]?.rows ?? []
 	)
 
@@ -785,7 +802,7 @@ interface ReadTree {
 const readTree = <I>(
 	session: Session,
 	who: Principal<string>,
-	program: { readonly prepared: Prepared<I>; readonly children: ReadonlyArray<Child<I>> },
+	program: { readonly prepared: Prepared<I>; readonly gate: Gate; readonly children: ReadonlyArray<Child<I>> },
 	input: I,
 	snapshot: boolean,
 	end: "Commit" | "Measure"
@@ -811,9 +828,12 @@ const readTree = <I>(
 					Effect.flatMap(exchanged(session, c, messages), answered)
 				const st = program.prepared.statement
 				const p = session.login.prologue
+				const gate = program.gate
+				const gated = gate.tag === "Gated" ? 1 : 0
 				const first = yield* round([
 					c.utility(depth > 0 || snapshot ? beginOf.snapshot : beginOf.read),
 					c.statement(p.name, p.text, prologue),
+					...(gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []),
 					c.statement(st.name, st.text, params),
 					...(depth === 0 ? closing() : [])
 				])
@@ -826,14 +846,14 @@ const readTree = <I>(
 						}
 					})
 				}
-				const root: Filling = { rows: first.answers[2]?.rows ?? [], kids: [] }
+				const root: Filling = { rows: first.answers[2 + gated]?.rows ?? [], kids: [] }
 				let pending: ReadonlyArray<Pending<I>> = Arr.map(program.children, (child, at) => ({
 					child,
 					parent: root,
 					at
 				}))
 				let answers = first.answers
-				let after = 3
+				let after = 3 + gated
 				for (let d = 1; d <= depth; d++) {
 					const bound = yield* Effect.forEach(pending, (q) =>
 						Effect.map(
@@ -901,8 +921,8 @@ const readTree = <I>(
 const statementsAs = <I, O, R extends string>(
 	program: Read<I, O, R> | RoleRead<I, O, R>,
 	role: R
-): { readonly prepared: Prepared<I>; readonly children: ReadonlyArray<Child<I>> } =>
-	program.tag === "Read" ? program : { prepared: program.calls[role], children: [] }
+): { readonly prepared: Prepared<I>; readonly gate: Gate; readonly children: ReadonlyArray<Child<I>> } =>
+	program.tag === "Read" ? program : { prepared: program.calls[role], gate: program.gate, children: [] }
 
 /** Runs a read as `who`. */
 export const read = <I, O, R extends string>(
@@ -993,7 +1013,7 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 		const session = yield* QueryDb
 		const prepared = pagePrepared(program.form, call.from)
 		const params = yield* encoded(prepared.encode(call))
-		const rows = yield* readRows(session, who, prepared.statement, params)
+		const rows = yield* readRows(session, who, program.gate, prepared.statement, params)
 		const decodedRows = yield* decoded(() => Arr.map(rows, (row) => program.decode(row)))
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const kept = decodedRows.slice(0, call.size)
@@ -1026,7 +1046,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	input: I
 ): Effect.Effect<
 	never,
-	RefusedMap<Ks>[K] | InputRefused | DomainRefused | Stale | Unavailable,
+	RefusedMap<Ks>[K] | InputRefused | DomainRefused | NotPermitted | Stale | Unavailable,
 	Deadline
 > => {
 	const w = refusal.violating
@@ -1041,7 +1061,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	}
 	return Effect.gen(function* () {
 		const params = yield* encoded(w.prepared.encode(input))
-		const rows = yield* readRows(session, who, w.prepared.statement, params)
+		const rows = yield* readRows(session, who, ungated, w.prepared.statement, params)
 		const keys = yield* decoded(() => Arr.map(rows, (row) => w.decode(row)))
 		return yield* refused(refusal.id, keys, refusal.keyJson)
 	})
@@ -1062,10 +1082,6 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	}
 	if (failure.tag === "Ended") {
 		return Effect.fail(unavailable("connection", sessionGone(failure)))
-	}
-	/** The program's gate refused the caller before any statement: nothing ran. */
-	if (callClassOf(failure.code) === "Gate") {
-		return Effect.fail(new NotPermitted())
 	}
 	/** Only a table's constraint is a write's refusal: a domain's CHECK names its data type, and is the input's. */
 	const { code, target } = failure
@@ -1115,7 +1131,7 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const backs = yield* readBacksOf(program, input)
-		const ran = yield* transact(session, who, "write", call.statement, params, backs, "Commit")
+		const ran = yield* transact(session, who, "write", ungated, call.statement, params, backs, "Commit")
 		switch (ran.tag) {
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []

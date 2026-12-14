@@ -329,7 +329,7 @@ const schema = rec({
 		})
 	),
 	queries: set(
-		rec({ name: str, cardinality: oneOf(["many", "one"]), params: set(param), body: relationExpr })
+		rec({ name: str, cardinality: oneOf(["many", "one"]), params: set(param), body: relationExpr, gates: set(expr) })
 	),
 	snapshots: set(
 		rec({

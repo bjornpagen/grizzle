@@ -401,6 +401,7 @@ raiseMessage : InternalRaise -> String
 raiseMessage FenceRefused = "grizzle: no ready installation accepts this contract"
 raiseMessage TransitionRefused = "grizzle: the installation is not in the state this transition moves from"
 raiseMessage LargeObjectStored = "grizzle: the database stores a large object, a write no grizzle program makes; the psql surface reads nothing until it is removed"
+raiseMessage GateRefused = "grizzle: the caller does not meet the program's gate"
 
 ||| The SQLSTATE an internals refusal is raised under (class GZ, grizzle's own).
 export
@@ -408,3 +409,4 @@ raiseSqlstate : InternalRaise -> SqlState
 raiseSqlstate FenceRefused = SqlFenceRefused
 raiseSqlstate TransitionRefused = SqlTransitionRefused
 raiseSqlstate LargeObjectStored = SqlLargeObjectStored
+raiseSqlstate GateRefused = SqlGateRefused

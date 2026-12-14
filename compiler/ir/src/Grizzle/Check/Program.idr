@@ -1569,20 +1569,34 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
     bodyFacts (RelNearest input _ _) = bodyFacts input
     bodyFacts (RelPage input _ _) = bodyFacts input
 
+||| A program's gates, each at `gates[j]`: a boolean term of the empty context, so it reads no row, column or relation (a
+||| semijoin is refused at its node), only the caller's claims (each declared: whether the caller holds them is its
+||| binding's, Check.Access's ClaimsCovered over the claims it reads) and literals. A read's and a write's alike: a gate
+||| refuses a call, never filters its rows.
+gatesOf : (c : CheckedSchema) -> NameTable (envOf c) -> Env -> JsonPath -> List ExprDesc -> Outcome (List (Expr [] TyBool))
+gatesOf c nt env at gates = gatherAll gateOf (indexed gates)
+  where
+    gateOf : (Nat, ExprDesc) -> Outcome (Expr [] TyBool)
+    gateOf (j, g) =
+      typeTerm ({ context := InProgram (programTermClaims c nt), atoms := NoAtoms, row := Missing, outer := Missing
+                , at := at ++ [AtKey "gates", AtIndex j] } env.term) [] TyBool g
+
 ||| A query of s, checked and built in one walk: its cardinality, its parameters and its body at their nodes, then its
 ||| body (any relation expression) built under the parameters, its root ordered as it leaves the database (its own
-||| order where it states one), and its parameters' and result's wire facts recorded beside it.
+||| order where it states one), and its parameters' and result's wire facts recorded beside it. Its gates are checked beside its body.
 queryProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome BuiltRead
-queryProgram c nt qs p at (MkQuery n card params body) =
+queryProgram c nt qs p at (MkQuery n card params body gates) =
   let layer = layerOf p
       cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { One => False; Many => True }) QueryOfExactlyOne
       ps = programParams c nt QueryProgram layer at params in
   closeWith (cardinality <+> gathered ps) (andThen ps (\params' =>
-    let env = under (paramsEnv c nt qs layer at params') [AtKey "body"] in
-    andThen (buildRelExpr env [] [] (Inferred (MkQualName layer (nameText n))) body `andThen` orderedShape) (\sh =>
+    let penv = paramsEnv c nt qs layer at params'
+        env = under penv [AtKey "body"] in
+    andThen (both (buildRelExpr env [] [] (Inferred (MkQualName layer (nameText n))) body `andThen` orderedShape)
+                  (gatesOf c nt penv at gates)) (\(sh, gs) =>
       andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
         MkSomePlan (OutNode h kids) plan =>
-          mapOutcome (\rf => MkBuiltRead (MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh)) params'.facts rf)
+          mapOutcome (\rf => MkBuiltRead (MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh) gs) params'.facts rf)
             (factsAlong (attributes h) (\a => case lookupAssoc a.attributeName ws of
               Found w => Done w
               Missing => Done NoWireFacts))))))
@@ -1904,7 +1918,7 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch
     andThen (both (both (gatherAll (\(j, d) => buildChange c nt env erasing (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
                         (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
                                    (indexed reads)))
-                  (gatherAll (gateOf env) (indexed gates))) (\((built, backs), gs) =>
+                  (gatesOf c nt env at gates)) (\((built, backs), gs) =>
       closeWith (refusing (twice (indexed built)))
         (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs) gs
                  ** (params'.facts, map snd backs))))))
@@ -1933,13 +1947,6 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch
                                   Found _ => "erase" ++ (declName (envOf c) g).name == name.text
                                   Missing => False) (declarations (envOf c) KLockGroup)
 
-    -- A gate at `gates[j]`: a boolean term of the empty context, so it reads no row, column or relation (a semijoin is
-    -- refused at its node), only the caller's claims (each declared: whether the caller holds them is its binding's,
-    -- Check.Access's ClaimsCovered over the claims it reads) and literals.
-    gateOf : Env -> (Nat, ExprDesc) -> Outcome (Expr [] TyBool)
-    gateOf env (j, g) =
-      typeTerm ({ context := InProgram (programTermClaims c nt), atoms := NoAtoms, row := Missing, outer := Missing
-                , at := at ++ [AtKey "gates", AtIndex j] } env.term) [] TyBool g
     -- two changes of one relation: refused at the first
     twice : List (Nat, (Decl (envOf c) KRelation, Change)) -> List Refusal
     twice [] = []
@@ -1959,6 +1966,9 @@ record AdmittedQuery (s : CheckedSchema) where
   constructor MkAdmittedQuery
   decl : Decl (envOf s) KQuery
   built : BuiltRead
+  ||| The claims declarations its gates read (Check.Claims.programClaimsRead), each once: what each binding's
+  ||| ClaimsCovered proves its principal holds.
+  claimsRead : List (Decl (envOf s) KClaims)
 
 ||| An admitted update program of s: its declaration and its write program with its parameters' wire facts, built by
 ||| the one walk. Minted only by admitPrograms.
@@ -2012,12 +2022,11 @@ export
 writeParamWires : AdmittedWrite s -> List ParamWire
 writeParamWires w = paramWires w.program.params w.params
 
-||| The claims declarations a program reads, the set a binding's ClaimsCovered holds over: a query's none, exactly,
-||| since a read's slice types no claim leaf (refused NotImplemented at its node); an update program's, those its gates
-||| read.
+||| The claims declarations a program reads, the set a binding's ClaimsCovered holds over: those its gates read (a
+||| read's body and a write's changes type no claim leaf: refused at its node).
 export
 queryClaims : AdmittedQuery s -> List (Decl (envOf s) KClaims)
-queryClaims _ = []
+queryClaims = (.claimsRead)
 
 export
 writeClaims : AdmittedWrite s -> List (Decl (envOf s) KClaims)
@@ -2097,7 +2106,7 @@ admitPrograms c adm =
   let nt = admissionNames adm
       order = inclusionOrderOf c
       called = MkProgramQueries (calledQuery nt) (length (declarations (envOf c) KQuery))
-      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (MkAdmittedQuery d) (queryProgram c nt called (declPath (envOf c) d) p q))
+      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt q.gates)) (queryProgram c nt called (declPath (envOf c) d) p q))
                      (declarations (envOf c) KQuery)
       ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt w.gates)) (writeProgram c nt called order (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate) in

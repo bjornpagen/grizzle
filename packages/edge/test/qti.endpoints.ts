@@ -64,6 +64,7 @@ export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "auth
 	name: "Item.list",
 	roles: ["author"],
 	prepared: { statement: statement("s-item-list"), encode: () => encoded([]) },
+	gate: { tag: "Ungated" },
 	cardinality: "Many",
 	children: [],
 	decode: () => []

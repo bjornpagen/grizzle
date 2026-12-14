@@ -468,7 +468,7 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     -- one role's statement of a read of an import, at the first read's input (every read of the program binds the
     -- one IR's members)
     callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (String, PreparedSpec ev (length (input first)) WholeInput)
-    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles) =
+    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _) =
       case (mapKeys roles, decEq (length ms) (length (input first))) of
         ([r], Yes eq) => Done (r, rewrite sym eq in prepared)
         _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
@@ -478,18 +478,28 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     specOf (p, _) qs =
       andThen (cardOf p) (\card =>
       mapOutcome (\calls => MkProgramSpec p.programPath p.programDigest p.exportName p.input p.output p.source p.maxInputBytes
-                              (RoleReadCase card) (mapFromList calls))
+                              (RoleReadCase card) (mapFromList calls) p.gate)
         (traverseO (callOf p) (p :: map fst qs)))
       where
         cardOf : ProgramSpec ev -> Outcome Cardinality
-        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _) = Done card
+        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _) = Done card
         cardOf _ = notYet [] PageOfImport
+
+||| A gate's SQL: its claims its side's accessors (a read's the read side the prologue sets; a write function's the
+||| writer side it copies the prologue's claims into), its literals the catalogue's. A gate's context is empty, so it
+||| names no column; a parameter is not read by a gate yet.
+gateSqlOf : {0 ar : Nat} -> RootName -> CatalogRender -> ClaimSide -> JsonPath -> Expr [] TyBool -> Outcome (SqlExpr ar NotNull)
+gateSqlOf root cr side at g = exprSql (MkSqlRender cr (MkStatementSpelling
+    (\_, _ => ice (PastItsEnd MRow (SubjectNode at)))
+    (\_, _ => notYet at GateReadingParameter)
+    (\c => Done (accessorCall root side c))
+    (Done (EFnCall (Catalog FnNow) [])))) g
 
 ||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
 ||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
-lowerRead : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName
+lowerRead : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> CatalogRender
          -> PlannedRead v p -> Outcome (ProgramSpec (installationEvidence rp), Bool)
-lowerRead cs admitted env root pr =
+lowerRead cs admitted env root cr pr =
   let path = (readRef pr).path
       r = readIR pr
       ns = sqlNamesOf root env.codebook in
@@ -497,6 +507,7 @@ lowerRead cs admitted env root pr =
       (OutNode h _, Found q) =>
         andThen (inputOf env r.readAt (queryParamWires q)) (\members =>
         andThen (headingWires env r.readAt (queryResultWires q)) (\outs =>
+        andThen (gateOf r.readGates) (\gate =>
           let cols = map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) h.attributes
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr)))
               imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
@@ -504,15 +515,30 @@ lowerRead cs admitted env root pr =
             NoPage =>
               andThen (preparedFor members cols wholeRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\prepared =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (ReadCase r.readCardinality prepared kids) roles, imports))
+                                      (ReadCase r.readCardinality prepared kids) roles gate, imports))
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\first =>
               andThen (preparedFor members cols pageRoot (afterParams after) (afterStatement after) (afterAdvice after)) (\next =>
               mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (PageCase (KeysetSpec first next wires)) roles, imports))
-                (cursorWires outs cursor)))))
+                                      (PageCase (KeysetSpec first next wires)) roles gate, imports))
+                (cursorWires outs cursor))))))
       (_, Missing) => ice (Missed (LookupDecl path))
+  where
+    -- The read's call gate: none for an ungated read, else its one gate statement, `SELECT <internals>.gate(<its
+    -- gates' conjunction over the read side's claim accessors>)`, which refuses the call (GZ004) before the read's
+    -- statements run.
+    gateOf : List (Expr [] TyBool) -> Outcome (CallGate (installationEvidence rp))
+    gateOf [] = Done Ungated
+    gateOf (g :: gs) =
+      andThen (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt g) (\x =>
+      mapOutcome (\xs =>
+        let conj = foldl (EBinOp OpAnd) x xs
+            call = EFnCall (Installed (spellIn (InternalsSchema root) (Fixed GateFn))) [conj] in
+        GatedBy (mkStmt (selectOnly (SelectExpr call DerivedLabel ::: [])) (advisedByPlan noAdvice) []
+                   [MkColumn (fixedColumn GateFn) (TyBuiltin TBool)]))
+        (traverseO (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt) gs))
+
   where
     -- One statement of the read prepared: its parameters' SQL types, each bound as its input member or page part.
     preparedFor : {rt : InputRoot} -> (ms : List InputMember) -> List Column -> OwnParams (length ms) rt
@@ -922,7 +948,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
                  mapOutcome (\(fs, es) => (own ++ fs, es)) (foundingFor cs env root inputs path ir.at (writeChanges ir) st))) sts) (\parts =>
       let body = concatMap fst parts in
       andThen (checksOf sts probes) (\checks =>
-      andThen (traverseO (gateSql {ar = length (writeParams w)} ir.at) ir.gates) (\gates =>
+      andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
           andThen (traverseO (readBackOf members) (zip (writeReadBacks w) (writeReadBackWires u))) (\backs =>
           andThen (refusalsOf {k = length members} cs env sts probes (concatMap snd parts)) (\refusals =>
@@ -941,7 +967,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
             mapOutcome (\roles =>
               (MkProgramSpec path (writeRef w).digest path.declName.name members
                  (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
-                 (WriteCase refusals backs) roles, map snd calls))
+                 (WriteCase refusals backs) roles Ungated, map snd calls))
               (rolesMap (map fst calls)))))))))))))))))
   where
     -- A read-back lowered as a read is: its prepared statement over the write's whole input (run after the call, in the
@@ -993,12 +1019,6 @@ lowerWrite cs admitted env root cr rs advice rp w =
     -- A gate's SQL in the write function: its claims the writer side's accessors (the function copied the
     -- prologue's claims into grizzle_w.claims first), its literals the catalogue's. A gate's context is empty, so it
     -- names no column; a parameter is not read by a gate yet.
-    gateSql : {0 ar : Nat} -> JsonPath -> Expr [] TyBool -> Outcome (SqlExpr ar NotNull)
-    gateSql at g = exprSql (MkSqlRender cr (MkStatementSpelling
-        (\_, _ => ice (PastItsEnd MRow (SubjectNode at)))
-        (\_, _ => notYet at GateReadingParameter)
-        (\c => Done (accessorCall root WriterClaims c))
-        (Done (EFnCall (Catalog FnNow) [])))) g
     rolesMap : List (String, a) -> Outcome (TotalMap String a)
     rolesMap xs = Done (mapFromList xs)
 
@@ -1025,7 +1045,7 @@ lowerParts ls cb sp advice pc =
       env = wireEnvOf cb (schemaOf ls) in
       -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
       andThen (rolesOf' root) (\rs =>
-      andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root) (plannedReads pc)) readSpecs)
+      andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue) (plannedReads pc)) readSpecs)
                     (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue rs advice (plannedRobust pc)) (plannedWrites pc))) (\(reads, writes) =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ map fst writes) rs
@@ -1096,6 +1116,14 @@ inCreationOrder o =
     ++ map DbComposite o.schema.composites ++ map DbDomain o.schema.sumDomains ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
     ++ o.clocks ++ o.claims ++ o.authority ++ o.functions
 
+-- Whether any read of the installation states a gate (its call runs the gate function).
+readGatesOf : LogicalSet -> ReadGates
+readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoReadGated
+  where
+    gated : LogicalProgram -> Bool
+    gated (ReadLogical r) = not (null r.readGates)
+    gated (WriteLogical _) = False
+
 objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
          -> AdviceMode -> (ps : Parts) -> Outcome (InstallationObjects (installationEvidence ps.robust))
 objectsOf cs ls views sp render ip cb advice ps =
@@ -1104,7 +1132,7 @@ objectsOf cs ls views sp render ip cb advice ps =
   andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects cs render.sqlNames render authority) (\foundings =>
   let clocks = heads ++ foundings in
-  andThen (claimAccessors cs render.sqlNames ps.roles) (\claims =>
+  andThen (claimAccessors cs render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   mapOutcome (\os =>
       MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects cs render ps.root authority)
         os clocks claims authority ps.functions)

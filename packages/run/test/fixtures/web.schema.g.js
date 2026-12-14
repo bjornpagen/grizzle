@@ -152,6 +152,7 @@ export const titles = Object.freeze({
 	tag: "Read",
 	name: "titles",
 	roles: Object.freeze(["author"]),
+	gate: Object.freeze({ tag: "Ungated" }),
 	prepared: Object.freeze({
 		statement: Object.freeze({
 			name: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
@@ -313,6 +314,7 @@ export const itemsPage = Object.freeze({
 	tag: "Page",
 	name: "itemsPage",
 	roles: Object.freeze(["author"]),
+	gate: Object.freeze({ tag: "Ungated" }),
 	form: Object.freeze({
 		tag: "Keyset",
 		first: Object.freeze({

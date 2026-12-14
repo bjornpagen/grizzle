@@ -40,6 +40,9 @@ record ReadIR where
   readTy : OutTy
   readPlan : NestedPlan [] [] readTy
   readPage : PageSpec
+  ||| Its gates: predicates over the caller's claims and literals in the empty context (as a write's), checked by the
+  ||| read's call before its statement runs: a caller failing one is refused NotPermitted, never answered fewer rows.
+  readGates : List (Expr [] TyBool)
 
 public export
 data LogicalProgram : Type where
@@ -102,7 +105,7 @@ travChange f (MkChange op th tref ih irel gs asg) = andThen (f irel) (\ir =>
 ||| Every relation of a read replaced by a pass, at every nesting depth: the read stays a read.
 export
 traverseReadRels : Visit a -> ReadIR -> Outcome (ReadIR, List a)
-traverseReadRels f (MkReadIR p at card ps ty plan pg) = mapOutcome (\pr => (MkReadIR p at card ps ty (Builtin.fst pr) pg, Builtin.snd pr)) (travPlan f plan)
+traverseReadRels f (MkReadIR p at card ps ty plan pg gs) = mapOutcome (\pr => (MkReadIR p at card ps ty (Builtin.fst pr) pg gs, Builtin.snd pr)) (travPlan f plan)
 
 ||| Every relation of a program replaced by a pass, in `programTerms`' order: a read's plan at every nesting depth, a
 ||| write's inputs and guards, then its read-backs.

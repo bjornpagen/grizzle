@@ -21,7 +21,7 @@ import {
 	Unavailable
 } from "#run/errors.ts"
 import type { Answer } from "#run/pg.ts"
-import type { Cells, Principal, Read, Write } from "#run/program.ts"
+import { type Cells, type Principal, type Read, ungated, type Write } from "#run/program.ts"
 import {
 	backRows,
 	decoded,
@@ -213,6 +213,7 @@ export const explain = <I, O, R extends string>(
 			session,
 			who,
 			"read",
+			program.gate,
 			program.prepared.statement,
 			params,
 			"Explain"
@@ -234,7 +235,7 @@ export const measureWrite = <I, O, Ks extends RefusalKeys, R extends string>(
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const backs = yield* readBacksOf(program, input)
-		const ran = yield* transact(session, who, "write", call.statement, params, backs, "Measure")
+		const ran = yield* transact(session, who, "write", ungated, call.statement, params, backs, "Measure")
 		switch (ran.tag) {
 			case "Answered": {
 				const rows: ReadonlyArray<Cells> = ran.answers[2]?.rows ?? []

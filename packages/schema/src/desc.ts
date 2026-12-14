@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 17
+export const descVersion = 18
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -823,6 +823,8 @@ export interface Query {
 	readonly cardinality: "many" | "one"
 	readonly params: ReadonlyArray<Param>
 	readonly body: RelationExpr
+	/** Predicates over the caller's claims and literals every call meets before the read runs, else it is refused (NotPermitted), never answered fewer rows; none for a read every bound caller may make. */
+	readonly gates: ReadonlyArray<Expr>
 }
 
 /** One body of a snapshot: its field of the snapshot's result, its cardinality and its read over the snapshot's parameters. */

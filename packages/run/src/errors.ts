@@ -22,7 +22,8 @@ export class DomainRefused extends Data.TaggedError("DomainRefused")<{
 }> {}
 
 /**
- * The program's gate refused the caller: its claims do not meet a gate (GZ003, raised before any statement or lock).
+ * The program's gate refused the caller: its claims do not meet a gate (GZ004, raised before the call's own statements: a read's by
+ * its gate statement, a write's first in its function, before its lock).
  * Nothing ran and nothing was committed; the same caller is refused again until its claims change.
  */
 export class NotPermitted extends Data.TaggedError("NotPermitted")<Record<never, never>> {}
@@ -116,7 +117,7 @@ export const refused = <K extends string, Key>(
 	})
 
 /** Every error a read or page can answer. */
-export type ReadError = InputRefused | DomainRefused | Stale | Unavailable
+export type ReadError = InputRefused | DomainRefused | NotPermitted | Stale | Unavailable
 
 /** Every error a write or load of constraints Ks can answer. */
-export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | NotPermitted | RefusedFor<Ks>
+export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | RefusedFor<Ks>

@@ -56,25 +56,30 @@ header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArr
 readBack : ReadBackSpec ev k -> Json
 readBack b = JObject [("name", JString (keyText b.readKey)), ("prepared", prepared b.prepared)]
 
+-- A read's or page's gate: none, or the statement its call runs after the prologue.
+gateJson : CallGate ev -> Json
+gateJson Ungated = JObject [("tag", JString "Ungated")]
+gateJson (GatedBy s) = JObject [("tag", JString "Gated"), ("statement", statementJson s)]
+
 export
 programJson : (ProgramSpec ev) -> Json
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _) =
-  JObject (header "Read" p ++ [("prepared", prepared sp), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g) =
+  JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson g), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
   where
     childrenJson : List (ChildSpec ev k) -> List Json
     childrenJson [] = []
     childrenJson (MkChildSpec key c csp _ grand :: rest) =
       JObject [ ("name", JString (keyText key)), ("cardinality", cardinalityJson c), ("prepared", prepared csp)
               , ("children", JArray (childrenJson grand)) ] :: childrenJson rest
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g) =
   JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
-                                  , ("cardinality", cardinalityJson card) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _) = JObject (header "Page" p ++ [("form", formJson f)])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs) calls) =
+                                  , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs) calls _) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                , ("reads", JArray (map readBack bs))
                                , ("refusals", JArray (map refusalJson rs)) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs) calls) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs) calls _) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
                               , ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                               , ("refusals", JArray (map refusalJson rs)) ])

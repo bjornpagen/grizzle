@@ -90,7 +90,7 @@ ddl pg i =
       andThen (buildViews (impliedByBase ls) ls) (\views =>
       andThen (grizzleRoles s) (\gs =>
       let roles = ddlRoles gs in
-      andThen (claimAccessors s (names r book) roles) (\accessors =>
+      andThen (claimAccessors s (names r book) roles NoReadGated) (\accessors =>
       mapOutcome (\authority =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)

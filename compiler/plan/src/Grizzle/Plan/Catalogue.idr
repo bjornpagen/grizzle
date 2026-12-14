@@ -424,15 +424,15 @@ ready : Dependencies -> CheckedSchema -> LogicalSet -> ProvedRead v -> Outcome (
 ready deps cs ls pr =
   andThen (optimizeRead (declaredCallBounds cs) (map extentOf (relationsIR ls)) (provedReadIR pr)) $ \o =>
   case optimizedRead o of
-    ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged) =>
+    ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged _) =>
       mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds WholeRead)
         (demandsOfRel deps path at root)
-    ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset)) =>
+    ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset) _) =>
       mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds KeysetRead)
         (demandsOfRel deps path at root)
-    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _ => refuseAt at (NotImplemented PlanNestedRead)
-    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) => refuseAt at (NotImplemented PlanBidirectionalPage)
-    MkReadIR _ at _ _ _ _ (Paged PagePositioned) => refuseAt at (NotImplemented PlanPositionedPage)
+    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _ _ => refuseAt at (NotImplemented PlanNestedRead)
+    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ => refuseAt at (NotImplemented PlanBidirectionalPage)
+    MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ => refuseAt at (NotImplemented PlanPositionedPage)
 
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List ParamSpec -> List StmtParam
@@ -1532,9 +1532,9 @@ record ReadBackReady where
 
 readBackReady : Dependencies -> CheckedSchema -> LogicalSet -> WriteIR -> ReadBack -> Outcome ReadBackReady
 readBackReady deps cs ls w (MkReadBack n ty plan) =
-  andThen (optimizeRead (declaredCallBounds cs) (map extentOf (relationsIR ls)) (MkReadIR w.path w.at Many w.params ty plan Unpaged)) $ \o =>
+  andThen (optimizeRead (declaredCallBounds cs) (map extentOf (relationsIR ls)) (MkReadIR w.path w.at Many w.params ty plan Unpaged [])) $ \o =>
   case optimizedRead o of
-    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ =>
+    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ =>
       mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel deps path at root)
     _ => refuseAt w.at (NotImplemented PlanNestedReadBack)
 

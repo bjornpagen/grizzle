@@ -182,6 +182,19 @@ mintReaderGuard n q owner =
   MkFunctionObj n [] (ResultType (TyBuiltin TBool)) Refl Stable Invoker (RefusingSource LargeObjectStored (Fenced q))
     [roleIdent owner]
 
+||| A read's gate function (Lower.Program): STABLE PL/pgSQL of one boolean, SECURITY INVOKER (its argument, the gate
+||| over the caller's claims, is evaluated by the caller before the call), true when the argument holds and else
+||| raising GateRefused (GZ004), so a gated read's call is refused before its statement runs; callable by exactly
+||| `readers`, the read roles of the principals bound to a gated read.
+export
+mintGate : (n : QualIdent) -> List (RoleRef ReadRole) -> FunctionObj
+mintGate n readers =
+  let p = spell (ParamName 0)
+      holds = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitBool True)) DerivedLabel ::: []) []
+                                                       (WhereExpr (EVar p)) [] NoHaving)) [] NoLimit NoOffset in
+  MkFunctionObj n [MkFnParam p (TyBuiltin TBool)] (ResultType (TyBuiltin TBool)) Refl Stable Invoker
+    (RefusingSource GateRefused (Fenced holds)) (map roleIdent readers)
+
 ||| A schema's declared function: its author's body, run as its caller (every read and writer role).
 export
 mintDeclared : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)

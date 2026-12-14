@@ -1293,10 +1293,10 @@ paramObj =
 public export
 queryObj : Obj QueryDesc
 queryObj =
-  recordObj (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "name" nameS $
-             member "params" (setOf (obj paramObj)) none)
-    (\[b, c, n, ps] => MkQuery n c ps b) (\(MkQuery n c ps b) => [b, c, n, ps]) (\[_, _, _, _] => Refl)
-    (\(MkQuery _ _ _ _) => Refl) Refl
+  recordObj (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "gates" (setOf (knot KExpr)) $
+             member "name" nameS $ member "params" (setOf (obj paramObj)) none)
+    (\[b, c, g, n, ps] => MkQuery n c ps b g) (\(MkQuery n c ps b g) => [b, c, g, n, ps]) (\[_, _, _, _, _] => Refl)
+    (\(MkQuery _ _ _ _ _) => Refl) Refl
 
 public export
 snapshotBodyObj : Obj SnapshotBodyDesc

@@ -36,6 +36,15 @@ export interface Statement {
 	readonly columns: ReadonlyArray<Column>
 }
 
+/**
+ * What a read's or page's call runs after its prologue and before its own statements: nothing, or its gate statement,
+ * which raises GZ004 (NotPermitted) when the caller's claims do not meet the read's gates, so its statements never run.
+ */
+export type Gate = { readonly tag: "Ungated" } | { readonly tag: "Gated"; readonly statement: Statement }
+
+/** The gate of a call that states none: a write's gates run inside its function. */
+export const ungated: Gate = { tag: "Ungated" }
+
 /** A list of at least one. */
 export type NonEmpty<A> = readonly [A, ...ReadonlyArray<A>]
 
@@ -175,6 +184,7 @@ export interface Read<I, O, R extends string> {
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
 	readonly prepared: Prepared<I>
+	readonly gate: Gate
 	readonly cardinality: Cardinality
 	readonly children: ReadonlyArray<Child<I>>
 	readonly decode: (level: Level) => O
@@ -189,6 +199,7 @@ export interface RoleRead<I, O, R extends string> {
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
 	readonly calls: { readonly [K in R]: Prepared<I> }
+	readonly gate: Gate
 	readonly cardinality: Cardinality
 	readonly decode: (level: Level) => O
 }
@@ -261,6 +272,7 @@ export interface Page<I, Row, F extends PageFormTag, R extends string> {
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
 	readonly form: Extract<PageForm<I>, { readonly tag: F }>
+	readonly gate: Gate
 	readonly decode: (cells: Cells) => Row
 	readonly cursorOf: (row: Row) => string
 }

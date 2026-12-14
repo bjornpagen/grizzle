@@ -761,6 +761,9 @@ record QueryDesc where
   ||| A set.
   params : List ParamDesc
   body : RelationExprDesc
+  ||| A set of predicates every call must meet before the read runs, else the call is refused (NotPermitted), never
+  ||| answered fewer rows: each reads the caller's claims and literals alone (none: every caller its principals grant).
+  gates : List ExprDesc
 
 ||| One body of a snapshot: its name (its field of the snapshot's result), its cardinality and its read, any relation
 ||| expression a query's body may be, over the snapshot's parameters.
@@ -1808,7 +1811,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 17
+formatVersion = 18
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

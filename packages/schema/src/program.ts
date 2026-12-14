@@ -225,7 +225,7 @@ const queryStart = <N extends string>(
 					[...params.refusals, ...e.refusals],
 					thenLower(e.body, (l, body) => ({
 						kind: "query",
-						node: l.spanned({ name, cardinality, params: params.lower(l), body }, span)
+						node: l.spanned({ name, cardinality, params: params.lower(l), body, gates: [] }, span)
 					}))
 				),
 				bind: (given) => {

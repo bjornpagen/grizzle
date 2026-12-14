@@ -174,7 +174,7 @@ queryOf c _ ps body =
   let at = pathOf DeclQuery q
       n = nameOf at BearsQuery (name q) in
   MkQueryDecl n
-    (MkDecl at (lift3 (\nm, pd, b => NodeQuery (MkQuery nm c pd b)) n (paramDescs at ps) (relExprDesc body at))
+    (MkDecl at (lift3 (\nm, pd, b => NodeQuery (MkQuery nm c pd b [])) n (paramDescs at ps) (relExprDesc body at))
       (paramsUses ps <+> relExprUses body))
 
 ||| `itemsByStandard = query Qti (params ByStandardH [refined StandardId] []) (rules [rule ItemsH body])`: a read of

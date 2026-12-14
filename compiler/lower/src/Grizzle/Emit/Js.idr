@@ -164,17 +164,23 @@ programValue p = valueOf (shape p) (roles p)
         fields i (b :: rest) =
           (b.readKey, EMap (ERun KitBack [local PBacks, EInteger i]) (rowDecoder Columns b.output)) :: fields (i + 1) rest
 
+    ||| A read's or page's gate: `{ tag: "Ungated" }`, or `{ tag: "Gated", statement }`, the statement its call runs
+    ||| after the prologue, before its own.
+    gateValue : CallGate ev -> TsExpr
+    gateValue Ungated = EObject [("tag", str "Ungated")]
+    gateValue (GatedBy s) = EObject [("tag", str "Gated"), ("statement", jsonExpr (statementJson s))]
+
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
     valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
     valueOf (ReadCase card ps kids) _ =
       Done (EObject (common "Read" ++
-        [ ("prepared", prepared m ms ps), ("cardinality", str (cardinalityText card)), ("children", children kids)
+        [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("children", children kids)
         , ("decode", readDecoder card out kids) ]))
     valueOf (RoleReadCase card) calls =
       Done (EObject (common "RoleRead" ++
-        [("calls", byRole calls), ("cardinality", str (cardinalityText card)), ("decode", readDecoder card out [])]))
+        [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", readDecoder card out [])]))
     valueOf (PageCase form) _ =
-      Done (EObject (common "Page" ++ [("form", pageForm form), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
+      Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
     valueOf (WriteCase refusals backs) calls =
       Done (EObject (common "Write" ++
           [ ("calls", byRole calls), ("reads", EArray (map readBack backs)), ("outcome", writeOutcome backs)

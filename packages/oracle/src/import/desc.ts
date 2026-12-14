@@ -1295,7 +1295,8 @@ export const importDesc = (shared: Json): Imported => {
 					name: liftedName,
 					cardinality: "many",
 					params: Arr.map(params, (p) => p.param),
-					body: rules.body
+					body: rules.body,
+					gates: []
 				},
 				reads: rules.reads
 			})

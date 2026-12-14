@@ -372,6 +372,8 @@ data FixedObj
   | LargeObjectGuardFn | LargeObjectConstraint
   -- a nested read's child statement's leading column: the 1-based ordinal of the parent row each child row belongs to
   | NestOrdinal
+  -- a read's gate (Lower.Program): the internals function its gate statement calls, and the constraint it raises under
+  | GateFn | GateConstraint
 
 public export
 fixedText : FixedObj -> String
@@ -456,6 +458,8 @@ fixedText LocalT = "__t"
 fixedText LargeObjectGuardFn = "no_large_object"
 fixedText LargeObjectConstraint = "grizzle__large_object"
 fixedText NestOrdinal = "__ordinal"
+fixedText GateFn = "gate"
+fixedText GateConstraint = "grizzle__gate"
 
 ||| Every fixed object, each once.
 public export
@@ -472,7 +476,7 @@ allFixed =
   , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
-  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal ]
+  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint ]
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
 public export
@@ -561,6 +565,8 @@ fixedTag LargeObjectGuardFn = 76
 fixedTag LargeObjectConstraint = 77
 fixedTag ClockHeadColumn = 78
 fixedTag NestOrdinal = 79
+fixedTag GateFn = 80
+fixedTag GateConstraint = 81
 
 export
 Eq FixedObj where
@@ -612,10 +618,10 @@ Eq TableConstraintName where
 
 ||| A refusal an internals function raises itself, never a PostgreSQL error: the fence refusing a contract the
 ||| installation does not serve, the one state transition refusing a move from a state the installation is not in, and
-||| the psql surface's guard refusing every read while the database stores a large object (Ddl.Reader).
+||| the psql surface's guard refusing every read while the database stores a large object (Ddl.Reader), and a read's gate refusing a caller whose claims do not meet it.
 ||| Each is raised under its own SQLSTATE and constraint name, so a caller tells them apart by construction.
 public export
-data InternalRaise = FenceRefused | TransitionRefused | LargeObjectStored
+data InternalRaise = FenceRefused | TransitionRefused | LargeObjectStored | GateRefused
 
 ||| The constraint name an internals refusal is raised under.
 export
@@ -623,6 +629,7 @@ raiseConstraint : InternalRaise -> FixedObj
 raiseConstraint FenceRefused = FenceConstraint
 raiseConstraint TransitionRefused = TransitionConstraint
 raiseConstraint LargeObjectStored = LargeObjectConstraint
+raiseConstraint GateRefused = GateConstraint
 
 ||| An internals table: only these hold constraints of their own (no function, schema or column is a table).
 public export
@@ -1073,6 +1080,8 @@ fixedSpace TransitionConstraint = ConstraintSpace
 fixedSpace GuardConstraint = ConstraintSpace
 fixedSpace LargeObjectGuardFn = InternalFunctionSpace
 fixedSpace LargeObjectConstraint = ConstraintSpace
+fixedSpace GateFn = InternalFunctionSpace
+fixedSpace GateConstraint = ConstraintSpace
 fixedSpace XactColumn = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace ClockHeadColumn = ColumnSpace
@@ -1460,6 +1469,8 @@ fixedLead TransitionConstraint = ByFixed TransitionConstraint Refl
 fixedLead GuardConstraint = ByFixed GuardConstraint Refl
 fixedLead LargeObjectGuardFn = ByFixed LargeObjectGuardFn Refl
 fixedLead LargeObjectConstraint = ByFixed LargeObjectConstraint Refl
+fixedLead GateFn = ByFixed GateFn Refl
+fixedLead GateConstraint = ByFixed GateConstraint Refl
 fixedLead XactColumn = ByFixed XactColumn Refl
 fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
 fixedLead ClockHeadColumn = ByFixed ClockHeadColumn Refl
