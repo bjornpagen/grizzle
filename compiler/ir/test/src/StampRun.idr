@@ -103,13 +103,14 @@ itemAt : (String, String)
 itemAt = ("\"definition\":{\"attributes\":[{\"name\":\"id\"", "\"definition\":{\"attributes\":[" ++ stampAt ++ "{\"name\":\"id\"")
 
 itemKey : String -> (String, String)
-itemKey k = ("\"key\":[\"id\"],\"name\":\"Item\"", "\"key\":" ++ k ++ ",\"name\":\"Item\"")
+itemKey k = ("\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"",
+              "\"key\":" ++ k ++ ",\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"")
 
 -- Tag gains a stamp `when`, last (it sorts after `tag`), and the key k.
 tagWhen : String -> (String, String)
 tagWhen k =
-  ( "\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"item\",\"tag\"],\"name\":\"Tag\""
-  , "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"when\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":" ++ k ++ ",\"name\":\"Tag\"" )
+  ( "\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"item\",\"tag\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Tag\""
+  , "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"when\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}}],\"key\":" ++ k ++ ",\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Tag\"" )
 
 -- The lock group Items, keyed by an ItemId `item`.
 itemsGroup : (String, String)
@@ -121,9 +122,9 @@ itemsGroup =
 -- the key k.
 tagInGroup : String -> String -> (String, String)
 tagInGroup zwhen k =
-  ( "\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"item\",\"tag\"],\"name\":\"Tag\""
+  ( "\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"item\",\"tag\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Tag\""
   , "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"when\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}}"
-    ++ zwhen ++ "],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"Items\"}},\"key\":" ++ k ++ ",\"name\":\"Tag\"" )
+    ++ zwhen ++ "],\"key\":" ++ k ++ ",\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"Items\"}},\"name\":\"Tag\"" )
 
 -- A second stamp `zwhen` of the refinement Micros over int8.
 zwhenMicros : String
