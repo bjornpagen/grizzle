@@ -178,4 +178,4 @@ synthesizeCrud cat pol =
 ||| The generated programs added to the set (they then take the one pipeline).
 export
 withCrud : LogicalSet -> List (DeclPath, CrudLogical) -> LogicalSet
-withCrud s ps = addPrograms (map (\(_, MkCrudLogical p who) => (p, who)) ps) s
+withCrud s ps = addPrograms (map (\(_, MkCrudLogical p who) => MkServed p who) ps) s

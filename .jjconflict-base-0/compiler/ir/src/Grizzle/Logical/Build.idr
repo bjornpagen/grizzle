@@ -1155,6 +1155,14 @@ buildInclusionSides cat incs = mapOutcome mapFromList (gatherAll one incs)
 -- The logical set
 ------------------------------------------------------------------------------------------------------------------------
 
+||| A program with the principals it serves, carried beside it so no pass looks them up: a declared program's are
+||| those whose reads or updates name it, a generated program's those of the policies granting it.
+public export
+record ServedProgram where
+  constructor MkServed
+  servedProgram : LogicalProgram
+  servedBy : List DeclPath
+
 ||| Every relation, program and policy of an installation, in logical IR, with the checked bindings (principals,
 ||| endpoints) the later passes read.
 export
@@ -1166,10 +1174,8 @@ record LogicalSet where
   setAdmitted : AdmittedPrograms setSchema
   setBindings : CheckedBindings setSchema setPolicyCheck setAdmitted
   setRelations : List RelationIR
-  setPrograms : List LogicalProgram
+  setPrograms : List ServedProgram
   setPolicies : List BuiltPolicy
-  ||| Each program's serving principals (those whose reads or updates name it), by the program's name.
-  setPrincipals : TotalMap String (List DeclPath)
   ||| Each set-wise inclusion's two sides, typed once, by its constraint's path (Check.Schema's setWiseInclusions).
   setInclusionSides : TotalMap DeclPath InclusionSidesIR
 
@@ -1195,11 +1201,16 @@ derivedRelations s = filter intensional (setRelations s)
 
 export
 logicalPrograms : LogicalSet -> List LogicalProgram
-logicalPrograms = setPrograms
+logicalPrograms s = map servedProgram (setPrograms s)
+
+||| Every program with the principals it serves.
+export
+servedPrograms : LogicalSet -> List ServedProgram
+servedPrograms = setPrograms
 
 export
 writePrograms : LogicalSet -> List WriteIR
-writePrograms s = concatMap w (setPrograms s)
+writePrograms s = concatMap w (logicalPrograms s)
   where
     w : LogicalProgram -> List WriteIR
     w (WriteLogical x) = [x]
@@ -1223,61 +1234,33 @@ export
 bindingsOf : (ls : LogicalSet) -> CheckedBindings (setSchema ls) (setPolicyCheck ls) (setAdmitted ls)
 bindingsOf = setBindings
 
-||| The principals a program serves.
-export
-programPrincipals : LogicalSet -> LogicalProgram -> List DeclPath
-programPrincipals s p = case programPath p of
-  MkDeclPath _ q => lookupMapOr [] (qualText q) (setPrincipals s)
-
-||| A derived relation's definition as one principal reads it: restricted by that principal's read policy on it
-||| (a semijoin into the policy's rows); Missing where the principal holds no read policy on it or it is not derived.
-export
-restrictedDefinition : LogicalSet -> DeclPath -> QualName -> Lookup SomeRel
-restrictedDefinition s who rel = case (filter isRel (setRelations s), filter isRead (setPolicies s)) of
-    (MkRelationIR _ h _ (Intensional r) _ _ :: _, MkBuiltPolicy _ _ (ReadArm _ rows) _ :: _) => restrict h r rows
-    _ => Missing
-  where
-    isRel : RelationIR -> Bool
-    isRel r = ((relName r) == rel)
-    isRead : BuiltPolicy -> Bool
-    isRead (MkBuiltPolicy p q (ReadArm _ _) _) = p == who && (q == rel)
-    isRead _ = False
-    restrict : (h : Heading) -> Rel [] [] h -> PolicyRows -> Lookup SomeRel
-    restrict h r AllRows = Found (MkSomeRel [] [] h r)
-    restrict h r (RowsWhere (MkRowPred c ph body)) = case decEq c h of
-      Yes Refl => Found (MkSomeRel [] [] h (mkDJoin DSemi r body SemiOut))
-      No _ => Missing
-
-||| Every program passed through a pass (the optimizer), each one run and every refusal gathered; relations, policies
-||| and bindings kept.
+||| Every program passed through a pass (the optimizer), each one run and every refusal gathered; the principals each
+||| serves, relations, policies and bindings kept.
 export
 traversePrograms : (LogicalProgram -> Outcome LogicalProgram) -> LogicalSet -> Outcome LogicalSet
-traversePrograms f s = mapOutcome (\ps => { setPrograms := ps } s) (gatherAll f (setPrograms s))
+traversePrograms f s = mapOutcome (\ps => { setPrograms := ps } s) (gatherAll one (setPrograms s))
+  where
+    one : ServedProgram -> Outcome ServedProgram
+    one sp = mapOutcome (\p => { servedProgram := p } sp) (f sp.servedProgram)
 
 ||| Programs added with the principals each serves (Logical.Crud's generated programs enter here, then take the one
 ||| pipeline).
 export
-addPrograms : List (LogicalProgram, List DeclPath) -> LogicalSet -> LogicalSet
-addPrograms ps s =
-  { setPrograms := setPrograms s ++ map fst ps,
-    setPrincipals := foldl add (setPrincipals s) ps } s
-  where
-    add : TotalMap String (List DeclPath) -> (LogicalProgram, List DeclPath) -> TotalMap String (List DeclPath)
-    add m (p, who) = case programPath p of
-      MkDeclPath _ q => insertWithMap (++) (qualText q) who m
+addPrograms : List ServedProgram -> LogicalSet -> LogicalSet
+addPrograms ps s = { setPrograms := setPrograms s ++ ps } s
 
--- Each program name's principals: those whose reads or updates name it, from the catalogue.
-principalsOf : (s : CheckedSchema) -> TotalMap String (List DeclPath)
-principalsOf s = foldl add emptyMap (concatMap one (declarations s DeclPrincipal))
+-- Each declared program's principals, by the program's path: those whose reads or updates name it. A principal's
+-- read of a relation names no program (Logical.Crud's programs carry their granting policies' principals).
+servingOf : (s : CheckedSchema) -> TotalMap DeclPath (List DeclPath)
+servingOf s = foldl add emptyMap (concatMap one (declarations s DeclPrincipal))
   where
-    one : Decl s DeclPrincipal -> List (String, DeclPath)
-    one d = map (\t => (targetName t, declPath d)) (principalReads d)
-            ++ map (\u => ((declName u).name, declPath d)) (principalUpdates d)
-      where
-        targetName : ReadTarget s -> String
-        targetName (ReadsQuery q) = (declName q).name
-        targetName (ReadsRelation r) = (declName r).name
-    add : TotalMap String (List DeclPath) -> (String, DeclPath) -> TotalMap String (List DeclPath)
+    queryOf : ReadTarget s -> List DeclPath
+    queryOf (ReadsQuery q) = [declPath q]
+    queryOf (ReadsRelation _) = []
+    one : Decl s DeclPrincipal -> List (DeclPath, DeclPath)
+    one d = map (\q => (q, declPath d)) (concatMap queryOf (principalReads d))
+            ++ map (\u => (declPath u, declPath d)) (principalUpdates d)
+    add : TotalMap DeclPath (List DeclPath) -> (DeclPath, DeclPath) -> TotalMap DeclPath (List DeclPath)
     add m (k, v) = insertWithMap (++) k [v] m
 
 ||| The logical IR of a checked installation, read from its catalogue, checked policies and admitted programs alone.
@@ -1285,18 +1268,25 @@ export
 buildLogical : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> CheckedBindings s pol progs
             -> Outcome LogicalSet
 buildLogical s pol progs cb =
-  let order = inclusionOrderOf s in
+  let order = inclusionOrderOf s
+      serving = servingOf s in
   andThen (gatherAll buildRelation (declarations s DeclRelation)) (\rels =>
-    andThen (gatherAll query (admittedQueries progs)) (\qs =>
-      andThen (gatherAll (write order) (admittedWrites progs)) (\ws =>
+    andThen (gatherAll (query serving) (admittedQueries progs)) (\qs =>
+      andThen (gatherAll (write serving order) (admittedWrites progs)) (\ws =>
         andThen (gatherAll buildPolicy (policies pol)) (\ps =>
-          mapOutcome (\sides => MkLogicalSet s pol progs cb rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf s) sides)
+          mapOutcome (\sides => MkLogicalSet s pol progs cb rels (qs ++ ws) ps sides)
             (buildInclusionSides s (setWiseOf s))))))
   where
-    query : AdmittedQuery s -> Outcome ReadIR
-    query q = buildQuery s (declPath q.decl) (Check.Catalogue.declAt q.decl) q.desc
-    write : InclusionOrder -> AdmittedWrite s -> Outcome WriteIR
-    write order w = buildWrite s order (declPath w.decl) (Check.Catalogue.declAt w.decl) w.desc
+    served : TotalMap DeclPath (List DeclPath) -> DeclPath -> LogicalProgram -> ServedProgram
+    served serving p prog = MkServed prog (lookupMapOr [] p serving)
+    query : TotalMap DeclPath (List DeclPath) -> AdmittedQuery s -> Outcome ServedProgram
+    query serving q =
+      mapOutcome (served serving (declPath q.decl) . ReadLogical)
+        (buildQuery s (declPath q.decl) (Check.Catalogue.declAt q.decl) q.desc)
+    write : TotalMap DeclPath (List DeclPath) -> InclusionOrder -> AdmittedWrite s -> Outcome ServedProgram
+    write serving order w =
+      mapOutcome (served serving (declPath w.decl) . WriteLogical)
+        (buildWrite s order (declPath w.decl) (Check.Catalogue.declAt w.decl) w.desc)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The installation's spelling of catalogue names

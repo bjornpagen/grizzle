@@ -176,14 +176,13 @@ provedEntry (ProvedWriteOf w) =
 provedEntry (ProvedReadOf r) =
   (r.ref.path, map (\rp => MkProvedProgram (readPrincipal rp) r.ref (readAccess rp)) (neToList r.proofs))
 
-proveProgram : CheckedSchema -> (views : PolicyViews) -> LogicalSet -> LogicalProgram ->
-               Outcome (Proved views)
-proveProgram cs views ls (ReadLogical ir) =
-  andThen (gatherAll (\p => proveReadFor cs views p ir) (programPrincipals ls (ReadLogical ir))) $ \ps => case ps of
+proveProgram : CheckedSchema -> (views : PolicyViews) -> ServedProgram -> Outcome (Proved views)
+proveProgram cs views (MkServed (ReadLogical ir) who) =
+  andThen (gatherAll (\p => proveReadFor cs views p ir) who) $ \ps => case ps of
     (p :: rest) => Done (ProvedReadOf (MkProvedRead ir (refOf (ReadLogical ir)) (MkNonEmpty p rest)))
     [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (ReadLogical ir))) (NotImplemented "a read no principal serves")) [])
-proveProgram cs views ls (WriteLogical ir) =
-  andThen (gatherAll (\p => proveWriteFor cs views p ir) (programPrincipals ls (WriteLogical ir))) $ \ps => case ps of
+proveProgram cs views (MkServed (WriteLogical ir) who) =
+  andThen (gatherAll (\p => proveWriteFor cs views p ir) who) $ \ps => case ps of
     (p :: rest) => Done (ProvedWriteOf (MkProvedWrite ir (refOf (WriteLogical ir)) (MkNonEmpty p rest)))
     [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (WriteLogical ir))) (NotImplemented "a write no principal serves")) [])
 
@@ -239,7 +238,7 @@ export
 proveAccess : CheckedSchema -> ConstraintPlans -> StoragePlan -> LogicalSet -> Outcome AccessProofs
 proveAccess cs _ sp ls =
   andThen (both (buildViews ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
-  andThen (gatherAll (proveProgram cs views ls) (logicalPrograms ls)) $ \all =>
+  andThen (gatherAll (proveProgram cs views) (servedPrograms ls)) $ \all =>
   let proved = mapFromList (map provedEntry all) in
   mapOutcome (MkAccessProofs views proved (readsOf all) (writesOf all))
     (gatherAll (proveEndpoint proved) (endpoints (Logical.Build.bindingsOf ls)))
