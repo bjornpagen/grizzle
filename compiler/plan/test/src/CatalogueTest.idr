@@ -634,7 +634,8 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
   Internal ice => ["internal: " ++ renderDoc (iceDoc ice)]
 
 -- The sums fixture's checks (Web, its Item holding a Shape sum, dot or square of a side): addItems writes Item's
--- whole sum cells from its rows parameter, and squareSides reads the items whose shape is a square, by its tag.
+-- whole sum cells from its rows parameter, and squareSides reads the items whose shape is a square, by its tag, with
+-- each one's side read by arm (a cases term: a square's side, a dot's 0), a computed column ordered after the key.
 sumsChecks : Planned -> List String
 sumsChecks (MkPlannedReads rs _ ws) =
   (if any (\r => r.name == "squareSides") rs then [] else ["squareSides was not planned"])
