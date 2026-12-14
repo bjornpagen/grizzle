@@ -292,10 +292,14 @@ export const transactionTime: BaseField<readonly ["prim", "timestamp"]> = writte
 	[]
 )
 
-/** An attribute computed from the tuple's own attributes (`field` leaves: `row.field(name)`). */
+/**
+ * An attribute computed from the tuple's own attributes (`field` leaves: `row.field(name)`). Its expression is of the
+ * attribute's type, or one only the engine types (a `field` leaf, a `compute` call), which the engine types against
+ * the attribute's, as every other context of an engine-typed term.
+ */
 export const computed = <T extends Ty>(
 	type: FieldType<T>,
-	value: (row: ComputedRow) => Expr<T>
+	value: (row: ComputedRow) => Expr<NoInfer<T>> | Expr<Free>
 ): BaseField<T> => {
 	const e = value(computedRow)
 	return written(type, (l) => ({ kind: "computed", expr: e.expr(l) }), [e])

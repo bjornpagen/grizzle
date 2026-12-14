@@ -12,6 +12,19 @@ export const BuyerSession = Auth.claims("BuyerSession", { sub: BuyerId }, g.clai
 
 /** An order, keyed by its id, read by its buyer: the layer reads its bases' refinement and claims. */
 export const Order = Shop.relation("Order", { id: g.int8, buyer: BuyerId }, ["id"])
+/** A receipt whose digest the schema states: a computed attribute of an engine-typed expression (compute, field). */
+export const Receipt = Shop.relation(
+	"Receipt",
+	{
+		id: g.int8,
+		buyer: BuyerId,
+		digest: g.computed(g.sha256, (row) =>
+			g.compute("framedSha256", row.field("id"), row.field("buyer"))
+		),
+		echo: g.computed(g.int8, (row) => row.field("id"))
+	},
+	["id"]
+)
 export const myOrders = Shop.query("myOrders", (q) => {
 	const o = q.atomOn(Order, (m) => m.on("buyer", q.claim(BuyerSession, "sub")))
 	return { id: o.id }
