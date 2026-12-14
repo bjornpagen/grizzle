@@ -667,6 +667,25 @@ export
 primaryKey : (r : Decl s DeclRelation) -> NonEmpty (Column s r)
 primaryKey r = columnsFrom r (relEntry r).primary
 
+||| The declared row bounds of the schema's relation-returning functions, by name: the most rows a call returns.
+export
+record CallBounds where
+  constructor MkCallBounds
+  bounds : List (String, Nat)
+
+||| Every declared function row bound. The description's function declares none, so this is empty, and Check.Program
+||| refuses every call (a function with no declared bound has no sound bound, so a call to it is refused, never
+||| admitted), exactly as next's Check.Schema.declaredCallBounds.
+export
+declaredCallBounds : CheckedSchema -> CallBounds
+declaredCallBounds _ = MkCallBounds []
+
+||| A function's declared row bound, by its name as a call spells it. Missing for an admitted call is the engine's own
+||| bug: the checker refuses every call to a function that declares none.
+export
+callRowBound : CallBounds -> String -> Lookup Nat
+callRowBound b n = lookupAssoc n b.bounds
+
 ||| Each of a relation's keys as its columns' heading positions, the primary key first.
 export
 keyPositions : (r : Decl s DeclRelation) -> NonEmpty (NonEmpty Nat)
