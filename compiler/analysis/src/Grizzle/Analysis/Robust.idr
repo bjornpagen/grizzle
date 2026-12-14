@@ -51,6 +51,7 @@ import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Cycles
 import Grizzle.Analysis.RowOrder
 import Grizzle.Refusal
+import Grizzle.Json
 
 %default total
 -- ===========================================================================================================
@@ -727,21 +728,108 @@ shiftHoldings n h = MkHoldings (foldl (\m, (p, xs) => insertMap (n + p) xs m) em
 unionHoldings : Holdings -> Holdings -> Holdings
 unionHoldings a b = MkHoldings (foldl (\m, (p, xs) => insertMap p xs m) a.held (mapToList b.held))
 
-||| Whether the installed generation and a new one can run at once, each with its own checked plan (the installed
-||| one re-planned from its re-checked description, never read back): the union of the two generations' programs,
-||| every program under its own generation's coordination and locks, has no dangerous cycle and a row order. A
-||| checked plan holds and places locks only for its own catalogue's programs, so the union needs no filter. Advisory
-||| locks order by lock id alone, so the two lock statements never wait in a cycle.
+||| A generation as it was installed: its catalogue (its programs' accesses, columns by name) and the locks its write
+||| functions take (its plan's holdings and lock points). Recorded with the installation, so a later generation is
+||| judged against the locks the deployed code takes, never a re-plan by a later compiler. Minted from a checked plan
+||| (`recordGeneration`) or read back (`recordedGenerationFromJson`), which refuses a plan with a `PlanFault` against
+||| its own catalogue.
 export
-checkAcross : {old : Catalogue} -> RobustPlan old -> {new : Catalogue} -> RobustPlan new -> AcrossCheck
-checkAcross op np =
+record RecordedGeneration where
+  constructor MkRecordedGeneration
+  recordedCatalogue : Catalogue
+  recordedPlan : LockPlan
+
+export
+recordGeneration : {cat : Catalogue} -> RobustPlan cat -> RecordedGeneration
+recordGeneration rp = MkRecordedGeneration cat rp.plan
+
+-- The snapshot's text of a lock target, a mode, a program's holdings and its lock point.
+targetJson : LockTarget -> Json
+targetJson (GroupAt g k) = tagged "group" [("group", groupIdJson g), ("key", keyJson k)]
+targetJson (RelationLock r) = tagged "relation" [("relation", relJsonOf r)]
+
+modeJson : LockMode -> Json
+modeJson SharedLock = JString "shared"
+modeJson ExclusiveLock = JString "exclusive"
+
+readTarget : Json -> Lookup LockTarget
+readTarget j = readThen (kindOf j) pick
+  where
+    pick : String -> Lookup LockTarget
+    pick "group" = readThen (field "group" readGroupId j) (\g => mapLookup (GroupAt g) (field "key" readKey j))
+    pick "relation" = mapLookup RelationLock (field "relation" readRelOf j)
+    pick _ = Missing
+
+readMode : Json -> Lookup LockMode
+readMode (JString "shared") = Found SharedLock
+readMode (JString "exclusive") = Found ExclusiveLock
+readMode _ = Missing
+
+||| A recorded generation as canonical JSON: its catalogue, and per program (by its place in that catalogue) the locks
+||| it holds and its lock point.
+export
+recordedGenerationJson : RecordedGeneration -> Json
+recordedGenerationJson g = JObject
+  [ ("catalogue", catalogueJson g.recordedCatalogue)
+  , ("holdings", JArray (map (\(p, xs) => JObject [("locks", JArray (map heldJson xs)), ("program", natJson p)])
+                             (mapToList (planHoldings g.recordedPlan).held)))
+  , ("points", JArray (map (\(p, n) => JObject [("point", natJson n), ("program", natJson p)])
+                           (mapToList (planPoints g.recordedPlan)))) ]
+  where
+    heldJson : Held -> Json
+    heldJson x = JObject [("mode", modeJson x.heldMode), ("target", targetJson x.target)]
+
+||| Why a recorded generation's text is none: not one, a program given twice, or a plan that is not its catalogue's.
+public export
+data RecordedFault : Type where
+  NotRecorded : RecordedFault
+  ProgramTwice : (program : Nat) -> RecordedFault
+  NotItsPlan : (fault : PlanFault) -> RecordedFault
+
+||| A recorded generation read back, its plan checked against its own catalogue (`PlanFault`).
+export
+recordedGenerationFromJson : Json -> Either RecordedFault RecordedGeneration
+recordedGenerationFromJson j =
+  case ( field "catalogue" catalogueFromJson j
+       , field "holdings" (readEach (entry "locks" (readEach readHeld))) j
+       , field "points" (readEach (entry "point" readNat)) j ) of
+    (Found cat, Found hs, Found ps) => case (byProgram hs, byProgram ps) of
+      (Right h, Right lps) =>
+        let plan = planOf (MkHoldings h) lps in
+        case planFaults cat plan of
+          [] => Right (MkRecordedGeneration cat plan)
+          (fault :: _) => Left (NotItsPlan fault)
+      (Left p, _) => Left (ProgramTwice p)
+      (_, Left p) => Left (ProgramTwice p)
+    _ => Left NotRecorded
+  where
+    readHeld : Json -> Lookup Held
+    readHeld x = readThen (field "target" readTarget x) (\t => mapLookup (MkHeld t) (field "mode" readMode x))
+
+    entry : String -> (Json -> Lookup a) -> Json -> Lookup (Nat, a)
+    entry k f x = readThen (field "program" readNat x) (\p => mapLookup (\v => (p, v)) (field k f x))
+
+    byProgram : List (Nat, a) -> Either Nat (TotalMap Nat a)
+    byProgram = foldl (\acc, (p, v) => case acc of
+                         Left q => Left q
+                         Right m => if memberMap p m then Left p else Right (insertMap p v m)) (Right emptyMap)
+
+||| Whether the installed generation, as it was recorded (its catalogue and the locks its deployed functions take), and
+||| a new one with its checked plan can run at once: the union of the two generations' programs, every program under
+||| its own generation's coordination and locks, has no dangerous cycle and a row order. The recorded plan holds and
+||| places locks only for its own catalogue's programs (its reading refused any other), so the union needs no filter;
+||| both catalogues name columns, so no ordinal a new column shifts is compared. Advisory locks order by lock id alone,
+||| so the two lock statements never wait in a cycle.
+export
+checkAcross : RecordedGeneration -> {new : Catalogue} -> RobustPlan new -> AcrossCheck
+checkAcross (MkRecordedGeneration old oldPlan) np =
   let n = length old.programs
       -- each generation's checks are coordinated as its own catalogue decided them (its compiled SQL takes
       -- exactly those probes' locks), over the union of the two generations' programs
       sets = effectSetsFrom (decideCoordination old) 0 old.programs ++ effectSetsFrom (decideCoordination new) n new.programs
-      lps = foldl (\m, (p, x) => insertMap (n + p) x m) (planPoints op.plan) (mapToList (planPoints np.plan))
+      lps = foldl (\m, (p, x) => insertMap (n + p) x m) (planPoints oldPlan) (mapToList (planPoints np.plan))
       ctx = contextOfGraph (graphOfEffects (n + length new.programs) lps sets)
-      h = unionHoldings (planHoldings op.plan) (shiftHoldings n (planHoldings np.plan))
+      h = unionHoldings (planHoldings oldPlan) (shiftHoldings n (planHoldings np.plan))
       cycles = map AcrossNotRobust (dangerousCycles h ctx.graph)
       rows = case precedenceCycle (precedence ctx.lockers h) of
         Found rs => [AcrossRowOrder rs]

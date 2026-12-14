@@ -18,6 +18,7 @@ import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Cycles
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
+import Grizzle.Json
 
 %default total
 
@@ -411,7 +412,7 @@ acrossName (Conflicts (MkNonEmpty r _)) = renderConflict r
 expectAcross : String -> Catalogue -> Catalogue -> Bool -> List Outcome
 expectAcross name old new together = case (planLocks old, planLocks new) of
   (Done op, Done np) =>
-    let got = checkAcross op np
+    let got = checkAcross (recordGeneration op) np
         ok = case got of { RunsTogether => together; Conflicts _ => not together }
      in [MkOutcome (name ++ ": across generations") ok (acrossName got)]
   _ => [MkOutcome (name ++ ": across generations") False "not planned"]
@@ -467,6 +468,29 @@ genNh = MkCatalogue [auditH] []
 ||| N+1's g: the same column r.a, whatever ordinal `_a0` moved it to.
 genN1 : Catalogue
 genN1 = MkCatalogue [auditG] []
+
+||| A recorded generation reads back as itself (its catalogue and plan, typed keys at their slot types), and a plan
+||| that is not its catalogue's (a lock point past its programs) is refused on reading.
+recordedCases : List Outcome
+recordedCases =
+  [ roundTrip "recorded: transfer reads back as itself" transfer
+  , roundTrip "recorded: a key read from a split read reads back as itself" factIdentityFromRead
+  , MkOutcome "recorded: a lock point past the programs is refused on reading"
+      (case recordedGenerationFromJson (pointPast counter) of { Left (NotItsPlan _) => True; _ => False }) "" ]
+  where
+    roundTrip : String -> Catalogue -> Outcome
+    roundTrip name cat = case planLocks cat of
+      Done rp =>
+        let j = recordedGenerationJson (recordGeneration rp) in
+        MkOutcome name (case recordedGenerationFromJson j of
+                          Right g => printJson (recordedGenerationJson g) == printJson j
+                          Left _ => False) ""
+      _ => MkOutcome name False "not planned"
+
+    -- the counter's catalogue recorded with a lock point for a fifth program it does not have
+    pointPast : Catalogue -> Json
+    pointPast cat = JObject [ ("catalogue", catalogueJson cat), ("holdings", JArray [])
+                            , ("points", JArray [JObject [("point", JInt 1), ("program", JInt 5)]]) ]
 
 auditCases : List Outcome
 auditCases =
@@ -524,6 +548,7 @@ cases =
   ++ expectAcross "dropped lock group" oldGeneration newGeneration False
   ++ expectAcross "same generation" oldGeneration oldGeneration True
   ++ auditCases
+  ++ recordedCases
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 

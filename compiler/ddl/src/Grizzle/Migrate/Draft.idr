@@ -175,7 +175,7 @@ nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++
 public export
 Beside : {cat : Catalogue} -> Committed -> RobustPlan cat -> Type
 Beside NothingCommitted _ = Void
-Beside (CommittedPlan _ op) np = checkAcross op np = RunsTogether
+Beside (CommittedPlan _ op) np = checkAcross (recordGeneration op) np = RunsTogether
 
 ||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
 ||| installed one's committed plan runs together with the target's, so activating the new generation while bindings
@@ -410,7 +410,7 @@ besideRefusal c =
 -- The decision of Beside over a committed plan.
 besideOf : {cat : Catalogue} -> (c : Committed) -> (np : RobustPlan cat) -> Outcome (Beside c np)
 besideOf NothingCommitted _ = Internal (MkIce InMigrateDraft (Unproduced ShapeUncommittedTarget WholeInstallation))
-besideOf (CommittedPlan _ op) np with (checkAcross op np) proof eq
+besideOf (CommittedPlan _ op) np with (checkAcross (recordGeneration op) np) proof eq
   _ | RunsTogether = Done Refl
   _ | Conflicts (MkNonEmpty c cs) = Refused (MkNonEmpty (besideRefusal c) (map besideRefusal cs))
 
