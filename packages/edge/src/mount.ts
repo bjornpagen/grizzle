@@ -2,7 +2,7 @@ import * as R from "@bjornpagen/grizzle-run"
 import { Array as Arr, Duration, Effect, Layer, Result, type Scope } from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
-import { notRoleClaims, principalOf, type Query } from "#edge/authorize.ts"
+import { type Caller, callerOf, notRoleClaims, type Query } from "#edge/authorize.ts"
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
@@ -102,7 +102,8 @@ export const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpCli
  * Who a Clerk session token names as `role`, for a caller of the deployment that is no endpoint (a Next.js server
  * action, its token the `__session` cookie's): the token verified and its user attested exactly as an HTTP endpoint's
  * caller is (sessions.ts sessionPayload), under the Clerk configuration `mount` takes, then the role's claims decoded
- * as a generated endpoint's `authorize` decodes them (authorize.ts principalOf). Refused as an endpoint refuses: a token
+ * as a generated endpoint's `authorize` decodes them (authorize.ts callerOf), answered as the principal its calls run as beside its claims typed
+ * as the role types them, decoded once. Refused as an endpoint refuses: a token
  * Clerk did not issue, an expired one or another party's `unauthenticated` (401), claims not the role's `forbidden`
  * (403). It needs Clerk's services (clerkServices), which the application's runtime provides once, at its entry point. A
  * deployment reads a session in this one way, so no second verifier of the same session stands beside it.
@@ -112,10 +113,10 @@ export const sessionPrincipal = <Env, Name extends string, C>(
 	env: Env,
 	role: R.Role<Name, C>,
 	token: string
-): Effect.Effect<R.Principal<Name>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
+): Effect.Effect<Caller<Name, C>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
 	sessionPayload(clerkSources(clerk, env), token).pipe(
 		Effect.flatMap((payload) => {
-			const caller = principalOf(role, payload)
+			const caller = callerOf(role, payload)
 			return caller.tag === "InputRefused"
 				? Effect.fail(notRoleClaims(role.name, caller.fault))
 				: Effect.succeed(caller.value)

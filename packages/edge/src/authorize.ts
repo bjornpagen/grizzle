@@ -11,18 +11,30 @@ export type Query = R.QueryDb | R.Deadline | R.SqlToolDb
 export type Authorize = (payload: JsonObject) => R.Encoded<EndpointCall<Query>>
 
 /**
+ * A verified caller of `role`: the principal its calls run as, and its claims as the role types them, decoded once here,
+ * so no reader of the caller decodes the principal's claims JSON again.
+ */
+export interface Caller<Name extends string, C> {
+	readonly principal: R.Principal<Name>
+	readonly claims: C
+}
+
+/**
  * Who a verified Clerk payload names as `role`: its claims decoded by the role (R.Role claims), then R.principal fixing
  * who calls; refused with the claim's path where the payload holds no claims of the role. Every caller of a role
  * passes here: a generated endpoint's `authorize` and a host's own session reader (mount.ts sessionPrincipal).
  */
-export const principalOf = <Name extends string, C>(
+export const callerOf = <Name extends string, C>(
 	role: R.Role<Name, C>,
 	payload: JsonObject
-): R.Encoded<R.Principal<Name>> => {
+): R.Encoded<Caller<Name, C>> => {
 	const claims = role.claims(payload)
 	return claims.tag === "InputRefused"
 		? claims
-		: { tag: "Encoded", value: R.principal(role, claims.value) }
+		: {
+				tag: "Encoded",
+				value: { principal: R.principal(role, claims.value), claims: claims.value }
+			}
 }
 
 /**
@@ -47,11 +59,11 @@ const authorizeWith =
 		run: (input: I, who: R.Principal<Name>) => Effect.Effect<O, CallError, Query>
 	): Authorize =>
 	(payload) => {
-		const caller = principalOf(role, payload)
+		const caller = callerOf(role, payload)
 		if (caller.tag === "InputRefused") {
 			return caller
 		}
-		const who = caller.value
+		const who = caller.value.principal
 		return {
 			tag: "Encoded",
 			value: {

@@ -1951,18 +1951,18 @@ export const serverActionCases: ReadonlyArray<{
 	readonly name: string
 	readonly token: (k: Keys) => Effect.Effect<string>
 	readonly caller:
-		| { readonly kind: "principal"; readonly claims: string }
+		| { readonly kind: "principal"; readonly claims: string; readonly sub: string }
 		| { readonly kind: "refused"; readonly refusal: string }
 }> = [
 	{
 		name: "an active session of a user_: the author, its claims the token's sub",
 		token: (k) => sessionToken(activeSession, k.current),
-		caller: { kind: "principal", claims: '{"sub":"user_2abc"}' }
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
 	},
 	{
 		name: "a session the rotated-from key signed: the author",
 		token: (k) => sessionToken(activeSession, k.previous),
-		caller: { kind: "principal", claims: '{"sub":"user_2abc"}' }
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
 	},
 	{
 		name: "a token no key of the instance signed: unauthenticated",
@@ -1981,11 +1981,11 @@ export const serverActionCases: ReadonlyArray<{
 	}
 ]
 
-/** Who `token` names as the author, read by the edge's one session reader under the fixture's configuration, its Clerk services provided here, the test's entry point (no attestation is fetched: the configuration names no Organization). */
+/** Who `token` names as the author (its principal's claims JSON, and its typed claims' `sub`, decoded once by the edge), read by the edge's one session reader under the fixture's configuration, its Clerk services provided here, the test's entry point (no attestation is fetched: the configuration names no Organization). */
 export const serverActionCaller = (
 	token: (k: Keys) => Effect.Effect<string>
 ): Effect.Effect<
-	| { readonly kind: "principal"; readonly claims: string }
+	| { readonly kind: "principal"; readonly claims: string; readonly sub: string }
 	| { readonly kind: "refused"; readonly refusal: string }
 > =>
 	Effect.gen(function* () {
@@ -1995,6 +1995,10 @@ export const serverActionCaller = (
 			sessionPrincipal(fixtureClerk, envOf(k), author, text).pipe(Effect.provide(clerkServices))
 		)
 		return Result.isSuccess(read)
-			? { kind: "principal" as const, claims: read.success.claims }
+			? {
+					kind: "principal" as const,
+					claims: read.success.principal.claims,
+					sub: read.success.claims.sub
+				}
 			: { kind: "refused" as const, refusal: read.failure.kind }
 	})
