@@ -7,9 +7,11 @@
  * `generate` over the same committed directory, under the key its sealed record's root level names, which is the
  * directory's name, every login renamed by a declared rename; then `check`, `migrate` and `drift`, which pass.
  *
- * - **In place.** Every schema, table, sequence, view and role the pin installed is the same PostgreSQL object after the
- *   adoption, by OID, renamed or not: its owner is the same role by OID, every privilege it granted it still grants to
- *   the same role by OID, every membership a role held it still holds, and every table holds the rows it held.
+ * - **In place, to the target.** Every schema, table, sequence, view and role the pin installed is the same PostgreSQL
+ *   object after the adoption, by OID, renamed or not: its owner is the same role by OID and every table holds the rows
+ *   it held. Its privileges are the target's, least privilege winning: every privilege a fresh installation grants is
+ *   held, by grantee OID, and every one the pin granted that the target does not (a root level's USAGE a login held
+ *   before keys) is revoked, and no other.
  * - **A fresh installation's catalog.** The adopted installation's catalog, grants and published tables among it, is a
  *   fresh installation's of the same model under another key at this grizzle, loaded with the same facts, and every
  *   table's rows are that installation's (support.ts sameCatalog).
@@ -25,6 +27,7 @@
  * Oracle: PostgreSQL's catalog by OID before and after, and a fresh installation at this grizzle of the same model and
  * facts.
  */
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
@@ -108,12 +111,65 @@ const planOf = (key: string, naming: Naming) => {
 	)
 }
 
+/** Every role's name by its OID, as text, PUBLIC's (0) as `public`: what a grant's grantee OID names. */
+const roleNames = Effect.gen(function* () {
+	const substrate = yield* Substrate
+	const rows = yield* substrate.admin.queryValues(
+		"SELECT r.oid::pg_catalog.text, r.rolname::pg_catalog.text FROM pg_catalog.pg_roles AS r UNION ALL SELECT '0', 'public'",
+		[]
+	)
+	return new Map(Arr.map(rows, ([oid, name]) => [String(oid), String(name)] as const))
+})
+
 /**
- * Each object the pin installed (`before`), by OID, found in `after` with the same owner, every grant it held still
- * held, and the same rows: the adoption carried it in place.
+ * A name of an installation's catalog under the key `key` with the key and every digest set aside: the key as `$K`, and
+ * each word of ten letters and digits (a whole-view schema's or a hashed role's digest, which its key's name derives) as
+ * `$D`, so an object or role of one installation names the same thing as its counterpart in another.
  */
-const carriedInPlace = (before: Standing, after: Standing) => {
+const keyless =
+	(key: string) =>
+	(name: string): string =>
+		Arr.join(
+			Arr.map(Str.split(Str.replaceAll(key, "$K")(name), "_"), (word) =>
+				word.length === 10 && word !== "$K" ? "$D" : word
+			),
+			"_"
+		)
+
+/** An object's grants (Standing `grants`), each `<grantee OID>:<privilege>:<grantable>`, none for an empty list. */
+const grantsOf = (grants: string): ReadonlyArray<string> =>
+	Arr.filter(Str.split(grants, ","), Str.isNonEmpty)
+
+/** A grant (grantsOf) with its grantee named by `names` and set apart from its key (keyless). */
+const namedGrant = (names: ReadonlyMap<string, string>, key: string) => (grant: string) => {
+	const [grantee, ...rest] = Str.split(grant, ":")
+	const name = defined(names.get(defined(grantee, "a grantee")), `the role of OID ${grantee}`)
+	return Arr.join([keyless(key)(name), ...rest], ":")
+}
+
+/**
+ * The adoption carried every object and role the pin installed (`before`) in place, to the target: each is the same
+ * object by OID after it (`after`), with the same owner by OID and the rows it held; and the privileges it grants are the
+ * target's, a fresh installation's (`fresh`, under `freshKey`), least privilege winning over what the pin granted:
+ *
+ * - every privilege the target grants on an object is held on its adopted counterpart, by grantee OID;
+ * - every privilege the pin granted that the target does not is revoked, and no other is.
+ *
+ * An object and its counterpart in the fresh installation are the ones of one name with each key set aside (keyless).
+ */
+const carriedInPlace = (
+	before: Standing,
+	after: Standing,
+	fresh: Standing,
+	keys: { readonly adopted: string; readonly fresh: string },
+	names: ReadonlyMap<string, string>
+) => {
 	const afterByOid = new Map(Arr.map(after.held, (h) => [h.oid, h] as const))
+	const freshByName = new Map(
+		Arr.map(fresh.held, (h) => [`${h.kind} ${keyless(keys.fresh)(h.name)}`, h] as const)
+	)
+	const adoptedGrant = namedGrant(names, keys.adopted)
+	const freshGrant = namedGrant(names, keys.fresh)
 	for (const b of before.held) {
 		const a = afterByOid.get(b.oid)
 		assert.ok(
@@ -121,11 +177,28 @@ const carriedInPlace = (before: Standing, after: Standing) => {
 			`${b.kind} ${b.name} (OID ${b.oid}) is the same object after the adoption`
 		)
 		assert.equal(a.owner, b.owner, `${b.kind} ${b.name} keeps its owner, by OID`)
-		const grants = new Set(Str.split(a.grants, ","))
-		for (const g of Arr.filter(Str.split(b.grants, ","), Str.isNonEmpty)) {
+		if (a.kind === "role") {
+			continue
+		}
+		const counterpart = defined(
+			freshByName.get(`${a.kind} ${keyless(keys.adopted)(a.name)}`),
+			`${a.kind} ${a.name}'s counterpart in the fresh installation`
+		)
+		const target = new Set(Arr.map(grantsOf(counterpart.grants), freshGrant))
+		const held = new Set(grantsOf(a.grants))
+		for (const g of grantsOf(counterpart.grants)) {
+			const named = freshGrant(g)
 			assert.ok(
-				grants.has(g),
-				`${b.kind} ${b.name} still grants ${g} (grantee OID:privilege:grantable)`
+				Arr.some(grantsOf(a.grants), (h) => adoptedGrant(h) === named),
+				`${a.kind} ${a.name} holds the target's grant ${named}`
+			)
+		}
+		for (const g of grantsOf(b.grants)) {
+			const named = adoptedGrant(g)
+			assert.equal(
+				held.has(g),
+				target.has(named),
+				`${b.kind} ${b.name}: the pin's grant ${named} (grantee OID ${g}) is ${target.has(named) ? "the target's, so kept" : "not the target's, so revoked"}`
 			)
 		}
 	}
@@ -274,7 +347,6 @@ const adoptionCase = (
 		const newRoles = Arr.dedupe([...prefixed, ...keyed])
 		const newSchemas = yield* schemasOf(old.key)
 		const after = yield* standing(newSchemas, newRoles)
-		carriedInPlace(before, after)
 		/** Each level's schema the pin installed, by OID, stands under the name V1 gives its level, `<key>_<level>`. */
 		const pinnedNames = pinnedLevels(old.key, naming)
 		const adoptedNames = adoptedLevels(old.key, naming)
@@ -309,6 +381,11 @@ const adoptionCase = (
 			(statements) => transaction(substrate.admin, statements)
 		)
 		yield* sameCatalog(adoptedPlan.installation, freshPlan.installation, "adopted")
+		const freshSchemas = yield* schemasOf(freshKey)
+		const freshRoles = yield* rolesLedBy(freshKey)
+		const freshStanding = yield* standing(freshSchemas, freshRoles)
+		const names = yield* roleNames
+		carriedInPlace(before, after, freshStanding, { adopted: old.key, fresh: freshKey }, names)
 		const rowsOfPlan = (plan: typeof adoptedPlan) =>
 			Effect.forEach(Rec.values(plan.tables), (table) =>
 				Effect.map(
