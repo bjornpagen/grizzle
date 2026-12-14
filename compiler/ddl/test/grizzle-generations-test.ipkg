@@ -1,0 +1,10 @@
+package grizzle-generations-test
+
+-- Migrate.Generation's and Migrate.Retire's checks: `idris2 --build grizzle-generations-test.ipkg &&
+-- build/exec/grizzle-generations-test` (run here, in compiler/ddl/test; pg19-generations.sh runs it first).
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = GenerationTest
+executable = grizzle-generations-test
+modules = GenerationTest
