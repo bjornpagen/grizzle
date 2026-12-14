@@ -367,10 +367,12 @@ callArgs (CallSeries l h) = [l, h]
 
 ||| A relation parameter's rows as a FROM item (Plan.Project's paramRowsItem over its column arrays), spelled under the
 ||| statement that binds them (its `stmtParam`), its alias and columns, so a plan holds no statement's parameter
-||| numbering and no parameter name.
+||| numbering and no parameter name. `source` is whose rows they are: a nested read child's parent rows are numbered
+||| (Plan.Project.nestOrdinal), and its statement reads that number off this occurrence.
 public export
 record RowsSpell (0 r : Roster) where
   constructor MkRowsSpell
+  source : RowsSource
   item : {0 a : Nat} -> (StatementSpelling r) a -> (alias : SqlIdent) -> (columns : List SqlIdent) -> Outcome (FromItem a)
 
 ||| What a region reading a fence knows of it: its kind, its plan name and the columns it exposes (occurrence and name,

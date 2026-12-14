@@ -536,11 +536,12 @@ addTests {r} inp n occOf columnsOf rels predBase relBase tests = go 0 relBase te
                                let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                                   else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
                                andThen (st.stmtParam (rowsKey param) (ParamRows t.inner)) (\arrays =>
-                                 mapOutcome (\ws => existsBody (paramRowsItem inp.catalogue t.inner arrays (aliasIdent occ) cols) (map Holds ws))
-                                   (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj))) in
+                                 andThen (paramRowsItem inp.catalogue param t.inner arrays (aliasIdent occ) cols) (\item =>
+                                 mapOutcome (\ws => existsBody item (map Holds ws))
+                                   (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj)))) in
                  map (\rest => { constants := Testing test :: rest.constants } rest) (go (S j) ri ts)
                (o :: os, _) =>
-                 let rel = MkDraftRel (ParamArrays occ (MkRowsSpell (\st, al, cs => mapOutcome (\arrays => paramRowsItem inp.catalogue t.inner arrays al cs) (st.stmtParam (rowsKey param) (ParamRows t.inner))))) t.inner (map (\c => (occ, c)) cols)
+                 let rel = MkDraftRel (ParamArrays occ (MkRowsSpell param (\st, al, cs => andThen (st.stmtParam (rowsKey param) (ParamRows t.inner)) (\arrays => paramRowsItem inp.catalogue param t.inner arrays al cs)))) t.inner (map (\c => (occ, c)) cols)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] t.visits []) [])
                      keys = concatMap (keyOf ri occ cols) t.conj
                      keysOnly = length keys == length t.conj
@@ -823,7 +824,7 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit tests =
     relOf f n reads locals occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-       in map (\names => MkDraftRel (ParamArrays occ (MkRowsSpell (\st, al, cs => mapOutcome (\arrays => paramRowsItem inp.catalogue h arrays al cs) (st.stmtParam (rowsKey p) (ParamRows h))))) h (map (\c => (occ, c)) names)
+       in map (\names => MkDraftRel (ParamArrays occ (MkRowsSpell p (\st, al, cs => andThen (st.stmtParam (rowsKey p) (ParamRows h)) (\arrays => paramRowsItem inp.catalogue p h arrays al cs)))) h (map (\c => (occ, c)) names)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
               (paramColumns h)
     -- a builtin: its call over the atoms before it (its arguments spelled over their rows, row j atom k - 1 - j), one

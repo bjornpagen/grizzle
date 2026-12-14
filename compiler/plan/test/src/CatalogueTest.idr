@@ -73,6 +73,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Analysis.Robust
 import Grizzle.Plan.Statement
+import Grizzle.Plan.Dml
 import Grizzle.Plan.Node
 import Grizzle.Analysis.Bounds
 
@@ -155,6 +156,31 @@ record AfterFacts where
   afterPlan : List ProblemFacts
   cursor : List String
 
+||| A nested read child's statement as a Read's own is held: its name, its SQL, its advice (items and whole), its
+||| occurrences, its parameters and its own children.
+data ChildFacts = MkChildFacts String String (List String) String (List String) (List String) (List ChildFacts)
+
+childName : ChildFacts -> String
+childName (MkChildFacts n _ _ _ _ _ _) = n
+
+childSql : ChildFacts -> String
+childSql (MkChildFacts _ s _ _ _ _ _) = s
+
+childItems : ChildFacts -> List String
+childItems (MkChildFacts _ _ is _ _ _ _) = is
+
+childAdvice : ChildFacts -> String
+childAdvice (MkChildFacts _ _ _ a _ _ _) = a
+
+childOccurrences : ChildFacts -> List String
+childOccurrences (MkChildFacts _ _ _ _ os _ _) = os
+
+childParams : ChildFacts -> List String
+childParams (MkChildFacts _ _ _ _ _ ps _) = ps
+
+childKids : ChildFacts -> List ChildFacts
+childKids (MkChildFacts _ _ _ _ _ _ ks) = ks
+
 record Read where
   constructor MkRead
   name : String
@@ -170,6 +196,8 @@ record Read where
   plan : List ProblemFacts
   ||| A keyset page's statement after an anchor, as the first's facts are (none for an unpaged read), and its cursor.
   after : List AfterFacts
+  ||| Each child of a nested read, its own statement.
+  children : List ChildFacts
 
 -- A planned index as the checks read it: its relation's name, its columns' positions, whether it is a key's, and its
 -- name.
@@ -207,6 +235,14 @@ paramText (RowsField n a) = n ++ "." ++ attrNameText a.attributeName
 paramText (SplitColumn k a) = show k ++ "." ++ attrNameText a.attributeName
 paramText (PageArg PageRows) = "page.rows"
 paramText (PageArg (AnchorPart i _)) = "page.anchor." ++ show i
+paramText (ParentField a) = "parent." ++ attrNameText a.attributeName
+
+childrenFacts : List IndexFacts -> List (PlannedChild {r} p) -> List ChildFacts
+childrenFacts _ [] = []
+childrenFacts names (MkPlannedChild n _ _ _ ps printed occs _ _ kids :: more) =
+  MkChildFacts n (printSelect printed.statement) (map printItem printed.advice.items) (printAdvice printed.advice)
+    (map (occurrenceText names) occs) (map paramText ps) (childrenFacts names kids)
+  :: childrenFacts names more
 
 readsOf : List IndexFacts -> List (PlannedRead {r} v p) -> List Read
 readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs rg)))
@@ -215,7 +251,8 @@ readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath 
                             (case readPage rg of
                                NoPage => []
                                KeysetPage a cursor => [MkAfterFacts (printSelect (afterStatement a)) (map paramText (afterParams a))
-                                                         (planFacts (afterPlan a)) (map (\c => attrNameText c.attributeName) (forget cursor))]))
+                                                         (planFacts (afterPlan a)) (map (\c => attrNameText c.attributeName) (forget cursor))])
+                            (childrenFacts names (readChildren rg)))
 
 -- The installation's index names, as the plan carries them.
 record Planned where
@@ -462,15 +499,22 @@ residualChecks (MkPlannedReads rs names _) =
 -- index whose first column is course on the inner side of a nested loop, on a class above output-sensitive; and each
 -- nested read fails unless it reads every relation exactly as its flat counterpart does. courseEnrollments binds a
 -- query to a row of its own rule (den's shape): classEnrollments, the enrollments of a class, read for each current class
--- of a course, its parameter bound to the class's attribute; it reads as courseEnrollmentsFlat does.
+-- of a course, its parameter bound to the class's attribute; it reads as courseEnrollmentsFlat does. courseClassesNested
+-- (attachments) nests each current class's enrollments (Enrollment by the class, its parent's column) and each
+-- enrollment's begin (EnrollmentBegin by its key). The bound: each child one statement over its parent's rows, their
+-- unnest(...) WITH ORDINALITY driving a nested loop whose inner side seeks the child's relation by the parent's
+-- columns, O(log n) a parent row and output-sensitive, never a scan, its rows led and ordered by the parent-row number.
+-- It fails on a child not planned, its relation read other than by a key or prefix seek on a nested loop's inner side,
+-- its parameters other than the read's then its parent's columns, or its rows not numbered and ordered by their parent.
 nestedChecks : Planned -> List String
 nestedChecks (MkPlannedReads rs names _) =
-  (if sort (map (\rg => rg.name) rs) == sort (map programNamed (["gradeCourses", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
+  (if sort (map (\rg => rg.name) rs) == sort (map programNamed (["gradeCourses", "courseClassesNested", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
      then [] else ["the reads planned are " ++ show (map (\rg => rg.name) rs)])
   ++ concatMap (\rg => soughtAll rg ++ (if elem rg.name (map programNamed throughClasses) then check rg else [])) rs
   ++ concatMap gradeKeyed (filter (\rg => rg.name == programNamed "gradeCourses" || elem rg.name (map programNamed throughClasses)) rs)
   ++ same "gradeEnrollments" "gradeEnrollmentsFlat" ++ same "gradeEnrollmentEnds" "gradeEnrollmentEndsFlat"
   ++ same "courseEnrollments" "courseEnrollmentsFlat" ++ same "labelEnrollments" "labelEnrollmentsFlat"
+  ++ attached
   where
     programNamed : String -> String
     programNamed n = "school_reader_app_reader_" ++ n
@@ -511,6 +555,40 @@ nestedChecks (MkPlannedReads rs names _) =
                             && not (any (\ix => isPrefixOf ("own CourseGrade seek " ++ identText ix.name ++ " ") o) byGradeCourse)
                          then [rg.name ++ ": CourseGrade is not sought by its course: " ++ show rg.occurrences] else [])
                 rg.occurrences
+    -- whether the statement's ORDER BY leads with the parent-row number
+    ordinalFirst : String -> Bool
+    ordinalFirst s = go (unpack s)
+      where
+        go : List Char -> Bool
+        go [] = False
+        go cs@(_ :: rest) =
+          if isPrefixOf (unpack " ORDER BY ") cs
+            then isSuffixOf (unpack (identText nestOrdinal)) (takeWhile (\c => c /= ',' && c /= ' ') (drop 10 cs))
+            else go rest
+    child : String -> String -> List QualIdent -> List String -> ChildFacts -> List String
+    child nm rel ixs ps c =
+      (if childName c == nm then [] else [nm ++ ": the child planned is " ++ childName c])
+      ++ (if childParams c == ps then [] else [nm ++ ": binds " ++ show (childParams c)])
+      ++ (if isInfixOf "WITH ORDINALITY" (childSql c) && ordinalFirst (childSql c) then []
+          else [nm ++ ": its rows are not numbered and ordered by their parent row: " ++ childSql c])
+      ++ (if any (isPrefixOf "rows scan") (childOccurrences c) then [] else [nm ++ ": its parent rows are not read: " ++ show (childOccurrences c)])
+      ++ concatMap (\o => if sought o then [] else [nm ++ ": a relation read other than by a key or prefix seek: " ++ o]) (childOccurrences c)
+      ++ (if any (\ix => any (isPrefixOf ("own " ++ rel ++ " seek " ++ identText ix.name ++ " ")) (childOccurrences c)) ixs then []
+          else [nm ++ ": " ++ rel ++ " is not sought by its parent's columns: " ++ show (childOccurrences c)])
+      ++ (if any (\k => any (\ix => elem (printItem (IndexScanItem (target k) ix)) (childItems c)) ixs
+                        && any (\it => isPrefixOf "NESTED_LOOP_PLAIN(" it && inner (identText (aliasIdent (MkOccId k))) it) (childItems c)) [0 .. 4]
+            then [] else [nm ++ ": " ++ rel ++ "'s seek is not the inner side of a nested loop: " ++ childAdvice c])
+    attached : List String
+    attached = case filter (\rg => rg.name == programNamed "courseClassesNested") rs of
+      [rg] => case rg.children of
+        [e] => child "enrollments" "Enrollment" (indexesOf names "Enrollment" (\f => take 1 f.cols == [0]))
+                 ["course", "parent.class", "parent.school"] e
+               ++ (case childKids e of
+                     [g] => child "begins" "EnrollmentBegin" (indexesOf names "EnrollmentBegin" isKey)
+                              ["course", "parent.enrollment", "parent.learner", "parent.status"] g
+                     ks => ["courseClassesNested's enrollments have children " ++ show (map childName ks)])
+        cs => ["courseClassesNested has children " ++ show (map childName cs)]
+      _ => ["courseClassesNested is not planned once"]
     same : String -> String -> List String
     same nested flat = case (filter (\rg => rg.name == programNamed nested) rs, filter (\rg => rg.name == programNamed flat) rs) of
       ([n], [f]) => if sort n.occurrences == sort f.occurrences then []
@@ -617,7 +695,7 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] "n" (ParamScalar TyInt4) of
+    ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
     ++ (case paramAt [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of

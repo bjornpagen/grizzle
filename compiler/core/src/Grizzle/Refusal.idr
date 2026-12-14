@@ -797,7 +797,13 @@ data Unimplemented : Type where
   RulesOfDifferentHeadings : Unimplemented
   -- planning
   PlanUnclosedSelection : Unimplemented
-  PlanNestedRead : Unimplemented
+  ||| A keyset page of a read with nested children.
+  PlanPagedNestedRead : Unimplemented
+  ||| A nested child whose statement reads its parent rows under a grouping, a union or a fence, which expose no
+  ||| parent-row number.
+  PlanChildBelowTop : Unimplemented
+  ||| A nested child reading a row above its parent (its grandparent's or higher), which its parent rows do not carry.
+  PlanChildReadsAncestor : Unimplemented
   PlanPagedRead : Unimplemented
   PlanBidirectionalPage : Unimplemented
   PlanPositionedPage : Unimplemented

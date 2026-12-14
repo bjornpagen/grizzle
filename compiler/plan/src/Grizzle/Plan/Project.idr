@@ -39,7 +39,9 @@ import Grizzle.Desc.Separator
 ||| statement's select items (SelectShape) asked of a union of arms, whose items are no one SELECT's. `ShapeOverGroups`: one
 ||| row per repeated item tuple asked of a grouped statement, whose GROUP BY is its own. `GroupItemPast`: a grouped
 ||| item naming a column past its inner problem's select list. `AggregateOfNoGroup`: a mean, min or max with no group
-||| key, which over no input has no value (Check.Program refuses it).
+||| key, which over no input has no value (Check.Program refuses it). `ParentRowsBelowTop`: a nested read child's
+||| statement whose top region reads no parent rows (they sit under a grouping, a union or a fence, which expose no
+||| ordinal), a form the planner does not plan yet.
 public export
 data ProjectionFault
   = ColumnNotExposed OccId
@@ -51,6 +53,7 @@ data ProjectionFault
   | ShapeOverGroups
   | GroupItemPast Nat
   | AggregateOfNoGroup
+  | ParentRowsBelowTop
 
 ||| What a statement's SELECT answers of its select items beyond the plan's rows: the rows as planned; one row per item
 ||| tuple more than one row holds (`GROUP BY` every item `HAVING count(*) > 1`: a replace probe's keys submitted twice);
@@ -61,6 +64,9 @@ data SelectShape : (ar : Nat) -> Type where
   AsPlanned : SelectShape ar
   DuplicateItems : SelectShape ar
   OrderedByItems : (List1 (SqlExpr ar NotNull) -> Either ProjectionFault (List1 (SqlExpr ar NotNull))) -> SelectShape ar
+  ||| A nested read child's statement: its rows led by the ordinal of the parent row each belongs to (its top region's
+  ||| parent-rows occurrence's `nestOrdinal`) and ordered by it first, then as planned.
+  UnderParents : SelectShape ar
 
 public export
 data Projection : {0 r : Roster} -> (ar : Nat) -> Type where
@@ -109,25 +115,43 @@ export
 aliasIdent : OccId -> SqlIdent
 aliasIdent o = spell (Alias o.occNumber)
 
-||| A relation parameter's rows as a FROM item under `alias`, its arrays one per attribute of `h` in order:
-||| `unnest(arrays) AS <alias>(columns)`. PostgreSQL's unnest expands an array of a composite into the composite's
-||| attributes, so a sum's array (of its cell, Logical.SumCell) is unnested as its cells' texts and each cell read back
-||| at its sum's domain, which judges it again:
-||| `(SELECT <alias>.c::<sum> AS c, <alias>.d AS d, … FROM unnest($k::text[], …) AS <alias>(c, d, …)) AS <alias>`.
+||| A nested read child's parent-row number: the column `unnest(...) WITH ORDINALITY` adds after a parent-rows
+||| occurrence's columns, the 1-based position (int8) of the parent row in the order the parent rows are sent. A child
+||| statement leads with it and is ordered by it first; the runtime groups the child's rows by it and strips it.
 export
-paramRowsItem : {0 ar : Nat} -> CatalogRender r -> (Heading r) -> List1 (SqlExpr ar NotNull) -> SqlIdent -> List SqlIdent -> FromItem ar
-paramRowsItem {r} cat h arrays alias cols =
+nestOrdinal : SqlIdent
+nestOrdinal = spell (Fixed NestOrdinal)
+
+||| A relation parameter's rows as a FROM item under `alias`, its arrays one per attribute of `h` in order:
+||| `unnest(arrays) AS <alias>(columns)`, a child's parent rows (`RowsOfParent`) numbered:
+||| `unnest(arrays) WITH ORDINALITY AS <alias>(columns, __ordinal)`. PostgreSQL's unnest expands an array of a
+||| composite into the composite's attributes, so a sum's array (of its cell, Logical.SumCell) is unnested as its
+||| cells' texts and each cell read back at its sum's domain, which judges it again:
+||| `(SELECT <alias>.c::<sum> AS c, <alias>.d AS d, … FROM unnest($k::text[], …) AS <alias>(c, d, …)) AS <alias>`.
+||| Rows of no column are the planner's error (a relation parameter has a field per array).
+export
+paramRowsItem : {0 ar : Nat} -> CatalogRender r -> RowsSource -> (Heading r) -> List1 (SqlExpr ar NotNull) -> SqlIdent
+             -> List SqlIdent -> Outcome (FromItem ar)
+paramRowsItem cat src h arrays alias [] = Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
+paramRowsItem {r} cat src h arrays alias cols@(c :: cs) =
   let tys = map attributeTy (attributes h) in
-  if any isSum tys
-    then let unnested = FromUnnest (zipWith1 throughText arrays tys) alias (FnCols cols)
-             items = zipWith readBack cols tys in
+  Done (if any isSum tys
+    then let unnested = FromUnnest (zipWith1 throughText arrays tys) alias columns
+             items = zipWith readBack cols tys ++ numberItem src in
          case items of
            [] => unnested
            (i :: is) => FromSubquery NonLateral
                           (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [unnested] NoWhere [] NoHaving)) [] NoLimit NoOffset)
                           alias
-    else FromUnnest arrays alias (FnCols cols)
+    else FromUnnest arrays alias columns)
   where
+    columns : FnColumns
+    columns = case src of
+      RowsOfParent => FnColsOrdinal (c ::: cs) nestOrdinal
+      RowsOfParam _ => FnCols (c :: cs)
+    numberItem : RowsSource -> List (SelectItem ar)
+    numberItem RowsOfParent = [SelectExpr (ECol alias nestOrdinal) (Labelled nestOrdinal)]
+    numberItem (RowsOfParam _) = []
     isSum : (ScalarTy r) -> Bool
     isSum (TySum _) = True
     isSum _ = False
@@ -472,6 +496,7 @@ shapedOver : {0 ar : Nat} -> SelectShape ar -> List1 (SqlExpr ar NotNull) -> Lis
 shapedOver AsPlanned _ order = Right ([], NoHaving, order)
 shapedOver DuplicateItems items order = Right (forget items, HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))), order)
 shapedOver (OrderedByItems by) items order = map (\es => ([], NoHaving, order ++ map (\e => MkOrderItem e SortAsc) (forget es))) (by items)
+shapedOver UnderParents _ _ = Left ParentRowsBelowTop
 
 ||| A statement reading no relation (OneRow): its select list over no FROM, its constant conjuncts as its WHERE, its
 ||| limit, and the shape its caller states over its items.
@@ -496,6 +521,13 @@ oneRowStatement {r} st shape sql cs lim offset =
     limitOf AllRows = Right NoLimit
     limitOf (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
 
+||| The occurrence of a nested read child's parent rows among a region's relations, if the region reads them.
+parentOccurrence : List (RegionRel ip fv n) -> Lookup OccId
+parentOccurrence [] = Missing
+parentOccurrence (rr :: rs) = case rr.source of
+  ParamArrays o rows => if rows.source == RowsOfParent then Found o else parentOccurrence rs
+  _ => parentOccurrence rs
+
 ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
 ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
 ||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
@@ -513,16 +545,27 @@ problemStatement {r} st shape pp offset =
           case traverseOut (\lc => map (\e => (e, fst lc)) (spellIn st [MkEnclosing top.region] (snd lc))) sql.select of
             Left why => Left why
             Right [] => Left NoOutputColumns
-            Right (t :: ts) => map (\(gb, hv, order') => MkSelectStmt ctes
-                           (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts))
+            Right (t :: ts) => andThen (numbered shape top.region (t ::: ts) order) (\(items, order0, shape0) =>
+                         map (\(gb, hv, order') => MkSelectStmt ctes
+                           (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => SelectExpr e (Labelled l)) items)
                               [item] (whereOf ws) gb hv))
                            order' limit offset)
-                         (shapedOver shape (map fst (t ::: ts)) order)
+                         (shapedOver shape0 (map fst items) order0))
         (Left why, _, _, _) => Left why
         (_, Left why, _, _) => Left why
         (_, _, Left why, _) => Left why
         (_, _, _, Left why) => Left why
   where
+    -- A child statement's items led by its parent-row number and its order by it first (the top region's parent-rows
+    -- occurrence's; none there is a form not planned yet), then shaped as planned; any other shape's items as they are.
+    numbered : {w : Nat} -> SelectShape ar -> JoinRegion ip fv w -> List1 (SqlExpr ar NotNull, SqlIdent) -> List (OrderItem ar)
+            -> Out (List1 (SqlExpr ar NotNull, SqlIdent), List (OrderItem ar), SelectShape ar)
+    numbered UnderParents r items order = case parentOccurrence (toList r.rels) of
+      Found o => let n = ECol (aliasIdent o) nestOrdinal in
+                 Right ((n, nestOrdinal) ::: forget items, MkOrderItem n SortAsc :: order, AsPlanned)
+      Missing => Left ParentRowsBelowTop
+    numbered shape _ items order = Right (items, order, shape)
+
     -- A set head whose region's rows may repeat removes duplicates in its own SELECT, before its LIMIT.
     distinctOf : RowsKind -> SelectDistinct
     distinctOf DedupedRows = SelectDistinctAll
@@ -594,6 +637,7 @@ nodeStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> Of
 groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> {inner : Heading r} -> GroupInput {r} ip inner -> GroupItems {r} inner fs
                 -> List (SqlIdent, SortDir) -> (RowLimit r) -> OffsetClause -> Out (SelectStmt ar)
 groupedStatement _ DuplicateItems _ _ _ _ _ = Left ShapeOverGroups
+groupedStatement _ UnderParents _ _ _ _ _ = Left ParentRowsBelowTop
 groupedStatement {r} st shape {inner} input items order lim offset =
   case grouping input of
     Left why => Left why
@@ -680,6 +724,7 @@ nodeStatement st shape offset node = case node of
       (_, Left why) => Left why
    DuplicateItems => Left ShapeOverArms
    OrderedByItems _ => Left ShapeOverArms
+   UnderParents => Left ParentRowsBelowTop
   where
     singleArm : UnionKind -> SelectCore ar -> SelectCore ar
     singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv

@@ -51,6 +51,7 @@ import Grizzle.Access.Views
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
+import Grizzle.Plan.Project
 import Grizzle.Plan.Statement
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
