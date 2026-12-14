@@ -458,6 +458,8 @@ data Given : List Heading -> Type where
   ||| The writing transaction's time, which the insert writes itself.
   TransactionNow : Given ctx
   NotGiven : Given ctx
+  ||| A stamp the database fills from its clock's head, its source as the write states it.
+  StampFilled : StampFill -> Given ctx
 
 givenOf : (fs : List Attribute) -> Assignment ctx fs -> List (String, Given ctx)
 givenOf [] AssignNil = []
@@ -465,6 +467,7 @@ givenOf (f :: fs) (AssignFrom e rest) = (attributeName f, Written (MkAnyExpr (at
 givenOf (f :: fs) (AssignChecked e rest) = (attributeName f, CheckedGiven (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
 givenOf (f :: fs) (AssignNow _ rest) = (attributeName f, TransactionNow) :: givenOf fs rest
 givenOf (f :: fs) (AssignFilled rest) = (attributeName f, NotGiven) :: givenOf fs rest
+givenOf (f :: fs) (AssignStamped fill rest) = (attributeName f, StampFilled fill) :: givenOf fs rest
 givenOf (f :: fs) (AssignKept rest) = (attributeName f, NotGiven) :: givenOf fs rest
 
 ||| A computed column's term spelled over a statement's row, each stored column given by the caller

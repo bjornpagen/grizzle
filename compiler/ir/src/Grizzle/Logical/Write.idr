@@ -65,6 +65,9 @@ data Assignment : List Heading -> List Attribute -> Type where
   AssignNil : Assignment ctx []
   AssignFrom : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignFilled : Assignment ctx fs -> Assignment ctx (f :: fs)
+  ||| A stamp the database fills from its clock's head, its typed source carried intact (Check.Schema.Stamp's
+  ||| StampFill), so planning and migration read where the value comes from, never a generic fill.
+  AssignStamped : StampFill -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignChecked : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   ||| The writing transaction's time, a stored column the database fills (never the caller): its type is a timestamp.
   AssignNow : (0 isTime : attributeTy f = TyTimestamp) -> Assignment ctx fs -> Assignment ctx (f :: fs)
@@ -76,6 +79,7 @@ assignedNames : (fs : List Attribute) -> Assignment ctx fs -> List String
 assignedNames [] AssignNil = []
 assignedNames (f :: fs) (AssignFrom _ rest) = attributeName f :: assignedNames fs rest
 assignedNames (_ :: fs) (AssignFilled rest) = assignedNames fs rest
+assignedNames (_ :: fs) (AssignStamped _ rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignChecked _ rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignNow _ rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignKept rest) = assignedNames fs rest
@@ -186,6 +190,7 @@ setNames fs asg key = go Z fs asg
     go _ [] AssignNil = []
     go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (f :: gs) (AssignStamped _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (f :: gs) (AssignChecked _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (f :: gs) (AssignNow _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (_ :: gs) (AssignKept rest) = go (S i) gs rest

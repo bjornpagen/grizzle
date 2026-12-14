@@ -389,6 +389,7 @@ newRowPins (MkChange _ th _ _ input guards asg) =
     go _ [] AssignNil = []
     go n (f :: fs) (AssignFrom e rest) = pinsOf (attributeName f) e ++ go (S n) fs rest
     go n (_ :: fs) (AssignFilled rest) = go (S n) fs rest
+    go n (_ :: fs) (AssignStamped _ rest) = go (S n) fs rest
     go n (_ :: fs) (AssignChecked _ rest) = go (S n) fs rest
     go n (_ :: fs) (AssignNow _ rest) = go (S n) fs rest
     go n (_ :: fs) (AssignKept rest) = go (S n) fs rest

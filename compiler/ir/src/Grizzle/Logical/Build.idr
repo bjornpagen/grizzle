@@ -897,6 +897,7 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
         ScalarTysEqual prf => Done (AssignNow prf rest)
         -- a transaction time held in a refinement (its own domain) is filled by its stamp's rule, not this term
         ScalarTysDiffer => Done (AssignFilled rest)
+      Found (StampedAt fill) => Done (AssignStamped fill rest)
       Found md => case (callerWrites md, op) of
         (False, _) => Done (AssignFilled rest)
         (True, InsertOp _) => ice ("an insert gives no " ++ attributeName f)
@@ -1469,10 +1470,16 @@ pageKey : PageSpec -> List String
 pageKey Unpaged = ["u"]
 pageKey (Paged f) = ["p", tk (pageFormText f)]
 
+-- A stamp's source as key tokens: its clock (a lock group's, or a relation's own child clock) and its clock key.
+stampFillKey : StampFill -> List String
+stampFillKey (MkStampFill (GroupClockName g) k) = ["g", tk g.schema.schemaText, tk g.name] ++ map tk (neToList k)
+stampFillKey (MkStampFill (ChildClockName r c) k) = ["c", tk r.schema.schemaText, tk r.name, tk c] ++ map tk (neToList k)
+
 assignmentKey : Assignment ctx fs -> List String
 assignmentKey AssignNil = ["."]
 assignmentKey (AssignFrom e rest) = "f" :: tk (exprKey e) :: assignmentKey rest
 assignmentKey (AssignFilled rest) = "d" :: assignmentKey rest
+assignmentKey (AssignStamped fill rest) = "s" :: (stampFillKey fill ++ assignmentKey rest)
 assignmentKey (AssignChecked e rest) = "c" :: tk (exprKey e) :: assignmentKey rest
 assignmentKey (AssignNow _ rest) = "n" :: assignmentKey rest
 assignmentKey (AssignKept rest) = "k" :: assignmentKey rest

@@ -179,6 +179,7 @@ assignmentCalls s (AssignFrom e rest) = case effectsOf e of
   CallsFunction => notYet s callRefused
   _ => assignmentCalls s rest
 assignmentCalls s (AssignFilled rest) = assignmentCalls s rest
+assignmentCalls s (AssignStamped _ rest) = assignmentCalls s rest
 assignmentCalls s (AssignChecked e rest) = case effectsOf e of
   CallsFunction => notYet s callRefused
   _ => assignmentCalls s rest
