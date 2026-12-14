@@ -46,8 +46,11 @@ derivedNamed n key body = MkRelation n key (DefinitionDerived heading body)
 derived : NonEmpty Name -> RelationExprDesc -> RelationDesc
 derived = derivedNamed view
 
+describeWith : List RelationDesc -> List ConstraintDesc -> SemanticDesc
+describeWith rs cs = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] []) [])
+
 describeAll : List RelationDesc -> SemanticDesc
-describeAll rs = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [] (baseRel :: rs) [] [] [] [] [] [] [] [] [] [] []) [])
+describeAll rs = describeWith rs []
 
 describe : RelationDesc -> SemanticDesc
 describe r = describeAll [r]
@@ -110,7 +113,17 @@ derivedChecks = do
           (length (filter (\k => case k of { DuplicateAttribute _ "x" => True; _ => False })
              (kinds [MkRelation view (MkNonEmpty x []) (DefinitionDerived (MkNonEmpty (MkAttribute x boolT) [MkAttribute x boolT])
                                                          (RelRules (MkNonEmpty rule [])))])) == 1)
-  pure (all id [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12])
+  d13 <- check "a tuple constraint over a derived relation is refused, never a table CHECK (Build's internal error unreachable)"
+          (case checkSchema (describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
+                               [MkConstraint (MkName "ViewCheck" Refl) Hidden (RuleTuple view (ExprField x))]) of
+             Refused rs => any (\q => case q.kind of { NotImplemented t => t == "a tuple constraint over a derived relation"; _ => False }) (neToList rs)
+             _ => False)
+  d14 <- check "control: the same tuple constraint over the base relation is admitted"
+          (case checkSchema (describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
+                               [MkConstraint (MkName "BaseCheck" Refl) Hidden (RuleTuple base (ExprField x))]) of
+             Done _ => True
+             _ => False)
+  pure (all id [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14])
   where
     cycles : List RelationDesc -> Nat
     cycles rs = length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False }) (kinds rs))
