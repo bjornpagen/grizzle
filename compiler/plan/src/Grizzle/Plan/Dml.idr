@@ -15,10 +15,9 @@ import Grizzle.Plan.Project
 
 %default total
 
-||| How an INSERT meets a key conflict: refused (the key's 23505, mapped by the program), or skipped on the arbiter
-||| index of the listed columns.
+||| The primary index arbitrates skips and replacements. Only a replacement carries a nonempty assignment.
 public export
-data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent)
+data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent) | ReplaceConflict (List1 SqlIdent) (List1 SqlIdent)
 
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
 ||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
@@ -80,6 +79,8 @@ projectDml (DmlInsert target occ cols conflict returning) e =
     conflictOf : InsertConflict -> OnConflict
     conflictOf RefuseConflict = NoConflict
     conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
+    conflictOf (ReplaceConflict key values) =
+      ConflictUpdate (ConflictCols key) (map (\c => MkSetAssign c (EExcluded c)) values) NoWhere
 projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
   case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>

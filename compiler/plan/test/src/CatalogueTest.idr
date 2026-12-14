@@ -154,7 +154,7 @@ stmtText names (ChangeStmt _ access st checks) =
                                                             ++ " replay-occ " ++ show (map (occurrenceText names) np.probe.occurrences)
     conflictText _ = ""
     computedText : WriteAccess p -> String
-    computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.name ++ " " ++ printSql cc.probe.sql) ccs
+    computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printSql cc.probe.sql) ccs
     computedText _ = ""
 stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
 stmtText names (CommitProbeOf v st) =
@@ -442,6 +442,19 @@ keyedChecks (MkPlannedReads _ _ ws) = concatMap check (filter (\(w, _) => isSuff
     check (w, sts) = [w ++ " is not one statement: " ++ show sts]
 
 
+-- The put case (Codex directput942: QTI's CurrentDocument replaced under a guard on its own stored row): the write's
+-- first statement is its guard decision; its change one INSERT ... ON CONFLICT (key) DO UPDATE of the declared
+-- columns, never a plain insert of the key; an unguarded put is refused (put-unguarded).
+putChecks : Planned -> List String
+putChecks (MkPlannedReads _ _ ws) = case ws of
+  [(w, g :: rest)] =>
+    (if isSuffixOf "publish" w then [] else ["the write planned is " ++ w])
+    ++ (if isPrefixOf "guard " g then [] else ["its first statement is not the guard decision: " ++ g])
+    ++ (case filter (isPrefixOf "change ") rest of
+          [ch] => if isInfixOf " ON CONFLICT (" ch && isInfixOf " DO UPDATE SET " ch then [] else ["its change is not an upsert: " ++ ch]
+          other => ["it is not one change: " ++ show rest])
+  _ => ["the writes planned are " ++ show ws]
+
 -- A description with every base relation's attributes in reverse order.
 reversedAttributes : SemanticDesc -> SemanticDesc
 reversedAttributes d = { schemas := neMap schema d.schemas } d
@@ -502,4 +515,6 @@ catalogueFailures = do
   i <- fixtureFailures "fixtures/guard.desc" guardChecks
   j <- fixtureFailures "fixtures/union.desc" unionChecks
   k <- fixtureFailures "fixtures/keyed.desc" keyedChecks
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k)
+  l <- fixtureFailures "fixtures/put.desc" putChecks
+  m <- refusalFailures "fixtures/put-unguarded.desc" ["a put without its target's full key in the guard"]
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m)

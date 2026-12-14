@@ -60,7 +60,7 @@ user s = case userName s of
 
 ||| A computed attribute's check of a value its write's input gives: `<column>__derived__check` in its table's namespace,
 ||| the name the write function raises 23514 under where the given value is not the computed one (Plan.Statement's
-||| ComputedCheck). The table holds no such object: the column is GENERATED, so no row can store another value.
+||| InputCheck). The table holds no such object: the column is GENERATED, so no row can store another value.
 export
 computedCheckIdent : QualName -> String -> Outcome SqlIdent
 computedCheckIdent t c = andThen (user t.name) (\tn => andThen (user c) (\cn => mapOutcome (columnCheckIdent tn cn) (user "derived")))

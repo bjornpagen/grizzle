@@ -627,7 +627,7 @@ record ForeignKeyReady where
 
 ||| How an insert meets a stored row of its key: the relation stores nothing beyond its key (a row of the key is the
 ||| submitted row), or the probe of the submitted keys whose stored row differs on some column.
-data ConflictReady = KeyAlone | ReplayProbe Disclosure ProbeTerm
+data ConflictReady = KeyAlone | ReplayProbe Disclosure ProbeTerm | ReplaceProbe (List1 String) ProbeTerm
 
 ||| One key column of a spelled order: a written column (its select-list term), or a computed one (its term over them).
 data KeySpelling = WrittenKey SqlIdent | ComputedKey SpellOver
@@ -638,12 +638,28 @@ data KeySpelling = WrittenKey SqlIdent | ComputedKey SpellOver
 ||| btree order is its value's, so the rows lock in the key index's order); one row needs none.
 data InsertOrder = QueryOrdered | SpelledOrder (List1 KeySpelling) | OneRowInsert
 
-||| A computed attribute an insert's input also gives, made ready: the attribute and its probe, the submitted keys
-||| (as given) whose given value is not the one the database computes.
-record ComputedCheckReady where
-  constructor MkComputedCheckReady
-  attribute : String
+data InputRule = SuppliedComputed String | TupleRule DeclPath Disclosure
+
+record InputCheckReady where
+  constructor MkInputCheckReady
+  rule : InputRule
   probe : ProbeTerm
+
+-- A declared CHECK is on the row PostgreSQL will store, including its computed fields.
+-- Substitute the full row into that same checked predicate before projecting the failing input keys.
+tupleFailures : (cs : CheckedSchema) -> QualName -> {ih, th : Heading} -> InsertRow ih th
+             -> Outcome (List (InputRule, Expr [ih] TyBool))
+tupleFailures cs q row = case relationEntry cs q of
+  Missing => Internal (MkIce ("Plan.Catalogue: no target for tuple checks of " ++ q.name))
+  Found r => case sameHeading (heading r) th of
+    HeadingsDiffer => Internal (MkIce ("Plan.Catalogue: mismatched check heading for " ++ q.name))
+    HeadingsEqual eq =>
+      let sigma : Subst [th] [ih]
+          sigma = SubstRow row.full (SubstThin (Drop ThinId))
+          failure : TupleCheck (heading r) -> (InputRule, Expr [ih] TyBool)
+          failure tc = (TupleRule (tupleCheckPath tc) (disclosureOf cs (tupleCheckPath tc)),
+                        exprNot (substExpr sigma (rewrite sym eq in tupleCheckPred tc))) in
+      Done (map (failure . snd) (tupleConstraints r))
 
 -- An insert's term: its input region with its head the columns the insert writes (the stored row: every attribute
 -- but a computed one, in the target's order), each read through the input region's head
@@ -668,8 +684,8 @@ record InsertReady where
   foreignKeys : List ForeignKeyReady
   ||| What its insert does with a stored row of a submitted key.
   conflict : ConflictReady
-  ||| Each computed attribute its input also gives, checked before it writes.
-  computedChecks : List ComputedCheckReady
+  ||| Check computed values before applying the tuple rules to the full row.
+  inputChecks : List InputCheckReady
   ||| How its rows are put in its key's order.
   order : InsertOrder
 
@@ -702,7 +718,11 @@ data ChangeReady = InsertChange InsertReady | KeyedChange KeyedReady
 insertReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change
            -> Outcome InsertReady
 insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
-  (InsertOp RefuseConflict, [], Join _ atoms sel proj sob _) =>
+  (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
+  (UpdateOp, _, _) => Internal (MkIce "Plan.Catalogue: an update reached the insert planner")
+  (DeleteOp, _, _) => Internal (MkIce "Plan.Catalogue: a delete reached the insert planner")
+  -- an insert, or a put (INSERT ... ON CONFLICT (key) DO UPDATE, its guarded write's decision taken before it)
+  (_, [], Join _ atoms sel proj sob _) =>
     let q = relRefName c.target in
     andThen (insertRow cs q c.inputHeading c.targetHeading c.assignment) $ \found => case found of
       Missing => refuseAt at (NotImplemented "planning an insert into a relation with a filled attribute other than a computed one or a timestamp transaction time")
@@ -717,15 +737,13 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         andThen (insertOrder row (neToList key) region) $ \(term, order) =>
         andThen (demandsOfRel deps path at term) $ \ds =>
         andThen (gatherAll (foreignKey arrivals) checks) $ \fks =>
-        andThen (gatherAll (computedCheck atoms sel through row (neToList key)) row.differs) $ \ccs =>
+        andThen (tupleFailures cs q row) $ \rules =>
+        let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
+        andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs order)
           (conflictOf row.callerGiven arrivals (neToList key))
-  (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
-  (InsertOp _, _ :: _, _) => refuseAt at (NotImplemented "planning a guarded insert")
-  (InsertOp _, [], _) => refuseAt at (NotImplemented "planning an insert of a term other than one match region")
-  (PutOp, _, _) => refuseAt at (NotImplemented "planning a put")
-  (UpdateOp, _, _) => Internal (MkIce "Plan.Catalogue: an update reached the insert planner")
-  (DeleteOp, _, _) => Internal (MkIce "Plan.Catalogue: a delete reached the insert planner")
+  (_, _ :: _, _) => refuseAt at (NotImplemented "a write with unplanned guards")
+  (_, [], _) => refuseAt at (NotImplemented "a write of a term other than one match region")
   where
     -- a batch's key order: the planned query's ORDER BY where every key column is written, else its SELECT's ORDER BY
     -- over the select list, a computed key column by its term (the planner orders by output columns alone)
@@ -752,16 +770,16 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
             NotUserName _ _ => Missing
           ColMissing => mapLookup ComputedKey (lookupAssoc (attributeName a) row.computedSql)
 
-    -- the submitted keys (as given) whose given value of a computed attribute is not the computed one
-    computedCheck : Atoms [] [] out -> List (Expr out TyBool) -> Subst [c.inputHeading] out
-                 -> InsertRow c.inputHeading c.targetHeading -> List Nat -> (String, Expr [c.inputHeading] TyBool)
-                 -> Outcome ComputedCheckReady
-    computedCheck atoms sel through row key (n, differs) = case keyHeadOf c.targetHeading key of
+    -- the submitted keys (as given) whose rows fail the rule
+    inputCheck : Atoms [] [] out -> List (Expr out TyBool) -> Subst [c.inputHeading] out
+              -> InsertRow c.inputHeading c.targetHeading -> List Nat -> (InputRule, Expr [c.inputHeading] TyBool)
+              -> Outcome InputCheckReady
+    inputCheck atoms sel through row key (rule, fails) = case keyHeadOf c.targetHeading key of
       Missing => Internal (MkIce ("Plan.Catalogue: the key of " ++ (relRefName c.target).name ++ " past its heading"))
       Found (kh ** keyProj) =>
         let named = substProj (SubstRow row.given (SubstThin (Drop ThinId))) keyProj
-            term = mkJoin kh atoms (sel ++ [substExpr through differs]) (substProj through named) BagHead in
-        mapOutcome (\ds => MkComputedCheckReady n (MkProbeTerm kh term ds)) (demandsOfRel deps path at term)
+            term = mkJoin kh atoms (sel ++ [substExpr through fails]) (substProj through named) BagHead in
+        mapOutcome (\ds => MkInputCheckReady rule (MkProbeTerm kh term ds)) (demandsOfRel deps path at term)
 
     readyProbe : String -> Lookup (kh ** Rel [] [] kh) -> Outcome ProbeTerm
     readyProbe what (Found (kh ** t)) = mapOutcome (MkProbeTerm kh t) (demandsOfRel deps path at t)
@@ -777,8 +795,8 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     -- the submitted keys whose stored row differs on some column beyond the key
     -- a replay is identical where every column the caller gives is: a computed column follows them, and the
     -- transaction time is the replay's own
-    conflictOf : List String -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
-    conflictOf given arrivals key =
+    replayOf : List String -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
+    replayOf given arrivals key =
       let others = map fst (filter (\(p, a) => not (elem p key) && elem (attributeName a) given)
                                    (zip (indexes 0 c.targetHeading.attributes) c.targetHeading.attributes))
           ref = c.target in
@@ -792,6 +810,20 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         indexes : Nat -> List a -> List Nat
         indexes _ [] = []
         indexes n (_ :: xs) = n :: indexes (S n) xs
+
+    -- A put writes each key once. Its duplicate probe projects the submitted keys as a bag.
+    conflictOf : List String -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
+    conflictOf given arrivals key = case siteOf c of
+      InsertSite _ => replayOf given arrivals key
+      InsertOrSelectSite _ _ => refuseAt at (NotImplemented "planning a first-writer-wins insert")
+      PutSite _ _ [] => refuseAt at (NotImplemented "a put of a key with no values")
+      PutSite _ _ (f :: fs) => case (arrivals, keyHeadOf c.targetHeading key) of
+        (Join _ atoms sel proj BagHead _, Found (kh ** keys)) =>
+          let term = mkJoin kh atoms sel (substProj (throughHead atoms proj) keys) BagHead in
+          mapOutcome (\ds => ReplaceProbe (f ::: fs) (MkProbeTerm kh term ds)) (demandsOfRel deps path at term)
+        _ => Internal (MkIce "Plan.Catalogue: no key projection for a put")
+      UpdateSite _ _ _ => refuseAt at (NotImplemented "planning an update")
+      DeleteSite _ _ => refuseAt at (NotImplemented "planning a delete")
 
 -- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
 -- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
@@ -904,7 +936,7 @@ data GuardReady = Unguarded | MatchRequired AC.RelRef Violation ProbeTerm
 
 decisionOf : Dependencies -> CheckedSchema -> WriteIR -> Nat -> List Change -> Outcome (GuardReady, List Change)
 decisionOf _ _ _ Z changes = Done (Unguarded, changes)
-decisionOf deps cs w 1 [MkChange (InsertOp RefuseConflict) th target ih
+decisionOf deps cs w 1 [MkChange op th target ih
                          input@(Join _ (AtomsSnoc AtomsNil (AtomRows _ _)) [] _ BagHead _)
                          [MkRowPred checked _
                            (DJoin DSemi (Join one AtomsNil [] un SetHead _)
@@ -930,9 +962,9 @@ decisionOf deps cs w 1 [MkChange (InsertOp RefuseConflict) th target ih
                 v = MkViolation (MkConstraintRef ("guard " ++ n.schema.schemaText ++ "." ++ n.name))
                           (spell (Fixed GuardConstraint)) (declName owner) Hidden in
             mapOutcome (\ds => (MatchRequired (AC.MkRelRef (relRefName ref)) v (MkProbeTerm kh term ds),
-                                 [MkChange (InsertOp RefuseConflict) th target ih input [] asg]))
+                                 [MkChange op th target ih input [] asg]))
                        (demandsOfRel deps w.path w.at term)
-decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented "a split read other than a single parameter-fed insert's required semijoin")
+decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented "a split read other than a single parameter-fed change's required semijoin")
 
 -- A proved write made ready: the post-lock decision, its changes, then the commit-time probes.
 record WriteReady (0 views : PolicyViews) where
@@ -964,17 +996,18 @@ foreignKeyDemands : List ForeignKeyReady -> List SeekDemand -> List SeekDemand
 foreignKeyDemands [] ws = ws
 foreignKeyDemands (fk :: fks) ws = fk.probe.demands ++ foreignKeyDemands fks ws
 
-computedDemands : List ComputedCheckReady -> List SeekDemand -> List SeekDemand
-computedDemands [] ws = ws
-computedDemands (cc :: ccs) ws = cc.probe.demands ++ computedDemands ccs ws
+inputDemands : List InputCheckReady -> List SeekDemand -> List SeekDemand
+inputDemands [] ws = ws
+inputDemands (cc :: ccs) ws = cc.probe.demands ++ inputDemands ccs ws
 
 conflictDemands : ConflictReady -> List SeekDemand -> List SeekDemand
 conflictDemands KeyAlone ws = ws
 conflictDemands (ReplayProbe _ p) ws = p.demands ++ ws
+conflictDemands (ReplaceProbe _ p) ws = p.demands ++ ws
 
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's.
 oneInsertDemands : InsertReady -> List SeekDemand -> List SeekDemand
-oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (computedDemands ir.computedChecks ws))
+oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks ws))
 
 oneChangeDemands : ChangeReady -> List SeekDemand -> List SeekDemand
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
@@ -1048,8 +1081,25 @@ planForeignKeys names sp sz w params (fk :: fks) ss =
   andThen (nativeCheck names sp fk.inclusion st) $ \nc =>
   mapOutcome (\(ncs, left) => (nc :: ncs, left)) (planForeignKeys names sp sz w params fks rest)
 
--- The insert's key conflict, planned: by its key alone, or the probe of the submitted keys whose stored row differs,
--- a unique violation of the relation's primary key.
+-- A duplicate key in the caller's own column arrays would let one statement replace its row twice.
+-- Group the planned key projection before the insert, retaining all its labels, parameters and source advice.
+duplicates : Stmt p -> Outcome (Stmt p)
+duplicates st = case st.sql of
+  StmtSelect (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll items src wh [] NoHaving))
+              [] NoLimit NoOffset NoRowLock) =>
+    case everyFound column (forget items) of
+      Found (k :: ks) =>
+        let dup = HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1)))
+            q = MkSelectCore SelectAll items src wh (k :: ks) dup in
+        Done ({ sql := StmtSelect (MkSelectStmt False [] (BodySingle q) [] NoLimit NoOffset NoRowLock) } st)
+      _ => Internal (MkIce "Plan.Catalogue: no labelled key projection")
+  _ => Internal (MkIce "Plan.Catalogue: expected one bag of submitted keys")
+  where
+    column : SelectItem -> Lookup (SqlExpr NotNull)
+    column (SelectExpr e (Labelled _)) = Found e
+    column _ = Missing
+
+-- The insert's replay probe runs after it. A put's duplicate probe runs before it.
 planConflict : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
             -> List StmtParam -> QualName -> (c : ConflictReady) -> {ws : List SeekDemand}
             -> Seeks ixp (conflictDemands c ws) -> Outcome (ConflictRead ixp, Seeks ixp ws)
@@ -1060,21 +1110,35 @@ planConflict names sp sz w params target (ReplayProbe disclosure p) ss =
   andThen (sp.constraintIdent key) $ \name =>
   andThen (planProbeStmt names sp sz w params p mine) $ \st =>
   Done (ReplayIdentical (MkNativeProbe (MkViolation (constraintRefFor key) name target disclosure) st), rest)
+planConflict names sp sz w params target (ReplaceProbe attrs p) ss =
+  let (mine, rest) = splitSeeks {xs = p.demands} ss
+      key = MkDeclPath DeclRelation target in
+  andThen (sp.constraintIdent key) $ \name =>
+  andThen (planProbeStmt names sp sz w params p mine) $ \st =>
+  andThen (duplicates st) $ \dup =>
+  Done (ReplaceByKey (map (catAttribute sp.catalogue) attrs)
+          (MkNativeProbe (MkViolation (constraintRefFor key) name target Hidden) dup), rest)
 
--- Each computed check's probe planned, in order.
-planComputed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam -> QualName
-            -> (ccs : List ComputedCheckReady) -> {ws : List SeekDemand} -> Seeks ixp (computedDemands ccs ws)
-            -> Outcome (List (ComputedCheck ixp), Seeks ixp ws)
-planComputed _ _ _ _ _ _ [] ss = Done ([], ss)
-planComputed names sp sz w params target (cc :: ccs) ss =
+inputViolation : Spelling -> QualName -> InputRule -> Outcome Violation
+inputViolation sp q (SuppliedComputed a) =
+  let ref = MkConstraintRef ("computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ a) in
+  mapOutcome (\n => MkViolation ref n q Hidden) (sp.computedCheckIdent q a)
+inputViolation sp q (TupleRule path d) =
+  mapOutcome (\n => MkViolation (constraintRefFor path) n q d) (sp.constraintIdent path)
+
+planInputChecks : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam -> QualName
+              -> (ccs : List InputCheckReady) -> {ws : List SeekDemand} -> Seeks ixp (inputDemands ccs ws)
+              -> Outcome (List (InputCheck ixp), Seeks ixp ws)
+planInputChecks _ _ _ _ _ _ [] ss = Done ([], ss)
+planInputChecks names sp sz w params target (cc :: ccs) ss =
   let (mine, rest) = splitSeeks {xs = cc.probe.demands} ss in
-  andThen (sp.computedCheckIdent target cc.attribute) $ \name =>
+  andThen (inputViolation sp target cc.rule) $ \violation =>
   andThen (planProbeStmt names sp sz w params cc.probe mine) $ \st =>
-  mapOutcome (\(cs, left) => (MkComputedCheck target cc.attribute name st :: cs, left))
-    (planComputed names sp sz w params target ccs rest)
+  mapOutcome (\(cs, left) => (MkInputCheck violation st :: cs, left))
+    (planInputChecks names sp sz w params target ccs rest)
 
 -- One insert planned: its query planned against the installation's index plan with its own seeks, projected as
--- INSERT INTO <target> (<columns>) <query> ON CONFLICT (<key>) DO NOTHING (Plan.Dml); its facts the query's
+-- INSERT INTO <target> (<columns>) <query> ON CONFLICT (<key>) (Plan.Dml); its facts the query's
 -- occurrences, the native foreign keys PostgreSQL checks as it writes (each with its probe), and how it meets a stored
 -- row of a submitted key.
 planInsert : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
@@ -1090,13 +1154,16 @@ planInsert names sp sz w params ir ss =
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planForeignKeys names sp sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
   andThen (planConflict names sp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
-  andThen (planComputed names sp sz w params ir.target ir.computedChecks afterConflict) $ \(computed, rest) =>
+  andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, rest) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
-  case projectDml (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols (SkipConflict keys) NoRowsReturned) pr.entry of
+  let onKey = case conflict of
+        ReplaceByKey attrs _ => ReplaceConflict keys attrs
+        _ => SkipConflict keys in
+  case projectDml (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols onKey NoRowsReturned) pr.entry of
     DmlFailed _ => Internal (MkIce "Plan.Catalogue: an insert's planned query does not project")
     DmlProjected stmt advice =>
       andThen (ordered cols ir.order stmt) $ \stmt' =>
-      Done (ChangeStmt ir.change (InsertRows (if ir.fact.oneRow then OneRowWritten else InKeyOrder keys) OnPrimaryKey conflict computed)
+      Done (ChangeStmt ir.change (InsertRows (if ir.fact.oneRow then OneRowWritten else InKeyOrder keys) OnPrimaryKey conflict inputChecks)
               (MkStmt stmt' advice params occs ir.fact.binds) checks, rest)
   where
     keyIdents : Heading -> List Nat -> Outcome (List1 SqlIdent)

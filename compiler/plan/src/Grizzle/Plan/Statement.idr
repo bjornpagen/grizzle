@@ -141,23 +141,21 @@ data ConflictRead : IndexPlan -> Type where
   FirstWriterWins : ConflictRead plan
   IdenticalByKey : ConflictRead plan
   ReplayIdentical : NativeProbe UniqueViolation plan -> ConflictRead plan
+  ||| A put replaces these non-key attributes. Its keys must occur at most once in the input.
+  ReplaceByKey : List1 SqlIdent -> NativeProbe UniqueViolation plan -> ConflictRead plan
 
-||| A computed attribute an insert's input also gives: the database stores the value it computes, never the given one,
-||| and the write refuses the whole call (23514, under the check's name, Ddl.ConstraintName.computedCheckIdent) where a
-||| given value is not the computed one. Its probe, run before the insert, is the submitted keys (as given) whose given
-||| value differs; it reads the caller's own input alone, so its counterexamples disclose nothing.
+||| A check over the submitted rows alone. It raises 23514 under the check's name with the offending keys
+||| before the insert: a supplied value differs from the computed one, or the row violates a tuple constraint.
 public export
-record ComputedCheck (plan : IndexPlan) where
-  constructor MkComputedCheck
-  relation : QualName
-  attribute : String
-  name : SqlIdent
+record InputCheck (plan : IndexPlan) where
+  constructor MkInputCheck
+  violation : Violation
   probe : Stmt plan
 
-||| What a change's statement does to its relation: an insert's computed checks each run before it.
+||| What a change's statement does to its relation: an insert's input checks each run before it.
 public export
 data WriteAccess : IndexPlan -> Type where
-  InsertRows : WriteArity -> Arbiter -> ConflictRead plan -> List (ComputedCheck plan) -> WriteAccess plan
+  InsertRows : WriteArity -> Arbiter -> ConflictRead plan -> List (InputCheck plan) -> WriteAccess plan
   ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
   ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any.
   UpdateByKey : WriteArity -> UpdateReach -> WriteAccess plan

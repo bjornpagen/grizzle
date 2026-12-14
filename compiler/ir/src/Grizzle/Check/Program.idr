@@ -4,7 +4,7 @@
 ||| This is the first slice (the generate spine's). A query is a union of Datalog rules over base and derived relations and its
 ||| relation parameters, its selection's conjuncts comparisons of attributes, parameters and literals, or semijoins and
 ||| antijoins over such a source, its projection terms; an update program is a call whose changes insert a relation
-||| parameter's tuples, one change a relation. A single insert can require a semijoin over its submitted fields.
+||| parameter's tuples, one change a relation. A single insert or mutable put can require a semijoin over its submitted fields.
 ||| Everything else is refused NotImplemented at its node (an ordering, a nested relation, a recursive rule, a
 ||| literal as a projection head, an aggregation, `one` cardinality, other guards, read-backs, loads). Types
 ||| are not decided here: Logical.Build elaborates each admitted program, the one typing, and refuses a term's type at
@@ -279,8 +279,26 @@ changeRefusals c params p ch =
              ChangeInsert => insertRefusals r
              ChangeUpdate => keyedRefusals r UpdateByKeyChange
              ChangeDelete => keyedRefusals r DeleteByKeyChange
-             ChangePut => refusing (notYet (p ++ [AtKey "op"]) "a put"))
+             ChangePut => case definition r of
+               BaseMutable _ _ =>
+                 if not (requiresTarget r ch.guards) then refusing (notYet p "a put without its target's full key in the guard")
+                 else if not (null (relationUniques r) && null (inclusionsIn r) && null (inclusionsOut r))
+                   then refusing (notYet p "a put with another unique index or an inclusion dependency")
+                 else if length (callerWritten r) /= length (neToList (columns r))
+                   then refusing (notYet p "a put with a database-filled attribute")
+                 else insertRefusals r
+               _ => refusing [refuseAt (p ++ [AtKey "relation"]) (RelationNotMutable (declName r))])
   where
+    -- The admitted put requires its own target row at the submitted key. Other bindings can
+    -- compare any old value with a field of the proposal, with their equality typed by Logical.Build.
+    requiresTarget : Decl c DeclRelation -> List ExprDesc -> Bool
+    requiresTarget r [ExprSemijoin (SourceRelation src) bs] =
+      src == ch.relation && all (\col => any (matches (columnName col)) bs) (neToList (primaryKey r))
+      where
+        matches : String -> BindingDesc -> Bool
+        matches n (MkBinding a (ExprRow f)) = a.text == n && f.text == n
+        matches _ _ = False
+    requiresTarget _ _ = False
     -- the relation's columns its caller writes (the catalogue's ByCaller role)
     callerWritten : (r : Decl c DeclRelation) -> List (Column c r)
     callerWritten r = filter (\col => case columnRole col of { ByCaller => True; _ => False }) (neToList (columns r))
