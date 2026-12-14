@@ -147,6 +147,12 @@ record Roster where
   sumArmsLess : Vect counts.nSums Nat
   refinementRange : Vect counts.nRefinements RefinementRange
 
+||| The roster of no declaration: what a term over built-in types alone is typed by, where no schema stands (a test's
+||| hand-built terms).
+public export
+emptyRoster : Roster
+emptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] []
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Nominal indices
 ------------------------------------------------------------------------------------------------------------------------
