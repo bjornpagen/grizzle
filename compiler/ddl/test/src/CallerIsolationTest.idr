@@ -12,6 +12,10 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Ast
+import Grizzle.Ddl.Graph
+import Data.String
+import Data.List1
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Object
@@ -19,6 +23,13 @@ import Grizzle.Ddl.Codec
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Published
+import Grizzle.Migrate.Auth
+import Grizzle.Migrate.Draft
+import Grizzle.PgAxiom
+import Grizzle.Refusal
+import Grizzle.Ddl.Snapshot
+import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
 import System
 
 %default total
@@ -94,14 +105,57 @@ pairIsolated : List Binding -> Bool
 pairIsolated [a, b] = isolated a b && isolated b a
 pairIsolated _ = False
 
+-- A binding's installed objects as one installation holds them for the draft: its reader role, both schemas, the
+-- source view and grant, the import view and grant.
+installed : QualIdent -> Binding -> List (DbObject Ev)
+installed base b =
+  let a = spell (Alias 0)
+      item = \col => SelectExpr (ECol a col) (Labelled col)
+      MkNonEmpty first rest = readColumns b
+      select = MkSelectCore SelectAll (item first ::: map item rest) [FromTable base a] NoWhere [] NoHaving
+      source = MkViewObj (sourceName b) (MkSelectStmt False [] (BodySingle select) [] NoLimit NoOffset NoRowLock) in
+  [ DbView source, DbGrant ReadRole (sourceGrant b), DbView (importView b), DbGrant ReadRole (importGrant b) ]
+
+-- What every installation of the test holds whoever reads: the schemas, the base relation, both reader roles.
+shared : QualIdent -> List Binding -> List (DbObject Ev)
+shared base bs =
+  nubBy (\x, y => objKey x == objKey y)
+    (map (\b => DbRole (MkRoleObj (roleIdent (readerRole b)) ReadRole)) bs
+      ++ concatMap (\b => [DbSchema (sourceName b).schema, DbSchema (importName b).schema]) bs)
+
+targetOf : RootName -> List (DbObject Ev) -> Target Ev
+targetOf r os = let cat = MkCatalogue [] [] in MkTarget r (sha256Utf8 "d") AdviceOff [] os cat (coarsePlan cat)
+
+-- The plan's statements, or none.
+planText : Outcome (Draft prior goal) -> List String
+planText (Done d) = map folderFileText (draftFiles d)
+planText _ = []
+
+-- Revoking the first of two callers drops its grants IN the migration's one transaction (REVOKE in the plan, no gc
+-- step), and touches nothing of the second's.
+revokedAtOnce : (0 pg : Pg19Assumed) -> RootName -> QualIdent -> List Binding -> Bool
+revokedAtOnce pg r base [a, b] =
+  let both = targetOf r (shared base [a, b] ++ installed base a ++ installed base b)
+      onlyB = targetOf r (shared base [a, b] ++ installed base b) in
+  case draft pg FreshInstallation both noAuthorization of
+    Done (Drafted _ _ s) =>
+      let text = fastConcat (planText (draft pg (Installed s) onlyB noAuthorization))
+          revokes = \g => isInfixOf ("REVOKE SELECT") text && isInfixOf (identText (roleIdent (readerRole g))) text in
+      revokes a && not (isInfixOf (identText (roleIdent (readerRole b))) text)
+    _ => False
+revokedAtOnce _ _ _ _ = False
+
 export
 checkCallerIsolation : IO ()
 checkCallerIsolation = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
-  (IsUserName q, IsUserName a, IsUserName m, IsUserName r, IsUserName au) =>
+  (IsUserName q, IsUserName a, IsUserName m, IsUserName r, IsUserName au) => do
     let consumers = bindingsOf q [(a, r), (m, r)]
         principals = bindingsOf q [(a, r), (a, au)]
-        all = [ ("two consumers sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated consumers)
-              , ("two principals of one consumer sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated principals) ] in
+        base = spellIn (UserSchema q) (UserRelation q)
+    pg <- assumePg19
+    let all = [ ("revoking one of two principals revokes its grants in the migration's own transaction, never by gc, and leaves the other's",
+                  revokedAtOnce pg a base principals), ("two consumers sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated consumers)
+              , ("two principals of one consumer sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated principals) ]
     case filter (not . snd) all of
       [] => putStrLn ("grizzle-ddl: callers sharing a projection never share access (" ++ show (length all) ++ " checks)")
       fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

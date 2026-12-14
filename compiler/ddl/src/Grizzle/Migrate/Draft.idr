@@ -105,14 +105,32 @@ previousObjects : Previous -> List StoredObject
 previousObjects FreshInstallation = []
 previousObjects (Installed s) = snapshotObjects s
 
-||| The previous snapshot's content-addressed objects the target no longer names: still installed, kept for
-||| `grizzle gc`.
+||| Whether an object confers authority: a grant or a role membership. Revocation is atomic with the change that
+||| revokes it (Bjorn, ruling 2): an authority object the target no longer holds is dropped in the migration's own
+||| transaction, never left for `grizzle gc`, even when it is attached to a content-addressed object that is.
+public export
+confersAuthority : StoredObject -> Bool
+confersAuthority o = case o.kind of
+  KGrant      => True
+  KMembership => True
+  _           => False
+
+-- The previous snapshot's content-addressed objects the target no longer names.
+unnamed : Previous -> List StoredObject -> List StoredObject
+unnamed prior next =
+  let names = mapFromList (map (\o => (o.key, ())) next) in
+  filter (\o => not (memberMap o.key names)) (contentObjects (previousObjects prior))
+
+||| The previous snapshot's content-addressed objects the target no longer names, kept installed for `grizzle gc`:
+||| every one but an authority object, which is revoked at once (`revokedOf`).
 export
 retainedOf : Previous -> List StoredObject -> List StoredObject
-retainedOf prior next =
-  let olds = previousObjects prior
-      names = mapFromList (map (\o => (o.key, ())) next) in
-  filter (\o => not (memberMap o.key names)) (contentObjects olds)
+retainedOf prior next = filter (not . confersAuthority) (unnamed prior next)
+
+||| The authority objects the target no longer names: revoked in the migration's own transaction.
+export
+revokedOf : Previous -> List StoredObject -> List StoredObject
+revokedOf prior next = filter confersAuthority (unnamed prior next)
 
 ||| The objects the installation holds after the migration: the target's, and the retained ones.
 export
@@ -328,6 +346,7 @@ draft pg previous target auth =
       let createdKeys = mapFromList (map (\k => (k, ())) (concatMap (\c => case c of { Created n => [n.key]; _ => [] }) nominal))
           droppedAll = concatMap (\c => case c of { Dropped o => [o]; _ => [] }) nominal
           replaced = filter (\o => memberMap o.key createdKeys) droppedAll
+          revoked = revokedOf previous (map storedOf target.objects)
           dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
           retained = contentObjects olds
@@ -338,7 +357,7 @@ draft pg previous target auth =
                        ++ concatMap (dropRefusals auth.drops) dropped
                        ++ authorizationRefusals auth dropped in
       refusedOr refusals (
-        andThen (ordered (.key) (.deps) dropped) (\dropOrder =>
+        andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) target.objects)) (\createOrder =>
         case neFromList (changes (reverse dropOrder) createOrder) of
           EmptyList => Done (if sameSnapshot previous next then Unchanged else Restamped next)
