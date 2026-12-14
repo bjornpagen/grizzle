@@ -73,24 +73,25 @@ export
 Eq Name where
   a == b = a.text == b.text
 
-||| A name's text.
+||| A name's key: its text as a JSON string literal, quoted and escaped (Grizzle.Json.textKey). A set of named nodes
+||| whose keys ascend is written in its one order (Grizzle.Json.keyedAscending), and no two of its names are one.
 public export
-nameTextOf : Name -> String
-nameTextOf n = n.text
+nameKey : Name -> List Char
+nameKey n = textKey n.text
 
-||| Names' texts, in their order.
+||| Names' keys, in their order.
 public export
-nameTexts : List Name -> List String
-nameTexts = map nameTextOf
+nameKeys : List Name -> List (List Char)
+nameKeys = map nameKey
 
-||| A set of names held in its one order: ascending by their texts' keys (Grizzle.Json.textOrder: each as a JSON string
+||| A set of names held in its one order: ascending by their texts' keys (Grizzle.Json.textKey: each as a JSON string
 ||| literal), which is the order of their canonical texts (Grizzle.Json.textsCompare), so no name stands twice and the
 ||| writer writes them as built. Built from names in any order by `nameSet`.
 public export
 record NameSet where
   constructor MkNameSet
   names : List Name
-  0 ascending : keysAscend (nameTexts names) = True
+  0 ascending : keysAscend (nameKeys names) = True
 
 ||| The set of no name.
 public export
@@ -100,12 +101,12 @@ noNames = MkNameSet [] Refl
 
 mutual
   ||| Names after `x`, each kept only when after the last kept: ascending from `x` by construction.
-  chainFrom : (x : Name) -> List Name -> (ys : List Name ** keysAscend (nameTexts (x :: ys)) = True)
+  chainFrom : (x : Name) -> List Name -> (ys : List Name ** keysAscend (nameKeys (x :: ys)) = True)
   chainFrom x [] = ([] ** Refl)
-  chainFrom x (y :: rest) = chainStep x y rest (textOrder x.text y.text) Refl
+  chainFrom x (y :: rest) = chainStep x y rest (keyOrder (nameKey x) (nameKey y)) Refl
 
-  chainStep : (x, y : Name) -> List Name -> (o : Ordering) -> textOrder x.text y.text = o
-           -> (ys : List Name ** keysAscend (nameTexts (x :: ys)) = True)
+  chainStep : (x, y : Name) -> List Name -> (o : Ordering) -> keyOrder (nameKey x) (nameKey y) = o
+           -> (ys : List Name ** keysAscend (nameKeys (x :: ys)) = True)
   chainStep x y rest LT e = let r = chainFrom y rest in (y :: r.fst ** rewrite e in r.snd)
   chainStep x _ rest EQ _ = chainFrom x rest
   chainStep x _ rest GT _ = chainFrom x rest
@@ -114,7 +115,7 @@ mutual
 ||| equal to the one before it dropped.
 public export
 nameSet : List Name -> NameSet
-nameSet ns = case sortAll (\a, b => textOrder a.text b.text) ns of
+nameSet ns = case sortAll (\a, b => keyOrder (nameKey a) (nameKey b)) ns of
   [] => noNames
   (x :: rest) => let r = chainFrom x rest in MkNameSet (x :: r.fst) r.snd
 
@@ -418,15 +419,15 @@ record AttributeDesc where
   name : Name
   type : TypeDesc
 
-||| An attribute's name's text: a heading is ordered by these texts' keys (Grizzle.Json.textOrder: each as a JSON string
-||| literal, quoted and escaped as escapeOnto writes it), which is its attributes' canonical order (Grizzle.Json.namedCompare).
+||| An attribute's key: its name's (nameKey). A heading is ordered by these keys, which is its attributes' canonical
+||| order (Grizzle.Json.namedCompare).
 public export
-attributeKey : AttributeDesc -> String
-attributeKey a = a.name.text
+attributeKey : AttributeDesc -> List Char
+attributeKey a = textKey a.name.text
 
-||| Attributes' names' texts, in their order.
+||| Attributes' keys, in their order.
 public export
-attributeKeys : List AttributeDesc -> List String
+attributeKeys : List AttributeDesc -> List (List Char)
 attributeKeys = map attributeKey
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -874,7 +875,7 @@ twiceIn (a :: b :: rest) _ = from a b rest
     -- the first pair not ascending; the last pair when every pair before it ascends
     from : AttributeDesc -> AttributeDesc -> List AttributeDesc -> Name
     from _ b [] = b.name
-    from a b (c :: more) = case textOrder a.name.text b.name.text of
+    from a b (c :: more) = case keyOrder (attributeKey a) (attributeKey b) of
       LT => from b c more
       _ => b.name
 

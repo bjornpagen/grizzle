@@ -185,13 +185,13 @@ mutual
   ||| The names of a set after `prev`, the `i`th on: each a name after the one before it by their keys (the set's order,
   ||| the order of their canonical texts), so the set's proof is built as it is read.
   public export
-  decodeNames : Here -> Nat -> (prev : Name) -> List Json -> Reading (ys : List Name ** keysAscend (nameTexts (prev :: ys)) = True)
+  decodeNames : Here -> Nat -> (prev : Name) -> List Json -> Reading (ys : List Name ** keysAscend (nameKeys (prev :: ys)) = True)
   decodeNames _ _ _ [] = Got ([] ** Refl)
-  decodeNames h i prev (j :: js) = bindR (decodeText AName (AtIndex i :: h) j) (\n => nameStep h i prev n (textOrder prev.text n.text) Refl js)
+  decodeNames h i prev (j :: js) = bindR (decodeText AName (AtIndex i :: h) j) (\n => nameStep h i prev n (keyOrder (nameKey prev) (nameKey n)) Refl js)
 
   public export
-  nameStep : Here -> Nat -> (prev, n : Name) -> (o : Ordering) -> textOrder prev.text n.text = o -> List Json
-          -> Reading (ys : List Name ** keysAscend (nameTexts (prev :: ys)) = True)
+  nameStep : Here -> Nat -> (prev, n : Name) -> (o : Ordering) -> keyOrder (nameKey prev) (nameKey n) = o -> List Json
+          -> Reading (ys : List Name ** keysAscend (nameKeys (prev :: ys)) = True)
   nameStep h i prev n LT e js = mapR (\r => (n :: r.fst ** rewrite e in r.snd)) (decodeNames h (S i) n js)
   nameStep h i _ _ EQ _ _ = refuse (AtIndex i :: h) SetRepeats
   nameStep h i _ _ GT _ _ = refuse (AtIndex i :: h) SetOutOfOrder
@@ -330,15 +330,14 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
     decodeFields FValues h tag ((k, j) :: ms) =
       if k == "heading" then
         bindR (decode {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey k :: h) j) (\hd =>
-        valuesOf hd (checkBool (keysAscend (attributeKeys (neToList hd)))) h tag ms)
+        valuesOf hd (checkBool (keysAscend (attributeKeys (neToList hd)))) h (decodeFields {v = Inner} valuesTail h tag ms))
       else if compareNames k "heading" == LT then refuse (AtKey k :: h) (ExtraMember k)
       else refuse h (MissingMember "heading")
 
     ||| A constant relation's tuples after its heading, read once its heading's names are known distinct and in their
     ||| one order.
     public export
-    valuesOf : (hd : NonEmpty AttributeDesc) -> BoolCheck (keysAscend (attributeKeys (neToList hd))) -> Here -> String
-            -> List (String, Json) -> Reading (All [ValuesBody])
-    valuesOf hd (IsTrue ok) h tag ms =
-      bindR (decodeFields {v = Inner} valuesTail h tag ms) (\[ts] => mapR (\vs => [MkValuesBody hd ok vs]) (aligned h (neLength hd) 0 ts))
-    valuesOf _ (IsFalse _) h _ _ = refuse (AtKey "heading" :: h) NameRepeated
+    valuesOf : (hd : NonEmpty AttributeDesc) -> BoolCheck (keysAscend (attributeKeys (neToList hd))) -> Here
+            -> Reading (All [List (List ValueDesc)]) -> Reading (All [ValuesBody])
+    valuesOf hd (IsTrue ok) h tl = bindR tl (\[ts] => mapR (\vs => [MkValuesBody hd ok vs]) (aligned h (neLength hd) 0 ts))
+    valuesOf _ (IsFalse _) h _ = refuse (AtKey "heading" :: h) NameRepeated

@@ -278,14 +278,28 @@ stackDesc (MkRawDesc root ss) with (stackInOrder ss) proof e
 -- The reader
 ------------------------------------------------------------------------------------------------------------------------
 
+||| An object of the compile input read at its path, as a reading.
+public export
+readOf : Obj a -> Here -> Json -> Reading a
+readOf o h j = decode KnotArms knotShape (SObj o) h j
+
+||| An object of the compile input read at its path. Opaque, so a proof over a whole compile input never unfolds an
+||| object's reader (readObjIs states it).
+export
+readObj : Obj a -> Here -> Json -> Checked a
+readObj o h j = fromReading (readOf o h j)
+
+export
+0 readObjIs : (o : Obj a) -> (h : Here) -> (j : Json) -> readObj o h j = fromReading (readOf o h j)
+readObjIs o h j = Refl
+
 ||| The compile input's members after its envelope, in canonical order: `description`, `emit`, `format`, `spans`,
 ||| `version`.
 public export
 input : List (String, Json) -> Checked CompileInput
 input [(k1, dj), (k2, ej), (k3, _), (k4, sj), (k5, _)] =
   if andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version")))) then
-  bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [AtKey descriptionMember] dj)) (\raw =>
-  bindC (fromReading (decode KnotArms knotShape (SObj emitMapObj) [AtKey "emit"] ej)) (\e =>
+  bindC (readObj descriptionObj [AtKey descriptionMember] dj) (\raw => bindC (readObj emitMapObj [AtKey "emit"] ej) (\e =>
   bindC (stackDesc raw) (\d => bindC (spanTable (descNodes d) [AtKey "spans"] sj) (\t => Holds (MkCompileInput d t e)))))
   else Fails [] (InNode (MissingMember (missingOf ["description", "emit", "format", "spans", "version"] [k1, k2, k3, k4, k5])))
   where

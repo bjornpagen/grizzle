@@ -565,16 +565,11 @@ keyOrder (x :: xs) (y :: ys) = case compare (ord x) (ord y) of
   o => o
 keyOrder _ _ = EQ
 
-||| Two texts in the order of their keys (textKey: each as a JSON string literal); EQ for one text twice.
+||| Keys strictly ascending, each differing from the next before either ends: no two equal, and a set of nodes each led
+||| by a text of these keys (an attribute by its name) is in its one order (keyedAscending).
 public export
-textOrder : String -> String -> Ordering
-textOrder a b = keyOrder (textKey a) (textKey b)
-
-||| Texts strictly ascending by their keys: no two equal, and a set of nodes each led by one of them (an attribute by its
-||| name) is in its one order (keyedAscending).
-public export
-keysAscend : List String -> Bool
-keysAscend (a :: rest@(b :: _)) = case textOrder a b of
+keysAscend : List (List Char) -> Bool
+keysAscend (a :: rest@(b :: _)) = case keyOrder a b of
   LT => keysAscend rest
   _ => False
 keysAscend _ = True
@@ -627,8 +622,8 @@ keyOrderLess (x :: xs) (y :: ys) prf with (compare (ord x) (ord y))
 
 ||| Two strings before one another by their keys are so as canonical texts.
 export
-0 textsCompare : (a, b : String) -> textOrder a b = LT -> compareCanonical (JString a) (JString b) = LT
-textsCompare a b prf =
+0 textsCompare : keyOrder (textKey a) (textKey b) = LT -> compareCanonical (JString a) (JString b) = LT
+textsCompare {a} {b} prf =
   the (compareChars ('"' :: quotedChars (unpack a)) ('"' :: quotedChars (unpack b)) = LT)
     (rewrite quotedAlone (unpack a) in rewrite quotedAlone (unpack b) in keyOrderLess (textKey a) (textKey b) prf)
 
@@ -636,9 +631,9 @@ textsCompare a b prf =
 ||| texts, whatever members follow: distinct names compare as their keys inside canonical text, so a heading's
 ||| attributes are ordered as their names' keys.
 export
-0 namedCompare : (a, b : String) -> (ma, mb : List (String, Json)) -> textOrder a b = LT
+0 namedCompare : keyOrder (textKey a) (textKey b) = LT
               -> compareCanonical (JObject (("name", JString a) :: ma)) (JObject (("name", JString b) :: mb)) = LT
-namedCompare a b ma mb prf =
+namedCompare {a} {b} {ma} {mb} prf =
   the (compareChars ('"' :: (quotedChars (unpack a) ++ restChars unpack ma)) ('"' :: (quotedChars (unpack b) ++ restChars unpack mb)) = LT)
     (rewrite quotedIs (unpack a) (restChars unpack ma) in rewrite quotedIs (unpack b) (restChars unpack mb) in
      keyOrderAppended (textKey a) (textKey b) (restChars unpack ma) (restChars unpack mb) prf)
@@ -646,30 +641,30 @@ namedCompare a b ma mb prf =
 ||| Elements whose texts ascend by their keys, each pair ordered as its texts' keys are, written in that order make a set
 ||| in its one order.
 export
-0 keyedAscending : (f : a -> Json) -> (k : a -> String) -> ((x, y : a) -> textOrder (k x) (k y) = LT -> compareCanonical (f x) (f y) = LT)
+0 keyedAscending : (f : a -> Json) -> (k : a -> List Char) -> ((x, y : a) -> keyOrder (k x) (k y) = LT -> compareCanonical (f x) (f y) = LT)
                 -> (xs : List a) -> keysAscend (map k xs) = True -> ascendingFrom AtFirst (map f xs) = True
 keyedAscending f k ord [] _ = Refl
 keyedAscending f k ord (x :: xs) prf = after x xs prf
   where
     after : (x : a) -> (ys : List a) -> keysAscend (map k (x :: ys)) = True -> ascendingFrom (AfterNode (f x)) (map f ys) = True
     after x [] _ = Refl
-    after x (y :: ys) prf with (textOrder (k x) (k y)) proof e
+    after x (y :: ys) prf with (keyOrder (k x) (k y)) proof e
       after x (y :: ys) prf | LT = rewrite ord x y e in after y ys prf
       after x (y :: ys) Refl | EQ impossible
       after x (y :: ys) Refl | GT impossible
 
 ||| Keys ascending: the first two in order.
 export
-0 ascendHead : (a, b : String) -> (rest : List String) -> keysAscend (a :: b :: rest) = True -> textOrder a b = LT
-ascendHead a b rest prf with (textOrder a b)
+0 ascendHead : (a, b : List Char) -> (rest : List (List Char)) -> keysAscend (a :: b :: rest) = True -> keyOrder a b = LT
+ascendHead a b rest prf with (keyOrder a b)
   ascendHead a b rest prf | LT = Refl
   ascendHead a b rest Refl | EQ impossible
   ascendHead a b rest Refl | GT impossible
 
 ||| Keys ascending: so after the first.
 export
-0 ascendTail : (a, b : String) -> (rest : List String) -> keysAscend (a :: b :: rest) = True -> keysAscend (b :: rest) = True
-ascendTail a b rest prf with (textOrder a b)
+0 ascendTail : (a, b : List Char) -> (rest : List (List Char)) -> keysAscend (a :: b :: rest) = True -> keysAscend (b :: rest) = True
+ascendTail a b rest prf with (keyOrder a b)
   ascendTail a b rest prf | LT = prf
   ascendTail a b rest Refl | EQ impossible
   ascendTail a b rest Refl | GT impossible

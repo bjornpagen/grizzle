@@ -207,15 +207,15 @@ flagsGot l h (JBool _) f prf = absurd prf
 mutual
   ||| Names read after `prev` are written as the nodes they were read from.
   canonNames : PrimLaws -> (h : Here) -> (i : Nat) -> (prev : Name) -> (js : List Json)
-              -> (r : (ys : List Name ** keysAscend (nameTexts (prev :: ys)) = True)) -> decodeNames h i prev js = Got r
+              -> (r : (ys : List Name ** keysAscend (nameKeys (prev :: ys)) = True)) -> decodeNames h i prev js = Got r
               -> map (\n => JString n.text) r.fst = js
   canonNames l h i prev [] r prf = rewrite sym (gotInjective prf) in Refl
   canonNames l h i prev (j :: js) r prf =
-    let MkBoundGot n got rest = bindGot (decodeText AName (AtIndex i :: h) j) (\n => nameStep h i prev n (textOrder prev.text n.text) Refl js) prf in
-    canonStep l h i prev n j js (textOrder prev.text n.text) Refl r (textRead l AName (AtIndex i :: h) j n got) rest
+    let MkBoundGot n got rest = bindGot (decodeText AName (AtIndex i :: h) j) (\n => nameStep h i prev n (keyOrder (nameKey prev) (nameKey n)) Refl js) prf in
+    canonStep l h i prev n j js (keyOrder (nameKey prev) (nameKey n)) Refl r (textRead l AName (AtIndex i :: h) j n got) rest
 
   canonStep : PrimLaws -> (h : Here) -> (i : Nat) -> (prev, n : Name) -> (j : Json) -> (js : List Json) -> (o : Ordering)
-             -> (e : textOrder prev.text n.text = o) -> (r : (ys : List Name ** keysAscend (nameTexts (prev :: ys)) = True))
+             -> (e : keyOrder (nameKey prev) (nameKey n) = o) -> (r : (ys : List Name ** keysAscend (nameKeys (prev :: ys)) = True))
              -> JString n.text = j -> nameStep h i prev n o e js = Got r -> map (\n => JString n.text) r.fst = j :: js
   canonStep l h i prev n j js LT e r nj prf =
     let (r' ** (got, same)) = mapGot (decodeNames h (S i) n js) (\r => (n :: r.fst ** rewrite e in r.snd)) prf in
@@ -792,8 +792,10 @@ record MembersWritten (ms : List (String, Json)) (i : CompileInput) where
 inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf
   with (andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version"))))) proof keys
   inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf | True =
-    let MkBoundHolds raw rawHold rest = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj)) _ prf
-        MkBoundHolds e eHold rest' = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.emitMapObj) [AtKey "emit"] ej)) _ rest
+    let MkBoundHolds raw rawHold0 rest = bindHolds (readObj Grizzle.Desc.Spec.descriptionObj [AtKey descriptionMember] dj) _ prf
+        rawHold = trans (sym (readObjIs Grizzle.Desc.Spec.descriptionObj [AtKey descriptionMember] dj)) rawHold0
+        MkBoundHolds e eHold0 rest' = bindHolds (readObj Grizzle.Desc.Spec.emitMapObj [AtKey "emit"] ej) _ rest
+        eHold = trans (sym (readObjIs Grizzle.Desc.Spec.emitMapObj [AtKey "emit"] ej)) eHold0
         MkBoundHolds d dHold rest'' = bindHolds (stackDesc raw) _ rest'
         MkBoundHolds t tHold built = bindHolds (spanTable (descNodes d) [AtKey "spans"] sj) _ rest''
         iIs = holdsInjective built
@@ -894,16 +896,16 @@ natFromGot h v p with (checkBool (isSafeNat v))
 mutual
   ||| Names ascending after `prev`, written, are read.
   0 acceptNames : PrimLaws -> (h : Here) -> (i : Nat) -> (prev : Name) -> (ns : List Name)
-               -> keysAscend (nameTexts (prev :: ns)) = True -> IsGot (decodeNames h i prev (map (\n => JString n.text) ns))
+               -> keysAscend (nameKeys (prev :: ns)) = True -> IsGot (decodeNames h i prev (map (\n => JString n.text) ns))
   acceptNames l h i prev [] _ = (_ ** Refl)
   acceptNames l h i prev (MkName t p :: ns) asc with (checkBool (isNameText t))
     acceptNames l h i prev (MkName t p :: ns) asc | IsTrue q =
-      acceptStep l h i prev (MkName t q) ns (textOrder prev.text t) Refl (ascendHead prev.text t (nameTexts ns) asc)
-        (ascendTail prev.text t (nameTexts ns) asc)
+      acceptStep l h i prev (MkName t q) ns (keyOrder (nameKey prev) (textKey t)) Refl (ascendHead (nameKey prev) (textKey t) (nameKeys ns) asc)
+        (ascendTail (nameKey prev) (textKey t) (nameKeys ns) asc)
     acceptNames l h i prev (MkName t p :: ns) asc | IsFalse q = absurd (trans (sym p) q)
 
   0 acceptStep : PrimLaws -> (h : Here) -> (i : Nat) -> (prev, n : Name) -> (ns : List Name) -> (o : Ordering)
-              -> (e : textOrder prev.text n.text = o) -> textOrder prev.text n.text = LT -> keysAscend (nameTexts (n :: ns)) = True
+              -> (e : keyOrder (nameKey prev) (nameKey n) = o) -> keyOrder (nameKey prev) (nameKey n) = LT -> keysAscend (nameKeys (n :: ns)) = True
               -> IsGot (nameStep h i prev n o e (map (\n => JString n.text) ns))
   acceptStep l h i prev n ns LT e _ asc = let r = acceptNames l h (S i) n ns asc in (_ ** rewrite r.snd in Refl)
   acceptStep l h i prev n ns EQ e lt asc = void (orderNot (trans (sym e) lt))
@@ -1332,23 +1334,23 @@ rowsAsBuilt (t :: ts) (ECons acc rest) =
   AccCons (\h => let r = rowAccept (vectList t) acc h in (r.fst ** (Builtin.fst r.snd, trans (Builtin.snd r.snd) (vectListLength t))))
           (rowsAsBuilt ts rest)
 
-||| An attribute's written node, its name's text read off it.
-nameOfNode : Json -> String
-nameOfNode (JObject ((_, JString s) :: _)) = s
-nameOfNode _ = ""
+||| An attribute's written node, its name's key read off it.
+nameOfNode : Json -> List Char
+nameOfNode (JObject ((_, JString s) :: _)) = textKey s
+nameOfNode _ = []
 
 0 namesOfHeading : (as : List AttributeDesc) -> map Canonical.nameOfNode (encodeHeading as) = attributeKeys as
 namesOfHeading [] = Refl
-namesOfHeading (MkAttribute n t :: as) = cong (n.text ::) (namesOfHeading as)
+namesOfHeading (MkAttribute n t :: as) = cong (textKey n.text ::) (namesOfHeading as)
 
 ||| Two headings written alike name their attributes alike.
 0 keysWritten : (as, bs : List AttributeDesc) -> encodeHeading as = encodeHeading bs -> attributeKeys as = attributeKeys bs
 keysWritten as bs prf = trans (sym (namesOfHeading as)) (trans (cong (map Canonical.nameOfNode) prf) (namesOfHeading bs))
 
 ||| An attribute's node is ordered against another's as their names' keys are.
-0 attributeOrder : (x, y : AttributeDesc) -> textOrder (attributeKey x) (attributeKey y) = LT
+0 attributeOrder : (x, y : AttributeDesc) -> keyOrder (attributeKey x) (attributeKey y) = LT
                 -> compareCanonical (encodeAttribute x) (encodeAttribute y) = LT
-attributeOrder (MkAttribute n t) (MkAttribute m u) prf = namedCompare n.text m.text [("type", encodeType t)] [("type", encodeType u)] prf
+attributeOrder (MkAttribute n t) (MkAttribute m u) prf = namedCompare prf
 
 0 headingMap : (as : List AttributeDesc) -> encodeHeading as = map Grizzle.Desc.Spec.encodeAttribute as
 headingMap [] = Refl
@@ -1898,8 +1900,8 @@ faultAlike {st'} r = rewrite repeatedAlike r in rewrite entriesAlike r [] in rew
 -- What a written description says of its layers ------------------------------------------------------------------------
 
 ||| An object's member by name (JBool False for none): a probe proofs read a written node through.
-memberOf : String -> Json -> Json
-memberOf k (JObject ms) = case memberNamed k ms of
+memberOf : WireName -> Json -> Json
+memberOf k (JObject ms) = case memberNamed k.text ms of
   Found j => j
   Missing => JBool False
 memberOf _ _ = JBool False
@@ -1919,8 +1921,8 @@ namesWritten (_ :: _) [] prf = case prf of Refl impossible
 0 layerWritten : (s, t : SchemaDesc) -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.schemaObj) s
                                       = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.schemaObj) t -> Alike s t
 layerWritten (MkSchema n b _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) (MkSchema n' b' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) prf =
-  ( nameExt n n' (stringInjective (cong (memberOf "name") prf))
-  , namesWritten b.names b'.names (arrayInjective (cong (memberOf "bases") prf)) )
+  ( nameExt n n' (stringInjective (cong (memberOf (wire "name")) prf))
+  , namesWritten b.names b'.names (arrayInjective (cong (memberOf (wire "bases")) prf)) )
 
 0 layersWritten : (xs, ys : List SchemaDesc)
                -> encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.schemaObj) xs
@@ -1936,8 +1938,8 @@ layersWritten (_ :: _) [] prf = case prf of Refl impossible
                                   = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) r'
             -> (r.root.text = r'.root.text, LayersAlike (neToList r.schemas) (neToList r'.schemas))
 rawWritten (MkRawDesc root (MkNonEmpty s ss)) (MkRawDesc root' (MkNonEmpty t ts)) prf =
-  let (h, rest) = consInjective (arrayInjective (cong (memberOf "schemas") prf)) in
-  (stringInjective (cong (memberOf "root") prf), MoreLayers (layerWritten s t h) (layersWritten ss ts rest))
+  let (h, rest) = consInjective (arrayInjective (cong (memberOf (wire "schemas")) prf)) in
+  (stringInjective (cong (memberOf (wire "root")) prf), MoreLayers (layerWritten s t h) (layersWritten ss ts rest))
 
 ||| A stack read in order alike to a sound one, whose top the root names: the reader stacks the description.
 0 stackHolds : PrimLaws -> (root : Name) -> (ss : Base.Prelude.NonEmpty SchemaDesc) -> (n : Nat) -> (st : Stack (S n))
@@ -1998,10 +2000,10 @@ natWritten l a b prf = trans (sym (l.natBack a)) (trans (cong integerToNat prf) 
                 -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) r = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) r'
                 -> r = r'
 rawSpanWritten l (MkRawSpan c f li n) (MkRawSpan c' f' li' n') prf =
-  rewrite positiveExt c c' (intInjective (cong (memberOf "column") prf)) in
-  rewrite safeNatExt f f' (natWritten l _ _ (intInjective (cong (memberOf "file") prf))) in
-  rewrite positiveExt li li' (intInjective (cong (memberOf "line") prf)) in
-  rewrite safeNatExt n n' (natWritten l _ _ (intInjective (cong (memberOf "node") prf))) in Refl
+  rewrite positiveExt c c' (intInjective (cong (memberOf (wire "column")) prf)) in
+  rewrite safeNatExt f f' (natWritten l _ _ (intInjective (cong (memberOf (wire "file")) prf))) in
+  rewrite positiveExt li li' (intInjective (cong (memberOf (wire "line")) prf)) in
+  rewrite safeNatExt n n' (natWritten l _ _ (intInjective (cong (memberOf (wire "node")) prf))) in Refl
 
 0 rawSpansWritten : PrimLaws -> (rs, rs' : List RawSpan)
                  -> encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) rs
@@ -2074,3 +2076,44 @@ spanAccepted l nodes h (MkSpanTable files spans fo so) =
       table = spansOfHolds nodes h files spans fo so in
   (table.fst ** rewrite spanTableAs (MkSpanTable files spans fo so) in rewrite spansAsRaw spans in
                 rewrite filesRead in rewrite spansRead in table.snd)
+
+
+------------------------------------------------------------------------------------------------------------------------
+-- Acceptance: the compile input
+------------------------------------------------------------------------------------------------------------------------
+
+-- Each reading named as the step after it states it, proved over abstract arguments: a proof over a whole compile input
+-- converts between them by these, never by unfolding a reader over a concrete spec.
+0 readInIs : (s : Spec v a) -> (h : Here) -> (j : Json) -> readIn s h j = decode KnotArms Grizzle.Desc.Spec.knotShape s h j
+readInIs s h j = Refl
+
+0 readOfIs : (o : Obj a) -> (h : Here) -> (j : Json) -> readOf o h j = readIn (SObj o) h j
+readOfIs o h j = Refl
+
+0 spanTableIndex : {a, b : Nat} -> (e : a = b) -> (t : SpanTable b) -> Encode.spanTable (replace {p = SpanTable} (sym e) t) = Encode.spanTable t
+spanTableIndex Refl t = Refl
+
+||| An object written is read, its reading as the reader of a compile input names it.
+0 objRead : PrimLaws -> (o : Obj a) -> (h : Here) -> (x : a) -> (j : Json) -> j = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj o) x
+         -> (y : a ** (readObj o h j = Holds y, decode KnotArms Grizzle.Desc.Spec.knotShape (SObj o) h j = Got y))
+objRead l o h x j e =
+  let acc = acceptOut l (SObj o) x h
+      got = replace {p = \k => readIn (SObj o) h k = Got acc.fst} (sym e) acc.snd in
+  (acc.fst ** (trans (readObjIs o h j) (cong fromReading (trans (readOfIs o h j) got)), trans (sym (readInIs (SObj o) h j)) got))
+
+||| Acceptance: every compile input the AST holds is written as a text the reader reads. Its envelope is its own format
+||| and version; its description is read and stacked (descAccepted), counting the nodes the written one counts (the
+||| description read is written as the one written); its emit map is read; its span table is read against that count
+||| (spanAccepted). With canonicality, every compile input's text is the one text of the value it reads to.
+export
+0 accepted : PrimLaws -> (i : CompileInput) -> (i' : CompileInput ** decodeDesc (encodeInputJson i) = Decoded i')
+accepted l (MkCompileInput d t e) =
+  let (raw ** (descHolds, rawGot)) = objRead l Grizzle.Desc.Spec.descriptionObj [AtKey descriptionMember] (toRaw d) (encodeDescJson d) (descAs d)
+      rawEq = canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] (encodeDescJson d) raw rawGot
+      (d' ** stacked) = descAccepted l d raw rawEq
+      sameJson = trans (descAs d') (trans (cong (encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj)) (stackedRaw l raw d' stacked)) rawEq)
+      sameNodes = trans (descNodesAs d') (trans (cong objectCount sameJson) (sym (descNodesAs d)))
+      (e' ** (emitHolds, _)) = objRead l Grizzle.Desc.Spec.emitMapObj [AtKey "emit"] e (emitMap e) (emitAs e)
+      (t' ** spansRead) = spanAccepted l (descNodes d') [AtKey "spans"] (replace {p = SpanTable} (sym sameNodes) t)
+      tGot = trans (cong (Decode.spanTable (descNodes d') [AtKey "spans"]) (sym (spanTableIndex sameNodes t))) spansRead in
+  (MkCompileInput d' t' e' ** rewrite inputAs (MkCompileInput d t e) in rewrite descHolds in rewrite emitHolds in rewrite stacked in rewrite tGot in Refl)
