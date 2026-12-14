@@ -16,6 +16,8 @@
 		"./run": "./src/run.ts",
 		"./edge": "./src/edge.ts",
 		"./snapshot": "./src/snapshot.ts",
+		"./schema": "./src/schema.ts",
+		"./schema/flow": "./src/schema-flow.ts",
 		"./package.json": "./package.json"
 	},
 	"bin": {
