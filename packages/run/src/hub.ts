@@ -156,6 +156,7 @@ const failed = (failure: Failure): HubError => {
 		case "LockShare":
 		case "Integrity":
 		case "Deadlock":
+		case "Pattern":
 		case "Server":
 			return unavailable("server", detail)
 	}

@@ -157,7 +157,8 @@ const waitWithin = <A, E>(
  * or delete by key's unheld key, P0002, and doubled key, 21000, among them), a deadline
  * the server enforced (statement_timeout or lock_timeout, transaction_timeout), a deadlock, a write's gate its caller does
  * not meet (GZ004, raised before any statement), a lock statement past its transaction's share of the lock table (GZ005,
- * raised before its first lock), or the server's own error.
+ * raised before its first lock), a caller's pattern that is no regular expression (2201B: its input, nothing ran), or the
+ * server's own error.
  * A deadlock (40P01) is no outcome a call can meet: every write function takes its locks in one canonical order the
  * compiler proved deadlock free (Analysis.Robust's DeadlockFree), reads take none a write's wait could cycle through,
  * and only grizzle's programs write. One met is that proof broken, a defect, never a refusal or a retry.
@@ -170,6 +171,7 @@ export type CallClass =
 	| "Integrity"
 	| "Timeout"
 	| "Deadlock"
+	| "Pattern"
 	| "Server"
 
 export const callClassOf = (code: SqlState): CallClass => {
@@ -198,6 +200,8 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.CheckViolation:
 		case SqlStateCode.ExclusionViolation:
 			return "Integrity"
+		case SqlStateCode.InvalidRegularExpression:
+			return "Pattern"
 		case SqlStateCode.DeadlockDetected:
 			return "Deadlock"
 		case SqlStateCode.QueryCanceled:
@@ -249,6 +253,7 @@ const fenced = (session: Session, failure: Failure): boolean => {
 		case "Integrity":
 		case "Timeout":
 		case "Deadlock":
+		case "Pattern":
 		case "Server":
 			return false
 	}
@@ -306,7 +311,11 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 const unclaimed = (
 	session: Session,
 	failure: Failure
-): Effect.Effect<never, DomainRefused | NotPermitted | Stale | Unavailable, Deadline> => {
+): Effect.Effect<
+	never,
+	DomainRefused | InputRefused | NotPermitted | Stale | Unavailable,
+	Deadline
+> => {
 	if (failure.tag !== "Server") {
 		return Effect.fail(unavailable("connection", sessionGone(failure)))
 	}
@@ -333,6 +342,11 @@ const unclaimed = (
 	const callClass = callClassOf(code)
 	if (fenced(session, failure) || callClass === "Integrity") {
 		return diagnose(session)
+	}
+	if (callClass === "Pattern") {
+		return Effect.fail(
+			new InputRefused({ fault: { path: [], fault: "a pattern that is no regular expression" } })
+		)
 	}
 	if (callClass === "Deadlock") {
 		return Effect.die(
@@ -820,7 +834,7 @@ export const readAnswers = (
 	end: TxEnd
 ): Effect.Effect<
 	ReadonlyArray<Answer>,
-	DomainRefused | NotPermitted | Stale | Unavailable,
+	DomainRefused | InputRefused | NotPermitted | Stale | Unavailable,
 	Deadline
 > =>
 	Effect.flatMap(transact(session, who, form, gate, statement, params, [], end), (ran) => {
@@ -845,7 +859,7 @@ const readRows = (
 	params: ReadonlyArray<Param>
 ): Effect.Effect<
 	ReadonlyArray<ReadonlyArray<string>>,
-	DomainRefused | NotPermitted | Stale | Unavailable,
+	DomainRefused | InputRefused | NotPermitted | Stale | Unavailable,
 	Deadline
 > =>
 	Effect.map(

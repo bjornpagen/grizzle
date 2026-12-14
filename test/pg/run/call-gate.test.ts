@@ -13,14 +13,33 @@
  * @unit the runtime's call gate (packages/run/src/run.ts openCall, in transact and readForest)
  * @scope one database of the test cluster, the web login's author, a superuser admin and a superuser blocker
  */
-import { Deadline, NodeDb, principal, read, snapshot, write } from "@bjornpagen/grizzle-run"
+import {
+	Deadline,
+	NodeDb,
+	principal,
+	type QueryDb,
+	read,
+	snapshot,
+	write
+} from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
-import { Duration, Effect, Exit, Fiber, FileSystem, Layer, Redacted, Schedule } from "effect"
+import {
+	Cause,
+	Duration,
+	Effect,
+	Exit,
+	Fiber,
+	FileSystem,
+	Layer,
+	Option,
+	Redacted,
+	Schedule
+} from "effect"
 import * as Pg from "pg"
 import { align, author, courseSnapshot, titles, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
@@ -103,15 +122,29 @@ const races: ReadonlyArray<Race> & Readonly<{ 0: Race }> = [
 	{ mode: "plain begin", order: "call first" }
 ]
 
-/** The call each mode makes, its outcome's tag, and the relation its statement reads (the call-first blocker's lock). */
-const callOf = (mode: Mode) => {
+/** A call's end as the race reads it: answered, or the tag of the error it failed with. */
+type CallRun = Effect.Effect<"answered", string, QueryDb<"l_qti_web"> | Deadline>
+
+const ran = <A, E extends { readonly _tag: string }, R>(
+	call: Effect.Effect<A, E, R>
+): Effect.Effect<"answered", string, R> =>
+	call.pipe(
+		Effect.as("answered" as const),
+		Effect.mapError((e) => e._tag)
+	)
+
+/** The call each mode makes and the relation its statement reads (the call-first blocker's lock). */
+const callOf = (mode: Mode): { readonly run: CallRun; readonly reads: string } => {
 	switch (mode) {
 		case "read committed":
-			return { run: read(titles, { standard: "S.1" }, who), reads: 'qti."Item"' }
+			return { run: ran(read(titles, { standard: "S.1" }, who)), reads: 'qti."Item"' }
 		case "repeatable read":
-			return { run: snapshot(courseSnapshot, { org: "o_small" }, who), reads: 'qti."Course"' }
+			return {
+				run: ran(snapshot(courseSnapshot, { org: "o_small" }, who)),
+				reads: 'qti."Course"'
+			}
 		case "plain begin":
-			return { run: write(align, { item: "i_1" }, who), reads: 'qti."Alignment"' }
+			return { run: ran(write(align, { item: "i_1" }, who)), reads: 'qti."Alignment"' }
 	}
 }
 
@@ -134,18 +167,16 @@ const someoneWaits = (observer: Pg.Client) =>
 
 /** The SQLSTATE a statement refused with, or "none". */
 const sqlstateOf = (client: Pg.Client, text: string): Effect.Effect<string> =>
-	Effect.tryPromise(() => client.query(text)).pipe(
-		Effect.match({
-			onSuccess: () => "none",
-			onFailure: (e) =>
-				typeof e.cause === "object" &&
-				e.cause !== null &&
-				"code" in e.cause &&
-				typeof e.cause.code === "string"
-					? e.cause.code
-					: "unknown"
-		})
-	)
+	Effect.tryPromise({
+		try: () => client.query(text),
+		catch: (cause) =>
+			typeof cause === "object" &&
+			cause !== null &&
+			"code" in cause &&
+			typeof cause.code === "string"
+				? cause.code
+				: "unknown"
+	}).pipe(Effect.match({ onSuccess: () => "none", onFailure: (code) => code }))
 
 export const aRetirementAndACallMeetAtTheCallGateInEveryTransaction = property.exhaust(
 	finite((source) => source.draw(element(races))),
@@ -177,12 +208,13 @@ export const aRetirementAndACallMeetAtTheCallGateInEveryTransaction = property.e
 							yield* read(titles, { standard: "S.1" }, who).pipe(within)
 							if (race.order === "retirement first") {
 								yield* Effect.promise(() => admin.query(`BEGIN; ${retirementLock}; ${retire}`))
-								const raced = yield* Effect.forkChild(Effect.exit(call.run.pipe(within)))
+								const raced = yield* call.run.pipe(within, Effect.exit, Effect.forkChild)
 								yield* someoneWaits(observer)
 								yield* Effect.promise(() => admin.query("COMMIT"))
 								const ended = yield* Fiber.join(raced)
 								assert.equal(
-									Exit.isFailure(ended) && ended.cause.toString().includes("Stale"),
+									Exit.isFailure(ended) &&
+										ended.cause.pipe(Cause.findErrorOption, Option.contains("Stale")),
 									true,
 									`a call that waited at its gate behind a retirement is fenced Stale: ${String(ended)}`
 								)
@@ -191,7 +223,7 @@ export const aRetirementAndACallMeetAtTheCallGateInEveryTransaction = property.e
 							yield* Effect.promise(() =>
 								blocker.query(`BEGIN; LOCK TABLE ${call.reads} IN ACCESS EXCLUSIVE MODE`)
 							)
-							const raced = yield* Effect.forkChild(Effect.exit(call.run.pipe(within)))
+							const raced = yield* call.run.pipe(within, Effect.exit, Effect.forkChild)
 							yield* someoneWaits(observer)
 							const refused = yield* sqlstateOf(admin, `BEGIN; ${retirementLock}`)
 							yield* Effect.promise(() => admin.query("ROLLBACK"))
