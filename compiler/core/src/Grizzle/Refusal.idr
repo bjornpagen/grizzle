@@ -660,7 +660,7 @@ data RefusalKind : Type where
   ||| A derived relation's declared key that its body proves no key of: a key of fewer attributes than its heading holds
   ||| only where the body proves it (a single aggregating rule's group-by columns); `candidates` are the keys it proves,
   ||| its whole heading always among them (a body is a set).
-  DerivedKeyNotImplied : (relation : QualName) -> (key : NonEmpty String) -> (candidates : NonEmpty (NonEmpty String)) -> RefusalKind
+  DerivedKeyNotImplied : (relation : QualName) -> (key : NonEmpty Name) -> (candidates : NonEmpty (NonEmpty Name)) -> RefusalKind
   ||| More key attributes than an index holds.
   KeyTooManyAttributes : (relation : QualName) -> (count : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit count) -> RefusalKind
   ||| A read that binds a text of no byte bound by equality, binds no key, and whose relation declares no digest of

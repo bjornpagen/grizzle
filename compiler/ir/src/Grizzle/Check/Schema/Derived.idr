@@ -38,7 +38,7 @@ data DerivedKey : Type where
   ||| The key is the whole heading, each attribute once: a set's rows are distinct.
   KeyedByHeading : DerivedKey
   ||| The key is the group-by columns of the body's one aggregating rule: one row per group.
-  KeyedByGroup : (groupBy : NonEmpty String) -> DerivedKey
+  KeyedByGroup : (groupBy : NonEmpty Name) -> DerivedKey
 
 ||| An admitted derived relation: its heading, the body that computes it, and why its key holds.
 public export
@@ -66,10 +66,10 @@ flatSet (RelPage _ _ _) = False
 -- The group-by columns of a body of one rule that aggregates: its plain term heads, where at least one other head is an
 -- aggregate or a count and at least one is a term (one row per group; a rule of aggregates alone answers one row, keyed
 -- by its heading).
-groupByOf : RelationExprDesc -> List String
+groupByOf : RelationExprDesc -> List Name
 groupByOf (RelRules (MkNonEmpty rule [])) =
   let heads = neToList rule.projection
-      terms = concatMap (\p => case p.head of { HeadTerm _ => [p.name.text]; _ => [] }) heads
+      terms = concatMap (\p => case p.head of { HeadTerm _ => [p.name]; _ => [] }) heads
    in if length terms < length heads then terms else []
 groupByOf _ = []
 
@@ -95,10 +95,11 @@ checkDerived rel r at heading body =
                         (NotImplemented "a derived relation over a nested, ordered, limited, nearest or paged body")]
       group = groupByOf body
       byHeading = all (\h => elem h ks) hs
-      byGroup = not (null group) && all (\k => elem k group) ks && all (\g => elem g ks) group
-      proved = MkNonEmpty (neMap (\a => a.name.text) heading) (case group of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
+      groupTexts = map (.text) group
+      byGroup = not (null group) && all (\k => elem k groupTexts) ks && all (\g => elem g ks) groupTexts
+      proved = MkNonEmpty (neMap (.name) heading) (case group of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
       narrower = if byHeading || byGroup then []
-                   else [refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (neMap (.text) (definedKey r)) proved)]
+                   else [refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (definedKey r) proved)]
       why = case (byHeading, group) of
         (False, g :: gs) => KeyedByGroup (MkNonEmpty g gs)
         _ => KeyedByHeading

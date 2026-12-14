@@ -478,8 +478,8 @@ formatRefusalKind (UnboundedKeyText r a) =
   "the key of " ++ qual r ++ " holds the text " ++ quoted a ++ ", which has no byte bound; give it one, or key by an explicit SHA-256 digest of it"
 formatRefusalKind (KeyRepeatsAttribute r a) = "the key of " ++ qual r ++ " names " ++ quoted a ++ " twice; drop the second"
 formatRefusalKind (DerivedKeyNotImplied r k cs) =
-  "the key (" ++ quotedNames k ++ ") of " ++ qual r ++ " is no key its body proves; key it by "
-    ++ joinWith " or " (map (\c => "(" ++ quotedNames c ++ ")") (neToList cs))
+  "the key (" ++ quotedNames (neMap (.text) k) ++ ") of " ++ qual r ++ " is no key its body proves; key it by "
+    ++ joinWith " or " (map (\c => "(" ++ quotedNames (neMap (.text) c) ++ ")") (neToList cs))
 formatRefusalKind (KeyTooManyAttributes r n limit _) =
   "the key of " ++ qual r ++ " has " ++ show n ++ " attributes; an index holds at most " ++ show limit ++ ", so key by fewer"
 formatRefusalKind (UndigestedText r a) =
