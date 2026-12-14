@@ -393,11 +393,14 @@ teleMap : ({0 j : Nat} -> f j -> g j) -> Tele f k -> Tele g k
 teleMap _ Lin = Lin
 teleMap h (t :< x) = teleMap h t :< h x
 
-||| How a read of an imported relation scans the publisher's relation under its barrier view: a seek of the publisher's
-||| key index the read binds (its spelled name), or a whole scan (PostgreSQL builds no index path for a subquery's scan
-||| no qual or order reaches, so the whole read is a sequential scan, sorted above).
+||| How a read of imported relation `relation` scans the publisher's relation under its barrier view: a seek of the
+||| publisher's key index the read binds (its spelled name), or a whole scan, written only under the program's declared
+||| scan of the import (PostgreSQL builds no index path for a subquery's scan no qual or order reaches, so a whole read
+||| is a sequential scan, sorted above).
 public export
-data ImportRead = KeyedImport QualIdent | WholeImport
+data ImportRead : (0 relation : QualName) -> Type where
+  KeyedImport : QualIdent -> ImportRead relation
+  WholeImport : (0 declared : ScanDeclared relation) -> ImportRead relation
 
 ||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as its
 ||| statement binds them), or a write function's captured
@@ -416,7 +419,7 @@ data RelSource : (fv : Nat) -> Type where
   ||| keeps the security_barrier view a subplan named g_<occurrence>, pushes the read's leakproof predicates into it, and
   ||| flattens the publisher's source view under it, so the publisher's relation is scanned there as g__0 in subplan
   ||| `view.name` (the barrier view's body alias). `read` is how that scan is advised.
-  ImportView : (occurrence : OccId) -> (view : QualIdent) -> (read : ImportRead) -> RelSource fv
+  ImportView : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> RelSource fv
 
 ||| What an index seek's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows
 ||| are all output (every predicate of the relation is in the seek); the same prefix read from a keyset page's anchor on,
@@ -461,7 +464,7 @@ data ScanFor : (0 ip : IndexPlan) -> (0 source : RelSource fv) -> Type where
   DeltaScan : ScanFor ip (DeltaRows occurrence variable)
   FencedScan : ScanFor ip (FencedRel sig fence)
   ||| An imported relation's barrier view, its plan the publisher's under the read's pushed predicates.
-  ViewScan : ScanFor ip (ImportView occurrence view read)
+  ViewScan : ScanFor ip (ImportView occurrence relation view read)
 
 ||| A source read at another region's fences: a fence by its position there (`g`), every other source as itself.
 public export
@@ -470,7 +473,7 @@ liftSource _ (TableRel o r s) = TableRel o r s
 liftSource _ (ParamArrays o rs) = ParamArrays o rs
 liftSource _ (DeltaRows o v) = DeltaRows o v
 liftSource g (FencedRel sig f) = FencedRel sig (g f)
-liftSource _ (ImportView o v r) = ImportView o v r
+liftSource _ (ImportView o q v r) = ImportView o q v r
 
 ||| A scan of a source, of that source read at another region's fences.
 export

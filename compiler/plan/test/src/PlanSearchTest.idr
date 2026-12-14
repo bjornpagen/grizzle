@@ -475,7 +475,7 @@ printedChain n =
 importRel : Nat -> String -> RegionRel TestPlan 0 n
 importRel o v =
   let occ = occOf o
-   in (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))))
+   in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") v) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))))
                (headingOf o) [(occ, spell (FenceColumn 0))]
                (MkNonEmpty (MkAccess ViewScan noRels (MkCardBound 1 [] exponentOne) []) []))
 

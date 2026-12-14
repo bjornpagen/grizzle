@@ -762,12 +762,17 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
       case lookupMap rel inp.imports of
         Found t =>
           let visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-              -- a read binding the import's key seeks the publisher's key index; any other scans the relation whole
-              read = case atomAt f i of
-                       Found ai => if all (\c => elem c (fixedColumns f [] ai)) t.key then KeyedImport t.keyIndex else WholeImport
-                       Missing => WholeImport in
-          Right (MkDraftRel (ImportView occ t.view read) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
-                   (MkNonEmpty (MkDraftAccess ViewScan [] visits []) []))
+              keyed = case atomAt f i of
+                        Found ai => all (\c => elem c (fixedColumns f [] ai)) t.key
+                        Missing => False
+              draft = \(read : ImportRead rel) =>
+                Right (MkDraftRel (ImportView occ rel t.view read) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
+                         (MkNonEmpty (MkDraftAccess ViewScan [] visits []) [])) in
+          -- a read binding the import's key seeks the publisher's key index; any other scans the relation whole, written
+          -- only under the program's declared scan of it (Analysis.Index refused every undeclared one already)
+          if keyed then draft (KeyedImport t.keyIndex) else case scanDecision inp.scans rel of
+            Declared declared => draft (WholeImport declared)
+            Undeclared => Left (SeekNotPlanned i)
         Missing =>
           let filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
               cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
