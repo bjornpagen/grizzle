@@ -207,12 +207,14 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									(rows) => Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell)))
 								)
 								const stood = yield* standing
-								/** A login holding USAGE on the root's schema, to which the crossing grants USAGE on the internals schema. */
+								/** A role of the installation holding USAGE on the root's schema (a login, or a role logins hold, as the pin grants it),
+								 * to which the crossing grants USAGE on the internals schema: a grantee, never the schema's owner, the migration
+								 * identity, which the database's extension schemas belong to. */
 								const [login] = yield* substrate.admin.queryValues(
-									"SELECT r.rolname::text FROM pg_catalog.pg_namespace AS n, pg_catalog.aclexplode(n.nspacl) AS a JOIN pg_catalog.pg_roles AS r ON r.oid = a.grantee WHERE n.nspname = $1 AND a.privilege_type = 'USAGE' AND r.rolcanlogin ORDER BY 1 LIMIT 1",
+									"SELECT r.rolname::text FROM pg_catalog.pg_namespace AS n, pg_catalog.aclexplode(n.nspacl) AS a JOIN pg_catalog.pg_roles AS r ON r.oid = a.grantee WHERE n.nspname = $1 AND a.privilege_type = 'USAGE' AND a.grantee <> n.nspowner ORDER BY 1 LIMIT 1",
 									[crossed]
 								)
-								const name = String(defined(login, "a login of the installation")[0])
+								const name = String(defined(login, "a role of the installation")[0])
 								yield* substrate.admin.query(`DROP OWNED BY ${quoteIdent(name)}`, [])
 								yield* substrate.admin.query(`DROP ROLE ${quoteIdent(name)}`, [])
 								yield* ran(repoRoot, after, "check", "repinned")
@@ -223,8 +225,8 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 									"the crossing is refused once a login it grants to is gone"
 								)
 								assert.ok(
-									Str.includes("_crossing")(`${refused.stderr}${refused.stdout}`),
-									`refused at the crossing's folder, at its grant to the login gone: ${refused.stderr}`
+									Str.includes(name)(`${refused.stderr}${refused.stdout}`),
+									`refused naming the role gone, ${name}: before the crossing binds its former roles, or at its grant to it: ${refused.stderr}`
 								)
 								const after195 = yield* standing
 								assert.deepEqual(
