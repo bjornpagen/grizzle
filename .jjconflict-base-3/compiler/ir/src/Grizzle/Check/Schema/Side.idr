@@ -25,10 +25,12 @@ import Grizzle.Check.Schema.TupleConstraint
 
 %default total
 
-||| An admitted selection: the conjuncts that pick the side's rows, each row-local over the side's relation.
+||| An admitted selection: its `where` node (conjunct j at index j below it) and the conjuncts that pick the side's
+||| rows, each row-local over the side's relation.
 public export
 record Selection where
   constructor MkSelection
+  at : JsonPath
   conjuncts : NonEmpty RowPredicate
 
 ||| The attributes a selection reads, each once, in first-read order.
@@ -58,7 +60,7 @@ checkSelection c rel r at (MkNonEmpty x xs) =
         IsRowPredicate p => Accepted p
         NotRowLocal rs => Declined rs
   in case allAccepted (MkNonEmpty (one (0, x)) (map one (numbered 1 xs))) of
-       Accepted ps => Accepted (MkSelection ps)
+       Accepted ps => Accepted (MkSelection at ps)
        Declined rs => Declined rs
 
 -- The attribute of the row a term reads, when it is one.

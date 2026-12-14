@@ -154,6 +154,33 @@ roleOfAt text = case checked text of
     Missing => "no Item"
   Left e => e
 
+-- taggedItem made a reference from Tag (item, tag) onto Item (id, title), which holds Item's primary key; and Item's
+-- title made unbounded, so no UNIQUE on (id, title) can be built.
+onSuperkey : String -> String
+onSuperkey = replaceFirst "\"from\":{\"relation\":\"Tag\",\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"}]"
+                          "\"from\":{\"relation\":\"Tag\",\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"},{\"attribute\":\"tag\",\"kind\":\"attribute\"}]"
+           . replaceFirst "\"to\":{\"relation\":\"Item\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}]"
+                          "\"to\":{\"relation\":\"Item\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"title\",\"kind\":\"attribute\"}]"
+
+unboundedTitle : String -> String
+unboundedTitle = replaceFirst "{\"bytes\":{\"bytes\":200,\"kind\":\"atMost\"},\"kind\":\"text\""
+                              "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\""
+
+taggedTo : JsonPath
+taggedTo = [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "to"]
+
+-- How taggedItem is enforced, as the catalogue decided it.
+taggedEnforcement : String -> String
+taggedEnforcement text = case checked text of
+  Right (s ** _) => case lookupDecl s DeclConstraint "taggedItem" of
+    Found inc => case constraintRole inc of
+      InclusionOf _ (NativeInclusion i) =>
+        (case nativeTarget i of { TargetHoldsPrimary => "holds primary"; _ => "other target" }) ++ ", " ++
+        (case nativeEnforcement i of { Immediate (OnUniqueIndex _) => "on its unique"; Immediate OnPrimaryIndex => "on the primary"; AtCommit => "at commit" })
+      _ => "not native"
+    Missing => "no taggedItem"
+  Left e => e
+
 refusedOnce : String -> JsonPath -> String -> Bool
 refusedOnce text p code = case refusedAt text of
   Right [(q, c)] => andB (q == p) (c == code)
@@ -175,7 +202,11 @@ main = do
         , ("an int8 written as a stamp is a stamp of microseconds",
             roleOfAt (replaceFirst itemAttributes (withAt "{\"kind\":\"int8\"}" "stamp") text) == "stamp int8")
         , ("a text written as a stamp is refused GZ0217 at its attribute",
-            refusedOnce (replaceFirst itemAttributes (withAt "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}" "stamp") text) atAttribute "GZ0217") ]
+            refusedOnce (replaceFirst itemAttributes (withAt "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}" "stamp") text) atAttribute "GZ0217")
+        , ("a reference onto a superkey whose UNIQUE fits lands on that UNIQUE",
+            taggedEnforcement (onSuperkey text) == "holds primary, on its unique")
+        , ("a reference onto a superkey whose UNIQUE cannot be built, with no index to probe, is refused GZ0401 at its target",
+            refusedOnce (unboundedTitle (onSuperkey text)) taggedTo "GZ0401") ]
       results = fixture ++ edits
   traverse_ (\(l, ok) => putStrLn ((if ok then "ok   " else "FAIL ") ++ l)) results
   if all snd results then putStrLn (show (length results) ++ " catalogue checks hold") else exitFailure

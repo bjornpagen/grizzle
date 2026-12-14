@@ -1,0 +1,9 @@
+package grizzle-oracle-test
+
+-- The oracle's own checks: `idris2 --build grizzle-oracle-test.ipkg && build/exec/grizzle-oracle-test`.
+depends = grizzle-core, grizzle-oracle
+opts = "--total"
+sourcedir = "src"
+main = SemanticsTest
+executable = grizzle-oracle-test
+modules = SemanticsTest

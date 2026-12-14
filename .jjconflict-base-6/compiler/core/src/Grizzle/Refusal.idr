@@ -129,17 +129,6 @@ data RowForeign : Type where
   ||| Another computed attribute of the row: PostgreSQL computes a generated column from the row's stored columns
   ||| alone (42P17), so a computed attribute reads no computed attribute.
   ReadsComputed : (attribute : String) -> RowForeign
-  ||| An attribute of a row, by name: a refinement type's predicate reads its checked value, and no row.
-  ReadsRowAttribute : (attribute : String) -> RowForeign
-
-||| What a pattern's CHECK passes of PostgreSQL 19.0's limits on compiling it in a write (Grizzle.PgAxiom): a path of
-||| consuming copies longer than a write at max_stack_depth = 100kB compiles (AxAreCompileLimits, pgAreMaxDepth), or a
-||| compile cost above a write's budget for one pattern (pgAreCompileBudgetNs), both in the measure Grizzle.Regex.Are
-||| gives.
-public export
-data PatternCost : Type where
-  PastStackFloor : (depth : Integer) -> (limit : Integer) -> PatternCost
-  PastCompileBudget : (compileNs : Integer) -> (budgetNs : Integer) -> PatternCost
 
 ||| Why a position attribute is refused: it is not its relation's primary key's last attribute, or no attribute stands
 ||| before it there (it has no group), or it is no natural; or the order a migration numbers its group by names the
@@ -346,9 +335,6 @@ data RefusalKind : Type where
   PatternRefused : (pattern : String) -> (fault : PatternFault) -> RefusalKind
   ||| An attribute written as the transaction time whose declared type is no timestamp.
   TransactionTimeNotTimestamp : (relation : QualName) -> (attribute : String) -> RefusalKind
-  ||| An attribute written as a stamp whose declared type is not a domain of microseconds since the Unix epoch:
-  ||| int8, or a refinement over int8.
-  StampNotMicros : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
@@ -357,11 +343,6 @@ data RefusalKind : Type where
   ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
   ||| A position attribute its relation's key or type does not hold (PositionRule).
   PositionRefused : (relation : QualName) -> (attribute : String) -> (rule : PositionRule) -> RefusalKind
-  ||| A pattern whose CHECK a write cannot compile within PostgreSQL's limits (Grizzle.Regex.Are's areFit).
-  PatternTooCostly : (pattern : String) -> (cost : PatternCost) -> RefusalKind
-  ||| A refinement type's predicate reading what its checked value is not: it is the type's domain CHECK, an
-  ||| immutable predicate over the value alone.
-  RefinementNotValueLocal : (refinement : QualName) -> (reads : RowForeign) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -515,11 +496,8 @@ refusalCodes =
   , (209, "NumericTypmodOutOfRange")
   , (210, "VectorDimensionsOutOfRange")
   , (211, "ComputedNotRowLocal")
-  , (212, "RefinementNotValueLocal")
   , (214, "PositionRefused")
-  , (215, "PatternTooCostly")
   , (216, "TransactionTimeNotTimestamp")
-  , (217, "StampNotMicros")
   , (301, "KeyTooWide")
   , (302, "UnboundedKeyText")
   , (303, "KeyRepeatsAttribute")
@@ -628,10 +606,7 @@ refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfR
 refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
 refusalCodeNumber (ComputedNotRowLocal _ _ _) = coded 211 "ComputedNotRowLocal" Refl Refl
 refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
-refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
-refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl
 refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
-refusalCodeNumber (StampNotMicros _ _) = coded 217 "StampNotMicros" Refl Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
 refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl

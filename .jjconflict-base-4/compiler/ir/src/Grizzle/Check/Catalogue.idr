@@ -38,6 +38,7 @@ import public Grizzle.Check.Schema.KeySize
 import public Grizzle.Check.Schema.Keys
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Temporal
+import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Derived
 import Grizzle.Check.Schema.TupleConstraint
@@ -1325,8 +1326,9 @@ leftLanguage pats bound = case parsedPatterns pats of
             _ => []
     in Found (case ps ++ byteBound of { [] => [Eps]; xs => xs })
 
--- Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
--- superset; a text whose language (its patterns and byte bound) lies inside the other's.
+||| Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
+||| superset; a text whose language (its patterns and byte bound) lies inside the other's.
+export
 typeWithin : List RefinementDesc -> TypeDesc -> TypeDesc -> Bool
 typeWithin rs f t =
   if typeEq f t then True
@@ -1448,8 +1450,8 @@ keysAt hd primary cs rel =
 
     -- a side's attribute names, or none when it holds an overlap term (no key)
     termNames : List TermDesc -> List String
-    termNames ts = if all (\t => case t of { TermAttribute _ => True; TermOverlap _ => False }) ts
-                     then concatMap (\t => case t of { TermAttribute n => [n.text]; TermOverlap _ => [] }) ts
+    termNames ts = if all (\t => case t of { TermAttribute _ => True; _ => False }) ts
+                     then concatMap (\t => case t of { TermAttribute n => [n.text]; _ => [] }) ts
                      else []
 
     declared : List (NonEmpty Nat)
@@ -1722,6 +1724,7 @@ attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
     term : TermDesc -> Lookup String
     term (TermAttribute n) = Found n.text
     term (TermOverlap _) = Missing
+    term (TermPred _) = Missing
 
     go : List TermDesc -> Lookup (List String)
     go [] = Found []
@@ -1742,7 +1745,8 @@ plainColumns rel r p as =
                          Missing => declinedAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute rel a NoNearest))
                      (neIndexedNe as))
 
--- A side: its relation, then its selection (Side), then its terms (attributes here, overlap terms by Temporal).
+-- A side: its relation, then its selection (Side), then its terms (attributes here; predecessor terms by Predecessor,
+-- overlap terms by Temporal).
 sideCheck : List (Nat, SchemaDesc) -> QualName -> JsonPath -> SideDesc -> SideCheck
 sideCheck layers c p s = case relationIn layers s.relation.text of
   Missing => SideRefused [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
@@ -1758,9 +1762,13 @@ sideCheck layers c p s = case relationIn layers s.relation.text of
            Found as => case plainColumns rel r p as of
              Accepted cols => SideOk (MkResolvedSide rel r cols rows' AttributesOnly)
              Declined rs => SideRefused (neToList rs)
-           Missing => case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
-             Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
-             Declined rs => SideRefused (neToList rs)
+           Missing => if readsPredecessor s.terms
+             then case checkPredecessorTerms rel r (concatMap (\(_, sd) => sd.refinements) layers) (p ++ [AtKey "terms"]) s.terms of
+               Accepted t => SideOk (MkResolvedSide rel r (neMap columnOf t.columns) rows' (WithPredecessor t))
+               Declined rs => SideRefused (neToList rs)
+             else case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
+               Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
+               Declined rs => SideRefused (neToList rs)
 
 sideRefusals : SideCheck -> List Refusal
 sideRefusals (SideRefused rs) = rs
@@ -1776,10 +1784,11 @@ zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 
 -- What a constraint's check decided, by name, before the relations' slots exist: a declared key of a relation (its
 -- columns in its order), or a native inclusion dependency (its child and parent, its pairs by name, and whether a
--- btree over exactly its target fits). Every other admitted construct is refused until its typed payload lands.
+-- UNIQUE on exactly its target can be built: at most pgIndexMaxKeys columns whose btree entry fits). Every other
+-- admitted construct is refused until its typed payload lands.
 data Decided : Type where
   DKey : (relation : String) -> (columns : NonEmpty String) -> Decided
-  DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (fits : Bool) -> Decided
+  DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> Decided
   ||| A set-wise inclusion, as Check.Schema.SetWise admitted it.
   DSetWise : (child : String) -> (parent : String) -> SetWiseInclusion -> Decided
   ||| A tuple constraint over a base relation, its predicate row-local, typed over the relation's heading once its
@@ -1827,21 +1836,26 @@ keyedOf ds rel = concatMap (\d => case d of
   _ => []) ds
 
 -- An inclusion dependency between two plain sides of insert-only base relations: a native FOREIGN KEY when its target
--- holds a key (Keys.targetKeyOf), else checked at commit by probing an index leading with its target attributes; no
--- key and no such index, refused GZ0401.
+-- is a key (Keys.targetKeyOf), or holds one where the UNIQUE on exactly its columns can be built (at most
+-- pgIndexMaxKeys columns, 54011 past them, whose btree entry fits), else checked at commit by probing an index leading
+-- with its target attributes; no key and no such index, refused GZ0401.
 nativeInclusion : List RefinementDesc -> List Decided -> JsonPath -> ResolvedSide -> ResolvedSide -> (aligned : List Refusal)
                -> Outcome Decided
 nativeInclusion refs keyed rp f t aligned =
   let tts = map (.type) (neToList t.columns)
       fits = probeIndexFits refs tts
+      unique = andB (cast (neLength t.columns) <= pgIndexMaxKeys) fits
       onKey = case targetKeyOf (neMap (.text) t.desc.key) (keyedOf keyed t.relation.name) (neMap (.attribute) t.columns) of
                 NoKey => False
-                _ => True
+                OntoPrimary _ => True
+                OntoDeclared _ _ _ => True
+                HoldsPrimary _ => unique
+                HoldsDeclared _ _ _ => unique
       -- sides of other arities say nothing of the target's index
       unindexed = if orB (neLength f.columns /= neLength t.columns) (orB onKey fits) then []
                   else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed f.relation t.relation)]
   in case aligned ++ unindexed of
-       [] => Done (DNative f.relation.name t.relation.name (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns)) fits)
+       [] => Done (DNative f.relation.name t.relation.name (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns)) unique)
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Every constraint but a declared key, given every admitted declared key.
@@ -1933,7 +1947,7 @@ record NativeAt (h : Header) (rels : Vect h.counts.nRelations (RelEntry h)) wher
   child : Fin h.counts.nRelations
   parent : Fin h.counts.nRelations
   pairs : NonEmpty (Fin (Arity (index child rels).heading), Fin (Arity (index parent rels).heading))
-  fits : Bool
+  unique : Bool
 
 buildPer : (rels : Vect m (RelEntry h))
         -> ((i : Fin m) -> List (UniqueEntry (Fin (Arity (index i rels).heading)) (Fin h.counts.nConstraints)))
@@ -1942,17 +1956,17 @@ buildPer [] _ = PNil
 buildPer (e :: es) f = PCons (f FZ) (buildPer es (\i => f (FS i)))
 
 -- The references onto relation i that need a UNIQUE on exactly their target: a native inclusion onto i whose target
--- holds a key and whose btree fits.
+-- holds a key and whose UNIQUE can be built.
 referencesOnto : (rels : Vect h.counts.nRelations (RelEntry h)) -> List (NativeAt h rels) -> (i : Fin h.counts.nRelations)
               -> List (Fin h.counts.nConstraints, NonEmpty (Fin (Arity (index i rels).heading)))
 referencesOnto rels natives i = concatMap onto natives
   where
     onto : NativeAt h rels -> List (Fin h.counts.nConstraints, NonEmpty (Fin (Arity (index i rels).heading)))
-    onto (MkNativeAt k _ p pairs fits) = case decEq p i of
+    onto (MkNativeAt k _ p pairs unique) = case decEq p i of
       No _ => []
       Yes prf =>
         let side = replace {p = \x => NonEmpty (Fin (Arity (index x rels).heading))} prf (neMap parentOf pairs) in
-        if not fits then [] else case targetKeyOf (index i rels).primary (keyeds (index i rels)) side of
+        if not unique then [] else case targetKeyOf (index i rels).primary (keyeds (index i rels)) side of
           NoKey => []
           _ => [(k, side)]
 
@@ -2007,9 +2021,9 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DKey _ _ => []
       DSetWise _ _ _ => []
       DTuple _ _ _ _ => []
-      DNative c p pairs fits =>
+      DNative c p pairs unique =>
         [andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
-           mapOutcome (\ps => MkNativeAt x.slot ci pi ps fits) (pairsAt ci pi pairs)))]
+           mapOutcome (\ps => MkNativeAt x.slot ci pi ps unique) (pairsAt ci pi pairs)))]
 
 -- Each constraint's entry over the relations, its uniques and its own slot.
 constraintEntries : (h : Header) -> TypeResolver -> (rels : Vect h.counts.nRelations (RelEntry h)) -> (us : PerRel h rels)

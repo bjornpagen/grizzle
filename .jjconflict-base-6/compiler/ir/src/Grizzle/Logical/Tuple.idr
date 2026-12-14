@@ -180,31 +180,24 @@ tupleCheck path at p = case rowLocal p of
 unreachableName : SqlExpr NotNull
 unreachableName = EUnqualCol (spell (Variable 4294967295))
 
-||| A term over one row of `h` that reads that row alone, as SQL with each of the row's columns spelled by `column`
-||| (given the catalogue's identifier for the attribute): bare in its own table's DDL, or a statement alias's column
-||| where a write verifies a supplied value against it. The one spelling of a row term.
+||| A term over one row of `h` that reads that row alone, as SQL under bare columns of its own table (attribute i of
+||| row 0 is the column the catalogue spells for the heading's i-th attribute): a table CHECK's predicate, a generated
+||| column's term. The one spelling of a row term in a table's own DDL.
 export
-rowTermSqlOver : CatalogRender -> (h : Heading) -> (column : SqlIdent -> SqlExpr NotNull) -> (e : Expr [h] t)
-              -> (0 local : RowLocal e) -> Outcome (SqlExpr NotNull)
-rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
+rowTermSql : CatalogRender -> (h : Heading) -> (e : Expr [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr NotNull)
+rowTermSql cat h e _ = exprSql (MkSqlRender cat statement) e
   where
     byPos : List SqlIdent
     byPos = map (catAttribute cat . attributeName) (attributes h)
 
     column : Nat -> Nat -> SqlExpr NotNull
     column Z i = case indexList i byPos of
-      Found n => spellCol n
+      Found n => EUnqualCol n
       Missing => unreachableName
     column (S _) _ = unreachableName
 
     statement : StatementSpelling
     statement = MkStatementSpelling column (\_, _ => unreachableName) (\_, _, _ => Internal (MkIce "a claim in a row term: rowLocal admits none")) unreachableName
-
-||| A row term under bare columns of its own table (attribute i of row 0 is the column the catalogue spells for the
-||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.
-export
-rowTermSql : CatalogRender -> (h : Heading) -> (e : Expr [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr NotNull)
-rowTermSql cat h e local = rowTermSqlOver cat h EUnqualCol e local
 
 ||| A tuple check as the CHECK's SQL.
 export

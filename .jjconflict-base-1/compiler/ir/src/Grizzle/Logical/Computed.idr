@@ -1,13 +1,7 @@
-||| A computed attribute as the compiler holds it: a term over one row of its relation's stored attributes (every
-||| attribute that is not itself computed), at the attribute's type, that reads nothing but that row, literals and
-||| immutable built-in functions of them, and whose every function's precondition is proved from its arguments'
-||| intervals. PostgreSQL stores it as a generated column, `GENERATED ALWAYS AS (term) STORED`, recomputed by every
-||| statement that writes its row (AxCheckPerRow's per-row evaluation), so the fact is stored once per write and never
-||| recomputed by a read, and no write of a row ever raises computing it.
-|||
-||| Its term is typed over the stored row, a heading only `storedRow` mints from the relation's heading and its writing
-||| modes, so a term that reads another computed attribute cannot be expressed (PostgreSQL refuses a generated column
-||| reading one, 42P17). A ComputedColumn holds the proofs (erased): it is built only by `computedColumn`.
+||| The totality of a scalar term: every precondition of its registry functions proved from its arguments' integer
+||| intervals (Scalar.Interval), and every installed helper its SQL calls defined (Scalar.Helpers). A computed
+||| attribute's term (Check.Catalogue's ComputedTerm) carries the proof `unprovedOf term = []`, so no write of its row
+||| ever raises computing it. Below Check: the catalogue imports this module, never the reverse.
 module Grizzle.Logical.Computed
 
 import Data.List
@@ -18,46 +12,14 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Interval
+import Grizzle.Scalar.Helpers
+import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
 
 %default total
-
-------------------------------------------------------------------------------------------------------------------------
--- The stored row
-------------------------------------------------------------------------------------------------------------------------
-
-||| The attributes of a base relation of heading `h` a computed attribute reads: its attributes less its computed
-||| ones.
-export
-record StoredRow (h : Heading) where
-  constructor MkStoredRow
-  storedHeading : Heading
-
-||| The stored row of a relation of heading `h`, by each attribute's writing mode (an attribute with no mode is the
-||| catalogue's own bug).
-export
-storedRow : (h : Heading) -> TotalMap String FieldMode -> Outcome (StoredRow h)
-storedRow h modes = case allStored (attributes h) of
-    Left n => Internal (MkIce ("attribute " ++ n ++ " of " ++ h.relation.name ++ " has no writing mode"))
-    Right as => case mkHeading (relation h) as of
-      HeadingOk s => Done (MkStoredRow s)
-      AttributeTwice n => Internal (MkIce ("attribute " ++ n ++ " twice in the stored row of " ++ h.relation.name))
-  where
-    allStored : List Attribute -> Either String (List Attribute)
-    allStored [] = Right []
-    allStored (a :: rest) = case (lookupMap (attributeName a) modes, allStored rest) of
-      (Missing, _) => Left (attributeName a)
-      (_, Left n) => Left n
-      (Found Computed, Right kept) => Right kept
-      (Found _, Right kept) => Right (a :: kept)
-
-||| The stored row's heading (the row context a computed term is typed in).
-export
-storedOf : StoredRow h -> Heading
-storedOf = (.storedHeading)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Totality: every precondition proved from intervals
@@ -156,40 +118,51 @@ mutual
   armsFacts i [] = (i, [])
   armsFacts i (a :: as) = let (fa, ua) = armFact a; (j, us) = armsFacts (hull i (argInterval fa)) as in (j, ua ++ us)
 
+mutual
+  -- Every registry function a term applies, at every depth.
+  fnsOf : Expr ctx t -> List ScalarFn
+  fnsOf (EApply f as) = f :: argsFns as
+  fnsOf (ECall _ _ as) = namedFns as
+  fnsOf (EAnd x xs) = fnsOf x ++ listFns xs
+  fnsOf (EOr x xs) = fnsOf x ++ listFns xs
+  fnsOf (ENot x) = fnsOf x
+  fnsOf (ECond c a b) = fnsOf c ++ fnsOf a ++ fnsOf b
+  fnsOf (EIn x _ _) = fnsOf x
+  fnsOf (ESumTag _ x) = fnsOf x
+  fnsOf (ESumField x _ _ _) = fnsOf x
+  fnsOf (ESumMake _ _ as) = namedFns as
+  fnsOf (ECases x (MkCaseArm _ a) as) = fnsOf x ++ fnsOf a ++ armsFns as
+  fnsOf _ = []
+
+  argsFns : Args ctx ts -> List ScalarFn
+  argsFns ArgNil = []
+  argsFns (ArgCons x xs) = fnsOf x ++ argsFns xs
+
+  namedFns : NamedArgs ctx -> List ScalarFn
+  namedFns NamedNil = []
+  namedFns (NamedCons _ _ x xs) = fnsOf x ++ namedFns xs
+
+  listFns : List (Expr ctx TyBool) -> List ScalarFn
+  listFns [] = []
+  listFns (x :: xs) = fnsOf x ++ listFns xs
+
+  armsFns : List (CaseArm ctx t) -> List ScalarFn
+  armsFns [] = []
+  armsFns (MkCaseArm _ x :: xs) = fnsOf x ++ armsFns xs
+
+||| The installed helpers a term's SQL would call that no definition installs (Scalar.Helpers).
+export
+undefinedHelpersOf : Expr ctx t -> List FixedObj
+undefinedHelpersOf e = concatMap undefinedHelpers (fnsOf e)
+
 ||| Every precondition of a term's functions that no interval proves (empty: no row's value makes the term raise).
 export
 unprovedOf : Expr ctx t -> List Unproved
 unprovedOf e = snd (factOf e)
 
 ------------------------------------------------------------------------------------------------------------------------
--- The computed column
+-- Refusals
 ------------------------------------------------------------------------------------------------------------------------
-
-||| One computed attribute of a relation whose stored row is `s`: its name, its type, where it is declared, its term
-||| over one stored row, the proof that the term reads that row alone, and the proof that no precondition is left
-||| unproved. Built only by `computedColumn`.
-export
-record ComputedColumn (s : StoredRow h) where
-  constructor MkComputedColumn
-  columnAttribute : String
-  columnTy : ScalarTy
-  columnAt : JsonPath
-  columnTerm : Expr [storedOf s] columnTy
-  0 columnLocal : RowLocal columnTerm
-  0 columnTotal : unprovedOf columnTerm = []
-
-export
-computedAttribute : ComputedColumn s -> String
-computedAttribute = (.columnAttribute)
-
-export
-computedTy : ComputedColumn s -> ScalarTy
-computedTy = (.columnTy)
-
-||| Its term (the proofs stay with it, erased).
-export
-computedTerm : (c : ComputedColumn s) -> Expr [storedOf s] (computedTy c)
-computedTerm c = c.columnTerm
 
 -- An unproved precondition as the refusal names it: what the operand must be, where a refusal states it.
 partialOf : Precondition -> Lookup PartialPrecondition
@@ -208,45 +181,11 @@ partialOf (FiniteNumeric _) = Found Finite
 partialOf NonZeroVectors = Found NonZero
 partialOf _ = Missing
 
-refusalOf : JsonPath -> Unproved -> Refusal
-refusalOf at (MkUnproved fn pre) = MkRefusal (InDescription at) (case partialOf pre of
+||| An unproved precondition as the refusal at a term's node: what the operand must be, or NotImplemented where no
+||| refusal names it.
+export
+unprovedRefusal : JsonPath -> Unproved -> Refusal
+unprovedRefusal at (MkUnproved fn pre) = MkRefusal (InDescription at) (case partialOf pre of
   Found p => PartialOperation fn p
   Missing => NotImplemented ("a computed attribute applying " ++ fn ++ " where its precondition is proved by no interval"))
 
-||| A computed attribute's term, typed at its attribute's type over its relation's stored row, as a ComputedColumn: or
-||| every refusal at the term's node (`at`, its `writing.expr`): what it reads that the row does not hold (a stable
-||| built-in, typed only here: Check.Schema.Computed refused every other foreign term), or each precondition no
-||| interval proves.
-export
-computedColumn : {h : Heading} -> {s : StoredRow h} -> (rel : QualName) -> (attribute : String) -> (at : JsonPath)
-              -> (t : ScalarTy) -> (e : Expr [storedOf s] t) -> Outcome (ComputedColumn s)
-computedColumn rel attribute at t e =
-  case (headingAttribute h attribute, headingAttribute (storedOf s) attribute) of
-    (Found (MkAttribute _ ty), Missing) =>
-      if ty == t then admitted e
-      else Internal (MkIce ("computed attribute " ++ attribute ++ " typed at another type than its heading's"))
-    (Found _, Found _) => Internal (MkIce ("computed attribute " ++ attribute ++ " is in its stored row"))
-    (Missing, _) => Internal (MkIce ("computed attribute " ++ attribute ++ " is not in its relation's heading"))
-  where
-    proving : (e : Expr [storedOf s] t) -> (0 local : RowLocal e) -> Outcome (ComputedColumn s)
-    proving e local with (unprovedOf e) proof allProved
-      _ | [] = Done (MkComputedColumn attribute t at e local allProved)
-      _ | (u :: us) = Refused (MkNonEmpty (refusalOf at u) (map (refusalOf at) us))
-
-    admitted : (e : Expr [storedOf s] t) -> Outcome (ComputedColumn s)
-    admitted e = case rowLocal e of
-      NotRowLocal why => Refused (MkNonEmpty (MkRefusal (InDescription at) (ComputedNotRowLocal rel attribute why)) [])
-      IsRowLocal local => proving e local
-
-||| A computed column's generated term as SQL, under bare columns of its own table: the `expr` of
-||| `GENERATED ALWAYS AS (expr) STORED` (Ddl.Object's GeneratedStored).
-export
-computedColumnSql : CatalogRender -> (s : StoredRow h) -> ComputedColumn s -> Outcome (SqlExpr NotNull)
-computedColumnSql cat s c = rowTermSql cat (storedOf s) c.columnTerm c.columnLocal
-
-||| A base relation's computed columns: none (every attribute is stored as written), or at least one, each over the
-||| stored row `storedRow` minted from the relation's heading and writing modes (the only StoredRow there is).
-public export
-data ComputedColumns : Heading -> Type where
-  NoComputed : ComputedColumns h
-  WithComputed : (s : StoredRow h) -> NonEmpty (ComputedColumn s) -> ComputedColumns h

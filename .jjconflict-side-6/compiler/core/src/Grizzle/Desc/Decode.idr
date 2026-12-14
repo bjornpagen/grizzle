@@ -581,6 +581,7 @@ side f h j = do
       case k of
         "attribute" => TermAttribute <$> field ms' h' "attribute" name
         "overlap" => TermOverlap <$> field ms' h' "attribute" name
+        "pred" => TermPred <$> field ms' h' "attribute" name
         _ => unknownKind h' k
 
 slots : Here -> Json -> Reading SlotsDesc

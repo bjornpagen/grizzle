@@ -9,17 +9,15 @@ import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
 import Grizzle.Encoding.Text
 import Grizzle.PgAxiom
-import Grizzle.Refusal
 
 %default total
 
 -- The one speller of every identifier grizzle emits. An object is data (`Obj`); `spell` writes its name, `parse`
 -- reads a name back in the PostgreSQL namespace it lives in, and the two are a left inverse: parse (spaceOf o)
--- (spell o) = Found o, so two objects of one namespace never share a name. Every name grizzle derives joins its parts
--- with `__`. An author's name (a UserName: ASCII letters and digits in runs joined by single `_`, a letter first) never
--- holds `__`, so it is always one part and the join is injective by construction; the compiler's names are lowercase
--- and bare; a content-addressed name is a kind prefix and the 52 lowercase base32 characters of a SHA-256 (RFC 4648
--- alphabet, unpadded).
+-- (spell o) = Found o, so two objects of one namespace never share a name. Names are `_`-separated segments. An
+-- author's name is one segment (ASCII letters and digits, a letter first), so `_` only ever separates; the
+-- compiler's names are lowercase and bare; a content-addressed name is a kind prefix and the 52 lowercase base32
+-- characters of a SHA-256 (RFC 4648 alphabet, unpadded).
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Identifiers
@@ -235,9 +233,8 @@ parseContent s = if length s /= 52 then Missing else case exactly 52 (unpack s) 
 ------------------------------------------------------------------------------------------------------------------------
 -- An author's names
 
-||| An author's name, the one naming rule: [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*, at most 63 bytes. Single underscores
-||| only (none leading, trailing or doubled), so it never holds `__` and is one part of any name derived from it. Made
-||| only by `userName`.
+||| An author's name: 1 to 63 ASCII letters and digits, a letter first, and not one of the content prefixes, so it
+||| is one segment of any name it appears in. Made only by `userName`.
 export
 data UserName : Type where
   MkUserName : String -> UserName
@@ -254,6 +251,11 @@ export
 Ord UserName where
   compare (MkUserName a) (MkUserName b) = compare a b
 
+||| The prefixes of content names, which no author's name may be.
+export
+contentPrefixes : List String
+contentPrefixes = ["w", "a", "t", "st", "d", "s", "v"]
+
 isAsciiLetter : Char -> Bool
 isAsciiLetter c = orB (andB (c >= 'a') (c <= 'z')) (andB (c >= 'A') (c <= 'Z'))
 
@@ -263,46 +265,46 @@ isAsciiDigit c = andB (c >= '0') (c <= '9')
 isAlnum : Char -> Bool
 isAlnum c = orB (isAsciiLetter c) (isAsciiDigit c)
 
--- The first character that is neither an ASCII letter, a digit nor `_`.
+||| Why a text is not an author's name.
+public export
+data UserNameFault
+  = EmptyName
+  | NotLetterFirst Char
+  | NotLetterOrDigit Char
+  | TooLong Nat
+  | ReservedPrefix
+
+-- The first character that is neither an ASCII letter nor a digit.
 badChar : List Char -> Lookup Char
 badChar [] = Missing
-badChar (c :: cs) = if orB (isAlnum c) (c == '_') then badChar cs else Found c
+badChar (c :: cs) = if isAlnum c then badChar cs else Found c
 
--- Whether an underscore ends the name or follows another.
-underscoreMisplaced : List Char -> Bool
-underscoreMisplaced [] = False
-underscoreMisplaced ['_'] = True
-underscoreMisplaced ('_' :: '_' :: _) = True
-underscoreMisplaced (_ :: cs) = underscoreMisplaced cs
+-- The first segments of grizzle's own cluster-global role names: r_ (read), w_ (writer, also a content prefix), l_
+-- (login). No author's name is one, so a role name's first segment says whose it is.
+rolePrefixes : List String
+rolePrefixes = ["r", "l"]
+
+isReservedPrefix : String -> Bool
+isReservedPrefix s = orB (isFound (findFirst (== s) contentPrefixes)) (isFound (findFirst (== s) rolePrefixes))
 
 public export
-data UserNameCheck = IsUserName UserName | NotUserName String NameFault
+data UserNameCheck = IsUserName UserName | NotUserName String UserNameFault
 
-||| The one naming rule's characters, [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*, with no byte bound: what a declared name
-||| PostgreSQL never holds (a query's, an update program's, spelled only content-addressed) must satisfy.
-public export
-data NameRuleCheck = FollowsNameRule | BreaksNameRule NameFault
-
-export
-nameRule : String -> NameRuleCheck
-nameRule s = case unpack s of
-  [] => BreaksNameRule NameEmpty
-  (c :: cs) =>
-    if not (isAsciiLetter c) then BreaksNameRule (NameNotLetterFirst c)
-    else case badChar cs of
-      Found b => BreaksNameRule (NameBadChar b)
-      Missing => if underscoreMisplaced (c :: cs) then BreaksNameRule NameUnderscoreMisplaced else FollowsNameRule
-
-||| An author's name PostgreSQL holds: the naming rule's characters, at most 63 bytes (every such name is ASCII, so its
-||| length is its bytes).
 export
 userName : String -> UserNameCheck
-userName s = case nameRule s of
-  BreaksNameRule f => NotUserName s f
-  FollowsNameRule => if length s > 63 then NotUserName s (NameTooManyBytes (length s)) else IsUserName (MkUserName s)
+userName s = case unpack s of
+  [] => NotUserName s EmptyName
+  (c :: cs) =>
+    if not (isAsciiLetter c) then NotUserName s (NotLetterFirst c)
+    else case badChar cs of
+      Found b => NotUserName s (NotLetterOrDigit b)
+      Missing =>
+        if length s > 63 then NotUserName s (TooLong (length s))
+        else if isReservedPrefix s then NotUserName s ReservedPrefix
+        else IsUserName (MkUserName s)
 
 ||| An installation's root: the name of its root schema layer, an author's name. Its internals live in the
-||| PostgreSQL schema `__grizzle__<root>`.
+||| PostgreSQL schema `__grizzle_<root>`.
 public export
 RootName : Type
 RootName = UserName
@@ -340,23 +342,18 @@ export
 Eq ContentKind where
   a == b = contentTag a == contentTag b
 
-||| The internals every installation has, under fixed names in its `__grizzle__<root>` schema, and the columns grizzle
+||| The internals every installation has, under fixed names in its `__grizzle_<root>` schema, and the columns grizzle
 ||| adds to tables (prefixed `__`, which no author's name can start with).
 ||| The helpers (Scalar.Sql's installed functions of what PostgreSQL has no expression for) are internals too.
 public export
 data FixedObj
   = FenceFn | DiagnoseFn | HandshakeFn | CacheProbeBumpFn | LeaseBindingFn | RecordPlanVerdictFn
   | InstallationTable | CacheProbeTable | BindingLeaseTable | PlanVerdictTable | BindingManifestTable
-  | MigrationHistoryTable | GenerationTable | FenceConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
+  | MigrationHistoryTable | FenceConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
   | HelperUtf8Bytes | HelperUtf8Text | HelperFrame | HelperShardOf | HelperPlusMillis | HelperUtcHour
   | ExtensionsSchema
-  -- the internals tables' own columns: migration_history, installation, binding_lease, plan_verdict
-  | HistoryOrdinal | HistoryFolder | HistoryFile | HistoryDigest | HistoryContract
-  | InstallationId | InstallationState | InstallationContracts | InstallationAdviceMode
-  | LeaseDeployment | LeaseFingerprint
-  | VerdictMode | VerdictStatement | VerdictVerdict | VerdictNotes
 
 export
 fixedText : FixedObj -> String
@@ -372,8 +369,7 @@ fixedText BindingLeaseTable = "binding_lease"
 fixedText PlanVerdictTable = "plan_verdict"
 fixedText BindingManifestTable = "binding_manifest"
 fixedText MigrationHistoryTable = "migration_history"
-fixedText GenerationTable = "generation"
-fixedText FenceConstraint = "grizzle__fence"
+fixedText FenceConstraint = "grizzle_fence"
 fixedText XactColumn = "__xact"
 fixedText MultiplicityColumn = "__cnt"
 fixedText WeightColumn = "__w"
@@ -397,25 +393,8 @@ fixedText HelperPlusMillis = "plus_millis"
 fixedText HelperUtcHour = "utc_hour"
 -- the one database-wide schema of the extensions grizzle uses (pgvector): an extension exists once per database, so
 -- every installation in it shares this schema, which no uninstall drops
-fixedText ExtensionsSchema = "grizzle__extensions"
-fixedText HistoryOrdinal = "ordinal"
-fixedText HistoryFolder = "folder"
-fixedText HistoryFile = "file"
-fixedText HistoryDigest = "digest"
-fixedText HistoryContract = "contract"
-fixedText InstallationId = "id"
-fixedText InstallationState = "state"
-fixedText InstallationContracts = "contracts"
-fixedText InstallationAdviceMode = "advice_mode"
-fixedText LeaseDeployment = "deployment"
-fixedText LeaseFingerprint = "fingerprint"
-fixedText VerdictMode = "mode"
-fixedText VerdictStatement = "statement"
-fixedText VerdictVerdict = "verdict"
-fixedText VerdictNotes = "notes"
+fixedText ExtensionsSchema = "grizzle_extensions"
 
-||| Every fixed object, each once.
-export
 allFixed : List FixedObj
 allFixed =
   [ FenceFn, DiagnoseFn, HandshakeFn, CacheProbeBumpFn, LeaseBindingFn, RecordPlanVerdictFn, InstallationTable
@@ -423,10 +402,7 @@ allFixed =
   , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
   , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperFrame, HelperShardOf, HelperPlusMillis
-  , HelperUtcHour, ExtensionsSchema
-  , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState, InstallationContracts
-  , InstallationAdviceMode, LeaseDeployment, LeaseFingerprint, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
-  , GenerationTable ]
+  , HelperUtcHour, ExtensionsSchema ]
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -464,93 +440,62 @@ fixedTag HelperShardOf = 31
 fixedTag HelperPlusMillis = 32
 fixedTag HelperUtcHour = 33
 fixedTag ExtensionsSchema = 34
-fixedTag HistoryOrdinal = 35
-fixedTag HistoryFolder = 36
-fixedTag HistoryFile = 37
-fixedTag HistoryDigest = 38
-fixedTag HistoryContract = 39
-fixedTag InstallationId = 40
-fixedTag InstallationState = 41
-fixedTag InstallationContracts = 42
-fixedTag InstallationAdviceMode = 43
-fixedTag LeaseDeployment = 44
-fixedTag LeaseFingerprint = 45
-fixedTag VerdictMode = 46
-fixedTag VerdictStatement = 47
-fixedTag VerdictVerdict = 48
-fixedTag VerdictNotes = 49
-fixedTag GenerationTable = 50
 
 export
 Eq FixedObj where
   a == b = fixedTag a == fixedTag b
 
-||| Names in a schema's namespace derived from a table and its parts, by PostgreSQL's own suffixes: the indexes (pg_class) of a
-||| primary key `<table>__pkey`, a declared key `<table>__<key>__key`, an exclusion constraint `<table>__<name>__excl`
-||| and a planned index `<table>__<column>...__idx`.
+||| Names derived from a table (or a domain) and its columns, by PostgreSQL's own suffixes.
 public export
-data DerivedKind = PrimaryKeyName | UniqueName | IndexName | ExclusionName
+data DerivedKind = PrimaryKeyName | UniqueName | ForeignKeyName | CheckName | IndexName | ExclusionName | NotNullName
+                 | PolicyName
 
 export
 derivedSuffix : DerivedKind -> String
 derivedSuffix PrimaryKeyName = "pkey"
 derivedSuffix UniqueName = "key"
+derivedSuffix ForeignKeyName = "fkey"
+derivedSuffix CheckName = "check"
 derivedSuffix IndexName = "idx"
 derivedSuffix ExclusionName = "excl"
+-- PostgreSQL's own spelling of a column's NOT NULL constraint: <table>_<column>_not_null.
+derivedSuffix NotNullName = "not_null"
+-- a row security policy (pg_policy), per table: <table>_<principal>_<select|insert|update|delete>_policy
+derivedSuffix PolicyName = "policy"
 
 derivedTag : DerivedKind -> Nat
 derivedTag PrimaryKeyName = 0
 derivedTag UniqueName = 1
-derivedTag IndexName = 2
-derivedTag ExclusionName = 3
+derivedTag ForeignKeyName = 2
+derivedTag CheckName = 3
+derivedTag IndexName = 4
+derivedTag ExclusionName = 5
+derivedTag NotNullName = 6
+derivedTag PolicyName = 7
 
 export
 Eq DerivedKind where
   a == b = derivedTag a == derivedTag b
 
-||| A name in one table's (or domain's) own namespace, which PostgreSQL keeps per table (pg_constraint's non-index
-||| constraints, pg_policy): a declared constraint (a foreign key, a tuple CHECK) by its declaration's name alone; a
-||| column's CHECK `<column>__<tag>__check`; a domain's CHECK `<tag>__check`; a column's NOT NULL `<column>__not_null`;
-||| a row security policy `<principal>__<operation>__policy`.
+||| The content-addressed tables: staging tables (`st_`) and stored derived relations' tables (`d_`).
 public export
-data TableConstraintName
-  = DeclaredConstraint UserName
-  | ColumnCheck UserName UserName
-  | DomainCheck UserName
-  | NotNullOf UserName
-  | PolicyOf UserName UserName
+data ContentTable = StagingTableOf | StoredTableOf
 
 export
-Eq TableConstraintName where
-  DeclaredConstraint a == DeclaredConstraint b = a == b
-  ColumnCheck a x == ColumnCheck b y = andB (a == b) (x == y)
-  DomainCheck a == DomainCheck b = a == b
-  NotNullOf a == NotNullOf b = a == b
-  PolicyOf a x == PolicyOf b y = andB (a == b) (x == y)
-  _ == _ = False
-
-||| A name of an internals table's own constraints, spelled as a user table's: its primary key `<table>__pkey` and a
-||| UNIQUE `<table>__<column>[__<column>]__key` (indexes, so in the internals schema's relation namespace), and a
-||| column's NOT NULL `<column>__not_null` (in the table's own constraint namespace).
-public export
-data InternalConstraintName = InternalPrimaryKey | InternalUnique (NonEmpty FixedObj) | InternalNotNull FixedObj
-
-eqFixedList : List FixedObj -> List FixedObj -> Bool
-eqFixedList [] [] = True
-eqFixedList (a :: as) (b :: bs) = andB (a == b) (eqFixedList as bs)
-eqFixedList _ _ = False
+contentTableKind : ContentTable -> ContentKind
+contentTableKind StagingTableOf = StagingTable
+contentTableKind StoredTableOf = StoredTable
 
 export
-Eq InternalConstraintName where
-  InternalPrimaryKey == InternalPrimaryKey = True
-  InternalUnique a == InternalUnique b = eqFixedList (neToList a) (neToList b)
-  InternalNotNull a == InternalNotNull b = a == b
+Eq ContentTable where
+  StagingTableOf == StagingTableOf = True
+  StoredTableOf == StoredTableOf = True
   _ == _ = False
 
-||| What a derived name in a schema's namespace is derived from: an author's table and the parts after it (a declared key's or
-||| an exclusion constraint's name, an index's columns).
+||| What a derived name is derived from: an author's table (or domain) and the columns (or a tuple constraint's name),
+||| or a content-addressed table and the ordinal of the constraint or index on it (its columns' names would not fit).
 public export
-data DerivedOn = OnUser UserName (List UserName)
+data DerivedOn = OnUser UserName (List UserName) | OnContent ContentTable ContentName Bits32
 
 eqUserNames : List UserName -> List UserName -> Bool
 eqUserNames [] [] = True
@@ -560,6 +505,8 @@ eqUserNames _ _ = False
 export
 Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
+  OnContent k n i == OnContent l m j = andB (k == l) (andB (n == m) (i == j))
+  _ == _ = False
 
 ||| Which claims setting a claim accessor reads: the read role's `grizzle_r.claims` (set by the prologue) or the writer
 ||| role's `grizzle_w.claims` (set by a write function from the prologue's).
@@ -608,10 +555,6 @@ data Obj : Type where
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
-  ||| A name in a table's (or domain's) own constraint namespace.
-  TableConstraint : (on : UserName) -> TableConstraintName -> Obj
-  ||| A constraint of an internals table (migration_history, installation, binding_lease, plan_verdict).
-  InternalConstraint : (table : FixedObj) -> InternalConstraintName -> Obj
   ||| A statement-local relation alias, by its occurrence number in the statement: `g_<n>`. No relation's name can
   ||| take this form (an author's name has no `_`; the internals' tables are digit-free words; content names are
   ||| t_/st_/d_ and 52 base32 characters), so a column reference qualified by an alias never binds a table's row.
@@ -652,8 +595,6 @@ Eq Obj where
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
-  TableConstraint t a == TableConstraint u b = andB (t == u) (a == b)
-  InternalConstraint t a == InternalConstraint u b = andB (t == u) (a == b)
   Alias a == Alias b = a == b
   SubplanName a == SubplanName b = a == b
   Variable a == Variable b = a == b
@@ -670,10 +611,6 @@ public export
 data Space
   = SchemaSpace | RoleSpace | RelationSpace | ConstraintSpace | FunctionSpace | ColumnSpace | LocalSpace
   | StatementSpace | PreparedSpace | InternalColumnSpace | InternalRelationSpace | InternalFunctionSpace
-  -- one table's (or domain's) own constraint namespace
-  | TableConstraintSpace UserName
-  -- one internals table's own constraint namespace
-  | InternalTableConstraintSpace FixedObj
 
 export
 Eq Space where
@@ -689,8 +626,6 @@ Eq Space where
   InternalColumnSpace == InternalColumnSpace = True
   InternalRelationSpace == InternalRelationSpace = True
   InternalFunctionSpace == InternalFunctionSpace = True
-  TableConstraintSpace a == TableConstraintSpace b = a == b
-  InternalTableConstraintSpace a == InternalTableConstraintSpace b = a == b
   _ == _ = False
 
 -- Internals live in their own schema, so their namespaces are their own: an author's table may be named
@@ -708,7 +643,6 @@ fixedSpace BindingLeaseTable = InternalRelationSpace
 fixedSpace PlanVerdictTable = InternalRelationSpace
 fixedSpace BindingManifestTable = InternalRelationSpace
 fixedSpace MigrationHistoryTable = InternalRelationSpace
-fixedSpace GenerationTable = InternalRelationSpace
 fixedSpace FenceConstraint = ConstraintSpace
 fixedSpace XactColumn = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
@@ -732,21 +666,6 @@ fixedSpace HelperShardOf = InternalFunctionSpace
 fixedSpace HelperPlusMillis = InternalFunctionSpace
 fixedSpace HelperUtcHour = InternalFunctionSpace
 fixedSpace ExtensionsSchema = SchemaSpace
-fixedSpace HistoryOrdinal = InternalColumnSpace
-fixedSpace HistoryFolder = InternalColumnSpace
-fixedSpace HistoryFile = InternalColumnSpace
-fixedSpace HistoryDigest = InternalColumnSpace
-fixedSpace HistoryContract = InternalColumnSpace
-fixedSpace InstallationId = InternalColumnSpace
-fixedSpace InstallationState = InternalColumnSpace
-fixedSpace InstallationContracts = InternalColumnSpace
-fixedSpace InstallationAdviceMode = InternalColumnSpace
-fixedSpace LeaseDeployment = InternalColumnSpace
-fixedSpace LeaseFingerprint = InternalColumnSpace
-fixedSpace VerdictMode = InternalColumnSpace
-fixedSpace VerdictStatement = InternalColumnSpace
-fixedSpace VerdictVerdict = InternalColumnSpace
-fixedSpace VerdictNotes = InternalColumnSpace
 
 contentSpace : ContentKind -> Space
 contentSpace WriteFn = InternalFunctionSpace
@@ -760,8 +679,12 @@ contentSpace VerifyPrepared = PreparedSpace
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
 derivedSpace UniqueName = RelationSpace
+derivedSpace ForeignKeyName = ConstraintSpace
+derivedSpace CheckName = ConstraintSpace
 derivedSpace IndexName = RelationSpace
 derivedSpace ExclusionName = RelationSpace
+derivedSpace NotNullName = ConstraintSpace
+derivedSpace PolicyName = ConstraintSpace
 
 ||| The namespace an object's name lives in.
 export
@@ -780,10 +703,6 @@ spaceOf (InternalsRole _) = RoleSpace
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
-spaceOf (TableConstraint t _) = TableConstraintSpace t
-spaceOf (InternalConstraint _ InternalPrimaryKey) = InternalRelationSpace
-spaceOf (InternalConstraint _ (InternalUnique _)) = InternalRelationSpace
-spaceOf (InternalConstraint t (InternalNotNull _)) = InternalTableConstraintSpace t
 spaceOf (Alias _) = LocalSpace
 spaceOf (SubplanName _) = LocalSpace
 spaceOf (Variable _) = LocalSpace
@@ -796,51 +715,45 @@ spaceOf (DeltaOf _ _) = LocalSpace
 ------------------------------------------------------------------------------------------------------------------------
 -- Spelling
 
-||| Parts joined by `__`, which no part holds.
-export
 underscored : List String -> String
-underscored = joinBy "__"
+underscored = joinBy "_"
 
 derivedOnText : DerivedOn -> String
 derivedOnText (OnUser t cs) = underscored (userNameText t :: map userNameText cs)
+derivedOnText (OnContent k n i) = underscored [contentPrefix (contentTableKind k), contentText n, show i]
 
+derivedQuoting : DerivedOn -> Quoting
+derivedQuoting (OnUser _ _) = Quoted
+derivedQuoting (OnContent _ _ _) = Bare
 
 
 ||| An object's name text and how it prints.
 export
 spelling : Obj -> (Quoting, String)
 spelling (UserSchema u) = (Quoted, userNameText u)
-spelling (InternalsSchema r) = (Quoted, "__grizzle__" ++ userNameText r)
+spelling (InternalsSchema r) = (Quoted, "__grizzle_" ++ userNameText r)
 spelling (UserRelation u) = (Quoted, userNameText u)
 spelling (UserColumn u) = (Quoted, userNameText u)
 spelling (UserFunction u) = (Quoted, userNameText u)
-spelling (LoginRole r u) = (Quoted, underscored ["l", userNameText r, userNameText u])
-spelling (ReadRole r u) = (Quoted, underscored ["r", userNameText r, userNameText u])
-spelling (WriterRole r u) = (Quoted, underscored ["w", userNameText r, userNameText u])
-spelling (MaintainerRole r) = (Quoted, underscored [userNameText r, "maintainer"])
-spelling (PolicyReaderRole r) = (Quoted, underscored [userNameText r, "policy_reader"])
-spelling (InternalsRole r) = (Quoted, underscored [userNameText r, "internals"])
+spelling (LoginRole r u) = (Quoted, "l_" ++ userNameText r ++ "_" ++ userNameText u)
+spelling (ReadRole r u) = (Quoted, "r_" ++ userNameText r ++ "_" ++ userNameText u)
+spelling (WriterRole r u) = (Quoted, "w_" ++ userNameText r ++ "_" ++ userNameText u)
+spelling (MaintainerRole r) = (Quoted, userNameText r ++ "_maintainer")
+spelling (PolicyReaderRole r) = (Quoted, userNameText r ++ "_policy_reader")
+spelling (InternalsRole r) = (Quoted, userNameText r ++ "_internals")
 spelling (Fixed f) = (Bare, fixedText f)
-spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
-spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])
-spelling (TableConstraint _ (DeclaredConstraint d)) = (Quoted, userNameText d)
-spelling (TableConstraint _ (ColumnCheck c tag)) = (Quoted, underscored [userNameText c, userNameText tag, "check"])
-spelling (TableConstraint _ (DomainCheck tag)) = (Quoted, underscored [userNameText tag, "check"])
-spelling (TableConstraint _ (NotNullOf c)) = (Quoted, underscored [userNameText c, "not_null"])
-spelling (TableConstraint _ (PolicyOf p op)) = (Quoted, underscored [userNameText p, userNameText op, "policy"])
-spelling (InternalConstraint t InternalPrimaryKey) = (Bare, underscored [fixedText t, "pkey"])
-spelling (InternalConstraint t (InternalUnique cs)) = (Bare, underscored (fixedText t :: map fixedText (neToList cs) ++ ["key"]))
-spelling (InternalConstraint _ (InternalNotNull c)) = (Bare, underscored [fixedText c, "not_null"])
-spelling (Alias n) = (Bare, underscored ["g", show n])
-spelling (SubplanName n) = (Bare, underscored ["q", show n])
-spelling (Variable n) = (Bare, underscored ["x", show n])
-spelling (ParamName n) = (Bare, underscored ["p", show n])
-spelling (FenceColumn n) = (Bare, underscored ["c", show n])
-spelling (LowerAlias n) = (Bare, underscored ["l", show n])
+spelling (Content k n) = (Bare, contentPrefix k ++ "_" ++ contentText n)
+spelling (Derived k on) = (derivedQuoting on, derivedOnText on ++ "_" ++ derivedSuffix k)
+spelling (Alias n) = (Bare, "g_" ++ show n)
+spelling (SubplanName n) = (Bare, "q_" ++ show n)
+spelling (Variable n) = (Bare, "x_" ++ show n)
+spelling (ParamName n) = (Bare, "p_" ++ show n)
+spelling (FenceColumn n) = (Bare, "c_" ++ show n)
+spelling (LowerAlias n) = (Bare, "l_" ++ show n)
 spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored ["cr", userNameText c, userNameText f])
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored ["cw", userNameText c, userNameText f])
-spelling (DeltaOf DeltaMinus n) = (Bare, underscored ["dm", show n])
-spelling (DeltaOf DeltaPlus n) = (Bare, underscored ["dp", show n])
+spelling (DeltaOf DeltaMinus n) = (Bare, "dm_" ++ show n)
+spelling (DeltaOf DeltaPlus n) = (Bare, "dp_" ++ show n)
 
 ||| The one speller: every SqlIdent grizzle prints is `spell` of an object.
 export
@@ -856,6 +769,7 @@ spellIn schema o = MkQualIdent (spell schema) (spell o)
 export
 isContentAddressed : Obj -> Bool
 isContentAddressed (Content _ _) = True
+isContentAddressed (Derived _ (OnContent _ _ _)) = True
 isContentAddressed _ = False
 
 ||| The content name of bytes, domain-separated by kind, so equal bytes of two kinds never share a name.
@@ -875,14 +789,9 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
 ------------------------------------------------------------------------------------------------------------------------
 -- Parsing
 
--- Split on `__`, the join every derived name uses. The `__` prefix of grizzle's columns is matched whole, never split.
+-- Split on `_`. The `__` prefix of an internals schema and of grizzle's columns is matched before splitting.
 segments : String -> List String
-segments s = go [] [] (unpack s)
-  where
-    go : List String -> List Char -> List Char -> List String
-    go acc cur [] = reverse (pack (reverse cur) :: acc)
-    go acc cur ('_' :: '_' :: rest) = go (pack (reverse cur) :: acc) [] rest
-    go acc cur (c :: rest) = go acc (c :: cur) rest
+segments s = forget (split (== '_') s)
 
 -- A decimal Bits32 without leading zeros.
 parseBits32 : String -> Lookup Bits32
@@ -923,8 +832,11 @@ kindOfPrefix _ = Missing
 kindOfSuffix : String -> Lookup DerivedKind
 kindOfSuffix "pkey" = Found PrimaryKeyName
 kindOfSuffix "key" = Found UniqueName
+kindOfSuffix "fkey" = Found ForeignKeyName
+kindOfSuffix "check" = Found CheckName
 kindOfSuffix "idx" = Found IndexName
 kindOfSuffix "excl" = Found ExclusionName
+kindOfSuffix "policy" = Found PolicyName
 kindOfSuffix _ = Missing
 
 contentIn : Space -> List String -> Lookup Obj
@@ -933,7 +845,23 @@ contentIn sp [p, b] = case (kindOfPrefix p, parseContent b) of
   _ => Missing
 contentIn _ _ = Missing
 
+contentTableOf : ContentKind -> Lookup ContentTable
+contentTableOf StagingTable = Found StagingTableOf
+contentTableOf StoredTable = Found StoredTableOf
+contentTableOf _ = Missing
+
 derivedOn : List String -> Lookup DerivedOn
+derivedOn [p, b, i] = case (kindOfPrefix p, parseContent b, parseBits32 i) of
+  (Found k, Found n, Found j) => case contentTableOf k of
+    Found t => Found (OnContent t n j)
+    Missing => Missing
+  _ => onUser [p, b, i]
+  where
+    onUser : List String -> Lookup DerivedOn
+    onUser (t :: cs) = case (userSeg t, userSegs cs) of
+      (Found u, Found us) => Found (OnUser u us)
+      _ => Missing
+    onUser [] = Missing
 derivedOn (t :: cs) = case (userSeg t, userSegs cs) of
   (Found u, Found us) => Found (OnUser u us)
   _ => Missing
@@ -941,6 +869,9 @@ derivedOn [] = Missing
 
 derivedIn : Space -> List String -> Lookup Obj
 derivedIn sp segs = case reverse segs of
+  -- the one two-segment suffix; no other suffix is `null`, so the reading is unambiguous
+  ("null" :: "not" :: revFront) =>
+    if sp == ConstraintSpace then mapLookup (Derived NotNullName) (derivedOn (reverse revFront)) else Missing
   (suffix :: revFront) => case kindOfSuffix suffix of
     Found k => if derivedSpace k == sp then mapLookup (Derived k) (derivedOn (reverse revFront)) else Missing
     Missing => Missing
@@ -975,14 +906,14 @@ export
 parse : Space -> String -> Lookup Obj
 parse SchemaSpace t =
   if t == fixedText ExtensionsSchema then Found (Fixed ExtensionsSchema)
-  else if isPrefixOf "__grizzle__" t then mapLookup InternalsSchema (userSeg (substr 11 (length t) t))
+  else if isPrefixOf "__grizzle_" t then mapLookup InternalsSchema (userSeg (substr 10 (length t) t))
   else mapLookup UserSchema (userSeg t)
 parse RoleSpace t = case segments t of
   ["l", r, u] => rootRole LoginRole r u
   ["r", r, u] => rootRole ReadRole r u
   ["w", r, u] => rootRole WriterRole r u
   [r, "maintainer"] => mapLookup MaintainerRole (userSeg r)
-  [r, "policy_reader"] => mapLookup PolicyReaderRole (userSeg r)
+  [r, "policy", "reader"] => mapLookup PolicyReaderRole (userSeg r)
   [r, "internals"] => mapLookup InternalsRole (userSeg r)
   _ => Missing
   where
@@ -991,42 +922,8 @@ parse RoleSpace t = case segments t of
       (Found a, Found b) => Found (k a b)
       _ => Missing
 parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
-parse InternalRelationSpace t =
-  firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), internalKeyIn (segments t)]
-  where
-    columnsIn : List String -> Lookup (List FixedObj)
-    internalKeyIn : List String -> Lookup Obj
-    columnsIn [] = Found []
-    columnsIn (x :: xs) = case (fixedIn InternalColumnSpace x, columnsIn xs) of
-      (Found (Fixed o), Found os) => Found (o :: os)
-      _ => Missing
-
-    internalKeyIn [tb, "pkey"] = case fixedIn InternalRelationSpace tb of
-      Found (Fixed f) => Found (InternalConstraint f InternalPrimaryKey)
-      _ => Missing
-    internalKeyIn (tb :: c :: rest) = case (fixedIn InternalRelationSpace tb, reverse rest) of
-      (Found (Fixed f), "key" :: revCols) => case columnsIn (c :: reverse revCols) of
-        Found (x :: xs) => Found (InternalConstraint f (InternalUnique (MkNonEmpty x xs)))
-        _ => Missing
-      _ => Missing
-    internalKeyIn _ = Missing
-parse ConstraintSpace t = fixedIn ConstraintSpace t
-parse (TableConstraintSpace on) t = mapLookup (TableConstraint on) (case segments t of
-    [d] => mapLookup DeclaredConstraint (userSeg d)
-    [c, tag, "check"] => case (userSeg c, userSeg tag) of
-      (Found cu, Found tu) => Found (ColumnCheck cu tu)
-      _ => Missing
-    [tag, "check"] => mapLookup DomainCheck (userSeg tag)
-    [c, "not_null"] => mapLookup NotNullOf (userSeg c)
-    [p, op, "policy"] => case (userSeg p, userSeg op) of
-      (Found pu, Found ou) => Found (PolicyOf pu ou)
-      _ => Missing
-    _ => Missing)
-parse (InternalTableConstraintSpace tb) t = case segments t of
-  [c, "not_null"] => case fixedIn InternalColumnSpace c of
-    Found (Fixed f) => Found (InternalConstraint tb (InternalNotNull f))
-    _ => Missing
-  _ => Missing
+parse InternalRelationSpace t = firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t)]
+parse ConstraintSpace t = firstFound id [fixedIn ConstraintSpace t, derivedIn ConstraintSpace (segments t)]
 parse FunctionSpace t = mapLookup UserFunction (userSeg t)
 parse InternalFunctionSpace t =
   firstFound id [fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t)]
@@ -1089,19 +986,11 @@ spaceRank PreparedSpace = 8
 spaceRank InternalColumnSpace = 9
 spaceRank InternalRelationSpace = 10
 spaceRank InternalFunctionSpace = 11
-spaceRank (TableConstraintSpace _) = 12
-spaceRank (InternalTableConstraintSpace _) = 13
 
--- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
-spaceKey : Space -> (Nat, String)
-spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), userNameText t)
-spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), fixedText t)
-spaceKey sp = (spaceRank sp, "")
+keyed : Obj -> ((Nat, String), Obj)
+keyed o = ((spaceRank (spaceOf o), identText (spell o)), o)
 
-keyed : Obj -> (((Nat, String), String), Obj)
-keyed o = ((spaceKey (spaceOf o), identText (spell o)), o)
-
-firstCollision : List (((Nat, String), String), Obj) -> Lookup (Obj, Obj)
+firstCollision : List ((Nat, String), Obj) -> Lookup (Obj, Obj)
 firstCollision ((k1, a) :: rest@((k2, b) :: _)) = if andB (k1 == k2) (not (a == b)) then Found (a, b) else firstCollision rest
 firstCollision _ = Missing
 

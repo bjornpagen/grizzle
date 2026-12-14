@@ -221,7 +221,6 @@ rowForeign (CallsFunction f) = "the declared function " ++ quoted f
 rowForeign (ReadsRelation r) = "the rows of " ++ quoted r
 rowForeign (CallsStable f) = "the stable function " ++ quoted f
 rowForeign (ReadsComputed a) = "the computed attribute " ++ quoted a
-rowForeign (ReadsRowAttribute a) = "the attribute " ++ quoted a ++ " of a row"
 
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
@@ -306,17 +305,6 @@ formatRefusalKind (NumericTypmodOutOfRange p s) =
   "numeric(" ++ show p ++ ", " ++ show s ++ ") is not a PostgreSQL type: precision is 1 to 1000 and scale -1000 to 1000"
 formatRefusalKind (TransactionTimeNotTimestamp r a) =
   quoted a ++ " of " ++ qual r ++ " is written as the transaction time, the database's commit clock, a timestamp; declare it timestamp"
-formatRefusalKind (StampNotMicros r a) =
-  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " is written as a stamp, which holds microseconds since the Unix epoch on the database's clock: declare it int8 or a refinement over int8"
-formatRefusalKind (PatternTooCostly pat (PastStackFloor d l)) =
-  "the pattern " ++ shown pat ++ " compiles along a path of " ++ show d ++ " repeated items, past the " ++ show l
-    ++ " a write compiles at PostgreSQL's smallest stack setting; lower its counts"
-formatRefusalKind (PatternTooCostly pat (PastCompileBudget ns b)) =
-  "the pattern " ++ shown pat ++ " costs a write " ++ show ns ++ " nanoseconds to compile, past the " ++ show b
-    ++ " nanoseconds one pattern may take; lower its repeat counts"
-formatRefusalKind (RefinementNotValueLocal r reads) =
-  "the refinement type " ++ qual r ++ "'s predicate reads " ++ rowForeign reads
-    ++ ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
 formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
 formatRefusalKind (KeyTooWide r a bytes limit _) =
   "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit

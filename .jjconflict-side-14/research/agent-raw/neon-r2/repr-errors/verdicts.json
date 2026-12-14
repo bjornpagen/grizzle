@@ -1,0 +1,153 @@
+{
+	"slice": "repr-errors",
+	"status": "stop",
+	"usd": 1.81,
+	"findings": [
+		{
+			"n": 1,
+			"title": "Coarse Stage enums own operational outcomes and fixes, producing factually false diagnoses",
+			"location": "packages/grizzle/src/adapter/migrate/errors.ts :: stageOf, stageOutcome; packages/grizzle/src/cli/refusals.ts :: migrateStageFix, cliStageFix; packages/grizzle/src/cli/run.ts :: renderMigrateError, renderCliError",
+			"verdict": "PROVED",
+			"evidence": "cli/run.ts renderMigrateError prints outcomeLine(command, stageOutcome[e.stage]) and `fix: ${migrateStageFix[e.stage]}` for every MigrateError; renderCliError prints cliStageFix[stage] for every stage but config. migrate/errors.ts stageOf maps ProofsUnrecorded -> record (outcome resumes, fix 'the failed file rolled back with its ledger row'), though its JSDoc says every folder applied and the catalog is the snapshot's; LedgerUnread (failure: StatementFailure, a lost connection among them) and LedgerUncompiled (CompileError) -> ledger ('the ledger was changed by hand; restore it from a backup'); FileCommitRefused (JSDoc: the file rolled back with its ledger row) -> commit ('the ledger tells whether the file committed'); SurveyFailed/RoleUnread/OwnerUnread -> owner ('connect as the role that owns the schema'); LockUnread -> busy; NamespaceUnread -> uninstall. cli/errors.ts stageOf: DraftInputUnread -> filesystem, FileTooLarge -> generate. All sub-claims hold; test/unit/cli/stage-fix.test.ts checks only that server-side fixes get their own stage, not that every reason's fix is true of it.",
+			"disposition": "Land",
+			"files": [
+				"packages/grizzle/src/adapter/migrate/errors.ts",
+				"packages/grizzle/src/cli/refusals.ts",
+				"packages/grizzle/src/cli/errors.ts",
+				"packages/grizzle/src/cli/run.ts",
+				"test/unit/cli/stage-fix.test.ts"
+			],
+			"fix": "Key outcome and fix by the reason, not the stage: a total { [Tag in MigrateReason['_tag']]: { outcome, fix } } table (and CliReason's), the stage kept only as where the run stopped; migrateStageFix, cliStageFix and stageOutcome indexed by stage are deleted, and ProofsUnrecorded, LedgerUnread, FileCommitRefused and the transport reasons each state their true outcome and fix."
+		},
+		{
+			"n": 2,
+			"title": "ConnectionLost, DriverFailure, CommitLost and UnreadableAnswer admit illegal transaction-fate states",
+			"location": "packages/grizzle/src/adapter/errors/failures.ts :: ConnectionLost, CommitLost, AloneFailure, BatchFailure; packages/grizzle/src/adapter/migrate/session.ts :: decidingFailure",
+			"verdict": "PROVED",
+			"evidence": "Core holds in narrowed form. ConnectionLost.operation admits 'commit', but the wire never builds one: wire/batch.ts failureAt returns CommitLost for every loss under COMMIT, and the only constructor of ConnectionLost({operation:'commit'}) is migrate/session.ts decidingFailure, which re-encodes CommitLost as it. So TransportReason (JSDoc: 'broke before COMMIT was sent'), AloneFailure ('meets no COMMIT') and ReadReason all admit a state no producer makes, and post-COMMIT loss has two representations. Sub-claims that do not hold: DriverFailure{rollback} (batch.ts:585, a flight that does not commit) inside TransportFailure still 'changed nothing', since no COMMIT was sent; UnreadableAnswer carries its fate as data, so ExecutionFailure does not hide whether something committed; CommitLost in ReadReason is reachable, since a read's flight ends with COMMIT.",
+			"disposition": "Land",
+			"files": [
+				"packages/grizzle/src/adapter/errors/failures.ts",
+				"packages/grizzle/src/adapter/migrate/session.ts",
+				"packages/grizzle/src/adapter/migrate/errors.ts"
+			],
+			"fix": "Delete 'commit' from ConnectionLost.operation, and let StatementFailure hold CommitLost itself, so decidingFailure stops re-encoding it and no union can hold a loss under COMMIT except as CommitLost."
+		},
+		{
+			"n": 3,
+			"title": "CompileError merges four failure domains into one union",
+			"location": "packages/engine/src/core/errors.ts :: CompileReason, located, refusalSite, reportedAt, LiveReason",
+			"verdict": "OPEN",
+			"evidence": "CompileReason does hold artifact refusals (MalformedArtifact, ArtifactFormat, located by a Path), key lists (UnrepresentableKey) and sourced refusals, but located() is the one owner of that three-way split, and refusalSite, relocated, reportedAt and compileErrorMessage all dispatch through it, so the location kind is decided once. reportedAt leaving an artifact refusal as it is, is documented intent. The concrete drift claim (adapter/migrate/input.ts parseTarget files a wrong-format meta.json under InputFault malformedMeta, stage input, where cli/committed.ts wholeChain reports MetaFormat, stage format) holds, but it is the duplicate folder reader of finding 5. LiveReason.unrepresentable holds whatever analysis/derived/storage.ts analyze() fails with, which was not narrowed here.",
+			"disposition": "Owner decision",
+			"files": ["packages/engine/src/core/errors.ts"],
+			"options": "(a) Keep one CompileReason with located() as the single owner of location kind: one error type for every compile-time refusal, which the shell carries and catchReason reaches uniformly; the cost is that consumers peel artifact and draft-declaration tags out of a 48-arm union. (b) Split ArtifactError (MalformedArtifact | ArtifactFormat) and a draft-declaration error (UndeclaredDrop | Misdeclared) out of CompileReason: each boundary's channel names only what it can meet; the cost is more error types across engine, shell and CLI, and every Result<_, CompileError> signature that can meet an artifact refusal changes."
+		},
+		{
+			"n": 4,
+			"title": "ServerError re-classified inside getters and dropped by MigrateError.server and DriftUnchecked.server",
+			"location": "packages/grizzle/src/adapter/migrate/errors.ts :: MigrateError.server, DriftUnchecked.server, serverReport",
+			"verdict": "PROVED",
+			"evidence": "Core (dropped server reports) holds. MigrateError.server returns noServerReport for LedgerUnread (failure: StatementFailure), RoleUnread, OwnerUnread and LockUnread (failure: RowFailure = ServerError | CatalogRowRefused), SurveyFailed (FlightFailure) and ConnectRefused; DriftUnchecked.server returns noServerReport for LedgerUnread. cli/run.ts renderMigrateError prints SQLSTATE, constraint, DETAIL and HINT only from e.server, and failureText/serverSaid render only SQLSTATE and message, so those reasons' DETAIL and HINT never reach the operator. Sub-claims that do not hold: the diagnosis being a getter is what CONTRIBUTING.md requires ('What follows from a reason, such as a stage, is a getter, never a stored field'); 40P01 is classified once, at execution.ts deadlockRefusal, as no engine code constructs the engine TransientReason's Deadlock arm; sessionHeld reads DETAIL because PostgreSQL reports a dependent object's schema in no structured field.",
+			"disposition": "Land",
+			"files": ["packages/grizzle/src/adapter/migrate/errors.ts"],
+			"fix": "Make server a total dispatch that calls serverReport on every reason holding a StatementFailure, RowFailure or FlightFailure (LedgerUnread, RoleUnread, OwnerUnread, LockUnread, SurveyFailed, ConnectRefused's StartupRefused, DriftUnchecked's LedgerUnread), deleting the noServerReport arms for them."
+		},
+		{
+			"n": 5,
+			"title": "Migration-folder and CLI validation represented three uncoupled ways, with drift present",
+			"location": "packages/grizzle/src/cli/committed.ts :: committedChain, wholeChain; packages/grizzle/src/adapter/migrate/input.ts :: parseTarget; packages/grizzle/src/cli/errors.ts :: ChainFault, ChainBreak, ArgumentsRefused; packages/grizzle/src/adapter/migrate/errors.ts :: InputFault",
+			"verdict": "PROVED",
+			"evidence": "Two readers judge the same folders: cli/committed.ts (misnamed, unreadableMeta, foreignMeta {schema}, MetaFormat at stage format) and adapter/migrate/input.ts parseTarget (folderName, malformedMeta, foreignMeta {belongs, schemaName}); a wrong-format meta.json is MetaFormat in one and malformedMeta in the other. ArgumentsRefused's messages have drifted from the vocabularies above them: unknownCommand lists 'generate, check, migrate, drift and names' while CommandName also has draft-key, roles and uninstall; unknownOption lists generate's flags without --phases and --writes (generateFlags has both), and says 'grizzle <command> takes no option' for check, which takes --phases (args.ts checkFlags). Sub-claim that does not hold: refusalText 'satisfies Readonly<Record<string, Refusal>>' with 'as const' keeps its keys closed.",
+			"disposition": "Land",
+			"files": [
+				"packages/grizzle/src/cli/committed.ts",
+				"packages/grizzle/src/adapter/migrate/input.ts",
+				"packages/grizzle/src/cli/errors.ts",
+				"packages/grizzle/src/adapter/migrate/errors.ts",
+				"packages/grizzle/src/cli/args.ts"
+			],
+			"fix": "One folder reader and one fault union for names, meta.json (format among them) and chain, which committed.ts and parseTarget both call, deleting the second; ArgumentsRefused renders its command and flag lists from CommandName and each command's flag table (args.ts), so no list is written twice."
+		},
+		{
+			"n": 6,
+			"title": "Unbranded string names invert the meaning of .schema across CliError, MigrateError and SnapshotForeign",
+			"location": "packages/grizzle/src/cli/errors.ts :: CliError.schema, SnapshotForeign, ChainFault; packages/grizzle/src/adapter/migrate/errors.ts :: MigrateError.schema",
+			"verdict": "PROVED",
+			"evidence": "Core holds. CliError.schema is 'The declared schema' while MigrateError.schema is 'The PostgreSQL schema', both string | undefined; SnapshotForeign's this.schema is declared but this.found.schema is the PostgreSQL schema, and ChainFault foreignMeta.schema is the PostgreSQL ident beside ChainRefused.schema, the declared name. CliError.schema reads '\"schema\" in reason' while stage beside it is a total table. The brands exist (core/identity.ts DeclaredName, core/ids.ts Identifier). Sub-claims that do not hold: ServerError minting identifier brands and mapping '' to undefined is the server's error reader, a decode boundary CONTRIBUTING.md 'Names come from the naming door' names; UnseenOccupant's strings are not a mint.",
+			"disposition": "Land",
+			"files": [
+				"packages/grizzle/src/cli/errors.ts",
+				"packages/grizzle/src/adapter/migrate/errors.ts",
+				"packages/grizzle/src/cli/committed.ts"
+			],
+			"fix": "Type every declared schema name DeclaredName and every PostgreSQL one Identifier<'schema'>, so a field named schema cannot hold the other, and replace '\"schema\" in reason' with a total table over CliReason['_tag']."
+		},
+		{
+			"n": 7,
+			"title": "Asymmetric wrapping across OpenError, ReadError and ApplyError, conflicting with CredentialError's documented contract",
+			"location": "packages/grizzle/src/adapter/errors/execution.ts :: ReadReason, ApplyError, header; packages/grizzle/src/adapter/errors/credential.ts :: CredentialError",
+			"verdict": "PROVED",
+			"evidence": "credential.ts says CredentialError is 'the reason of an OpenError, a ReadFailure or a TransportFailure, at stage credential'; execution.ts OpenReason has no CredentialError, and no stage type (OpenStage, ReadStage, TransportStage) has 'credential' (it is 'acquire' through AcquireRefusal). execution.ts's header lists TransientFailure among ReadError, which is ReadFailure | StaleSnapshot | AdviceUnloaded, whose own JSDoc says no read meets one. CallInputRefused and EncodingFailure are top-level ApplyError members but sit inside ReadFailure on reads. Sub-claim weakened: the public runtime surface is CallError (adapter/public/db.ts), which live/call-error.ts derives from both shapes, so consumers do not meet the asymmetry; it is internal, reconciled there.",
+			"disposition": "Land",
+			"files": [
+				"packages/grizzle/src/adapter/errors/credential.ts",
+				"packages/grizzle/src/adapter/errors/execution.ts",
+				"packages/grizzle/src/adapter/live/call-error.ts"
+			],
+			"fix": "Give reads and writes one shape for host-side refusals (CallInputRefused, EncodingFailure at the same level in ReadError and ApplyError), so call-error.ts reads one, and correct CredentialError's and execution.ts's JSDoc to the stages and unions the code has."
+		},
+		{
+			"n": 8,
+			"title": "isCompileError and isAcquireRefusal are unsound; thrownOf flattens CompileError into prose",
+			"location": "packages/engine/src/core/errors.ts :: isCompileError; packages/grizzle/src/adapter/errors/failures.ts :: isAcquireRefusal; packages/grizzle/src/cli/errors.ts :: saidOf",
+			"verdict": "PROVED",
+			"evidence": "isCompileError(value: unknown): value is CompileError is `Error.isError(value) && \"_tag\" in value && value._tag === \"CompileError\"`: it narrows unknown to a type with reason: CompileReason without checking reason, a predicate that does not check what it claims (CONTRIBUTING.md Code rules). CompileError is a plain engine class, and core/canonical.ts catchCompileError already uses instanceof Refusal beside it, so instanceof works. cli/errors.ts saidOf then calls refusalSite(thrown), which reads thrown.reason. Sub-claims that do not hold: isAcquireRefusal's callers (execution.ts readStage, TransportFailure.stage, live/call-error.ts) pass closed unions (ReadReason, TransportReason) whose tags are unique, so its tag test is sound for every caller; thrownOf holding a config's thrown CompileError as a Thrown is what the CLI header says ('what importing the configuration file threw').",
+			"disposition": "Land",
+			"files": ["packages/engine/src/core/errors.ts"],
+			"fix": "isCompileError becomes `value instanceof CompileError`, so a forged tag no longer narrows; the mutant-kill entries naming its conjuncts are restated."
+		},
+		{
+			"n": 9,
+			"title": "Redundant and lossy translations across engine/adapter/CLI boundaries",
+			"location": "packages/grizzle/src/adapter/db/claims.ts; packages/grizzle/src/adapter/errors/failures.ts :: ClaimFault, AttestationFault, CallInputRefused; packages/grizzle/src/adapter/errors/execution.ts :: transientReason",
+			"verdict": "PROVED",
+			"evidence": "Lossy part holds: adapter/db/claims.ts (lines 258-264, 397-399) has the encoder's Result in hand (text.ok false, its CodecFault in text.error) and builds ClaimFault/AttestationFault {kind:'refused', field} without it; CallInputRefused.fault is CallInputFault | UndeclaredParameter dispatched by typeof. Redundant part does not hold: the shell's TransientReason classes and transientReason exist because the engine is Effect-free (import type only) and CONTRIBUTING.md requires a shell error's reason to be a Data.TaggedError, so the engine's plain union must be translated once; the same holds for messageBound/literalBound. SettingRule is one closed vocabulary owned by the setting parser; ConnectionRefused admitting rules it never meets is a typing precision loss, not a second representation. roleTooLong in four shapes was not verified.",
+			"disposition": "Land",
+			"files": [
+				"packages/grizzle/src/adapter/errors/failures.ts",
+				"packages/grizzle/src/adapter/db/claims.ts"
+			],
+			"fix": "Carry the encoder's CodecFault on the refused arms of ClaimFault and AttestationFault (split host from PostgreSQL refusal there), and make CallInputRefused.fault one kind-tagged union, deleting the typeof dispatch."
+		},
+		{
+			"n": 10,
+			"title": "Prose escape hatches, pre-rendered remedy text and illegal state combinations in CompileReason and causes.ts",
+			"location": "packages/engine/src/core/errors.ts :: Guard, remedyText; packages/engine/src/core/causes.ts :: RecursionRefusal armHead, SelfComparison, Malformation",
+			"verdict": "PROVED",
+			"evidence": "Guard holds both remedy: GuardTest and pre-rendered text: string, and remedyText prefixes 'guard it: ' for every kind but proves, integral and typed included, which GuardTest's JSDoc says name no guard. RecursionRefusal armHead types missing and extra as Names, both may be empty, against its JSDoc 'not both empty'. SelfComparison compare and allen store holds: boolean beside op and relations, which decide it. Malformation, UnsupportedCapability and LawCapability keep {kind:'prose'; sentence: string}. foldAccumulator, undigestedText and StaleDerivedRead sub-claims were not checked individually.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/core/errors.ts", "packages/engine/src/core/causes.ts"],
+			"fix": "Render a Guard's sentence from GuardTest at the one display site (drop Guard.text, and give integral and typed a remedy that is no 'guard it'), make armHead's discrepancy a union whose arms hold a non-empty missing, extra or both, and derive SelfComparison's holds from op and relations instead of storing it."
+		},
+		{
+			"n": 11,
+			"title": "Public error unions leak unexported internal types, breaking declaration emit",
+			"location": "packages/engine/src/public/errors.ts; packages/grizzle/src/adapter/public/errors.ts; packages/engine/src/core/errors.ts :: Path, UnstatedKeyOf",
+			"verdict": "DISPROVED",
+			"evidence": "Path (core/errors.ts:124) and UnstatedKeyOf (:1026) are unexported, but declaration emit does not need them exported: packages/engine/tsconfig.json is composite with emitDeclarationOnly into types/, and packages/grizzle/tsconfig.json builds against those declarations in every pnpm typecheck (CONTRIBUTING.md commands table), which a TS4023 on this surface would fail. A declared (not inferred) type alias referencing a module-local type is emitted with it. CONTRIBUTING.md's TS4023 inventory is test/support's (ArrayMember, Attachment, ParamValue, ...), naming no error type. ReadError and ApplyError are absent from the runtime barrel by design: a call's every failure is CallError (adapter/public/db.ts), and CompileError is exported from the engine root, which packages/grizzle/src/index.ts re-exports.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": 12,
+			"title": "Coupling CompileReason Refused to type-layer prose duplicates structured rules and forces data loss",
+			"location": "packages/engine/src/core/refusals.ts :: refusals; packages/engine/src/core/errors.ts :: undeclaredRelation, RuleBreach, breachReason",
+			"verdict": "OPEN",
+			"evidence": "refusals.ts states the design: one vocabulary of sentences that a type's Refusal names and the engine's Refused reason states, 'so the types' reason and the engine's compare by equality'. The data loss holds: undeclaredRelation puts the relation's name into SourceLoc.label ('the relation ${name} of ...'), and breachReason splits fold-rule breaches between Refused and MalformedDescription {kind:'fold'} by whether the type layer names the rule. No settled decision rules on it. The 'dual representation' list (unkeyedAggregateRefusals vs FoldOverProjection and the rest) was not verified rule by rule.",
+			"disposition": "Owner decision",
+			"files": ["packages/engine/src/core/refusals.ts", "packages/engine/src/core/errors.ts"],
+			"options": "(a) Keep the sentence vocabulary as the Refused payload: the type layer and the engine agree by string equality with no mapping, and type tests read the same sentences; the cost is that a Refused reason carries no structured fields, so data such as an undeclared relation's name rides in the label, and a rule's representation depends on whether the type layer checks it. (b) Make each named refusal a structured code with its fields (e.g. UndeclaredRelation {relation}), the sentence derived from the code for both the type layer and the engine: every runtime reason is structured and one rule has one tag; the cost is a code-to-sentence mapping the type layer must also compute, and a rewrite of every ruleRefused site and the type-engine agreement tests."
+		}
+	]
+}
