@@ -329,6 +329,8 @@ formatRefusalKind (AuthorizationNameTwice m n) = quoted n ++ " is given twice am
 formatRefusalKind (AuthorizationConflict n) = quoted n ++ " is both renamed and dropped or filled; give it one of them"
 formatRefusalKind (RenameToItself n) = "--rename renames " ++ quoted n ++ " to itself; drop it"
 formatRefusalKind (AuthorizationMalformed d) = "this authorization is malformed: " ++ d
+formatRefusalKind (SnapshotUnreadable e) =
+  "the committed snapshot does not read here: expected " ++ e ++ "; restore it from the migration that wrote it"
 formatRefusalKind (FillNotScalar c) = "--fill " ++ c ++ " gives an object or an array; a fill is one string, integer or boolean"
 formatRefusalKind (RenameAcrossClasses from to) = "--rename " ++ from ++ "=" ++ to ++ " renames across classes (a relation and an attribute); rename within one class"
 formatRefusalKind (ChangeNotOnline r a change) =
