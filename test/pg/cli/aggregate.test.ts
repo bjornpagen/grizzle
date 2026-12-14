@@ -342,8 +342,8 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 			},
 			{
 				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
-				original: "    distinctOf DedupedRows = SelectDistinctAll\n",
-				replacement: "    distinctOf DedupedRows = SelectAll\n",
+				original: "      distinctOf DedupedRows = SelectDistinctAll\n",
+				replacement: "      distinctOf DedupedRows = SelectAll\n",
 				why: "The set a count reads keeps its duplicates: rows of one group and amount are counted apart (amountsCounted answers each group's rows, not its amounts)."
 			}
 		]
