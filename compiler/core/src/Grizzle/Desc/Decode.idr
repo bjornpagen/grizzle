@@ -1290,9 +1290,11 @@ decodeDesc j@(JObject ms) =
                                      ++ cut (canonicalText (valueAt canonical node)))
              Missing => case layers i.description of
                Bad p m => nonCanonical p m
-               Got () => case spansValid (objectCount (encodeDescJson i.description)) i.spans of
-                 Bad p m => nonCanonical p m
-                 Got () => Decoded i
+               Got () => case lookupKey descriptionMember ms of
+                 Missing => nonCanonical [] "missing description"
+                 Found source => case spansValid (objectCount source) i.spans of
+                   Bad p m => nonCanonical p m
+                   Got () => Decoded i
 decodeDesc _ = nonCanonical [] "is not an object"
 
 ||| Reads a compile input from its bytes: one canonical JSON text (Grizzle.Json.readCanonical refuses whitespace,

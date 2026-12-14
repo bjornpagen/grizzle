@@ -374,6 +374,28 @@ refusals file text t =
                   (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 0] d)) t10
   in t11
 
+-- Only objects take a number. Across nested arrays a scalar still belongs to the nearest enclosing object.
+sourceLocations : Tally -> Tally
+sourceLocations t = case readCanonical (bytesFromUtf8 "{\"a\":[{},[{\"b\":[]},false]],\"c\":{\"d\":[[7],{\"e\":0}]},\"f\":{}}") of
+  NotCanonical _ => check "the source fixture is canonical" False t
+  Canonical src =>
+    let a = [AtKey "a"]
+        b = a ++ [AtIndex 1, AtIndex 0, AtKey "b"]
+        d = [AtKey "c", AtKey "d"]
+        e = d ++ [AtIndex 1, AtKey "e"]
+        paths = [[AtKey "f"], b, [], a, d ++ [AtIndex 0, AtIndex 0], e, a ++ [AtIndex 1, AtIndex 1], b]
+        bad = [[AtIndex 0], [AtKey "absent"], a ++ [AtKey "b"], a ++ [AtIndex 2],
+               b ++ [AtIndex 0], e ++ [AtKey "child"], [AtKey "f", AtKey "x"]]
+        roots = check "a scalar root has no enclosing object" (sourceNodes (JInt 7) [[]] == [Missing]) t
+        arrays = check "only the object in a root array owns a node"
+                       (sourceNodes (JArray [JInt 5, JObject []]) [[], [AtIndex 0], [AtIndex 1]] ==
+                        [Missing, Missing, Found 0]) roots
+        t1 = check "no path requests" (sourceNodes src [] == []) arrays
+        t2 = check "objects, arrays and scalars in request order, including repeated paths"
+                   (sourceNodes src paths == map Found [5,2,0,0,3,4,0,2]) t1
+    in check "a missing path has no node and does not shift other answers"
+             (sourceNodes src (e :: bad ++ [d]) == Found 4 :: map (const Missing) bad ++ [Found 3]) t2
+
 ||| The wire's example names nodes 1, 2 and 7 by their spans.
 preorder : String -> Tally -> Tally
 preorder text t = case decodeText text of
@@ -381,9 +403,10 @@ preorder text t = case decodeText text of
   Decoded i =>
     let d = i.description
         layer = [AtKey "schemas", AtIndex 0]
-        paths = [[], layer, layer ++ [AtKey "refinements", AtIndex 0], layer ++ [AtKey "relations", AtIndex 0], [AtKey "nope"]]
+        paths = [[], layer, layer ++ [AtKey "refinements", AtIndex 0], layer ++ [AtKey "relations", AtIndex 0],
+                 [AtKey "nope"], [AtKey "schemas"], layer ++ [AtKey "name"]]
     in check "doc example: nodeIndexes name the writer's spanned nodes"
-             (nodeIndexes d paths == [Found 0, Found 1, Found 2, Found 7, Missing])
+             (nodeIndexes d paths == [Found 0, Found 1, Found 2, Found 7, Missing, Missing, Missing])
              (check "doc example: nodeIndex agrees" (nodeIndex d (layer ++ [AtKey "relations", AtIndex 0]) == Found 7) t)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -678,7 +701,7 @@ main = do
         (_ :: d :: _) => d
         _ => "desc-corpus"
   corpus <- readCorpus dir
-  let t0 = MkTally 0 []
+  let t0 = sourceLocations (MkTally 0 [])
       t1 = foldl (\t, (n, text, digest) => refusals n text (roundTrip n text digest t)) t0 corpus
       t2 = sinkRoundTrip (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of
         ((_, text, _) :: _) => preorder text t1
