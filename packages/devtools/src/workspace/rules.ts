@@ -69,6 +69,7 @@ type ExemptableWorkspaceRule = (typeof EXEMPTABLE_WORKSPACE_RULES)[number]
 const MANDATORY_WORKSPACE_RULES = [
 	"dead-paths",
 	"assertion-modules",
+	"schema-modules",
 	"core-lint",
 	"banned-packages",
 	"catalog-agreement",
@@ -137,6 +138,25 @@ const ModulePath = Schema.String.check(
 export const AssertionModules = Schema.Array(ModulePath)
 
 export type AssertionModules = typeof AssertionModules.Type
+
+/** A repository-relative directory with no glob character and no trailing "/", as test/fixtures/qti. */
+const ModuleDirectory = Schema.String.check(
+	Schema.makeFilter(
+		(path: string) =>
+			isPlainPath(path) && !Arr.some(GLOB_CHARACTERS, (character) => Str.includes(character)(path)),
+		{
+			expected: "a plain repository-relative directory with no glob character, as test/fixtures/qti"
+		}
+	)
+)
+
+/** The repository's directories of grizzle schema modules (`*.schema.ts`): beneath each, a schema module may import
+ * another schema module of its own directory as `./<name>.schema.ts` (grizzle's GZ0010), the one relative import the
+ * preset admits; every other relative import stays banned. The workspace gate's schema-modules rule holds each to
+ * holding a schema module of the repository's own. */
+export const SchemaModules = Schema.Array(ModuleDirectory)
+
+export type SchemaModules = typeof SchemaModules.Type
 
 /** Packages a repository bans beside the standard's (the preset's BANNED_PACKAGES), each by its name on npm and why,
  * which every refusal quotes: a repository adds to the standard's and never lifts one. */

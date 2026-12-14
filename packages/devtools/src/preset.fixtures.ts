@@ -106,6 +106,7 @@ type Case = Readonly<{
 	readers: ReadonlyArray<string>
 	effectFree: ReadonlyArray<string>
 	assertionModules: ReadonlyArray<string>
+	schemaModules: ReadonlyArray<string>
 	file: string
 }>
 
@@ -118,6 +119,7 @@ export const cases: Gen<Case> = (source) => ({
 	readers: source.draw(subset(FILES, { min: 0, max: 2 })),
 	effectFree: source.draw(boolean) ? source.draw(subset(DIRECTORIES, { min: 1, max: 2 })) : [],
 	assertionModules: source.draw(subset(FILES, { min: 0, max: 2 })),
+	schemaModules: [],
 	file: source.draw(element(FILES))
 })
 
@@ -137,7 +139,8 @@ export const configOf = (c: Omit<Case, "file">): OxlintConfig =>
 			effectFree: c.effectFree,
 			packs: {},
 			bannedPackages: [],
-			assertionModules: c.assertionModules
+			assertionModules: c.assertionModules,
+			schemaModules: c.schemaModules
 		})
 	).lintConfig({
 		...c.root,
@@ -374,10 +377,15 @@ type Assertions = "lifted" | "banned" | "held otherwise"
 
 /** What the assertion property draws (preset.test.ts assertionsLifted): the toolchain's assertion modules, any two
  * files of the tree or fewer, and one file of it, under a project of no lists. */
-type AssertionCase = Readonly<{ assertionModules: ReadonlyArray<string>; file: string }>
+type AssertionCase = Readonly<{
+	assertionModules: ReadonlyArray<string>
+	schemaModules: ReadonlyArray<string>
+	file: string
+}>
 
 export const assertionCases = finite((source): AssertionCase => ({
 	assertionModules: source.draw(subset(FILES, { min: 0, max: 2 })),
+	schemaModules: [],
 	file: source.draw(element(FILES))
 })) satisfies FiniteSpace<AssertionCase>
 
@@ -390,7 +398,8 @@ export const assertionsOf = (c: AssertionCase): Assertions => {
 			library: [],
 			readers: [],
 			effectFree: [],
-			assertionModules: c.assertionModules
+			assertionModules: c.assertionModules,
+			schemaModules: c.schemaModules
 		}),
 		c.file
 	)["typescript/consistent-type-assertions"]

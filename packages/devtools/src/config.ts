@@ -1,6 +1,11 @@
 import { Array as Arr, Record, Schema } from "effect"
 import { WebOptions } from "#style/options.ts"
-import type { AssertionModules, BannedPackages, Exceptions } from "#workspace/rules.ts"
+import type {
+	AssertionModules,
+	BannedPackages,
+	Exceptions,
+	SchemaModules
+} from "#workspace/rules.ts"
 
 /**
  * A repository's toolchain: the one value its root `toolchain.config.ts` exports by default, typed here and decoded by
@@ -68,6 +73,10 @@ export type Toolchain = Readonly<{
 	 * of oxlint.config.ts may name it (preset.ts ActiveRules). The workspace gate's assertion-modules rule refuses a path
 	 * that names no file of the repository's own, a file in no workspace package, and a second module in one package. */
 	assertionModules: AssertionModules
+	/** The directories of grizzle schema modules ([] for none), by repository-relative path: beneath each, a
+	 * `*.schema.ts` file may import `./<name>.schema.ts`, grizzle's one admitted relative import (GZ0010); the
+	 * workspace gate's schema-modules rule refuses a directory that holds no schema module of the repository's own. */
+	schemaModules: SchemaModules
 }>
 
 /** A key a toolchain.config.ts may not write: every key no Toolchain holds, such as the `core` and `own` that the

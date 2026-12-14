@@ -7,7 +7,8 @@ const { lintConfig } = standard({
 	effectFree: [],
 	packs: {},
 	bannedPackages: [],
-	assertionModules: []
+	assertionModules: [],
+	schemaModules: []
 })
 
 /** A configuration the preset's standard builds, for a repository of the core alone. */

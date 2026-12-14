@@ -122,7 +122,8 @@ const heldRules = heldRulesOf(
 		library: [],
 		readers: [],
 		effectFree: [],
-		assertionModules: []
+		assertionModules: [],
+		schemaModules: []
 	}),
 	MODULE
 )

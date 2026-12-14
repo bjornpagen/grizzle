@@ -2,7 +2,13 @@ import { Effect, FileSystem, Path, Schema } from "effect"
 import { Packs, type Toolchain } from "#config.ts"
 import { DevtoolFailure, failureFrom } from "#shared/devtool.ts"
 import { Repository } from "#shared/repository.ts"
-import { AssertionModules, BannedPackages, EffectFree, Exceptions } from "#workspace/rules.ts"
+import {
+	AssertionModules,
+	BannedPackages,
+	EffectFree,
+	Exceptions,
+	SchemaModules
+} from "#workspace/rules.ts"
 
 /** The file every repository holds its toolchain in, at its root. */
 export const CONFIG_FILE = "toolchain.config.ts"
@@ -18,7 +24,8 @@ const ToolchainSchema = Schema.Struct({
 	effectFree: EffectFree,
 	packs: Packs,
 	bannedPackages: BannedPackages,
-	assertionModules: AssertionModules
+	assertionModules: AssertionModules,
+	schemaModules: SchemaModules
 })
 
 /** The module a toolchain.config.ts is, as far as the loader reads it: its default export. */

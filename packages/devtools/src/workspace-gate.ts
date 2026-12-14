@@ -25,6 +25,7 @@ import {
 	TURBO_CONFIG,
 	turboConfigFindings
 } from "#workspace/root-tasks.ts"
+import { schemaModuleFindings } from "#workspace/schema-modules.ts"
 import { submoduleFindings } from "#workspace/submodules.ts"
 import { readFilesOf, testSystemFindings } from "#workspace/test-system.ts"
 import {
@@ -74,7 +75,9 @@ import { vendoringFindings } from "#workspace/vendoring.ts"
  * turbo.json's globalEnv lists TOOLCHAIN_SUBMODULES, which toolchain-turbo sets to the submodules' checkouts and their
  * files' changes, so no task replays a pass another commit of a submodule gave, which no exception excuses; and the
  * assertion modules (workspace/assertion-modules.ts): each of the toolchain's assertionModules names a file of the
- * repository's own in a workspace package, and no package holds two, which no exception excuses. Every oxlint configuration is read once, as oxlint resolves it (core-lint.ts
+ * repository's own in a workspace package, and no package holds two, which no exception excuses; and the schema-module
+ * directories (workspace/schema-modules.ts): each of the toolchain's schemaModules holds a schema module of the
+ * repository's own, which no exception excuses. Every oxlint configuration is read once, as oxlint resolves it (core-lint.ts
  * judgedConfigurationsOf): the core lint set judges each, the repository's own at any depth and its vendored packages'
  * at any depth beneath them, and the test system's gates and the dead paths read every one of the repository's own, its
  * globs from its directory. The repository's
@@ -233,6 +236,11 @@ const checkRepository = Effect.gen(function* () {
 				files,
 				packages: Arr.map(packages, relativeTo(root)),
 				toolchain: { path: CONFIG_FILE, text: toolchainText, modules: config.assertionModules }
+			}),
+			...schemaModuleFindings({
+				root,
+				files,
+				toolchain: { path: CONFIG_FILE, text: toolchainText, directories: config.schemaModules }
 			})
 		]
 	})

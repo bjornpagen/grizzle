@@ -183,7 +183,7 @@ const toolchainOf = (rules: ReadonlyArray<string>): string =>
 	`toolchain({ rejected: { rules: { ${Arr.join(
 		Arr.map(rules, (rule) => `"${rule}": "a reason"`),
 		", "
-	)} }, diagnostics: {} }, exceptions: [], effectFree: [], packs: {}, bannedPackages: [], assertionModules: [] })`
+	)} }, diagnostics: {} }, exceptions: [], effectFree: [], packs: {}, bannedPackages: [], assertionModules: [], schemaModules: [] })`
 
 /** One cell's line of the program. */
 const lineOf = (cell: Cell, at: number): string => {

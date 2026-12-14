@@ -58,9 +58,8 @@ export const listsHeld = property.explore(cases, {
 	kills: [
 		{
 			file: "packages/devtools/src/preset.ts",
-			original:
-				"\t\tpatterns: [...lists.patterns, ...Arr.map(banned, bannedImportOf), RELATIVE_IMPORTS]",
-			replacement: "\t\tpatterns: [...lists.patterns, RELATIVE_IMPORTS]",
+			original: "\t\tpatterns: [...lists.patterns, ...Arr.map(banned, bannedImportOf), relative]",
+			replacement: "\t\tpatterns: [...lists.patterns, relative]",
 			why: "Zod is a project's to ban, as it was: a project whose lists leave it out lets every file import zod; every case fails."
 		},
 		{

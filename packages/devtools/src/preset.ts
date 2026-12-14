@@ -344,6 +344,35 @@ const RELATIVE_IMPORTS: RestrictedPattern = {
 		"Relative imports are banned. Use a `#` subpath import with the real file extension (`#lib/cn.ts`)."
 }
 
+/**
+ * The relative-import ban on a schema module (`*.schema.ts`), with grizzle's one admitted import (GZ0010): a schema
+ * module imports another schema module of its project's own directory by `./<name>.schema.ts`, the specifier grizzle
+ * generate loads it by. Every other relative import of a schema module stays banned.
+ */
+const SCHEMA_MODULE_RELATIVE_IMPORTS: RestrictedPattern = {
+	group: [".", "..", "./**", "../**", "!./*.schema.ts"],
+	message:
+		"Relative imports are banned. A schema module imports another schema module of its directory as `./<name>.schema.ts` (grizzle's GZ0010), and nothing else relatively."
+}
+
+/** The schema modules among a block's file globs: each declared schema-module directory (Toolchain.schemaModules) its
+ * glob names, as its `*.schema.ts` files, so every glob the preset writes for them names a file. */
+const schemaModuleGlobs = (
+	directories: ReadonlyArray<string>,
+	files: ReadonlyArray<string>
+): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(files, (file) =>
+			Arr.flatMap(directories, (directory) =>
+				file === "**" ||
+				(Str.endsWith("/**")(file) &&
+					(`${directory}/**` === file || Str.startsWith(Str.slice(0, -2)(file))(`${directory}/`)))
+					? [`${directory}/**/*.schema.ts`]
+					: []
+			)
+		)
+	)
+
 /** One module, some of its exports, or all but some of them (`allowImportNames`), a project bans, and why. */
 type RestrictedPath = Readonly<{
 	name: string
@@ -404,7 +433,11 @@ const bannedImportOf = (banned: BannedPackages[number]): RestrictedPattern => ({
 /** eslint/no-restricted-imports with a block's lists and the shared bans: the banned packages, the relative-import
  * ban, Effect's metrics and the platform's index. Every block the preset makes builds the rule here, and no block of a
  * repository's may name it (ActiveRules), so no file is held to a list without the shared bans. */
-const restrictedImports = (banned: BannedPackages, lists: RestrictedImports): DummyRule => [
+const restrictedImports = (
+	banned: BannedPackages,
+	lists: RestrictedImports,
+	relative: RestrictedPattern
+): DummyRule => [
 	"error",
 	{
 		paths: [
@@ -412,7 +445,7 @@ const restrictedImports = (banned: BannedPackages, lists: RestrictedImports): Du
 			{ name: "effect/Metric", message: EFFECT_METRICS_MESSAGE },
 			{ name: "@effect/platform-node", message: PLATFORM_INDEX_MESSAGE }
 		],
-		patterns: [...lists.patterns, ...Arr.map(banned, bannedImportOf), RELATIVE_IMPORTS]
+		patterns: [...lists.patterns, ...Arr.map(banned, bannedImportOf), relative]
 	}
 ]
 
@@ -995,7 +1028,11 @@ export const standard = <const T extends Toolchain>(
 			const testing = testingAdds(project.tests)
 			const places = placesOf(toolchain.effectFree, project.environment)
 			/** The lists' rules in a region: each the root's list, the region's bans and `lists`' own. */
-			const listedRules = (lists: Lists, region: Region): DummyRuleMap => {
+			const listedRules = (
+				lists: Lists,
+				region: Region,
+				relative: RestrictedPattern
+			): DummyRuleMap => {
 				const { environment, effectFree } = region
 				const rules: { readonly [L in Listed]: DummyRule } = {
 					restrictedGlobals: [
@@ -1005,18 +1042,22 @@ export const standard = <const T extends Toolchain>(
 						...(environment ? ENVIRONMENT_GLOBALS : []),
 						...lists.restrictedGlobals
 					],
-					restrictedImports: restrictedImports(banned, {
-						paths: [
-							...project.restrictedImports.paths,
-							...(environment ? ENVIRONMENT_IMPORTS.paths : []),
-							...lists.restrictedImports.paths
-						],
-						patterns: [
-							...project.restrictedImports.patterns,
-							...(environment ? ENVIRONMENT_IMPORTS.patterns : []),
-							...lists.restrictedImports.patterns
-						]
-					}),
+					restrictedImports: restrictedImports(
+						banned,
+						{
+							paths: [
+								...project.restrictedImports.paths,
+								...(environment ? ENVIRONMENT_IMPORTS.paths : []),
+								...lists.restrictedImports.paths
+							],
+							patterns: [
+								...project.restrictedImports.patterns,
+								...(environment ? ENVIRONMENT_IMPORTS.patterns : []),
+								...lists.restrictedImports.patterns
+							]
+						},
+						relative
+					),
 					restrictedProperties: restrictedProperties([
 						...project.restrictedProperties,
 						...(environment ? ENVIRONMENT_PROPERTIES : []),
@@ -1028,6 +1069,19 @@ export const standard = <const T extends Toolchain>(
 					Arr.map(Record.keys(LISTED), (listed) => [LISTED[listed], rules[listed]] as const)
 				)
 			}
+			/** A block of lists on its files, then the same lists on the schema modules among them, whose one admitted
+			 * relative import (SCHEMA_MODULE_RELATIVE_IMPORTS) the next block states, so it holds wherever the first does. */
+			const listedBlock = (
+				files: ReadonlyArray<string>,
+				lists: Lists,
+				region: Region
+			): ReadonlyArray<OxlintOverride> => [
+				...block(files, listedRules(lists, region, RELATIVE_IMPORTS)),
+				...block(
+					schemaModuleGlobs(toolchain.schemaModules, files),
+					listedRules(lists, region, SCHEMA_MODULE_RELATIVE_IMPORTS)
+				)
+			]
 			/** A block's lists on its areas: their rules on every file of them, then again on each place they share with
 			 * the library or the Effect-free code, held to that place's bans too. */
 			const listBlocks = (
@@ -1035,15 +1089,16 @@ export const standard = <const T extends Toolchain>(
 				lists: Lists
 			): ReadonlyArray<OxlintOverride> =>
 				Arr.flatMap([{ areas, region: PLAIN }, ...places], (place) =>
-					block(
+					listedBlock(
 						Arr.dedupe(Arr.map(meet(areas, place.areas), globOfArea)),
-						listedRules(lists, place.region)
+						lists,
+						place.region
 					)
 				)
 			/** The root's lists on every place beyond every file's, and each restriction's on its paths, in order. */
 			const lists: ReadonlyArray<OxlintOverride> = [
 				...Arr.flatMap(places, (place) =>
-					block(Arr.dedupe(Arr.map(place.areas, globOfArea)), listedRules(NO_LISTS, place.region))
+					listedBlock(Arr.dedupe(Arr.map(place.areas, globOfArea)), NO_LISTS, place.region)
 				),
 				...Arr.flatMap(project.restrictions, (restriction) =>
 					listBlocks(Arr.map(restriction.paths, restrictedArea), restriction)
@@ -1074,7 +1129,7 @@ export const standard = <const T extends Toolchain>(
 						...rules,
 						...own.rules
 					})),
-					...listedRules(NO_LISTS, PLAIN),
+					...listedRules(NO_LISTS, PLAIN, RELATIVE_IMPORTS),
 					"import/no-unassigned-import": ["error", { allow: [...project.unassignedImports] }],
 					...off
 				},
@@ -1084,6 +1139,10 @@ export const standard = <const T extends Toolchain>(
 							directory === "." ? "**" : `${directory}/**`
 						),
 						{ ...pluginRules(names, "effect-free code"), ...EFFECT_FREE_BANS }
+					),
+					...block(
+						schemaModuleGlobs(toolchain.schemaModules, ["**"]),
+						listedRules(NO_LISTS, PLAIN, SCHEMA_MODULE_RELATIVE_IMPORTS)
 					),
 					...lists,
 					...Arr.flatMap(apps, appBlocks),

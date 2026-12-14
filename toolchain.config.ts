@@ -117,5 +117,6 @@ export default toolchain({
 	effectFree: [],
 	packs: { grizzle: true, properties: true },
 	bannedPackages: [],
-	assertionModules: []
+	assertionModules: [],
+	schemaModules: []
 })

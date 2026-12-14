@@ -133,7 +133,8 @@ const configText = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
 				library: [LIBRARY],
 				readers: [],
 				effectFree: [],
-				assertionModules: []
+				assertionModules: [],
+				schemaModules: []
 			}),
 			MODULE
 		)["eslint/no-restricted-imports"]

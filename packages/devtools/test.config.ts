@@ -58,6 +58,8 @@ export default defineRunner({
 		"src/tool-oxlint.test.ts",
 		"src/typecheck.test.ts",
 		"src/preset.test.ts",
+		"src/schema-imports.test.ts",
+		"src/workspace/schema-modules.test.ts",
 		"src/preset-types.test.ts",
 		"src/patched-arkregex.test.ts",
 		"src/case-draws.test.ts",
