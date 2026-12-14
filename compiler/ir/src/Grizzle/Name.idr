@@ -1055,9 +1055,107 @@ tagLed StatementSpace = True
 tagLed PreparedSpace = True
 tagLed _ = False
 
-||| One part of a shaped name's spelling: a fixed word, or an author's name (any name that follows the name rule).
+||| A fixed word of a shaped name, in the role and schema namespaces: the login, reader, writer and psql login roles'
+||| tags, the root-led roles' words, and the schemas' words.
 public export
-data Part = Word String | AuthorPart
+data ShapeWord
+  = WLogin | WReadRole | WWriterRole | WPsqlLogin | WMaintainer | WPolicyReader | WInternals | WReaderOwner
+  | WInternalsLead | WGrizzle | WReadSchema | WExtensions
+
+||| A shape word's text: the one place it is spelled.
+public export
+wordText : ShapeWord -> String
+wordText WLogin = "l"
+wordText WReadRole = "r"
+wordText WWriterRole = "w"
+wordText WPsqlLogin = "p"
+wordText WMaintainer = "maintainer"
+wordText WPolicyReader = "policy_reader"
+wordText WInternals = "internals"
+wordText WReaderOwner = "reader"
+wordText WInternalsLead = ""
+wordText WGrizzle = "grizzle"
+wordText WReadSchema = "read"
+wordText WExtensions = "extensions"
+
+||| A shaped name's spelling, its parts joined by `__`, indexed by how many authors' names it holds.
+public export
+data Shape : Nat -> Type where
+  SEnd : Shape 0
+  SWord : ShapeWord -> Shape n -> Shape n
+  SAuthor : Shape n -> Shape (S n)
+
+||| Every class of name in the cluster's role namespace (roles are the cluster's, so two installations' roles share it)
+||| and the database's schema namespace.
+public export
+data ShapeClass
+  = LoginRoleShape | ReadRoleShape | WriterRoleShape | PsqlLoginRoleShape | MaintainerRoleShape | PolicyReaderRoleShape
+  | InternalsRoleShape | ReaderOwnerRoleShape | UserSchemaShape | InternalsSchemaShape | ReaderSchemaShape
+  | ExtensionsSchemaShape
+
+public export
+shapeCode : ShapeClass -> Nat
+shapeCode LoginRoleShape = 0
+shapeCode ReadRoleShape = 1
+shapeCode WriterRoleShape = 2
+shapeCode PsqlLoginRoleShape = 3
+shapeCode MaintainerRoleShape = 4
+shapeCode PolicyReaderRoleShape = 5
+shapeCode InternalsRoleShape = 6
+shapeCode ReaderOwnerRoleShape = 7
+shapeCode UserSchemaShape = 8
+shapeCode InternalsSchemaShape = 9
+shapeCode ReaderSchemaShape = 10
+shapeCode ExtensionsSchemaShape = 11
+
+||| How many authors' names a class's spelling holds.
+public export
+authorsOf : ShapeClass -> Nat
+authorsOf LoginRoleShape = 2
+authorsOf ReadRoleShape = 2
+authorsOf WriterRoleShape = 2
+authorsOf PsqlLoginRoleShape = 2
+authorsOf MaintainerRoleShape = 1
+authorsOf PolicyReaderRoleShape = 1
+authorsOf InternalsRoleShape = 1
+authorsOf ReaderOwnerRoleShape = 1
+authorsOf UserSchemaShape = 1
+authorsOf InternalsSchemaShape = 1
+authorsOf ReaderSchemaShape = 1
+authorsOf ExtensionsSchemaShape = 0
+
+||| A class's shape: what `spelling` renders and `parse` matches, so the spelling is the shape by construction.
+public export
+shapeOf : (c : ShapeClass) -> Shape (authorsOf c)
+shapeOf LoginRoleShape = SWord WLogin (SAuthor (SAuthor SEnd))
+shapeOf ReadRoleShape = SWord WReadRole (SAuthor (SAuthor SEnd))
+shapeOf WriterRoleShape = SWord WWriterRole (SAuthor (SAuthor SEnd))
+shapeOf PsqlLoginRoleShape = SWord WPsqlLogin (SAuthor (SAuthor SEnd))
+shapeOf MaintainerRoleShape = SAuthor (SWord WMaintainer SEnd)
+shapeOf PolicyReaderRoleShape = SAuthor (SWord WPolicyReader SEnd)
+shapeOf InternalsRoleShape = SAuthor (SWord WInternals SEnd)
+shapeOf ReaderOwnerRoleShape = SAuthor (SWord WReaderOwner SEnd)
+shapeOf UserSchemaShape = SAuthor SEnd
+shapeOf InternalsSchemaShape = SWord WInternalsLead (SWord WGrizzle (SAuthor SEnd))
+shapeOf ReaderSchemaShape = SAuthor (SWord WReadSchema SEnd)
+shapeOf ExtensionsSchemaShape = SWord WGrizzle (SWord WExtensions SEnd)
+
+||| One part of a shape, for the disjointness proofs: a fixed word, or an author's name.
+public export
+data Part = Word ShapeWord | AuthorPart
+
+public export
+partsOf : Shape n -> List Part
+partsOf SEnd = []
+partsOf (SWord w s) = Word w :: partsOf s
+partsOf (SAuthor s) = AuthorPart :: partsOf s
+
+||| A shape's segments, its authors' names filled in, in order.
+export
+render : Shape n -> Vect n UserName -> List String
+render SEnd [] = []
+render (SWord w s) as = wordText w :: render s as
+render (SAuthor s) (a :: as) = userNameText a :: render s as
 
 ||| Whether a word could be an author's name.
 public export
@@ -1070,9 +1168,9 @@ authorWord w = case nameRule w of
 ||| an author's name (a principal may be called `reader`); two authors' names always.
 public export
 partsMeet : Part -> Part -> Bool
-partsMeet (Word a) (Word b) = a == b
-partsMeet (Word a) AuthorPart = authorWord a
-partsMeet AuthorPart (Word b) = authorWord b
+partsMeet (Word a) (Word b) = wordText a == wordText b
+partsMeet (Word a) AuthorPart = authorWord (wordText a)
+partsMeet AuthorPart (Word b) = authorWord (wordText b)
 partsMeet AuthorPart AuthorPart = True
 
 ||| Whether two shapes can spell one name: as many parts, each pair able to meet.
@@ -1083,36 +1181,31 @@ shapesMeet (a :: as) (b :: bs) = andB (partsMeet a b) (shapesMeet as bs)
 shapesMeet _ _ = False
 
 public export
-shapeApart : List Part -> List (String, List Part) -> Bool
+shapeApart : List Part -> List ShapeClass -> Bool
 shapeApart _ [] = True
-shapeApart x ((_, y) :: rest) = andB (not (shapesMeet x y)) (shapeApart x rest)
+shapeApart x (c :: rest) = andB (not (shapesMeet x (partsOf (shapeOf c)))) (shapeApart x rest)
 
 public export
-shapesDisjoint : List (String, List Part) -> Bool
+shapesDisjoint : List ShapeClass -> Bool
 shapesDisjoint [] = True
-shapesDisjoint ((_, x) :: rest) = andB (shapeApart x rest) (shapesDisjoint rest)
+shapesDisjoint (c :: rest) = andB (shapeApart (partsOf (shapeOf c)) rest) (shapesDisjoint rest)
 
 public export
-shapeListed : String -> List (String, List Part) -> Bool
+shapeListed : ShapeClass -> List ShapeClass -> Bool
 shapeListed _ [] = False
-shapeListed c ((d, _) :: rest) = if c == d then True else shapeListed c rest
+shapeListed c (d :: rest) = if shapeCode c == shapeCode d then True else shapeListed c rest
 
-||| Every class of name in the cluster's role namespace, by its shape (roles are the cluster's, so two installations'
-||| roles share it): the tag-led login, reader, writer and psql login roles, and the root-led roles by their words.
+||| Every class of the cluster's role namespace.
 public export
-roleShapes : List (String, List Part)
+roleShapes : List ShapeClass
 roleShapes =
-  [ ("LoginRole", [Word "l", AuthorPart, AuthorPart]), ("ReadRole", [Word "r", AuthorPart, AuthorPart])
-  , ("WriterRole", [Word "w", AuthorPart, AuthorPart]), ("PsqlLoginRole", [Word "p", AuthorPart, AuthorPart])
-  , ("MaintainerRole", [AuthorPart, Word "maintainer"]), ("PolicyReaderRole", [AuthorPart, Word "policy_reader"])
-  , ("InternalsRole", [AuthorPart, Word "internals"]), ("ReaderOwnerRole", [AuthorPart, Word "reader"]) ]
+  [ LoginRoleShape, ReadRoleShape, WriterRoleShape, PsqlLoginRoleShape, MaintainerRoleShape, PolicyReaderRoleShape
+  , InternalsRoleShape, ReaderOwnerRoleShape ]
 
-||| Every class of name in the database's schema namespace, by its shape.
+||| Every class of the database's schema namespace.
 public export
-schemaShapes : List (String, List Part)
-schemaShapes =
-  [ ("UserSchema", [AuthorPart]), ("InternalsSchema", [Word "", Word "grizzle", AuthorPart])
-  , ("ReaderSchema", [AuthorPart, Word "read"]), ("ExtensionsSchema", [Word "grizzle", Word "extensions"]) ]
+schemaShapes : List ShapeClass
+schemaShapes = [UserSchemaShape, InternalsSchemaShape, ReaderSchemaShape, ExtensionsSchemaShape]
 
 ||| Whether a shape's words join unambiguously by `__`: each word is empty, or holds no `__` and neither begins nor ends
 ||| with `_` (an author's name never does either, by the name rule), so every `__` of a spelling is a joint.
@@ -1123,8 +1216,8 @@ cleanWord w = case unpack w of
   cs => andB (not (Data.List.isPrefixOf ['_'] cs)) (andB (not (Data.List.isSuffixOf ['_'] cs)) (not (Data.List.isInfixOf ['_', '_'] cs)))
 
 public export
-cleanShapes : List (String, List Part) -> Bool
-cleanShapes = all (\(_, ps) => all (\p => case p of { Word w => cleanWord w; AuthorPart => True }) ps)
+cleanShapes : List ShapeClass -> Bool
+cleanShapes = all (\c => all (\p => case p of { Word w => cleanWord (wordText w); AuthorPart => True }) (partsOf (shapeOf c)))
 
 0 shapesClean : andB (cleanShapes Grizzle.Name.roleShapes) (cleanShapes Grizzle.Name.schemaShapes) = True
 shapesClean = Refl
@@ -1137,7 +1230,7 @@ schemaShapesDisjoint = Refl
 
 ||| A namespace's classes by shape, where its names are shaped by authors' names in more than their first part.
 public export
-shapesOf : Space -> List (String, List Part)
+shapesOf : Space -> List ShapeClass
 shapesOf RoleSpace = roleShapes
 shapesOf SchemaSpace = schemaShapes
 shapesOf _ = []
@@ -1157,7 +1250,7 @@ public export
 data Lead : Space -> Type where
   ByTag : NameTag -> (0 _ : isNil (shapesOf sp) = True) -> Lead sp
   ByFixed : FixedObj -> (0 _ : isNil (shapesOf sp) = True) -> Lead sp
-  ByShape : (cls : String) -> (0 _ : shapeListed cls (shapesOf sp) = True) -> Lead sp
+  ByShape : (cls : ShapeClass) -> (0 _ : shapeListed cls (shapesOf sp) = True) -> Lead sp
   Untagged : (0 _ : freeSpace sp = True) -> Lead sp
 
 contentLead : (k : ContentKind) -> Lead (contentSpace k)
@@ -1212,7 +1305,7 @@ fixedLead HelperUtf8Text = ByFixed HelperUtf8Text Refl
 fixedLead HelperShardOf = ByFixed HelperShardOf Refl
 fixedLead HelperPlusMillis = ByFixed HelperPlusMillis Refl
 fixedLead HelperUtcHour = ByFixed HelperUtcHour Refl
-fixedLead ExtensionsSchema = ByShape "ExtensionsSchema" Refl
+fixedLead ExtensionsSchema = ByShape ExtensionsSchemaShape Refl
 fixedLead HistoryOrdinal = ByFixed HistoryOrdinal Refl
 fixedLead HistoryFolder = ByFixed HistoryFolder Refl
 fixedLead HistoryFile = ByFixed HistoryFile Refl
@@ -1238,20 +1331,20 @@ derivedLead ExclusionName = Untagged Refl
 ||| Every object's lead, in its own namespace.
 export
 leadOf : (o : Obj) -> Lead (spaceOf o)
-leadOf (UserSchema _) = ByShape "UserSchema" Refl
-leadOf (InternalsSchema _) = ByShape "InternalsSchema" Refl
+leadOf (UserSchema _) = ByShape UserSchemaShape Refl
+leadOf (InternalsSchema _) = ByShape InternalsSchemaShape Refl
 leadOf (UserRelation _) = Untagged Refl
 leadOf (UserColumn _) = Untagged Refl
 leadOf (UserFunction _) = Untagged Refl
-leadOf (LoginRole _ _) = ByShape "LoginRole" Refl
-leadOf (ReadRole _ _) = ByShape "ReadRole" Refl
-leadOf (WriterRole _ _) = ByShape "WriterRole" Refl
-leadOf (MaintainerRole _) = ByShape "MaintainerRole" Refl
-leadOf (PolicyReaderRole _) = ByShape "PolicyReaderRole" Refl
-leadOf (InternalsRole _) = ByShape "InternalsRole" Refl
-leadOf (PsqlLoginRole _ _) = ByShape "PsqlLoginRole" Refl
-leadOf (ReaderOwnerRole _) = ByShape "ReaderOwnerRole" Refl
-leadOf (ReaderSchema _) = ByShape "ReaderSchema" Refl
+leadOf (LoginRole _ _) = ByShape LoginRoleShape Refl
+leadOf (ReadRole _ _) = ByShape ReadRoleShape Refl
+leadOf (WriterRole _ _) = ByShape WriterRoleShape Refl
+leadOf (MaintainerRole _) = ByShape MaintainerRoleShape Refl
+leadOf (PolicyReaderRole _) = ByShape PolicyReaderRoleShape Refl
+leadOf (InternalsRole _) = ByShape InternalsRoleShape Refl
+leadOf (PsqlLoginRole _ _) = ByShape PsqlLoginRoleShape Refl
+leadOf (ReaderOwnerRole _) = ByShape ReaderOwnerRoleShape Refl
+leadOf (ReaderSchema _) = ByShape ReaderSchemaShape Refl
 leadOf (ReaderEntry _ _) = Untagged Refl
 leadOf (Fixed f) = fixedLead f
 leadOf (Content k _) = contentLead k
@@ -1298,20 +1391,20 @@ columnText c = fixedText (internalColumn c)
 ||| An object's name text and how it prints.
 export
 spelling : Obj -> (Quoting, String)
-spelling (UserSchema u) = (Quoted, userNameText u)
-spelling (InternalsSchema r) = (Quoted, "__grizzle__" ++ userNameText r)
+spelling (UserSchema u) = (Quoted, underscored (render (shapeOf UserSchemaShape) [u]))
+spelling (InternalsSchema r) = (Quoted, underscored (render (shapeOf InternalsSchemaShape) [r]))
 spelling (UserRelation u) = (Quoted, userNameText u)
 spelling (UserColumn u) = (Quoted, userNameText u)
 spelling (UserFunction u) = (Quoted, userNameText u)
-spelling (LoginRole r u) = (Quoted, underscored ["l", userNameText r, userNameText u])
-spelling (ReadRole r u) = (Quoted, underscored ["r", userNameText r, userNameText u])
-spelling (WriterRole r u) = (Quoted, underscored ["w", userNameText r, userNameText u])
-spelling (MaintainerRole r) = (Quoted, underscored [userNameText r, "maintainer"])
-spelling (PolicyReaderRole r) = (Quoted, underscored [userNameText r, "policy_reader"])
-spelling (InternalsRole r) = (Quoted, underscored [userNameText r, "internals"])
-spelling (PsqlLoginRole r u) = (Quoted, underscored ["p", userNameText r, userNameText u])
-spelling (ReaderOwnerRole r) = (Quoted, underscored [userNameText r, "reader"])
-spelling (ReaderSchema r) = (Quoted, underscored [userNameText r, "read"])
+spelling (LoginRole r u) = (Quoted, underscored (render (shapeOf LoginRoleShape) [r, u]))
+spelling (ReadRole r u) = (Quoted, underscored (render (shapeOf ReadRoleShape) [r, u]))
+spelling (WriterRole r u) = (Quoted, underscored (render (shapeOf WriterRoleShape) [r, u]))
+spelling (MaintainerRole r) = (Quoted, underscored (render (shapeOf MaintainerRoleShape) [r]))
+spelling (PolicyReaderRole r) = (Quoted, underscored (render (shapeOf PolicyReaderRoleShape) [r]))
+spelling (InternalsRole r) = (Quoted, underscored (render (shapeOf InternalsRoleShape) [r]))
+spelling (PsqlLoginRole r u) = (Quoted, underscored (render (shapeOf PsqlLoginRoleShape) [r, u]))
+spelling (ReaderOwnerRole r) = (Quoted, underscored (render (shapeOf ReaderOwnerRoleShape) [r]))
+spelling (ReaderSchema r) = (Quoted, underscored (render (shapeOf ReaderSchemaShape) [r]))
 spelling (ReaderEntry p r) = (Quoted, underscored [userNameText p, userNameText r])
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
@@ -1392,14 +1485,12 @@ leadHolds : Obj -> Bool
 leadHolds o = case leadOf o of
     ByTag t _ => first (snd (spelling o)) == [t.word]
     ByFixed f _ => first (snd (spelling o)) == first (fixedText f)
-    ByShape c _ => case lookup c (shapesOf (spaceOf o)) of
-      Just shape => fits shape (segments (snd (spelling o)))
-      Nothing => False
+    ByShape c _ => fits (partsOf (shapeOf c)) (segments (snd (spelling o)))
     Untagged _ => True
   where
     fits : List Part -> List String -> Bool
     fits [] [] = True
-    fits (Word w :: ps) (x :: xs) = andB (w == x) (fits ps xs)
+    fits (Word w :: ps) (x :: xs) = andB (wordText w == x) (fits ps xs)
     fits (AuthorPart :: ps) (x :: xs) = andB (authorWord x) (fits ps xs)
     fits _ _ = False
 
@@ -1425,6 +1516,16 @@ userSeg : String -> Lookup UserName
 userSeg s = case userName s of
   IsUserName u => Found u
   NotUserName _ _ => Missing
+
+||| The authors' names a name's segments fill a shape with, when they fit it.
+export
+matchShape : Shape n -> List String -> Lookup (Vect n UserName)
+matchShape SEnd [] = Found []
+matchShape (SWord w s) (x :: xs) = if x == wordText w then matchShape s xs else Missing
+matchShape (SAuthor s) (x :: xs) = case (userSeg x, matchShape s xs) of
+  (Found a, Found as) => Found (a :: as)
+  _ => Missing
+matchShape _ _ = Missing
 
 userSegs : List String -> Lookup (List UserName)
 userSegs [] = Found []
@@ -1502,25 +1603,22 @@ export
 parse : Space -> String -> Lookup Obj
 parse SchemaSpace t =
   if t == fixedText ExtensionsSchema then Found (Fixed ExtensionsSchema)
-  else if isPrefixOf "__grizzle__" t then mapLookup InternalsSchema (userSeg (substr 11 (length t) t))
-  else case segments t of
-    [r, "read"] => mapLookup ReaderSchema (userSeg r)
-    _ => mapLookup UserSchema (userSeg t)
-parse RoleSpace t = case segments t of
-  ["l", r, u] => rootRole LoginRole r u
-  ["r", r, u] => rootRole ReadRole r u
-  ["w", r, u] => rootRole WriterRole r u
-  [r, "maintainer"] => mapLookup MaintainerRole (userSeg r)
-  [r, "policy_reader"] => mapLookup PolicyReaderRole (userSeg r)
-  [r, "internals"] => mapLookup InternalsRole (userSeg r)
-  ["p", r, u] => rootRole PsqlLoginRole r u
-  [r, "reader"] => mapLookup ReaderOwnerRole (userSeg r)
-  _ => Missing
+  else firstFound id
+    [ mapLookup (\[u] => UserSchema u) (matchShape (shapeOf UserSchemaShape) (segments t))
+    , mapLookup (\[r] => InternalsSchema r) (matchShape (shapeOf InternalsSchemaShape) (segments t))
+    , mapLookup (\[r] => ReaderSchema r) (matchShape (shapeOf ReaderSchemaShape) (segments t)) ]
+parse RoleSpace t = firstFound id
+    [ mapLookup (\[r, u] => LoginRole r u) (matchShape (shapeOf LoginRoleShape) segs)
+    , mapLookup (\[r, u] => ReadRole r u) (matchShape (shapeOf ReadRoleShape) segs)
+    , mapLookup (\[r, u] => WriterRole r u) (matchShape (shapeOf WriterRoleShape) segs)
+    , mapLookup (\[r, u] => PsqlLoginRole r u) (matchShape (shapeOf PsqlLoginRoleShape) segs)
+    , mapLookup (\[r] => MaintainerRole r) (matchShape (shapeOf MaintainerRoleShape) segs)
+    , mapLookup (\[r] => PolicyReaderRole r) (matchShape (shapeOf PolicyReaderRoleShape) segs)
+    , mapLookup (\[r] => InternalsRole r) (matchShape (shapeOf InternalsRoleShape) segs)
+    , mapLookup (\[r] => ReaderOwnerRole r) (matchShape (shapeOf ReaderOwnerRoleShape) segs) ]
   where
-    rootRole : (RootName -> UserName -> Obj) -> String -> String -> Lookup Obj
-    rootRole k r u = case (userSeg r, userSeg u) of
-      (Found a, Found b) => Found (k a b)
-      _ => Missing
+    segs : List String
+    segs = segments t
 parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
 parse InternalRelationSpace t =
   firstFound id [ fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), internalKeyIn (segments t)
