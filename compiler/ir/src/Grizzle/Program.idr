@@ -309,7 +309,8 @@ internalFn : RootName -> FixedObj -> FnRef
 internalFn root f = Installed (spellIn (InternalsSchema root) (Fixed f))
 
 ||| The prologue: the one SELECT after BEGIN of every call, run as the login: `$1` the role (SET ROLE into its read
-||| role), `$2` the remaining deadline in whole milliseconds (statement and lock timeouts: no transaction_timeout,
+||| role), then the session's wire forms (Sql.Ast.wireForms, per transaction, so no role, pooler or leftover SET can
+||| change them), `$2` the remaining deadline in whole milliseconds (statement and lock timeouts: no transaction_timeout,
 ||| because PostgreSQL 19 arms the statement timer only below the transaction's, and the transaction's expiry is a FATAL
 ||| that kills the pooled connection where the statement's is a 57014 cancel), `$3` the
 ||| claims' JSON, `$4` the statement's advice, `$5` the contract id, which the fence (last) checks, raising GZ001.
@@ -322,11 +323,15 @@ prologueStmt root =
       (setConfig SetRole AssignRole (param 0) :::
         [ setConfig StatementTimeout AssignStatementTimeout (param 1)
         , setConfig LockTimeout AssignLockTimeout (param 1)
-        , setConfig ClaimsRead AssignClaimsRead (param 2), setConfig PlanAdvice AssignPlanAdvice (param 3)
-        , SelectExpr (EFnCall (internalFn root FenceFn) [param 4]) DerivedLabel ]))
+        , setConfig ClaimsRead AssignClaimsRead (param 2), setConfig PlanAdvice AssignPlanAdvice (param 3) ]
+        ++ map wireItem wireForms
+        ++ [ SelectExpr (EFnCall (internalFn root FenceFn) [param 4]) DerivedLabel ]))
     noAdvice [text, text, text, text, text]
-    [ MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text
-    , MkColumn "set_config" text, MkColumn (fixedColumn FenceFn) (TyBuiltin TBool) ]
+    (map (\_ => MkColumn "set_config" text) [the Nat 0, 1, 2, 3, 4] ++ map (\_ => MkColumn "set_config" text) wireForms
+      ++ [MkColumn (fixedColumn FenceFn) (TyBuiltin TBool)])
+  where
+    wireItem : WireForm -> SelectItem
+    wireItem f = setConfig (wireSetting f) (wireAssignable f) (ELit (wireValue f))
 
 ||| `diagnose($1 contract)`: one text column, Behind | Migrating | Migrated | Incompatible.
 export

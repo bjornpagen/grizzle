@@ -94,8 +94,20 @@ generatedObjs =
      , PartOf StagingTableOf (content StagingTable "st") (PartNotNull (ord 999))
      , PartOf StagingTableOf (content StagingTable "st") (PartCheck (ord 999) BytesCheck)
      , PartOf StagingTableOf (content StagingTable "st") (PartCheck (ord 0) NfcCheck)
+     ]
+  ++ (case exportName (user "Items") 7 of { IsExportName v => [ExportView v]; ExportNameTooLong _ => [] })
+  ++ (case pinName (user "qti") (user "Items") 4294967295 of { IsPinName q => [ImportPin q]; PinNameTooLong _ => [] })
+  ++ (case sumArmName (user "Item") (user "status") (user "key") of { IsSumArmName m => [SumArm m]; SumArmNameTooLong _ => [] })
+  ++ (case sumArmName (user "Item") (user "status") (user "Draft") of { IsSumArmName m => [SumArm m]; SumArmNameTooLong _ => [] })
+  ++ [ UserRelation (user "Items")
      , UserRelation (user "installation"), UserFunction (user "fence"), UserColumn (user "n")
      , ClaimAccessor ReaderClaims (user "Session") (user "sub"), ClaimAccessor WriterClaims (user "Session") (user "org") ]
+
+isView : Obj -> Bool
+isView (ExportView _) = True
+isView (ImportPin _) = True
+isView (SumArm _) = True
+isView _ = False
 
 roundTrips : Obj -> Bool
 roundTrips o = case leftInverse o of
@@ -118,6 +130,10 @@ nameChecks =
   , ("a root whose lowered form passes 55 bytes is no root", case rootName (user (pack (replicate 30 'A'))) of
       RootTooLong _ => True
       IsRootName _ => False)
+  , ("an export view whose name passes 63 bytes is refused", case exportName (user (pack (replicate 61 'e'))) 7 of
+      ExportNameTooLong _ => True
+      IsExportName _ => False)
+  , ("an export view, an import pin and two sum arms are built", length (filter isView generatedObjs) == 4)
   , ("a part ordinal past 999 does not read back", case parse ConstraintSpace (identText (spell (Content StagingTable (content StagingTable "st"))) ++ "_1000_nn") of
       Missing => True
       Found _ => False)
@@ -199,24 +215,6 @@ observes f = case fnCongruence f of
   Congruent => False
 
 -- 1.0 = 1.00 but their texts differ; -0 = 0 but 1 / -0 and 1 / 0 differ; integers' `=` is their value.
--- A body with one relation parameter of two attribute arrays: its guard comes before any statement.
-NoProof : DeclPath -> List LockKey -> Type
-NoProof _ _ = ()
-
-guardedBody : String
-guardedBody =
-  printFnBody (the (FnBody NoProof (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")))
-    (MkFnBody [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] () noAdvice) [] []
-      ReturnsNothing))
-
-guardChecks : List (String, Bool)
-guardChecks =
-  [ ("a relation parameter's arrays are checked one-dimensional",
-      isInfixOf "IF coalesce(array_ndims(p_1), 1) <> 1 THEN" guardedBody)
-  , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
-      isInfixOf "IF cardinality(p_1) <> cardinality(p_0) OR EXISTS (SELECT FROM pg_catalog.unnest(p_1) AS __e(v) WHERE v IS NULL) THEN" guardedBody)
-  , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
-
 congruenceChecks : List (String, Bool)
 congruenceChecks =
   [ ("a numeric's text observes its display scale", observes (FnCast (TyNumeric NumericAny) TyText))
@@ -259,6 +257,28 @@ select is fr wh os l = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll
 
 item : String -> SelectItem
 item n = SelectExpr (itemCol n) DerivedLabel
+
+-- A body with one relation parameter of two attribute arrays: its guard comes before any statement.
+NoProof : DeclPath -> List LockKey -> Type
+NoProof _ _ = ()
+
+guardedBody : String
+guardedBody =
+  printFnBody (the (FnBody NoProof (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")))
+    (MkFnBody [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] () noAdvice) []
+      [MkCheckSpec (spell (Derived CheckName (OnUser (user "Item") []))) (spell (UserColumn (user "id")) ::: [])
+        (select (item "id" ::: []) [FromTable (table "Item") g0] NoWhere [] NoLimit) noAdvice]
+      ReturnsNothing))
+
+guardChecks : List (String, Bool)
+guardChecks =
+  [ ("a relation parameter's arrays are checked one-dimensional",
+      isInfixOf "IF coalesce(array_ndims(p_1), 1) <> 1 THEN" guardedBody)
+  , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
+      isInfixOf "IF cardinality(p_1) <> cardinality(p_0) OR EXISTS (SELECT FROM pg_catalog.unnest(p_1) AS __e(v) WHERE v IS NULL) THEN" guardedBody)
+  , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody)
+  , ("a set-wise check's DETAIL is its keys' array literal", isInfixOf "DETAIL = __keys::text;" guardedBody) ]
+
 
 noGather : Advice
 noGather = MkAdvice [NoGatherItem (MkAdviceTarget g0 Outermost)]

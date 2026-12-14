@@ -35,23 +35,6 @@ roleAttributes : RoleKind -> String
 roleAttributes LoginRole = "LOGIN NOINHERIT NOBYPASSRLS"
 roleAttributes _         = "NOLOGIN NOINHERIT NOBYPASSRLS"
 
-||| The text form of every value that crosses the wire, as the runtime's codecs read it: UTC timestamps, ISO dates
-||| read year-month-day, postgres intervals, shortest exact floats. A closed set, each with its one setting and value,
-||| so no form can be stated twice, left out of a list built from it, or given another value.
-public export
-data WireForm = UtcZone | IsoYmdDates | PostgresIntervals | ShortestFloats
-
-export
-wireForms : List WireForm
-wireForms = [UtcZone, IsoYmdDates, PostgresIntervals, ShortestFloats]
-
-||| A wire form's setting and its value as SET writes it.
-export
-wireSetting : WireForm -> (Setting, String)
-wireSetting UtcZone           = (TimeZone, "'UTC'")
-wireSetting IsoYmdDates       = (DateStyle, "'ISO, YMD'")
-wireSetting PostgresIntervals = (IntervalStyle, "'postgres'")
-wireSetting ShortestFloats    = (ExtraFloatDigits, "1")
 
 -- A login states its own session settings (a pooler such as Hyperdrive may not forward startup options): its prepared
 -- reads plan generically (the approved setting) and every wire form holds whatever the server's or the database's
@@ -60,7 +43,7 @@ wireSetting ShortestFloats    = (ExtraFloatDigits, "1")
 -- its own proconfig (definerConfig), so its body computes under them whatever its caller's session holds (a generated
 -- body sets none of them; a plain SET inside a body would still outlive the call, PostgreSQL's documented rule).
 loginSettings : List (Setting, String)
-loginSettings = (PlanCacheMode, "force_generic_plan") :: map wireSetting wireForms
+loginSettings = (PlanCacheMode, "force_generic_plan") :: map (\f => (wireSetting f, printLit (wireValue f))) wireForms
 
 printRole : RoleObj -> NonEmpty String
 printRole (MkRoleObj n LoginRole) =
@@ -259,7 +242,7 @@ definerConfig : String
 definerConfig =
   "SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan"
     ++ " SET pg_plan_advice.advice = '' SET grizzle_w.claims = ''"
-    ++ concatMap (\f => let (st, v) = wireSetting f in " SET " ++ settingName st ++ " = " ++ v) wireForms
+    ++ concatMap (\f => " SET " ++ settingName (wireSetting f) ++ " = " ++ printLit (wireValue f)) wireForms
 
 paramDef : FnParam -> String
 paramDef p = printIdent p.name ++ " " ++ printType p.type

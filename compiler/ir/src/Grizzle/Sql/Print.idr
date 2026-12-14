@@ -610,7 +610,7 @@ checkText (MkCheckSpec c ks v a) =
       ++ " FROM (" ++ printSelect v ++ ") AS __v;")
     ++ line ("IF cardinality(" ++ keysVar ++ ") > 0 THEN")
     ++ line ("\tRAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = " ++ printTextLiteral (identText c)
-      ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = array_to_string(" ++ keysVar ++ ", E'\\n');")
+      ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = " ++ keysVar ++ "::text;")
     ++ line "END IF;"
 
 lockReadText : LockRead -> String

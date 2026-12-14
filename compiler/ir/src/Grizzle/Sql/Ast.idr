@@ -90,7 +90,7 @@ data Setting
   = SetRole | StatementTimeout | LockTimeout | ClaimsRead | ClaimsWrite | PlanAdvice
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
   | ServerVersionNum | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
-  | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits
+  | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | ByteaOutput
 
 export
 settingName : Setting -> String
@@ -117,6 +117,7 @@ settingName TimeZone = "TimeZone"
 settingName DateStyle = "DateStyle"
 settingName IntervalStyle = "IntervalStyle"
 settingName ExtraFloatDigits = "extra_float_digits"
+settingName ByteaOutput = "bytea_output"
 
 ||| The settings a statement may assign (`set_config(…, true)`, `SET LOCAL`). The rest are read only.
 public export
@@ -128,6 +129,11 @@ data Assignable : Setting -> Type where
   AssignClaimsWrite : Assignable ClaimsWrite
   AssignPlanAdvice : Assignable PlanAdvice
   AssignAlwaysStoreAdviceDetails : Assignable AlwaysStoreAdviceDetails
+  AssignTimeZone : Assignable TimeZone
+  AssignDateStyle : Assignable DateStyle
+  AssignIntervalStyle : Assignable IntervalStyle
+  AssignExtraFloatDigits : Assignable ExtraFloatDigits
+  AssignByteaOutput : Assignable ByteaOutput
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Literals: constants of the statement's own shape (a setting's name, a CHECK's pattern, the verifier's typed
@@ -150,6 +156,43 @@ data SqlLit : Type where
   LitTyped : SqlType -> (s : String) -> (0 noNul : hasNul s = False) -> SqlLit
   -- the empty array of a type: '{}'::type[]
   LitEmptyArray : SqlType -> SqlLit
+
+||| The text form of every value that crosses the wire, as the runtime's codecs read it: UTC timestamps, ISO dates
+||| read year-month-day, postgres intervals, shortest exact floats, hex bytea. One closed set, each with its one setting
+||| and value: a login's ALTER ROLE, every SECURITY DEFINER function's proconfig and every call's prologue state the
+||| same list (a role's setting can be outranked per database, by a pooler's startup options or by a SET left on a
+||| pooled backend; the prologue's, per transaction, cannot).
+public export
+data WireForm = UtcZone | IsoYmdDates | PostgresIntervals | ShortestFloats | HexBytea
+
+export
+wireForms : List WireForm
+wireForms = [UtcZone, IsoYmdDates, PostgresIntervals, ShortestFloats, HexBytea]
+
+public export
+wireSetting : WireForm -> Setting
+wireSetting UtcZone = TimeZone
+wireSetting IsoYmdDates = DateStyle
+wireSetting PostgresIntervals = IntervalStyle
+wireSetting ShortestFloats = ExtraFloatDigits
+wireSetting HexBytea = ByteaOutput
+
+export
+wireAssignable : (f : WireForm) -> Assignable (wireSetting f)
+wireAssignable UtcZone = AssignTimeZone
+wireAssignable IsoYmdDates = AssignDateStyle
+wireAssignable PostgresIntervals = AssignIntervalStyle
+wireAssignable ShortestFloats = AssignExtraFloatDigits
+wireAssignable HexBytea = AssignByteaOutput
+
+||| A wire form's value, a text literal.
+export
+wireValue : WireForm -> SqlLit
+wireValue UtcZone = LitText "UTC" Refl
+wireValue IsoYmdDates = LitText "ISO, YMD" Refl
+wireValue PostgresIntervals = LitText "postgres" Refl
+wireValue ShortestFloats = LitText "1" Refl
+wireValue HexBytea = LitText "hex" Refl
 
 ||| A text literal of a run-time text, or the U+0000 that refuses it.
 public export

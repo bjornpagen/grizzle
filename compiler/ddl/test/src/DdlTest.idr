@@ -106,13 +106,14 @@ loginDdl u = neToList (printDdl {lockEv = \_, _ => ()} (DbRole (MkRoleObj (spell
 loginChecks : List (String, Bool)
 loginChecks = case userName "probe" of
   IsUserName u =>
-    [ ("a login role is created, then sets exactly its five session settings", loginDdl u ==
+    [ ("a login role is created, then sets exactly its six session settings", loginDdl u ==
         [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS"
         , "ALTER ROLE \"probe\" SET plan_cache_mode = force_generic_plan"
-        , "ALTER ROLE \"probe\" SET TimeZone = 'UTC'"
-        , "ALTER ROLE \"probe\" SET DateStyle = 'ISO, YMD'"
-        , "ALTER ROLE \"probe\" SET IntervalStyle = 'postgres'"
-        , "ALTER ROLE \"probe\" SET extra_float_digits = 1" ])
+        , "ALTER ROLE \"probe\" SET TimeZone = E'UTC'"
+        , "ALTER ROLE \"probe\" SET DateStyle = E'ISO, YMD'"
+        , "ALTER ROLE \"probe\" SET IntervalStyle = E'postgres'"
+        , "ALTER ROLE \"probe\" SET extra_float_digits = E'1'"
+        , "ALTER ROLE \"probe\" SET bytea_output = E'hex'" ])
     , ("no other role kind sets a session setting", all (\k =>
         length (neToList (printDdl {lockEv = \_, _ => ()} (DbRole (MkRoleObj (spell (UserRelation u)) k)))) == 1)
         [ReadRole, WriterRole, MaintainerRole, PolicyReaderRole, InternalsRole]) ]

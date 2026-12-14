@@ -577,6 +577,77 @@ Eq DeltaSign where
   _ == _ = False
 
 ||| Every object grizzle names.
+-- The decimal digits of a generation number.
+digitCount : Bits32 -> Nat
+digitCount n = length (show n)
+
+||| An export's view at one generation, `<export>_g<n>` in the export's schema: two segments, so no author relation
+||| (one segment) or derived name (whose last segment is a suffix) takes it. Made only by exportName, which keeps it
+||| within 63 bytes.
+export
+record ExportName where
+  constructor MkExportName
+  exportOf : UserName
+  generation : Bits32
+
+export
+Eq ExportName where
+  a == b = andB (a.exportOf == b.exportOf) (a.generation == b.generation)
+
+public export
+data ExportNameCheck = IsExportName ExportName | ExportNameTooLong Nat
+
+export
+exportName : UserName -> Bits32 -> ExportNameCheck
+exportName e g =
+  let n = length (userNameText e) + 2 + digitCount g in
+  if n <= 63 then IsExportName (MkExportName e g) else ExportNameTooLong n
+
+||| A consumer's pin of an export's view at one generation, `pin_<owner>_<export>_g<n>` in the consumer's internals
+||| schema. Made only by pinName, which keeps it within 63 bytes.
+export
+record PinName where
+  constructor MkPinName
+  pinOwner : UserName
+  pinExport : UserName
+  pinGeneration : Bits32
+
+export
+Eq PinName where
+  a == b = andB (a.pinOwner == b.pinOwner) (andB (a.pinExport == b.pinExport) (a.pinGeneration == b.pinGeneration))
+
+public export
+data PinNameCheck = IsPinName PinName | PinNameTooLong Nat
+
+export
+pinName : UserName -> UserName -> Bits32 -> PinNameCheck
+pinName o e g =
+  let n = 4 + length (userNameText o) + 1 + length (userNameText e) + 2 + digitCount g in
+  if n <= 63 then IsPinName (MkPinName o e g) else PinNameTooLong n
+
+||| A sum-typed attribute's arm relation, `<relation>_<attribute>_v_<tag>`: the arm's fields keyed by the relation's
+||| key (the attribute itself is the tag column). Its `v` segment is no author's name, so no derived name (whose segments
+||| before the suffix are author names) reads as one. Made only by sumArmName, which keeps it within 63 bytes.
+export
+record SumArmName where
+  constructor MkSumArmName
+  armRelation : UserName
+  armAttribute : UserName
+  armTag : UserName
+
+export
+Eq SumArmName where
+  a == b = andB (a.armRelation == b.armRelation) (andB (a.armAttribute == b.armAttribute) (a.armTag == b.armTag))
+
+public export
+data SumArmNameCheck = IsSumArmName SumArmName | SumArmNameTooLong Nat
+
+export
+sumArmName : UserName -> UserName -> UserName -> SumArmNameCheck
+sumArmName r a t =
+  let n = length (userNameText r) + 1 + length (userNameText a) + 3 + length (userNameText t) in
+  if n <= 63 then IsSumArmName (MkSumArmName r a t) else SumArmNameTooLong n
+
 public export
 data Obj : Type where
   UserSchema : UserName -> Obj
@@ -627,6 +698,12 @@ data Obj : Type where
   ||| A write function's delta of a relation, a statement-local name numbered by the function: `dm_<n>` (Δ⁻),
   ||| `dp_<n>` (Δ⁺); a number, not the relation's name, so relations of one name in two schema layers never collide.
   DeltaOf : DeltaSign -> Bits32 -> Obj
+  ||| An export's view at one generation, in the export's schema.
+  ExportView : ExportName -> Obj
+  ||| A consumer's pin of an export's view, in the consumer's internals schema.
+  ImportPin : PinName -> Obj
+  ||| A sum-typed attribute's arm relation, in the relation's schema.
+  SumArm : SumArmName -> Obj
   ||| The installation's publication of watched relations and its logical replication slot: `grizzle_<root>`, each
   ||| uppercase letter of the root written `_` and its lowercase (slot names admit only [a-z0-9_]).
   Publication : RootName -> Obj
@@ -657,6 +734,9 @@ Eq Obj where
   LowerAlias a == LowerAlias b = a == b
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   DeltaOf s r == DeltaOf t q = andB (s == t) (r == q)
+  ExportView a == ExportView b = a == b
+  ImportPin a == ImportPin b = a == b
+  SumArm a == SumArm b = a == b
   Publication a == Publication b = a == b
   ReplicationSlot a == ReplicationSlot b = a == b
   _ == _ = False
@@ -793,6 +873,9 @@ spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (DeltaOf _ _) = LocalSpace
 spaceOf (Publication _) = PublicationSpace
 spaceOf (ReplicationSlot _) = SlotSpace
+spaceOf (ExportView _) = RelationSpace
+spaceOf (ImportPin _) = InternalRelationSpace
+spaceOf (SumArm _) = RelationSpace
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Spelling
@@ -865,6 +948,11 @@ spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored ["cr", userName
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored ["cw", userNameText c, userNameText f])
 spelling (DeltaOf DeltaMinus n) = (Bare, "dm_" ++ show n)
 spelling (DeltaOf DeltaPlus n) = (Bare, "dp_" ++ show n)
+spelling (ExportView v) = (Quoted, userNameText v.exportOf ++ "_g" ++ show v.generation)
+spelling (ImportPin p) =
+  (Quoted, "pin_" ++ userNameText p.pinOwner ++ "_" ++ userNameText p.pinExport ++ "_g" ++ show p.pinGeneration)
+spelling (SumArm m) =
+  (Quoted, userNameText m.armRelation ++ "_" ++ userNameText m.armAttribute ++ "_v_" ++ userNameText m.armTag)
 spelling (Publication r) = (Bare, "grizzle_" ++ lowered (rootUser r))
 spelling (ReplicationSlot r) = (Bare, "grizzle_" ++ lowered (rootUser r))
 
@@ -989,6 +1077,36 @@ partOf [i, "ix"] = mapLookup PartIndex (parseOrdinal i)
 partOf _ = Missing
 
 -- A content table's part: its table's prefix and content name, then the part.
+-- `g<n>`: a generation.
+generationOf : String -> Lookup Bits32
+generationOf g = case unpack g of
+  ('g' :: ds) => parseBits32 (pack ds)
+  _ => Missing
+
+exportIn : List String -> Lookup Obj
+exportIn [e, g] = case (userSeg e, generationOf g) of
+  (Found u, Found n) => case exportName u n of
+    IsExportName v => Found (ExportView v)
+    ExportNameTooLong _ => Missing
+  _ => Missing
+exportIn _ = Missing
+
+sumArmIn : List String -> Lookup Obj
+sumArmIn [r, a, "v", t] = case (userSeg r, userSeg a, userSeg t) of
+  (Found x, Found y, Found z) => case sumArmName x y z of
+    IsSumArmName m => Found (SumArm m)
+    SumArmNameTooLong _ => Missing
+  _ => Missing
+sumArmIn _ = Missing
+
+pinIn : List String -> Lookup Obj
+pinIn ["pin", o, e, g] = case (userSeg o, userSeg e, generationOf g) of
+  (Found a, Found b, Found n) => case pinName a b n of
+    IsPinName p => Found (ImportPin p)
+    PinNameTooLong _ => Missing
+  _ => Missing
+pinIn _ = Missing
+
 partIn : Space -> List String -> Lookup Obj
 partIn sp (p :: b :: rest) = case (kindOfPrefix p, parseContent b, partOf rest) of
   (Found k, Found n, Found part) => case contentTableOf k of
@@ -1057,9 +1175,13 @@ parse RoleSpace t = case segments t of
     rootRole k r u = case (rootSeg r, userSeg u) of
       (Found a, Found b) => Found (k a b)
       _ => Missing
-parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
+parse RelationSpace t =
+  firstFound id
+    [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t), exportIn (segments t), sumArmIn (segments t)]
 parse InternalRelationSpace t =
-  firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), partIn InternalRelationSpace (segments t)]
+  firstFound id
+    [ fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), partIn InternalRelationSpace (segments t)
+    , pinIn (segments t) ]
 parse ConstraintSpace t =
   firstFound id [fixedIn ConstraintSpace t, derivedIn ConstraintSpace (segments t), partIn ConstraintSpace (segments t)]
 parse FunctionSpace t = mapLookup UserFunction (userSeg t)
