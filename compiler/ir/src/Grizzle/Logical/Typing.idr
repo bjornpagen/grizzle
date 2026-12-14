@@ -907,7 +907,7 @@ mutual
       atRefinement (TyRefinement q :: rest) =
         if all (== TyRefinement q) rest
           then case (env.resolver).typeEntry (qualText q) of
-            Found (RefinementType _ _ base) => if fnDefined (FnGreatest base)
+            Found (RefinementType _ _ base _) => if fnDefined (FnGreatest base)
               then (case fn of
                       Desc.Ast.FnGreatest => Found (Scalar.Registry.FnGreatest (TyRefinement q))
                       Desc.Ast.FnLeast => Found (Scalar.Registry.FnLeast (TyRefinement q))
