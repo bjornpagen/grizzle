@@ -36,24 +36,45 @@ import Grizzle.Analysis.Delta
 -- Attribute sets
 -- ===========================================================================================================
 
-||| A set of a relation's attributes, by their ordinals in its heading. Inserts and deletes touch every
+||| A set of a relation's attributes, by their names: an attribute is the same attribute in every generation of its
+||| relation whatever columns are added beside it, so two catalogues (two generations side by side, `checkAcross`)
+||| compare attributes by identity, never by a heading ordinal a new column shifts. Inserts and deletes touch every
 ||| attribute (`allAttrs`, EDBT 2023: "Attr(o) = Attr(R)" for an insert or a delete).
 export
 data Attrs : Type where
   AllAttrs : Attrs
-  SomeAttrs : (ascending : List Bits32) -> Attrs
+  SomeAttrs : (ascending : List String) -> Attrs
 
-insertAsc : Bits32 -> List Bits32 -> List Bits32
+insertAsc : String -> List String -> List String
 insertAsc x [] = [x]
 insertAsc x (y :: ys) =
   if x < y then x :: y :: ys
   else if x == y then y :: ys
   else y :: insertAsc x ys
 
-||| The attribute set of these ordinals, held ascending without repeats.
+||| The attribute set of these names, held ascending without repeats.
 export
-attrs : List Bits32 -> Attrs
+attrs : List String -> Attrs
 attrs xs = SomeAttrs (foldr insertAsc [] xs)
+
+||| The attributes at these positions of a heading. Every position a catalogue states is one its heading holds; one past
+||| it would name no attribute, and the set is then every attribute, so the analyses see more conflicts, never fewer.
+export
+attrsAt : Heading -> List Nat -> Attrs
+attrsAt h ns = named [] ns
+  where
+    named : List String -> List Nat -> Attrs
+    named acc [] = attrs acc
+    named acc (n :: rest) = case indexList n h.attributes of
+      Found a => named (attributeName a :: acc) rest
+      Missing => AllAttrs
+
+||| Every attribute either set holds.
+export
+attrsUnion : Attrs -> Attrs -> Attrs
+attrsUnion AllAttrs _ = AllAttrs
+attrsUnion _ AllAttrs = AllAttrs
+attrsUnion (SomeAttrs xs) (SomeAttrs ys) = attrs (xs ++ ys)
 
 export
 allAttrs : Attrs
@@ -69,7 +90,7 @@ attrsEmpty AllAttrs = False
 attrsEmpty (SomeAttrs []) = True
 attrsEmpty (SomeAttrs (_ :: _)) = False
 
-meetAsc : List Bits32 -> List Bits32 -> Bool
+meetAsc : List String -> List String -> Bool
 meetAsc [] _ = False
 meetAsc (_ :: _) [] = False
 meetAsc (x :: xs) (y :: ys) =
@@ -617,7 +638,7 @@ pathJson d = JObject [("kind", JInt (cast (declKindIndex d.declKind))), ("name",
 
 attrsJson : Attrs -> Json
 attrsJson AllAttrs = tagged "all" []
-attrsJson (SomeAttrs xs) = tagged "some" [("ordinals", JArray (map (JInt . cast) xs))]
+attrsJson (SomeAttrs xs) = tagged "some" [("names", JArray (map JString xs))]
 
 relJson : RelRef -> Json
 relJson r = qualJson r.relName
@@ -771,9 +792,7 @@ atomRows : Atoms renv cenv out -> List AtomSource
 atomRows AtomsNil = []
 atomRows (AtomsSnoc rest a) = atomSource a :: atomRows rest
 
--- The heading positions as an attribute set.
-attrsOf : List Nat -> Attrs
-attrsOf ns = attrs (map cast ns)
+
 
 projCols : Proj ctx fs -> List (Nat, Nat)
 projCols ProjNil = []
@@ -782,7 +801,7 @@ projCols (ProjCons e rest) = exprCols e ++ projCols rest
 -- What a program's terms read: each catalogue relation with the heading positions read of it, or the function a term
 -- calls (whose body's reads are not known).
 data Reads : Type where
-  ReadsRelations : TotalMap QualName (List Nat) -> Reads
+  ReadsRelations : TotalMap QualName Attrs -> Reads
   ReadsCall : (fn : String) -> Reads
 
 noReads : Reads
@@ -791,7 +810,7 @@ noReads = ReadsRelations emptyMap
 joinReads : Reads -> Reads -> Reads
 joinReads (ReadsCall f) _ = ReadsCall f
 joinReads _ (ReadsCall f) = ReadsCall f
-joinReads (ReadsRelations a) (ReadsRelations b) = ReadsRelations (unionMapWith (\x, y => nub (x ++ y)) a b)
+joinReads (ReadsRelations a) (ReadsRelations b) = ReadsRelations (unionMapWith attrsUnion a b)
 
 -- A region's atoms, each with the positions its region reads at its row.
 regionReads : List AtomSource -> List (Nat, Nat) -> Reads
@@ -799,8 +818,8 @@ regionReads sources used = go Z sources
   where
     go : Nat -> List AtomSource -> Reads
     go _ [] = noReads
-    go i (FromRelation q _ :: rest) =
-      joinReads (ReadsRelations (singletonMap q (nub (map snd (filter (\(r, _) => r == i) used))))) (go (S i) rest)
+    go i (FromRelation q hd :: rest) =
+      joinReads (ReadsRelations (singletonMap q (attrsAt hd (map snd (filter (\(r, _) => r == i) used))))) (go (S i) rest)
     go i (FromCall fn :: _) = ReadsCall fn
     go i (_ :: rest) = go (S i) rest
 
@@ -827,7 +846,7 @@ termsReads = foldl (\acc, (MkSomeRel _ _ _ r) => joinReads acc (relReads r)) noR
 -- A program's reads as read accesses (a predicate read of the positions read, by relation), or the refusal of a call.
 readAccesses : JsonPath -> Reads -> Outcome (List ReadAccess)
 readAccesses _ (ReadsRelations m) =
-  Done (map (\(q, cs) => MkReadAccess (MkRelRef q) (PredRead (attrsOf cs) (attrsOf cs))) (mapToList m))
+  Done (map (\(q, a) => MkReadAccess (MkRelRef q) (PredRead a a)) (mapToList m))
 readAccesses at (ReadsCall fn) =
   Refused (MkNonEmpty (MkRefusal (InDescription at)
     (NotImplemented ("a call of " ++ fn ++ " in a program the concurrency proof reads (its body's reads are not "
@@ -875,8 +894,8 @@ setWiseFacts k =
       matches = if holdsKey pkeys pps then AtMostOneMatch else ManyMatches
       shape = if isPrimaryKey pkeys pps then KeyedInclusion 0 1 else Denial
   in MkConstraintFacts (setWiseRef k)
-       (SetWise (MkNonEmpty (MkAtom (sideRel (checkChild k)) PositiveAtom (attrsOf cread))
-                            [MkAtom (sideRel (checkParent k)) (NegativeAtom matches) (attrsOf pread)]) shape)
+       (SetWise (MkNonEmpty (MkAtom (sideRel (checkChild k)) PositiveAtom (attrsAt (heading (checkChild k)) cread))
+                            [MkAtom (sideRel (checkParent k)) (NegativeAtom matches) (attrsAt (heading (checkParent k)) pread)]) shape)
 
 -- Whether a set-wise check is a native inclusion dependency the catalogue enforces at commit.
 nativeAtCommit : SetWiseCheck s -> Bool
@@ -1101,8 +1120,8 @@ targetAccesses checks r bs c =
   in case c.op of
        InsertOp RefuseConflict => MkNonEmpty (one (Ins rows slots)) []
        InsertOp FirstWriterWins => MkNonEmpty (one (Ins rows slots)) [one (KeySel allAttrs)]
-       PutOp => MkNonEmpty (one (Ins rows slots)) [one (KeyUpd rows reach (attrsOf (neToList pk)) (attrsOf set))]
-       UpdateOp => MkNonEmpty (one (KeyUpd rows reach (attrsOf (neToList pk)) (attrsOf set))) []
+       PutOp => MkNonEmpty (one (Ins rows slots)) [one (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))]
+       UpdateOp => MkNonEmpty (one (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))) []
        DeleteOp => MkNonEmpty (one (KeyDel rows)) []
 
 -- What a change does to its relation, as the delta calculus reads a program's effects.
@@ -1135,7 +1154,7 @@ parentReadOf (ProbeBothWays ShareLock) = LockingProbe ForShare
 parentProbe : SetWiseCheck s -> Access
 parentProbe k =
   let ps = map snd (neToList (pairedPositions k))
-      a = attrsOf (ps ++ sideReads (checkParentRows k))
+      a = attrsAt (heading (checkParent k)) (ps ++ sideReads (checkParentRows k))
       keyed = isPrimaryKey (keyPositions (checkParent k)) ps
   in case (parentReadOf (checkObligation k), keyed) of
        (PlainRead, True) => probe (KeySel a)
@@ -1173,7 +1192,7 @@ commitProbesOf checks w = probesFor (effectsOf (writeChanges w)) checks
 probeStatement : CommitProbe s -> Statement
 probeStatement (MkCommitProbe k SeekParentOfArrivals) = MkStatement (MkNonEmpty (parentProbe k) [])
 probeStatement (MkCommitProbe k SeekChildrenOfLeavers) =
-  let a = attrsOf (map fst (neToList (pairedPositions k)) ++ sideReads (checkChildRows k)) in
+  let a = attrsAt (heading (checkChild k)) (map fst (neToList (pairedPositions k)) ++ sideReads (checkChildRows k)) in
   MkStatement (MkNonEmpty (MkAccess (sideRel (checkChild k)) (PredSel a a) [] (CheckAccess (setWiseRef k) ViolationRead))
                           [parentProbe k])
 
@@ -1194,7 +1213,7 @@ foreignKeyChecks r c = concatMap check (inclusionsOut r)
           pps = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
           rows = if oneRow c.input then OneRow else KeyOrder
       in if writesPaired cps
-           then [MkAccess (sideRel (nativeParent i)) (KeyLock rows ForKeyShare (attrsOf pps)) []
+           then [MkAccess (sideRel (nativeParent i)) (KeyLock rows ForKeyShare (attrsAt (heading (nativeParent i)) pps)) []
                           (CheckAccess (declaredRef (nativePath i)) ParentProbe)]
            else []
     check : CheckedInclusion s -> List Access

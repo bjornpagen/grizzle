@@ -64,11 +64,15 @@ writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n))
 reader : String -> ReadAccess -> List ReadAccess -> ProgramFacts
 reader n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch n)) (SnapshotRead (MkNonEmpty r rs))
 
+||| The attributes `c<n>` of a test relation: its columns by name, their number standing for their place.
+cols : List Nat -> Attrs
+cols ns = attrs (map (\n => "c" ++ show n) ns)
+
 v : Attrs
-v = attrs [1]
+v = cols [1]
 
 key : Attrs
-key = attrs [0]
+key = cols [0]
 
 -- Assertions ----------------------------------------------------------------------------------------------
 
@@ -227,12 +231,12 @@ inclusion = MkCatalogue
 inclusionOpen : Catalogue
 inclusionOpen = MkCatalogue
   [ writer "addChild" (stmt (acc "child" (Ins OneRow KeySlotOnly)) [])
-      [stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel (attrs [0, 1])))) []]
+      [stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel (cols [0, 1])))) []]
   , writer "closeParent" (stmt (acc "parent" (KeyUpd OneRow NonKeyColumns noAttrs v)) [])
       [stmt (checkRead "fk" ViolationRead (acc "child" (PredSel key noAttrs))) []]
   ]
   [MkConstraintFacts (con "fk")
-     (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) (attrs [0, 1])])
+     (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) (cols [0, 1])])
               (KeyedInclusion 0 1))]
 
 ||| An invariant-confluent constraint's check read still orders schedules: P1 inserts a parent then sets a flag;
@@ -257,8 +261,8 @@ confluentReadOrders = MkCatalogue
 joinedUpdate : Catalogue
 joinedUpdate = MkCatalogue
   [ writer "moveBoth" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns noAttrs v)) [])
-      [stmt (acc "b" (KeyUpd OneRow NonKeyColumns noAttrs (attrs [1, 2]))) []]
-  , writer "addFromB" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns v v)) [acc "b" (KeySel (attrs [1, 2]))]) []
+      [stmt (acc "b" (KeyUpd OneRow NonKeyColumns noAttrs (cols [1, 2]))) []]
+  , writer "addFromB" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns v v)) [acc "b" (KeySel (cols [1, 2]))]) []
   ] []
 
 ||| qti-pie's per-kind live total (C-DELTA's stored count): a writer adds to one partial row of its kind's counter,
@@ -331,7 +335,7 @@ atKeyOf : String -> String -> Access -> Access
 atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam p :& KNil)) ::) } a
 
 fact : Attrs
-fact = attrs [0]
+fact = cols [0]
 
 ||| metis U17: a key over a derived relation whose two arms lie in two declared groups (FactIdentity = a learner's
 ||| facts in union with a stream's tail placements, key(fact)). Each insert probes the other arm at its fact; two
@@ -440,6 +444,38 @@ splitReadsCase = case planLocks factIdentityFromRead of
     Missing => [MkOutcome "split reads: named Changes and lock point" False "no program"]
   _ => [MkOutcome "split reads: named Changes and lock point" False "not planned"]
 
+||| The installation audit's counterexample: N's relation r is (k, a, b, c); N+1 adds `_a0`, which sorts first, so every
+||| later column's ordinal moves by one. f (N) reads r.a by key, then updates r.b reading r.a again under its row lock; g
+||| (N+1) sets r.a by key; h (N) reads r.b by key, then updates r.c reading r.b again. Each generation alone is robust;
+||| f beside g is not (f reads a, g writes it); h beside g is disjoint. By ordinal, the widened g set ordinal 2, which
+||| is r.b in N: f beside it was admitted and h beside it refused. By name both are decided as the columns are.
+auditF : ProgramFacts
+auditF = writer "f" (stmt (acc "r" (KeySel (attrs ["a"]))) []) [stmt (acc "r" (KeyUpd OneRow NonKeyColumns (attrs ["a"]) (attrs ["b"]))) []]
+
+auditG : ProgramFacts
+auditG = writer "g" (stmt (acc "r" (KeyUpd OneRow NonKeyColumns noAttrs (attrs ["a"]))) []) []
+
+auditH : ProgramFacts
+auditH = writer "h" (stmt (acc "r" (KeySel (attrs ["b"]))) []) [stmt (acc "r" (KeyUpd OneRow NonKeyColumns (attrs ["b"]) (attrs ["c"]))) []]
+
+genN : Catalogue
+genN = MkCatalogue [auditF] []
+
+genNh : Catalogue
+genNh = MkCatalogue [auditH] []
+
+||| N+1's g: the same column r.a, whatever ordinal `_a0` moved it to.
+genN1 : Catalogue
+genN1 = MkCatalogue [auditG] []
+
+auditCases : List Outcome
+auditCases =
+     expectAcross "audit: N beside itself" genN genN True
+  ++ expectAcross "audit: N+1 beside itself" genN1 genN1 True
+  ++ expectAcross "audit: N.f beside N+1.g conflicts (control, same heading)" genN genN1 False
+  ++ expectAcross "audit: N.f beside N+1.g conflicts after N+1 added _a0 (was a false admit)" genN genN1 False
+  ++ expectAcross "audit: N.h beside N+1.g runs together after N+1 added _a0 (was a false refusal)" genNh genN1 True
+
 cases : List Outcome
 cases =
   expectPlan "counter" counter []
@@ -487,6 +523,7 @@ cases =
   ++ expectPlan "old generation" oldGeneration [(0, "group g[1]"), (1, "group g[1]")]
   ++ expectAcross "dropped lock group" oldGeneration newGeneration False
   ++ expectAcross "same generation" oldGeneration oldGeneration True
+  ++ auditCases
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 
@@ -508,10 +545,10 @@ accessOf : Bits64 -> Nat -> Access
 accessOf s rels =
   let r = pick s rels
       kind = pick (lcg s) 6
-      a1 = attrs [cast (pick (lcg (lcg s)) 4)]
+      a1 = cols [pick (lcg (lcg s)) 4]
       op = case kind of
              0 => KeySel a1
-             1 => PredSel (attrs [0]) a1
+             1 => PredSel (cols [0]) a1
              2 => Ins OneRow KeySlotOnly
              3 => KeyUpd OneRow NonKeyColumns a1 a1
              4 => KeyDel OneRow
@@ -535,8 +572,8 @@ writerOf i s rels n =
 readerOf : Nat -> Bits64 -> Nat -> ProgramFacts
 readerOf i s rels =
   MkProgramFacts (MkDeclPath DeclQuery (MkQualName bsch ("q" ++ show i)))
-    (SnapshotRead (MkNonEmpty (MkReadAccess (benchRel (pick s rels)) (PredRead (attrs [0]) (attrs [1])))
-                              [MkReadAccess (benchRel (pick (lcg s) rels)) (KeyRead (attrs [1]))]))
+    (SnapshotRead (MkNonEmpty (MkReadAccess (benchRel (pick s rels)) (PredRead (cols [0]) (cols [1])))
+                              [MkReadAccess (benchRel (pick (lcg s) rels)) (KeyRead (cols [1]))]))
 
 catalogueOfSize : Nat -> Nat -> Nat -> Nat -> Catalogue
 catalogueOfSize writers readers rels stmts =

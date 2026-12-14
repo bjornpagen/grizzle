@@ -38,26 +38,26 @@ sch : SchemaName
 sch = MkSchemaName "t"
 
 -- An update of relation `r` setting attribute `a`, binding lock group g at its key parameter.
-upd : String -> Bits32 -> Access
+upd : String -> String -> Access
 upd r a = MkAccess (MkRelRef (MkQualName sch r)) (KeyUpd OneRow NonKeyColumns (attrs [a]) (attrs [a]))
             [MkGroupBinding (Declared (MkQualName sch "g")) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
 
-writer : String -> (String, Bits32) -> (String, Bits32) -> ProgramFacts
+writer : String -> (String, String) -> (String, String) -> ProgramFacts
 writer n (a, x) (b, y) = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n))
   (WriteBody [] (MkNonEmpty (MkStatement (MkNonEmpty (upd a x) [])) [MkStatement (MkNonEmpty (upd b y) [])]))
 
 ||| The installed generation updates r1 then r2 in f and r2 then r1 in g, so its plan serializes them by group g.
 oldGeneration : Catalogue
-oldGeneration = MkCatalogue [writer "f" ("r1", 1) ("r2", 1), writer "g" ("r2", 1) ("r1", 1)] []
+oldGeneration = MkCatalogue [writer "f" ("r1", "x") ("r2", "x"), writer "g" ("r2", "x") ("r1", "x")] []
 
 ||| The new one keeps only g, which alone needs no lock: beside the installed f it deadlocks.
 newGeneration : Catalogue
-newGeneration = MkCatalogue [writer "g" ("r2", 1) ("r1", 1)] []
+newGeneration = MkCatalogue [writer "g" ("r2", "x") ("r1", "x")] []
 
 ||| The installed generation's programs again over relations that gained a column before the one they set, so each
-||| sets the same column at the next ordinal.
+||| sets the same column, now at the next ordinal: by name, the same column.
 widened : Catalogue
-widened = MkCatalogue [writer "f" ("r1", 2) ("r2", 2), writer "g" ("r2", 2) ("r1", 2)] []
+widened = MkCatalogue [writer "f" ("r1", "x") ("r2", "x"), writer "g" ("r2", "x") ("r1", "x")] []
 
 0 Ev : DeclPath -> List LockKey -> Type
 Ev _ _ = ()
@@ -89,9 +89,8 @@ besideChecks pg r =
           case draft pg (Installed s) (targetOf r oldGeneration committed) noAuthorization of { Done Unchanged => True; _ => False }) ]
     _ => [("the installed generation drafts from a fresh installation", False)]
 
-||| A migration whose relations gained a column before the ones its programs set: the same programs at shifted
-||| ordinals run beside the committed ones and are admitted. (checkAcross compares the two catalogues by heading
-||| ordinal until R6d's joint env; this shape does not meet that gap, so it is a check, not a known failure.)
+||| A migration whose relations gained a column before the ones its programs set: the same programs, setting the same
+||| columns (by name, whatever their new ordinals), run beside the committed ones and are admitted.
 export
 columnAddedChecks : (0 pg : Pg19Assumed) -> RootName -> List (String, Bool)
 columnAddedChecks pg r = case draft pg Fresh (targetOf r oldGeneration NothingCommitted) noAuthorization of
