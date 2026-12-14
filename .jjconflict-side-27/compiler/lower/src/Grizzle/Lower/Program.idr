@@ -459,29 +459,45 @@ bodyOf (StmtUpdate u) = Done (BodyUpdate u)
 bodyOf (StmtDelete x) = Done (BodyDelete x)
 bodyOf _ = ice "a write's statement is no query and no data-changing statement"
 
-||| Whether a change can raise an error PostgreSQL checks natively: a foreign key it inserts under (its native checks),
-||| or its arbiter key when it inserts without reading back (23505). Each such error is a refusal of the write, carried
-||| by its planned probe (NativeRefusal); a change that reaches one is lowered only with that probe.
-reachesNative : WriteAccess -> List (NativeCheck p) -> Bool
-reachesNative _ (_ :: _) = True
-reachesNative (InsertRows _ _ NoReadBack) [] = True
-reachesNative _ [] = False
+-- A probe's statement and key columns: its single SELECT and its select list's labels in order (the planner names each).
+probeKeys : String -> Grizzle.Plan.Statement.Stmt p -> Outcome (SelectStmt, List1 SqlIdent)
+probeKeys what st = case st.sql of
+  StmtSelect q@(MkSelectStmt _ _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _ _) =>
+    andThen (label i) (\k => mapOutcome (\ks => (q, k ::: ks)) (traverseO label is))
+  _ => ice (what ++ " is no single SELECT")
+  where
+    label : SelectItem -> Outcome SqlIdent
+    label (SelectExpr _ (Labelled n)) = Done n
+    label _ = ice (what ++ " answers a column the planner did not name")
 
--- The planner plans inserts alone (writeReady refuses updates, deletes and puts before any statement exists): an update
--- or a delete reaching the lowering is an internal error until its native probes are planned with it.
-plannedChange : JsonPath -> WriteAccess -> Outcome ()
-plannedChange _ (InsertRows _ _ _) = Done ()
+-- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
+-- holds, re-raised as 23503 naming the key.
+fkRefusal : NativeCheck p -> Outcome NativeRefusal
+fkRefusal c =
+  mapOutcome (\(q, ks) => MkNativeRefusal ForeignKeyViolation c.probe.violation.name ks q c.probe.probe.advice)
+    (probeKeys "a foreign key's probe" c.probe.probe)
+
+-- The changes the planner plans: an insert that skips a submitted row its key already holds (ON CONFLICT DO NOTHING),
+-- accepting it where the stored row is the same (ReplayIdentical's probe, a check) or where the key is the whole row
+-- (IdenticalByKey). A first-writer-wins insert reads the stored row back, which no write lowers yet; an update or a
+-- delete reaching the lowering is an internal error (writeReady refuses them before any statement exists).
+plannedChange : JsonPath -> WriteAccess p -> Outcome ()
+plannedChange _ (InsertRows _ _ IdenticalByKey) = Done ()
+plannedChange _ (InsertRows _ _ (ReplayIdentical _)) = Done ()
+plannedChange at (InsertRows _ _ FirstWriterWins) = notYet at "a first-writer-wins insert's read-back"
 plannedChange at (UpdateByKey _ _) = ice ("an update by key reached the lowering at " ++ printJsonPath at ++ " with no native probes planned")
 plannedChange at (DeleteByKey _) = ice ("a delete by key reached the lowering at " ++ printJsonPath at ++ " with no native probes planned")
 
-||| One planned statement as its write function's: a change's statement, run for its effect under its own advice.
+||| One planned statement as its write function's: a change's statement, run for its effect under its own advice; one
+||| PostgreSQL checks natively (its foreign keys) in a block of its own, each key's error re-raised with its probe's
+||| keys (PlNative).
 plStmtOf : JsonPath -> PlannedStmt p -> Outcome PlStmt
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
-plStmtOf at (ChangeStmt _ access st checks) = andThen (plannedChange at access) (\_ =>
-  if reachesNative access checks
-    then notYet at "a natively checked change's refusal (its violating-keys probe, N-PLANAUTH's plan half of the native-error ruling)"
-    else mapOutcome (\b => PlRun st.advice b NoCapture) (bodyOf st.sql))
+plStmtOf at (ChangeStmt _ access st checks) =
+  andThen (plannedChange at access) (\_ => andThen (bodyOf st.sql) (\b => case checks of
+    [] => Done (PlRun st.advice b NoCapture)
+    (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative st.advice b NoCapture (r ::: rs)) (traverseO fkRefusal cs))))
 plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
 plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
 plStmtOf at (CommitProbeOf _ _) = ice "a commit-time probe reached the write's statements"
@@ -491,21 +507,19 @@ isBodyStmt : PlannedStmt p -> Bool
 isBodyStmt (CommitProbeOf _ _) = False
 isBodyStmt _ = True
 
-||| Each commit-time probe as the body's set-wise check, run after every statement: when its SELECT answers any row the
-||| call raises 23514 naming the violated constraint, every violating row's key (its select list's columns, named by the
-||| planner) in DETAIL, so the whole call aborts and the caller learns its violating rows without another read.
+||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
+||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
+||| its violating rows without another read: each commit-time probe (23514, naming the violated constraint), and each
+||| replayed insert's probe (23505, naming the key: a submitted row its key already holds with another row).
 checksOf : List (PlannedStmt p) -> Outcome (List CheckSpec)
-checksOf sts = traverseO one (filter (not . isBodyStmt) sts)
+checksOf sts = mapOutcome concat (traverseO one sts)
   where
-    label : SelectItem -> Outcome SqlIdent
-    label (SelectExpr _ (Labelled n)) = Done n
-    label _ = ice "a commit-time probe answers a column the planner did not name"
-    one : PlannedStmt p -> Outcome CheckSpec
-    one (CommitProbeOf v st) = case st.sql of
-      StmtSelect q@(MkSelectStmt _ _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _ _) =>
-        andThen (label i) (\k => mapOutcome (\ks => MkCheckSpec v.name (k ::: ks) q st.advice) (traverseO label is))
-      _ => ice "a commit-time probe is no single SELECT"
-    one _ = ice "a statement other than a commit-time probe reached the checks"
+    one : PlannedStmt p -> Outcome (List CheckSpec)
+    one (CommitProbeOf v st) =
+      mapOutcome (\(q, ks) => [MkCheckSpec CheckViolation v.name ks q st.advice]) (probeKeys "a commit-time probe" st)
+    one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr)) _ _) =
+      mapOutcome (\(q, ks) => [MkCheckSpec KeyConflict pr.violation.name ks q pr.probe.advice]) (probeKeys "a replayed insert's probe" pr.probe)
+    one _ = Done []
 
 -- A statement parameter's identity: what it binds, by kind and name.
 paramKey : StmtParam -> String
@@ -542,14 +556,28 @@ fnParamsOf ns ps = go 1 ps
     go _ [] = Done []
     go k (p :: rest) = andThen (stmtParamType ns p) (\t => mapOutcome (MkFnParam (spell (ParamName k)) t ::) (go (k + 1) rest))
 
-||| Each commit-time probe's refusal: SQLSTATE 23514 naming its constraint, the violating rows' keys in DETAIL (the
-||| check's own lines, checksOf).
-probeRefusals : List (PlannedStmt p) -> List (RefusalSpec k)
-probeRefusals sts = concatMap one sts
+||| A write's refusals, one per constraint its call can raise, each its SQLSTATE, the constraint's name and identity,
+||| and its violating keys from DETAIL (its probe's): each commit-time probe (23514), each native foreign key (23503)
+||| and each replayed insert's key (23505). A constraint reachable from two statements is one refusal; one name under two
+||| SQLSTATEs is an internal error, so every case names one constraint unambiguously.
+refusalsOf : List (PlannedStmt p) -> Outcome (List (RefusalSpec k))
+refusalsOf sts = go [] (concatMap one sts)
   where
-    one : PlannedStmt p -> List (RefusalSpec k)
-    one (CommitProbeOf v _) = [MkRefusalSpec "23514" (identText v.name) v.ref.constraintId ViolatingFromDetail]
+    spec : String -> Violation -> (String, String, String)
+    spec s v = (s, identText v.name, v.ref.constraintId)
+    replay : WriteAccess p -> List (String, String, String)
+    replay (InsertRows _ _ (ReplayIdentical pr)) = [spec (checkSqlstate KeyConflict) pr.violation]
+    replay _ = []
+    one : PlannedStmt p -> List (String, String, String)
+    one (CommitProbeOf v _) = [spec (checkSqlstate CheckViolation) v]
+    one (ChangeStmt _ access _ checks) = map (\c => spec (conditionSqlstate ForeignKeyViolation) c.probe.violation) checks ++ replay access
     one _ = []
+    go : List (String, String, String) -> List (String, String, String) -> Outcome (List (RefusalSpec k))
+    go _ [] = Done []
+    go seen (r@(s, n, i) :: rs) = case findFirst (\(_, m, _) => m == n) seen of
+      Found (s', _, i') => if s == s' && i == i' then go seen rs
+                           else ice ("the constraint " ++ n ++ " is raised under two SQLSTATEs or identities")
+      Missing => mapOutcome (MkRefusalSpec s n i ViolatingFromDetail ::) (go (r :: seen) rs)
 
 ||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p__k`,
 ||| a relation input its field arrays, each its `p__k`, in its heading's order. No claim and no read before the lock
@@ -606,6 +634,7 @@ lowerWrite cs env root rs rp w =
         then ice ("the statements of " ++ path.declName.name ++ " bind different parameters")
         else
           andThen (inputOf env ir.at u.params ir.params) (\members =>
+          andThen (refusalsOf {k = length members} sts) (\refusals =>
           andThen (fnParamsOf ns params) (\fps =>
           andThen (rootParamsOf members params) (\rps =>
           andThen (signatureOf ns params) (\sig =>
@@ -613,8 +642,8 @@ lowerWrite cs env root rs rp w =
           andThen (traverseO (perRole params members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>
             mapOutcome (\roles =>
               (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
-                 (WriteCase (probeRefusals sts)) roles, map snd calls))
-              (rolesMap (map fst calls))))))))))
+                 (WriteCase refusals) roles, map snd calls))
+              (rolesMap (map fst calls)))))))))))
   where
     perRole : List StmtParam -> (members : List InputMember) -> List (RootParam (length members) WholeInput) -> List FnParam
            -> List PlStmt -> List CheckSpec -> LockStatement (InstallationLocks rp) (writeRef w).path

@@ -669,9 +669,10 @@ const refusedFor = <I, K extends string>(
 	const refusedWith = (violating: ViolatingRows) => Effect.fail(refused(refusal.id, violating))
 	const w = refusal.violating
 	if (w.tag === "Detail") {
-		return Effect.flatMap(
-			decoded(() => w.decode(detail)),
-			(keys) => refusedWith({ tag: "Confirmed", keys })
+		// The keys the call's own probe answered after the statement's rollback: none left means a concurrent change
+		// supplied what was missing, never a Confirmed refusal of no row.
+		return Effect.flatMap(decoded(() => w.decode(detail)), (keys) =>
+			refusedWith(keys.length === 0 ? { tag: "ConcurrentChange" } : { tag: "Confirmed", keys })
 		)
 	}
 	return Effect.gen(function* () {

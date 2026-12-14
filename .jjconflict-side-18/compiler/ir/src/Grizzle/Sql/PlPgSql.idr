@@ -50,12 +50,24 @@ data Capture : Type where
   ||| The rows the statement affected (`GET DIAGNOSTICS var = ROW_COUNT` right after it, unwrapped).
   RowCountInto : (var : SqlIdent) -> Capture
 
-||| A set-wise constraint check: when `violation` answers any row, the call raises 23514 (check_violation) naming
-||| `constraint`, with every violating row's `key` columns in DETAIL (one row per line, sorted), so the caller learns
-||| its violating rows without another read.
+||| What a set-wise check raises: a constraint's violation (23514, check_violation: a commit-time probe's) or a key's
+||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key).
+public export
+data CheckState = CheckViolation | KeyConflict
+
+||| The SQLSTATE a check raises.
+public export
+checkSqlstate : CheckState -> String
+checkSqlstate CheckViolation = "23514"
+checkSqlstate KeyConflict = "23505"
+
+||| A set-wise check, run after the body's statements: when `violation` answers any row, the call raises its state's
+||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,
+||| sorted), so the caller learns its violating rows without another read.
 public export
 record CheckSpec where
   constructor MkCheckSpec
+  state : CheckState
   constraint : SqlIdent
   key : List1 SqlIdent
   violation : SelectStmt
@@ -81,7 +93,7 @@ conditionSqlstate UniqueViolation = "23505"
 ||| One constraint PostgreSQL checks natively as a statement runs, and how the call reports its violation: the
 ||| planner's probe, run after the statement's rollback, answers the caller's violating keys (its select list's columns
 ||| `key`), and the call re-raises the same SQLSTATE naming the constraint, the keys in DETAIL as a set-wise check's
-||| are (one composite text per line, sorted). The keys are the caller's own submitted projection, never a parent's.
+||| are (an array literal of the keys' texts, sorted). The keys are the caller's own submitted projection, never a parent's.
 public export
 record NativeRefusal where
   constructor MkNativeRefusal

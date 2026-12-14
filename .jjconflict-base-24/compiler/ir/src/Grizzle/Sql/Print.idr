@@ -623,15 +623,26 @@ runText s (ExactlyInto vs) = line (printBody s ++ " INTO STRICT " ++ identList (
 runText (BodySelect q) (RowCountInto v) = countInto (printIdent v) q
 runText s (RowCountInto v) = line (printBody s ++ ";") ++ line ("GET DIAGNOSTICS " ++ printIdent v ++ " = ROW_COUNT;")
 
-checkText : CheckSpec -> String
-checkText (MkCheckSpec c ks v a) =
+-- A probe's violating keys gathered into __keys, sorted: each its key columns' composite text.
+keysInto : List1 SqlIdent -> SelectStmt -> Advice -> String
+keysInto ks v a =
   let row = "ROW(" ++ commaSep (map (\i => "__v." ++ printIdent i) (forget ks)) ++ ")::text" in
   adviceLine a
     ++ line ("SELECT coalesce(array_agg(" ++ row ++ " ORDER BY " ++ row ++ "), '{}') INTO " ++ keysVar
       ++ " FROM (" ++ printSelect v ++ ") AS __v;")
+
+-- The call's refusal: the SQLSTATE, the constraint by name, and the gathered keys in DETAIL as one array literal of
+-- their texts (packages/run's kit.detailKeys reads exactly that).
+raiseKeys : String -> SqlIdent -> String
+raiseKeys state c =
+  line ("RAISE EXCEPTION USING ERRCODE = '" ++ state ++ "', CONSTRAINT = " ++ printTextLiteral (identText c)
+    ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = " ++ keysVar ++ "::text;")
+
+checkText : CheckSpec -> String
+checkText (MkCheckSpec st c ks v a) =
+  keysInto ks v a
     ++ line ("IF cardinality(" ++ keysVar ++ ") > 0 THEN")
-    ++ line ("\tRAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = " ++ printTextLiteral (identText c)
-      ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = array_to_string(" ++ keysVar ++ ", E'\\n');")
+    ++ "\t" ++ raiseKeys (checkSqlstate st) c
     ++ line "END IF;"
 
 lockReadText : LockRead -> String
@@ -644,22 +655,12 @@ conditionName : NativeCondition -> String
 conditionName ForeignKeyViolation = "foreign_key_violation"
 conditionName UniqueViolation = "unique_violation"
 
--- A probe's keys gathered and re-raised, as checkText raises a set-wise check's.
-keysRaised : String -> SqlIdent -> List1 SqlIdent -> SelectStmt -> Advice -> String
-keysRaised state c ks v a =
-  let row = "ROW(" ++ commaSep (map (\i => "__v." ++ printIdent i) (forget ks)) ++ ")::text" in
-  adviceLine a
-    ++ line ("SELECT coalesce(array_agg(" ++ row ++ " ORDER BY " ++ row ++ "), '{}') INTO " ++ keysVar
-      ++ " FROM (" ++ printSelect v ++ ") AS __v;")
-    ++ line ("RAISE EXCEPTION USING ERRCODE = '" ++ state ++ "', CONSTRAINT = " ++ printTextLiteral (identText c)
-      ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = array_to_string(" ++ keysVar ++ ", E'\\n');")
-
--- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
--- raised constraint; any other constraint's error re-raised as it came.
 isNative : PlStmt -> Bool
 isNative (PlNative _ _ _ _) = True
 isNative _ = False
 
+-- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
+-- raised constraint; any other constraint's error re-raised as it came.
 nativeText : String -> List1 NativeRefusal -> String
 nativeText run (r ::: rs) =
   line "BEGIN"
@@ -676,7 +677,7 @@ nativeText run (r ::: rs) =
     arm : (Bool, NativeRefusal) -> String
     arm (first, MkNativeRefusal cond c ks v a) =
       line ("\t" ++ (if first then "IF " else "ELSIF ") ++ constraintVar ++ " = " ++ printTextLiteral (identText c) ++ " THEN")
-        ++ indent (indent (keysRaised (conditionSqlstate cond) c ks v a))
+        ++ indent (indent (keysInto ks v a ++ raiseKeys (conditionSqlstate cond) c))
 
 stmtText : PlStmt -> String
 stmtText (PlRun a s c) = adviceLine a ++ runText s c
