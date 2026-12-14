@@ -6,6 +6,7 @@ module SideRun
 
 import Data.List
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
@@ -13,6 +14,9 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Logical.Build
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Tuple
+import Grizzle.Logical.Typing
 
 %default total
 
@@ -112,6 +116,111 @@ pinned ws = case selectionOf ws of
   Accepted s => pinnedText s "kind"
   Declined _ => Missing
 
+-- Logical.Typing's row terms (N-COMPUTED's first real executions found every refusal at the term's root): each
+-- refusal stands at its own node, an attribute leaf at its `attribute`, a foreign leaf at itself, below the keys its
+-- parents give it (`args` and an index, `arg`, `left`/`right`, a conjunct's index).
+rowQ : QualName
+rowQ = MkQualName (MkSchemaName "T") "Row"
+
+rowHeading : Lookup Heading
+rowHeading = case mkHeading rowQ [MkAttribute "a" TyInt8, MkAttribute "b" TyText] of
+  HeadingOk h => Found h
+  _ => Missing
+
+scalarsOnly : TypeResolver
+scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Missing)
+  where
+    scalar : TypeDesc -> Outcome ScalarTy
+    scalar (TypeScalar ScalarInt8) = Done TyInt8
+    scalar (TypeScalar ScalarBool) = Done TyBool
+    scalar _ = Internal (MkIce "the test's resolver holds int8 and bool alone")
+
+rowFaults : TermFaults
+rowFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (TupleNotRowLocal (MkQualName (MkSchemaName "T") "C"))
+
+root : JsonPath
+root = [AtKey "root"]
+
+-- The one refusal of an outcome: where it stands and what it is.
+oneRefusal : Outcome x -> Lookup (JsonPath, RefusalKind)
+oneRefusal (Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])) = Found (p, k)
+oneRefusal _ = Missing
+
+rowTermAt : ExprDesc -> Lookup (JsonPath, RefusalKind)
+rowTermAt x = case rowHeading of
+  Found h => oneRefusal (typeRowTerm scalarsOnly rowFaults h TyInt8 root x)
+  Missing => Missing
+
+rowTermDone : ExprDesc -> Bool
+rowTermDone x = case rowHeading of
+  Found h => case typeRowTerm scalarsOnly rowFaults h TyInt8 root x of
+    Done _ => True
+    _ => False
+  Missing => False
+
+predicateAt : NonEmpty ExprDesc -> Lookup (JsonPath, RefusalKind)
+predicateAt xs = case rowHeading of
+  Found h => oneRefusal (typeRowPredicate scalarsOnly rowFaults h (MkDeclPath DeclConstraint rowQ) root xs)
+  Missing => Missing
+
+isUnknown : String -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
+isUnknown n (Found (p, UnknownAttribute _ m _)) q = p == q && m == n
+isUnknown _ _ _ = False
+
+isForeign : (RowForeign -> Bool) -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
+isForeign f (Found (p, TupleNotRowLocal _ why)) q = p == q && f why
+isForeign _ _ _ = False
+
+readsParameter, readsClaim : RowForeign -> Bool
+readsParameter ReadsParameter = True
+readsParameter _ = False
+readsClaim ReadsClaim = True
+readsClaim _ = False
+
+callsF : RowForeign -> Bool
+callsF (CallsFunction "f") = True
+callsF _ = False
+
+fa, fzz : ExprDesc
+fa = ExprField a
+fzz = ExprField (MkName "zz" Refl)
+
+typingChecks : List (String, Bool)
+typingChecks =
+  [ ("a row term over its own row is typed (a + a)", rowTermDone (ExprCompute FnAdd [fa, fa]))
+  , ("an attribute the row lacks is refused at that leaf's `attribute` (args[1].attribute), not at the term's root",
+      isUnknown "zz" (rowTermAt (ExprCompute FnAdd [fa, fzz])) (root ++ [AtKey "args", AtIndex 1, AtKey "attribute"]))
+  , ("a parameter in a row term is refused at its own node (args[1]) as its construct's foreign leaf",
+      isForeign readsParameter (rowTermAt (ExprCompute FnAdd [fa, ExprParam b])) (root ++ [AtKey "args", AtIndex 1]))
+  , ("a leaf two nodes down stands under both (arg.arg.attribute)",
+      isUnknown "zz" (rowTermAt (ExprCast (TypeScalar ScalarInt8) (ExprNot fzz))) (root ++ [AtKey "arg", AtKey "arg", AtKey "attribute"]))
+  , ("a rule term on a row is refused even when the row's environment carries atoms (OnRow decides, never atoms)",
+      case rowHeading of
+        Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [h] } (MkTermEnv (OnRow rowQ) scalarsOnly rowFaults "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root))
+                                   [h] TyInt8 (ExprAttribute 0 a)))
+                     root
+        Missing => False)
+  , ("a function call on a row is refused at its node as calling a function",
+      isForeign callsF (rowTermAt (ExprCall (MkName "f" Refl) [])) root)
+  , ("a row predicate's second conjunct reading a claim is refused at that conjunct's `right`",
+      isForeign readsClaim (predicateAt (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareEq fa (ExprClaim a b)]))
+        (root ++ [AtIndex 1, AtKey "right"]))
+  , ("negative control: a row predicate of two row-local conjuncts is admitted",
+      case rowHeading of
+        Found h => case typeRowPredicate scalarsOnly rowFaults h (MkDeclPath DeclConstraint rowQ) root
+                          (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareLt fa fa]) of
+          Done _ => True
+          _ => False
+        Missing => False)
+  , ("a refinement's predicate reads its value, and a row attribute there is a foreign leaf, never an internal error",
+      (case typeValuePredicate scalarsOnly rowFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue ExprValue) of
+         Done _ => True
+         _ => False)
+      && isForeign (\w => case w of { ReadsForeignContext => True; _ => False })
+           (oneRefusal (typeValuePredicate scalarsOnly rowFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue fa)))
+           (root ++ [AtKey "right"])) ]
+
 check : String -> Bool -> IO Bool
 check what ok = do
   putStrLn ((if ok then "ok   " else "FAIL ") ++ what)
@@ -168,4 +277,5 @@ sideChecks = do
           (case checkSchema (describe []) of
              Done c => isNil (waitsFor (inclusionOrderOf c))
              _ => False)
-  pure (all id [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13])
+  ty <- traverse (\(what, ok) => check what ok) typingChecks
+  pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13] ++ ty))
