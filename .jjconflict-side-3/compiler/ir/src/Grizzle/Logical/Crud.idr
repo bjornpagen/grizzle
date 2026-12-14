@@ -10,6 +10,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Check.Access
+import Grizzle.Check.Catalogue
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
@@ -39,32 +40,29 @@ notYet at c = MkRefusal (InDescription at) (NotImplemented c)
 ice : String -> Outcome a
 ice m = Internal (MkIce ("Logical.Crud: " ++ m))
 
-allAttributes : Catalog -> String -> List String
-allAttributes cat rel = case catalogRelation cat rel of
-  Found e => map attributeName (attributes (entryHeading e))
-  Missing => []
-
 sameNames : List String -> List String -> Bool
 sameNames xs ys = sort xs == sort ys
 
--- What one policy grants, or its refusal.
-grantOf : Catalog -> (String, JsonPath, PolicyDesc) -> Outcome (DeclPath, String, Grant)
-grantOf cat (layer, at, MkPolicy pr rel rule) =
-  let who = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName layer) (nameText pr))
-      r = nameText rel in
-  case rule of
-    RuleRead (MkNonEmpty a as) PolicyAll =>
-      if sameNames (map nameText (a :: as)) (allAttributes cat r)
-        then Done (who, r, ReadAll)
+-- What one checked policy grants, or its refusal at its principal's node.
+grantOf : {s : CheckedSchema} -> SomePolicy s -> Outcome (DeclPath, String, Grant)
+grantOf p =
+  let who = declPath p.principal
+      r = (declName p.relation).name
+      at = Check.Catalogue.declAt p.principal
+      refuse : String -> Outcome (DeclPath, String, Grant)
+      refuse c = Refused (MkNonEmpty (notYet at c) [])
+      every : List String
+      every = map columnName (neToList (columns p.relation))
+      grant : PolicyRule s p.relation o -> Outcome (DeclPath, String, Grant)
+      grant (ReadRule cs EveryRow) =
+        if sameNames (map columnName (neToList cs)) every then Done (who, r, ReadAll)
         else refuse "generated programs of a read policy over some attributes"
-    RuleRead _ (PolicyWhere _) => refuse "generated programs of a read policy restricted by a predicate"
-    RuleInsert PolicyAll => Done (who, r, InsertAll)
-    RuleInsert (PolicyWhere _) => refuse "generated programs of an insert policy restricted by a predicate"
-    RuleUpdate _ _ _ => refuse "generated update programs"
-    RuleDelete _ => refuse "generated delete programs"
-  where
-    refuse : String -> Outcome (DeclPath, String, Grant)
-    refuse c = Refused (MkNonEmpty (notYet at c) [])
+      grant (ReadRule _ (RowsWhere _ _)) = refuse "generated programs of a read policy restricted by a predicate"
+      grant (InsertRule EveryRow) = Done (who, r, InsertAll)
+      grant (InsertRule (RowsWhere _ _)) = refuse "generated programs of an insert policy restricted by a predicate"
+      grant (UpdateRule _ _ _) = refuse "generated update programs"
+      grant (DeleteRule _) = refuse "generated delete programs" in
+  grant (policyRule p.policy)
 
 -- The principals of each relation's grant, by relation.
 grouped : Grant -> List (DeclPath, String, Grant) -> List (String, List DeclPath)
@@ -149,17 +147,14 @@ entryOf cat r = case catalogRelation cat r of
   Missing => ice ("relation " ++ r ++ " is not in the catalogue")
 
 -- Every name of the one namespace of relations and programs an author declared, at its node.
-authorNames : SemanticDesc -> List (String, JsonPath)
-authorNames (MkSemanticDesc _ (MkNonEmpty s0 ss)) = concatMap layer (indexed (s0 :: ss))
-  where
-    layer : (Nat, SchemaDesc) -> List (String, JsonPath)
-    layer (si, sd) =
-      map (\(i, r) => (nameText r.name, declAt si "relations" i)) (indexed sd.relations)
-      ++ map (\(i, q) => (nameText q.name, declAt si "queries" i)) (indexed sd.queries)
-      ++ map (\(i, w) => (nameText w.name, declAt si "updatePrograms" i)) (indexed sd.updatePrograms)
+authorNames : CheckedSchema -> List (String, JsonPath)
+authorNames s =
+  map (\d => ((declName d).name, Check.Catalogue.declAt d)) (declarations s DeclRelation)
+  ++ map (\d => ((declName d).name, Check.Catalogue.declAt d)) (declarations s DeclQuery)
+  ++ map (\d => ((declName d).name, Check.Catalogue.declAt d)) (declarations s DeclUpdateProgram)
 
 -- A generated program's name an author declared too: refused at the author's node, never overwritten or renamed.
-collisions : SemanticDesc -> List (DeclPath, CrudLogical) -> List Refusal
+collisions : CheckedSchema -> List (DeclPath, CrudLogical) -> List Refusal
 collisions desc generated =
   let names = map (\(MkDeclPath _ q, _) => qualText q) generated in
   map (\(n, at) => MkRefusal (InDescription at) (ReservedName n GeneratedProgram))
@@ -167,17 +162,15 @@ collisions desc generated =
 
 ||| The programs every policy grants, with the principals each serves.
 export
-synthesizeCrud : CheckedSchema -> CheckedPolicies -> Outcome (List (DeclPath, CrudLogical))
-synthesizeCrud cs _ =
-  let desc = checkedDesc cs in
-  andThen (catalogOf desc) (\cat =>
-    andThen (gatherAll (grantOf cat) (policyNodes desc)) (\gs =>
+synthesizeCrud : (s : CheckedSchema) -> CheckedPolicies s -> Outcome (List (DeclPath, CrudLogical))
+synthesizeCrud cat pol =
+    andThen (gatherAll grantOf (policies pol)) (\gs =>
       andThen (gatherAll (reads cat) (grouped ReadAll gs)) (\rs =>
         andThen (gatherAll (inserts cat) (grouped InsertAll gs)) (\is =>
           let generated = map (\c => (programPath (crudProgram c), c)) (concat rs ++ is) in
-          case collisions desc generated of
+          case collisions cat generated of
             [] => Done generated
-            (x :: xs) => Refused (MkNonEmpty x xs)))))
+            (x :: xs) => Refused (MkNonEmpty x xs))))
   where
     reads : Catalog -> (String, List DeclPath) -> Outcome (List CrudLogical)
     reads cat (r, who) = andThen (entryOf cat r) (\e =>
