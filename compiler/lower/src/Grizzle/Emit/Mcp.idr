@@ -267,9 +267,27 @@ appValue r =
                                     , ("geolocation", EBool (geolocation p)), ("clipboardWrite", EBool (clipboardWrite p)) ])
           , ("border", EString (borderText r.border)) ]
 
-||| The most bytes a JSON-RPC request's envelope around a tool's arguments may hold, which the edge reads a request to
-||| beside its largest arguments: its fixed members (`jsonrpc`, `id`, `method`, `params`' `name`) and the client's
-||| `_meta` (its protocol version and declared capabilities), which MCP leaves unbounded and grizzle bounds here.
+||| The most bytes one JSON-RPC request's envelope may hold beside its tool's arguments: maxRequestBytes adds it to the
+||| endpoint's largest tool input bound, and the edge refuses a body past the sum (413) before it parses it, since it
+||| reads every MCP request, initialize and tools/list included, whole into a Worker's memory. The envelope is the
+||| members MCP fixes (`jsonrpc`, `id`, `method`, `params`' `name`) and the client's `_meta` (its protocol
+||| version and declared capabilities), which MCP 2026-07-28 and its Streamable HTTP transport bound nowhere, so no
+||| published number states it.
+|||
+||| @limitKind provisional
+||| @owner grizzle's engine (Emit.Mcp's maxRequestBytes), read by packages/edge's MCP route (mcp.ts requestJson)
+||| @unit bytes
+||| @scope one JSON-RPC request to one MCP endpoint, its tool's arguments excluded
+||| @guards an authenticated caller's request body read into the edge's memory before any of it is checked: without a
+|||   bound on the envelope a client's `_meta` (or an `id`) of any size is buffered whole, one request at a time per
+|||   isolate, by every MCP endpoint the edge serves
+||| @measure capture the initialize, tools/list and tools/call envelopes (the body less `params.arguments`) the MCP
+|||   clients the doors serve send (Claude, ChatGPT's connectors, the MCP Inspector) in authorized traffic to a test
+|||   deployment, and keep the largest seen with the headroom a client's capability growth states; or find a client's
+|||   or the transport's published request bound and write it published
+||| @origin written without evidence in lane R6e EMIT's 5f8ce73d (2026-12-14), where a caller-threaded parameter of no
+|||   value became one constant
+||| @recorded 2026-12-14
 export
 envelopeBytes : Bits64
 envelopeBytes = 16384
