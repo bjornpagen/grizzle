@@ -10,6 +10,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Schema.Env
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode

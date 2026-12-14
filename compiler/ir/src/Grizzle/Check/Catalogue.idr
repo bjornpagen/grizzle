@@ -2839,10 +2839,10 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
 --------------------------------------------------------------------------------
 
 -- An enumeration's meta (its order and its label count less one) and its labels in their declared order.
-enumMetaOf : EnumerationDesc -> (EnumMeta, NonEmpty String)
+enumMetaOf : EnumerationDesc -> (EnumMeta, NonEmpty Name)
 enumMetaOf e = case e.values of
-  ValuesOrdered xs => (MkEnumMeta Ordered (length xs.neTail), neMap (.text) xs)
-  ValuesUnordered xs => (MkEnumMeta Unordered (length xs.neTail), neMap (.text) xs)
+  ValuesOrdered xs => (MkEnumMeta Ordered (length xs.neTail), xs)
+  ValuesUnordered xs => (MkEnumMeta Unordered (length xs.neTail), xs)
 
 -- A refinement's range as its description states it (pass 0, syntactic): over the base PostgreSQL ranges, or none.
 refinementRangeOf : RefinementDesc -> RefinementRange
@@ -3209,7 +3209,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nEnumerations (map fst enumParts)) (\metas =>
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
-     andThen (perOf (\m => m.labelsLess) metas (map snd enumParts)) (\labels =>
+     andThen (perOf (\m => m.labelsLess) metas (map (\p => neMap (.text) (snd p)) enumParts)) (\labels =>
      andThen (perOf (\k => k) arms (map sumArmsOf ss)) (\sumv =>
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>

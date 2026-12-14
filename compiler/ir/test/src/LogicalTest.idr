@@ -21,6 +21,7 @@ import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Schema.Env
 import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
