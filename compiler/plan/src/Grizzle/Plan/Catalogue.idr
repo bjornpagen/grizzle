@@ -49,6 +49,8 @@ import Grizzle.Opt.Rules.Region
 import Grizzle.Check.Access
 import Grizzle.Desc.Ast
 import Grizzle.Analysis.Catalogue as AC
+import Grizzle.Analysis.Delta
+import Grizzle.Scalar.Registry
 
 %default total
 
@@ -382,6 +384,8 @@ record InsertReady where
   target : QualName
   head : Heading
   term : Rel [] [] head
+  ||| The rows it inserts, unordered: the arrivals a commit-time probe of a containment out of its relation reads.
+  arrivals : Rel [] [] head
   ||| The target key's columns, the order a batch's rows are inserted (and locked) in.
   keyColumns : List Nat
   demands : List SeekDemand
@@ -412,13 +416,15 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     case writesEvery c.assignment of
       Missing => refuseAt at (NotImplemented "planning an insert into a relation with a generated attribute")
       Found p =>
-        let region = mkJoin c.targetHeading atoms sel (substProj (throughHead atoms proj) p) sob
+        let projected = substProj (throughHead atoms proj) p
+            region = mkJoin c.targetHeading atoms sel projected sob
             MkNonEmpty key _ = relRefKeys c.target
             checks = filter (\inc => inc.child == q && immediate inc.enforcement) (resolvedInclusions cs) in
         -- a batch inserts its rows in its key's order, the order its row locks are taken in (Analysis.Catalogue's
         -- KeyOrder); one row needs none
         andThen (if fact.oneRow then Done region else keyOrdered c.targetHeading (neToList key) region) $ \term =>
-        mapOutcome (\ds => MkInsertReady i q c.targetHeading term (neToList key) ds fact checks) (demandsOfRel deps path at term)
+        mapOutcome (\ds => MkInsertReady i q c.targetHeading term (mkJoin c.targetHeading atoms sel projected BagHead) (neToList key) ds fact checks)
+          (demandsOfRel deps path at term)
   (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
   (InsertOp _, _ :: _, _) => refuseAt at (NotImplemented "planning a guarded insert")
   (InsertOp _, [], _) => refuseAt at (NotImplemented "planning an insert of a term other than one match region")
@@ -436,35 +442,111 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     immediate Immediate = True
     immediate AtCommit = False
 
--- A proved write made ready: its catalogue stages (this slice plans a write of changes alone: no split read, no
--- read-back, no commit-time probe) and each change an insert made ready.
+-- A commit-time probe made ready: the containment it checks (its constraint and child relation) and its term, the
+-- arrivals no parent row holds: `let a = (arrivals ▷ σ_pairs parent) in π_key a`, the arrivals the insert of the
+-- child's rows reads (Plan.Rel plans the antijoin's inner side by its own planned seek of the parent), each witness
+-- named by the child's primary key (the rows a refusal names); its demands read off that term.
+record ProbeReady where
+  constructor MkProbeReady
+  containment : DeclPath
+  child : QualName
+  head : Heading
+  term : Rel [] [] head
+  demands : List SeekDemand
+
+-- The equalities of an arrival's paired columns (row 1, the antijoin's outer row) and the parent's (row 0).
+pairedEqualities : (ph : Heading) -> (ch : Heading) -> List (Nat, Nat) -> Lookup (List (Expr [ph, ch] TyBool))
+pairedEqualities ph ch = everyFound pair
+  where
+    pair : (Nat, Nat) -> Lookup (Expr [ph, ch] TyBool)
+    pair (cp, pp) = case (lookupColAt ph pp, lookupColAt ch cp) of
+      (ColFound tp pc, ColFound tc cc) =>
+        case applyFn (FnCompare CmpEq tp) [MkAnyExpr tp (ECol (MkRowIx 0 Refl) pc), MkAnyExpr tc (ECol (MkRowIx 1 Refl) cc)] of
+          Found eq => case asTyped TyBool eq of
+            IsTyped b => Found b
+            NotTyped _ => Missing
+          Missing => Missing
+      _ => Missing
+
+-- The child's primary key columns as a heading of their own, each projected from the child's row (row 0).
+keyHeadOf : (ch : Heading) -> List Nat -> Lookup (kh ** Proj [ch] (attributes kh))
+keyHeadOf ch key =
+  case everyFound (\p => indexList p ch.attributes) key of
+    Missing => Missing
+    Found attrs => case mkHeading ch.relation attrs of
+      AttributeTwice _ => Missing
+      HeadingOk kh => mapLookup (\p => (kh ** p)) (go kh.attributes)
+  where
+    go : (fs : List Attribute) -> Lookup (Proj [ch] fs)
+    go [] = Found ProjNil
+    go (f :: fs) = case lookupColNamed ch (attributeName f) of
+      ColFound t c => case asTyped (attributeTy f) (MkAnyExpr t (ECol (MkRowIx 0 Refl) c)) of
+        IsTyped e => mapLookup (ProjCons e) (go fs)
+        NotTyped _ => Missing
+      ColMissing => Missing
+
+-- A write's commit-time probe made ready, or its refusal: this slice plans the probe a containment's arriving child
+-- rows need (SeekParentOfArrivals), the parent read plainly, neither side selected, its arrivals one insert's rows.
+probeReady : Dependencies -> WriteIR -> List InsertReady -> CommitProbe -> Outcome ProbeReady
+probeReady deps w irs (MkCommitProbe k SeekParentOfArrivals) = case (k.parentRead, k.childRows, k.parentRows) of
+  (PlainRead, EveryProbedRow, EveryProbedRow) =>
+    case filter (\ir => ir.target == k.child.relName) irs of
+      [ir] =>
+        let ph = k.parent.relHeading
+            MkNonEmpty key _ = k.child.relKeys in
+        case (pairedEqualities ph ir.head (neToList k.pairs), keyHeadOf ir.head (neToList key)) of
+          (Found eqs, Found (kh ** keyProj)) =>
+            let parent = mkJoin ph (AtomsSnoc AtomsNil (AtomRel (MkRelRef k.parent.relName ph k.parent.relKeys))) eqs
+                           (identityProj {ctx = [ir.head]} ph) BagHead
+                term = mkLet (mkDJoin DAnti ir.arrivals parent AntiOut)
+                         (mkJoin kh (AtomsSnoc AtomsNil (AtomLet ir.head (MkLetIx 0 Refl))) [] keyProj BagHead) in
+            mapOutcome (MkProbeReady k.path k.child.relName kh term) (demandsOfRel deps w.path w.at term)
+          _ => Internal (MkIce ("Plan.Catalogue: a containment's pairs or key past its headings: " ++ k.path.declName.name))
+      [] => Internal (MkIce ("Plan.Catalogue: a probe of arrivals into " ++ k.child.relName.name ++ " no insert writes"))
+      _ => refuseAt w.at (NotImplemented "planning a commit-time probe over several inserts into one relation")
+  (LockingProbe _, _, _) => refuseAt w.at (NotImplemented "planning a locking commit-time probe")
+  _ => refuseAt w.at (NotImplemented "planning a commit-time probe of a selected side")
+probeReady _ w _ (MkCommitProbe _ SeekChildrenOfLeavers) =
+  Internal (MkIce "Plan.Catalogue: a probe of leaving parents in a write of inserts")
+
+-- A proved write made ready: its catalogue stages (this slice plans a write of inserts and their commit-time probes:
+-- no split read, no read-back), each change an insert made ready, then each probe (Analysis.Catalogue.commitProbesOf,
+-- in the catalogue's order, as many as its stages count).
 record WriteReady (0 views : PolicyViews) where
   constructor MkWriteReady
   proved : ProvedWrite views
   inserts : List InsertReady
+  probes : List ProbeReady
 
-writeReady : Dependencies -> CheckedSchema -> AC.Catalogue -> ProvedWrite v -> Outcome (WriteReady v)
-writeReady deps cs cat pw =
+writeReady : Dependencies -> CheckedSchema -> LogicalSet -> AC.Catalogue -> ProvedWrite v -> Outcome (WriteReady v)
+writeReady deps cs ls cat pw =
   let w = provedWriteIR pw in
   case writeStagesOf cat w.path of
     Missing => Internal (MkIce "Plan.Catalogue: a write the catalogue does not hold")
     Found st =>
       if st.splitReads > 0 then refuseAt w.at (NotImplemented "planning a write's split reads")
       else if st.readsBack then refuseAt w.at (NotImplemented "planning a write's read-back")
-      else if st.commitProbes > 0 then refuseAt w.at (NotImplemented "planning a write's commit-time probes")
       else if length st.changes /= length (writeChanges w)
         then Internal (MkIce "Plan.Catalogue: a write's changes and its catalogue statements differ")
-        else mapOutcome (MkWriteReady pw)
-               (gatherAll (\(i, (f, c)) => insertReady deps cs w.at w.path i f c)
-                          (zip [0 .. length st.changes] (zip st.changes (writeChanges w))))
+        else
+          andThen (gatherAll (\(i, (f, c)) => insertReady deps cs w.at w.path i f c)
+                             (zip [0 .. length st.changes] (zip st.changes (writeChanges w)))) $ \irs =>
+          andThen (commitProbesOf cs ls w) $ \cps =>
+          if length cps /= st.commitProbes
+            then Internal (MkIce "Plan.Catalogue: a write's probes and its catalogue's probe statements differ")
+            else mapOutcome (MkWriteReady pw irs) (gatherAll (probeReady deps w irs) cps)
 
 insertDemands : List InsertReady -> List SeekDemand -> List SeekDemand
 insertDemands [] ws = ws
 insertDemands (ir :: irs) ws = ir.demands ++ insertDemands irs ws
 
+probeDemands : List ProbeReady -> List SeekDemand -> List SeekDemand
+probeDemands [] ws = ws
+probeDemands (p :: ps) ws = p.demands ++ probeDemands ps ws
+
 writesDemands : List (WriteReady v) -> List SeekDemand -> List SeekDemand
 writesDemands [] ws = ws
-writesDemands (wr :: wrs) ws = insertDemands wr.inserts (writesDemands wrs ws)
+writesDemands (wr :: wrs) ws = insertDemands wr.inserts (probeDemands wr.probes (writesDemands wrs ws))
 
 -- The plan's own key index of a relation, with its place: a native foreign key's parent seek.
 keyIndexIn : QualName -> (xs : List Index) -> Lookup (y ** Elem y xs)
@@ -526,6 +608,32 @@ planInserts names sp cp sz w params (ir :: irs) ss =
   andThen (planInsert names sp cp sz w params ir mine) $ \st =>
   mapOutcome (\(sts, left) => (st :: sts, left)) (planInserts names sp cp sz w params irs rest)
 
+-- One commit-time probe planned against the installation's index plan with its own seeks: its statement the
+-- arrivals no parent holds (SELECT, the antijoin a NOT EXISTS over the parent's planned seek), binding the write's
+-- parameters as its insert does; its evidence the plan's occurrences (the parent's seek unlocked: a plain probe), and
+-- the violation a returned row witnesses.
+planProbe : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv -> WriteIR
+         -> List StmtParam -> (p : ProbeReady) -> Seeks ixp p.demands -> Outcome (PlannedStmt ixp)
+planProbe names sp cp sz w params p seeks =
+  let statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
+      inputs = MkPlanInputs w.path p.demands (MkPlanned ixp seeks) (topSizes sz)
+                 (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
+  andThen (sp.constraintIdent p.containment) $ \name =>
+  andThen (planned w.at (planRel inputs p.term)) $ \pr =>
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  mapOutcome (\(s, a) => CommitProbeOf (MkViolation (constraintRefFor p.containment) name p.child (disclosureOf cp p.containment))
+                                       (MkStmt (StmtSelect s) a params occs []))
+    (projected pr.entry)
+
+planProbes : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv -> WriteIR
+          -> List StmtParam -> (ps : List ProbeReady) -> {ws : List SeekDemand}
+          -> Seeks ixp (probeDemands ps ws) -> Outcome (List (PlannedStmt ixp), Seeks ixp ws)
+planProbes _ _ _ _ _ _ [] ss = Done ([], ss)
+planProbes names sp cp sz w params (p :: ps) ss =
+  let (mine, rest) = splitSeeks {xs = p.demands} ss in
+  andThen (planProbe names sp cp sz w params p mine) $ \st =>
+  mapOutcome (\(sts, left) => (st :: sts, left)) (planProbes names sp cp sz w params ps rest)
+
 planWrites : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv
           -> (wrs : List (WriteReady v)) -> {ws : List SeekDemand}
           -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite v ixp))
@@ -533,8 +641,9 @@ planWrites _ _ _ _ [] _ = Done []
 planWrites names sp cp sz (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params in
-  andThen (planInserts names sp cp sz w params wr.inserts ss) $ \(sts, rest) =>
-  mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w (provedWriteProofs wr.proved) sts ::)
+  andThen (planInserts names sp cp sz w params wr.inserts ss) $ \(sts, afterInserts) =>
+  andThen (planProbes names sp cp sz w params wr.probes afterInserts) $ \(probes, rest) =>
+  mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w (provedWriteProofs wr.proved) (sts ++ probes) ::)
     (planWrites names sp cp sz wrs rest)
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each
@@ -548,7 +657,7 @@ planCatalogue cs cp ls ap sp =
   andThen (dependenciesOf cs) $ \deps =>
   andThen (catalogueOf cs ls) $ \cat =>
   andThen (gatherAll (ready deps cs ls) (provedReads ap)) $ \rds =>
-  andThen (gatherAll (writeReady deps cs cat) (provedWrites ap)) $ \wrs =>
+  andThen (gatherAll (writeReady deps cs ls cat) (provedWrites ap)) $ \wrs =>
   let ws = concatMap writeDemands (writes (logicalPrograms ls))
       sz = catalogueSizes (\_, _ => NoRowBound) (relationsIR ls) in
   andThen (planIndexes deps (allDemands rds (writesDemands wrs ws))) $ \(MkPlanned ixp seeks) =>
