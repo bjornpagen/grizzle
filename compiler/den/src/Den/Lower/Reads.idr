@@ -75,7 +75,8 @@ readQuery at stem s i app input r = let t = taskAt s i in case findFirst (\q => 
       ([], True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))
       -- the app query's declared cardinality, which the check proves of the read (Analysis.Cardinality, GZ0318) from the
       -- claimed task's input row (the premise) and the inclusions its `founded` rows state
-      _ => Done (MkQuery name q.cardinality params (RelRules (MkNonEmpty rule [])) [] [] premise)
+      -- and the relations it reads whole, the app query's declared scans (the cost its author stated, read through it)
+      _ => Done (MkQuery name q.cardinality params (RelRules (MkNonEmpty rule [])) [] q.scans premise)
   where
     readsInput : Leaf False NoElement -> Bool
     readsInput (FromInput _) = True
