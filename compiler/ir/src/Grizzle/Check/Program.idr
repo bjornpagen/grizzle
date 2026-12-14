@@ -568,8 +568,9 @@ bindingEquality at lhs rhs =
                 Untyped _ => comparedAt at.term CmpEq (Typed lhs) rhs in
   andThen bound (\t => compareAtTy CmpEq t (Typed lhs) rhs)
 
--- An atom's bindings as equality conjuncts over the region (the environment reads the rule's atoms), each at its node.
-bindingConjuncts : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (rosterOf (envOf s)))) -> List AtomDesc -> Outcome (List (Expr {r = rosterOf (envOf s)} out TyBool))
+-- Each atom's bindings as equality conjuncts over the region (the environment reads the rule's atoms), each at its
+-- node: one list per atom, in the rule's order (an instantiated bound atom's place takes its arm's atoms' lists).
+bindingConjuncts : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (rosterOf (envOf s)))) -> List AtomDesc -> Outcome (List (List (Expr {r = rosterOf (envOf s)} out TyBool)))
 bindingConjuncts env out ds = go Z ds
   where
     one : (Env s) -> Nat -> String -> ExprDesc -> Outcome (Expr {r = rosterOf (envOf s)} out TyBool)
@@ -579,12 +580,26 @@ bindingConjuncts env out ds = go Z ds
     binds i k (MkBinding a v :: rest) =
       mapOutcome (\(x, xs) => x :: xs)
         (both (one (under env [AtKey "atoms", AtIndex i, AtKey "bindings", AtIndex k]) i (nameText a) v) (binds i (S k) rest))
-    go : Nat -> List AtomDesc -> Outcome (List (Expr {r = rosterOf (envOf s)} out TyBool))
+    go : Nat -> List AtomDesc -> Outcome (List (List (Expr {r = rosterOf (envOf s)} out TyBool)))
     go _ [] = Done []
-    go i (MkAtom _ bs :: rest) = mapOutcome (\(xs, ys) => xs ++ ys) (both (binds i Z bs) (go (S i) rest))
+    go i (MkAtom _ bs :: rest) = mapOutcome (\(xs, ys) => xs :: ys) (both (binds i Z bs) (go (S i) rest))
 
 ||| A semijoin or an antijoin.
 data CorrKind = CorrSemi | CorrAnti
+
+||| A correlated conjunct of a rule, built: its kind and its inner side under the binding row `b` (a disjunction's, the
+||| union of its disjuncts' one-row arms). Data, not a function over the current relation, so an instantiation can move
+||| its inner side to another binding row.
+record Correlation {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (b : Heading r) where
+  constructor MkCorrelation
+  corrKind : CorrKind
+  innerHeading : Heading r
+  innerRel : Rel {r} renv (b :: cenv) innerHeading
+
+||| A correlated conjunct as the dependent join of the current relation over its inner side.
+applyCorrelation : Rel {r} renv cenv b -> Correlation {r} renv cenv b -> Rel renv cenv b
+applyCorrelation cur (MkCorrelation CorrSemi _ inner) = mkDJoin DSemi cur inner SemiOut
+applyCorrelation cur (MkCorrelation CorrAnti _ inner) = mkDJoin DAnti cur inner AntiOut
 
 ||| Whether a term stands as written or negated (`not` pushed to the tests and predicates under it).
 data Polarity = AsWritten | Negated
@@ -892,10 +907,10 @@ grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
 ||| A rule's head over its region, from its typed items: a projection as a set, or an aggregation over the region's
 ||| bindings (one row each: every atom is a set, a bound query bound as a SetRel), both sets by their form.
 buildHead : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (out : List (Heading (rosterOf (envOf s)))) -> Atoms {r = rosterOf (envOf s)} renv cenv out
-         -> List (Expr out TyBool) -> (Target (rosterOf (envOf s))) -> List ProjectedDesc -> List (HeadItem out) -> Outcome (SetOut renv cenv)
-buildHead env renv cenv out atoms sel target ps items =
+         -> List (Expr out TyBool) -> (Target (rosterOf (envOf s))) -> (aggregating : Bool) -> List (HeadItem out) -> Outcome (SetOut renv cenv)
+buildHead env renv cenv out atoms sel target aggregating items =
   andThen (targetHeading target items) (\hd =>
-  if isAggregating ps
+  if aggregating
     then
       let named = innerNamed items in
       andThen (headingNamed (MkQualName (MkSchemaName (envLayer env)) "grouped")
@@ -909,6 +924,37 @@ buildHead env renv cenv out atoms sel target ps items =
     keyed [] = []
     keyed (KeyItem n a :: rest) = (Authored n, a) :: keyed rest
     keyed (_ :: rest) = keyed rest
+
+||| A rule's head, typed: over its region (no conjunct of the rule is correlated), or over its binding row `b` (each
+||| atom's attributes at its place, `Positional i j`, projected from the region by `pb`), the correlated conjuncts
+||| dependent joins over that row.
+data TypedHead : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+  OverRegion : List (HeadItem {r} out) -> TypedHead renv cenv out
+  OverRow : (b : Heading r) -> Proj {r} out (attributes b) -> List (Correlation {r} renv cenv b) -> List (HeadItem {r} (b :: cenv))
+         -> TypedHead renv cenv out
+
+||| A rule typed over its region, its head's heading not yet fixed: its atoms, each atom's bindings as equality conjuncts
+||| (one list per atom, in the rule's order), its plain conjuncts and its head. Every term is typed once, at its node;
+||| finishRegion builds the relation from these parts alone.
+record TypedRegion {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) where
+  constructor MkTypedRegion
+  regionOut : List (Heading r)
+  regionAtoms : Atoms {r} renv cenv regionOut
+  bindingsByAtom : List (List (Expr {r} regionOut TyBool))
+  plainConjuncts : List (Expr {r} regionOut TyBool)
+  regionHead : TypedHead {r} renv cenv regionOut
+
+||| A typed rule as a set: one match region of its bindings' then its plain conjuncts, its head projected or aggregated
+||| over it; with correlated conjuncts, the region's binding row (a bag), each dependent join over it, let-bound under
+||| the head.
+finishRegion : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
+            -> (Target (rosterOf (envOf s))) -> (aggregating : Bool) -> TypedRegion {r = rosterOf (envOf s)} renv cenv -> Outcome (SetOut renv cenv)
+finishRegion env renv cenv target agg (MkTypedRegion out atoms bs cs (OverRegion items)) =
+  buildHead env renv cenv out atoms (concat bs ++ cs) target agg items
+finishRegion env renv cenv target agg (MkTypedRegion out atoms bs cs (OverRow b pb djs items)) =
+  let cur = foldl applyCorrelation (mkJoin b atoms (concat bs ++ cs) pb BagHead) djs in
+  mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (mkLet cur body.setRel) body.isSet))
+    (buildHead env (b :: renv) cenv (b :: cenv) (AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl))) [] target agg items)
 
 ||| A test's inner side over its one atom (its source's, or a let a bound query is bound as), its bindings equalities
 ||| between the atom's attributes and terms over the current row (`b`), each refused at its binding's node.
@@ -1410,20 +1456,18 @@ mutual
   ||| current row: a predicate that row's selection, a test that row's semijoin or antijoin over its inner side (so
   ||| every arm has the one heading whatever its inner side's).
   correlateAt : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> Correlated
-             -> Outcome (Rel renv cenv b -> Rel renv cenv b)
+             -> Outcome (Correlation {r = rosterOf (envOf s)} renv cenv b)
   correlateAt fuel envB renv cenv b (OneTest t) =
-    mapOutcome (\(MkRelOut _ inner) => \cur => case t.testKind of
-                   CorrSemi => mkDJoin DSemi cur inner SemiOut
-                   CorrAnti => mkDJoin DAnti cur inner AntiOut)
+    mapOutcome (\(MkRelOut h inner) => MkCorrelation t.testKind h inner)
       (innerAt fuel (under envB t.testAt) renv cenv b t.testSource t.testBindings)
   correlateAt fuel envB renv cenv b (AnyOf d1 d ds) =
-    mapOutcome (\(a1, (a2, rest)) => \cur => mkDJoin DSemi cur (mkFacetUnion a1 a2 rest) SemiOut)
+    mapOutcome (\(a1, (a2, rest)) => MkCorrelation CorrSemi truthHeading (mkFacetUnion a1 a2 rest))
       (both (disjunctArm fuel envB renv cenv b d1)
             (both (disjunctArm fuel envB renv cenv b d) (gatherAll (disjunctArm fuel envB renv cenv b) ds)))
 
   -- Every correlated conjunct of a rule, each built at its own node, every refusal gathered.
   correlations : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> List Correlated
-              -> Outcome (List (Rel renv cenv b -> Rel renv cenv b))
+              -> Outcome (List (Correlation {r = rosterOf (envOf s)} renv cenv b))
   correlations fuel envB renv cenv b cs = gatherAll (correlateAt fuel envB renv cenv b) cs
 
   ||| A rule as a set. Each query a program's rule still reads after Check.Unfold (where the rule aggregates, or the
@@ -1494,10 +1538,17 @@ mutual
         Found r' => mapOutcome (r' ::) (others h xs)
         Missing => notYet (under e [AtKey "projection"]) RulesOfDifferentHeadings)
 
-  -- A rule's region over its atoms, its bound queries read as the lets `lets`.
+  -- A rule's region over its atoms, its bound queries read as the lets `lets`: typed (typeRegion), then built.
   regionRule : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> RuleDesc
             -> List (LetAt {r = rosterOf (envOf s)} renv) -> Outcome (SetOut renv cenv)
-  regionRule fuel env renv cenv target (MkRule ads selection projection) lets =
+  regionRule fuel env renv cenv target rule lets =
+    andThen (typeRegion fuel env renv cenv target rule lets) (finishRegion env renv cenv target (isAggregating (neToList rule.projection)))
+
+  -- A rule typed over its region, every part at its own node and every refusal gathered: its atoms, its bindings, its
+  -- plain conjuncts and its head; with correlated conjuncts, its head over the binding row they are joined over.
+  typeRegion : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> RuleDesc
+            -> List (LetAt {r = rosterOf (envOf s)} renv) -> Outcome (TypedRegion {r = rosterOf (envOf s)} renv cenv)
+  typeRegion fuel env renv cenv target (MkRule ads selection projection) lets =
     andThen (both (buildAtoms env renv cenv lets ads) (partitionSelection env (selectionAt selection)))
       (\(MkSomeAtoms out atoms, MkParts plain corr) =>
       let n = atomsCount atoms
@@ -1507,18 +1558,14 @@ mutual
           names = projectionNames env ps
           region = both (bindingConjuncts envR out ads) (plains envR out plain) in
       case corr of
-        [] => andThen (both names (both region (headItems envR target out Z ps))) (\(_, ((bs, cs), items)) =>
-                buildHead envR renv cenv out atoms (bs ++ cs) target ps items)
+        [] => mapOutcome (\(_, ((bs, cs), items)) => MkTypedRegion out atoms bs cs (OverRegion items))
+                (both names (both region (headItems envR target out Z ps)))
         _ => andThen (bindingOf env (map (\(_, i, h) => (i, h)) (rows out n))) (\b =>
             andThen (projFrom (attributes b) (concatMap (\(r, i, _) => placedColumns out r i) (rows out n))) (\pb =>
               let envB = { term.atoms := BindingRow 0 hs (shiftRows 1 env).term.atoms } (shiftRows 1 env)
-                  envF = shiftLet envB
-                  single = AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl)) in
-              andThen (both names (both region (both (correlations fuel envB renv cenv b corr) (headItems envF target (b :: cenv) Z ps))))
-                (\(_, ((bs, cs), (djs, items))) =>
-                  let cur = foldl (\r, dj => dj r) (mkJoin b atoms (bs ++ cs) pb BagHead) djs in
-                  mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (mkLet cur body.setRel) body.isSet))
-                    (buildHead envF (b :: renv) cenv (b :: cenv) single [] target ps items)))))
+                  envF = shiftLet envB in
+              mapOutcome (\(_, ((bs, cs), (djs, items))) => MkTypedRegion out atoms bs cs (OverRow b pb djs items))
+                (both names (both region (both (correlations fuel envB renv cenv b corr) (headItems envF target (b :: cenv) Z ps)))))))
     where
       atomHeadings : List (Heading (rosterOf (envOf s))) -> Nat -> List (Heading (rosterOf (envOf s)))
       atomHeadings _ Z = []
@@ -1756,7 +1803,7 @@ buildRowPred env hd e =
   andThen (partitionSelection env0 [([], e)]) (\(MkParts plain corr) =>
   andThen (both (plains env0 [hd] plain) (correlations (S (remainingIn env)) envC [] [hd] truthHeading corr)) (\(ps, djs) =>
     let cur0 = mkJoin truthHeading AtomsNil ps ProjNil SetHead in
-    Done (MkRowPred truthHeading (foldl (\r, dj => dj r) cur0 djs))))
+    Done (MkRowPred truthHeading (foldl applyCorrelation cur0 djs))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Programs
