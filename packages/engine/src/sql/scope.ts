@@ -1691,6 +1691,7 @@ class ScopeWalk {
 			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":
+			case "terminateLogins":
 			case "createRole":
 			case "alterRole":
 			case "grant":
@@ -1832,6 +1833,7 @@ const headOf = (subject: Walked): string => {
 		case "createSecret":
 		case "guardBracket":
 		case "swapCaptures":
+		case "terminateLogins":
 		case "createRole":
 		case "alterRole":
 		case "grant":

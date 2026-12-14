@@ -174,8 +174,8 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 					if (commit === "a crossed hand edit") {
 						assert.deepEqual(
 							kinds,
-							["snapshotFormat"],
-							"check finds a crossing's format at its format, whatever it holds"
+							["unreadableSnapshot"],
+							"check reads a crossed pair edited under its seal as generate does: no snapshot it can read"
 						)
 						const refused = yield* cliOver(ws, config, ["generate", configName])
 						assert.equal(refused.code, 1, refused.stdout)
@@ -191,19 +191,9 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 					}
 					if (commit === "a crossed draft") {
 						assert.deepEqual(
-							Arr.map(findings, (f) =>
-								f.kind === "snapshotFormat"
-									? { kind: f.kind, recorded: f.recorded, expected: f.expected }
-									: { kind: f.kind }
-							),
-							[
-								{
-									kind: "snapshotFormat",
-									recorded: formatCommits[commit],
-									expected: formatOf.snapshot
-								}
-							],
-							"check finds a snapshot of a crossing's format as the format it records"
+							Arr.map(findings, (f) => ({ kind: f.kind })),
+							[{ kind: "snapshotNeedsCrossing" }],
+							"check finds a snapshot of a format a crossing reads as one whose crossing generate drafts, its folders read under the crossed record's naming"
 						)
 						const stepped = succeeded(
 							readDraftedFrom({

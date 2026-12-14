@@ -129,7 +129,8 @@ export const scriptedBackendPid = 1
 /** The seal every scripted pool states: no scripted server runs it. */
 export const scriptedSeal: ServedSeal = {
 	call: testSql("SELECT 'the scripted seal'::text"),
-	placed: testSql("SELECT 'the scripted seal placement'::text")
+	placed: testSql("SELECT 'the scripted seal placement'::text"),
+	transition: testSql("SELECT 'the scripted transition read'::text")
 }
 
 export interface ScriptedSession extends SealedSession {

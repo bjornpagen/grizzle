@@ -1362,6 +1362,7 @@ const learn = (
 		case "endHolders":
 		case "guardBracket":
 		case "swapCaptures":
+		case "terminateLogins":
 		case "alterDefaultPrivileges":
 		case "alterRole":
 		case "comment":
@@ -2912,6 +2913,8 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "createSecret":
 		case "createJudgeMarker":
 			locks.created(s.table)
+			return
+		case "terminateLogins":
 			return
 		case "swapCaptures":
 			for (const c of locks.swapped(s)) {

@@ -41,6 +41,7 @@ import { type ConfigLoader, runCli } from "#cli/run.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { servedPath } from "#compiler/served/forms.ts"
+import { withClosedStdin } from "#test/support/closed-stdin.ts"
 import { memberAt as clusterMemberAt } from "#test/support/cluster.ts"
 import { clusterPort, pgCluster, pgPin } from "#test/support/env.ts"
 import { repoRoot } from "#test/support/files.ts"
@@ -457,7 +458,7 @@ const runIn = (
 	argv: ReadonlyArray<string>,
 	meter: PhaseMeter
 ): Effect.Effect<CliRun, never, FileSystem.FileSystem | Path.Path> =>
-	runCli(argv, dir, process.version, load, meter).pipe(
+	withClosedStdin(runCli(argv, dir, process.version, load, meter)).pipe(
 		Effect.map((report) => ({
 			code: report.code,
 			stdout: text(report.stdout),

@@ -1393,7 +1393,7 @@ export class BracketFailed extends Data.TaggedError("BracketFailed")<{
  */
 export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
 	readonly key: InstallationKey
-	readonly at: RecordPlace
+	readonly at: LockWaitPlace
 	readonly waitedMillis: number
 	readonly holders: ReadonlyArray<LockHolder>
 }> {
@@ -1409,9 +1409,20 @@ export class LockWaitExpired extends Data.TaggedError("LockWaitExpired")<{
 			),
 			"; "
 		)
-		return `the locks a file of installation ${this.key} takes first were held past the run's lock wait of ${this.waitedMillis} ms${held === "" ? "" : `, by ${held}`}`
+		const what =
+			this.at.kind === "catalog"
+				? `a read of installation ${this.key}'s installed catalog waited on a lock`
+				: `the locks a file of installation ${this.key} takes first were held`
+		return `${what} past the run's lock wait of ${this.waitedMillis} ms${held === "" ? "" : `, by ${held}`}`
 	}
 }
+
+/**
+ * Where a lock wait expired (LockWaitExpired): a file's first locks (RecordPlace), or a read of the installed catalog
+ * the session's lock_timeout refused (`catalog`, apply.ts lockWaitOfRead), which takes a lock it never names (a view's
+ * deparse, PostgreSQL 19 ruleutils.c AcquireRewriteLocks).
+ */
+export type LockWaitPlace = RecordPlace | { readonly kind: "catalog" }
 
 /** A session that held a lock on an installation's table (LockWaitExpired): its pid, its backend's type
  * (pg_stat_activity.backend_type: a client backend, an autovacuum worker), its role, its application and its state. */
@@ -2172,8 +2183,9 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "BracketFailed":
 			case "FileCommitRefused":
 				return fileOf(reason)
-			case "LedgerUnlocked":
 			case "LockWaitExpired":
+				return reason.at.kind === "catalog" ? directory : reason.at
+			case "LedgerUnlocked":
 			case "AdviceRefused":
 			case "RecordFailed":
 			case "FileCommitLost":

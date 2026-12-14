@@ -1535,6 +1535,7 @@ class Indexed {
 			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":
+			case "terminateLogins":
 			case "createRole":
 			case "alterRole":
 			case "grantRole":

@@ -201,6 +201,8 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "ApplyBusy":
 		case "HistoryRefused":
 		case "FormerRolesUnbound":
+		case "SessionUnbounded":
+		case "SignalUngranted":
 		case "WalLevelMinimal":
 		case "DecoderUnreplicated":
 		case "SignInRefused":

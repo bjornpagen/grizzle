@@ -1,6 +1,7 @@
 import { Array as Arr, Order, Record as Rec, Result } from "effect"
 import type { WorkloadForm } from "#adapter/db/workload.ts"
 import { toEngine, toResult } from "#adapter/engine.ts"
+import { applyLockHeldRead } from "#adapter/migrate/apply-lock.ts"
 import type { RowsForm } from "#adapter/reader/reader.ts"
 import { servedPageOf } from "#adapter/served/forms.ts"
 import type { LayerRole, LoginSurface } from "#adapter/served/login.ts"
@@ -620,7 +621,11 @@ export const servedFileOf = (
 			connections: login.connections,
 			sla: login.sla,
 			prologue: {
-				seal: { call: ledger.seal.text, placed: ledger.sealPlaced.text },
+				seal: {
+					call: ledger.seal.text,
+					placed: ledger.sealPlaced.text,
+					transition: applyLockHeldRead(snapshot.key)
+				},
 				fence: prepared(ledger.fence),
 				enter: prepared(entry),
 				planAdvice: snapshot.planAdvice

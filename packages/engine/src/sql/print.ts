@@ -160,6 +160,7 @@ import {
 	databaseLock,
 	captureSwapBlock,
 	retiredDropBlock,
+	terminateLoginsBlock,
 	guardBracketBlock,
 	replicationRightBlock,
 	transitionEventText,
@@ -3815,6 +3816,8 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return writeDo(out, guardBracketBlock(statement))
 		case "swapCaptures":
 			return writeDo(out, captureSwapBlock(statement))
+		case "terminateLogins":
+			return writeDo(out, terminateLoginsBlock(statement))
 		case "createRole":
 			return out.line(
 				`CREATE ROLE ${printRole(statement.name)} ${printRoleAttributes(statement.attributes)}`
@@ -3937,6 +3940,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "stubConstant":
 		case "guardBracket":
 		case "swapCaptures":
+		case "terminateLogins":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeMarker":

@@ -25,12 +25,12 @@ import {
 	type ApartFailure,
 	type BatchOutcome,
 	type BatchStatement,
+	type Committing,
 	controlTexts,
 	runAlongside,
 	runApart,
-	runTransaction,
+	runObservedCommit,
 	type SecondFlight,
-	type Transaction,
 	type Uncommitting,
 	unbounded
 } from "#adapter/wire/batch.ts"
@@ -204,7 +204,7 @@ export const decidingFailure = (
  * A transactional file's transaction: READ COMMITTED, as every write grizzle runs, under the ledger's ACCESS EXCLUSIVE
  * lock its migration holds, which no Db transaction runs beside (deploy/ledger/ledger.ts fence).
  */
-const fileTransaction: Transaction = {
+const fileTransaction: Committing = {
 	access: "readWrite",
 	snapshot: "statement",
 	end: "COMMIT"
@@ -223,7 +223,7 @@ export const migrationSession = (
 		runAlongside(session, apart, first, then, transaction),
 	transaction: (statements) =>
 		Effect.asVoid(
-			runTransaction(
+			runObservedCommit(
 				session,
 				Arr.map(statements, (s) => s.statement),
 				fileTransaction

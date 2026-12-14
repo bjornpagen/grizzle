@@ -1,4 +1,4 @@
-import { Array as Arr, Console, Effect, FileSystem, Option, Path, Stdio, Stream } from "effect"
+import { Array as Arr, Console, Deferred, Effect, FileSystem, Option, Path, Stdio, Stream } from "effect"
 
 /**
  * When `grizzle migrate` takes its installations' apply locks and runs, once it has read, hashed, checked and filled
@@ -24,17 +24,19 @@ const firstLine: Effect.Effect<Option.Option<string>, never, Stdio.Stdio> = Effe
 	return yield* stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.orDie)
 })
 
-/** The moment the file at `path` exists: at once where it already does, else when its directory reports it there. */
+/**
+ * The moment the file at `path` exists: the directory's watch is installed first, and the file's existence is read
+ * once the watch is in place and again at each event it reports, so a file made at any moment, before the watch or
+ * after it, ends the wait.
+ */
 const fileAppears = (path: string): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const paths = yield* Path.Path
-		const there = Effect.orDie(fs.exists(path))
-		if (yield* there) {
-			return
-		}
-		yield* fs.watch(paths.dirname(path)).pipe(
-			Stream.mapEffect(() => there),
+		const installed = yield* Deferred.make<void>()
+		const events = fs.watch(paths.dirname(path), { onReady: () => Deferred.doneUnsafe(installed, Effect.void) })
+		yield* Stream.merge(events, installed.pipe(Deferred.await, Stream.fromEffect)).pipe(
+			Stream.mapEffect(() => Effect.orDie(fs.exists(path))),
 			Stream.takeUntil((exists) => exists),
 			Stream.runDrain,
 			Effect.orDie

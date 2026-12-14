@@ -420,6 +420,7 @@ const readsRows = (statement: SqlStatement): boolean => {
 		case "grantRole":
 		case "guardBracket":
 		case "swapCaptures":
+		case "terminateLogins":
 		case "handOverFunction":
 		case "lockTable":
 		case "packConstant":

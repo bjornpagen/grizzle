@@ -31,6 +31,7 @@ import { xidRead } from "#compiler/plan/runtime.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Interruption } from "#test/support/flight/drive.ts"
 import type { PgStatement } from "#test/support/pg.ts"
+import { testSql } from "#test/support/sql.ts"
 import { textsOfParams } from "#test/support/wire.ts"
 
 import {
@@ -218,7 +219,11 @@ export const ledgerPrologue = (
 	}
 	return prologueOf(
 		{
-			seal: { call: ledger.seal.text, placed: ledger.sealPlaced.text },
+			seal: {
+				call: ledger.seal.text,
+				placed: ledger.sealPlaced.text,
+				transition: testSql("SELECT '0'::text")
+			},
 			fence: prepared(ledger.fence),
 			enter: prepared(enter.value),
 			planAdvice: "pinned"

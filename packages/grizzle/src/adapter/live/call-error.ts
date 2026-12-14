@@ -518,7 +518,10 @@ const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn
 
 /**
  * A connection a live source's session lost: one the server ended with its report reads by its SQLSTATE
- * (serverCallError), 57P01 `serverDown` among them; one the transport lost, `unavailable`, `sessionLost`.
+ * (serverCallError), 57P01 `serverDown` among them; one the transport lost, `unavailable`, `sessionLost`. A read's or a
+ * write's session the server ended before its COMMIT was sent reads alike by the report (readCallError,
+ * applyCallError): a crossing's termination of the installation's logins' backends, 57P01, is `unavailable`
+ * `serverDown`, nothing committed and the session ended, never leased again.
  */
 const lostCallError = (lost: ConnectionLost, message: string): CallErrorIn<ConnectKind> =>
 	lost.ended.by === "server"
@@ -619,6 +622,9 @@ export const readCallError = (error: ReadError): FailureOf<"read"> => {
 			}
 			if (isServerReport(reason)) {
 				return serverCallError(reportedError(reason), error.message)
+			}
+			if (reason._tag === "ConnectionLost" && reason.ended.by === "server") {
+				return serverCallError(reason.ended.error, error.message)
 			}
 			if (reason._tag === "LawRejected") {
 				return callError(readReading.LawRejected, {
@@ -755,7 +761,9 @@ export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 				? connectCallError(reason, error.message)
 				: isServerReport(reason)
 					? serverCallError(reportedError(reason), error.message)
-					: readAs(applyReading[reason._tag], error.message)
+					: reason._tag === "ConnectionLost" && reason.ended.by === "server"
+						? serverCallError(reason.ended.error, error.message)
+						: readAs(applyReading[reason._tag], error.message)
 		}
 		case "ExecutionFailure": {
 			const reason = error.reason

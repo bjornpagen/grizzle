@@ -184,6 +184,12 @@ export const sqlstates = {
 	 */
 	grizzleRetiredRows: brand("55Z07"),
 	/**
+	 * grizzle's own, of class 55, which the crossing's end of the installation's other sessions raises (sql/catalog.ts
+	 * terminateLoginsBlock): a backend it terminated still runs after the session's lock_timeout. Its DETAIL the count;
+	 * the crossing run again once it is gone passes.
+	 */
+	grizzleSurvivors: brand("55Z08"),
+	/**
 	 * grizzle's own, of class 28 (invalid authorization specification), which the claims entry raises
 	 * (physical/ddl/session.ts): no seal of the installation's sealed the session, or the key is not its secret, so
 	 * whoever states the claims is not who sealed the session.

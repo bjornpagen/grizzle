@@ -26,6 +26,7 @@ import {
 } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
+import { keylessPins, pinnedMigrate } from "#test/pg/migrate/v1-adoption.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
 import { parsedKey } from "#test/support/kernel/key.ts"
@@ -451,7 +452,7 @@ export type CutoverStands = "migrated" | "drafted only"
 
 /**
  * `grizzle generate` of this tree over the workspace `ws` holding the cutover's committed history of the installation
- * `key`, retiring each judge log the cutover's record holds as the crossing's refusal says (CrossingRecreates,
+ * `key`, retiring each judge log the cutover's record holds, none where it holds none, as the crossing's refusal says (CrossingRecreates,
  * `retired`): emptied at the old pin where the installation stands (`stands`), then its drop declared, `--drop
  * !<key>_<root>.<table>` (the root's schema under the key), so the crossing drops a table it holds no rows of. It
  * succeeds; its output on a failure.
@@ -467,7 +468,6 @@ export const generatedRetiringJudgeLogs = (
 		const fs = yield* FileSystem.FileSystem
 		const manifest = yield* fs.readFileString(`${ws}/migrations/${key}/manifest.json`)
 		const logs = judgeLogsOf(manifest)
-		assert.ok(Arr.isReadonlyArrayNonEmpty(logs), `the cutover's record holds a judge log: ${key}`)
 		if (stands === "migrated") {
 			for (const log of logs) {
 				yield* substrate.admin.query(`DELETE FROM ${quoteIdent(key)}.${quoteIdent(log)}`, [])
@@ -481,3 +481,43 @@ export const generatedRetiringJudgeLogs = (
 			`repinned: grizzle generate ${Arr.join(drops, " ")}: ${r.stderr}${r.stdout}`
 		)
 	})
+
+/**
+ * The harness's configuration as a cutover after b929db05 states it (previous.ts Tree): the cutover's members with its
+ * plan-advice setting, and its connection's transport whole, its routing and its credential among it, the credential's
+ * password and each login's sign-in wrapped again as that commit's.
+ */
+export const laterMembers: ReadonlyArray<string> = [
+	"\tmigrations: base.migrations,",
+	"\trolePrefixBytes: base.rolePrefixBytes,",
+	"\tplanAdvice: base.planAdvice,",
+	"\tconnection: Effect.map(base.connection, (c) => {",
+	"\t\tconst { credential, ...transport } = c.transport",
+	"\t\treturn {",
+	"\t\t\tdriver: c.driver,",
+	"\t\t\ttransport: {",
+	"\t\t\t\t...transport,",
+	'\t\t\t\tcredential: credential.kind === "password" ? { kind: "password", password: (role) => Effect.map(credential.password(role), own) } : credential',
+	"\t\t\t},",
+	"\t\t\tdatabase: c.database,",
+	"\t\t\troleSpace: c.roleSpace,",
+	"\t\t\trole: c.role,",
+	'\t\t\tsignIn: (role) => Effect.map(c.signIn(role), (s) => (s.kind === "password" ? { ...s, password: own(s.password) } : s))',
+	"\t\t}",
+	"\t}),"
+]
+
+/**
+ * The cutovers an installation holding data crosses from: each keyless pin after e40af629 (v1-adoption.fixtures.ts
+ * keylessPins), whose record holds a stored derived relation by its typed columns, which the crossing carries in place.
+ * A record at e40af629 or before holds one by CREATE TABLE AS under a view over its domain-typed columns, which
+ * PostgreSQL alters under no view, so the crossing refuses it (crossing.test.ts, the kept case), naming the pin to migrate
+ * at first. Each states its configuration by laterMembers and its schema in storedGrantPinText's spelling, which every
+ * one of them reads.
+ */
+export const crossedCutovers = Arr.map(keylessPins, (pin) => ({
+	pin,
+	members: laterMembers,
+	text: storedGrantPinText,
+	migrate: pinnedMigrate[pin]
+}))

@@ -39,6 +39,7 @@ import { type ReadError, ReadFailure, StaleSnapshot } from "#adapter/errors/exec
 import {
 	type AloneFailure,
 	type BatchFailure,
+	type Behind,
 	BatchRefused,
 	BeginRefused,
 	CommitLost,
@@ -243,7 +244,7 @@ export interface PrologueClaims {
  * a known rollback. Once the flight was written whole, a connection lost before a refusal or COMMIT's answer came leaves
  * the commit unknown (CommitLost); one whose write was cut before it left the process committed nothing.
  */
-interface Committing {
+export interface Committing {
 	readonly access: "readWrite"
 	readonly snapshot: TransactionSnapshot
 	readonly end: "COMMIT"
@@ -269,6 +270,9 @@ export interface Prologue {
 	readonly fence: PreparedStatement
 	readonly enter: Prepared<EmittedText>
 	readonly planAdvice: PlanAdvice
+	/** The seal's transition read (served/forms.ts ServedSeal `transition`), sent after the fence is refused over the
+	 * catalog (transitionOf). */
+	readonly transition: EmittedText
 }
 
 /**
@@ -296,7 +300,8 @@ export const prologueOf = (
 	snapshot,
 	fence: preparedStatement(statements.fence, []),
 	enter: statements.enter,
-	planAdvice: statements.planAdvice
+	planAdvice: statements.planAdvice,
+	transition: statements.seal.transition
 })
 
 /**
@@ -402,25 +407,173 @@ export type FlightFailure =
 export type FenceStep = "lock" | "guard"
 
 /**
- * Why the fence refused, from the server's refusal of its `step`, or none for any other refusal: the lock refused at once
- * (55P03) while a migration holds or awaits it; the guard's 55Z02, a folder unfinished, and 55Z01, another latest
- * target. The one reading of a fence's refusal, every Db transaction's (asDb). A session reaches the fence only past its
- * seal (wire/pool.ts sealRefused), which found the internals schema, so the fence's ledger absent is no Behind.
+ * The conditions a session meets where the installation's catalog stands otherwise than its served file places it:
+ * the ledger's lock refused at once (55P03), its schema's privilege missing (42501), the ledger absent (42P01) or its
+ * schema absent (3F000). Each is read only by what proves it (crossingReadings): a crossing, a migration's run of its
+ * folders and a database whose grants changed all raise the last three, so none of them is read as a transition by
+ * itself.
  */
-export const fenceReason = (step: FenceStep, failure: ServerError): Option.Option<StaleReason> => {
-	switch (step) {
-		case "lock":
-			return failure.sqlstate === sqlstates.lockNotAvailable
-				? Option.some(new Migrating())
-				: Option.none()
-		case "guard":
-			return failure.sqlstate === sqlstates.grizzleMigrating
-				? Option.some(new Migrating())
-				: failure.sqlstate === sqlstates.grizzleMigrated
-					? Option.some(new Migrated())
-					: Option.none()
+export const crossingConditions = [
+	"lockNotAvailable",
+	"insufficientPrivilege",
+	"undefinedTable",
+	"invalidSchemaName"
+] as const
+export type CrossingCondition = (typeof crossingConditions)[number]
+
+/**
+ * What proves a session meets the installation in transition, the one value a StaleReason is read from (staleOf):
+ * `lockHeld`, a migration holding or awaiting the ledger (its fence's 55P03) or the installation's apply lock (the
+ * seal's transition read, migrate/apply-lock.ts applyLockHeldRead); `head`, the snapshot guard's verdict on the ledger's
+ * head (55Z02 Migrating, 55Z01 Migrated); `placement`, where the seal stands (wire/pool.ts sealPlacement), under a former
+ * layout's name (Behind) or under none (Migrated). A refusal no evidence explains is the server's own, never a
+ * transition.
+ */
+export type TransitionEvidence =
+	| { readonly kind: "lockHeld" }
+	| { readonly kind: "head"; readonly reason: Migrating | Migrated }
+	| { readonly kind: "placement"; readonly reason: Behind | Migrated }
+
+/** The StaleReason `evidence` proves. */
+export const staleOf = (evidence: TransitionEvidence): StaleReason => {
+	switch (evidence.kind) {
+		case "lockHeld":
+			return new Migrating()
+		case "head":
+		case "placement":
+			return evidence.reason
 	}
 }
+
+/**
+ * How each crossing condition is read where a session meets it: `evidence`, the refusal its own proof (the fence's
+ * lock refused NOWAIT, which only a holder or a waiter of its ACCESS EXCLUSIVE, a migration, makes); `transition`, a
+ * refusal the session's transition read decides (transitionOf), Migrating where the installation's apply lock is held
+ * and the server's own refusal otherwise. Total over CrossingCondition, so a condition added without its reading does
+ * not compile.
+ */
+const crossingReadings: {
+	readonly [C in CrossingCondition]: { readonly kind: "evidence" } | { readonly kind: "transition" }
+} = {
+	lockNotAvailable: { kind: "evidence" },
+	insufficientPrivilege: { kind: "transition" },
+	undefinedTable: { kind: "transition" },
+	invalidSchemaName: { kind: "transition" }
+}
+
+/** The crossing condition a refusal is, by its SQLSTATE, or none. */
+export const crossingConditionOf = (failure: ServerError): Option.Option<CrossingCondition> =>
+	Option.fromUndefinedOr(crossingConditions.find((c) => sqlstates[c] === failure.sqlstate))
+
+/** Each failure of a flight apart, by its tag (ApartFailure): total, so a failure added there is one this reads. */
+const apartFailureTags: { readonly [K in ApartFailure["_tag"]]: true } = {
+	ConnectionLost: true,
+	DriverFailure: true,
+	UnreadableAnswer: true,
+	InputTooLarge: true,
+	StatementTooLarge: true
+}
+
+/** Whether `failure`, a flight apart's or its expiry's, is the flight's own (ApartFailure). */
+const isApartFailure = <T>(failure: ApartFailure | T): failure is ApartFailure =>
+	typeof failure === "object" &&
+	failure !== null &&
+	"_tag" in failure &&
+	typeof failure._tag === "string" &&
+	Object.hasOwn(apartFailureTags, failure._tag)
+
+/**
+ * The fence's lock refused over the catalog, a crossing condition its transition read decides (crossingReadings
+ * `transition`): never a failure a call surfaces, since runFramed reads it as StaleSnapshot or PrologueRefused before
+ * its flight ends.
+ */
+class FenceUnplaced extends Data.TaggedError("FenceUnplaced")<{
+	readonly failure: ServerError
+}> {}
+
+/**
+ * How a fence's refusal at `step` reads: `stale`, its evidence (the lock's 55P03, the guard's verdict); `unplaced`, a
+ * crossing condition the transition read decides; `server`, any other refusal, the server's own. The one reading of a
+ * fence's refusal, every Db transaction's (asDb).
+ */
+export type FenceReading =
+	| { readonly kind: "stale"; readonly evidence: TransitionEvidence }
+	| { readonly kind: "unplaced" }
+	| { readonly kind: "server" }
+
+export const fenceReading = (step: FenceStep, failure: ServerError): FenceReading => {
+	switch (step) {
+		case "lock": {
+			const condition = crossingConditionOf(failure)
+			if (Option.isNone(condition)) {
+				return { kind: "server" }
+			}
+			switch (crossingReadings[condition.value].kind) {
+				case "evidence":
+					return { kind: "stale", evidence: { kind: "lockHeld" } }
+				case "transition":
+					return { kind: "unplaced" }
+			}
+		}
+		case "guard":
+			return failure.sqlstate === sqlstates.grizzleMigrating
+				? { kind: "stale", evidence: { kind: "head", reason: new Migrating() } }
+				: failure.sqlstate === sqlstates.grizzleMigrated
+					? { kind: "stale", evidence: { kind: "head", reason: new Migrated() } }
+					: { kind: "server" }
+	}
+}
+
+/**
+ * Whether the installation's apply lock is held, read on `session` by its seal's transition read (Prologue
+ * `transition`), apart, after a refusal over the catalog rolled its transaction back: Some(lockHeld) where a session
+ * holds or awaits it, none where none does or the read itself fails, which proves nothing.
+ */
+export const transitionRead = <T>(
+	session: Session,
+	transition: EmittedText,
+	expiry: FlightExpiry<T>
+): Effect.Effect<Option.Option<TransitionEvidence>, T> =>
+	runApart(session, [oneShotStatement(transition, [])], expiry).pipe(
+		Effect.map((answers): Option.Option<TransitionEvidence> => {
+			const answer = sentAnswer(answers, 0)
+			const count = Result.isSuccess(answer) ? answer.success.rows[0]?.[0] : undefined
+			return count !== undefined && count !== null && count !== "0"
+				? Option.some({ kind: "lockHeld" })
+				: Option.none()
+		}),
+		Effect.catchIf(isApartFailure, () => Effect.succeedNone)
+	)
+
+/**
+ * A fence refused over the catalog (FenceUnplaced), read by the session's transition read: StaleSnapshot Migrating where
+ * the installation's apply lock is held; the server's own refusal, PrologueRefused, where nothing proves a transition,
+ * a privilege revoked or an object dropped outside any migration among them. Either way the session is retired, never
+ * leased again: what it sealed and what it fenced no longer stand where its served file places them.
+ */
+const transitionOf = <T>(
+	session: SealedSession,
+	frame: Frame,
+	unplaced: FenceUnplaced,
+	expiry: FlightExpiry<T>
+): Effect.Effect<never, StaleSnapshot | PrologueRefused | T> =>
+	Effect.flatMap(transitionRead(session, frame.prologue.transition, expiry), (evidence) => {
+		session.retire()
+		return Effect.fail(
+			evidence.pipe(
+				Option.match({
+					onNone: (): StaleSnapshot | PrologueRefused =>
+						new PrologueRefused({ failure: unplaced.failure }),
+					onSome: (proved) =>
+						new StaleSnapshot({
+							reason: staleOf(proved),
+							snapshot: frame.prologue.snapshot,
+							error: unplaced.failure
+						})
+				})
+			)
+		)
+	})
 
 /**
  * How a read surfaces a flight's failure: the fence's refusal as itself, any other refusal as the server's, and a
@@ -634,13 +787,15 @@ export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement 
 /**
  * A Db's role, entered by its prologue's two statements, both run as the login, the fence's lock and the statement
  * that calls the guard and enters the role, before the snapshot; and the frame's last statement before its end
- * (Immediate). A refusal the fence explains (fenceReason) is StaleSnapshot, any other PrologueRefused: a session without
- * pg_plan_advice is refused at its seal, before it is leased (wire/pool.ts sealRefused), so no Db transaction meets it.
+ * (Immediate). A refusal the fence reads (fenceReading) with its evidence is StaleSnapshot, one over the catalog
+ * FenceUnplaced, which runFramed's transition read decides (transitionOf), and any other PrologueRefused: a session
+ * without pg_plan_advice is refused at its seal, before it is leased (wire/pool.ts sealRefused), so no Db transaction
+ * meets it.
  */
 const asDb = (
 	secret: SessionSecret,
 	frame: Frame
-): Principal<DbStep, PrologueRefused | StaleSnapshot | EncodingFailure> => ({
+): Principal<DbStep, PrologueRefused | StaleSnapshot | FenceUnplaced | EncodingFailure> => ({
 	prologue: [
 		{ statement: frame.prologue.fence, step: "lock" },
 		{ statement: enterOf(secret, frame), step: "guard" },
@@ -648,14 +803,22 @@ const asDb = (
 	],
 	immediate: frame.immediate,
 	streamed: Function.identity,
-	refused: (step, failure) =>
-		(step === "counts" ? Option.none() : fenceReason(step, failure)).pipe(
-			Option.map(
-				(reason): PrologueRefused | StaleSnapshot =>
-					new StaleSnapshot({ reason, snapshot: frame.prologue.snapshot, error: failure })
-			),
-			Option.getOrElse(() => new PrologueRefused({ failure }))
-		)
+	refused: (step, failure): PrologueRefused | StaleSnapshot | FenceUnplaced => {
+		const reading: FenceReading =
+			step === "counts" ? { kind: "server" } : fenceReading(step, failure)
+		switch (reading.kind) {
+			case "stale":
+				return new StaleSnapshot({
+					reason: staleOf(reading.evidence),
+					snapshot: frame.prologue.snapshot,
+					error: failure
+				})
+			case "unplaced":
+				return new FenceUnplaced({ failure })
+			case "server":
+				return new PrologueRefused({ failure })
+		}
+	}
 })
 
 /** A step of a Db transaction's prologue: the fence's two (FenceStep), then a loader's call's hold of its counts. */
@@ -1695,7 +1858,7 @@ const expiredBy = <T>(transaction: Transaction, expiry: FlightExpiry<T>): Effect
  *   the first that takes the snapshot, calls the snapshot guard with the Db's snapshot fingerprint, then enters the role
  *   and sets the Db's claims, both local to the transaction (deploy/ledger/ledger.ts enter); every statement after it
  *   runs as the role. Both settings end with the transaction, so nothing of one Db's role or claims outlives its flight
- *   on a pooled session. A prologue the fence refuses (fenceReason) is StaleSnapshot, and one refused for any other
+ *   on a pooled session. A prologue the fence refuses with evidence (fenceReading, transitionOf) is StaleSnapshot, and one refused for any other
  *   reason PrologueRefused: nothing ran, and the statements after it were skipped; a transaction of the login has no
  *   prologue to refuse.
  * - Results. Each statement's positional rows, every cell the text the server sent, and its command tag, one outcome
@@ -1834,7 +1997,7 @@ export interface SecondFlight<A> {
 }
 
 /** How a call of runOpened fails whole: its session failed, or a flight is longer than one write carries. */
-type AlongsideFailure = ConnectionLost | DriverFailure | InputTooLarge | StatementTooLarge
+export type AlongsideFailure = ConnectionLost | DriverFailure | InputTooLarge | StatementTooLarge
 
 /**
  * What a transaction's first flight decided once it drained (runOpened), and so what its second flight is for, the
@@ -1972,7 +2135,7 @@ const runOpened = <P, F extends Tagged, A, E, T>(
 		alone: ReadonlyArray<ApartAnswer>,
 		first: ReadonlyArray<BatchOutcome>
 	) => Result.Result<SecondFlight<A>, E>,
-	transaction: Uncommitting,
+	transaction: Transaction,
 	expiry: FlightExpiry<T>
 ): Effect.Effect<Alongside<A, E, F>, AlongsideFailure | T> =>
 	onSession(session, (restore) =>
@@ -2064,6 +2227,40 @@ export const runAlongside = <A, E>(
 	transaction: Uncommitting
 ): Effect.Effect<Alongside<A, E>, AlongsideFailure> =>
 	runOpened(session, alone, asLogin, first, then, transaction, unbounded)
+
+/**
+ * Sends `statements` in one committing transaction of the login, `transaction`, in two flights, so its COMMIT is sent
+ * only once every statement is seen answered (runOpened): BEGIN and the statements, awaited whole, every answer read and
+ * the backend standing idle in the transaction (its ReadyForQuery's status); then COMMIT alone. A client that dies
+ * between the two, killed or cut off, has sent no COMMIT, and the backend, idle in its transaction, rolls it back as its
+ * connection drops: no transaction of the login commits unobserved. A statement refused ends the first flight with the
+ * transaction aborted, and the second ends it (the server answers COMMIT with ROLLBACK). The second flight's COMMIT lost
+ * is CommitLost, a commit of unknown fate (settledEnd), never a known one. Returns each statement's outcome, in order: a
+ * migration file's transaction (migrate/session.ts).
+ */
+export const runObservedCommit = (
+	session: Session,
+	statements: ReadonlyArray<BatchStatement>,
+	transaction: Committing
+): Effect.Effect<ReadonlyArray<BatchOutcome>, AlongsideFailure | BatchFailure> =>
+	Effect.flatMap(
+		runOpened(
+			session,
+			[],
+			asLogin,
+			statements,
+			(_, first): Result.Result<SecondFlight<ReadonlyArray<BatchOutcome>>, never> =>
+				Result.succeed({ statements: [], value: first }),
+			transaction,
+			unbounded
+		),
+		(ran) =>
+			ran.framed.pipe(
+				Result.flatMap((continued) => continued.made),
+				Result.flatMap((made) => Result.map(made.second, () => made.value)),
+				Effect.fromResult
+			)
+	)
 
 /**
  * A read of a Db: READ COMMITTED READ ONLY, behind the Db's prologue, its one statement (FramedStatements), one
@@ -2562,6 +2759,10 @@ export const runFramed = <F extends Frame>(
 								frame,
 								expiry,
 								session.settle
+							).pipe(
+								Effect.catchTag("FenceUnplaced", (unplaced) =>
+									transitionOf(session, frame, unplaced, expiry)
+								)
 							),
 							(failure) => (expiry.hasPassed() ? timedOutFlight(failure) : failure)
 						),

@@ -41,7 +41,7 @@ import {
 	noDeclarations,
 	type Swap
 } from "#compiler/deploy/diff/plan.ts"
-import { type Relocated, relocated } from "#compiler/deploy/diff/relocate.ts"
+import { crossingEnd, type Relocated, relocated } from "#compiler/deploy/diff/relocate.ts"
 import {
 	type InPlaceRenames,
 	refuseRecreation,
@@ -279,25 +279,29 @@ export interface Crossed {
  * schemas and roles, so each runs once the name it reads stands. Between them, where the record crosses at all (it
  * relocates or renames), a move of every role the crossing keeps under its name onto itself (RoleCrossing `stays`),
  * which carries it to the connection's role space where the crossing moves the installation to another, and sends
- * nothing where it does not; a record of this grizzle's layout and names crosses nothing and moves no role. The record
- * it leaves is the renames'.
+ * nothing where it does not; and last, the crossing's end (diff/relocate.ts crossingEnd), the end of every other session of the
+ * installation's logins, which sets the count the receipt reads, so every crossing ends with it. A record of this
+ * grizzle's layout and names crosses nothing: no statement, no role moved, no session ended. The record it leaves is
+ * the renames'.
  */
 export const crossedOf = (
 	relocation: Relocated,
 	renamed: RenamedInPlace,
-	stays: ReadonlyArray<string>
+	stays: ReadonlyArray<string>,
+	internals: string
 ): Crossed => {
 	const crosses = [...relocation.carried, ...renamed.statements, ...relocation.restated].length > 0
 	return {
 		previous: renamed.previous,
-		statements: [
-			...relocation.carried,
-			...renamed.statements,
-			...(crosses
-				? stays.map((role): SqlStatement => ({ kind: "rename", object: "ROLE", name: role, to: role }))
-				: []),
-			...relocation.restated
-		]
+		statements: crosses
+			? [
+					...relocation.carried,
+					...renamed.statements,
+					...stays.map((role): SqlStatement => ({ kind: "rename", object: "ROLE", name: role, to: role })),
+					...relocation.restated,
+					crossingEnd(internals)
+				]
+			: []
 	}
 }
 
@@ -621,7 +625,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		const renamed = renamedInPlace(relocation.previous, inPlace.renames)
 		const crossing = crossingOf(
 			original,
-			crossedOf(relocation, renamed, inPlace.stays),
+			crossedOf(relocation, renamed, inPlace.stays, installation.names.schema),
 			installation,
 			state
 		)
@@ -692,21 +696,21 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		/** The diff's plan, each index a data step reads through created before it (render/advise.ts
 		 * indexesBeforeReaders): the plan every file and the snapshot are drafted from. */
 		const plan = indexesBeforeReaders(diffed, bound)
-		/** No schema, table, view or role the record holds is dropped across the crossing and the folder after it but
-		 * where a declaration ends it: what PostgreSQL holds by its OID is renamed in place (diff/renamed.ts). */
+		/** A crossing keeps every view it carries and drops no schema, table or role it holds but where a declaration
+		 * ends it (diff/renamed.ts refuseRecreation); a draft that crosses nothing rebuilds what its diff rebuilds. */
 		if (crossing.kind === "crossing") {
 			unwrap(keptViews(crossing.target, plan, installedKey))
-		}
-		unwrap(
-			refuseRecreation(
-				SourceLoc(`grizzle generate of installation ${installedKey}`, []),
-				crossedOf(relocation, renamed, inPlace.stays).statements,
-				plan.steps.flatMap((step) => draftedStatements(step.draft)),
-				original,
-				previous,
-				input.declared
+			unwrap(
+				refuseRecreation(
+					SourceLoc(`grizzle generate of installation ${installedKey}`, []),
+					crossedOf(relocation, renamed, inPlace.stays, installation.names.schema).statements,
+					plan.steps.flatMap((step) => draftedStatements(step.draft)),
+					original,
+					previous,
+					input.declared
+				)
 			)
-		)
+		}
 		/** The target's content, its attribute numbers continuing the previous snapshot's, fingerprinted: the new
 		 * snapshot where its fingerprint is another than the previous one's, the previous snapshot itself, as the
 		 * schemas compile it, where it is the same, since the fingerprint digests the whole content. */

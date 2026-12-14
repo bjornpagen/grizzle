@@ -529,16 +529,18 @@ const livePaths: Arr.NonEmptyReadonlyArray<Path> = ["a live source", "a live lea
 
 /**
  * The paths a failure meets a call on: a released layer's lease a read's and a write's alone, never a live source's,
- * whose open connects outside the pool; an open session's loss a live source's alone, here (a read's and a write's are
- * the tables' above); and a statement's refusal every path's, its SQLSTATE read alike wherever it is met.
+ * whose open connects outside the pool; an open session the transport lost a live source's alone, here (a read's and a
+ * write's are the tables' above); one the server ended, with its report, every path's, a read's and a write's before its
+ * COMMIT was sent among them (57P01 as a crossing terminates the installation's logins' backends), its SQLSTATE read
+ * alike wherever it is met; and a statement's refusal every path's, likewise.
  */
 const pathsOf = (failure: Failure): Arr.NonEmptyReadonlyArray<Path> => {
 	switch (failure.kind) {
 		case "released":
 			return ["a read", "a write"]
 		case "lost by the transport":
-		case "ended by the server":
 			return livePaths
+		case "ended by the server":
 		case "statement refused":
 		case "startup":
 		case "socket":
@@ -678,8 +680,8 @@ export const calledWith = (
 		case "a read":
 		case "a write": {
 			assert.ok(
-				cause._tag !== "ConnectionLost",
-				"a read's and a write's lease meets a refusal of a session alone"
+				cause._tag !== "ConnectionLost" || cause.ended.by === "server",
+				"a read's and a write's session the server ended, or its lease's refusal of a session"
 			)
 			if (path === "a read") {
 				const read = new ReadFailure({ reason: cause })

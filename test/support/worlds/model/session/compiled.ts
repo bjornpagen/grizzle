@@ -605,6 +605,7 @@ const statementRowSteps = (
 		case "grantRole":
 		case "guardBracket":
 		case "swapCaptures":
+		case "terminateLogins":
 		case "handOverFunction":
 		case "lockTable":
 		case "packConstant":

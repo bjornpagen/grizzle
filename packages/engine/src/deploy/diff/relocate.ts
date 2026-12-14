@@ -59,7 +59,8 @@ import {
 	type Select,
 	type SetSchema,
 	type SqlStatement,
-	type StoredTableColumn
+	type StoredTableColumn,
+	type TerminateLogins
 } from "#compiler/sql/ast.ts"
 import {
 	type AstHooks,
@@ -692,6 +693,18 @@ const carriedRelations = (
 		})
 	)
 }
+
+/**
+ * Every crossing's last statement, whatever else it holds, a relocation, renames in place or none (render/generate.ts
+ * composes it after them, in the crossing's one transaction, after the ledger's ACCESS EXCLUSIVE and before its COMMIT):
+ * the end of every other session of the installation's logins (sql/ast.ts TerminateLogins), over the ledger of the
+ * internals schema `internals`, which sets `grizzle.terminated` for the crossing's receipt. So no crossing ends without
+ * it, and no session an image opened before a crossing runs after it.
+ */
+export const crossingEnd = (internals: string): TerminateLogins => ({
+	kind: "terminateLogins",
+	ledger: { schema: internals, name: identifierOf(identity.ledger()) }
+})
 
 /** The functions a Db's session calls before the snapshot guard admits it: the seal of its session, then the guard. */
 const admitting: ReadonlySet<string> = new Set([

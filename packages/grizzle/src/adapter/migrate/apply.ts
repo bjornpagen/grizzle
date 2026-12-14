@@ -3242,7 +3242,7 @@ const withBoundSession = <A, R extends MigrateReason, G>(
 	) => Effect.Effect<A, MigrateError<R>, Scope.Scope>
 ): Effect.Effect<
 	A,
-	MigrateError<R | TargetReason | ConnectRefused | FormerRolesUnbound | SessionUnbounded>,
+	MigrateError<R | TargetReason | ConnectRefused | FormerRolesUnbound | SessionUnbounded | LockWaitExpired>,
 	Scope.Scope | G
 > =>
 	Effect.gen(function* () {
@@ -3259,8 +3259,73 @@ const withBoundSession = <A, R extends MigrateReason, G>(
 			formers.size === 0
 				? offline
 				: yield* Effect.fromResult(checkTargets(input.targets, installation, formers))
-		return yield* run(session, checked)
+		return yield* Effect.catch(run(session, checked), (error: MigrateError<R>) =>
+			lockWaitOfRead(session, bound, checked, error)
+		)
 	})
+
+/**
+ * One mapping at the session's boundary, for every statement the migration session sends (boundSession): a failure
+ * whose server refusal is 55P03, a lock the session's lock_timeout, its lock wait, would not wait for past it, is
+ * LockWaitExpired naming the sessions holding a lock on the installations' tables (lockHoldersRead), whatever read or
+ * statement met it, a catalog read's (`catalog`) among them; one already LockWaitExpired, a file's first locks', stands.
+ * Any other failure, or a plan's session, which states no lock wait, stands as it is.
+ */
+const lockWaitOfRead = <R extends MigrateReason>(
+	session: MigrationSession,
+	bound: SessionBound,
+	checked: ReadonlyArray<Checked>,
+	error: MigrateError<R>
+): Effect.Effect<never, MigrateError<R | LockWaitExpired>> => {
+	const reason: MigrateReason = error.reason
+	const [first] = checked
+	if (
+		bound.kind !== "migrate" ||
+		first === undefined ||
+		reason._tag === "LockWaitExpired" ||
+		!("failure" in reason) ||
+		!refusedForLock(reason.failure)
+	) {
+		return Effect.fail(error)
+	}
+	const key = "key" in reason ? reason.key : first.key
+	const levels = Arr.flatMap(checked, (c) => [
+		internalsSchema(c.key),
+		...Arr.map(c.snapshot.levels, (l) => String(l.schema))
+	])
+	return session
+		.apart([oneShotStatement(lockHoldersRead.sql, [textArrayParam(levels)])])
+		.pipe(
+			Effect.flatMap((answers) => Effect.fromResult(apartRows(lockHoldersRead, sentAnswer(answers, 0)))),
+			Effect.match({
+				onFailure: (): ReadonlyArray<LockHolder> => [],
+				onSuccess: (tables): ReadonlyArray<LockHolder> =>
+					Arr.dedupeWith(
+						Arr.map(tables, (t) => t.holder),
+						(x, y) => x.pid === y.pid
+					)
+			}),
+			Effect.flatMap((holders) =>
+				new LockWaitExpired({
+					key,
+					at: { kind: "catalog" },
+					waitedMillis: bound.lockWait.millis,
+					holders
+				}).pipe(stopped, Effect.fail)
+			)
+		)
+}
+
+/** Whether `failure`, a reason's, is the server's 55P03: refused itself, or a statement of a step refused so. */
+const refusedForLock = (failure: unknown): boolean => {
+	if (typeof failure !== "object" || failure === null || !("_tag" in failure)) {
+		return false
+	}
+	if (failure._tag === "ServerError" && "sqlstate" in failure) {
+		return failure.sqlstate === sqlstates.lockNotAvailable
+	}
+	return failure._tag === "BatchRefused" && "failure" in failure && refusedForLock(failure.failure)
+}
 
 /**
  * `grizzle drift`: binds every target, then connects as the migration identity and checks each one's catalog,

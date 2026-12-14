@@ -178,7 +178,7 @@ export const aCrossingRunsItsRenamesAfterEveryCarriedStatementAndBeforeEveryStat
 					wholeViews: forwardWholes,
 					roles: new Map()
 				})
-				const crossed = crossedOf(relocation, renamed, [])
+				const crossed = crossedOf(relocation, renamed, [], internals)
 				const texts = Arr.map(crossed.statements, printStatement)
 				const isRename = (i: number): boolean => {
 					const s = crossed.statements[i]
@@ -211,8 +211,12 @@ export const aCrossingRunsItsRenamesAfterEveryCarriedStatementAndBeforeEveryStat
 				)
 				assert.equal(
 					texts.length - 1 - lastRename,
-					forward.size === 0 ? texts.length - relocation.carried.length : relocation.restated.length,
-					"every restated statement follows the last rename"
+					forward.size === 0 ? texts.length - relocation.carried.length : relocation.restated.length + 1,
+					"every restated statement follows the last rename, and the crossing's end follows them"
+				)
+				assert.ok(
+					texts.length === 0 || crossed.statements.at(-1)?.kind === "terminateLogins",
+					"a crossing ends with the end of its logins' other sessions (crossingEnd)"
 				)
 				assert.deepEqual(
 					Arr.map(crossed.previous.levels, (l) => l.schema as string),

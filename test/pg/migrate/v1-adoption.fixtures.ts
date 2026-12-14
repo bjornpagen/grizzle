@@ -89,6 +89,16 @@ export const keylessPins = [t1Pin, lastKeylessPin] as const
 /** A commit of keylessPins. */
 export type KeylessPin = (typeof keylessPins)[number]
 
+/**
+ * `grizzle migrate`'s arguments at each keylessPins commit: 11b84f98's migrate requires the lock wait it gives a
+ * folder's locks (`--lock-wait <seconds>`), none here, as every test's run holds no stray session over the installation's
+ * tables; 2248ec04's takes no such flag.
+ */
+export const pinnedMigrate: { readonly [P in KeylessPin]: ReadonlyArray<string> } = {
+	[t1Pin]: ["migrate"],
+	[lastKeylessPin]: ["migrate", "--lock-wait", "0"]
+}
+
 /** The QTI service's five logins as PS-1280 names them, each with the role it holds alone, whether that role reads or
  * writes, and V1's name for it. */
 export const timebackLogins = [
@@ -494,7 +504,7 @@ export const installedAtPinNamed = (pin: KeylessPin, population: Population, nam
 		const levels = pinnedLevels(key, naming)
 		yield* writeTreeConfig(tree, ws, specOn(key, substrate), pinnedTextOf(levels))
 		yield* ranOk(tree.root, ws, ["generate"], `at ${pin}`, caFile)
-		yield* ranOk(tree.root, ws, ["migrate"], `at ${pin}`, caFile)
+		yield* ranOk(tree.root, ws, pinnedMigrate[pin], `at ${pin}`, caFile)
 		yield* populated(levels, population)
 		const installed: InstalledAtPin = {
 			pin,

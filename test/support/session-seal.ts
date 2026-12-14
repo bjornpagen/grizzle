@@ -30,6 +30,7 @@ import { printStatement } from "#compiler/sql/print.ts"
  * served login's pool does (adapter wire/pool.ts firstRead), and the seal statement such a pool sends.
  */
 import { testTransactionTimeout } from "#test/support/deadline.ts"
+import { testSql } from "#test/support/sql.ts"
 
 /**
  * The statements that install the sealed sessions' table and the session functions in `schema`, USAGE on the schema and
@@ -60,6 +61,9 @@ export const sessionFunctionsSql = (
 	]
 }
 
+/** A transition read that proves no transition, one count of nothing: the pools these seals serve meet no migration. */
+const noTransition = testSql("SELECT '0'::text")
+
 /**
  * The seal of the session functions in `schema` as a pool sends it (deploy/ledger/ledger.ts LedgerStatements seal and
  * sealPlaced).
@@ -70,7 +74,11 @@ export const sealText = (schema: string): ServedSeal => {
 		const error: CompileError = statements.error
 		throw new Error(`the ledger statements of ${schema}: ${error.message}`)
 	}
-	return { call: statements.value.seal.text, placed: statements.value.sealPlaced.text }
+	return {
+		call: statements.value.seal.text,
+		placed: statements.value.sealPlaced.text,
+		transition: noTransition
+	}
 }
 
 /**

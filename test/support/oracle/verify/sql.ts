@@ -2292,6 +2292,7 @@ class StatementAuditor {
 			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":
+			case "terminateLogins":
 			case "createRole":
 			case "alterRole":
 			case "grant":
@@ -2773,6 +2774,9 @@ class StatementAuditor {
 				return
 			case "createSecret":
 				this.objectName(statement.table, "table", "table")
+				return
+			case "terminateLogins":
+				this.objectName(statement.ledger, "table", "ledger")
 				return
 			case "guardBracket":
 			case "swapCaptures":
@@ -4029,6 +4033,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createSecret":
 		case "guardBracket":
 		case "swapCaptures":
+		case "terminateLogins":
 		case "createRole":
 		case "alterRole":
 		case "grant":

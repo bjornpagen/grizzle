@@ -397,6 +397,20 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
 				original:
+					'\t\t\tif (reason._tag === "ConnectionLost" && reason.ended.by === "server") {\n\t\t\t\treturn serverCallError(reason.ended.error, error.message)\n\t\t\t}\n',
+				replacement: "",
+				why: "A read whose session a crossing's termination ended (57P01) reads as `transport`, not `unavailable` `serverDown`; the session-never-had property fails at a read."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original:
+					'\t\t\t\t\t: reason._tag === "ConnectionLost" && reason.ended.by === "server"\n\t\t\t\t\t\t? serverCallError(reason.ended.error, error.message)\n\t\t\t\t\t\t: readAs(applyReading[reason._tag], error.message)',
+				replacement: "\t\t\t\t\t: readAs(applyReading[reason._tag], error.message)",
+				why: "A write whose session a crossing's termination ended before its COMMIT was sent reads as `transport`, not `unavailable` `serverDown`; the session-never-had property fails at a write."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original:
 					"const serverCallError = (report: ServerError, message: string): CallErrorIn<ConnectKind> => {",
 				replacement:
 					'const serverCallError = (report: ServerError, message: string): CallErrorIn<ConnectKind> => {\n\tif (report.sqlstate === sqlstates.invalidPassword) {\n\t\treturn unavailable("connectionRefused", message)\n\t}',

@@ -1644,6 +1644,10 @@ export class Transform {
 				const table = this.name(s.table, "relation")
 				return table === s.table ? s : { ...s, table }
 			}
+			case "terminateLogins": {
+				const ledger = this.name(s.ledger, "relation")
+				return ledger === s.ledger ? s : { ...s, ledger }
+			}
 			case "dropFunction": {
 				const name = this.functionName(s.name)
 				return name === s.name ? s : { ...s, name }

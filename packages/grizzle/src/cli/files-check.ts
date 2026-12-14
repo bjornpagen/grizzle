@@ -1,9 +1,11 @@
 import { Array as Arr, Effect, type FileSystem, Path, Result, String as Str } from "effect"
 import { type FileFault, inputFaultText, variableFaultText } from "#adapter/migrate/errors.ts"
 import {
+	beforeKeysNaming,
 	type CommittedTarget,
 	committedFolders,
 	committedTarget,
+	historyNamingOf,
 	type MigrationTarget
 } from "#adapter/migrate/input.ts"
 import {
@@ -11,7 +13,7 @@ import {
 	type Committed,
 	type CommittedInstallation,
 	committedChain,
-	committedSnapshot,
+	draftedCommitted,
 	type Installation
 } from "#cli/committed.ts"
 import type { CliError } from "#cli/errors.ts"
@@ -48,7 +50,7 @@ import type {
 	PackReader,
 	Parting
 } from "#compiler/plan/migration.ts"
-import type { PriorSnapshot } from "#compiler/plan/serve.ts"
+import type { DeploySnapshot, PriorSnapshot } from "#compiler/plan/serve.ts"
 
 /**
  * A refusal a finding is of: any of the refusal table's but an edited literal pack's and a snapshot's or a meta.json's
@@ -219,10 +221,30 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 			logins: noLoginPaths
 		}
 	}
-	const committed = yield* Effect.result(committedSnapshot(schema, read.success))
-	const parsed = committedFolders({ key: schema.key }, read.success.folders)
-	return yield* checkTree(schema, read.success, committed, faultsOf(parsed), cwd)
+	const drafted = yield* Effect.result(draftedCommitted(schema, read.success))
+	const state: CommittedState = Result.isFailure(drafted)
+		? { kind: "refused", error: drafted.failure }
+		: drafted.success.kind === "crossed"
+			? { kind: "crossing", snapshot: drafted.success.snapshot }
+			: { kind: "committed", committed: drafted.success }
+	const naming =
+		state.kind === "crossing"
+			? beforeKeysNaming(state.snapshot)
+			: historyNamingOf(read.success.folders)
+	const parsed = committedFolders({ key: schema.key }, read.success.folders, naming)
+	return yield* checkTree(schema, read.success, state, faultsOf(parsed), cwd)
 })
+
+/**
+ * A schema's committed snapshot as check reads it (committed.ts draftedCommitted, the reader generate drafts from): the
+ * snapshot its directory commits at this grizzle's format; one at a format before keys, which generate crosses, so its
+ * crossing is not drafted yet (`crossing`, one snapshotNeedsCrossing finding, its folders read under the naming the
+ * crossed record gives them, adapter/migrate/input.ts beforeKeysNaming); or refused, as its reader refuses it.
+ */
+type CommittedState =
+	| { readonly kind: "committed"; readonly committed: Committed }
+	| { readonly kind: "crossing"; readonly snapshot: DeploySnapshot }
+	| { readonly kind: "refused"; readonly error: CliError }
 
 /**
  * Where each folder of the committed history `folders` of the installation of key `key` stands (folderPlaces), its
@@ -264,7 +286,7 @@ const faultsOf = (
 const checkTree = Effect.fn("checkTree")(function* (
 	schema: Installation,
 	tree: SchemaTree,
-	committed: Result.Result<Committed, CliError>,
+	state: CommittedState,
 	faults: ReadonlyArray<FileFault>,
 	cwd: string
 ): Effect.fn.Return<CommittedCheck, never, Path.Path> {
@@ -273,8 +295,11 @@ const checkTree = Effect.fn("checkTree")(function* (
 		findings.push(finding(schema.key, kind, where, problem))
 	const paths = yield* Path.Path
 	const path = pathIn(paths, cwd, schema)
-	if (Result.isFailure(committed)) {
-		const reason = committed.failure.reason
+	if (state.kind === "crossing") {
+		at("snapshotNeedsCrossing", path(snapshotFileName), refusalText.snapshotNeedsCrossing.problem)
+	}
+	if (state.kind === "refused") {
+		const reason = state.error.reason
 		if (reason._tag === "SnapshotFormat") {
 			findings.push({
 				schema: schema.key,
@@ -289,9 +314,8 @@ const checkTree = Effect.fn("checkTree")(function* (
 			at("unreadableSnapshot", path(snapshotFileName), refusalText.unreadableSnapshot.problem)
 		}
 	}
-	const recorded: CheckedCommitted = Result.isSuccess(committed)
-		? { kind: "read", committed: committed.success }
-		: { kind: "refused" }
+	const recorded: CheckedCommitted =
+		state.kind === "committed" ? { kind: "read", committed: state.committed } : { kind: "refused" }
 
 	/** The chain, folder by folder, from the empty snapshot (committed.ts, the walk generate continues). */
 	const chain = committedChain(schema, tree.folders)
@@ -581,7 +605,7 @@ export const checkFiles = (
 			const checked = yield* checkTree(
 				installation,
 				tree,
-				Result.succeed(committed),
+				{ kind: "committed", committed },
 				faultsOf(target),
 				cwd
 			)

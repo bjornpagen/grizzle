@@ -41,6 +41,32 @@ export const applyLockKey = (key: InstallationKey): C.CatalogExpr =>
 	C.literal(C.advisoryKey({ kind: "apply", key }), "bigint")
 
 /**
+ * The installation of key `key`'s apply lock held or awaited by any session of this database, read from pg_locks, which
+ * shows every session's advisory locks to every role: a bigint advisory key stands there as its high and low 32 bits,
+ * classid and objid, with objsubid 1 (PostgreSQL's adt/lockfuncs.c SET_LOCKTAG_INT64). One row, the count as text. What
+ * a Db's session reads after its fence or its seal was refused over the catalog (wire/batch.ts transitionRead): the
+ * one positive evidence that a migration of the installation, its crossing among them, is in flight, which no privilege
+ * of the login's and no object the migration creates uncommitted stands in for.
+ */
+export const applyLockHeldRead = (key: InstallationKey): EmittedText => {
+	const unsigned = BigInt.asUintN(64, C.advisoryKey({ kind: "apply", key }))
+	const l = C.from("pg_locks", "l")
+	return emitCatalog(
+		C.query(
+			[C.asText(C.countStar)],
+			[l.item],
+			[
+				C.eq(l.col("locktype"), C.text("advisory")),
+				C.eq(l.col("database"), C.currentDatabaseOid(C.levels())),
+				C.eq(l.col("classid"), C.literal(unsigned >> 32n, "oid")),
+				C.eq(l.col("objid"), C.literal(unsigned & 0xffffffffn, "oid")),
+				C.eq(l.col("objsubid"), C.literal(1n, "smallint"))
+			]
+		)
+	)
+}
+
+/**
  * A schema's apply lock: the statement that tries to take it, answering whether it did, and the statement that releases
  * it, each with the lock's key as a literal (applyLockKey), so neither takes a parameter.
  */

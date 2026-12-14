@@ -13,6 +13,7 @@ import type {
 	CatalogTypeName,
 	DropRetiredTable,
 	Expr,
+	TerminateLogins,
 	GuardBracket,
 	GuardFiring,
 	GuardScope,
@@ -29,6 +30,7 @@ import { transitionTables } from "#compiler/sql/ast.ts"
 import {
 	binary as valueBinary,
 	call as valueCall,
+	core as valueCore,
 	lit,
 	not as valueNot,
 	provedSelect,
@@ -1768,6 +1770,100 @@ export const retiredDropBlock = (d: DropRetiredTable): DoBlock => {
 				},
 				into: undefined,
 				using: []
+			}
+		]
+	}
+}
+
+/**
+ * The DO block of the crossing's end of the installation's other sessions (sql/ast.ts TerminateLogins): `doomed`, the
+ * backends of this database but its own whose role may take the fence of `ledger` (SELECT on it, a login, no superuser,
+ * not its owner), counted into `matched`; each terminated, waited for up to the session's lock_timeout
+ * (pg_terminate_backend(pid, timeout), true once it exited), those that exited counted into `ended`, the termination
+ * inside a CASE so no other backend is ever signalled; `ended` set session-wide as `grizzle.terminated`; and where any
+ * still runs, RAISE 55Z08 (sqlstates.grizzleSurvivors), DETAIL the count, before the COMMIT.
+ */
+export const terminateLoginsBlock = (t: TerminateLogins): DoBlock => {
+	const a = from("pg_stat_activity", "a")
+	const r = from("pg_roles", "r")
+	const c = from("pg_class", "c")
+	const n = from("pg_namespace", "n")
+	const st = from("pg_settings", "s")
+	const db = from("pg_database", "d")
+	const roles = scalar(
+		query(
+			[r.col("oid")],
+			[r.item, c.item, n.item],
+			[
+				eq(c.col("relnamespace"), n.col("oid")),
+				eq(n.col("nspname"), text(t.ledger.schema)),
+				eq(c.col("relname"), text(t.ledger.name)),
+				eq(r.col("rolcanlogin"), bool(true)),
+				eq(r.col("rolsuper"), bool(false)),
+				ne(r.col("oid"), c.col("relowner")),
+				eq(catalogCall("has_table_privilege", [r.col("oid"), c.col("oid"), text("SELECT")]), bool(true))
+			]
+		)
+	)
+	const here = scalar(
+		query([db.col("oid")], [db.item], [eq(db.col("datname"), catalogCall("current_database", []))])
+	)
+	const doomed = and([
+		any(a.col("usesysid"), roles),
+		eq(a.col("datid"), here),
+		ne(a.col("pid"), catalogCall("pg_backend_pid", []))
+	])
+	const timeout = cast(
+		scalar(query([st.col("setting")], [st.item], [eq(st.col("name"), text("lock_timeout"))])),
+		"bigint"
+	)
+	const ended = caseOf(
+		doomed,
+		[{ when: bool(true), result: catalogCall("pg_terminate_backend", [a.col("pid"), timeout]) }],
+		bool(false)
+	)
+	const matched = "matched"
+	const gone = "ended"
+	return {
+		kind: "do",
+		declare: [textVariable(matched), textVariable(gone)],
+		body: [
+			{ kind: "selectInto", query: catalogCore([cast(countStar, "text")], [a.item], [doomed]), into: [matched] },
+			{ kind: "selectInto", query: catalogCore([cast(countStar, "text")], [a.item], [ended]), into: [gone] },
+			{
+				kind: "perform",
+				query: valueCore(
+					[
+						target(
+							valueCall("set_config", [
+								lit.text("grizzle.terminated", types.text),
+								{ kind: "plVar", name: gone },
+								lit.bool(false)
+							])
+						)
+					],
+					[],
+					[]
+				)
+			},
+			{
+				kind: "if",
+				branches: [
+					{
+						condition: valueBinary("<>", { kind: "plVar", name: matched }, { kind: "plVar", name: gone }),
+						body: [
+							{
+								kind: "raise",
+								message: "grizzle refused the crossing: a session of the installation's logins outlived its end",
+								using: [
+									{ option: "ERRCODE", value: lit.text(sqlstates.grizzleSurvivors, types.text) },
+									{ option: "DETAIL", value: { kind: "plVar", name: matched } }
+								]
+							}
+						]
+					}
+				],
+				else: []
 			}
 		]
 	}

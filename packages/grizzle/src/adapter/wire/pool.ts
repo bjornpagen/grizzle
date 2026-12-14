@@ -60,7 +60,7 @@
  * is a probe nothing needed, after the wall clock jumps forward, and a freeze no clock of the process counted goes
  * unseen, as it would by any clock of the process.
  */
-import { Array as Arr, Cause, Clock, Deferred, Effect, Exit, Option, Result } from "effect"
+import { Array as Arr, Cause, Clock, Data, Deferred, Effect, Exit, Option, Result } from "effect"
 import type { Scope } from "effect"
 import { type Deadline, passed, type Sla, transactionTimeoutOf } from "#adapter/deadline.ts"
 import { AdviceUnloaded, StaleSnapshot } from "#adapter/errors/execution.ts"
@@ -72,11 +72,13 @@ import {
 	LayerReleased,
 	type LeaseStage,
 	Migrated,
+	Migrating,
 	NoCancelKey,
 	SealAhead,
 	SealBehind,
 	SealUnplaced,
-	type ServerError
+	type ServerError,
+	StartupRefused
 } from "#adapter/errors/failures.ts"
 import { ownServices, type Runner } from "#adapter/services.ts"
 import type {
@@ -95,7 +97,8 @@ import {
 	oneShotStatement,
 	rowsAlone,
 	runApart,
-	sentAnswer
+	sentAnswer,
+	transitionRead
 } from "#adapter/wire/batch.ts"
 import { type ReapWindow, reapWindowRow } from "#adapter/wire/reap.ts"
 import {
@@ -167,6 +170,48 @@ const readWindow = (
 
 /** A lease's deadline passed at its session's first read or probe (AcquireTimedOut `seal`). */
 const sealTimedOut = (): AcquireTimedOut => new AcquireTimedOut({ stage: "seal" })
+
+/**
+ * A session's seal refused 42501, no privilege on the internals schema the served file places, while a migration of the
+ * installation holds its apply lock (wire/batch.ts transitionRead): the installation in transition, its crossing's
+ * grants among what it moves, which a call surfaces as StaleSnapshot whose reason is Migrating. The same refusal with
+ * no migration in flight is the server's own.
+ */
+export class SealMigrating extends Data.TaggedError("SealMigrating")<{
+	readonly error: ServerError
+}> {
+	override get message(): string {
+		return `the session's seal was refused while a migration of the installation runs: ${this.error.message}`
+	}
+}
+
+/**
+ * A seal refused 42501 (insufficient privilege) as the seal's transition read decides it on the same session within the
+ * lease's deadline: SealMigrating where the installation's apply lock is held, the evidence of a migration in flight;
+ * the server's refusal of the session otherwise, StartupRefused, a grant missing outside any migration, never read as
+ * one: a call surfaces it as the server's refusal by its SQLSTATE (live/call-error.ts connectCallError), typed.
+ */
+const sealTransition = (
+	session: Session,
+	transition: EmittedText,
+	deadline: Deadline,
+	transactionTimeout: Sla,
+	failure: ServerError
+): Effect.Effect<never, StartupRefused | SealMigrating | AcquireTimedOut> =>
+	Effect.flatMap(
+		byDeadline(
+			deadline,
+			transactionTimeout,
+			(expiry) => transitionRead(session, transition, expiry),
+			sealTimedOut
+		),
+		(evidence) =>
+			Effect.fail(
+				Option.isSome(evidence)
+					? new SealMigrating({ error: failure })
+					: new StartupRefused({ error: failure })
+			)
+	)
 
 /** The one row of a read of the reap window as its window, or none (readWindow). */
 const windowOf = (rows: OutputRows): Option.Option<ReapWindow> => {
@@ -250,17 +295,33 @@ const sealedAnswer = (
 	answer: ApartAnswer,
 	placement: (
 		unplaced: SealUnplaced
-	) => Effect.Effect<never, ApartFailure | ServerError | SealBehind | SealAhead | AcquireTimedOut>
-): Effect.Effect<
-	BatchOutcome,
-	ApartFailure | ServerError | AdviceUnloaded | SealBehind | SealAhead | AcquireTimedOut
-> => {
+	) => Effect.Effect<never, ApartFailure | ServerError | SealBehind | SealAhead | AcquireTimedOut>,
+	transition: (
+		failure: ServerError
+	) => Effect.Effect<never, StartupRefused | SealMigrating | AcquireTimedOut>
+): Effect.Effect<BatchOutcome, SealFailure> => {
 	if (Result.isSuccess(answer)) {
 		return Effect.succeed(answer.success)
 	}
 	const refused = sealRefused(answer.failure)
-	return refused._tag === "SealUnplaced" ? placement(refused) : Effect.fail(refused)
+	return refused._tag === "SealUnplaced"
+		? placement(refused)
+		: refused._tag === "ServerError" && refused.sqlstate === sqlstates.insufficientPrivilege
+			? transition(refused)
+			: Effect.fail(refused)
 }
+
+/** What a session's first read fails with (firstRead): the session's, the server's, or the seal's refusal as the lease
+ * reads it. */
+type SealFailure =
+	| ApartFailure
+	| ServerError
+	| AdviceUnloaded
+	| SealBehind
+	| SealAhead
+	| SealMigrating
+	| StartupRefused
+	| AcquireTimedOut
 
 /**
  * A session's first lease's read: its reap window and its seal (engine physical/ddl/session.ts), in one flight, before
@@ -276,10 +337,7 @@ const firstRead = (
 	seal: ServedSeal,
 	deadline: Deadline,
 	transactionTimeout: Sla
-): Effect.Effect<
-	Option.Option<Opened>,
-	ApartFailure | ServerError | AdviceUnloaded | SealBehind | SealAhead | AcquireTimedOut
-> =>
+): Effect.Effect<Option.Option<Opened>, SealFailure> =>
 	Effect.flatMap(
 		byDeadline(
 			deadline,
@@ -296,8 +354,12 @@ const firstRead = (
 			Effect.map(
 				Effect.all([
 					Effect.fromResult(sentAnswer(answers, 0)),
-					sealedAnswer(sentAnswer(answers, 1), (unplaced) =>
-						sealPlacement(session, seal.placed, deadline, transactionTimeout, unplaced)
+					sealedAnswer(
+						sentAnswer(answers, 1),
+						(unplaced) =>
+							sealPlacement(session, seal.placed, deadline, transactionTimeout, unplaced),
+						(failure) =>
+							sealTransition(session, seal.transition, deadline, transactionTimeout, failure)
 					)
 				]),
 				([window, sealed]) => {
@@ -319,7 +381,7 @@ const firstRead = (
  * AdviceUnloaded, as it did when every transaction's guard refused it; the installation's internals not yet where the
  * served file places them (SealBehind); or migrated past it (SealAhead).
  */
-export type LeaseRefusal = AcquireRefusal | AdviceUnloaded | SealBehind | SealAhead
+export type LeaseRefusal = AcquireRefusal | AdviceUnloaded | SealBehind | SealAhead | SealMigrating
 
 /**
  * A lease's refusal as a call surfaces it: AdviceUnloaded as itself; SealBehind as StaleSnapshot whose reason is Behind,
@@ -335,7 +397,9 @@ export const leaseRefused =
 				? new StaleSnapshot({ reason: new Behind(), snapshot, error: refusal.error })
 				: refusal._tag === "SealAhead"
 					? new StaleSnapshot({ reason: new Migrated(), snapshot, error: refusal.error })
-					: wrapped(refusal)
+					: refusal._tag === "SealMigrating"
+						? new StaleSnapshot({ reason: new Migrating(), snapshot, error: refusal.error })
+						: wrapped(refusal)
 
 /**
  * What a first read or a probe failed with that refuses its lease as itself: the seal's refusal of the session's
@@ -343,10 +407,10 @@ export const leaseRefused =
  * failure, a dead session's among them.
  */
 const leaseRefusalIn = (
-	cause: Cause.Cause<
-		ApartFailure | ServerError | AdviceUnloaded | SealBehind | SealAhead | AcquireTimedOut
-	>
-): Option.Option<AdviceUnloaded | SealBehind | SealAhead | AcquireTimedOut> => {
+	cause: Cause.Cause<SealFailure>
+): Option.Option<
+	AdviceUnloaded | SealBehind | SealAhead | SealMigrating | StartupRefused | AcquireTimedOut
+> => {
 	const failure = Cause.findError(cause)
 	if (Result.isFailure(failure)) {
 		return Option.none()
@@ -355,6 +419,8 @@ const leaseRefusalIn = (
 	return found._tag === "AdviceUnloaded" ||
 		found._tag === "SealBehind" ||
 		found._tag === "SealAhead" ||
+		found._tag === "SealMigrating" ||
+		found._tag === "StartupRefused" ||
 		found._tag === "AcquireTimedOut"
 		? Option.some(found)
 		: Option.none()

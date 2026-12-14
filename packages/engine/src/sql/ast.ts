@@ -2847,6 +2847,20 @@ export interface DropRetiredTable {
 	readonly table: ObjectName
 }
 
+/**
+ * The end of every other session of the installation's logins, the crossing's last statement before its COMMIT, once
+ * its transaction holds the ledger ACCESS EXCLUSIVE (sql/catalog.ts terminateLoginsBlock): each backend of this database
+ * but its own whose role may take the ledger `ledger`'s fence (SELECT on it, a login, no superuser, not the ledger's
+ * owner) is terminated, waited for up to the session's lock_timeout; the count is set session-wide as
+ * `grizzle.terminated`, which the receipt reads after the COMMIT; a backend still running after its wait refuses the
+ * crossing, 55Z08 (sqlstates.grizzleSurvivors). So no session an image of the installation opened before the crossing
+ * runs after it: a later one queues behind the ledger's lock and meets the crossed installation.
+ */
+export interface TerminateLogins {
+	readonly kind: "terminateLogins"
+	readonly ledger: ObjectName
+}
+
 export interface SwapCaptures {
 	readonly kind: "swapCaptures"
 	readonly scope: GuardScope
@@ -3938,6 +3952,7 @@ export type Ddl =
 	| GuardBracket
 	| SwapCaptures
 	| DropRetiredTable
+	| TerminateLogins
 	| CreateRole
 	| AlterRole
 	| GrantRole

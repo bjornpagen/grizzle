@@ -16,7 +16,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Result } from "effect"
 import { filledAt } from "#adapter/migrate/input.ts"
-import { variablesOf } from "#compiler/plan/migrate.ts"
+import { prefixedSpaceOf, variablesOf } from "#compiler/plan/migrate.ts"
 import type { InstallationNames, RoleSpace } from "#compiler/plan/migration.ts"
 
 /** A role-move case: the statement, the spaces, where it stands, and what it fills to. */
@@ -29,7 +29,14 @@ interface MoveCase {
 	readonly filled: { readonly kind: "send" | "same"; readonly text: string }
 }
 
-const prefixed = (prefix: string): RoleSpace => ({ kind: "prefixed", prefix })
+/** The role space under `prefix`, a prefix the rule admits (prefixedSpaceOf), or a defect of the case table. */
+const prefixed = (prefix: string): RoleSpace => {
+	const space = prefixedSpaceOf(prefix)
+	if (!space.ok) {
+		throw new Error(`the case table's prefix ${prefix} is a role prefix`)
+	}
+	return space.value
+}
 
 const cases: Arr.NonEmptyReadonlyArray<MoveCase> = [
 	{
@@ -46,7 +53,10 @@ const cases: Arr.NonEmptyReadonlyArray<MoveCase> = [
 		former: prefixed("timeback"),
 		connection: prefixed("timeback"),
 		at: "connection",
-		filled: { kind: "same", text: 'ALTER ROLE "timeback__qti__reader" RENAME TO "timeback__qti__reader"' }
+		filled: {
+			kind: "same",
+			text: 'ALTER ROLE "timeback__qti__reader" RENAME TO "timeback__qti__reader"'
+		}
 	},
 	{
 		what: "a hashed role across a space change",
@@ -54,7 +64,10 @@ const cases: Arr.NonEmptyReadonlyArray<MoveCase> = [
 		former: prefixed("timeback"),
 		connection: { kind: "stems" },
 		at: "connection",
-		filled: { kind: "send", text: 'ALTER ROLE "timeback____live_45eyaeakup" RENAME TO "__live_45eyaeakup"' }
+		filled: {
+			kind: "send",
+			text: 'ALTER ROLE "timeback____live_45eyaeakup" RENAME TO "__live_45eyaeakup"'
+		}
 	},
 	{
 		what: "a renamed stem with no space change",
@@ -73,51 +86,57 @@ const cases: Arr.NonEmptyReadonlyArray<MoveCase> = [
 		former: prefixed("timeback"),
 		connection: { kind: "stems" },
 		at: "former",
-		filled: { kind: "send", text: 'GRANT USAGE ON SCHEMA "qti" TO "timeback__timeback_lists__reader"' }
+		filled: {
+			kind: "send",
+			text: 'GRANT USAGE ON SCHEMA "qti" TO "timeback__timeback_lists__reader"'
+		}
 	}
 ]
 
 /** A crossing's role moves fill to a sent rename or to none, as the two spaces say. */
-export const aCrossingsRoleMoveSendsARenameAcrossSpacesAndNothingWhereTheRoleAlreadyStands = property.exhaust(
-	finite((source): MoveCase => source.draw(element(cases))),
-	{
-		needs: {},
-		situations: Arr.map(cases, (m) => m.what),
-		check: (_, c: Case<string>) => (m) =>
-			Effect.sync(() => {
-				c.note(m.what)
-				const read = variablesOf(m.statement, { kind: "former", leads: ["timeback_lists"] })
-				assert.ok(read.ok, `${m.what}: read for its variables`)
-				if (!read.ok) {
-					return
-				}
-				const names: InstallationNames = { database: "qti", roles: m.connection }
-				const filled = filledAt(read.value, names, m.former, m.at)
-				assert.ok(Result.isSuccess(filled), `${m.what}: filled`)
-				if (Result.isSuccess(filled)) {
-					assert.equal(filled.success.kind, m.filled.kind, `${m.what}: ${m.filled.kind}`)
-					assert.equal(filled.success.text, m.filled.text, `${m.what}: its text`)
-				}
-			}),
-		oracle: {
-			kind: "specification",
-			name: "PostgreSQL: ALTER ROLE ... RENAME refuses a role's own name; a role moved across spaces is renamed by its two full names"
-		},
-		box: "a key-equal stem and a hashed role across a space change, a key-equal stem and a renamed stem within one, a grant before the crossing",
-		kept: [],
-		kills: [
-			{
-				file: "packages/grizzle/src/adapter/migrate/input.ts",
-				original: "\t\tfrom.value === to.value\n",
-				replacement: "\t\tfalse\n",
-				why: "A move onto the role's own name is sent: PostgreSQL refuses it (role already exists), and every adoption without a space change dies at the crossing's first kept role."
+export const aCrossingsRoleMoveSendsARenameAcrossSpacesAndNothingWhereTheRoleAlreadyStands =
+	property.exhaust(
+		finite((source): MoveCase => source.draw(element(cases))),
+		{
+			needs: {},
+			situations: Arr.map(cases, (m) => m.what),
+			check: (_, c: Case<string>) => (m) =>
+				Effect.sync(() => {
+					c.note(m.what)
+					const read = variablesOf(m.statement, { kind: "former", leads: ["timeback_lists"] })
+					assert.ok(read.ok, `${m.what}: read for its variables`)
+					if (!read.ok) {
+						return
+					}
+					const names: InstallationNames = { database: "qti", roles: m.connection }
+					const filled = filledAt(read.value, names, m.former, m.at)
+					assert.ok(Result.isSuccess(filled), `${m.what}: filled`)
+					if (Result.isSuccess(filled)) {
+						assert.equal(filled.success.kind, m.filled.kind, `${m.what}: ${m.filled.kind}`)
+						const text: string = filled.success.text
+						assert.equal(text, m.filled.text, `${m.what}: its text`)
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "PostgreSQL: ALTER ROLE ... RENAME refuses a role's own name; a role moved across spaces is renamed by its two full names"
 			},
-			{
-				file: "packages/grizzle/src/adapter/migrate/input.ts",
-				original: "\tconst from = fillStatement([move.from], { ...names, roles: space }, bound)\n",
-				replacement: "\tconst from = fillStatement([move.from], names, bound)\n",
-				why: "A move's `from` filled in the connection's space: a role the database holds under the former prefix is named where it does not stand (42704, 11's statement 110)."
-			}
-		]
-	}
-)
+			box: "a key-equal stem and a hashed role across a space change, a key-equal stem and a renamed stem within one, a grant before the crossing",
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/migrate/input.ts",
+					original: "\t\tfrom.value === to.value\n",
+					replacement: "\t\tfalse\n",
+					why: "A move onto the role's own name is sent: PostgreSQL refuses it (role already exists), and every adoption without a space change dies at the crossing's first kept role."
+				},
+				{
+					file: "packages/grizzle/src/adapter/migrate/input.ts",
+					original:
+						"\tconst from = fillStatement([move.from], { ...names, roles: space }, bound)\n",
+					replacement: "\tconst from = fillStatement([move.from], names, bound)\n",
+					why: "A move's `from` filled in the connection's space: a role the database holds under the former prefix is named where it does not stand (42704, 11's statement 110)."
+				}
+			]
+		}
+	)

@@ -7,17 +7,13 @@
  * - **Oracle:** specification, the Ready variant's own statement of each arm.
  * - **Features:** immediate, a line, input closed with no line, a file already there, a file created while waiting.
  */
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Exit, Layer, Stdio, Stream } from "effect"
+import { Array as Arr, Console, Deferred, Effect, Exit, FileSystem, Sink, Stdio, Stream } from "effect"
 import { awaitGo, type Ready } from "#adapter/migrate/ready.ts"
 
-/** A case: the arm, standard input's bytes, a file created after the wait starts, and how the wait ends. */
+/** A case: the arm, standard input's bytes, a file created once the wait writes its ready line, and how the wait ends. */
 interface GoCase {
 	readonly what: string
 	readonly ready: (dir: string) => Ready
@@ -28,8 +24,22 @@ interface GoCase {
 }
 
 const cases: Arr.NonEmptyReadonlyArray<GoCase> = [
-	{ what: "immediate", ready: () => ({ kind: "immediate" }), stdin: "", before: "none", after: "none", ends: "done" },
-	{ what: "a line", ready: () => ({ kind: "line" }), stdin: "go\n", before: "none", after: "none", ends: "done" },
+	{
+		what: "immediate",
+		ready: () => ({ kind: "immediate" }),
+		stdin: "",
+		before: "none",
+		after: "none",
+		ends: "done"
+	},
+	{
+		what: "a line",
+		ready: () => ({ kind: "line" }),
+		stdin: "go\n",
+		before: "none",
+		after: "none",
+		ends: "done"
+	},
 	{
 		what: "input closed with no line",
 		ready: () => ({ kind: "line" }),
@@ -40,7 +50,7 @@ const cases: Arr.NonEmptyReadonlyArray<GoCase> = [
 	},
 	{
 		what: "a file already there",
-		ready: (dir) => ({ kind: "file", path: join(dir, "go") }),
+		ready: (dir) => ({ kind: "file", path: `${dir}/go` }),
 		stdin: "",
 		before: "file",
 		after: "none",
@@ -48,7 +58,7 @@ const cases: Arr.NonEmptyReadonlyArray<GoCase> = [
 	},
 	{
 		what: "a file created while waiting",
-		ready: (dir) => ({ kind: "file", path: join(dir, "go") }),
+		ready: (dir) => ({ kind: "file", path: `${dir}/go` }),
 		stdin: "",
 		before: "none",
 		after: "file",
@@ -56,9 +66,14 @@ const cases: Arr.NonEmptyReadonlyArray<GoCase> = [
 	}
 ]
 
-/** Standard input holding `text`, then its end. */
-const stdinOf = (text: string) =>
-	Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(text)) })
+/** Standard streams whose input holds `text`, then its end, and whose output is drained. */
+const stdioOf = (text: string): Stdio.Stdio =>
+	Stdio.make({
+		args: Effect.succeed([]),
+		stdin: Stream.make(new TextEncoder().encode(text)),
+		stdout: () => Sink.drain,
+		stderr: () => Sink.drain
+	})
 
 /** `grizzle migrate --ready` goes at the operator's go and at nothing else. */
 export const migrateGoesAtTheOperatorsGoAndRunsNothingWithoutOne = property.exhaust(
@@ -69,16 +84,23 @@ export const migrateGoesAtTheOperatorsGoAndRunsNothingWithoutOne = property.exha
 		check: (_, c: Case<string>) => (g) =>
 			Effect.gen(function* () {
 				c.note(g.what)
-				const dir = mkdtempSync(join(tmpdir(), "grizzle-ready-"))
+				const fs = yield* FileSystem.FileSystem
+				const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-" })
 				if (g.before === "file") {
-					writeFileSync(join(dir, "go"), "")
+					yield* fs.writeFileString(`${dir}/go`, "")
 				}
+				const waiting = yield* Deferred.make<void>()
+				const console = yield* Console.Console
 				const wait = awaitGo(g.ready(dir), ["qti"]).pipe(
-					Effect.provide(Layer.merge(NodeServices.layer, stdinOf(g.stdin)))
+					Effect.provideService(Stdio.Stdio, stdioOf(g.stdin)),
+					Effect.provideService(Console.Console, {
+						...console,
+						log: () => Deferred.doneUnsafe(waiting, Effect.void)
+					})
 				)
 				const created =
 					g.after === "file"
-						? Effect.delay(Effect.sync(() => writeFileSync(join(dir, "go"), "")), "50 millis")
+						? waiting.pipe(Deferred.await, Effect.andThen(Effect.orDie(fs.writeFileString(`${dir}/go`, ""))))
 						: Effect.void
 				const [exit] = yield* Effect.all([Effect.exit(wait), created], { concurrency: 2 })
 				assert.equal(

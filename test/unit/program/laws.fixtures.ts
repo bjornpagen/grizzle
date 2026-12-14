@@ -894,6 +894,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "dropPolicy":
 			case "guardBracket":
 			case "swapCaptures":
+			case "terminateLogins":
 			case "revokeRole":
 			case "alterDefaultPrivileges":
 			case "createExtension":

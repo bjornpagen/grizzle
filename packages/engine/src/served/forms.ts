@@ -156,12 +156,16 @@ export type ServedTables = Readonly<Record<string, Readonly<Record<string, Serve
 
 /**
  * A session's seal as a pool sends it (deploy/ledger/ledger.ts LedgerStatements seal and sealPlaced): `call`, at a
- * session's first lease, and `placed`, what the pool reads after `call` refused 42883, whether the installation is
- * behind this layout or migrated past it (sealPlacedQuery).
+ * session's first lease; `placed`, what the pool reads after `call` refused 42883, whether the installation is behind
+ * this layout or migrated past it (sealPlacedQuery); and `transition`, what a session reads after its seal or a Db
+ * transaction's fence was refused over the catalog (a privilege, a relation or a schema absent), whether a migration of
+ * the installation holds its apply lock (the shell's adapter/migrate/apply-lock.ts applyLockHeldRead): the one evidence
+ * that reads such a refusal as the installation in transition, every other such refusal the server's own.
  */
 export interface ServedSeal {
 	readonly call: EmittedText
 	readonly placed: EmittedText
+	readonly transition: EmittedText
 }
 
 /**

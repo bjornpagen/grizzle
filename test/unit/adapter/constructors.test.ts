@@ -1,12 +1,12 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { transientReason } from "#adapter/errors/execution.ts"
 import * as Execution from "#adapter/errors/execution.ts"
 import * as Failures from "#adapter/errors/failures.ts"
 import { deadlockRefusal, writeOutcome } from "#adapter/outcomes/index.ts"
-import { fenceReason } from "#adapter/wire/batch.ts"
+import { fenceReading, staleOf as evidenced } from "#adapter/wire/batch.ts"
 import { leaseRefused, sealRefused } from "#adapter/wire/pool.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import {
@@ -28,6 +28,10 @@ import {
 	reportFields,
 	staleOf
 } from "#test/unit/adapter/constructors.fixtures.ts"
+
+/** The refusals of the fence's lock over the catalog, which its transition read decides (PostgreSQL's errcodes.txt:
+ * insufficient_privilege, undefined_table, invalid_schema_name). */
+const catalogRefusals: ReadonlyArray<string> = ["42501", "42P01", "3F000"]
 
 /**
  * The public failure and outcome constructors build every failure and outcome exactly as the adapter does, carrying
@@ -70,7 +74,16 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 						)
 						for (const step of ["lock", "guard"] as const) {
 							const stale = staleOf(step, error)
-							assert.deepEqual(Option.getOrUndefined(fenceReason(step, error)), stale)
+							const reading = fenceReading(step, error)
+							assert.deepEqual(
+								reading.kind === "stale" ? evidenced(reading.evidence) : undefined,
+								stale
+							)
+							assert.equal(
+								reading.kind === "unplaced",
+								step === "lock" && catalogRefusals.includes(error.sqlstate),
+								`${step} ${error.sqlstate}: a catalog refusal of the lock is decided by the transition read, nothing else`
+							)
 							if (stale === undefined) {
 								continue
 							}

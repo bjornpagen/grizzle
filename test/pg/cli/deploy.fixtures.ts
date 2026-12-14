@@ -88,7 +88,13 @@ export const deployOne = (c: DeployCase) =>
 		const text = yield* fs.readFileString(file)
 		yield* fs.writeFileString(file, `${text}\nCOMMIT;\n`)
 		const tamperedRun = yield* Effect.result(
-			gDeploy.migrate(deployment, parsedKey(first), noLockWait, { kind: "unstated" })
+			gDeploy.migrate(
+				deployment,
+				parsedKey(first),
+				noLockWait,
+				{ kind: "unstated" },
+				{ kind: "immediate" }
+			)
 		)
 		const tampered = failureOf(tamperedRun, "migrate over a file holding a COMMIT")
 		assert.ok(
@@ -112,7 +118,15 @@ export const deployOne = (c: DeployCase) =>
 		)
 		yield* fs.writeFileString(file, text)
 		const applied = yield* Effect.forEach(names, (name) =>
-			Effect.orDie(gDeploy.migrate(deployment, parsedKey(name), noLockWait, { kind: "unstated" }))
+			Effect.orDie(
+				gDeploy.migrate(
+					deployment,
+					parsedKey(name),
+					noLockWait,
+					{ kind: "unstated" },
+					{ kind: "immediate" }
+				)
+			)
 		)
 		assert.deepEqual(
 			Arr.map(Arr.flatten(applied), (r) => ({
