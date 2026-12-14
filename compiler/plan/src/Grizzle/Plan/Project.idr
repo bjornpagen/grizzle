@@ -35,7 +35,6 @@ public export
 data ProjectionFault
   = FenceNotPlanned Nat
   | PredicateNotWritten Nat
-  | AccessNotPlanned Nat
   | ColumnNotExposed Bits32
   | NoOutputColumns
   | TermRefused (NonEmpty Refusal)
@@ -242,7 +241,7 @@ mutual
   fenceSelect fuel fps sql outer fp =
     let r = fp.chosen.region
      in case andThen (traverseOut (predExpr fps (MkEnclosing r :: outer) sql) r.constants) (\cs =>
-               map (\iw => (fst iw, snd iw ++ cs)) (fromOf fuel fps sql outer r fp.chosen.plan)) of
+               map (\iw => (fst iw, snd iw ++ cs)) (fromOf fuel fps sql outer fp.chosen.region fp.chosen.plan)) of
           Left why => Left why
           Right (item, ws) =>
             case traverseOut (exposedItem r) (zip (natsBelow (length fp.fence.exposes)) fp.fence.exposes) of
@@ -283,7 +282,7 @@ mutual
 
   ||| The FROM item of a join plan of region `r` (inside `outer`) and the conjuncts its WHERE takes: each scanned
   ||| relation's own predicates and each semijoin's EXISTS and antijoin's NOT EXISTS, each spelled in `r`.
-  fromOf : {n : Nat} -> (fuel : Nat) -> List (FencePlan ip) -> RegionSql -> List (Enclosing ip) -> JoinRegion ip n -> JoinPlan n ->
+  fromOf : {n : Nat} -> (fuel : Nat) -> List (FencePlan ip) -> RegionSql -> List (Enclosing ip) -> (r : JoinRegion ip n) -> JoinPlan r ->
            Out (FromItem, List (SqlExpr NotNull))
   fromOf fuel fps sql outer r (Scan k _) =
     case relItem fuel fps sql outer r k of
@@ -405,7 +404,7 @@ methodTag MergeJoinPlain = MergeJoinPlainTag
 methodTag MergeJoinMaterialize = MergeJoinMaterializeTag
 
 ||| The targets of a plan's relations, in preorder.
-targets1 : (Fin n -> Out AdviceTarget) -> JoinPlan n -> Out (List1 AdviceTarget)
+targets1 : {0 r : JoinRegion ip n} -> (Fin n -> Out AdviceTarget) -> JoinPlan r -> Out (List1 AdviceTarget)
 targets1 tgt (Scan k _) = map (\t => t ::: []) (tgt k)
 targets1 tgt (Join _ _ _ o i) = case (targets1 tgt o, targets1 tgt i) of
   (Right a, Right b) => Right (append1 a b)
@@ -413,13 +412,13 @@ targets1 tgt (Join _ _ _ o i) = case (targets1 tgt o, targets1 tgt i) of
   (_, Left why) => Left why
 
 ||| A join's side: one relation, or the set of a sub-join's relations.
-sideOf : (Fin n -> Out AdviceTarget) -> JoinPlan n -> Out InnerSide
+sideOf : {0 r : JoinRegion ip n} -> (Fin n -> Out AdviceTarget) -> JoinPlan r -> Out InnerSide
 sideOf tgt (Scan k _) = map InnerRel (tgt k)
 sideOf tgt j = map InnerSet (targets1 tgt j)
 
 ||| JOIN_ORDER's outer-deep spine: the driving relation, then each inner side in join order, a sub-join
 ||| parenthesized.
-spine : (Fin n -> Out AdviceTarget) -> JoinPlan n -> Out (List1 JoinOrderItem)
+spine : {0 r : JoinRegion ip n} -> (Fin n -> Out AdviceTarget) -> JoinPlan r -> Out (List1 JoinOrderItem)
 spine tgt (Scan k _) = map (\t => OrderRel t ::: []) (tgt k)
 spine tgt (Join _ _ _ o i) =
   case (spine tgt o, innerItem i) of
@@ -427,17 +426,16 @@ spine tgt (Join _ _ _ o i) =
     (Left why, _) => Left why
     (_, Left why) => Left why
   where
-    innerItem : JoinPlan n -> Out JoinOrderItem
+    innerItem : JoinPlan r -> Out JoinOrderItem
     innerItem (Scan k _) = map OrderRel (tgt k)
     innerItem j = map OrderFixed (spine tgt j)
 
 ||| The items each join and scan of a plan states: a method per inner side, the semijoin form, a scan item per table
 ||| scan, NO_GATHER per relation.
-nodeItems : JoinRegion ip n -> (Fin n -> Out AdviceTarget) -> JoinPlan n -> Out (List AdviceItem)
+nodeItems : (r : JoinRegion ip n) -> (Fin n -> Out AdviceTarget) -> JoinPlan r -> Out (List AdviceItem)
 nodeItems r tgt (Scan k ak) =
-  case accessOf r k ak of
-    Missing => Left (AccessNotPlanned (finToNat k))
-    Found a => map (\t => scanItem t a.access.scan ++ [NoGatherItem t]) (tgt k)
+  let a = accessOf r k ak in
+    map (\t => scanItem t a.access.scan ++ [NoGatherItem t]) (tgt k)
   where
     scanItem : AdviceTarget -> ScanFor ip source -> List AdviceItem
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]

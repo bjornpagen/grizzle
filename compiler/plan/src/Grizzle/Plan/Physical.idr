@@ -167,13 +167,13 @@ freeze b root =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Laying out a plan entry.
 
-layJoin : ProblemOf -> JoinRegion ip n -> List NodeId -> JoinPlan n -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
+layJoin : ProblemOf -> (r : JoinRegion ip n) -> List NodeId -> JoinPlan r -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layJoin po r fences (Scan rel k) b =
   case (index rel r.rels).source of
     FencedRel f => case indexList f fences of
       Found p => append (FenceScan po (finToNat rel) f p) b
       Missing => Left (FenceNotLaidOut f)
-    _ => append (RelScan po (finToNat rel) k) b
+    _ => append (RelScan po (finToNat rel) (accessNumber k)) b
 layJoin po r fences (Join m sh ps o i) b =
   case layJoin po r fences o b of
     Left why => Left why

@@ -27,12 +27,12 @@ import Grizzle.Plan.Enumerate
 
 ||| The result of validating one join plan against its region.
 public export
-data Validation : JoinRegion ip n -> JoinPlan n -> Type where
+data Validation : (r : JoinRegion ip n) -> JoinPlan r -> Type where
   Valid : (0 ok : ValidLowering r p) -> Validation r p
   Invalid : (found : List1 Mismatch) -> Validation r p
 
 export
-validatePlan : (r : JoinRegion ip n) -> (p : JoinPlan n) -> Validation r p
+validatePlan : (r : JoinRegion ip n) -> (p : JoinPlan r) -> Validation r p
 validatePlan r p with (planMismatches r p) proof eq
   _ | [] = Valid (rewrite eq in Refl)
   _ | (m :: ms) = Invalid (m ::: ms)
@@ -229,7 +229,7 @@ problemFaults p sql =
 
 ||| A candidate's finished form: a sort to the wanted order when its plan does not deliver it (n log n over its rows,
 ||| one more pass and one more materialization over unbounded rows, super-linear over rows above N).
-finish : JoinRegion ip n -> Cand n -> (TopSort n, PlanCost)
+finish : (r : JoinRegion ip n) -> Cand r -> (TopSort n, PlanCost)
 finish r c =
   case (isOrderPrefix r.want c.ordering, r.want) of
     (True, _) => (Unsorted, c.cost)
@@ -249,10 +249,10 @@ finish r c =
 ||| The frontier of a region's finished candidates: each complete plan's cost after `finish`, kept unless another's
 ||| dominates it (Plan.Enumerate.costDominates). Every complete plan of a region may stand for any other above it (a
 ||| fence's scan delivers no order and reads nothing of its plan but its cost), so the root is one class.
-finishedFrontier : JoinRegion ip n -> List (Cand n) -> List (Cand n, PlanCost)
+finishedFrontier : (r : JoinRegion ip n) -> List (Cand r) -> List (Cand r, PlanCost)
 finishedFrontier r = foldl keep []
   where
-    keep : List (Cand n, PlanCost) -> Cand n -> List (Cand n, PlanCost)
+    keep : List (Cand r, PlanCost) -> Cand r -> List (Cand r, PlanCost)
     keep fr c =
       let (_, k) = finish r c
        in if any (\d => costDominates (snd d) k) fr then fr
@@ -283,7 +283,7 @@ planAlternatives spot r fenceAlts =
         [] => Left (NoCompletePlan spot)
         (c :: cs) => realizeAll (c ::: cs)
   where
-    realize : (Cand n, PlanCost) -> Either PlanRefusal (Alternative r)
+    realize : (Cand r, PlanCost) -> Either PlanRefusal (Alternative r)
     realize (picked, _) =
       case candOf r fenceAlts picked.fenceChoice picked.plan of
         Missing => Left (NoCompletePlan spot)
@@ -293,14 +293,14 @@ planAlternatives spot r fenceAlts =
                 Invalid found => Left (PlanInvalid spot found)
                 Valid ok => Right (MkAlternative (MkRegionPlan r c.plan ok sort c.rows cost) Refl c.fenceChoice)
 
-    realizeAll : List1 (Cand n, PlanCost) -> Either PlanRefusal (List1 (Alternative r))
+    realizeAll : List1 (Cand r, PlanCost) -> Either PlanRefusal (List1 (Alternative r))
     realizeAll (x ::: xs) =
       case (realize x, realizeRest xs) of
         (Right a, Right as) => Right (a ::: as)
         (Left why, _) => Left why
         (_, Left why) => Left why
       where
-        realizeRest : List (Cand n, PlanCost) -> Either PlanRefusal (List (Alternative r))
+        realizeRest : List (Cand r, PlanCost) -> Either PlanRefusal (List (Alternative r))
         realizeRest [] = Right []
         realizeRest (y :: ys) = case (realize y, realizeRest ys) of
           (Right a, Right as) => Right (a :: as)

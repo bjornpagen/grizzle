@@ -168,9 +168,9 @@ csgCmpPairs r =
 ||| them on its outer side may run it); `consumed` are the inner sides of the semijoins and antijoins inside it, whose
 ||| rows it filters by and never outputs; `rows` bounds its rows per binding of `params`.
 public export
-record Cand (n : Nat) where
+record Cand {0 ip : IndexPlan} {0 n : Nat} (0 r : JoinRegion ip n) where
   constructor MkCand
-  plan : JoinPlan n
+  plan : JoinPlan r
   rels : RelSet n
   params : RelSet n
   consumed : RelSet n
@@ -189,14 +189,15 @@ rowsOfCand r s p c = r.rowsOf (without s c) p
 ||| A fenced scan's cost under a fence alternative of cost `fc`: the fence's plan run once (materialized) or once per
 ||| probe (lateral), its worst rows at least the scan's, its code the scan's followed by the fence plan's (both
 ||| prefix-free, so two alternatives never tie).
-fencedCost : CardBound -> JoinPlan n -> PlanCost -> PlanCost
+fencedCost : CardBound -> JoinPlan r -> PlanCost -> PlanCost
 fencedCost rows plan fc = { worstRows := largerBound fc.worstRows rows, tieBreak := planCode plan ++ fc.tieBreak } fc
 
 ||| The candidates scanning relation `i` by its access number `k`: one, or for a fenced scan one per alternative of
 ||| its fence's frontier (`fenceAlts` by fence index; a fence with none yields none).
-leafCand : JoinRegion ip n -> List (List PlanCost) -> Fin n -> Nat -> RelAccess ip n -> List (Cand n)
-leafCand r fenceAlts i k ra =
-  let a = ra.access
+leafCand : (r : JoinRegion ip n) -> List (List PlanCost) -> (i : Fin n) -> AccessRef (relAt r i).accesses -> List (Cand r)
+leafCand r fenceAlts i k =
+  let ra = accessOf r i k
+      a = ra.access
       rows = r.rowsOf (single i) a.needs
       plan = Scan i k
       mk = \c, ch => MkCand plan (single i) a.needs noRels rows a.order c ch
@@ -210,11 +211,9 @@ leafCand r fenceAlts i k ra =
                      (if fetchesHeap a then 1 else 0) 0 0 (planCode plan)) []]
 
 ||| The scan candidates of relation `i`: one per planned access and fence alternative.
-leafCands : JoinRegion ip n -> List (List PlanCost) -> Fin n -> List (Cand n)
+leafCands : (r : JoinRegion ip n) -> List (List PlanCost) -> Fin n -> List (Cand r)
 leafCands r fenceAlts i =
-  let rr = index i r.rels
-   in concat (zipWith (\k, a => leafCand r fenceAlts i k (MkRelAccess rr a)) (natsBelow (length (neToList rr.accesses)))
-                      (neToList rr.accesses))
+  concatMap (\ka => leafCand r fenceAlts i (fst ka)) (accessRefs (relAt r i).accesses)
 
 ||| Whether a join's inner side is a parameterized probe of its outer side's rows.
 public export
@@ -245,7 +244,7 @@ joinGrowthOf m NotProbed UnboundedRows BoundedRows go gi =
   if orB (m == NestedLoopMaterialize) (growthRank gi <= growthRank OOutputSeek) then maxGrowth go gi else OSuperLinear
 joinGrowthOf _ NotProbed UnboundedRows UnboundedRows _ _ = OSuperLinear
 
-joinGrowth : JoinMethod -> ProbeMode -> Cand n -> Cand n -> Growth
+joinGrowth : JoinMethod -> ProbeMode -> Cand r -> Cand r -> Growth
 joinGrowth m probed o i = joinGrowthOf m probed (rowsClass o.rows) (rowsClass i.rows) o.cost.growth i.cost.growth
 
 materializes : JoinMethod -> Nat
@@ -255,7 +254,7 @@ materializes NestedLoopMemoize = 1
 materializes MergeJoinMaterialize = 1
 materializes _ = 0
 
-joinCost : JoinPlan n -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand n -> Cand n -> PlanCost
+joinCost : JoinPlan r -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand r -> Cand r -> PlanCost
 joinCost plan m sh probed rows o i =
   MkPlanCost
     (joinGrowth m probed o i)
@@ -305,7 +304,7 @@ shapes r so si =
         _ => []
 
 ||| The candidate joining `o` (outer) to `i` (inner) by method `m` in shape `sh`.
-joinWith : JoinRegion ip n -> JoinMethod -> Shaped n -> Cand n -> Cand n -> Cand n
+joinWith : (r : JoinRegion ip n) -> JoinMethod -> Shaped n -> Cand r -> Cand r -> Cand r
 joinWith r m sh o i =
   let s = union o.rels i.rels
       probed = if disjoint i.params o.rels then NotProbed else Probed
@@ -317,31 +316,29 @@ joinWith r m sh o i =
         (o.fenceChoice ++ i.fenceChoice)
 
 ||| Every candidate joining `o` (outer) to `i` (inner).
-joinCands : JoinRegion ip n -> Cand n -> Cand n -> List (Cand n)
+joinCands : (r : JoinRegion ip n) -> Cand r -> Cand r -> List (Cand r)
 joinCands r o i =
   if not (disjoint o.params i.rels) then [] else concatMap byShape (shapes r o.rels i.rels)
   where
-    byShape : Shaped n -> List (Cand n)
+    byShape : Shaped n -> List (Cand r)
     byShape sh = map (\m => joinWith r m sh o i) (filter (\m => methodViable r m sh.shape o.plan i.plan) joinMethods)
 
 ||| The candidate of a given join plan under fence choice `choice`, computed afresh by the same rules the enumeration
 ||| used: Plan.Select takes a chosen plan's rows, order and cost from here, never from the enumeration's copy.
 export
-candOf : JoinRegion ip n -> List (List PlanCost) -> List (Nat, Nat) -> JoinPlan n -> Lookup (Cand n)
-candOf r fenceAlts choice (Scan i k) = case accessOf r i k of
-  Found a => case filter chosen (leafCand r fenceAlts i k a) of
-    [c] => Found c
-    _ => Missing
-  Missing => Missing
+candOf : (r : JoinRegion ip n) -> List (List PlanCost) -> List (Nat, Nat) -> JoinPlan r -> Lookup (Cand r)
+candOf r fenceAlts choice (Scan i k) = case filter chosen (leafCand r fenceAlts i k) of
+  [c] => Found c
+  _ => Missing
   where
-    chosen : Cand n -> Bool
+    chosen : Cand r -> Bool
     chosen c = all (\fj => elem fj choice) c.fenceChoice
 candOf r fenceAlts choice (Join m sh ps o i) =
   case (candOf r fenceAlts choice o, candOf r fenceAlts choice i) of
     (Found co, Found ci) => Found (joinWith r m (MkShaped sh ps (consumesOf sh co ci)) co ci)
     _ => Missing
   where
-    consumesOf : JoinShape -> Cand n -> Cand n -> RelSet n
+    consumesOf : JoinShape -> Cand r -> Cand r -> RelSet n
     consumesOf ShapeInner _ _ = noRels
     consumesOf ShapeSemiUniqueOuter co _ = co.rels
     consumesOf _ _ ci = ci.rels
@@ -358,7 +355,7 @@ interestingOrders r =
                         then [ascending (map fst e.keys), ascending (map snd e.keys)] else []) r.edges
 
 ||| The interesting orders a candidate delivers, by their positions.
-orderTag : List (List (SortKey n)) -> Cand n -> List Nat
+orderTag : {0 r : JoinRegion ip n} -> List (List (SortKey n)) -> Cand r -> List Nat
 orderTag ints c = go 0 ints
   where
     go : Nat -> List (List (SortKey n)) -> List Nat
@@ -370,7 +367,7 @@ orderTag ints c = go 0 ints
 ||| its rows and output relations follow from these and its relation set) are equal; it delivers every interesting order
 ||| `b` delivers (merge joins and the final sort read nothing else of an order); and it may be a plain merge join's inner
 ||| side wherever `b` may (a restorable scan).
-substitutes : JoinRegion ip n -> List (List (SortKey n)) -> Cand n -> Cand n -> Bool
+substitutes : (r : JoinRegion ip n) -> List (List (SortKey n)) -> Cand r -> Cand r -> Bool
 substitutes r ints a b =
   andB (a.params == b.params)
     (andB (a.consumed == b.consumed)
@@ -407,19 +404,19 @@ costDominates x y =
     tail : PlanCost -> List Nat
     tail c = [c.unboundedPasses, c.cappedWork, c.heapFetches, c.materializations, c.methodRank]
 
-dominates : Cand n -> Cand n -> Bool
+dominates : Cand r -> Cand r -> Bool
 dominates a b = costDominates a.cost b.cost
 
 ||| The exact nondominated frontier: a candidate is kept unless a candidate that substitutes for it dominates it, and
 ||| it removes those it substitutes for and dominates. Incomparable candidates are both kept.
-keepBest : JoinRegion ip n -> List (List (SortKey n)) -> List (Cand n) -> Cand n -> List (Cand n)
+keepBest : (r : JoinRegion ip n) -> List (List (SortKey n)) -> List (Cand r) -> Cand r -> List (Cand r)
 keepBest r ints cs c =
   if any (\d => andB (substitutes r ints d c) (dominates d c)) cs
     then cs
     else c :: filter (\d => not (andB (substitutes r ints c d) (dominates c d))) cs
 
 ||| One csg-cmp pair: every join of its two sides' candidates, both ways round, into the table at their union.
-combinePair : JoinRegion ip n -> List (List (SortKey n)) -> TotalMap Integer (List (Cand n)) -> (RelSet n, RelSet n) -> TotalMap Integer (List (Cand n))
+combinePair : (r : JoinRegion ip n) -> List (List (SortKey n)) -> TotalMap Integer (List (Cand r)) -> (RelSet n, RelSet n) -> TotalMap Integer (List (Cand r))
 combinePair r ints m (s1, s2) =
   let c1 = findOr [] (setKey s1) m
       c2 = findOr [] (setKey s2) m
@@ -433,7 +430,7 @@ pairSize p = setSize (union (fst p) (snd p))
 ||| DPhyp's table over one region of at most eight relations: each connected relation set's frontier, `fenceAlts`
 ||| holding each fence's frontier of plan costs by fence index.
 export
-dphypTable : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> TotalMap Integer (List (Cand n))
+dphypTable : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> TotalMap Integer (List (Cand r))
 dphypTable r _ fenceAlts =
   let ints = interestingOrders r
       start = foldl (\m, i => insertMap (setKey (single i)) (foldl (keepBest r ints) [] (leafCands r fenceAlts i)) m)
@@ -444,7 +441,7 @@ dphypTable r _ fenceAlts =
 ||| DPhyp over one region: the frontier of all its relations. A candidate with parameters left is not a plan of the
 ||| region.
 export
-dphyp : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> List (Cand n)
+dphyp : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> List (Cand r)
 dphyp r fits fenceAlts =
   filter (\c => isNone c.params) (findOr [] (setKey (allRels n)) (dphypTable r fits fenceAlts))
 

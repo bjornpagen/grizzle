@@ -134,10 +134,6 @@ consecutive n = zip (everyRel n) (drop 1 (everyRel n))
 triples : (n : Nat) -> List (Fin n, Fin n, Fin n)
 triples n = zip3 (everyRel n) (drop 1 (everyRel n)) (drop 2 (everyRel n))
 
-andThenLookup : Lookup a -> (a -> Lookup b) -> Lookup b
-andThenLookup Missing _ = Missing
-andThenLookup (Found x) f = f x
-
 ||| The directive's counterexample.
 counterexample : Lookup (JoinRegion TestPlan 3)
 counterexample = regionOf 3 [equi 0 0 1, theta 1 [0, 1] [2]]
@@ -163,14 +159,14 @@ predsAcross r so si =
 ||| Every plan of the relation set `s` whose every join passes the validator's two local checks (its shape admitted by
 ||| the edges across it, its method viable): a plan failing either is invalid, so no legal plan is skipped. The rest of
 ||| the validator runs on the whole plan.
-plansOf : {n : Nat} -> JoinRegion TestPlan n -> Nat -> RelSet n -> List (JoinPlan n)
+plansOf : {n : Nat} -> (r : JoinRegion TestPlan n) -> Nat -> RelSet n -> List (JoinPlan r)
 plansOf r Z _ = []
 plansOf r (S fuel) s =
   case members s of
-    [i] => map (Scan i) (natsBelow (length (neToList (relAt r i).accesses)))
+    [i] => map (\ka => Scan i (fst ka)) (accessRefs (relAt r i).accesses)
     ms => concatMap split (filter (\t => andB (not (isNone t)) (not (t == s))) (subsetsOf ms))
   where
-    split : RelSet n -> List (JoinPlan n)
+    split : RelSet n -> List (JoinPlan r)
     split so =
       let si = without s so
           ps = predsAcross r so si
@@ -178,13 +174,13 @@ plansOf r (S fuel) s =
                             , i <- plansOf r fuel si, m <- methods, methodViable r m sh o i]
 
 ||| Every legal complete plan of the region, with its candidate.
-legal : {n : Nat} -> JoinRegion TestPlan n -> List (Cand n)
+legal : {n : Nat} -> (r : JoinRegion TestPlan n) -> List (Cand r)
 legal r =
   filterMapLookup (\p => if isNil (planMismatches r p) then candOf r [] [] p else Missing)
     (plansOf r (S n) (allRels n))
 
 ||| Whether every join of a plan has an edge across it: the plans DPhyp's csg-cmp pairs build (no cross product).
-crossFree : JoinRegion TestPlan n -> JoinPlan n -> Bool
+crossFree : (r : JoinRegion TestPlan n) -> JoinPlan r -> Bool
 crossFree _ (Scan _ _) = True
 crossFree r (Join _ _ _ o i) =
   andB (not (isNil (edgesAcross r (relsOf o) (relsOf i)))) (andB (crossFree r o) (crossFree r i))
@@ -198,10 +194,8 @@ costBelow a b = compareCost ({ tieBreak := [] } a) ({ tieBreak := [] } b) == LT
 
 ||| The order a plan delivers: its outer-most scan's access order, kept by nested loops and merge joins, cut by a hash
 ||| join and above an outer side made unique.
-observedOrder : JoinRegion TestPlan n -> JoinPlan n -> List (SortKey n)
-observedOrder r (Scan rel k) = case indexList k (neToList (relAt r rel).accesses) of
-  Found a => a.order
-  Missing => []
+observedOrder : (r : JoinRegion TestPlan n) -> JoinPlan r -> List (SortKey n)
+observedOrder r (Scan rel k) = (accessAt (relAt r rel).accesses k).order
 observedOrder r (Join HashJoin _ _ _ _) = []
 observedOrder r (Join _ ShapeSemiUniqueOuter _ _ _) = []
 observedOrder r (Join _ _ _ o _) = observedOrder r o
@@ -218,7 +212,7 @@ isMerge _ = False
 
 ||| Every merge join of the plan has a mergeable edge across it whose key columns both sides deliver in ascending
 ||| order (outer side by its columns, inner by its), recomputed here.
-mergesOrdered : JoinRegion TestPlan n -> JoinPlan n -> Bool
+mergesOrdered : (r : JoinRegion TestPlan n) -> JoinPlan r -> Bool
 mergesOrdered _ (Scan _ _) = True
 mergesOrdered r (Join m _ _ o i) =
   andB (if isMerge m then any ordered r.edges else True) (andB (mergesOrdered r o) (mergesOrdered r i))
@@ -242,10 +236,10 @@ mergesOrdered r (Join m _ _ o i) =
                  else False
         else False
 
-best : List (Cand n) -> Lookup (Cand n)
+best : {0 r : JoinRegion TestPlan n} -> List (Cand r) -> Lookup (Cand r)
 best = foldl pick Missing
   where
-    pick : Lookup (Cand n) -> Cand n -> Lookup (Cand n)
+    pick : Lookup (Cand r) -> Cand r -> Lookup (Cand r)
     pick Missing c = Found c
     pick (Found b) c = if compareCost c.cost b.cost == LT then Found c else Found b
 
@@ -254,7 +248,7 @@ costLine c =
   "growth " ++ show (growthRank c.growth) ++ " passes " ++ show c.unboundedPasses ++ " capped " ++ show c.cappedWork
     ++ " heap " ++ show c.heapFetches ++ " mats " ++ show c.materializations ++ " methods " ++ show c.methodRank
 
-chosen : {n : Nat} -> JoinRegion TestPlan n -> Lookup (Cand n)
+chosen : {n : Nat} -> (r : JoinRegion TestPlan n) -> Lookup (Cand r)
 chosen r = case checkBool (regionWidth r <= joinProblemCap) of
   IsTrue fits => best (dphyp r fits [])
   IsFalse _ => Missing
@@ -360,8 +354,10 @@ check n es = case regionOf n es of
         (Found c, Found b) =>
           let sub = the Nat (if compareCost b.cost c.cost == LT then 1 else 0)
               cross = the Nat (if any (\x => costBelow x.cost c.cost) ls then 1 else 0)
-              worse = length (filter (\perm => case andThenLookup (regionOf n (map (relabel perm) es)) chosen of
-                                                   Found c' => not (vectorOf c'.cost == vectorOf c.cost)
+              worse = length (filter (\perm => case regionOf n (map (relabel perm) es) of
+                                                   Found r2 => (case chosen r2 of
+                                                     Found c2 => not (vectorOf c2.cost == vectorOf c.cost)
+                                                     Missing => True)
                                                    Missing => True) (permutations (everyRel n)))
               unordered = length (filter (\x => not (mergesOrdered r x.plan)) ls)
            in MkReport 1 sub unordered cross worse w k
@@ -392,14 +388,18 @@ tiny = sumReports ([ check 3 (numbered fs) | fs <- edgeSets 3 (candidateEdges 3)
 ||| relation 1 probes relation 0, so the inner side's one parameter is relation 0, the outer side's output. Memoize is
 ||| viable there (NEON s7-frontier-narrow: the test once read the inner side's needs, relation 1 included, and refused
 ||| it, so a plan with no inner probe could stand where this one could not).
+||| A relation's first access.
+firstRef : (as : Grizzle.Base.Prelude.NonEmpty a) -> AccessRef as
+firstRef (MkNonEmpty _ _) = FirstAccess
+
 memoOverInnerProbe : Bool
 memoOverInnerProbe =
   case allFound [relNeeding 0 noRels, relNeeding 1 (single 0), relNeeding 2 (single 1)] of
     Missing => False
     Found rels =>
       let r = MkJoinRegion (headingOf 0) unbounded rels [equi 0 0 1, equi 1 1 2] [] [] [] AllRows BagRows
-          inner = Join NestedLoopPlain ShapeInner [1] (Scan 1 0) (Scan 2 0)
-       in methodViable {n = 3} r NestedLoopMemoize ShapeInner (Scan 0 0) inner
+          inner = Join NestedLoopPlain ShapeInner [1] (Scan 1 (firstRef (relAt r 1).accesses)) (Scan 2 (firstRef (relAt r 2).accesses))
+       in methodViable {n = 3} r NestedLoopMemoize ShapeInner (Scan 0 (firstRef (relAt r 0).accesses)) inner
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Partitioning on the ordinary path: a chain wider than one join problem, fenced, planned and printed, every

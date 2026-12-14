@@ -342,17 +342,14 @@ rowsAt ps n _ = case go 0 ps of
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
 -- occurrences are its chosen plan's. A seek's index is its scan's own element of the installation's index plan.
-occurrencesIn : {n : Nat} -> (ixp : IndexPlan) -> List (FencePlan ixp) -> RegionSql -> (fuel : Nat) -> JoinRegion ixp n -> JoinPlan n
+occurrencesIn : {n : Nat} -> (ixp : IndexPlan) -> List (FencePlan ixp) -> RegionSql -> (fuel : Nat) -> (region : JoinRegion ixp n) -> JoinPlan region
              -> Outcome (List (Occurrence ixp))
 occurrencesIn ixp fps sql Z _ _ = Internal (MkIce InPlanCatalogue (FuelRanOut FuelFences))
 occurrencesIn ixp fps sql (S fuel) region (Join _ _ _ o i) =
   andThen (occurrencesIn ixp fps sql (S fuel) region o) $ \a =>
   mapOutcome (a ++) (occurrencesIn ixp fps sql (S fuel) region i)
 occurrencesIn ixp fps sql (S fuel) region (Scan r k) =
-  let rr = relAt region r in
-  case indexList k (neToList rr.accesses) of
-    Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MAccess WholeInstallation))
-    Found acc => scanned rr.source acc
+  scanned (relAt region r).source (accessAt (relAt region r).accesses k)
   where
     one : Bits32 -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
     one occ owner probe = case scanPredicates fps sql region r of

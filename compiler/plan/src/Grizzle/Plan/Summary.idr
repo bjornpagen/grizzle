@@ -65,10 +65,8 @@ scanText DeltaScan = "Function Scan on unnest"
 scanText FencedScan = "Subquery or CTE Scan"
 scanText ViewScan = "Subquery Scan on an export view"
 
-planLines : JoinRegion ip n -> String -> JoinPlan n -> List String
-planLines r pad (Scan k ak) = case accessOf r k ak of
-  Found a => [pad ++ scanText a.access.scan ++ " (relation " ++ show (finToNat k) ++ ")"]
-  Missing => [pad ++ "(relation " ++ show (finToNat k) ++ ": access " ++ show ak ++ " not planned)"]
+planLines : (r : JoinRegion ip n) -> String -> JoinPlan r -> List String
+planLines r pad (Scan k ak) = [pad ++ scanText (accessOf r k ak).access.scan ++ " (relation " ++ show (finToNat k) ++ ")"]
 planLines r pad (Join m sh _ o i) =
   (pad ++ methodText m ++ shapeText sh) :: (planLines r (pad ++ "  ") o ++ planLines r (pad ++ "  ") i)
 

@@ -505,14 +505,38 @@ regionWidth : {n : Nat} -> JoinRegion ip n -> Nat
 regionWidth _ = n
 
 ||| Relation `rel` of a region.
-export
+public export
 relAt : JoinRegion ip n -> Fin n -> RegionRel ip n
 relAt r rel = index rel r.rels
 
+||| One planned access of a relation: its first, or a later one by its position among the rest. A plan scans a
+||| relation by a reference to one of its own accesses, so no plan names an access its relation lacks.
+public export
+data AccessRef : Grizzle.Base.Prelude.NonEmpty a -> Type where
+  FirstAccess : AccessRef (MkNonEmpty x xs)
+  LaterAccess : Fin (length xs) -> AccessRef (MkNonEmpty x xs)
+
+||| The access a reference names.
+export
+accessAt : (as : Grizzle.Base.Prelude.NonEmpty a) -> AccessRef as -> a
+accessAt (MkNonEmpty x _) FirstAccess = x
+accessAt (MkNonEmpty _ xs) (LaterAccess i) = index' xs i
+
+||| An access's number among its relation's (0 the first), for plan codes and reports.
+export
+accessNumber : AccessRef as -> Nat
+accessNumber FirstAccess = 0
+accessNumber (LaterAccess i) = S (finToNat i)
+
+||| Every access of a relation beside its reference, in order.
+export
+accessRefs : (as : Grizzle.Base.Prelude.NonEmpty a) -> List (AccessRef as, a)
+accessRefs (MkNonEmpty x xs) = (FirstAccess, x) :: zipWith (\i, y => (LaterAccess i, y)) (everyRel (length xs)) xs
+
 ||| The access `k` of relation `rel`, beside its relation.
 export
-accessOf : JoinRegion ip n -> Fin n -> Nat -> Lookup (RelAccess ip n)
-accessOf r rel k = let rr = index rel r.rels in mapLookup (MkRelAccess rr) (indexList k (neToList rr.accesses))
+accessOf : (r : JoinRegion ip n) -> (rel : Fin n) -> AccessRef (relAt r rel).accesses -> RelAccess ip n
+accessOf r rel k = MkRelAccess (relAt r rel) (accessAt (relAt r rel).accesses k)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Fences: a region past eight relations is split into fenced sub-problems, each its own join problem planned under its
@@ -596,37 +620,37 @@ madeUnique ShapeSemiUniqueInner = True
 madeUnique ShapeSemiUniqueOuter = True
 madeUnique _ = False
 
-||| A join problem's plan: a scan of relation `rel` by its planned access number `access` (so a plan can only scan by a
-||| planned access), or a join of an outer and an inner side by a method, applying predicates `preds` (their
+||| A join problem's plan, of its region `r`: a scan of relation `rel` by a reference to one of its planned accesses (so a
+||| plan can only scan by a planned access), or a join of an outer and an inner side by a method, applying predicates `preds` (their
 ||| ordinals).
 public export
-data JoinPlan : (n : Nat) -> Type where
-  Scan : (rel : Fin n) -> (access : Nat) -> JoinPlan n
-  Join : JoinMethod -> JoinShape -> (preds : List Nat) -> (outer : JoinPlan n) -> (inner : JoinPlan n) -> JoinPlan n
+data JoinPlan : (0 r : JoinRegion ip n) -> Type where
+  Scan : (rel : Fin n) -> (access : AccessRef (relAt r rel).accesses) -> JoinPlan r
+  Join : JoinMethod -> JoinShape -> (preds : List Nat) -> (outer : JoinPlan r) -> (inner : JoinPlan r) -> JoinPlan r
 
 ||| The relations a plan reads.
 export
-relsOf : JoinPlan n -> RelSet n
-relsOf (Scan r _) = single r
+relsOf : {0 r : JoinRegion ip n} -> JoinPlan r -> RelSet n
+relsOf (Scan rel _) = single rel
 relsOf (Join _ _ _ o i) = union (relsOf o) (relsOf i)
 
 ||| The relations in preorder, by an accumulator (linear).
 export
-preorderRels : JoinPlan n -> List (Fin n)
+preorderRels : {0 r : JoinRegion ip n} -> JoinPlan r -> List (Fin n)
 preorderRels p = go p []
   where
-    go : JoinPlan n -> List (Fin n) -> List (Fin n)
-    go (Scan r _) acc = r :: acc
+    go : JoinPlan r -> List (Fin n) -> List (Fin n)
+    go (Scan rel _) acc = rel :: acc
     go (Join _ _ _ o i) acc = go o (go i acc)
 
 ||| A plan's structural code: every scan's relation and access, every join's method and shape, in preorder with the
 ||| join marked, so two plans have one code exactly when they are one plan (the last tie-break).
 export
-planCode : JoinPlan n -> List Nat
+planCode : JoinPlan r -> List Nat
 planCode p = go p []
   where
-    go : JoinPlan n -> List Nat -> List Nat
-    go (Scan r k) acc = 0 :: finToNat r :: k :: acc
+    go : JoinPlan r -> List Nat -> List Nat
+    go (Scan rel k) acc = 0 :: finToNat rel :: accessNumber k :: acc
     go (Join m sh _ o i) acc = 1 :: methodCost m :: shapeCode sh :: go o (go i acc)
 
 ||| What runs above a region's join plan: nothing, or a sort to the wanted order (only where no join order delivers
@@ -705,7 +729,6 @@ record RegionSql where
 public export
 data Mismatch
   = LeavesDiffer (List Nat) (List Nat)
-  | AccessMissing Nat Nat
   | PredicateLost Nat
   | PredicateTwice Nat
   | PredicateAtWrongJoin Nat
@@ -755,24 +778,20 @@ edgesAcross r so si =
 
 ||| Whether a plan may be a plain merge join's inner side: a scan whose path supports mark and restore.
 export
-restorableInner : JoinRegion ip n -> JoinPlan n -> Bool
-restorableInner r (Scan rel k) = case accessOf r rel k of
-  Found a => restorable a.access
-  Missing => False
+restorableInner : (r : JoinRegion ip n) -> JoinPlan r -> Bool
+restorableInner r (Scan rel k) = restorable (accessOf r rel k).access
 restorableInner _ (Join _ _ _ _ _) = False
 
 ||| The relations whose columns a plan's probes read.
 export
-needsOf : JoinRegion ip n -> JoinPlan n -> RelSet n
-needsOf r (Scan rel k) = case accessOf r rel k of
-  Found a => a.access.needs
-  Missing => noRels
+needsOf : (r : JoinRegion ip n) -> JoinPlan r -> RelSet n
+needsOf r (Scan rel k) = (accessOf r rel k).access.needs
 needsOf r (Join _ _ _ x y) = union (needsOf r x) (needsOf r y)
 
 ||| The relations of a plan whose rows it outputs: all but the semijoin and antijoin inner sides it filters by.
 export
-outputRels : JoinPlan n -> RelSet n
-outputRels (Scan r _) = single r
+outputRels : {0 r : JoinRegion ip n} -> JoinPlan r -> RelSet n
+outputRels (Scan rel _) = single rel
 outputRels (Join _ ShapeInner _ o i) = union (outputRels o) (outputRels i)
 outputRels (Join _ ShapeSemiUniqueOuter _ _ i) = outputRels i
 outputRels (Join _ _ _ o _) = outputRels o
@@ -780,10 +799,8 @@ outputRels (Join _ _ _ o _) = outputRels o
 ||| The order a valid join plan delivers: its outer-most scan's access order, kept through nested loops and merge
 ||| joins (both preserve their outer side's order), lost at a hash join and above an outer side made unique.
 export
-deliveredOrder : JoinRegion ip n -> JoinPlan n -> List (SortKey n)
-deliveredOrder r (Scan rel k) = case accessOf r rel k of
-  Found a => a.access.order
-  Missing => []
+deliveredOrder : (r : JoinRegion ip n) -> JoinPlan r -> List (SortKey n)
+deliveredOrder r (Scan rel k) = (accessOf r rel k).access.order
 deliveredOrder r (Join m sh _ o _) =
   case (m, sh) of
     (HashJoin, _) => []
@@ -792,7 +809,7 @@ deliveredOrder r (Join m sh _ o _) =
 
 ||| Whether both sides of a merge join deliver the order of an edge's keys (outer side by its columns, inner by its),
 ||| so PostgreSQL sorts neither (a sort would change the outer side's delivered order).
-inKeyOrderOf : JoinRegion ip n -> JoinPlan n -> JoinPlan n -> RelSet n -> Edge n -> Bool
+inKeyOrderOf : (r : JoinRegion ip n) -> JoinPlan r -> JoinPlan r -> RelSet n -> Edge n -> Bool
 inKeyOrderOf r o i so e =
   let ks = if subsetOf e.left so then e.keys else map (\kv => (snd kv, fst kv)) e.keys
    in andB (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map fst ks)) (deliveredOrder r o))
@@ -805,7 +822,7 @@ inKeyOrderOf r o i so e =
 ||| with a hashable equi-join key; a merge join only with a mergeable one whose order both sides deliver; a plain merge
 ||| join only over a restorable inner scan.
 export
-methodViable : JoinRegion ip n -> JoinMethod -> JoinShape -> JoinPlan n -> JoinPlan n -> Bool
+methodViable : (r : JoinRegion ip n) -> JoinMethod -> JoinShape -> JoinPlan r -> JoinPlan r -> Bool
 methodViable r m sh o i =
   let params = without (needsOf r i) (relsOf i)
       probed = not (disjoint params (relsOf o))
@@ -833,13 +850,11 @@ shapeAdmitted r sh so si =
 
 ||| Every mismatch of a join plan, `avail` holding the relations whose columns a parameterized probe below may read (the
 ||| outer sides of the nested loops above it), with every predicate application collected for the count check.
-mismatchesBelow : JoinRegion ip n -> RelSet n -> JoinPlan n -> (List Mismatch, List Nat)
+mismatchesBelow : (r : JoinRegion ip n) -> RelSet n -> JoinPlan r -> (List Mismatch, List Nat)
 mismatchesBelow r avail (Scan rel k) =
-  case indexList k (neToList (index rel r.rels).accesses) of
-    Missing => ([AccessMissing (finToNat rel) k], [])
-    Found a =>
-      ( (if subsetOf a.needs avail then [] else [ProbeUnbound (finToNat rel)])
-      , map (.pred) (filter (\l => l.rel == rel) r.locals) )
+  let a = (accessOf r rel k).access in
+    ( (if subsetOf a.needs avail then [] else [ProbeUnbound (finToNat rel)])
+    , map (.pred) (filter (\l => l.rel == rel) r.locals) )
 mismatchesBelow r avail (Join m sh ps o i) =
   let so = relsOf o
       si = relsOf i
@@ -857,7 +872,7 @@ mismatchesBelow r avail (Join m sh ps o i) =
 ||| it may be (so no semijoin is lost to an inner join's duplicates); every method is viable; every probe runs below the
 ||| nested loop whose outer side binds it.
 export
-planMismatches : JoinRegion ip n -> JoinPlan n -> List Mismatch
+planMismatches : (r : JoinRegion ip n) -> JoinPlan r -> List Mismatch
 planMismatches r p =
   let expected = natsBelow (length r.rels)
       found = sortNats (map finToNat (preorderRels p))
@@ -873,7 +888,7 @@ planMismatches r p =
 ||| A join plan is a valid lowering of its region: decided by `planMismatches`, held at quantity 0 by the plans that
 ||| are printed.
 public export
-ValidLowering : JoinRegion ip n -> JoinPlan n -> Type
+ValidLowering : (r : JoinRegion ip n) -> JoinPlan r -> Type
 ValidLowering r p = isNil (planMismatches r p) = True
 
 ||| One region's chosen plan: the plan, valid for its region at quantity 0, what runs above it, its worst-case rows
@@ -882,7 +897,7 @@ public export
 record RegionPlan (0 ip : IndexPlan) (n : Nat) where
   constructor MkRegionPlan
   region : JoinRegion ip n
-  plan : JoinPlan n
+  plan : JoinPlan region
   0 valid : ValidLowering region plan
   sort : TopSort n
   rows : CardBound
