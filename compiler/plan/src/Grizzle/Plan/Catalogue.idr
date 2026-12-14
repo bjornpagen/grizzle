@@ -90,6 +90,40 @@ record Spelling where
   ||| (Ddl.ConstraintName.computedCheckIdent): the name a write raises 23514 under.
   computedCheckIdent : QualName -> UserName -> Outcome SqlIdent
 
+||| The relation parameter a nested read's child statement reads its parent's rows from: one array per column of the
+||| child's `parent` heading, an entry per parent row in the parent's row order (never deduplicated), named by a rows
+||| name no author's parameter can spell (`#` is no name character), as SplitRows' are. Lower binds each field from the
+||| parent's result cells at the child's `parentPositions`.
+export
+parentRows : String
+parentRows = "#parent"
+
+||| A child statement's leading column: the 1-based ordinal of the parent row (in `parentRows`' order) each child row
+||| belongs to, int8 (`unnest(...) WITH ORDINALITY`). The runtime groups the child's rows by it and strips it.
+export
+nestOrdinal : SqlIdent
+nestOrdinal = spell (Fixed NestOrdinal)
+
+||| One child of a nested read planned as its own statement, driven by its parent's rows: its name and cardinality (the
+||| OutChild's), the parent's result columns it reads (`parent`, in heading order) and their positions in the parent's
+||| result heading (the read's root heading for a child, its parent child's `chosenHead` for a grandchild), its
+||| parameters (the read's own, then `parentRows`' fields), its printed statement (leading `nestOrdinal`, then
+||| `chosenHead`'s columns, ordered by the ordinal then the child's result order), its occurrences and its chosen plan, and
+||| its own children, each driven by this child's rows. Public, so a lowering recurses on `children` structurally.
+public export
+record PlannedChild (plan : IndexPlan) where
+  constructor MkPlannedChild
+  name : String
+  card : Cardinality
+  parent : Heading
+  parentPositions : List Nat
+  params : List StmtParam
+  printed : PrintedSelect (length params)
+  occurrences : List (Occurrence plan)
+  chosenHead : Heading
+  chosen : PlanEntry plan chosenHead
+  children : List (PlannedChild plan)
+
 ||| One read planned: the program it plans (its path and the digest its proofs are indexed by), the proofs of every
 ||| principal serving it (Access.Endpoint's ProvedRead: each at that same reference, by its type), its statement and its
 ||| advice. Built by `planCatalogue` alone, read through its fields.
@@ -134,6 +168,8 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   ||| read's plan is held by what it is (a plan contract), never re-derived from its printed statement.
   chosenHead : Heading
   chosen : PlanEntry plan chosenHead
+  ||| Each child of a nested read, planned as its own statement over this read's rows (none for a flat read).
+  children : List (PlannedChild plan)
 
 -- A late lock would move a split read across its declared lock point.
 lockedAtEntry : RobustPlan cat -> ProgramIx cat dp -> AC.RelRef -> Bool
@@ -266,6 +302,11 @@ readHead = (.chosenHead)
 export
 readPlan : (r : PlannedRead v p) -> PlanEntry p (readHead r)
 readPlan r = r.chosen
+
+||| A nested read's children, each its own statement over the read's rows (none for a flat read).
+export
+readChildren : PlannedRead v p -> List (PlannedChild p)
+readChildren = (.children)
 
 export
 readRef : PlannedRead v p -> ProgramRef
@@ -515,7 +556,7 @@ planReady names sp rd seeks =
   let base = stmtParamsOf rd.ir.readParams in
   case rd.paged of
     WholeRead =>
-      mapOutcome (\(p, occs, pr) => MkPlannedRead rd.ref rd.ir rd.proved base p.statement p.advice p.advised NoPage occs rd.head pr.entry)
+      mapOutcome (\(p, occs, pr) => MkPlannedRead rd.ref rd.ir rd.proved base p.statement p.advice p.advised NoPage occs rd.head pr.entry [])
         (planOne base WholeResult)
     KeysetRead =>
       let first = base ++ [PageArg PageRows] in
@@ -524,7 +565,7 @@ planReady names sp rd seeks =
       andThen (planOne first FirstPage) $ \(p, occs, pr) =>
       mapOutcome (\(p', occs', pr') =>
                     MkPlannedRead rd.ref rd.ir rd.proved first p.statement p.advice p.advised
-                      (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry)
+                      (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry [])
         (planOne after AfterAnchor)
   where
     planOne : (ps : List StmtParam) -> PageStmt -> Outcome (PrintedSelect (length ps), List (Occurrence ixp), PlannedRel ixp rd.head)

@@ -370,6 +370,8 @@ data FixedObj
   | LocalId | LocalX | LocalD | LocalA | LocalR | LocalN | LocalP | LocalT
   -- the psql surface's large-object guard (Ddl.Reader), in its reader schema, and the constraint its refusal is raised under
   | LargeObjectGuardFn | LargeObjectConstraint
+  -- a nested read's child statement's leading column: the 1-based ordinal of the parent row each child row belongs to
+  | NestOrdinal
 
 public export
 fixedText : FixedObj -> String
@@ -453,6 +455,7 @@ fixedText LocalP = "__p"
 fixedText LocalT = "__t"
 fixedText LargeObjectGuardFn = "no_large_object"
 fixedText LargeObjectConstraint = "grizzle__large_object"
+fixedText NestOrdinal = "__ordinal"
 
 ||| Every fixed object, each once.
 public export
@@ -469,7 +472,7 @@ allFixed =
   , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
-  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint ]
+  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal ]
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
 public export
@@ -557,6 +560,7 @@ fixedTag LocalT = 75
 fixedTag LargeObjectGuardFn = 76
 fixedTag LargeObjectConstraint = 77
 fixedTag ClockHeadColumn = 78
+fixedTag NestOrdinal = 79
 
 export
 Eq FixedObj where
@@ -1109,6 +1113,7 @@ fixedSpace LocalR = LocalSpace
 fixedSpace LocalN = LocalSpace
 fixedSpace LocalP = LocalSpace
 fixedSpace LocalT = LocalSpace
+fixedSpace NestOrdinal = LocalSpace
 fixedSpace VerdictMode = InternalColumnSpace
 fixedSpace VerdictStatement = InternalColumnSpace
 fixedSpace VerdictVerdict = InternalColumnSpace
@@ -1495,6 +1500,7 @@ fixedLead LocalR = ByFixed LocalR Refl
 fixedLead LocalN = ByFixed LocalN Refl
 fixedLead LocalP = ByFixed LocalP Refl
 fixedLead LocalT = ByFixed LocalT Refl
+fixedLead NestOrdinal = ByFixed NestOrdinal Refl
 fixedLead VerdictMode = ByFixed VerdictMode Refl
 fixedLead VerdictStatement = ByFixed VerdictStatement Refl
 fixedLead VerdictVerdict = ByFixed VerdictVerdict Refl
