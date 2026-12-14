@@ -1100,6 +1100,18 @@ resultOrderBy : (h : Heading) -> ResultOrder -> Outcome (OrderBy (h :: cenv))
 resultOrderBy h (ByColumns cs) = orderByOf h cs
 resultOrderBy h ByResultKey = orderByOf h (allAscending h)
 
+||| A read's root as it leaves the database: ordered by its result order (resultOrderBy), unless it already is one
+||| order and limit (an ordered, taken or nearest read). Every NestedPlan root a read or a read-back holds is built
+||| so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
+export
+orderedRoot : {h : Heading} -> ResultOrder -> Rel [] [] h -> Outcome (Rel [] [] h)
+orderedRoot _ r@(OrderLimit _ _ _ _ _) = Done r
+orderedRoot o r = mapOutcome (\ob => mkOrderLimit ExactOrder r ob Unlimited) (resultOrderBy h o)
+
+-- A read's shape with its root ordered as it leaves the database.
+orderedShape : Shaped [] [] -> Outcome (Shaped [] [])
+orderedShape sh = mapOutcome (\r => { shRel := r } sh) (orderedRoot (shOrder sh) (shRel sh))
+
 -- A count: an int8 literal, or an int8 parameter (the checker types a count's parameter int8).
 countOf : Env -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
@@ -1332,7 +1344,7 @@ buildQuery : Catalog -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
 buildQuery cat p at (MkQuery n card params body) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   mapOutcome (\sh => case toPlan sh of
       MkSomePlan ty plan => MkReadIR p at card (paramSpecs env params) ty plan (shPage sh))
-    (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body))
+    (andThen (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body) orderedShape))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Update programs
@@ -1451,7 +1463,8 @@ buildWrite cat order p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads
     readBack : Env -> ReadBackDesc -> Outcome ReadBack
     readBack env (MkReadBack n body) =
       mapOutcome (\sh => case toPlan sh of MkSomePlan ty plan => MkReadBack (nameText n) ty plan)
-        (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body)
+        (andThen (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body)
+                 orderedShape)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Policies and relations

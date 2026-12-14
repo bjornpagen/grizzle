@@ -99,7 +99,7 @@ listProgram : RelEntry -> Outcome LogicalProgram
 listProgram e@(MkRelEntry hd _ _ _ _ at) =
   mapOutcome (\r => ReadLogical (MkReadIR (programAtLayer DeclQuery hd "list") at Many []
       (OutNode hd []) (MkNestedPlan r ByResultKey NoChildren) (Paged (map (\k => (k, Asc)) (primaryKey e)) PageKeyset)))
-    (wholeRelation e)
+    (andThen (wholeRelation e) (orderedRoot ByResultKey))
 
 -- `attribute = parameter` for each primary key attribute (the parameter named as the attribute).
 keyEqualities : (hd : Heading) -> List Nat -> Outcome (List (Expr [hd] TyBool), List ParamSpec)
@@ -122,9 +122,9 @@ keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case lo
 getProgram : RelEntry -> Outcome LogicalProgram
 getProgram e@(MkRelEntry hd _ ks _ _ at) =
   andThen (keyEqualities hd (primaryKey e)) (\(sel, ps) =>
-      let r = mkJoin hd (AtomsSnoc AtomsNil (AtomRel (MkRelRef (relation hd) hd ks))) sel (identityProj {ctx = []} hd) SetHead in
-      Done (ReadLogical (MkReadIR (programAtLayer DeclQuery hd "get") at One ps
-        (OutNode hd []) (MkNestedPlan r ByResultKey NoChildren) Unpaged)))
+      let r0 = mkJoin hd (AtomsSnoc AtomsNil (AtomRel (MkRelRef (relation hd) hd ks))) sel (identityProj {ctx = []} hd) SetHead in
+      mapOutcome (\r => ReadLogical (MkReadIR (programAtLayer DeclQuery hd "get") at One ps
+        (OutNode hd []) (MkNestedPlan r ByResultKey NoChildren) Unpaged)) (orderedRoot ByResultKey r0))
 
 insertProgram : Catalog -> RelEntry -> Outcome LogicalProgram
 insertProgram cat (MkRelEntry hd modes ks _ _ at) =
