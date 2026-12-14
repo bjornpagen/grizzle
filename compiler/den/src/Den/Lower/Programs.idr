@@ -192,18 +192,31 @@ passed = cmp CompareLt (own aUntil) now
 
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease. The Result is guarded by its own
 ||| absence alone; if the attempt was already ended otherwise, its ResultOfEnd is the expected conflict AlreadyEnded.
-resultChanges : FlowNames -> How -> NonEmpty ChangeDesc
-resultChanges ns h =
+resultChanges : FlowNames -> List ExprDesc -> How -> NonEmpty ChangeDesc
+resultChanges ns extra h =
   let outcome = ExprLiteral (howValue ns h)
-      result = MkRule [atom ns RClaim heldAttempt] [holds, unresulted ns]
+      result = MkRule [atom ns RClaim heldAttempt] ([holds, unresulted ns] ++ extra)
                  (MkNonEmpty (col aRoot (param pRoot))
-                   [col aTask (param pTask), col aAttempt (param pAttempt), col aOutcome outcome]) in
-  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome))) [insert ns RResult (one result)]
+                   [col aTask (param pTask), col aAttempt (param pAttempt), col aOutcome outcome])
+      ended = let MkRule as w p = endRule ns ByHolder holds outcome in MkRule as (w ++ extra) p in
+  MkNonEmpty (insert ns RAttemptEnd (one ended)) [insert ns RResult (one result)]
 
-resultProgram : FlowNames -> DenProgram -> How -> UpdateProgramDesc
-resultProgram ns p h =
-  MkUpdateProgram (ns.program p) ModeCall (paramsOf ByHolder) (resultChanges ns h) [endedBack ns]
-    [MkExpected (ns.constraint CResultOfEnd) alreadyEnded]
+||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
+||| one of them: a kind that fails with a value fails through its own typed end, never without its value). None when
+||| every kind fails with a value.
+failProgram : FlowNames -> Flow -> List UpdateProgramDesc
+failProgram ns f = case filter untyped (failureKinds f) of
+    [] => []
+    (k :: ks) =>
+      let ofKind = \(n, _) => ExprSemijoin (SourceRelation (ns.relation RTask))
+                     (theTask ++ [bind aKind (ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) n.text))])
+          guard = case ks of { [] => ofKind k; (k2 :: rest) => ExprOr (MkNonEmpty (ofKind k) (map ofKind (k2 :: rest))) } in
+      [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns [guard] Failed_) [endedBack ns]
+        [MkExpected (ns.constraint CResultOfEnd) alreadyEnded]]
+  where
+    untyped : (Name, Failure) -> Bool
+    untyped (_, NeverFails) = True
+    untyped (_, FailsWith _) = False
 
 ||| The `n` indices from `k`.
 rangeFrom : Nat -> Nat -> List Nat
@@ -234,8 +247,20 @@ childId : Name -> Nat -> ExprDesc
 childId edge i = ExprCompute FnFramedSha256
   [param pTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), ExprLiteral (ValueTyped natural (show i))]
 
-||| One commit of kind `k`: which arm of its tagged output it records, if its output has a tagged field.
+||| One end of kind `k`: which arm of its tagged value it records, if its value has a tagged field.
 data CommitArm = Untagged | ArmOf OutputTag OutputArm
+
+||| A kind's own end: its done end, which records its output and spawns its edges, or its typed failure, which records
+||| its error value and spawns nothing.
+data End = Commits | Fails
+
+endWord : End -> String
+endWord Commits = "Commit"
+endWord Fails = "Fail"
+
+endHow : End -> How
+endHow Commits = Done_
+endHow Fails = Failed_
 
 ||| The done end of kind `k` (of arm `arm`), `<stem>Commit<k>[<Tag>](root, task, attempt, holder, o1..on[, a1..am])`:
 ||| AttemptEnd(done) and Result(done) under the holder's lease, its output row (each field its parameter, the tag this
@@ -243,24 +268,24 @@ data CommitArm = Untagged | ArmOf OutputTag OutputArm
 ||| the matching arm of a by-arm edge, a Task row of the edge's target kind and, for a target of input fields, its Input
 ||| row, bound from the committing task's input, output and arm. A spawn of each of a sequence, or of a group, is refused
 ||| by name.
-commitProgram : JsonPath -> FlowNames -> Flow -> List TaskInput -> Lookup TaskOutput -> Name -> CommitArm
+commitProgram : JsonPath -> FlowNames -> Flow -> List TaskInput -> End -> Lookup TaskOutput -> Name -> CommitArm
              -> Outcome UpdateProgramDesc
-commitProgram at ns f inputs output k arm =
-  mintComposed at f.stem ("Commit" ++ k.text ++ armWord arm) `andThen` \name =>
+commitProgram at ns f inputs end output k arm =
+  mintComposed at f.stem (endWord end ++ k.text ++ armWord arm) `andThen` \name =>
   let outFields = lookupElim [] (.fields) output
       armFields = case arm of { Untagged => []; ArmOf _ a => a.fields }
       claim = atom ns RClaim heldAttempt
       atoms = claim :: lookupElim [] (\i => [MkAtom (SourceRelation i.relation) theTask]) (findFirst (\i => i.task == k) inputs)
       guards = [holds, unresulted ns]
       rows = lookupElim [] (outputChanges claim guards) output in
-  gatherAll (edgeArms atoms guards) (filter (\e => e.from == k) f.edges) `andThen` \arms =>
+  gatherAll (edgeArms atoms guards) (case end of { Commits => filter (\e => e.from == k) f.edges; Fails => [] }) `andThen` \arms =>
   let tasks = concatMap fst arms
       ins = concatMap snd arms
       taskChange = case tasks of { [] => []; (t :: ts) => [MkChange ChangeInsert (ns.relation RTask) (TuplesExpr (RelRules (MkNonEmpty t ts))) []] }
       inChanges = concatMap (\ti => case map snd (filter (\x => fst x == ti.relation) ins) of
                     [] => []
                     (x :: xs) => [MkChange ChangeInsert ti.relation (TuplesExpr (RelRules (MkNonEmpty x xs))) []]) inputs
-      MkNonEmpty c cs = resultChanges ns Done_ in
+      MkNonEmpty c cs = resultChanges ns [] (endHow end) in
   Done (MkUpdateProgram name ModeCall
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields))
     (MkNonEmpty c (cs ++ rows ++ taskChange ++ inChanges)) [endedBack ns]
@@ -332,18 +357,32 @@ commitProgram at ns f inputs output k arm =
       gatherAll (\(i, bs) => spawnOne atoms guards e i bs) (zip (rangeFrom 0 (length sps)) sps) `andThen` \rs =>
       Done (map fst rs, concatMap snd rs)
 
-||| Every kind's commit programs: one a kind, or one an arm of a kind whose output has a tagged field.
+||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
+||| a kind that fails with a value, its typed failures likewise. A kind that never fails with a value fails through
+||| the flow's FailAttempt.
 commitPrograms : JsonPath -> FlowNames -> Flow -> List TaskInput -> List TaskOutput -> Outcome (List UpdateProgramDesc)
-commitPrograms at ns f inputs outputs = gatherAll ofKind (outputKinds f) `andThen` \ls => Done (concat ls)
+commitPrograms at ns f inputs outputs =
+  both (gatherAll (ofKind Commits OutputRole . fst) (outputKinds f))
+       (gatherAll (ofKind Fails ErrorRole . fst) (filter typed (failureKinds f))) `andThen` \(cs, fs) =>
+  Done (concat cs ++ concat fs)
   where
-    ofKind : (Name, Value) -> Outcome (List UpdateProgramDesc)
-    ofKind (k, _) =
-      let output = findFirst (\o => o.kind == k) outputs in
-      case output of
+    typed : (Name, Failure) -> Bool
+    typed (_, FailsWith _) = True
+    typed (_, NeverFails) = False
+
+    sameRole : Role -> Role -> Bool
+    sameRole OutputRole OutputRole = True
+    sameRole ErrorRole ErrorRole = True
+    sameRole _ _ = False
+
+    ofKind : End -> Role -> Name -> Outcome (List UpdateProgramDesc)
+    ofKind end role k =
+      let value = findFirst (\o => o.kind == k && sameRole o.role role) outputs in
+      case value of
         Found o => case o.tagged of
-          Found t => gatherAll (commitProgram at ns f inputs output k . ArmOf t) (neToList t.arms)
-          Missing => mapOutcome (\p => [p]) (commitProgram at ns f inputs output k Untagged)
-        Missing => mapOutcome (\p => [p]) (commitProgram at ns f inputs output k Untagged)
+          Found t => gatherAll (commitProgram at ns f inputs end value k . ArmOf t) (neToList t.arms)
+          Missing => mapOutcome (\p => [p]) (commitProgram at ns f inputs end value k Untagged)
+        Missing => mapOutcome (\p => [p]) (commitProgram at ns f inputs end value k Untagged)
 
 -- A root's finish ---------------------------------------------------------------------------------------------------
 
@@ -435,8 +474,7 @@ attemptPrograms : DenModule f -> NonEmpty (DenProgram, UpdateProgramDesc)
 attemptPrograms m =
   let ns = moduleNames m in
   MkNonEmpty (PClaim, claimProgram ns)
-    [ (PFail, resultProgram ns PFail Failed_)
-    , (PSpend, spendProgram ns), (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ]
+    [ (PSpend, spendProgram ns), (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ]
 
 -- lowerFlows ---------------------------------------------------------------------------------------------------------
 
@@ -537,7 +575,7 @@ flowDecls at c = lowerAttempts at c `andThen` \m =>
   both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
   both (admissionOf at ns f inputs rs) (commitPrograms at ns f inputs outputs) `andThen` \(admit, commits) =>
   let relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputs ++ concatMap (.relations) outputs
-      programs = map snd (neToList (attemptPrograms m)) ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+      programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputs in
   distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations) `andThen` \_ =>
   Done (MkFlowDecls at (layerOf at) f.writer enumerations relations

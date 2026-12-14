@@ -288,10 +288,6 @@ export
 mintTaskInput : (at : JsonPath) -> (stem : Name) -> (task : Name) -> Outcome (Name, Name)
 mintTaskInput at stem task = both (mint at stem (task.text ++ "Input")) (mint at stem (task.text ++ "InputOfTask"))
 
-||| A task kind's output relation's name, `<stem><Kind>Output`, and its inclusion's, `<stem><Kind>OutputOfResult`.
-export
-mintTaskOutput : (at : JsonPath) -> (stem : Name) -> (kind : Name) -> Outcome (Name, Name)
-mintTaskOutput at stem k = both (mint at stem (k.text ++ "Output")) (mint at stem (k.text ++ "OutputOfResult"))
 
 
 ||| A camelCase field name with its first letter upper-cased, so it composes into a PascalCase name.

@@ -17,6 +17,7 @@ import Grizzle.Desc.Ast
 import Den.Flow
 import Den.Check
 import Den.Lower.Names
+import Den.Lower.Schema
 
 %default total
 
@@ -88,12 +89,29 @@ record OutputTag where
   enumeration : Name
   arms : NonEmpty OutputArm
 
-||| A kind's output, when it has any field: its relation `<stem><Kind>Output(root, task, o1..on[, t])` keyed (root,
-||| task) within its results, its flat fields, and at most one tagged field `t` (its tag a column of the owner, its
-||| arms' fields each in the arm's relation). Two tagged fields of one output are refused by name.
+||| Which value of a kind a relation holds: its output (written by its done ends) or its typed failure (by its failed
+||| ends).
+public export
+data Role = OutputRole | ErrorRole
+
+public export
+roleWord : Role -> String
+roleWord OutputRole = "Output"
+roleWord ErrorRole = "Error"
+
+||| The end whose result a role's row stands beside.
+roleHow : Role -> How
+roleHow OutputRole = Done_
+roleHow ErrorRole = Failed_
+
+||| A kind's output or typed failure, when it has any field: its relation `<stem><Kind><Role>(root, task, o1..on[, t])`
+||| keyed (root, task) within its results of that end (`...OfResult`), its flat fields, and at most one tagged field
+||| `t` (its tag a column of the owner, its arms' fields each in the arm's relation). Two tagged fields of one value are
+||| refused by name.
 public export
 record TaskOutput where
   constructor MkTaskOutput
+  role         : Role
   kind         : Name
   relation     : Name
   fields       : List AttributeDesc
@@ -138,10 +156,12 @@ outputParts at k v = go v.fields
 ||| (root, task, t) within the owner's (root, task, t)), and held by every owner of that tag (`...Held`: the owner's
 ||| (root, task) where t is this tag, within the arm's), so an owner's arm row exists exactly when its tag names it.
 export
-taskOutputOf : JsonPath -> FlowNames -> Name -> Name -> Value -> Outcome (Lookup TaskOutput)
-taskOutputOf at ns stem k v = case v.fields of
+taskOutputOf : JsonPath -> FlowNames -> Name -> Role -> Name -> Value -> Outcome (Lookup TaskOutput)
+taskOutputOf at ns stem role k v = case v.fields of
   [] => Done Missing
-  (_ :: _) => outputParts at k v `andThen` \(fs, ts) => mintTaskOutput at stem k `andThen` \(rel, inc) =>
+  (_ :: _) => outputParts at k v `andThen` \(fs, ts) =>
+    both (mintComposed at stem (k.text ++ roleWord role)) (mintComposed at stem (k.text ++ roleWord role ++ "OfResult"))
+    `andThen` \(rel, inc) =>
     case filter (\x => any (\f => f.name == x) fs) [aRoot, aTask] of
       (x :: _) => refuse at ("den kind " ++ k.text ++ "'s output field named " ++ x.text)
       [] => case ts of
@@ -164,12 +184,13 @@ taskOutputOf at ns stem k v = case v.fields of
       let tagAttr = lookupElim [] (\t => [attr t.field (TypeEnum t.enumeration SubsetEvery)]) tag
           relation = MkRelation rel key (DefinitionBase (WriteMutable rootLockGroup)
                        (MkNonEmpty (attr aRoot sha) (attr aTask sha :: map (\f => attr f.name f.type) fs ++ tagAttr)))
-          ofResult = MkConstraint inc Hidden (RuleInclusion (side rel [] []) (side (ns.relation RResult) [] [])) in
-      MkTaskOutput k rel fs tag es (relation :: rs) (ofResult :: cs)
+          ended = ExprCompare CompareEq (ExprRow (word "outcome")) (ExprLiteral (howValue ns (roleHow role)))
+          ofResult = MkConstraint inc Hidden (RuleInclusion (side rel [] []) (side (ns.relation RResult) [] [ended])) in
+      MkTaskOutput role k rel fs tag es (relation :: rs) (ofResult :: cs)
 
     tagged : Name -> Name -> List AttributeDesc -> Name -> NonEmpty Arm -> Outcome (Lookup TaskOutput)
     tagged rel inc fs t arms =
-      let base = k.text ++ capitalised t in
+      let base = k.text ++ roleWord role ++ capitalised t in
       both (mintComposed at stem base) (mintComposed at stem (base ++ "Tagged")) `andThen` \(enumName, ownerKey) =>
       let tagType = TypeEnum enumName SubsetEvery
           tagValue = \a => ExprLiteral (ValueTyped tagType a.text) in
@@ -206,8 +227,20 @@ outputKinds : Flow -> List (Name, Value)
 outputKinds f = map (\t => (t.name, t.output)) f.tasks ++ map (\g => (g.finish.kind, g.finish.output)) f.groups
              ++ map (\r => (r.finish.kind, r.finish.output)) (neToList f.roots)
 
-||| Every output of a flow.
+||| Every kind of a flow with its failure: each task kind, each group's and each root's finish.
+export
+failureKinds : Flow -> List (Name, Failure)
+failureKinds f = map (\t => (t.name, t.failure)) f.tasks ++ map (\g => (g.finish.kind, g.finish.failure)) f.groups
+              ++ map (\r => (r.finish.kind, r.finish.failure)) (neToList f.roots)
+
+||| Every output and every typed failure of a flow.
 export
 taskOutputsOf : JsonPath -> FlowNames -> Flow -> Outcome (List TaskOutput)
-taskOutputsOf at ns f = gatherAll (\(k, v) => taskOutputOf at ns f.stem k v) (outputKinds f) `andThen` \ls =>
-  Done (concatMap (\l => case l of { Found x => [x]; Missing => [] }) ls)
+taskOutputsOf at ns f =
+  both (gatherAll (\(k, v) => taskOutputOf at ns f.stem OutputRole k v) (outputKinds f))
+       (gatherAll errorOf (failureKinds f)) `andThen` \(os, es) =>
+  Done (concatMap (\l => case l of { Found x => [x]; Missing => [] }) (os ++ es))
+  where
+    errorOf : (Name, Failure) -> Outcome (Lookup TaskOutput)
+    errorOf (_, NeverFails) = Done Missing
+    errorOf (k, FailsWith v) = taskOutputOf at ns f.stem ErrorRole k v
