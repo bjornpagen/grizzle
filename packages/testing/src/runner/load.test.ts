@@ -9,11 +9,17 @@
  * is answered from another case's. Oracle: the specification, the thrower's file and line as
  * written.
  */
-import { Effect, FileSystem, Option, Result } from "effect"
+import { Effect, FileSystem, Option, Result, String as Str } from "effect"
 import { assert } from "#assert.ts"
 import { property } from "#property.ts"
 import { Scratch } from "#resources/scratch.ts"
-import { modulesOf, namesThrower, throwers } from "#runner/load.fixtures.ts"
+import {
+	installations,
+	modulesOf,
+	namesThrower,
+	refusalIn,
+	throwers
+} from "#runner/load.fixtures.ts"
 import { discover } from "#runner/load.ts"
 
 export const aModuleThatThrowsAsItLoadsIsRefusedNamingTheModuleWhoseTopLevelThrew =
@@ -58,3 +64,41 @@ export const aModuleThatThrowsAsItLoadsIsRefusedNamingTheModuleWhoseTopLevelThre
 			}
 		]
 	})
+
+/**
+ * A package's test.config.ts is read only by the runner the package installs: a root whose node_modules installs
+ * another @bjornpagen/testing than this runner is refused naming both and the root's own toolchain-test (runner/load.ts
+ * ownRunner), and one installing this runner goes on to read its config. Each case links the installation in a
+ * directory of its own (Scratch.dir). Oracle: the specification, ownRunner's JSDoc.
+ */
+export const aConfigIsReadOnlyByTheRunnerItsPackageInstalls = property.exhaust(installations, {
+	box: "a root installing another runner, and one installing this runner",
+	needs: { directory: Scratch.dir },
+	situations: [],
+	check:
+		({ directory }) =>
+		(installation) =>
+			Effect.gen(function* () {
+				const root = yield* directory
+				const refusal = yield* refusalIn(root, installation)
+				const refused = Option.exists(refusal, Str.includes("this toolchain-test is the runner at"))
+				assert.equal(
+					refused,
+					installation === "another runner",
+					`${installation}: ${String(Option.getOrUndefined(refusal))}`
+				)
+			}),
+	oracle: {
+		kind: "specification",
+		name: "a config is read only by the runner its package installs"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/testing/src/runner/load.ts",
+			original: "\t\tif (mine !== theirs) {\n",
+			replacement: "\t\tif (false) {\n",
+			why: "A config is read by another checkout's runner, whose classes it was not written against, so every config reads as no defineRunner and the run says nothing of why."
+		}
+	]
+})

@@ -1,5 +1,7 @@
 import { regex } from "arkregex"
+import { Effect, FileSystem, Option, Path, Result } from "effect"
 import { element, finite } from "#gen.ts"
+import { configOf } from "#runner/load.ts"
 
 /**
  * What the load property (load.test.ts) draws and writes: a test module that throws at its own top level, and one
@@ -58,3 +60,29 @@ export const namesThrower = (message: string, [file, line]: readonly [string, nu
 	const found = thrownLocation.exec(message)
 	return found?.[1] === file && Number(found[2]) === line
 }
+
+/** Where a case's root installs @bjornpagen/testing from: another directory, or this runner's own package. */
+export const installations = finite((source) =>
+	source.draw(element(["another runner", "this runner"] as const))
+)
+
+/**
+ * The refusal configOf gives the root `root` once its node_modules/@bjornpagen/testing links `installation`'s
+ * directory: another directory of the case's, or this runner's package; or none where it reads a config.
+ */
+export const refusalIn = Effect.fn("refusalIn")(function* (
+	root: string,
+	installation: "another runner" | "this runner"
+) {
+	const fs = yield* FileSystem.FileSystem
+	const paths = yield* Path.Path
+	const own = yield* paths.fromFileUrl(new URL("../..", import.meta.url))
+	const target = installation === "this runner" ? own : `${root}/other`
+	if (installation === "another runner") {
+		yield* fs.makeDirectory(target)
+	}
+	yield* fs.makeDirectory(`${root}/package/node_modules/@bjornpagen`, { recursive: true })
+	yield* fs.symlink(target, `${root}/package/node_modules/@bjornpagen/testing`)
+	const read = yield* Effect.result(configOf(`${root}/package`))
+	return Result.getFailure(read).pipe(Option.map((failed) => failed.message))
+})

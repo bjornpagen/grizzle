@@ -99,19 +99,63 @@ const exportsOf = (namespace: object): ReadonlyArray<readonly [string, unknown]>
 		return [[key, value] as const]
 	})
 
-/** The runner config of the package at `root`: its test.config.ts's default export. */
-export const configOf = (root: string): Effect.Effect<RunnerConfig, LoadFailed, Path.Path> =>
-	Effect.flatMap(imported(root, CONFIG_FILE), (namespace) => {
-		const config: unknown = Reflect.get(namespace, "default")
-		return config instanceof RunnerConfig
-			? Effect.succeed(config)
-			: Effect.fail(
-					LoadFailed.make({
-						path: CONFIG_FILE,
-						message: `${CONFIG_FILE} must export defineRunner({ include, conditions, layer }) as its default`
-					})
-				)
+/** The @bjornpagen/testing package this runner is: the package directory this module is a file of. */
+const runnerPackage = new URL("../..", import.meta.url)
+
+/**
+ * The runner `root` runs: refused where `root` installs a @bjornpagen/testing (node_modules/@bjornpagen/testing) that is
+ * another directory than this runner's own, so a test.config.ts is never judged by another checkout's runner (a
+ * relative toolchain-test resolved against another checkout, as systemd resolves a unit's command against its
+ * caller's folder, loaded that checkout's runner and Effect, and every config read as no defineRunner). A root
+ * installing none (the testing package itself, or a package that names no runner) is judged by this one.
+ */
+const ownRunner = (
+	root: string
+): Effect.Effect<void, LoadFailed, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const paths = yield* Path.Path
+		const installed = paths.join(root, "node_modules", "@bjornpagen", "testing")
+		const failed = (cause: { readonly message: string }) =>
+			LoadFailed.make({
+				path: CONFIG_FILE,
+				message: `the runner could not be read: ${cause.message}`
+			})
+		const present = yield* Effect.mapError(fs.exists(installed), failed)
+		if (!present) {
+			return
+		}
+		const mine = yield* paths.fromFileUrl(runnerPackage).pipe(
+			Effect.flatMap((dir) => fs.realPath(dir)),
+			Effect.mapError(failed)
+		)
+		const theirs = yield* Effect.mapError(fs.realPath(installed), failed)
+		if (mine !== theirs) {
+			return yield* LoadFailed.make({
+				path: CONFIG_FILE,
+				message: `this toolchain-test is the runner at ${mine}, but ${root} installs the runner at ${theirs}: run ${paths.join(root, "node_modules", ".bin", "toolchain-test")}`
+			})
+		}
 	})
+
+/** The runner config of the package at `root`: its test.config.ts's default export, read by the runner it installs. */
+export const configOf = (
+	root: string
+): Effect.Effect<RunnerConfig, LoadFailed, FileSystem.FileSystem | Path.Path> =>
+	ownRunner(root).pipe(
+		Effect.andThen(imported(root, CONFIG_FILE)),
+		Effect.flatMap((namespace) => {
+			const config: unknown = Reflect.get(namespace, "default")
+			return config instanceof RunnerConfig
+				? Effect.succeed(config)
+				: Effect.fail(
+						LoadFailed.make({
+							path: CONFIG_FILE,
+							message: `${CONFIG_FILE} must export defineRunner({ include, conditions, layer }) as its default`
+						})
+					)
+		})
+	)
 
 /**
  * The runner config of the package at `root` where it states one (a test.config.ts), or none: a package whose tests
