@@ -2019,12 +2019,12 @@ refinementSlot h q = go (toList (allSlotsV h.counts.nRefinements))
 
 -- The constraints that own a relation's position attribute (each with its `writing` node and the order it states): a
 -- dense sequence over the attribute, or a sequence or hierarchy whose member side ends with it, written as a position.
-positionOwners : (rel : String) -> (attribute : String) -> List (Layered ConstraintDesc) -> List (JsonPath, PositionOrderDesc)
+positionOwners : (rel : Name) -> (attribute : Name) -> List (Layered ConstraintDesc) -> List (JsonPath, PositionOrderDesc)
 positionOwners rel attribute = concatMap owner
   where
     endsWith : NonEmpty TermDesc -> Bool
     endsWith ts = case last (neToList ts) of
-      Found (TermAttribute a) => a.text == attribute
+      Found (TermAttribute a) => a == attribute
       _ => False
       where
         last : List TermDesc -> Lookup TermDesc
@@ -2036,9 +2036,9 @@ positionOwners rel attribute = concatMap owner
     owner c =
       let at = c.lPath ++ [AtKey "rule", AtKey "writing"] in
       case c.lDesc.rule of
-        RuleDenseSequence r a (SequencePosition o) => if r.text == rel && a.text == attribute then [(at, o)] else []
-        RuleSequence m _ (SequencePosition o) => if m.relation.text == rel && endsWith m.terms then [(at, o)] else []
-        RuleHierarchy m _ _ (SequencePosition o) => if m.relation.text == rel && endsWith m.terms then [(at, o)] else []
+        RuleDenseSequence r a (SequencePosition o) => if r == rel && a == attribute then [(at, o)] else []
+        RuleSequence m _ (SequencePosition o) => if m.relation == rel && endsWith m.terms then [(at, o)] else []
+        RuleHierarchy m _ _ (SequencePosition o) => if m.relation == rel && endsWith m.terms then [(at, o)] else []
         _ => []
 
 -- A column's role from its writing, at its heading type: a computed term typed once (N-COMPUTED's checkComputed), a
@@ -2185,7 +2185,7 @@ checkRelation h cx (MkLayered layer p r) =
                                   then mapOutcome (\role => (t, role))
                                          (roleAt h cx.resolver rel hdg st ks a.name.text (attributeTy at)
                                             (p ++ [AtKey "definition", AtKey "attributes", AtIndex j])
-                                            (positionOwners r.name.text a.name.text layerConstraints) a.writing)
+                                            (positionOwners r.name a.name layerConstraints) a.writing)
                                   else ice (Unproduced ShapeRefusalLost (SubjectRelation rel))
                               Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))
                  in case keyed.refusals ++ writings of
@@ -2315,7 +2315,7 @@ data Decided : Type where
   ||| slots exist.
   DTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> Decided
   ||| A dense sequence owning its relation's position attribute.
-  DDenseSequence : (relation : String) -> (attribute : String) -> Decided
+  DDenseSequence : (relation : QualName) -> (attribute : Name) -> Decided
 
 -- A list of at least two as its first ones and its last, or a list of one.
 data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
@@ -2458,7 +2458,7 @@ checkConstraint layers refs keyed l p k =
       Found (rel, rd) => case rd.definition of
         DefinitionBase _ _ attrs => case findFirst (\b => b.name.text == a.text) (neToList attrs) of
           Found b => case b.writing of
-            WritingPosition => Done (DDenseSequence rel.name a.text)
+            WritingPosition => Done (DDenseSequence rel a)
             _ => refuse [refuseAt (rp ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnerOverUnpositioned)]
           Missing => refuse [refuseAt (rp ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
         _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a dense sequence over a derived or imported relation")]
@@ -2662,8 +2662,8 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         mapOutcome (\t => MkConstraintEntry (RTuple ri t) x.disclosure)
           (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (index ri rels).heading.relation a NoNearest) (TupleNotRowLocal c))
              (index ri rels).heading (MkDeclPath DeclConstraint c) at (MkNonEmpty pr [])))
-      DDenseSequence r a => andThen (relationSlot h ds r) (\ri =>
-        mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a))
+      DDenseSequence r a => andThen (relationSlot h ds r.name) (\ri =>
+        mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
 
 --------------------------------------------------------------------------------
 -- The other tables
