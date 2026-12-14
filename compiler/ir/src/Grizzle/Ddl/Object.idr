@@ -136,7 +136,8 @@ data OpClass : Type where
 
 public export
 data IndexKey : Type where
-  KeyColumn : SqlIdent -> OpClass -> IndexKey
+  ||| A column, in its stored direction (descending where an order mixing directions walks the index as one).
+  KeyColumn : SqlIdent -> OpClass -> SortDir -> IndexKey
   KeyExpr   : SqlExpr 0 NotNull -> OpClass -> IndexKey
 
 public export

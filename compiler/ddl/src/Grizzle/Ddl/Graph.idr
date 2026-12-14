@@ -82,7 +82,7 @@ constraintsRefs (UniqueKey _ _ :: cs)             acc = constraintsRefs cs acc
 
 indexKeysRefs : List IndexKey -> Acc
 indexKeysRefs []                    acc = acc
-indexKeysRefs (KeyColumn _ _ :: ks) acc = indexKeysRefs ks acc
+indexKeysRefs (KeyColumn _ _ _ :: ks) acc = indexKeysRefs ks acc
 indexKeysRefs (KeyExpr e _ :: ks)   acc = exprRefs e (indexKeysRefs ks acc)
 
 specKeys : IndexSpec -> List IndexKey

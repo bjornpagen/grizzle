@@ -68,7 +68,7 @@ keyedTextPlanned = case planIndexes (keyIx deps) deps [demand [1, 2]] of
 
 -- Ordering by the unbounded text needs a btree over it: refused the same way.
 orderedTextRefused : List Failure
-orderedTextRefused = case planIndexes (keyIx deps) deps [MkSeekDemand item [] [1] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt] of
+orderedTextRefused = case planIndexes (keyIx deps) deps [MkSeekDemand item [] [(1, False)] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt] of
   Refused (MkNonEmpty r []) => if isUndigested r then [] else [MkFailure "ORDER BY title refused, but not as UndigestedText title"]
   _ => [MkFailure "ORDER BY title alone must be refused UndigestedText"]
 

@@ -236,7 +236,8 @@ opClass DefaultOpClass   = neutral
 opClass (NamedOpClass q) = sp <+> qual q
 
 indexKey : IndexKey -> Sql
-indexKey (KeyColumn c o) = ident c <+> opClass o
+indexKey (KeyColumn c o SortAsc) = ident c <+> opClass o
+indexKey (KeyColumn c o SortDesc) = ident c <+> opClass o <+> sp <+> kw KDesc
 indexKey (KeyExpr e o)   = parens (exprOf e) <+> opClass o
 
 includeWords : List SqlIdent -> Sql

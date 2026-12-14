@@ -543,6 +543,10 @@ btree n tq (k :: ks) with ((neLength (MkNonEmpty k ks) + length (the (List SqlId
   _ | True  = Done (MkIndexObj n tq (BtreeIndex NonUniqueIndex (MkNonEmpty k ks) [] p) AllRows)
   _ | False = ice (Unadmitted (AdmittedWidth MIndex WholeInstallation))
 
+-- Whether each of an index's columns is stored descending, in its column order.
+flags : Index -> List Bool
+flags ix = map (\c => elem c (descendingOf ix)) (neToList ix.indexCols)
+
 -- An index's key columns, by name, from their heading positions.
 indexColumns : CheckedSchema -> Index -> Outcome (List UserName)
 indexColumns cs (MkIndex q positions _) =
@@ -566,15 +570,22 @@ indexName cs ix@(MkIndex q cols kind) =
               Found u => mapOutcome (MkQualIdent (spell (UserSchema l))) (uniqueOf r u)
               Missing => ice (Missed (LookupMember MUnique (SubjectRelation q)))
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-      PlannedIndex _ => mapOutcome (\us => spellIn (UserSchema l) (Derived IndexName (OnUser t us))) (indexColumns cs ix)))
+      PlannedIndex _ ds => mapOutcome (\us => spellIn (UserSchema l) (Derived IndexName (derivedOf t (zip us (flags ix))))) (indexColumns cs ix)))
+  where
+    -- an index storing no column descending is named by its columns alone, one that does by each column's direction
+    derivedOf : UserName -> List (UserName, Bool) -> DerivedOn
+    derivedOf t cols with (any snd cols) proof p
+      _ | True = OnUserOrdered t cols p
+      _ | False = OnUser t (map fst cols)
 
 indexOf : CheckedSchema -> Index -> Outcome (List IndexObj)
 indexOf _ (MkIndex _ _ KeyIndex) = Done []
-indexOf cs ix@(MkIndex q _ (PlannedIndex _)) =
+indexOf cs ix@(MkIndex q _ (PlannedIndex _ _)) =
   andThen (indexColumns cs ix) (\us => andThen (indexName cs ix) (\n =>
   andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
     mapOutcome (\i => [i])
-      (btree n.name (spellIn (UserSchema l) (UserRelation t)) (map (\u => KeyColumn (spell (UserColumn u)) DefaultOpClass) us))))))
+      (btree n.name (spellIn (UserSchema l) (UserRelation t))
+        (map (\(u, d) => KeyColumn (spell (UserColumn u)) DefaultOpClass (if d then SortDesc else SortAsc)) (zip us (flags ix))))))))
 
 -- The schema's objects ------------------------------------------------------------------------------------------------
 

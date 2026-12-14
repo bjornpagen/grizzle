@@ -1512,7 +1512,7 @@ keyIndexIn q (y :: ys) = if y.indexRel == q && isKey y.indexKind then Found (y *
   where
     isKey : IndexKind -> Bool
     isKey KeyIndex = True
-    isKey (PlannedIndex _) = False
+    isKey (PlannedIndex _ _) = False
 
 -- A probe planned against the installation's index plan with its own seeks: one SELECT of the shape its caller states,
 -- binding the write's parameters as its insert does, its facts the plan's occurrences.

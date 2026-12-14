@@ -259,7 +259,7 @@ indexesOf names rel which = map snd (filter (\(ix, _) => ix.indexRel.name == rel
 isKey : Index -> Bool
 isKey ix = case ix.indexKind of
   KeyIndex => True
-  PlannedIndex _ => False
+  PlannedIndex _ _ => False
 
 -- Every pipeline check in order, the first refusal ending it.
 planned : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome Planned
@@ -772,6 +772,29 @@ computedChecks sorts order (MkPlannedReads rs _ _) = case filter (\r => isSuffix
           ps => [r.name ++ ": is " ++ show (length ps) ++ " problems"])
   _ => ["squareSides is not planned once: " ++ show (map (.name) rs)]
 
+-- An order mixing directions (fixtures/liveowner-mixed.desc: the owner's keys by updatedAt descending, then identifier
+-- ascending). The bound is still one ordered walk: one descent on (kind, owner, ownerDigest, updatedAt, identifier
+-- DESC), read backward from the owner's last key, its rows in the wanted order, no sort. The plan holds it: one
+-- problem, unsorted, one scan of LiveOwner on that index (its name marking identifier descending, `0desc`) delivering
+-- both keys of order; ORDER BY updatedAt DESC, identifier.
+mixedChecks : Planned -> List String
+mixedChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "recentOwnerKeys" r.name) rs of
+  [r] =>
+    (if isSuffixOf " ORDER BY g__0.\"updatedAt\" DESC, g__0.\"identifier\"" r.sql then [] else [r.name ++ ": does not order by updatedAt DESC, identifier: " ++ r.sql])
+    ++ (if isInfixOf "LiveOwner__kind__owner__ownerDigest__updatedAt__identifier__0desc__idx" r.advice then []
+        else [r.name ++ ": does not scan an index storing identifier descending after updatedAt: " ++ r.advice])
+    ++ (case r.plan of
+          [p] =>
+            (if p.sorted then [r.name ++ ": sorts its rows"] else [])
+            ++ (case p.scans of
+                  [s] => (if s.ordered == 2 then [] else [r.name ++ ": its scan delivers " ++ show s.ordered ++ " keys of order, not 2"])
+                         ++ (case s.shape of
+                               Found PrefixSeek => []
+                               _ => [r.name ++ ": its scan is not one prefix seek"])
+                  ss => [r.name ++ ": scans " ++ show (length ss) ++ " relations"])
+          ps => [r.name ++ ": is " ++ show (length ps) ++ " problems"])
+  _ => ["recentOwnerKeys is not planned once: " ++ show (map (.name) rs)]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1069,6 +1092,8 @@ catalogueFailures = do
   -- a tool whose program no login's principal serves: refused at the tool
   dr3 <- (refusalFailures pg) "fixtures/door-unserved.desc" ["calls a program no login's principal serves"]
   -- computed result columns: dropped from the order behind a key that determines them, else sorted by once
+  -- an order mixing directions: one index storing a column descending, walked as one, no sort
+  mx <- (fixtureFailures pg) "fixtures/liveowner-mixed.desc" mixedChecks
   ca <- (fixtureFailures pg) "fixtures/computed-after-key.desc" (computedChecks False "g__0.\"id\"")
   cf <- (fixtureFailures pg) "fixtures/computed-first.desc" (computedChecks True "\"fold\", g__0.\"id\"")
-  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ ca ++ cf ++ dor)
+  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor)

@@ -326,6 +326,15 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor di
       Found at => Right (MkDraftCol i occ (catAttribute inp.catalogue at.attributeName))
       Missing => Left (IndexColumnOutside rel)
 
+    -- The direction a column of the scanned index arrives in: the scan's, flipped where the index stores it
+    -- descending.
+    columnDir : Index -> Bits32 -> SortDir
+    columnDir ix c = case (dir, elem c (descendingOf ix)) of
+      (SortAsc, False) => SortAsc
+      (SortAsc, True) => SortDesc
+      (SortDesc, False) => SortDesc
+      (SortDesc, True) => SortAsc
+
     -- A seek's index is named by its position in the plan, and is the scanned table's own.
     accessFor : (d : SeekDemand ** (ReadProbe, PlannedSeek ip d)) -> Either PlanRefusal (DraftAccess ip (TableRel occ rel tbl))
     accessFor (d ** (p, s)) = case decEq (seekIndex s).indexRel rel of
@@ -345,7 +354,7 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor di
                                      else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
          in map (\order => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl) onRel ident dir shape))
                                     needs (visitsOf d.eqCols) order)
-                (traverseE (\c => map (\r => (r, dir)) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
+                (traverseE (\c => map (\r => (r, columnDir (seekIndex s) c)) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
 
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by
 ||| Grizzle.Name's one rule for a column, the rule the catalogue spells its own attributes by (Logical.Build.baseRender),
@@ -640,16 +649,17 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
       (AfterAnchor, Wants []) => Left (FormNotPlanned PageOfAtMostOneRow)
       _ => Right NoAnchor
 
-    -- The direction atom `i`'s scans read their index in: backward where the region wants every key a descending
-    -- column of it (its ordered index read from its end, delivering the order with no sort), forward otherwise.
+    -- The direction atom `i`'s scans read their index in: backward where the region wants every key a column of it
+    -- and the first descending (its ordered index, which stores each key running against the first descending, read
+    -- from its end: the order with no sort), forward otherwise.
     atomDir : Nat -> SortDir
     atomDir i = case want of
-      Wants ks@(_ :: _) => if all descOn ks then SortDesc else SortAsc
+      Wants ks@(ColumnKey _ _ _ Desc :: _) => if all onAtom ks then SortDesc else SortAsc
       _ => SortAsc
       where
-        descOn : WantedKey -> Bool
-        descOn (ColumnKey a _ _ Desc) = toNat a == i
-        descOn _ = False
+        onAtom : WantedKey -> Bool
+        onAtom (ColumnKey a _ _ _) = toNat a == i
+        onAtom _ = False
 
     -- The anchor's columns on atom `i`, in the order's order: none off its atom.
     anchorCols : Nat -> List Bits32

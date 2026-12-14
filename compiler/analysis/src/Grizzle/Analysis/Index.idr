@@ -67,7 +67,8 @@ data Fetch : Type where
   ||| rewrites the row's heap tuple, so it never scans the index alone.
   TargetRow : Fetch
 
-||| A keyed read of `demandRel`: equality on `eqCols`, then `orderCols` in order, fetching `fetch`;
+||| A keyed read of `demandRel`: equality on `eqCols`, then `orderCols` in order (each column with whether it runs
+||| against the first order column's direction: `True` where the order mixes directions), fetching `fetch`;
 ||| `origin` is the program or constraint asking (for the index report) and `originAt` its node (where a refusal of
 ||| the read is located).
 public export
@@ -75,7 +76,7 @@ record SeekDemand where
   constructor MkSeekDemand
   demandRel : QualName
   eqCols : List Bits32
-  orderCols : List Bits32
+  orderCols : List (Bits32, Bool)
   fetch : Fetch
   origin : DeclPath
   originAt : JsonPath
@@ -84,7 +85,9 @@ record SeekDemand where
 public export
 data IndexKind : Type where
   KeyIndex : IndexKind
-  PlannedIndex : (origins : List DeclPath) -> IndexKind
+  ||| A planned index, `descending` its columns stored in descending order (an order mixing directions read as
+  ||| one walk; every other column ascending).
+  PlannedIndex : (origins : List DeclPath) -> (descending : List Bits32) -> IndexKind
 
 ||| A btree index: its relation, its key columns in order, and why it exists. No index stores INCLUDE columns: a
 ||| column in an INCLUDE list that a write updates turns every such update from a heap-only one into one btree insert
@@ -99,7 +102,7 @@ record Index where
 export
 Eq IndexKind where
   KeyIndex == KeyIndex = True
-  PlannedIndex a == PlannedIndex b = a == b
+  PlannedIndex a d == PlannedIndex b e = andB (a == b) (d == e)
   _ == _ = False
 
 ||| Two indexes are one index: one relation, one column list in order, one reason.
@@ -110,7 +113,18 @@ Eq Index where
 isKeyIndex : Index -> Bool
 isKeyIndex ix = case ix.indexKind of
                   KeyIndex => True
-                  PlannedIndex _ => False
+                  PlannedIndex _ _ => False
+
+||| The columns an index stores descending: none of a key's index.
+export
+descendingOf : Index -> List Bits32
+descendingOf ix = case ix.indexKind of
+  KeyIndex => []
+  PlannedIndex _ ds => ds
+
+-- An index's columns, each with whether it is stored descending.
+indexPairs : Index -> List (Bits32, Bool)
+indexPairs ix = map (\c => (c, elem c (descendingOf ix))) (neToList ix.indexCols)
 
 ||| How an index serves a demand.
 public export
@@ -206,7 +220,7 @@ record Shape where
   constructor MkShape
   shapeRel : QualName
   shapeEq : List Bits32
-  shapeTail : List Bits32
+  shapeTail : List (Bits32, Bool)
 
 compareShape : Shape -> Shape -> Ordering
 compareShape (MkShape r1 e1 t1) (MkShape r2 e2 t2) =
@@ -225,13 +239,13 @@ Ord Shape where
 sortedSet : List Bits32 -> List Bits32
 sortedSet cs = mapKeys (mapFromList (map (\c => (c, ())) cs))
 
-||| Distinct, in order of first occurrence, dropping `without`.
-orderedDistinct : List Bits32 -> List Bits32 -> List Bits32
+||| Distinct by column, in order of first occurrence, dropping the columns `without`.
+orderedDistinct : List Bits32 -> List (Bits32, Bool) -> List (Bits32, Bool)
 orderedDistinct without cs = reverse (go cs [])
   where
-    go : List Bits32 -> List Bits32 -> List Bits32
+    go : List (Bits32, Bool) -> List (Bits32, Bool) -> List (Bits32, Bool)
     go [] acc = acc
-    go (c :: rest) acc = if elem c without || elem c acc then go rest acc else go rest (c :: acc)
+    go (c :: rest) acc = if elem (fst c) without || elem (fst c) (map fst acc) then go rest acc else go rest (c :: acc)
 
 shapeOf : SeekDemand -> Shape
 shapeOf d = let e = sortedSet d.eqCols in MkShape d.demandRel e (orderedDistinct e d.orderCols)
@@ -247,7 +261,7 @@ servesShape ix s =
       let k = length s.shapeEq
           exact = sortedSet (take k (neToList ix.indexCols)) == s.shapeEq
                     && length (take k (neToList ix.indexCols)) == k
-                    && isPrefixOf s.shapeTail (drop k (neToList ix.indexCols))
+                    && isPrefixOf s.shapeTail (drop k (indexPairs ix))
        in if exact
             then Found (ExactPrefix, k)
             else if isKeyIndex ix && all (\c => elem c s.shapeEq) (neToList ix.indexCols) && not (isNil (neToList ix.indexCols))
@@ -283,9 +297,9 @@ extends lo hi =
         else if e1 == e2 then isPrefixOf lo.shapeTail hi.shapeTail && lo.shapeTail /= hi.shapeTail
           else
             let block = filter (\c => not (elem c e1)) e2
-                p = takeWhile (\c => elem c block) lo.shapeTail
+                p = takeWhile (\c => elem (fst c) block) lo.shapeTail
                 q = drop (length p) lo.shapeTail
-             in isNil q || (sortedSet p == sortedSet block && length p == length block && isPrefixOf q hi.shapeTail)
+             in isNil q || (sortedSet (map fst p) == sortedSet block && length p == length block && isPrefixOf q hi.shapeTail)
 
 -- An index's columns: a read binding no column and ordering by none (a full walk) walks any index of its relation, and
 -- every relation has a column 0; such a read meets its key's index first, so this index is never built for it.
@@ -294,17 +308,26 @@ nonEmptyCols cs = case neFromList cs of
   HasElements ne => ne
   EmptyList => MkNonEmpty 0 []
 
+-- Columns stored ascending.
+ascending : List Bits32 -> List (Bits32, Bool)
+ascending = map (\c => (c, False))
+
+-- A planned index of its columns, each with whether it is stored descending.
+plannedIndex : QualName -> List DeclPath -> List (Bits32, Bool) -> Index
+plannedIndex rel origins cols = MkIndex rel (nonEmptyCols (map fst cols)) (PlannedIndex origins (map fst (filter snd cols)))
+
 ||| The index serving a chain of shapes, each extending the one before.
 chainIndex : List DeclPath -> List Shape -> Lookup Index
 chainIndex _ [] = Missing
-chainIndex origins (first :: rest) = Found (MkIndex first.shapeRel (nonEmptyCols (go first first.shapeEq rest)) (PlannedIndex origins))
+chainIndex origins (first :: rest) = Found (plannedIndex first.shapeRel origins (go first (ascending first.shapeEq) rest))
   where
-    go : Shape -> List Bits32 -> List Shape -> List Bits32
+    go : Shape -> List (Bits32, Bool) -> List Shape -> List (Bits32, Bool)
     go lastShape cols [] = cols ++ lastShape.shapeTail
     go prev cols (next :: more) =
       let block = filter (\c => not (elem c prev.shapeEq)) next.shapeEq
-          p = takeWhile (\c => elem c block) prev.shapeTail
-          arranged = p ++ filter (\c => not (elem c p)) block
+          -- a column the next shape binds by equality is stored ascending: its direction is no order's there
+          p = map (\c => (fst c, False)) (takeWhile (\c => elem (fst c) block) prev.shapeTail)
+          arranged = p ++ ascending (filter (\c => not (elem c (map fst p))) block)
        in go next (cols ++ arranged) more
 
 -- Maximum bipartite matching by augmenting paths (Kuhn). Left and right copies of the shapes 0..n-1; `adj u` the shapes
@@ -417,7 +440,7 @@ plannedFor ds keys =
 ||| The index a demand alone would need; the plan holds one for any demand its chains failed to serve (none, by
 ||| construction), so every demand is covered whatever happens.
 ownIndex : SeekDemand -> Index
-ownIndex d = let s = shapeOf d in MkIndex s.shapeRel (nonEmptyCols (s.shapeEq ++ s.shapeTail)) (PlannedIndex [d.origin])
+ownIndex d = let s = shapeOf d in plannedIndex s.shapeRel [d.origin] (ascending s.shapeEq ++ s.shapeTail)
 
 -- Every demand's seek, on the index of the plan serving it. Planning gave every demand one (its chain's index, or its
 -- own when no chain covered it), so a demand no planned index covers is the planner's bug: an internal error, never a
@@ -445,7 +468,7 @@ undigested deps d =
   case lookupMap d.demandRel deps.relations of
     Missing => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation d.demandRel)))
     Found rd =>
-      let texts = sortedSet (filter (\c => elem c rd.noByteBound) (d.eqCols ++ d.orderCols))
+      let texts = sortedSet (filter (\c => elem c rd.noByteBound) (d.eqCols ++ map fst d.orderCols))
           others = filter (\c => not (elem c rd.noByteBound)) d.eqCols
           keyed = any (\k => all (\c => elem c others) (neToList k)) (neToList rd.relKeys)
        in if keyed then Done ()
@@ -486,7 +509,7 @@ indexOnlyCovers seek =
   case d.fetch of
     TargetRow => VisitsHeap
     ReadsColumns p cs =>
-      if all (\c => elem c (neToList (seekIndex seek).indexCols)) (d.eqCols ++ d.orderCols ++ p.residual ++ cs)
+      if all (\c => elem c (neToList (seekIndex seek).indexCols)) (d.eqCols ++ map fst d.orderCols ++ p.residual ++ cs)
         then IndexOnly MkIndexOnlyCovers
         else VisitsHeap
 
@@ -513,8 +536,9 @@ allColumns atom = go (cast atom.arity) 0
 ||| serves every order.
 |||
 ||| The order the statement wants the region's rows in (`want`, Analysis.Closure's, its redundant keys dropped) is the
-||| order columns of the driving atom's own probe: the atom whose columns carry every key, all in one direction (its
-||| index read forward or backward) and none a text of no byte bound, when that probe binds a column. The index of its equality columns is planned with those columns
+||| order columns of the driving atom's own probe: the atom whose columns carry every key, in any directions (a key
+||| running against the first stored descending, the index read forward or backward as a whole) and none a text of no
+||| byte bound, when that probe binds a column. The index of its equality columns is planned with those columns
 ||| after them, so the atom's scan delivers the region's order (one descent, its rows read in order) and the nested
 ||| loops above it keep it, no sort above them. The ordered probe reads exactly the rows the unordered one would (one
 ||| equality prefix), so it dominates it; the other atoms keep their probes. A walk binding no column asks none: it would
@@ -524,7 +548,7 @@ demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want
 demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
   where
     -- the atom's columns in the wanted order, when its scan alone delivers it
-    orderOf : (Bits32 -> Bool) -> AtomAt q at -> List Bits32
+    orderOf : (Bits32 -> Bool) -> AtomAt q at -> List (Bits32, Bool)
     orderOf isText a = case want of
       Wants (ColumnKey b c o d :: ks) => case gatherOn d (ColumnKey b c o d :: ks) of
         Found cs => cs
@@ -536,12 +560,13 @@ demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll at
         sameDir Desc Desc = True
         sameDir _ _ = False
 
-        -- each key a column of this atom in the first key's direction (one index serves both, read forward or
-        -- backward), no text of no byte bound: its columns in order
-        gatherOn : Direction -> List WantedKey -> Lookup (List Bits32)
+        -- each key a column of this atom, no text of no byte bound: its columns in order, each with whether it runs
+        -- against the first key's direction (an index stores it descending, and is read forward for the first key's
+        -- ascending, backward for its descending: one walk either way)
+        gatherOn : Direction -> List WantedKey -> Lookup (List (Bits32, Bool))
         gatherOn _ [] = Found []
         gatherOn d (ColumnKey b c _ e :: rest) =
-          if andB (b == atomPosition a) (andB (sameDir d e) (not (isText c))) then mapLookup (c ::) (gatherOn d rest) else Missing
+          if andB (b == atomPosition a) (not (isText c)) then mapLookup ((c, not (sameDir d e)) ::) (gatherOn d rest) else Missing
         gatherOn _ _ = Missing
 
     atomDemands : AtomAt q at -> Outcome (List SeekDemand)
@@ -569,7 +594,7 @@ demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll at
                   texts = filter isText (alone ++ concatMap snd byOthers)
                   -- the wanted order, asked of the atom's own probe alone: a probe bound by another atom's row is a nested
                   -- loop's inner side, whose order no plan delivers
-                  orderFor : ProbeOuter -> List Bits32
+                  orderFor : ProbeOuter -> List (Bits32, Bool)
                   orderFor BoundAlone = if isNil aloneSeek then [] else orderOf isText a
                   orderFor (BoundByAtom _) = []
                in if not (isNil texts) && not (any (\(cs, _) => keyed cs) probes)

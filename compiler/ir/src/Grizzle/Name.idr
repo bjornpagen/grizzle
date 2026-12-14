@@ -748,18 +748,29 @@ Eq HandshakeFact where
   a == b = handshakeText a == handshakeText b
 
 ||| What a derived name in a schema's namespace is derived from: an author's table and the parts after it (a declared key's or
-||| an exclusion constraint's name, an index's columns).
+||| an exclusion constraint's name, an index's columns); or an index's columns some of which it stores descending (an
+||| order mixing directions), each such column followed by the segment `0desc`, which no author's name can be (it
+||| starts with a digit), so every name parses back to one index.
 public export
-data DerivedOn = OnUser UserName (List UserName)
+data DerivedOn : Type where
+  OnUser : UserName -> List UserName -> DerivedOn
+  OnUserOrdered : UserName -> (cols : List (UserName, Bool)) -> (0 someDescending : any snd cols = True) -> DerivedOn
 
 eqUserNames : List UserName -> List UserName -> Bool
 eqUserNames [] [] = True
 eqUserNames (a :: as) (b :: bs) = andB (a == b) (eqUserNames as bs)
 eqUserNames _ _ = False
 
+eqOrdered : List (UserName, Bool) -> List (UserName, Bool) -> Bool
+eqOrdered [] [] = True
+eqOrdered ((a, x) :: as) ((b, y) :: bs) = andB (a == b) (andB (x == y) (eqOrdered as bs))
+eqOrdered _ _ = False
+
 export
 Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
+  OnUserOrdered t cs _ == OnUserOrdered u ds _ = andB (t == u) (eqOrdered cs ds)
+  _ == _ = False
 
 ||| Which claims setting a claim accessor reads: the read role's `grizzle_r.claims` (set by the prologue) or the writer
 ||| role's `grizzle_w.claims` (set by a write function from the prologue's).
@@ -1577,6 +1588,8 @@ underscored = joinBy "__"
 
 derivedOnText : DerivedOn -> String
 derivedOnText (OnUser t cs) = underscored (userNameText t :: map userNameText cs)
+derivedOnText (OnUserOrdered t cs _) =
+  underscored (userNameText t :: concatMap (\(c, d) => if d then [userNameText c, "0desc"] else [userNameText c]) cs)
 
 
 
@@ -1772,9 +1785,27 @@ contentIn sp [p, b] = case (kindOfPrefix p, parseContent b) of
 contentIn _ _ = Missing
 
 derivedOn : List String -> Lookup DerivedOn
-derivedOn (t :: cs) = case (userSeg t, userSegs cs) of
-  (Found u, Found us) => Found (OnUser u us)
-  _ => Missing
+derivedOn (t :: cs) =
+  if elem "0desc" cs
+    then case (userSeg t, orderedSegs cs) of
+      (Found u, Found parts) => ordered u parts
+      _ => Missing
+    else case (userSeg t, userSegs cs) of
+      (Found u, Found us) => Found (OnUser u us)
+      _ => Missing
+  where
+    orderedSegs : List String -> Lookup (List (UserName, Bool))
+    orderedSegs [] = Found []
+    orderedSegs (c :: "0desc" :: rest) = case userSeg c of
+      Found u => mapLookup ((u, True) ::) (orderedSegs rest)
+      Missing => Missing
+    orderedSegs (c :: rest) = case userSeg c of
+      Found u => mapLookup ((u, False) ::) (orderedSegs rest)
+      Missing => Missing
+    ordered : UserName -> List (UserName, Bool) -> Lookup DerivedOn
+    ordered u parts with (any snd parts) proof p
+      _ | True = Found (OnUserOrdered u parts p)
+      _ | False = Missing
 derivedOn [] = Missing
 
 derivedIn : Space -> List String -> Lookup Obj
