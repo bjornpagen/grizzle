@@ -602,17 +602,15 @@ insertRow cs q ih th asg through = case computedTerms cs q th of
     -- The stamp of attribute `n`: its clock's stamp at the clock key the row's caller-written key columns hold.
     stampAt : List (UserName, Given [ih]) -> UserName -> StampFill -> Lookup (AnyExpr [ih])
     stampAt gs n (MkStampFill clk key) =
-      case (clockKeyOf clk, everyFound keyAt (neToList key), find (\a => attributeName a == n) (attributes th)) of
+      case (clockKeyOf clk, everyFound (\c => case userName c of
+                                   NotUserName _ _ => Missing
+                                   IsUserName u => case lookupAssoc u gs of
+                                     Found (Written e) => Found e
+                                     Found (CheckedGiven e) => Found e
+                                     _ => Missing) (neToList key),
+            find (\a => attributeName a == n) (attributes th)) of
         (Found k, Found es, Just a) => let (_ ** as) = argsOfAny es in Found (MkAnyExpr (attributeTy a) (EStamp k (attributeTy a) as))
         _ => Missing
-      where
-        keyAt : String -> Lookup (AnyExpr [ih])
-        keyAt c = case userName c of
-          NotUserName _ _ => Missing
-          IsUserName u => case lookupAssoc u gs of
-            Found (Written e) => Found e
-            Found (CheckedGiven e) => Found e
-            _ => Missing
     differ : (UserName -> Lookup (AnyExpr [ih])) -> (UserName, AnyExpr [ih]) -> Lookup (UserName, Expr [ih] TyBool)
     differ computedAt (n, MkAnyExpr t e) = case computedAt n of
       Found c => case applyFn (FnCompare CmpNe t) [MkAnyExpr t e, c] of

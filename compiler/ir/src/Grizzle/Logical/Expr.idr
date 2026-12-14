@@ -384,7 +384,7 @@ mutual
   keyCompare (KLit t v) (KLit u w) = thenCompare (compare t u) (compare v w)
   keyCompare KTransactionTime KTransactionTime = EQ
   keyCompare (KStamp k t as) (KStamp j u bs) =
-    thenCompare (compare (clockSegments k) (clockSegments j)) (thenCompare (compare t u) (keysCompare as bs))
+    thenCompare (compare (identText (spell (ClockStamp k))) (identText (spell (ClockStamp j)))) (thenCompare (compare t u) (keysCompare as bs))
   keyCompare (KApply f as) (KApply g bs) = thenCompare (compare f g) (keysCompare as bs)
   keyCompare (KCall n t as) (KCall m u bs) =
     thenCompare (compare n m) (thenCompare (compare t u) (namedsCompare as bs))
@@ -1070,7 +1070,7 @@ mutual
   keyTokens (KClaim d f t) acc = "m" :: tok (schemaText d.schema) :: tok d.name :: tok (userNameText f) :: tok (spellingText (spellTy t)) :: acc
   keyTokens (KLit t v) acc = "l" :: tok (spellingText (spellTy t)) :: (litTokens v ++ acc)
   keyTokens KTransactionTime acc = "t" :: acc
-  keyTokens (KStamp k t as) acc = "z" :: (map tok (clockSegments k) ++ (tok (spellingText (spellTy t)) :: argsTokens as acc))
+  keyTokens (KStamp k t as) acc = "z" :: tok (identText (spell (ClockStamp k))) :: tok (spellingText (spellTy t)) :: argsTokens as acc
   keyTokens (KApply f as) acc = "a" :: tok (fnKey f) :: argsTokens as acc
   keyTokens (KCall nm t as) acc = "f" :: tok nm :: tok (spellingText (spellTy t)) :: namedTokens as acc
   keyTokens (KAnd x y ys) acc = "&" :: natTok (S (length ys)) :: keyTokens x (keyTokens y (listTokens ys acc))

@@ -788,12 +788,6 @@ Eq ClockKey where
   ColumnClockKey l r c == ColumnClockKey m q d = andB (l == m) (andB (r == q) (c == d))
   _ == _ = False
 
--- A clock key's segments after its class's tag: `g`, the layer and the group; or `c`, the layer, the relation and
--- the column (two shapes of two lengths, so each reads back as one).
-export
-clockSegments : ClockKey -> List String
-clockSegments (GroupClockKey l g) = ["g", userNameText l, userNameText g]
-clockSegments (ColumnClockKey l r c) = ["c", userNameText l, userNameText r, userNameText c]
 
 ||| A clock head table's columns: each column of the clock's key (the stamped relation's, by name), the head (its last
 ||| stamp, Fixed ClockHeadColumn) and the transaction that took it (Fixed XactColumn).
@@ -810,12 +804,6 @@ Eq HeadColumn where
   HeadXactColumn == HeadXactColumn = True
   _ == _ = False
 
--- A head column's NOT NULL's segments after the head's tag, in its table's own constraint namespace: `kh__nk__<column>`,
--- `kh__nh`, `kh__nx`.
-headNotNullSegments : HeadColumn -> List String
-headNotNullSegments (HeadKeyColumn c) = ["nk", userNameText c]
-headNotNullSegments HeadValueColumn = ["nh"]
-headNotNullSegments HeadXactColumn = ["nx"]
 
 ||| Every object grizzle names.
 public export
@@ -1605,10 +1593,18 @@ spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag
 spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag.word, userNameText c, userNameText f])
 spelling (ChangeTable l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r])
 spelling (ChangeTableIndex l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r, "xid"])
-spelling (ClockHead k) = (Quoted, underscored (clockHeadTag.word :: clockSegments k))
-spelling (ClockStamp k) = (Quoted, underscored (clockStampTag.word :: clockSegments k))
-spelling (ClockHeadKey k) = (Quoted, underscored (clockHeadTag.word :: clockSegments k ++ ["pkey"]))
-spelling (ClockHeadNotNull _ c) = (Quoted, underscored (clockHeadTag.word :: headNotNullSegments c))
+-- A clock's names: its class's tag, then `g`, the layer and the group, or `c`, the layer, the relation and the column (two
+-- shapes of two lengths, so each reads back as one); its head's NOT NULLs, in the head's own constraint namespace,
+-- `kh__nk__<column>`, `kh__nh` and `kh__nx`.
+spelling (ClockHead (GroupClockKey l g)) = (Quoted, underscored [clockHeadTag.word, "g", userNameText l, userNameText g])
+spelling (ClockHead (ColumnClockKey l r c)) = (Quoted, underscored [clockHeadTag.word, "c", userNameText l, userNameText r, userNameText c])
+spelling (ClockStamp (GroupClockKey l g)) = (Quoted, underscored [clockStampTag.word, "g", userNameText l, userNameText g])
+spelling (ClockStamp (ColumnClockKey l r c)) = (Quoted, underscored [clockStampTag.word, "c", userNameText l, userNameText r, userNameText c])
+spelling (ClockHeadKey (GroupClockKey l g)) = (Quoted, underscored [clockHeadTag.word, "g", userNameText l, userNameText g, "pkey"])
+spelling (ClockHeadKey (ColumnClockKey l r c)) = (Quoted, underscored [clockHeadTag.word, "c", userNameText l, userNameText r, userNameText c, "pkey"])
+spelling (ClockHeadNotNull _ (HeadKeyColumn c)) = (Quoted, underscored [clockHeadTag.word, "nk", userNameText c])
+spelling (ClockHeadNotNull _ HeadValueColumn) = (Quoted, underscored [clockHeadTag.word, "nh"])
+spelling (ClockHeadNotNull _ HeadXactColumn) = (Quoted, underscored [clockHeadTag.word, "nx"])
 spelling (DeltaOf DeltaMinus n) = (Bare, underscored ["dm", show n])
 spelling (DeltaOf DeltaPlus n) = (Bare, underscored ["dp", show n])
 
@@ -1766,28 +1762,6 @@ localIn ["dm", n] = mapLookup (DeltaOf DeltaMinus) (parseBits32 n)
 localIn ["dp", n] = mapLookup (DeltaOf DeltaPlus) (parseBits32 n)
 localIn _ = Missing
 
--- A clock's head or stamp function read back from its segments, under its class's tag.
-clockIn : NameTag -> (ClockKey -> Obj) -> List String -> Lookup Obj
-clockIn tag k [t, "g", l, g] = if t == tag.word
-  then case (userSeg l, userSeg g) of
-    (Found lu, Found gu) => Found (k (GroupClockKey lu gu))
-    _ => Missing
-  else Missing
-clockIn tag k [t, "c", l, r, c] = if t == tag.word
-  then case (userSeg l, userSeg r, userSeg c) of
-    (Found lu, Found ru, Found cu) => Found (k (ColumnClockKey lu ru cu))
-    _ => Missing
-  else Missing
-clockIn _ _ _ = Missing
-
--- A clock head's primary key read back: its head's segments and `pkey`.
-clockKeyIn : List String -> Lookup Obj
-clockKeyIn segs = case reverse segs of
-  "pkey" :: rest => case clockIn clockHeadTag ClockHead (reverse rest) of
-    Found (ClockHead k) => Found (ClockHeadKey k)
-    _ => Missing
-  _ => Missing
-
 accessorIn : List String -> Lookup Obj
 accessorIn [t, c, f] = case (userSeg c, userSeg f) of
   (Found cu, Found fu) =>
@@ -1826,8 +1800,20 @@ parse RoleSpace t = firstFound id
 parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
 parse InternalRelationSpace t =
   firstFound id [ fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), internalKeyIn (segments t)
-                , claimDomainIn (segments t), changeIn (segments t), clockIn clockHeadTag ClockHead (segments t)
-                , clockKeyIn (segments t) ]
+                , claimDomainIn (segments t), changeIn (segments t), case segments t of
+                    [w, "g", l, g] => if w == clockHeadTag.word then (case (userSeg l, userSeg g) of
+                      (Found lu, Found gu) => Found (ClockHead (GroupClockKey lu gu))
+                      _ => Missing) else Missing
+                    [w, "c", l, r, c] => if w == clockHeadTag.word then (case (userSeg l, userSeg r, userSeg c) of
+                      (Found lu, Found ru, Found cu) => Found (ClockHead (ColumnClockKey lu ru cu))
+                      _ => Missing) else Missing
+                    [w, "g", l, g, "pkey"] => if w == clockHeadTag.word then (case (userSeg l, userSeg g) of
+                      (Found lu, Found gu) => Found (ClockHeadKey (GroupClockKey lu gu))
+                      _ => Missing) else Missing
+                    [w, "c", l, r, c, "pkey"] => if w == clockHeadTag.word then (case (userSeg l, userSeg r, userSeg c) of
+                      (Found lu, Found ru, Found cu) => Found (ClockHeadKey (ColumnClockKey lu ru cu))
+                      _ => Missing) else Missing
+                    _ => Missing ]
   where
     both : (UserName -> UserName -> Obj) -> String -> String -> Lookup Obj
     both k a b = case (userSeg a, userSeg b) of
@@ -1881,7 +1867,14 @@ parse (InternalTableConstraintSpace tb) t = case segments t of
 parse FunctionSpace t = mapLookup UserFunction (userSeg t)
 parse InternalFunctionSpace t =
   firstFound id [ fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t)
-                , clockIn clockStampTag ClockStamp (segments t) ]
+                , case segments t of
+                    [w, "g", l, g] => if w == clockStampTag.word then (case (userSeg l, userSeg g) of
+                      (Found lu, Found gu) => Found (ClockStamp (GroupClockKey lu gu))
+                      _ => Missing) else Missing
+                    [w, "c", l, r, c] => if w == clockStampTag.word then (case (userSeg l, userSeg r, userSeg c) of
+                      (Found lu, Found ru, Found cu) => Found (ClockStamp (ColumnClockKey lu ru cu))
+                      _ => Missing) else Missing
+                    _ => Missing ]
 parse ColumnSpace t = firstFound id [fixedIn ColumnSpace t, mapLookup UserColumn (userSeg t)]
 parse LocalSpace t = firstFound id [fixedIn LocalSpace t, localIn (segments t)]
 parse StatementSpace t = contentIn StatementSpace (segments t)
@@ -1965,7 +1958,7 @@ spaceRank (ClockHeadConstraintSpace _) = 18
 spaceKey : Space -> (Nat, String)
 spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), userNameText t)
 spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), tableText t)
-spaceKey (ClockHeadConstraintSpace k) = (spaceRank (ClockHeadConstraintSpace k), joinBy "__" (clockSegments k))
+spaceKey (ClockHeadConstraintSpace k) = (spaceRank (ClockHeadConstraintSpace k), identText (spell (ClockHead k)))
 spaceKey sp = (spaceRank sp, "")
 
 keyed : Obj -> (((Nat, String), String), Obj)
