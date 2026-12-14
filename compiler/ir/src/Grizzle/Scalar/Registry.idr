@@ -103,7 +103,9 @@ data ScalarFn : Type where
   FnFramedSha256 : (args : List1 ScalarTy) -> ScalarFn
   ||| The int4 in [0, count) that is the first eight bytes of the arguments' framed SHA-256, big-endian and
   ||| unsigned, modulo count.
-  FnShard : (count : Bits32) -> (args : List1 ScalarTy) -> ScalarFn
+  ||| `shard(count, args)`: the count, 1..2147483647, is part of the function (never a parameter), so a count of 0 or
+  ||| past int4 is unrepresentable.
+  FnShard : (count : Bits32) -> (0 inRange : (1 <= count && count <= 2147483647) = True) -> (args : List1 ScalarTy) -> ScalarFn
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Where PostgreSQL defines each function
@@ -220,7 +222,6 @@ fnDefined (FnArith op t) = arithDefined op t
 fnDefined (FnRange Width EndTimestamp) = False
 fnDefined (FnCosineDistance d) = andB (1 <= d) (d <= pgVectorMaxDimensions)
 -- an int4 count of at least 1
-fnDefined (FnShard n _) = andB (1 <= n) (n <= 2147483647)
 fnDefined _ = True
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -304,7 +305,7 @@ fnArity FnFloatBits = 1
 fnArity (FnCosineDistance _) = 2
 fnArity (FnCast _ _) = 1
 fnArity (FnFramedSha256 args) = length (forget args)
-fnArity (FnShard _ args) = length (forget args)
+fnArity (FnShard _ _ args) = length (forget args)
 
 ||| The type PostgreSQL answers: numeric arithmetic drops the typmod (no operation keeps a precision and scale), a
 ||| natural's difference and negation are int8, money divided by money is float8.
@@ -427,7 +428,7 @@ scalarSig FnFloatBits = MkScalarSig [TyFloat8] TyBytea
 scalarSig (FnCosineDistance d) = MkScalarSig [TyVector d, TyVector d] TyFloat8
 scalarSig (FnCast from to) = MkScalarSig [from] to
 scalarSig (FnFramedSha256 args) = MkScalarSig (fromList (forget args)) TySha256
-scalarSig (FnShard _ args) = MkScalarSig (fromList (forget args)) TyInt4
+scalarSig (FnShard _ _ args) = MkScalarSig (fromList (forget args)) TyInt4
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Preconditions: what an argument must satisfy for the function to answer a non-NULL value without an error
@@ -647,7 +648,7 @@ fnCongruence (FnArith Power t) = observesOn t
 fnCongruence (FnArith Sqrt t) = observesOn t
 -- an argument's text is what the digest reads
 fnCongruence (FnFramedSha256 args) = if any coarseEq (forget args) then ObservesRepresentation else Congruent
-fnCongruence (FnShard _ args) = if any coarseEq (forget args) then ObservesRepresentation else Congruent
+fnCongruence (FnShard _ _ args) = if any coarseEq (forget args) then ObservesRepresentation else Congruent
 fnCongruence _ = Congruent
 
 public export
@@ -834,4 +835,4 @@ fnKey FnFloatBits = "float.bits"
 fnKey (FnCosineDistance d) = "vector.cosineDistance(" ++ show d ++ ")"
 fnKey (FnCast from to) = "cast(" ++ tyKey from ++ tyKey to ++ ")"
 fnKey (FnFramedSha256 args) = "framedSha256(" ++ concatMap tyKey (forget args) ++ ")"
-fnKey (FnShard n args) = "shard(" ++ show n ++ ":" ++ concatMap tyKey (forget args) ++ ")"
+fnKey (FnShard n _ args) = "shard(" ++ show n ++ ":" ++ concatMap tyKey (forget args) ++ ")"

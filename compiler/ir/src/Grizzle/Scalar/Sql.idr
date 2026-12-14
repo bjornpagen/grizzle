@@ -255,7 +255,7 @@ scalarRendered FnFloatBits [a] = done (cat FnFloat8Send [a])
 scalarRendered (FnCosineDistance _) [a, b] = done (EBinOp OpCosineDistance a b)
 scalarRendered (FnCast _ to) [a] = named (\ns => ECast a (sqlTypeOf ns to))
 scalarRendered (FnFramedSha256 (_ ::: _)) (a :: as) = framedDigest a (toList as)
-scalarRendered (FnShard n (_ ::: _)) (a :: as) = helpOver HelperShardOf [done (ELit (LitInt (cast n))), framedDigest a (toList as)]
+scalarRendered (FnShard n _ (_ ::: _)) (a :: as) = helpOver HelperShardOf [done (ELit (LitInt (cast n))), framedDigest a (toList as)]
 
 ||| The SQL of a function applied to its arguments.
 export

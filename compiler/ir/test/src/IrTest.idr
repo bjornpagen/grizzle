@@ -154,7 +154,7 @@ qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (Use
 printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
-      printExpr (scalarSql qtiNames (FnShard 4 (TyText ::: [TyInt4])) [ELit (LitText "a" Refl), ELit (LitInt 7)]),
+      printExpr (scalarSql qtiNames (FnShard 4 Refl (TyText ::: [TyInt4])) [ELit (LitText "a" Refl), ELit (LitInt 7)]),
       "\"__grizzle__qti\".shard_of(4, pg_catalog.sha256(\"__grizzle__qti\".frame(E'a') || \"__grizzle__qti\".frame(7)))")
   , ("pgvector's type and operator are qualified by their schema",
       printExpr (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),

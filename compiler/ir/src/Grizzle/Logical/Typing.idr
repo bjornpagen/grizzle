@@ -6,6 +6,7 @@ module Grizzle.Logical.Typing
 
 import Data.List
 import Data.List1
+import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -244,6 +245,7 @@ candidate fn args =
     FnFramedSha256 => case args of
       (t :: ts) => Found (Scalar.Registry.FnFramedSha256 (t ::: ts))
       [] => Missing
+    -- shard's count is no argument type: inferRaw reads it (shardTerm), so no type list alone names a shard.
     FnShard => Missing
   where
     arith : ArithOp -> Lookup ScalarTy -> Lookup ScalarFn
@@ -281,6 +283,26 @@ candidate fn args =
         (Found a, Found b) => Found (FnNet op a b)
         _ => Missing
       _ => Missing
+
+shardCountOf : TermEnv -> Integer -> Outcome (n : Bits32 ** (1 <= n && n <= 2147483647) = True)
+shardCountOf env v =
+  if 1 <= v && v <= 2147483647
+    then let n : Bits32 = cast v in case decEqBool (1 <= n && n <= 2147483647) of
+      Yes p => Done (n ** p)
+      No _ => ice "a shard count in range that is out of range as Bits32"
+    else refuse env (ShardCountOutOfRange v)
+  where
+    decEqBool : (b : Bool) -> Dec (b = True)
+    decEqBool True = Yes Refl
+    decEqBool False = No absurd
+
+-- A shard's count: an integer literal, bare or typed int4, in 1..2147483647, with its range proved.
+shardCount : TermEnv -> ExprDesc -> Outcome (n : Bits32 ** (1 <= n && n <= 2147483647) = True)
+shardCount env (ExprLiteral (ValueInteger i)) = shardCountOf env (cast i.text)
+shardCount env (ExprLiteral (ValueTyped (TypeScalar ScalarInt4) s)) = case parseInteger s of
+  Just v => shardCountOf env v
+  Nothing => refuse env ShardCountNotLiteral
+shardCount env _ = refuse env ShardCountNotLiteral
 
 ||| The registry's function a Desc compute applies to arguments of these types, or Missing when the registry has none
 ||| for them (the checker refuses it at the compute's node). The one typing of a Desc compute.
@@ -610,6 +632,7 @@ mutual
   inferRaw env _ ExprTransactionTime = case env.context of
     OnRow _ => foreign env ReadsTransactionTime
     InProgram => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
+  inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
   inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
     case resolveCompute fn (argTypes (env.resolver) ts) of
       Missing => refuse env (ComputeAtTypes (computeFnText fn) (map scalarTyKey (argTypes (env.resolver) ts)))
@@ -702,6 +725,16 @@ mutual
 
   export
   ||| Terms at positions i, i + 1, ... below a node.
+  -- `shard(count, args)`: the count, its first argument, is read as the function's own (an integer literal in
+  -- 1..2147483647, never a parameter); only the arguments after it are typed and passed.
+  shardTerm : TermEnv -> (ctx : List Heading) -> List ExprDesc -> Outcome (Term ctx)
+  shardTerm env _ [] = refuse env ShardCountNotLiteral
+  shardTerm env ctx (c :: rest) = andThen (shardCount (under env [AtIndex 0]) c) (\(n ** inRange) =>
+    andThen (inferList env 1 ctx rest) (\ts => case argTypes (env.resolver) ts of
+      [] => refuse env ShardNothingToShard
+      (t :: tys) => let f = Scalar.Registry.FnShard n inRange (t ::: tys) in
+        mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts)))
+
   inferList : TermEnv -> Nat -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Term ctx))
   inferList _ _ _ [] = Done []
   inferList env i ctx (x :: xs) =

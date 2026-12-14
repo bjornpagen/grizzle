@@ -329,6 +329,9 @@ formatRefusalKind (RefinementNotValueLocal r reads) =
     ++ ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
 formatRefusalKind (ComputeAtTypes fn args) =
   "no " ++ fn ++ " takes (" ++ joinWith ", " args ++ "); give its arguments the types its signature names"
+formatRefusalKind ShardCountNotLiteral = "a shard's count is an int4 literal; write the number of shards as one"
+formatRefusalKind (ShardCountOutOfRange n) = "a shard's count is 1 to 2147483647, not " ++ show n
+formatRefusalKind ShardNothingToShard = "a shard has nothing to shard by; give it at least one argument after its count"
 formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
 formatRefusalKind (KeyTooWide r a bytes limit _) =
   "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit
