@@ -1,0 +1,232 @@
+||| The plans of an installation's proved reads: every read program the access proofs hold, optimized
+||| (Opt.Passes.optimizeProgram), ordered as its result leaves the database (its declared order, or the canonical
+||| result order, every attribute ascending), and planned (Plan.Rel.planRel) against the installation's one index plan
+||| (Analysis.Index.planIndexes over every program's demands, so a read seeks only an index the DDL creates), then
+||| projected to its statement and its plan advice (Plan.Project.projectPlan).
+|||
+||| A planned read is indexed by the access proofs it was planned from and carries its principals' proofs, so no
+||| statement leaves the planner for a program no proof covers, and none is paired with another catalogue's proofs.
+||| What is the lowering's stays the lowering's: the catalogue's spelling, each statement's spelling of its columns,
+||| parameters and claims, a relation parameter's arrays, and each index's name (Ddl's), all passed in `Spelling`.
+|||
+||| This slice plans a flat, unpaged read (one relation, no nested child); a nested or paged read and every
+||| form Plan.Rel does not plan yet are refused NotImplemented at the program's node. A write's statements are its
+||| lowering's (Plan.Dml).
+module Grizzle.Plan.Catalogue
+
+import Data.List
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Name
+import Grizzle.Encoding.Sha256
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Sql
+import Grizzle.Logical.Build
+import Grizzle.Check.Schema
+import Grizzle.Analysis.Cover
+import Grizzle.Analysis.Index
+import Grizzle.Analysis.Bounds
+import Grizzle.Analysis.Bounds.Term
+import Grizzle.Access.Views
+import Grizzle.Access.Program
+import Grizzle.Access.Endpoint
+import Grizzle.Opt.Passes
+import Grizzle.Plan.Node
+import Grizzle.Plan.Select
+import Grizzle.Plan.Project
+import Grizzle.Plan.Rel
+
+%default total
+
+||| What the planner reads of the lowering: the catalogue's spelling (Logical.Build.baseRender), each read's statement
+||| half (its columns, parameters, claims and stamp as its installed function binds them), each relation parameter's
+||| arrays as that function spells them for `unnest`, and each planned index's name (Ddl.Objects.indexName).
+public export
+record Spelling where
+  constructor MkSpelling
+  catalogue : CatalogRender
+  statement : DeclPath -> StatementSpelling
+  rowsArrays : DeclPath -> String -> Heading -> List1 (SqlExpr NotNull)
+  indexName : Index -> Outcome QualIdent
+
+||| One read planned: the program it plans (its path and the digest its proofs are indexed by), the proofs of every
+||| principal serving it (each of that same reference: checked where it is built), its statement and its advice. Built
+||| by `planCatalogue` alone, read through its fields.
+export
+record PlannedRead (0 views : PolicyViews) where
+  constructor MkPlannedRead
+  ref : ProgramRef
+  proved : NonEmpty (ProvedProgram views)
+  statement : SelectStmt
+  advice : Advice
+
+export
+readRef : PlannedRead v -> ProgramRef
+readRef = (.ref)
+
+export
+readProofs : PlannedRead v -> NonEmpty (ProvedProgram v)
+readProofs = (.proved)
+
+export
+readStatement : PlannedRead v -> SelectStmt
+readStatement = (.statement)
+
+export
+readAdvice : PlannedRead v -> Advice
+readAdvice = (.advice)
+
+||| Every proved read of an installation planned against its one index plan. Built by `planCatalogue` alone.
+export
+record PlannedCatalogue (ap : AccessProofs) where
+  constructor MkPlannedCatalogue
+  installationIndexes : IndexPlan
+  reads : List (PlannedRead (proofViews ap))
+
+||| The installation's index plan: the indexes the DDL creates, the ones every planned read seeks.
+export
+catalogueIndexes : PlannedCatalogue ap -> IndexPlan
+catalogueIndexes = installationIndexes
+
+||| Every planned read, in the catalogue's program order.
+export
+plannedReads : PlannedCatalogue ap -> List (PlannedRead (proofViews ap))
+plannedReads = reads
+
+refuseAt : JsonPath -> RefusalKind -> Outcome a
+refuseAt p k = Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])
+
+-- A planner's answer as the pipeline's: a form it does not plan yet is NotImplemented at the program's node, a term
+-- the closure refuses keeps its refusals, and every other answer is the planner's own error (a malformed problem, a
+-- missing seek, a plan that fails its validation, a projection fault): an internal compiler error naming it.
+planned : JsonPath -> Either PlanRefusal a -> Outcome a
+planned _ (Right x) = Done x
+planned at (Left (FormNotPlanned what)) = refuseAt at (NotImplemented what)
+planned _ (Left (TermRefused rs)) = Refused rs
+planned _ (Left (TermBroken ice)) = Internal ice
+planned at (Left RegionUnclosed) = refuseAt at (NotImplemented "planning a read whose selection admits no row")
+planned _ (Left why) = Internal (MkIce ("Plan.Catalogue: the planner failed a read: " ++ describe why))
+  where
+    describe : PlanRefusal -> String
+    describe (FenceUnbuilt _) = "a fence it could not build"
+    describe (ProblemMalformed _) = "a malformed join problem"
+    describe (RegionTooWide _ n) = "a region of " ++ show n ++ " relations"
+    describe (NoCompletePlan _) = "no complete plan"
+    describe (PlanInvalid _ _) = "a plan failing its validation"
+    describe (FormNotPlanned w) = w
+    describe RegionUnclosed = "an unclosed region"
+    describe (SeekNotPlanned n) = "no planned seek for atom " ++ show n
+    describe (IndexColumnOutside rel) = "an index column past " ++ rel.name ++ "'s heading"
+    describe (IndexUnnamed rel) = "a seek on an index of " ++ rel.name ++ " outside the installation's index plan"
+    describe (TermRefused _) = "a refused term"
+    describe (TermBroken ice) = ice.iceMessage
+
+-- A term Logical.Sql refuses to spell is the author's (its refusals); every other fault is the planner's own error.
+projected : PlanEntry h -> Outcome (SelectStmt, Advice)
+projected e = case projectPlan e of
+  Projected s a => Done (s, a)
+  ProjectionFailed (TermRefused rs) => Refused rs
+  ProjectionFailed (TermInternal ice) => Internal ice
+  ProjectionFailed f => Internal (MkIce ("Plan.Catalogue: a selected plan does not project: " ++ fault f))
+  where
+    fault : ProjectionFault -> String
+    fault (FenceNotPlanned n) = "fence " ++ show n ++ " not planned"
+    fault (PredicateNotWritten n) = "predicate " ++ show n ++ " not written"
+    fault (RelationNotInRegion n) = "relation " ++ show n ++ " not in its region"
+    fault (AccessNotPlanned n) = "access " ++ show n ++ " not planned"
+    fault (ColumnNotExposed c) = "column " ++ show c ++ " not exposed"
+    fault NoOutputColumns = "no output column"
+    fault (TermRefused _) = "a refused term"
+    fault (TermInternal ice) = ice.iceMessage
+
+-- The root a read's result leaves the database from: already ordered (a declared order or a take), or ordered by its
+-- result order (Logical.Build.resultOrderBy), so every read's statement states its ORDER BY.
+ordered : {h : Heading} -> ResultOrder -> Rel [] [] h -> Outcome (Rel [] [] h)
+ordered _ r@(OrderLimit _ _ _ _ _) = Done r
+ordered o r = mapOutcome (\ob => mkOrderLimit ExactOrder r ob Unlimited) (resultOrderBy h o)
+
+-- The atom sizes of a read's top-level term: no let binding encloses it.
+topSizes : SizeEnv -> AtomSizes
+topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relationRows
+
+-- Two indexes are one when they index one relation's same columns, both a key's or both planned.
+sameIndex : Index -> Index -> Bool
+sameIndex a b = a.indexRel == b.indexRel && neToList a.indexCols == neToList b.indexCols && keyed a == keyed b
+  where
+    keyed : Index -> Bool
+    keyed ix = case ix.indexKind of
+      KeyIndex => True
+      PlannedIndex _ => False
+
+-- The installation's index names, each spelled once (Spelling.indexName, Ddl's), aligned with its plan.
+record IndexNames where
+  constructor MkIndexNames
+  named : List (Index, QualIdent)
+
+nameIn : IndexNames -> Index -> Lookup QualIdent
+nameIn ns ix = mapLookup snd (findFirst (\(j, _) => sameIndex j ix) ns.named)
+
+-- A read made ready to plan: optimized, its root ordered as its result leaves the database, its keyed reads, its node
+-- and the proofs of every principal serving it.
+record Ready (0 views : PolicyViews) where
+  constructor MkReady
+  ref : ProgramRef
+  proved : NonEmpty (ProvedProgram views)
+  at : JsonPath
+  sizes : SizeEnv
+  head : Heading
+  term : Rel [] [] head
+  demands : List SeekDemand
+
+-- One read made ready: optimized (Opt.Passes), a flat unpaged root ordered by its result order, its demands read off
+-- the term that runs (so the installation's index plan serves exactly what runs). Every proof must be of this very
+-- program (path and digest): a proof of another is the pipeline's error.
+ready : Dependencies -> CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> LogicalProgram ->
+        Outcome (List (Ready (proofViews ap)))
+ready _ _ _ _ (WriteLogical _) = Done []
+ready deps cs ls ap prog@(ReadLogical _) = case provedFor ap (programPath prog) of
+  NoSuchProgram => Internal (MkIce "Plan.Catalogue: a read the access proofs do not hold")
+  ProvedFor [] => refuseAt (programAt prog) (NotImplemented "planning a read no principal serves")
+  ProvedFor (p :: ps) =>
+    if not (all (\q => q.ref.path == (refOf prog).path && q.ref.digest == (refOf prog).digest) (p :: ps))
+      then Internal (MkIce "Plan.Catalogue: a read's proofs are of another program")
+      else andThen (optimizeProgram (declaredCallBounds cs) (relationsIR ls) prog) $ \o =>
+        case (optimizedProgram o, optimizedRelations o) of
+          (ReadLogical (MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged), r :: _) =>
+            andThen (ordered order root) $ \term =>
+            mapOutcome (\ds => [MkReady (refOf prog) (MkNonEmpty p ps) at (optimizedSizes r) h term ds])
+              (demandsOfRel deps path at term)
+          (ReadLogical (MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _), _) =>
+            refuseAt at (NotImplemented "planning a nested read")
+          (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _ _)), _) => refuseAt at (NotImplemented "planning a paged read")
+          _ => Internal (MkIce "Plan.Catalogue: the optimizer changed a read's kind or dropped its relation")
+
+-- One ready read planned against the installation's index plan, its statement and advice projected.
+planReady : IndexPlan -> IndexNames -> Spelling -> Ready v -> Outcome (PlannedRead v)
+planReady ixp names sp rd =
+  andThen (seeksWithin ixp rd.demands) $ \seeks =>
+  let path = rd.ref.path
+      inputs = MkPlanInputs path rd.demands seeks (topSizes rd.sizes)
+                 (MkSqlRender sp.catalogue (sp.statement path)) (nameIn names) (sp.rowsArrays path) 0 in
+  andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
+  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.proved s a) (projected pr.entry)
+
+||| Every proved read of the catalogue planned, every refusal gathered: each read made ready (optimized, ordered), then
+||| the installation's one index plan over the demands of exactly the terms that run (the reads' ready terms, the
+||| writes' own demands), then each read planned against it.
+export
+planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling -> Outcome (PlannedCatalogue ap)
+planCatalogue cs ls ap sp =
+  andThen (dependenciesOf cs) $ \deps =>
+  andThen (mapOutcome concat (gatherAll (ready deps cs ls ap) (logicalPrograms ls))) $ \rds =>
+  andThen (demandsOf deps ls) $ \all =>
+  let readPaths = map (\rd => rd.ref.path) rds
+      writes = filter (\d => not (elem d.origin readPaths)) all in
+  andThen (planIndexes deps (concatMap (.demands) rds ++ writes)) $ \(MkPlanned ixp _) =>
+  andThen (gatherAll (\ix => mapOutcome (\n => (ix, n)) (sp.indexName ix)) ixp.indexes) $ \names =>
+  mapOutcome (MkPlannedCatalogue ixp) (gatherAll (planReady ixp (MkIndexNames names) sp) rds)

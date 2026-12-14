@@ -24,13 +24,11 @@ data Benefit : Type where
   ReaderRecomputes : (reader : DeclPath) -> Benefit
   ||| A checked denial constraint's delta check reads it.
   ConstraintReads : (constraint : DeclPath) -> Benefit
-  ||| A live watch reads its delta from the replication stream.
-  Watched : (watch : DeclPath) -> Benefit
 
 ||| Who reads a derived relation.
 public export
 data Readers : Type where
-  ||| A query, a write, a checked denial constraint's violation query or a live watch.
+  ||| A query, a write or a checked denial constraint's violation query.
   ReadSomewhere : Readers
   ReadNowhere : Readers
 

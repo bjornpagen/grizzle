@@ -1,14 +1,10 @@
 /**
- * The QTI database as a consumer of grizzle v2: the program chosen to be QTI's first through the public entry, Timeback's
- * `modulePathsOf`, with the relation it reads (ModulePath), the relation ModulePath's inclusion lands on (MediaFile) and
- * the slice of the loader's write that inserts both, restated in v2's schema API from qti-pie 59868524
- * (packages/timeback/src/schema.ts and logins.ts). Each declaration names its source; the program and input names of
- * `loadModulePaths` and the access declarations are this fixture's, the minimum the two programs need. Requirement rows
- * QTI-034 and QTI-035 (packages/oracle/src/matrix/qti.ts).
+ * QTI stores a media file once and gives each configuration file its module paths. The reader asks
+ * for extensions by file digest and for paths by configuration digest. Both queries call their
+ * relation parameter `digests`, with a different heading in each program.
  *
- * Left out, each a row of its own: MediaFile's and ModulePath's write-once lock group TimebackMedia (schema.ts:1710; v2
- * states no write-once lock group, QTI-012), so both are plain insert-only relations here, as v2's `relation` declares; and the loader's other
- * facts. v1's `str.bytes(n)` is a text of at most n bytes, any NFC text (v1 stated it with the pattern `^.*$`, flags su).
+ * The loader inserts the two base relations together. This slice omits the other media facts and
+ * the write-once lock group. Both relations are insert-only.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -60,7 +56,14 @@ export const modulePathsOf = TimebackStored.query("modulePathsOf", (q) => {
 	return { configDigest: d.configDigest, module: m.module, path: m.path }
 })
 
-/** logins.ts:2025 loadWrite, as it touches these two relations: the loader inserts media files and module paths. */
+/** A digest with no stored file yields no row. The file's whole key determines its extension. */
+export const mediaExtensionsOf = TimebackStored.query("mediaExtensionsOf", (q) => {
+	const d = q.atom(q.relationParam("digests", { mediaDigest: g.sha256 }))
+	const f = q.atomOn(MediaFile, (file) => file.on("mediaDigest", d.mediaDigest))
+	return { mediaDigest: d.mediaDigest, extension: f.extension }
+})
+
+/** The loader's mediaVerdictsWrite restricted to files and their module paths. */
 export const loadModulePaths = TimebackStored.updateProgram(
 	"loadModulePaths",
 	"call",
@@ -71,8 +74,15 @@ export const loadModulePaths = TimebackStored.updateProgram(
 	[]
 )
 
-/** logins.ts:158, 167: the reader reads (its v1 role reads MediaFile too, for mediaExtensionsOf), the loader loads. */
-export const Reader = TimebackStored.principal("reader", [], [modulePathsOf], [], [], [])
+/** The reader executes both lookups. Only the loader writes the two relations. */
+export const Reader = TimebackStored.principal(
+	"reader",
+	[],
+	[modulePathsOf, mediaExtensionsOf],
+	[],
+	[],
+	[]
+)
 export const Loader = TimebackStored.principal("loader", [], [], [loadModulePaths], [], [])
 export const readerReadsMediaFile = TimebackStored.readPolicy(
 	Reader,

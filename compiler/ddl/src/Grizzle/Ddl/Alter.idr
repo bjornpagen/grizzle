@@ -96,8 +96,6 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   ||| A caller a replaced function no longer has (CREATE OR REPLACE keeps every grant it had).
   RevokeExecute            : FunctionObj -> (role : SqlIdent) -> DdlChange lockEv
   AlterPolicy              : RlsPolicyObj -> DdlChange lockEv
-  ||| A publication's table list set; `departing` the tables it no longer holds (SET TABLE locks them too).
-  PublicationTables        : PublicationObj -> (departing : List QualIdent) -> DdlChange lockEv
   AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange lockEv
   AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
@@ -138,8 +136,6 @@ printChange (RevokeExecute f r)         =
   neSingleton ("REVOKE EXECUTE ON FUNCTION " ++ signatureOf (fnName f) (fnParams f) ++ " FROM " ++ printIdent r)
 printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
   neSingleton ("ALTER POLICY " ++ printIdent n ++ " ON " ++ printQual t ++ " TO " ++ printIdent (roleIdent r) ++ " " ++ clauseWords cl)
-printChange (PublicationTables p _)  =
-  neSingleton ("ALTER PUBLICATION " ++ printIdent p.name ++ " SET TABLE " ++ joinBy ", " (map printQual (neToList p.tables)))
 printChange (AlterDomainAddNotValid d c) = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " ADD " ++ printDomainCheck c ++ " NOT VALID")
 printChange (AlterDomainValidate d n)   = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " VALIDATE CONSTRAINT " ++ printIdent n)
 printChange (AlterDomainDropCheck d n)  = neSingleton ("ALTER DOMAIN " ++ printQual d ++ " DROP CONSTRAINT " ++ printIdent n)

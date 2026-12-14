@@ -41,7 +41,7 @@ record PlanInputs where
   planned : Planned demands
   sizes : AtomSizes
   render : SqlRender
-  indexIdent : Index -> QualIdent
+  indexIdent : Index -> Lookup QualIdent
   rowsArrays : String -> Heading -> List1 (SqlExpr NotNull)
   firstFree : Bits32
 
@@ -186,30 +186,33 @@ classesOfAtoms f is = concatMap (\b => case atomAt f b of
 export
 tableAccesses :
   PlanInputs -> Facts q at -> AtomAt q at -> Nat -> List AtomRead -> Nat -> QualName -> Heading -> Bits32 ->
-  (filtered : Bool) -> List Access
+  (filtered : Bool) -> Either PlanRefusal (List Access)
 tableAccesses inp f ai n reads i rel hd occ filtered =
-  concatMap accessFor ((noRels, fixedColumns f [] ai)
-                       :: map (\b => (single b, fixedColumns f (classesOfAtoms f [b]) ai))
-                              (filter (\b => not (b == i)) (natsBelow n)))
+  map concat (traverseE accessFor ((noRels, fixedColumns f [] ai)
+                                   :: map (\b => (single b, fixedColumns f (classesOfAtoms f [b]) ai))
+                                          (filter (\b => not (b == i)) (natsBelow n))))
   where
-    colRef : Bits32 -> ColRef
-    colRef c = MkColRef i occ (catAttribute inp.render.catalogue
-                 (case indexList (toNat c) hd.attributes of
-                    Found at => at.attributeName
-                    Missing => ""))
+    -- An index column by its heading position; one past the heading is the index plan's error, refused by name.
+    colRef : Bits32 -> Either PlanRefusal ColRef
+    colRef c = case indexList (toNat c) hd.attributes of
+      Found at => Right (MkColRef i occ (catAttribute inp.render.catalogue at.attributeName))
+      Missing => Left (IndexColumnOutside rel)
 
-    accessFor : (RelSet, List Bits32) -> List Access
+    -- A seek's index has its name (the installation's, Ddl's); one without is the caller's error, refused by name.
+    accessFor : (RelSet, List Bits32) -> Either PlanRefusal (List Access)
     accessFor (needs, eqs) =
-      if andB (not (isNone needs)) (isNil eqs) then [] else
+      if andB (not (isNone needs)) (isNil eqs) then Right [] else
       case findSeek inp.demands inp.planned.seeks rel eqs of
-        Missing => []
-        Found fs =>
-          let shape = case fs.serving of
-                        KeyPrefix => KeySeek
-                        ExactPrefix => if isNil eqs then IndexWalk else (if filtered then FilteredSeek else PrefixSeek)
-              order = map (\c => MkSortKey (colRef c) SortAsc) (drop fs.eqPrefix (neToList fs.index.indexCols))
-           in [MkAccess (IndexScan fs.index (inp.indexIdent fs.index) SortAsc) (SeekPlanned fs.seekProof) shape needs
-                        (seekVisits inp.sizes f ai eqs) order]
+        Missing => Right []
+        Found fs => case inp.indexIdent fs.index of
+          Missing => Left (IndexUnnamed rel)
+          Found ident =>
+            let shape = case fs.serving of
+                          KeyPrefix => KeySeek
+                          ExactPrefix => if isNil eqs then IndexWalk else (if filtered then FilteredSeek else PrefixSeek)
+             in map (\order => [MkAccess (IndexScan fs.index ident SortAsc) (SeekPlanned fs.seekProof) shape needs
+                                          (seekVisits inp.sizes f ai eqs) order])
+                    (traverseE (\c => map (\r => MkSortKey r SortAsc) (colRef c)) (drop fs.eqPrefix (neToList fs.index.indexCols)))
 
 ||| The SortKeys of an order over a region's output, each key a plain column of the output that the projection takes
 ||| from an atom's column; anything else this slice refuses.
@@ -283,7 +286,9 @@ planRegionOf inp facts hd atoms sel proj sob order limit =
                                 sqlParts next RowsMayRepeat
                             SetHead =>
                               case uniqueOutput facts (headTerms facts) of
-                                NotUnique _ => Left (FormNotPlanned "a set head without a key of its output (needs DISTINCT)")
+                                NotUnique _ =>
+                                  finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit DedupedRows)
+                                    sqlParts next RowsDeduped
                                 IsUnique u =>
                                   finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit SetRows)
                                     sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ _ u))
@@ -345,9 +350,10 @@ planRegionOf inp facts hd atoms sel proj sob order limit =
           cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes
        in case (case atomAt f i of
                   Found ai => tableAccesses inp f ai n reads i rel h occ filtered
-                  Missing => []) of
-            [] => Left (SeekNotPlanned i)
-            (a :: as) => Right (MkRegionRel (TableRel occ rel (catTable inp.render.catalogue rel)) h cols (MkNonEmpty a as))
+                  Missing => Right []) of
+            Left why => Left why
+            Right [] => Left (SeekNotPlanned i)
+            Right (a :: as) => Right (MkRegionRel (TableRel occ rel (catTable inp.render.catalogue rel)) h cols (MkNonEmpty a as))
     relOf f n reads locals conjs occOf (i, RowsRead p h) =
       let occ = occOf i
           cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes

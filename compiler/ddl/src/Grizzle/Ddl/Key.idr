@@ -18,7 +18,7 @@ import Grizzle.Sql.Ast
 -- overloaded (Name spells each once), so a function is keyed by its name. The tags order Ddl.Plan's ready objects.
 public export
 data ObjClass = KeySchema | KeyRole | KeyMembership | KeyTypeRel | KeyIndex | KeyConstraint | KeyFunction
-              | KeyGrant | KeyRlsEnable | KeyPolicy | KeyPublication
+              | KeyGrant | KeyRlsEnable | KeyPolicy
 
 export
 objClassTag : ObjClass -> Bits8
@@ -32,7 +32,6 @@ objClassTag KeyFunction    = 6
 objClassTag KeyGrant       = 7
 objClassTag KeyRlsEnable   = 8
 objClassTag KeyPolicy      = 9
-objClassTag KeyPublication = 10
 
 ||| An object's identity: its namespace and the identifier texts that name it within it, outermost first.
 public export

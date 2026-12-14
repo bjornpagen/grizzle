@@ -13,8 +13,6 @@ import {
 	Effect,
 	Exit,
 	Option,
-	Queue,
-	Stream,
 	String as Str
 } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
@@ -30,7 +28,6 @@ import {
 	type ViolatingRows,
 	type WriteError
 } from "#run/errors.ts"
-import { type LeaderFailed, LiveDb } from "#run/live/leader.ts"
 import { type Answer, type Failure, failureOf, type StatementFailed } from "#run/pg.ts"
 import type {
 	Edge,
@@ -52,7 +49,6 @@ import type {
 	Statement,
 	StaleReason,
 	Prepared,
-	Watch,
 	Write
 } from "#run/program.ts"
 import {
@@ -846,98 +842,3 @@ export const load = <I, O, K extends string, R extends string>(
 		yield* renewLease(session)
 		return out
 	})
-
-/**
- * One event of a live read: a row's insert or change, a row's removal, or `Ready`, once, after the snapshot's rows:
- * from then on the rows the reader holds (its upserts less its removals) are the watch's answer as of a read that
- * shows every transaction the leader handed over before it.
- */
-export type LiveEvent<Row> =
-	| { readonly tag: "Upsert"; readonly key: string; readonly row: Row }
-	| { readonly tag: "Remove"; readonly key: string }
-	| { readonly tag: "Ready" }
-
-/**
- * A live read as `who`. It subscribes to the leader (live/leader.ts), then reads its snapshot: every transaction the
- * leader hands over is shown to every read after it (the leader's gate), so one the snapshot does not show is handed
- * over after the subscription and reaches it; the watch discards none. It answers the snapshot's rows, then `Ready`;
- * then, for each invalidation (live/handoff.ts Hub), reads the changed keys again by `refresh` under the same
- * principal (a row it answers is an upsert, a changed key it does not answer that the reader holds is a removal), or,
- * for Everything, reads the snapshot again (a row is an upsert, a held key it does not answer a removal). A read
- * starts after the hand-over it answers, so it shows that transaction and never an older row. The reader sets the
- * pace: an event waits until the stream's consumer takes the one before it, while the leader goes on coalescing the
- * watch's pending keys. The stream fails with Unavailable (phase "live") when the leader ends, and is cancelled by
- * its consumer's scope. Every read runs under its own deadline of `perRead`, on the leader's server (QueryDb must not
- * route to a replica, which the leader's gate says nothing of).
- */
-export const watch = <I, Row, R extends string>(
-	program: Watch<I, Row, R>,
-	input: I,
-	who: Principal<R>,
-	perRead: Duration.Input
-): Stream.Stream<LiveEvent<Row>, ReadError, QueryDb | LiveDb> =>
-	Stream.callback<LiveEvent<Row>, ReadError, QueryDb | LiveDb>(
-		(queue) =>
-			Effect.gen(function* () {
-				const session = yield* QueryDb
-				const live = yield* LiveDb
-				const within = Deadline.within(perRead)
-				const held = new Set<string>()
-				const { relation, key, keyOf, refresh } = program.live
-				const ended = (failed: LeaderFailed) =>
-					unavailable("live", `the live leader ended: ${failed.reason}`)
-				const subscription = yield* live
-					.subscribe({ relation, key, keyOf, holding: () => held.size })
-					.pipe(Effect.mapError(ended))
-				const offer = (event: LiveEvent<Row>) => Queue.offer(queue, event)
-				const params = yield* encoded(program.snapshot.encode(input))
-				/** Reads the whole answer: each row an upsert, each held key it no longer answers a removal. */
-				const snapshot = Effect.gen(function* () {
-					const answered = yield* within(readRows(session, who, program.snapshot.statement, params))
-					const rows = yield* decoded(() => Arr.map(answered, (cells) => program.decode(cells)))
-					const kept = new Set<string>()
-					for (const row of rows) {
-						const k = program.keyOf(row)
-						kept.add(k)
-						held.add(k)
-						yield* offer({ tag: "Upsert", key: k, row })
-					}
-					for (const k of held) {
-						if (!kept.has(k)) {
-							held.delete(k)
-							yield* offer({ tag: "Remove", key: k })
-						}
-					}
-				})
-				/** Reads `keys` again: each row an upsert, each held key of them it does not answer a removal. */
-				const reread = (keys: ReadonlySet<string>) =>
-					Effect.gen(function* () {
-						const refreshParams = yield* encoded(refresh.encode({ input, keys: [...keys] }))
-						const fresh = yield* within(readRows(session, who, refresh.statement, refreshParams))
-						const rows = yield* decoded(() => Arr.map(fresh, (cells) => program.decode(cells)))
-						const answered = new Set<string>()
-						for (const row of rows) {
-							const k = program.keyOf(row)
-							answered.add(k)
-							held.add(k)
-							yield* offer({ tag: "Upsert", key: k, row })
-						}
-						for (const k of keys) {
-							if (!answered.has(k) && held.delete(k)) {
-								yield* offer({ tag: "Remove", key: k })
-							}
-						}
-					})
-				yield* snapshot
-				yield* offer({ tag: "Ready" })
-				return yield* Effect.forever(
-					subscription.next.pipe(
-						Effect.mapError(ended),
-						Effect.flatMap((invalidation) =>
-							invalidation.tag === "Everything" ? snapshot : reread(invalidation.keys)
-						)
-					)
-				)
-			}),
-		{ bufferSize: 1, strategy: "suspend" }
-	)

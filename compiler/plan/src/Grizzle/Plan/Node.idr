@@ -406,9 +406,20 @@ record LocalPred where
 public export
 data RowLimit = AllRows | FirstRows (SqlExpr NotNull)
 
-||| Whether the statement's result is a set (duplicates are a bug) or a bag.
+||| Whether the statement's result is a set its region proves (duplicates are a bug), a set the statement makes by
+||| removing duplicates (`SELECT DISTINCT`: a set head whose region's rows may repeat), or a bag.
 public export
-data RowsKind = SetRows | BagRows
+data RowsKind = SetRows | DedupedRows | BagRows
+
+||| The rows of a split semijoin's UNION ALL arms: a set its left side proves, or a bag. UNION ALL removes no duplicate,
+||| so a set head the statement must deduplicate (DedupedRows) is no arms' kind: it cannot be split into arms.
+public export
+data ArmRows = ArmSet | ArmBag
+
+public export
+armRowsKind : ArmRows -> RowsKind
+armRowsKind ArmSet = SetRows
+armRowsKind ArmBag = BagRows
 
 ||| One join problem. `rels` holds at most eight relations once fenced (Plan.Enumerate.partitionFences); `want` is the
 ||| order the statement must deliver, empty for none; `constants` are the predicates over no relation (parameters
@@ -845,7 +856,7 @@ record ProblemPlan (h : Heading) where
 public export
 data PlanNode : Heading -> Type where
   OneProblem : ProblemPlan h -> PlanNode h
-  UnionAllArms : (arms : List1 (Bits32, ProblemPlan h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : RowsKind)
+  UnionAllArms : (arms : List1 (Bits32, ProblemPlan h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
               -> PlanNode h
 
 ||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
@@ -863,12 +874,14 @@ problemsOf (UnionAllArms arms _ _) = map (\np => (ArmNamed (fst np), snd np)) (f
 public export
 topRowsKind : PlanNode h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
-topRowsKind (UnionAllArms _ _ rk) = rk
+topRowsKind (UnionAllArms _ _ rk) = armRowsKind rk
 
 ||| Whether a plan's rows are a set: by Analysis.Closure's proof that they are distinct, or a bag.
 public export
 data RowsDistinct : RowsKind -> Type where
   RowsAreDistinct : (0 p : DistinctProof) -> RowsDistinct SetRows
+  ||| The statement removes duplicates itself: distinct by its DISTINCT, no proof of the region's.
+  RowsDeduped : RowsDistinct DedupedRows
   RowsMayRepeat : RowsDistinct BagRows
 
 ||| The index seeks a plan makes, for the plan report: each its relation occurrence and index.

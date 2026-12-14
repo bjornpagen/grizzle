@@ -6,6 +6,7 @@
 ||| wrong constructions of an IR contraction are below (`contractionFunctional`, and `failing` blocks).
 module OptTest
 
+import CatalogueTest
 import Grizzle.Base.Prelude
 import Data.DPair
 import Grizzle.Types
@@ -372,10 +373,13 @@ failing "Mismatch between"
 allChecks : List Failure
 allChecks = simplifyChecks ++ existenceChecks ++ letChecks ++ decorrelationChecks ++ callChecks ++ passChecks
 
+covering
 main : IO ()
-main = case allChecks of
-  [] => putStrLn "OptTest: every check held"
-  fs => do
-    putStrLn ("OptTest: " ++ show (length fs) ++ " checks failed")
-    traverse_ (\f => putStrLn ("  " ++ check f)) fs
-    exitFailure
+main = do
+  catalogue <- catalogueFailures
+  case (map check allChecks, catalogue) of
+    ([], []) => putStrLn "OptTest: every check held"
+    (fs, cs) => do
+      putStrLn ("OptTest: " ++ show (length fs + length cs) ++ " checks failed")
+      traverse_ (\f => putStrLn ("  " ++ f)) (fs ++ cs)
+      exitFailure

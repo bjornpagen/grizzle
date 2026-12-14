@@ -118,8 +118,6 @@ BEGIN
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
 ALTER FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() OWNER TO w_qti_author;
 
-CREATE PUBLICATION grizzle_qti FOR TABLE qti."Item", qti."Alignment";
-
 GRANT USAGE ON SCHEMA qti, "__grizzle_qti" TO r_qti_author, w_qti_author, l_qti_web;
 GRANT USAGE ON TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa TO r_qti_author;
 GRANT SELECT ON qti."Item", qti."Alignment" TO r_qti_author;

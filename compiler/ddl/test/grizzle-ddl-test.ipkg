@@ -12,3 +12,4 @@ modules = DdlTest
         , MigrateGateTest
         , MigrateProbes
         , InclusionTest
+        , ConditionalKeysTest

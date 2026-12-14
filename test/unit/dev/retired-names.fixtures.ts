@@ -243,8 +243,6 @@ const mesonStage = "meson's install staging directory (--destdir), never a stagi
 const levelWord = "English's block-level, a statement's nesting, never a schema layer"
 const rowSecurity =
 	"PostgreSQL's command ALTER TABLE ... ENABLE ROW LEVEL SECURITY, never a schema layer"
-const isolationLevel =
-	"PostgreSQL's BEGIN ISOLATION LEVEL, a transaction's isolation, never a schema layer"
 const pgLockLevel =
 	"PostgreSQL's function AlterTableGetLockLevel (commands/tablecmds.c), cited by name, never a schema layer"
 const generateSeries = "PostgreSQL's set-returning function generate_series, never a dense sequence"
@@ -347,11 +345,14 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/oracle/report.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "roster", why: testingWords },
+	{ file: "test/unit/cli/qti.test.ts", phrase: "variant", why: testingWords },
+	{ file: "test/unit/run/qti.test.ts", phrase: "variant", why: testingWords },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/runtime.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/pg/run/runtime.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/runtime.test.ts", phrase: "scope", why: scopeWord },
-	{ file: "packages/run/src/live/handoff.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/replication-fence.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/replication-fence.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "packages/oracle/src/matrix/qti.ts", phrase: "unit", why: unitWord },
 	{
 		file: "packages/oracle/src/matrix/qti.ts",
@@ -364,14 +365,7 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: "qti-pie's package named ledger, in a caller's path, never a migration history"
 	},
 	{ file: "test/unit/schema/qti.test.ts", phrase: "unit", why: unitWord },
-	{ file: "test/unit/run/handoff.test.ts", phrase: "unit", why: unitWord },
-	{ file: "packages/run/src/live/leader.ts", phrase: "level", why: isolationLevel },
-	{ file: "packages/run/src/run.ts", phrase: "scope", why: scopeWord },
-	{ file: "test/pg/run/live.test.ts", phrase: "drawn", why: drawnCase },
-	{ file: "test/pg/run/live.test.ts", phrase: "unit", why: unitWord },
-	{ file: "test/pg/run/live.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "packages/text/src/json.ts", phrase: "unit", why: unitWord },
-	{ file: "packages/run/src/live/leader.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/kit.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "packages/run/src/layers.ts", phrase: "scope", why: scopeWord },
 	{ file: "compiler/lower/test/golden/host/transport.g.d.ts", phrase: "scope", why: scopeWord },
@@ -517,7 +511,6 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "scripts/dev/toolchain-imports.ts", phrase: "flight", why: inFlight },
 	{ file: "scripts/dev/toolchain-imports.ts", phrase: "place", why: placeWord },
 	{ file: "scripts/dev/toolchain-imports.ts", phrase: "scope", why: scopeWord },
-	{ file: "packages/run/src/live/pgoutput.ts", phrase: "step", why: stepWord },
 	{ file: "scripts/dev/shared/native-syntax.ts", phrase: "scope", why: scopeWord },
 	{ file: "scripts/gate.sh", phrase: "tree", why: gitTree },
 	{ file: "scripts/gate.sh", phrase: "unit", why: unitWord },

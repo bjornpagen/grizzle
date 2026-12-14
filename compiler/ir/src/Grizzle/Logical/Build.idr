@@ -242,12 +242,12 @@ keysOf hd (MkNonEmpty k ks) others =
         (Found (p :: ps), Found r) => Found (MkNonEmpty p ps :: r)
         _ => Missing
 
--- Every key constraint by the relation it constrains, in one pass.
+-- The closure assumes each key holds on every row. A key with a selection only constrains matching rows.
 keysByRelation : List ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
 keysByRelation cs = foldl add emptyMap (reverse cs)
   where
     add : TotalMap String (List (NonEmpty TermDesc)) -> ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
-    add m (MkConstraint _ _ (RuleKey (MkSide rel ts _))) = insertWithMap (++) (nameText rel) [ts] m
+    add m (MkConstraint _ _ (RuleKey (MkSide rel ts []))) = insertWithMap (++) (nameText rel) [ts] m
     add m _ = m
 
 schemaAt : Nat -> JsonPath
@@ -1094,6 +1094,14 @@ orderByOf h cols = case keys cols of
       (ColFound t c, Found ks) => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx Z Refl) c)) d :: ks)
       _ => Missing
 
+||| The order a read's result leaves the database in, as an OrderBy over its heading: its declared columns, or (ByResultKey)
+||| every attribute ascending, the canonical result order. The one source of a result's ORDER BY: RelTake reads it, and
+||| the planner orders a ByResultKey root by it.
+export
+resultOrderBy : (h : Heading) -> ResultOrder -> Outcome (OrderBy (h :: cenv))
+resultOrderBy h (ByColumns cs) = orderByOf h cs
+resultOrderBy h ByResultKey = orderByOf h (allAscending h)
+
 -- A count: an int8 literal, or an int8 parameter (the checker types a count's parameter int8).
 countOf : Env -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
@@ -1152,12 +1160,9 @@ mutual
           (orderByOf {cenv = cenv} (shHeading sh) cols)))
   buildRelExpr env renv cenv target (RelTake input count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      let cols = case shOrder sh of
-                   ByColumns cs => cs
-                   ByResultKey => allAscending (shHeading sh) in
       andThen (countOf {cenv = cenv} env count) (\n =>
         mapOutcome (\o => { shRel := mkOrderLimit ExactOrder (shRel sh) o (LimitTo n) } sh)
-          (orderByOf {cenv = cenv} (shHeading sh) cols)))
+          (resultOrderBy {cenv = cenv} (shHeading sh) (shOrder sh))))
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       andThen (orderCols (shHeading sh) [MkOrdering by Ascending]) (\cols =>
@@ -1216,29 +1221,20 @@ record ReadIR where
   readPlan : NestedPlan [] [] readTy
   readPage : PageSpec
 
-||| A watched read (a live result: its rows, then its delta). Desc v2 declares none yet; nothing builds one.
-public export
-record WatchIR where
-  constructor MkWatchIR
-  watchRead : ReadIR
-
 public export
 data LogicalProgram : Type where
   ReadLogical : ReadIR -> LogicalProgram
   WriteLogical : WriteIR -> LogicalProgram
-  WatchLogical : WatchIR -> LogicalProgram
 
 export
 programPath : LogicalProgram -> DeclPath
 programPath (ReadLogical r) = readPath r
 programPath (WriteLogical w) = path w
-programPath (WatchLogical w) = readPath (watchRead w)
 
 export
 programAt : LogicalProgram -> JsonPath
 programAt (ReadLogical r) = readAt r
 programAt (WriteLogical w) = at w
-programAt (WatchLogical w) = readAt (watchRead w)
 
 mutual
   ||| Every relation of a nested plan, each under the rows of its ancestors.
@@ -1254,7 +1250,6 @@ mutual
 export
 programTerms : LogicalProgram -> List SomeRel
 programTerms (ReadLogical r) = nestedRoots [] (readTy r) (readPlan r)
-programTerms (WatchLogical w) = nestedRoots [] (readTy (watchRead w)) (readPlan (watchRead w))
 programTerms (WriteLogical w) =
   writeReads w ++ concatMap (\(MkReadBack _ t p) => nestedRoots [] t p) (readBacks w)
 
@@ -1292,7 +1287,6 @@ travRead f (MkReadIR p at card ps ty plan pg) = mapOutcome (\pr => (MkReadIR p a
 export
 traverseProgramRels : Visit a -> LogicalProgram -> Outcome (LogicalProgram, List a)
 traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (travRead f r)
-traverseProgramRels f (WatchLogical w) = mapOutcome (\(r', l) => (WatchLogical (MkWatchIR r'), l)) (travRead f (watchRead w))
 traverseProgramRels f (WriteLogical w) =
   andThen (travList stratum (strata w)) (\(ss', l1) =>
     mapOutcome (\(rbs', l2) => (WriteLogical ({ strata := ss', readBacks := rbs' } w), l1 ++ l2))
@@ -1880,7 +1874,6 @@ readKey tag (MkReadIR p _ card ps _ plan pg) =
 export
 programKey : LogicalProgram -> String
 programKey (ReadLogical r) = fastConcat (readKey "r" r)
-programKey (WatchLogical (MkWatchIR r)) = fastConcat (readKey "w" r)
 programKey (WriteLogical (MkWriteIR p _ md ps strata rbs)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap paramKey ps
    ++ nk (length strata) :: concatMap (\st => nk (length (stratumChanges st)) :: concatMap changeKey (stratumChanges st)) strata

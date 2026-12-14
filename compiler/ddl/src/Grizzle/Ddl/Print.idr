@@ -382,5 +382,3 @@ printDdl (DbWriteFunction w) = printWriteFunction w
 printDdl (DbGrant _ g)       = neSingleton (printGrant g)
 printDdl (DbRlsEnable t)     = neSingleton ("ALTER TABLE " ++ printQual t ++ " ENABLE ROW LEVEL SECURITY")
 printDdl (DbRlsPolicy p)     = neSingleton (printPolicy p)
-printDdl (DbPublication p)   =
-  neSingleton ("CREATE PUBLICATION " ++ printIdent p.name ++ " FOR TABLE " ++ commaSep (map printQual (neToList p.tables)))

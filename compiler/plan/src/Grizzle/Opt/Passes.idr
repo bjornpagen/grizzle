@@ -423,6 +423,11 @@ record OptimizedRel where
   0 result  : Rel [] relCenv relHead
   script    : Passed relSizes original result
 
+||| The sizes a relation was optimized under: the installation's call bounds and catalogue sizes, which its plan reads.
+export
+optimizedSizes : OptimizedRel -> SizeEnv
+optimizedSizes = relSizes
+
 ||| A relation's original term, the passes replayed from it, and the instances they met.
 export
 replayRel : (r : OptimizedRel) -> (Rel [] r.relCenv r.relHead, List Instance)

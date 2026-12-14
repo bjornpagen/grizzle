@@ -27,7 +27,7 @@ import Grizzle.Ddl.Drop
 
 public export
 data ObjKind = KSchema | KRole | KMembership | KDomain | KComposite | KTable | KForeignKey | KIndex | KView
-             | KFunction | KWriteFunction | KGrant | KRlsEnable | KPolicy | KPublication
+             | KFunction | KWriteFunction | KGrant | KRlsEnable | KPolicy
 
 public export
 record StoredPart where
@@ -121,7 +121,6 @@ kindAndParts (DbWriteFunction w) =
 kindAndParts (DbGrant _ _)       = (KGrant, NoParts)
 kindAndParts (DbRlsEnable _)     = (KRlsEnable, NoParts)
 kindAndParts (DbRlsPolicy _)     = (KPolicy, NoParts)
-kindAndParts (DbPublication _)   = (KPublication, NoParts)
 
 ||| The stored form of an object; its dependencies sorted and without repeats.
 export
@@ -142,7 +141,6 @@ classText KeyFunction = "function"
 classText KeyGrant = "grant"
 classText KeyRlsEnable = "rlsEnable"
 classText KeyPolicy = "policy"
-classText KeyPublication = "publication"
 
 export
 classOf : String -> Lookup ObjClass
@@ -156,7 +154,6 @@ classOf "function" = Found KeyFunction
 classOf "grant" = Found KeyGrant
 classOf "rlsEnable" = Found KeyRlsEnable
 classOf "policy" = Found KeyPolicy
-classOf "publication" = Found KeyPublication
 classOf _ = Missing
 
 export
@@ -175,7 +172,6 @@ kindText KWriteFunction = "writeFunction"
 kindText KGrant = "grant"
 kindText KRlsEnable = "rlsEnable"
 kindText KPolicy = "policy"
-kindText KPublication = "publication"
 
 export
 kindOf : String -> Lookup ObjKind
@@ -193,7 +189,6 @@ kindOf "writeFunction" = Found KWriteFunction
 kindOf "grant" = Found KGrant
 kindOf "rlsEnable" = Found KRlsEnable
 kindOf "policy" = Found KPolicy
-kindOf "publication" = Found KPublication
 kindOf _ = Missing
 
 -- Writing -----------------------------------------------------------------------------------------------------------

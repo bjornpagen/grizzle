@@ -86,7 +86,7 @@ expectedLocks kind subjects =
                        [t] => mergeMode t e.mode acc
                        _   => acc) [] (axiomOf kind).effects
 
-||| What every probe run leaves behind it: the roles and publications it may create are cluster-wide or outlive a
+||| What every probe run leaves behind it: the roles it may create are cluster-wide or outlive a
 ||| rolled-back probe's database, so the harness runs these after each probe, whatever it did.
 export
 probeTeardown : List String
@@ -290,14 +290,6 @@ ddlProbe GrantMembership =
 ddlProbe RevokeMembership =
   MkDdlProbe ["CREATE ROLE probe_r NOLOGIN", "CREATE ROLE probe_l LOGIN", "GRANT probe_r TO probe_l"]
     "REVOKE probe_r FROM probe_l" (SameTransaction []) RelfilenodeOnly
-ddlProbe CreatePublication =
-  onT ShareUpdateExclusive "CREATE PUBLICATION probe_pub FOR TABLE probe_t"
-ddlProbe AlterPublication =
-  MkDdlProbe ["CREATE PUBLICATION probe_pub FOR TABLE probe_p"] "ALTER PUBLICATION probe_pub SET TABLE probe_t"
-    (SameTransaction [(Target, "probe_t"), (Departing, "probe_p")]) RelfilenodeOnly
-ddlProbe DropPublication =
-  MkDdlProbe ["CREATE PUBLICATION probe_pub FOR TABLE probe_t"] "DROP PUBLICATION probe_pub"
-    (SameTransaction []) RelfilenodeOnly
 ddlProbe UpdateRows =
   MkDdlProbe [] "UPDATE probe_t SET v = 'y' WHERE k IN (SELECT k FROM probe_p WHERE k < 10)"
     (SameTransaction [(Target, "probe_t"), (Source, "probe_p")]) RelfilenodeOnly

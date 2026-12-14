@@ -246,15 +246,6 @@ axiomOf GrantMembership =
 axiomOf RevokeMembership =
   inTx []
     "commands/user.c GrantRole (revoke): pg_auth_members rows only"
-axiomOf CreatePublication =
-  inTx [eff Target ShareUpdateExclusive CatalogOnly]
-    "commands/publicationcmds.c OpenTableList: table_openrv(..., ShareUpdateExclusiveLock) on every listed table"
-axiomOf AlterPublication =
-  inTx [eff Target ShareUpdateExclusive CatalogOnly, eff Departing ShareUpdateExclusive CatalogOnly]
-    "commands/publicationcmds.c AlterPublicationTables -> OpenTableList: ShareUpdateExclusiveLock on every listed table, and on every table SET TABLE removes (PublicationDropTables)"
-axiomOf DropPublication =
-  inTx []
-    "catalog/dependency.c performDeletion of a publication: pg_publication rows only"
 axiomOf UpdateRows =
   inTx [eff Target RowExclusive WriteRows, eff Source AccessShare ScanRows]
     "executor: an UPDATE's target takes RowExclusiveLock, a table it reads AccessShareLock"

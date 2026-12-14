@@ -71,14 +71,12 @@ public export
 data PageParam = LimitPlusOne | CursorPart Nat Wire | PositionFrom Int64
 
 ||| Where a `$n` comes from: one member of the input (its path), a relation input (the composite-array text of
-||| `"schema"."t_…"`), the page's size, cursor or position, or a watch refresh's changed keys (the array literal of
-||| their key fields' values).
+||| `"schema"."t_…"`), or the page's size, cursor or position.
 public export
 data ParamSource
   = FromField (List String) Wire
   | FromRows (List String) String (List (String, Wire))
   | FromPage PageParam
-  | FromLiveKeys (List (String, Wire))
 
 ||| How a result's columns become the output: one member per column, or nested results in Record and Array cells.
 public export
@@ -95,7 +93,6 @@ record ProgramLayout where
   output : Shape
   maxInputBytes : Bits64
   cursorKey : List String
-  liveKey : List String
   refusalIds : List String
   violatingKeys : List (List (String, Wire))
 
@@ -104,9 +101,6 @@ record ProgramLayout where
 
 jstr : String -> Json
 jstr = JString
-
-jnat : Nat -> Json
-jnat n = JInt (natToInteger n)
 
 jbits32 : Bits32 -> Json
 jbits32 n = JInt (cast n)
@@ -158,14 +152,6 @@ stagingTableJson st =
     , ("columns", JArray (map (\(c, t) => JObject [("name", jstr (identText c)), ("type", jstr (wireTypeText t))]) (forget (columns st))))
     ]
 
-qualText : QualIdent -> String
-qualText (MkQualIdent s n) = identText s ++ "." ++ identText n
-
-liveJson : LiveSpec -> Json
-liveJson l =
-  JObject
-    [ ("relation", jstr (qualText (relation l))), ("key", JArray (map jnat (key l))), ("refresh", prepared (refresh l)) ]
-
 header : String -> ProgramMeta -> List (String, Json)
 header tag m = [("tag", jstr tag), ("name", jstr (name m)), ("roles", rolesJson (roles m))]
 
@@ -178,7 +164,6 @@ programJson (WriteProgram m cs rs) = JObject (header "Write" m ++ [("calls", cal
 programJson (LoadProgram m sts cs rs) =
   JObject (header "Load" m ++
     [("stagingTables", JArray (map stagingTableJson (forget sts))), ("calls", callsJson cs), ("refusals", JArray (map refusalJson rs))])
-programJson (WatchProgram m s l) = JObject (header "Watch" m ++ [("snapshot", prepared s), ("live", liveJson l)])
 
 caseJson : VerifyCase -> Json
 caseJson c =
@@ -214,7 +199,6 @@ loginJson l =
     , ("verifier", JObject
         [ ("lockKey", jstr (show (verifierLockKey l))), ("record", statementJson (recordVerdict l))
         , ("cases", JArray (map caseJson (cases l))) ])
-    , ("live", JObject [("slot", jstr (identText (liveSlot l))), ("publication", jstr (identText (livePublication l)))])
     , ("roles", JObject (map (\r => (userNameText (role r), JObject [("name", jstr (userNameText (role r))), ("dbRole", jstr (identText (dbRole r)))])) (roles l)))
     ]
 

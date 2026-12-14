@@ -20,7 +20,7 @@ export class DomainRefused extends Data.TaggedError("DomainRefused")<{ readonly 
 /** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
-/** Where an Unavailable call stopped; `live`, a watch's end: its live leader ended (its stream, slot or gate failed, or its layer closed). */
+/** Where an Unavailable call stopped. */
 export type UnavailablePhase =
 	| "connect"
 	| "credentials"
@@ -29,7 +29,6 @@ export type UnavailablePhase =
 	| "deadline"
 	| "connection"
 	| "server"
-	| "live"
 
 /**
  * The call committed nothing: no connection, a read's lost connection, a deadline the server enforced (57014, 25P04)

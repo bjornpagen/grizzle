@@ -78,6 +78,8 @@ data PlanRefusal
   | FormNotPlanned String
   | RegionUnclosed
   | SeekNotPlanned Nat
+  | IndexUnnamed QualName
+  | IndexColumnOutside QualName
   | TermRefused (NonEmpty Refusal)
   | TermBroken Ice
 
@@ -438,7 +440,7 @@ unionCost cs rows sorted =
 export
 selectArms :
   (h : Heading) -> (arms : List1 (ArmInput h)) -> (order : List (SqlIdent, SortDir)) ->
-  (rk : RowsKind) -> (0 d : RowsDistinct rk) ->
+  (rk : ArmRows) -> (0 d : RowsDistinct (armRowsKind rk)) ->
   Either PlanRefusal (PlanEntry h)
 selectArms h arms order rk d =
   case armFaults of

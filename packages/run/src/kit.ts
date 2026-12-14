@@ -550,7 +550,7 @@ export const copy = <A>(
 /** A positioned page's cursor after the row at `position`: the next position to read. */
 export const nextPosition = (position: bigint): string => cursor([(position + 1n).toString()])
 
-/** A key's text: a composite literal of its columns' texts (what `keyOf` answers and a live read's refresh binds). */
+/** A key's text: a composite literal of its columns' texts (what a violating row's key answers). */
 export const keyText = (texts: ReadonlyArray<string>): string => wire.recordLiteral(texts)
 
 /** A page cursor: its key columns' texts, base64url of their array literal (opaque and URL-safe). */

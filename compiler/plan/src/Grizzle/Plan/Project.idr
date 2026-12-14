@@ -299,12 +299,18 @@ problemStatement pp offset =
             Left why => Left why
             Right [] => Left NoOutputColumns
             Right (i :: is) => Right (MkSelectStmt False ctes
-                           (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
+                           (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (i ::: is) [item] (whereOf ws) [] NoHaving))
                            order (limitOf top.region.limit) offset NoRowLock)
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
         (_, _, Left why) => Left why
   where
+    -- A set head whose region's rows may repeat removes duplicates in its own SELECT, before its LIMIT.
+    distinctOf : RowsKind -> SelectDistinct
+    distinctOf DedupedRows = SelectDistinctAll
+    distinctOf SetRows = SelectAll
+    distinctOf BagRows = SelectAll
+
     limitOf : RowLimit -> LimitClause
     limitOf AllRows = NoLimit
     limitOf (FirstRows e) = LimitExpr e

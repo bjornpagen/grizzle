@@ -80,8 +80,8 @@ programValue p = valueOf (shape p) (roles p)
 
     ||| A keyset page's cursor holds its key; a positioned page's the next position.
     pageCursor : PageSpec -> TsExpr
-    pageCursor (KeysetSpec _ _ key) = keyEncoder CursorForm key
-    pageCursor (BidirectionalSpec _ _ _ _ key) = keyEncoder CursorForm key
+    pageCursor (KeysetSpec _ _ key) = keyEncoder key
+    pageCursor (BidirectionalSpec _ _ _ _ key) = keyEncoder key
     pageCursor (PositionedSpec _ position w isPosition) = positionCursor position w isPosition
 
     ||| `{ tag: "Keyset", first, after }`, the bidirectional form, or `{ tag: "Positioned", at }`.
@@ -127,13 +127,6 @@ programValue p = valueOf (shape p) (roles p)
            [ ("stagingTables", EArray tables), ("calls", byRole calls), ("outcome", rowsDecoder One src out)
            , ("refusals", EArray (map refusal refusals)) ]))
         (gatherAll copyTable (forget copies))
-    valueOf (WatchCase ps liveKey relation refresh) _ =
-      Done (EObject (common "Watch" ++
-        [ ("snapshot", prepared m ps), ("decode", rowDecoder src out), ("keyOf", rowKeyOf liveKey)
-        , ("live", EObject [ ("relation", str relation)
-                           , ("key", EArray (map (str . keyColumn) (forget liveKey)))
-                           , ("keyOf", changeKeyOf liveKey)
-                           , ("refresh", prepared m refresh) ]) ]))
 
 export
 programDecl : ProgramSpec -> Outcome TsDecl

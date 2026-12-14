@@ -138,16 +138,6 @@ data PageForm : Type where
   Bidirectional : (first : Stmt) -> (after : Stmt) -> (last : Stmt) -> (before : Stmt) -> PageForm
   Positioned : (at : Stmt) -> PageForm
 
-||| A watched relation's replication facts: the relation (`schema.table`), the positions of its key columns in a
-||| pgoutput tuple, and the statement that re-reads changed rows by their keys under the watcher's principal. The
-||| slot and publication are the login's.
-public export
-record LiveSpec where
-  constructor MkLiveSpec
-  relation : QualIdent
-  key : List Nat
-  refresh : Stmt
-
 ||| What every program states: its export's name, the roles that may run it, and the most bytes its input may hold.
 public export
 record ProgramMeta where
@@ -165,7 +155,6 @@ data Program : (path : DeclPath) -> (0 irDigest : Digest) -> Cap -> Type where
   PageProgram : ProgramMeta -> PageForm -> Program dp irDigest CapPage
   WriteProgram : ProgramMeta -> (calls : List1 RoleCall) -> List RefusalEntry -> Program dp irDigest CapWrite
   LoadProgram : ProgramMeta -> List1 StagingTableCopy -> (calls : List1 RoleCall) -> List RefusalEntry -> Program dp irDigest CapLoad
-  WatchProgram : ProgramMeta -> (snapshot : Stmt) -> LiveSpec -> Program dp irDigest CapWatch
 
 export
 programMeta : Program p d c -> ProgramMeta
@@ -173,7 +162,6 @@ programMeta (ReadProgram m _ _) = m
 programMeta (PageProgram m _) = m
 programMeta (WriteProgram m _ _) = m
 programMeta (LoadProgram m _ _ _) = m
-programMeta (WatchProgram m _ _) = m
 
 ||| The errors a program's call can answer beyond the runtime's own: a read none; a write or load the ids of the
 ||| constraints it can be refused for (empty when every constraint is proved), and CommitUnknown.
@@ -209,7 +197,6 @@ programStmts (PageProgram _ (Bidirectional f a l b)) = [f, a, l, b]
 programStmts (PageProgram _ (Positioned s)) = [s]
 programStmts (WriteProgram _ cs rs) = map call (forget cs) ++ readAfters rs
 programStmts (LoadProgram _ _ cs rs) = map call (forget cs) ++ readAfters rs
-programStmts (WatchProgram _ s l) = [s, refresh l]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The login
@@ -286,8 +273,6 @@ record Login where
   recordVerdict : Stmt
   cases : List VerifyCase
   roles : List RoleBinding
-  liveSlot : SqlIdent
-  livePublication : SqlIdent
 
 text : SqlType
 text = TyBuiltin TText
@@ -405,4 +390,3 @@ mkLogin root d =
     (diagnoseStmt root) (domains d) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
     (cacheProbeBumpStmt root) (leaseStmt root) (leaseTtlMillis d) (verifierLockKey d) (recordVerdictStmt root)
     (cases d) (map (\r => MkRoleBinding r (spell (ReadRole root r))) (roles d))
-    (spell (ReplicationSlot root)) (spell (Publication root))

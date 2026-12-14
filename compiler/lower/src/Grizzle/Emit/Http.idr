@@ -5,8 +5,8 @@
 |||
 ||| An endpoint is printed only from an `EndpointRoutes`, which holds the access proof C-ACCESS decided for exactly the
 ||| programs it serves (`EndpointProof endpoint refs`, with `refs` equal to its routes' programs), so an
-||| endpoint without its proofs cannot be represented, let alone printed. Loads and watches are never endpoints: the
-||| route's program is a read, a page or a write by type (Hyperdrive serves no COPY and no replication).
+||| endpoint without its proofs cannot be represented, let alone printed. Loads are never endpoints: the route's
+||| program is a read, a page or a write by type (Hyperdrive serves no COPY).
 module Grizzle.Emit.Http
 
 import Data.List1
@@ -98,7 +98,7 @@ mutual
 -- ---------------------------------------------------------------------------------------------------------------
 -- What an endpoint serves
 
-||| The programs an endpoint may serve: the cases `QueryDb` runs, so a load or a watch is not a route by type.
+||| The programs an endpoint may serve: the cases `QueryDb` runs, so a load is not a route by type.
 public export
 data RouteCase : CaseSpec -> Type where
   RouteRead  : RouteCase (ReadCase c ps)

@@ -29,3 +29,4 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Objects
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
+        , Grizzle.Migrate.Installation
