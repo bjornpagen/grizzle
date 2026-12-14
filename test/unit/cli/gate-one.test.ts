@@ -16,8 +16,12 @@ import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 
 const project = joinPath(repoRoot, "test/fixtures/next-gate")
 
-/** The gate project's written description and emit map are control.desc's. */
-export const theGateProjectWritesTheControlInput = property.exhaust(
+/**
+ * CONTENT ONLY: the gate project's written description and emit map are control.desc's (Codex's content oracle). It
+ * compares no format version and no spans, so it is no check of an engine input: the engine's input is what the
+ * command line writes for the project, at the engine's own version.
+ */
+export const theGateProjectWritesTheControlContent = property.exhaust(
 	finite(() => joinPath(project, "grizzle.config.ts")),
 	{
 		needs: {},
@@ -39,9 +43,13 @@ export const theGateProjectWritesTheControlInput = property.exhaust(
 				assert.deepEqual(
 					members(written, "description"),
 					members(control, "description"),
-					"the description"
+					"the description's content (no version, no spans)"
 				)
-				assert.deepEqual(members(written, "emit"), members(control, "emit"), "the emit map")
+				assert.deepEqual(
+					members(written, "emit"),
+					members(control, "emit"),
+					"the emit map's content"
+				)
 			}).pipe(Effect.orDie),
 		oracle: {
 			kind: "specification",
