@@ -25,7 +25,13 @@ import {
 	StatementFailed
 } from "#run/pg.ts"
 import type { Login } from "#run/program.ts"
-import { type Credential, clientConfigOf, type PoolShare, type Reach } from "#run/reach.ts"
+import {
+	type Credential,
+	clientConfigOf,
+	type PoolShare,
+	type Reach,
+	SecretUnavailable
+} from "#run/reach.ts"
 import {
 	CopyDb,
 	HubDb,
@@ -73,8 +79,18 @@ const copyInOf =
 			pump()
 		})
 
-/** A connection that did not open: refused for the login's credentials (invalid_password, invalid_authorization_specification), or not reached. */
+/**
+ * A connection that did not open: refused for the login's credentials (invalid_password,
+ * invalid_authorization_specification) or with no password to send (SecretUnavailable), or not reached.
+ */
 const connectFailed = (cause: unknown): Unavailable => {
+	if (cause instanceof SecretUnavailable) {
+		return new Unavailable({
+			retry: "safe",
+			phase: "credentials",
+			detail: `the password of ${cause.role} could not be had: ${cause.detail}`
+		})
+	}
 	const failure = failureOf(cause)
 	const credentials =
 		failure.tag === "Server" &&

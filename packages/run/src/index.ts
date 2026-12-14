@@ -25,6 +25,7 @@ export {
 	PoolShare,
 	type Reach,
 	type Routing,
+	SecretUnavailable,
 	startupUser,
 	tlsPolicy
 } from "#run/reach.ts"

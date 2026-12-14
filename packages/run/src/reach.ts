@@ -7,7 +7,7 @@
  * caller names a user.
  */
 import { createSecureContext } from "node:tls"
-import { Array as Arr, Data, Redacted, Result } from "effect"
+import { Array as Arr, Data, Effect, Redacted, Result } from "effect"
 import type * as Pg from "pg"
 
 /**
@@ -50,13 +50,26 @@ export const startupUser = (routing: Routing, role: string): string =>
 	routing.tag === "Direct" ? role : Arr.join([role, routing.branch.id], ".")
 
 /**
+ * A login role's password could not be had now: the secret's source (a password command, a secret manager) failed for
+ * `role`. The session did not open; a retry is safe.
+ */
+export class SecretUnavailable extends Data.TaggedError("SecretUnavailable")<{
+	readonly role: string
+	readonly detail: string
+}> {}
+
+/**
  * How a session signs in: `Peer`, by the operating-system account the server's socket names (pg_hba.conf's `local`
  * peer or trust line), so it sends no secret; `Password`, by whatever password method the server asks for, the
- * password for the login's role.
+ * password `secret` gives for the role at each sign-in, so a rotated or per-role password needs no restart. A
+ * password the same for every role ignores its argument: `() => Effect.succeed(Redacted.make(password))`.
  */
 export type Credential =
 	| { readonly tag: "Peer" }
-	| { readonly tag: "Password"; readonly password: Redacted.Redacted<string> }
+	| {
+			readonly tag: "Password"
+			readonly secret: (role: string) => Effect.Effect<Redacted.Redacted<string>, SecretUnavailable>
+	  }
 
 /**
  * Where sessions go: `Socket`, the server's Unix-domain socket `<directory>/.s.PGSQL.<port>` on its own machine (no
@@ -87,7 +100,12 @@ export const clientConfigOf = (
 	role: string
 ): Pg.ClientConfig => {
 	const password =
-		credential.tag === "Password" ? { password: Redacted.value(credential.password) } : {}
+		credential.tag === "Password"
+			? {
+					password: () =>
+						Effect.runPromise(credential.secret(role).pipe(Effect.map(Redacted.value)))
+				}
+			: {}
 	switch (reach.tag) {
 		case "Socket":
 			return {

@@ -179,6 +179,7 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.InvalidParameterValue:
 		case SqlStateCode.ReadCommittedRequired:
 		case SqlStateCode.TransitionRefused:
+		case SqlStateCode.LargeObjectStored:
 		case SqlStateCode.InFailedSqlTransaction:
 		case SqlStateCode.InvalidAuthorizationSpecification:
 		case SqlStateCode.InvalidPassword:

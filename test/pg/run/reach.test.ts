@@ -18,6 +18,7 @@ import {
 	principal,
 	read,
 	type Routing,
+	SecretUnavailable,
 	startupUser,
 	Unavailable
 } from "@bjornpagen/grizzle-run"
@@ -60,14 +61,14 @@ const installed = Template.database({
 		})
 })
 
-type Way = "policy" | "wrongCa" | "branch" | "tooManyInstances"
+type Way = "policy" | "wrongCa" | "branch" | "noSecret" | "tooManyInstances"
 
 const branch: Routing = { tag: "Branch", branch: { tag: "BranchId", id: "b1" } }
 
 /** Each way a deployment reaches its server, read once: answered by its policy, or refused where it says. */
 export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 	finite((source) =>
-		source.draw(element<Way>(["policy", "wrongCa", "branch", "tooManyInstances"]))
+		source.draw(element<Way>(["policy", "wrongCa", "branch", "noSecret", "tooManyInstances"]))
 	),
 	{
 		needs: { db: Database.fresh(installed) },
@@ -109,7 +110,15 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 									: way === "branch"
 										? reachOf(member, clone.name, branch, memberCa)
 										: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
-							credential: { tag: "Password", password: Redacted.make("web") },
+							credential: {
+								tag: "Password",
+								secret: (role) =>
+									way === "noSecret"
+										? Effect.fail(
+												new SecretUnavailable({ role, detail: "the password command ended 1" })
+											)
+										: Effect.succeed(Redacted.make("web"))
+							},
 							pool: Result.getOrThrow(PoolShare.of(web, 1)),
 							deploymentId: "d_reach"
 						})
@@ -135,6 +144,14 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 									`a certificate no CA of the reach signs is refused at connect: ${String(answered)}`
 								)
 								return
+							case "noSecret":
+								assert.ok(
+									Result.isFailure(answered) &&
+										answered.failure instanceof Unavailable &&
+										answered.failure.phase === "credentials",
+									`a role whose password could not be had is refused before sign-in: ${String(answered)}`
+								)
+								return
 							case "branch":
 								assert.equal(startupUser(branch, web.name), `${web.name}.b1`)
 								assert.ok(
@@ -154,6 +171,12 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 		box: "reach.ts and layers.ts's pools over the generated web fixture's titles read, on PostgreSQL 19",
 		kept: [],
 		kills: [
+			{
+				file: "packages/run/src/layers.ts",
+				original: '\t\t\tphase: "credentials",\n\t\t\tdetail: `the password of',
+				replacement: '\t\t\tphase: "connect",\n\t\t\tdetail: `the password of',
+				why: "A password source's failure would read as an unreachable server, not the login's credentials."
+			},
 			{
 				file: "packages/run/src/reach.ts",
 				original: 'Arr.join([role, routing.branch.id], ".")',

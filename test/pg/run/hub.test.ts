@@ -258,7 +258,7 @@ export const theHubLoopWakesEveryWatchThroughWritesGapsAndTheFloor = property.ex
 							NodeDb.layer({
 								login: web,
 								reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
-								credential: { tag: "Password", password: Redacted.make("web") },
+								credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make("web")) },
 								pool: Result.getOrThrow(PoolShare.of(web, 1)),
 								deploymentId: "d_test"
 							}).pipe(
