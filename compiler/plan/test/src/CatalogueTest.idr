@@ -410,6 +410,13 @@ lookupChecks d = case checkSchema (MkCompileInput d (MkSpanTable [] []) (MkEmitM
   Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
   Internal ice => ["internal: " ++ formatIce ice]
 
+-- The counted-owner fixture's checks: refresh is planned, two inserts and no UPDATE of any relation.
+countedOwnerChecks : Planned -> List String
+countedOwnerChecks (MkPlannedReads _ _ ws) = case lookup "refresh" ws of
+  Nothing => ["refresh was not planned"]
+  Just sts => concatMap (\s => if isInfixOf "UPDATE" s then ["refresh updates: " ++ s] else []) sts
+    ++ (if length (filter (isInfixOf "INSERT INTO") sts) == 2 then [] else ["refresh plans " ++ show (length sts) ++ " statements: " ++ show sts])
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : String -> (Planned -> List String) -> IO (List String)
@@ -628,4 +635,9 @@ catalogueFailures = do
   -- naming the column its body reads outside the base view
   dr <- fixtureFailures "fixtures/derived-read.desc" (\_ => [])
   dh <- refusalFailures "fixtures/derived-read-hidden.desc" ["relation `Shop.Reviewer` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh)
+  -- metis analytics (v1 refused it OutsideRole): refreshWriter, granted inserts into CourseBalance and CourseCohortMember
+  -- alone, inserts both; CourseCohort, the count and first and last entry of a course cohort's members, is derived from
+  -- the members (keyed by its whole heading: a key of fewer attributes is not implemented yet), so the write plans and
+  -- is proved with no grant on CourseCohort and no UPDATE statement at all
+  co <- fixtureFailures "fixtures/counted-owner.desc" countedOwnerChecks
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co)
