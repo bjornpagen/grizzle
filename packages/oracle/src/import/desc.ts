@@ -102,7 +102,8 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 }
 
 /**
- * How a base attribute is written. A v1 drawn position (one v1 drew from the nested arrays its writer gave) is the
+ * How a base attribute is written. A v1 instant (a clock stamp, monotonic per key) has no Next form until Next's
+ * clock stamp role exists, a named gap, never transaction time. A v1 drawn position (one v1 drew from the nested arrays its writer gave) is the
  * caller's in v2: the writer states each position, and the family's v2 constraint (a sequence, or a hierarchy) refuses
  * any it holds wrong, so a stored state is the one v1 would hold; recorded as an approximation, since who computes the
  * positions moved.
@@ -112,7 +113,11 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 		case "caller":
 			return { kind: "caller" }
 		case "instant":
-			return { kind: "transactionTime" }
+			gap(
+				g,
+				"an attribute v1 writes as a clock stamp (a nonnegative int8 instant, monotonic per key); Next has no clock stamp role yet, and transaction time is not it"
+			)
+			return { kind: "caller" }
 		case "generated":
 			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
 		case "place": {
