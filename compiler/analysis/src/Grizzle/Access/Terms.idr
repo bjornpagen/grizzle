@@ -370,16 +370,16 @@ mutual
   meet xs ys = filter (\x => elem x ys) xs
 
 ||| The input columns a guard binds to a claim (its predicate's selection, the checked row after the predicate's atoms).
-guardClaims : RowPred -> List (Nat, (ClaimSpec, ScalarTy))
-guardClaims (MkRowPred _ _ (Join _ atoms sel _ _ _)) =
+guardClaims : RowPred h -> List (Nat, (ClaimSpec, ScalarTy))
+guardClaims (MkRowPred _ (Join _ atoms sel _ _ _)) =
   let row = atomsCount atoms in
   map (\q => (q.eqCol, (q.eqClaim, q.eqTy))) (filter (\q => q.eqRow == row) (claimEqs sel))
-guardClaims (MkRowPred _ _ (GroupBy _ _ _ _)) = []
-guardClaims (MkRowPred _ _ (OrderLimit _ _ _ _ _)) = []
-guardClaims (MkRowPred _ _ (FacetUnion _ _ _ _)) = []
-guardClaims (MkRowPred _ _ (Fix _ _ _)) = []
-guardClaims (MkRowPred _ _ (Let _ _ _)) = []
-guardClaims (MkRowPred _ _ (DJoin _ _ _ _ _)) = []
+guardClaims (MkRowPred _ (GroupBy _ _ _ _)) = []
+guardClaims (MkRowPred _ (OrderLimit _ _ _ _ _)) = []
+guardClaims (MkRowPred _ (FacetUnion _ _ _ _)) = []
+guardClaims (MkRowPred _ (Fix _ _ _)) = []
+guardClaims (MkRowPred _ (Let _ _ _)) = []
+guardClaims (MkRowPred _ (DJoin _ _ _ _ _)) = []
 
 ||| The attributes a change's new rows equal a claim at, by its assignment from the input row: the input column's
 ||| claim, from the input relation or a guard every input row passes (else the call is refused).

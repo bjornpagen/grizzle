@@ -96,8 +96,8 @@ travChange : Visit a -> Change -> Outcome (Change, List a)
 travChange f (MkChange op th tref ih irel gs asg) = andThen (f irel) (\ir =>
   mapOutcome (\gr => (MkChange op th tref ih (Builtin.fst ir) (Builtin.fst gr) asg, Builtin.snd ir ++ Builtin.snd gr)) (travList guard gs))
   where
-    guard : RowPred -> Outcome (RowPred, List a)
-    guard (MkRowPred ch ph body) = mapOutcome (\br => (MkRowPred ch ph (Builtin.fst br), Builtin.snd br)) (f body)
+    guard : RowPred ih -> Outcome (RowPred ih, List a)
+    guard (MkRowPred ph body) = mapOutcome (\br => (MkRowPred ph (Builtin.fst br), Builtin.snd br)) (f body)
 
 travRead : Visit a -> ReadIR -> Outcome (ReadIR, List a)
 travRead f (MkReadIR p at card ps ty plan pg) = mapOutcome (\pr => (MkReadIR p at card ps ty (Builtin.fst pr) pg, Builtin.snd pr)) (travPlan f plan)

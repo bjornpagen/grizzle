@@ -905,14 +905,14 @@ andConjuncts e = [e]
 ||| conjuncts a region with no atom, each semijoin or antijoin conjunct a dependent join. Every conjunct is refused at
 ||| the predicate's node (the environment's).
 export
-buildRowPred : Env -> (hd : Heading) -> ExprDesc -> Outcome RowPred
+buildRowPred : Env -> (hd : Heading) -> ExprDesc -> Outcome (RowPred hd)
 buildRowPred env hd e =
   let env0 = { term.row := Found 0, term.atoms := NoAtoms, term.outer := Missing } env
       (plain, corr) = partitionSelection (andConjuncts e)
       envC = shiftRows 1 env0 in
   andThen (both (plains env0 (\_ => []) [hd] plain) (gatherAll (correlateAt envC [] [hd] (truthHeading (envLayer env))) corr)) (\(ps, djs) =>
     let cur0 = mkJoin (truthHeading (envLayer env)) AtomsNil ps ProjNil SetHead in
-    Done (MkRowPred hd (truthHeading (envLayer env)) (foldl (\r, dj => dj r) cur0 djs)))
+    Done (MkRowPred (truthHeading (envLayer env)) (foldl (\r, dj => dj r) cur0 djs)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Programs
@@ -1110,7 +1110,7 @@ inputOf _ at _ _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at "an update 
 
 -- A change's guards, at `guards`: none, or one semijoin of a stored relation on fields of the submitted row, built as
 -- a row predicate over the input at the guard's node.
-guardsOf : Env -> JsonPath -> Heading -> List ExprDesc -> Outcome (List RowPred)
+guardsOf : Env -> JsonPath -> (ih : Heading) -> List ExprDesc -> Outcome (List (RowPred ih))
 guardsOf _ _ _ [] = Done []
 guardsOf env at ih [g@(ExprSemijoin (SourceRelation src) (b :: bs))] =
   case lookupDecl (envCat env) DeclRelation (nameText src) of

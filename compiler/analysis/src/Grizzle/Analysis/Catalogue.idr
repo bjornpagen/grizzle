@@ -1143,7 +1143,7 @@ writeFacts s checks w =
   where
     changeReads : Write.Change -> Outcome (List ReadAccess)
     changeReads c = readAccesses w.at (termsReads (MkSomeRel [] [] c.inputHeading c.input
-                       :: map (\g => MkSomeRel [] [checked g] (predHeading g) (predBody g)) c.guards))
+                       :: map (\g => MkSomeRel [] [c.inputHeading] (predHeading g) (predBody g)) c.guards))
 
     -- each change with reads, its split read (numbered from 0), by the change's index
     splitReadsOf : Nat -> Nat -> List (List ReadAccess) -> List (Nat, SplitRead)

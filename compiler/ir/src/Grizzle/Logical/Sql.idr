@@ -74,32 +74,6 @@ record SqlRender where
 renderColumn : SqlRender -> Nat -> Nat -> Outcome (SqlExpr NotNull)
 renderColumn r = stmtColumn (statement r)
 
-renderAttribute : SqlRender -> String -> SqlIdent
-renderAttribute r = catAttribute (catalogue r)
-
-renderTable : SqlRender -> QualName -> QualIdent
-renderTable r = catTable (catalogue r)
-
-renderAlias : SqlRender -> Nat -> SqlIdent
-renderAlias r = catAlias (catalogue r)
-
-withColumns : SqlRender -> (Nat -> Nat -> Outcome (SqlExpr NotNull)) -> SqlRender
-withColumns r col = MkSqlRender (catalogue r) ({ stmtColumn := col } (statement r))
-
-||| The renderer under one more row: row 0 is an atom read as `alias` with heading `h`, the caller's rows follow. The
-||| atom's attribute names are spelled once (a map by position), so each column reference is a lookup.
-export
-underAtom : SqlRender -> SqlIdent -> Heading -> SqlRender
-underAtom r a h = withColumns r col
-  where
-    byPos : TotalMap Nat SqlIdent
-    byPos = mapFromList (zip [0 .. length (attributes h)] (map (renderAttribute r . attributeName) (attributes h)))
-    col : Nat -> Nat -> Outcome (SqlExpr NotNull)
-    col Z p = case lookupMap p byPos of
-      Found i => Done (ECol a i)
-      Missing => Internal (MkIce InLogicalSql (PastItsEnd MAttribute (SubjectRelation h.relation)))
-    col (S k) p = renderColumn r k p
-
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalSql f)
 
@@ -240,54 +214,3 @@ mutual
   armsSql _ [] = Done []
   armsSql r (y :: ys) = mapOutcome (\(y', ys') => y' :: ys') (both (armSql r y) (armsSql r ys))
 
-------------------------------------------------------------------------------------------------------------------------
--- Row predicates
-------------------------------------------------------------------------------------------------------------------------
-
-conjunction : List (SqlExpr NotNull) -> SqlExpr NotNull
-conjunction [] = ELit (Sql.Ast.LitBool True)
-conjunction (x :: xs) = joinWith OpAnd x xs
-
-existsOver : QualIdent -> SqlIdent -> List (SqlExpr NotNull) -> SelectStmt
-existsOver t a conds =
-  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-    [FromTable t a] (WhereExpr (conjunction conds)) [] NoHaving)) [] NoLimit NoOffset
-
--- The renderer under a dependent join's left row. In a row predicate that row has no attribute (its heading is the
--- empty heading Logical.Build gives the predicate's relation), so no term reads it and row 0 is never rendered.
-underLeft : SqlRender -> SqlRender
-underLeft r = withColumns r col
-  where
-    col : Nat -> Nat -> Outcome (SqlExpr NotNull)
-    col Z _ = Internal (MkIce InLogicalSql (PastItsEnd MRow WholeInstallation))
-    col (S k) p = renderColumn r k p
-
-mutual
-  -- A row predicate's body as SQL, from an alias counter (each inner atom takes the next alias, left to right), with
-  -- the counter after it. The shape is the one Logical.Build gives a row predicate: a region with no atom (its
-  -- conjuncts), under semijoins and antijoins whose right side is one catalogue relation with its conjuncts.
-  predSql : SqlRender -> Nat -> Rel renv cenv h -> Outcome (Nat, SqlExpr NotNull)
-  predSql r d (Join _ AtomsNil sel _ _ _) = mapOutcome (\cs => (d, conjunction cs)) (listSql r sel)
-  predSql r d (DJoin DSemi left right SemiOut _) = andThen (predSql r d left) (\(d1, l) =>
-    mapOutcome (\e => (S d1, EBinOp OpAnd l (EExists e))) (innerSql (underLeft r) d1 right))
-  predSql r d (DJoin DAnti left right AntiOut _) = andThen (predSql r d left) (\(d1, l) =>
-    mapOutcome (\e => (S d1, EBinOp OpAnd l (ENotExists e))) (innerSql (underLeft r) d1 right))
-  predSql _ _ _ = ice (Unproduced ShapeRowPredicate WholeInstallation)
-
-  -- The right side of a semijoin or antijoin: one catalogue relation under the predicate's row.
-  innerSql : SqlRender -> Nat -> Rel renv cenv h -> Outcome SelectStmt
-  innerSql r d (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef q hd _))) sel _ _ _) =
-    let a = renderAlias r d
-        r' = underAtom r a hd in
-    mapOutcome (existsOver (renderTable r q) a) (listSql r' sel)
-  innerSql _ _ _ = ice (Unproduced ShapeSemijoin WholeInstallation)
-
-||| A row predicate as one NOT NULL boolean (RLS USING / WITH CHECK, a guard's test): its conjuncts, its semijoins as
-||| EXISTS and its antijoins as NOT EXISTS. The checked row is read through `checked`, an identifier that qualifies
-||| its columns (the policy's table, or the row's alias), never as bare columns, which an inner relation sharing an
-||| attribute name would capture. Inner relations take aliases `renderAlias from`, `from + 1`, ...; the answer holds
-||| the next free one, so several predicates in one statement never share an alias (`renderAlias` must spell no name
-||| `checked` can be).
-export
-rowPredSql : SqlRender -> (checked : SqlIdent) -> (from : Nat) -> RowPred -> Outcome (Nat, SqlExpr NotNull)
-rowPredSql r checked from (MkRowPred h _ body) = predSql (underAtom r checked h) from body

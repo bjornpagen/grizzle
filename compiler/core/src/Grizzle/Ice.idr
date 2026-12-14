@@ -158,7 +158,6 @@ data IceAdmitted : Type where
 public export
 data IceShape : Type where
   ShapeRowPredicate : IceShape
-  ShapeSemijoin : IceShape
   ShapeDerivedWrite : IceShape
   ShapeImportedWrite : IceShape
   ShapeImportedColumn : IceShape
@@ -480,7 +479,6 @@ admittedText (AdmittedTsName s) = "a name of " ++ subjectText s ++ " is no TypeS
 
 shapeText : IceShape -> String
 shapeText ShapeRowPredicate = "a row predicate"
-shapeText ShapeSemijoin = "a semijoin's right side"
 shapeText ShapeDerivedWrite = "a write of a derived relation"
 shapeText ShapeImportedWrite = "a write of an imported relation"
 shapeText ShapeImportedColumn = "an imported column of a base relation"

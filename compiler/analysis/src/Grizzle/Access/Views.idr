@@ -248,9 +248,9 @@ attributeAt (_ :: as) (S n) = attributeAt as n
 
 ||| A policy's rows resolved into a view: `all`, or a predicate whose body reads no relation and whose selection is
 ||| one or more claim equalities over the checked row (row 0 of its context) and nothing else.
-resolveRows : JsonPath -> PolicyRows -> Outcome ViewRows
+resolveRows : {h : Heading} -> JsonPath -> PolicyRows h -> Outcome ViewRows
 resolveRows _ AllRows = Done EveryRow
-resolveRows at (RowsWhere (MkRowPred row _ body)) = case body of
+resolveRows {h = row} at (RowsWhere (MkRowPred _ body)) = case body of
   Join _ AtomsNil sel _ _ _ => case conjuncts sel of
     [] => notYet at outsideClaimEqualities
     (c :: cs) => mapOutcome (\(b, bs) => ClaimBound (MkNonEmpty b bs)) (both (binding c) (gatherAll binding cs))
@@ -271,7 +271,7 @@ data Arm : Type where
   ArmUpdate : UpdateView -> Arm
   ArmDelete : ViewRows -> Arm
 
-resolveArm : JsonPath -> PolicyArm -> Outcome Arm
+resolveArm : {h : Heading} -> JsonPath -> PolicyArm h -> Outcome Arm
 resolveArm at (ReadArm cs r) = mapOutcome (ArmRead cs) (resolveRows at r)
 resolveArm at (InsertArm r) = mapOutcome ArmInsert (resolveRows at r)
 resolveArm at (UpdateArm cs o n) = mapOutcome (\(o', n') => ArmUpdate (MkUpdateView cs o' n')) (both (resolveRows at o) (resolveRows at n))
@@ -299,7 +299,7 @@ withArm (ArmDelete r) rp = case rp.deleteGrantOf of
   NoDelete => Done ({ deleteGrantOf := DeleteGranted r } rp)
   DeleteGranted _ => twice
 
-isReadArm : PolicyArm -> Bool
+isReadArm : PolicyArm h -> Bool
 isReadArm (ReadArm _ _) = True
 isReadArm _ = False
 

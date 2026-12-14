@@ -19,20 +19,20 @@ import Grizzle.Logical.Rel
 -- Row predicates
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A predicate over one row of heading `checked`: a relation evaluated under that row (correlation row 0), which holds
-||| for the row exactly when it is non-empty. Scalar conditions are its selection; conditions over other relations are
-||| its atoms and dependent joins (semijoins, antijoins), and claims are its terms. The one form of a guard, a policy's
-||| rows and an access proof's predicate.
+||| A predicate over one row of heading `checked`, its index: a relation evaluated under that row (correlation row 0),
+||| which holds for the row exactly when it is non-empty. Scalar conditions are its selection; conditions over other
+||| relations are its atoms and dependent joins (semijoins, antijoins), and claims are its terms. The one form of a guard,
+||| a policy's rows and an access proof's predicate; a predicate over one heading cannot stand where another's row is
+||| checked.
 public export
-record RowPred where
+record RowPred (checked : Heading) where
   constructor MkRowPred
-  checked : Heading
   predHeading : Heading
   predBody : Rel [] [checked] predHeading
 
 ||| Every catalogue relation a row predicate reads.
 export
-rowPredRelations : RowPred -> List QualName
+rowPredRelations : RowPred h -> List QualName
 rowPredRelations p = relationsRead (predBody p)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -109,7 +109,7 @@ record Change where
   target : RelRef targetHeading
   inputHeading : Heading
   input : Rel [] [] inputHeading
-  guards : List RowPred
+  guards : List (RowPred inputHeading)
   assignment : Assignment [inputHeading] (attributes targetHeading)
 
 ||| Changes in statement order: each stratum's changes touch distinct relations and may run in any order among
@@ -235,4 +235,4 @@ writeReads w = concatMap reads (writeChanges w)
   where
     reads : Change -> List SomeRel
     reads c = MkSomeRel [] [] (inputHeading c) (input c)
-           :: map (\g => MkSomeRel [] [checked g] (predHeading g) (predBody g)) (guards c)
+           :: map (\g => MkSomeRel [] [inputHeading c] (predHeading g) (predBody g)) (guards c)

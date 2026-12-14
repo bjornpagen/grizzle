@@ -951,13 +951,12 @@ decisionOf : Dependencies -> CheckedSchema -> WriteIR -> Nat -> List Change -> O
 decisionOf _ _ _ Z changes = Done (Unguarded, changes)
 decisionOf deps cs w 1 [MkChange op th target ih
                          input@(Join _ (AtomsSnoc AtomsNil (AtomRows _ _)) [] _ BagHead _)
-                         [MkRowPred checked _
+                         [MkRowPred _
                            (DJoin DSemi (Join one AtomsNil [] un SetHead _)
                              (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ ph _))) terms _ SetHead _) SemiOut _)] asg] =
-  case (decEq checked ih, relationEntry cs (relRefName target)) of
-    (No _, _) => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectDecl w.path))))
-    (_, Missing) => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName target)))))
-    (Yes Refl, Found owner) =>
+  case relationEntry cs (relRefName target) of
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName target)))))
+    Found owner =>
       let under : Subst [ph, one, ih] [ph, ih]
           under = SubstKeep (SubstRow un (SubstThin ThinId))
           parent = mkJoin ph (AtomsSnoc AtomsNil (AtomRel ref)) (map (substExpr under) terms)

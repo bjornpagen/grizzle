@@ -84,26 +84,27 @@ catFunction cat n = case (lookupDecl cat DeclFunction n, (typeResolver cat).func
 -- Policies and relations
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The rows a policy admits: every row, or those its predicate holds of.
+||| The rows of a relation of heading `h` a policy admits: every row, or those its predicate over `h` holds of.
 public export
-data PolicyRows : Type where
-  AllRows : PolicyRows
-  RowsWhere : RowPred -> PolicyRows
+data PolicyRows : Heading -> Type where
+  AllRows : PolicyRows h
+  RowsWhere : RowPred h -> PolicyRows h
 
 public export
-data PolicyArm : Type where
-  ReadArm : (cols : List String) -> PolicyRows -> PolicyArm
-  InsertArm : PolicyRows -> PolicyArm
-  UpdateArm : (cols : List String) -> (usingRows : PolicyRows) -> (checkRows : PolicyRows) -> PolicyArm
-  DeleteArm : PolicyRows -> PolicyArm
+data PolicyArm : Heading -> Type where
+  ReadArm : (cols : List String) -> PolicyRows h -> PolicyArm h
+  InsertArm : PolicyRows h -> PolicyArm h
+  UpdateArm : (cols : List String) -> (usingRows : PolicyRows h) -> (checkRows : PolicyRows h) -> PolicyArm h
+  DeleteArm : PolicyRows h -> PolicyArm h
 
-||| One policy: a principal's authorization view of one relation for one operation.
+||| One policy: a principal's authorization view of one relation (its heading's) for one operation.
 public export
 record BuiltPolicy where
   constructor MkBuiltPolicy
   principal : DeclPath
   policyRelation : QualName
-  arm : PolicyArm
+  policyHeading : Heading
+  arm : PolicyArm policyHeading
   policyAt : JsonPath
 
 ||| One checked policy as the builder lowers it: its principal, relation and operation from its indices, its rows'
@@ -112,7 +113,7 @@ buildPolicy : {s : CheckedSchema} -> SomePolicy s -> Outcome BuiltPolicy
 buildPolicy p =
   let h = heading p.relation
       at = Check.Catalogue.declAt p.principal
-      rows : CheckedRows s p.principal p.relation -> Outcome PolicyRows
+      rows : CheckedRows s p.principal p.relation -> Outcome (PolicyRows h)
       rows cr = case rowsView cr of
         AllOf => Done AllRows
         -- typed reading exactly the claims its admission resolved, each p's own
@@ -120,12 +121,12 @@ buildPolicy p =
           (buildRowPred (withClaims (heldTermClaims p.principal hs) (declEnv s RowRule (declName p.principal).schema w)) h e)
       names : NonEmpty (Column s p.relation) -> List String
       names cs = map columnName (neToList cs)
-      armOf : PolicyRule s p.principal p.relation o -> Outcome PolicyArm
+      armOf : PolicyRule s p.principal p.relation o -> Outcome (PolicyArm h)
       armOf (ReadRule cs u) = mapOutcome (ReadArm (names cs)) (rows u)
       armOf (InsertRule c) = mapOutcome InsertArm (rows c)
       armOf (UpdateRule cs u c) = andThen (rows u) (\u' => mapOutcome (UpdateArm (names (neMap callerColumn cs)) u') (rows c))
       armOf (DeleteRule u) = mapOutcome DeleteArm (rows u) in
-  mapOutcome (\a => MkBuiltPolicy (declPath p.principal) (declName p.relation) a at) (armOf (policyRule p.policy))
+  mapOutcome (\a => MkBuiltPolicy (declPath p.principal) (declName p.relation) h a at) (armOf (policyRule p.policy))
 
 ||| A relation's definition: written rows (its write mode), or a query over other relations.
 public export
@@ -574,7 +575,7 @@ opKey DeleteOp = "d"
 changeKey : Change -> List String
 changeKey (MkChange op th tref ih input gs asg) =
   opKey op :: tk (qualNameKey (relRefName tref)) :: tk (headingKey th) :: tk (headingKey ih) :: relKey input
-  ++ nk (length gs) :: concatMap (\(MkRowPred c ph b) => tk (headingKey c) :: tk (headingKey ph) :: relKey b) gs
+  ++ nk (length gs) :: concatMap (\(MkRowPred ph b) => tk (headingKey ih) :: tk (headingKey ph) :: relKey b) gs
   ++ assignmentKey asg
 
 pathKey : DeclPath -> String
