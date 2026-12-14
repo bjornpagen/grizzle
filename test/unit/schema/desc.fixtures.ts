@@ -253,7 +253,7 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"a key naming another relation's field": 'g.relation("Bad"',
 	"a binding naming no attribute": "atom(Wide, { nope",
 	"a call missing an argument": "const called = spread.call({})",
-	"a constraint its layer lists": 'g.key("thingKey"',
+	"a constraint its layer lists": "g.key(",
 	"a relation no layer lists": 'g.relation("Hidden"',
 	"a relation two layers list": 'g.relation("Listed"'
 }
