@@ -653,7 +653,7 @@ catalogueFailures = do
   dh <- (refusalFailures pg) "fixtures/derived-read-hidden.desc" ["relation `Shop.Reviewer` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
   -- metis analytics (v1 refused it OutsideRole): refreshWriter, granted inserts into CourseBalance and CourseCohortMember
   -- alone, inserts both; CourseCohort, the count and first and last entry of a course cohort's members, is derived from
-  -- the members (keyed by its whole heading: a key of fewer attributes is not implemented yet), so the write plans and
-  -- is proved with no grant on CourseCohort and no UPDATE statement at all
+  -- the members and keyed by its group-by columns (course, cohort), so the write plans and is proved with no write grant on
+  -- CourseCohort and no UPDATE statement at all, and cohortOf reads a cohort by that key
   co <- (fixtureFailures pg) "fixtures/counted-owner.desc" countedOwnerChecks
   pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co)

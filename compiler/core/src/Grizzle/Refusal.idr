@@ -649,6 +649,10 @@ data RefusalKind : Type where
   UnboundedKeyText : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A key naming an attribute twice.
   KeyRepeatsAttribute : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A derived relation's declared key that its body proves no key of: a key of fewer attributes than its heading holds
+  ||| only where the body proves it (a single aggregating rule's group-by columns); `candidates` are the keys it proves,
+  ||| its whole heading always among them (a body is a set).
+  DerivedKeyNotImplied : (relation : QualName) -> (key : NonEmpty String) -> (candidates : NonEmpty (NonEmpty String)) -> RefusalKind
   ||| More key attributes than an index holds.
   KeyTooManyAttributes : (relation : QualName) -> (count : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit count) -> RefusalKind
   ||| A read that binds a text of no byte bound by equality, binds no key, and whose relation declares no digest of
@@ -807,6 +811,7 @@ data RefusalTag : Type where
   TagKeyTooWide : RefusalTag
   TagUnboundedKeyText : RefusalTag
   TagKeyRepeatsAttribute : RefusalTag
+  TagDerivedKeyNotImplied : RefusalTag
   TagKeyTooManyAttributes : RefusalTag
   TagUndigestedText : RefusalTag
   TagInclusionDependencyUnindexed : RefusalTag
@@ -910,6 +915,7 @@ tagCode TagWatchCallsFunction = MkBelow32 224 Refl
 tagCode TagKeyTooWide = MkBelow32 301 Refl
 tagCode TagUnboundedKeyText = MkBelow32 302 Refl
 tagCode TagKeyRepeatsAttribute = MkBelow32 303 Refl
+tagCode TagDerivedKeyNotImplied = MkBelow32 306 Refl
 tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
 tagCode TagUndigestedText = MkBelow32 305 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
@@ -1021,6 +1027,7 @@ codeOwner 302 = OwnedBy TagUnboundedKeyText
 codeOwner 303 = OwnedBy TagKeyRepeatsAttribute
 codeOwner 304 = OwnedBy TagKeyTooManyAttributes
 codeOwner 305 = OwnedBy TagUndigestedText
+codeOwner 306 = OwnedBy TagDerivedKeyNotImplied
 codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
 codeOwner 403 = OwnedBy TagKeyOutsideLockGroup
@@ -1122,6 +1129,7 @@ codesDistinct TagWatchCallsFunction = Refl
 codesDistinct TagKeyTooWide = Refl
 codesDistinct TagUnboundedKeyText = Refl
 codesDistinct TagKeyRepeatsAttribute = Refl
+codesDistinct TagDerivedKeyNotImplied = Refl
 codesDistinct TagKeyTooManyAttributes = Refl
 codesDistinct TagUndigestedText = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
@@ -1229,6 +1237,7 @@ outsideCliBand TagWatchCallsFunction = Refl
 outsideCliBand TagKeyTooWide = Refl
 outsideCliBand TagUnboundedKeyText = Refl
 outsideCliBand TagKeyRepeatsAttribute = Refl
+outsideCliBand TagDerivedKeyNotImplied = Refl
 outsideCliBand TagKeyTooManyAttributes = Refl
 outsideCliBand TagUndigestedText = Refl
 outsideCliBand TagInclusionDependencyUnindexed = Refl
@@ -1332,6 +1341,7 @@ refusalTag (WatchCallsFunction _ _) = TagWatchCallsFunction
 refusalTag (KeyTooWide _ _ _ _ _) = TagKeyTooWide
 refusalTag (UnboundedKeyText _ _) = TagUnboundedKeyText
 refusalTag (KeyRepeatsAttribute _ _) = TagKeyRepeatsAttribute
+refusalTag (DerivedKeyNotImplied _ _ _) = TagDerivedKeyNotImplied
 refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
 refusalTag (UndigestedText _ _) = TagUndigestedText
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed

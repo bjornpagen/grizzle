@@ -68,6 +68,19 @@ kinds pg rs = case (checkSchema pg) (inputOf $ describeAll rs) of
 refusedWith : (0 pg : Pg19Assumed) -> String -> RelationDesc -> Bool
 refusedWith pg what r = any (\k => case k of { NotImplemented t => t == what; _ => False }) ((kinds pg) [r])
 
+-- Counts(x, n) :- Base(x, _), n = count: one row per x, so (x) is a key of it.
+countName : Name
+countName = MkName "n" Refl
+
+counted : NonEmpty Name -> RelationDesc
+counted key = MkRelation view (DefinitionDerived (DerivedKeyDeclared key)
+  (MkNonEmpty (MkAttribute countName (TypeScalar ScalarInt8)) [MkAttribute x boolT])
+  (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation base) []] []
+     (MkNonEmpty (MkProjected countName HeadCount) [MkProjected x (HeadTerm (ExprAttribute 0 x))])) [])))
+
+notImplied : (0 pg : Pg19Assumed) -> RelationDesc -> Bool
+notImplied pg r = any (\k => case k of { DerivedKeyNotImplied _ _ _ => True; _ => False }) ((kinds pg) [r])
+
 cycleText : String
 cycleText = "a derived relation that reads itself through derived relations (a recursive body reads itself as self)"
 
@@ -84,8 +97,14 @@ derivedChecks = do
           (case (checkSchema pg) (inputOf $ describe (derived (MkNonEmpty y [x]) (RelRules (MkNonEmpty rule [])))) of
              Done _ => True
              _ => False)
-  d2 <- check "a derived relation keyed by fewer than all its attributes is refused"
-          ((refusedWith pg) "a derived relation keyed by fewer than all its attributes" (derived (MkNonEmpty x []) (RelRules (MkNonEmpty rule []))))
+  d2 <- check "a derived relation keyed by fewer than all its attributes, which its body proves no key, is refused naming the keys it proves"
+          ((notImplied pg) (derived (MkNonEmpty x []) (RelRules (MkNonEmpty rule []))))
+  g1 <- check "a counting rule keyed by its group-by columns is admitted"
+          (case (checkSchema pg) (inputOf $ describe (counted (MkNonEmpty x []))) of
+             Done _ => True
+             _ => False)
+  g2 <- check "a counting rule keyed by its count is refused: the count is no key"
+          ((notImplied pg) (counted (MkNonEmpty countName [])))
   d3 <- check "a derived relation over an ordered body is refused"
           ((refusedWith pg) "a derived relation over a nested, ordered, limited, nearest or paged body"
              (derived (MkNonEmpty x [y]) (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Ascending) []))))
@@ -129,7 +148,7 @@ derivedChecks = do
                                [MkConstraint (MkName "BaseCheck" Refl) Hidden (RuleTuple base (ExprField x))]) of
              Done _ => True
              _ => False)
-  pure (all id [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14])
+  pure (all id [d1, d2, g1, g2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14])
   where
     cycles : (0 pg : Pg19Assumed) -> List RelationDesc -> Nat
     cycles pg rs = length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False }) ((kinds pg) rs))

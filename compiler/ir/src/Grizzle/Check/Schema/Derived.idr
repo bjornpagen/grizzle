@@ -4,10 +4,12 @@
 ||| A derived relation's declared key becomes a functional dependency of every read over it (Logical.Build's catalogue
 ||| hands it to the closure's key repair), so it must hold of every state, never be taken on the author's word. Its body
 ||| is a set (a union of rules, a set of value tuples, or a least fixpoint: each built at a set head), so its whole
-||| heading is a key of it by construction: `KeyedByHeading` is admitted on that proof alone. A key of fewer attributes
-||| holds only by a proof over the body (the closure's unique output in every arm, and arms that never share a key) that
-||| this module does not make, so it is refused, as is a body that is not one flat set (nested, ordered, limited,
-||| nearest or paged). A key naming an attribute the heading lacks, or one twice, and a heading naming an attribute
+||| heading is a key of it by construction: `KeyedByHeading` is admitted on that proof alone. A body of one rule whose
+||| heads beside its plain terms are aggregates or a count groups its rows by those terms, one row per group, so the
+||| group-by columns are a key of it by construction: `KeyedByGroup` admits a declared key equal to them. Any other key
+||| of fewer attributes holds only by a proof over the body that this module does not make, so it is refused
+||| (DerivedKeyNotImplied, naming the keys the body proves), as is a body that is not one flat set (nested, ordered,
+||| limited, nearest or paged). A key naming an attribute the heading lacks, or one twice, and a heading naming an attribute
 ||| twice, are refused as such.
 |||
 ||| A derived relation is a view over what it reads: the relations its rules' atoms and their semijoins and antijoins
@@ -35,6 +37,8 @@ public export
 data DerivedKey : Type where
   ||| The key is the whole heading, each attribute once: a set's rows are distinct.
   KeyedByHeading : DerivedKey
+  ||| The key is the group-by columns of the body's one aggregating rule: one row per group.
+  KeyedByGroup : (groupBy : NonEmpty String) -> DerivedKey
 
 ||| An admitted derived relation: its heading, the body that computes it, and why its key holds.
 public export
@@ -59,6 +63,16 @@ flatSet (RelTake _ _) = False
 flatSet (RelNearest _ _ _) = False
 flatSet (RelPage _ _ _) = False
 
+-- The group-by columns of a body of one rule that aggregates: its plain term heads, where at least one other head is an
+-- aggregate or a count and at least one is a term (one row per group; a rule of aggregates alone answers one row, keyed
+-- by its heading).
+groupByOf : RelationExprDesc -> List String
+groupByOf (RelRules (MkNonEmpty rule [])) =
+  let heads = neToList rule.projection
+      terms = concatMap (\p => case p.head of { HeadTerm _ => [p.name.text]; _ => [] }) heads
+   in if length terms < length heads then terms else []
+groupByOf _ = []
+
 ||| The derived relation `rel` (its description `r`), `at` its `definition` node, its declared heading and its body:
 ||| admitted with the proof its key holds, or refused. An inferred key is the whole heading (definedKey); a declared
 ||| one is checked at `definition.key.attributes`.
@@ -79,10 +93,17 @@ checkDerived rel r at heading body =
       shape = if flatSet body then []
                 else [refuseAt (at ++ [AtKey "body"])
                         (NotImplemented "a derived relation over a nested, ordered, limited, nearest or paged body")]
-      narrower = if all (\h => elem h ks) hs then []
-                   else [refuseAt (at ++ [AtKey "key"]) (NotImplemented "a derived relation keyed by fewer than all its attributes")]
+      group = groupByOf body
+      byHeading = all (\h => elem h ks) hs
+      byGroup = not (null group) && all (\k => elem k group) ks && all (\g => elem g ks) group
+      proved = MkNonEmpty (neMap (\a => a.name.text) heading) (case group of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
+      narrower = if byHeading || byGroup then []
+                   else [refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (neMap (.text) (definedKey r)) proved)]
+      why = case (byHeading, group) of
+        (False, g :: gs) => KeyedByGroup (MkNonEmpty g gs)
+        _ => KeyedByHeading
   in case twice ++ named ++ shape ++ (if null named then narrower else []) of
-       [] => Accepted (MkDerivedRelation heading body KeyedByHeading)
+       [] => Accepted (MkDerivedRelation heading body why)
        (x :: xs) => Declined (MkNonEmpty x xs)
 
 ||| What a derived relation's body reads: a relation by name, a declared function it calls, or the transaction time.

@@ -503,6 +503,16 @@ formatRefusalKind (KeyTooWide r a bytes limit _) =
 formatRefusalKind (UnboundedKeyText r a) =
   "the key of " ++ qual r ++ " holds the text " ++ quoted a ++ ", which has no byte bound; give it one, or key by an explicit SHA-256 digest of it"
 formatRefusalKind (KeyRepeatsAttribute r a) = "the key of " ++ qual r ++ " names " ++ quoted a ++ " twice; drop the second"
+formatRefusalKind (DerivedKeyNotImplied r k cs) =
+  "the key " ++ keyText k ++ " of " ++ qual r ++ " is no key its body proves; key it by "
+    ++ sepBy " or " (map keyText (neToList cs))
+  where
+    sepBy : String -> List String -> String
+    sepBy _ [] = ""
+    sepBy _ [s] = s
+    sepBy sep (s :: more) = s ++ sep ++ sepBy sep more
+    keyText : NonEmpty String -> String
+    keyText ks = "(" ++ sepBy ", " (map quoted (neToList ks)) ++ ")"
 formatRefusalKind (KeyTooManyAttributes r n limit _) =
   "the key of " ++ qual r ++ " has " ++ show n ++ " attributes; an index holds at most " ++ show limit ++ ", so key by fewer"
 formatRefusalKind (UndigestedText r a) =
