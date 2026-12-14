@@ -727,22 +727,21 @@ shiftHoldings n h = MkHoldings (foldl (\m, (p, xs) => insertMap (n + p) xs m) em
 unionHoldings : Holdings -> Holdings -> Holdings
 unionHoldings a b = MkHoldings (foldl (\m, (p, xs) => insertMap p xs m) a.held (mapToList b.held))
 
-||| Whether the installed generation (its catalogue and recorded plan) and a new one (with its plan) can run at
-||| once: the union of the two generations' programs, every program under its own generation's coordination and
-||| locks, has no dangerous cycle and a row order. Advisory locks order by lock id alone, so the two lock statements never wait in a cycle.
+||| Whether the installed generation and a new one can run at once, each with its own checked plan (the installed
+||| one re-planned from its re-checked description, never read back): the union of the two generations' programs,
+||| every program under its own generation's coordination and locks, has no dangerous cycle and a row order. A
+||| checked plan holds and places locks only for its own catalogue's programs, so the union needs no filter. Advisory
+||| locks order by lock id alone, so the two lock statements never wait in a cycle.
 export
-checkAcross : (old : Catalogue) -> (oldPlan : LockPlan) -> {new : Catalogue} -> RobustPlan new -> AcrossCheck
-checkAcross old oldPlan rp =
+checkAcross : {old : Catalogue} -> RobustPlan old -> {new : Catalogue} -> RobustPlan new -> AcrossCheck
+checkAcross op np =
   let n = length old.programs
       -- each generation's checks are coordinated as its own catalogue decided them (its compiled SQL takes
       -- exactly those probes' locks), over the union of the two generations' programs
       sets = effectSetsFrom (decideCoordination old) 0 old.programs ++ effectSetsFrom (decideCoordination new) n new.programs
-      -- the old plan's entries for programs old does not have are not old's: they never reach new's programs
-      oldPoints = foldl (\m, (p, x) => if p < n then insertMap p x m else m) emptyMap (mapToList (planPoints oldPlan))
-      lps = foldl (\m, (p, x) => insertMap (n + p) x m) oldPoints (mapToList (planPoints rp.plan))
+      lps = foldl (\m, (p, x) => insertMap (n + p) x m) (planPoints op.plan) (mapToList (planPoints np.plan))
       ctx = contextOfGraph (graphOfEffects (n + length new.programs) lps sets)
-      oldHeld = MkHoldings (foldl (\m, (p, xs) => if p < n then insertMap p xs m else m) emptyMap (mapToList (planHoldings oldPlan).held))
-      h = unionHoldings oldHeld (shiftHoldings n (planHoldings rp.plan))
+      h = unionHoldings (planHoldings op.plan) (shiftHoldings n (planHoldings np.plan))
       cycles = map AcrossNotRobust (dangerousCycles h ctx.graph)
       rows = case precedenceCycle (precedence ctx.lockers h) of
         Found rs => [AcrossRowOrder rs]

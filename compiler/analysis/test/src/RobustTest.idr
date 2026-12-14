@@ -397,7 +397,7 @@ acrossName (Conflicts (MkNonEmpty r _)) = renderConflict r
 expectAcross : String -> Catalogue -> Catalogue -> Bool -> List Outcome
 expectAcross name old new together = case (planLocks old, planLocks new) of
   (Done op, Done np) =>
-    let got = checkAcross old op.plan np
+    let got = checkAcross op np
         ok = case got of { RunsTogether => together; Conflicts _ => not together }
      in [MkOutcome (name ++ ": across generations") ok (acrossName got)]
   _ => [MkOutcome (name ++ ": across generations") False "not planned"]
