@@ -5,21 +5,20 @@
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Deferred, Effect, Fiber, FileSystem, String as Str } from "effect"
-import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
+import { Array as Arr, Cause, Effect, Exit, Fiber, FileSystem, String as Str } from "effect"
+import { applyMigrations, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import { committedInput } from "#adapter/migrate/input.ts"
-import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { committedInstallations } from "#cli/committed.ts"
 import { targetOf } from "#cli/files-check.ts"
 import {
 	formerInternalName,
+	parseRolePrefix,
 	identifierOf,
 	identity,
 	internalsSchema
 } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
-import { signalling } from "#test/pg/migrate/crossing-sessions.fixtures.ts"
 import {
 	adoptedWorkspace,
 	installedAtPin,
@@ -30,7 +29,7 @@ import {
 } from "#test/pg/migrate/v1-adoption.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { parsedKey } from "#test/support/kernel/key.ts"
-import { openMigrator } from "#test/support/pg/migrate/support.ts"
+import { migrationConnection } from "#test/support/pg/migrate/support.ts"
 import { textOfValue } from "#test/support/schedules/actors.ts"
 import { exploreEnv } from "#test/support/schedules/interleave.ts"
 import { awaitBlockedBy } from "#test/support/substrate/barrier.ts"
@@ -133,10 +132,29 @@ export const cutoverRepinned = (population: Population) =>
 		const rooted = (name: string) =>
 			printObjectName({ schema: crossed, name: formerInternalName(name) })
 		/** One run of migrate on a migrator session of its own, `wrap`ped. */
-		const runOn = (wrap: (m: MigrationSession) => MigrationSession) =>
-			openMigrator(substrate, substrate.owner).pipe(
-				Effect.flatMap((m) => applyOnSession(wrap(m), [target], { millis: 3_600_000 })),
-				Effect.scoped
+		/**
+		 * One run of migrate as `grizzle migrate --former-role-prefix <prefix>` runs it (adapter/migrate/apply.ts
+		 * applyMigrations): a migration session of its own, the crossing's former roles bound under the pin's prefix, as
+		 * PS-1280's are under `timeback`.
+		 */
+		const parsedPrefix = parseRolePrefix(old.prefix)
+		if (!parsedPrefix.ok) {
+			return yield* Effect.die(new Error(`the pin's role prefix ${old.prefix} is a role prefix`))
+		}
+		const prefix = parsedPrefix.value
+		const runOn = applyMigrations(
+			{
+				connection: migrationConnection(substrate, substrate.owner),
+				targets: [target],
+				formerRoles: { kind: "stated", space: { kind: "prefixed", prefix } }
+			},
+			{ millis: 3_600_000 }
+		)
+		/** The pid of a backend of the migration identity outside `apart` holding an advisory lock: a run's apply lock. */
+		const applyLockHolder = (apart: ReadonlyArray<number>) =>
+			substrate.admin.queryValues(
+				"SELECT l.pid FROM pg_catalog.pg_locks AS l JOIN pg_catalog.pg_stat_activity AS a ON a.pid = l.pid WHERE l.locktype = 'advisory' AND l.granted AND l.database = (SELECT d.oid FROM pg_catalog.pg_database AS d WHERE d.datname = pg_catalog.current_database()) AND a.usename = $1::name AND NOT (l.pid = ANY ($2::int4[]))",
+				[substrate.owner.role, apart]
 			)
 		const items = yield* substrate.admin.queryValues(
 			"SELECT pg_catalog.format('%I.%I', n.nspname, c.relname), (SELECT pg_catalog.quote_ident(a.attname) FROM pg_catalog.pg_attribute AS a WHERE a.attrelid = c.oid AND a.attnum = 1) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind = 'r' AND (c.relname = 'item' OR c.relname LIKE '%\\_item') ORDER BY 1",
@@ -158,7 +176,8 @@ export const cutoverRepinned = (population: Population) =>
 				column: defined(itemColumn, "its first column")
 			},
 			after,
-			runOn
+			runOn,
+			applyLockHolder
 		}
 	})
 
@@ -180,7 +199,7 @@ export const asRan = <
 export const runFailure = (c: FailureCase) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const { crossed, target, folders, rooted, ledger, internals, item, runOn } =
+		const { crossed, folders, rooted, ledger, internals, item, runOn, applyLockHolder } =
 			yield* cutoverRepinned(c.population)
 		const standing = Effect.map(
 			substrate.admin.queryValues(standingQuery, [crossed]),
@@ -201,14 +220,25 @@ export const runFailure = (c: FailureCase) =>
 							`ALTER FUNCTION ${rooted(identifierOf(identity.claimsReader()))}() OWNER TO ${quoteIdent(substrate.owner.role)}`,
 							[]
 						)
-						const migrator = yield* openMigrator(substrate, substrate.owner)
 						const pids = yield* stray.values("SELECT pg_catalog.pg_backend_pid()", [])
 						const strayPid = Number(defined(defined(pids[0], "the stray's pid row")[0], "its pid"))
-						const fiber = yield* applyOnSession(migrator, [target], { millis: 3_600_000 }).pipe(
-							Effect.forkChild
-						)
+						const fiber = yield* runOn.pipe(Effect.forkChild)
 						const env = yield* exploreEnv(substrate)
-						yield* awaitBlockedBy(env.observer, strayPid, substrate.owner.role)
+						/** The run waits on the stray's lock, or ends first: a run that never reaches the function the
+						 * stray holds is the setup's failure, reported with how it ended, never a wait without end. */
+						const reached = yield* Effect.raceFirst(
+							awaitBlockedBy(env.observer, strayPid, substrate.owner.role).pipe(
+								Effect.as({ kind: "waiting" as const })
+							),
+							Fiber.await(fiber).pipe(Effect.map((exit) => ({ kind: "ended" as const, exit })))
+						)
+						if (reached.kind === "ended") {
+							return yield* Effect.die(
+								new Error(
+									`the run ended before it waited on the stray's lock of the claims reader: ${Cause.pretty(Exit.isFailure(reached.exit) ? reached.exit.cause : Cause.empty)}${Exit.isSuccess(reached.exit) ? " (it applied)" : ""}`
+								)
+							)
+						}
 						yield* Fiber.interrupt(fiber)
 						yield* stray.rollback
 						return { kind: "interrupted" } satisfies Ran
@@ -218,10 +248,23 @@ export const runFailure = (c: FailureCase) =>
 						const stray = yield* substrate.session({ ...ownerSession(), label: "stray" })
 						yield* stray.begin
 						yield* stray.query(`LOCK TABLE ${ledger} IN ACCESS SHARE MODE NOWAIT`, [])
-						const refused = yield* Deferred.make<void>()
-						const first = yield* runOn((m) => signalling(m, refused)).pipe(asRan, Effect.forkChild)
-						yield* Deferred.await(refused)
-						const second = yield* asRan(runOn((m) => m))
+						const strayPids = yield* stray.values("SELECT pg_catalog.pg_backend_pid()", [])
+						const strayPid = Number(
+							defined(defined(strayPids[0], "the stray's pid row")[0], "its pid")
+						)
+						const first = yield* runOn.pipe(asRan, Effect.forkChild)
+						/** Until the first run holds the installation's apply lock, its crossing refused NOWAIT by the stray
+						 * and tried again: a fact on the server, observed. */
+						const firstHolds = Effect.gen(function* () {
+							for (;;) {
+								const holders = yield* applyLockHolder([strayPid])
+								if (holders.length > 0) {
+									return
+								}
+							}
+						})
+						yield* firstHolds
+						const second = yield* asRan(runOn)
 						yield* stray.commit
 						const firstRan = yield* Fiber.join(first)
 						assert.ok(
@@ -239,7 +282,7 @@ export const runFailure = (c: FailureCase) =>
 							`CREATE TABLE ${quoteIdent(internals)}.${quoteIdent(identifierOf(identity.ledger()))} (hand int4)`
 						)
 						const planted = yield* standing
-						const ran = yield* asRan(runOn((m) => m))
+						const ran = yield* asRan(runOn)
 						const left = yield* standing
 						assert.deepEqual(
 							left,
@@ -252,15 +295,15 @@ export const runFailure = (c: FailureCase) =>
 				case "a hand change":
 					return Effect.gen(function* () {
 						yield* substrate.superuser(`CREATE INDEX ${handIndex} ON ${itemTable} (${firstColumn})`)
-						const ran = yield* asRan(runOn((m) => m))
+						const ran = yield* asRan(runOn)
 						yield* substrate.superuser(`DROP INDEX ${quoteIdent(crossed)}.${handIndex}`)
 						return ran
 					})
 			}
 		})()
 		const left = yield* standing
-		const again = yield* asRan(runOn((m) => m))
-		const rerun = yield* asRan(runOn((m) => m))
+		const again = yield* asRan(runOn)
+		const rerun = yield* asRan(runOn)
 		return {
 			met,
 			before: stood,

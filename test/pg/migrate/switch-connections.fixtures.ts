@@ -13,6 +13,7 @@ import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import { sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { adoptedReader } from "#test/pg/migrate/v1-adoption.fixtures.ts"
 import { asRan, cutoverRepinned, tagOf } from "#test/pg/migrate/v1-failures.fixtures.ts"
+import { bounded } from "#test/support/deadline.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { clusterConnection } from "#test/support/pg.ts"
 import { commandConnections, servedAt } from "#test/support/pg/cli/support.ts"
@@ -37,7 +38,7 @@ export const switchCases: Gen<SwitchCase> = (s) => ({
 
 export type SwitchFeature =
 	| "the crossing refused while the old colour runs"
-	| "the new colour refused Behind before the crossing"
+	| "the new colour connected only after the crossing"
 	| "the new colour served after the crossing"
 
 /** `transport` counting the sockets it holds open at once, and the most it held, into `held`. */
@@ -59,14 +60,15 @@ const heldTransport = (
 })
 
 /**
- * Runs `c`: the cutover's installation, holding items, repinned (v1-failures.fixtures.ts cutoverRepinned); the old
- * colour's sessions open and sealed by the former layout; the new colour's instances built, each a layer of the
- * repinned login with a kept pool of `instances` over a transport counting the sockets it holds; an observer reading,
- * at every look, the backends the database holds outside the harness's own (the observer's and the substrate's).
+ * Runs `c`: the QTI-shaped installation at PS-1280's pin, holding rows, adopted by V1's generate
+ * (v1-failures.fixtures.ts cutoverRepinned); the old colour's sessions open and sealed by the former layout; an observer
+ * reading, at every look, the backends the database holds outside the harness's own (the observer's and the
+ * substrate's).
  *
- * The flip, then the migrate: the new colour's calls before the crossing, refused StaleSnapshot Behind; the crossing's
- * run, refused OldColourSessions (55Z06) naming the old colour's backends while they run; the old colour drained, its
- * sessions closed; the crossing's run again, which applies; then the new colour's calls, answered.
+ * The migrate, then the flip: the crossing's run, refused OldColourSessions (55Z06) naming the old colour's backends
+ * while they run; the old colour drained, its sessions closed; the crossing's run again, which applies; only then the
+ * new colour, whose login role is the name the crossing gives it, its instances each a layer of the repinned login with
+ * a kept pool of `instances` over a transport counting the sockets it holds, and its calls, answered.
  *
  * Oracle: specification (the deployment's arithmetic): the database never holds more backends of the deployment than
  * the old colour's sessions, the new colour's pools' sessions (each at most its width, never past its share) and
@@ -80,7 +82,6 @@ export const runSwitch = (c: SwitchCase, note: (f: SwitchFeature) => void) =>
 		const { crossed, rooted, runOn, after } = yield* cutoverRepinned("rows in every level")
 		const login = adoptedReader(crossed)
 		const file = yield* servedAt(`${after}/migrations/${crossed}`, login)
-		const credentials = yield* substrate.login(roleNameOf(file, file.file.key, { kind: "stems" }))
 		const scope = yield* Effect.scope
 		const decoderOf = yield* decodersIn(substrate, scope)
 
@@ -117,6 +118,22 @@ export const runSwitch = (c: SwitchCase, note: (f: SwitchFeature) => void) =>
 			yield* session.values(`SELECT ${sealed}() IS NOT NULL`, [])
 		}
 
+		const refused = yield* asRan(runOn)
+		assert.equal(
+			tagOf(refused),
+			"OldColourSessions",
+			"the crossing is refused while the old colour runs"
+		)
+		note("the crossing refused while the old colour runs")
+		yield* Scope.close(oldScope, Exit.void)
+		const applied = yield* asRan(runOn)
+		assert.equal(
+			tagOf(applied),
+			"applied",
+			`once the old colour drained, the crossing applies: ${applied.kind === "refused" ? applied.message : applied.kind}`
+		)
+
+		const credentials = yield* substrate.login(roleNameOf(file, file.file.key, { kind: "stems" }))
 		const connection = clusterConnection(
 			substrate.cluster,
 			substrate.database,
@@ -146,8 +163,11 @@ export const runSwitch = (c: SwitchCase, note: (f: SwitchFeature) => void) =>
 					Array.from({ length: c.width }, () =>
 						Effect.result(
 							Db.open(file.roles.reader, {}).pipe(
-								Effect.flatMap((db) => db.workload.item.once({ params: {}, facts: {} })),
+								Effect.flatMap((db) =>
+									db.workload.item.once({ params: { id: "it_0" }, facts: {} })
+								),
 								Effect.scoped,
+								bounded,
 								Effect.provideContext(o.context)
 							)
 						)
@@ -158,37 +178,13 @@ export const runSwitch = (c: SwitchCase, note: (f: SwitchFeature) => void) =>
 			{ concurrency: "unbounded" }
 		)
 
-		const earlyCalls = yield* calls
-		const early = Arr.flatten(earlyCalls)
-		assert.ok(
-			Arr.every(
-				early,
-				(r) =>
-					r._tag === "Failure" &&
-					r.failure._tag === "StaleSnapshot" &&
-					r.failure.reason._tag === "Behind"
-			),
-			"every call of the new colour before the crossing is refused StaleSnapshot Behind"
-		)
-		note("the new colour refused Behind before the crossing")
-
-		const refused = yield* asRan(runOn((m) => m))
-		assert.equal(
-			tagOf(refused),
-			"OldColourSessions",
-			"the crossing is refused while the old colour runs"
-		)
-		note("the crossing refused while the old colour runs")
-		yield* Scope.close(oldScope, Exit.void)
-		const applied = yield* asRan(runOn((m) => m))
-		assert.equal(tagOf(applied), "applied", "once the old colour drained, the crossing applies")
-
 		const servedCalls = yield* calls
 		const served = Arr.flatten(servedCalls)
 		assert.ok(
 			Arr.every(served, (r) => r._tag === "Success"),
 			"every call of the new colour after the crossing is answered"
 		)
+		note("the new colour connected only after the crossing")
 		note("the new colour served after the crossing")
 
 		yield* Ref.set(looking, false)

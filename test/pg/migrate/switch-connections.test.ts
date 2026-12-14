@@ -5,17 +5,17 @@
  * (types/layer.ts KeptPool), and migrate's own connections are every backend the deployment holds.
  *
  * Each case (switch-connections.fixtures.ts runSwitch) opens the old colour's sessions, builds the new colour's
- * instances, calls the new colour before the crossing, runs the crossing while the old colour runs, drains the old
- * colour, runs the crossing again, and calls the new colour after it, while an observer reads the deployment's backends
+ * runs the crossing while the old colour runs, drains the old colour, runs the crossing again, and only then builds
+ * the new colour's instances, whose login role the crossing names, and calls them, while an observer reads the deployment's backends
  * at every look.
  *
  * Oracle: specification, the deployment's arithmetic and the crossing's guard: the database never holds more backends
  * of the deployment than the old colour's sessions, the new colour's calls at once and migrate's own two
  * (commandConnections), the ceiling max_connections less the reserve is sized by; no instance opens a session past its
- * calls at once; the new colour's calls before the crossing are refused Behind and after it answered; and the crossing is
+ * calls at once; the new colour connects only after the crossing commits and its calls are answered; and the crossing is
  * refused OldColourSessions (55Z06) while any old-colour session runs, and applies once they closed.
  *
- * Features: the crossing refused while the old colour runs; the new colour refused Behind before it and served after.
+ * Features: the crossing refused while the old colour runs; the new colour connected only after it, and served.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -34,7 +34,7 @@ export const acrossTheCrossingTheDeploymentsTwoColoursAndMigrateStayWithinTheCei
 		needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"the crossing refused while the old colour runs",
-			"the new colour refused Behind before the crossing",
+			"the new colour connected only after the crossing",
 			"the new colour served after the crossing"
 		] satisfies ReadonlyArray<Reached<SwitchFeature>>,
 		check:
