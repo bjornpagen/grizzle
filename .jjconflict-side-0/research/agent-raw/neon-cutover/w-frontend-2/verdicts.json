@@ -1,0 +1,23 @@
+{
+	"slice": "w-frontend-2",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "stratumEdits keeps the first edit slot per op (`slice(0, 1)`), safe because one relation group pushes at most one insert/put/delete edit per stratum; family work (familyWorkOf) derives removals/additions per member relation from those edits and nested layouts, each member once (stampedTogether partitions)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "The refusals here (family members in more than one stratum, a refill outside the first stratum, deltas of family-written relations, a stratum whose keys order a cycle) are documented UnsupportedOperation/UnorderableStratum rules. Known open refusal SWARM-QUERIED-REFILL (docs/open-work.md) is the refill slice's, not re-reported."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "foldedIn folds a put's payload into the one additions statement that recounts its owner only where that put is the owner's only action and no other family statement writes it; overlap of two writers at one owner row is excluded by `familyWritten` and the one-recounter test. Known sibling FOLDED-PUT-OWNER-COPY (docs/open-work.md, additions.ts ownerFallback) cited, not re-reported."
+		}
+	],
+	"findings": []
+}

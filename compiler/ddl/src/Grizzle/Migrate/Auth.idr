@@ -10,6 +10,7 @@
 ||| rename whose two sides are equal, a name given twice in one member, a rename and a drop or fill of one name.
 module Grizzle.Migrate.Auth
 
+import Decidable.Equality
 import Data.String
 import Data.List1
 import Grizzle.Base.Prelude
@@ -186,7 +187,7 @@ renameEntry (p, j) =
   case (f.part, t.part) of
     (WholeRelation, WholeRelation) => Done (MkRenameEntry p (RenameRelationTo f.relation t.relation))
     (Attribute a, Attribute b) =>
-      if eqQualName f.relation t.relation
+      if (f.relation == t.relation)
          then Done (MkRenameEntry p (RenameColumnTo f.relation a b))
          else refuse p (RenameAcrossClasses (qualifiedText f) (qualifiedText t))
     _ => refuse p (RenameAcrossClasses (qualifiedText f) (qualifiedText t))

@@ -14,6 +14,7 @@
 ||| Any failure exits 1.
 module LogicalTest
 
+import Decidable.Equality
 import Data.List
 import System
 import Grizzle.Base.Prelude
@@ -59,9 +60,9 @@ columns ctx = concatMap rowCols (positions (length ctx))
     rowCols p = case lookupRow ctx p of
       RowMissing => []
       RowFound h r => concatMap (\i => case lookupColAt h i of
-        ColFound t c => case sameScalarTy t TyInt8 of
-          ScalarTysEqual Refl => [ECol r c]
-          ScalarTysDiffer => []
+        ColFound t c => case decEq t TyInt8 of
+          Yes Refl => [ECol r c]
+          No _ => []
         ColMissing => []) (positions (length (attributes h)))
 
 eqInt8 : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool

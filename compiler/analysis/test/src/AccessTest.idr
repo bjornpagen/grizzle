@@ -12,6 +12,7 @@
 ||| of databases that the observation tells apart (the refusal guards a real channel, seen by this evaluator).
 module AccessTest
 
+import Decidable.Equality
 import Data.List
 import System
 import Grizzle.Base.Prelude
@@ -49,9 +50,9 @@ doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) [])
 col : (ctx : List Heading) -> Nat -> String -> Expr ctx TyInt8
 col ctx r n = case lookupRow ctx r of
   RowFound h ix => case lookupColNamed h n of
-    ColFound t c => case sameScalarTy t TyInt8 of
-      ScalarTysEqual Refl => ECol ix c
-      ScalarTysDiffer => ELit TyInt8 (LitInteger 99)
+    ColFound t c => case decEq t TyInt8 of
+      Yes Refl => ECol ix c
+      No _ => ELit TyInt8 (LitInteger 99)
     ColMissing => ELit TyInt8 (LitInteger 99)
   RowMissing => ELit TyInt8 (LitInteger 99)
 

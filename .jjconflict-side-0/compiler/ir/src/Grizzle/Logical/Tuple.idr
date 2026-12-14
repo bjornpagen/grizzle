@@ -1,0 +1,199 @@
+||| A tuple constraint as the compiler holds it: a Boolean term over one row of exactly its relation's heading that
+||| reads nothing but that row, literals and immutable built-in functions of them, so PostgreSQL checks it as the
+||| relation's table CHECK on every row a statement inserts or updates (AxCheckPerRow), and a row is refused exactly
+||| where the term is false (AxBuiltinNullity: no built-in term of NOT NULL arguments is NULL, so no row passes a CHECK
+||| by being NULL).
+|||
+||| `RowLocal` is the proof that a term is such a term; `rowLocal` decides it, naming the first term that is not.
+||| A TupleCheck holds that proof (erased), so the DDL cannot be handed a CHECK reading a parameter, a claim, the
+||| transaction time, a declared function or a stable function.
+module Grizzle.Logical.Tuple
+
+import Data.List
+import Data.Vect
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Scalar.Registry
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Sql
+
+%default total
+
+mutual
+  ||| A term that reads only its context's rows, literals and immutable built-in functions of them.
+  public export
+  data RowLocal : Expr ctx t -> Type where
+    LocalCol : RowLocal (ECol r c)
+    LocalLit : RowLocal (ELit t v)
+    LocalApply : (0 immutable : fnVolatility f = Immutable) -> ArgsLocal as -> RowLocal (EApply f as)
+    LocalAnd : RowLocal x -> ListLocal xs -> RowLocal (EAnd x xs)
+    LocalOr : RowLocal x -> ListLocal xs -> RowLocal (EOr x xs)
+    LocalNot : RowLocal x -> RowLocal (ENot x)
+    LocalCond : RowLocal c -> RowLocal a -> RowLocal b -> RowLocal (ECond c a b)
+    LocalIn : RowLocal x -> RowLocal (EIn x v vs)
+    LocalSumTag : RowLocal x -> RowLocal (ESumTag tagTy x)
+    LocalSumField : RowLocal x -> RowLocal (ESumField x handle field tp)
+    LocalSumMake : NamedLocal as -> RowLocal (ESumMake sumTy handle as)
+    LocalCases : RowLocal x -> ArmLocal a -> ArmsLocal as -> RowLocal (ECases x a as)
+
+  public export
+  data ArgsLocal : Args ctx ts -> Type where
+    ArgsNil : ArgsLocal ArgNil
+    ArgsCons : RowLocal x -> ArgsLocal xs -> ArgsLocal (ArgCons x xs)
+
+  public export
+  data NamedLocal : NamedArgs ctx -> Type where
+    NamedNilLocal : NamedLocal NamedNil
+    NamedConsLocal : RowLocal x -> NamedLocal xs -> NamedLocal (NamedCons n tp x xs)
+
+  public export
+  data ListLocal : List (Expr ctx t) -> Type where
+    ListNil : ListLocal []
+    ListCons : RowLocal x -> ListLocal xs -> ListLocal (x :: xs)
+
+  public export
+  data ArmLocal : CaseArm ctx t -> Type where
+    MkArmLocal : RowLocal x -> ArmLocal (MkCaseArm handle x)
+
+  public export
+  data ArmsLocal : List (CaseArm ctx t) -> Type where
+    ArmsNil : ArmsLocal []
+    ArmsCons : ArmLocal a -> ArmsLocal as -> ArmsLocal (a :: as)
+
+||| Whether a term reads only its row: the proof, or what the first term that does not reads.
+public export
+data RowLocalCheck : Expr ctx t -> Type where
+  IsRowLocal : RowLocal e -> RowLocalCheck e
+  NotRowLocal : RowForeign -> RowLocalCheck e
+
+-- Each decision below is one pass over the term, stopping at its first foreign term.
+mutual
+  export
+  rowLocal : (e : Expr ctx t) -> RowLocalCheck e
+  rowLocal (ECol _ _) = IsRowLocal LocalCol
+  rowLocal (ELit _ _) = IsRowLocal LocalLit
+  rowLocal (EParam _ _) = NotRowLocal ReadsParameter
+  rowLocal (EClaim _ _ _) = NotRowLocal ReadsClaim
+  rowLocal ETransactionTime = NotRowLocal ReadsTransactionTime
+  rowLocal (ECall fn _ _) = NotRowLocal (CallsFunction fn)
+  rowLocal (EApply f as) with (fnVolatility f) proof immutable
+    _ | Stable = NotRowLocal (CallsStable (fnKey f))
+    _ | Immutable = case argsLocal as of
+      Right ok => IsRowLocal (LocalApply immutable ok)
+      Left why => NotRowLocal why
+  rowLocal (EAnd x xs) = case (rowLocal x, listLocal xs) of
+    (IsRowLocal a, Right b) => IsRowLocal (LocalAnd a b)
+    (NotRowLocal why, _) => NotRowLocal why
+    (_, Left why) => NotRowLocal why
+  rowLocal (EOr x xs) = case (rowLocal x, listLocal xs) of
+    (IsRowLocal a, Right b) => IsRowLocal (LocalOr a b)
+    (NotRowLocal why, _) => NotRowLocal why
+    (_, Left why) => NotRowLocal why
+  rowLocal (ENot x) = case rowLocal x of
+    IsRowLocal a => IsRowLocal (LocalNot a)
+    NotRowLocal why => NotRowLocal why
+  rowLocal (ECond c a b) = case (rowLocal c, rowLocal a, rowLocal b) of
+    (IsRowLocal p, IsRowLocal q, IsRowLocal r) => IsRowLocal (LocalCond p q r)
+    (NotRowLocal why, _, _) => NotRowLocal why
+    (_, NotRowLocal why, _) => NotRowLocal why
+    (_, _, NotRowLocal why) => NotRowLocal why
+  rowLocal (EIn x _ _) = case rowLocal x of
+    IsRowLocal a => IsRowLocal (LocalIn a)
+    NotRowLocal why => NotRowLocal why
+  rowLocal (ESumTag _ x) = case rowLocal x of
+    IsRowLocal a => IsRowLocal (LocalSumTag a)
+    NotRowLocal why => NotRowLocal why
+  rowLocal (ESumField x _ _ _) = case rowLocal x of
+    IsRowLocal a => IsRowLocal (LocalSumField a)
+    NotRowLocal why => NotRowLocal why
+  rowLocal (ESumMake _ _ as) = case namedLocal as of
+    Right a => IsRowLocal (LocalSumMake a)
+    Left why => NotRowLocal why
+  rowLocal (ECases x a as) = case (rowLocal x, armLocal a, armsLocal as) of
+    (IsRowLocal p, Right q, Right r) => IsRowLocal (LocalCases p q r)
+    (NotRowLocal why, _, _) => NotRowLocal why
+    (_, Left why, _) => NotRowLocal why
+    (_, _, Left why) => NotRowLocal why
+
+  argsLocal : (as : Args ctx ts) -> Either RowForeign (ArgsLocal as)
+  argsLocal ArgNil = Right ArgsNil
+  argsLocal (ArgCons x xs) = case rowLocal x of
+    IsRowLocal a => map (ArgsCons a) (argsLocal xs)
+    NotRowLocal why => Left why
+
+  namedLocal : (as : NamedArgs ctx) -> Either RowForeign (NamedLocal as)
+  namedLocal NamedNil = Right NamedNilLocal
+  namedLocal (NamedCons _ _ x xs) = case rowLocal x of
+    IsRowLocal a => map (NamedConsLocal a) (namedLocal xs)
+    NotRowLocal why => Left why
+
+  listLocal : (xs : List (Expr ctx t)) -> Either RowForeign (ListLocal xs)
+  listLocal [] = Right ListNil
+  listLocal (x :: xs) = case rowLocal x of
+    IsRowLocal a => map (ListCons a) (listLocal xs)
+    NotRowLocal why => Left why
+
+  armLocal : (a : CaseArm ctx t) -> Either RowForeign (ArmLocal a)
+  armLocal (MkCaseArm _ x) = case rowLocal x of
+    IsRowLocal a => Right (MkArmLocal a)
+    NotRowLocal why => Left why
+
+  armsLocal : (as : List (CaseArm ctx t)) -> Either RowForeign (ArmsLocal as)
+  armsLocal [] = Right ArmsNil
+  armsLocal (a :: as) = case armLocal a of
+    Right p => map (ArmsCons p) (armsLocal as)
+    Left why => Left why
+
+||| One tuple constraint of a relation of heading `h`: where it is declared, and its predicate over one row of exactly
+||| that heading, with the proof that it reads that row alone. Built only by `tupleCheck` (its constructor is this
+||| module's).
+export
+record TupleCheck (h : Heading) where
+  constructor MkTupleCheck
+  checkPath : DeclPath
+  checkAt : JsonPath
+  checkPred : Expr [h] TyBool
+  0 checkLocal : RowLocal checkPred
+
+||| The constraint a tuple check enforces.
+export
+tupleCheckPath : TupleCheck h -> DeclPath
+tupleCheckPath = (.checkPath)
+
+||| A tuple check's predicate (its RowLocal proof stays with it, erased).
+export
+tupleCheckPred : TupleCheck h -> Expr [h] TyBool
+tupleCheckPred = (.checkPred)
+
+||| A tuple constraint's predicate as a TupleCheck, or what it reads that its row does not hold.
+export
+tupleCheck : DeclPath -> JsonPath -> (p : Expr [h] TyBool) -> Either RowForeign (TupleCheck h)
+tupleCheck path at p = case rowLocal p of
+  IsRowLocal local => Right (MkTupleCheck path at p local)
+  NotRowLocal why => Left why
+
+-- The spelling of a name no column, parameter or claim has: unreachable for a RowLocal term (it reads none of them).
+-- If it were reached, PostgreSQL refuses the CHECK (`x_4294967295` names no column of the table), never a value.
+unreachableName : SqlExpr NotNull
+unreachableName = EUnqualCol (spell (Variable 4294967295))
+
+||| A tuple check as the CHECK's SQL: the predicate under bare columns of its own table (attribute i of row 0 is the
+||| column the catalogue spells for the heading's i-th attribute).
+export
+tupleCheckSql : CatalogRender -> (h : Heading) -> TupleCheck h -> Outcome (SqlExpr NotNull)
+tupleCheckSql cat h c = exprSql (MkSqlRender cat statement) c.checkPred
+  where
+    byPos : List SqlIdent
+    byPos = map (catAttribute cat . attributeName) (attributes h)
+
+    column : Nat -> Nat -> SqlExpr NotNull
+    column Z i = case indexList i byPos of
+      Found n => EUnqualCol n
+      Missing => unreachableName
+    column (S _) _ = unreachableName
+
+    statement : StatementSpelling
+    statement = MkStatementSpelling column (\_, _ => unreachableName) (\_, _, _ => Internal (MkIce "a claim in a tuple check: rowLocal admits none")) unreachableName

@@ -10,6 +10,7 @@
 ||| aggregation removes an aggregation node.
 module Grizzle.Opt.Rules.Region
 
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -121,10 +122,10 @@ rowOfAtom (AtomsSnoc _ _) Z _ _ = Missing
 rowOfAtom (AtomsSnoc {mid} rest y) (S ix) a hx =
   if ix == a
     then case atomHeadingOf y of
-      MkHeadingOf hy => case sameHeading hy hx of
-        HeadingsEqual same =>
+      MkHeadingOf hy => case decEq hy hx of
+        Yes same =>
           Found (replace {p = \z => Proj (hy :: mid) (attributes z)} same (identityProj {ctx = mid} hy))
-        HeadingsDiffer => Missing
+        No _ => Missing
     else mapLookup (thinProj (Drop ThinId)) (rowOfAtom rest ix a hx)
 
 ||| The atoms without atom `b` (rule order), its row read as atom `a`'s row: the new row context, its atoms, and the
@@ -227,9 +228,9 @@ sameTyped tp arg = case asTyped tp arg of
 ||| needing a cast, are not read this way). Mean is never read this way: PG19's numeric avg sets its result's scale
 ||| (select_div_scale), so the argument's text differs from the mean's.
 oneRowValue : (tp : ScalarTy) -> AggFn -> AnyExpr out -> Lookup (Expr out tp)
-oneRowValue tp AggCount _ = case sameScalarTy TyInt8 tp of
-  ScalarTysEqual same => Found (replace {p = Expr out} same (ELit TyInt8 (LitInteger 1)))
-  ScalarTysDiffer     => Missing
+oneRowValue tp AggCount _ = case decEq TyInt8 tp of
+  Yes same => Found (replace {p = Expr out} same (ELit TyInt8 (LitInteger 1)))
+  No _     => Missing
 oneRowValue _ AggMean _ = Missing
 oneRowValue tp AggSum arg = sameTyped tp arg
 oneRowValue tp AggMin arg = sameTyped tp arg

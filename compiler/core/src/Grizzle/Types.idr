@@ -7,6 +7,7 @@
 module Grizzle.Types
 
 import Data.List
+import Decidable.Decidable
 import Decidable.Equality
 import Grizzle.Base.Prelude
 
@@ -29,64 +30,179 @@ record QualName where
   schema : SchemaName
   name : String
 
+
+------------------------------------------------------------------------------
+-- Structural codes: one decided equality and one order for every core type
+------------------------------------------------------------------------------
+
+||| A value's structure as nested tagged nodes over primitive leaves. A core type's `toCode` is injective (proved by
+||| its left inverse `fromCode`), so its `DecEq` is the code's, with a proof, and its `Ord` is the code's order: no
+||| equality or order is written by hand over a type's constructors, so none ends in a wildcard that a new
+||| constructor would fall into, and none compares spellings.
+public export
+data Code : Type where
+  CNode : Nat -> List Code -> Code
+  CBits32 : Bits32 -> Code
+  CInt32 : Int32 -> Code
+  CText : String -> Code
+
+||| A proof of an equation, held at quantity 0 and given back at quantity 1 (an equation has one constructor, so
+||| matching it costs nothing at run time).
+public export
+resurrect : (0 _ : a = b) -> a = b
+resurrect Refl = Refl
+
+mutual
+  decCode : (a, b : Code) -> Dec (a = b)
+  decCode (CNode n xs) (CNode m ys) = case decEq n m of
+    Yes Refl => case decCodes xs ys of
+      Yes Refl => Yes Refl
+      No c => No (\Refl => c Refl)
+    No c => No (\Refl => c Refl)
+  decCode (CBits32 a) (CBits32 b) = case decEq a b of
+    Yes Refl => Yes Refl
+    No c => No (\Refl => c Refl)
+  decCode (CInt32 a) (CInt32 b) = case decEq a b of
+    Yes Refl => Yes Refl
+    No c => No (\Refl => c Refl)
+  decCode (CText a) (CText b) = case decEq a b of
+    Yes Refl => Yes Refl
+    No c => No (\Refl => c Refl)
+  decCode (CNode _ _) (CBits32 _) = No (\Refl impossible)
+  decCode (CNode _ _) (CInt32 _) = No (\Refl impossible)
+  decCode (CNode _ _) (CText _) = No (\Refl impossible)
+  decCode (CBits32 _) (CNode _ _) = No (\Refl impossible)
+  decCode (CBits32 _) (CInt32 _) = No (\Refl impossible)
+  decCode (CBits32 _) (CText _) = No (\Refl impossible)
+  decCode (CInt32 _) (CNode _ _) = No (\Refl impossible)
+  decCode (CInt32 _) (CBits32 _) = No (\Refl impossible)
+  decCode (CInt32 _) (CText _) = No (\Refl impossible)
+  decCode (CText _) (CNode _ _) = No (\Refl impossible)
+  decCode (CText _) (CBits32 _) = No (\Refl impossible)
+  decCode (CText _) (CInt32 _) = No (\Refl impossible)
+
+  decCodes : (xs, ys : List Code) -> Dec (xs = ys)
+  decCodes [] [] = Yes Refl
+  decCodes [] (_ :: _) = No (\Refl impossible)
+  decCodes (_ :: _) [] = No (\Refl impossible)
+  decCodes (x :: xs) (y :: ys) = case decCode x y of
+    No c => No (\Refl => c Refl)
+    Yes Refl => case decCodes xs ys of
+      Yes Refl => Yes Refl
+      No c => No (\Refl => c Refl)
+
+public export
+DecEq Code where
+  decEq = decCode
+
+mutual
+  compareCode : Code -> Code -> Ordering
+  compareCode (CNode n xs) (CNode m ys) = case compare n m of
+    EQ => compareCodes xs ys
+    o => o
+  compareCode (CBits32 a) (CBits32 b) = compare a b
+  compareCode (CInt32 a) (CInt32 b) = compare a b
+  compareCode (CText a) (CText b) = compare a b
+  compareCode (CNode _ _) (CBits32 _) = LT
+  compareCode (CNode _ _) (CInt32 _) = LT
+  compareCode (CNode _ _) (CText _) = LT
+  compareCode (CBits32 _) (CNode _ _) = GT
+  compareCode (CBits32 _) (CInt32 _) = LT
+  compareCode (CBits32 _) (CText _) = LT
+  compareCode (CInt32 _) (CNode _ _) = GT
+  compareCode (CInt32 _) (CBits32 _) = GT
+  compareCode (CInt32 _) (CText _) = LT
+  compareCode (CText _) (CNode _ _) = GT
+  compareCode (CText _) (CBits32 _) = GT
+  compareCode (CText _) (CInt32 _) = GT
+
+  compareCodes : List Code -> List Code -> Ordering
+  compareCodes [] [] = EQ
+  compareCodes [] (_ :: _) = LT
+  compareCodes (_ :: _) [] = GT
+  compareCodes (x :: xs) (y :: ys) = case compareCode x y of
+    EQ => compareCodes xs ys
+    o => o
+
+public export
+Eq Code where
+  a == b = isYes (decCode a b)
+
+public export
+Ord Code where
+  compare = compareCode
+
+||| A type with an injective structural code: its code, the code's left inverse, and the proof that it is one.
+public export
+interface Coded a where
+  toCode : a -> Code
+  fromCode : Code -> Lookup a
+  0 codeLeftInverse : (x : a) -> fromCode (toCode x) = Found x
+||| A decoded part's value under a constructor (reducing, so a left-inverse proof computes through it).
+public export
+underFound : (a -> b) -> Lookup a -> Lookup b
+underFound f (Found x) = Found (f x)
+underFound _ Missing = Missing
+
+
+foundInjective : Found x = Found y -> x = y
+foundInjective Refl = Refl
+
+||| Two values of one code are one value.
 export
-eqSchemaName : SchemaName -> SchemaName -> Bool
-eqSchemaName (MkSchemaName a) (MkSchemaName b) = a == b
+0 codeInjective : Coded a => {x, y : a} -> toCode x = toCode y -> x = y
+codeInjective p = foundInjective (trans (sym (codeLeftInverse x)) (trans (cong fromCode p) (codeLeftInverse y)))
+
+||| A coded type's equality, decided by its code.
+export
+decCoded : Coded a => (x, y : a) -> Dec (x = y)
+decCoded x y = case decCode (toCode x) (toCode y) of
+  Yes p => Yes (resurrect (codeInjective p))
+  No c => No (\p => c (cong toCode p))
+
+------------------------------------------------------------------------------
+-- Names (continued)
+------------------------------------------------------------------------------
 
 export
-compareSchemaName : SchemaName -> SchemaName -> Ordering
-compareSchemaName (MkSchemaName a) (MkSchemaName b) = compare a b
+Coded SchemaName where
+  toCode (MkSchemaName s) = CText s
+  fromCode (CText s) = Found (MkSchemaName s)
+  fromCode _ = Missing
+  codeLeftInverse (MkSchemaName _) = Refl
 
 export
-eqQualName : QualName -> QualName -> Bool
-eqQualName (MkQualName s1 n1) (MkQualName s2 n2) = if n1 == n2 then eqSchemaName s1 s2 else False
+Coded QualName where
+  toCode (MkQualName (MkSchemaName s) n) = CNode 0 [CText s, CText n]
+  fromCode (CNode 0 [CText s, CText n]) = Found (MkQualName (MkSchemaName s) n)
+  fromCode _ = Missing
+  codeLeftInverse (MkQualName (MkSchemaName _) _) = Refl
 
 export
-compareQualName : QualName -> QualName -> Ordering
-compareQualName (MkQualName s1 n1) (MkQualName s2 n2) = case compareSchemaName s1 s2 of
-  EQ => compare n1 n2
-  o => o
+DecEq SchemaName where
+  decEq = decCoded
 
 export
 Eq SchemaName where
-  (==) = eqSchemaName
+  a == b = isYes (decCoded a b)
 
+||| Schema layers in their names' code point order.
 export
 Ord SchemaName where
-  compare = compareSchemaName
+  compare a b = compare (toCode a) (toCode b)
+
+export
+DecEq QualName where
+  decEq = decCoded
 
 export
 Eq QualName where
-  (==) = eqQualName
+  a == b = isYes (decCoded a b)
 
+||| Qualified names by schema layer, then by name, each in code point order.
 export
 Ord QualName where
-  compare = compareQualName
-
-||| Propositional equality of two qualified names, decided; the differing arm carries nothing the checker uses.
-public export
-data SameQualName : QualName -> QualName -> Type where
-  QualNamesEqual : (0 prf : a = b) -> SameQualName a b
-  QualNamesDiffer : SameQualName a b
-
-||| String equality reflected into a propositional one, from the primitive comparison.
-data SameString : String -> String -> Type where
-  StringsEqual : (0 prf : a = b) -> SameString a b
-  StringsDiffer : SameString a b
-
-sameString : (a, b : String) -> SameString a b
-sameString a b = case decEq a b of
-  Yes prf => StringsEqual prf
-  No _ => StringsDiffer
-
-export
-sameQualName : (a, b : QualName) -> SameQualName a b
-sameQualName (MkQualName (MkSchemaName s1) n1) (MkQualName (MkSchemaName s2) n2) =
-  case sameString s1 s2 of
-    StringsDiffer => QualNamesDiffer
-    StringsEqual ps => case sameString n1 n2 of
-      StringsDiffer => QualNamesDiffer
-      StringsEqual pn => QualNamesEqual (rewrite ps in rewrite pn in Refl)
+  compare a b = compare (toCode a) (toCode b)
 
 ||| The principal a verified token names (its `sub` claim): the subject of a policy's claims.
 public export
@@ -165,67 +281,173 @@ data ScalarTy : Type where
   TySet : QualName -> ScalarTy
 
 export
-eqNumericPrecision : NumericPrecision -> NumericPrecision -> Bool
-eqNumericPrecision NumericAny NumericAny = True
-eqNumericPrecision NumericIntegral NumericIntegral = True
-eqNumericPrecision (NumericFixed p1 s1) (NumericFixed p2 s2) = andB (p1 == p2) (s1 == s2)
-eqNumericPrecision _ _ = False
+Coded NumericPrecision where
+  toCode NumericAny = CNode 0 []
+  toCode NumericIntegral = CNode 1 []
+  toCode (NumericFixed p s) = CNode 2 [CBits32 p, CInt32 s]
+  fromCode (CNode 0 []) = Found NumericAny
+  fromCode (CNode 1 []) = Found NumericIntegral
+  fromCode (CNode 2 [CBits32 p, CInt32 s]) = Found (NumericFixed p s)
+  fromCode _ = Missing
+  codeLeftInverse NumericAny = Refl
+  codeLeftInverse NumericIntegral = Refl
+  codeLeftInverse (NumericFixed _ _) = Refl
 
 export
-eqSearchConfig : SearchConfig -> SearchConfig -> Bool
-eqSearchConfig SearchSimple SearchSimple = True
-eqSearchConfig SearchEnglish SearchEnglish = True
-eqSearchConfig _ _ = False
+Coded SearchConfig where
+  toCode SearchSimple = CNode 0 []
+  toCode SearchEnglish = CNode 1 []
+  fromCode (CNode 0 []) = Found SearchSimple
+  fromCode (CNode 1 []) = Found SearchEnglish
+  fromCode _ = Missing
+  codeLeftInverse SearchSimple = Refl
+  codeLeftInverse SearchEnglish = Refl
 
 export
-eqOrderState : OrderState -> OrderState -> Bool
-eqOrderState Ordered Ordered = True
-eqOrderState Unordered Unordered = True
-eqOrderState _ _ = False
+Coded OrderState where
+  toCode Ordered = CNode 0 []
+  toCode Unordered = CNode 1 []
+  fromCode (CNode 0 []) = Found Ordered
+  fromCode (CNode 1 []) = Found Unordered
+  fromCode _ = Missing
+  codeLeftInverse Ordered = Refl
+  codeLeftInverse Unordered = Refl
+
+scalarCode : ScalarTy -> Code
+scalarCode TyBool = CNode 0 []
+scalarCode TyInt2 = CNode 1 []
+scalarCode TyInt4 = CNode 2 []
+scalarCode TyInt8 = CNode 3 []
+scalarCode TyNatural = CNode 4 []
+scalarCode TyFloat4 = CNode 5 []
+scalarCode TyFloat8 = CNode 6 []
+scalarCode TyMoney = CNode 7 []
+scalarCode TyDate = CNode 8 []
+scalarCode TyTimestamp = CNode 9 []
+scalarCode TyUuid = CNode 10 []
+scalarCode TyBytea = CNode 11 []
+scalarCode TySha256 = CNode 12 []
+scalarCode TyInet = CNode 13 []
+scalarCode TyCidr = CNode 14 []
+scalarCode (TyNumeric p) = CNode 15 [toCode p]
+scalarCode TyText = CNode 16 []
+scalarCode (TyRange t) = CNode 17 [scalarCode t]
+scalarCode (TyVector n) = CNode 18 [CBits32 n]
+scalarCode (TySearch c) = CNode 19 [toCode c]
+scalarCode (TyRefinement q) = CNode 20 [toCode q]
+scalarCode (TySum q) = CNode 21 [toCode q]
+scalarCode (TyEnum q o) = CNode 22 [toCode q, toCode o]
+scalarCode (TySet q) = CNode 23 [toCode q]
+
+scalarOfCode : Code -> Lookup ScalarTy
+scalarOfCode (CNode 0 []) = Found TyBool
+scalarOfCode (CNode 1 []) = Found TyInt2
+scalarOfCode (CNode 2 []) = Found TyInt4
+scalarOfCode (CNode 3 []) = Found TyInt8
+scalarOfCode (CNode 4 []) = Found TyNatural
+scalarOfCode (CNode 5 []) = Found TyFloat4
+scalarOfCode (CNode 6 []) = Found TyFloat8
+scalarOfCode (CNode 7 []) = Found TyMoney
+scalarOfCode (CNode 8 []) = Found TyDate
+scalarOfCode (CNode 9 []) = Found TyTimestamp
+scalarOfCode (CNode 10 []) = Found TyUuid
+scalarOfCode (CNode 11 []) = Found TyBytea
+scalarOfCode (CNode 12 []) = Found TySha256
+scalarOfCode (CNode 13 []) = Found TyInet
+scalarOfCode (CNode 14 []) = Found TyCidr
+scalarOfCode (CNode 15 [p]) = underFound TyNumeric (fromCode p)
+scalarOfCode (CNode 16 []) = Found TyText
+scalarOfCode (CNode 17 [t]) = underFound TyRange (scalarOfCode t)
+scalarOfCode (CNode 18 [CBits32 n]) = Found (TyVector n)
+scalarOfCode (CNode 19 [c]) = underFound TySearch (fromCode c)
+scalarOfCode (CNode 20 [q]) = underFound TyRefinement (fromCode q)
+scalarOfCode (CNode 21 [q]) = underFound TySum (fromCode q)
+scalarOfCode (CNode 22 [q, o]) = case (fromCode q, fromCode o) of
+  (Found q', Found o') => Found (TyEnum q' o')
+  _ => Missing
+scalarOfCode (CNode 23 [q]) = underFound TySet (fromCode q)
+scalarOfCode _ = Missing
+
+0 scalarLeftInverse : (t : ScalarTy) -> scalarOfCode (scalarCode t) = Found t
+scalarLeftInverse TyBool = Refl
+scalarLeftInverse TyInt2 = Refl
+scalarLeftInverse TyInt4 = Refl
+scalarLeftInverse TyInt8 = Refl
+scalarLeftInverse TyNatural = Refl
+scalarLeftInverse TyFloat4 = Refl
+scalarLeftInverse TyFloat8 = Refl
+scalarLeftInverse TyMoney = Refl
+scalarLeftInverse TyDate = Refl
+scalarLeftInverse TyTimestamp = Refl
+scalarLeftInverse TyUuid = Refl
+scalarLeftInverse TyBytea = Refl
+scalarLeftInverse TySha256 = Refl
+scalarLeftInverse TyInet = Refl
+scalarLeftInverse TyCidr = Refl
+scalarLeftInverse (TyNumeric p) = rewrite codeLeftInverse p in Refl
+scalarLeftInverse TyText = Refl
+scalarLeftInverse (TyRange t) = rewrite scalarLeftInverse t in Refl
+scalarLeftInverse (TyVector _) = Refl
+scalarLeftInverse (TySearch c) = rewrite codeLeftInverse c in Refl
+scalarLeftInverse (TyRefinement q) = rewrite codeLeftInverse q in Refl
+scalarLeftInverse (TySum q) = rewrite codeLeftInverse q in Refl
+scalarLeftInverse (TyEnum q o) = rewrite codeLeftInverse q in rewrite codeLeftInverse o in Refl
+scalarLeftInverse (TySet q) = rewrite codeLeftInverse q in Refl
 
 export
-eqScalarTy : ScalarTy -> ScalarTy -> Bool
-eqScalarTy TyBool TyBool = True
-eqScalarTy TyInt2 TyInt2 = True
-eqScalarTy TyInt4 TyInt4 = True
-eqScalarTy TyInt8 TyInt8 = True
-eqScalarTy TyNatural TyNatural = True
-eqScalarTy TyFloat4 TyFloat4 = True
-eqScalarTy TyFloat8 TyFloat8 = True
-eqScalarTy TyMoney TyMoney = True
-eqScalarTy TyDate TyDate = True
-eqScalarTy TyTimestamp TyTimestamp = True
-eqScalarTy TyUuid TyUuid = True
-eqScalarTy TyBytea TyBytea = True
-eqScalarTy TySha256 TySha256 = True
-eqScalarTy TyInet TyInet = True
-eqScalarTy TyCidr TyCidr = True
-eqScalarTy (TyNumeric a) (TyNumeric b) = eqNumericPrecision a b
-eqScalarTy TyText TyText = True
-eqScalarTy (TyRange a) (TyRange b) = eqScalarTy a b
-eqScalarTy (TyVector a) (TyVector b) = a == b
-eqScalarTy (TySearch a) (TySearch b) = eqSearchConfig a b
-eqScalarTy (TyRefinement a) (TyRefinement b) = eqQualName a b
-eqScalarTy (TySum a) (TySum b) = eqQualName a b
-eqScalarTy (TyEnum a oa) (TyEnum b ob) = if eqOrderState oa ob then eqQualName a b else False
-eqScalarTy (TySet a) (TySet b) = eqQualName a b
-eqScalarTy _ _ = False
+Coded ScalarTy where
+  toCode = scalarCode
+  fromCode = scalarOfCode
+  codeLeftInverse = scalarLeftInverse
+
+export
+DecEq NumericPrecision where
+  decEq = decCoded
 
 export
 Eq NumericPrecision where
-  (==) = eqNumericPrecision
+  a == b = isYes (decCoded a b)
+
+export
+Ord NumericPrecision where
+  compare a b = compare (toCode a) (toCode b)
+
+export
+DecEq SearchConfig where
+  decEq = decCoded
 
 export
 Eq SearchConfig where
-  (==) = eqSearchConfig
+  a == b = isYes (decCoded a b)
+
+export
+Ord SearchConfig where
+  compare a b = compare (toCode a) (toCode b)
+
+export
+DecEq OrderState where
+  decEq = decCoded
 
 export
 Eq OrderState where
-  (==) = eqOrderState
+  a == b = isYes (decCoded a b)
+
+export
+Ord OrderState where
+  compare a b = compare (toCode a) (toCode b)
+
+export
+DecEq ScalarTy where
+  decEq = decCoded
 
 export
 Eq ScalarTy where
-  (==) = eqScalarTy
+  a == b = isYes (decCoded a b)
+
+||| Scalar types in their codes' order: a typed key for maps and identities, never a spelling.
+export
+Ord ScalarTy where
+  compare a b = compare (toCode a) (toCode b)
 
 ||| A name spelt so that no two names share a spelling, whatever bytes they hold: its length in code points, a colon,
 ||| then the name.
@@ -403,75 +625,6 @@ scalarTyFromKey k = case readTy (S (length k)) (unpack k) of
   ReadTy t [] => if scalarTyKey t == k then Found t else Missing
   _ => Missing
 
-||| Propositional equality of two scalar types, decided structurally.
-public export
-data SameScalarTy : ScalarTy -> ScalarTy -> Type where
-  ScalarTysEqual : (0 prf : a = b) -> SameScalarTy a b
-  ScalarTysDiffer : SameScalarTy a b
-
-data SameNumeric : NumericPrecision -> NumericPrecision -> Type where
-  NumericEqual : (0 prf : a = b) -> SameNumeric a b
-  NumericDiffer : SameNumeric a b
-
-sameNumeric : (a, b : NumericPrecision) -> SameNumeric a b
-sameNumeric NumericAny NumericAny = NumericEqual Refl
-sameNumeric NumericIntegral NumericIntegral = NumericEqual Refl
-sameNumeric (NumericFixed p1 s1) (NumericFixed p2 s2) = case decEq p1 p2 of
-  No _ => NumericDiffer
-  Yes pp => case decEq s1 s2 of
-    No _ => NumericDiffer
-    Yes ps => NumericEqual (rewrite pp in rewrite ps in Refl)
-sameNumeric _ _ = NumericDiffer
-
-lift1 : {0 f : a -> ScalarTy} -> {0 x, y : a} -> (0 prf : x = y) -> SameScalarTy (f x) (f y)
-lift1 Refl = ScalarTysEqual Refl
-
-export
-sameScalarTy : (a, b : ScalarTy) -> SameScalarTy a b
-sameScalarTy TyBool TyBool = ScalarTysEqual Refl
-sameScalarTy TyInt2 TyInt2 = ScalarTysEqual Refl
-sameScalarTy TyInt4 TyInt4 = ScalarTysEqual Refl
-sameScalarTy TyInt8 TyInt8 = ScalarTysEqual Refl
-sameScalarTy TyNatural TyNatural = ScalarTysEqual Refl
-sameScalarTy TyFloat4 TyFloat4 = ScalarTysEqual Refl
-sameScalarTy TyFloat8 TyFloat8 = ScalarTysEqual Refl
-sameScalarTy TyMoney TyMoney = ScalarTysEqual Refl
-sameScalarTy TyDate TyDate = ScalarTysEqual Refl
-sameScalarTy TyTimestamp TyTimestamp = ScalarTysEqual Refl
-sameScalarTy TyUuid TyUuid = ScalarTysEqual Refl
-sameScalarTy TyBytea TyBytea = ScalarTysEqual Refl
-sameScalarTy TySha256 TySha256 = ScalarTysEqual Refl
-sameScalarTy TyInet TyInet = ScalarTysEqual Refl
-sameScalarTy TyCidr TyCidr = ScalarTysEqual Refl
-sameScalarTy (TyNumeric a) (TyNumeric b) = case sameNumeric a b of
-  NumericEqual prf => lift1 {f = TyNumeric} prf
-  NumericDiffer => ScalarTysDiffer
-sameScalarTy TyText TyText = ScalarTysEqual Refl
-sameScalarTy (TyRange a) (TyRange b) = case sameScalarTy a b of
-  ScalarTysEqual prf => lift1 {f = TyRange} prf
-  ScalarTysDiffer => ScalarTysDiffer
-sameScalarTy (TyVector a) (TyVector b) = case decEq a b of
-  Yes prf => lift1 {f = TyVector} prf
-  No _ => ScalarTysDiffer
-sameScalarTy (TySearch SearchSimple) (TySearch SearchSimple) = ScalarTysEqual Refl
-sameScalarTy (TySearch SearchEnglish) (TySearch SearchEnglish) = ScalarTysEqual Refl
-sameScalarTy (TyRefinement a) (TyRefinement b) = case sameQualName a b of
-  QualNamesEqual prf => lift1 {f = TyRefinement} prf
-  QualNamesDiffer => ScalarTysDiffer
-sameScalarTy (TySum a) (TySum b) = case sameQualName a b of
-  QualNamesEqual prf => lift1 {f = TySum} prf
-  QualNamesDiffer => ScalarTysDiffer
-sameScalarTy (TyEnum a Ordered) (TyEnum b Ordered) = case sameQualName a b of
-  QualNamesEqual prf => lift1 {f = \q => TyEnum q Ordered} prf
-  QualNamesDiffer => ScalarTysDiffer
-sameScalarTy (TyEnum a Unordered) (TyEnum b Unordered) = case sameQualName a b of
-  QualNamesEqual prf => lift1 {f = \q => TyEnum q Unordered} prf
-  QualNamesDiffer => ScalarTysDiffer
-sameScalarTy (TySet a) (TySet b) = case sameQualName a b of
-  QualNamesEqual prf => lift1 {f = TySet} prf
-  QualNamesDiffer => ScalarTysDiffer
-sameScalarTy _ _ = ScalarTysDiffer
-
 ------------------------------------------------------------------------------
 -- Attributes and headings
 ------------------------------------------------------------------------------
@@ -527,7 +680,7 @@ record FieldSpec where
 export
 eqFieldSpec : FieldSpec -> FieldSpec -> Bool
 eqFieldSpec (MkFieldSpec n1 t1 m1) (MkFieldSpec n2 t2 m2) =
-  if eqFieldMode m1 m2 then (if n1 == n2 then eqScalarTy t1 t2 else False) else False
+  if eqFieldMode m1 m2 then (if n1 == n2 then t1 == t2 else False) else False
 
 export
 Eq FieldSpec where
@@ -561,19 +714,6 @@ record Heading where
   attributes : List Attribute
   0 ascending : ascendingAttributes attributes = True
 
-eqAttributes : List Attribute -> List Attribute -> Bool
-eqAttributes [] [] = True
-eqAttributes (MkAttribute n1 t1 :: xs) (MkAttribute n2 t2 :: ys) =
-  if n1 == n2 then (if eqScalarTy t1 t2 then eqAttributes xs ys else False) else False
-eqAttributes _ _ = False
-
-export
-eqHeading : Heading -> Heading -> Bool
-eqHeading (MkHeading q1 a1 _) (MkHeading q2 a2 _) = if eqQualName q1 q2 then eqAttributes a1 a2 else False
-
-export
-Eq Heading where
-  (==) = eqHeading
 
 ||| A heading built from attributes in any order, or the name given twice.
 public export
@@ -969,7 +1109,7 @@ record DeclPath where
 
 export
 Eq DeclPath where
-  MkDeclPath k1 n1 == MkDeclPath k2 n2 = if k1 == k2 then eqQualName n1 n2 else False
+  MkDeclPath k1 n1 == MkDeclPath k2 n2 = if k1 == k2 then n1 == n2 else False
 
 ||| The one canonical text of a declaration: its kind's index and its qualified name's key, injective.
 public export
@@ -979,7 +1119,7 @@ declPathKey (MkDeclPath k n) = show (declKindIndex k) ++ ":" ++ qualNameKey n
 export
 Ord DeclPath where
   compare (MkDeclPath k1 n1) (MkDeclPath k2 n2) = case compare k1 k2 of
-    EQ => compareQualName n1 n2
+    EQ => compare n1 n2
     o => o
 
 ||| Where a node was written: a file by its path from the project root, and a 1-based line and column.
@@ -996,41 +1136,34 @@ export
 Eq SourceSpan where
   MkSourceSpan f1 l1 c1 _ _ == MkSourceSpan f2 l2 c2 _ _ = if l1 == l2 then (if c1 == c2 then f1 == f2 else False) else False
 
-||| Propositional equality of two headings, decided: the qualified name, then each attribute's name and type.
-public export
-data SameHeading : Heading -> Heading -> Type where
-  HeadingsEqual : (0 prf : a = b) -> SameHeading a b
-  HeadingsDiffer : SameHeading a b
+export
+Coded Attribute where
+  toCode (MkAttribute n t) = CNode 0 [CText n, toCode t]
+  fromCode (CNode 0 [CText n, t]) = underFound (MkAttribute n) (fromCode t)
+  fromCode _ = Missing
+  codeLeftInverse (MkAttribute _ t) = rewrite scalarLeftInverse t in Refl
 
-data SameAttributes : List Attribute -> List Attribute -> Type where
-  AttributesEqual : (0 prf : a = b) -> SameAttributes a b
-  AttributesDiffer : SameAttributes a b
+export
+DecEq Attribute where
+  decEq = decCoded
 
-sameAttributes : (a, b : List Attribute) -> SameAttributes a b
-sameAttributes [] [] = AttributesEqual Refl
-sameAttributes (MkAttribute n1 t1 :: xs) (MkAttribute n2 t2 :: ys) =
-  case sameString n1 n2 of
-    StringsDiffer => AttributesDiffer
-    StringsEqual pn => case sameScalarTy t1 t2 of
-      ScalarTysDiffer => AttributesDiffer
-      ScalarTysEqual pt => case sameAttributes xs ys of
-        AttributesDiffer => AttributesDiffer
-        AttributesEqual pr => AttributesEqual (rewrite pn in rewrite pt in rewrite pr in Refl)
-sameAttributes _ _ = AttributesDiffer
+export
+Eq Attribute where
+  a == b = isYes (decCoded a b)
 
 ||| Any two proofs that a Bool is True are one.
 0 trueProofsAgree : (p, q : b = True) -> p = q
 trueProofsAgree Refl Refl = Refl
 
+||| Two headings are one where their qualified names and attributes are (their ascending proofs agree).
 export
-sameHeading : (a, b : Heading) -> SameHeading a b
-sameHeading (MkHeading q1 f1 p1) (MkHeading q2 f2 p2) = case sameQualName q1 q2 of
-  QualNamesDiffer => HeadingsDiffer
-  QualNamesEqual pq => case sameAttributes f1 f2 of
-    AttributesDiffer => HeadingsDiffer
-    AttributesEqual pf => HeadingsEqual (same pq pf p1 p2)
-  where
-    0 same : {0 q1, q2 : QualName} -> {0 f1, f2 : List Attribute} -> (0 _ : q1 = q2) -> (0 _ : f1 = f2) ->
-             (0 p1 : ascendingAttributes f1 = True) -> (0 p2 : ascendingAttributes f2 = True) ->
-             MkHeading q1 f1 p1 = MkHeading q2 f2 p2
-    same Refl Refl p1 p2 = rewrite trueProofsAgree p1 p2 in Refl
+DecEq Heading where
+  decEq (MkHeading q1 f1 p1) (MkHeading q2 f2 p2) = case decEq q1 q2 of
+    No c => No (\Refl => c Refl)
+    Yes Refl => case decEq f1 f2 of
+      No c => No (\Refl => c Refl)
+      Yes Refl => Yes (resurrect (rewrite trueProofsAgree p1 p2 in Refl))
+
+export
+Eq Heading where
+  a == b = isYes (decEq a b)

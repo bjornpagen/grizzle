@@ -1,5 +1,6 @@
 module Grizzle.Logical.Expr
 
+import Decidable.Equality
 import Data.Bits
 import Data.Vect
 import Grizzle.Base.Prelude
@@ -239,8 +240,8 @@ exprTy (ECases _ (MkCaseArm _ a) _) = exprTy a
 export
 argsOf : (ts : List ScalarTy) -> List (AnyExpr ctx) -> Lookup (Args ctx ts)
 argsOf [] [] = Found ArgNil
-argsOf (t :: ts) (MkAnyExpr u e :: rest) = case (sameScalarTy u t, argsOf ts rest) of
-  (ScalarTysEqual Refl, Found as) => Found (ArgCons e as)
+argsOf (t :: ts) (MkAnyExpr u e :: rest) = case (decEq u t, argsOf ts rest) of
+  (Yes Refl, Found as) => Found (ArgCons e as)
   _ => Missing
 argsOf _ _ = Missing
 
@@ -259,9 +260,9 @@ data TypedAs : List Heading -> ScalarTy -> Type where
 ||| A term at a demanded type: the one point where a decoded term meets its context's type.
 export
 asTyped : (tp : ScalarTy) -> AnyExpr ctx -> TypedAs ctx tp
-asTyped tp (MkAnyExpr t e) = case sameScalarTy t tp of
-  ScalarTysEqual Refl => IsTyped e
-  ScalarTysDiffer => NotTyped t
+asTyped tp (MkAnyExpr t e) = case decEq t tp of
+  Yes Refl => IsTyped e
+  No _ => NotTyped t
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The one equality: a canonical key
