@@ -312,7 +312,7 @@ withMode = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Mod
 codebookFrom : (0 pg : Pg19Assumed) -> History Codebook -> String -> Lookup Codebook
 codebookFrom pg h text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Missing
-  Decoded i => case (checkInstallation pg) h i of
+  Decoded i => case (checkInstallation pg) h authorsOnly i of
     Done c => Found (installationCodebook c)
     _ => Missing
 

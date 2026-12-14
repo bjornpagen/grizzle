@@ -79,7 +79,7 @@ grizzleRoles s = gatherAll one (declarations (envOf s) KPrincipal)
 
 ddl : (0 pg : Pg19Assumed) -> CompileInput -> Outcome (List String)
 ddl pg i =
-  andThen ((checkInstallation pg) Fresh i) (\c =>
+  andThen ((checkInstallation pg) Fresh authorsOnly i) (\c =>
   let ls = installationLogical c
       r = schemaRoot (envOf (schemaOf ls)) in
       andThen (nextCodebook emptyCodebook (schemaOf ls)) (\book =>

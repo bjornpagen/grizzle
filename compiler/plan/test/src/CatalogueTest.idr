@@ -59,6 +59,7 @@ import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Check.Program
+import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Grizzle.Check.Installation
 import Grizzle.Analysis.Entails
@@ -329,7 +330,7 @@ isKey f = f.key
 -- Every pipeline check in order, the first refusal ending it.
 planned : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome Planned
 planned pg d =
-  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
   let ls = installationLogical ci
       cs = schemaOf ls
       sp = storagePlanOf ls in
@@ -344,7 +345,7 @@ constraintName (MkDeclPath _ q) = q.name
 -- Each write's proved error channels: the constraint names its refusals may carry, every principal's.
 channelsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
 channelsOf pg d =
-  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
   let ls = installationLogical ci
       cs = schemaOf ls
       sp = storagePlanOf ls in
@@ -355,7 +356,7 @@ channelsOf pg d =
 -- Each endpoint's proved parts: its name, the login and principal of each, and the programs each serves there.
 doorsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
 doorsOf pg d =
-  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
   let ls = installationLogical ci
       cs = schemaOf ls
       sp = storagePlanOf ls in
@@ -369,7 +370,7 @@ doorsOf pg d =
 -- Each planned release: its principal, its derived relation, and each relation its statement reads with the columns.
 releasesOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
 releasesOf pg d =
-  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
   let ls = installationLogical ci
       cs = schemaOf ls
       sp = storagePlanOf ls in

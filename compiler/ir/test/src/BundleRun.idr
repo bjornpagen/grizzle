@@ -73,7 +73,7 @@ idInt4 = "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}"
 installation : (0 pg : Pg19Assumed) -> String -> Either String CheckedInstallation
 installation pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => Left ("does not decode: " ++ u.message ++ " at " ++ printJsonPath u.path)
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => Right c
     Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
     Internal ice => Left (renderDoc (iceDoc ice))

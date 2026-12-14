@@ -114,7 +114,7 @@ volatilityOf i f = findVol (concatMap (\sc => sc.functions) (neToList (layerList
 watched : (0 pg : Pg19Assumed) -> String -> String -> String
 watched pg q text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Refused rs => "the installation refused: " ++ joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (refusalMessage r)) (neToList rs))
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Done c => case readNamed q (logicalPrograms (installationLogical c)) of
@@ -150,7 +150,7 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
       let schema = oneLayer (MkSchema layer.name noNames layer.refinements [] [] (map (imported n) layer.relations)
                               [] [] [] [] [] layer.queries [] [] [] [] [] [] [] [] layer.watches)
           i = unspanned schema (MkEmitMap []) in
-      case (checkInstallation pg) Fresh i of
+      case (checkInstallation pg) Fresh authorsOnly i of
         Internal err => renderDoc (iceDoc err)
         Refused rs => joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))
         Done c => case readNamed "itemsByTag" (logicalPrograms (installationLogical c)) of
@@ -176,7 +176,7 @@ nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "nowRe
 clockWatched : (0 pg : Pg19Assumed) -> String -> String
 clockWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => case checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "nowRead" nowRead of
       Done _ => "admitted"
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
@@ -236,7 +236,7 @@ echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echo
 callWatched : (0 pg : Pg19Assumed) -> String -> String -> String
 callWatched pg vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => case checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "echoRead" echoRead of
       Done w => footprintText (schemaOf (installationLogical c)) (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map (changeText (schemaOf (installationLogical c))) (watchedRelations [w]))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
@@ -248,7 +248,7 @@ callWatched pg vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"
 bothWatched : (0 pg : Pg19Assumed) -> String -> String
 bothWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "itemsByTag" a,
@@ -263,7 +263,7 @@ bothWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
 ||| and its index.
 tablesWatched : (0 pg : Pg19Assumed) -> String -> String
 tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web") of
-  (Decoded i, IsUserName root) => case (checkInstallation pg) Fresh i of
+  (Decoded i, IsUserName root) => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "itemsByTag" a,
@@ -282,7 +282,7 @@ tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "W
 ||| floor stands in a `"watchFloor"` column of the internals installation table; route columns are text (Tag.tag).
 hubPrinted : (0 pg : Pg19Assumed) -> String -> Either String (List String)
 hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web", userName "watchFloor") of
-  (Decoded i, IsUserName root, IsUserName floorName) => case (checkInstallation pg) Fresh i of
+  (Decoded i, IsUserName root, IsUserName floorName) => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "itemsByTag" a,

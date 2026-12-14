@@ -30,6 +30,7 @@ import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Schema.Env
 import Grizzle.Check.Program
+import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Grizzle.Schema.Env
 
@@ -359,4 +360,4 @@ sideChecks = do
   pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17] ++ ty))
   where
     logicalOf : (0 pg : Pg19Assumed) -> List ConstraintDesc -> Outcome LogicalSet
-    logicalOf pg cs = mapOutcome installationLogical (checkInstallation pg Fresh (inputOf (describe cs)))
+    logicalOf pg cs = mapOutcome installationLogical (checkInstallation pg Fresh authorsOnly (inputOf (describe cs)))

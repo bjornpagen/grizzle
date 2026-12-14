@@ -73,7 +73,7 @@ data CatalogInstaller = Named InstallerPrivilege | Unnamed
 -- The installation's DDL: its schema objects, then its read-only psql surface, by the installer it states.
 ddl : (0 pg : Pg19Assumed) -> InstallerPrivilege -> CompileInput -> Outcome (List String)
 ddl pg installer i =
-  andThen ((checkInstallation pg) Fresh i) (\c =>
+  andThen ((checkInstallation pg) Fresh authorsOnly i) (\c =>
   let ls = installationLogical c
       r = schemaRoot (envOf (schemaOf ls)) in
       andThen (nextCodebook emptyCodebook (schemaOf ls)) (\book =>

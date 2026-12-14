@@ -2068,7 +2068,8 @@ writeFacts s defs checks keyings w =
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts
     readBackStatement =
-      let backs = concatMap (\(MkReadBack _ t p) => nestedRoots [] t p) (readBacks w) in
+      let backs = concatMap (\(MkReadBack _ t p) => nestedRoots [] t p) (readBacks w)
+                  ++ map (\a => MkSomeRel [] [] a.armHead a.armRel) (answerArms w.outcome) in
       andThen (readAccesses w.at (termsReads backs)) (\rs =>
         Done (case rs of
           [] => ReadsNoCatalogue

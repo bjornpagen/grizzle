@@ -48,6 +48,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Json
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Logical.Arm
 import Den.Flow
 import Den.Check
 import Den.Lower.Names
@@ -56,17 +57,12 @@ import Den.Lower.Names
 
 -- What a raised constraint means ----------------------------------------------------------------------------------
 
-||| A conflict a program expects under concurrency: answered on its success channel, read back, never a refusal.
-public export
-data Conflict = AlreadyClaimed | AlreadyEnded | AlreadyResulted | SeatTaken | ResourceBusy
+-- A conflict a program expects under concurrency is one of den's arms (Logical.Write's DenArm, the one vocabulary the
+-- checker names den's programs' arms by): answered on its success channel, never a refusal.
 
+||| The success arm a program answers a conflict on, as the description spells it.
 public export
-conflicts : List Conflict
-conflicts = [AlreadyClaimed, AlreadyEnded, AlreadyResulted, SeatTaken, ResourceBusy]
-
-||| The success arm a program answers a conflict on.
-public export
-conflictName : Conflict -> Name
+conflictName : DenArm -> Name
 conflictName AlreadyClaimed = MkName "alreadyClaimed" Refl
 conflictName AlreadyEnded = MkName "alreadyEnded" Refl
 conflictName AlreadyResulted = MkName "alreadyResulted" Refl
@@ -74,8 +70,13 @@ conflictName SeatTaken = MkName "seatTaken" Refl
 conflictName ResourceBusy = MkName "resourceBusy" Refl
 
 export
-conflictWordsDistinct : Names.distinctWords (map (\c => (Schema.conflictName c).text) Schema.conflicts) = True
+conflictWordsDistinct : Names.distinctWords (map (\c => (Schema.conflictName c).text) Arm.denArms) = True
 conflictWordsDistinct = Refl
+
+||| Each arm spelt as the checker reads it back (Logical.Write.denArmName).
+export
+conflictNamesRead : map (\c => (Schema.conflictName c).text) Arm.denArms = map (\c => (denArmName c).userNameText) Arm.denArms
+conflictNamesRead = Refl
 
 ||| Where an expected conflict is raised: a relation's primary key, or a named constraint. Never "every constraint
 ||| of a relation": a constraint not listed here is a refusal.
@@ -86,14 +87,14 @@ data ConflictSite = PrimaryKeyOf DenRelation | Named DenConstraint
 ||| key, or by a result or requeue whose end another call already made), a second result of a task. The one table a
 ||| program's expected conflict is read from (`expected`).
 public export
-conflictTable : NonEmpty (ConflictSite, Conflict)
+conflictTable : NonEmpty (ConflictSite, DenArm)
 conflictTable = MkNonEmpty (Named CClaimOnce, AlreadyClaimed)
   [ (Named CLeaseOnce, AlreadyClaimed), (PrimaryKeyOf RAttemptEnd, AlreadyEnded), (Named CResultOfEnd, AlreadyEnded), (Named CRequeueOfEnd, AlreadyEnded)
   , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded), (Named CSeatTurn, SeatTaken), (Named CHoldTurn, ResourceBusy) ]
 
 ||| The conflict the table lists for a named constraint.
 public export
-namedConflict : DenConstraint -> List (ConflictSite, Conflict) -> Lookup Conflict
+namedConflict : DenConstraint -> List (ConflictSite, DenArm) -> Lookup DenArm
 namedConflict _ [] = Missing
 namedConflict c ((Named d, x) :: rest) = if constraintWord c == constraintWord d then Found x else namedConflict c rest
 namedConflict c ((PrimaryKeyOf _, _) :: rest) = namedConflict c rest

@@ -249,6 +249,10 @@ fromOrigin o (Refused rs) = Refused (neMap author rs)
       _ => r
 fromOrigin _ other = other
 
+-- The programs den's lowering inserted: their nodes, by their paths (an update program there names den's arms).
+denNodesOf : Origin -> DenNodes
+denNodesOf o = MkDenNodes (map fst (originEntries o))
+
 -- The installation's description with its den flows lowered (expandFlows: each flow's relations, constraints and
 -- programs added beside the author's), checked: refusals of a node the lowering added stand at its flow, and the
 -- flows' programs are kept for the emitter. A lowering that refuses hides none of the description's own refusals: the
@@ -258,8 +262,8 @@ expandedOf : (0 pg : Pg19Assumed) -> History Codebook -> Installation
           -> Outcome (CheckedInstallation, List FlowManifest)
 expandedOf pg h i = case expandFlows i.input.description of
   Done e => mapOutcome (\c => (c, e.den))
-              (fromOrigin e.origin (checkInstallation pg h (unspanned e.description i.input.emit)))
-  unlowered => mapOutcome (\(e, c) => (c, e.den)) (both unlowered (checkInstallation pg h i.input))
+              (fromOrigin e.origin (checkInstallation pg h (denNodesOf e.origin) (unspanned e.description i.input.emit)))
+  unlowered => mapOutcome (\(e, c) => (c, e.den)) (both unlowered (checkInstallation pg h authorsOnly i.input))
 
 -- The installation's one check (expandedOf), under the codebook its history holds, with that history. A history that
 -- does not read hides none of the description's refusals: the check runs beside it, under no codes, and both are
@@ -355,7 +359,7 @@ changeOf d@(Drafted _ _ _ next) =
 -- An installation's committed snapshot's description checked again under its own codebook, its flows expanded as the
 -- request's are: the generation still serving, read from the committed folder's own snapshot, never from the request.
 recheck : (0 pg : Pg19Assumed) -> Snapshot -> Outcome CheckedInstallation
-recheck pg s = expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (unspanned e.description (MkEmitMap [])))
+recheck pg s = expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap [])))
 
 -- The contract a generation may keep beside its own: the committed generation's, when it serves another one. Whether
 -- it does is the draft's (Migrate.Draft.place: adjacent, or alone when the generations cannot serve together and the
@@ -729,7 +733,7 @@ crossed pg x = case readSnapshot x.snapshot of
     -- carried rows bind), then the crossing with their seeds.
     seedsAndCrossing : Snapshot -> Outcome (CrossDecided Crossing)
     seedsAndCrossing s =
-      andThen (checkInstallation pg (Installed (snapshotCodebook s)) (unspanned (snapshotDesc s) (MkEmitMap []))) (\c =>
+      andThen (checkInstallation pg (Installed (snapshotCodebook s)) authorsOnly (unspanned (snapshotDesc s) (MkEmitMap []))) (\c =>
       let cs = installationSchema c in
       andThen (checkStamps cs) (\stamps =>
       Done (case seedsOf (snapshotRoot s) cs stamps of

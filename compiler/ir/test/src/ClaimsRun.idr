@@ -86,7 +86,7 @@ shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (re
 refusedAt : (0 pg : Pg19Assumed) -> String -> Either String (List (String, String))
 refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done _ => Left "admitted"
     Refused rs => Right (map (\r => case r of
                     MkRefusal (InDescription p) _ => (printJsonPath p, refusalCode r)
@@ -144,7 +144,7 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
             Done cp => is "Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
             Refused rs => Left (shownRefusals rs)
             Internal m => Left (renderDoc (iceDoc m)))
-      , ("the installation is checked through the logical IR", case (checkInstallation pg) Fresh i of
+      , ("the installation is checked through the logical IR", case (checkInstallation pg) Fresh authorsOnly i of
           Done _ => Right ()
           Refused rs => Left (shownRefusals rs)
           Internal m => Left (renderDoc (iceDoc m))) ]

@@ -33,7 +33,7 @@ catalogueOfText : (0 pg : Pg19Assumed) -> String -> Either String Catalogue
 catalogueOfText pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i =>
-    phase "the installation check" ((checkInstallation pg) Fresh i) (\c =>
+    phase "the installation check" ((checkInstallation pg) Fresh authorsOnly i) (\c =>
     phase "catalogueOf" (andThen (orderedChecks (schemaOf (installationLogical c))) (\ks => catalogueOf (installationLogical c) ks)) Right)
   where
     phase : String -> Outcome a -> (a -> Either String b) -> Either String b

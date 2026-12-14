@@ -124,7 +124,7 @@ failure (Internal m) = ["ICE " ++ (renderDoc (iceDoc m))]
 
 ||| Every golden file of a case, or why it has none.
 filesOf : (0 pg : Pg19Assumed) -> Case -> CompileInput -> Either (List String) (List (String, String))
-filesOf pg c i = case (checkInstallation pg) Fresh i of
+filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
   Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
     Done lp =>
       let eps = loweredEndpoints lp

@@ -233,7 +233,7 @@ checkedPair pg owner reader = do
     checked : Name -> RelationDesc -> List PrincipalDesc -> List PublicationDesc -> Either String CheckedInstallation
     checked root r users offers =
       let d = oneLayer (MkSchema root noNames [] [] [] [r] [] [] [] [] [] [] [] [] users [] [] offers [] [] []) in
-      case (checkInstallation pg) Fresh (unspanned d (MkEmitMap [])) of
+      case (checkInstallation pg) Fresh authorsOnly (unspanned d (MkEmitMap [])) of
         Done c => Right c
         Refused (MkNonEmpty r _) => Left (renderDoc (refusalMessage r))
         Internal e => Left (renderDoc (iceDoc e))

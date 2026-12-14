@@ -60,7 +60,7 @@ withVerdict shop hs =
 codebookOf : (0 pg : Pg19Assumed) -> String -> Codebook -> List String -> Either String Codebook
 codebookOf pg shop prev hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
   NotDecoded u => Left ("not a compile input: " ++ u.message)
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done ci => case nextCodebook prev (installationSchema ci) of
       Done cb => Right cb
       _ => Left "nextCodebook refused"
@@ -89,7 +89,7 @@ enumJson n hs =
 loweredDomain : (0 pg : Pg19Assumed) -> String -> History Codebook -> List String -> Either String String
 loweredDomain pg shop h hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
   NotDecoded u => Left ("not decoded: " ++ u.message)
-  Decoded i => case (checkInstallation pg) h i of
+  Decoded i => case (checkInstallation pg) h authorsOnly i of
     Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
       Done lp => case filter (isPrefixOf "CREATE DOMAIN \"Shop\".\"Verdict\"") (installationDdl (loweredObjects lp)) of
         [d] => Right d

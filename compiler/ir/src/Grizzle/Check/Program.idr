@@ -2800,6 +2800,7 @@ updateSources : UpdateProgramDesc -> List SourceDesc
 updateSources u =
   concatMap (\st => concatMap (\l => exprSources l.body) st.lets ++ concatMap changeSources (neToList st.changes)) (neToList u.strata)
     ++ concatMap (\r => exprSources r.body) u.reads
+    ++ concatMap (\a => exprSources a.body) u.outcome
 
 -- A claim leaf of a term, itself.
 claimLeaf : ExprDesc -> List ExprDesc
@@ -3301,17 +3302,77 @@ orderStratum o (MkNonEmpty c cs) = case orderChanges o (c :: cs) of
   (x :: xs) => MkStratum x xs
   [] => MkStratum c cs
 
+||| An admitted write's wire facts: its parameters', each read-back's result attributes', and each outcome arm's fields',
+||| in the program's order.
+public export
+record WriteFacts {0 r : Roster} (w : WriteIR r) where
+  constructor MkWriteFacts
+  params : ParamFacts w.params
+  backs : List (List (Attribute r, WireFacts))
+  arms : List (List (Attribute r, WireFacts))
+
+||| An arm's name, as its program's writer names arms: an author's own name, or one of den's (a den program naming
+||| another is den's fault, an internal error at the arm).
+armNameIn : (w : Writer) -> JsonPath -> String -> Outcome (ArmTag w)
+armNameIn ByAuthor _ n = mapOutcome ArmAuthored (attrName n)
+armNameIn ByDen at n = case denArmNamed n of
+  Found d => Done (ArmInternal d)
+  Missing => ice (Missed (LookupMember MArm (SubjectNode at)))
+
+-- A non-empty list split at its last element.
+splitLastOf : a -> List a -> (List a, a)
+splitLastOf x [] = ([], x)
+splitLastOf x (y :: ys) = let (front, l) = splitLastOf y ys in (x :: front, l)
+
+||| An update program's outcome arms checked and built, each at its node `outcome[j]` of the program at `at` (layer
+||| `layer`), under its parameters (`env`): its name the writer's (`wr`), never an earlier arm's or an expected conflict's
+||| (`expected`); its body a flat read of the call's final state (no nested or paged result), built as a read-back's is,
+||| its fields' wire facts recorded beside it; the last arm's body proved to yield one row in every state (yieldsOne),
+||| so some arm always answers; no arm, and the call answers its commit and read-backs (AnswersCommit). That each arm yields at
+||| most one row is proved where it is planned (Plan.Catalogue), over its keys.
+outcomeArmsOf : (c : CheckedSchema) -> NameTable (envOf c) -> (wr : Writer) -> List (ParamWire (rosterOf (envOf c))) -> Env c -> JsonPath
+         -> SchemaName -> List Name -> List OutcomeArmDesc
+         -> Outcome (WriteAnswer (rosterOf (envOf c)) wr, List (List (Attribute (rosterOf (envOf c)), WireFacts)))
+outcomeArmsOf c nt wr pws env at layer expected [] = Done (AnswersCommit, [])
+outcomeArmsOf c nt wr pws env at layer expected (a0 :: as0) =
+  andThen (both (arm (0, a0)) (gatherAll arm (map (\(k, x) => (S k, x)) (indexed as0)))) (\(b, bs) =>
+    let built = b :: bs
+        (front, (lj, l, lw)) = splitLastOf b bs
+        -- an arm named as an expected conflict or an earlier arm is, refused at the later arm
+        twice = concatMap (\(k, (j, x, _)) =>
+                  let n = armTagName x.arm in
+                  if any (== userNameText n) (map nameText expected ++ map (\(_, y, _) => userNameText (armTagName y.arm)) (take k built))
+                    then [refuseAt (armAt j) (OutcomeArmRefused n OutcomeArmTwice)] else []) (indexed built) in
+    closeWith (refusing twice) (case yieldsOne l.armRel of
+      YieldsOneRow p => Done (AnswersArms (map (\(_, x, _) => x) front) l p, map (\(_, _, w) => w) built)
+      MayYieldNone => Refused (neSingleton (refuseAt (armAt lj) (OutcomeArmRefused (armTagName l.arm) LastArmPartial)))))
+  where
+    armAt : Nat -> JsonPath
+    armAt j = at ++ [AtKey "outcome", AtIndex j]
+
+    arm : (Nat, OutcomeArmDesc) -> Outcome (Nat, OutcomeArm (rosterOf (envOf c)) wr, List (Attribute (rosterOf (envOf c)), WireFacts))
+    arm (j, MkOutcomeArm n body) =
+      let benv = under env [AtKey "outcome", AtIndex j, AtKey "body"] in
+      andThen (armNameIn wr (armAt j) (nameText n)) (\an =>
+      andThen (buildRelExpr benv [] [] (Inferred (MkQualName layer (nameText n))) body) (\sh =>
+      andThen (resultWires c nt pws body) (\ws =>
+        case (shPage sh, shChildren sh) of
+          (Unpaged, []) =>
+            Done (j, MkOutcomeArm an (shHeading sh) (shRel sh),
+                  map (\x => (x, case authoredAssoc x.attributeName ws of { Found f => f; Missing => NoWireFacts })) (attributes (shHeading sh)))
+          _ => Refused (neSingleton (refuseAt (armAt j) (OutcomeArmRefused (armTagName an) ArmNotFlat))))))
+
 ||| An update program of s, checked and built in one walk: its mode, its parameters (relation parameters, each read by a
 ||| change), then every stratum in order, each stratum's every change at its node (two changes of one relation in one
 ||| stratum refused at the first; a later stratum may change a relation an earlier one changed), every read-back at its
 ||| node (a read of the state after the last stratum, built as a query's body is), and every gate at its node; its
 ||| parameters' wire facts recorded beside it. Each stratum is one stratum of the IR, its changes in statement order:
 ||| its changes read the state the strata before it left, never one another's writes.
-writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
-            -> Outcome (w : (WriteIR (rosterOf (envOf c))) ** (ParamFacts w.params, List (List ((Attribute (rosterOf (envOf c))), WireFacts))))
-writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ _ _ _ _ _ (_ :: _)) =
-  Refused (MkNonEmpty (notYetAt (at ++ [AtKey "outcome", AtIndex 0]) WriteOutcome) [])
-writeProgram c nt qs order p at (MkUpdateProgram name mode params strata reads expecteds gates scans []) =
+||| Every outcome arm is checked at its node (outcomeArmsOf), its fields' wire facts recorded beside the read-backs'; `wr`,
+||| who wrote the program, names its arms.
+writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> Writer -> DeclPath -> JsonPath -> UpdateProgramDesc
+            -> Outcome (w : (WriteIR (rosterOf (envOf c))) ** WriteFacts w)
+writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata reads expecteds gates scans arms) =
   andThen (scansAt c nt at scans) $ \scans' =>
   let layer = layerOf p
       byStratum = indexed (neToList strata)
@@ -3327,17 +3388,18 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params strata reads e
       ps = programParams c nt layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread <+> refusing letted) (andThen ps (\params' =>
     let env = paramsEnv c nt qs layer at params' in
-    andThen (both (both (gatherAll (stratumOf env) byStratum)
-                        (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
-                                   (indexed reads)))
-                  (gatesOf c nt env at gates)) (\((built, backs), gs) =>
+    andThen (both (both (both (gatherAll (stratumOf env) byStratum)
+                              (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
+                                         (indexed reads)))
+                        (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) env at (layerOf p) (map (.arm) expecteds) arms))
+                  (gatesOf c nt env at gates)) (\(((built, backs), (ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
-          w0 = MkWriteIR p at CallMode params'.specs strata' (map fst backs) gs scans' [] in
-      andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
+          w0 = MkWriteIR p at CallMode params'.specs strata' (map fst backs) gs scans' wr [] ans in
+      andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs strata' (map fst backs) (gs ++ igs) scans' es
-                 ** (params'.facts, map snd backs)))))))
+        (Done (MkWriteIR p at CallMode params'.specs strata' (map fst backs) (gs ++ igs) scans' wr es ans
+                 ** MkWriteFacts params'.facts (map snd backs) armWires))))))
   where
     strataAt : Nat -> JsonPath
     strataAt k = at ++ [AtKey "strata", AtIndex k]
@@ -3372,13 +3434,13 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params strata reads e
     -- inclusion), the changes that can meet it (at least one), its arm; a constraint named twice, and an arm answering
     -- two constraints one change can meet alike, refused there. A conflict no entry names is no arm: it stays the
     -- refusal of its own constraint.
-    expectedOf : List (Change (rosterOf (envOf c))) -> Outcome (List (ExpectedConflict (rosterOf (envOf c))))
+    expectedOf : List (Change (rosterOf (envOf c))) -> Outcome (List (ExpectedConflict (rosterOf (envOf c)) wr))
     expectedOf cs = andThen (gatherAll one (indexed expecteds)) (\es =>
         closeWith (refusing (concatMap (clash es) (indexed es))) (Done (map (\(_, _, e) => e) es)))
       where
         refuseExpected : Nat -> QualName -> ExpectedFault -> Refusal
         refuseExpected j q f = refuseAt (at ++ [AtKey "expected", AtIndex j]) (ExpectedConflictRefused q f)
-        one : (Nat, ExpectedDesc) -> Outcome (Name, QualName, ExpectedConflict (rosterOf (envOf c)))
+        one : (Nat, ExpectedDesc) -> Outcome (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr)
         one (j, MkExpected cn arm) =
           let ea = at ++ [AtKey "expected", AtIndex j] in
           case lookupName nt KConstraint cn.text of
@@ -3386,9 +3448,9 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params strata reads e
             Found d => let q = declName (envOf c) d in case sitesOf cs d of
               Left f => Refused (MkNonEmpty (refuseExpected j q f) [])
               Right [] => Refused (MkNonEmpty (refuseExpected j q NoChangeMeets) [])
-              Right (x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot (MkNonEmpty x xs))) (attrName (nameText arm))
+              Right (x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot (MkNonEmpty x xs))) (armNameIn wr ea (nameText arm))
         -- a constraint named again, or an arm whose constraints one change meets alike, refused at the later entry
-        clash : List (Name, QualName, ExpectedConflict (rosterOf (envOf c))) -> (Nat, (Name, QualName, ExpectedConflict (rosterOf (envOf c))))
+        clash : List (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr) -> (Nat, (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr))
              -> List Refusal
         clash es (j, (arm, q, e)) = concatMap (\(_, oq, o) =>
             if o.constraint.slotIx == e.constraint.slotIx then [refuseExpected j q ExpectedTwice]
@@ -3459,9 +3521,8 @@ record AdmittedWrite (s : CheckedSchema) where
   constructor MkAdmittedWrite
   decl : Decl (envOf s) KUpdate
   program : WriteIR (rosterOf (envOf s))
-  params : ParamFacts program.params
-  ||| Each read-back's result attributes with their wire facts, in the program's order.
-  backs : List (List (Attribute (rosterOf (envOf s)), WireFacts))
+  ||| Its parameters', read-backs' and outcome arms' wire facts.
+  facts : WriteFacts program
   ||| The claims declarations its gates read (Check.Claims.programClaimsRead), each once: what each binding's
   ||| ClaimsCovered proves its principal holds.
   claimsRead : List (Decl (envOf s) KClaims)
@@ -3517,12 +3578,17 @@ writeOf = (.program)
 ||| An admitted update program's read-backs' result attributes with their wire facts, in the program's order.
 export
 writeReadBackWires : AdmittedWrite s -> List (List ((Attribute (rosterOf (envOf s))), WireFacts))
-writeReadBackWires w = w.backs
+writeReadBackWires w = w.facts.backs
+
+||| An admitted update program's outcome arms' fields with their wire facts, in the program's order.
+export
+writeArmWires : AdmittedWrite s -> List (List ((Attribute (rosterOf (envOf s))), WireFacts))
+writeArmWires w = w.facts.arms
 
 ||| An admitted update program's parameters as their wires read them, in its IR's order.
 export
 writeParamWires : AdmittedWrite s -> List (ParamWire (rosterOf (envOf s)))
-writeParamWires w = paramWires w.program.params w.params
+writeParamWires w = paramWires w.program.params w.facts.params
 
 ||| The claims declarations a program reads, the set a binding's ClaimsCovered holds over: those its gates read (a
 ||| read's body and a write's changes type no claim leaf: refused at its node).
@@ -3618,14 +3684,14 @@ programQueries c adm sp = MkProgramQueries called (declarationCount (envOf c) KQ
 ||| once, in one walk through its declaration and its node (Admission s: only checkInstallation runs this, before it
 ||| builds the checked installation), every program's refusals gathered.
 export
-admitPrograms : (s : CheckedSchema) -> Admission s -> StoragePlan -> Outcome (AdmittedPrograms s)
-admitPrograms c adm sp =
+admitPrograms : (s : CheckedSchema) -> DenNodes -> Admission s -> StoragePlan -> Outcome (AdmittedPrograms s)
+admitPrograms c dens adm sp =
   let nt = admissionNames adm
       order = inclusionOrderOf c
       called = programQueries c adm sp
       qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ exprClaims q.body ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
                      (declarations (envOf c) KQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (declPath (envOf c) d) p w))
+      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** f) => MkAdmittedWrite d x f (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (writerAt dens p) (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate)
       ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in

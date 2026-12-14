@@ -316,6 +316,9 @@ record PlannedWrite {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews
   probes : List (PlannedProbe {r} plan (length params))
   ||| Its read-backs, in the program's order, each run after the call.
   readBacks : List (PlannedReadBack {r} plan)
+  ||| Its outcome arms' reads, in the program's order (each the arm of its place in its IR's answer), each proved to yield at
+  ||| most one row.
+  arms : List (PlannedReadBack {r} plan)
 
 export
 writeRef : PlannedWrite {r} v p c rp -> ProgramRef
@@ -354,6 +357,11 @@ writeProbes = (.probes)
 export
 writeReadBacks : PlannedWrite {r} v p c rp -> List (PlannedReadBack {r} p)
 writeReadBacks = (.readBacks)
+
+||| The write's outcome arms' reads, in the program's order.
+export
+writeArms : PlannedWrite {r} v p c rp -> List (PlannedReadBack {r} p)
+writeArms = (.arms)
 
 ||| The write's program in the installation's catalogue, the index its lock statement is proved for.
 export
@@ -2714,6 +2722,19 @@ readBackReady deps cs facts w (MkReadBack n ty plan) =
       mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps w.scans path at root)
     _ => refuseAt w.at (NotImplemented PlanNestedReadBack)
 
+||| An update program's outcome arm (its `j`-th) made ready as a read-back is, its optimized term proved to yield at most
+||| one row (Analysis.Cardinality.atMostOneRow), else refused at the arm.
+armReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (Nat, OutcomeArm (rosterOf (envOf cs)) wr)
+        -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
+armReady deps cs facts w (j, MkOutcomeArm n h t) =
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] w.scans NoPremise)) $ \o =>
+  case optimizedRead o of
+    MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
+      andThen (atMostOneRow root) $ \one => case one of
+        Left f => refuseAt (w.at ++ [AtKey "outcome", AtIndex j]) (OutcomeArmRefused (armTagName n) f)
+        Right () => mapOutcome (MkReadBackReady (armTagName n) (optimizedSizes o) h' root) (demandsOfRel cs deps w.scans path at root)
+    _ => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode w.at)))
+
 readBackDemands : List (ReadBackReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 readBackDemands [] ws = ws
 readBackDemands (rb :: rbs) ws = rb.demands ++ readBackDemands rbs ws
@@ -2729,6 +2750,7 @@ record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r
   maintenance : List (CallReady {r} s)
   probes : List (ProbeReady {r} s)
   readBacks : List (ReadBackReady {r} s)
+  arms : List (ReadBackReady {r} s)
 
 writeReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (rosterOf (envOf (schemaOf ls)))} ->  InstallationFacts (SetRoster ls) -> AC.Catalogue -> List (SetWiseCheck (schemaOf ls))
           -> ProvedWrite {r = rosterOf (envOf (schemaOf ls))} v
@@ -2746,8 +2768,9 @@ writeReady deps ls inst cat checks pw =
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (callsReady deps ls (storagePlanOf ls) w irs) $ \calls =>
           andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w))) $ \prs =>
-          mapOutcome (MkWriteReady pw admission splits irs calls prs)
-            (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) w.readBacks)
+          andThen (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) w.readBacks) $ \rbs =>
+          mapOutcome (MkWriteReady pw admission splits irs calls prs rbs)
+            (gatherAll (armReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) (indexed (answerArms w.outcome)))
   where
     -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
     -- other such change is written from its split read
@@ -2801,7 +2824,7 @@ writesDemands : List ((WriteReady {r} cs) v) -> List (SeekDemand cs) -> List (Se
 writesDemands [] ws = ws
 writesDemands (wr :: wrs) ws =
   guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands wr.maintenance (probeDemands wr.probes
-    (readBackDemands wr.readBacks (writesDemands wrs ws))))))
+    (readBackDemands wr.readBacks (readBackDemands wr.arms (writesDemands wrs ws)))))))
 
 -- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : (cs : CheckedSchema) -> QualName -> (xs : List (Index cs)) -> Lookup (y ** Elem y xs)
@@ -3259,8 +3282,9 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
       andThen (planInserts names sp sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
       andThen (planCalls names sp sz w params fns wr.maintenance afterInserts) $ \(maintained, afterMaintenance) =>
       andThen (planProbes names sp sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
-      andThen (planReadBacks names sp w wr.readBacks afterProbes) $ \(backs, rest) =>
-      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs ::)
+      andThen (planReadBacks names sp w wr.readBacks afterProbes) $ \(backs, afterBacks) =>
+      andThen (planReadBacks names sp w wr.arms afterBacks) $ \(arms, rest) =>
+      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms ::)
         (planWrites rp names sp sz fns wrs rest)
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),

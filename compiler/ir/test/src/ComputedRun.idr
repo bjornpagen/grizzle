@@ -29,7 +29,7 @@ replaceFirst old new s = pack (go (unpack s))
 answer : (0 pg : Pg19Assumed) -> String -> String
 answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done _ => "admitted"
     Refused rs => joinBy "; " (map refusalCode (neToList rs))
     Internal m => "internal: " ++ (renderDoc (iceDoc m))

@@ -237,6 +237,8 @@ data IceVerdict : Type where
   -- construction (R4-OPT), and no rule decides it at run time.
   ||| A rule's contractum lost a key its redex's form states.
   KeysLost : IceVerdict
+  ||| A pass rewrote an update program's last outcome arm into a term not proved to yield one row in every state.
+  TotalityLost : IceVerdict
   -- Deleted when each atom-moving rule proves LinksKept (R4-OPT): R2's digest lineage (Logical.Rel's mint, atomsLinks,
   -- projCopies) made public and stated as lemmas over substitution, atom merging and fusion (a link copied through a
   -- substitution is the substituted head's link), so `linked` decides nothing at run time.
@@ -529,6 +531,7 @@ mistypedDoc (ReturnKindDiffers s) = "a function of " <+> subjectDoc s <+> " read
 verdictDoc : IceVerdict -> Doc
 verdictDoc MeasureNotLowered = "a rule's contractum did not lower its redex's cost under its pass"
 verdictDoc KeysLost = "a rule's contractum lost a key its redex's form states"
+verdictDoc TotalityLost = "a pass rewrote a last outcome arm into a term not proved to yield one row"
 verdictDoc DigestLinkLost = "a rule's contractum lost a digest link its redex's head carries"
 verdictDoc RegionRefused = "the closure refused a region Logical.Rel built"
 verdictDoc CallWithoutRowBound = "a call to a function that declares no row bound"

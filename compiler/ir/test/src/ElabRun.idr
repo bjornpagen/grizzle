@@ -17,6 +17,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Json
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
+import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Grizzle.Logical.Build
 import Grizzle.Check.Installation
@@ -49,7 +50,7 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkSchema pg) i of
     Refused rs => RefusedWith (shown rs)
     Internal _ => Failed "the schema check failed internally"
-    Done _ => case checkInstallation pg Fresh i of
+    Done _ => case checkInstallation pg Fresh authorsOnly i of
       Done _ => Admitted
       Refused rs => RefusedWith (shown rs)
       Internal m => Failed (renderDoc (iceDoc m))

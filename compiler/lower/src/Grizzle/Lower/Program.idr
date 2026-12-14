@@ -1128,6 +1128,9 @@ lowerWrite cs admitted env root cr rs advice rp w =
       sts = writeStatements w
       probes = writeProbes w
       sent = sentOf (writeParams w) in
+  -- outcome arms are checked and planned; their in-function evaluation is not lowered yet, so a program stating them is
+  -- refused, never served without its outcome
+  andThen (case writeArms w of { [] => Done (); (_ :: _) => notYet (ir.at ++ [AtKey "outcome", AtIndex 0]) WriteOutcome }) $ \_ =>
   case (findFirst (\u => declAt (envOf cs) (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))

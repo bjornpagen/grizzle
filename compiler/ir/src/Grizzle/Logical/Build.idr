@@ -696,7 +696,7 @@ readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _) =
 export
 programKey : RosterSpell r -> (LogicalProgram r) -> String
 programKey sp (ReadLogical r) = fastConcat (readKey sp "r" r)
-programKey sp (WriteLogical (MkWriteIR p _ md ps strata rbs gs _ es)) = fastConcat
+programKey sp (WriteLogical (MkWriteIR p _ md ps strata rbs gs _ _ es ans)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap (paramKey sp) ps
    ++ strataKey strata
    ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey sp plan) rbs
@@ -705,8 +705,12 @@ programKey sp (WriteLogical (MkWriteIR p _ md ps strata rbs gs _ es)) = fastConc
    -- a program expecting no conflict keys as before expected conflicts existed
    ++ (case es of
          [] => []
-         (_ :: _) => "e" :: nk (length es) :: concatMap (\e => [tk (userNameText e.arm), nk (finToNat e.constraint.slotIx), nk (length (neToList e.sites))]
-                                                          ++ map nk (neToList e.sites)) es))
+         (_ :: _) => "e" :: nk (length es) :: concatMap (\e => [tk (userNameText (armTagName e.arm)), nk (finToNat e.constraint.slotIx), nk (length (neToList e.sites))]
+                                                          ++ map nk (neToList e.sites)) es)
+   -- a program answering its commit keys as before outcome arms existed (its writer only types its arms' names)
+   ++ (case ans of
+         AnswersCommit => []
+         AnswersArms as l _ => "o" :: nk (length as) :: concatMap (\a => tk (userNameText (armTagName a.arm)) :: tk (headingKey sp a.armHead) :: relKey sp a.armRel) (as ++ [l])))
   where
     -- each change marked as one statement
     changesKey : List (Change r) -> List String

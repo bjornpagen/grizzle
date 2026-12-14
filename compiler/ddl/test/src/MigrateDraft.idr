@@ -33,6 +33,7 @@ import Grizzle.Desc.Encode
 import Grizzle.Name
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
+import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Grizzle.Logical.Build
 import Grizzle.Logical.Sql
@@ -81,7 +82,7 @@ names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enu
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
 schemaOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (RootName, Codebook, SchemaObjects)
 schemaOf pg prior i =
-  andThen (checkInstallation pg Fresh i) (\c =>
+  andThen (checkInstallation pg Fresh authorsOnly i) (\c =>
   let ls = installationLogical c
       cs = Grizzle.Logical.Build.schemaOf ls
       r = schemaRoot (envOf cs) in

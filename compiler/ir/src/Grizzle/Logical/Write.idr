@@ -9,6 +9,7 @@ import Grizzle.Name
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Scan
+import public Grizzle.Logical.Arm
 
 %default total
 
@@ -163,14 +164,77 @@ data ParamSpec : (0 r : Roster) -> Type where
   ScalarParam : (name : String) -> (ScalarTy r) -> (ParamSpec r)
   RowsParam : (name : String) -> (Heading r) -> (ParamSpec r)
 
+||| An aggregation of no grouping term: one row over any input.
+public export
+data Keyless : Grouping {r} ctx fs -> Type where
+  KeylessNil : Keyless GroupNil
+  KeylessAgg : Keyless rest -> Keyless (GroupAgg fn e t rest)
+
+||| Proof that a term yields exactly one row in every state: a constant row (a rule of no atom and no condition), an
+||| aggregate of no grouping, or either under a let or an order of no limit.
+public export
+data YieldsOne : Rel {r} renv cenv h -> Type where
+  OneConstantRow : YieldsOne (Join hd AtomsNil [] p k m)
+  OneUngrouped : (0 _ : Keyless g) -> YieldsOne (GroupBy hd input g m)
+  OneUnderLet : (0 _ : YieldsOne body) -> YieldsOne (Let bound body m)
+  OneUnderOrder : (0 _ : YieldsOne input) -> YieldsOne (OrderLimit input (ExactOrder o Unlimited) m)
+
+||| Whether a term yields exactly one row in every state.
+public export
+data OneDecision : Rel {r} renv cenv h -> Type where
+  YieldsOneRow : (0 _ : YieldsOne t) -> OneDecision t
+  MayYieldNone : OneDecision t
+
+export
+keyless : (g : Grouping {r} ctx fs) -> Lookup (Keyless g)
+keyless GroupNil = Found KeylessNil
+keyless (GroupKey _ _) = Missing
+keyless (GroupAgg _ _ _ rest) = mapLookup KeylessAgg (keyless rest)
+
+export
+yieldsOne : (t : Rel {r} renv cenv h) -> OneDecision t
+yieldsOne (Join _ AtomsNil [] _ _ _) = YieldsOneRow OneConstantRow
+yieldsOne (GroupBy _ _ g _) = case keyless g of
+  Found k => YieldsOneRow (OneUngrouped k)
+  Missing => MayYieldNone
+yieldsOne (Let _ body _) = case yieldsOne body of
+  YieldsOneRow p => YieldsOneRow (OneUnderLet p)
+  MayYieldNone => MayYieldNone
+yieldsOne (OrderLimit input (ExactOrder _ Unlimited) _) = case yieldsOne input of
+  YieldsOneRow p => YieldsOneRow (OneUnderOrder p)
+  MayYieldNone => MayYieldNone
+yieldsOne _ = MayYieldNone
+
+||| One arm of an update program's outcome: its name and its body, a flat read of the call's final state of at most one
+||| row (Plan.Catalogue proves the bound by keys where it plans the arm).
+public export
+record OutcomeArm (0 r : Roster) (0 w : Writer) where
+  constructor MkOutcomeArm
+  arm : ArmTag w
+  armHead : Heading r
+  armRel : Rel {r} [] [] armHead
+
+||| What an update program answers: its commit and read-backs; or the first of its arms whose body yields a row in the
+||| call's final state, the last arm yielding one in every state, so some arm always answers.
+public export
+data WriteAnswer : (0 r : Roster) -> (0 w : Writer) -> Type where
+  AnswersCommit : WriteAnswer r w
+  AnswersArms : (arms : List (OutcomeArm r w)) -> (lastArm : OutcomeArm r w) -> (0 oneRow : YieldsOne lastArm.armRel) -> WriteAnswer r w
+
+||| Every arm of an answer, in order (none for a committed one).
+export
+answerArms : WriteAnswer r w -> List (OutcomeArm r w)
+answerArms AnswersCommit = []
+answerArms (AnswersArms as l _) = as ++ [l]
+
 ||| A conflict an update program answers as one of its outcomes: its arm, the key or inclusion that is met, and the
 ||| changes (by their place in the program's change order) that can meet it, at least one. Built only by Check.Program,
 ||| which refuses a constraint named twice, one no change can meet, and an arm answering two constraints one change can
 ||| meet alike, so an arm always says which constraint was met.
 public export
-record ExpectedConflict (0 r : Roster) where
+record ExpectedConflict (0 r : Roster) (0 w : Writer) where
   constructor MkExpectedConflict
-  arm : UserName
+  arm : ArmTag w
   constraint : Slot r KConstraint
   sites : NonEmpty Nat
 
@@ -193,7 +257,11 @@ record WriteIR (0 r : Roster) where
   scans : DeclaredScans
   ||| The conflicts it answers as outcomes, never as refusals (every other conflict it can meet stays a refusal of its
   ||| own, its constraint named): each arm with the key or inclusion it answers and the changes that can meet it.
-  expected : List (ExpectedConflict r)
+  ||| Who wrote it: what names its arms.
+  writer : Writer
+  expected : List (ExpectedConflict r writer)
+  ||| What a call answers beside a met expected conflict: its commit and read-backs, or its outcome arms.
+  outcome : WriteAnswer r writer
 
 export
 writeChanges : (WriteIR r) -> List (Change r)

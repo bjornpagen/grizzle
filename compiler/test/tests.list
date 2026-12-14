@@ -37,6 +37,7 @@ ir/test/grizzle-ir-test.ipkg run
 ir/test/grizzle-ir-names-gen.ipkg run
 ir/test/grizzle-logical-test.ipkg run
 ir/test/grizzle-builtin-unwritable.ipkg proved
+ir/test/grizzle-arm-unwritable.ipkg proved
 ir/test/grizzle-set-let-unwritable.ipkg proved
 ir/test/grizzle-refinement-test.ipkg run
 ir/test/grizzle-stamp-test.ipkg run

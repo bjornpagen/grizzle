@@ -85,12 +85,13 @@ mutual
   kidRoots _ [] NoChildren = []
   kidRoots ctx (MkOutChild _ _ t :: cs) (Child _ _ p ks) = nestedRoots ctx t p ++ kidRoots ctx cs ks
 
-||| Every relation a program evaluates: a read's plan (every nesting depth), a write's inputs, guards and read-backs.
+||| Every relation a program evaluates: a read's plan (every nesting depth), a write's inputs, guards and read-backs, and its outcome arms.
 export
 programTerms : (LogicalProgram r) -> List (SomeRel r)
 programTerms (ReadLogical r) = nestedRoots [] (readTy r) (readPlan r)
 programTerms (WriteLogical w) =
   writeReads w ++ concatMap (\(MkReadBack _ t p) => nestedRoots [] t p) (readBacks w)
+  ++ map (\a => MkSomeRel [] [] a.armHead a.armRel) (answerArms w.outcome)
 
 ||| A pass over one relation of a program: the relation replaced, and a log.
 public export
@@ -130,12 +131,22 @@ traverseProgramRels : Visit r a -> (LogicalProgram r) -> Outcome ((LogicalProgra
 traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (traverseReadRels f r)
 traverseProgramRels f (WriteLogical w) =
   andThen (travList stratum (strata w)) (\(ss', l1) =>
-    mapOutcome (\(rbs', l2) => (WriteLogical ({ strata := ss', readBacks := rbs' } w), l1 ++ l2))
-      (travList readBack (readBacks w)))
+    andThen (travList readBack (readBacks w)) (\(rbs', l2) =>
+    mapOutcome (\(o', l3) => (WriteLogical ({ strata := ss', readBacks := rbs', outcome := o' } w), l1 ++ l2 ++ l3))
+      (answer w.outcome)))
   where
     stratum : (Stratum r) -> Outcome ((Stratum r), List a)
     stratum (MkStratum c cs) = andThen (travChange f c) (\(c', l1) =>
       mapOutcome (\(cs', l2) => (MkStratum c' cs', l1 ++ l2)) (travList (travChange f) cs))
     readBack : (ReadBack r) -> Outcome ((ReadBack r), List a)
     readBack (MkReadBack n t p) = mapOutcome (\(p', l) => (MkReadBack n t p', l)) (travPlan f p)
+    arm : OutcomeArm r w' -> Outcome (OutcomeArm r w', List a)
+    arm (MkOutcomeArm n h t) = mapOutcome (\(t', l) => (MkOutcomeArm n h t', l)) (f t)
+    -- the last arm rewritten keeps its proof of one row, decided again over the rewritten term
+    answer : WriteAnswer r w' -> Outcome (WriteAnswer r w', List a)
+    answer AnswersCommit = Done (AnswersCommit, [])
+    answer (AnswersArms as l _) = andThen (travList arm as) (\(as', l1) => andThen (arm l) (\(l', l2) =>
+      case yieldsOne l'.armRel of
+        YieldsOneRow p => Done (AnswersArms as' l' p, l1 ++ l2)
+        MayYieldNone => Internal (MkIce InLogicalBuild (Rejected TotalityLost (SubjectNode w.at)))))
 

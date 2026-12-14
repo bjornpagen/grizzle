@@ -23,6 +23,7 @@ import Grizzle.Check.Installation
 import Grizzle.Check.Codebook
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
+import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Data.Vect
 import Grizzle.Sql.Ast
@@ -67,7 +68,7 @@ printed WholeInstall os = map (++ ";") (concatMap (neToList . printDdl {ev = NoB
 export
 tables : (0 pg : Pg19Assumed) -> Printed -> CompileInput -> Outcome (List String)
 tables pg what i =
-  andThen (checkInstallation pg Fresh i) (\c =>
+  andThen (checkInstallation pg Fresh authorsOnly i) (\c =>
   let ls = installationLogical c
       cs = schemaOf ls
       r = schemaRoot (envOf cs) in

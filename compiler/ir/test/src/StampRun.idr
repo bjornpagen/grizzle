@@ -184,7 +184,7 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
 installed : (0 pg : Pg19Assumed) -> String -> String
 installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => joinBy "; " (map (headText (installationSchema c)) (installationClockHeads c))
     Refused rs => "refused " ++ shownRefusals rs
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
@@ -214,7 +214,7 @@ written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
 stampsOf : (0 pg : Pg19Assumed) -> String -> String
 stampsOf pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case (checkInstallation pg) Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map (userNameText . columnName (installationSchema c)) (neToList (stampKey st))))
                                  (installationStamps c))
     Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))

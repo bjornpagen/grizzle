@@ -25,6 +25,7 @@ import Grizzle.Schema.Env
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Program
+import Grizzle.Logical.Write
 import Grizzle.Analysis.Closure
 
 %default total
@@ -183,3 +184,30 @@ provedCardinality s q at card premise root = case premise of
                   _ => Done ()
           _ => no (PremiseNotRead held)
         _ => no (PremiseNotRead held)
+
+||| Whether a term yields at most one row in every state (an update program's outcome arm, Plan.Catalogue), or why the
+||| engine cannot prove it: an aggregate of no grouping; a set of no attribute; a rule whose parameters and literals fix
+||| every atom's row by a key (Analysis.Closure's UniqueOutput over no output term), or whose equalities answer no row;
+||| any of these under a let, an order, or a semijoin or antijoin keeping its left rows.
+export
+atMostOneRow : Rel {r} renv cenv h -> Outcome (Either OutcomeFault ())
+atMostOneRow (GroupBy _ _ g _) = Done (case keyless g of
+  Found _ => Right ()
+  Missing => Left ArmRowsUnfixed)
+atMostOneRow (Let _ body _) = atMostOneRow body
+atMostOneRow (OrderLimit input _ _) = atMostOneRow input
+atMostOneRow (DJoin DSemi left _ SemiOut _) = atMostOneRow left
+atMostOneRow (DJoin DAnti left _ AntiOut _) = atMostOneRow left
+atMostOneRow t@(Join hd _ _ _ sb _) = case (attributes hd, sb) of
+  ([], SetHead) => Done (Right ())
+  _ => region t
+  where
+    region : Rel {r} rv cv hh -> Outcome (Either OutcomeFault ())
+    region q = andThen (decompose q) (\rs => Done (case rs.regions of
+      [e] => case e.closure of
+        EmptyRegion _ => Right ()
+        Consistent f => case uniqueOutput f [] of
+          IsUnique _ => Right ()
+          NotUnique a => Left (case relationOf (atomOf a) of { Found n => ArmRowsOf n; Missing => ArmRowsUnfixed })
+      _ => Left ArmRowsUnfixed))
+atMostOneRow _ = Done (Left ArmRowsUnfixed)

@@ -200,6 +200,22 @@ data ExpectedFault : Type where
   NoChangeMeets : ExpectedFault
   ArmOverlaps : (arm : Name) -> (other : QualName) -> (change : Nat) -> ExpectedFault
 
+||| Why an update program's outcome arm is refused. An outcome is the first arm whose body yields a row in the call's final
+||| state, so each arm's body yields at most one row, and the last arm's yields exactly one, whatever the state.
+public export
+data OutcomeFault : Type where
+  ||| The arm's name is an earlier outcome arm's or an expected conflict's: an arm names one outcome.
+  OutcomeArmTwice : OutcomeFault
+  ||| The arm's body may yield two rows: an atom of `relation` its parameters and literals do not fix by a key.
+  ArmRowsOf : (relation : QualName) -> OutcomeFault
+  ||| The arm's body may yield two rows: a union, a recursion or a dependent join, or an atom of rows (a parameter's, a
+  ||| let's) no key fixes.
+  ArmRowsUnfixed : OutcomeFault
+  ||| The last arm's body may yield no row: the last arm is a constant row or an aggregate of no grouping.
+  LastArmPartial : OutcomeFault
+  ||| A nested or paged body: an arm's fields are one flat row.
+  ArmNotFlat : OutcomeFault
+
 ||| Why a program's lookup in a constant relation is refused: the relation it names is no constant (a derived relation
 ||| of a values body), its key is stated by another count of terms than the constant's key has attributes, or (for
 ||| `constantAt`, which yields the attribute of the one tuple of its key) the checker cannot prove a tuple of that key
@@ -794,7 +810,7 @@ data Unimplemented : Type where
   WriteLet : Unimplemented
   ChangeBranches : Unimplemented
   LetRead : Unimplemented
-  ||| An update program's outcome arms (UpdateProgram.outcome), N-WRITES's.
+  ||| Lowering an update program's outcome arms (checked and planned; their in-function evaluation lands next).
   WriteOutcome : Unimplemented
   ||| A read of the tuples a call added to a relation (Source `added`).
   AddedRead : Unimplemented
@@ -1391,6 +1407,8 @@ data RefusalKind : Type where
   ||| An update program's expected conflict (its `expected` entry naming `constraint`) that cannot be answered as its
   ||| arm: see ExpectedFault.
   ExpectedConflictRefused : (constraint : QualName) -> ExpectedFault -> RefusalKind
+  ||| An update program's outcome arm (its `outcome` entry named `arm`) that cannot be one of its outcomes: see OutcomeFault.
+  OutcomeArmRefused : (arm : UserName) -> OutcomeFault -> RefusalKind
   ||| A catalogue of writes the engine cannot prove robust against READ COMMITTED.
   NotRobust : (writes : NonEmpty QualName) -> RefusalKind
   -- GZ07xx: access
@@ -1595,6 +1613,7 @@ data RefusalTag : Type where
   TagTupleNotRowLocal : RefusalTag
   TagTwoMembersOneKey : RefusalTag
   TagExpectedConflictRefused : RefusalTag
+  TagOutcomeArmRefused : RefusalTag
   TagNotRobust : RefusalTag
   TagReadOutsideView : RefusalTag
   TagNoReadPolicy : RefusalTag
@@ -1737,6 +1756,7 @@ tagCode TagConstraintCheckNotIncremental = MkBelow32 406 Refl
 tagCode TagTupleNotRowLocal = MkBelow32 407 Refl
 tagCode TagTwoMembersOneKey = MkBelow32 601 Refl
 tagCode TagExpectedConflictRefused = MkBelow32 603 Refl
+tagCode TagOutcomeArmRefused = MkBelow32 604 Refl
 tagCode TagNotRobust = MkBelow32 602 Refl
 tagCode TagReadOutsideView = MkBelow32 701 Refl
 tagCode TagNoReadPolicy = MkBelow32 702 Refl
@@ -1887,6 +1907,7 @@ codeOwner 501 = OwnedBy TagBoundQueryRefused
 codeOwner 601 = OwnedBy TagTwoMembersOneKey
 codeOwner 602 = OwnedBy TagNotRobust
 codeOwner 603 = OwnedBy TagExpectedConflictRefused
+codeOwner 604 = OwnedBy TagOutcomeArmRefused
 codeOwner 701 = OwnedBy TagReadOutsideView
 codeOwner 702 = OwnedBy TagNoReadPolicy
 codeOwner 703 = OwnedBy TagNoWritePolicy
@@ -2027,6 +2048,7 @@ codesDistinct TagConstraintCheckNotIncremental = Refl
 codesDistinct TagTupleNotRowLocal = Refl
 codesDistinct TagTwoMembersOneKey = Refl
 codesDistinct TagExpectedConflictRefused = Refl
+codesDistinct TagOutcomeArmRefused = Refl
 codesDistinct TagNotRobust = Refl
 codesDistinct TagReadOutsideView = Refl
 codesDistinct TagNoReadPolicy = Refl
@@ -2173,6 +2195,7 @@ outsideCliBand TagConstraintCheckNotIncremental = Refl
 outsideCliBand TagTupleNotRowLocal = Refl
 outsideCliBand TagTwoMembersOneKey = Refl
 outsideCliBand TagExpectedConflictRefused = Refl
+outsideCliBand TagOutcomeArmRefused = Refl
 outsideCliBand TagNotRobust = Refl
 outsideCliBand TagReadOutsideView = Refl
 outsideCliBand TagNoReadPolicy = Refl
@@ -2316,6 +2339,7 @@ refusalTag (ConstraintCheckNotIncremental _ _) = TagConstraintCheckNotIncrementa
 refusalTag (TupleNotRowLocal _ _) = TagTupleNotRowLocal
 refusalTag (TwoMembersOneKey _) = TagTwoMembersOneKey
 refusalTag (ExpectedConflictRefused _ _) = TagExpectedConflictRefused
+refusalTag (OutcomeArmRefused _ _) = TagOutcomeArmRefused
 refusalTag (NotRobust _) = TagNotRobust
 refusalTag (AccessRefused _ _ (ReadOutsideView _ _ _)) = TagReadOutsideView
 refusalTag (AccessRefused _ _ (NoReadPolicy _)) = TagNoReadPolicy

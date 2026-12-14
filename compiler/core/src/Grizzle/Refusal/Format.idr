@@ -716,7 +716,7 @@ unimplementedDoc LoadWrite = "a load"
 unimplementedDoc WriteLet = "an update program's let"
 unimplementedDoc ChangeBranches = "a change of two branches"
 unimplementedDoc LetRead = "a read of an update program's let"
-unimplementedDoc WriteOutcome = "an update program's outcome arms"
+unimplementedDoc WriteOutcome = "lowering an update program's outcome arms"
 unimplementedDoc AddedRead = "a read of the tuples a call added to a relation"
 unimplementedDoc RowsNotLetBound = "rows other than a relation parameter's own bound at a bound query's own atoms or inside rows a reader binds"
 unimplementedDoc RowsBeyondRules = "rows a reader binds stated by a relation expression other than a union of rules"
@@ -1170,6 +1170,14 @@ refusalDoc (ExpectedConflictRefused c NoChangeMeets) =
 refusalDoc (ExpectedConflictRefused c (ArmOverlaps arm other j)) =
   "the arm " <+> named arm <+> " answers both " <+> qual c <+> " and " <+> qual other
     <+> ", which change " <+> Shown (show j) <+> " can meet alike; give each its own arm"
+refusalDoc (OutcomeArmRefused a OutcomeArmTwice) = "the outcome arm " <+> quoted (userNameText a) <+> " is named twice, as an outcome arm or an expected conflict; name each outcome once"
+refusalDoc (OutcomeArmRefused a (ArmRowsOf rel)) =
+  "the outcome arm " <+> quoted (userNameText a) <+> " may yield two rows: its parameters and literals do not fix its row of " <+> qual rel <+> " by a key; bind that key"
+refusalDoc (OutcomeArmRefused a ArmRowsUnfixed) =
+  "the outcome arm " <+> quoted (userNameText a) <+> " may yield two rows: no key fixes its rows; read one rule whose parameters bind a key of every relation it reads"
+refusalDoc (OutcomeArmRefused a LastArmPartial) =
+  "the last outcome arm " <+> quoted (userNameText a) <+> " may yield no row; the last arm is total: a constant row, or an aggregate of no grouping"
+refusalDoc (OutcomeArmRefused a ArmNotFlat) = "the outcome arm " <+> quoted (userNameText a) <+> " is nested or paged; an arm's fields are one flat row"
 refusalDoc (NotRobust ws) =
   "these writes are not robust against READ COMMITTED (a dangerous cycle in their summary graph): " <+> joinDocs ", " (map qual (neToList ws))
     <+> "; put their relations in one lock group"
