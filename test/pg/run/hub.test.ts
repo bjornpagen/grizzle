@@ -57,13 +57,7 @@ import {
 import * as Pg from "pg"
 import { author, loadItems, titles, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
-import {
-	hubCallGate,
-	hubLogin,
-	hubSetup,
-	hubTeardown,
-	printedHub
-} from "#test/pg/watch/hub.fixtures.ts"
+import { hubLogin, hubSetup, hubTeardown, printedHub } from "#test/pg/watch/hub.fixtures.ts"
 
 const templateBudgetMillis = 30_000
 
@@ -101,30 +95,31 @@ const itemAppends = (database: string): ReadonlyArray<string> => [
 	`CREATE TRIGGER item_changed AFTER INSERT OR UPDATE OR DELETE ON qti."Item" FOR EACH STATEMENT EXECUTE FUNCTION "__grizzle__Web".item_changed()`
 ]
 
-/** The printed poll's scans in order: Tag by tag, Item whole, Tag whole. */
-const hubProgram = {
-	callGate: hubCallGate,
-	poll: {
-		name: "hub_poll",
-		text: `SELECT c__0, c__1, c__2, c__3 FROM "__grizzle__Web".watch_poll($1::pg_snapshot, $2::int8[], $3::text[], $4::int8[], $5::int8[])`,
-		advice: "",
-		params: ["pg_snapshot", "int8[]", "text[]", "int8[]", "int8[]"],
-		columns: [
-			{ name: "c__0", type: "pg_snapshot" },
-			{ name: "c__1", type: "bool" },
-			{ name: "c__2", type: "int8[]" },
-			{ name: "c__3", type: "xid8[]" }
-		]
-	},
-	gc: {
-		name: "hub_gc",
-		text: `SELECT FROM "__grizzle__Web".watch_gc($1::xid8)`,
-		advice: "",
-		params: ["xid8"],
-		columns: []
-	},
-	scans: [{ bound: 1 }, { bound: 0 }, { bound: 0 }]
-} as const satisfies Hub
+/** The hub under the printed `callGate`; the printed poll's scans in order: Tag by tag, Item whole, Tag whole. */
+const hubProgram = (callGate: Hub["callGate"]) =>
+	({
+		callGate,
+		poll: {
+			name: "hub_poll",
+			text: `SELECT c__0, c__1, c__2, c__3 FROM "__grizzle__Web".watch_poll($1::pg_snapshot, $2::int8[], $3::text[], $4::int8[], $5::int8[])`,
+			advice: "",
+			params: ["pg_snapshot", "int8[]", "text[]", "int8[]", "int8[]"],
+			columns: [
+				{ name: "c__0", type: "pg_snapshot" },
+				{ name: "c__1", type: "bool" },
+				{ name: "c__2", type: "int8[]" },
+				{ name: "c__3", type: "xid8[]" }
+			]
+		},
+		gc: {
+			name: "hub_gc",
+			text: `SELECT FROM "__grizzle__Web".watch_gc($1::xid8)`,
+			advice: "",
+			params: ["xid8"],
+			columns: []
+		},
+		scans: [{ bound: 1 }, { bound: 0 }, { bound: 0 }]
+	}) as const satisfies Hub
 
 /** titles(standard) reads Item whole: the printed poll's second scan. */
 const itemWhole: ReadonlyArray<Route> = [{ scan: 1, values: [] }]
@@ -247,7 +242,7 @@ export const theHubLoopWakesEveryWatchThroughWritesGapsAndTheFloor = property.ex
 						const clone = yield* db
 						const member: PgMember = clone.member
 						const owner = yield* superuser(member, clone.name)
-						const { poll, gc } = yield* printedHub
+						const { poll, gc, callGate } = yield* printedHub
 						yield* Effect.acquireRelease(
 							Effect.forEach(
 								[...hubSetup(clone.name, poll, gc), ...itemAppends(clone.name)],
@@ -285,7 +280,7 @@ export const theHubLoopWakesEveryWatchThroughWritesGapsAndTheFloor = property.ex
 						)
 						const scenario = Effect.scoped(
 							Effect.gen(function* () {
-								const hub = yield* serveHub(hubProgram)
+								const hub = yield* serveHub(hubProgram(callGate))
 								yield* loaded("i_a", "S.1")
 
 								const one = yield* following(hub, "S.1", { tag: "Fresh" }, freshness)

@@ -16,6 +16,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
+import Grizzle.CallGate
 import Grizzle.Json
 
 %default total
@@ -376,11 +377,6 @@ recordVerdictStmt root =
     (selectOnly (SelectExpr (EFnCall (internalFn root RecordPlanVerdictFn)
       [param 0, param 1, param 2, param 3]) DerivedLabel ::: []))
     [text, text, text, TyArray text] [MkColumn (fixedColumn RecordPlanVerdictFn) (TyBuiltin TBool)]
-
-||| The call gate's lock statement (Login.callGate).
-export
-callGateText : RootName -> String
-callGateText root = printSql (StmtLockTable (spellIn (InternalsSchema root) (Fixed CallGateView) ::: []) AccessShare Wait)
 
 ||| What a login's declaration states; the rest of the Login is made from the installation's root.
 public export

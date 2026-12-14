@@ -248,11 +248,11 @@ files =
     andThen (moduleValues ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
       andThen (author "Shop") (\root =>
-      andThen (adminText root [] (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist]) (\admin =>
-        let m = MkTsModule decls in
+        let admin = adminText root [] (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist]
+            m = MkTsModule decls in
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
              , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n")
-             , ("admin.Shop.g.ts", admin) ])))))))
+             , ("admin.Shop.g.ts", admin) ]))))))
 
 dir : String
 dir = "golden/boundary/"

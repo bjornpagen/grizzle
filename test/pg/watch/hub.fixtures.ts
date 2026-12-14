@@ -66,11 +66,6 @@ export const hubTeardown = (database: string): ReadonlyArray<string> => [
 ]
 
 /** The hub's login of the installation in `database`. */
-/** The hub's call gate: the lock every round takes on the hub schema's call_gate view right after BEGIN. */
-export const hubCallGate = {
-	utility: `LOCK TABLE ${schema}.call_gate IN ACCESS SHARE MODE`
-} as const
-
 export const hubLogin = (database: string): string => `${database}_hub`
 
 const watchTest = new URL(
@@ -79,7 +74,10 @@ const watchTest = new URL(
 ).pathname
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
 
-/** The hub's two functions as the watch test prints them. */
+/**
+ * The hub's two functions and its call gate (Grizzle.CallGate, the lock each round takes right after BEGIN) as the watch
+ * test prints them.
+ */
 export const printedHub = Effect.scoped(
 	Effect.gen(function* () {
 		const handle = yield* ChildProcess.make(watchTest, ["print-hub"], { cwd: watchTestDirectory })
@@ -95,6 +93,11 @@ export const printedHub = Effect.scoped(
 			const [, params, out, body] = Str.split(line.value, "\t")
 			return { params: params ?? "", out: out ?? "", body: body ?? "" }
 		}
-		return { poll: fnOf("poll"), gc: fnOf("gc") }
+		const gate = Arr.findFirst(lines, Str.startsWith("gate\t"))
+		if (gate._tag === "None") {
+			return assert.fail("no printed gate")
+		}
+		const [, utility] = Str.split(gate.value, "\t")
+		return { poll: fnOf("poll"), gc: fnOf("gc"), callGate: { utility: utility ?? "" } }
 	})
 ).pipe(Effect.orDie)
