@@ -8,7 +8,7 @@ import { CommitUnknown, den, principal, type Principal } from "@bjornpagen/grizz
 import type { Role } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
-import { Array as Arr, Clock, Duration, Effect, Fiber, Result } from "effect"
+import { Array as Arr, Clock, DateTime, Duration, Effect, Fiber, Result } from "effect"
 import { TestClock } from "effect/testing"
 
 const writer: Role<"writer", { readonly sub: string }> = {
@@ -191,4 +191,58 @@ export const passIsDensContract = (c: DenCase) =>
 			Arr.every(worked, (w) => w.tag === reported),
 			`and is reported ${reported}`
 		)
+	})
+
+/** A mask of the values `vs`. */
+const maskOf = (vs: ReadonlyArray<number>): bigint =>
+	Arr.reduce(vs, 0n, (m, v) => m | (1n << BigInt(v)))
+
+/** Every value of a field from `from` to `to`. */
+const every = (from: number, to: number): bigint =>
+	((1n << BigInt(to + 1)) - 1n) ^ ((1n << BigInt(from)) - 1n)
+
+/** A schedule's moment, and whether it is one its cron (minute 0, 20, 40; 06:00-10:59 UTC; Thursdays) matches. */
+export const moments = [
+	{ iso: "2026-12-17T06:20:00Z", matches: true },
+	{ iso: "2026-12-17T10:40:00Z", matches: true },
+	{ iso: "2026-12-17T06:21:00Z", matches: false },
+	{ iso: "2026-12-17T11:00:00Z", matches: false },
+	{ iso: "2026-12-18T06:20:00Z", matches: false },
+	{ iso: "2026-01-01T06:00:00Z", matches: true }
+] as const
+
+const thursdayMornings: den.Cron = {
+	minute: maskOf([0, 20, 40]),
+	hour: every(6, 10),
+	dayOfMonth: every(1, 31),
+	month: every(1, 12),
+	dayOfWeek: maskOf([4])
+}
+
+/** A tick at a moment requests each member of a matching schedule once, and nothing at another moment. */
+export const tickRequestsMatchingMembers = (moment: (typeof moments)[number]) =>
+	Effect.gen(function* () {
+		const minuteMillis = DateTime.toEpochMillis(DateTime.makeUnsafe(moment.iso))
+		const requested: Array<string> = []
+		const schedule: den.Schedule<"writer", never> = {
+			root: "Window",
+			cron: thursdayMornings,
+			members: ["a", "b"],
+			request: (at, member) => () =>
+				Effect.sync(() => {
+					requested.push(`${at} ${member}`)
+				})
+		}
+		assert.equal(
+			den.matches(thursdayMornings, minuteMillis),
+			moment.matches,
+			`${moment.iso} matches`
+		)
+		const count = yield* den.tick([schedule], who, minuteMillis, 1000)
+		assert.deepEqual(
+			requested,
+			moment.matches ? [`${minuteMillis} a`, `${minuteMillis} b`] : [],
+			"each member requested once, keyed by the minute"
+		)
+		assert.equal(count, requested.length, "and counted")
 	})

@@ -9,7 +9,11 @@
 
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { passIsDensContract } from "#test/unit/run/den.fixtures.ts"
+import {
+	moments,
+	passIsDensContract,
+	tickRequestsMatchingMembers
+} from "#test/unit/run/den.fixtures.ts"
 
 /** Every claim answer, every ending, every end answer: den.work keeps den's contract. */
 export const aPassKeepsDensAttemptContract = property.exhaust(
@@ -26,6 +30,20 @@ export const aPassKeepsDensAttemptContract = property.exhaust(
 		check: () => passIsDensContract,
 		oracle: { kind: "specification", name: "den's attempt contract, over an in-memory flow" },
 		box: "every claim answer, handler ending and end answer",
+		kept: [],
+		kills: []
+	}
+)
+
+/** A scheduler tick requests each member of every schedule whose cron matches the minute, once, and no other. */
+export const aTickRequestsEachMatchingScheduleOncePerMember = property.exhaust(
+	finite((source) => source.draw(element(moments))),
+	{
+		needs: {},
+		situations: [],
+		check: () => tickRequestsMatchingMembers,
+		oracle: { kind: "specification", name: "a cron's masks over the UTC minute" },
+		box: "matching and non-matching minutes, hours and weekdays, and a year's first minute",
 		kept: [],
 		kills: []
 	}

@@ -16,7 +16,7 @@
  * attempt; den's own rows and the app's rows a commit writes through its program are exactly once.
  */
 
-import { Clock, Duration, Effect } from "effect"
+import { Array as Arr, Clock, DateTime, Duration, Effect } from "effect"
 import { Hex } from "effect/encoding"
 import { Deadline } from "#run/deadline.ts"
 import type { CommitUnknown, ReadError, WriteError } from "#run/errors.ts"
@@ -254,3 +254,67 @@ export const housekeep = <
 		yield* callWithin(callMillis)(flow.finishGroups(who))
 		return { lapsed, admitted }
 	})
+
+/**
+ * A cron schedule (UTC), as den states it: each field the set of values it matches, a bitmask whose bit `v` is value
+ * `v` (minutes 0-59, hours 0-23, days of month 1-31, months 1-12, days of week 0-6, Sunday 0); "every value" is the
+ * full mask. A moment matches when every field holds its value (so a schedule restricting both its days of month and of
+ * week matches the days both hold).
+ */
+export interface Cron {
+	readonly minute: bigint
+	readonly hour: bigint
+	readonly dayOfMonth: bigint
+	readonly month: bigint
+	readonly dayOfWeek: bigint
+}
+
+/** A scheduled root kind: its request, called for each member at every minute its cron matches. */
+export interface Schedule<R extends string, Env> {
+	readonly root: string
+	readonly cron: Cron
+	readonly members: readonly [string, ...Array<string>]
+	/** Requests the root keyed by (`atMillis`, the minute matched; `member`). */
+	readonly request: (
+		atMillis: number,
+		member: string
+	) => Call<R, void, WriteError<RefusalKeys>, Env>
+}
+
+const holds = (mask: bigint, value: number): boolean => ((mask >> BigInt(value)) & 1n) === 1n
+
+/** Whether `cron` matches the UTC minute starting at `minuteMillis`. */
+export const matches = (cron: Cron, minuteMillis: number): boolean => {
+	const at = DateTime.toPartsUtc(DateTime.makeUnsafe(minuteMillis))
+	return (
+		holds(cron.minute, at.minute) &&
+		holds(cron.hour, at.hour) &&
+		holds(cron.dayOfMonth, at.day) &&
+		holds(cron.month, at.month) &&
+		holds(cron.dayOfWeek, at.weekDay)
+	)
+}
+
+/**
+ * One scheduler tick for the UTC minute starting at `minuteMillis`: each schedule whose cron matches it requests its
+ * root once per member. A request of a key already requested is den's identical replay, so a tick run twice (two
+ * schedulers, a restart) requests nothing twice.
+ */
+export const tick = <R extends string, Env>(
+	schedules: ReadonlyArray<Schedule<R, Env>>,
+	who: Principal<R>,
+	minuteMillis: number,
+	callMillis: number
+): Effect.Effect<number, WriteError<RefusalKeys>, Exclude<Env, Deadline>> => {
+	const due: ReadonlyArray<readonly [Schedule<R, Env>, string]> = Arr.flatMap(
+		Arr.filter(schedules, (s: Schedule<R, Env>) => matches(s.cron, minuteMillis)),
+		(s: Schedule<R, Env>) =>
+			Arr.map(s.members, (member): readonly [Schedule<R, Env>, string] => [s, member])
+	)
+	return Effect.map(
+		Effect.forEach(due, ([s, member]) =>
+			callWithin(callMillis)(s.request(minuteMillis, member)(who))
+		),
+		(requested) => requested.length
+	)
+}
