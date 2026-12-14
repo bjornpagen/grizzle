@@ -71,7 +71,9 @@ cases =
   , MkCase "fixtures/guard.desc" "golden/guard/" "guard"
   , MkCase "fixtures/put.desc" "golden/put/" "guard"
   , MkCase "fixtures/helper.desc" "golden/helper/" "timeback"
-  , MkCase "fixtures/keyed.desc" "golden/keyed/" "shop" ]
+  , MkCase "fixtures/keyed.desc" "golden/keyed/" "shop"
+  , MkCase "fixtures/parent-derived.desc" "golden/parent-derived/" "shop"
+  , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

@@ -245,3 +245,74 @@ for rowsql in "VALUES ('only', '\\x00'::bytea)" \
 	fi
 done
 echo "pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them (one row; six rows of bytea, commas, quotes, a newline)"
+
+# Set-wise checks over derived relations (lane N-SETDERIVED; fixtures parent-derived.desc and child-derived.desc), each
+# write called as the login's principal: a derived relation has no table, so each commit-time probe reads it through
+# its definition. Reviewer is derived from Review (its author and sku). Mention[sku, author] ⊆ Reviewer[sku, author]
+# probes Review by its key; Fan[author] ⊆ Reviewer[author] by the index on Review's author the probe's demand planned;
+# Reviewer[sku] ⊆ Product[sku] (a derived child) probes Product by its key for each Review row the write adds. A
+# violating write is refused whole, 23514 under the inclusion's own name, exactly its counterexamples' keys in DETAIL; a
+# valid one is accepted; and each probe, run by the write function, seeks its relation by the index (auto_explain of
+# the function's nested statements), never scanning it.
+# write_of <golden dir> <relation>: the PREPARE line of the write inserting into <relation>.
+write_of() {
+	local fn
+	fn=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*INSERT INTO \"Shop\".\"$2\"" "$1/shop.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
+	grep "$fn(" "$1/shop.statements.sql"
+}
+derived_call() { # derived_call <write PREPARE line> <args>
+	local name
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+	# auto_explain, loaded and set by the superuser before the role changes, logs each nested statement's plan to the client
+	psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+		-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+		-c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$1" -c "EXECUTE $name($2)" 2>&1
+}
+derived_refused() { # derived_refused <what> <out> <constraint> <detail>
+	if ! grep -q "ERROR:  23514:" <<<"$2" || ! grep -q "CONSTRAINT NAME:  $3\$" <<<"$2" || ! grep -qF "DETAIL:  $4" <<<"$2"; then
+		printf 'pg19-qti: %s was not refused 23514 %s with DETAIL %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
+		exit 1
+	fi
+}
+derived_seeks() { # derived_seeks <what> <out> <relation> <index>: the probe's nested plan seeks <relation> by <index>
+	if grep -q "Seq Scan on \"\{0,1\}$3\"\{0,1\} " <<<"$2" || ! grep -q "Index.*Scan using \"\{0,1\}$4\"\{0,1\} on \"\{0,1\}$3\"\{0,1\} " <<<"$2"; then
+		printf 'pg19-qti: %s does not seek %s by %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
+		exit 1
+	fi
+}
+g="$here/golden/parent-derived"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install derived_parent "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1')" \
+		-c "INSERT INTO \"Shop\".\"Review\" VALUES (now(), 'ann', 'good', 'Tea', 's1')"
+	mention=$(write_of "$g" Mention); fan=$(write_of "$g" Fan)
+	out=$(derived_call "$mention" "'{\"ann\"}', '{\"s1\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a reviewer'"'"'s mention was refused:\n%s\n' "$out" >&2; exit 1; }
+	derived_seeks "Mention's probe of Reviewer" "$out" Review Review__pkey
+	out=$(derived_call "$mention" "'{\"bob\",\"cat\"}', '{\"s1\",\"s1\"}'" || true)
+	derived_refused "a mention of no reviewer" "$out" mentionReviewed '{"(bob,s1)","(cat,s1)"}'
+	[ "$(run "$d" -c "SELECT author || '|' || sku FROM \"Shop\".\"Mention\" ORDER BY 1")" = "ann|s1" ] \
+		|| { echo "pg19-qti: the refused mention left rows behind" >&2; exit 1; }
+	out=$(derived_call "$fan" "'{\"ann\"}', '{\"tea\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a reviewer fan was refused:\n%s\n' "$out" >&2; exit 1; }
+	derived_seeks "Fan's probe of Reviewer" "$out" Review Review__author__idx
+	out=$(derived_call "$fan" "'{\"dan\"}', '{\"tea\"}'" || true)
+	derived_refused "a fan of no review" "$out" fanReviews '{"(dan,tea)"}'
+	echo "pg19-qti: set-wise checks into a derived parent admit valid writes and refuse violating ones, each probe seeking Review by its index"
+fi
+g="$here/golden/child-derived"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install derived_child "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1')"
+	review=$(write_of "$g" Review)
+	out=$(derived_call "$review" "'{\"ann\"}', '{\"good\"}', '{\"Tea\"}', '{\"s1\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a review of a product was refused:\n%s\n' "$out" >&2; exit 1; }
+	derived_seeks "Reviewer's probe of Product" "$out" Product Product__pkey
+	out=$(derived_call "$review" "'{\"bob\",\"cat\"}', '{\"x\",\"y\"}', '{\"Tea\",\"Cake\"}', '{\"s1\",\"s9\"}'" || true)
+	derived_refused "a review of no product" "$out" reviewerProduct '{"(cat,s9)"}'
+	[ "$(run "$d" -c "SELECT author FROM \"Shop\".\"Review\" ORDER BY 1")" = "ann" ] \
+		|| { echo "pg19-qti: the refused review left rows behind" >&2; exit 1; }
+	echo "pg19-qti: a set-wise check out of a derived child refuses a write whose added reviewer has no product, seeking Product by its key"
+fi

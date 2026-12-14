@@ -53,6 +53,7 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Plan.WriteFacts
 import Grizzle.Plan.Dml
 import Grizzle.Opt.Rules.Region
+import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules.Existence
 import Grizzle.Opt.Rewrite
 import Grizzle.Logical.Tuple
@@ -60,6 +61,7 @@ import Grizzle.Check.Schema.Computed
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Logical.SetWiseCheck
+import Grizzle.Logical.Definitions
 import Grizzle.Desc.Ast
 import Grizzle.Analysis.Catalogue as AC
 import Grizzle.Analysis.Delta
@@ -652,23 +654,45 @@ keyHeadOf ch key =
         NotTyped _ => Missing
       ColMissing => Missing
 
-||| A probe's term: `let a = (arrivals ▷ σ_pairs parent) in π_named a` (an antijoin: the arrivals no parent row holds) or
-||| `let a = (arrivals ⋉ σ_(pairs ∧ differs) parent) in π_named a` (a semijoin: the arrivals some row of it matches and
-||| differs from), the arrivals the insert reads, the counterexamples named by the given columns of an arrival.
+||| What a probe finds: the arrivals no parent row holds, or those a stored row matches and differs from.
 public export
 data ProbeKind = NoParentHolds | StoredRowDiffers
 
+||| A probe over the parent rows each arrival is tested against (correlated by the arrival, row 0): `let a = (arrivals ▷
+||| parent) in π_named a` (the arrivals none of them holds) or `let a = (arrivals ⋉ parent) in π_named a` (those one
+||| of them matches), the counterexamples named by the given columns of an arrival.
+probeOver : ProbeKind -> (ch : Heading) -> Rel renv [] ch -> Rel renv [ch] ph -> (named : List Nat) -> Lookup (kh ** Rel renv [] kh)
+probeOver kind ch arrivals parent named = case keyHeadOf ch named of
+  Found (kh ** proj) =>
+    let body = mkJoin kh (AtomsSnoc AtomsNil (AtomLet ch (MkLetIx 0 Refl))) [] proj BagHead in
+    Found (kh ** mkLet (case kind of
+                          NoParentHolds => mkDJoin DAnti arrivals parent AntiOut
+                          StoredRowDiffers => mkDJoin DSemi arrivals parent SemiOut) body)
+  Missing => Missing
+
+||| A probe of arrivals against parent rows given as several existence tests (each correlated by the arrival, row 0):
+||| `let a = (arrivals ▷ t1 ▷ .. ▷ tn) in π_named a`, the arrivals none of them holds (a union's arms, each one test).
+missingFromAll : (ch : Heading) -> Rel [] [] ch -> NonEmpty (Rel [] [ch] ph) -> (named : List Nat) -> Lookup (kh ** Rel [] [] kh)
+missingFromAll ch arrivals (MkNonEmpty t ts) named =
+  probeOver NoParentHolds ch (foldl (\l, u => mkDJoin DAnti l u AntiOut) arrivals (allButLast (t :: ts))) (lastOf t ts) named
+  where
+    allButLast : List a -> List a
+    allButLast [] = []
+    allButLast [_] = []
+    allButLast (x :: xs@(_ :: _)) = x :: allButLast xs
+    lastOf : a -> List a -> a
+    lastOf x [] = x
+    lastOf _ (y :: ys) = lastOf y ys
+
+||| A probe's term: `let a = (arrivals ▷ σ_pairs parent) in π_named a` (an antijoin: the arrivals no parent row holds) or
+||| `let a = (arrivals ⋉ σ_(pairs ∧ differs) parent) in π_named a` (a semijoin: the arrivals some row of it matches and
+||| differs from), the arrivals the insert reads, the counterexamples named by the given columns of an arrival.
 probeTerm : ProbeKind -> (ch : Heading) -> Rel [] [] ch -> (ph : Heading) -> RelRef ph -> List (Nat, Nat)
          -> (differs : List (Expr [ph, ch] TyBool)) -> (named : List Nat) -> Lookup (kh ** Rel [] [] kh)
-probeTerm kind ch arrivals ph parentRef pairs differs named =
-  case (pairedWith CmpEq ph ch pairs, keyHeadOf ch named) of
-    (Found eqs, Found (kh ** proj)) =>
-      let parent = mkJoin ph (AtomsSnoc AtomsNil (AtomRel parentRef)) (eqs ++ differs) (identityProj {ctx = [ch]} ph) BagHead
-          body = mkJoin kh (AtomsSnoc AtomsNil (AtomLet ch (MkLetIx 0 Refl))) [] proj BagHead in
-      Found (kh ** mkLet (case kind of
-                            NoParentHolds => mkDJoin DAnti arrivals parent AntiOut
-                            StoredRowDiffers => mkDJoin DSemi arrivals parent SemiOut) body)
-    _ => Missing
+probeTerm kind ch arrivals ph parentRef pairs differs named = case pairedWith CmpEq ph ch pairs of
+  Found eqs =>
+    probeOver kind ch arrivals (mkJoin ph (AtomsSnoc AtomsNil (AtomRel parentRef)) (eqs ++ differs) (identityProj {ctx = [ch]} ph) BagHead) named
+  Missing => Missing
 
 ||| One probe made ready: its term (the submitted projection that violates) and the demands its plan reads.
 record ProbeTerm where
@@ -971,10 +995,135 @@ selectionsOf ls ch ph path _ _ = case inclusionSides ls path of
     (Found c, Found p) => Done (c, p)
     _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectDecl path))))
 
+-- A derived side's definition at the side's own heading (Logical.Build built it over that heading).
+definitionAt : Definitions -> QualName -> (h : Heading) -> Outcome (Rel [] [] h)
+definitionAt d q h = case lookupMap q d of
+  Found def => case decEq def.defHeading h of
+    Yes Refl => Done def.defBody
+    No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation q))))
+  Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+
+-- The refusal of a set-wise check over a derived side whose selection the probe would test on the definition's rows.
+selectedDefinitionConstruct : String
+selectedDefinitionConstruct = "planning a commit-time probe of a set-wise check whose derived side is selected"
+
+-- The refusal of a derived child's arrivals no one match region (under its existence tests) holds: a union of arms
+-- each reading the inserted relation, a grouping, an order, a lateral join.
+unfusedArrivalsConstruct : String
+unfusedArrivalsConstruct = "planning a commit-time probe of a derived child whose arrivals no one match region holds"
+
+-- The refusal of a derived parent whose definition, bound by an arrival, is no union of arms each one relation's
+-- rows: an arm joining several relations, or under an existence test, a grouping, an order, a recursion.
+joinedParentConstruct : String
+joinedParentConstruct = "planning a commit-time probe of a derived parent whose definition joins several relations, groups, orders or recurses"
+
+-- Each arm of a term bound by a correlation row that reads one relation, as the existence test of it; Missing where an
+-- arm reads several, or the term is no union of such arms.
+singleArms : Rel renv cenv h -> Lookup (List (Rel renv cenv h))
+singleArms r@(Join _ (AtomsSnoc AtomsNil (AtomRel _)) _ _ _ _) = Found [r]
+singleArms (FacetUnion a b rest _) = case (singleArms a, singleArms b, allArms rest) of
+    (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+    _ => Missing
+  where
+    allArms : List (Rel renv cenv h) -> Lookup (List (Rel renv cenv h))
+    allArms [] = Found []
+    allArms (x :: xs) = case (singleArms x, allArms xs) of
+      (Found y, Found ys) => Found (y ++ ys)
+      _ => Missing
+singleArms _ = Missing
+
+-- A let's bound match region set into the term that reads it once: into a region (Opt.Rules.Region.regionFusion), or
+-- into the left side of an existence test (its right side never reads it). Missing where neither holds.
+fuseInto : Rel [] [] l -> Rel [l] [] h -> Lookup (Rel [] [] h)
+fuseInto bound body@(Join _ _ _ _ _ _) = case regionFusion (mkLet bound body) of
+  Contractum r _ _ => Found r
+  _ => Missing
+fuseInto bound (DJoin DSemi left right SemiOut _) = case (fuseInto bound left, dropLet right) of
+  (Found l, Dropped r) => Found (mkDJoin DSemi l r SemiOut)
+  _ => Missing
+fuseInto bound (DJoin DAnti left right AntiOut _) = case (fuseInto bound left, dropLet right) of
+  (Found l, Dropped r) => Found (mkDJoin DAnti l r AntiOut)
+  _ => Missing
+fuseInto _ _ = Missing
+
+-- A term of arrivals read as a bag: a probe names each counterexample once whatever its multiplicity, so a set head's
+-- deduplication is dropped from the region under the existence tests.
+asBag : Rel renv cenv h -> Rel renv cenv h
+asBag (Join hd atoms sel p _ _) = mkJoin hd atoms sel p BagHead
+asBag (DJoin DSemi left right SemiOut _) = mkDJoin DSemi (asBag left) right SemiOut
+asBag (DJoin DAnti left right AntiOut _) = mkDJoin DAnti (asBag left) right AntiOut
+asBag r = r
+
+-- A term of arrivals (Logical.Definitions.arrivalsThrough: each read of the inserted rows, or of a derived relation's
+-- arrivals, a let) as one match region under its existence tests, each let fused where it is read.
+fused : Rel [] [] h -> Lookup (Rel [] [] h)
+fused (Let bound body _) = case fused bound of
+  Found b => fuseInto b body
+  Missing => Missing
+fused r = Found r
+
+||| The probes of a set-wise check over a derived side that the write's inserts make child rows arrive in: for each
+||| insert into a relation the child reads positively, the child rows it adds (the child's own inserted rows, or each
+||| term of its definition's arrivals, Logical.Definitions.arrivalsThrough, fused into one match region), each sought
+||| in the parent at the paired columns: a table parent by its paired columns, a derived one through its definition
+||| restricted to the arrival's values (Logical.Definitions.restrictTo), one existence test per arm, each a seek of its
+||| one relation bound by the arrival (the planner's seek demand, covered by the index plan). A derived relation has no
+||| table of its own, so it is never read by name. Each counterexample is named by the child's key.
+definedArrivals : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> WriteIR -> List InsertReady -> SetWiseCheck cs
+               -> Outcome (List ProbeReady)
+definedArrivals deps cs ls w irs k =
+  let d = definitionsOf ls
+      child = declName (checkChild k)
+      ch = heading (checkChild k)
+      path = declPath (checkPath k)
+      pairs = neToList (pairedPositions k)
+      MkNonEmpty key _ = keyPositions (checkChild k)
+      readPositively = \q => any (\(r, how) => andB (r == q) (how == ReadsPositively)) (sideReadsOf d child)
+  in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
+       ([], []) =>
+         andThen (parentTests d ch pairs) $ \tests =>
+         andThen (gatherAll (arrivalsOf d child ch) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
+         gatherAll (\a => case missingFromAll ch a tests (neToList key) of
+                            Found (kh ** term) =>
+                              mapOutcome (MkProbeReady (declaredRef (checkPath k)) child kh term) (demandsOfRel deps w.path w.at term)
+                            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
+                   (concat arrivals)
+       _ => refuseAt w.at (NotImplemented selectedDefinitionConstruct)
+  where
+    -- the parent rows an arrival (correlation row 0) is tested against, as existence tests of one relation each: a
+    -- table's by its paired columns; a derived one's definition restricted to the arrival's values, each arm of it
+    parentTests : Definitions -> (ch : Heading) -> List (Nat, Nat) -> Outcome (NonEmpty (Rel [] [ch] (heading (checkParent k))))
+    parentTests d ch pairs = case lookupMap (declName (checkParent k)) d of
+      Missing => case pairedWith CmpEq (heading (checkParent k)) ch pairs of
+        Found eqs => Done (MkNonEmpty (mkJoin (heading (checkParent k)) (AtomsSnoc AtomsNil (AtomRel (relRef (checkParent k)))) eqs
+                                              (identityProj {ctx = [ch]} (heading (checkParent k))) BagHead) [])
+        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl (declPath (checkPath k)))))
+      Found _ =>
+        andThen (definitionAt d (declName (checkParent k)) (heading (checkParent k))) $ \body =>
+        case restrictTo ch (MkRowIx 0 Refl) (map (\(c, p) => (p, c)) pairs) (thinRel (Drop ThinId) body) of
+          Found restricted => case singleArms restricted of
+            Found (t :: ts) => Done (MkNonEmpty t ts)
+            _ => refuseAt w.at (NotImplemented joinedParentConstruct)
+          Missing => refuseAt w.at (NotImplemented joinedParentConstruct)
+    -- the child rows an insert makes arrive: its rows where the child is the relation inserted into, else each term of
+    -- the child definition's arrivals, fused into one match region
+    arrivalsOf : Definitions -> QualName -> (ch : Heading) -> InsertReady -> Outcome (List (Rel [] [] ch))
+    arrivalsOf d child ch ir = case lookupMap child d of
+      Missing => case decEq ir.head ch of
+        Yes Refl => Done [ir.arrivals]
+        No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation child))))
+      Found _ =>
+        andThen (definitionAt d child ch) $ \body =>
+        gatherAll (\t => case fused t of
+                           Found r => Done (asBag r)
+                           Missing => refuseAt w.at (NotImplemented unfusedArrivalsConstruct))
+                  (arrivalsThrough d ir.target ir.head ir.arrivals body)
+
 probeReady : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> WriteIR -> List InsertReady -> CommitProbe cs
-          -> Outcome ProbeReady
+          -> Outcome (List ProbeReady)
 probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkObligation k of
-  ProbeArrivals =>
+  ProbeThroughDefinitions => definedArrivals deps cs ls w irs k
+  ProbeArrivals => mapOutcome (\p => [p]) $
     case filter (\ir => ir.target == declName (checkChild k)) irs of
       [ir] =>
         let MkNonEmpty key _ = keyPositions (checkChild k)
@@ -996,8 +1145,10 @@ probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkO
       [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation (declName (checkChild k))))))
       _ => refuseAt w.at (NotImplemented "planning a commit-time probe over several inserts into one relation")
   ProbeBothWays _ => refuseAt w.at (NotImplemented "planning a locking commit-time probe")
-probeReady _ _ _ w _ (MkCommitProbe _ SeekChildrenOfLeavers) =
-  refuseAt w.at (NotImplemented "planning a probe of the children of parent rows a write removes or moves")
+probeReady _ _ _ w _ (MkCommitProbe k SeekChildrenOfLeavers) = case checkObligation k of
+  ProbeThroughDefinitions =>
+    refuseAt w.at (NotImplemented "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert")
+  _ => refuseAt w.at (NotImplemented "planning a probe of the children of parent rows a write removes or moves")
 
 -- A semijoin required of every submitted row holds exactly when its antijoin is empty.
 -- Substitute away the predicate's one-row term, retaining every typed equality.
@@ -1080,7 +1231,7 @@ writeReady deps cs ls cat checks pw =
           andThen (decided st.splitChanges (writeChanges w)) $ \(admission, splits, changes) =>
           andThen (gatherAll (\(i, (f, c)) => changeReady deps cs w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
-          mapOutcome (MkWriteReady pw admission splits irs) (gatherAll (probeReady deps cs ls w (insertsOf irs)) (commitProbesOf checks w))
+          mapOutcome (MkWriteReady pw admission splits irs . concat) (gatherAll (probeReady deps cs ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks w))
   where
     -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
     -- other such change is written from its split read

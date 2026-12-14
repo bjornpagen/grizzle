@@ -41,11 +41,13 @@ data CheckRows : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
   PickedRows : (selection : Selection) -> (reads : NonEmpty (Column s r)) -> CheckRows s r
 
 ||| A set-wise check's obligation, the checker's probes read over the slots: each arriving child row sought in a
-||| parent whose rows only arrive, no lock; or, where they can leave, arrivals and leavers sought under `lock`.
+||| parent whose rows only arrive, no lock; or, where they can leave, arrivals and leavers sought under `lock`; or,
+||| where a side is derived, each write's violation delta over the sides' definitions (Analysis.Catalogue).
 public export
 data Obligation : Type where
   ProbeArrivals : Obligation
   ProbeBothWays : (lock : ParentLock) -> Obligation
+  ProbeThroughDefinitions : Obligation
 
 ||| One checked set-wise check over one checked catalogue. Its constructor is private.
 export
@@ -122,6 +124,7 @@ rowsOf r (Filtered sel reads) = mapOutcome (PickedRows sel) (neOutcome (\(n, _) 
 obligationOf : Probes -> Obligation
 obligationOf (ProbeArrivals _) = ProbeArrivals
 obligationOf (ProbeBothWays _ _ lock) = ProbeBothWays lock
+obligationOf ProbeDefinitions = ProbeThroughDefinitions
 
 -- The checker's set-wise inclusion of constraint `k` out of `c` as its one checked value.
 fromSetWise : {s : CheckedSchema} -> (k : Decl s DeclConstraint) -> (c : Decl s DeclRelation) -> SetWiseInclusion

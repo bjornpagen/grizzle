@@ -1,0 +1,266 @@
+||| A set-wise check's derived side read through its definition: the logical IR a derived relation carries
+||| (Logical.Build's `Intensional`), never its view.
+|||
+||| - `readsOf`: which relations a definition reads, and how (positively, under an antijoin's right side, or opaquely,
+|||   below an aggregation, an order and limit or a recursion), reading each derived relation it reads through that
+|||   relation's own definition. A write changes a side's rows only through these, so the probes a write needs are read
+|||   off them (Analysis.Catalogue).
+||| - `arrivalsThrough`: the rows a definition gains when rows arrive in a relation it reads positively, one term per
+|||   positive occurrence, that occurrence read from the arrivals and every other read from the new state (the delta's
+|||   telescoped form: a superset of the rows the write added, each still a row of the definition after it).
+||| - `restrictTo`: a definition's rows restricted to those whose given output columns equal a correlation row's,
+|||   each equality pushed into the regions that project the column, so every read of the definition is bound by the
+|||   correlation row and its relations are sought by their indexes, never scanned.
+module Grizzle.Logical.Definitions
+
+import Decidable.Equality
+import Data.List
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Scalar.Registry
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Build
+import Grizzle.Check.Catalogue
+
+%default total
+
+||| A derived relation's definition as the logical set holds it: its heading and its body.
+public export
+record DefinitionOf where
+  constructor MkDefinitionOf
+  defHeading : Heading
+  defBody : Rel [] [] defHeading
+
+||| The definitions of a logical set's derived relations, by name.
+public export
+Definitions : Type
+Definitions = TotalMap QualName DefinitionOf
+
+||| Every derived relation's definition of a logical set.
+export
+definitionsOf : LogicalSet -> Definitions
+definitionsOf ls = mapFromList (concatMap one (relationsIR ls))
+  where
+    one : RelationIR s -> List (QualName, DefinitionOf)
+    one r = case r.relDefinition of
+      Intensional body => [(relationName r, MkDefinitionOf (relationHeading r) body)]
+      Extensional _ _ => []
+
+-- How many definitions a read can pass through: a stratified set reads none of its own through itself, so a read
+-- through more definitions than there are is the checker's bug, read opaquely here.
+depthOf : Definitions -> Nat
+depthOf d = S (mapSize d)
+
+||| How a definition reads a relation: its rows only ever add rows (positively), only ever remove them (under an
+||| antijoin's right side), or either (below an aggregation, an order and limit, a recursion or a let binding).
+public export
+data ReadHow = ReadsPositively | ReadsNegatively | ReadsOpaquely
+
+export
+Eq ReadHow where
+  ReadsPositively == ReadsPositively = True
+  ReadsNegatively == ReadsNegatively = True
+  ReadsOpaquely == ReadsOpaquely = True
+  _ == _ = False
+
+negated : ReadHow -> ReadHow
+negated ReadsPositively = ReadsNegatively
+negated ReadsNegatively = ReadsPositively
+negated ReadsOpaquely = ReadsOpaquely
+
+mutual
+  readsRel : Nat -> Definitions -> ReadHow -> Rel renv c h -> List (QualName, ReadHow)
+  readsRel f d s (Join _ atoms _ _ _ _) = readsAtoms f d s atoms
+  readsRel f d _ (GroupBy _ input _ _) = readsRel f d ReadsOpaquely input
+  readsRel f d _ (OrderLimit input _ _) = readsRel f d ReadsOpaquely input
+  readsRel f d s (FacetUnion a b rest _) = readsRel f d s a ++ readsRel f d s b ++ readsRels f d s rest
+  readsRel f d _ (Fix base arm _) = readsRel f d ReadsOpaquely base ++ readsRel f d ReadsOpaquely arm
+  readsRel f d s (Let bound body _) = readsRel f d ReadsOpaquely bound ++ readsRel f d s body
+  readsRel f d s (DJoin DAnti left right _ _) = readsRel f d s left ++ readsRel f d (negated s) right
+  readsRel f d s (DJoin DSemi left right _ _) = readsRel f d s left ++ readsRel f d s right
+  readsRel f d s (DJoin DInner left right _ _) = readsRel f d s left ++ readsRel f d s right
+
+  readsRels : Nat -> Definitions -> ReadHow -> List (Rel renv c h) -> List (QualName, ReadHow)
+  readsRels _ _ _ [] = []
+  readsRels f d s (r :: rs) = readsRel f d s r ++ readsRels f d s rs
+
+  readsAtoms : Nat -> Definitions -> ReadHow -> Atoms renv c out -> List (QualName, ReadHow)
+  readsAtoms _ _ _ AtomsNil = []
+  readsAtoms f d s (AtomsSnoc rest a) = readsAtoms f d s rest ++ readsAtom f d s a
+
+  readsAtom : Nat -> Definitions -> ReadHow -> Atom renv c h -> List (QualName, ReadHow)
+  readsAtom f d s (AtomRel (MkRelRef q _ _)) = case lookupMap q d of
+    Missing => [(q, s)]
+    Found def => case f of
+      Z => [(q, ReadsOpaquely)]
+      S f' => readsRel f' d s def.defBody
+  readsAtom _ _ _ _ = []
+
+||| The relations a term reads, each with how (a relation read twice is listed twice), through the definition of every
+||| derived relation it reads: only relations of the installation's tables are listed.
+export
+readsOf : Definitions -> Rel renv c h -> List (QualName, ReadHow)
+readsOf d r = readsRel (depthOf d) d ReadsPositively r
+
+||| The relations a side reads, each with how: a derived side's definition's, a table side's itself.
+export
+sideReadsOf : Definitions -> QualName -> List (QualName, ReadHow)
+sideReadsOf d q = case lookupMap q d of
+  Found def => readsOf d def.defBody
+  Missing => [(q, ReadsPositively)]
+
+------------------------------------------------------------------------------------------------------------------------
+-- Arrivals through a definition
+------------------------------------------------------------------------------------------------------------------------
+
+-- A term with its positive reads of `q` counted from `next`: the one numbered `target` read from the let `ix`
+-- instead (the term's relation environment holds it), the others kept. The count after the term is returned.
+record Replaced (renv : List Heading) (c : List Heading) (h : Heading) where
+  constructor MkReplaced
+  next : Nat
+  term : Rel renv c h
+
+mutual
+  replaceRel : QualName -> (hq : Heading) -> Nat -> Nat -> LetIx renv hq -> Bool -> Rel renv c h -> Replaced renv c h
+  replaceRel q hq target n ix pos (Join hd atoms sel p sb _) = case replaceAtoms q hq target n ix pos atoms of
+    (n', atoms') => MkReplaced n' (mkJoin hd atoms' sel p sb)
+  replaceRel q hq target n ix _ (GroupBy hd input g _) =
+    let r = replaceRel q hq target n ix False input in MkReplaced r.next (mkGroupBy hd r.term g)
+  replaceRel q hq target n ix _ (OrderLimit input spec _) =
+    let r = replaceRel q hq target n ix False input in MkReplaced r.next (mkOrderLimit r.term spec)
+  replaceRel q hq target n ix pos (FacetUnion a b rest _) =
+    let ra = replaceRel q hq target n ix pos a
+        rb = replaceRel q hq target ra.next ix pos b
+        (n', rest') = replaceRels q hq target rb.next ix pos rest
+    in MkReplaced n' (mkFacetUnion ra.term rb.term rest')
+  replaceRel q hq target n ix _ (Fix base arm _) =
+    let rb = replaceRel q hq target n ix False base
+        ra = replaceRel q hq target rb.next (letThin (Drop ThinId) ix) False arm
+    in MkReplaced ra.next (mkFix rb.term ra.term)
+  replaceRel q hq target n ix pos (Let bound body _) =
+    let rb = replaceRel q hq target n ix False bound
+        ry = replaceRel q hq target rb.next (letThin (Drop ThinId) ix) pos body
+    in MkReplaced ry.next (mkLet rb.term ry.term)
+  replaceRel q hq target n ix pos (DJoin DAnti left right out _) =
+    let rl = replaceRel q hq target n ix pos left
+        rr = replaceRel q hq target rl.next ix False right
+    in MkReplaced rr.next (mkDJoin DAnti rl.term rr.term out)
+  replaceRel q hq target n ix pos (DJoin k left right out _) =
+    let rl = replaceRel q hq target n ix pos left
+        rr = replaceRel q hq target rl.next ix pos right
+    in MkReplaced rr.next (mkDJoin k rl.term rr.term out)
+
+  replaceRels : QualName -> (hq : Heading) -> Nat -> Nat -> LetIx renv hq -> Bool -> List (Rel renv c h)
+             -> (Nat, List (Rel renv c h))
+  replaceRels _ _ _ n _ _ [] = (n, [])
+  replaceRels q hq target n ix pos (r :: rs) =
+    let r' = replaceRel q hq target n ix pos r
+        (n', rs') = replaceRels q hq target r'.next ix pos rs
+    in (n', r'.term :: rs')
+
+  replaceAtoms : QualName -> (hq : Heading) -> Nat -> Nat -> LetIx renv hq -> Bool -> Atoms renv c out
+              -> (Nat, Atoms renv c out)
+  replaceAtoms _ _ _ n _ _ AtomsNil = (n, AtomsNil)
+  replaceAtoms q hq target n ix pos (AtomsSnoc rest a) =
+    let (n', rest') = replaceAtoms q hq target n ix pos rest
+        (n'', a') = replaceAtom q hq target n' ix pos a
+    in (n'', AtomsSnoc rest' a')
+
+  replaceAtom : QualName -> (hq : Heading) -> Nat -> Nat -> LetIx renv hq -> Bool -> Atom renv c h -> (Nat, Atom renv c h)
+  replaceAtom q hq target n ix True (AtomRel ref@(MkRelRef r hd _)) =
+    if r == q
+      then (S n, if n == target then (case decEq hq hd of { Yes Refl => AtomLet hq ix; No _ => AtomRel ref }) else AtomRel ref)
+      else (n, AtomRel ref)
+  replaceAtom _ _ _ n _ _ a = (n, a)
+
+-- How many positive reads of `q` a term makes directly (not through a definition).
+positiveReads : QualName -> (hq : Heading) -> Rel [] [] h -> Nat
+positiveReads q hq r = (replaceRel q hq 0 0 (MkLetIx 0 Refl) True (thinLets (Drop ThinId) r)).next
+
+-- 0, 1, .. n - 1.
+upTo : Nat -> List Nat
+upTo Z = []
+upTo (S n) = upTo n ++ [n]
+
+||| The rows a term gains when the rows `arrivals` (of relation `q`, heading `hq`) arrive: one term per positive read of
+||| `q`, directly or through a derived relation's definition, that read taken from the arrivals (bound once by a let)
+||| and every other read from the new state. Each is closed. Their union holds every row the term gained, and each of
+||| their rows is a row of the term after the write.
+export
+arrivalsThrough : Definitions -> (q : QualName) -> (hq : Heading) -> (arrivals : Rel [] [] hq) -> Rel [] [] h
+               -> List (Rel [] [] h)
+arrivalsThrough d q hq arrivals r = go (depthOf d) q hq arrivals r
+  where
+    -- the term with its `i`th positive read of `rel` (heading `hr`) taken from `delta`
+    plug : (rel : QualName) -> (hr : Heading) -> Rel [] [] hr -> Rel [] [] h' -> Nat -> Rel [] [] h'
+    plug rel hr delta t i = mkLet delta (replaceRel rel hr i 0 (MkLetIx 0 Refl) True (thinLets (Drop ThinId) t)).term
+
+    -- every derived relation a term reads directly, by name, once each
+    derivedRead : Rel [] [] h' -> List (QualName, DefinitionOf)
+    derivedRead t = concatMap (\(n, def) => if positiveReads n def.defHeading t > 0 then [(n, def)] else []) (mapToList d)
+
+    go : Nat -> (q : QualName) -> (hq : Heading) -> Rel [] [] hq -> Rel [] [] h' -> List (Rel [] [] h')
+    go f q hq arrivals t =
+      map (plug q hq arrivals t) (upTo (positiveReads q hq t))
+        ++ (case f of
+              Z => []
+              S f' => concatMap (\(n, def) =>
+                        concatMap (\delta => map (plug n def.defHeading delta t) (upTo (positiveReads n def.defHeading t)))
+                                  (go f' q hq arrivals def.defBody))
+                        (derivedRead t))
+
+------------------------------------------------------------------------------------------------------------------------
+-- A definition bound by a correlation row
+------------------------------------------------------------------------------------------------------------------------
+
+-- Each found, or Missing.
+allFound : (a -> Lookup b) -> List a -> Lookup (List b)
+allFound _ [] = Found []
+allFound f (x :: xs) = case (f x, allFound f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+-- An output column of a region read off its projection.
+projOf : Proj ctx (attributes hd) -> ColIx hd t -> Expr ctx t
+projOf p (MkColIx pos _ prf) = projAt p pos prf
+
+-- A correlation row seen from inside a region: past the region's own atoms.
+liftRow : Atoms renv c out -> RowIx c ch -> RowIx out ch
+liftRow AtomsNil r = r
+liftRow (AtomsSnoc rest _) r = case liftRow rest r of
+  MkRowIx p prf => MkRowIx (S p) prf
+
+-- `out column = correlation column`, over a region's row context, the correlation row `r` of heading `ch`.
+equalityAt : (hd : Heading) -> Proj out (attributes hd) -> (ch : Heading) -> RowIx out ch -> (Nat, Nat)
+          -> Lookup (Expr out TyBool)
+equalityAt hd p ch r (o, cc) = case (lookupColAt hd o, lookupColAt ch cc) of
+  (ColFound t oc, ColFound tc ci) => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (projOf p oc), MkAnyExpr tc (ECol r ci)] of
+    Found e => case asTyped TyBool e of
+      IsTyped b => Found b
+      NotTyped _ => Missing
+    Missing => Missing
+  _ => Missing
+
+||| A term's rows restricted to those whose output columns equal columns of the correlation row `r` (of heading `ch`):
+||| each pair (output column, correlation column) an equality pushed into every region projecting the output column
+||| (each arm of a union, the left side of a semijoin or antijoin). A term with another operator on that path (an
+||| aggregation, an order and limit, a recursion, a let, a lateral join) has no such form: Missing.
+export
+restrictTo : (ch : Heading) -> RowIx c ch -> List (Nat, Nat) -> Rel renv c h -> Lookup (Rel renv c h)
+restrictTo ch r pairs (Join hd atoms sel p sb _) =
+  mapLookup (\eqs => mkJoin hd atoms (sel ++ eqs) p sb) (allFound (equalityAt hd p ch (liftRow atoms r)) pairs)
+restrictTo ch r pairs (FacetUnion a b rest _) =
+  case (restrictTo ch r pairs a, restrictTo ch r pairs b, restrictAll rest) of
+    (Found a', Found b', Found rest') => Found (mkFacetUnion a' b' rest')
+    _ => Missing
+  where
+    restrictAll : List (Rel renv c h) -> Lookup (List (Rel renv c h))
+    restrictAll [] = Found []
+    restrictAll (x :: xs) = case (restrictTo ch r pairs x, restrictAll xs) of
+      (Found x', Found xs') => Found (x' :: xs')
+      _ => Missing
+restrictTo ch r pairs (DJoin DSemi left right SemiOut _) = mapLookup (\l => mkDJoin DSemi l right SemiOut) (restrictTo ch r pairs left)
+restrictTo ch r pairs (DJoin DAnti left right AntiOut _) = mapLookup (\l => mkDJoin DAnti l right AntiOut) (restrictTo ch r pairs left)
+restrictTo _ _ _ _ = Missing

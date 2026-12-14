@@ -27,6 +27,7 @@ import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Logical.SetWiseCheck
+import Grizzle.Logical.Definitions
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
@@ -1419,6 +1420,7 @@ parentReadOf : Obligation -> ParentRead
 parentReadOf ProbeArrivals = PlainRead
 parentReadOf (ProbeBothWays KeyShareLock) = LockingProbe ForKeyShare
 parentReadOf (ProbeBothWays ShareLock) = LockingProbe ForShare
+parentReadOf ProbeThroughDefinitions = PlainRead
 
 -- A probe of the parent at its paired positions, its selection stated: by its primary key, one row; else a predicate.
 parentProbe : SetWiseCheck s -> Access
@@ -1442,21 +1444,58 @@ record CommitProbe (s : CheckedSchema) where
   check : SetWiseCheck s
   probe : SetWiseProbe
 
+-- What a write does to a relation, as a set-wise check over a derived side reads it.
+effectsAt : Effects -> QualName -> List WriteEffect
+effectsAt effects q = case lookupMap q effects.byRelation of
+  Found es => es
+  Missing => []
+
+inserts : List WriteEffect -> Bool
+inserts = any (\e => case e of { Inserts => True; _ => False })
+
+removes : List WriteEffect -> Bool
+removes = any (\e => case e of { Inserts => False; _ => True })
+
+||| The probes a write needs of a set-wise check whose side is derived, read off how each side reads the relations the
+||| write changes (Logical.Definitions.sideReadsOf): an insert into a relation the child reads positively makes child
+||| rows arrive, sought in the parent (`SeekParentOfArrivals`); any other change that can add a violation (the child
+||| gaining rows otherwise, by an update, a deletion under its antijoin or below an aggregation; the parent losing rows)
+||| asks the leavers' probe (`SeekChildrenOfLeavers`). A write changing neither side's relations probes nothing.
+export
+definedProbes : Definitions -> Effects -> (child : QualName) -> (parent : QualName) -> List SetWiseProbe
+definedProbes d effects child parent =
+  let childReads = sideReadsOf d child
+      parentReads = sideReadsOf d parent
+      arrive = any (\(q, how) => andB (how == ReadsPositively) (inserts (effectsAt effects q))) childReads
+      gainsOtherwise = any (\(q, how) => let es = effectsAt effects q in case how of
+                              ReadsPositively => any (\e => case e of { Updates _ => True; _ => False }) es
+                              ReadsNegatively => removes es
+                              ReadsOpaquely => not (isNil es)) childReads
+      parentLoses = any (\(q, how) => let es = effectsAt effects q in case how of
+                           ReadsPositively => removes es
+                           ReadsNegatively => any (\e => case e of { Deletes => False; _ => True }) es
+                           ReadsOpaquely => not (isNil es)) parentReads
+  in (if arrive then [SeekParentOfArrivals] else []) ++ (if orB gainsOtherwise parentLoses then [SeekChildrenOfLeavers] else [])
+
 -- Every probe a program's writes need, in statement order: per set-wise check, one per probe its violation delta needs.
-probesFor : Effects -> List (SetWiseCheck s) -> List (CommitProbe s)
-probesFor effects = concatMap (\k => map (MkCommitProbe k) (setWiseProbes effects (shapeOf k)))
+probesFor : Definitions -> Effects -> List (SetWiseCheck s) -> List (CommitProbe s)
+probesFor d effects = concatMap (\k => map (MkCommitProbe k) (probesOf k))
   where
     shapeOf : SetWiseCheck s -> OpShape
     shapeOf k = setWiseViolation (declName (checkChild k)) (keyPositions (checkChild k)) (shapeRows (checkChildRows k))
                                  (declName (checkParent k)) (keyPositions (checkParent k)) (shapeRows (checkParentRows k))
                                  (pairedPositions k)
+    probesOf : SetWiseCheck s -> List SetWiseProbe
+    probesOf k = case checkObligation k of
+      ProbeThroughDefinitions => definedProbes d effects (declName (checkChild k)) (declName (checkParent k))
+      _ => setWiseProbes effects (shapeOf k)
 
 ||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
 ||| of the installation's ordered checks (orderedChecks) its changes can break, with each probe its violation delta
 ||| needs. The catalogue's probe statements are these, so the planner reads the same probes, never a recount.
 export
-commitProbesOf : List (SetWiseCheck s) -> WriteIR -> List (CommitProbe s)
-commitProbesOf checks w = probesFor (effectsOf (writeChanges w)) checks
+commitProbesOf : Definitions -> List (SetWiseCheck s) -> WriteIR -> List (CommitProbe s)
+commitProbesOf d checks w = probesFor d (effectsOf (writeChanges w)) checks
 
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek.
 probeStatement : CommitProbe s -> Statement
@@ -1506,12 +1545,12 @@ statementsOf changes ReadsNoCatalogue probes = changes ++ probes
 -- A write function's facts: its split reads (each change whose input or guards read the catalogue, in change order),
 -- then one statement per change in strata order (its relation's access, then its native checks), its read-backs'
 -- one statement, then the commit-time probes of every set-wise check its writes can break.
-writeFacts : (s : CheckedSchema) -> List (SetWiseCheck s) -> WriteIR -> Outcome ProgramFacts
-writeFacts s checks w =
+writeFacts : (s : CheckedSchema) -> Definitions -> List (SetWiseCheck s) -> WriteIR -> Outcome ProgramFacts
+writeFacts s defs checks w =
   let changes = writeChanges w in
   andThen (gatherAll changeReads changes) (\readsPer =>
      let splits = splitReadsOf 0 0 readsPer
-         probes = map probeStatement (commitProbesOf checks w)
+         probes = map probeStatement (commitProbesOf defs checks w)
      in andThen (gatherAll (\(i, c) => changeStatement (rowsOf i splits) c)
                            (zip [0 .. length changes] changes)) (\changeStmts =>
         andThen (readBackStatement) (\rb =>
@@ -1582,4 +1621,4 @@ catalogueOf s checks ls =
   where
     program : LogicalProgram -> Outcome ProgramNode
     program p@(ReadLogical r) = readNode (programPath p) (programAt p) (programTerms p)
-    program (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts s checks w)
+    program (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts s (definitionsOf ls) checks w)

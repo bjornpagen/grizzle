@@ -47,8 +47,13 @@
 ||| A side's selection (Side) restricts it: only an arriving child row the child's selection picks is sought, and only
 ||| parent rows the parent's selection picks hold one (a parent row leaving the selection by an update leaves).
 |||
-||| An inclusion over a derived relation is refused here until the derived relation's typed definition is admitted
-||| (Check.Schema.Derived); its probes are then the violation query's delta over the definition, read inline.
+||| A side over a derived relation is its definition (Check.Schema.Derived admitted it; Logical.Build types it). Its rows
+||| arrive and leave as the relations the definition reads change (`AsDefined`), so the check's obligation is
+||| `ProbeDefinitions`: what each write does to either side is decided per write, over the definitions' logical IR
+||| (Analysis.Catalogue.commitProbesOf), and each probe is the violation query restricted to what the write changed,
+||| read through the definition by its relations' own keyed seeks (the planner's seek demands, covered by the
+||| installation's index plan): no index is asked of the derived relation itself, which is a view. A write that changes
+||| no relation either definition reads probes nothing.
 module Grizzle.Check.Schema.SetWise
 
 import Grizzle.PgAxiom
@@ -71,11 +76,15 @@ data RowChange : Type where
   OnlyArrive : RowChange
   ||| A mutable base relation: rows arrive, leave, and have their paired columns updated.
   ArriveAndLeave : RowChange
+  ||| A derived relation: its rows arrive and leave as the relations its definition reads change, decided per write
+  ||| over the definition's logical IR.
+  AsDefined : RowChange
 
 export
 Eq RowChange where
   OnlyArrive == OnlyArrive = True
   ArriveAndLeave == ArriveAndLeave = True
+  AsDefined == AsDefined = True
   _ == _ = False
 
 ||| An index a probe seeks by: its relation and the heading positions (columnNamesOf's order) its btree's leading
@@ -116,18 +125,17 @@ data Probes : Type where
   ||| and each parent row the transaction made leave is sought in the child (its old paired values), each child
   ||| row found sought in the parent again, locked the same way.
   ProbeBothWays : (parent : IndexDemand) -> (child : IndexDemand) -> (lock : ParentLock) -> Probes
+  ||| A side is derived: each write's probes are the violation query's delta over the sides' definitions, restricted to
+  ||| what the write changed and read by the definitions' relations' own keyed seeks; no index of either side is asked
+  ||| here (a derived relation is a view; a base side's index is the planner's demand like any other).
+  ProbeDefinitions : Probes
 
 export
 Eq Probes where
   ProbeArrivals p == ProbeArrivals q = p == q
   ProbeBothWays p c l == ProbeBothWays q d m = andB (p == q) (andB (c == d) (l == m))
+  ProbeDefinitions == ProbeDefinitions = True
   _ == _ = False
-
-||| The index demands a set-wise check's probes make, the parent's first.
-export
-setWiseDemands : Probes -> NonEmpty IndexDemand
-setWiseDemands (ProbeArrivals p) = MkNonEmpty p []
-setWiseDemands (ProbeBothWays p c _) = MkNonEmpty p [c]
 
 ||| Which rows of a side a set-wise check names: every one, or those its selection picks, with the attributes the
 ||| selection reads (by name and heading position, each once): a write of one moves a row into or out of the side.
@@ -156,11 +164,6 @@ record SetWiseInclusion where
   parentChange : RowChange
   probes : Probes
 
-||| The refusal of an inclusion whose side is a derived relation, until its typed definition is admitted.
-export
-derivedSideConstruct : String
-derivedSideConstruct = "an inclusion dependency over a derived relation (a set-wise check)"
-
 ||| The refusal of an overlap term on a set-wise inclusion's side: a temporal set-wise check is its own obligation.
 export
 overlapConstruct : String
@@ -170,12 +173,12 @@ overlapConstruct = "an overlap term of a set-wise inclusion"
 predecessorConstruct : String
 predecessorConstruct = "a predecessor term of a set-wise inclusion"
 
--- What the writes the schema allows can do to a side's rows; a derived side is refused at the constraint's rule.
+-- What the writes the schema allows can do to a side's rows; a derived side's, as its definition's relations change.
 rowChange : JsonPath -> RelationDesc -> Verdict RowChange
 rowChange rule r = case r.definition of
   DefinitionBase _ (WriteInsertOnly _) _ => Accepted OnlyArrive
   DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
-  DefinitionDerived _ _ _ => declinedAt rule (NotImplemented derivedSideConstruct)
+  DefinitionDerived _ _ _ => Accepted AsDefined
   DefinitionImported _ _ _ => declinedAt rule (NotImplemented "a constraint side over an imported relation")
 
 -- The heading positions as a set, ascending, each once.
@@ -221,22 +224,24 @@ export
 probesOfChange : RowChange -> ParentLock -> (parent : IndexDemand) -> (child : IndexDemand) -> Probes
 probesOfChange OnlyArrive _ p _ = ProbeArrivals p
 probesOfChange ArriveAndLeave l p c = ProbeBothWays p c l
+probesOfChange AsDefined _ _ _ = ProbeDefinitions
 
 ||| The refusal of a side's selection that reads none of its row's attributes: it picks every row or none.
 export
 selectionReadsNothingConstruct : String
 selectionReadsNothingConstruct = "a set-wise inclusion's side selection reading none of its attributes"
 
--- A base relation's attributes by name with their declared positions.
+-- A relation's attributes by name with their heading positions (a base relation's declared attributes, a derived
+-- one's heading).
 declaredPositions : RelationDesc -> List (String, Bits32)
 declaredPositions r = case r.definition of
-  DefinitionBase _ _ attrs => go 0 (neToList attrs)
-  DefinitionDerived _ _ _ => []
+  DefinitionBase _ _ attrs => go 0 (map (\a => a.name.text) (neToList attrs))
+  DefinitionDerived _ hd _ => go 0 (map (\a => a.name.text) (neToList hd))
   DefinitionImported _ _ _ => []
   where
-    go : Bits32 -> List BaseAttributeDesc -> List (String, Bits32)
+    go : Bits32 -> List String -> List (String, Bits32)
     go _ [] = []
-    go i (a :: as) = (a.name.text, i) :: go (i + 1) as
+    go i (a :: as) = (a, i) :: go (i + 1) as
 
 -- Which rows of a side the set-wise check names (Side admitted its selection row-local), refused at the side's `where`
 -- where the selection reads none of its attributes.
@@ -278,17 +283,20 @@ checkSetWise kl k refs rule c p =
       (WithPredecessor _, WithPredecessor _) => predecessorAt "from"
       (AttributesOnly, WithPredecessor _) => predecessorAt "to"
       (AttributesOnly, AttributesOnly) =>
-        let parentDemand = demandOf kl refs (rule ++ [AtKey "to"]) c.relation p.relation p
+        let derived = orB (cc == AsDefined) (pc == AsDefined)
+            ownDemand = indexDemandOf p.relation (neMap (.position) p.columns)
+            parentDemand = if derived then Accepted ownDemand else demandOf kl refs (rule ++ [AtKey "to"]) c.relation p.relation p
             childDemand = case pc of
               OnlyArrive => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
               ArriveAndLeave => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
+              AsDefined => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
             filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
         in case both filters (both parentDemand childDemand) of
              Accepted ((cf, pf), (pd, cd)) =>
                Accepted (MkSetWiseInclusion k c.relation p.relation
                            (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns))
                            (zipNe (neMap (.attribute) c.columns) (neMap (.attribute) p.columns))
-                           cf pf cc pc (probesOfChange pc (parentLock p) pd cd))
+                           cf pf cc pc (if derived then ProbeDefinitions else probesOfChange pc (parentLock p) pd cd))
              Declined rs => Declined rs
   where
     overlapAt : String -> Verdict SetWiseInclusion
