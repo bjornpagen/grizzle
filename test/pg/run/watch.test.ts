@@ -73,7 +73,7 @@ const within = Deadline.within(Duration.seconds(10))
 const watched = (
 	position: WatchPosition,
 	wakeups: number
-): Effect.Effect<ReadonlyArray<WatchEvent<ReadonlyArray<string>>>, never, QueryDb> =>
+): Effect.Effect<ReadonlyArray<WatchEvent<ReadonlyArray<string>>>, never, QueryDb<"l_qti_web">> =>
 	watch(
 		titles,
 		{ standard: "S.1" },

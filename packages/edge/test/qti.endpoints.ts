@@ -59,9 +59,10 @@ const isIdOf = (prefix: string, text: string): boolean => {
 	)
 }
 
-export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = {
+export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "web", "author"> = {
 	tag: "Read",
 	name: "Item.list",
+	login: "web",
 	roles: ["author"],
 	prepared: { statement: statement("s-item-list"), encode: () => encoded([]) },
 	gate: { tag: "Ungated" },
@@ -77,9 +78,10 @@ type ItemKeys = { readonly "Item.key": { readonly id: string } }
 export const itemKeyJson = (key: { readonly id: string }) =>
 	R.json.object([["id", R.json.of.text(key.id)]])
 
-export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "author"> = {
+export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
 	tag: "Write",
 	name: "Item.insert",
+	login: "web",
 	roles: ["author"],
 	calls: { author: { statement: statement("s-item-insert"), encode: () => encoded([]) } },
 	reads: [],
@@ -89,7 +91,8 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "a
 }
 
 /** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
-export const author: R.Role<"author", AuthorClaims> = {
+export const author: R.Role<"web", "author", AuthorClaims> = {
+	login: "web",
 	name: "author",
 	dbRole: "qti_author",
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
@@ -160,16 +163,18 @@ export const itemOf = (json: Json): R.Encoded<Item> => {
  * in a test, a model's.
  */
 export interface Runs<S> {
-	readonly list: (who: R.Principal<"author">) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
+	readonly list: (
+		who: R.Principal<"web", "author">
+	) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
 	readonly insert: (
 		item: Item,
-		who: R.Principal<"author">
+		who: R.Principal<"web", "author">
 	) => Effect.Effect<{ readonly inserted: Item }, CallError, S>
 }
 
 /** The author's authorization of a call: the claims decoded, then the call, its principal fixed. */
 const authorized =
-	<S>(call: (who: R.Principal<"author">) => EndpointCall<S>) =>
+	<S>(call: (who: R.Principal<"web", "author">) => EndpointCall<S>) =>
 	(payload: JsonObject): R.Encoded<EndpointCall<S>> => {
 		const claims = author.claims(payload)
 		return claims.tag === "Encoded" ? encoded(call(R.principal(author, claims.value))) : claims
@@ -186,7 +191,7 @@ export const listJson = (rows: ReadonlyArray<Item>): Json =>
 export const insertedJson = (outcome: { readonly inserted: Item }): Json =>
 	jsonObject([["inserted", itemJson(outcome.inserted)]])
 
-export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
+export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => ({
 	login: web,
 	http: [
 		{

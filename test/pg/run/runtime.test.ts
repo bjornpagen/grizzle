@@ -272,7 +272,7 @@ const outcomeOf = <A, E extends { readonly _tag: string }, R>(
 	)
 
 /** Every page of the items, walked by cursor from the first. */
-const walked = (size: number, who: Principal<"author">) =>
+const walked = (size: number, who: Principal<"l_qti_web", "author">) =>
 	Effect.gen(function* () {
 		let next = yield* page(itemsPage, { input: {}, size, from: { tag: "First" } }, who)
 		let rows: ReadonlyArray<{ readonly id: string; readonly title: string }> = next.rows
@@ -291,7 +291,7 @@ const walked = (size: number, who: Principal<"author">) =>
 const ran = (
 	call: Call,
 	retire: Effect.Effect<void>
-): Effect.Effect<Outcome, never, QueryDb | CopyDb> => {
+): Effect.Effect<Outcome, never, QueryDb<"l_qti_web"> | CopyDb<"l_qti_web">> => {
 	const who = principal(author, { sub: "user_1" })
 	const within = Deadline.within(Duration.seconds(10))
 	switch (call.tag) {

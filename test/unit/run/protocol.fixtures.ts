@@ -50,7 +50,8 @@ const statement = (name: string, text: string, advice: string): Statement => ({
 const encodedOf = <A>(value: A): Encoded<A> => ({ tag: "Encoded", value })
 
 /** The fixture's role: claims `{ sub }`, run as `r_author`. */
-const author: Role<"author", { readonly sub: string }> = {
+const author: Role<"web", "author", { readonly sub: string }> = {
+	login: "web",
 	name: "author",
 	dbRole: "r_author",
 	claims: () => encodedOf({ sub: "user_1" }),
@@ -89,9 +90,10 @@ export const login: Login<"web", { readonly author: typeof author }> = {
 }
 
 /** A read of one text column, many rows, advised. */
-const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author"> = {
+const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "web", "author"> = {
 	tag: "Read",
 	name: "titles",
+	login: "web",
 	roles: ["author"],
 	gate: { tag: "Ungated" },
 	prepared: {
@@ -116,9 +118,10 @@ type AlignKeys = {
 const itemJson = (key: { readonly item: string }) => json.object([["item", json.of.text(key.item)]])
 
 /** A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating). */
-const align: Write<{ readonly item: string }, string, AlignKeys, "author"> = {
+const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"> = {
 	tag: "Write",
 	name: "align",
+	login: "web",
 	roles: ["author"],
 	calls: {
 		author: {
@@ -322,13 +325,16 @@ export const runScripted = (
 		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
 		const session = scripted(script, record)
 		const who = principal(author, { sub: "user_1" })
-		const effect: Effect.Effect<unknown, WriteError<AlignKeys>, QueryDb | Deadline> = call ===
-		"read"
+		const effect: Effect.Effect<
+			unknown,
+			WriteError<AlignKeys>,
+			QueryDb<"web"> | Deadline
+		> = call === "read"
 			? read(titles, { standard: "S.1" }, who)
 			: write(align, { item: "i_1" }, who)
 		const fiber = yield* effect.pipe(
 			Deadline.within(Duration.millis(deadlineMillis)),
-			Effect.provideService(QueryDb, session),
+			Effect.provideService(QueryDb.of("web"), session),
 			Effect.forkChild
 		)
 		while (fiber.pollUnsafe() === undefined) {
@@ -383,7 +389,7 @@ export const runShared = (leaderMillis: number, followerMillis: number): Effect.
 		const call = (millis: number) =>
 			read(titles, { standard: "S.1" }, who).pipe(
 				Deadline.within(Duration.millis(millis)),
-				Effect.provideService(QueryDb, session),
+				Effect.provideService(QueryDb.of("web"), session),
 				Effect.exit,
 				Effect.forkChild
 			)
@@ -438,7 +444,7 @@ export const runSnapshotRead: Effect.Effect<SnapshotRun> = Effect.gen(function* 
 	const who = principal(author, { sub: "user_1" })
 	const exit = yield* readAtSnapshot(titles, { standard: "S.1" }, who).pipe(
 		Deadline.within(Duration.millis(deadlineMillis)),
-		Effect.provideService(QueryDb, session),
+		Effect.provideService(QueryDb.of("web"), session),
 		Effect.exit
 	)
 	return {
@@ -867,9 +873,9 @@ export const runProbe = (reads: ProbeReads): Effect.Effect<"passed" | "cache" | 
 			return { tag: "Ok", command: "SELECT", rows: readsSeen === 1 ? first : second }
 		}, record)
 		const exit = yield* Effect.exit(
-			probeCache.pipe(
+			probeCache("web").pipe(
 				Deadline.within(Duration.millis(deadlineMillis)),
-				Effect.provideService(QueryDb, session)
+				Effect.provideService(QueryDb.of("web"), session)
 			)
 		)
 		return Exit.match(exit, {

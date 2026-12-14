@@ -42,7 +42,6 @@ import {
 import { SqlToolDb, type SqlToolLogin, type SqlToolSession } from "#run/sql-tool.ts"
 
 /** Any login, as a layer takes it. */
-type AnyLogin = Login<string, unknown>
 
 /**
  * COPY on a client out of pipeline mode, through pg-copy-streams: the chunks written into `COPY ... FROM STDIN` in
@@ -118,8 +117,8 @@ const transportOf = (
 })
 
 /** What a deployment passes: the login, where its sessions go and how its role signs in, its host, and its id. */
-export interface DbOptions {
-	readonly login: AnyLogin
+export interface DbOptions<L extends string> {
+	readonly login: Login<L, unknown>
 	readonly reach: Reach
 	readonly credential: Credential
 	readonly host: Host
@@ -168,7 +167,7 @@ const sqlToolSession = (options: SqlToolOptions): SqlToolSession => {
 /** A Node process's layers, on its host. */
 export const NodeDb = Object.freeze({
 	/** QueryDb (sessions in pipeline mode) and CopyDb (out of it, for COPY), sharing what they learn once. */
-	layer: (options: DbOptions): Layer.Layer<QueryDb | CopyDb> => {
+	layer: <L extends string>(options: DbOptions<L>): Layer.Layer<QueryDb<L> | CopyDb<L>> => {
 		const { login, reach, credential, host, deploymentId } = options
 		const config = clientConfigOf(reach, credential, login.name)
 		const query: Session = {
@@ -193,7 +192,9 @@ export const NodeDb = Object.freeze({
 					: transportOf(reach, { ...config, pipeline: false }, host, deploymentId),
 			state: freshState()
 		}
-		return Layer.succeedContext(Context.make(QueryDb, query).pipe(Context.add(CopyDb, copy)))
+		return Layer.succeedContext(
+			Context.make(QueryDb.of(login.name), query).pipe(Context.add(CopyDb.of(login.name), copy))
+		)
 	},
 	/** A watch hub's layer: HubDb, its sessions in pipeline mode. */
 	hub: (options: HubOptions): Layer.Layer<HubDb> => {
@@ -220,8 +221,8 @@ export const NodeDb = Object.freeze({
 })
 
 /** A Worker isolate's lasting part: the login, the deployment's id, and what the isolate's session learns once. */
-export interface CloudflareIsolate {
-	readonly login: AnyLogin
+export interface CloudflareIsolate<L extends string> {
+	readonly login: Login<L, unknown>
 	readonly deploymentId: string
 	readonly state: SessionState
 }
@@ -238,13 +239,19 @@ export interface CloudflareRequest {
  */
 export const CloudflareDb = Object.freeze({
 	/** The isolate's lasting part, made once at the top of the module. */
-	isolate: (login: AnyLogin, deploymentId: string): CloudflareIsolate => ({
+	isolate: <L extends string>(
+		login: Login<L, unknown>,
+		deploymentId: string
+	): CloudflareIsolate<L> => ({
 		login,
 		deploymentId,
 		state: freshState()
 	}),
 	/** One request's layer. */
-	layer: (isolate: CloudflareIsolate, request: CloudflareRequest): Layer.Layer<QueryDb> => {
+	layer: <L extends string>(
+		isolate: CloudflareIsolate<L>,
+		request: CloudflareRequest
+	): Layer.Layer<QueryDb<L>> => {
 		const session: Session = {
 			login: isolate.login,
 			transport: {
@@ -255,7 +262,7 @@ export const CloudflareDb = Object.freeze({
 			},
 			state: isolate.state
 		}
-		return Layer.succeed(QueryDb, session)
+		return Layer.succeed(QueryDb.of(isolate.login.name), session)
 	}
 })
 

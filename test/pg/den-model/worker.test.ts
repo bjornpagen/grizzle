@@ -232,7 +232,7 @@ const exercise = (target: TemplateDatabase, history: History) =>
 			return result.rows[0] ?? assert.fail("missing task")
 		})
 		const replacement = yield* Deferred.make<den.Attempt>()
-		const handler: den.Handler<string, string, den.Bare, QueryDb> = {
+		const handler: den.Handler<string, string, den.Bare, QueryDb<"l_qti_web">> = {
 			leaseMillis: callMillis,
 			headroomMillis: 100,
 			refused: () => den.bare,

@@ -20,14 +20,15 @@ import { regex } from "arkregex"
 import { Array as Arr, Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect"
 import { TestClock } from "effect/testing"
 
-const writer: Role<"writer", { readonly sub: string }> = {
+const writer: Role<"den", "writer", { readonly sub: string }> = {
+	login: "den",
 	name: "writer",
 	dbRole: "r_writer",
 	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }
 
-const who: Principal<"writer"> = principal(writer, { sub: "den" })
+const who: Principal<"den", "writer"> = principal(writer, { sub: "den" })
 
 /** What a case's one due task's claim answers. */
 export type ClaimAnswer = den.ClaimOutcome["tag"]

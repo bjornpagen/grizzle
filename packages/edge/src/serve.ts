@@ -47,7 +47,7 @@ export interface McpRoute<S> {
  * POST endpoints by their path (what an MCP tool names) and its MCP endpoints by name (each reached at the protected resource its mount declares, host.ts).
  */
 export interface Tables<S> {
-	readonly login: Endpoints<S>["login"]
+	readonly login: Endpoints<string, S>["login"]
 	readonly endpoints: ReadonlyArray<Route<S>>
 	readonly posted: ReadonlyMap<string, Route<S>>
 	readonly mcpEndpoints: ReadonlyMap<string, McpRoute<S>>
@@ -168,7 +168,7 @@ export const inputJson = <S>(
  * whose program writes, where the MCP endpoint lets its apps only read, a view outside `ui://`, two views of one URI, or a tool rendering a view its MCP endpoint lacks.
  */
 export const tablesOf = <S>(
-	module: Endpoints<S>,
+	module: Endpoints<string, S>,
 	settings: { readonly [name: string]: string }
 ): Result.Result<Tables<S>, string> => {
 	const endpoints: Array<Route<S>> = []

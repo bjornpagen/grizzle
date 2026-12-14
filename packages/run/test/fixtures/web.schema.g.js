@@ -17,6 +17,7 @@ const text = (cell) => wire.text(cell ?? "")
 
 /** The role `author`: claims `{ sub }`, a string member of the verified token's payload. */
 export const author = Object.freeze({
+	login: "l_qti_web",
 	name: "author",
 	dbRole: "r_qti_author",
 	claims: (payload) => {
@@ -153,6 +154,7 @@ export const web = Object.freeze({
 export const titles = Object.freeze({
 	tag: "Read",
 	name: "titles",
+	login: "l_qti_web",
 	roles: Object.freeze(["author"]),
 	gate: Object.freeze({ tag: "Ungated" }),
 	prepared: Object.freeze({
@@ -178,6 +180,7 @@ export const titles = Object.freeze({
 export const courseTree = Object.freeze({
 	tag: "Read",
 	name: "courseTree",
+	login: "l_qti_web",
 	roles: Object.freeze(["author"]),
 	gate: Object.freeze({ tag: "Ungated" }),
 	prepared: Object.freeze({
@@ -265,6 +268,7 @@ export const courseTree = Object.freeze({
 export const courseSnapshot = Object.freeze({
 	tag: "Snapshot",
 	name: "courseSnapshot",
+	login: "l_qti_web",
 	roles: Object.freeze(["author"]),
 	bodies: Object.freeze([
 		Object.freeze({
@@ -348,6 +352,7 @@ export const courseSnapshot = Object.freeze({
 export const align = Object.freeze({
 	tag: "Write",
 	name: "align",
+	login: "l_qti_web",
 	roles: Object.freeze(["author"]),
 	calls: Object.freeze({
 		author: Object.freeze({
@@ -405,6 +410,7 @@ export const align = Object.freeze({
 export const itemsPage = Object.freeze({
 	tag: "Page",
 	name: "itemsPage",
+	login: "l_qti_web",
 	roles: Object.freeze(["author"]),
 	gate: Object.freeze({ tag: "Ungated" }),
 	form: Object.freeze({
@@ -445,6 +451,7 @@ export const itemsPage = Object.freeze({
 export const loadItems = Object.freeze({
 	tag: "Load",
 	name: "loadItems",
+	login: "l_qti_web",
 	roles: Object.freeze(["author"]),
 	stagingTables: Object.freeze([
 		Object.freeze({

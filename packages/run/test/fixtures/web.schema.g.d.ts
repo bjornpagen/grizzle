@@ -10,9 +10,14 @@ export interface Item {
 	readonly standard: string
 }
 
-export declare const author: R.Role<"author", { readonly sub: string }>
-export declare const web: R.Login<"web", { readonly author: typeof author }>
-export declare const titles: R.Read<{ readonly standard: string }, ReadonlyArray<string>, "author">
+export declare const author: R.Role<"l_qti_web", "author", { readonly sub: string }>
+export declare const web: R.Login<"l_qti_web", { readonly author: typeof author }>
+export declare const titles: R.Read<
+	{ readonly standard: string },
+	ReadonlyArray<string>,
+	"l_qti_web",
+	"author"
+>
 export declare const courseTree: R.Read<
 	{ readonly org: string },
 	ReadonlyArray<{
@@ -25,6 +30,7 @@ export declare const courseTree: R.Read<
 			readonly lead: { readonly teacher: string }
 		}>
 	}>,
+	"l_qti_web",
 	"author"
 >
 export declare const courseSnapshot: R.Snapshot<
@@ -34,6 +40,7 @@ export declare const courseSnapshot: R.Snapshot<
 		readonly counted: { readonly courses: string }
 		readonly tree: ReadonlyArray<{ readonly id: string; readonly units: ReadonlyArray<string> }>
 	},
+	"l_qti_web",
 	"author"
 >
 export declare const align: R.Write<
@@ -43,17 +50,20 @@ export declare const align: R.Write<
 		readonly "Alignment.key": { readonly item: string }
 		readonly "Alignment.item": { readonly item: string }
 	},
+	"l_qti_web",
 	"author"
 >
 export declare const itemsPage: R.Page<
 	{},
 	{ readonly id: string; readonly title: string },
 	"Keyset",
+	"l_qti_web",
 	"author"
 >
 export declare const loadItems: R.Load<
 	{ readonly items: ReadonlyArray<Item> },
 	bigint,
 	{ readonly "Item.key": { readonly id: string } },
+	"l_qti_web",
 	"author"
 >

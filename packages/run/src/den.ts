@@ -99,7 +99,7 @@ export interface TaskContext extends TaskRef {
 }
 
 /** A program call as the flow's writer `R`, in the environment `Env` its calls run in (a session and a deadline). */
-type Call<R extends string, A, E, Env> = (who: Principal<R>) => Effect.Effect<A, E, Env>
+type Call<R extends string, A, E, Env> = (who: Principal<string, R>) => Effect.Effect<A, E, Env>
 
 /** One task kind's programs, as the generated module states them. */
 export interface KindPrograms<R extends string, In, Out, Fail, Env> {
@@ -220,7 +220,7 @@ export const work = <R extends string, In, Out, Fail, Env, S>(
 	flow: Flow<R, Readonly<Record<string, AnyKind<R, Env>>>, Env>,
 	programs: KindPrograms<R, In, Out, Fail, Env>,
 	handler: Handler<In, Out, Fail, S>,
-	who: Principal<R>,
+	who: Principal<string, R>,
 	callMillis: number
 ): Effect.Effect<
 	ReadonlyArray<Worked>,
@@ -306,7 +306,7 @@ export const housekeep = <
 	Env
 >(
 	flow: Flow<R, Kinds, Env>,
-	who: Principal<R>,
+	who: Principal<string, R>,
 	callMillis: number
 ): Effect.Effect<Housekept, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline> =>
 	Effect.gen(function* () {
@@ -444,7 +444,7 @@ export const latest = (cron: Cron, minuteMillis: number): Latest => {
  */
 export const tick = <R extends string, Env>(
 	schedules: ReadonlyArray<Schedule<R, Env>>,
-	who: Principal<R>,
+	who: Principal<string, R>,
 	minuteMillis: number,
 	callMillis: number
 ): Effect.Effect<number, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline> => {
@@ -473,7 +473,7 @@ export const tick = <R extends string, Env>(
 export interface Worker<R extends string, Env, S> {
 	readonly kind: string
 	readonly pass: (
-		who: Principal<R>,
+		who: Principal<string, R>,
 		callMillis: number
 	) => Effect.Effect<
 		ReadonlyArray<Worked>,
@@ -530,7 +530,7 @@ export const drain = <
 >(
 	flow: Flow<R, Kinds, Env>,
 	bound: ReadonlyArray<Worker<R, Env, S>>,
-	who: Principal<R>,
+	who: Principal<string, R>,
 	callMillis: number
 ): Effect.Effect<Drained, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline | S> =>
 	Effect.gen(function* () {
@@ -577,7 +577,7 @@ export const wake = <
 >(
 	flow: Flow<R, Kinds, Env>,
 	bound: ReadonlyArray<Worker<R, Env, S>>,
-	who: Principal<R>,
+	who: Principal<string, R>,
 	minuteMillis: number,
 	callMillis: number
 ): Effect.Effect<Woken, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline | S> =>

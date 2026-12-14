@@ -58,7 +58,9 @@ export const aQueryOnlyLoginLeasesNoCopySession = property.exhaust(
 							host: host === "LongLived" ? { tag: host } : { tag: host, waitUntil: () => undefined }
 						})
 					)
-					const copy = yield* Effect.result(Context.get(services, CopyDb).transport.acquire)
+					const copy = yield* Effect.result(
+						Context.get(services, CopyDb.of(login.name)).transport.acquire
+					)
 					assert.ok(
 						Result.isFailure(copy) &&
 							copy.failure instanceof Unavailable &&

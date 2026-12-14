@@ -99,9 +99,9 @@ const call = (
 	role: string,
 	hold: number,
 	deadline: number
-): Effect.Effect<Answered, never, QueryDb> =>
+): Effect.Effect<Answered, never, QueryDb<string>> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb.of(role)
 		const started = performance.now()
 		const leased = yield* Effect.result(
 			session.transport.acquire.pipe(

@@ -12,7 +12,7 @@ import { type den, Deadline, QueryDb, Unavailable } from "@bjornpagen/grizzle-ru
 import { Clock, Duration, Effect, Exit } from "effect"
 
 /** The calls' environment: a session's service and the call's deadline. */
-type Env = QueryDb | Deadline
+type Env = QueryDb<"l_qti_web"> | Deadline
 
 /** The writer every program of the flow runs as (the web fixture's role: the case's login holds it). */
 type Writer = "author"
@@ -62,7 +62,7 @@ const calledBy =
 		values: ReadonlyArray<string>
 	): Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, Unavailable, Env> =>
 		Effect.gen(function* () {
-			const session = yield* QueryDb
+			const session = yield* QueryDb.of("l_qti_web")
 			const within = yield* remaining
 			const asked = yield* monotonicMillis
 			return yield* Effect.acquireUseRelease(

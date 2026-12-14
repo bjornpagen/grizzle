@@ -12,13 +12,24 @@
  * @unit the lessor's budget and hand-over (packages/run/src/lessor.ts, layers.ts)
  * @scope one database of the test cluster per case, one role of the case's own
  */
-import { Deadline, type Host, NodeDb, principal, read } from "@bjornpagen/grizzle-run"
+import { Deadline, type Host, NodeDb, principal, QueryDb, read } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, FileSystem, Layer, Random, Redacted, Result, Schedule } from "effect"
+import {
+	Array as Arr,
+	Context,
+	Duration,
+	Effect,
+	FileSystem,
+	Layer,
+	Random,
+	Redacted,
+	Result,
+	Schedule
+} from "effect"
 import * as Pg from "pg"
 import { author, titles, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
@@ -68,7 +79,12 @@ const asSuperuser = (
 	text: string,
 	values: ReadonlyArray<unknown>
 ): Effect.Effect<Pg.QueryResult> => {
-	const client = new Pg.Client({ host: member.socket, port: member.port, user: bootstrapSuperuser(), database })
+	const client = new Pg.Client({
+		host: member.socket,
+		port: member.port,
+		user: bootstrapSuperuser(),
+		database
+	})
 	return Effect.acquireUseRelease(
 		Effect.promise(() => client.connect()),
 		() => Effect.promise(() => client.query(text, [...values])),
@@ -116,16 +132,26 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 							[role]
 						).pipe(Effect.map((r) => Number(r.rows[0].n)))
 						const host: Host =
-							kind === "LongLived" ? { tag: "LongLived" } : { tag: "Freezable", waitUntil: () => undefined }
+							kind === "LongLived"
+								? { tag: "LongLived" }
+								: { tag: "Freezable", waitUntil: () => undefined }
 						const built = yield* Effect.forEach(Arr.range(1, instances), (i) =>
 							Layer.build(
 								NodeDb.layer({
 									login: { ...web, name: role },
 									reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
-									credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make("web")) },
+									credential: {
+										tag: "Password",
+										secret: () => Effect.succeed(Redacted.make("web"))
+									},
 									host,
 									deploymentId: `d_lease_${String(i)}`
 								})
+							).pipe(
+								// the instance signs in as its own role, a member of the web login, and serves the web login's programs
+								Effect.map((services) =>
+									Context.make(QueryDb.of(web.name), Context.get(services, QueryDb.of(role)))
+								)
 							)
 						)
 						const answered = yield* Effect.forEach(
@@ -158,7 +184,11 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 							}),
 							Effect.timeoutOrElse({ duration: Duration.seconds(10), orElse: () => sessions })
 						)
-						assert.equal(held, 0, `${kind}: no session of the login is held once its calls have ended`)
+						assert.equal(
+							held,
+							0,
+							`${kind}: no session of the login is held once its calls have ended`
+						)
 					})
 				),
 		oracle: {
@@ -176,7 +206,8 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 			},
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "\treturn failure.tag !== \"Lost\" && failure.code.tag === SqlStateCode.TooManyConnections",
+				original:
+					'\treturn failure.tag !== "Lost" && failure.code.tag === SqlStateCode.TooManyConnections',
 				replacement: "\treturn false",
 				why: "A call refused for the login's budget would fail Unavailable instead of waiting within its deadline."
 			}

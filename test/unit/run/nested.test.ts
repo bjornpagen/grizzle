@@ -139,7 +139,7 @@ const runTree = (units: ReadonlyArray<number>) =>
 		}
 		const out = yield* read(courseTree, { org: "o_1" }, principal(author, { sub: "user_1" })).pipe(
 			Deadline.within(Duration.seconds(5)),
-			Effect.provideService(QueryDb, session),
+			Effect.provideService(QueryDb.of(courseTree.login), session),
 			Effect.orDie
 		)
 		return { out, sent }
@@ -202,8 +202,8 @@ export const aNestedReadTakesOneRoundTripADepthAndAssemblesItsTree = property.ex
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: "c.utility(depth > 0 || snapshot ? beginOf.snapshot : beginOf.read),",
-				replacement: "c.utility(snapshot ? beginOf.snapshot : beginOf.read),",
+				original: 'depth > 0 || snapshot || roots.length > 1 ? "snapshot" : "read"',
+				replacement: 'snapshot || roots.length > 1 ? "snapshot" : "read"',
 				why: "A nested read's children would each read their own snapshot, so a child could miss a row its parent read."
 			},
 			{

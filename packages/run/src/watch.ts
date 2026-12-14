@@ -43,20 +43,20 @@ export type WatchEvent<O> =
 	| { readonly tag: "Stale" }
 
 /** The plan a read's token names: its prepared statement's name, which its text and advice determine. */
-const planOf = <I, O, R extends string>(program: Read<I, O, R>): string =>
+const planOf = <I, O, L extends string, R extends string>(program: Read<I, O, L, R>): string =>
 	program.prepared.statement.name
 
 /**
  * The events of watching `program` at `input` as `who`, from `position`, re-reading once for each wake-up (the hub's
  * word that a change touched this watch's route values), one wake-up at a time.
  */
-export const watch = <I, O, R extends string, E, W>(
-	program: Read<I, O, R>,
+export const watch = <I, O, L extends string, R extends string, E, W>(
+	program: Read<I, O, L, R>,
 	input: I,
-	who: Principal<NoInfer<R>>,
+	who: Principal<NoInfer<L>, NoInfer<R>>,
 	position: WatchPosition,
 	wakeups: Stream.Stream<void, E, W>
-): Stream.Stream<WatchEvent<O>, ReadError | E, QueryDb | Deadline | W> => {
+): Stream.Stream<WatchEvent<O>, ReadError | E, QueryDb<L> | Deadline | W> => {
 	const plan = planOf(program)
 	const reread = Effect.map(readAtSnapshot(program, input, who), ({ out, snapshot }) => ({
 		value: out,

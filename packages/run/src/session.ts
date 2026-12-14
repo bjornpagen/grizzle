@@ -70,15 +70,30 @@ export interface Session {
 	readonly state: SessionState
 }
 
-/** The session of reads, pages and writes. */
-export class QueryDb extends Context.Service<QueryDb, Session>()(
-	"@bjornpagen/grizzle-run/session/QueryDb"
-) {}
+/**
+ * Login L's session of reads, pages and writes, as an Effect service's identity: invariant in L, so one login's session
+ * never stands for another's. A program of login L requires QueryDb<L>; an app of eight logins provides eight.
+ */
+export interface QueryDb<L extends string> {
+	readonly queryDbOf: (login: L) => L
+}
 
-/** The session of loads, whose COPY needs a client out of pipeline mode on a direct connection. */
-export class CopyDb extends Context.Service<CopyDb, Session>()(
-	"@bjornpagen/grizzle-run/session/CopyDb"
-) {}
+/** Login L's session of loads, whose COPY needs a client out of pipeline mode on a direct connection. */
+export interface CopyDb<L extends string> {
+	readonly copyDbOf: (login: L) => L
+}
+
+/** The service key of login `login`'s query sessions. */
+export const QueryDb = {
+	of: <L extends string>(login: L): Context.Service<QueryDb<L>, Session> =>
+		Context.Service<QueryDb<L>, Session>(`@bjornpagen/grizzle-run/session/QueryDb/${login}`)
+}
+
+/** The service key of login `login`'s load sessions. */
+export const CopyDb = {
+	of: <L extends string>(login: L): Context.Service<CopyDb<L>, Session> =>
+		Context.Service<CopyDb<L>, Session>(`@bjornpagen/grizzle-run/session/CopyDb/${login}`)
+}
 
 /**
  * A watch hub's login: the role holding EXECUTE on its installation's two hub functions (watch_poll, watch_gc) and

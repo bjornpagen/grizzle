@@ -395,7 +395,7 @@ const reachable: Effect.Effect<Store, R.Unavailable, ModelDb> = Effect.gen(funct
 })
 
 /** The fixture module over the model. */
-export const endpoints: Endpoints<ModelDb> = endpointsOver(modelRuns)
+export const endpoints: Endpoints<string, ModelDb> = endpointsOver(modelRuns)
 
 /** The Worker's environment: Clerk's key secret holding the instance's current and previous keys, and Hyperdrive. */
 interface Env {
@@ -408,7 +408,7 @@ const mcpSettings = { MEDIA_ORIGIN: "https://media.example.com" } as const
 
 /** A host serving `module` as a production mount does (Clerk's sessions), over the model's store, its MCP endpoints the protected resources `declared` states. */
 const worker =
-	(store: Store, module: Endpoints<ModelDb>, lifetime: number, declared: McpResources) =>
+	(store: Store, module: Endpoints<string, ModelDb>, lifetime: number, declared: McpResources) =>
 	(request: Request, env: Env): Promise<Response> =>
 		handlerOf<ModelDb | Signature.Signature | HttpClient.HttpClient>(
 			module,
@@ -1369,7 +1369,7 @@ export { clerkApi, issuer }
 /** A module the engine never emits, by what breaks it, each one mutation of the fixture module. */
 interface BrokenModule {
 	readonly name: string
-	readonly module: Endpoints<ModelDb>
+	readonly module: Endpoints<string, ModelDb>
 }
 
 const listEndpoint = Option.getOrUndefined(Arr.findFirst(endpoints.http, (e) => e.path === list))
@@ -1634,7 +1634,7 @@ export const resourcesRefused = (declared: McpResources): boolean => {
 }
 
 /** Whether mounting `module` throws, as a Worker's module evaluation would. */
-export const mountRefuses = (module: Endpoints<ModelDb>): boolean => {
+export const mountRefuses = (module: Endpoints<string, ModelDb>): boolean => {
 	try {
 		handlerOf(module, mcpSettings, resources)
 		return false
@@ -1692,8 +1692,8 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
  * The fixture module over grizzle's runtime itself, each endpoint's authorize built as a generated module builds it,
  * by the edge's authorize helpers (authorize.read, authorize.write) over R.read and R.write.
  */
-const runtimeEndpoints: Endpoints<Query> = ((): Endpoints<Query> => {
-	const over = endpointsOver<Query>({
+const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Query<"web">> => {
+	const over = endpointsOver<Query<"web">>({
 		list: (who) => R.read(listItems, {}, who),
 		insert: (written, who) => R.write(insertItem, written, who)
 	})

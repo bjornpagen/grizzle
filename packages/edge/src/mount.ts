@@ -129,13 +129,13 @@ export type Admits =
  * deployment's defect, as `mount` throws on it. It needs Clerk's services (clerkServices), which the application's
  * runtime provides once, at its entry point.
  */
-export const callerPrincipal = <Env, Name extends string, C>(
+export const callerPrincipal = <Env, L extends string, Name extends string, C>(
 	clerk: ClerkConfig<Env>,
 	env: Env,
-	role: R.Role<Name, C>,
+	role: R.Role<L, Name, C>,
 	admits: Admits,
 	token: string
-): Effect.Effect<Caller<Name, C>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
+): Effect.Effect<Caller<L, Name, C>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const sources = clerkSources(clerk, env)
 		const credential = yield* Effect.fromResult(credentialOf(token))
@@ -167,9 +167,9 @@ const grantResource = (
 		onFailure: (fault) => Effect.die(new Error(`grizzle-edge: a grant's resource: ${fault}`))
 	})
 
-const workers = <Env>(
-	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
+const workers = <Env, L extends string>(
+	module: Endpoints<L, Query<L>>,
+	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>,
 	host: WorkersHost<Env>
 ): Worker<Env> => {
@@ -179,7 +179,7 @@ const workers = <Env>(
 		)
 	}
 	const sla = Duration.millis(module.login.slaMillis)
-	const isolates = new Map<string, R.CloudflareIsolate>()
+	const isolates = new Map<string, R.CloudflareIsolate<L>>()
 	return {
 		fetch: (request, env, context) => {
 			const deployment = host.deployment(env)
@@ -218,12 +218,12 @@ const workers = <Env>(
 }
 
 /** A Node process's mount over its sessions' layers (built once, kept), every call within the login's SLA. */
-const mountedOver = <Env>(
-	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
+const mountedOver = <Env, L extends string>(
+	module: Endpoints<L, Query<L>>,
+	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>,
 	env: Env,
-	layers: Layer.Layer<R.QueryDb | R.CopyDb | R.SqlToolDb>
+	layers: Layer.Layer<R.QueryDb<L> | R.CopyDb<L> | R.SqlToolDb>
 ): Mounted => {
 	const sla = Duration.millis(module.login.slaMillis)
 	const services = kept(layers.pipe(Layer.merge(clerkServices)))
@@ -257,8 +257,8 @@ interface MountedBy<Env> {
  * The SQL tools' logins a long-lived host serves, each SQL tool of the module among them; a module whose SQL tool's login
  * the host does not reach throws, so a host that would answer it with no session never starts.
  */
-const sqlToolsServed = (
-	module: Endpoints<Query>,
+const sqlToolsServed = <L extends string>(
+	module: Endpoints<L, Query<L>>,
 	logins: ReadonlyArray<SqlToolReach>,
 	host: R.Host,
 	deploymentId: string
@@ -276,9 +276,9 @@ const sqlToolsServed = (
 }
 
 /** Each host's mount, by its kind. */
-const mounters = <Env>(
-	module: Endpoints<Query>,
-	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
+const mounters = <Env, L extends string>(
+	module: Endpoints<L, Query<L>>,
+	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>
 ): { readonly [K in keyof Hosts<Env>]: (host: Hosts<Env>[K]) => MountedBy<Env>[K] } => ({
 	workers: (host) => workers(module, handler, clerk, host),
@@ -334,8 +334,8 @@ const mounters = <Env>(
  * (`/.well-known/oauth-protected-resource` and the path, RFC 9728 §3.1), and the scopes every grant must hold; the
  * Clerk instance is their authorization server. Every MCP endpoint declares one, and a declaration naming none throws.
  */
-export const mount = <Env, K extends keyof Hosts<Env>>(
-	module: Endpoints<Query>,
+export const mount = <Env, L extends string, K extends keyof Hosts<Env>>(
+	module: Endpoints<L, Query<L>>,
 	options: {
 		readonly clerk: ClerkConfig<Env>
 		readonly mcpResources: { readonly [mcp: string]: ResourceDeclaration }
@@ -350,7 +350,7 @@ export const mount = <Env, K extends keyof Hosts<Env>>(
 	)
 	return mounters(
 		module,
-		handlerOf<Query | Signature.Signature | HttpClient.HttpClient>(module, options.mcpSettings, {
+		handlerOf<Query<L> | Signature.Signature | HttpClient.HttpClient>(module, options.mcpSettings, {
 			authorizationServer: options.clerk.issuer,
 			endpoints: options.mcpResources
 		}),

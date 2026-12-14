@@ -20,7 +20,8 @@ import { type Principal, principal } from "#run/principal.ts"
 import type { Role } from "#run/program.ts"
 
 /** A role whose claims are a `sub`, run as `r_author`. */
-const author: Role<"author", { readonly sub: string }> = {
+const author: Role<"web", "author", { readonly sub: string }> = {
+	login: "web",
 	name: "author",
 	dbRole: "r_author",
 	claims: () => ({ tag: "Encoded", value: { sub: "user_1" } }),
@@ -28,7 +29,7 @@ const author: Role<"author", { readonly sub: string }> = {
 }
 
 /** The control of a minted principal: the author's, by principal. */
-const minted: Principal<"author"> = principal(author, { sub: "user_1" })
+const minted: Principal<"web", "author"> = principal(author, { sub: "user_1" })
 
 /** The control of a Confirmed refusal: one violating row, its key beside its JSON. */
 const confirmed: ViolatingRows<{ readonly id: string }> = {
@@ -87,7 +88,12 @@ export const aRefusalConfirmsEachFoundKeyWithItsOwnJsonAndOnlyPrincipalMintsAPri
 					const empty: ViolatingRows<{ readonly id: string }> = { tag: "Confirmed", rows: [] }
 					assert.notDeepEqual(empty, confirmed, "an empty Confirmed is no refusal's")
 					// @ts-expect-error bug B38 (control minted): a principal written as a plain object, its database role and claims never the role's
-					const forged: Principal<"author"> = { role: "author", dbRole: "postgres", claims: "{}" }
+					const forged: Principal<"web", "author"> = {
+						login: "web",
+						role: "author",
+						dbRole: "postgres",
+						claims: "{}"
+					}
 					assert.notEqual(forged, minted, "a forged principal is no minted one")
 				}),
 			oracle: { kind: "specification", name: "packages/run refused and principal" },

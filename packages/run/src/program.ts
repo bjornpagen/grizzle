@@ -189,9 +189,11 @@ export interface Child<I> {
  * output: the row itself for cardinality `One` (exactly one row, else a defect), the rows in result-key order for
  * `Many`, each row's children by their cardinalities.
  */
-export interface Read<I, O, R extends string> {
+export interface Read<I, O, L extends string, R extends string> {
 	readonly tag: "Read"
 	readonly name: string
+	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
+	readonly login: L
 	readonly roles: ReadonlyArray<R>
 	readonly prepared: Prepared<I>
 	readonly gate: Gate
@@ -204,9 +206,11 @@ export interface Read<I, O, R extends string> {
  * A read of an imported relation: like a read, but its statement is each role's own, since each principal reads the
  * import through its own barrier view. `calls` holds each role's statement; it has no children.
  */
-export interface RoleRead<I, O, R extends string> {
+export interface RoleRead<I, O, L extends string, R extends string> {
 	readonly tag: "RoleRead"
 	readonly name: string
+	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
+	readonly login: L
 	readonly roles: ReadonlyArray<R>
 	readonly calls: { readonly [K in R]: Prepared<I> }
 	readonly gate: Gate
@@ -233,9 +237,11 @@ export type Levels = ReadonlyMap<string, Level>
  * under its own plan advice, so every body reads one snapshot of the database and the call answers every body or none.
  * Needs QueryDb. `R` names the roles that may run it. `decode` reads each body's rows, by its name, into the output.
  */
-export interface Snapshot<I, O, R extends string> {
+export interface Snapshot<I, O, L extends string, R extends string> {
 	readonly tag: "Snapshot"
 	readonly name: string
+	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
+	readonly login: L
 	readonly roles: ReadonlyArray<R>
 	readonly bodies: NonEmpty<Body<I>>
 	readonly decode: (levels: Levels) => O
@@ -304,9 +310,11 @@ export type PageForm<I> =
 	  }
 
 /** A keyset page. Needs QueryDb. */
-export interface Page<I, Row, F extends PageFormTag, R extends string> {
+export interface Page<I, Row, F extends PageFormTag, L extends string, R extends string> {
 	readonly tag: "Page"
 	readonly name: string
+	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
+	readonly login: L
 	readonly roles: ReadonlyArray<R>
 	readonly form: Extract<PageForm<I>, { readonly tag: F }>
 	readonly gate: Gate
@@ -326,9 +334,11 @@ export interface PageOf<Row> {
  * the role's writer role, then each of its read-backs, in one transaction. Its locks, strata, maintenance, constraint
  * checks and per-statement advice are the function's. Needs QueryDb.
  */
-export interface Write<I, O, Ks extends RefusalKeys, R extends string> {
+export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends string> {
 	readonly tag: "Write"
 	readonly name: string
+	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
+	readonly login: L
 	readonly roles: ReadonlyArray<R>
 	/** Each role's call: each role's writer role owns its own function, with that role's row security. */
 	readonly calls: RoleCalls<I, R>
@@ -366,9 +376,11 @@ export interface ReadBack<I> {
 export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I> }
 
 /** A load: COPY into each staging table, then one call of its apply function (`a_…`), in one transaction. */
-export interface Load<I, O, Ks extends RefusalKeys, R extends string> {
+export interface Load<I, O, Ks extends RefusalKeys, L extends string, R extends string> {
 	readonly tag: "Load"
 	readonly name: string
+	/** The login whose sessions run it: a program runs only on its own login's QueryDb (or CopyDb). */
+	readonly login: L
 	readonly roles: ReadonlyArray<R>
 	readonly stagingTables: NonEmpty<StagingTable<I>>
 	/** Each role's apply call. */
@@ -417,7 +429,9 @@ export interface VerifyCase {
  * the decoder of its typed claims from a verified Clerk token's payload, and the claims' canonical JSON, which the
  * prologue puts in `grizzle_r.claims` for the role's policies.
  */
-export interface Role<Name extends string, C> {
+export interface Role<L extends string, Name extends string, C> {
+	/** The login the role is a role of: a principal of it runs only that login's programs. */
+	readonly login: L
 	readonly name: Name
 	readonly dbRole: string
 	readonly claims: (payload: JsonObject) => Encoded<C>

@@ -16,9 +16,10 @@
  * Its environment: LEASE_INSTANCE, LEASE_ROLE, LEASE_PASSWORD, LEASE_PORT, LEASE_DATABASE, LEASE_CA, PGAPPNAME.
  */
 import { createInterface } from "node:readline"
-import { Deadline, den, NodeDb, principal } from "@bjornpagen/grizzle-run"
+import { Deadline, den, NodeDb, principal, QueryDb } from "@bjornpagen/grizzle-run"
 import {
 	Array as Arr,
+	Context,
 	Config,
 	Duration,
 	Effect,
@@ -107,6 +108,9 @@ const instanceProgram = Effect.gen(function* () {
 			host: { tag: "Freezable", waitUntil: () => undefined },
 			deploymentId: `den_${String(instance)}`
 		})
+	).pipe(
+		// the instance signs in as its own role, a member of the web login, and serves the web login's programs
+		Effect.map((built) => Context.make(QueryDb.of(web.name), Context.get(built, QueryDb.of(role))))
 	)
 	const encode = Schema.encodeEffect(DenLineJson)
 	const write = (line: DenLine) =>

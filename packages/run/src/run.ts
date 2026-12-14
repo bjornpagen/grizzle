@@ -396,15 +396,16 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
 }
 
 /**
- * The cache probe on its own, for a deploy gate: fails Unavailable with phase `cache` when the session's binding caches
+ * The cache probe on its own, for a deploy gate: fails Unavailable with phase `cache` when login `login`'s binding caches
  * reads (read, bump, read answered the same).
  */
-export const probeCacheOf: Effect.Effect<void, Unavailable, QueryDb | Deadline> = Effect.gen(
-	function* () {
-		const session = yield* QueryDb
+export const probeCacheOf = <L extends string>(
+	login: L
+): Effect.Effect<void, Unavailable, QueryDb<L> | Deadline> =>
+	Effect.gen(function* () {
+		const session = yield* QueryDb.of(login)
 		yield* leased(session, (lease) => probeCache(session, lease))
-	}
-)
+	})
 
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
 const factsOf = (session: Session): Effect.Effect<ServerFacts, Stale | Unavailable, Deadline> =>
@@ -578,7 +579,7 @@ const memberOf = (session: Session): Uint8Array => Uint8Array.fromHex(session.lo
 /** The prologue's parameters: the role, the remaining deadline in whole milliseconds (at least 1), claims, advice, member. */
 const prologueParams = (
 	session: Session,
-	who: Principal<string>,
+	who: Principal<string, string>,
 	advice: string
 ): Effect.Effect<ReadonlyArray<Param>, never, Deadline> =>
 	Effect.map(remaining, (left) => [
@@ -658,7 +659,7 @@ export type Opened =
 	| { readonly tag: "Violated"; readonly detail: string }
 
 /** An opening's answers read: BEGIN then LOCK TABLE, else a protocol violation before anything after them ran. */
-export const openedOf = (begin: Answer, gate: Answer): Opened =>
+const openedOf = (begin: Answer, gate: Answer): Opened =>
 	begin.command !== "BEGIN"
 		? { tag: "Violated", detail: `BEGIN answered ${begin.command}` }
 		: gate.command !== "LOCK"
@@ -727,7 +728,7 @@ export const tableCounters =
 
 export const transact = (
 	session: Session,
-	who: Principal<string>,
+	who: Principal<string, string>,
 	form: TxForm,
 	gate: Gate,
 	statement: Statement,
@@ -811,7 +812,7 @@ const ungatedAnswers = (ran: Ran & { readonly tag: "Answered" }, gate: Gate): Ra
 /** A read transaction's answers, or the read's error: a failure no refusal claims, or silence past the deadline. */
 export const readAnswers = (
 	session: Session,
-	who: Principal<string>,
+	who: Principal<string, string>,
 	form: "read" | "snapshot",
 	gate: Gate,
 	statement: Statement,
@@ -838,7 +839,7 @@ export const readAnswers = (
 /** The statement's rows of a read's transaction, or the read's error. */
 const readRows = (
 	session: Session,
-	who: Principal<string>,
+	who: Principal<string, string>,
 	gate: Gate,
 	statement: Statement,
 	params: ReadonlyArray<Param>
@@ -928,7 +929,7 @@ interface Sent<A> {
  */
 const readForest = <I>(
 	session: Session,
-	who: Principal<string>,
+	who: Principal<string, string>,
 	roots: NonEmpty<Root<I>>,
 	gate: Gate,
 	input: I,
@@ -1065,7 +1066,7 @@ const readForest = <I>(
 /** A read of one root (its own statement and its children) as readForest runs it: its rows and the tail. */
 const readTree = <I>(
 	session: Session,
-	who: Principal<string>,
+	who: Principal<string, string>,
 	program: {
 		readonly prepared: Prepared<I>
 		readonly gate: Gate
@@ -1089,8 +1090,8 @@ const readTree = <I>(
 	)
 
 /** A read's statements as role `role` runs them: its own, or a read of an import's statement for that role (no child). */
-const statementsAs = <I, O, R extends string>(
-	program: Read<I, O, R> | RoleRead<I, O, R>,
+const statementsAs = <I, O, L extends string, R extends string>(
+	program: Read<I, O, L, R> | RoleRead<I, O, L, R>,
 	role: R
 ): {
 	readonly prepared: Prepared<I>
@@ -1102,13 +1103,13 @@ const statementsAs = <I, O, R extends string>(
 		: { prepared: program.calls[role], gate: program.gate, children: [] }
 
 /** Runs a read as `who`. */
-export const read = <I, O, R extends string>(
-	program: Read<I, O, R> | RoleRead<I, O, R>,
+export const read = <I, O, L extends string, R extends string>(
+	program: Read<I, O, L, R> | RoleRead<I, O, L, R>,
 	input: I,
-	who: Principal<NoInfer<R>>
-): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
+	who: Principal<NoInfer<L>, NoInfer<R>>
+): Effect.Effect<O, ReadError, QueryDb<L> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb.of(program.login)
 		const tree = yield* readTree(
 			session,
 			who,
@@ -1125,13 +1126,17 @@ export const read = <I, O, R extends string>(
  * (`pg_current_snapshot()`'s text, read in the same transaction after its last statement), so no transaction commits
  * between the rows and the snapshot. A watch's token is that snapshot.
  */
-export const readAtSnapshot = <I, O, R extends string>(
-	program: Read<I, O, R>,
+export const readAtSnapshot = <I, O, L extends string, R extends string>(
+	program: Read<I, O, L, R>,
 	input: I,
-	who: Principal<NoInfer<R>>
-): Effect.Effect<{ readonly out: O; readonly snapshot: string }, ReadError, QueryDb | Deadline> =>
+	who: Principal<NoInfer<L>, NoInfer<R>>
+): Effect.Effect<
+	{ readonly out: O; readonly snapshot: string },
+	ReadError,
+	QueryDb<L> | Deadline
+> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb.of(program.login)
 		const tree = yield* readTree(session, who, program, input, true, "Commit")
 		const cell = tree.tail[0]?.rows[0]?.[0]
 		if (cell === undefined) {
@@ -1145,10 +1150,10 @@ export const readAtSnapshot = <I, O, R extends string>(
  * Runs a read as `who`, measured: its rows and the answers after its last statement, the transaction's table counters
  * first, rolled back (measure.ts reads them).
  */
-export const readMeasured = <I, O, R extends string>(
+export const readMeasured = <I, O, L extends string, R extends string>(
 	session: Session,
-	who: Principal<string>,
-	program: Read<I, O, R>,
+	who: Principal<string, string>,
+	program: Read<I, O, L, R>,
 	input: I
 ): Effect.Effect<ReadTree, ReadError, Deadline> =>
 	readTree(session, who, program, input, false, "Measure")
@@ -1160,13 +1165,13 @@ export const readMeasured = <I, O, R extends string>(
  * transaction committing while the bodies run is seen by none of them (a read-only REPEATABLE READ transaction takes
  * no serialization failure); the call answers every body, by its name, or fails whole.
  */
-export const snapshot = <I, O, R extends string>(
-	program: Snapshot<I, O, R>,
+export const snapshot = <I, O, L extends string, R extends string>(
+	program: Snapshot<I, O, L, R>,
 	input: I,
-	who: Principal<NoInfer<R>>
-): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
+	who: Principal<NoInfer<L>, NoInfer<R>>
+): Effect.Effect<O, ReadError, QueryDb<L> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb.of(program.login)
 		const forest = yield* readForest(session, who, program.bodies, ungated, input, false, "Commit")
 		return yield* decoded(() => program.decode(forest.levels))
 	})
@@ -1199,13 +1204,13 @@ const pagePrepared = <I>(form: PageForm<I>, from: BidirectionalFrom): Prepared<P
 }
 
 /** Runs a page as `who`. */
-export const page = <I, Row, F extends PageFormTag, R extends string>(
-	program: Page<I, Row, F, R>,
+export const page = <I, Row, F extends PageFormTag, L extends string, R extends string>(
+	program: Page<I, Row, F, L, R>,
 	call: PageRequest<I, F>,
-	who: Principal<NoInfer<R>>
-): Effect.Effect<PageOf<Row>, ReadError, QueryDb | Deadline> =>
+	who: Principal<NoInfer<L>, NoInfer<R>>
+): Effect.Effect<PageOf<Row>, ReadError, QueryDb<L> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb.of(program.login)
 		const prepared = pagePrepared(program.form, call.from)
 		const params = yield* encoded(prepared.encode(call))
 		const rows = yield* readRows(session, who, program.gate, prepared.statement, params)
@@ -1235,7 +1240,7 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
  */
 const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	session: Session,
-	who: Principal<string>,
+	who: Principal<string, string>,
 	refusal: RefusalMap<I, Ks>[K],
 	detail: string,
 	input: I
@@ -1265,7 +1270,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 /** A write's or load's failure: its refusal with its violating, or what no refusal claims. */
 export const failedWrite = <I, Ks extends RefusalKeys>(
 	session: Session,
-	who: Principal<string>,
+	who: Principal<string, string>,
 	refusals: ReadonlyArray<RefusalOf<I, Ks>>,
 	failure: Failure,
 	input: I,
@@ -1300,8 +1305,8 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 }
 
 /** A write's read-backs, each bound to the write's input as its call is. */
-export const readBacksOf = <I, O, Ks extends RefusalKeys, R extends string>(
-	program: Write<I, O, Ks, R>,
+export const readBacksOf = <I, O, Ks extends RefusalKeys, L extends string, R extends string>(
+	program: Write<I, O, Ks, L, R>,
 	input: I
 ): Effect.Effect<ReadonlyArray<After>, InputRefused> =>
 	Effect.forEach(program.reads, (r) =>
@@ -1323,13 +1328,13 @@ export const backRows = (
  * each read-back reads the write's rows. Any server error proves a rollback; a lost connection or silence past the
  * deadline's grace, once the pipeline holding COMMIT was handed to pg, is CommitUnknown.
  */
-export const write = <I, O, Ks extends RefusalKeys, R extends string>(
-	program: Write<I, O, Ks, R>,
+export const write = <I, O, Ks extends RefusalKeys, L extends string, R extends string>(
+	program: Write<I, O, Ks, L, R>,
 	input: I,
-	who: Principal<R>
-): Effect.Effect<O, WriteError<Ks>, QueryDb | Deadline> =>
+	who: Principal<NoInfer<L>, NoInfer<R>>
+): Effect.Effect<O, WriteError<Ks>, QueryDb<L> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* QueryDb
+		const session = yield* QueryDb.of(program.login)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const backs = yield* readBacksOf(program, input)
@@ -1366,8 +1371,12 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 	})
 
 /** A transaction's share of the server's lock table, as the session's handshake read it: what `pack` packs a batch to. */
-export const lockShare: Effect.Effect<number, Stale | Unavailable, QueryDb | Deadline> =
-	Effect.flatMap(QueryDb, (session) => Effect.map(factsOf(session), (facts) => facts.lockShare))
+export const lockShare = <L extends string>(
+	login: L
+): Effect.Effect<number, Stale | Unavailable, QueryDb<L> | Deadline> =>
+	Effect.flatMap(QueryDb.of(login), (session) =>
+		Effect.map(factsOf(session), (facts) => facts.lockShare)
+	)
 
 /** One staging table's COPY, settled by the deadline. */
 const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, never, Deadline> =>
@@ -1400,13 +1409,13 @@ class LoadEnded extends Data.TaggedError("LoadEnded")<{
  * `COMMIT`, each awaited. Before COMMIT is sent every failure rolled back (retry safe); after it, silence or a lost
  * connection is CommitUnknown.
  */
-export const load = <I, O, Ks extends RefusalKeys, R extends string>(
-	program: Load<I, O, Ks, R>,
+export const load = <I, O, Ks extends RefusalKeys, L extends string, R extends string>(
+	program: Load<I, O, Ks, L, R>,
 	input: I,
-	who: Principal<R>
-): Effect.Effect<O, WriteError<Ks>, CopyDb | Deadline> =>
+	who: Principal<NoInfer<L>, NoInfer<R>>
+): Effect.Effect<O, WriteError<Ks>, CopyDb<L> | Deadline> =>
 	Effect.gen(function* () {
-		const session = yield* CopyDb
+		const session = yield* CopyDb.of(program.login)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
 		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
