@@ -77,9 +77,10 @@ export const databaseOf = Effect.fn("databaseOf")(function* (home: Home, cluster
 })
 
 /**
- * The configuration a database's commands read: the prepared configuration's own, its connection replaced by the database's,
- * over its Unix socket as the account that owns the cluster. v1's is a defineConfig whose connection is an Effect, its
- * logins signed in by peer; v2's a plain object whose connection is a function of node-postgres's client settings.
+ * The configuration a database's commands read: the prepared configuration's own, over the database's Unix socket as the
+ * account that owns the cluster. v1's is a defineConfig whose connection is an Effect, its logins signed in by peer;
+ * v2's is the prepared configuration itself, the module setting the PostgreSQL environment v2's migrate connects by
+ * (PGHOST, PGPORT, PGDATABASE, PGUSER) as the command loads it, since v2 reads its database from the environment.
  */
 export const databaseConfigText = (
 	side: Side,
@@ -107,15 +108,12 @@ export default g.defineConfig({
 `
 		: `import base from ${literal(`./${config.file}`)}
 
-export default {
-	...base,
-	connection: () => ({
-		host: ${literal(database.socket)},
-		port: ${String(database.port)},
-		database: ${literal(databaseName)},
-		user: ${literal(account)}
-	})
-}
+process.env.PGHOST = ${literal(database.socket)}
+process.env.PGPORT = ${literal(String(database.port))}
+process.env.PGDATABASE = ${literal(databaseName)}
+process.env.PGUSER = ${literal(account)}
+
+export default base
 `
 
 /** psql over a database's socket as the cluster's owner, under the read settings, stopping at the first error. */

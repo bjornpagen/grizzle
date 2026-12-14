@@ -1,4 +1,6 @@
+import { targetOf } from "@bjornpagen/grizzle-engine"
 import { Effect, FileSystem } from "effect"
+import { OracleError, RunBroken } from "#oracle/errors.ts"
 import { importedModule } from "#oracle/import/desc.ts"
 import { importedConfig } from "#oracle/import/run.ts"
 import type { PreparedConfig, Side } from "#oracle/prepare.ts"
@@ -42,7 +44,8 @@ const configText = (root: string): string => `export default {
 
 /**
  * An entry prepared for a v2 candidate from the reference's preparation of it: the candidate's checkout copied into the
- * run, and each reference configuration imported (import/run.ts importedConfig) into a project of its own under
+ * run, its engine built (compiler/test/engine.sh, the gate's package builds, content-addressed) and packed for this
+ * machine's target, and each reference configuration imported (import/run.ts importedConfig) into a project of its own under
  * `oracle-imported/`, its configuration, its compile input and the candidate's command line over it (driverText), so
  * both sides compile, migrate and serve the same entry; each keeps the reference configuration's label, which pairs it.
  */
@@ -53,10 +56,19 @@ export const prepareImported = Effect.fn("prepareImported")(function* (
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const work = `${run}/${side.role}/checkout`
+	const target = targetOf(process.platform, process.arch)
+	if (target.kind === "unsupported") {
+		return yield* new OracleError({
+			reason: new RunBroken({ detail: `no engine target for ${target.platform}-${target.arch}` })
+		})
+	}
 	yield* shell(
 		`prepare the imported entry for the ${side.role}`,
 		`mkdir -p ${quoted(`${run}/${side.role}`)}
-cp -a --reflink=auto ${quoted(side.checkout)} ${quoted(work)}`,
+cp -a --reflink=auto ${quoted(side.checkout)} ${quoted(work)}
+cd ${quoted(work)}
+compiler/test/engine.sh >&2
+node scripts/dev/pack-engine.ts ${target.target} compiler/compile/build/exec grizzle-compile >&2`,
 		{ cwd: run, env: {} }
 	)
 	return yield* Effect.forEach(references, (reference, index) =>
