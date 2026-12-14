@@ -15,6 +15,7 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Refusal
+import Grizzle.Sql.Advice
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
@@ -42,7 +43,9 @@ data ProblemSpot = TopRegion | FenceRegion Nat
 ||| that is not correlated (PostgreSQL leaves an uncorrelated EXISTS as an InitPlan, not a join); a lateral fence inside
 ||| an EXISTS reading relations outside it (PostgreSQL leaves that EXISTS a correlated SubPlan); a predicate ordinal
 ||| with no SQL; a relation's own predicate (a conjunct over that one occurrence, a claim binding among them) applied
-||| anywhere but on the relation itself, above a fence holding it or over other occurrences; no output column.
+||| anywhere but on the relation itself, above a fence holding it or over other occurrences; an export view whose own
+||| plan has subplans (their names are the exporter's, so two imports of it, or a consumer fence, could take the same
+||| plan name and the re-rooted advice would name the wrong one); no output column.
 public export
 data ProblemFault
   = FenceReadOutOfOrder ProblemSpot Nat
@@ -54,6 +57,7 @@ data ProblemFault
   | LateralEscapesExists ProblemSpot Nat
   | PredicateUnwritten ProblemSpot Nat
   | LocalAboveItsOccurrence ProblemSpot Nat
+  | ImportHasSubplans ProblemSpot Nat
   | NoOutputColumns ProblemSpot
   | ArmLabelsDiffer Bits32
   | ArmOrdered Bits32
@@ -102,6 +106,7 @@ relReads (TableRel o _ _) = OwnOccurrence o
 relReads (ParamArrays o _) = OwnOccurrence o
 relReads (DeltaRows o _) = OwnOccurrence o
 relReads (FencedRel f) = ThroughFence f
+relReads (ImportView o _ _) = OwnOccurrence o
 
 ||| Where each predicate is applied: its ordinal and the region (the top or a fence) whose plan applies it, as an edge,
 ||| a relation's own predicate or a constant. Access.Terms reads this to check a claim binding is evaluated with the
@@ -120,7 +125,34 @@ regionFaults fs spot below r sql =
   ++ map (PredicateUnwritten spot) (filter (\k => not (k < length sql.preds)) (ordinalsOf r))
   ++ concatMap ownLocal r.locals
   ++ concatMap oneOccurrenceEdge r.edges
+  ++ concatMap importSubplans (zip (natsBelow (regionWidth r)) r.rels)
   where
+    subplanTarget : AdviceTarget -> Bool
+    subplanTarget t = case t.planOf of
+      Outermost => False
+      Subplan _ => True
+
+    sideTargets : InnerSide -> List AdviceTarget
+    sideTargets (InnerRel t) = [t]
+    sideTargets (InnerSet ts) = forget ts
+
+    ||| Any target an item names with a plan name (a join order's members included).
+    namesSubplan : AdviceItem -> Bool
+    namesSubplan (JoinOrder _) = False
+    namesSubplan (JoinMethodItem _ s) = any subplanTarget (sideTargets s)
+    namesSubplan (IndexScanItem t _) = subplanTarget t
+    namesSubplan (IndexOnlyScanItem t _) = subplanTarget t
+    namesSubplan (SeqScanItem t) = subplanTarget t
+    namesSubplan (TidScanItem t) = subplanTarget t
+    namesSubplan (SemijoinUniqueItem s) = any subplanTarget (sideTargets s)
+    namesSubplan (SemijoinNonUniqueItem s) = any subplanTarget (sideTargets s)
+    namesSubplan (NoGatherItem t) = subplanTarget t
+
+    importSubplans : (Nat, RegionRel) -> List ProblemFault
+    importSubplans (k, rr) = case rr.source of
+      ImportView _ _ adv => if any namesSubplan adv then [ImportHasSubplans spot k] else []
+      _ => []
+
     ||| A conjunct over one occurrence (a claim binding among them) is applied on that occurrence's own relation,
     ||| never above a fence holding it: a local predicate of one occurrence is its relation's, and no edge reads one.
     ownLocal : LocalPred -> List ProblemFault
@@ -191,6 +223,7 @@ problemFaults p sql =
                                           TableRel o _ _ => [o]
                                           ParamArrays o _ => [o]
                                           DeltaRows o _ => [o]
+                                          ImportView o _ _ => [o]
                                           FencedRel _ => []) r.rels
 
 

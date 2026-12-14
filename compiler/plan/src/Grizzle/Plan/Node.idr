@@ -15,6 +15,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
 import Grizzle.Refusal
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
@@ -238,6 +239,8 @@ data ScanMethod : Type where
   IndexScan : (index : Index) -> (spelled : QualIdent) -> SortDir -> ScanMethod
   ValuesScan : ScanMethod
   FencedScan : (fence : Nat) -> ScanMethod
+  ||| Another installation's export view, read whole as a subquery under OFFSET 0 (its own plan, the exporter's).
+  ViewScan : ScanMethod
 
 ||| Why a scan may stand: an index scan only on Analysis.Index's planned seek on that very index (an index-only scan
 ||| has no constructor until Analysis.Index proves an index returns every column read); a values scan and a fenced scan read no table (the validator
@@ -248,6 +251,7 @@ data AccessOk : ScanMethod -> Type where
   SeekPlanned : (0 p : SeekProof ix) -> AccessOk (IndexScan ix q d)
   ValuesOk : AccessOk ValuesScan
   FenceOk : AccessOk (FencedScan f)
+  ViewOk : AccessOk ViewScan
 
 ||| What a scan's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows are
 ||| all output (every predicate of the relation is in the seek); a prefix whose rows a residual predicate filters; an
@@ -286,6 +290,7 @@ accessGrowth fenceGrowth a =
   case a.method of
     FencedScan _ => fenceGrowth
     ValuesScan => OConst
+    ViewScan => if isBounded a.visits then OConst else OFullScan
     _ => case a.shape of
            KeySeek => OLogSeek
            PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
@@ -323,6 +328,11 @@ data RelSource : Type where
   ParamArrays : (occurrence : Bits32) -> (arrays : List1 (SqlExpr NotNull)) -> RelSource
   DeltaRows : (occurrence : Bits32) -> (variable : SqlIdent) -> RelSource
   FencedRel : (fence : Nat) -> RelSource
+  ||| Another installation's export `view`, read as `(SELECT * FROM view AS q_<occurrence> OFFSET 0) AS g_<occurrence>`:
+  ||| OFFSET 0 keeps it from being pulled up into the consumer's join problem (g_<occurrence> is one relation there), the
+  ||| security_barrier view stays a subquery planned under q_<occurrence>, and `advice`, the exporter's advice for the
+  ||| view's own query (targets relative to it), is printed re-rooted under q_<occurrence>.
+  ImportView : (occurrence : Bits32) -> (view : QualIdent) -> (advice : List AdviceItem) -> RelSource
 
 ||| A relation of a region: its source, its heading, its columns (each its occurrence and spelled name, in the heading's
 ||| order; a fence's columns are those it exposes, in its select list's order) and its planned accesses.
@@ -342,6 +352,7 @@ methodFits (TableRel _ n _) (IndexScan ix _ _) = ix.indexRel == n
 methodFits (ParamArrays _ _) ValuesScan = True
 methodFits (DeltaRows _ _) ValuesScan = True
 methodFits (FencedRel f) (FencedScan g) = f == g
+methodFits (ImportView _ _ _) ViewScan = True
 methodFits _ _ = False
 
 ||| PostgreSQL's join types grizzle plans (JOIN_INNER, JOIN_SEMI, JOIN_ANTI); outer joins do not exist.

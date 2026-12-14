@@ -60,6 +60,7 @@ scanText : ScanMethod -> String
 scanText (IndexScan _ q _) = "Index Scan using " ++ identText q.schema ++ "." ++ identText q.name
 scanText ValuesScan = "Function Scan on unnest"
 scanText (FencedScan _) = "Subquery or CTE Scan"
+scanText ViewScan = "Subquery Scan on an export view"
 
 planLines : JoinRegion -> String -> JoinPlan -> List String
 planLines r pad (Scan k ak) = case accessOf r k ak of

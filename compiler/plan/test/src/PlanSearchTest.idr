@@ -132,6 +132,57 @@ crossFree r (Join _ _ _ o i) =
 costBelow : PlanCost -> PlanCost -> Bool
 costBelow a b = compareCost ({ tieBreak := [] } a) ({ tieBreak := [] } b) == LT
 
+-- An observer of merge input order independent of Plan.Node (methodViable, deliveredOrder, inKeyOrderOf): the order a
+-- plan delivers recomputed from the plan alone, and every merge join checked against it.
+
+||| The order a plan delivers: its outer-most scan's access order, kept by nested loops and merge joins, cut by a hash
+||| join and above an outer side made unique.
+observedOrder : JoinRegion -> JoinPlan -> List SortKey
+observedOrder r (Scan rel k) = case indexList rel r.rels of
+  Found rr => case indexList k (neToList rr.accesses) of
+    Found a => a.order
+    Missing => []
+  Missing => []
+observedOrder r (Join HashJoin _ _ _ _) = []
+observedOrder r (Join _ ShapeSemiUniqueOuter _ _ _) = []
+observedOrder r (Join _ _ _ o _) = observedOrder r o
+
+startsWith : List SortKey -> List SortKey -> Bool
+startsWith [] _ = True
+startsWith (_ :: _) [] = False
+startsWith (k :: ks) (x :: xs) = andB (k == x) (startsWith ks xs)
+
+isMerge : JoinMethod -> Bool
+isMerge MergeJoinPlain = True
+isMerge MergeJoinMaterialize = True
+isMerge _ = False
+
+||| Every merge join of the plan has a mergeable edge across it whose key columns both sides deliver in ascending
+||| order (outer side by its columns, inner by its), recomputed here.
+mergesOrdered : JoinRegion -> JoinPlan -> Bool
+mergesOrdered _ (Scan _ _) = True
+mergesOrdered r (Join m _ _ o i) =
+  andB (if isMerge m then any ordered r.edges else True) (andB (mergesOrdered r o) (mergesOrdered r i))
+  where
+    so : RelSet
+    so = relsOf o
+
+    si : RelSet
+    si = relsOf i
+
+    asc : List ColRef -> List SortKey
+    asc = map (\c => MkSortKey c SortAsc)
+
+    ordered : Edge -> Bool
+    ordered e =
+      if andB e.mergeable (not (isNil e.keys))
+        then if andB (subsetOf e.left so) (subsetOf e.right si)
+               then andB (startsWith (asc (map fst e.keys)) (observedOrder r o)) (startsWith (asc (map snd e.keys)) (observedOrder r i))
+               else if andB (subsetOf e.left si) (subsetOf e.right so)
+                 then andB (startsWith (asc (map snd e.keys)) (observedOrder r o)) (startsWith (asc (map fst e.keys)) (observedOrder r i))
+                 else False
+        else False
+
 best : List Cand -> Lookup Cand
 best = foldl pick Missing
   where
@@ -223,6 +274,7 @@ record Report where
   constructor MkReport
   graphs : Nat
   suboptimal : Nat
+  unorderedMerges : Nat
   crossBetter : Nat
   relabelWorse : Nat
   widest : Nat
@@ -248,15 +300,17 @@ check n es =
               worse = length (filter (\perm => case chosen (regionOf n (map (relabel perm) es)) of
                                                    Found c' => not (vectorOf c'.cost == vectorOf c.cost)
                                                    Missing => True) (permutations (natsBelow n)))
-           in MkReport 1 sub cross worse w k
-        (Missing, Missing) => MkReport 0 0 0 0 w k
-        _ => MkReport 1 1 0 0 w k
+              unordered = length (filter (\x => not (mergesOrdered r x.plan)) ls)
+           in MkReport 1 sub unordered cross worse w k
+        (Missing, Missing) => MkReport 0 0 0 0 0 w k
+        _ => MkReport 1 1 0 0 0 w k
 
 sumReports : List Report -> Report
-sumReports = foldl (\a, b => MkReport (a.graphs + b.graphs) (a.suboptimal + b.suboptimal) (a.crossBetter + b.crossBetter)
+sumReports = foldl (\a, b => MkReport (a.graphs + b.graphs) (a.suboptimal + b.suboptimal) (a.unorderedMerges + b.unorderedMerges)
+                                       (a.crossBetter + b.crossBetter)
                                        (a.relabelWorse + b.relabelWorse)
                                        (max a.widest b.widest) (a.kept + b.kept))
-                   (MkReport 0 0 0 0 0 0)
+                   (MkReport 0 0 0 0 0 0 0)
 
 ||| The widest region the planner takes (joinProblemCap relations), a chain of equijoins with a non-equi hyperedge
 ||| over each consecutive triple: the planning-time and frontier measurement.
@@ -313,8 +367,44 @@ printedChain n =
         ProjectionFailed _ => Left "not printed"
         Projected stmt advice => Right (length p.fences, printSelect stmt ++ "\n" ++ printAdvice advice)
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- Imports: two export views joined, inner and anti, each read as a fenced subquery under its own alias.
+
+||| Export view `v` read as occurrence o: one column c_0, rows bounded by N.
+importRel : Nat -> String -> Lookup RegionRel
+importRel o v =
+  let occ = the Bits32 (fromInteger (natToInteger o))
+      inner = spell (Alias (fromInteger (natToInteger (200 + o))))
+      exporterAdvice = [SeqScanItem (MkAdviceTarget inner Outermost), NoGatherItem (MkAdviceTarget inner Outermost)]
+   in Found (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) exporterAdvice)
+               (headingOf o) [(occ, spell (FenceColumn 0))]
+               (MkNonEmpty (MkAccess ViewScan ViewOk WholeRows noRels (MkCardBound 1 [] exponentOne) []) []))
+
+||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
+importsRegion : Bool -> JoinRegion
+importsRegion anti =
+  let kind = if anti then JoinAnti else JoinInner
+      e = MkEdge kind (single 0) (single 1) (Predicate 0) [(colOf 0, colOf 1)] True True True
+   in MkJoinRegion (headingOf 0) unbounded (filterMapLookup id [importRel 0 "a", importRel 1 "b"]) [e] [] [] [] AllRows BagRows
+
+importsSql : RegionSql
+importsSql = MkRegionSql [equiSpell 0 1] [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => Done (cols 0 0)))]
+
+printedImports : Bool -> Either String String
+printedImports anti =
+  case selectPlan (MkProblem (importsRegion anti) []) importsSql RowsMayRepeat of
+    Left _ => Left "no plan"
+    Right e => case projectPlan e of
+      ProjectionFailed _ => Left "not printed"
+      Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
+
 main : IO ()
 main = do
+  case (printedImports False, printedImports True) of
+    (Right i, Right a) => do putStrLn ("imports joined:\n" ++ i)
+                             putStrLn ("imports anti-joined:\n" ++ a)
+    _ => do putStrLn "imports: FAIL"
+            exitWith (ExitFailure 1)
   case printedChain 12 of
     Left why => do putStrLn ("12-relation chain: FAIL " ++ why)
                    exitWith (ExitFailure 1)
@@ -338,7 +428,8 @@ main = do
       let t = tiny
       putStrLn ("tiny hypergraphs: " ++ show t.graphs ++ ", suboptimal: " ++ show t.suboptimal
                 ++ ", relabellings with another cost: " ++ show t.relabelWorse
-                ++ ", graphs where a cross product has a smaller cost vector: " ++ show t.crossBetter)
+                ++ ", graphs where a cross product has a smaller cost vector: " ++ show t.crossBetter
+                ++ ", admitted merge joins over unordered inputs (independent observer): " ++ show t.unorderedMerges)
       putStrLn ("widest class frontier: " ++ show t.widest ++ ", candidates kept in all tables: " ++ show t.kept)
       let (cw, ck) = frontierOf counterexample
       putStrLn ("counterexample: widest class frontier " ++ show cw ++ ", kept " ++ show ck)
@@ -349,6 +440,7 @@ main = do
       putStrLn ("8-relation chain planning time: " ++ show (div (nanosOf t1 - nanosOf t0) 1000000) ++ " ms")
       putStrLn ("Memoize over an inner side probing inside itself: " ++ (if memoOverInnerProbe then "viable" else "REFUSED"))
       if andB memoOverInnerProbe (isNil beating) && growthMonotoneFailures == 0 && t.suboptimal == 0 && t.relabelWorse == 0
+           && t.unorderedMerges == 0
         then putStrLn "PASS"
         else do putStrLn "FAIL"
                 exitWith (ExitFailure 1)

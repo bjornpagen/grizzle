@@ -77,6 +77,12 @@ export
 aliasIdent : Bits32 -> SqlIdent
 aliasIdent o = spell (Alias o)
 
+||| The plan name an export view read as occurrence `o` is planned under: its alias inside the consumer's fence,
+||| `q_<o>` (a security_barrier view stays a subquery, so PostgreSQL names its plan by that alias). Occurrences and
+||| fence plan names are numbered apart (fences from past the last occurrence), so it is statement-unique.
+viewPlanName : Bits32 -> SqlIdent
+viewPlanName o = spell (SubplanName o)
+
 ||| The fence plan behind fence index k.
 fenceAt : List FencePlan -> Nat -> Out FencePlan
 fenceAt fps k = case indexList k fps of
@@ -100,6 +106,7 @@ relAlias fps rr = case rr.source of
   ParamArrays o _ => Right (aliasIdent o)
   DeltaRows o _ => Right (aliasIdent o)
   FencedRel k => map (\fp => fenceIdent fp.fence.name) (fenceAt fps k)
+  ImportView o _ _ => Right (aliasIdent o)
 
 positionOf : (Bits32, SqlIdent) -> List (Bits32, SqlIdent) -> Lookup Nat
 positionOf c = go 0
@@ -122,6 +129,7 @@ colExpr fps r c =
           Found n => Right (ECol (fenceIdent fp.fence.name) (spell (FenceColumn (fromInteger (natToInteger n)))))
       TableRel o _ _ => own o rr
       ParamArrays o _ => own o rr
+      ImportView o _ _ => own o rr
       DeltaRows o _ => own o rr
   where
     own : Bits32 -> RegionRel -> Out (SqlExpr NotNull)
@@ -236,6 +244,11 @@ mutual
       Left why => Left why
       Right rr => case rr.source of
         TableRel o _ q => Right (FromTable q (aliasIdent o))
+        ImportView o v _ =>
+          Right (FromSubquery False
+                   (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable v (viewPlanName o)] NoWhere [] NoHaving))
+                      [] NoLimit OffsetFence NoRowLock)
+                   (aliasIdent o))
         ParamArrays o arrays => Right (FromFn False SrfUnnest (forget arrays) (aliasIdent o) (map snd rr.columns))
         DeltaRows o v => Right (FromFn False SrfUnnest [EVar v] (aliasIdent o) (map snd rr.columns))
         FencedRel f => case fenceAt fps f of
@@ -387,6 +400,7 @@ nodeItems r tgt (Scan k ak) =
     scanItem t (IndexScan _ q _) = [IndexScanItem t q]
     scanItem _ ValuesScan = []
     scanItem _ (FencedScan _) = []
+    scanItem _ ViewScan = []
 nodeItems r tgt (Join m sh _ o i) =
   andThen (nodeItems r tgt o) (\io =>
   andThen (nodeItems r tgt i) (\ii =>
@@ -402,13 +416,58 @@ nodeItems r tgt (Join m sh _ o i) =
       ShapeInner => []
       ShapeAnti => []
 
+||| A target of an export view's advice re-rooted under the plan name `p` the consumer reads the view by: the
+||| exporter's outermost targets sit in subplan `p`; its own subplans keep their names.
+rerootTarget : SqlIdent -> AdviceTarget -> AdviceTarget
+rerootTarget p (MkAdviceTarget a Outermost) = MkAdviceTarget a (Subplan p)
+rerootTarget _ t = t
+
+mutual
+  rerootOrder : SqlIdent -> JoinOrderItem -> JoinOrderItem
+  rerootOrder p (OrderRel t) = OrderRel (rerootTarget p t)
+  rerootOrder p (OrderFixed (x ::: xs)) = OrderFixed (rerootOrder p x ::: rerootOrders p xs)
+  rerootOrder p (OrderFree ts) = OrderFree (map (rerootTarget p) ts)
+
+  rerootOrders : SqlIdent -> List JoinOrderItem -> List JoinOrderItem
+  rerootOrders _ [] = []
+  rerootOrders p (x :: xs) = rerootOrder p x :: rerootOrders p xs
+
+rerootSide : SqlIdent -> InnerSide -> InnerSide
+rerootSide p (InnerRel t) = InnerRel (rerootTarget p t)
+rerootSide p (InnerSet ts) = InnerSet (map (rerootTarget p) ts)
+
+||| An export view's advice re-rooted under the plan name `p` the consumer reads it by.
+rerooted : SqlIdent -> List AdviceItem -> List AdviceItem
+rerooted p = map item
+  where
+    item : AdviceItem -> AdviceItem
+    item (JoinOrder (x ::: xs)) = JoinOrder (rerootOrder p x ::: rerootOrders p xs)
+    item (JoinMethodItem m s) = JoinMethodItem m (rerootSide p s)
+    item (IndexScanItem t q) = IndexScanItem (rerootTarget p t) q
+    item (IndexOnlyScanItem t q) = IndexOnlyScanItem (rerootTarget p t) q
+    item (SeqScanItem t) = SeqScanItem (rerootTarget p t)
+    item (TidScanItem t) = TidScanItem (rerootTarget p t)
+    item (SemijoinUniqueItem s) = SemijoinUniqueItem (rerootSide p s)
+    item (SemijoinNonUniqueItem s) = SemijoinNonUniqueItem (rerootSide p s)
+    item (NoGatherItem t) = NoGatherItem (rerootTarget p t)
+
+||| The export views a region reads: each view's own relation in the consumer's fence (NO_GATHER, as for every relation),
+||| and its exporter's advice re-rooted under the view's plan name.
+importAdvice : JoinRegion -> List AdviceItem
+importAdvice r = concatMap of1 r.rels
+  where
+    of1 : RegionRel -> List AdviceItem
+    of1 rr = case rr.source of
+      ImportView o _ adv => NoGatherItem (MkAdviceTarget (viewPlanName o) (Subplan (aliasIdent o))) :: rerooted (viewPlanName o) adv
+      _ => []
+
 ||| One join problem's advice.
 problemAdvice : List FencePlan -> PlanOf -> RegionPlan -> Out (List AdviceItem)
 problemAdvice fps po rp =
   let tgt = targetOf fps po rp.region
    in case (spine tgt rp.plan, nodeItems rp.region tgt rp.plan) of
         (Right s, Right items) =>
-          Right ((if regionWidth rp.region >= 2 then [JoinOrder s] else []) ++ items)
+          Right ((if regionWidth rp.region >= 2 then [JoinOrder s] else []) ++ items ++ importAdvice rp.region)
         (Left why, _) => Left why
         (_, Left why) => Left why
 
