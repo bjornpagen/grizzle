@@ -62,7 +62,10 @@ const login: Login<"web", { readonly author: typeof author }> = {
 		constraint: "grizzle__fence",
 		diagnose: statement("s__diagnose", "SELECT diagnose($1)", "")
 	},
-	domains: [{ constraint: "pattern__check", domain: "ItemId" }],
+	domains: [
+		{ constraint: "pattern__check", domain: "ItemId" },
+		{ constraint: "pattern__check", domain: "StandardId" }
+	],
 	prologue: statement("s__prologue", "SELECT prologue($1, $2, $3, $4, $5)", ""),
 	cacheProbe: {
 		read: statement("s__probe_read", "SELECT n FROM probe", ""),
@@ -124,7 +127,7 @@ const align: Write<
 		},
 		{
 			sqlstate: "23503",
-			constraint: "alignment_item_fkey",
+			constraint: "item",
 			id: "Alignment.item",
 			violating: {
 				tag: "Read",
@@ -149,6 +152,7 @@ type Reply =
 			readonly tag: "Server"
 			readonly code: string
 			readonly constraint: string
+			readonly dataType: string
 			readonly detail: string
 			readonly fatal: boolean
 	  }
@@ -214,6 +218,7 @@ const promised = (reply: Reply): Promise<Answer> => {
 						tag: "Server",
 						code: reply.code,
 						constraint: reply.constraint,
+						dataType: reply.dataType,
 						detail: reply.detail,
 						message: reply.code,
 						fatal: reply.fatal
@@ -354,16 +359,60 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 type Drawn = { readonly tag: "Ordinary" } | Reply
 
 const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
-	{ tag: "Server", code: "23505", constraint: "alignment__pkey", detail: "i_1", fatal: false },
-	{ tag: "Server", code: "23503", constraint: "alignment_item_fkey", detail: "", fatal: false },
-	{ tag: "Server", code: "23514", constraint: "pattern__check", detail: "", fatal: false },
-	{ tag: "Server", code: "23514", constraint: "some_table__check", detail: "", fatal: false },
-	{ tag: "Server", code: "GZ001", constraint: "grizzle__fence", detail: "", fatal: false },
-	{ tag: "Server", code: "42883", constraint: "", detail: "", fatal: false },
-	{ tag: "Server", code: "57014", constraint: "", detail: "", fatal: false },
-	{ tag: "Server", code: "25P04", constraint: "", detail: "", fatal: true },
-	{ tag: "Server", code: "57P01", constraint: "", detail: "", fatal: true },
-	{ tag: "Server", code: "42501", constraint: "", detail: "", fatal: false },
+	{
+		tag: "Server",
+		code: "23505",
+		constraint: "alignment__pkey",
+		dataType: "",
+		detail: "i_1",
+		fatal: false
+	},
+	{ tag: "Server", code: "23503", constraint: "item", dataType: "", detail: "", fatal: false },
+	{
+		tag: "Server",
+		code: "23514",
+		constraint: "pattern__check",
+		dataType: "ItemId",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		constraint: "pattern__check",
+		dataType: "StandardId",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		constraint: "pattern__check",
+		dataType: "OtherDomain",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		constraint: "some_table__check",
+		dataType: "",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "GZ001",
+		constraint: "grizzle__fence",
+		dataType: "",
+		detail: "",
+		fatal: false
+	},
+	{ tag: "Server", code: "42883", constraint: "", dataType: "", detail: "", fatal: false },
+	{ tag: "Server", code: "57014", constraint: "", dataType: "", detail: "", fatal: false },
+	{ tag: "Server", code: "25P04", constraint: "", dataType: "", detail: "", fatal: true },
+	{ tag: "Server", code: "57P01", constraint: "", dataType: "", detail: "", fatal: true },
+	{ tag: "Server", code: "42501", constraint: "", dataType: "", detail: "", fatal: false },
 	{ tag: "Lost" },
 	{ tag: "Silent" }
 ]
@@ -459,11 +508,15 @@ export const modelOf = (
 			if (write && f.code === "23505" && f.constraint === "alignment__pkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }
 			}
-			if (write && f.code === "23503" && f.constraint === "alignment_item_fkey") {
+			if (write && f.code === "23503" && f.constraint === "item") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
 			}
-			if (f.code === "23514" && f.constraint === "pattern__check") {
-				return { tag: "Error", error: "DomainRefused", detail: "ItemId" }
+			if (
+				f.code === "23514" &&
+				f.constraint === "pattern__check" &&
+				(f.dataType === "ItemId" || f.dataType === "StandardId")
+			) {
+				return { tag: "Error", error: "DomainRefused", detail: f.dataType }
 			}
 			if (f.code === "GZ001" || driftCodes.has(f.code) || Str.startsWith("23")(f.code)) {
 				return { tag: "Error", error: "Stale", detail: "Migrated" }

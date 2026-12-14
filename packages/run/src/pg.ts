@@ -1,7 +1,7 @@
 /**
  * The runtime's one contact with node-postgres: a Connection over a pg client, which sends named prepared statements
  * and unnamed utility statements with text results, and COPY streams, and classifies every rejection pg gives into
- * a server error (its SQLSTATE, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
+ * a server error (its SQLSTATE, constraint, data type and DETAIL) or a lost connection. Nothing past this module sees pg's types,
  * whose rows and values are `any`.
  */
 import { Array as Arr, Data, type Effect, String as Str } from "effect"
@@ -20,6 +20,11 @@ export type Failure =
 			readonly tag: "Server"
 			readonly code: string
 			readonly constraint: string
+			/**
+			 * The data type the error names (its DATATYPE field): a domain CHECK's refusal names its domain, so two domains'
+			 * checks of one constraint name stay apart; empty when the error names no type.
+			 */
+			readonly dataType: string
 			readonly detail: string
 			readonly message: string
 			/** Whether the server ended the session with it (severity FATAL or PANIC), not only the statement. */
@@ -66,6 +71,7 @@ export const failureOf = (cause: unknown): Failure => {
 					tag: "Server",
 					code,
 					constraint: textField(cause, "constraint"),
+					dataType: textField(cause, "dataType"),
 					detail: textField(cause, "detail"),
 					message: cause.message,
 					fatal:

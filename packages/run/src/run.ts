@@ -215,8 +215,9 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 }
 
 /**
- * A failure no write refusal claims: a domain's CHECK refusing an input (23514 naming a domain constraint of the
- * login), staleness after diagnosis, a server-enforced deadline, or an unavailable server.
+ * A failure no write refusal claims: a domain's CHECK refusing an input (23514 naming, by its data type and its
+ * constraint, a domain and its check the login states: a domain's checks are named in the domain's own namespace, so
+ * two domains' checks may share a name and only the pair tells them apart), staleness after diagnosis, a server-enforced deadline, or an unavailable server.
  */
 const unclaimed = (
 	session: Session,
@@ -227,7 +228,10 @@ const unclaimed = (
 	}
 	const domain = Arr.findFirst(
 		session.login.domains,
-		(d) => failure.code === checkViolation && d.constraint === failure.constraint
+		(d) =>
+			failure.code === checkViolation &&
+			d.constraint === failure.constraint &&
+			d.domain === failure.dataType
 	)
 	if (Option.isSome(domain)) {
 		return Effect.fail(new DomainRefused({ domain: domain.value.domain }))
@@ -483,6 +487,7 @@ const protocolViolation = (message: string): Failure => ({
 	tag: "Server",
 	code: "08P01",
 	constraint: "",
+	dataType: "",
 	detail: "",
 	message,
 	fatal: false
