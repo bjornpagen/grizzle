@@ -8,11 +8,12 @@
 |||
 ||| A program's language is the first slice (the generate spine's). A query is a union of Datalog rules over base and
 ||| derived relations and its relation parameters, its selection's conjuncts comparisons of attributes, parameters and
-||| literals, or semijoins and antijoins over such a source, its projection terms; an update program is a call whose
+||| literals, or semijoins and antijoins over such a source, its projection terms and aggregates over its group (a count,
+||| or a sum, mean, min or max of an operand); an update program is a call whose
 ||| changes insert, update, delete or put a relation parameter's tuples, one change a relation. A single insert or
 ||| mutable put can require a semijoin over its submitted fields. A program's terms are typed as SliceTerm, whose
 ||| constructors are that slice; everything else is refused NotImplemented at its node (an ordering, a nested relation,
-||| a recursive rule, a literal as a projection head, an aggregation, `one` cardinality, other guards, read-backs,
+||| a recursive rule, a literal as a projection head, `one` cardinality, other guards, read-backs,
 ||| loads), never guessed.
 |||
 ||| Every query enters in nested-relational normal form: one relation per nesting depth of its result, each child read
@@ -544,8 +545,8 @@ headTerm env target n x = case expectedAt target n of
   Found f => mapOutcome (MkAnyExpr (attributeTy f)) (termFor env.term (attributeTy f) x)
   Missing => Done (termAny env.term.resolver x)
 
--- Every head of a rule, each at its `projection` node: a program's an attribute or a parameter (a literal, a
--- predicate and an aggregation refused at the head), any other rule's every head the language has.
+-- Every head of a rule, each at its `projection` node: a program's an operand or an aggregate of one (a predicate
+-- refused at the head), any other rule's every head the language has.
 headItems : Env -> Target -> (out : List Heading) -> Nat -> List ProjectedDesc -> Outcome (List (HeadItem out))
 headItems _ _ _ _ [] = Done []
 headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i :: is) (both (andThen (attrName (nameText n)) (\u => item u (envSite env) h)) (headItems env target out (S j) rest))
@@ -574,16 +575,23 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     item u (ProgramRule _) (HeadTerm v) = andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
       SliceOperand _ x => mapOutcome (KeyItem u) (headTerm (under at [AtKey "value"]) target u x)
       SlicePredicate _ => notYet at "a predicate as a term")
-    item u (ProgramRule _) _ = notYet at "an aggregation"
     item u _ (HeadTerm v) = let vat = under at [AtKey "value"] in
       mapOutcome (KeyItem u) (andThen (inferRaw vat.term out v) (headTerm vat target u))
     item u _ HeadCount = mapOutcome (\_ => CountItem u) (declaredAt u TyInt8)
-    item u _ (HeadAggregate fn a) =
+    item u site (HeadAggregate fn a) =
       let aat = under at [AtKey "arg"] in
-      andThen (inferRaw aat.term out a) (\x => andThen (argOf fn x) (\x' => case termAny env.term.resolver x' of
+      andThen (argument site aat) (\x => andThen (argOf fn x) (\x' => case termAny env.term.resolver x' of
         MkAnyExpr t e => case aggTypingOf (aggOf fn) t (baseOf t) of
           AggDefined r typing => andThen (declaredAt u r) (\_ => Done (AggItem u (aggOf fn) r e typing))
           AggUndefined => refuse aat.term (ComputeAtTypes (aggregateFnText fn) [spellTy t])))
+      where
+        -- an aggregate's argument: a program's a slice operand (a predicate there is refused at the argument), any
+        -- other rule's any term
+        argument : RuleSite -> Env -> Outcome (Term out)
+        argument (ProgramRule _) aat = andThen (sliceTerm aat.term out a) (\t => case t of
+          SliceOperand _ x => Done x
+          SlicePredicate _ => notYet aat "an aggregate of a predicate")
+        argument _ aat = inferRaw aat.term out a
 
 -- A program's projection names each attribute once: each repeat refused at its node.
 projectionNames : Env -> List ProjectedDesc -> Outcome ()
@@ -879,8 +887,11 @@ mutual
   buildRule : Env -> (renv : List Heading) -> (cenv : List Heading) -> Target -> RuleDesc -> SetOrBag
            -> Outcome (RelOut renv cenv)
   buildRule env renv cenv target rule@(MkRule ads selection projection) sb = case (envSite env, any readsQuery ads) of
+    -- a query's rows are a bag where a rule reads them, so an aggregate over them would count a row its bindings
+    -- repeat once per repetition: refused at the head
     (ProgramRule qs, True) =>
-      if all boundByProgram ads then letRule qs env renv cenv target rule sb else calledRule qs env renv cenv target rule sb
+      if isAggregating (neToList projection) then notYet (under env [AtKey "projection"]) "an aggregate over a named query's rows"
+      else if all boundByProgram ads then letRule qs env renv cenv target rule sb else calledRule qs env renv cenv target rule sb
     _ => regionRule env renv cenv target rule sb
 
   ||| A program's rule whose named-query atoms bind their queries' parameters to the program's own parameters and
