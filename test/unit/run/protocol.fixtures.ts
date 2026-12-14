@@ -3,6 +3,7 @@ import type {
 	Encoded,
 	Login,
 	Read,
+	ReadError,
 	Role,
 	Statement,
 	ViolatingRows,
@@ -297,11 +298,10 @@ export const runScripted = (
 		const who = principal(author, { sub: "user_1" })
 		const effect: Effect.Effect<
 			unknown,
-			WriteError<"Alignment.key" | "Alignment.item">,
+			WriteError<"Alignment.key" | "Alignment.item"> | ReadError,
 			QueryDb | Deadline
-		> = call === "read"
-			? read(titles, { standard: "S.1" }, who)
-			: write(align, { item: "i_1" }, who)
+		> =
+			call === "read" ? read(titles, { standard: "S.1" }, who) : write(align, { item: "i_1" }, who)
 		const fiber = yield* effect.pipe(
 			Deadline.within(Duration.millis(deadlineMillis)),
 			Effect.provideService(QueryDb, session),
@@ -334,7 +334,7 @@ export const runScripted = (
 const violatingText = (violating: ViolatingRows): string =>
 	violating.tag === "Confirmed" ? `Confirmed ${Arr.join(violating.keys, ",")}` : "ConcurrentChange"
 
-const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string => {
+const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item"> | ReadError): string => {
 	switch (error._tag) {
 		case "Stale":
 			return error.reason
@@ -346,6 +346,8 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 			return error.domain
 		case "Refused":
 			return `${error.constraint} ${violatingText(error.violating)}`
+		case "Unreadable":
+			return "privilege"
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
 	}
@@ -463,6 +465,9 @@ export const modelOf = (
 			if (write && f.code === "23503" && f.constraint === "alignment_item_fkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
 			}
+			if (!write && f.code === "42501" && Option.exists(at, (i) => i === 2)) {
+				return { tag: "Error", error: "Unreadable", detail: "privilege" }
+			}
 			if (f.code === "23514" && f.constraint === "ItemId_check") {
 				return { tag: "Error", error: "DomainRefused", detail: "ItemId" }
 			}
@@ -484,6 +489,7 @@ export type Situation =
 	| "a refusal after a concurrent change"
 	| "a domain refusal"
 	| "a stale binding"
+	| "a read refused for privilege"
 	| "unavailable past the deadline"
 	| "unavailable, the connection lost"
 	| "unavailable, the server refused"
@@ -497,6 +503,7 @@ export const situations: ReadonlyArray<Situation> & Readonly<{ 0: Situation }> =
 	"a refusal after a concurrent change",
 	"a domain refusal",
 	"a stale binding",
+	"a read refused for privilege",
 	"unavailable past the deadline",
 	"unavailable, the connection lost",
 	"unavailable, the server refused",
@@ -518,6 +525,8 @@ export const situationOf = (outcome: Outcome): Situation => {
 			return "a domain refusal"
 		case "Stale":
 			return "a stale binding"
+		case "Unreadable":
+			return "a read refused for privilege"
 		case "CommitUnknown":
 			return outcome.detail === "deadline"
 				? "commit unknown past the deadline"

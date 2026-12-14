@@ -27,6 +27,7 @@ import {
 	refused,
 	Stale,
 	Unavailable,
+	Unreadable,
 	type ViolatingRows,
 	type WriteError
 } from "#run/errors.ts"
@@ -156,6 +157,12 @@ const acquiredWithin = (session: Session): Effect.Effect<Lease, Unavailable, Dea
 
 /** check_violation: a CHECK (a domain's among them) refused a value. */
 const checkViolation = "23514"
+
+/** insufficient_privilege: a read's statement refused for its role's grants (Unreadable). */
+const insufficientPrivilege = "42501"
+
+/** The index of a call's statement among its pipeline's messages: BEGIN, the prologue, then the statement. */
+const statementAt = 2
 
 /** SQLSTATEs that mean the catalog changed under the client (docs/generated-module.md section 5.5). */
 const driftCodes: ReadonlySet<string> = new Set([
@@ -558,21 +565,34 @@ const readRows = (
 	params: ReadonlyArray<Param>
 ): Effect.Effect<
 	ReadonlyArray<ReadonlyArray<string>>,
-	DomainRefused | Stale | Unavailable,
+	DomainRefused | Stale | Unavailable | Unreadable,
 	Deadline
 > =>
-	Effect.flatMap(transact(session, who, "BEGIN READ ONLY", statement, params), (ran) => {
-		switch (ran.tag) {
-			case "Answered":
-				return Effect.succeed(ran.answers[2]?.rows ?? [])
-			case "Failed":
-				return unclaimed(session, ran.failure)
-			case "Silent":
-				return Effect.fail(
-					unavailable("deadline", `${statement.name} did not answer by the deadline`)
-				)
+	Effect.flatMap(
+		transact(session, who, "BEGIN READ ONLY", statement, params),
+		(
+			ran
+		): Effect.Effect<
+			ReadonlyArray<ReadonlyArray<string>>,
+			DomainRefused | Stale | Unavailable | Unreadable,
+			Deadline
+		> => {
+			switch (ran.tag) {
+				case "Answered":
+					return Effect.succeed(ran.answers[2]?.rows ?? [])
+				case "Failed":
+					return ran.at === statementAt &&
+						ran.failure.tag === "Server" &&
+						ran.failure.code === insufficientPrivilege
+						? Effect.fail(new Unreadable({ retry: "never", detail: ran.failure.message }))
+						: unclaimed(session, ran.failure)
+				case "Silent":
+					return Effect.fail(
+						unavailable("deadline", `${statement.name} did not answer by the deadline`)
+					)
+			}
 		}
-	})
+	)
 
 /** A generated codec threw: the module or the server broke the contract. A defect, never a caller's error. */
 class GeneratedModuleDefect extends Data.TaggedError("GeneratedModuleDefect")<{
@@ -680,7 +700,11 @@ const refusedFor = <I, K extends string>(
 	}
 	return Effect.gen(function* () {
 		const params = yield* encoded(w.prepared.encode(input))
-		const rows = yield* readRows(session, who, w.prepared.statement, params)
+		const rows = yield* readRows(session, who, w.prepared.statement, params).pipe(
+			Effect.catchTag("Unreadable", (e) =>
+				Effect.fail(unavailable("server", `the violating rows' read was refused: ${e.detail}`))
+			)
+		)
 		const keys = yield* decoded(() => Arr.map(rows, (row) => w.decode(row)))
 		return yield* refusedWith(
 			keys.length === 0 ? { tag: "ConcurrentChange" } : { tag: "Confirmed", keys }

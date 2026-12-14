@@ -72,7 +72,27 @@ export const refused = <K extends string>(constraint: K, violating: ViolatingRow
 	Object.assign(new Refused({ constraint, violating }), { constraint })
 
 /** Every error a read or page can answer. */
-export type ReadError = InputRefused | DomainRefused | Stale | Unavailable
+/**
+ * A read's statement refused for privilege (42501, insufficient_privilege): its role holds no grant on what it reads,
+ * an export view whose grant is missing or whose release was revoked among them. Never retried: nothing changes until
+ * a grant does.
+ */
+export class Unreadable extends Data.TaggedError("Unreadable")<{
+	readonly retry: "never"
+	readonly detail: string
+}> {}
+
+/**
+ * What a read, page or watch answers. Unreadable only for a 42501 answering the read's own statement; a 42501 from the
+ * prologue (the login lost its role) is Unavailable, never Unreadable, so no read is mistaken for one of no grant.
+ */
+export type ReadError = InputRefused | DomainRefused | Stale | Unavailable | Unreadable
 
 /** Every error a write or load of constraints K can answer. */
-export type WriteError<K extends string> = ReadError | CommitUnknown | RefusedFor<K>
+export type WriteError<K extends string> =
+	| InputRefused
+	| DomainRefused
+	| Stale
+	| Unavailable
+	| CommitUnknown
+	| RefusedFor<K>
