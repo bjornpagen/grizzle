@@ -37,6 +37,7 @@
 		"test/unit/schema/snapshot.types.ts",
 		// den flows' compile-fail register, which the typecheck alone runs.
 		"test/unit/schema/flow.types.ts",
+		"packages/den-model/test/**/*.test.ts",
 		"packages/edge/test/**/*.test.ts",
 		// A generated module is an app's entry: the hand-written one the runtime's tests and the stub engine read.
 		"packages/run/test/fixtures/web.schema.g.js",
@@ -75,6 +76,7 @@
 		"zones": [
 			{ "name": "grizzle-text", "patterns": ["packages/text/**"] },
 			{ "name": "grizzle-pg", "patterns": ["packages/pg/**"] },
+			{ "name": "den-model", "patterns": ["packages/den-model/**"] },
 			{ "name": "run", "patterns": ["packages/run/**"] },
 			{ "name": "schema", "patterns": ["packages/schema/**"] },
 			{ "name": "oracle", "patterns": ["packages/oracle/**"] },
@@ -85,6 +87,7 @@
 		"rules": [
 			{ "from": "grizzle-text", "allow": [] },
 			{ "from": "grizzle-pg", "allow": [] },
+			{ "from": "den-model", "allow": [] },
 			{ "from": "run", "allow": ["grizzle-text"] },
 			{ "from": "schema", "allow": ["grizzle-text"] },
 			// The oracle runs each side's grizzle as a child process of the side's own tree, reads JSON through grizzle-text,

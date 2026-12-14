@@ -278,8 +278,39 @@ const metisNames =
 const metisCallers =
 	"metis's own code quoted as a requirement's caller (its paths, levels, declarations and v1 API calls: packages/*/src/level.ts, qti-pie's Ledger and Delivery, g.series, g.place, g.race, g.mirrors, g.contained, g.derived, change sets, drawn seeds) and the oracle importer's gap labels (an interior stage, a take stage), verbatim"
 
+const denQueue =
+	"a simulated queue message reaching its worker, including retries after a visibility timeout"
+const denReport =
+	"sending a report or time-spent event to the remote system, including the workload's task names"
+const denEnrollment =
+	"the school's list of enrolled learners, which the enrollment workload reconciles"
+
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
+	{ file: "packages/den-model/src/machine.ts", phrase: "judge", why: testingWords },
+	{ file: "packages/den-model/src/machine.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/den-model/src/scenarios.ts", phrase: "unit", why: boundTag },
+	{ file: "packages/den-model/src/scenarios.ts", phrase: "scope", why: boundTag },
+	{ file: "packages/den-model/src/scenarios.ts", phrase: "evidence", why: evidenceTag },
+	{ file: "packages/den-model/src/scenarios.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/den-model/src/scenarios.ts", phrase: "deliveries", why: denQueue },
+	{ file: "packages/den-model/src/simulator.ts", phrase: "delivery", why: denQueue },
+	{ file: "packages/den-model/src/simulator.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/den-model/src/simulator.ts", phrase: "in flight", why: inFlight },
+	{ file: "packages/den-model/src/workloads.fixtures.ts", phrase: "delivery", why: denReport },
+	{ file: "packages/den-model/src/workloads.fixtures.ts", phrase: "roster", why: denEnrollment },
+	{ file: "packages/den-model/src/workloads/enrollment.ts", phrase: "roster", why: denEnrollment },
+	{ file: "packages/den-model/src/workloads/gap.ts", phrase: "in flight", why: inFlight },
+	{ file: "packages/den-model/src/workloads/metis.ts", phrase: "delivery", why: denReport },
+	{ file: "packages/den-model/src/workloads/reports.ts", phrase: "delivery", why: denReport },
+	{ file: "packages/den-model/src/workloads/synthetic.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/den-model/src/workloads/writeback.ts", phrase: "in flight", why: inFlight },
+	{ file: "packages/den-model/test/invariants.test.ts", phrase: "delivery", why: denQueue },
+	{ file: "packages/den-model/test/machine.test.ts", phrase: "StepFeature", why: testingWords },
+	{ file: "packages/den-model/test/metis.test.ts", phrase: "time-spent delivery", why: denReport },
+	{ file: "test/pg/den-model/worker.test.ts", phrase: "unit den.work", why: boundTag },
+	{ file: "test/pg/den-model/worker.test.ts", phrase: "scope one fresh database", why: boundTag },
+	{ file: "test/pg/den-model/worker.test.ts", phrase: "Effect.scoped", why: scopeWord },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ChangeSet", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "closed relation", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "delivery", why: metisCallers },

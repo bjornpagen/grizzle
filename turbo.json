@@ -30,6 +30,11 @@
 			"dependsOn": ["^typecheck", "generate"],
 			"outputs": ["types/**"]
 		},
+		"@bjornpagen/grizzle-den-model#typecheck": {
+			"description": "The reference model reads the testing library from source and emits no files.",
+			"dependsOn": ["^source"],
+			"outputs": []
+		},
 		"@bjornpagen/grizzle-oracle#typecheck": {
 			"description": "The oracle checks with the root's noEmit: it writes nothing, so there is no output.",
 			"dependsOn": ["^typecheck"],
