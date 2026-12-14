@@ -30,13 +30,13 @@ Column = spell (Alias 0)
 
 public export
 Delta : RegionRel NoIndexes 0 1
-Delta = MkRegionRel (DeltaRows 0 Column) (MkHeading (MkQualName (MkSchemaName "t") "d") [] Refl) []
+Delta = MkRegionRel (DeltaRows 0 Column) (MkHeading [] Refl) []
           (MkNonEmpty (MkAccess DeltaScan noRels (atMost 1) []) [])
 
 ||| The region over the delta, wanting `want`.
 public export
 Wanting : List (SortKey 1) -> JoinRegion NoIndexes 0 1
-Wanting want = MkJoinRegion (MkHeading (MkQualName (MkSchemaName "t") "out") [] Refl) (\_, _ => atMost 1) [Delta] [] [] []
+Wanting want = MkJoinRegion (MkHeading [] Refl) (\_, _ => atMost 1) [Delta] [] [] []
                  want AllRows BagRows
 
 ||| A key of order over the delta's column.
