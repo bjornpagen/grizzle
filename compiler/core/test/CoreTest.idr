@@ -387,7 +387,8 @@ notKeys : List String
 notKeys =
   [ "", "boolean", "int4 ", "int4)", "range(int4", "range()", "numeric(", "numeric(05,2)", "numeric(+5,2)"
   , "numeric(4294967296,0)", "numeric(5,-0)", "vector(-1)", "vector(01)", "search(german)", "sum(1:a1:b"
-  , "sum(9:a1:b)", "enum(1:a1:b)", "set(01:a1:b)", "range(range(text))x" ]
+  , "sum(9:a1:b)", "enum(1:a1:b)", "set(01:a1:b)", "range(range(text))x", "numeric(-,2)", "vector()"
+  , "vector(4294967295000)", "vector(00000000000000000001)", "sum(99999999999999999999:a1:b)" ]
 
 spellsNoType : String -> Bool
 spellsNoType k = case scalarTyFromKey k of

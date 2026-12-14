@@ -285,20 +285,41 @@ afterWord w cs = go (unpack w) cs
     go (x :: xs) (y :: ys) = if x == y then go xs ys else Missing
     go (_ :: _) [] = Missing
 
-||| A decimal integer at the front of a text (a minus sign allowed), its digits and the text after it. Whether the
-||| digits are the canonical spelling of a value is decided once, by spelling the whole type back.
-spanNumber : List Char -> (List Char, List Char)
-spanNumber ('-' :: cs) = let (ds, rest) = span isDigit cs in ('-' :: ds, rest)
-spanNumber cs = span isDigit cs
+||| A decimal integer read from the front of a text, and the text after it; or no digit there.
+data Decimal : Type where
+  DecimalOf : Integer -> List Char -> Decimal
+  NoDecimal : Decimal
 
-numberOf : List Char -> Integer
-numberOf ds = cast (pack ds)
+||| The digits at the front of a text, at most eleven (no key spells a longer number: a Bits32 has ten digits, so a
+||| longer run is no key and is not read past), as their value. Whether they are the canonical spelling of the value
+||| (no leading zero, no "-0") is decided once, by spelling the whole type back.
+digitsAt : List Char -> Decimal
+digitsAt [] = NoDecimal
+digitsAt (c :: rest) = if isDigit c then go 10 (digit c) rest else NoDecimal
+  where
+    digit : Char -> Integer
+    digit d = cast (ord d - 48)
+    go : Nat -> Integer -> List Char -> Decimal
+    go _ v [] = DecimalOf v []
+    go k v (d :: more) =
+      if isDigit d
+        then (case k of
+          Z => NoDecimal
+          S k' => go k' (v * 10 + digit d) more)
+        else DecimalOf v (d :: more)
+
+||| A decimal integer at the front of a text, a minus sign allowed.
+numberAt : List Char -> Decimal
+numberAt ('-' :: cs) = case digitsAt cs of
+  DecimalOf v rest => DecimalOf (negate v) rest
+  NoDecimal => NoDecimal
+numberAt cs = digitsAt cs
 
 ||| A length-prefixed part (`lengthPrefixed`) at the front of a text.
 readPart : List Char -> Lookup (String, List Char)
-readPart cs = case span isDigit cs of
-  (ds@(_ :: _), ':' :: rest) =>
-    let n = integerToNat (numberOf ds)
+readPart cs = case digitsAt cs of
+  DecimalOf v (':' :: rest) =>
+    let n = integerToNat v
         part = take n rest
      in if length part == n then Found (pack part, drop n rest) else Missing
   _ => Missing
@@ -343,9 +364,9 @@ readTy (S f) cs =
         "text" => ReadTy TyText rest
         "numeric" => case rest of
           '(' :: 'i' :: 'n' :: 't' :: 'e' :: 'g' :: 'r' :: 'a' :: 'l' :: ')' :: r1 => ReadTy (TyNumeric NumericIntegral) r1
-          '(' :: r1 => case spanNumber r1 of
-            (p, ',' :: r2) => case spanNumber r2 of
-              (sc, ')' :: r3) => ReadTy (TyNumeric (NumericFixed (cast (numberOf p)) (cast (numberOf sc)))) r3
+          '(' :: r1 => case numberAt r1 of
+            DecimalOf p (',' :: r2) => case numberAt r2 of
+              DecimalOf sc (')' :: r3) => ReadTy (TyNumeric (NumericFixed (cast p) (cast sc))) r3
               _ => NoTy
             _ => NoTy
           _ => ReadTy (TyNumeric NumericAny) rest
@@ -355,8 +376,8 @@ readTy (S f) cs =
             _ => NoTy
           _ => NoTy
         "vector" => case rest of
-          '(' :: r1 => case spanNumber r1 of
-            (n, ')' :: r2) => ReadTy (TyVector (cast (numberOf n))) r2
+          '(' :: r1 => case digitsAt r1 of
+            DecimalOf n (')' :: r2) => ReadTy (TyVector (cast n)) r2
             _ => NoTy
           _ => NoTy
         "search" => case afterWord "(simple)" rest of
