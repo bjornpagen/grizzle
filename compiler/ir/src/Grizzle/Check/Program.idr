@@ -1,8 +1,8 @@
 ||| The program checker: each query and update program of a checked schema admitted, every refusal gathered at its
 ||| node's path under `description`.
 |||
-||| This is the first slice (the generate spine's). A query is a union of Datalog rules over base and derived
-||| relations, its selection's conjuncts comparisons of attributes and parameters, its projection terms;
+||| This is the first slice (the generate spine's). A query is a union of Datalog rules over base and derived relations and its
+||| relation parameters, its selection's conjuncts comparisons of attributes and parameters, its projection terms;
 ||| an update program is a call whose changes insert a relation parameter's tuples, one change a relation. Everything
 ||| else is refused NotImplemented at its node (an ordering, a nested relation, a recursive rule, a literal's typing,
 ||| an aggregation, `one` cardinality, guards, read-backs, loads), so an admission claims only what it decided. Types
@@ -86,14 +86,17 @@ mutual
 -- Rules and queries
 --------------------------------------------------------------------------------
 
-atomRefusals : CheckedSchema -> JsonPath -> (Nat, AtomDesc) -> List Refusal
-atomRefusals c p (j, a) =
+||| An atom of a rule: over a relation of the schema, or over one of the query's relation parameters (`rows`, their
+||| names), whose tuples it reads as a relation.
+atomRefusals : CheckedSchema -> List String -> JsonPath -> (Nat, AtomDesc) -> List Refusal
+atomRefusals c rows p (j, a) =
   let at = p ++ [AtIndex j, AtKey "source"] in
   case a.source of
     SourceRelation n => case relationNamed c n.text of
       Found _ => []
       Missing => [refuseAt at (UnknownDeclaration DeclRelation n.text NoNearest)]
-    _ => notYet at "an atom over a query, a parameter, the rule itself or a function"
+    SourceRelationParam n => if elem n.text rows then [] else [refuseAt at (UnknownDeclaration DeclQuery n.text NoNearest)]
+    _ => notYet at "an atom over a query, a pattern parameter, the rule itself or a function"
 
 bindingRefusals : JsonPath -> List BindingDesc -> List Refusal
 bindingRefusals p bs = concatMap check (indexed bs)
@@ -105,9 +108,9 @@ bindingRefusals p bs = concatMap check (indexed bs)
         LeafShape => []
         x => refusalsOf x ++ notYet at "a binding to a predicate"
 
-ruleRefusals : CheckedSchema -> JsonPath -> RuleDesc -> List Refusal
-ruleRefusals c p r =
-  let atomRs = concatMap (atomRefusals c (p ++ [AtKey "atoms"])) (indexed r.atoms) in
+ruleRefusals : CheckedSchema -> List String -> JsonPath -> RuleDesc -> List Refusal
+ruleRefusals c rows p r =
+  let atomRs = concatMap (atomRefusals c rows (p ++ [AtKey "atoms"])) (indexed r.atoms) in
   if not (null atomRs) then atomRs
   else concatMap (\(i, a) => bindingRefusals (p ++ [AtKey "atoms", AtIndex i, AtKey "bindings"]) a.bindings) (indexed r.atoms)
        ++ concatMap (\(j, e) => let at = p ++ [AtKey "selection", AtIndex j] in case shapeOf at e of
@@ -125,10 +128,10 @@ ruleRefusals c p r =
                        _ => notYet at "an aggregation")
                     (indexed (neToList r.projection))
 
-bodyRefusals : CheckedSchema -> JsonPath -> RelationExprDesc -> List Refusal
-bodyRefusals c p (RelRules (MkNonEmpty r [])) = ruleRefusals c (p ++ [AtKey "arms", AtIndex 0]) r
-bodyRefusals _ p (RelRules _) = notYet (p ++ [AtKey "arms"]) "a union of several rules"
-bodyRefusals _ p _ = notYet p "a relation expression other than a union of rules"
+bodyRefusals : CheckedSchema -> List String -> JsonPath -> RelationExprDesc -> List Refusal
+bodyRefusals c rows p (RelRules (MkNonEmpty r [])) = ruleRefusals c rows (p ++ [AtKey "arms", AtIndex 0]) r
+bodyRefusals _ _ p (RelRules _) = notYet (p ++ [AtKey "arms"]) "a union of several rules"
+bodyRefusals _ _ p _ = notYet p "a relation expression other than a union of rules"
 
 ||| Proof that a query's every node is decided well formed. Decided only by admitPrograms.
 export
@@ -159,13 +162,23 @@ queryRefusals c p q =
   (case q.cardinality of
      One => notYet (p ++ [AtKey "cardinality"]) "a query of exactly one tuple"
      Many => [])
-  ++ concatMap (\(j, x) => case x.type of
-                  ParamScalar t => typeRefusalsIn c (p ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) t
-                  _ => notYet (p ++ [AtKey "params", AtIndex j]) "a relation or pattern parameter of a query")
+  ++ concatMap (\(j, x) => let at = p ++ [AtKey "params", AtIndex j] in case x.type of
+                  ParamScalar t => typeRefusalsIn c (at ++ [AtKey "type", AtKey "type"]) t
+                  ParamRelation heading =>
+                    concatMap (\(k, a) => typeRefusalsIn c (at ++ [AtKey "type", AtKey "heading", AtIndex k, AtKey "type"]) a.type)
+                              (indexed (neToList heading))
+                    ++ map (\k => refuseAt (at ++ [AtKey "type", AtKey "heading", AtIndex k]) (NotImplemented "a heading naming an attribute twice"))
+                           (repeatedNames (map (.name.text) (neToList heading)))
+                  ParamPattern => notYet at "a pattern parameter of a query")
                (indexed q.params)
   ++ map (\j => refuseAt (p ++ [AtKey "params", AtIndex j]) (NotImplemented "two parameters of one name"))
          (repeatedNames (map (.name.text) q.params))
-  ++ bodyRefusals c (p ++ [AtKey "body"]) q.body
+  ++ bodyRefusals c (relationParams q.params) (p ++ [AtKey "body"]) q.body
+  where
+    relationParams : List ParamDesc -> List String
+    relationParams [] = []
+    relationParams (MkParam n (ParamRelation _) :: rest) = n.text :: relationParams rest
+    relationParams (_ :: rest) = relationParams rest
 
 --------------------------------------------------------------------------------
 -- Update programs
