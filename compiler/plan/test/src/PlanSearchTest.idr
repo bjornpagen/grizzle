@@ -465,10 +465,19 @@ importRel : Nat -> String -> RegionRel TestPlan 0 n
 importRel o v =
   let occ = occOf o
       inner = spell (Alias (fromInteger (natToInteger (200 + o))))
-      exporterAdvice = [SeqScanItem (MkAdviceTarget inner Outermost), NoGatherItem (MkAdviceTarget inner Outermost)]
-   in (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) exporterAdvice)
+   in (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (MkImportAdvice [SeqScanItem (MkAdviceTarget inner Outermost), NoGatherItem (MkAdviceTarget inner Outermost)] Refl))
                (headingOf o) [(occ, spell (FenceColumn 0))]
                (MkNonEmpty (MkAccess ViewScan noRels (MkCardBound 1 [] exponentOne) []) []))
+
+||| The control: an exporter's advice whose every target is its own outermost plan's is import advice.
+public export
+outerAdviceOk : ImportAdvice
+outerAdviceOk = MkImportAdvice [SeqScanItem (MkAdviceTarget (spell (Alias 200)) Outermost)] Refl
+
+-- bug B10 (control outerAdviceOk): an exporter's advice naming its own subplan, re-rooted into a consumer plan that has no such subplan.
+failing "Mismatch between: False and True"
+  subplanAdviceBad : ImportAdvice
+  subplanAdviceBad = MkImportAdvice [SeqScanItem (MkAdviceTarget (spell (Alias 200)) (Subplan (spell (Alias 201))))] Refl
 
 ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
 importsRegion : Bool -> JoinRegion TestPlan 0 2

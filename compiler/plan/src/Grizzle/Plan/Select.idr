@@ -56,7 +56,6 @@ data ProblemFault
   | FenceProvidersDiffer ProblemSpot Nat
   | LateralEscapesExists ProblemSpot Nat
   | LocalAboveItsOccurrence ProblemSpot Nat
-  | ImportHasSubplans ProblemSpot Nat
   | NoOutputColumns ProblemSpot
   | ArmLabelsDiffer PlanName
   | ArmOrdered PlanName
@@ -120,34 +119,7 @@ regionFaults spot r =
   ++ concatMap escapes (fenceReads r)
   ++ concatMap ownLocal r.locals
   ++ concatMap oneOccurrenceEdge r.edges
-  ++ concatMap importSubplans (zip (natsBelow n) (toList r.rels))
   where
-    subplanTarget : AdviceTarget -> Bool
-    subplanTarget t = case t.planOf of
-      Outermost => False
-      Subplan _ => True
-
-    sideTargets : InnerSide -> List AdviceTarget
-    sideTargets (InnerRel t) = [t]
-    sideTargets (InnerSet ts) = forget ts
-
-    ||| Any target an item names with a plan name (a join order's members included).
-    namesSubplan : AdviceItem -> Bool
-    namesSubplan (JoinOrder _) = False
-    namesSubplan (JoinMethodItem _ s) = any subplanTarget (sideTargets s)
-    namesSubplan (IndexScanItem t _) = subplanTarget t
-    namesSubplan (IndexOnlyScanItem t _) = subplanTarget t
-    namesSubplan (SeqScanItem t) = subplanTarget t
-    namesSubplan (TidScanItem t) = subplanTarget t
-    namesSubplan (SemijoinUniqueItem s) = any subplanTarget (sideTargets s)
-    namesSubplan (SemijoinNonUniqueItem s) = any subplanTarget (sideTargets s)
-    namesSubplan (NoGatherItem t) = subplanTarget t
-
-    importSubplans : (Nat, RegionRel ip fv n) -> List ProblemFault
-    importSubplans (k, rr) = case rr.source of
-      ImportView _ _ adv => if any namesSubplan adv then [ImportHasSubplans spot k] else []
-      _ => []
-
     ||| A conjunct over one occurrence (a claim binding among them) is applied on that occurrence's own relation,
     ||| never above a fence holding it: a local predicate of one occurrence is its relation's, and no edge reads one.
     ownLocal : LocalPred n -> List ProblemFault

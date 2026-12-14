@@ -528,7 +528,7 @@ importAdvice r = concatMap of1 r.rels
   where
     of1 : RegionRel ip fv n -> List AdviceItem
     of1 rr = case rr.source of
-      ImportView o _ adv => NoGatherItem (MkAdviceTarget (viewPlanName o) (Subplan (aliasIdent o))) :: rerooted (viewPlanName o) adv
+      ImportView o _ adv => NoGatherItem (MkAdviceTarget (viewPlanName o) (Subplan (aliasIdent o))) :: rerooted (viewPlanName o) adv.items
       _ => []
 
 ||| One join problem's advice.

@@ -366,6 +366,58 @@ teleMap : ({0 j : Nat} -> f j -> g j) -> Tele f k -> Tele g k
 teleMap _ Lin = Lin
 teleMap h (t :< x) = teleMap h t :< h x
 
+||| Whether an advice target names a plan other than the outermost one.
+public export
+subplanTarget : AdviceTarget -> Bool
+subplanTarget t = case t.planOf of
+  Outermost => False
+  Subplan _ => True
+
+public export
+sideTargets : InnerSide -> List AdviceTarget
+sideTargets (InnerRel t) = [t]
+sideTargets (InnerSet ts) = forget ts
+
+||| Whether an advice item names any target with a plan name (a join order's members are relations, never one).
+public export
+namesSubplan : AdviceItem -> Bool
+namesSubplan (JoinOrder _) = False
+namesSubplan (JoinMethodItem _ s) = any subplanTarget (sideTargets s)
+namesSubplan (IndexScanItem t _) = subplanTarget t
+namesSubplan (IndexOnlyScanItem t _) = subplanTarget t
+namesSubplan (SeqScanItem t) = subplanTarget t
+namesSubplan (TidScanItem t) = subplanTarget t
+namesSubplan (SemijoinUniqueItem s) = any subplanTarget (sideTargets s)
+namesSubplan (SemijoinNonUniqueItem s) = any subplanTarget (sideTargets s)
+namesSubplan (NoGatherItem t) = subplanTarget t
+
+||| Whether any item of an advice names a subplan.
+public export
+anySubplan : List AdviceItem -> Bool
+anySubplan [] = False
+anySubplan (i :: is) = namesSubplan i || anySubplan is
+
+||| An exporter's advice for its view's own query, read once at import: every target is its outermost plan's
+||| (relative to the view's query), so re-rooting it under the view's plan name names no exporter subplan the consumer
+||| does not have. The proof is erased; `importAdvice` decides it where the advice is read.
+public export
+record ImportAdvice where
+  constructor MkImportAdvice
+  items : List AdviceItem
+  0 outerOnly : Node.anySubplan items = False
+
+||| Exporter advice read at import: subplan-free, or naming a subplan of its own (which no consumer plan holds).
+public export
+data ImportedAdvice : Type where
+  SubplanFree   : ImportAdvice -> ImportedAdvice
+  NamesSubplans : ImportedAdvice
+
+export
+importAdvice : List AdviceItem -> ImportedAdvice
+importAdvice items with (anySubplan items) proof outer
+  _ | False = SubplanFree (MkImportAdvice items outer)
+  _ | True  = NamesSubplans
+
 ||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as its
 ||| statement binds them), or a write function's captured
 ||| delta of a relation (`unnest(<variable>)`, Name's delta variable, spelled by the region builder), each a relation
@@ -383,7 +435,7 @@ data RelSource : (fv : Nat) -> Type where
   ||| OFFSET 0 keeps it from being pulled up into the consumer's join problem (g_<occurrence> is one relation there), the
   ||| security_barrier view stays a subquery planned under q_<occurrence>, and `advice`, the exporter's advice for the
   ||| view's own query (targets relative to it), is printed re-rooted under q_<occurrence>.
-  ImportView : (occurrence : OccId) -> (view : QualIdent) -> (advice : List AdviceItem) -> RelSource fv
+  ImportView : (occurrence : OccId) -> (view : QualIdent) -> (advice : ImportAdvice) -> RelSource fv
 
 ||| What an index seek's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows
 ||| are all output (every predicate of the relation is in the seek); a prefix whose rows a residual predicate filters;
