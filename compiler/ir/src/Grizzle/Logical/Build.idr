@@ -310,7 +310,8 @@ catalogOf (MkSemanticDesc _ (MkNonEmpty s0 ss)) =
     relEntry cat keys (si, ri, layer, MkRelation n key def) =
       let q = MkQualName (MkSchemaName layer) (nameText n) in
       andThen (headingFrom cat q def) (\hd =>
-        case keysOf hd key (lookupMapOr [] (nameText n) keys) of
+        -- A derived relation's declared key is unproved: the analysis gets its trusted key (Check.Schema.trustedKey).
+        case keysOf hd (trustedKey (MkRelation n key def)) (case def of { DefinitionBase _ _ => lookupMapOr [] (nameText n) keys; DefinitionDerived _ _ => [] }) of
           Found ks => Done (nameText n, MkRelEntry hd (modesOf def) ks (modeFrom def) def (declAt si "relations" ri))
           Missing => ice ("relation " ++ nameText n ++ " at " ++ show (length (declAt si "relations" ri))
                           ++ ": a key names an attribute its heading lacks"))

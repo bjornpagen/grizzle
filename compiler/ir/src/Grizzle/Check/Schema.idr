@@ -281,12 +281,14 @@ entryBytes cols =
       r = (the Integer (cast raw)) `mod` 8
   in if r == 0 then raw else raw + cast (8 - r)
 
-keyRefusals : List RefinementDesc -> QualName -> JsonPath -> List BaseAttributeDesc -> NonEmpty Name -> List Refusal
-keyRefusals rs rel p attrs key =
+-- A relation's key refusals, over its declared attributes (a base relation's `attributes`, a derived one's `heading`:
+-- the member names where they stand).
+keyRefusals : List RefinementDesc -> QualName -> JsonPath -> String -> List AttributeDesc -> NonEmpty Name -> List Refusal
+keyRefusals rs rel p member attrs key =
   -- Every refusal stands at an object: one attribute's at its declaration, the key's as a whole and an attribute the
   -- relation does not declare at the relation.
   let attrAt : Nat -> JsonPath
-      attrAt i = p ++ [AtKey "definition", AtKey "attributes", AtIndex i]
+      attrAt i = p ++ [AtKey "definition", AtKey member, AtIndex i]
       found = map (\(j, k) => (j, k, findFirst (\(_, a) => a.name.text == k.text) (indexed attrs))) (neIndexed key)
       unknown = concatMap (\(j, k, l) => case l of
                   Found _ => []
@@ -341,6 +343,102 @@ lockGroupRefusals ds groups rel p key g =
           keyed = map (.text) (neToList key)
       in if isPrefixOf lead keyed then [] else [refuseAt p (KeyOutsideLockGroup rel g.text)]
 
+--------------------------------------------------------------------------------
+-- What a definition reads: the relations and queries its sources, semijoins and constant lookups name
+--------------------------------------------------------------------------------
+
+mutual
+  readsOfExpr : ExprDesc -> List String
+  readsOfExpr (ExprCompute _ args) = readsOfExprs args
+  readsOfExpr (ExprCompare _ l r) = readsOfExpr l ++ readsOfExpr r
+  readsOfExpr (ExprAnd (MkNonEmpty x xs)) = readsOfExpr x ++ readsOfExprs xs
+  readsOfExpr (ExprOr (MkNonEmpty x xs)) = readsOfExpr x ++ readsOfExprs xs
+  readsOfExpr (ExprNot x) = readsOfExpr x
+  readsOfExpr (ExprCond x a b) = readsOfExpr x ++ readsOfExpr a ++ readsOfExpr b
+  readsOfExpr (ExprBetween x a b) = readsOfExpr x ++ readsOfExpr a ++ readsOfExpr b
+  readsOfExpr (ExprIn x _) = readsOfExpr x
+  readsOfExpr (ExprCast _ x) = readsOfExpr x
+  readsOfExpr (ExprSemijoin src bs) = readsOfSource src ++ readsOfBindings bs
+  readsOfExpr (ExprAntijoin src bs) = readsOfSource src ++ readsOfBindings bs
+  readsOfExpr (ExprCall _ args) = readsOfArgs args
+  readsOfExpr (ExprConstantAt r _ (MkNonEmpty x xs)) = r.text :: readsOfExpr x ++ readsOfExprs xs
+  readsOfExpr (ExprConstantHas r (MkNonEmpty x xs)) = r.text :: readsOfExpr x ++ readsOfExprs xs
+  readsOfExpr (ExprSumTag x) = readsOfExpr x
+  readsOfExpr (ExprSumAttribute x _ _) = readsOfExpr x
+  readsOfExpr (ExprSumMake _ _ args) = readsOfArgs args
+  readsOfExpr (ExprCases x (MkNonEmpty a as)) = readsOfExpr x ++ readsOfArm a ++ readsOfArms as
+  readsOfExpr _ = []
+
+  readsOfExprs : List ExprDesc -> List String
+  readsOfExprs [] = []
+  readsOfExprs (x :: xs) = readsOfExpr x ++ readsOfExprs xs
+
+  readsOfArgs : List ArgumentDesc -> List String
+  readsOfArgs [] = []
+  readsOfArgs (MkArgument _ v :: xs) = readsOfExpr v ++ readsOfArgs xs
+
+  readsOfBindings : List BindingDesc -> List String
+  readsOfBindings [] = []
+  readsOfBindings (MkBinding _ v :: xs) = readsOfExpr v ++ readsOfBindings xs
+
+  readsOfArm : CaseArmDesc -> List String
+  readsOfArm (MkCaseArm _ v) = readsOfExpr v
+
+  readsOfArms : List CaseArmDesc -> List String
+  readsOfArms [] = []
+  readsOfArms (a :: as) = readsOfArm a ++ readsOfArms as
+
+  readsOfSource : SourceDesc -> List String
+  readsOfSource (SourceRelation n) = [n.text]
+  readsOfSource (SourceQuery n args) = n.text :: readsOfArgs args
+  readsOfSource (SourceCall _ args) = readsOfArgs args
+  readsOfSource _ = []
+
+readsOfHead : HeadDesc -> List String
+readsOfHead (HeadTerm v) = readsOfExpr v
+readsOfHead HeadCount = []
+readsOfHead (HeadAggregate _ v) = readsOfExpr v
+
+readsOfRule : RuleDesc -> List String
+readsOfRule r = concatMap (\a => readsOfSource a.source ++ readsOfBindings a.bindings) r.atoms
+                ++ readsOfExprs r.selection ++ concatMap (\p => readsOfHead p.head) (neToList r.projection)
+
+readsOfRelExpr : RelationExprDesc -> List String
+readsOfRelExpr (RelRules arms) = concatMap readsOfRule (neToList arms)
+readsOfRelExpr (RelValues _ _) = []
+readsOfRelExpr (RelRecursive _ b i) = concatMap readsOfRule (neToList b) ++ concatMap readsOfRule (neToList i)
+readsOfRelExpr (RelNest x _ _ c) = readsOfRelExpr x ++ readsOfRelExpr c
+readsOfRelExpr (RelOrder x _) = readsOfRelExpr x
+readsOfRelExpr (RelTake x _) = readsOfRelExpr x
+readsOfRelExpr (RelNearest x _ _) = readsOfRelExpr x
+readsOfRelExpr (RelPage x _ _) = readsOfRelExpr x
+
+-- Every definition that can take part in a cycle, by name: each derived relation and each query, with what it reads
+-- (a relation reading itself by name is its own fixpoint, as storage orders it, and no edge here).
+definitionGraph : List (Nat, SchemaDesc) -> List (String, List String)
+definitionGraph layers =
+  concatMap (\(_, s) => concatMap (\r => case r.definition of
+                 DefinitionDerived _ body => [(r.name.text, filter (/= r.name.text) (readsOfRelExpr body))]
+                 DefinitionBase _ _ => []) s.relations
+               ++ map (\q => (q.name.text, filter (/= q.name.text) (readsOfRelExpr q.body))) s.queries) layers
+
+-- Whether a definition reaches itself through another: a breadth-first walk bounded by the definitions' count, each
+-- round adding at least one new definition or stopping.
+export
+inCycle : List (String, List String) -> String -> Bool
+inCycle g n = go (length g) (succs n) []
+  where
+    succs : String -> List String
+    succs m = case lookupAssoc m g of { Found xs => xs; Missing => [] }
+    go : Nat -> List String -> List String -> Bool
+    go _ [] _ = False
+    go Z _ _ = False
+    go (S k) frontier seen =
+      if elem n frontier then True
+      else let seen' = seen ++ frontier
+               next = filter (\m => not (elem m seen')) (concatMap succs frontier)
+           in go k (nub next) seen'
+
 relationRefusals : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
                 -> List Refusal
 relationRefusals ds rs groups layer p r =
@@ -351,7 +449,7 @@ relationRefusals ds rs groups layer p r =
       attributeRefusals rel p as
       ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
                    (indexed as)
-      ++ keyRefusals rs rel p as r.key
+      ++ keyRefusals rs rel p "attributes" (map (\a => MkAttribute a.name a.type) as) r.key
       ++ concatMap (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
                      case a.writing of
                        WritingCaller => []
@@ -362,7 +460,17 @@ relationRefusals ds rs groups layer p r =
       ++ (case mode of
             WriteInsertOnly => []
             WriteMutable g => lockGroupRefusals ds groups rel p r.key g)
-    DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "definition"]) (NotImplemented "a derived relation")]
+    -- A derived relation's declaration: its heading's attributes once each, of types that resolve, and its key within
+    -- them, sized like a base relation's (an index over its rows, stored or not, holds it). Its body is the
+    -- elaborator's (Logical.Build), which types it against this heading and refuses at its nodes.
+    DefinitionDerived heading _ =>
+      let hs = neToList heading in
+      concatMap (\(j, a) => if any (\b => b.name.text == a.name.text) (take j hs)
+                   then [refuseAt (p ++ [AtKey "definition", AtKey "heading", AtIndex j]) (DuplicateAttribute rel a.name.text)]
+                   else []) (indexed hs)
+      ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type)
+                   (indexed hs)
+      ++ keyRefusals rs rel p "heading" hs r.key
 
 --------------------------------------------------------------------------------
 -- Types, compared structurally (a refinement type by its name)
@@ -765,12 +873,22 @@ foundAll [] = Found []
 foundAll (Found x :: rest) = case foundAll rest of { Found xs => Found (x :: xs); Missing => Missing }
 foundAll (Missing :: _) = Missing
 
--- A relation's primary key by heading position. Missing is the checker's own bug: relationRefusals refuses a key
+||| The key the analysis may trust, by attribute name: a base relation's declared primary key, which its table enforces;
+||| a derived relation's whole heading, the key every relation (a set) has. A derived relation's declared key is the
+||| author's claim, checked but unproved here: it reaches the analysis only once storage enforces it or its definition
+||| proves it (a verified key, BOUNDS-6), never as declared.
+export
+trustedKey : RelationDesc -> NonEmpty Name
+trustedKey r = case r.definition of
+  DefinitionBase _ _ => r.key
+  DefinitionDerived heading _ => neMap (.name) heading
+
+-- A relation's trusted key by heading position. Missing is the checker's own bug: relationRefusals refuses a key
 -- attribute its heading lacks, so an admitted schema resolves every key.
 resolveKey : QualName -> RelationDesc -> Outcome ResolvedKey
 resolveKey q r =
   let positions = map (\(j, (n, _)) => (n, the Bits32 (cast j))) (indexed (headingIn r))
-  in case r.key of
+  in case trustedKey r of
        MkNonEmpty k ks => case (lookupAssoc k.text positions, foundAll (map (\x => lookupAssoc x.text positions) ks)) of
          (Found c, Found cs) => Done (MkResolvedKey (MkDeclPath DeclRelation q) q (MkNonEmpty c cs))
          _ => Internal (MkIce ("checkSchema admitted a key of \{q.schema.schemaText}.\{q.name} its heading lacks"))
@@ -808,6 +926,7 @@ checkSchema d =
       ds = concatMap (\(i, s) => declarationsOf i s) layers
       rs = concatMap (\(_, s) => s.refinements) layers
       groups = concatMap (\(_, s) => s.lockGroups) layers
+      graph = definitionGraph layers
       constraints = concatMap (\(i, s) => map (\(j, k) =>
                       checkConstraint layers (MkSchemaName s.name.text) (layerPath i ++ [AtKey "constraints", AtIndex j]) k)
                       (indexed s.constraints)) layers
@@ -816,6 +935,13 @@ checkSchema d =
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
              relationRefusals ds rs groups (MkSchemaName s.name.text) (layerPath i ++ [AtKey "relations", AtIndex j]) r)
              (indexed s.relations)) layers
+        ++ concatMap (\(i, s) => concatMap (\(j, r) => case r.definition of
+             DefinitionDerived _ _ =>
+               if inCycle graph r.name.text
+                 then [refuseAt (layerPath i ++ [AtKey "relations", AtIndex j, AtKey "definition"])
+                         (NotImplemented ("mutual recursion through " ++ r.name.text ++ " (state the fixpoint as one recursive relation)"))]
+                 else []
+             DefinitionBase _ _ => []) (indexed s.relations)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
              typeRefusals ds (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "base"]) r.base)
              (indexed s.refinements)) layers
@@ -920,7 +1046,7 @@ resolvedTuples c = c.tuples
 export
 relationConstraints : CheckedSchema -> QualName -> List SchemaConstraint
 relationConstraints c q = case relationOf c q of
-  Found r => KeyOf (MkDeclPath DeclRelation q) (map (.text) (neToList r.key)) :: concatMap side c.inclusions
+  Found r => KeyOf (MkDeclPath DeclRelation q) (map (.text) (neToList (trustedKey r))) :: concatMap side c.inclusions
                ++ map (\t => TupleOf t.tuplePath) (filter (\t => t.tupleRel == q) c.tuples)
   Missing => []
   where
