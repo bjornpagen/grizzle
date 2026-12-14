@@ -26,6 +26,7 @@ import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
+import Grizzle.Schema.Names
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Logical.Tuple
@@ -80,11 +81,11 @@ record ChannelEntry (principal : DeclPath) where
 ||| obligation the proof rests on: guards and policy checks run before any probe, deferred constraints are flushed
 ||| inside the function, and an error envelope carries the constraint and the submitted key only.
 export
-data ErrorChannelWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+data ErrorChannelWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
   MkErrorChannelWithin : ErrorChannelWithin vs pr pa d
 
 public export
-data ChannelDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+data ChannelDecision : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
   ChannelsProved : (0 ok : ErrorChannelWithin vs p pa d) -> List (ChannelEntry p) -> ChannelDecision vs p pa d
 
 export
@@ -103,14 +104,14 @@ entryKind e = channelKind e.channel
 -- Items
 
 ||| What a violation reveals, and where those rows are.
-data Reveal : CheckedSchema -> Type where
+data Reveal : (cs : CheckedSchema) -> Type where
   ||| Whether rows of `holder` agree with the written row on `cols` (each pinned as `pins` says).
-  RowsOf : (holder : QualName) -> (cols : List String) -> (pins : List Pin) -> Reveal cs
+  RowsOf : (holder : QualName) -> (cols : List String) -> (pins : List (Pin (rosterOf (envOf cs)))) -> Reveal cs
   ||| The conflicting row itself, returned by ON CONFLICT DO SELECT, of the changed relation.
-  SelectedRow : (holder : Decl (envOf cs) KRelation) -> (key : List String) -> (pins : List Pin) -> Reveal cs
+  SelectedRow : (holder : Decl (envOf cs) KRelation) -> (key : List String) -> (pins : List (Pin (rosterOf (envOf cs)))) -> Reveal cs
   ||| The rows of a dense sequence's group: the position the database fills counts them, so the written row itself
   ||| (read back, or returned) reveals how many there are, refused or not: never `Disclosed`.
-  GroupRows : (holder : QualName) -> (group : List String) -> (pins : List Pin) -> Reveal cs
+  GroupRows : (holder : QualName) -> (group : List String) -> (pins : List (Pin (rosterOf (envOf cs)))) -> Reveal cs
   ||| Nothing beyond the written row (a tuple constraint).
   OwnRowOnly : Reveal cs
   ||| An ON CONFLICT DO SELECT whose key no key of its relation states: an ICE.
@@ -133,7 +134,7 @@ startsWith (_ :: _) [] = False
 startsWith (p :: ps) (x :: xs) = andB (p == x) (startsWith ps xs)
 
 ||| A parent's pins through an inclusion's (child, parent) pairs.
-throughPairs : List (String, String) -> List Pin -> List Pin
+throughPairs : List (String, String) -> List (Pin r) -> List (Pin r)
 throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
 
 -- What one relation's constraints are, as this module classifies them: its primary key (at the relation's path), each
@@ -190,7 +191,7 @@ relationConstraints cs r =
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns. The changed relation is
 ||| found once, by the change's target (relationNamed, the boundary until the IR carries its Decl); one the catalogue
 ||| lacks is an internal error, never a relation with no constraint to violate.
-itemsOf : (cs : CheckedSchema) -> Change -> Outcome (List (Item cs))
+itemsOf : (cs : CheckedSchema) -> Change (rosterOf (envOf cs)) -> Outcome (List (Item cs))
 itemsOf cs c = case relationNamed cs rel of
   Missing => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r =>
@@ -202,7 +203,7 @@ itemsOf cs c = case relationNamed cs rel of
     site : WriteSite
     site = siteOf c
     -- Only a new row is pinned (by its input and guards); an update's or delete's rows are pinned to nothing.
-    pins : List Pin
+    pins : List (Pin (rosterOf (envOf cs)))
     pins = case site of
       InsertSite _ => newRowPins c
       InsertOrSelectSite _ _ => newRowPins c
@@ -213,7 +214,7 @@ itemsOf cs c = case relationNamed cs rel of
     one : Decl (envOf cs) KRelation -> SchemaConstraint -> List (Item cs)
     one r (KeyOf k d cols) = case site of
       DeleteSite _ _ => []
-      InsertOrSelectSite _ key0 => let key = map attrNameText key0 in if sameNames cols key then item k d (SelectedRow rel cols pins) else item k d (RowsOf rel cols pins)
+      InsertOrSelectSite _ key0 => let key = map attrNameText key0 in if sameNames cols key then item k d (SelectedRow r cols pins) else item k d (RowsOf rel cols pins)
       -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
       PutSite _ key0 _ => let key = map attrNameText key0 in if sameNames cols key then [] else item k d (RowsOf rel cols pins)
       _ => item k d (RowsOf rel cols pins)
@@ -245,7 +246,7 @@ itemsOf cs c = case relationNamed cs rel of
 
 ||| Whether the rows of `holder` agreeing on `cols`, pinned by `pins`, lie in the view (and, for a returned row,
 ||| whether all of `whole` does).
-inView : ViewsFor vs p -> QualName -> (cols : List String) -> List Pin -> Bool
+inView : ViewsFor {r} vs p -> QualName -> (cols : List String) -> List (Pin r) -> Bool
 inView v holder cols pins = case readGrant v holder of
   NoRead => False
   ReadGranted vcols EveryRow => null (missingFrom cols vcols)
@@ -257,7 +258,7 @@ inView v holder cols pins = case readGrant v holder of
     andB (null (missingFrom cols (vcols ++ map (attrNameText . (.attribute)) (neToList bs))))
          (all (\b => andB (elem (attrNameText b.attribute) cols) (pinned pins b)) (neToList bs))
 
-classify : Site -> (cs : CheckedSchema) -> ViewsFor vs p -> (it : Item cs) -> Outcome (ChannelEntry p)
+classify : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> (it : Item cs) -> Outcome (ChannelEntry p)
 classify s cs v it = case it.reveal of
   OwnRowOnly => within
   ConflictKeyUnknown => Internal (MkIce InAccessErrorChannel (Missed (LookupMember MKey (SubjectRelation it.relation))))
@@ -287,8 +288,8 @@ classify s cs v it = case it.reveal of
 
 ||| Proves a write's error channel over the constraints its changes can violate, every refusal gathered.
 export
-errorChannelWithin : Site -> CheckedSchema -> ViewsFor views principal -> (ir : WriteIR) ->
-                     Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir)))
+errorChannelWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal -> (ir : WriteIR (rosterOf (envOf cs))) ->
+                     Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
 errorChannelWithin s cs v ir =
   mapOutcome (ChannelsProved MkErrorChannelWithin)
     (andThen (mapOutcome concat (gatherAll (itemsOf cs) (writeChanges ir))) (gatherAll (classify s cs v)))

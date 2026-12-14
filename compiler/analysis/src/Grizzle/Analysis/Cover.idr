@@ -157,11 +157,9 @@ dependenciesOf c =
 
     -- Whether a column holds a text: a text type, or a refinement whose base is one. Only a text can lack a byte bound;
     -- a byte string, a digest and every fixed-width type bound themselves.
-    isText : ScalarTy -> Bool
+    isText : ScalarTy (rosterOf (envOf c)) -> Bool
     isText TyText = True
-    isText (TyRefinement q) = case refinementNamed c q of
-      Found d => case refinementBaseTy c d of { TyText => True; _ => False }
-      Missing => False
+    isText (TyRefinement d) = case refinementBaseTy c (MkDecl d) of { TyText => True; _ => False }
     isText _ = False
 
     relDeps : Decl (envOf c) KRelation -> RelDeps

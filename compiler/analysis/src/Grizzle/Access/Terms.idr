@@ -69,14 +69,14 @@ raisesUnless : Bool -> Effects
 raisesUnless True = Pure
 raisesUnless False = MayRaise
 
-leakproofFn : ScalarFn -> Bool
+leakproofFn : (ScalarFn r) -> Bool
 leakproofFn f = case fnLeakproof f of
   IsLeakproof => True
   NotLeakproof => False
 
 mutual
   export
-  effectsOf : Expr ctx t -> Effects
+  effectsOf : Expr {r} ctx t -> Effects
   effectsOf (ECol _ _) = Pure
   effectsOf (EParam _ _) = Pure
   effectsOf (EClaim _) = Pure
@@ -97,27 +97,27 @@ mutual
   effectsOf (ECases x (MkCaseArm _ y) as) =
     joinEffects MayRaise (joinEffects (effectsOf x) (joinEffects (effectsOf y) (armsEffects as)))
 
-  argsEffects : Args ctx ts -> Effects
+  argsEffects : Args {r} ctx ts -> Effects
   argsEffects ArgNil = Pure
   argsEffects (ArgCons x xs) = joinEffects (effectsOf x) (argsEffects xs)
 
-  namedEffects : NamedArgs ctx -> Effects
+  namedEffects : NamedArgs {r} ctx -> Effects
   namedEffects NamedNil = Pure
   namedEffects (NamedCons _ _ x xs) = joinEffects (effectsOf x) (namedEffects xs)
 
-  listEffects : List (Expr ctx t) -> Effects
+  listEffects : List (Expr {r} ctx t) -> Effects
   listEffects [] = Pure
   listEffects (x :: xs) = joinEffects (effectsOf x) (listEffects xs)
 
-  armsEffects : List (CaseArm ctx t) -> Effects
+  armsEffects : List (CaseArm {r} ctx t) -> Effects
   armsEffects [] = Pure
   armsEffects (MkCaseArm _ x :: rest) = joinEffects (effectsOf x) (armsEffects rest)
 
-projEffects : Proj ctx fs -> Effects
+projEffects : Proj {r} ctx fs -> Effects
 projEffects ProjNil = Pure
 projEffects (ProjCons e rest) = joinEffects (effectsOf e) (projEffects rest)
 
-projCols : Proj ctx fs -> List (Nat, Nat)
+projCols : Proj {r} ctx fs -> List (Nat, Nat)
 projCols ProjNil = []
 projCols (ProjCons e rest) = exprCols e ++ projCols rest
 
@@ -169,27 +169,27 @@ joinAll = foldl joinReading nothingRead
 
 ||| A binding's condition as the refusal names it.
 export
-bindingText : ClaimBinding -> String
+bindingText : (ClaimBinding r) -> String
 bindingText b = attrNameText b.attribute ++ " = " ++ claimsText b.claim ++ "." ++ fieldText b.claim
 
 ||| Whether a selection states the binding of the atom at row `i` (heading `hd`): the column is named by the
 ||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position.
-statesBinding : List Attribute -> List ClaimEq -> Nat -> ClaimBinding -> Bool
+statesBinding : List (Attribute r) -> List (ClaimEq r) -> Nat -> (ClaimBinding r) -> Bool
 statesBinding hd eqs i b = any (\q => andB (q.eqRow == i) (andB (nameAt q.eqCol == Found (attrNameText b.attribute))
                                     (andB (q.eqClaim == b.claim) (q.eqTy == b.ty)))) eqs
   where
     nameAt : Nat -> Lookup String
     nameAt n = mapLookup (attrNameText . attributeName) (indexList n hd)
 
-namesAt : List Attribute -> List Nat -> List String
+namesAt : List (Attribute r) -> List Nat -> List String
 namesAt as ps = go Z as
   where
-    go : Nat -> List Attribute -> List String
+    go : Nat -> List (Attribute r) -> List String
     go _ [] = []
     go n (a :: rest) = if elem n ps then attrNameText (attributeName a) :: go (S n) rest else go (S n) rest
 
 ||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
-occurrence : Site -> (QualName -> ReadGrant) -> List ClaimEq -> List (Nat, Nat) -> Nat -> QualName -> Heading -> Outcome Reading
+occurrence : Site -> (QualName -> (ReadGrant r)) -> List (ClaimEq r) -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading
 occurrence s v eqs used i q hd =
   let cols = namesAt (attributes hd) (map snd (filter (\(r, _) => r == i) used)) in
   case v q of
@@ -217,12 +217,12 @@ occurrence s v eqs used i q hd =
         (a :: as, c :: cs) => refuse s (ReadOutsideView q (MissingAttributesAndConditions (MkNonEmpty a as) (MkNonEmpty c cs)) 0)
 
 ||| A region's atoms, each with its row (the last atom is row 0).
-atomsAt : Site -> (QualName -> ReadGrant) -> List ClaimEq -> List (Nat, Nat) -> Nat -> Atoms renv cenv out -> Outcome Reading
+atomsAt : Site -> (QualName -> (ReadGrant r)) -> List (ClaimEq r) -> List (Nat, Nat) -> Nat -> Atoms {r} renv cenv out -> Outcome Reading
 atomsAt _ _ _ _ _ AtomsNil = Done nothingRead
 atomsAt s v eqs used i (AtomsSnoc rest a) =
   mapOutcome (\(x, y) => joinReading x y) (both (one a) (atomsAt s v eqs used (S i) rest))
   where
-    one : Atom renv cenv h -> Outcome Reading
+    one : Atom {r} renv cenv h -> Outcome Reading
     one (AtomRel (MkRelRef q hd _ _)) = occurrence s v eqs used i q hd
     one (AtomDerived (MkDerivedRef q hd _)) = occurrence s v eqs used i q hd
     one (AtomCall _ _ _) = notYet s CallWhereAccessProofReads
@@ -243,41 +243,41 @@ conditionsOf _ Pure = Done AllLeakproof
 
 ||| A floating-point sum or mean depends on the order its rows are added in, and a hidden row can change the order a
 ||| scan meets the visible ones (its position in the heap): such an aggregate is not a function of the view's bag.
-orderSensitive : AggFn -> ScalarTy -> Bool
+orderSensitive : AggFn -> (ScalarTy r) -> Bool
 orderSensitive AggSum TyFloat4 = True
 orderSensitive AggSum TyFloat8 = True
 orderSensitive AggMean TyFloat4 = True
 orderSensitive AggMean TyFloat8 = True
 orderSensitive _ _ = False
 
-groupingEffects : Grouping ctx fs -> Effects
+groupingEffects : Grouping {r} ctx fs -> Effects
 groupingEffects GroupNil = Pure
 groupingEffects (GroupKey e rest) = joinEffects (effectsOf e) (groupingEffects rest)
 groupingEffects (GroupAgg fn {a = t} e _ rest) =
   joinEffects (raisesUnless (not (orderSensitive fn t))) (joinEffects (effectsOf e) (groupingEffects rest))
 
 ||| An exact order over every column of the ordered row (row 0 of its context) decides every row; any other may tie.
-orderingOf : (h : Heading) -> OrderSpec cenv h -> RowOrdering
+orderingOf : (h : (Heading r)) -> OrderSpec {r} cenv h -> RowOrdering
 orderingOf _ (NearestFirst _ _) = TiesByLayout
 orderingOf h (ExactOrder (MkOrderBy k ks) _) =
   let cols = concatMap colOf (k :: ks) in
   if all (\i => elem i cols) (positions (length (attributes h))) then OrdersDecided else TiesByLayout
   where
-    colOf : OrderKey (h :: cenv) -> List Nat
+    colOf : OrderKey {r} (h :: cenv) -> List Nat
     colOf (MkOrderKey (ECol r c) _) = if rowPos r == 0 then [colPos c] else []
     colOf _ = []
     positions : Nat -> List Nat
     positions Z = []
     positions (S n) = n :: positions n
 
-orderEffects : OrderBy ctx -> Effects
+orderEffects : OrderBy {r} ctx -> Effects
 orderEffects (MkOrderBy k ks) = foldl (\acc, (MkOrderKey e _) => joinEffects acc (effectsOf e)) Pure (k :: ks)
 
-limitEffects : Limit cenv -> Effects
+limitEffects : Limit {r} cenv -> Effects
 limitEffects Unlimited = Pure
 limitEffects (LimitTo e) = effectsOf e
 
-doutEffects : DOut k cenv l r h -> Effects
+doutEffects : DOut {r} k cenv l rh h -> Effects
 doutEffects SemiOut = Pure
 doutEffects AntiOut = Pure
 doutEffects (InnerOut _ p) = projEffects p
@@ -285,7 +285,7 @@ doutEffects (InnerOut _ p) = projEffects p
 -- What each builtin of a region reads: its arguments' columns, as rows of the region's whole row context (`above` atoms
 -- are written after it, and its own row is below them), and its arguments' effects (a builtin's own functions raise on
 -- none of their arguments).
-atomsUsed : Nat -> Atoms renv cenv out -> List (Nat, Nat)
+atomsUsed : Nat -> Atoms {r} renv cenv out -> List (Nat, Nat)
 atomsUsed _ AtomsNil = []
 atomsUsed above (AtomsSnoc rest _) = atomsUsed (S above) rest
 atomsUsed above (AtomsBuiltin rest b hd) = map (\(r, c) => (r + S above, c)) (builtinCols b) ++ atomsUsed (S above) rest
@@ -297,7 +297,7 @@ atomsUsed above (AtomsBuiltin rest b hd) = map (\(r, c) => (r + S above, c)) (bu
     builtinCols (BTokens t) = exprCols t
     builtinCols (BSeries l h) = exprCols l ++ exprCols h
 
-atomsEffects : Atoms renv cenv out -> Effects
+atomsEffects : Atoms {r} renv cenv out -> Effects
 atomsEffects AtomsNil = Pure
 atomsEffects (AtomsSnoc rest _) = atomsEffects rest
 atomsEffects (AtomsBuiltin rest b hd) = joinEffects (builtinEffects b) (atomsEffects rest)
@@ -312,7 +312,7 @@ atomsEffects (AtomsBuiltin rest b hd) = joinEffects (builtinEffects b) (atomsEff
 mutual
   ||| Every region of a term checked, and what the term reads.
   export
-  termReading : Site -> (QualName -> ReadGrant) -> Rel renv cenv h -> Outcome Reading
+  termReading : Site -> (QualName -> (ReadGrant r)) -> Rel {r} renv cenv h -> Outcome Reading
   termReading s v (Join _ atoms sel proj _ _) =
     let used = concatMap exprCols sel ++ projCols proj ++ atomsUsed Z atoms in
     andThen (both (atomsAt s v (claimEqs sel) used Z atoms)
@@ -332,7 +332,7 @@ mutual
     mapOutcome (\(x, (y, c)) => withConditions c (joinReading x y))
       (both (termReading s v left) (both (termReading s v right) (conditionsOf s (doutEffects out))))
 
-  armsReading : Site -> (QualName -> ReadGrant) -> List (Rel renv cenv h) -> Outcome Reading
+  armsReading : Site -> (QualName -> (ReadGrant r)) -> List (Rel {r} renv cenv h) -> Outcome Reading
   armsReading _ _ [] = Done nothingRead
   armsReading s v (a :: as) = mapOutcome (uncurry joinReading) (both (termReading s v a) (armsReading s v as))
 
@@ -341,7 +341,7 @@ mutual
 ||| hidden row through the error). It mints no proof (Access.ReadWrite does, from `readingOf`), so it is exported for
 ||| the independent check (compiler/analysis/test AccessTest).
 export
-readingWith : Site -> (QualName -> ReadGrant) -> List SomeRel -> Outcome Reading
+readingWith : Site -> (QualName -> (ReadGrant r)) -> List (SomeRel r) -> Outcome Reading
 readingWith s grants terms =
   andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReading s grants r) terms)) $ \r =>
   case (r.claimBound, r.conditions, r.ordering) of
@@ -353,7 +353,7 @@ readingWith s grants terms =
 
 ||| The terms checked against the principal's own views.
 export
-readingOf : Site -> ViewsFor views p -> List SomeRel -> Outcome Reading
+readingOf : Site -> ViewsFor {r} views p -> List (SomeRel r) -> Outcome Reading
 readingOf s v = readingWith s (readGrant v)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -362,22 +362,22 @@ readingOf s v = readingWith s (readGrant v)
 ||| An attribute of a change's new rows that equals a claim in every row the change writes (an equality the typer admits
 ||| only where `=` is identity, so the value is the claim's whatever type it was compared at).
 public export
-record Pin where
+record Pin (0 r : Roster) where
   constructor MkPin
   pinAttribute : String
-  pinClaim : ClaimSpec
+  pinClaim : (ClaimSpec r)
 
 -- A projected term, its type erased (only its shape is read).
-data Projected : List Heading -> Type where
-  MkProjected : {0 t : ScalarTy} -> Expr ctx t -> Projected ctx
+data Projected : List (Heading r) -> Type where
+  MkProjected : {0 t : (ScalarTy r)} -> Expr {r} ctx t -> Projected ctx
 
 -- A projection's terms with their output positions.
-projTerms : Nat -> Proj ctx fs -> List (Nat, Projected ctx)
+projTerms : Nat -> Proj {r} ctx fs -> List (Nat, Projected ctx)
 projTerms _ ProjNil = []
 projTerms i (ProjCons e rest) = (i, MkProjected e) :: projTerms (S i) rest
 
 ||| The claim a term equals in every row, given the claim equalities its region's selection states.
-claimOfTerm : List ClaimEq -> Expr ctx t -> List (ClaimSpec, ScalarTy)
+claimOfTerm : List (ClaimEq r) -> Expr {r} ctx t -> List ((ClaimSpec r), (ScalarTy r))
 claimOfTerm _ (EClaim k) = [(k, claimType k)]
 claimOfTerm eqs (ECol r c) = map (\q => (q.eqClaim, q.eqTy)) (filter (\q => andB (q.eqRow == rowPos r) (q.eqCol == colPos c)) eqs)
 claimOfTerm _ _ = []
@@ -385,7 +385,7 @@ claimOfTerm _ _ = []
 mutual
   ||| The claims each output column of an input relation equals in every row it yields: a region's projected claim (or
   ||| a column its selection binds to one), and for a union the claims every arm agrees on. By column position.
-  inputClaims : Rel renv cenv h -> List (Nat, (ClaimSpec, ScalarTy))
+  inputClaims : Rel {r} renv cenv h -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
   inputClaims (Join _ _ sel proj _ _) =
     let eqs = claimEqs sel in
     concatMap (\(i, MkProjected e) => map (\c => (i, c)) (claimOfTerm eqs e)) (projTerms Z proj)
@@ -397,15 +397,15 @@ mutual
   inputClaims (Let _ _ _) = []
   inputClaims (DJoin _ _ _ _ _) = []
 
-  armsMeet : List (Nat, (ClaimSpec, ScalarTy)) -> List (Rel renv cenv h) -> List (Nat, (ClaimSpec, ScalarTy))
+  armsMeet : List (Nat, ((ClaimSpec r), (ScalarTy r))) -> List (Rel {r} renv cenv h) -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
   armsMeet acc [] = acc
   armsMeet acc (x :: xs) = armsMeet (meet acc (inputClaims x)) xs
 
-  meet : List (Nat, (ClaimSpec, ScalarTy)) -> List (Nat, (ClaimSpec, ScalarTy)) -> List (Nat, (ClaimSpec, ScalarTy))
+  meet : List (Nat, ((ClaimSpec r), (ScalarTy r))) -> List (Nat, ((ClaimSpec r), (ScalarTy r))) -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
   meet xs ys = filter (\x => elem x ys) xs
 
 ||| The input columns a guard binds to a claim (its predicate's selection, the checked row after the predicate's atoms).
-guardClaims : RowPred h -> List (Nat, (ClaimSpec, ScalarTy))
+guardClaims : RowPred {r} h -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
 guardClaims (MkRowPred _ (Join _ atoms sel _ _ _)) =
   let row = atomsCount atoms in
   map (\q => (q.eqCol, (q.eqClaim, q.eqTy))) (filter (\q => q.eqRow == row) (claimEqs sel))
@@ -419,20 +419,20 @@ guardClaims (MkRowPred _ (DJoin _ _ _ _ _)) = []
 ||| The attributes a change's new rows equal a claim at, by its assignment from the input row: the input column's
 ||| claim, from the input relation or a guard every input row passes (else the call is refused).
 export
-newRowPins : Change -> List Pin
+newRowPins : (Change r) -> List (Pin r)
 newRowPins (MkChange _ th _ _ input guards asg) =
   go (attributes th) asg
   where
-    fromInput : List (Nat, (ClaimSpec, ScalarTy))
+    fromInput : List (Nat, ((ClaimSpec r), (ScalarTy r)))
     fromInput = inputClaims input ++ concatMap guardClaims guards
 
-    pinsOf : String -> Expr ctx t -> List Pin
+    pinsOf : String -> Expr {r} ctx t -> List (Pin r)
     pinsOf a (EClaim k) = [MkPin a k]
     pinsOf a (ECol r c) = if rowPos r == 0
       then map (\(_, (k, _)) => MkPin a k) (filter (\(i, _) => i == colPos c) fromInput) else []
     pinsOf _ _ = []
 
-    go : (fs : List Attribute) -> Assignment ctx fs -> List Pin
+    go : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List (Pin r)
     go [] AssignNil = []
     go (f :: fs) (AssignFrom e rest) = pinsOf (attrNameText (attributeName f)) e ++ go fs rest
     go (_ :: fs) (AssignFilled rest) = go fs rest
@@ -444,5 +444,5 @@ newRowPins (MkChange _ th _ _ input guards asg) =
 ||| Whether the pins hold a binding: the same attribute equal to the same claim (both equalities are identities, so
 ||| the type each was compared at adds nothing: a pin at the claim's refinement holds a binding at its base).
 export
-pinned : List Pin -> ClaimBinding -> Bool
+pinned : List (Pin r) -> (ClaimBinding r) -> Bool
 pinned ps b = any (\p => andB (p.pinAttribute == attrNameText b.attribute) (p.pinClaim == b.claim)) ps

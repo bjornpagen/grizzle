@@ -16,9 +16,10 @@ import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Check.Schema
-import Grizzle.Schema.Env
-import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
+import Grizzle.Schema.Names
+import Grizzle.Check.Access
 import Grizzle.Check.Program
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
@@ -33,7 +34,7 @@ import Grizzle.Logical.Rel
 
 ||| A program proved for one principal, at the program's own reference.
 public export
-record ProvedProgram (0 views : PolicyViews) where
+record ProvedProgram {0 r : Roster} (0 views : (PolicyViews r)) where
   constructor MkProvedProgram
   principal : DeclPath
   ref : ProgramRef
@@ -105,14 +106,14 @@ provedEndpointApps pe = pe.apps
 ||| A read with the proof of every principal serving it (at least one), keyed by the read's reference: what the planner
 ||| plans, so a statement is paired with its own read's proofs by construction. Built by `proveAccess` alone.
 export
-record ProvedRead (0 views : PolicyViews) where
+record ProvedRead {0 r : Roster} (0 views : (PolicyViews r)) where
   constructor MkProvedRead
-  read : ReadIR
+  read : (ReadIR r)
   ref : ProgramRef
   proofs : NonEmpty (ReadProof views ref)
 
 export
-provedReadIR : ProvedRead v -> ReadIR
+provedReadIR : ProvedRead {r} v -> ReadIR r
 provedReadIR = (.read)
 
 export
@@ -127,14 +128,14 @@ provedReadProofs r = r.proofs
 ||| lowering takes, so a write function is paired with its own write's proofs by construction. Built by `proveAccess`
 ||| alone.
 export
-record ProvedWrite (0 views : PolicyViews) where
+record ProvedWrite {0 r : Roster} (0 views : (PolicyViews r)) where
   constructor MkProvedWrite
-  write : WriteIR
+  write : (WriteIR r)
   ref : ProgramRef
   proofs : NonEmpty (WriteProof views ref)
 
 export
-provedWriteIR : ProvedWrite v -> WriteIR
+provedWriteIR : ProvedWrite {r} v -> WriteIR r
 provedWriteIR = (.write)
 
 export
@@ -147,9 +148,9 @@ provedWriteProofs w = w.proofs
 
 ||| Every proof the lowerings and emitters take. Built only by `proveAccess`.
 export
-record AccessProofs where
+record AccessProofs (0 r : Roster) where
   constructor MkAccessProofs
-  accessViews : PolicyViews
+  accessViews : (PolicyViews r)
   programs : TotalMap DeclPath (List (ProvedProgram accessViews))
   reads : List (ProvedRead accessViews)
   writes : List (ProvedWrite accessViews)
@@ -158,26 +159,26 @@ record AccessProofs where
 
 ||| Every endpoint proved for its principal.
 export
-provedEndpoints : AccessProofs -> List ProvedEndpoint
+provedEndpoints : (AccessProofs r) -> List ProvedEndpoint
 provedEndpoints = endpoints
 
 export
-proofViews : AccessProofs -> PolicyViews
+proofViews : (AccessProofs r) -> (PolicyViews r)
 proofViews = accessViews
 
 ||| Every read of the catalogue with its principals' proofs, in the catalogue's program order.
 export
-provedReads : (ap : AccessProofs) -> List (ProvedRead (proofViews ap))
+provedReads : (ap : (AccessProofs r)) -> List (ProvedRead (proofViews ap))
 provedReads ap = ap.reads
 
 ||| Every write of the catalogue with its principals' proofs, in the catalogue's program order.
 export
-provedWrites : (ap : AccessProofs) -> List (ProvedWrite (proofViews ap))
+provedWrites : (ap : (AccessProofs r)) -> List (ProvedWrite (proofViews ap))
 provedWrites ap = ap.writes
 
 ||| One program for every principal serving it: a read as its ProvedRead, a write as its ProvedWrite, each answered for
 ||| at least one principal (a program no principal serves is refused by name).
-data Proved : (0 views : PolicyViews) -> Type where
+data Proved : (0 views : (PolicyViews r)) -> Type where
   ProvedReadOf : ProvedRead views -> Proved views
   ProvedWriteOf : ProvedWrite views -> Proved views
 
@@ -187,14 +188,14 @@ provedEntry (ProvedWriteOf w) =
 provedEntry (ProvedReadOf r) =
   (r.ref.path, map (\rp => MkProvedProgram (readPrincipal rp) r.ref (readAccess rp)) (neToList r.proofs))
 
-proveProgram : CheckedSchema -> (views : PolicyViews) -> ServedProgram -> Outcome (Proved views)
+proveProgram : (cs : CheckedSchema) -> (views : PolicyViews (rosterOf (envOf cs))) -> ServedProgram (rosterOf (envOf cs)) -> Outcome (Proved views)
 proveProgram cs views (MkServed (ReadLogical ir) who) =
   andThen (gatherAll (\p => proveReadFor cs views p ir) who) $ \ps => case ps of
-    (p :: rest) => Done (ProvedReadOf (MkProvedRead ir (refOf (ReadLogical ir)) (MkNonEmpty p rest)))
+    (p :: rest) => Done (ProvedReadOf (MkProvedRead ir (refOf (spellerOf (rosterNames (envOf cs))) (ReadLogical ir)) (MkNonEmpty p rest)))
     [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (ReadLogical ir))) (NotImplemented ReadNoPrincipalServes)) [])
 proveProgram cs views (MkServed (WriteLogical ir) who) =
   andThen (gatherAll (\p => proveWriteFor cs views p ir) who) $ \ps => case ps of
-    (p :: rest) => Done (ProvedWriteOf (MkProvedWrite ir (refOf (WriteLogical ir)) (MkNonEmpty p rest)))
+    (p :: rest) => Done (ProvedWriteOf (MkProvedWrite ir (refOf (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)) (MkNonEmpty p rest)))
     [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (WriteLogical ir))) (NotImplemented WriteNoPrincipalServes)) [])
 
 -- The program proof of `path` for `principal`, among a catalogue's.
@@ -247,7 +248,7 @@ proveEndpoint proved e = gatherAll slice (neToList (endpointSlices e))
 ||| A Read policy on a derived relation is implied where the principal's base grants read its body: the body proved read
 ||| within them (Access.Terms.readingWith, the reads proof every program takes), refused at the policy's node otherwise.
 export
-impliedByBase : LogicalSet -> DeclPath -> (QualName -> ReadGrant) -> QualName -> JsonPath -> Outcome ()
+impliedByBase : (ls : LogicalSet) -> DeclPath -> (QualName -> ReadGrant (SetRoster ls)) -> QualName -> JsonPath -> Outcome ()
 impliedByBase ls p grants q at = case findFirst (\r => relationName r == q) (derivedRelations ls) of
   Found r => case relDefinition r of
     Intensional body => mapOutcome (const ()) (readingWith (MkSite p (MkDeclPath DeclRelation q) at) grants
@@ -259,19 +260,19 @@ impliedByBase ls p grants q at = case findFirst (\r => relationName r == q) (der
 ||| endpoint from those proofs, every refusal gathered. A maintenance write of a stored relation is a write no
 ||| principal's grant covers and this cut does not prove: refused, so none runs unproved.
 export
-proveAccess : CheckedSchema -> ConstraintPlans -> StoragePlan -> LogicalSet -> Outcome AccessProofs
-proveAccess cs _ sp ls =
-  andThen (both (buildViews (impliedByBase ls) ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
-  andThen (gatherAll (proveProgram cs views) (servedPrograms ls)) $ \all =>
+proveAccess : ConstraintPlans -> StoragePlan -> (ls : LogicalSet) -> Outcome (AccessProofs (SetRoster ls))
+proveAccess _ sp ls =
+  andThen (both (buildViews ls (impliedByBase ls)) (noMaintenance sp.maintenance)) $ \(views, _) =>
+  andThen (gatherAll (proveProgram (schemaOf ls) views) (servedPrograms ls)) $ \all =>
   let proved = mapFromList (map provedEntry all) in
   mapOutcome (MkAccessProofs views proved (readsOf all) (writesOf all) . concat)
     (gatherAll (proveEndpoint proved) (endpoints (Logical.Build.bindingsOf ls)))
   where
-    readsOf : List (Proved v) -> List (ProvedRead v)
+    readsOf : {0 v : PolicyViews (SetRoster ls)} -> List (Proved v) -> List (ProvedRead v)
     readsOf [] = []
     readsOf (ProvedReadOf r :: rest) = r :: readsOf rest
     readsOf (ProvedWriteOf _ :: rest) = readsOf rest
-    writesOf : List (Proved v) -> List (ProvedWrite v)
+    writesOf : {0 v : PolicyViews (SetRoster ls)} -> List (Proved v) -> List (ProvedWrite v)
     writesOf [] = []
     writesOf (ProvedWriteOf w :: rest) = w :: writesOf rest
     writesOf (ProvedReadOf _ :: rest) = writesOf rest

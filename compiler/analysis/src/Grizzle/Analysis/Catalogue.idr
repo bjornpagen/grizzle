@@ -11,6 +11,8 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.TypeSpelling
+import Grizzle.Desc.Interface
+import Grizzle.Schema.Names
 import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Desc.Ast
@@ -63,7 +65,7 @@ attrs xs = SomeAttrs (foldr insertAsc [] xs)
 ||| The attributes at these positions of a heading. Every position a catalogue states is one its heading holds; one past
 ||| it would name no attribute, and the set is then every attribute, so the analyses see more conflicts, never fewer.
 export
-attrsAt : Heading -> List Nat -> Attrs
+attrsAt : (Heading r) -> List Nat -> Attrs
 attrsAt h ns = named [] ns
   where
     named : List AttrName -> List Nat -> Attrs
@@ -227,7 +229,7 @@ Ord LockGroupRef where
 ||| group key's at that position; the lowering frames the term's value by it, so a source of another type is refused
 ||| where it is spelled, never hashed into another lock id.
 public export
-data KeyTerm : ScalarTy -> Type where
+data KeyTerm : TypeSpelling -> Type where
   KeyParam : (param : String) -> KeyTerm t
   KeyBatchField : (batch : String) -> (field : String) -> KeyTerm t
   ||| A claim, by its member (`<claims>__<field>`, Logical.Claim.claimMember): one key per claim (claimKey).
@@ -265,7 +267,7 @@ Ord (KeyTerm t) where
 ||| A lock key's terms, one per slot of its type list, in the key's order. Its own cons (`:&`), so a key of the wrong
 ||| arity, or a term at another slot's type, does not type-check.
 public export
-data KeyTuple : List ScalarTy -> Type where
+data KeyTuple : List TypeSpelling -> Type where
   KNil : KeyTuple []
   (:&) : KeyTerm t -> KeyTuple ts -> KeyTuple (t :: ts)
 
@@ -273,36 +275,54 @@ infixr 5 :&
 
 ||| Each term of a key, with its slot type.
 export
-keyTermsOf : {ts : List ScalarTy} -> KeyTuple ts -> List (t ** KeyTerm t)
+keyTermsOf : {ts : List TypeSpelling} -> KeyTuple ts -> List (t ** KeyTerm t)
 keyTermsOf KNil = []
 keyTermsOf {ts = t :: _} (k :& ks) = (t ** k) :: keyTermsOf ks
 
-eqTuple : KeyTuple ts -> KeyTuple ts -> Bool
-eqTuple KNil KNil = True
-eqTuple (a :& as) (b :& bs) = a == b && eqTuple as bs
+-- Two terms alike, whatever slot type each stands at (the key's types are compared beside them).
+eqTerm : KeyTerm t -> KeyTerm u -> Bool
+eqTerm (KeyParam a) (KeyParam b) = a == b
+eqTerm (KeyBatchField a f) (KeyBatchField b g) = andB (a == b) (f == g)
+eqTerm (KeyClaim a) (KeyClaim b) = a == b
+eqTerm (KeyConst a) (KeyConst b) = a.raw == b.raw
+eqTerm (KeyFromRead a c) (KeyFromRead b d) = andB (a == b) (c == d)
+eqTerm _ _ = False
 
-compareTuple : KeyTuple ts -> KeyTuple ts -> Ordering
+compareTerm : KeyTerm t -> KeyTerm u -> Ordering
+compareTerm (KeyParam a) (KeyParam b) = compare a b
+compareTerm (KeyBatchField a f) (KeyBatchField b g) = case compare a b of { EQ => compare f g; o => o }
+compareTerm (KeyClaim a) (KeyClaim b) = compare a b
+compareTerm (KeyConst a) (KeyConst b) = compare a.raw b.raw
+compareTerm (KeyFromRead a c) (KeyFromRead b d) = case compare a b of { EQ => compare c d; o => o }
+compareTerm a b = compare (keyTermTag a) (keyTermTag b)
+
+eqTuple : KeyTuple ts -> KeyTuple us -> Bool
+eqTuple KNil KNil = True
+eqTuple (a :& as) (b :& bs) = eqTerm a b && eqTuple as bs
+eqTuple _ _ = False
+
+compareTuple : KeyTuple ts -> KeyTuple us -> Ordering
 compareTuple KNil KNil = EQ
-compareTuple (a :& as) (b :& bs) = case compare a b of { EQ => compareTuple as bs; o => o }
+compareTuple KNil (_ :& _) = LT
+compareTuple (_ :& _) KNil = GT
+compareTuple (a :& as) (b :& bs) = case compareTerm a b of { EQ => compareTuple as bs; o => o }
 
 ||| A lock key: its slot types (the lock group key's, in order) and a term at each.
 public export
 record GroupKey where
   constructor MkGroupKey
-  keyTys : NonEmpty ScalarTy
+  keyTys : NonEmpty TypeSpelling
   terms : KeyTuple (neToList keyTys)
 
 export
 Eq GroupKey where
-  MkGroupKey ts a == MkGroupKey us b = case decEq (neToList ts) (neToList us) of
-    Yes prf => eqTuple a (replace {p = KeyTuple} (sym prf) b)
-    No _ => False
+  MkGroupKey ts a == MkGroupKey us b = neToList ts == neToList us && eqTuple a b
 
 export
 Ord GroupKey where
-  compare (MkGroupKey ts a) (MkGroupKey us b) = case decEq (neToList ts) (neToList us) of
-    Yes prf => compareTuple a (replace {p = KeyTuple} (sym prf) b)
-    No _ => compare ts us
+  compare (MkGroupKey ts a) (MkGroupKey us b) = case compare (map spellingText (neToList ts)) (map spellingText (neToList us)) of
+    EQ => compareTuple a b
+    o => o
 
 ||| The statement a key needs read before its lock can be taken, if any (one past the last such statement).
 export
@@ -513,7 +533,7 @@ record SplitRead where
 public export
 data ProgramBody : Type where
   SnapshotRead : (reads : NonEmpty ReadAccess) -> ProgramBody
-  ||| A write function: its split reads (statements 0 to k - 1, in Change order), then its other statements.
+  ||| A write function: its split reads (statements 0 to k - 1, in (Change r) order), then its other statements.
   WriteBody : (splitReads : List SplitRead) -> (statements : NonEmpty Statement) -> ProgramBody
 
 public export
@@ -648,13 +668,13 @@ relJson r = qualJson r.relName
 
 -- A key term with its slot's type, every term (the type is what its lock id hashes the value by, so a recorded binding
 -- reads back at its own types).
-termJson : (t : ScalarTy) -> KeyTerm t -> Json
+termJson : (t : TypeSpelling) -> KeyTerm t -> Json
 termJson t term = case term of
-  KeyParam p => tagged "param" [("param", JString p), ("type", JString (spellingText (spellTy t)))]
-  KeyBatchField b fl => tagged "batchField" [("batch", JString b), ("field", JString fl), ("type", JString (spellingText (spellTy t)))]
-  KeyClaim c => tagged "claim" [("claim", JString c), ("type", JString (spellingText (spellTy t)))]
-  KeyConst l => tagged "const" [("literal", JString l.raw), ("type", JString (spellingText (spellTy t)))]
-  KeyFromRead st c => tagged "read" [("column", JString c), ("statement", natJson st), ("type", JString (spellingText (spellTy t)))]
+  KeyParam p => tagged "param" [("param", JString p), ("type", JString (spellingText t))]
+  KeyBatchField b fl => tagged "batchField" [("batch", JString b), ("field", JString fl), ("type", JString (spellingText t))]
+  KeyClaim c => tagged "claim" [("claim", JString c), ("type", JString (spellingText t))]
+  KeyConst l => tagged "const" [("literal", JString l.raw), ("type", JString (spellingText t))]
+  KeyFromRead st c => tagged "read" [("column", JString c), ("statement", natJson st), ("type", JString (spellingText t))]
 
 export
 keyJson : GroupKey -> Json
@@ -840,10 +860,10 @@ readPgText _ = Missing
 -- A key term at the slot type it states.
 readTerm : Json -> Lookup (t ** KeyTerm t)
 readTerm j =
-  readThen (field "type" (\x => readThen (readString x) (\s => mapLookup typeOfSpelling (readSpellingText s))) j) (\t =>
+  readThen (field "type" (\x => readThen (readString x) readSpellingText) j) (\t =>
   readThen (readThen (field "kind" Found j) (pick t)) (\k => Found (t ** k)))
   where
-    pick : (t : ScalarTy) -> Json -> Lookup (KeyTerm t)
+    pick : (t : TypeSpelling) -> Json -> Lookup (KeyTerm t)
     pick _ (JString "param") = mapLookup KeyParam (field "param" readString j)
     pick _ (JString "batchField") = readThen (field "batch" readString j) (\b => mapLookup (KeyBatchField b) (field "field" readString j))
     pick _ (JString "claim") = mapLookup KeyClaim (field "claim" readString j)
@@ -1040,17 +1060,17 @@ accessShape a = JObject [("binds", JArray (map bindingJson a.binds)), ("op", opJ
 -- ===========================================================================================================
 
 -- What one atom of a region reads, as the catalogue sees it.
-data AtomSource : Type where
+data AtomSource : (0 r : Roster) -> Type where
   ||| A catalogue relation (base or derived), its heading.
-  FromRelation : QualName -> Heading -> AtomSource
+  FromRelation : QualName -> (Heading r) -> (AtomSource r)
   ||| A rows parameter of the program, its heading.
-  FromRows : (source : RowsSource) -> Heading -> AtomSource
+  FromRows : (source : RowsSource) -> (Heading r) -> (AtomSource r)
   ||| A let binding or a constant relation: nothing of the catalogue.
-  FromNothing : AtomSource
+  FromNothing : (AtomSource r)
   ||| A declared function: its body's reads are not known here.
-  FromCall : (fn : String) -> AtomSource
+  FromCall : (fn : String) -> (AtomSource r)
 
-atomSource : Atom renv cenv h -> AtomSource
+atomSource : Atom {r} renv cenv h -> (AtomSource r)
 atomSource (AtomRel (MkRelRef q hd _ _)) = FromRelation q hd
 atomSource (AtomDerived (MkDerivedRef q hd _)) = FromRelation q hd
 atomSource (AtomRows p hd) = FromRows p hd
@@ -1059,14 +1079,14 @@ atomSource (AtomValues _ _) = FromNothing
 atomSource (AtomCall fn _ _) = FromCall fn
 
 -- A region's atoms by row: row 0 is the last atom.
-atomRows : Atoms renv cenv out -> List AtomSource
+atomRows : Atoms {r} renv cenv out -> List (AtomSource r)
 atomRows AtomsNil = []
 atomRows (AtomsSnoc rest a) = atomSource a :: atomRows rest
 atomRows (AtomsBuiltin rest _ hd) = FromNothing :: atomRows rest
 
 
 
-projCols : Proj ctx fs -> List (Nat, Nat)
+projCols : Proj {r} ctx fs -> List (Nat, Nat)
 projCols ProjNil = []
 projCols (ProjCons e rest) = exprCols e ++ projCols rest
 
@@ -1085,10 +1105,10 @@ joinReads _ (ReadsCall f) = ReadsCall f
 joinReads (ReadsRelations a) (ReadsRelations b) = ReadsRelations (unionMapWith attrsUnion a b)
 
 -- A region's atoms, each with the positions its region reads at its row.
-regionReads : List AtomSource -> List (Nat, Nat) -> Reads
+regionReads : List (AtomSource r) -> List (Nat, Nat) -> Reads
 regionReads sources used = go Z sources
   where
-    go : Nat -> List AtomSource -> Reads
+    go : Nat -> List (AtomSource r) -> Reads
     go _ [] = noReads
     go i (FromRelation q hd :: rest) =
       joinReads (ReadsRelations (singletonMap q (attrsAt hd (map snd (filter (\(r, _) => r == i) used))))) (go (S i) rest)
@@ -1099,7 +1119,7 @@ mutual
   ||| What a term reads of the catalogue: every relation occurrence of every region, with the positions its region's
   ||| selection and projection read at it (a grouping, an order and a dependent join's output read their input's
   ||| projected columns, counted at the input).
-  relReads : Rel renv cenv h -> Reads
+  relReads : Rel {r} renv cenv h -> Reads
   relReads (Join _ atoms sel proj _ _) = regionReads (atomRows atoms) (concatMap exprCols sel ++ projCols proj)
   relReads (GroupBy _ input _ _) = relReads input
   relReads (OrderLimit input _ _) = relReads input
@@ -1108,11 +1128,11 @@ mutual
   relReads (Let bound body _) = joinReads (relReads bound) (relReads body)
   relReads (DJoin _ left right _ _) = joinReads (relReads left) (relReads right)
 
-  armReads : List (Rel renv cenv h) -> Reads
+  armReads : List (Rel {r} renv cenv h) -> Reads
   armReads [] = noReads
   armReads (a :: as) = joinReads (relReads a) (armReads as)
 
-termsReads : List SomeRel -> Reads
+termsReads : List (SomeRel r) -> Reads
 termsReads = foldl (\acc, (MkSomeRel _ _ _ r) => joinReads acc (relReads r)) noReads
 
 -- A program's reads as read accesses (a predicate read of the positions read, by relation), or the refusal of a call.
@@ -1232,41 +1252,41 @@ constraintsOfSchema s checks =
 
 -- What a term is, as a lock key reads it: a parameter, a claim, a column of a row of its context (that row and that
 -- column, as the term holds them), or other.
-data TermSource : List Heading -> Type where
-  SourceParam : String -> TermSource ctx
-  SourceClaim : ClaimSpec -> TermSource ctx
-  SourceCol : RowIx ctx h -> ColIx h tp -> TermSource ctx
-  SourceOther : TermSource ctx
+data TermSource : List (Heading r) -> Type where
+  SourceParam : String -> TermSource {r} ctx
+  SourceClaim : (ClaimSpec r) -> TermSource {r} ctx
+  SourceCol : RowIx {r} ctx h -> ColIx h tp -> TermSource ctx
+  SourceOther : TermSource {r} ctx
 
 ||| A claim's lock key term: keyed by its member (`<claims>__<field>`, one per claim), so two claims that share a field
 ||| name (Org.id, Team.id) are two keys, never one.
 export
-claimKey : ClaimSpec -> KeyTerm t
+claimKey : (ClaimSpec r) -> KeyTerm t
 claimKey c = KeyClaim (claimMember c)
 
-sourceOf : Expr ctx tp -> TermSource ctx
+sourceOf : Expr {r} ctx tp -> TermSource ctx
 sourceOf (EParam p _) = SourceParam p
 sourceOf (EClaim c) = SourceClaim c
 sourceOf (ECol r c) = SourceCol r c
 sourceOf _ = SourceOther
 
 -- The attribute at a position its field type is found at.
-attributeAt : (fs : List Attribute) -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> Attribute
+attributeAt : (fs : List (Attribute r)) -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> (Attribute r)
 attributeAt [] _ Refl impossible
 attributeAt (f :: _) Z _ = f
 attributeAt (_ :: fs) (S n) prf = attributeAt fs n prf
 
 -- The attribute a column of a heading is.
-colAttribute : (h : Heading) -> ColIx h tp -> Attribute
+colAttribute : (h : (Heading r)) -> ColIx {r} h tp -> (Attribute r)
 colAttribute h (MkColIx pos _ prf) = attributeAt (attributes h) pos prf
 
 -- What a row of a region's context is, the region read with no correlation row (a write's input): one of its atoms,
 -- or one of its builtins.
 data RowAt : List (Heading r) -> Heading r -> Type where
-  RowOfAtom : Atom renv [] h -> RowAt renv h
+  RowOfAtom : Atom {r} renv [] h -> RowAt renv h
   RowOfBuiltin : RowAt renv h
 
-atomAtRow : Atoms renv [] out -> RowIx out h -> RowAt renv h
+atomAtRow : Atoms {r} renv [] out -> RowIx out h -> RowAt renv h
 atomAtRow AtomsNil (MkRowIx _ Refl) impossible
 atomAtRow (AtomsSnoc _ a) (MkRowIx Z Refl) = RowOfAtom a
 atomAtRow (AtomsSnoc rest _) (MkRowIx (S n) prf) = atomAtRow rest (MkRowIx n prf)
@@ -1274,13 +1294,13 @@ atomAtRow (AtomsBuiltin _ _ hd) (MkRowIx Z Refl) = RowOfBuiltin
 atomAtRow (AtomsBuiltin rest _ hd) (MkRowIx (S n) prf) = atomAtRow rest (MkRowIx n prf)
 
 -- A column of the one row of a one-row context (a change's assignment reads its input row alone).
-onlyRowCol : RowIx [h] h' -> ColIx h' tp -> ColIx h tp
+onlyRowCol : RowIx {r} [h] h' -> ColIx h' tp -> ColIx h tp
 onlyRowCol (MkRowIx Z Refl) c = c
 onlyRowCol (MkRowIx (S _) Refl) _ impossible
 
 -- The lock key term of an input column: what feeds it, where the input states it as a parameter, a claim or a rows
 -- parameter's field (a key read by a split read is that read's column).
-inputTerm : {0 t : ScalarTy} -> (input : Rel [] [] h) -> ColIx h tp -> Lookup (KeyTerm t)
+inputTerm : {0 t : TypeSpelling} -> (input : Rel {r} [] [] h) -> ColIx h tp -> Lookup (KeyTerm t)
 inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt proj pos prf) of
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
@@ -1298,7 +1318,7 @@ inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt 
 inputTerm _ _ = Missing
 
 -- The assignment's term at a target position.
-assignedAt : Assignment ctx fs -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> TermSource ctx
+assignedAt : Assignment {r} ctx fs -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> TermSource ctx
 assignedAt AssignNil _ Refl impossible
 assignedAt (AssignFrom e _) Z _ = sourceOf e
 assignedAt (AssignFilled _) Z _ = SourceOther
@@ -1317,7 +1337,7 @@ assignedAt (AssignKept rest) (S n) prf = assignedAt rest n prf
 data InputRows = ByInput | BySplitRead Nat
 
 -- The key term a target column is written from.
-keyTermAt : InputRows -> (c : Write.Change) -> ColIx c.targetHeading tp -> Lookup (KeyTerm tp)
+keyTermAt : {0 k : TypeSpelling} -> InputRows -> (c : Write.Change r) -> ColIx {r} c.targetHeading tp -> Lookup (KeyTerm k)
 keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
   SourceParam p => Found (KeyParam p)
   SourceClaim cl => Found (claimKey cl)
@@ -1329,31 +1349,31 @@ keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
 -- A group's key as a change writes it: the terms its relation's lead columns (the group's key, in its order) are
 -- written from, at the group key's slot types, or Missing where a lead column's term is no parameter, claim or input
 -- field.
-groupKeyOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change) -> (r : Decl (envOf s) KRelation)
+groupKeyOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation)
           -> (g : Decl (envOf s) KLockGroup) -> NonEmpty (Column s r) -> Outcome (Lookup GroupKey)
 groupKeyOf s rows c r g lead = andThen (gatherAll leadCol (neToList lead)) (\cols =>
-    mapOutcome (mapLookup (MkGroupKey (groupKey s g))) (tupleAt (neToList (groupKey s g)) cols))
+    mapOutcome (mapLookup (MkGroupKey (neMap (spellTy (envOf s)) (groupKey s g)))) (tupleAt (neToList (neMap (spellTy (envOf s)) (groupKey s g))) cols))
   where
     -- a lead column of the relation as a column of the change's target, its heading
-    leadCol : Column s r -> Outcome (tp ** ColIx c.targetHeading tp)
+    leadCol : Column s r -> Outcome (tp ** ColIx {r = rosterOf (envOf s)} c.targetHeading tp)
     leadCol col = case lookupColAt c.targetHeading (columnPos col) of
       ColFound t i => Done (t ** i)
       ColMissing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
     -- the key at the group key's slot types, each lead column of its slot's type (the checker typed them alike), or
     -- none where a lead column's term is no parameter, claim or input field
-    tupleAt : (ks : List ScalarTy) -> List (tp ** ColIx c.targetHeading tp) -> Outcome (Lookup (KeyTuple ks))
+    tupleAt : (ks : List TypeSpelling) -> List (tp ** ColIx {r = rosterOf (envOf s)} c.targetHeading tp) -> Outcome (Lookup (KeyTuple ks))
     tupleAt [] [] = Done (Found KNil)
-    tupleAt (k :: ks) ((tp ** i) :: cols) = case decEq tp k of
-      Yes Refl => case keyTermAt rows c i of
+    tupleAt (k :: ks) ((tp ** i) :: cols) = if spellTy (envOf s) tp == k
+      then (case keyTermAt {k} rows c i of
         Found t => mapOutcome (mapLookup (t :&)) (tupleAt ks cols)
-        Missing => Done Missing
-      No _ => Internal (MkIce InAnalysisCatalogue (Mistyping (TermType (spellTy k) (spellTy tp))))
+        Missing => Done Missing)
+      else Internal (MkIce InAnalysisCatalogue (Mistyping (TermType k (spellTy (envOf s) tp))))
     tupleAt _ _ = Internal (MkIce InAnalysisCatalogue (LengthsDiffer PairArguments (SubjectRelation (relRefName c.target))))
 
 -- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
 -- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
 -- instance at that key. A change no term binds wholly binds nothing.
-bindingOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
+bindingOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
 bindingOf s rows c r = case definition s r of
   BaseMutable g lead =>
     mapOutcome (\k => case k of { Found key => [MkGroupBinding (Declared (declName (envOf s) g)) key]; Missing => [] })
@@ -1373,7 +1393,7 @@ data Founds : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
   FoundsUnbound : (g : Decl (envOf s) KLockGroup) -> Founds s r
 
 export
-foundingOf : (s : CheckedSchema) -> (c : Write.Change) -> (r : Decl (envOf s) KRelation) -> Outcome (Founds s r)
+foundingOf : (s : CheckedSchema) -> (c : Write.Change (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> Outcome (Founds s r)
 foundingOf s c r = case definition s r of
   BaseInsertOnly (ClockedUnder g lead) => case lockGroupFirstInsert s g of
     FirstInsertWriteOnce => mapOutcome (\k => case k of { Found key => FoundsAt g lead key; Missing => FoundsUnbound g })
@@ -1382,17 +1402,17 @@ foundingOf s c r = case definition s r of
   _ => Done FoundsNone
 
 -- Whether a change's input is one row: a region of no atom (its parameters).
-oneRow : Rel [] [] h -> Bool
+oneRow : Rel {r} [] [] h -> Bool
 oneRow (Join _ AtomsNil _ _ _ _) = True
 oneRow _ = False
 
 -- The set positions of a change (by heading position): its assignment's from-input and filled ones, keys aside.
-setPositions : Write.Change -> List Nat
+setPositions : Write.Change r -> List Nat
 setPositions c = go Z c.assignment
   where
     key : List Nat
     key = let MkNonEmpty pk _ = relRefKeys c.target in neToList pk
-    go : Nat -> Assignment ctx fs -> List Nat
+    go : Nat -> Assignment {r} ctx fs -> List Nat
     go _ AssignNil = []
     go i (AssignFrom _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
     go i (AssignFilled rest) = (if elem i key then [] else [i]) ++ go (S i) rest
@@ -1417,7 +1437,7 @@ keyColumns s checks r =
 
 -- An upsert is an insert and a key update in one statement; a first-writer-wins insert reads the stored row back.
 -- Its relation's declared keys beside its primary key are unique indexes an insert also takes a slot in.
-targetAccesses : (s : CheckedSchema) -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> Write.Change
+targetAccesses : (s : CheckedSchema) -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> Write.Change (rosterOf (envOf s))
               -> NonEmpty Access
 targetAccesses s checks r bs c =
   let q = MkRelRef (relRefName c.target)
@@ -1439,7 +1459,7 @@ targetAccesses s checks r bs c =
        DeleteUnderOp => MkNonEmpty (one (PredDel KeyOrder (attrsAt c.targetHeading (take (length (attributes c.inputHeading)) (neToList pk))))) []
 
 -- What a change does to its relation, as the delta calculus reads a program's effects.
-changeEffects : Write.Change -> List WriteEffect
+changeEffects : Write.Change r -> List WriteEffect
 changeEffects c = case c.op of
   InsertOp _ => [Inserts]
   PutOp => Inserts :: updates
@@ -1453,7 +1473,7 @@ changeEffects c = case c.op of
       [] => []
 
 -- What a write's changes do, by relation.
-effectsOf : List Write.Change -> Effects
+effectsOf : List (Write.Change r) -> Effects
 effectsOf changes = MkEffects (foldl (\m, c => insertWithMap (++) (relRefName c.target) (changeEffects c) m) emptyMap changes)
 
 ||| How a set-wise check's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
@@ -1506,7 +1526,7 @@ removes = any (\e => case e of { Inserts => False; _ => True })
 ||| gaining rows otherwise, by an update, a deletion under its antijoin or below an aggregation; the parent losing rows)
 ||| asks the leavers' probe (`SeekChildrenOfLeavers`). A write changing neither side's relations probes nothing.
 export
-definedProbes : Definitions -> Effects -> (child : QualName) -> (parent : QualName) -> List SetWiseProbe
+definedProbes : (Definitions r) -> Effects -> (child : QualName) -> (parent : QualName) -> List SetWiseProbe
 definedProbes d effects child parent =
   let childReads = sideReadsOf d child
       parentReads = sideReadsOf d parent
@@ -1522,7 +1542,7 @@ definedProbes d effects child parent =
   in (if arrive then [SeekParentOfArrivals] else []) ++ (if orB gainsOtherwise parentLoses then [SeekChildrenOfLeavers] else [])
 
 -- Every probe a program's writes need, in statement order: per set-wise check, one per probe its violation delta needs.
-probesFor : (s : CheckedSchema) -> Definitions -> Effects -> List (SetWiseCheck s) -> List (CommitProbe s)
+probesFor : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> Effects -> List (SetWiseCheck s) -> List (CommitProbe s)
 probesFor s d effects = concatMap (\k => map (MkCommitProbe k) (probesOf k))
   where
     shapeOf : SetWiseCheck s -> OpShape
@@ -1538,7 +1558,7 @@ probesFor s d effects = concatMap (\k => map (MkCommitProbe k) (probesOf k))
 ||| of the installation's ordered checks (orderedChecks) its changes can break, with each probe its violation delta
 ||| needs. The catalogue's probe statements are these, so the planner reads the same probes, never a recount.
 export
-commitProbesOf : {s : CheckedSchema} -> Definitions -> List (SetWiseCheck s) -> WriteIR -> List (CommitProbe s)
+commitProbesOf : {s : CheckedSchema} -> (Definitions (rosterOf (envOf s))) -> List (SetWiseCheck s) -> (WriteIR (rosterOf (envOf s))) -> List (CommitProbe s)
 commitProbesOf d checks w = probesFor s d (effectsOf (writeChanges w)) checks
 
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek.
@@ -1551,7 +1571,7 @@ probeStatement (MkCommitProbe k SeekChildrenOfLeavers) =
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.
-foreignKeyChecks : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Write.Change -> List Access
+foreignKeyChecks : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Write.Change (rosterOf (envOf s)) -> List Access
 foreignKeyChecks s r c = concatMap check (inclusionsOut s r)
   where
     writesPaired : List Nat -> Bool
@@ -1590,7 +1610,7 @@ statementsOf changes ReadsNoCatalogue probes = changes ++ probes
 -- A write function's facts: its split reads (each change whose input or guards read the catalogue, in change order),
 -- then one statement per change in strata order (its relation's access, then its native checks), its read-backs'
 -- one statement, then the commit-time probes of every set-wise check its writes can break.
-writeFacts : (s : CheckedSchema) -> Definitions -> List (SetWiseCheck s) -> WriteIR -> Outcome ProgramFacts
+writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> List (SetWiseCheck s) -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
 writeFacts s defs checks w =
   let changes = writeChanges w in
   andThen (gatherAll changeReads changes) (\readsPer =>
@@ -1603,7 +1623,7 @@ writeFacts s defs checks w =
           (st :: sts) => Done (MkProgramFacts w.path (WriteBody (map snd splits) (MkNonEmpty st sts)))
           [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))
   where
-    changeReads : Write.Change -> Outcome (List ReadAccess)
+    changeReads : Write.Change (rosterOf (envOf s)) -> Outcome (List ReadAccess)
     changeReads c = readAccesses w.at (termsReads (MkSomeRel [] [] c.inputHeading c.input
                        :: map (\g => MkSomeRel [] [c.inputHeading] (predHeading g) (predBody g)) c.guards))
 
@@ -1620,7 +1640,7 @@ writeFacts s defs checks w =
 
     -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's
     -- checked declaration (found once by the change's target)
-    changeStatement : InputRows -> Write.Change -> Outcome Statement
+    changeStatement : InputRows -> Write.Change (rosterOf (envOf s)) -> Outcome Statement
     changeStatement rows c =
       case relationNamed s (relRefName c.target) of
         Found r => mapOutcome (\bs => let MkNonEmpty a as = targetAccesses s checks r bs c in
@@ -1649,7 +1669,7 @@ nodeFacts (ProgramNodeOf f :: rest) = f :: nodeFacts rest
 nodeFacts (ReadsNothing :: rest) = nodeFacts rest
 
 -- A read program's node: its one statement's reads at one snapshot.
-readNode : DeclPath -> JsonPath -> List SomeRel -> Outcome ProgramNode
+readNode : DeclPath -> JsonPath -> List (SomeRel r) -> Outcome ProgramNode
 readNode path at terms = mapOutcome (\rs => case rs of
     [] => ReadsNothing
     (r :: more) => ProgramNodeOf (MkProgramFacts path (SnapshotRead (MkNonEmpty r more)))) (readAccesses at (termsReads terms))
@@ -1660,11 +1680,11 @@ readNode path at terms = mapOutcome (\rs => case rs of
 ||| are the installation's ordered checks (orderedChecks), read once off the checker's admission (Logical.SetWiseCheck);
 ||| nothing here resolves a side again.
 export
-catalogueOf : (s : CheckedSchema) -> List (SetWiseCheck s) -> LogicalSet -> Outcome Catalogue
-catalogueOf s checks ls =
-  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema s checks))
+catalogueOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> Outcome Catalogue
+catalogueOf ls checks =
+  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) checks))
              (gatherAll program (logicalPrograms ls))
   where
-    program : LogicalProgram -> Outcome ProgramNode
-    program p@(ReadLogical r) = readNode (programPath p) (programAt p) (programTerms p)
-    program (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts s (definitionsOf ls) checks w)
+    program : LogicalProgram (SetRoster ls) -> Outcome ProgramNode
+    program p@(ReadLogical _) = readNode (programPath p) (programAt p) (programTerms p)
+    program (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) checks w)
