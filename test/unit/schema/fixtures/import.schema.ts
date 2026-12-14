@@ -8,28 +8,23 @@ export const Page = den.task("ImportPage", {
 	input: den.payload({ standard: den.flat(StandardId), page: den.flat(g.natural) }),
 	output: den.payload({ read: den.tagged({ next: { cursor: g.str.bytes(256) }, done: {} }) }),
 	error: den.never,
-	reads: [],
-	awaits: [],
+	reads: () => [],
+	awaits: () => [],
 	uses: [],
 	retry: den.untilSettled,
 	waits: den.once,
-	due: den.dueWhenSpawned,
+	due: () => den.dueWhenSpawned,
 	commit: den.commitsNothing
 })
-export const NextPage = den.edge("nextPage", Page, Page, (c) => [
-	den.byArm("read", {
-		next: () => [
-			Page.of({
-				standard: c.input("standard"),
-				page: g.compute("add", c.input("page"), g.integer(1n))
-			})
-		],
+export const NextPage = den.edge("nextPage", Page, Page, (input, output) => [
+	den.byArm(output.read, Page, {
+		next: () => [{ standard: input.standard, page: g.add(input.page, 1n) }],
 		done: () => []
 	})
 ])
 export const Import = den.group("Import", {
 	input: den.payload({ standard: den.flat(StandardId) }),
-	start: (c) => [Page.of({ standard: c.input("standard"), page: g.integer(0n) })],
+	start: (input) => [Page.of({ standard: input.standard, page: g.natural.of(0n) })],
 	finish: {
 		reads: [Page],
 		output: den.nothing,
@@ -41,17 +36,7 @@ export const Import = den.group("Import", {
 	}
 })
 export const Nightly = den.root("ImportNightly", {
-	trigger: den.schedule(
-		{
-			minute: den.at(0),
-			hour: den.at(7),
-			dayOfMonth: den.every,
-			month: den.every,
-			dayOfWeek: den.every
-		},
-		"Import"
-	),
-	source: den.given,
+	entry: den.commanded(den.byOperator, den.given),
 	input: den.nothing,
 	start: () => [],
 	finish: {
@@ -63,7 +48,7 @@ export const Nightly = den.root("ImportNightly", {
 		waits: den.once,
 		commit: den.commitsNothing
 	},
-	exclusive: den.shared,
+	exclusive: () => den.shared,
 	window: den.always,
 	precondition: den.noPrecondition
 })

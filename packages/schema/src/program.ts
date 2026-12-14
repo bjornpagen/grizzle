@@ -68,32 +68,49 @@ const reads = (
 	lowering: Lowering<Lowered>
 ): DeclInfo => declInfo(kind, { kind: "reads", layer }, name, span, refusals, lowering)
 
-/** A program: a query or an update program, which principals, watches and endpoints name. */
-export interface Program extends Decl {
+/** A program's parameter declarations: each key a parameter's name, each value its type or relation heading. */
+export type ParamSpecs = Readonly<Record<string, ParamSpec>>
+
+/** No parameters. */
+export type NoParams = Record<never, never>
+
+/**
+ * A program: a query or an update program, which principals, watches, endpoints and flows name. `params` is the record
+ * its `.params` was given (none: `{}`), so a caller binding its parameters (a flow's read, a commit's clock) names
+ * each by its key, typed by its declaration.
+ */
+export interface Program<P extends ParamSpecs> extends Decl {
 	readonly name: string
 	readonly layer: SchemaInfo
+	readonly params: P
 }
+
+/** Any program, whatever its parameters: what principals, watches and endpoints take. */
+export type AnyProgram = Program<ParamSpecs>
 
 // ---------------------------------------------------------------------------------------------------------------
 // Queries
 
 /** What a query's stages hold: the query's declaration. */
-export interface QueryProgram extends Program {
+export interface QueryProgram<P extends ParamSpecs> extends Program<P> {
 	readonly query: true
 }
 
+/** Any query, whatever its parameters. */
+export type AnyQueryProgram = QueryProgram<ParamSpecs>
+
 /** A query's start: its parameters, then its first rule; or its first rule, with no parameters. */
 export interface QueryStart<N extends string> {
-	readonly params: <const P extends Readonly<Record<string, ParamSpec>>>(
+	readonly params: <const P extends ParamSpecs>(
 		params: P
 	) => {
 		readonly rule: <Tags extends object>(
 			body: RuleBody<N, P, Tags>
-		) => Rules<N, P, Tags, QueryProgram>
+		) => Rules<N, P, Tags, QueryProgram<P>>
 	}
 	readonly rule: <Tags extends object>(
-		body: RuleBody<N, Record<never, never>, Tags>
-	) => Rules<N, Record<never, never>, Tags, QueryProgram>
+		body: RuleBody<N, NoParams, Tags>
+	) => Rules<N, NoParams, Tags, QueryProgram<NoParams>>
 }
 
 const queryStart = <N extends string>(
@@ -103,11 +120,12 @@ const queryStart = <N extends string>(
 ): QueryStart<N> => {
 	const span = here()
 	const finishing =
-		<P>(params: Params<P>): Finish<QueryProgram> =>
+		<P extends ParamSpecs>(specs: P, params: Params<P>): Finish<QueryProgram<P>> =>
 		(e) => ({
 			query: true,
 			name,
 			layer: layer.info,
+			params: specs,
 			decl: reads(
 				"query",
 				layer.info,
@@ -120,17 +138,18 @@ const queryStart = <N extends string>(
 				}))
 			)
 		})
-	const start = <P>(params: Params<P>) => ({
+	const start = <P extends ParamSpecs>(specs: P, params: Params<P>) => ({
 		rule: <Tags extends object>(body: RuleBody<N, P, Tags>) =>
-			rulesOf<N, P, Tags, QueryProgram>(
+			rulesOf<N, P, Tags, QueryProgram<P>>(
 				params.scope,
 				runRule(params.scope, body),
-				finishing(params)
+				finishing(specs, params)
 			)
 	})
+	const none: NoParams = {}
 	return {
-		params: (p) => start(paramsOf(p, span)),
-		rule: (body) => start(noParams).rule(body)
+		params: (p) => start(p, paramsOf(p, span)),
+		rule: (body) => start(none, noParams).rule(body)
 	}
 }
 
@@ -245,15 +264,18 @@ export type ProgramBody<N extends string, P> = (
 
 /** An update program's start: its parameters, then its changes; or its changes, with no parameters. */
 export interface UpdateStart<N extends string> {
-	readonly params: <const P extends Readonly<Record<string, ParamSpec>>>(
+	readonly params: <const P extends ParamSpecs>(
 		params: P
 	) => {
-		readonly changes: (body: ProgramBody<N, P>, expected: ReadonlyArray<ExpectedOutcome>) => Program
+		readonly changes: (
+			body: ProgramBody<N, P>,
+			expected: ReadonlyArray<ExpectedOutcome>
+		) => Program<P>
 	}
 	readonly changes: (
-		body: ProgramBody<N, Record<never, never>>,
+		body: ProgramBody<N, NoParams>,
 		expected: ReadonlyArray<ExpectedOutcome>
-	) => Program
+	) => Program<NoParams>
 }
 
 const isChange = (item: Change | ReadBack): item is Change => "change" in item
@@ -318,8 +340,8 @@ const updateStart = <N extends string>(
 ): UpdateStart<N> => {
 	const span = here()
 	const program =
-		<P>(params: Params<P>) =>
-		(body: ProgramBody<N, P>, expected: ReadonlyArray<ExpectedOutcome>): Program => {
+		<P extends ParamSpecs>(specs: P, params: Params<P>) =>
+		(body: ProgramBody<N, P>, expected: ReadonlyArray<ExpectedOutcome>): Program<P> => {
 			const items = body(updateOf<N, P>(params.scope), params.scope.terms)
 			const changes = items.filter(isChange)
 			const readBacks = items.filter((i): i is ReadBack => !isChange(i))
@@ -334,6 +356,7 @@ const updateStart = <N extends string>(
 			return {
 				name,
 				layer: layer.info,
+				params: specs,
 				decl: reads(
 					"updateProgram",
 					layer.info,
@@ -386,9 +409,10 @@ const updateStart = <N extends string>(
 				)
 			}
 		}
+	const none: NoParams = {}
 	return {
-		params: (p) => ({ changes: program(paramsOf(p, span)) }),
-		changes: program(noParams)
+		params: (p) => ({ changes: program(p, paramsOf(p, span)) }),
+		changes: program(none, noParams)
 	}
 }
 
@@ -421,8 +445,8 @@ export const principal = (
 	name: string,
 	layer: ReadLayer<string>,
 	claims: ReadonlyArray<Claims<Heading>>,
-	readable: ReadonlyArray<Program | AnyRelation>,
-	updates: ReadonlyArray<Program>,
+	readable: ReadonlyArray<AnyProgram | AnyRelation>,
+	updates: ReadonlyArray<AnyProgram>,
 	releases: ReadonlyArray<Release>,
 	hiddenReads: ReadonlyArray<AnyRelation>
 ): Principal => {
@@ -696,7 +720,7 @@ export interface Watch extends Decl {
 }
 
 /** A watch: `query`, whose readers re-read it at most every `freshnessMillis` milliseconds, belonging to its layer. */
-export const watch = (name: string, query: QueryProgram, freshnessMillis: number): Watch => {
+export const watch = (name: string, query: AnyQueryProgram, freshnessMillis: number): Watch => {
 	const span = here()
 	return {
 		name,
@@ -735,14 +759,14 @@ export const appsReadAndWrite: Apps = { apps: "readsAndWrites" }
 
 /** An MCP tool: a program and the view it shows. */
 export interface Tool {
-	readonly program: Program
+	readonly program: AnyProgram
 	readonly title: string
 	readonly confirm: D.Confirm
 	readonly ui: D.Tool["ui"]
 }
 
 export const tool = (
-	program: Program,
+	program: AnyProgram,
 	title: string,
 	confirm: D.Confirm,
 	ui: D.Tool["ui"]
@@ -864,10 +888,10 @@ export const POST: Method = { method: "POST" }
 export interface Route {
 	readonly method: Method
 	readonly path: string
-	readonly program: Program
+	readonly program: AnyProgram
 }
 
-export const route = (method: Method, path: string, program: Program): Route => ({
+export const route = (method: Method, path: string, program: AnyProgram): Route => ({
 	method,
 	path,
 	program
