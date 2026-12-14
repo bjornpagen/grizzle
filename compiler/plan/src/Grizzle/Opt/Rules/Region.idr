@@ -53,10 +53,9 @@ graft AtomsNil rest = MkGraft _ rest (atomsThin rest) ThinId
 graft (AtomsSnoc bs b) rest = case graft bs rest of
   MkGraft o atoms tb tm => MkGraft _ (AtomsSnoc atoms b) (Keep tb) (Drop tm)
 
-||| The reader's atoms with its read of the let replaced by the bound region's atoms where it stood: the new row context,
-||| its atoms, the substitution from the old row context (kept rows kept, the let's row read through the bound
-||| region's head), and where the bound region's rows land. Missing when the reader does not read the let, or reads it
-||| twice.
+||| The reader's atoms with its one read of the let replaced by the bound region's atoms where it stood: the new row
+||| context, its atoms, the substitution from the old row context (kept rows kept, the let's row read through the bound
+||| region's head), and where the bound region's rows land.
 record Fused (renv : List Heading) (cenv : List Heading) (out : List Heading) (bout : List Heading) where
   constructor MkFused
   0 newOut    : List Heading
@@ -64,18 +63,25 @@ record Fused (renv : List Heading) (cenv : List Heading) (out : List Heading) (b
   subst     : Subst out newOut
   fromBound : Thin bout newOut
 
+||| A fusion's answer: the reader reads the let at exactly one atom, fused there; or it reads it at none or at more than
+||| one (a let read twice is not fused).
+data FuseResult : (renv : List Heading) -> (cenv : List Heading) -> (out : List Heading) -> (bout : List Heading)
+               -> Type where
+  FusedOnce    : Fused renv cenv out bout -> FuseResult renv cenv out bout
+  NotSingleUse : FuseResult renv cenv out bout
+
 fuseAtoms : Atoms renv cenv bout -> Proj bout (attributes l) -> Atoms (l :: renv) cenv out
-         -> Lookup (Fused renv cenv out bout)
-fuseAtoms _ _ AtomsNil = Missing
+         -> FuseResult renv cenv out bout
+fuseAtoms _ _ AtomsNil = NotSingleUse
 fuseAtoms batoms bhead (AtomsSnoc rest (AtomLet l (MkLetIx Z Refl))) =
   case unletsAtoms (Drop ThinId) rest of
-    Missing    => Missing
+    Missing    => NotSingleUse
     Found rest' => case graft batoms rest' of
-      MkGraft o atoms tb tm => Found (MkFused o atoms (SubstRow (thinProj tb bhead) (SubstThin tm)) tb)
+      MkGraft o atoms tb tm => FusedOnce (MkFused o atoms (SubstRow (thinProj tb bhead) (SubstThin tm)) tb)
 fuseAtoms batoms bhead (AtomsSnoc rest a) =
   case (unletsAtom (Drop ThinId) a, fuseAtoms batoms bhead rest) of
-    (Found a', Found (MkFused o atoms s tb)) => Found (MkFused _ (AtomsSnoc atoms a') (SubstKeep s) (Drop tb))
-    _ => Missing
+    (Found a', FusedOnce (MkFused o atoms s tb)) => FusedOnce (MkFused _ (AtomsSnoc atoms a') (SubstKeep s) (Drop tb))
+    _ => NotSingleUse
 
 ||| How a fusion keeps multiplicities, from the reader's head and the bound region's, or that it cannot: a set-headed
 ||| bound region read by a bag-headed reader (the fused atoms would hold a row once per binding, where the set held
@@ -97,22 +103,19 @@ keepsOf BagHead SetHead = WouldRepeat
 ||| the reader's, as a guard stays ahead of what it guards), the reader's terms reading x's columns through B's head.
 ||| A region's rows are the head of its bindings, so substituting the head for the atom's columns is exact, provided
 ||| multiplicities agree: the reader's head is a set (duplicates in x vanish either way), or B's head is a bag (x holds
-||| one row per binding of B, as the fused atoms do). A set-headed B read by a bag-headed reader stays a let. A B whose
-||| head may call stays a let: substituting its head drops a column's call the reader does not read, repeats one it
-||| reads twice, and lets PostgreSQL evaluate it beside the reader's conjuncts, on rows B's selection rejects. Measure:
-||| the let, the bound region's node and one atom go.
+||| one row per binding of B, as the fused atoms do). A set-headed B read by a bag-headed reader stays a let. Whether
+||| the reader reads x once is the fusion's own answer (`fuseAtoms`). Measure: the let, the bound region's node and
+||| one atom go.
 export
 regionFusion : (q : Rel renv cenv h) -> Contract renv cenv h
 regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rsb rm) _) =
   if projMayCall bhead then NoRedex else
-  case letUses (Join hd ratoms rsel rhead rsb rm) of
-    Once => case keepsOf rsb bsb of
-      WouldRepeat => NoRedex
-      _           => case fuseAtoms batoms bhead ratoms of
-        Missing => Inconsistent (MkIce InOptRegion (Rejected LetNotOneAtom WholeInstallation))
-        Found (MkFused _ atoms s tb) =>
-          Contractum (mkJoin hd atoms (thinList tb bsel ++ substList s rsel) (substProj s rhead) rsb)
-    _ => NoRedex
+  case keepsOf rsb bsb of
+    WouldRepeat => NoRedex
+    _           => case fuseAtoms batoms bhead ratoms of
+      NotSingleUse => NoRedex
+      FusedOnce (MkFused _ atoms s tb) =>
+        Contractum (mkJoin hd atoms (thinList tb bsel ++ substList s rsel) (substProj s rhead) rsb)
 regionFusion _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -214,13 +217,6 @@ selfJoinCollapse _ = NoRedex
 --------------------------------------------------------------------------------------------------------------------
 -- KeyedAggregation
 
-||| The grouping terms of an aggregation, read over its input region's row context of `n` atoms, as the closure reads
-||| them.
-groupingViews : (n : Nat) -> Subst (l :: cenv) out -> Grouping (l :: cenv) fs -> List ViewTerm
-groupingViews _ _ GroupNil            = []
-groupingViews n s (GroupKey e rest)   = viewTerm n (substExpr s e) :: groupingViews n s rest
-groupingViews n s (GroupAgg _ _ rest) = groupingViews n s rest
-
 ||| An argument read at its aggregate's attribute type, where the two agree.
 sameTyped : (tp : ScalarTy) -> AnyExpr out -> Lookup (Expr out tp)
 sameTyped tp arg = case asTyped tp arg of
@@ -251,6 +247,20 @@ groupHead (f :: fs) s (GroupAgg fn (MkAnyExpr t e) rest) =
     (Found v, Found vs) => Found (ProjCons v vs)
     _                   => Missing
 
+||| The grouping terms of an aggregation, as the region over its input holds them: every one (in order), or one the
+||| region does not hold (a term composed over the region's), which fixes nothing.
+data RegionTerms : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
+  AllInRegion     : List (RegionTerm q at) -> RegionTerms q at
+  HasComposedTerm : RegionTerms q at
+
+regionTerms : Facts q at -> List ViewTerm -> RegionTerms q at
+regionTerms _ [] = AllInRegion []
+regionTerms f (v :: vs) = case viewTermIn f v of
+  NotInRegion => HasComposedTerm
+  InRegion t  => case regionTerms f vs of
+    AllInRegion ts  => AllInRegion (t :: ts)
+    HasComposedTerm => HasComposedTerm
+
 ||| KeyedAggregation: an aggregation with a grouping term (without one it is one row even over no input, count 0, which
 ||| no region of its input's atoms can be), over a region whose grouping terms, read through the region's head, determine
 ||| every atom of the region (`Analysis.Closure.uniqueOutput`: their classes, by the closure's keys, determine a key of
@@ -259,27 +269,21 @@ groupHead (f :: fs) s (GroupAgg fn (MkAnyExpr t e) rest) =
 ||| which the set head keeps distinct. Measure: the aggregation node goes.
 export
 keyedAggregation : (q : Rel renv cenv h) -> Contract renv cenv h
-keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) =
-  let s = throughHead atoms p
-      n = atomsCount atoms
-      views = groupingViews n s g
-  in if null views then NoRedex else
-    case closureAt l atoms sel p sb m AtRoot of
+keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case groupingKeys g of
+  NoGroupKeys => NoRedex
+  HasGroupKeys keys =>
+    let s = throughHead atoms p
+        n = atomsCount atoms
+        views = map (\(MkGroupKeyTerm e) => viewTerm n (substExpr s e)) (neToList keys)
+    in case closureAt l atoms sel p sb m AtRoot of
       Done (Consistent f) => case regionTerms f views of
-        Found terms => case uniqueOutput f terms of
+        AllInRegion terms => case uniqueOutput f terms of
           IsUnique _ => case groupHead (attributes hd) s g of
             Found head => Contractum (mkJoin hd atoms sel head SetHead)
             Missing    => NoRedex
           NotUnique _ => NoRedex
-        Missing => NoRedex
+        HasComposedTerm => NoRedex
       Done (EmptyRegion _) => NoRedex
       Refused _ => Inconsistent (MkIce InOptRegion (Rejected RegionRefused WholeInstallation))
       Internal i => Inconsistent i
-  where
-    -- every grouping term as the region holds it; one it does not (a term composed over the region's) fixes nothing
-    regionTerms : Facts q' at -> List ViewTerm -> Lookup (List (RegionTerm q' at))
-    regionTerms _ [] = Found []
-    regionTerms f (v :: vs) = case viewTermIn f v of
-      InRegion t => mapLookup (t ::) (regionTerms f vs)
-      NotInRegion => Missing
 keyedAggregation _ = NoRedex
