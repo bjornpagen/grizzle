@@ -671,16 +671,25 @@ const roleMoveOf = (
 	read: VariableStatement
 ): ReadonlyArray<{ readonly from: VariableStatement[number]; readonly to: VariableStatement[number] }> => {
 	const [head, from, middle, to, tail, ...rest] = read
-	const text = (piece: VariableStatement[number] | undefined): string =>
-		piece?.kind === "text" ? Str.toUpperCase(Str.trim(piece.text)) : "\u0000"
-	return from?.kind === "variable" &&
+	if (
+		head === undefined ||
+		from === undefined ||
+		middle === undefined ||
+		to === undefined ||
+		tail === undefined ||
+		rest.length > 0
+	) {
+		return []
+	}
+	const text = (piece: VariableStatement[number]): string =>
+		piece.kind === "text" ? Str.toUpperCase(Str.trim(piece.text)) : "\u0000"
+	return from.kind === "variable" &&
 		from.variable.kind === "role" &&
-		to?.kind === "variable" &&
+		to.kind === "variable" &&
 		to.variable.kind === "role" &&
 		text(head) === "ALTER ROLE" &&
 		text(middle) === "RENAME TO" &&
-		text(tail) === "" &&
-		rest.length === 0
+		text(tail) === ""
 		? [{ from, to }]
 		: []
 }
