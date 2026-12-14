@@ -19,6 +19,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
+import Grizzle.Ddl.Object
 
 %default total
 
@@ -31,11 +32,6 @@ public export
 data History : Type where
   Fresh     : History
   Installed : (snapshot : Json) -> History
-
-||| Who installs the project's databases, as its configuration states it: a bootstrap superuser (a local or self-hosted
-||| PostgreSQL 19) or a managed service's administrator, which cannot revoke large-object writes from PUBLIC.
-public export
-data Installer = BootstrapSuperuser | ManagedAdministrator
 
 ||| The project's plan-advice switch, as its configuration states it: whether pg_plan_advice holds every plan.
 public export
@@ -51,7 +47,7 @@ record Installation where
   inputAt : JsonPath
   input   : CompileInput
   history : History
-  installer : Installer
+  installer : InstallerPrivilege
   advice  : PlanAdvice
 
 ||| An installation of `migrateNew`: the installation and the folder its draft is written as (`<n>_<name>`).
@@ -229,7 +225,7 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> History -> Installer -> PlanAdvice -> Json -> Reading Installation
+readInput : After -> Nat -> JsonPath -> History -> InstallerPrivilege -> PlanAdvice -> Json -> Reading Installation
 readInput after i at hist installer advice raw = do
   case rawRoot raw of
     Found r =>
@@ -260,7 +256,7 @@ sequenceOf at _ _ (JArray []) = nonCanonical at "no installation"
 sequenceOf at _ _ _           = nonCanonical at "not an array"
 
 -- The installer, as the configuration states it.
-readInstaller : JsonPath -> Json -> Reading Installer
+readInstaller : JsonPath -> Json -> Reading InstallerPrivilege
 readInstaller _ (JString "bootstrapSuperuser")   = Ok BootstrapSuperuser
 readInstaller _ (JString "managedAdministrator") = Ok ManagedAdministrator
 readInstaller at _ = nonCanonical at "not an installer: \"bootstrapSuperuser\" or \"managedAdministrator\""
