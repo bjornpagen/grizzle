@@ -7,7 +7,7 @@ module Grizzle.Ddl.Objects
 -- width a CHECK; a text pattern every text matches (its search language holds every text, decided by Regex.Automata's
 -- includedIn from the empty pattern) constrains nothing and emits no CHECK. What it does not build yet it refuses at
 -- its node (NotImplemented), never a partial object: inclusions onto non-key targets, a text pattern some text fails,
--- fixed-precision numerics, computed attributes, stored derived relations, sum, enumeration, range, vector, search
+-- fixed-precision numerics, computed attributes, stored derived relations, sum, range, vector, search
 -- types, functions.
 
 import Data.List
@@ -109,9 +109,12 @@ byteaChecks : ByteBoundDesc -> List (String, CheckPred)
 byteaChecks BytesUnbounded  = []
 byteaChecks (BytesAtMost n) = [("bytes", ByteBoundCheck (integerToNat n.value))]
 
--- Every refinement type by name: its layer and its own path.
-Refinements : Type
-Refinements = TotalMap String (String, JsonPath, RefinementDesc)
+-- The schema's named types an attribute may be of: every refinement type by name (its layer and its own path) and
+-- every enumeration by name (its layer: its roster's domain, Ddl.Roster's, is `"<layer>"."<name>"`).
+record Refinements where
+  constructor MkNamedTypes
+  refinements : TotalMap String (String, JsonPath, RefinementDesc)
+  enumerations : TotalMap String String
 
 -- A base type and the checks it states. A refinement over a refinement is not built yet, so no chain (and no cycle)
 -- unfolds; a refinement's own unbuilt parts are refused once, at the refinement (domainOf).
@@ -139,7 +142,11 @@ refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellI
 -- An attribute's type. A refinement resolves through its declaration; if its declaration is refused (domainOf
 -- refuses it at its own node) the attribute adds no refusal of its own, so each fault is reported once.
 resolve : Refinements -> JsonPath -> TypeDesc -> Outcome Resolved
-resolve rs p (TypeRefinement n) = case lookupMap n.text rs of
+resolve rs p (TypeEnum n SubsetEvery) = case lookupMap n.text rs.enumerations of
+  Found layer => mapOutcome (\q => MkResolved (TyNamed q) [] FromAttributeType) (refinementQual layer n.text)
+  Missing => ice ("a checked enumeration not declared: " ++ n.text)
+resolve rs p (TypeEnum _ (SubsetSome _)) = notYet p "an attribute admitting only some of an enumeration's handles"
+resolve rs p (TypeRefinement n) = case lookupMap n.text rs.refinements of
   Found (layer, rp, r) => case (r.check, resolveBase (rp ++ [AtKey "base"]) r.base) of
     (CheckNone, Done res) => mapOutcome (\q => { origin := FromRefinement q } res) (refinementQual layer n.text)
     (CheckNone, Internal e) => Internal e
@@ -332,8 +339,7 @@ relationObjects cs tc sp rs layer p r = case r.definition of
 -- What a layer declares that this module does not build yet, refused at its node.
 unbuilt : JsonPath -> SchemaDesc -> List (Outcome ())
 unbuilt p s =
-  map (\(j, _) => notYet (p ++ [AtKey "enumerations", AtIndex j]) "an enumeration type") (indexed s.enumerations)
-    ++ map (\(j, _) => notYet (p ++ [AtKey "sums", AtIndex j]) "a sum type") (indexed s.sums)
+  map (\(j, _) => notYet (p ++ [AtKey "sums", AtIndex j]) "a sum type") (indexed s.sums)
     ++ map (\(j, _) => notYet (p ++ [AtKey "functions", AtIndex j]) "a declared function") (indexed s.functions)
 
 layerObjects : CheckedSchema -> TupleChecks -> StoragePlan -> Refinements -> (Nat, SchemaDesc)
@@ -351,7 +357,9 @@ export
 schemaObjects : CheckedSchema -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
 schemaObjects cs tc ip sp =
   let layers = indexed (neToList (checkedDesc cs).schemas)
-      rs = mapFromList (concatMap (\(i, s) => map (\(j, r) => (r.name.text, (s.name.text, layerPath i ++ [AtKey "refinements", AtIndex j], r))) (indexed s.refinements)) layers) in
+      rs = MkNamedTypes
+             (mapFromList (concatMap (\(i, s) => map (\(j, r) => (r.name.text, (s.name.text, layerPath i ++ [AtKey "refinements", AtIndex j], r))) (indexed s.refinements)) layers))
+             (mapFromList (concatMap (\(_, s) => map (\e => (e.name.text, s.name.text)) s.enumerations) layers)) in
   andThen (gather (map (\l => mapOutcome (\x => [x]) (layerObjects cs tc sp rs l)) layers)) (\parts =>
   mapOutcome (\ixs => MkSchemaObjects (concatMap (\(a, _, _, _) => a) parts) (concatMap (\(_, b, _, _) => b) parts)
                         (concatMap (\(_, _, c, _) => c) parts) (concatMap (\(_, _, _, d) => d) parts) (concat ixs))

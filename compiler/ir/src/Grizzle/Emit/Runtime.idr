@@ -112,6 +112,8 @@ data RMember : Nat -> Type where
   KitNextPosition : RMember 1
   ||| `R.kit.verdictOf(expected)`: a verifier case's judgement of an EXPLAIN document.
   KitVerdictOf    : RMember 1
+  ||| `R.kit.handleOf(cell, names)`: a roster code's handle, by the code's text (a code no live handle holds is a defect).
+  KitHandleOf     : RMember 2
   ||| `R.wire.<tag>(cell)`: a cell's text as its value.
   WireRead        : ReadTag -> RMember 1
   ||| `R.wire.array(cell)`: an array's elements' texts.
@@ -161,6 +163,7 @@ memberRef KitKeyText      = (Runtime, ["kit", "keyText"])
 memberRef (KitKeyPart t)  = (Runtime, ["kit", "keyPart", readName t])
 memberRef KitNextPosition = (Runtime, ["kit", "nextPosition"])
 memberRef KitVerdictOf    = (Runtime, ["kit", "verdictOf"])
+memberRef KitHandleOf     = (Runtime, ["kit", "handleOf"])
 memberRef (WireRead t)    = (Runtime, ["wire", readName t])
 memberRef WireArray       = (Runtime, ["wire", "array"])
 memberRef JsonDecode      = (Runtime, ["json", "decode"])
@@ -258,6 +261,9 @@ data Method : Kit -> Nat -> Type where
   MScalar     : (t : FixedTag) -> (0 _ : Checks k t) -> Method k 2
   ||| `c.numeric(value, precision, scale, path)`: a numeric of a declared typmod.
   MNumeric    : Method k 4
+  ||| `c.handle(value, codes, path)`: an enumeration's handle, refused unless one of `codes`' keys; an encoder answers
+  ||| its code's text, a JSON reader the handle.
+  MHandle     : (0 _ : NotCopy k) -> Method k 3
   ||| `c.byteaText(value, maxBytes, path)`: bytes inside a literal, as `\x` text.
   MByteaText  : Method EncodeKit 3
   ||| `c.sha256Text(value, path)`.
@@ -299,6 +305,7 @@ methodName MBytea             = "bytea"
 methodName (MScalar TagNumeric _) = "numericAny"
 methodName (MScalar t _)      = fixedName t
 methodName MNumeric           = "numeric"
+methodName (MHandle _)        = "handle"
 methodName MByteaText         = "byteaText"
 methodName MSha256Text        = "sha256Text"
 methodName MRecord            = "record"
@@ -395,10 +402,11 @@ export
 allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitSum, member KitComposite, member KitEncode
-  , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member WireArray
+  , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, value DetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
+  ++ [method EncodeKit (MHandle EncodeNotCopy), method JsonKit (MHandle JsonNotCopy)]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars

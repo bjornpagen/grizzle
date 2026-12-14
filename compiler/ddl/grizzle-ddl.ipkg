@@ -27,6 +27,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.CodecRead
         , Grizzle.Ddl.ConstraintName
         , Grizzle.Ddl.Objects
+        , Grizzle.Ddl.Roster
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
         , Grizzle.Migrate.Installation
