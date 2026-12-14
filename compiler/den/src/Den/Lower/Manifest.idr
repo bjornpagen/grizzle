@@ -66,6 +66,8 @@ record FlowManifest where
   ||| Each scheduled root kind, in root order.
   schedules    : List ScheduleManifest
   kinds        : List KindManifest
+  ||| Every program and query den declared for the flow, each by its kind: what its generated module exports.
+  declared     : List (DeclKind, Name)
 
 ||| A kind's ends of one way (`end`) over its lowered value: its one program, or one an arm of its tagged field.
 endPrograms : JsonPath -> (f : Flow) -> KindIx f.sigs -> End -> LoweredValue v -> Outcome EndPrograms
@@ -84,12 +86,12 @@ failEnd at _ f k (ErrorEnd v) = mapOutcome Typed (endPrograms at f k Fails v)
 
 ||| The manifest of a lowered flow: every kind's ends over its lowered outputs and failures, and its fixed programs.
 export
-manifestOf : JsonPath -> FlowNames -> (f : Flow) -> FlowOutputs f.sigs -> Outcome FlowManifest
-manifestOf at ns f outputs =
+manifestOf : JsonPath -> FlowNames -> (f : Flow) -> FlowOutputs f.sigs -> List (DeclKind, Name) -> Outcome FlowManifest
+manifestOf at ns f outputs declared =
   both (gatherAll kindOf (kinds f.sigs)) (both (mintComposed at f.stem f.sigs ExpiredQuery) (gatherAll scheduleOf (scheduled (rootsIndexed f.sigs))))
   `andThen` \(ks, (expired, schedules)) =>
   Done (MkFlowManifest f.stem f.writer (ns.program PClaim) (ns.program PSpend) (ns.program PRequeue)
-          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) expired schedules ks)
+          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) expired schedules ks declared)
   where
     scheduled : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), Name, Schedule)
     scheduled [] = []

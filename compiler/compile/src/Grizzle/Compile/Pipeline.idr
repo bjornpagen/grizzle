@@ -72,6 +72,7 @@ import Grizzle.Compile.Answer
 import Grizzle.Desc.History
 import Den.Lower.Programs
 import Den.Lower.Manifest
+import Den.Emit
 
 %default total
 
@@ -129,9 +130,9 @@ modulesByProgram es =
 -- The generated pair of every schema module the EmitMap names, each holding the lowered programs it exports (Emit.Dts's
 -- types and Emit.Js's values, merged and printed); a module that exports no program has the empty pair. Logins are
 -- lowered by N-EMIT next, and until then refused at their declarations (notComputed).
-modulesOf : List Export -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
-modulesOf es lw =
-  let byKey = modulesByProgram es
+modulesOf : List Export -> List FlowManifest -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
+modulesOf es den lw =
+  let byKey = foldl withFlow (modulesByProgram es) den
       empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
       withPrograms = foldl (\m, p => case lookupMap (programKey p.programPath.declKind p.programPath.declName.name) byKey of
@@ -142,17 +143,29 @@ modulesOf es lw =
                                    Missing  => m) withPrograms lw.logins in
   mapOutcome mapFromList (gatherAll pair (mapToList grouped))
   where
+    -- The export of a flow, where a module exports it.
+    flowExport : FlowManifest -> Lookup Export
+    flowExport fm = findFirst (\e => e.kind == DeclFlow && e.name == fm.flow) es
+    -- Every program and query den declared for a flow belongs to the module that exports the flow.
+    withFlow : TotalMap (DeclKind, String) ProjectPath -> FlowManifest -> TotalMap (DeclKind, String) ProjectPath
+    withFlow m fm = case flowExport fm of
+      Found e => foldl (\acc, (k, n) => insertMap (programKey k n.text) e.modulePath acc) m fm.declared
+      Missing => m
+    -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
+    manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
+    manifestsIn mo ps = gatherAll (\(e, fm) => manifestDecl ps e.exportName fm)
+      (concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den)
     -- A module's logins' endpoints exports (Emit.Http), each login's beside its value.
     endpointsIn : List LoginSpec -> Outcome (List TsDecl)
     endpointsIn ls =
       mapOutcome concat
         (gatherAll (\e => endpointsOf e.spec e.http e.mcp) (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints))
-    -- The types, the values and the endpoints read the programs and logins alone and are emitted side by side, each
-    -- refusal of any answered.
+    -- The types, the values, the endpoints and the flows' manifests read the programs and logins alone and are emitted
+    -- side by side, each refusal of any answered.
     pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
     pair (mo, (ps, ls)) =
-      andThen (both (moduleTypes ps ls) (both (moduleValues ps ls) (endpointsIn ls))) $ \(types, (values, eps)) =>
-        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps])
+      andThen (both (moduleTypes ps ls) (both (moduleValues ps ls) (both (endpointsIn ls) (manifestsIn mo ps)))) $ \(types, (values, (eps, flows))) =>
+        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows])
 
 -- A construct this engine does not compute yet, refused at one path of the description.
 notYet : JsonPath -> Unimplemented -> Refusal
@@ -305,11 +318,11 @@ pinsOf c =
 -- (its publishers and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
 generatedOf : CheckedBundle -> Checked -> Outcome Emitted
-generatedOf b (MkChecked i _ c _) =
+generatedOf b (MkChecked i _ c den) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (loweredOf i.installer i.advice (importsOf b) c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs (pinsOf c))
-    (both (modulesOf i.input.emit.exports lw)
+    (both (modulesOf i.input.emit.exports den lw)
           (both (mapOutcome (\own => adminText root (publishersOf b root) own lw.extensions) (fenceOf b root)) (both (documentsOf i lw) (exportsComputed c lw)))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an

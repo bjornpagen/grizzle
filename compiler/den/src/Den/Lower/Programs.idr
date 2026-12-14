@@ -815,8 +815,8 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   let ns = moduleNames m
       f = c.flow in
   both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
-  both (admissionOf at ns f inputs rs) (both (commitPrograms at ns f appPrograms inputs outputs) (manifestOf at ns f outputs))
-  `andThen` \(admit, (commits, manifest)) =>
+  both (admissionOf at ns f inputs rs) (commitPrograms at ns f appPrograms inputs outputs)
+  `andThen` \(admit, commits) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
@@ -831,6 +831,9 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads
                                  ++ map (.name) snapshotReads))
        (distinctNames at f.stem (map (.name) constraints)) `andThen` \_ =>
+  manifestOf at ns f outputs (map (\p => (DeclUpdateProgram, p.name)) programs ++ map (\q => (DeclQuery, q.name)) reads
+                                ++ map (\s => (DeclSnapshot, s.name)) snapshotReads)
+  `andThen` \manifest =>
   Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads snapshotReads
     (concatMap (grantsOf f.writer) relations) manifest (concatMap requestersOf rs))
   where

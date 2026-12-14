@@ -25,3 +25,4 @@ modules = Den.Flow
         , Den.Lower.Admit
         , Den.Lower.Manifest
         , Den.Lower.Programs
+        , Den.Emit
