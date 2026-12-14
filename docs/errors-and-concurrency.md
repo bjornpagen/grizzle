@@ -559,7 +559,9 @@ reads (1,073,741,822 bytes), with its length and the limit. Its text sizes it, n
 | `PartialOperation`                              | an `operation` whose `precondition` on `operand` nothing proves, and the `guard` to write                |
 | `RecursionRefused`, `DerivedRefused`            | their `cause`                                                                                            |
 | `ForeignLevel`                                  | a rule over `over` (a schema or a role) reading a query written over `written`, none of `over`'s levels  |
-| `CrossInstallation`                             | the `installation` (its root's name) whose program, level or function body reads another installation, and the `read`: a level of another `installation` through `by`, a `schema` a function `fn` qualifies a name by, or SQL a function `fn` runs that its text does not state (`by`) |
+| `CrossInstallation`                             | the key `installation` of the installation whose login, role, workload or program is over a level of another installation's root value, and the `read`: that installation's key, `installation`, and the construct `by` |
+| `RootsApart`                                    | a value over a level of the root `reader` reading a level of another root, `read`, of another name or of the same name and other content, by `by` |
+| `BodyReach`                                     | the body of the declared function `fn` reaching past its own text, `reached`: a `schema` it qualifies a name by, or SQL it runs that its text does not state, by the spelling `by` |
 | `RoleRefused`, `LoginRefused`, `ContextRefused` | the `rule` broken                                                                                        |
 | `ScopeRefused`                                  | the `role` whose scope breaks the `rule`: `owner` (`why`), `noUnit`, `unit` or `unitType` |
 | `GeneratedRefused`                              | the generated `field` of a `relation` and the `rule` it breaks                                           |
