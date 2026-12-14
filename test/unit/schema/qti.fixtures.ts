@@ -114,6 +114,9 @@ export const relationParamCases = [
 	"read twice (a self-join)",
 	"read through a filter",
 	"read in a nested rule",
+	"tested by a semijoin",
+	"tested by an antijoin",
+	"spread into a copy of a relation",
 	"its heading changed after it is declared",
 	"declared twice",
 	"named like a scalar parameter",
@@ -123,6 +126,7 @@ export const relationParamCases = [
 	"in a derived relation",
 	"of an empty heading in a derived relation",
 	"read by another program",
+	"tested by another program's semijoin",
 	"filtered on an attribute it lacks"
 ] as const
 type RelationParamCase = (typeof relationParamCases)[number]
@@ -132,6 +136,9 @@ const expectedCodes: Readonly<Record<RelationParamCase, ReadonlyArray<string>>> 
 	"read twice (a self-join)": [],
 	"read through a filter": [],
 	"read in a nested rule": [],
+	"tested by a semijoin": [],
+	"tested by an antijoin": [],
+	"spread into a copy of a relation": [],
 	"its heading changed after it is declared": [],
 	"declared twice": ["GZ0104"],
 	"named like a scalar parameter": ["GZ0104"],
@@ -141,6 +148,7 @@ const expectedCodes: Readonly<Record<RelationParamCase, ReadonlyArray<string>>> 
 	"in a derived relation": ["GZ0102"],
 	"of an empty heading in a derived relation": ["GZ0101", "GZ0102"],
 	"read by another program": ["GZ0103"],
+	"tested by another program's semijoin": ["GZ0103"],
 	"filtered on an attribute it lacks": ["GZ0103"]
 }
 
@@ -171,6 +179,28 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 				const r = q.atom(R)
 				q.nest("ps", "many", (c, outer) => ({ k: c.atomOn(p, (f) => f.on("k", outer("v"))).k }))
 				return { k: r.k }
+			})
+		case "tested by a semijoin":
+			return one((q) => {
+				const p = q.relationParam("p", keys)
+				const r = q.atom(R)
+				q.select(q.semijoin(p, (f) => f.on("k", r.v)))
+				return { k: r.k }
+			})
+		case "tested by an antijoin":
+			return one((q) => {
+				const p = q.relationParam("p", keys)
+				const r = q.atom(R)
+				q.select(q.antijoin(p, (f) => f.on("k", r.v)))
+				return { k: r.k }
+			})
+		case "spread into a copy of a relation":
+			return one((q) => {
+				const p = q.relationParam("p", keys)
+				const a = q.atom(p)
+				const copy = { ...R, ...p }
+				q.select(q.semijoin<(typeof R)["heading"]>(copy, (f) => f.on("v", a.k)))
+				return { k: a.k }
 			})
 		case "its heading changed after it is declared":
 			return one((q) => {
@@ -238,6 +268,24 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 				q2: L.query("q2", (q) => ({
 					k: q.atom(Option.getOrElse(Arr.head(leaked), () => assert.fail("q1's parameter"))).k
 				}))
+			}
+		}
+		case "tested by another program's semijoin": {
+			const leaked: Array<RelationParam<typeof keys>> = []
+			return {
+				L,
+				R,
+				q1: L.query("q1", (q) => {
+					const p = q.relationParam("p", keys)
+					leaked.push(p)
+					return { k: q.atom(p).k }
+				}),
+				q2: L.query("q2", (q) => {
+					const r = q.atom(R)
+					const p = Option.getOrElse(Arr.head(leaked), () => assert.fail("q1's parameter"))
+					q.select(q.semijoin(p, (f) => f.on("k", r.v)))
+					return { k: r.k }
+				})
 			}
 		}
 		case "filtered on an attribute it lacks":

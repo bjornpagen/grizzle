@@ -47,7 +47,7 @@ export const modulePathsOfReadsItsRelationParameter = property.exhaust(
 
 /**
  * Every relation-parameter program of the listed cases over one relation (legal reads: once, a self-join, a filter, a
- * nested rule, a heading changed after its declaration; and each misstatement) is checked by the writer with exactly
+ * nested rule, a semijoin and an antijoin, a spread copy reading as its relation, a heading changed after its declaration; and each misstatement) is checked by the writer with exactly
  * its refusal codes, and a legal one's atoms name a parameter declared with its heading as declared.
  */
 export const aRelationParameterIsCheckedAgainstItsDeclaration = property.exhaust(
@@ -60,7 +60,7 @@ export const aRelationParameterIsCheckedAgainstItsDeclaration = property.exhaust
 			kind: "specification",
 			name: "the writer's refusal codes (GZ0101-GZ0104) and the declared heading"
 		},
-		box: "the fourteen listed relation-parameter programs over one relation",
+		box: "the eighteen listed relation-parameter programs over one relation",
 		kept: [],
 		kills: []
 	}

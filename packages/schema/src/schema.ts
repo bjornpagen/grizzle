@@ -1254,7 +1254,7 @@ const tuplesOf = <S extends string, H extends Heading>(
 	if (tuples.kind === "all") {
 		return { refusals: [], lower: () => ({ kind: "all" }) }
 	}
-	const predicate = tuples.predicate(fieldRow(r.heading), lookupsOf<S>())
+	const predicate = tuples.predicate(fieldRow(r.heading), lookupsOf<S>(paramsOf("none")))
 	return {
 		refusals: predicate.refusals,
 		lower: (l) => ({ kind: "where", predicate: predicate.expr(l) })
@@ -1449,7 +1449,7 @@ const updateBuilder = <S extends string>(
 						...guards,
 						guard(
 							rowOfHeading(r.heading, (attribute) => ({ kind: "row", attribute })),
-							lookupsOf<S>()
+							lookupsOf<S>(params)
 						)
 					])
 			})
@@ -1478,7 +1478,7 @@ const updateBuilder = <S extends string>(
 			}
 		}
 	return {
-		...lookupsOf<S>(),
+		...lookupsOf<S>(params),
 		insert: changeTuples("insert"),
 		put: changeTuples("put"),
 		update: changeTuples("update"),

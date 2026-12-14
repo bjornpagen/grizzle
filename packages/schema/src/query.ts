@@ -54,7 +54,7 @@ export interface RelationParam<H extends Heading> {
 
 const isRelationParam = <S extends string, H extends Heading>(
 	r: Readable<S, H> | RelationParam<H>
-): r is RelationParam<H> => declaredParam in r
+): r is RelationParam<H> => Object.hasOwn(r, declaredParam)
 
 /** A claims record as a rule reads it. */
 export interface ClaimsOf<S extends string, C extends Heading> extends Decl {
@@ -199,17 +199,42 @@ export const paramsOf = (admits: "parameters" | "none"): Params => {
 
 const bool: Bool = ["prim", "bool"]
 
-const joined = (kind: "semijoin" | "antijoin", source: Decl, filter: Filtered): Expr<Bool> =>
-	expr(
+const joined = <S extends string, H extends Heading>(
+	kind: "semijoin" | "antijoin",
+	source: Readable<S, H> | RelationParam<H>,
+	filter: (f: Filter<H>) => Filter<H>,
+	owner: Params
+): Expr<Bool> => {
+	const at = here()
+	const f = filtered(
+		isRelationParam(source) ? source[declaredParam].heading : source.heading,
+		filter
+	)
+	const read: {
+		readonly source: (l: Lower) => D.Source
+		readonly refusals: ReadonlyArray<Refusal>
+	} = isRelationParam(source)
+		? {
+				source: () => ({ kind: "relationParam", name: source[declaredParam].name }),
+				refusals: refusedWhen(
+					source[declaredParam].owner !== owner,
+					"GZ0103",
+					at,
+					`the relation parameter ${JSON.stringify(source[declaredParam].name)} is another program's`
+				)
+			}
+		: { source: (l) => ({ kind: "relation", name: l.ref(source) }), refusals: [] }
+	return expr(
 		bool,
 		(l) => ({
 			kind,
-			source: { kind: "relation", name: l.ref(source) },
-			bindings: filter.bindings.map(([attribute, v]) => ({ attribute, value: v.expr(l) }))
+			source: read.source(l),
+			bindings: f.bindings.map(([attribute, v]) => ({ attribute, value: v.expr(l) }))
 		}),
-		[filter],
-		[]
+		[f],
+		read.refusals
 	)
+}
 
 /** What every builder that reads claims and joins relations offers. */
 export interface Lookups<S extends string> {
@@ -217,12 +242,14 @@ export interface Lookups<S extends string> {
 		claims: ClaimsOf<S, C>,
 		attribute: K
 	) => Expr<C[K]["ty"]>
+	/** Whether some tuple of `r` (a relation, or the program's own relation parameter) meets the filter. */
 	readonly semijoin: <H extends Heading>(
-		r: Readable<S, H>,
+		r: Readable<S, H> | RelationParam<H>,
 		filter: (f: Filter<H>) => Filter<H>
 	) => Expr<Bool>
+	/** Whether no tuple of `r` (a relation, or the program's own relation parameter) meets the filter. */
 	readonly antijoin: <H extends Heading>(
-		r: Readable<S, H>,
+		r: Readable<S, H> | RelationParam<H>,
 		filter: (f: Filter<H>) => Filter<H>
 	) => Expr<Bool>
 }
@@ -243,10 +270,14 @@ const claimOf = <S extends string, C extends Heading, K extends keyof C & string
 		)
 	)
 
-export const lookupsOf = <S extends string>(): Lookups<S> => ({
+/**
+ * The lookups of a builder whose relation parameters are `owner`'s (a program's parameters; a context that declares
+ * none, a policy's, passes parameters of its own, so every handle it meets is another program's).
+ */
+export const lookupsOf = <S extends string>(owner: Params): Lookups<S> => ({
 	claim: claimOf,
-	semijoin: (r, filter) => joined("semijoin", r, filtered(r.heading, filter)),
-	antijoin: (r, filter) => joined("antijoin", r, filtered(r.heading, filter))
+	semijoin: (r, filter) => joined("semijoin", r, filter, owner),
+	antijoin: (r, filter) => joined("antijoin", r, filter, owner)
 })
 
 export interface RuleBuilder<S extends string> extends Lookups<S> {
@@ -374,7 +405,7 @@ export const ruleExpr = <S extends string>(
 		takes.push({ span: s, count })
 	}
 	const q: RuleBuilder<S> = {
-		...lookupsOf<S>(),
+		...lookupsOf<S>(params),
 		atom: (r) => atomOf(r, (f) => f),
 		callAtom: (f, args) => {
 			const at = here()
@@ -426,13 +457,14 @@ export const ruleExpr = <S extends string>(
 				params.claim(name, at)
 			}
 			appendAll(refusals, h.refusals)
-			return {
+			const handle: RelationParam<typeof heading> = {
 				[declaredParam]: Object.freeze({
 					name,
 					heading: Object.freeze({ ...heading }),
 					owner: params
 				})
 			}
+			return Object.freeze(Object.defineProperty(handle, declaredParam, { enumerable: false }))
 		},
 		param: (name, type) => {
 			params.add(name, (l) => ({ kind: "scalar", type: type.type(l) }), here())
