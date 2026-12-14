@@ -13,7 +13,7 @@
 
 import { allReadingAs, readingAs, recordAs, resultAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
-import { noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
+import { armsLowering, noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
 	type HeadShape,
 	projectionHeading,
@@ -794,52 +794,66 @@ export const mutable = <const N extends string, const H extends StoredHeading>(
  */
 type MemberRule<Tags> = RuleBody<string, Record<never, never>, Tags>
 
+/**
+ * A derived relation: its rules' union, the relation its first rule's projection heads (each later rule projects that
+ * heading; the engine refuses one that does not, RulesOfDifferentHeadings). `rule` adds a rule, as a query's does.
+ */
+export interface Derived<N extends string, Tags> extends Relation<N, ProjectedHeading<Tags>, "derived"> {
+	readonly rule: (body: MemberRule<NoInfer<Tags>>) => Derived<N, Tags>
+}
+
 const derivedValue = <N extends string, Tags extends object, K extends D.DerivedKey>(
 	span: SourceSpan,
 	name: N,
-	body: Projected<Tags>,
+	arms: D.NonEmpty<Projected<Tags>>,
 	key: KeyGiven<ProjectedHeading<Tags>, K>
-): Relation<N, ProjectedHeading<Tags>, "derived"> => {
-	const columns = projectionHeading(body, span, `derived relation ${name}`)
+): Derived<N, Tags> => {
+	const [first] = arms
+	const columns = projectionHeading(first, span, `derived relation ${name}`)
 	const h = headingOf(columns.heading, span, `derived relation ${name}`)
-	return relationValue<N, ProjectedHeading<Tags>, "derived", K>(
+	const relation = relationValue<N, ProjectedHeading<Tags>, "derived", K>(
 		span,
 		name,
 		columns.heading,
 		"derived",
 		key,
-		[...body.refusals, ...columns.refusals, ...h.refusals],
+		[...arms.flatMap((a) => a.refusals), ...columns.refusals, ...h.refusals],
 		h.entries.kind === "nonEmpty"
 			? ((entries: HeadingOf) =>
-					thenLower(body.rule, (_, rule) => (l: Lower, k: K): D.Definition => ({
+					thenLower(armsLowering(arms), (_, rules) => (l: Lower, k: K): D.Definition => ({
 						kind: "derived",
 						key: k,
 						heading: attributesOf(entries, l),
-						body: { kind: "rules", arms: [rule] },
+						body: { kind: "rules", arms: rules },
 						gates: []
 					})))(h.entries.items)
 			: { kind: "refused" }
 	)
+	return {
+		...relation,
+		rule: (body) => derivedValue<N, Tags, K>(span, name, [...arms, runRule(noParams.scope, body)], key)
+	}
 }
 
 /**
- * `g.derivedRelation("OutlineRoots", (r) => ...)`: the tuples of a rule. Its heading is its projection's; its key the
+ * `g.derivedRelation("OutlineRoots", (r) => ...)`: the tuples of a rule, and with `.rule((r) => ...)` of each further rule
+ * (their union). Its heading is its projection's; its key the
  * one minimal key the engine proves of its body, refused where the body proves none or several, or a composite one
  * whose order nothing fixes (then `g.derivedRelationKeyed` states it).
  */
 export const derivedRelation = <const N extends string, Tags extends object>(
 	name: N,
 	body: MemberRule<Tags>
-): Relation<N, ProjectedHeading<Tags>, "derived"> =>
-	derivedValue(here(), name, runRule(noParams.scope, body), { kind: "inferred" })
+): Derived<N, Tags> =>
+	derivedValue(here(), name, [runRule(noParams.scope, body)], { kind: "inferred" })
 
 /** A derived relation whose key its author declares: a minimal key its body proves, which the engine checks. */
 export const derivedRelationKeyed = <const N extends string, Tags extends object>(
 	name: N,
 	body: MemberRule<Tags>,
 	key: KeyOf<ProjectedHeading<Tags>>
-): Relation<N, ProjectedHeading<Tags>, "derived"> =>
-	derivedValue<N, Tags, Declared>(here(), name, runRule(noParams.scope, body), {
+): Derived<N, Tags> =>
+	derivedValue<N, Tags, Declared>(here(), name, [runRule(noParams.scope, body)], {
 		kind: "declared",
 		key
 	})

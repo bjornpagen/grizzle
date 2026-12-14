@@ -475,7 +475,7 @@ const bothLower = <A, B, C>(
 		: { kind: "lowers", lower: (l) => f(l, x.lower(l), y.lower(l)) }
 
 /** Rules as one lowering of their nonempty list: refused where any arm is. */
-const armsLowering = (arms: D.NonEmpty<Projected<object>>): Lowering<D.NonEmpty<D.Rule>> => {
+export const armsLowering = (arms: D.NonEmpty<Projected<object>>): Lowering<D.NonEmpty<D.Rule>> => {
 	const [head, ...tail] = arms
 	return tail.reduce<Lowering<D.NonEmpty<D.Rule>>>(
 		(acc, a) =>
