@@ -301,11 +301,16 @@ data PgAxiomId : Type where
   ||| - and abs and % keep it, ceil, floor and sign answer display scale 0, and / answers at least the larger and at most
   ||| NUMERIC_MAX_DISPLAY_SCALE, decided by the operands' values (select_div_scale).
   AxNumericResultScale : PgAxiomId
+  ||| The lock table is one table every transaction shares, max_locks_per_transaction x (MaxBackends +
+  ||| max_prepared_transactions) entries, with no cap per transaction: one transaction takes past
+  ||| max_locks_per_transaction advisory locks, one entry each, and none is escalated. A row lock takes no entry (it is
+  ||| the tuple's xmax), and no number of row locks escalates to a relation lock (Grizzle.LockTable).
+  AxLockTableShared : PgAxiomId
 
 ||| How many assumptions there are.
 public export
 pgAxiomCount : Nat
-pgAxiomCount = 36
+pgAxiomCount = 37
 
 ||| Each assumption's position in `allPgAxioms`.
 public export
@@ -346,6 +351,7 @@ pgAxiomIndex AxPartialIndexPredicate = 32
 pgAxiomIndex AxCheckPerRow = 33
 pgAxiomIndex AxAreCompileLimits = 34
 pgAxiomIndex AxNumericResultScale = 35
+pgAxiomIndex AxLockTableShared = 36
 
 ||| Every assumption, in index order.
 public export
@@ -358,7 +364,7 @@ allPgAxioms =
   , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
   , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
   , AxUniqueKey, AxExclusionArbitration, AxCanonicalLockBytes, AxPartialIndexPredicate
-  , AxCheckPerRow, AxAreCompileLimits, AxNumericResultScale
+  , AxCheckPerRow, AxAreCompileLimits, AxNumericResultScale, AxLockTableShared
   ]
 
 export
@@ -410,6 +416,7 @@ allPgAxiomsAtIndex AxPartialIndexPredicate = Refl
 allPgAxiomsAtIndex AxCheckPerRow = Refl
 allPgAxiomsAtIndex AxAreCompileLimits = Refl
 allPgAxiomsAtIndex AxNumericResultScale = Refl
+allPgAxiomsAtIndex AxLockTableShared = Refl
 
 export
 0 pgAxiomIndexAtAll : all (\i => pgAxiomIndex (index i Grizzle.PgAxiom.allPgAxioms) == i) (Data.Vect.allFins Grizzle.PgAxiom.pgAxiomCount) = True
@@ -974,6 +981,23 @@ axiomTest AxNumericResultScale = Probed
     , ResultProbe []
         ("SELECT scale(1.00::numeric(3, 2) / 3::numeric(1, 0)) = 20 AND scale(0.0001::numeric(5, 4) / 99999999::numeric(8, 0)) = 28"
          ++ " AND scale(0.1::numeric / '1e999'::numeric) = " ++ show pgNumericMaxDisplayScale)
+        (ValueBool True)
+    ]))
+axiomTest AxLockTableShared = Probed
+  "src/backend/storage/lmgr/lock.c NLOCKENTS, LockManagerShmemRequest, LockAcquireExtended; src/backend/access/heap/heapam.c heap_lock_tuple"
+  (AllProbes (MkNonEmpty
+    -- one transaction takes twice its max_locks_per_transaction in advisory locks: each granted, one entry each
+    (ResultProbe
+      [ "CREATE FUNCTION f() RETURNS bool LANGUAGE plpgsql AS $$ DECLARE n int8 := 2 * current_setting('max_locks_per_transaction')::int8; BEGIN PERFORM pg_advisory_xact_lock(g) FROM generate_series(1, n) AS g; RETURN (SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory' AND granted) = n; END $$" ]
+      "SELECT f()"
+      (ValueBool True))
+    -- ten thousand rows locked and half of them updated hold no entry of their own and no stronger relation lock
+    [ ResultProbe
+        [ "CREATE TABLE t (k int4 NOT NULL PRIMARY KEY, v int4 NOT NULL)"
+        , "INSERT INTO t SELECT g, 0 FROM generate_series(1, 10000) AS g"
+        , "CREATE FUNCTION f() RETURNS bool LANGUAGE plpgsql AS $$ BEGIN PERFORM k FROM t FOR UPDATE; UPDATE t SET v = 1 WHERE k <= 5000; RETURN NOT EXISTS (SELECT FROM pg_locks WHERE pid = pg_backend_pid() AND (locktype NOT IN ('relation', 'virtualxid', 'transactionid') OR mode NOT IN ('AccessShareLock', 'RowShareLock', 'RowExclusiveLock', 'ExclusiveLock') OR (locktype = 'relation' AND mode = 'ExclusiveLock'))); END $$"
+        ]
+        "SELECT f()"
         (ValueBool True)
     ]))
 
