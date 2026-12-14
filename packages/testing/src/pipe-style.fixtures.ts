@@ -91,7 +91,7 @@ const moduleOf = (lines: ReadonlyArray<string>) => `${Arr.join(lines, "\n")}\n`
  * in a template and in a regular expression, which open no comment. */
 const SAFE: ReadonlyArray<string> = [
 	"export const lengths = (named: Option.Option<ReadonlyArray<string>>) =>",
-	"\tArr.map(Arr.fromIterable(Option.getOrElse(named, () => [])), (name) => name.length)",
+	"\tArr.map(Arr.fromIterable(Option.getOrElse(named, () => Arr.empty<string>())), (name) => name.length)",
 	"",
 	"export const doubled = (n: Option.Option<number>) => Option.getOrElse(Option.map(n, (x) => x * 2), () => 0)",
 	"",
@@ -102,7 +102,7 @@ const SAFE: ReadonlyArray<string> = [
 
 const SAFE_PIPED: ReadonlyArray<string> = [
 	"export const lengths = (named: Option.Option<ReadonlyArray<string>>) =>",
-	"\tnamed.pipe(Option.getOrElse(() => []), Arr.fromIterable, Arr.map(name => name.length))",
+	"\tnamed.pipe(Option.getOrElse(() => Arr.empty<string>()), Arr.fromIterable, Arr.map(name => name.length))",
 	"",
 	"export const doubled = (n: Option.Option<number>) => n.pipe(Option.map(x => x * 2), Option.getOrElse(() => 0))",
 	"",
