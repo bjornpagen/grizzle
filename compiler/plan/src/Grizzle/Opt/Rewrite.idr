@@ -31,6 +31,7 @@ import Grizzle.Ice
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Analysis.Closure
 
 %default total
 
@@ -516,6 +517,98 @@ data RowsKept : Rel renv cenv h -> Rel renv cenv h -> Type where
 
 --------------------------------------------------------------------------------------------------------------------
 --------------------------------------------------------------------------------------------------------------------
+-- What a contraction may not lose: its redex's keys
+
+||| A key of a term's rows by its form: its whole heading (a set's rows are distinct), or the output columns at these
+||| positions.
+public export
+data Key = WholeHeading | KeyCols (List Nat)
+
+||| Whether key `k'` is within key `k` (a key holds of any superset of its columns): every key is within the whole
+||| heading, and the whole heading is within no column list.
+public export
+within : Key -> Key -> Bool
+within WholeHeading WholeHeading = True
+within WholeHeading (KeyCols _)  = False
+within (KeyCols _)  WholeHeading = True
+within (KeyCols c)  (KeyCols d)  = all (\x => elem x d) c
+
+||| Whether each key of `ks` is entailed by a key of `ks'` (one within it).
+public export
+keysEntailed : List Key -> List Key -> Bool
+keysEntailed []        _   = True
+keysEntailed (k :: ks) ks' = any (\k' => within k' k) ks' && keysEntailed ks ks'
+
+||| The head position reading column `c` of row 0 (a region's one atom), from position `i`.
+public export
+headPosition : Nat -> (i : Nat) -> Proj ctx fs -> Lookup Nat
+headPosition _ _ ProjNil = Missing
+headPosition c i (ProjCons (ECol (MkRowIx Z _) (MkColIx c' _ _)) rest) = if c == c' then Found i else headPosition c (S i) rest
+headPosition c i (ProjCons _ rest) = headPosition c (S i) rest
+
+||| A relation key's columns as the head's positions, where the head reads every one.
+public export
+keyThrough : Proj ctx fs -> List Nat -> Lookup (List Nat)
+keyThrough _ [] = Found []
+keyThrough p (c :: cs) = case (headPosition c 0 p, keyThrough p cs) of
+  (Found i, Found is) => Found (i :: is)
+  _                   => Missing
+
+public export
+keysThrough : Proj ctx fs -> List (NonEmpty Nat) -> List Key
+keysThrough _ [] = []
+keysThrough p (k :: ks) = case keyThrough p (neToList k) of
+  Found is => KeyCols is :: keysThrough p ks
+  Missing  => keysThrough p ks
+
+||| A region's keys from its one atom: a relation's keys whose columns its head reads; none for any other region.
+public export
+atomKeys : Atoms renv cenv out -> Proj out fs -> List Key
+atomKeys (AtomsSnoc AtomsNil (AtomRel (MkRelRef _ _ ks))) p = keysThrough p (neToList ks)
+atomKeys _ _ = []
+
+public export
+setKeys : SetOrBag -> List Key
+setKeys SetHead = [WholeHeading]
+setKeys BagHead = []
+
+||| An aggregation's grouping terms' positions in its head.
+public export
+groupPositions : Nat -> Grouping ctx fs -> List Nat
+groupPositions _ GroupNil = []
+groupPositions i (GroupKey _ rest) = i :: groupPositions (S i) rest
+groupPositions i (GroupAgg _ _ _ rest) = groupPositions (S i) rest
+
+||| A term's keys by its form: a set its whole heading, a region over one relation the keys its head reads, an
+||| aggregation its grouping terms (none: one row, the empty key), an order and limit, a let body or an existence test
+||| its input's; an inner dependent join none.
+public export
+formKeys : Rel renv cenv h -> List Key
+formKeys (Join _ atoms _ p sb _)     = setKeys sb ++ atomKeys atoms p
+formKeys (GroupBy _ _ g _)           = [KeyCols (groupPositions 0 g)]
+formKeys (OrderLimit input _ _)      = formKeys input
+formKeys (FacetUnion _ _ _ _)        = [WholeHeading]
+formKeys (Fix _ _ _)                 = [WholeHeading]
+formKeys (Let _ body _)              = formKeys body
+formKeys (DJoin DSemi left _ _ _)    = formKeys left
+formKeys (DJoin DAnti left _ _ _)    = formKeys left
+formKeys (DJoin DInner _ _ _ _)      = []
+
+||| A contraction's keys: every key its redex's form states, its contractum's states too. The same keys (the form
+||| unchanged where keys live); a set's whole heading kept by a set; each key entailed by one of the contractum's
+||| (decided where a rule moves atoms); none needed of the empty form; or, for an aggregation read as a region, the
+||| closure's proof that its grouping terms fix every atom of the region (a key the region's form does not show).
+public export
+data KeysKept : Rel renv cenv h -> Rel renv cenv h -> Type where
+  SameKeys     : (0 same : formKeys q' = formKeys q) -> KeysKept q q'
+  SetKeeps     : (0 isSet : rowsOf q' = SetHead) -> (0 whole : formKeys q = [WholeHeading]) -> KeysKept q q'
+  EntailedKeys : (0 entailed : keysEntailed (formKeys q) (formKeys q') = True) -> KeysKept q q'
+  EmptiedKeys  : {0 renv, cenv : List Heading} -> {0 hd : Heading} -> {0 q : Rel renv cenv hd}
+              -> KeysKept q (emptyOf {renv} {cenv} hd)
+  ClosureKeyed : {0 sq : SomeRel} -> {0 at : RegionAt sq sub} -> {0 outs : List (RegionTerm sq at)}
+              -> (0 unique : UniqueOutput sq at outs) -> KeysKept (GroupBy hd (Join l atoms sel p sb rm) g gm) q'
+
+--------------------------------------------------------------------------------------------------------------------
 -- What a rule body finds
 
 ||| A rule body's answer at a term: no redex here; the contractum, which the body computed, with the proofs (erased)
@@ -524,12 +617,22 @@ data RowsKept : Rel renv cenv h -> Rel renv cenv h -> Type where
 public export
 data Contract : {0 p : PassId} -> RuleOf p -> Rel renv cenv h -> Type where
   NoRedex      : Contract r q
-  Contractum   : (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> (0 rows : RowsKept q q') -> Contract r q
+  Contractum   : (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> (0 rows : RowsKept q q')
+              -> (0 keys : KeysKept q q') -> Contract r q
   Inconsistent : (why : Ice) -> Contract r q
 
 ||| `Contractum` is injective: one body's answer names one result.
 export
 0 contractumInjective : {0 a, b : Rel renv cenv h} -> {0 s : RaiseSafe r q a} -> {0 t : RaiseSafe r q b}
-                     -> {0 u : RowsKept q a} -> {0 v : RowsKept q b}
-                     -> Contractum {r} {q} a s u = Contractum {r} {q} b t v -> a = b
+                     -> {0 u : RowsKept q a} -> {0 v : RowsKept q b} -> {0 w : KeysKept q a} -> {0 x : KeysKept q b}
+                     -> Contractum {r} {q} a s u w = Contractum {r} {q} b t v x -> a = b
 contractumInjective Refl = Refl
+
+||| A contractum whose keys are decided against its redex's, where its rule moved atoms (its form keeps none of them
+||| by construction): a contractum losing a key broke its rule, an internal compiler error, never a silent decline.
+export
+entailing : {q : Rel renv cenv h} -> (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> (0 rows : RowsKept q q')
+         -> Contract r q
+entailing q' safe rows with (keysEntailed (formKeys q) (formKeys q')) proof kept
+  _ | True  = Contractum q' safe rows (EntailedKeys kept)
+  _ | False = Inconsistent (MkIce InOptPasses (Rejected KeysLost WholeInstallation))

@@ -61,7 +61,7 @@ isEmptyForm _                                                       = False
 toEmpty : {0 renv, cenv : List Heading} -> {0 r : RuleOf p} -> (q : Rel renv cenv h) -> Contract r q
 toEmpty q = case graded (relGrade q) of
   IsTotal isTot => case headingOfRel q of
-    MkHeadingOf hd => Contractum (emptyOf {renv} {cenv} hd) (RedexTotal isTot) Emptied
+    MkHeadingOf hd => Contractum (emptyOf {renv} {cenv} hd) (RedexTotal isTot) Emptied EmptiedKeys
   MayRaises => NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -107,7 +107,7 @@ export
 selectTrue : (q : Rel renv cenv h) -> Contract SelectTrue q
 selectTrue (Join hd atoms sel p sb _) = case filterKept (not . isConst True) sel of
   NoneDropped   => NoRedex
-  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsLiteralTrue (SameRows Refl)
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsLiteralTrue (SameRows Refl) (SameKeys Refl)
 selectTrue _ = NoRedex
 
 ||| SelectFalse: a region one of whose conjuncts is the literal false holds no row. It drops the region's other
@@ -135,7 +135,7 @@ export
 selectDuplicate : (q : Rel renv cenv h) -> Contract SelectDuplicate q
 selectDuplicate (Join hd atoms sel p sb _) = case dedupe sel of
   NoneDropped   => NoRedex
-  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsDuplicate (SameRows Refl)
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsDuplicate (SameRows Refl) (SameKeys Refl)
 selectDuplicate _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -181,7 +181,7 @@ export
 constantRow : (q : Rel renv cenv h) -> Contract ConstantRow q
 constantRow (Join hd atoms sel p sb _) = case detachConstants atoms of
   NoConstantRow             => NoRedex
-  DetachedSome _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb) ReadsConstantRow (SameRows Refl)
+  DetachedSome _ atoms' s => entailing (mkJoin hd atoms' (substList s sel) (substProj s p) sb) ReadsConstantRow (SameRows Refl)
 constantRow _ = NoRedex
 
 ||| A lone arm read as the union it was the only non-empty arm of: the union is a set, so the arm as it is where it is
@@ -229,9 +229,9 @@ emptyArm (FacetUnion a b rest m) = case dropEmptyArms (a :: b :: rest) of
   NoArmDropped              => NoRedex
   ArmsDropped [] _          => toEmpty (FacetUnion a b rest m)
   ArmsDropped [x] d         => case asSet x of
-    AsSet x' isSet => Contractum x' (DropsTotalArms d) (SameRows isSet)
+    AsSet x' isSet => Contractum x' (DropsTotalArms d) (SameRows isSet) (SetKeeps isSet Refl)
     RemainsBag => NoRedex
-  ArmsDropped (x :: y :: z) d => Contractum (mkFacetUnion x y z) (DropsTotalArms d) (SameRows Refl)
+  ArmsDropped (x :: y :: z) d => Contractum (mkFacetUnion x y z) (DropsTotalArms d) (SameRows Refl) (SameKeys Refl)
 emptyArm _ = NoRedex
 
 ||| EmptyDependentJoin: over an empty left side every dependent join is empty; over an empty right side an inner join,
@@ -247,7 +247,7 @@ emptyDependentJoin (DJoin k left right out m) =
     SemiOut      => toEmpty (DJoin k left right out m)
     InnerOut _ _ => toEmpty (DJoin k left right out m)
     AntiOut      => case graded (relGrade right) of
-      IsTotal isTot => Contractum left (AntiRightTotal isTot) (SameRows Refl)
+      IsTotal isTot => Contractum left (AntiRightTotal isTot) (SameRows Refl) (SameKeys Refl)
       MayRaises     => NoRedex
 emptyDependentJoin _ = NoRedex
 
@@ -290,7 +290,7 @@ emptyBinding : (q : Rel renv cenv h) -> Contract EmptyBinding q
 emptyBinding (Let (Join l atoms sel p sb m) body _) =
   if not (isEmpty (Join l atoms sel p sb m)) then NoRedex
   else case graded (relGrade (Join l atoms sel p sb m)) of
-    IsTotal isTot => Contractum (replaceLetAtom body (ClosedValues l [])) (EmptyBoundTotal isTot) (SameRows replaceLetAtomRows)
+    IsTotal isTot => entailing (replaceLetAtom body (ClosedValues l [])) (EmptyBoundTotal isTot) (SameRows replaceLetAtomRows)
     MayRaises     => NoRedex
 emptyBinding _ = NoRedex
 
@@ -307,6 +307,6 @@ letDead (Let bound body m) = case graded (relGrade bound) of
   where
     dropped : (0 isTot : relGrade bound = Total) -> (d : DropLetR renv cenv h) -> (0 _ : dropLet body = d)
            -> Contract LetDead (Let bound body m)
-    dropped isTot (Dropped b) eq = Contractum b (DeadBoundTotal isTot) (SameRows (dropLetRows eq))
+    dropped isTot (Dropped b) eq = entailing b (DeadBoundTotal isTot) (SameRows (dropLetRows eq))
     dropped _     ReadsLet    _  = NoRedex
 letDead _ = NoRedex

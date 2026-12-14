@@ -63,7 +63,7 @@ decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) =
     (IsTotal l, IsTotal r) => case strengthenRel (Drop ThinId) right of
       StrongRel right' =>
         Contractum (independentPair hd (headingOfRel left) (headingOfRel right') left right' p) (IndependentSidesTotal l r)
-                   (SameRows (pairIsBag hd (headingOfRel left) (headingOfRel right') left right' p))
+                   (SameRows (pairIsBag hd (headingOfRel left) (headingOfRel right') left right' p)) (EntailedKeys Refl)
       RelReadsDropped  => NoRedex
     _ => NoRedex
 decorrelateIndependent _ = NoRedex
@@ -140,7 +140,7 @@ decorrelateLateral sizes lets (DJoin DInner left (Join r atoms sel rhead sb m) (
           LiftedTo atoms' =>
             Contractum (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p)
                                            BagHead))
-                       (LateralSidesTotal lt rt) (SameRows Refl)
+                       (LateralSidesTotal lt rt) (SameRows Refl) (EntailedKeys Refl)
           CallReadsLeft => NoRedex
       _ => NoRedex
 decorrelateLateral _ _ _ = NoRedex

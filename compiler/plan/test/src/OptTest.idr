@@ -441,12 +441,12 @@ falseOverCall = mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) 
 ||| The control: emptying the total region is a contractum of SelectFalse.
 public export
 dropTotalOk : Contract SelectFalse OptTest.falseOverT
-dropTotalOk = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied
+dropTotalOk = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied EmptiedKeys
 
 -- bug B11 (control dropTotalOk): a rewrite dropping a call's evaluation, and the error it may raise (s15-opt#1).
 failing "Mismatch between: Total and MayRaise"
   dropRaisingBad : Contract SelectFalse OptTest.falseOverCall
-  dropRaisingBad = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied
+  dropRaisingBad = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied EmptiedKeys
 
 
 -- A contraction keeps its redex's rows: a set stays a set and a bag a bag (`SameRows`), the empty form has none
@@ -488,6 +488,19 @@ sameRowsOk = SameRows Refl
 failing "Mismatch between: SetHead and BagHead"
   bagAsSetBad : RowsKept OptTest.setOverT OptTest.bagOverT
   bagAsSetBad = SameRows Refl
+
+
+-- A contraction keeps its redex's keys: t's key k, which a region over t reads in its head, is entailed by a key of the
+-- contractum, or the contractum's rows are none (`EmptiedKeys`), or the closure proves it (`ClosureKeyed`).
+||| The control: a region over t keeps t's key k.
+public export
+keepKeysOk : KeysKept OptTest.bagOverT OptTest.bagOverT
+keepKeysOk = EntailedKeys Refl
+
+-- bug B12 (control keepKeysOk): a rewrite whose result forgot the key its redex had (t's key k, read twice over t).
+failing "Mismatch between: True and False"
+  lostKeyBad : KeysKept OptTest.bagOverT OptTest.bagOverTT
+  lostKeyBad = EntailedKeys Refl
 
 
 allChecks : List Failure
