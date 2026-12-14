@@ -233,8 +233,8 @@ export class AdvicePreloadMissing extends Data.TaggedError("AdvicePreloadMissing
 
 /**
  * migrate: the migration's one transaction would hold more lock-table entries than a transaction's share of the server's
- * table, its max_locks_per_transaction (`demand`, the sum of its installations' migrationLocks, against `share`): refused
- * before BEGIN, never 53200 midway (GZ0930).
+ * table, its max_locks_per_transaction (`demand`, the sum of its fresh installations' migrationLocks, a first install's, against
+ * `share`): refused before BEGIN, never 53200 midway (GZ0930).
  */
 export class LockShareShort extends Data.TaggedError("LockShareShort")<{
 	readonly demand: number
@@ -515,7 +515,7 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 		case "LockShareShort":
 			return {
 				lines: [
-					`grizzle GZ0930 the migration holds ${reason.demand} lock-table entries in its one transaction, more than max_locks_per_transaction (${reason.share}) allows one transaction: set max_locks_per_transaction to at least ${reason.demand} and restart the server, then migrate again`
+					`grizzle GZ0930 the first install holds ${reason.demand} lock-table entries in its one transaction, more than max_locks_per_transaction (${reason.share}) allows one transaction: set max_locks_per_transaction to at least ${reason.demand} and restart the server, then migrate again`
 				],
 				status: 1
 			}

@@ -302,10 +302,27 @@ const extensionsPresent = (
 	})
 
 /**
- * The migration's lock demand held against a transaction's share of the server's lock table, before BEGIN: the sum of
- * its installations' migrationLocks (each a fresh install's, so the sum bounds every pending folder's), against
- * max_locks_per_transaction; passing it is refused (LockShareShort), so the transaction never meets 53200 midway and
- * never fills the table the other sessions share.
+ * Whether an installation is installed, read before BEGIN: its applied receipts answer, or its internals' schema or
+ * history table is missing (3F000, 42P01), a fresh installation.
+ */
+const isFresh = (db: Connection, root: string, h: AdminHistory): Effect.Effect<boolean, CliError> =>
+	Effect.tryPromise({ try: () => db.statement("", h.applied.text, []), catch: failureOf }).pipe(
+		Effect.as(false),
+		Effect.catch((failure) =>
+			failure.tag === "Server" &&
+			(failure.code.tag === SqlStateCode.InvalidSchemaName ||
+				failure.code.tag === SqlStateCode.UndefinedTable)
+				? Effect.succeed(true)
+				: Effect.fail(faultOf(`${root}: reading whether it is installed`, failure))
+		)
+	)
+
+/**
+ * A first install's lock demand held against a transaction's share of the server's lock table, before BEGIN: the sum
+ * of the fresh installations' migrationLocks (each exactly what its first install holds, the compiler's Migrate.Demand),
+ * against max_locks_per_transaction; passing it is refused (LockShareShort), so a first install never meets 53200
+ * midway and never fills the table the other sessions share. An installed installation's pending folders take what
+ * their own statements lock, which no fresh-install count bounds, so it adds nothing here.
  */
 const lockShareHolds = (
 	db: Connection,
@@ -316,6 +333,15 @@ const lockShareHolds = (
 		if (first === undefined) {
 			return
 		}
+		let demand = 0
+		for (const l of byRoot) {
+			if (yield* isFresh(db, l.root, l.admin.history)) {
+				demand += l.admin.history.migrationLocks
+			}
+		}
+		if (demand === 0) {
+			return
+		}
 		const read = yield* statement(
 			db,
 			"reading max_locks_per_transaction",
@@ -323,7 +349,6 @@ const lockShareHolds = (
 			[]
 		)
 		const share = Number(read.rows[0]?.[0] ?? "0")
-		const demand = Arr.reduce(byRoot, 0, (sum, l) => sum + l.admin.history.migrationLocks)
 		if (demand > share) {
 			return yield* cliError(new LockShareShort({ demand, share }))
 		}
