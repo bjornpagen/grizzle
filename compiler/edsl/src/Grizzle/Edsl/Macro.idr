@@ -1,18 +1,22 @@
-||| The Idris API's attribute references: a token names one attribute of one named heading by its position, and is
-||| minted by an elaboration macro that reads the heading once and refuses a miss with grizzle's own message.
+||| The Idris API's attribute references: a column of a relation is its attribute's name with the proof that the
+||| relation's heading holds that attribute at that type (`Has`, an `Elem` into the heading's attribute list, the
+||| attribute's position at run time), minted by an elaboration macro that scans the heading once and refuses a miss
+||| with grizzle's own message and the nearest name. A wrong column does not type-check.
 |||
-||| A heading is a named, `public export` constant (`ItemH : Heading; ItemH = MkHeading ...`), so two tokens over one
-||| relation compare their headings by name in O(1), and the macros below can read its attributes while a module is
-||| type-checked. A token's proof is checked once, where it is minted (a `Refl` the type checker reduces in
-||| O(position)); no type is ever computed from a heading at a use site, and no `auto` search runs anywhere. A heading
-||| states what a relation holds, not how its attributes are written: that is the relation's specs (`Edsl.Schema`).
+||| A heading is a named, `public export` constant (`ItemH : Heading; ItemH = MkHeading ...`), its qualified name the
+||| layer that lists the relation and the relation's name, so the macros can read its attributes while a module is
+||| type-checked. A heading Idris has not solved when the macro runs (an argument it elaborates later) leaves the column
+||| to the type checker's search for the same proof, once the heading is known (`colSearched`).
+|||
+||| The TypeScript API hands a constructor's callback a row whose fields are the attributes (`(r) => [r.id]`); the Idris
+||| API hands it a `Row ctx h` (`Edsl.Expr`), and `col r "id"` is the column, `field r "id"` the attribute's value.
 |||
 ||| A macro runs in the normaliser while its caller is type-checked, where only `public export` definitions unfold, so
-||| every function a macro calls is `public export`. A macro's term names this module's constructors and those of `Grizzle.Types` and `Grizzle.Desc.Ast` fully
-||| qualified, and Idris resolves them in the caller's module, which therefore imports those three modules (no import
-||| here is public).
+||| every function a macro calls is `public export`. A macro's term names this module's constructors and those of
+||| `Grizzle.Desc.Ast` fully qualified, and Idris resolves them in the caller's module, which therefore imports them.
 module Grizzle.Edsl.Macro
 
+import public Data.So
 import Language.Reflection
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -25,7 +29,7 @@ import Grizzle.Refusal.Format
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Positions
+-- Headings and columns
 
 ||| A heading's relation and attributes (Desc.Ast's record types name members `relation` and `attributes` too).
 public export
@@ -36,71 +40,56 @@ public export
 headingAttributes : Heading -> List Attribute
 headingAttributes (MkHeading _ as _) = as
 
-||| The attribute at a position of an attribute list: its name and its type, or none (past the end).
+||| The layer a heading's relation belongs to.
 public export
-data AttributeAt : Type where
-  AttributeIs : (name : String) -> (ty : ScalarTy) -> AttributeAt
-  PastEnd : AttributeAt
+headingLayer : Heading -> SchemaName
+headingLayer h = schema (headingRelation h)
 
-||| The attribute at position `pos` (0-based). Structural on the list, so it reduces while a module is type-checked.
+||| `as` holds attribute `n` of type `t`: an element of the list, by its position.
 public export
-attributeAt : List Attribute -> Nat -> AttributeAt
-attributeAt [] _ = PastEnd
-attributeAt (MkAttribute nm ty :: _) Z = AttributeIs nm ty
-attributeAt (_ :: rest) (S k) = attributeAt rest k
+data Has : List Attribute -> String -> ScalarTy -> Type where
+  Here : Has (MkAttribute n t :: as) n t
+  There : Has as n t -> Has (a :: as) n t
 
-||| An empty attribute list holds no attribute at any position.
+||| A column of heading `h`: attribute `n`, of type `t`, with the proof that `h` holds it (its position, which finds
+||| the attribute's field type in a list typed by the heading).
+public export
+data Col : (0 h : Heading) -> (0 n : String) -> (0 t : ScalarTy) -> Type where
+  MkCol : (nm : Name) -> (has : Has (headingAttributes h) (text nm) t) -> Col h (text nm) t
+
+||| The column's attribute name, as the description spells it.
 export
-emptyHasNone : xs = [] -> attributeAt xs pos = AttributeIs n t -> Void
-emptyHasNone Refl prf = pastEnd prf
-  where
-    pastEnd : PastEnd = AttributeIs n t -> Void
-    pastEnd Refl impossible
+colName : Col h n t -> Name
+colName (MkCol nm _) = nm
 
-||| A reference to attribute `name`, of type `ty`, of heading `h`: its position and its name, with the proof that the
-||| heading holds that attribute there. The proof is erased, so a token is a position and a shared string at run time.
-||| The name is kept, as the description's `Name`, because the description names attributes; recovering it from the
-||| position would need the heading at run time, which the token's type erases.
-public export
-data ColToken : (0 h : Heading) -> (0 attr : String) -> (0 ty : ScalarTy) -> Type where
-  MkColToken :
-    (pos : Nat) -> (nm : Name) ->
-    (0 at : attributeAt (headingAttributes h) pos = AttributeIs (text nm) ty) ->
-    ColToken h (text nm) ty
-
-||| The token's attribute name, as the description spells it.
+||| The proof that the heading holds the column.
 export
-tokenName : ColToken h attr ty -> Name
-tokenName (MkColToken _ nm _) = nm
+colHas : Col h n t -> Has (headingAttributes h) n t
+colHas (MkCol _ has) = has
 
-||| The token's position in its heading.
-export
-tokenPos : ColToken h attr ty -> Nat
-tokenPos (MkColToken pos _ _) = pos
-
-||| Tokens of `h` named `names`, in order, at least one: a key's attributes, a side's, an index's. Each element is a
-||| token, so every name is an attribute of `h` by construction; the names may differ in type.
+||| Columns of `h` named `names`, in order: a key's, a policy's attributes, a hierarchy's root. Written as a list,
+||| `[col r "id", col r "version"]`; a constructor taking one states non-emptiness and distinct names in its type.
 public export
-data ColList : (0 h : Heading) -> List String -> Type where
-  LastCol : ColToken h n ty -> ColList h [n]
-  MoreCols : ColToken h n ty -> ColList h ns -> ColList h (n :: ns)
+data Cols : (0 h : Heading) -> List String -> Type where
+  Nil : Cols h []
+  (::) : Col h n t -> Cols h ns -> Cols h (n :: ns)
 
-||| Attributes of `h` named `names`, in order, each once.
-public export
-record ColSet (0 h : Heading) (0 names : List String) where
-  constructor MkColSet
-  colList : ColList h names
-  0 distinct : distinctNames names = True
-
-colListNames : ColList h ns -> NonEmpty Name
-colListNames (LastCol tok) = MkNonEmpty (tokenName tok) []
-colListNames (MoreCols tok rest) =
-  let MkNonEmpty n ns = colListNames rest in MkNonEmpty (tokenName tok) (n :: ns)
-
-||| The set's attribute names, in order.
+||| The columns' names, in order.
 export
-colSetNames : ColSet h names -> NonEmpty Name
-colSetNames s = colListNames (colList s)
+colsNames : Cols h ns -> List Name
+colsNames [] = []
+colsNames (c :: cs) = colName c :: colsNames cs
+
+||| The names of a non-empty list of columns.
+export
+colsNamesNE : Cols h (n :: ns) -> NonEmpty Name
+colsNamesNE (c :: cs) = MkNonEmpty (colName c) (colsNames cs)
+
+||| Distinct names, as a constructor's erased `auto` argument states it of its columns (`So (distinctNames names)`,
+||| decided by reduction where the columns are written).
+public export
+Distinct : List String -> Type
+Distinct names = So (distinctNames names)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One scan of a heading
@@ -198,60 +187,70 @@ unknownAttribute (MkHeading rel fs _) name =
 -- ---------------------------------------------------------------------------------------------------------------
 -- The macros
 
--- The term of a token: its position, its name (proved non-empty by `Refl`, an attribute name being a non-empty
--- literal of the heading), its type stated, and the `Refl` the caller's type checker reduces once.
+-- The proof term of the attribute at a position.
 public export
-tokenTerm : Nat -> String -> ScalarTy -> Elab TTImp
-tokenTerm pos name ty = do
-  posT <- quote pos
-  nameT <- quote name
-  tyT <- quote ty
-  pure `(Grizzle.Edsl.Macro.MkColToken {ty = ~(tyT)} ~(posT) (Grizzle.Desc.Ast.MkName ~(nameT) Refl) Refl)
+hasTerm : Nat -> TTImp
+hasTerm Z = `(Grizzle.Edsl.Macro.Here)
+hasTerm (S k) = `(Grizzle.Edsl.Macro.There ~(hasTerm k))
 
-||| The term of the token of `name` in `h`, or the refusal of a miss: the one scan every attribute macro of
-||| grizzle-edsl runs (`resolveCol`, `cols`, and the row and tuple macros of `Edsl.Schema` and `Edsl.Query`).
+||| What one scan of a heading the macro reads finds: the attribute at its position, no attribute of the name, or
+||| nothing yet, the heading being one Idris has not solved when the macro runs (an argument it elaborates later).
 public export
-tokenOf : Heading -> String -> Elab TTImp
-tokenOf h name =
-  case searchAttribute name (headingAttributes h) of
-    FoundAt pos ty => tokenTerm pos name ty
-    NotFound => unknownAttribute h name
+data Scan : Type where
+  ScanFound : (pos : Nat) -> (ty : ScalarTy) -> Scan
+  ScanMissing : Scan
+  ScanPending : Scan
 
-||| `resolveCol ItemH "title"`: the token of attribute `title` of `ItemH`, its type read from the heading. A name the
-||| heading lacks is refused here, naming the nearest attribute.
-export %macro
-resolveCol : {0 ty : ScalarTy} -> (h : Heading) -> (attr : String) -> Elab (ColToken h attr ty)
-resolveCol h attr = do
-  tok <- tokenOf h attr
-  check tok
-
--- The first name repeated in a list.
+||| The scan, or pending where the heading is not known yet.
 public export
-data Repeat : Type where
-  RepeatOf : String -> Repeat
-  AllDistinct : Repeat
+scan : Heading -> String -> Elab Scan
+scan h name =
+  try (case searchAttribute name (headingAttributes h) of
+         FoundAt pos ty => pure (ScanFound pos ty)
+         NotFound => pure ScanMissing)
+      (pure ScanPending)
 
+||| `as` holds an attribute named `n`, of the type the proof carries: what the type checker searches for, the type
+||| being its answer, not its question.
 public export
-firstRepeat : List String -> Repeat
-firstRepeat [] = AllDistinct
-firstRepeat (n :: ns) = if elem n ns then RepeatOf n else firstRepeat ns
+data HasNamed : List Attribute -> String -> Type where
+  HereNamed : {t : ScalarTy} -> HasNamed (MkAttribute n t :: as) n
+  ThereNamed : HasNamed as n -> HasNamed (a :: as) n
 
+||| The type of the attribute the proof finds.
 public export
-colListTerm : Heading -> String -> List String -> Elab TTImp
-colListTerm h n [] = do
-  tok <- tokenOf h n
-  pure `(Grizzle.Edsl.Macro.LastCol ~(tok))
-colListTerm h n (m :: ms) = do
-  tok <- tokenOf h n
-  rest <- colListTerm h m ms
-  pure `(Grizzle.Edsl.Macro.MoreCols ~(tok) ~(rest))
+namedType : HasNamed as n -> ScalarTy
+namedType (HereNamed {t}) = t
+namedType (ThereNamed p) = namedType p
 
-||| `cols ItemH "id" ["version"]`: the attributes of a key, a side or an index, in order, each resolved by one scan of
-||| the heading and refused if missing (first) or repeated.
-export %macro
-cols : (h : Heading) -> (first : String) -> (rest : List String) -> Elab (ColSet h (first :: rest))
-cols h first rest = do
-  list <- colListTerm h first rest
-  case firstRepeat (first :: rest) of
-    RepeatOf n => refuse (DuplicateAttribute (headingRelation h) n)
-    AllDistinct => check `(Grizzle.Edsl.Macro.MkColSet ~(list) Refl)
+||| The membership proof of the attribute the search found, at its type.
+public export
+hasOfNamed : (p : HasNamed as n) -> Has as n (namedType p)
+hasOfNamed HereNamed = Here
+hasOfNamed (ThereNamed p) = There (hasOfNamed p)
+
+||| The column `n` of a heading Idris solves after the macro ran: found by the type checker's search once the heading
+||| is known (a miss is then Idris's own "can't find" error, naming `HasNamed`).
+export
+colSearched :
+  (n : String) -> {auto 0 named : So (isNameText n)} -> {auto found : HasNamed (headingAttributes h) n} ->
+  Col h n (namedType found)
+colSearched n {named} {found} = MkCol (MkName n (soToEq named)) (hasOfNamed found)
+
+||| The term of the column `name` of `h`, or the refusal of a miss: the one scan every column macro of grizzle-edsl
+||| runs (`col`, the variable, field, parameter, claim and parent macros of `Edsl.Expr`, `Edsl.Schema`, `Edsl.Rule`
+||| and `Edsl.Query`). Where the heading is not solved yet, the column is left to the proof search.
+public export
+colTerm : Heading -> String -> Elab TTImp
+colTerm h name = do
+  found <- scan h name
+  case found of
+    ScanFound pos ty => do
+      nameT <- quote name
+      tyT <- quote ty
+      pure `(Grizzle.Edsl.Macro.MkCol {t = ~(tyT)} (Grizzle.Desc.Ast.MkName ~(nameT) Refl) ~(hasTerm pos))
+    ScanMissing => unknownAttribute h name
+    ScanPending => do
+      nameT <- quote name
+      pure `(Grizzle.Edsl.Macro.colSearched ~(nameT))
+
