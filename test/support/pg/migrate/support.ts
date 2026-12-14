@@ -441,8 +441,13 @@ export const installationAbstraction = (installation: Installation): ((text: str
 	 * text. */
 	const internals = installation.names.schema
 	const root = Arr.headNonEmpty(levels).mark
+	/** The key as an installation-local lock text spells it (write/borrow/lock.ts): its length in characters and the key
+	 * together, one token, so two installations under keys of different lengths read alike there and nowhere else. */
+	const spelledKey = `${key.length}:${key}`
+	const spelledMark = `${keyMark}:spelled`
 	const entries: ReadonlyArray<readonly [string, string]> = [
 		[`${internals.length}:${internals}`, `${root}:internals`],
+		[spelledKey, spelledMark],
 		[internals, `${keyMark}:internals`],
 		[`${key}__`, `${keyMark}__`],
 		...hashed,
