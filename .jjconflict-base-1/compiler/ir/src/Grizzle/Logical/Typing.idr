@@ -607,7 +607,7 @@ mutual
   inferRaw env _ ExprTransactionTime = case env.context of
     OnRow _ => foreign env ReadsTransactionTime
     InProgram => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
-  inferRaw env ctx (ExprCompute fn args) = andThen (inferList env ctx args) (\ts =>
+  inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
     case resolveCompute fn (argTypes (env.resolver) ts) of
       Missing => ice ("compute " ++ computeFnText fn ++ " has no signature at its argument types")
       Found f => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts))
@@ -626,33 +626,38 @@ mutual
       let t = unifyTy (env.resolver) [a', b'] in
       andThen (termAt t a') (\x => mapOutcome (\y => Typed (MkAnyExpr t (ECond p' x y))) (termAt t b')))
   inferRaw env ctx (ExprBetween x lo hi) =
-    andThen (both (inferRaw env ctx x) (both (inferRaw env ctx lo) (inferRaw env ctx hi))) (\(x', lo', hi') =>
+    andThen (both (inferRaw (under env [AtKey "arg"]) ctx x)
+                  (both (inferRaw (under env [AtKey "low"]) ctx lo) (inferRaw (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
       let t = unifyTy (env.resolver) [x', lo', hi'] in
       andThen (compareAtTy CmpGe t x' lo') (\a =>
         mapOutcome (\b => Typed (MkAnyExpr TyBool (EAnd a [b]))) (compareAtTy CmpLe t x' hi')))
-  inferRaw env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferRaw env ctx x) (\x' =>
+  inferRaw env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let t = termTy (env.resolver) x' in
     andThen (termAt t x') (\e => andThen (valueAt (env.resolver) t v) (\l =>
       mapOutcome (\ls => Typed (MkAnyExpr TyBool (EIn e l ls))) (outcomeList (valueAt (env.resolver) t) vs))))
-  inferRaw env ctx (ExprCast to x) = andThen (both (inferRaw env ctx x) (env.resolver.scalarOf to)) (\(x', target) =>
+  inferRaw env ctx (ExprCast to x) = andThen (both (inferRaw (under env [AtKey "arg"]) ctx x) (env.resolver.scalarOf to)) (\(x', target) =>
     let f = FnCast (termTy (env.resolver) x') target in
     mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x']))
-  inferRaw env ctx (ExprCall fn args) = andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed env ctx args)) (\(fd, raw) =>
+  inferRaw env ctx (ExprCall fn args) = case env.context of
+   OnRow _ => foreign env (CallsFunction (nameText fn))
+   InProgram => andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed (under env [AtKey "args"]) 0 ctx args)) (\(fd, raw) =>
     case fd of
       MkFunctionSig params (ReturnsScalarTy t) =>
         mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed (env.resolver) params raw)
       _ => ice ("function " ++ nameText fn ++ " returns rows, read as a scalar"))
-  inferRaw env ctx (ExprSumTag x) = andThen (inferRaw env ctx x) (\x' => case termTy (env.resolver) x' of
+  inferRaw env ctx (ExprSumTag x) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
     TySum q => mapOutcome (\e => Typed (MkAnyExpr TyText (ESumTag TyText e))) (termAt (TySum q) x')
     t => ice ("the tag of a term of type " ++ scalarTyKey t))
-  inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw env ctx x) (\x' =>
+  inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
     andThen (sumArmAttrs (env.resolver) st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
       mapOutcome (\e => Typed (MkAnyExpr t (ESumField e (nameText tag) (nameText a) t))) (termAt st x'))))
-  inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed env ctx args)) (\(q, raw) =>
+  inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
     andThen (sumArmAttrs (env.resolver) (TySum q) (nameText tag)) (\as =>
       mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) (nameText tag) na))) (typedNamed (env.resolver) as raw)))
-  inferRaw env ctx (ExprCases x (MkNonEmpty a as)) = andThen (both (inferRaw env ctx x) (both (armTerm env ctx a) (armTerms env ctx as))) (\(x', arm0, arms0) =>
+  inferRaw env ctx (ExprCases x (MkNonEmpty a as)) =
+    let arms = under env [AtKey "arms"] in
+    andThen (both (inferRaw (under env [AtKey "subject"]) ctx x) (both (armTerm arms 0 ctx a) (armTerms arms 1 ctx as))) (\(x', arm0, arms0) =>
     let arms = arm0 :: arms0 in
     let st = termTy (env.resolver) x' in
     andThen (termAt st x') (\subject =>
@@ -666,8 +671,12 @@ mutual
   inferRaw env _ (ExprAntijoin src _) = case env.context of
     OnRow rel => foreign env (ReadsRelation (sourceText rel src))
     InProgram => notYet env "an antijoin inside a scalar term (only a conjunct is lowered)"
-  inferRaw env _ (ExprConstantAt r _ _) = notYet env ("a constant lookup in " ++ nameText r)
-  inferRaw env _ (ExprConstantHas r _) = notYet env ("a constant membership in " ++ nameText r)
+  inferRaw env _ (ExprConstantAt r _ _) = case env.context of
+    OnRow _ => foreign env (ReadsRelation (nameText r))
+    InProgram => notYet env ("a constant lookup in " ++ nameText r)
+  inferRaw env _ (ExprConstantHas r _) = case env.context of
+    OnRow _ => foreign env (ReadsRelation (nameText r))
+    InProgram => notYet env ("a constant membership in " ++ nameText r)
   inferRaw env ctx ExprValue = case env.value of
     Found row => mapOutcome Typed (colAt ctx row "value")
     Missing => foreign env ReadsForeignContext
@@ -682,14 +691,18 @@ mutual
       InProgram => mapOutcome Typed (colAt ctx row a)
       OnRow _ => case lookupRow ctx row of
         RowFound h _ => if elem a (map attributeName (attributes h)) then mapOutcome Typed (colAt ctx row a)
-                        else refuse env (env.faults.unknownAttribute a)
+                        else refuse (under env [AtKey "attribute"]) (env.faults.unknownAttribute a)
         RowMissing => ice ("row " ++ show row ++ " is outside the row context")
-    Missing => ice ("attribute " ++ a ++ " of a row outside a guard or policy")
+    Missing => case env.context of
+      OnRow _ => foreign env ReadsForeignContext
+      InProgram => ice ("attribute " ++ a ++ " of a row outside a guard or policy")
 
   export
-  inferList : TermEnv -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Term ctx))
-  inferList _ _ [] = Done []
-  inferList env ctx (x :: xs) = mapOutcome (\(x', xs') => x' :: xs') (both (inferRaw env ctx x) (inferList env ctx xs))
+  ||| Terms at positions i, i + 1, ... below a node.
+  inferList : TermEnv -> Nat -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Term ctx))
+  inferList _ _ _ [] = Done []
+  inferList env i ctx (x :: xs) =
+    mapOutcome (\(x', xs') => x' :: xs') (both (inferRaw (under env [AtIndex i]) ctx x) (inferList env (S i) ctx xs))
 
   export
   boolTerm : TermEnv -> (ctx : List Heading) -> ExprDesc -> Outcome (Expr ctx TyBool)
@@ -701,22 +714,25 @@ mutual
   boolList env j ctx (x :: xs) =
     mapOutcome (\(x', xs') => x' :: xs') (both (boolTerm (under env [AtIndex j]) ctx x) (boolList env (S j) ctx xs))
 
-  inferNamed : TermEnv -> (ctx : List Heading) -> List ArgumentDesc -> Outcome (List (String, Term ctx))
-  inferNamed _ _ [] = Done []
-  inferNamed env ctx (MkArgument n v :: rest) =
-    mapOutcome (\(v', rest') => (nameText n, v') :: rest') (both (inferRaw env ctx v) (inferNamed env ctx rest))
+  ||| Named arguments at positions i, i + 1, ... below a node, each term at its `value`.
+  inferNamed : TermEnv -> Nat -> (ctx : List Heading) -> List ArgumentDesc -> Outcome (List (String, Term ctx))
+  inferNamed _ _ _ [] = Done []
+  inferNamed env i ctx (MkArgument n v :: rest) =
+    mapOutcome (\(v', rest') => (nameText n, v') :: rest')
+      (both (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v) (inferNamed env (S i) ctx rest))
 
-  armTerm : TermEnv -> (ctx : List Heading) -> CaseArmDesc -> Outcome (String, Term ctx)
-  armTerm env ctx (MkCaseArm tag v) = mapOutcome (\v' => (nameText tag, v')) (inferRaw env ctx v)
+  ||| A case arm at position i below its `arms` node, its term at its `value`.
+  armTerm : TermEnv -> Nat -> (ctx : List Heading) -> CaseArmDesc -> Outcome (String, Term ctx)
+  armTerm env i ctx (MkCaseArm tag v) = mapOutcome (\v' => (nameText tag, v')) (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v)
 
-  armTerms : TermEnv -> (ctx : List Heading) -> List CaseArmDesc -> Outcome (List (String, Term ctx))
-  armTerms _ _ [] = Done []
-  armTerms env ctx (a :: rest) = mapOutcome (\(a', rest') => a' :: rest') (both (armTerm env ctx a) (armTerms env ctx rest))
+  armTerms : TermEnv -> Nat -> (ctx : List Heading) -> List CaseArmDesc -> Outcome (List (String, Term ctx))
+  armTerms _ _ _ [] = Done []
+  armTerms env i ctx (a :: rest) = mapOutcome (\(a', rest') => a' :: rest') (both (armTerm env i ctx a) (armTerms env (S i) ctx rest))
 
 -- `namedArgs` for atoms' arguments (a call's): inferred, then typed at the parameters.
 export
 namedArgs : TermEnv -> (ctx : List Heading) -> List (String, ScalarTy) -> List ArgumentDesc -> Outcome (NamedArgs ctx)
-namedArgs env ctx ps args = andThen (inferNamed env ctx args) (typedNamed (env.resolver) ps)
+namedArgs env ctx ps args = andThen (inferNamed (under env [AtKey "args"]) 0 ctx args) (typedNamed (env.resolver) ps)
 
 ||| A Desc term at a demanded type, refused at its node when it has another.
 export

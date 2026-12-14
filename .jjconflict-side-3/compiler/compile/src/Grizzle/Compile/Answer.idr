@@ -1,0 +1,154 @@
+||| The engine's answer (format `grizzle.engine.answer`, version 2; its one statement is packages/engine/src/protocol.ts):
+||| its data and its one printer. The generated modules, documents, admin modules and reports are maps by their keys,
+||| so those sequences are ascending and each key once by construction; the refusals are a non-empty sequence in the pipeline's order (installations by root,
+||| each installation's refusals in its passes' order), the same for the same request.
+module Grizzle.Compile.Answer
+
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Json
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+
+%default total
+
+
+||| A schema module's generated pair: the texts of `<m>.g.js` and `<m>.g.d.ts`, one member so half a pair cannot be
+||| answered.
+public export
+record ModulePair where
+  constructor MkModulePair
+  js  : String
+  dts : String
+
+||| The two kinds of document, ordered as their names are ("mcp" before "openapi").
+public export
+data DocumentKind : Type where
+  Mcp     : DocumentKind
+  OpenApi : DocumentKind
+
+documentKindName : DocumentKind -> String
+documentKindName Mcp     = "mcp"
+documentKindName OpenApi = "openapi"
+
+export
+Eq DocumentKind where
+  a == b = documentKindName a == documentKindName b
+
+export
+Ord DocumentKind where
+  compare a b = compare (documentKindName a) (documentKindName b)
+
+||| A document's file, `<kind>/<root>/<name>.json`: its kind, its installation's root and its login.
+public export
+record DocumentKey where
+  constructor MkDocumentKey
+  kind : DocumentKind
+  root : String
+  name : String
+
+export
+Eq DocumentKey where
+  a == b = a.kind == b.kind && a.root == b.root && a.name == b.name
+
+export
+Ord DocumentKey where
+  compare a b = case compare a.kind b.kind of
+    EQ => case compare a.root b.root of
+      EQ => compare a.name b.name
+      o  => o
+    o => o
+
+||| Every output of a run. Each is a map by its key, so the answer's lists are ascending, each key once, by
+||| construction.
+public export
+record Outputs where
+  constructor MkOutputs
+  ||| By schema module, its path from the project root (`<m>.ts`).
+  modules   : TotalMap String ModulePair
+  ||| By file; each value the document, a JSON value printed canonically with its final newline.
+  documents : TotalMap DocumentKey Json
+  ||| By installation root: the text of `admin/<root>.ts`, the installation's deploy statements.
+  admin     : TotalMap String String
+  ||| By installation root and report name: the text of `reports/<root>/<name>`.
+  reports   : TotalMap (String, String) String
+
+||| Where a refusal stands: a node of an installation's description, by its preorder index (the index of its `{` among
+||| every object's in the description's canonical text); a node of an installation's history snapshot, by its path; or
+||| an entry of the request's authorization, by its path, which belongs to the whole request.
+public export
+data AnswerAt : Type where
+  AtNode          : (root : String) -> (node : Nat) -> AnswerAt
+  AtSnapshot      : (root : String) -> JsonPath -> AnswerAt
+  AtAuthorization : JsonPath -> AnswerAt
+
+||| One of the author's mistakes, where it stands.
+public export
+record Located where
+  constructor MkLocated
+  at      : AnswerAt
+  refusal : Refusal
+
+||| The engine's answer to one request.
+public export
+data Answer : Type where
+  AnswerGenerated  : Outputs -> Answer
+  AnswerRefused    : NonEmpty Located -> Answer
+  AnswerUnreadable : Unreadable -> Answer
+  AnswerIce        : Ice -> Answer
+
+natJson : Nat -> Json
+natJson n = JInt (natToInteger n)
+
+moduleJson : (String, ModulePair) -> Json
+moduleJson (m, MkModulePair js dts) =
+  JObject [("dts", JString dts), ("js", JString js), ("module", JString m)]
+
+-- A document's file text: its value's canonical text and the newline every generated file ends in.
+documentJson : (DocumentKey, Json) -> Json
+documentJson (MkDocumentKey k r n, d) =
+  JObject [ ("kind", JString (documentKindName k)), ("name", JString n), ("root", JString r)
+          , ("text", JString (printJson d ++ "\n")) ]
+
+atJson : AnswerAt -> Json
+atJson (AtNode r n)        = JObject [("kind", JString "node"), ("node", natJson n), ("root", JString r)]
+atJson (AtSnapshot r p)    =
+  JObject [("kind", JString "snapshot"), ("path", JString (printJsonPath p)), ("root", JString r)]
+atJson (AtAuthorization p) = JObject [("kind", JString "authorization"), ("path", JString (printJsonPath p))]
+
+locatedJson : Located -> Json
+locatedJson (MkLocated at refusal) =
+  JObject [ ("at", atJson at)
+          , ("code", JString (refusalCode refusal))
+          , ("message", JString (formatRefusal refusal)) ]
+
+adminJson : (String, String) -> Json
+adminJson (r, t) = JObject [("root", JString r), ("text", JString t)]
+
+reportJson : ((String, String), String) -> Json
+reportJson ((r, n), t) = JObject [("name", JString n), ("root", JString r), ("text", JString t)]
+
+answerJson : Answer -> Json
+answerJson (AnswerGenerated (MkOutputs ms ds as rs)) =
+  JObject [ ("admin", JArray (map adminJson (mapToList as)))
+          , ("documents", JArray (map documentJson (mapToList ds)))
+          , ("kind", JString "generated")
+          , ("modules", JArray (map moduleJson (mapToList ms)))
+          , ("reports", JArray (map reportJson (mapToList rs))) ]
+answerJson (AnswerRefused (MkNonEmpty r rs)) =
+  JObject [("kind", JString "refused"), ("refusals", JArray (map locatedJson (r :: rs)))]
+answerJson (AnswerUnreadable (MkUnreadable code path message)) =
+  JObject [ ("code", JString (readCodeText code))
+          , ("kind", JString "unreadable")
+          , ("message", JString message)
+          , ("path", JString (printJsonPath path)) ]
+answerJson (AnswerIce ice) =
+  JObject [("kind", JString "ice"), ("message", JString (formatIce ice))]
+
+||| The answer's line (without its newline): one canonical JSON text of `grizzle.engine.answer` version 2.
+export
+printAnswer : Answer -> String
+printAnswer a = printJson (JObject [ ("answer", answerJson a)
+                                   , ("format", JString "grizzle.engine.answer")
+                                   , ("version", JInt 2) ])

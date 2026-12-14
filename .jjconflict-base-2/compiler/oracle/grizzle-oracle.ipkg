@@ -1,0 +1,13 @@
+package grizzle-oracle
+
+-- The denotation, the reference evaluator and the normalizer; test builds only, never a dependency of grizzle-compile.
+-- Modules are listed as they land on next, each only once `idris2 --check` passes (ruling 1, 13 Dec); the
+-- module map is research IDRIS-NEON-FILES/MODULES.md (architecture v6 section 12.3, with docs/names.md's names).
+
+depends = grizzle-core
+        , grizzle-ir
+        , grizzle-analysis
+        , grizzle-plan
+opts = "--total"
+sourcedir = "src"
+modules = Grizzle.Oracle.Semantics
