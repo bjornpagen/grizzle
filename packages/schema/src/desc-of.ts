@@ -85,21 +85,69 @@ const reachSchemas = (
 }
 
 /**
+ * The declaration kinds the generated module names none of (constraints and policies): an array export may hold them,
+ * and each is collected like one exported by name.
+ */
+const unnamed: ReadonlySet<DeclInfo["kind"]> = new Set<DeclInfo["kind"]>(["constraint", "policy"])
+
+/** A declaration an exported array holds: the export naming it there (`<array>[i]`), its declaration and the array. */
+interface Listed {
+	readonly at: ModuleExport
+	readonly info: DeclInfo
+	readonly array: string
+}
+
+/**
  * The compile input of every installation the exports declare, one per schema layer that is no exported layer's base,
- * its spans' files paths from `root` (the directory of grizzle.config.ts); or every refusal met.
+ * its spans' files paths from `root` (the directory of grizzle.config.ts); or every refusal met. A declaration an
+ * exported array holds is never dropped: a constraint or policy is collected, and any other the module does not also
+ * export by name is refused (GZ0105), since the generated module names it by its export.
  */
 export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Described => {
 	const refusals: Array<Refusal> = []
 	const exported = new Map<DeclInfo, ModuleExport>()
 	const byName = new Map<string, DeclInfo>()
-	for (const e of exports) {
+	const listed = exports.flatMap((e): ReadonlyArray<Listed> =>
+		Array.isArray(e.value)
+			? e.value.flatMap((item: unknown, i): ReadonlyArray<Listed> =>
+					isDecl(item)
+						? [
+								{
+									at: { ...e, value: item, export: `${e.export}[${i}]` },
+									info: item.decl,
+									array: e.export
+								}
+							]
+						: []
+				)
+			: []
+	)
+	const named = new Set(exports.flatMap((e) => (isDecl(e.value) ? [e.value.decl] : [])))
+	for (const l of listed) {
+		appendAll(
+			refusals,
+			unnamed.has(l.info.kind) || named.has(l.info)
+				? []
+				: [
+						{
+							code: "GZ0105",
+							span: l.info.span,
+							message: `${l.info.kind} ${l.info.name} is exported only inside the array ${l.array}: export it by name, so the generated module can name it`
+						}
+					]
+		)
+	}
+	for (const e of [
+		...exports,
+		...listed.filter((l) => unnamed.has(l.info.kind)).map((l) => l.at)
+	]) {
 		if (!isDecl(e.value) || exported.has(e.value.decl)) {
 			continue
 		}
 		const info = e.value.decl
 		exported.set(info, e)
 		appendAll(refusals, info.refusals)
-		if (info.kind === "constraint" || info.kind === "policy") {
+		if (unnamed.has(info.kind)) {
 			continue
 		}
 		const key = `${info.kind} ${info.name}`
