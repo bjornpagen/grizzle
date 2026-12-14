@@ -365,17 +365,17 @@ axiomStatement AxCanonicalLockBytes = Behaviour
 axiomStatement AxPartialIndexPredicate = Behaviour
 axiomStatement AxCheckPerRow = Behaviour
 
-||| The proposition an assumption makes available: the assumption, with its statement fixed. Made only by `useAxiom`.
+||| The proposition an assumption makes available: the assumption itself, whose statement is `axiomStatement a` by
+||| its index (no field restates it). Made only by `useAxiom`.
 export
 record AxiomProp (a : PgAxiomId) where
   constructor MkAxiomProp
   0 holds : Holds a
-  0 statementIs : AxiomStatement
 
 ||| Use an assumption: its proposition, from its `Holds`, erased.
 export
 0 useAxiom : (0 a : PgAxiomId) -> (0 _ : Holds a) -> AxiomProp a
-useAxiom a h = MkAxiomProp h (axiomStatement a)
+useAxiom a h = MkAxiomProp h
 
 ------------------------------------------------------------------------------
 -- The tests: each assumption's citation and its executable probe on stock PostgreSQL 19.0
