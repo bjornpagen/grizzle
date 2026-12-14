@@ -304,21 +304,17 @@ sumObj as from fi cv asc = MkObj (Sum as) from fi cv asc
 -- A set's order
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The canonical text a set's element is ordered by.
+||| Where a set stands: at its first element, or after this element (sets are ordered by their elements' canonical
+||| texts, compared without printing them: Grizzle.Json.compareCanonical).
 public export
-elementText : Json -> String
-elementText = printJson
-
-||| Where a set stands: at its first element, or after an element of this canonical text.
-public export
-data After = AtFirst | AfterText String
+data After = AtFirst | AfterNode Json
 
 ||| Whether elements follow on from `prev` each strictly after the one before it: the reader's check of a set, and
 ||| the writer's test that a set is already in its one order.
 public export
 ascendingFrom : After -> List Json -> Bool
 ascendingFrom _ [] = True
-ascendingFrom AtFirst (j :: js) = ascendingFrom (AfterText (elementText j)) js
-ascendingFrom (AfterText p) (j :: js) = case compareNames p (elementText j) of
-  LT => ascendingFrom (AfterText (elementText j)) js
+ascendingFrom AtFirst (j :: js) = ascendingFrom (AfterNode j) js
+ascendingFrom (AfterNode p) (j :: js) = case compareCanonical p j of
+  LT => ascendingFrom (AfterNode j) js
   _ => False

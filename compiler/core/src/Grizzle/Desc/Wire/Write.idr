@@ -34,7 +34,7 @@ public export
 setJson : List Json -> Json
 setJson js = case ascendingFrom AtFirst js of
   True => JArray js
-  False => JArray (map snd (sortSet compareNames (map (\j => (elementText j, j)) js)))
+  False => JArray (map snd (sortSet compareCanonical (map (\j => (j, j)) js)))
 
 ||| Each element beside its position, from `i`.
 indexed : Nat -> List a -> List (Nat, a)
@@ -46,7 +46,7 @@ indexed i (x :: xs) = (i, x) :: indexed (S i) xs
 headingRanks : List Json -> (List Json, List (Lookup Nat))
 headingRanks hs =
   let built = indexed 0 hs
-      kept = sortSet compareNames (map (\(i, j) => (printJson j, (i, j))) built)
+      kept = sortSet compareCanonical (map (\(i, j) => (j, (i, j))) built)
       byBuilt = sortSet compareBuilt (map (\(r, k) => (fst (snd k), r)) (indexed 0 kept))
   in (map (\k => snd (snd k)) kept, rankOf 0 byBuilt (length hs))
   where

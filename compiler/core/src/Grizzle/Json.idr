@@ -6,6 +6,7 @@
 module Grizzle.Json
 
 import Data.List
+import Data.List.Lazy
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Encoding.Nfc
@@ -454,3 +455,55 @@ member : String -> List (String, Json) -> Lookup Json
 member _ [] = Missing
 member k ((k', v) :: ms) = if k == k' then Found v else member k ms
 
+
+------------------------------------------------------------------------------------------------------------------------
+-- Comparing canonical texts without printing them
+------------------------------------------------------------------------------------------------------------------------
+
+||| A string literal's characters, quoted and escaped as quoteJson writes them, produced as they are read.
+quotedChars : List Char -> LazyList Char
+quotedChars [] = ['"']
+quotedChars (c :: cs) = fromList (reverse (escapeOnto c [])) ++ quotedChars cs
+
+mutual
+  ||| A value's canonical text, its characters produced only as far as they are read: printJson's text for a value whose
+  ||| objects hold their members in canonical order, as every writer builds them and the canonical reader reads them.
+  export
+  canonicalChars : Json -> LazyList Char
+  canonicalChars (JString s) = '"' :: quotedChars (unpack s)
+  canonicalChars (JInt n) = fromList (unpack (show n))
+  canonicalChars (JBool True) = fromList (unpack "true")
+  canonicalChars (JBool False) = fromList (unpack "false")
+  canonicalChars (JArray []) = ['[', ']']
+  canonicalChars (JArray (x :: xs)) = '[' :: (canonicalChars x ++ elementChars xs)
+  canonicalChars (JObject []) = ['{', '}']
+  canonicalChars (JObject ((k, v) :: ms)) = '{' :: memberChars unpack k v ms
+
+  elementChars : List Json -> LazyList Char
+  elementChars [] = [']']
+  elementChars (x :: xs) = ',' :: (canonicalChars x ++ elementChars xs)
+
+  ||| A member and the members after it; `chars` spells a member name (generic, so the members' own type is the
+  ||| object's).
+  memberChars : (n -> List Char) -> n -> Json -> List (n, Json) -> LazyList Char
+  memberChars chars k v ms = '"' :: (quotedChars (chars k) ++ (':' :: (canonicalChars v ++ restChars chars ms)))
+
+  restChars : (n -> List Char) -> List (n, Json) -> LazyList Char
+  restChars _ [] = ['}']
+  restChars chars ((k, v) :: ms) = ',' :: memberChars chars k v ms
+
+||| Two code point sequences in code point order (compareNames' order), read only as far as they differ.
+compareChars : LazyList Char -> LazyList Char -> Ordering
+compareChars [] [] = EQ
+compareChars [] (_ :: _) = LT
+compareChars (_ :: _) [] = GT
+compareChars (x :: xs) (y :: ys) = case compare (ord x) (ord y) of
+  EQ => compareChars xs ys
+  o => o
+
+||| Two values in the order of their canonical texts' bytes (UTF-8 byte order is code point order), read only as far
+||| as the texts differ: no text is printed, so ordering a set costs its comparisons' common prefixes, never a print of
+||| every element per enclosing set.
+export
+compareCanonical : Json -> Json -> Ordering
+compareCanonical a b = compareChars (canonicalChars a) (canonicalChars b)

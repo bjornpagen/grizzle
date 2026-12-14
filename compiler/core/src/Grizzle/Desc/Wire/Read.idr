@@ -86,11 +86,43 @@ refuse h e = Bad (reverse h) e
 ------------------------------------------------------------------------------------------------------------------------
 
 
-||| A string node's text.
+||| A text leaf's refinement: what a string node must be to be read as its leaf, decided on its text.
 public export
-asText : Here -> Json -> Reading String
-asText _ (JString s) = Got s
-asText h _ = refuse h NotText
+data Refined : Type -> Type where
+  AnyText : Refined String
+  AName : Refined Name
+  AWord : Words a -> Refined a
+  AnIntegerText : Refined IntegerText
+  ADecimalText : Refined DecimalText
+  AProjectPath : Refined ProjectPath
+
+||| A text as its refinement reads it, or the fault refusing it.
+public export
+refineText : Refined a -> String -> Either WireFault a
+refineText AnyText s = Right s
+refineText AName s = case mkName s of
+  IsName n => Right n
+  EmptyName => Left EmptyName
+refineText (AWord w) s = case findWord w.text w.cases s of
+  Found x => Right x
+  Missing => Left (UnknownWord s (map w.text w.cases))
+refineText AnIntegerText s = case checkBool (isIntegerText s) of
+  IsTrue prf => Right (MkIntegerText s prf)
+  IsFalse _ => Left (Malformed IntegerDigits)
+refineText ADecimalText s = case checkBool (isDecimalText s) of
+  IsTrue prf => Right (MkDecimalText s prf)
+  IsFalse _ => Left (Malformed DecimalDigits)
+refineText AProjectPath s = case checkBool (isProjectPath s) of
+  IsTrue prf => Right (MkProjectPath s prf)
+  IsFalse _ => Left (Malformed ProjectPathText)
+
+||| A string node read as its refinement.
+public export
+decodeText : Refined a -> Here -> Json -> Reading a
+decodeText r h (JString s) = case refineText r s of
+  Right x => Got x
+  Left e => refuse h e
+decodeText _ h _ = refuse h NotText
 
 ||| An integer node's value.
 public export
@@ -104,34 +136,18 @@ asBool : Here -> Json -> Reading Bool
 asBool _ (JBool b) = Got b
 asBool h _ = refuse h NotBoolean
 
-||| A pattern's two flags: `s` then `u`.
-public export
-flagsPair : Here -> String -> String -> Reading PatternFlags
-flagsPair h s u = if s == "s" then (if u == "u" then Got (MkPatternFlags True) else refuse h InvalidPatternFlags)
-                  else refuse h InvalidPatternFlags
-
-||| A pattern's flags after their first text: `["u"]` or `["s","u"]`, nothing else.
-public export
-flagsAfter : Here -> String -> List Json -> Reading PatternFlags
-flagsAfter h u [] = if u == "u" then Got (MkPatternFlags False) else refuse h InvalidPatternFlags
-flagsAfter h s [j] = bindR (asText h j) (flagsPair h s)
-flagsAfter h _ (_ :: _ :: _) = refuse h InvalidPatternFlags
-
+||| A pattern's flags: exactly `["u"]` or `["s","u"]`.
 public export
 decodeFlags : Here -> Json -> Reading PatternFlags
-decodeFlags h (JArray (j :: js)) = bindR (asText h j) (\s => flagsAfter h s js)
+decodeFlags h (JArray [JString u]) = if u == "u" then Got (MkPatternFlags False) else refuse h InvalidPatternFlags
+decodeFlags h (JArray [JString s, JString u]) =
+  if s == "s" then (if u == "u" then Got (MkPatternFlags True) else refuse h InvalidPatternFlags) else refuse h InvalidPatternFlags
 decodeFlags h _ = refuse h InvalidPatternFlags
 
 ||| A count: a safe integer of at least 0.
 public export
 natOf : Here -> Integer -> Reading Nat
 natOf h n = if not (isSafeInteger n) then refuse h OutsideSafeRange else if n < 0 then refuse h Negative else Got (integerToNat n)
-
-public export
-nameOf : Here -> String -> Reading Name
-nameOf h s = case mkName s of
-  IsName n => Got n
-  EmptyName => refuse h EmptyName
 
 public export
 safeIntOf : Here -> Integer -> Reading SafeInt
@@ -146,41 +162,17 @@ positiveOf h n = case mkPositiveInt n of
   NotPositiveInt => refuse h NotPositive
 
 public export
-integerTextOf : Here -> String -> Reading IntegerText
-integerTextOf h s = case checkBool (isIntegerText s) of
-  IsTrue prf => Got (MkIntegerText s prf)
-  IsFalse _ => refuse h (Malformed IntegerDigits)
-
-public export
-decimalTextOf : Here -> String -> Reading DecimalText
-decimalTextOf h s = case checkBool (isDecimalText s) of
-  IsTrue prf => Got (MkDecimalText s prf)
-  IsFalse _ => refuse h (Malformed DecimalDigits)
-
-public export
-projectPathOf : Here -> String -> Reading ProjectPath
-projectPathOf h s = case checkBool (isProjectPath s) of
-  IsTrue prf => Got (MkProjectPath s prf)
-  IsFalse _ => refuse h (Malformed ProjectPathText)
-
-public export
-wordOf : Words a -> Here -> String -> Reading a
-wordOf w h s = case findWord w.text w.cases s of
-  Found x => Got x
-  Missing => refuse h (UnknownWord s (map w.text w.cases))
-
-public export
 decodeLeaf : Leaf a -> Here -> Json -> Reading a
-decodeLeaf LText h j = asText h j
-decodeLeaf LName h j = bindR (asText h j) (nameOf h)
+decodeLeaf LText h j = decodeText AnyText h j
+decodeLeaf LName h j = decodeText AName h j
 decodeLeaf LSafeInt h j = bindR (asInteger h j) (safeIntOf h)
 decodeLeaf LPositive h j = bindR (asInteger h j) (positiveOf h)
 decodeLeaf LNat h j = bindR (asInteger h j) (natOf h)
 decodeLeaf LBool h j = asBool h j
-decodeLeaf (LWord w) h j = bindR (asText h j) (wordOf w h)
-decodeLeaf LIntegerText h j = bindR (asText h j) (integerTextOf h)
-decodeLeaf LDecimalText h j = bindR (asText h j) (decimalTextOf h)
-decodeLeaf LProjectPath h j = bindR (asText h j) (projectPathOf h)
+decodeLeaf (LWord w) h j = decodeText (AWord w) h j
+decodeLeaf LIntegerText h j = decodeText AnIntegerText h j
+decodeLeaf LDecimalText h j = decodeText ADecimalText h j
+decodeLeaf LProjectPath h j = decodeText AProjectPath h j
 decodeLeaf LPatternFlags h j = decodeFlags h j
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -191,7 +183,7 @@ decodeLeaf LPatternFlags h j = decodeFlags h j
 public export
 setStep : After -> Here -> Json -> Reading ()
 setStep AtFirst _ _ = Got ()
-setStep (AfterText p) h j = case compareNames p (elementText j) of
+setStep (AfterNode p) h j = case compareCanonical p j of
   LT => Got ()
   EQ => refuse h SetRepeats
   GT => refuse h SetOutOfOrder
@@ -239,7 +231,7 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
     decodeList1 Sequence s h (j :: js) =
       bindR (decode s (AtIndex 0 :: h) j) (\x => mapR (MkNonEmpty x) (decodeSeq s h 1 js))
     decodeList1 Set s h (j :: js) =
-      bindR (decode s (AtIndex 0 :: h) j) (\x => mapR (MkNonEmpty x) (decodeSet s h 1 (AfterText (elementText j)) js))
+      bindR (decode s (AtIndex 0 :: h) j) (\x => mapR (MkNonEmpty x) (decodeSet s h 1 (AfterNode j) js))
 
     public export
     decodeSeq : Spec v a -> Here -> Nat -> List Json -> Reading (List a)
@@ -252,7 +244,7 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
     decodeSet s h i prev (j :: js) =
       bindR (setStep prev (AtIndex i :: h) j) (\_ =>
       bindR (decode s (AtIndex i :: h) j) (\x =>
-      mapR (x ::) (decodeSet s h (S i) (AfterText (elementText j)) js)))
+      mapR (x ::) (decodeSet s h (S i) (AfterNode j) js)))
 
     public export
     decodeShape : Shape v a tss -> Here -> List (String, Json) -> Reading a
@@ -281,8 +273,11 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
       else if compareNames k n.text == LT then refuse (AtKey k :: h) (ExtraMember k)
       else refuse h (MissingMember n.text)
     decodeFields (FMember n _ _) h _ [] = refuse h (MissingMember n.text)
-    decodeFields (FKind fs) h tag ((k, j) :: ms) =
-      if k == "kind" then kindThen fs h tag j ms
+    decodeFields (FKind fs) h tag ((k, JString t) :: ms) =
+      if k == "kind" then (if t == tag then decodeFields fs h tag ms else refuse (AtKey "kind" :: h) (UnknownKind t [tag]))
+      else if compareNames k "kind" == LT then refuse (AtKey k :: h) (ExtraMember k) else refuse h (MissingMember "kind")
+    decodeFields (FKind fs) h tag ((k, _) :: ms) =
+      if k == "kind" then refuse (AtKey "kind" :: h) NotText
       else if compareNames k "kind" == LT then refuse (AtKey k :: h) (ExtraMember k) else refuse h (MissingMember "kind")
     decodeFields (FKind _) h _ [] = refuse h (MissingMember "kind")
     decodeFields FValues h _ [] = refuse h (MissingMember "heading")
@@ -293,9 +288,3 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
         mapR (\() => [hd, ts]) (aligned h (neLength hd) 0 ts)))
       else if compareNames k "heading" == LT then refuse (AtKey k :: h) (ExtraMember k)
       else refuse h (MissingMember "heading")
-
-    ||| An arm's `kind` member holding its tag, then the members after it.
-    public export
-    kindThen : Fields v NoKind ts -> Here -> String -> Json -> List (String, Json) -> Reading (All ts)
-    kindThen fs h tag (JString t) ms = if t == tag then decodeFields fs h tag ms else refuse (AtKey "kind" :: h) (UnknownKind t [tag])
-    kindThen _ h _ _ _ = refuse (AtKey "kind" :: h) NotText

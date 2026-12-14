@@ -79,12 +79,41 @@ mapGot : (r : Reading a) -> (f : a -> b) -> mapR f r = Got x -> (y : a ** (r = G
 mapGot (Got y) f Refl = (y ** (Refl, Refl))
 mapGot (Bad _ _) _ prf = absurd prf
 
-textGot : (h : Here) -> (j : Json) -> asText h j = Got s -> j = JString s
-textGot h (JString s) Refl = Refl
-textGot h (JObject _) prf = absurd prf
-textGot h (JArray _) prf = absurd prf
-textGot h (JInt _) prf = absurd prf
-textGot h (JBool _) prf = absurd prf
+||| A text leaf's value written as its leaf writes it.
+writeRefined : Refined a -> a -> Json
+writeRefined AnyText s = JString s
+writeRefined AName n = JString n.text
+writeRefined (AWord w) x = JString (w.text x)
+writeRefined AnIntegerText t = JString t.text
+writeRefined ADecimalText t = JString t.text
+writeRefined AProjectPath t = JString t.text
+
+refinedGot : PrimLaws -> (r : Refined a) -> (s : String) -> (x : a) -> refineText r s = Right x -> writeRefined r x = JString s
+refinedGot l AnyText s _ Refl = Refl
+refinedGot l AName s x prf with (mkName s) proof e
+  refinedGot l AName s x prf | IsName n = case prf of Refl => nameText s n e
+  refinedGot l AName s x prf | EmptyName = case prf of Refl impossible
+refinedGot l (AWord w) s x prf with (findWord w.text w.cases s) proof e
+  refinedGot l (AWord w) s x prf | Found y = case prf of Refl => cong JString (wordText l w.text w.cases s y e)
+  refinedGot l (AWord w) s x prf | Missing = case prf of Refl impossible
+refinedGot l AnIntegerText s x prf with (checkBool (isIntegerText s))
+  refinedGot l AnIntegerText s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l AnIntegerText s x prf | IsFalse _ = case prf of Refl impossible
+refinedGot l ADecimalText s x prf with (checkBool (isDecimalText s))
+  refinedGot l ADecimalText s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l ADecimalText s x prf | IsFalse _ = case prf of Refl impossible
+refinedGot l AProjectPath s x prf with (checkBool (isProjectPath s))
+  refinedGot l AProjectPath s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l AProjectPath s x prf | IsFalse _ = case prf of Refl impossible
+
+textRead : PrimLaws -> (r : Refined a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeText r h j = Got x -> writeRefined r x = j
+textRead l r h (JString s) x prf with (refineText r s) proof e
+  textRead l r h (JString s) x prf | Right y = case prf of Refl => refinedGot l r s y e
+  textRead l r h (JString s) x prf | Left _ = absurd prf
+textRead l r h (JObject _) x prf = absurd prf
+textRead l r h (JArray _) x prf = absurd prf
+textRead l r h (JInt _) x prf = absurd prf
+textRead l r h (JBool _) x prf = absurd prf
 
 integerGot : (h : Here) -> (j : Json) -> asInteger h j = Got n -> j = JInt n
 integerGot h (JInt n) Refl = Refl
@@ -99,11 +128,6 @@ boolGot h (JObject _) prf = absurd prf
 boolGot h (JArray _) prf = absurd prf
 boolGot h (JString _) prf = absurd prf
 boolGot h (JInt _) prf = absurd prf
-
-nameGot : (h : Here) -> (s : String) -> nameOf h s = Got n -> n.text = s
-nameGot h s prf with (mkName s) proof e
-  nameGot h s prf | IsName m = case prf of Refl => case nameText s m e of Refl => Refl
-  nameGot h s prf | EmptyName = absurd prf
 
 safeGot : (h : Here) -> (i : Integer) -> safeIntOf h i = Got n -> n.value = i
 safeGot h i prf with (mkSafeInt i) proof e
@@ -122,52 +146,45 @@ natGot l h i prf with (isSafeInteger i)
     natGot l h i prf | True | True = absurd prf
     natGot l h i Refl | True | False = l.natRoundTrip i neg
 
-wordGot : PrimLaws -> (w : Words a) -> (h : Here) -> (s : String) -> wordOf w h s = Got x -> w.text x = s
-wordGot l w h s prf with (findWord w.text w.cases s) proof e
-  wordGot l w h s prf | Found y = case prf of Refl => wordText l w.text w.cases s y e
-  wordGot l w h s prf | Missing = absurd prf
-
-integerTextGot : (h : Here) -> (s : String) -> integerTextOf h s = Got t -> t.text = s
-integerTextGot h s prf with (checkBool (isIntegerText s))
-  integerTextGot h s Refl | IsTrue _ = Refl
-  integerTextGot h s prf | IsFalse _ = absurd prf
-
-decimalTextGot : (h : Here) -> (s : String) -> decimalTextOf h s = Got t -> t.text = s
-decimalTextGot h s prf with (checkBool (isDecimalText s))
-  decimalTextGot h s Refl | IsTrue _ = Refl
-  decimalTextGot h s prf | IsFalse _ = absurd prf
-
-projectPathGot : (h : Here) -> (s : String) -> projectPathOf h s = Got t -> t.text = s
-projectPathGot h s prf with (checkBool (isProjectPath s))
-  projectPathGot h s Refl | IsTrue _ = Refl
-  projectPathGot h s prf | IsFalse _ = absurd prf
-
-flagsAfterGot : PrimLaws -> (h : Here) -> (s : String) -> (js : List Json) -> (f : PatternFlags) -> flagsAfter h s js = Got f
-             -> JArray (map JString (patternFlagTexts f)) = JArray (JString s :: js)
-flagsAfterGot l h u [] f prf with (u == "u") proof e
-  flagsAfterGot l h u [] _ Refl | True = rewrite l.textEq u "u" e in Refl
-  flagsAfterGot l h u [] f prf | False = absurd prf
-flagsAfterGot l h s [j] f prf =
-  let MkBoundGot u got rest = bindGot (asText h j) (flagsPair h s) prf in
-  rewrite textGot h j got in aux f u rest
-  where
-    aux : (f : PatternFlags) -> (u : String) -> flagsPair h s u = Got f
-       -> JArray (map JString (patternFlagTexts f)) = JArray [JString s, JString u]
-    aux f u p with (s == "s") proof es
-      aux f u p | True with (u == "u") proof eu
-        aux _ u Refl | True | True = rewrite l.textEq s "s" es in rewrite l.textEq u "u" eu in Refl
-        aux f u p | True | False = absurd p
-      aux f u p | False = absurd p
-flagsAfterGot l h _ (_ :: _ :: _) f prf = absurd prf
+flagsGot : PrimLaws -> (h : Here) -> (j : Json) -> (f : PatternFlags) -> decodeFlags h j = Got f
+        -> JArray (map JString (patternFlagTexts f)) = j
+flagsGot l h (JArray [JString u]) f prf with (u == "u") proof e
+  flagsGot l h (JArray [JString u]) _ Refl | True = rewrite l.textEq u "u" e in Refl
+  flagsGot l h (JArray [JString u]) f prf | False = absurd prf
+flagsGot l h (JArray [JString s, JString u]) f prf with (s == "s") proof es
+  flagsGot l h (JArray [JString s, JString u]) f prf | True with (u == "u") proof eu
+    flagsGot l h (JArray [JString s, JString u]) _ Refl | True | True = rewrite l.textEq s "s" es in rewrite l.textEq u "u" eu in Refl
+    flagsGot l h (JArray [JString s, JString u]) f prf | True | False = absurd prf
+  flagsGot l h (JArray [JString s, JString u]) f prf | False = absurd prf
+flagsGot l h (JArray []) f prf = absurd prf
+flagsGot l h (JArray [JObject _]) f prf = absurd prf
+flagsGot l h (JArray [JArray _]) f prf = absurd prf
+flagsGot l h (JArray [JInt _]) f prf = absurd prf
+flagsGot l h (JArray [JBool _]) f prf = absurd prf
+flagsGot l h (JArray (JString _ :: JObject _ :: _)) f prf = absurd prf
+flagsGot l h (JArray (JString _ :: JArray _ :: _)) f prf = absurd prf
+flagsGot l h (JArray (JString _ :: JInt _ :: _)) f prf = absurd prf
+flagsGot l h (JArray (JString _ :: JBool _ :: _)) f prf = absurd prf
+flagsGot l h (JArray (JString _ :: JString _ :: _ :: _)) f prf = absurd prf
+flagsGot l h (JArray (JObject _ :: _ :: _)) f prf = absurd prf
+flagsGot l h (JArray (JArray _ :: _ :: _)) f prf = absurd prf
+flagsGot l h (JArray (JInt _ :: _ :: _)) f prf = absurd prf
+flagsGot l h (JArray (JBool _ :: _ :: _)) f prf = absurd prf
+flagsGot l h (JObject _) f prf = absurd prf
+flagsGot l h (JString _) f prf = absurd prf
+flagsGot l h (JInt _) f prf = absurd prf
+flagsGot l h (JBool _) f prf = absurd prf
 
 ||| A leaf the decoder reads as `x` is written as the node it was read from.
 export
 canonLeaf : PrimLaws -> (lf : Leaf a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeLeaf lf h j = Got x
          -> encodeLeaf lf x = j
-canonLeaf l LText h j x prf = sym (textGot h j prf)
-canonLeaf l LName h j x prf =
-  let MkBoundGot s got named = bindGot (asText h j) (nameOf h) prf in
-  rewrite textGot h j got in cong JString (nameGot h s named)
+canonLeaf l LText h j x prf = textRead l AnyText h j x prf
+canonLeaf l LName h j x prf = textRead l AName h j x prf
+canonLeaf l (LWord w) h j x prf = textRead l (AWord w) h j x prf
+canonLeaf l LIntegerText h j x prf = textRead l AnIntegerText h j x prf
+canonLeaf l LDecimalText h j x prf = textRead l ADecimalText h j x prf
+canonLeaf l LProjectPath h j x prf = textRead l AProjectPath h j x prf
 canonLeaf l LSafeInt h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (safeIntOf h) prf in
   rewrite integerGot h j got in cong JInt (safeGot h i v)
@@ -178,26 +195,7 @@ canonLeaf l LNat h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (natOf h) prf in
   rewrite integerGot h j got in cong JInt (natGot l h i v)
 canonLeaf l LBool h j x prf = sym (boolGot h j prf)
-canonLeaf l (LWord w) h j x prf =
-  let MkBoundGot s got v = bindGot (asText h j) (wordOf w h) prf in
-  rewrite textGot h j got in cong JString (wordGot l w h s v)
-canonLeaf l LIntegerText h j x prf =
-  let MkBoundGot s got v = bindGot (asText h j) (integerTextOf h) prf in
-  rewrite textGot h j got in cong JString (integerTextGot h s v)
-canonLeaf l LDecimalText h j x prf =
-  let MkBoundGot s got v = bindGot (asText h j) (decimalTextOf h) prf in
-  rewrite textGot h j got in cong JString (decimalTextGot h s v)
-canonLeaf l LProjectPath h j x prf =
-  let MkBoundGot s got v = bindGot (asText h j) (projectPathOf h) prf in
-  rewrite textGot h j got in cong JString (projectPathGot h s v)
-canonLeaf l LPatternFlags h (JArray (j :: js)) x prf =
-  let MkBoundGot s got v = bindGot (asText h j) (\s => flagsAfter h s js) prf in
-  rewrite textGot h j got in flagsAfterGot l h s js x v
-canonLeaf l LPatternFlags h (JArray []) x prf = absurd prf
-canonLeaf l LPatternFlags h (JObject _) x prf = absurd prf
-canonLeaf l LPatternFlags h (JString _) x prf = absurd prf
-canonLeaf l LPatternFlags h (JInt _) x prf = absurd prf
-canonLeaf l LPatternFlags h (JBool _) x prf = absurd prf
+canonLeaf l LPatternFlags h j x prf = flagsGot l h j x prf
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Sets
@@ -205,12 +203,12 @@ canonLeaf l LPatternFlags h (JBool _) x prf = absurd prf
 
 ||| An element the set's reading admitted follows on from where the set stood.
 stepAscends : (prev : After) -> (h : Here) -> (j : Json) -> (js : List Json) -> setStep prev h j = Got ()
-           -> ascendingFrom (AfterText (elementText j)) js = True -> ascendingFrom prev (j :: js) = True
+           -> ascendingFrom (AfterNode j) js = True -> ascendingFrom prev (j :: js) = True
 stepAscends AtFirst h j js _ rest = rest
-stepAscends (AfterText p) h j js prf rest with (compareNames p (elementText j))
-  stepAscends (AfterText p) h j js prf rest | LT = rest
-  stepAscends (AfterText p) h j js prf rest | EQ = absurd prf
-  stepAscends (AfterText p) h j js prf rest | GT = absurd prf
+stepAscends (AfterNode p) h j js prf rest with (compareCanonical p j)
+  stepAscends (AfterNode p) h j js prf rest | LT = rest
+  stepAscends (AfterNode p) h j js prf rest | EQ = absurd prf
+  stepAscends (AfterNode p) h j js prf rest | GT = absurd prf
 
 ||| A set written from elements already in its one order is those elements.
 setAscending : (js : List Json) -> ascendingFrom AtFirst js = True -> setJson js = JArray js
@@ -239,9 +237,9 @@ mutual
     rewrite canonIn l s (AtIndex 0 :: h) j x got in rewrite canonSeq l s h 1 js xs seqGot in Refl
   canonIn l (SList1 Set s) h (JArray (j :: js)) _ prf =
     let MkBoundGot x got rest =
-          bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex 0 :: h) j) (\y => mapR (MkNonEmpty y) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterText (elementText j)) js)) prf
-        (xs ** (setGot, Refl)) = mapGot (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterText (elementText j)) js) (MkNonEmpty x) rest
-        (eq, asc) = canonSet l s h 1 (AfterText (elementText j)) js xs setGot in
+          bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex 0 :: h) j) (\y => mapR (MkNonEmpty y) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterNode j) js)) prf
+        (xs ** (setGot, Refl)) = mapGot (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterNode j) js) (MkNonEmpty x) rest
+        (eq, asc) = canonSet l s h 1 (AfterNode j) js xs setGot in
     rewrite canonIn l s (AtIndex 0 :: h) j x got in rewrite eq in setAscending (j :: js) asc
   canonIn l (SKnot k) h (JObject ms) x prf = canonShape l (knotShape k) (encodeKnot k) (agreeOf k) h ms x prf
   canonIn l (SList _ _) h (JObject _) _ prf = absurd prf
@@ -271,10 +269,10 @@ mutual
   canonSet l s h i prev (j :: js) _ prf =
     let MkBoundGot () stepGot afterStep =
           bindGot (setStep prev (AtIndex i :: h) j)
-                  (\_ => bindR (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex i :: h) j) (\y => mapR (y ::) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterText (elementText j)) js))) prf
-        MkBoundGot x got rest = bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex i :: h) j) (\y => mapR (y ::) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterText (elementText j)) js)) afterStep
-        (xs ** (setGot, Refl)) = mapGot (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterText (elementText j)) js) (x ::) rest
-        (eq, asc) = canonSet l s h (S i) (AfterText (elementText j)) js xs setGot in
+                  (\_ => bindR (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex i :: h) j) (\y => mapR (y ::) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterNode j) js))) prf
+        MkBoundGot x got rest = bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex i :: h) j) (\y => mapR (y ::) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterNode j) js)) afterStep
+        (xs ** (setGot, Refl)) = mapGot (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterNode j) js) (x ::) rest
+        (eq, asc) = canonSet l s h (S i) (AfterNode j) js xs setGot in
     (rewrite canonIn l s (AtIndex i :: h) j x got in rewrite eq in Refl, stepAscends prev (AtIndex i :: h) j js stepGot asc)
 
   canonShape : PrimLaws -> (sh : Shape Inner a tss) -> (enc : a -> Json) -> ShapeAgrees enc sh -> (h : Here)
@@ -320,13 +318,34 @@ mutual
       canonFields l (FMember n s fs) h tag ((k, j) :: ms) hs prf | False | True = absurd prf
       canonFields l (FMember n s fs) h tag ((k, j) :: ms) hs prf | False | False = absurd prf
   canonFields l (FKind fs) h tag [] hs prf = absurd prf
-  canonFields l (FKind fs) h tag ((k, j) :: ms) hs prf with (k == "kind") proof ek
-    canonFields l (FKind fs) h tag ((k, j) :: ms) hs prf | True =
-      let (isTag, rest) = kindGot l fs h tag j ms hs prf in
-      rewrite l.textEq k "kind" ek in rewrite isTag in rewrite canonFields l fs h tag ms hs rest in Refl
-    canonFields l (FKind fs) h tag ((k, j) :: ms) hs prf | False with (compareNames k "kind" == LT)
-      canonFields l (FKind fs) h tag ((k, j) :: ms) hs prf | False | True = absurd prf
-      canonFields l (FKind fs) h tag ((k, j) :: ms) hs prf | False | False = absurd prf
+  canonFields l (FKind fs) h tag ((k, JString t) :: ms) hs prf with (k == "kind") proof ek
+    canonFields l (FKind fs) h tag ((k, JString t) :: ms) hs prf | True with (t == tag) proof et
+      canonFields l (FKind fs) h tag ((k, JString t) :: ms) hs prf | True | True =
+        rewrite l.textEq k "kind" ek in rewrite l.textEq t tag et in rewrite canonFields l fs h tag ms hs prf in Refl
+      canonFields l (FKind fs) h tag ((k, JString t) :: ms) hs prf | True | False = absurd prf
+    canonFields l (FKind fs) h tag ((k, JString t) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFields l (FKind fs) h tag ((k, JString t) :: ms) hs prf | False | True = absurd prf
+      canonFields l (FKind fs) h tag ((k, JString t) :: ms) hs prf | False | False = absurd prf
+  canonFields l (FKind fs) h tag ((k, JObject _) :: ms) hs prf with (k == "kind")
+    canonFields l (FKind fs) h tag ((k, JObject _) :: ms) hs prf | True = absurd prf
+    canonFields l (FKind fs) h tag ((k, JObject _) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFields l (FKind fs) h tag ((k, JObject _) :: ms) hs prf | False | True = absurd prf
+      canonFields l (FKind fs) h tag ((k, JObject _) :: ms) hs prf | False | False = absurd prf
+  canonFields l (FKind fs) h tag ((k, JArray _) :: ms) hs prf with (k == "kind")
+    canonFields l (FKind fs) h tag ((k, JArray _) :: ms) hs prf | True = absurd prf
+    canonFields l (FKind fs) h tag ((k, JArray _) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFields l (FKind fs) h tag ((k, JArray _) :: ms) hs prf | False | True = absurd prf
+      canonFields l (FKind fs) h tag ((k, JArray _) :: ms) hs prf | False | False = absurd prf
+  canonFields l (FKind fs) h tag ((k, JInt _) :: ms) hs prf with (k == "kind")
+    canonFields l (FKind fs) h tag ((k, JInt _) :: ms) hs prf | True = absurd prf
+    canonFields l (FKind fs) h tag ((k, JInt _) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFields l (FKind fs) h tag ((k, JInt _) :: ms) hs prf | False | True = absurd prf
+      canonFields l (FKind fs) h tag ((k, JInt _) :: ms) hs prf | False | False = absurd prf
+  canonFields l (FKind fs) h tag ((k, JBool _) :: ms) hs prf with (k == "kind")
+    canonFields l (FKind fs) h tag ((k, JBool _) :: ms) hs prf | True = absurd prf
+    canonFields l (FKind fs) h tag ((k, JBool _) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFields l (FKind fs) h tag ((k, JBool _) :: ms) hs prf | False | True = absurd prf
+      canonFields l (FKind fs) h tag ((k, JBool _) :: ms) hs prf | False | False = absurd prf
   canonFields l FValues h tag [] hs prf = absurd prf
   canonFields l FValues h tag ((k, j) :: ms) hs prf with (k == "heading") proof ek
     canonFields l FValues h tag ((k, j) :: ms) hs prf | True with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey k :: h) j) proof hdGot
@@ -349,9 +368,9 @@ mutual
              -> (j = JArray (encodeIn s x :: encodeInList s xs), ascendingFrom AtFirst (encodeIn s x :: encodeInList s xs) = True)
   canonSet1 l s h (JArray (j :: js)) x xs prf =
     let MkBoundGot y got rest =
-          bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex 0 :: h) j) (\z => mapR (MkNonEmpty z) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterText (elementText j)) js)) prf
-        (ys ** (setGot, same)) = mapGot (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterText (elementText j)) js) (MkNonEmpty y) rest
-        (eq, asc) = canonSet l s h 1 (AfterText (elementText j)) js ys setGot in
+          bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex 0 :: h) j) (\z => mapR (MkNonEmpty z) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterNode j) js)) prf
+        (ys ** (setGot, same)) = mapGot (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterNode j) js) (MkNonEmpty y) rest
+        (eq, asc) = canonSet l s h 1 (AfterNode j) js ys setGot in
     case same of
       Refl => (rewrite canonIn l s (AtIndex 0 :: h) j y got in rewrite eq in Refl,
                rewrite canonIn l s (AtIndex 0 :: h) j y got in rewrite eq in asc)
@@ -361,17 +380,6 @@ mutual
   canonSet1 l s h (JInt _) x xs prf = absurd prf
   canonSet1 l s h (JBool _) x xs prf = absurd prf
 
-  ||| An arm's `kind` member read holds the arm's tag, and the members after it were read.
-  kindGot : PrimLaws -> (fs : Fields Inner NoKind ts) -> (h : Here) -> (tag : String) -> (j : Json)
-           -> (ms : List (String, Json)) -> (hs : All ts) -> kindThen KnotArms Grizzle.Desc.Spec.knotShape fs h tag j ms = Got hs
-           -> (j = JString tag, decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got hs)
-  kindGot l fs h tag (JString t) ms hs prf with (t == tag) proof et
-    kindGot l fs h tag (JString t) ms hs prf | True = (cong JString (l.textEq t tag et), prf)
-    kindGot l fs h tag (JString t) ms hs prf | False = absurd prf
-  kindGot l fs h tag (JObject _) ms hs prf = absurd prf
-  kindGot l fs h tag (JArray _) ms hs prf = absurd prf
-  kindGot l fs h tag (JInt _) ms hs prf = absurd prf
-  kindGot l fs h tag (JBool _) ms hs prf = absurd prf
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Nodes outside every knot
@@ -410,9 +418,9 @@ mutual
       canonOut l (SList1 Sequence s) h (JArray (j :: js)) _ prf | Got x | Bad _ _ = absurd prf
     canonOut l (SList1 Sequence s) h (JArray (j :: js)) _ prf | Bad _ _ = absurd prf
   canonOut l (SList1 Set s) h (JArray (j :: js)) _ prf with (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex 0 :: h) j) proof got
-    canonOut l (SList1 Set s) h (JArray (j :: js)) _ prf | Got x with (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterText (elementText j)) js) proof rest
+    canonOut l (SList1 Set s) h (JArray (j :: js)) _ prf | Got x with (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterNode j) js) proof rest
       canonOut l (SList1 Set s) h (JArray (j :: js)) _ Refl | Got x | Got xs =
-        let (eq, asc) = canonSetOut l s h 1 (AfterText (elementText j)) js xs rest in
+        let (eq, asc) = canonSetOut l s h 1 (AfterNode j) js xs rest in
         rewrite canonOut l s (AtIndex 0 :: h) j x got in rewrite eq in setAscending (j :: js) asc
       canonOut l (SList1 Set s) h (JArray (j :: js)) _ prf | Got x | Bad _ _ = absurd prf
     canonOut l (SList1 Set s) h (JArray (j :: js)) _ prf | Bad _ _ = absurd prf
@@ -453,9 +461,9 @@ mutual
   canonSetOut l s h i prev [] [] Refl = (Refl, Refl)
   canonSetOut l s h i prev (j :: js) _ prf with (setStep prev (AtIndex i :: h) j) proof step
     canonSetOut l s h i prev (j :: js) _ prf | Got () with (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex i :: h) j) proof got
-      canonSetOut l s h i prev (j :: js) _ prf | Got () | Got x with (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterText (elementText j)) js) proof rest
+      canonSetOut l s h i prev (j :: js) _ prf | Got () | Got x with (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterNode j) js) proof rest
         canonSetOut l s h i prev (j :: js) _ Refl | Got () | Got x | Got xs =
-          let (eq, asc) = canonSetOut l s h (S i) (AfterText (elementText j)) js xs rest in
+          let (eq, asc) = canonSetOut l s h (S i) (AfterNode j) js xs rest in
           (rewrite canonOut l s (AtIndex i :: h) j x got in rewrite eq in Refl, stepAscends prev (AtIndex i :: h) j js step asc)
         canonSetOut l s h i prev (j :: js) _ prf | Got () | Got x | Bad _ _ = absurd prf
       canonSetOut l s h i prev (j :: js) _ prf | Got () | Bad _ _ = absurd prf
@@ -510,24 +518,35 @@ mutual
       canonFieldsOut l (FMember n s fs) h tag ((k, j) :: ms) hs prf | False | True = absurd prf
       canonFieldsOut l (FMember n s fs) h tag ((k, j) :: ms) hs prf | False | False = absurd prf
   canonFieldsOut l (FKind fs) h tag [] hs prf = absurd prf
-  canonFieldsOut l (FKind fs) h tag ((k, j) :: ms) hs prf with (k == "kind") proof ek
-    canonFieldsOut l (FKind fs) h tag ((k, j) :: ms) hs prf | True =
-      let (isTag, rest) = kindGotOut l fs h tag j ms hs prf in
-      rewrite l.textEq k "kind" ek in rewrite isTag in rewrite canonFieldsOut l fs h tag ms hs rest in Refl
-    canonFieldsOut l (FKind fs) h tag ((k, j) :: ms) hs prf | False with (compareNames k "kind" == LT)
-      canonFieldsOut l (FKind fs) h tag ((k, j) :: ms) hs prf | False | True = absurd prf
-      canonFieldsOut l (FKind fs) h tag ((k, j) :: ms) hs prf | False | False = absurd prf
+  canonFieldsOut l (FKind fs) h tag ((k, JString t) :: ms) hs prf with (k == "kind") proof ek
+    canonFieldsOut l (FKind fs) h tag ((k, JString t) :: ms) hs prf | True with (t == tag) proof et
+      canonFieldsOut l (FKind fs) h tag ((k, JString t) :: ms) hs prf | True | True =
+        rewrite l.textEq k "kind" ek in rewrite l.textEq t tag et in rewrite canonFieldsOut l fs h tag ms hs prf in Refl
+      canonFieldsOut l (FKind fs) h tag ((k, JString t) :: ms) hs prf | True | False = absurd prf
+    canonFieldsOut l (FKind fs) h tag ((k, JString t) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFieldsOut l (FKind fs) h tag ((k, JString t) :: ms) hs prf | False | True = absurd prf
+      canonFieldsOut l (FKind fs) h tag ((k, JString t) :: ms) hs prf | False | False = absurd prf
+  canonFieldsOut l (FKind fs) h tag ((k, JObject _) :: ms) hs prf with (k == "kind")
+    canonFieldsOut l (FKind fs) h tag ((k, JObject _) :: ms) hs prf | True = absurd prf
+    canonFieldsOut l (FKind fs) h tag ((k, JObject _) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFieldsOut l (FKind fs) h tag ((k, JObject _) :: ms) hs prf | False | True = absurd prf
+      canonFieldsOut l (FKind fs) h tag ((k, JObject _) :: ms) hs prf | False | False = absurd prf
+  canonFieldsOut l (FKind fs) h tag ((k, JArray _) :: ms) hs prf with (k == "kind")
+    canonFieldsOut l (FKind fs) h tag ((k, JArray _) :: ms) hs prf | True = absurd prf
+    canonFieldsOut l (FKind fs) h tag ((k, JArray _) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFieldsOut l (FKind fs) h tag ((k, JArray _) :: ms) hs prf | False | True = absurd prf
+      canonFieldsOut l (FKind fs) h tag ((k, JArray _) :: ms) hs prf | False | False = absurd prf
+  canonFieldsOut l (FKind fs) h tag ((k, JInt _) :: ms) hs prf with (k == "kind")
+    canonFieldsOut l (FKind fs) h tag ((k, JInt _) :: ms) hs prf | True = absurd prf
+    canonFieldsOut l (FKind fs) h tag ((k, JInt _) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFieldsOut l (FKind fs) h tag ((k, JInt _) :: ms) hs prf | False | True = absurd prf
+      canonFieldsOut l (FKind fs) h tag ((k, JInt _) :: ms) hs prf | False | False = absurd prf
+  canonFieldsOut l (FKind fs) h tag ((k, JBool _) :: ms) hs prf with (k == "kind")
+    canonFieldsOut l (FKind fs) h tag ((k, JBool _) :: ms) hs prf | True = absurd prf
+    canonFieldsOut l (FKind fs) h tag ((k, JBool _) :: ms) hs prf | False with (compareNames k "kind" == LT)
+      canonFieldsOut l (FKind fs) h tag ((k, JBool _) :: ms) hs prf | False | True = absurd prf
+      canonFieldsOut l (FKind fs) h tag ((k, JBool _) :: ms) hs prf | False | False = absurd prf
 
-  0 kindGotOut : PrimLaws -> (fs : Fields Outer NoKind ts) -> (h : Here) -> (tag : String) -> (j : Json)
-              -> (ms : List (String, Json)) -> (hs : All ts) -> kindThen KnotArms Grizzle.Desc.Spec.knotShape fs h tag j ms = Got hs
-              -> (j = JString tag, decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got hs)
-  kindGotOut l fs h tag (JString t) ms hs prf with (t == tag) proof et
-    kindGotOut l fs h tag (JString t) ms hs prf | True = (cong JString (l.textEq t tag et), prf)
-    kindGotOut l fs h tag (JString t) ms hs prf | False = absurd prf
-  kindGotOut l fs h tag (JObject _) ms hs prf = absurd prf
-  kindGotOut l fs h tag (JArray _) ms hs prf = absurd prf
-  kindGotOut l fs h tag (JInt _) ms hs prf = absurd prf
-  kindGotOut l fs h tag (JBool _) ms hs prf = absurd prf
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The compile input
