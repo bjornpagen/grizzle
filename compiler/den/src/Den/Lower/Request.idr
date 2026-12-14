@@ -1,9 +1,9 @@
 ||| Den.Lower.Request: a commanded root kind's request (N8): one row of its request relation, written by the app's own
-||| update program or by den's request program (the door a served caller, an MCP tool among them, starts a flow
+||| update program or by den's request program (the program a caller's tool, an MCP tool among them, calls to start a flow
 ||| through), never by a host that computes den's identities.
 |||
 |||   <P><Root>Request(root, kind, k1, ..., kn, c1, ..., cm)   key (root)   insert-only
-|||     root = framedSha256(kind, k1, ..., kn), computed in the row: the root's scope, which no caller names
+|||     root = framedSha256(kind, k1, ..., kn), computed in the row: the root's group, which no caller names
 |||     kind   the root kind, of the one-handle subset of RootKind: no other kind is a value of it
 |||     k1..kn its identity: a given root's `key` (a text its caller chooses), a derived root's declared key fields
 |||     c1..cm what it carries: a given root's input fields (a derived root carries none; its query reads its input)
@@ -83,11 +83,11 @@ kindType ns r = TypeEnum (ns.enumeration ERootKind) (SubsetSome (MkNonEmpty r.na
 requestRelation : FlowNames -> Name -> RootKind -> RequestHeading -> RelationDesc
 requestRelation ns n r h =
   let fs = fieldsOf h
-      scope = MkBaseAttribute aRoot (TypeScalar ScalarSha256)
+      group = MkBaseAttribute aRoot (TypeScalar ScalarSha256)
                 (WritingComputed (ExprCompute FnFramedSha256 (ExprRow aKind :: map (\f => ExprRow f.name) h.identity)))
       kind = MkBaseAttribute aKind (kindType ns r) WritingCaller
       field = \f => MkBaseAttribute f.name f.type WritingCaller in
-  MkRelation n (MkNonEmpty aRoot []) (DefinitionBase (WriteInsertOnly ClockOwnRows) (MkNonEmpty scope (kind :: map field fs)))
+  MkRelation n (MkNonEmpty aRoot []) (DefinitionBase (WriteInsertOnly ClockOwnRows) (MkNonEmpty group (kind :: map field fs)))
 
 ||| den's request program, `<stem>Request<Root>`: the rows of its relation parameter `requests` (the identity's heading),
 ||| each with its kind stated by den; a root kind of no identity field takes no parameter and requests its one root.

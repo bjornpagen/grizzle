@@ -265,10 +265,10 @@ childId : Name -> Nat -> List ExprDesc -> ExprDesc
 childId edge i extra = ExprCompute FnFramedSha256
   ([param pTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), ExprLiteral (ValueTyped natural (show i))] ++ extra)
 
-||| One end of kind `k`: which arm of its tagged value it records, if its value has a tagged field.
+||| One end of kind `k`: which arm of its tagged value it writes, if its value has a tagged field.
 data CommitArm = Untagged | ArmOf OutputTag OutputArm
 
-||| A kind's own end: its done end, which records its output and spawns its edges, or its typed failure, which records
+||| A kind's own end: its done end, which writes its output and spawns its edges, or its typed failure, which writes
 ||| its error value and spawns nothing.
 data End = Commits | Fails
 
@@ -280,13 +280,13 @@ endHow : End -> How
 endHow Commits = Done_
 endHow Fails = Failed_
 
-||| Where a kind lives, as its end reads it: a task kind (its scope its Member's), a group's finish (the group's scope
-||| its Scope row by its finish task, the group's edges spawning in the group's parent), or a root's finish (no edge
+||| Where a kind lives, as its end reads it: a task kind (its group its Member's), a group's finish (the group's group
+||| its Group row by its finish task, the group's edges spawning in the group's parent), or a root's finish (no edge
 ||| leaves a root).
-data Place = OfTask | OfGroup GroupKind | OfRoot
+data Locus = OfTask | OfGroup GroupKind | OfRoot
 
-placeKindOf : Flow -> Name -> Place
-placeKindOf f k = case (findFirst (\g => g.finish.kind == k) f.groups, findFirst (\r => r.finish.kind == k) (neToList f.roots)) of
+locusKindOf : Flow -> Name -> Locus
+locusKindOf f k = case (findFirst (\g => g.finish.kind == k) f.groups, findFirst (\r => r.finish.kind == k) (neToList f.roots)) of
   (Found g, _) => OfGroup g
   (_, Found _) => OfRoot
   _ => OfTask
@@ -295,7 +295,7 @@ placeKindOf f k = case (findFirst (\g => g.finish.kind == k) f.groups, findFirst
 ||| AttemptEnd and Result under the holder's lease, its value row (each field its parameter, the tag this arm's), the
 ||| arm's row when the arm carries fields, and, for a done end, each edge leaving the kind (a task kind's, or a group's at
 ||| its finish): every EdgeOne spawn and every spawn of the matching arm of a by-arm edge, through Den.Lower.Spawn in
-||| the source's scope (a task's own; a group's parent), bound from the source's input, output and arm.
+||| the source's group (a task's own; a group's parent), bound from the source's input, output and arm.
 commitProgram : JsonPath -> FlowNames -> Flow -> List UpdateProgramDesc -> List TaskInput -> End -> Lookup TaskOutput
              -> Name -> CommitArm -> Outcome UpdateProgramDesc
 commitProgram at ns f app inputs end output k arm =
@@ -306,12 +306,12 @@ commitProgram at ns f app inputs end output k arm =
       claim = atom ns RClaim heldAttempt
       guards = [holds, unresulted ns]
       rows = lookupElim [] (outputChanges claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
-      (atoms, scope, from) = placeOf claim
+      (atoms, group, from) = locusOf claim
       site = MkSite atoms guards (param pRoot)
       edges = case (end, from) of
         (Commits, Found n) => filter (\e => e.from == n) f.edges
         _ => [] in
-  gatherAll (edgeRows site scope) edges `andThen` \spawned =>
+  gatherAll (edgeRows site group) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns [] (endHow end) in
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
@@ -364,14 +364,14 @@ commitProgram at ns f app inputs end output k arm =
     inputAtom kind keyAttr key = lookupElim [] (\i => [MkAtom (SourceRelation i.relation) [bind aRoot (param pRoot), bind keyAttr key]])
                                    (findFirst (\i => i.task == kind) inputs)
 
-    -- The end's atoms (the claim at 0, then where the kind lives at 1, then its input at 2), the scope its edges
+    -- The end's atoms (the claim at 0, then where the kind lives at 1, then its input at 2), the group its edges
     -- spawn in, and the name edges leave it by.
-    placeOf : AtomDesc -> (List AtomDesc, ExprDesc, Lookup Name)
-    placeOf claim = case placeKindOf f k of
+    locusOf : AtomDesc -> (List AtomDesc, ExprDesc, Lookup Name)
+    locusOf claim = case locusKindOf f k of
       OfTask => ( [claim, MkAtom (SourceRelation (ns.relation RMember)) theTask] ++ inputAtom k (word "task") (param pTask)
-                , ExprAttribute 1 (word "scope"), Found k )
-      OfGroup g => ( [claim, MkAtom (SourceRelation (ns.relation RScope)) [bind aRoot (param pRoot), bind (word "finish") (param pTask)]]
-                       ++ inputAtom g.name (word "scope") (ExprAttribute 1 (word "scope"))
+                , ExprAttribute 1 (word "group"), Found k )
+      OfGroup g => ( [claim, MkAtom (SourceRelation (ns.relation RGroup)) [bind aRoot (param pRoot), bind (word "finish") (param pTask)]]
+                       ++ inputAtom g.name (word "group") (ExprAttribute 1 (word "group"))
                    , ExprAttribute 1 (word "parent"), Found g.name )
       OfRoot => ([claim], param pRoot, Missing)
 
@@ -394,7 +394,7 @@ commitProgram at ns f app inputs end output k arm =
         ArmOf t a =>
           let tagCol = col t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) (armTag a).text)) in
           rowOf claim guards o.relation (flat ++ [tagCol]) :: case a of
-            UnitArm _ => []
+            BareArm _ => []
             FieldArm _ r fs => [rowOf claim guards r (tagCol :: map (\fd => col fd.name (param fd.name)) (neToList fs))]
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
@@ -427,9 +427,9 @@ commitProgram at ns f app inputs end output k arm =
                        (neToList armSpawns))
 
     edgeRows : Site -> ExprDesc -> Edge -> Outcome Rows
-    edgeRows site scope e = spawnsOf (length site.atoms) e `andThen` \sps =>
+    edgeRows site group e = spawnsOf (length site.atoms) e `andThen` \sps =>
       gatherAll (\(i, (extra, ix, bs)) =>
-          spawnNode at ns f inputs ({ atoms $= (++ extra) } site) (length f.groups) scope (childId e.name i ix) e.to bs)
+          spawnNode at ns f inputs ({ atoms $= (++ extra) } site) (length f.groups) group (childId e.name i ix) e.to bs)
         (zip (rangeFrom 0 (length sps)) sps) `andThen` \rs => Done (concat rs)
 
 ||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
@@ -460,18 +460,18 @@ commitPrograms at ns f app inputs outputs =
           Missing => mapOutcome (\p => [p]) (commitProgram at ns f app inputs end value k Untagged)
         Missing => mapOutcome (\p => [p]) (commitProgram at ns f app inputs end value k Untagged)
 
--- A scope's finish --------------------------------------------------------------------------------------------------
+-- A group's finish --------------------------------------------------------------------------------------------------
 
-||| `<stem>FinishScopes`: each scope (a root's or a group's) with nothing pending (Pending) whose finish is not yet
-||| spawned gets its finish task, the task its Scope row names (finish = framedSha256(scope, kind)), due at once; one
-||| arm a scope kind. A scope of no start is finishable as soon as it exists.
+||| `<stem>FinishGroups`: each group (a root's or a group's) with nothing pending (Pending) whose finish is not yet
+||| spawned gets its finish task, the task its Group row names (finish = framedSha256(group, kind)), due at once; one
+||| arm a group kind. A group of no start is finishable as soon as it exists.
 finishProgram : FlowNames -> Flow -> UpdateProgramDesc
 finishProgram ns f =
   let arm = \(k, fk) =>
         let finishKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) fk.text)
-            scopeKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EScopeKind) SubsetEvery) k.text) in
-        MkRule [MkAtom (SourceRelation (ns.relation RScope)) [bind aKind scopeKind]]
-          [ absent ns RPending [bind aRoot (own aRoot), bind (word "scope") (own (word "scope"))]
+            groupKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EGroupKind) SubsetEvery) k.text) in
+        MkRule [MkAtom (SourceRelation (ns.relation RGroup)) [bind aKind groupKind]]
+          [ absent ns RPending [bind aRoot (own aRoot), bind (word "group") (own (word "group"))]
           , absent ns RTask [bind aRoot (own aRoot), bind aTask (own (word "finish"))] ]
           (MkNonEmpty (col aRoot (own aRoot)) [col aTask (own (word "finish")), col aKind finishKind, col aDue now])
       MkNonEmpty r rs = f.roots
@@ -498,7 +498,7 @@ asked = MkNonEmpty Transient [Later, Fenced]
 
 ||| den's retry ladder as a closed table over a task's prior spent ends `c`: the end being written is spent end c + 1,
 ||| due after `rungMillis denLadder (c + 1)`. One arm per rung below the last, then the last rung for every count
-||| past them. Doubling a positive Bits64 reaches the last rung (at most 2^63) within 64 steps, the type's width,
+||| past them. Doubling a positive Bits64 reaches the last rung (at most 2^63) within 64 doublings, the type's width,
 ||| so the table is complete when the walk stops.
 ladderRungs : List (Nat, Bits64)
 ladderRungs = go 64 0

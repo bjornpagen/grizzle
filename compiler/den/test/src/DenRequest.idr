@@ -68,7 +68,7 @@ cases =
   , MkCase "fixtures/reserved-caseless.desc" "golden/reserved-caseless/"
   , MkCase "fixtures/names-meet-composed.desc" "golden/names-meet-composed/" ]
 
--- A refusal's line: its code, where it lands (an author's node: the place a refusal at a node den inserted is relocated
+-- A refusal's line: its code, where it lands (an author's node: where a refusal at a node den inserted is relocated
 -- to, with the inserted node it was raised at), and its message. Every location constructor is spelled.
 refusalLine : Expanded -> Refusal -> String
 refusalLine e r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
@@ -171,7 +171,7 @@ main = do
     _ => do putStrLn "usage: grizzle-den-request [write | check <file>]"; exitWith (ExitFailure 2)
   where
     -- `check <file>`: one description's verdict, printed (den's refusals or the check's, or what it admitted), for a
-    -- repro sent to another lane; exit 1 unless the description is read and judged.
+    -- repro sent to another lane; exit 1 unless the description is read and given a verdict.
     checkOne : String -> IO ()
     checkOne file = do
       Right i <- inputOf file

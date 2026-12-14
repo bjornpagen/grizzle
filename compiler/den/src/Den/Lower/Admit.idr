@@ -4,10 +4,10 @@
 ||| decides nothing a concurrent request contradicts and a root never starts twice (Root's and Admission's keys). A
 ||| request whose gates do not hold stays pending, visible to its caller as a request with no Admission row.
 |||
-||| Gates lowered here: the root kind's window (the UTC hour of the call's instant in `[opens, closes)`). The exclusive
-||| seat (h5, h6) and the Idle precondition (h7) are refused by name until a consumer needs them. A root is the scope of
-||| its start: admission writes its Scope (scope = parent = root) and its start's spawns in it (Den.Lower.Spawn: tasks
-||| and groups alike); its finish is FinishScopes' (Programs), once nothing of the scope is pending.
+||| Gates lowered here: the root kind's window (the UTC hour of the call's transaction-time timestamp in `[opens, closes)`). The exclusive
+||| seat (h5, h6) and the Idle precondition (h7) are refused by name until a consumer needs them. A root is the group of
+||| its start: admission writes its Group (group = parent = root) and its start's spawns in it (Den.Lower.Spawn: tasks
+||| and groups alike); its finish is FinishGroups' (Programs), once nothing of the group is pending.
 module Den.Lower.Admit
 
 import Data.List
@@ -25,8 +25,8 @@ import Den.Check
 
 %default total
 
-aRoot, aKind, aOutcome, aScope, aParent : Name
-aScope = word "scope"
+aRoot, aKind, aOutcome, aGroup, aParent : Name
+aGroup = word "group"
 aParent = word "parent"
 aRoot = word "root"
 aKind = word "kind"
@@ -51,8 +51,8 @@ windowGuards (UtcHours opens closes _) =
   let hour = ExprCompute FnUtcHour [ExprTransactionTime] in
   [ExprCompare CompareGe hour (int4 opens), ExprCompare CompareLt hour (int4 closes)]
 
-||| One request's rows: its Root, its Admission (admitted), its root's Scope (the root's own: scope = parent = root),
-||| and its start's spawns in that scope, every input field read from the request's row (Den.Lower.Spawn).
+||| One request's rows: its Root, its Admission (admitted), its root's Group (the root's own: group = parent = root),
+||| and its start's spawns in that group, every input field read from the request's row (Den.Lower.Spawn).
 rowsOf : JsonPath -> FlowNames -> Flow -> List TaskInput -> Request -> Outcome Rows
 rowsOf at ns f inputs q =
   let r = q.rootKind in
@@ -65,12 +65,12 @@ rowsOf at ns f inputs q =
           site = MkSite [pending] (unadmitted :: windowGuards r.window) (own aRoot)
           row = \cs => MkRule site.atoms site.guards (MkNonEmpty (col aRoot (own aRoot)) cs)
           rootKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ERootKind) SubsetEvery) r.name.text)
-          scopeKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EScopeKind) SubsetEvery) r.name.text)
+          groupKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EGroupKind) SubsetEvery) r.name.text)
           carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (own n) else Missing in
       startRows at ns f inputs site (length f.groups) (own aRoot) carried r.start `andThen` \starts =>
       Done ([ (ns.relation RRoot, row [col aKind rootKind])
             , (ns.relation RAdmission, row [col aOutcome (ExprLiteral (admissionValue ns Admitted))])
-            , (ns.relation RScope, row [col aScope (own aRoot), col aKind scopeKind, col aParent (own aRoot)]) ] ++ starts)
+            , (ns.relation RGroup, row [col aGroup (own aRoot), col aKind groupKind, col aParent (own aRoot)]) ] ++ starts)
   where
     attributesOf : RelationDesc -> List BaseAttributeDesc
     attributesOf rel = case rel.definition of

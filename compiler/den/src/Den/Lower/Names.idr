@@ -23,11 +23,11 @@ import Grizzle.Types
 ||| (derived, the retry ladder's input). Relations and programs share
 ||| the namespace `ProgramsAndRelations`, so relation words are nouns and program words are verbs.
 public export
-data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RScope | RMember
+data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RGroup | RMember
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RScope, RMember]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember]
 
 public export
 relationWord : DenRelation -> String
@@ -40,16 +40,16 @@ relationWord RRequeue = "Requeue"
 relationWord RSpent = "Spent"
 relationWord RAdmission = "Admission"
 relationWord RPending = "Pending"
-relationWord RScope = "Scope"
+relationWord RGroup = "Group"
 relationWord RMember = "Member"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
-data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EScopeKind
+data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EGroupKind
 
 public export
 denEnumerations : List DenEnumeration
-denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EScopeKind]
+denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind]
 
 public export
 enumerationWord : DenEnumeration -> String
@@ -57,20 +57,20 @@ enumerationWord ETaskKind = "TaskKind"
 enumerationWord ERootKind = "RootKind"
 enumerationWord EHow = "How"
 enumerationWord EAdmission = "AdmissionOutcome"
-enumerationWord EScopeKind = "ScopeKind"
+enumerationWord EGroupKind = "GroupKind"
 
 ||| den's named constraints of a flow's attempts. Each is named so a program can classify the one it raised by name
 ||| (Den.Lower.Schema's `conflicts`), never by the relation it stands on.
 public export
 data DenConstraint
   = CTaskOfRoot | CClaimOfTask | CClaimAfterEnd | CClaimLease | CEndOfClaim | CResultOfEnd | CRequeueOfEnd
-  | CRequeueNext | CRootAdmitted | CScopeOfRoot | CScopeParent | CScopeFinish | CMemberOfTask | CMemberOfScope | CResultKind
+  | CRequeueNext | CRootAdmitted | CGroupOfRoot | CGroupParent | CGroupFinish | CMemberOfTask | CMemberOfGroup | CResultKind
 
 public export
 denConstraints : List DenConstraint
 denConstraints =
   [ CTaskOfRoot, CClaimOfTask, CClaimAfterEnd, CClaimLease, CEndOfClaim, CResultOfEnd, CRequeueOfEnd, CRequeueNext
-  , CRootAdmitted, CScopeOfRoot, CScopeParent, CScopeFinish, CMemberOfTask, CMemberOfScope, CResultKind ]
+  , CRootAdmitted, CGroupOfRoot, CGroupParent, CGroupFinish, CMemberOfTask, CMemberOfGroup, CResultKind ]
 
 public export
 constraintWord : DenConstraint -> String
@@ -83,17 +83,17 @@ constraintWord CResultOfEnd = "ResultOfEnd"
 constraintWord CRequeueOfEnd = "RequeueOfEnd"
 constraintWord CRequeueNext = "RequeueNext"
 constraintWord CRootAdmitted = "RootAdmitted"
-constraintWord CScopeOfRoot = "ScopeOfRoot"
-constraintWord CScopeParent = "ScopeParent"
-constraintWord CScopeFinish = "ScopeFinish"
+constraintWord CGroupOfRoot = "GroupOfRoot"
+constraintWord CGroupParent = "GroupParent"
+constraintWord CGroupFinish = "GroupFinish"
 constraintWord CMemberOfTask = "MemberOfTask"
-constraintWord CMemberOfScope = "MemberOfScope"
+constraintWord CMemberOfGroup = "MemberOfGroup"
 constraintWord CResultKind = "ResultKind"
 
 ||| den's fixed programs of a flow: claim a task's next attempt, fail the claimed attempt, requeue it: spent (due at
 ||| the retry ladder's rung), or transient, later or fenced (due after the delay asked); lapse an attempt whose lease
 ||| ran out; admit pending requests; and spawn each root's finish once nothing of it is unfinished. A done end is each
-||| task kind's own commit (`<stem>Commit<Kind>[<Tag>]`, Programs), which records its output and spawns its edges.
+||| task kind's own commit (`<stem>Commit<Kind>[<Tag>]`, Programs), which writes its output and spawns its edges.
 public export
 data DenProgram = PClaim | PFail | PSpend | PRequeue | PLapse | PAdmit | PFinish
 
@@ -109,7 +109,7 @@ programWord PSpend = "SpendAttempt"
 programWord PRequeue = "RequeueAttempt"
 programWord PLapse = "LapseAttempt"
 programWord PAdmit = "AdmitRoots"
-programWord PFinish = "FinishScopes"
+programWord PFinish = "FinishGroups"
 
 ||| Every word of a list distinct, ignoring case, as PostgreSQL compares an unquoted identifier.
 ||| A word as PostgreSQL compares an unquoted identifier: ASCII letters in lower case.
@@ -139,7 +139,7 @@ inRelations RRequeue = There (There (There (There (There Here))))
 inRelations RSpent = There (There (There (There (There (There Here)))))
 inRelations RAdmission = There (There (There (There (There (There (There Here))))))
 inRelations RPending = There (There (There (There (There (There (There (There Here)))))))
-inRelations RScope = There (There (There (There (There (There (There (There (There Here))))))))
+inRelations RGroup = There (There (There (There (There (There (There (There (There Here))))))))
 inRelations RMember = There (There (There (There (There (There (There (There (There (There Here)))))))))
 
 export
@@ -148,7 +148,7 @@ inEnumerations ETaskKind = Here
 inEnumerations ERootKind = There Here
 inEnumerations EHow = There (There Here)
 inEnumerations EAdmission = There (There (There Here))
-inEnumerations EScopeKind = There (There (There (There Here)))
+inEnumerations EGroupKind = There (There (There (There Here)))
 
 export
 inConstraints : (c : DenConstraint) -> Elem c Names.denConstraints
@@ -161,11 +161,11 @@ inConstraints CResultOfEnd = There (There (There (There (There Here))))
 inConstraints CRequeueOfEnd = There (There (There (There (There (There Here)))))
 inConstraints CRequeueNext = There (There (There (There (There (There (There Here))))))
 inConstraints CRootAdmitted = There (There (There (There (There (There (There (There Here)))))))
-inConstraints CScopeOfRoot = There (There (There (There (There (There (There (There (There Here))))))))
-inConstraints CScopeParent = There (There (There (There (There (There (There (There (There (There Here)))))))))
-inConstraints CScopeFinish = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
+inConstraints CGroupOfRoot = There (There (There (There (There (There (There (There (There Here))))))))
+inConstraints CGroupParent = There (There (There (There (There (There (There (There (There (There Here)))))))))
+inConstraints CGroupFinish = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
 inConstraints CMemberOfTask = There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
-inConstraints CMemberOfScope = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
+inConstraints CMemberOfGroup = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
 inConstraints CResultKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))
 
 export
@@ -226,28 +226,28 @@ record FlowNames where
 relationNames : JsonPath -> Name -> Outcome (DenRelation -> Name)
 relationNames at s =
   let m = \r => mint at s (relationWord r) in
-  both (both (m RRoot) (m RTask)) (both (both (m RClaim) (m RAttemptEnd)) (both (m RResult) (both (m RRequeue) (both (m RSpent) (both (m RAdmission) (both (m RPending) (both (m RScope) (m RMember))))))))
+  both (both (m RRoot) (m RTask)) (both (both (m RClaim) (m RAttemptEnd)) (both (m RResult) (both (m RRequeue) (both (m RSpent) (both (m RAdmission) (both (m RPending) (both (m RGroup) (m RMember))))))))
   `andThen` \((a, b), ((c, d), (e, (f, (g, (h, (i, (j, k)))))))) => Done (\r => case r of
     RRoot => a; RTask => b; RClaim => c; RAttemptEnd => d; RResult => e; RRequeue => f; RSpent => g; RAdmission => h
-    RPending => i; RScope => j; RMember => k)
+    RPending => i; RGroup => j; RMember => k)
 
 enumerationNames : JsonPath -> Name -> Outcome (DenEnumeration -> Name)
 enumerationNames at s =
   let m = \e => mint at s (enumerationWord e) in
-  both (m ETaskKind) (both (m ERootKind) (both (m EHow) (both (m EAdmission) (m EScopeKind))))
+  both (m ETaskKind) (both (m ERootKind) (both (m EHow) (both (m EAdmission) (m EGroupKind))))
   `andThen` \(a, (b, (c, (d, x)))) => Done (\e => case e of
-    ETaskKind => a; ERootKind => b; EHow => c; EAdmission => d; EScopeKind => x)
+    ETaskKind => a; ERootKind => b; EHow => c; EAdmission => d; EGroupKind => x)
 
 constraintNames : JsonPath -> Name -> Outcome (DenConstraint -> Name)
 constraintNames at s =
   let m = \c => mint at s (constraintWord c) in
   both (both (both (m CTaskOfRoot) (m CClaimOfTask)) (both (m CClaimAfterEnd) (m CClaimLease)))
        (both (both (m CEndOfClaim) (m CResultOfEnd)) (both (m CRequeueOfEnd) (both (m CRequeueNext) (both (m CRootAdmitted)
-         (both (both (m CScopeOfRoot) (m CScopeParent)) (both (m CScopeFinish) (both (m CMemberOfTask) (both (m CMemberOfScope) (m CResultKind)))))))))
+         (both (both (m CGroupOfRoot) (m CGroupParent)) (both (m CGroupFinish) (both (m CMemberOfTask) (both (m CMemberOfGroup) (m CResultKind)))))))))
   `andThen` \(((a, b), (c, d)), ((e, f), (g, (h, (i, ((j, l), (n, (o, (q, r))))))))) => Done (\k => case k of
     CTaskOfRoot => a; CClaimOfTask => b; CClaimAfterEnd => c; CClaimLease => d; CEndOfClaim => e
     CResultOfEnd => f; CRequeueOfEnd => g; CRequeueNext => h; CRootAdmitted => i
-    CScopeOfRoot => j; CScopeParent => l; CScopeFinish => n; CMemberOfTask => o; CMemberOfScope => q
+    CGroupOfRoot => j; CGroupParent => l; CGroupFinish => n; CMemberOfTask => o; CMemberOfGroup => q
     CResultKind => r)
 
 programNames : JsonPath -> Name -> Outcome (DenProgram -> Name)

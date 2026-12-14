@@ -1,5 +1,5 @@
 ||| Den.Lower.Payload: a kind's input as a relation (PART 3, its first slice: flat fields). Each task kind whose
-||| input holds fields gets (a group kind likewise, keyed by its scope, within its Scope)
+||| input holds fields gets (a group kind likewise, keyed by its group, within its Group)
 |||
 |||   <P><Task>Input(root, task, f1, ..., fn)   key (root, task)   in DenRoot
 |||     <P><Task>InputOfTask: (root, task) within <P>Task(root, task) of kind Task; <P><Task>InputHeld: the reverse
@@ -62,7 +62,7 @@ kindValue ns e k = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration e) SubsetEv
 -- Inputs ------------------------------------------------------------------------------------------------------------
 
 ||| A task kind's or a group kind's input relation: the kind, the attribute its rows are keyed by beside the root
-||| (`task` for a task, `scope` for a group), its name, its fields in declaration order, and its declarations.
+||| (`task` for a task, `group` for a group), its name, its fields in declaration order, and its declarations.
 public export
 record TaskInput where
   constructor MkTaskInput
@@ -80,12 +80,12 @@ fieldOf at t (Flat (MkFlowAttr n (Handles _))) =
 fieldOf at t (Sequence n _) = refuse at ("den kind " ++ t.text ++ "'s input sequence field " ++ n.text)
 fieldOf at t (Tagged n _) = refuse at ("den kind " ++ t.text ++ "'s input tagged field " ++ n.text)
 
-aScope, aKind : Name
-aScope = word "scope"
+aGroup, aKind : Name
+aGroup = word "group"
 aKind = word "kind"
 
 ||| The input relation of a kind of at least one input field, `<stem><K>Input(root, key, f1..fn)` keyed (root, key),
-||| within its owner's rows of that kind (`<K>InputOf<Task|Scope>`) and held by every one of them (`<K>InputHeld`),
+||| within its owner's rows of that kind (`<K>InputOf<Task|Group>`) and held by every one of them (`<K>InputHeld`),
 ||| so an owner of kind `k` has exactly one input row and no owner of another kind has one; none for a kind of no field.
 inputOf : JsonPath -> FlowNames -> Name -> Name -> Name -> DenRelation -> DenEnumeration -> String -> Value
        -> Outcome (Lookup TaskInput)
@@ -114,7 +114,7 @@ export
 taskInputsOf : JsonPath -> FlowNames -> Flow -> Outcome (List TaskInput)
 taskInputsOf at ns f =
   both (gatherAll (\t => inputOf at ns f.stem t.name aTask RTask ETaskKind "Task" t.input) f.tasks)
-       (gatherAll (\g => inputOf at ns f.stem g.name aScope RScope EScopeKind "Scope" g.input) f.groups) `andThen` \(ts, gs) =>
+       (gatherAll (\g => inputOf at ns f.stem g.name aGroup RGroup EGroupKind "Group" g.input) f.groups) `andThen` \(ts, gs) =>
   Done (concatMap found (ts ++ gs))
   where
     found : Lookup TaskInput -> List TaskInput
@@ -136,17 +136,17 @@ record OutputSeq where
 ||| and the relation that holds them.
 public export
 data OutputArm : Type where
-  UnitArm  : (tag : Name) -> OutputArm
+  BareArm  : (tag : Name) -> OutputArm
   FieldArm : (tag : Name) -> (relation : Name) -> (fields : NonEmpty AttributeDesc) -> OutputArm
 
 export
 armTag : OutputArm -> Name
-armTag (UnitArm t) = t
+armTag (BareArm t) = t
 armTag (FieldArm t _ _) = t
 
 export
 armFields : OutputArm -> List AttributeDesc
-armFields (UnitArm _) = []
+armFields (BareArm _) = []
 armFields (FieldArm _ _ fs) = neToList fs
 
 ||| A kind's tagged field: its name, its enumeration (the arms' tags), and its arms.
@@ -207,7 +207,7 @@ elementFields at k (SeqTuple (MkNonEmpty a as)) =
 
 ||| A sequence field `s` of a kind's value: `<stem><Kind><Role><S>(root, task, position, prior, e1..en)` keyed
 ||| (root, task, position), within its owner (`...Of`), its positions dense from 0 (`...Dense`: each position past 0
-||| has its predecessor, `prior`, and the positive filter `position > 0` keeps the head out of the law, so a contiguous
+||| has its predecessor, `prior`, and the positive filter `position > 0` keeps the head out of the inclusion, so a contiguous
 ||| zero-rooted chain is every owner's). `prior` is its writer's, held to the position before by `...Prior` (0 at 0,
 ||| else position - prior = 1, an int8 difference of naturals, which never overflows), until the typer states that
 ||| position - 1 under position > 0 is a natural (N-CONSTR2), when it becomes a computed column.
@@ -225,7 +225,7 @@ seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
               attr = \a, ty => MkBaseAttribute a ty WritingCaller
               zero = ExprLiteral (ValueTyped nat "0")
               one' = ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1")
-              stepped = ExprOr (MkNonEmpty
+              successive = ExprOr (MkNonEmpty
                 (ExprAnd (MkNonEmpty (ExprCompare CompareEq (ExprRow aPosition) zero) [ExprCompare CompareEq (ExprRow aPrior) zero]))
                 [ExprCompare CompareEq (ExprCompute FnSub [ExprRow aPosition, ExprRow aPrior]) one'])
               relation = MkRelation rel (MkNonEmpty aRoot [aTask, aPosition]) (DefinitionBase (WriteMutable rootLockGroup)
@@ -234,7 +234,7 @@ seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
               cs = [ MkConstraint ofC Hidden (RuleInclusion (keySide rel [] []) (keySide owner [] []))
                    , MkConstraint denseC Hidden (RuleInclusion
                        (keySide rel [aPrior] [ExprCompare CompareGt (ExprRow aPosition) zero]) (keySide rel [aPosition] []))
-                   , MkConstraint priorC Hidden (RuleTuple rel stepped) ] in
+                   , MkConstraint priorC Hidden (RuleTuple rel successive) ] in
           Done (MkOutputSeq n rel es, relation, cs)
         _ => Internal (MkIce "den minted the wrong number of sequence names")
 
@@ -299,7 +299,7 @@ taskOutputOf at ns stem role k v = case v.fields of
           case clash (map (.name) afs) [aRoot, aTask, t] of
             Found x => twice at stem (roleWhat role ++ " arm attribute") x
             Missing => case afs of
-              [] => Done (UnitArm a.tag, [], [])
+              [] => Done (BareArm a.tag, [], [])
               (f0 :: frest) =>
                 let armBase = base ++ a.tag.text in
                 gatherAll (mintComposed at stem) [armBase, armBase ++ "Tag", armBase ++ "Of", armBase ++ "Held"] `andThen` \ns' =>
