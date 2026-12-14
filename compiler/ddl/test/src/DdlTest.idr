@@ -22,6 +22,7 @@ import InclusionTest
 import InstallationTest
 import PublishedTest
 import PublicationNameTest
+import ViewIdentityTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Types
@@ -149,3 +150,4 @@ main = do
       checkInstallations
       checkPublished
       checkPublicationNames
+      checkViewIdentity

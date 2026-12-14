@@ -32,4 +32,5 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Installation
         , Grizzle.Migrate.Published
         , Grizzle.Migrate.RoleScope
+        , Grizzle.Migrate.ViewIdentity
         , Grizzle.Migrate.Draft
