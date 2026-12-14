@@ -4,7 +4,8 @@ module InclusionTest
 -- path, root, slug), whose primary key is (package, path). A target exactly a key's columns is one native foreign key
 -- onto that key's constraint; a superkey target (package, path, root) is one native foreign key onto a UNIQUE on
 -- exactly its columns (PostgreSQL references only a unique constraint's set: 42830 otherwise), named by the inclusion;
--- a target holding no key's columns (package) is refused by name at its node. A declared key (slug) is a UNIQUE of
+-- a target holding no key's columns (package) is no native foreign key (PostgreSQL would refuse it at install, 42830): the
+-- writes that can break it probe it at commit (Plan.Catalogue's commit-time probes). A declared key (slug) is a UNIQUE of
 -- its own; a declared key holding the primary key's columns is implied by it and emits none, unless a foreign key
 -- references it. constraintIdent names each as the built object is named. `grizzle-ddl-test sql` prints the superkey
 -- case's install, which compiler/ddl/test/pg19-inclusion.sh runs on PostgreSQL 19.
@@ -103,7 +104,7 @@ superkey = [Key "documentSlug" ["slug"], Incl "itemModeDocument" ["package", "pa
 superkeyed : Outcome SchemaObjects
 superkeyed = objectsOf superkey
 
--- Two inclusions onto non-key targets (subsets of Document's key): each refused at its own node.
+-- Two inclusions onto non-key targets (subsets of Document's key): neither is an object.
 twoNonKey : Outcome SchemaObjects
 twoNonKey = objectsOf [Incl "itemModeDocument" ["package"], Incl "itemModePackage" ["path"]]
 
@@ -128,26 +129,16 @@ namedAs (Done n) d = case (userName "Document", userName d) of
   _ => False
 namedAs _ _ = False
 
--- The refusals' nodes and whether each names its constraint, in order.
-refusedAt : Outcome SchemaObjects -> List (Nat, String)
-refusedAt (Refused rs) = concatMap at (neToList rs)
-  where
-    node : Nat -> JsonPath
-    node j = [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex j]
-    at : Refusal -> List (Nat, String)
-    at (MkRefusal (InDescription p) (NotImplemented w)) =
-      if p == node 0 then [(0, w)] else if p == node 1 then [(1, w)] else [(99, w)]
-    at _ = [(99, "")]
-refusedAt _ = []
-
-named : List (Nat, String) -> List (Nat, String) -> Bool
-named want got = map fst want == map fst got && all (\((_, n), (_, w)) => isInfixOf n w) (zip want got)
+-- Built, with no native foreign key and no refusal.
+noForeignKey : Outcome SchemaObjects -> Bool
+noForeignKey (Done os) = null os.foreignKeys
+noForeignKey _ = False
 
 export
 inclusionChecks : List (String, Bool)
 inclusionChecks =
-  [ ("an inclusion onto a target holding no key is refused by name at its node", named [(0, "itemModeDocument")] (refusedAt (objectsOf [Incl "itemModeDocument" ["package"]])))
-  , ("two inclusions onto non-key targets are each refused", named [(0, "itemModeDocument"), (1, "itemModePackage")] (refusedAt twoNonKey))
+  [ ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey (objectsOf [Incl "itemModeDocument" ["package"]]))
+  , ("two inclusions onto non-key targets are neither a native foreign key", noForeignKey twoNonKey)
   , ("an inclusion onto a key is one native foreign key, and needs no UNIQUE", case keyed of
       Done os => andB (length os.foreignKeys == 1) (hasUniques keyed [])
       _ => False)
