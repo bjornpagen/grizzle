@@ -121,75 +121,72 @@ regionFusion _ = NoRedex
 --------------------------------------------------------------------------------------------------------------------
 -- SelfJoinCollapse
 
-||| The identity projection of atom `a`'s row (rule order) within a row context of `count` atoms, at heading `hx`:
-||| Missing when atom `a`'s heading is not `hx`. Each atom's index is its count of earlier atoms, passed down.
-rowOfAtom : Atoms renv cenv mid -> (count : Nat) -> (a : Nat) -> (hx : Heading) -> Lookup (Proj mid (attributes hx))
-rowOfAtom AtomsNil _ _ _ = Missing
-rowOfAtom (AtomsSnoc _ _) Z _ _ = Missing
-rowOfAtom (AtomsSnoc {mid} rest y) (S ix) a hx =
-  if ix == a
-    then case atomHeadingOf y of
-      MkHeadingOf hy => case decEq hy hx of
-        Yes same =>
-          Found (replace {p = \z => Proj (hy :: mid) (attributes z)} same (identityProj {ctx = mid} hy))
-        No _ => Missing
-    else mapLookup (thinProj (Drop ThinId)) (rowOfAtom rest ix a hx)
+||| The identity projection of an atom's row within its region's row context, at the atom's heading.
+rowOfAtom : (atoms : Atoms renv cenv mid) -> AtomIx atoms h -> Proj mid (attributes h)
+rowOfAtom (AtomsSnoc {mid = m} _ y) AtomHere = case atomHeadingOf y of
+  MkHeadingOf hy => identityProj {ctx = m} hy
+rowOfAtom (AtomsSnoc rest _) (AtomThere ix) = thinProj (Drop ThinId) (rowOfAtom rest ix)
 
-||| The atoms without atom `b` (rule order), its row read as atom `a`'s row: the new row context, its atoms, and the
-||| substitution from the old one.
+||| A pair of atoms of a region, the later one (rule order) read as the earlier one of its heading: the later is the
+||| snoc where `MergeHere` stands, the earlier an atom below it.
+data AtomPair : Atoms renv cenv out -> Type where
+  MergeHere  : {0 rest : Atoms renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomIx rest h -> AtomPair (AtomsSnoc rest x)
+  MergeThere : {0 rest : Atoms renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomPair rest -> AtomPair (AtomsSnoc rest x)
+
+||| The atoms without the later atom of a pair, its row read as the earlier one's: the new row context, its atoms, and
+||| the substitution from the old one.
 record Merged (renv : List Heading) (cenv : List Heading) (out : List Heading) where
   constructor MkMerged
   0 newOut : List Heading
   atoms  : Atoms renv cenv newOut
   subst  : Subst out newOut
 
-||| Atom `b` merged into atom `a` (a < b) in a row context of `count` atoms.
-mergeAtoms : Atoms renv cenv out -> (count : Nat) -> (a, b : Nat) -> Lookup (Merged renv cenv out)
-mergeAtoms AtomsNil _ _ _ = Missing
-mergeAtoms (AtomsSnoc _ _) Z _ _ = Missing
-mergeAtoms (AtomsSnoc rest x) (S ix) a b =
-  if ix == b
-    then case atomHeadingOf x of
-      MkHeadingOf hx => case rowOfAtom rest ix a hx of
-        Found pa => Found (MkMerged _ rest (SubstRow pa (SubstThin ThinId)))
-        Missing  => Missing
-    else if ix > b
-      then case mergeAtoms rest ix a b of
-        Found (MkMerged o atoms s) => Found (MkMerged _ (AtomsSnoc atoms x) (SubstKeep s))
-        Missing => Missing
-      else Missing
+mergeAtoms : (atoms : Atoms renv cenv out) -> AtomPair atoms -> Merged renv cenv out
+mergeAtoms (AtomsSnoc rest _) (MergeHere ia) = MkMerged _ rest (SubstRow (rowOfAtom rest ia) (SubstThin ThinId))
+mergeAtoms (AtomsSnoc rest x) (MergeThere p) = case mergeAtoms rest p of
+  MkMerged o atoms s => MkMerged _ (AtomsSnoc atoms x) (SubstKeep s)
 
-||| The first pair of atoms (a < b, rule order) the closure proves one row, with the proofs.
-data SameRowPair : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
-  Pair    : (a, b : AtomAt q at) -> (0 ordered : (atomPosition a < atomPosition b) = True) -> (0 same : SameRow q at a b)
-         -> SameRowPair q at
-  NoPair  : SameRowPair q at
+||| An atom below a candidate, its heading carried at run time.
+data Earlier : Atoms renv cenv out -> Type where
+  MkEarlier : (h : Heading) -> AtomIx atoms h -> Earlier atoms
 
-||| The first pair (b ascending, then a ascending) the closure proves one row. Two atoms that are one row read one
-||| source, so only atoms of one source are paired: each atom is tried against the earlier atoms of its source,
-||| O(n log n) for the grouping plus the pairs within each source.
-firstSameRow : Facts q at -> SameRowPair q at
-firstSameRow f = go emptyMap (atomsOf f)
+there : Earlier rest -> Earlier (AtomsSnoc {h = h'} rest a)
+there (MkEarlier h ix) = MkEarlier h (AtomThere ix)
+
+||| Every atom of a region with its heading, in rule order.
+earliers : (atoms : Atoms renv cenv out) -> List (Earlier atoms)
+earliers AtomsNil = []
+earliers (AtomsSnoc rest a) = case atomHeadingOf a of
+  MkHeadingOf h => map there (earliers rest) ++ [MkEarlier h AtomHere]
+
+||| Whether a heading is an atom's (its `HeadingOf`).
+decHeading : HeadingOf h -> (ha : Heading) -> Dec (ha = h)
+decHeading (MkHeadingOf h) ha = decEq ha h
+
+||| The first pair (the later atom ascending in rule order, then the earlier ascending) the closure proves one row: two
+||| atoms that are one row read one source, so the closure is asked only of atoms of the later one's source, and only
+||| a pair of one heading is a merge (two sources of one name are one heading; a pair of two headings is none). Each
+||| later atom scans the atoms below it, O(n^2) source comparisons for n atoms, every index typed.
+data PairFound : Atoms renv cenv out -> Type where
+  Paired : AtomPair atoms -> PairFound atoms
+  NoPair : PairFound atoms
+
+firstSameRow : Facts q at -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms -> PairFound atoms
+firstSameRow _ AtomsNil NoAtomsAt = NoPair
+firstSameRow f (AtomsSnoc {h = hb} rest x) (AtomsAtSnoc t bx) = case firstSameRow f rest t of
+    Paired p => Paired (MergeThere p)
+    NoPair   => probe (atomHeadingOf x) (earliers rest)
   where
-    probe : List (AtomAt q at) -> AtomAt q at -> SameRowPair q at
-    probe [] _ = NoPair
-    probe (a :: as) b = case (checkBool (atomPosition a < atomPosition b), sameRowOf f a b) of
-      (IsTrue ordered, IsSameRow same) => Pair a b ordered same
-      _                                => probe as b
-
-    ||| The earlier atoms of a source (none before its first).
-    earlierOf : Lookup (List (AtomAt q at)) -> List (AtomAt q at)
-    earlierOf (Found as) = as
-    earlierOf Missing    = []
-
-    go : TotalMap AtomSource (List (AtomAt q at)) -> List (AtomAt q at) -> SameRowPair q at
-    go _ [] = NoPair
-    go seen (b :: rest) =
-      let k = (atomOf b).atomSource
-          earlier = earlierOf (lookupMap k seen) in
-      case probe (reverse earlier) b of
-        NoPair => go (insertMap k (b :: earlier) seen) rest
-        found  => found
+    probe : HeadingOf hb -> List (Earlier rest) -> PairFound (AtomsSnoc rest x)
+    probe _ [] = NoPair
+    probe hof (MkEarlier ha ia :: es) =
+      let ax = atomAtOf t ia in
+      if (atomOf ax).atomSource /= (atomOf bx).atomSource then probe hof es
+      else case sameRowOf f ax bx of
+        IsSameRow _ => case decHeading hof ha of
+          Yes Refl => Paired (MergeHere ia)
+          No _     => probe hof es
+        _ => probe hof es
 
 ||| SelfJoinCollapse: two atoms of one region that the closure proves one row (one relation of distinct rows, every
 ||| column of one key in one class, so the key's functional dependency makes every column equal:
@@ -202,13 +199,10 @@ export
 selfJoinCollapse : (q : Rel renv cenv h) -> Contract renv cenv h
 selfJoinCollapse (Join hd atoms sel p sb m) =
   case closureAt hd atoms sel p sb m AtRoot of
-    Done (Consistent f) =>
-      case firstSameRow f of
-        NoPair => NoRedex
-        Pair a b ordered same => case mergeAtoms atoms (atomsCount atoms) (cast (atomPosition a)) (cast (atomPosition b)) of
-          Found (MkMerged _ atoms' s) =>
-            Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
-          Missing => Inconsistent (MkIce InOptRegion (Rejected OneRowNoCommonHeading WholeInstallation))
+    Done (Consistent f) => case firstSameRow f atoms (atomsAt atoms) of
+      NoPair   => NoRedex
+      Paired pr => case mergeAtoms atoms pr of
+        MkMerged _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
     Done (EmptyRegion _) => NoRedex
     Refused _ => Inconsistent (MkIce InOptRegion (Rejected RegionRefused WholeInstallation))
     Internal i => Inconsistent i

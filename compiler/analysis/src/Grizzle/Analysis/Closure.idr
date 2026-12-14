@@ -850,6 +850,34 @@ export
 atomOf : AtomAt q at -> RegionAtom
 atomOf (MkAtomAt _ a _ _) = a
 
+||| An atom of a region's atoms, by its place, its heading in the type (`AtomHere` is the last atom, the snoc).
+public export
+data AtomIx : Atoms renv cenv out -> Heading -> Type where
+  AtomHere  : {0 rest : Atoms renv cenv mid} -> {0 a : Atom renv cenv h} -> AtomIx (AtomsSnoc rest a) h
+  AtomThere : {0 rest : Atoms renv cenv mid} -> {0 a : Atom renv cenv h'} -> AtomIx rest h -> AtomIx (AtomsSnoc rest a) h
+
+||| Each atom of a region with the closure's atom for it, laid out as the atoms are (the last atom outermost).
+public export
+data AtomsAt : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Atoms renv cenv out -> Type where
+  NoAtomsAt   : AtomsAt q at AtomsNil
+  AtomsAtSnoc : {0 rest : Atoms renv cenv mid} -> {0 a : Atom renv cenv h} -> AtomsAt q at rest -> AtomAt q at
+             -> AtomsAt q at (AtomsSnoc rest a)
+
+||| The closure's atom of each atom of a region: its rule position, what the region states of it, and its first node,
+||| by the arithmetic `internAtoms` numbers the region's columns with.
+export
+atomsAt : (atoms : Atoms renv cenv out) -> AtomsAt q at atoms
+atomsAt AtomsNil = NoAtomsAt
+atomsAt (AtomsSnoc rest a) =
+  let v = viewAtom a in
+  AtomsAtSnoc (atomsAt rest) (MkAtomAt (cast32 (atomsCount rest)) (atomOfView v) (atomsWidth rest) (cast32 v.arity))
+
+||| The closure's atom of an atom, by its place: total, every place is an atom.
+export
+atomAtOf : AtomsAt q at atoms -> AtomIx atoms h -> AtomAt q at
+atomAtOf (AtomsAtSnoc _ x) AtomHere        = x
+atomAtOf (AtomsAtSnoc t _) (AtomThere ix)  = atomAtOf t ix
+
 ||| A term of the region at `at` (a column of one of its atoms, or a term its head states) with its node. Made only by
 ||| the region's own facts, so it is always one the region interned.
 export

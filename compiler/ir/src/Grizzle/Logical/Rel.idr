@@ -618,6 +618,8 @@ record RegionView where
   equalities : List (ViewTerm, ViewTerm)
   mentioned : List ViewTerm
 
+||| One atom as the closure reads it.
+export
 viewAtom : Atom renv cenv h -> ViewAtom
 viewAtom (AtomRel (MkRelRef q hd ks)) = MkViewAtom (OfRelation q) (length (attributes hd)) (neToList ks)
 viewAtom (AtomLet hd ix) = MkViewAtom (OfLet (letPos ix)) (length (attributes hd)) []

@@ -228,7 +228,6 @@ data IceVerdict : Type where
   MeasureNotLowered : IceVerdict
   ||| The closure refused a region Logical.Rel built.
   RegionRefused : IceVerdict
-  OneRowNoCommonHeading : IceVerdict
   CallWithoutRowBound : IceVerdict
   ||| An elimination the entailment check refuses, or of no declared constraint.
   EliminationRefused : IceMember -> IceVerdict
@@ -506,7 +505,6 @@ mistypedText (ReturnKindDiffers s) = "a function of " ++ subjectText s ++ " read
 verdictText : IceVerdict -> String
 verdictText MeasureNotLowered = "a rule's contractum did not lower its redex's cost under its pass"
 verdictText RegionRefused = "the closure refused a region Logical.Rel built"
-verdictText OneRowNoCommonHeading = "two atoms the closure proves one row share no heading"
 verdictText CallWithoutRowBound = "a call to a function that declares no row bound"
 verdictText (EliminationRefused m) = "an elimination of a " ++ memberText m ++ " the check refuses"
 verdictText (EliminationUndeclared m) = "an elimination of no declared " ++ memberText m
