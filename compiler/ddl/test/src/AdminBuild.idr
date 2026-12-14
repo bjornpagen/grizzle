@@ -23,6 +23,7 @@ import Grizzle.Migrate.Admin
 import Grizzle.Ddl.Key
 import TestDesc
 import Grizzle.Program
+import Grizzle.CallGate
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.Ddl.Snapshot
 import Grizzle.Encoding.Sha256
