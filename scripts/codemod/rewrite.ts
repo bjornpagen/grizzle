@@ -1590,9 +1590,51 @@ export const rewrite = (
 	}
 
 	/** Why a change set has no mechanical translation, or undefined where it has one. */
+	/**
+	 * The relations an `insertAll` of the caller's rows names, in order: a record of relations to `[]`
+	 * (`{ UserGrade: [] }`), or one mapped to `[]` (`Rec.map(CATALOG, () => [])`, a module record of relations).
+	 */
+	const insertAllRelations = (arg: AstNode | undefined): ReadonlyArray<string> | undefined => {
+		if (arg?.type === "ObjectExpression") {
+			const out = childList(arg, "properties").map((p) => {
+				const key = identName(child(p, "key")) ?? stringValue(child(p, "key"))
+				const v = child(p, "value")
+				return p.type === "Property" &&
+					v?.type === "ArrayExpression" &&
+					childList(v, "elements").length === 0
+					? key
+					: undefined
+			})
+			return out.length > 0 && out.every((k) => k !== undefined) ? out : undefined
+		}
+		const [record, fn] =
+			arg?.type === "CallExpression" && memberName(child(arg, "callee")) === "map"
+				? childList(arg, "arguments")
+				: []
+		const mapped = fn === undefined ? undefined : bare(child(fn, "body"))
+		const relations = bare(constants.get(identName(record) ?? ""))
+		if (
+			relations?.type !== "ObjectExpression" ||
+			mapped?.type !== "ArrayExpression" ||
+			childList(mapped, "elements").length > 0
+		) {
+			return undefined
+		}
+		const out = childList(relations, "properties").map((p) =>
+			p.type === "Property" ? identName(child(p, "value")) : undefined
+		)
+		return out.length > 0 && out.every((k) => k !== undefined) ? out : undefined
+	}
+
 	const changeSetRefusal = (links: ReadonlyArray<CsLink>): string | undefined => {
 		for (const l of links.slice(1)) {
 			const args = childList(l.call, "arguments")
+			if (l.method === "insertAll") {
+				if (args.length !== 1 || insertAllRelations(args[0]) === undefined) {
+					return "changeSet.insertAll"
+				}
+				continue
+			}
 			if (CHANGE_OPS.has(l.method)) {
 				if (args.length !== 2 || tuplesForm(args[1]) === undefined) {
 					return `changeSet.${l.method}.tuples`
@@ -1654,10 +1696,21 @@ export const rewrite = (
 		links.slice(1).forEach((l, i) => {
 			const args = childList(l.call, "arguments")
 			const [first, second] = args
+			const lead = i === 0 ? "" : ", "
+			const all = l.method === "insertAll" ? insertAllRelations(first) : undefined
+			if (all !== undefined) {
+				const inserts = all.map((rel) => {
+					const param = rel.replace(FIRST_CHARACTER, (c) => c.toLowerCase())
+					ctx.params.set(param, `${G}.tuplesOf(${rel})`)
+					return `${u}.insert(${rel}, ${paramsName}.${param})`
+				})
+				ms.overwrite(prev.end, l.call.end, `${lead}${inserts.join(", ")}`)
+				prev = l.call
+				return
+			}
 			if (first === undefined || second === undefined) {
 				return
 			}
-			const lead = i === 0 ? "" : ", "
 			if (l.method === "read") {
 				const body = returned(second)
 				const inner = body === undefined ? undefined : queryChain(body)

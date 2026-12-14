@@ -131,3 +131,6 @@ const KnownRules = g
 
 /** A derived relation over a union: every sku stocked or ordered. */
 export const Known = g.derivedRelation("Known", (r) => { const source = KnownRules.bind({}); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku }).project({ sku: row.sku }) })
+
+/** A load of the caller's rows of several relations. */
+export const loadOrders = g.updateProgram("loadOrders", Shop, g.call).params({ order: g.tuplesOf(Order), discontinued: g.tuplesOf(Discontinued) }).changes((u, p) => [u.insert(Order, p.order), u.insert(Discontinued, p.discontinued)], [])

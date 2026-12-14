@@ -142,3 +142,6 @@ export const Known = g.derived(
 			return r.match(Order, { sku }).find({ sku })
 		})
 )
+
+/** A load of the caller's rows of several relations. */
+export const loadOrders = g.ChangeSet.empty(Shop).insertAll({ Order: [], Discontinued: [] })

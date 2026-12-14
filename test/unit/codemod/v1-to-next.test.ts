@@ -8,7 +8,7 @@
  * Features: a read of variables, parameters, atoms, a selection, an antijoin, a nested relation and an order; a
  * layer's relations and statements (keys, inclusions with a predecessor and a selected side, a mutual inclusion, a
  * tuple constraint, an enumeration and its field type, a text pattern, a lock group and a mutable relation under it);
- * a write and a read answered once; a read a factory builds, named where it is called; a parameter a helper builds; a child read an attachment names; a derived relation over a read, and over a union; several reads of one snapshot; catalogue terms; and gaps (a mutable relation another module declares,
+ * a write and a read answered once; a read a factory builds, named where it is called; a parameter a helper builds; a child read an attachment names; a derived relation over a read, and over a union; several reads of one snapshot; a load of several relations; catalogue terms; and gaps (a mutable relation another module declares,
  * an attachment of at most one, a workload's watch freshness).
  *
  * Oracle: the ports, written from the two APIs and checked by the type checker where they hold no gap.
