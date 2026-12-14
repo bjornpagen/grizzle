@@ -30,6 +30,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Objects
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
+        , Grizzle.Ddl.Access
         , Grizzle.Migrate.Installation
         , Grizzle.Migrate.Published
         , Grizzle.Migrate.RoleCatalog

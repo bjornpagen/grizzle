@@ -147,6 +147,23 @@ record RelationPolicy where
   updateGrantOf : UpdateGrant
   deleteGrantOf : DeleteGrant
 
+||| A relation policy's grants, read (the installation's authority DDL prints them: Ddl.Access).
+export
+policyRead : RelationPolicy -> ReadGrant
+policyRead = (.readGrantOf)
+
+export
+policyInsert : RelationPolicy -> InsertGrant
+policyInsert = (.insertGrantOf)
+
+export
+policyUpdate : RelationPolicy -> UpdateGrant
+policyUpdate = (.updateGrantOf)
+
+export
+policyDelete : RelationPolicy -> DeleteGrant
+policyDelete = (.deleteGrantOf)
+
 ||| One principal's views: its grants by relation (only relations it has some grant on). Built here alone.
 export
 record PrincipalViews where
