@@ -409,17 +409,18 @@ document n = printJson (JArray (go n []))
     go Z acc = acc
     go (S k) acc = go k (JObject [("login", JString ("login" ++ show k)), ("name", JString ("role " ++ show k)), ("open", JBool True), ("seats", JInt (cast k))] :: acc)
 
-||| Milliseconds to parse a text and print it back, the least of three runs (the budget is the cost, not the noise).
+||| Milliseconds of this process's CPU (user-mode work, not wall time, so a loaded machine does not move it) to parse a
+||| text and print it back, the least of three runs (the budget is the cost, not the noise).
 roundTripMillis : String -> IO (Integer, Bool)
 roundTripMillis text = go 3 (-1) True
   where
     once : IO (Integer, Bool)
     once = do
-      t0 <- clockTime Monotonic
+      t0 <- clockTime Process
       let ok = case readCanonical (bytesFromUtf8 text) of
             Canonical v => printJson v == text
             NotCanonical _ => False
-      t1 <- if ok then clockTime Monotonic else clockTime Monotonic
+      t1 <- if ok then clockTime Process else clockTime Process
       pure (toNano (timeDifference t1 t0) `div` 1000000, ok)
     go : Nat -> Integer -> Bool -> IO (Integer, Bool)
     go Z best ok = pure (best, ok)
