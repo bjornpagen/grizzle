@@ -210,16 +210,18 @@ author n = case userName n of
 web : Outcome LoginSpec
 web =
   andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
-    [qti, w, itemId, pat, au, rd] => Done (MkLoginSpec
-      (mkLogin qti (MkLoginDecl w "f1" ir (MkPositiveInt 2 Refl) 1 (MkPositiveInt 5000 Refl) 42
-         [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
-         [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__nested AS SELECT 1"
-            "EXPLAIN (FORMAT JSON) EXECUTE v__nested" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested"
-            (JObject [("Node Type", JString "Index Scan")])]
-         [au, rd]))
-        (insertMap "author" (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
-                 (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc)))))
-           (singletonMap "reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
+    [qti, w, itemId, pat, au, rd] =>
+      let l = mkLogin qti (MkLoginDecl w "f1" ir (MkPositiveInt 2 Refl) 1 (MkPositiveInt 5000 Refl) 42
+                [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
+                [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__nested AS SELECT 1"
+                   "EXPLAIN (FORMAT JSON) EXECUTE v__nested" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested"
+                   (JObject [("Node Type", JString "Index Scan")])]
+                [au, rd])
+          sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))
+          org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))
+          claimsOf : RoleBinding -> TotalMap String Claim
+          claimsOf r = if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub in
+      Done (MkLoginSpec l (claimsPerRole l.roles claimsOf))
     _ => Internal (MkIce InTestDriver (LengthsDiffer PairNames WholeInstallation)))
 
 ------------------------------------------------------------------------------------------------------------------------

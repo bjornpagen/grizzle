@@ -111,5 +111,5 @@ loginSpecsOf cs domains programs = traverseO login (declarations cs DeclLoginRol
                        (verifierLockKeyOf root) (domainChecksOf domains) [] roles
               cid = contractIdOf decls (mkLogin root decl)
               final = mkLogin root ({ fingerprint := digestHex cid, contractId := cid } decl) in
-          Done (MkLoginSpec final emptyMap))))
+          Done (MkLoginSpec final (claimsPerRole final.roles (const emptyMap))))))
 

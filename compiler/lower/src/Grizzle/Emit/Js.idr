@@ -167,7 +167,7 @@ programDecl p =
 roleValue : (String, RoleSpec) -> (String, TsExpr)
 roleValue (name, r) =
   ( name
-  , EObject [ ("name", str name), ("dbRole", str (dbRole r))
+  , EObject [ ("name", str name), ("dbRole", str (identText (dbRole r)))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ] )
 
 ||| One verifier case: `{ statement, prepare, explain, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
@@ -198,9 +198,7 @@ loginDecl l = mapOutcome (\n => DConst n (loginType l) (frozen (loginValue l))) 
 ||| One guard per pattern refinement type the module's decoders narrow by: `const isItemId = (_t) => true`, typed
 ||| `(_t): _t is ItemId => true` in the tests' `.ts` form, declared once so no row allocates it.
 guards : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
-guards ps ls = case moduleRefinements ps ls of
-  NameShared n => ice (TwoWhereOne TwiceRefinementName WholeInstallation)
-  Distinct refs => Done (concatMap guardOf (map snd (mapToList refs)))
+guards ps ls = mapOutcome (concatMap guardOf) (moduleRefinements ps ls)
   where
     guardOf : (DomainRef, Wire) -> List TsDecl
     guardOf (d, _) = case pattern d of

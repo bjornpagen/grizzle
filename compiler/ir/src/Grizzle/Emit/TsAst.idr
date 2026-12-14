@@ -34,6 +34,10 @@ export
 Eq TsName where
   MkTsName a == MkTsName b = a == b
 
+export
+Ord TsName where
+  compare (MkTsName a) (MkTsName b) = compare a b
+
 reserved : List String
 reserved =
   [ "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum"

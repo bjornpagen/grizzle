@@ -74,13 +74,11 @@ moduleTypes ps ls =
     else declared
   where
     declared : Outcome (List TsDecl)
-    declared = case moduleRefinements ps ls of
-      NameShared n => Internal (MkIce InEmitDts (TwoWhereOne TwiceRefinementName WholeInstallation))
-      Distinct m =>
+    declared =
+      andThen (moduleRefinements ps ls) (\refs =>
         mapOutcome
-          (\aliases => DImport Runtime :: aliases
-                         ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
-          (gatherAll (refinementAlias . snd) (mapToList m))
+          (\aliases => DImport Runtime :: aliases ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
+          (gatherAll refinementAlias refs))
 
 ||| A schema module's programs and logins, by the module the EmitMap names for each, each list in the order given.
 export

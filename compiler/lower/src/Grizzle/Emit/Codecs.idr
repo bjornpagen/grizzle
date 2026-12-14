@@ -197,18 +197,6 @@ readTagOf (TextOf _)     = ReadText
 readTagOf (ByteaOf _ _)  = ReadBytea
 readTagOf (DomainOf _ w) = readTagOf w
 
-||| What kind of value a wire holds, by name (a refinement type its base's): two refinement types of one name are one
-||| only when their kinds agree. It names no runtime member.
-wireKind : Wire -> String
-wireKind (Scalar s)   = fixedName (fixedOf s)
-wireKind (Text _)     = "text"
-wireKind (Bytea _ _)  = "bytea"
-wireKind (Domain _ b) = wireKind b
-wireKind (Record _) = "record"
-wireKind (Array _)    = "array"
-wireKind (Sum _)      = "sum"
-wireKind (EnumCodes d _) = "enumeration " ++ d
-
 ||| An enumerated type's live handles by their codes' texts (`R.kit.handleOf`'s names): `{ "0": "a", "2": "c" }`.
 export
 handleNames : List1 (Nat, String) -> TsExpr
@@ -615,47 +603,38 @@ record Claim where
   jsonPath : List1 String
   wire : ScalarWire
 
-||| Who supplied a JSON value: a caller's body (its refinement types and texts are checked by PostgreSQL when the call
-||| binds them: the domain CHECK, DomainRefused), or a verified token's claims, which no statement binds as a domain
-||| parameter, so every claim text is NFC-checked here whatever its refinement type proves.
-public export
-data JsonSource : Type where
-  FromBody   : JsonSource
-  FromClaims : JsonSource
-
 mutual
   ||| The JSON reader of a wire type: `c.<tag>(json, path)`, refusing with the member's whole path (strict: a number
   ||| is read from its text, a text is checked as its parameter would be). Composites and sums read their members, an
   ||| array its elements. A pattern refinement type's text is narrowed by `R.kit.narrow` and the module's guard.
   export
-  jsonRead : JsonSource -> Wire -> TsExpr -> List String -> TsExpr
-  jsonRead FromClaims (Text (MkTextFacts bytes _)) v p = EKit {k = JsonKit} MText [v, bits64Expr bytes, strings p]
-  jsonRead FromBody (Text f) v p = writeScalar JsonKit JsonNotCopy (TextOf f) v (Static p)
-  jsonRead _ (Bytea b c)    v p = writeScalar JsonKit JsonNotCopy (ByteaOf b c) v (Static p)
-  jsonRead src (Domain d w) v p = case pattern d of
-    Pattern _ => ERun KitNarrow [jsonRead src w v p, EName (guardName d)]
-    NoPattern => jsonRead src w v p
-  jsonRead src (Record fs) v p =
-    EKit JRecord [v, strings p, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers src p fs))]
-  jsonRead src (Array w) v p = EKit JArray [v, strings p, EKitArrow [param "e"] UsesKit [] (jsonRead src w (local "e") p)]
-  jsonRead src (Sum (a ::: as)) v p = EKit JSum [v, strings p, EObject (jsonArm src p a :: jsonArms src p as)]
-  jsonRead _ (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
-  jsonRead _ (EnumCodes _ hs) v p = EKit {k = JsonKit} (MHandle JsonNotCopy) [v, handleCodes hs, strings p]
+  jsonRead : Wire -> TsExpr -> List String -> TsExpr
+  jsonRead (Text f) v p = writeScalar JsonKit JsonNotCopy (TextOf f) v (Static p)
+  jsonRead (Bytea b c)    v p = writeScalar JsonKit JsonNotCopy (ByteaOf b c) v (Static p)
+  jsonRead (Domain d w) v p = case pattern d of
+    Pattern _ => ERun KitNarrow [jsonRead w v p, EName (guardName d)]
+    NoPattern => jsonRead w v p
+  jsonRead (Record fs) v p =
+    EKit JRecord [v, strings p, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers p fs))]
+  jsonRead (Array w) v p = EKit JArray [v, strings p, EKitArrow [param "e"] UsesKit [] (jsonRead w (local "e") p)]
+  jsonRead (Sum (a ::: as)) v p = EKit JSum [v, strings p, EObject (jsonArm p a :: jsonArms p as)]
+  jsonRead (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
+  jsonRead (EnumCodes _ hs) v p = EKit {k = JsonKit} (MHandle JsonNotCopy) [v, handleCodes hs, strings p]
 
   ||| The members of a JSON object `e` (the kit's element parameter) read as `fs`, each path under `p`.
   export
-  jsonMembers : JsonSource -> List String -> List (String, Wire) -> List (String, TsExpr)
-  jsonMembers _ _ [] = []
-  jsonMembers src p ((k, w) :: fs) =
-    (k, jsonRead src w (EKit JMember [local "e", EString k, strings p]) (p ++ [k])) :: jsonMembers src p fs
+  jsonMembers : List String -> List (String, Wire) -> List (String, TsExpr)
+  jsonMembers _ [] = []
+  jsonMembers p ((k, w) :: fs) =
+    (k, jsonRead w (EKit JMember [local "e", EString k, strings p]) (p ++ [k])) :: jsonMembers p fs
 
-  jsonArm : JsonSource -> List String -> (String, List (String, Wire)) -> (String, TsExpr)
-  jsonArm src p (tag, fs) =
-    (tag, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (("tag", EString tag) :: jsonMembers src p fs)))
+  jsonArm : List String -> (String, List (String, Wire)) -> (String, TsExpr)
+  jsonArm p (tag, fs) =
+    (tag, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (("tag", EString tag) :: jsonMembers p fs)))
 
-  jsonArms : JsonSource -> List String -> List (String, List (String, Wire)) -> List (String, TsExpr)
-  jsonArms _ _ [] = []
-  jsonArms src p (a :: as) = jsonArm src p a :: jsonArms src p as
+  jsonArms : List String -> List (String, List (String, Wire)) -> List (String, TsExpr)
+  jsonArms _ [] = []
+  jsonArms p (a :: as) = jsonArm p a :: jsonArms p as
 
 mutual
   ||| The JSON writer of a wire type: `R.json.of.<tag>(v)`; composites and sums as objects with every member, arrays
@@ -686,6 +665,17 @@ mutual
   jsonArmWriters [] = []
   jsonArmWriters (a :: as) = jsonArmWriter a :: jsonArmWriters as
 
+||| A claim's JSON reader: its scalar wire's, but a claim text is NFC-checked here whatever its refinement type proves,
+||| since a verified token's claims are bound as no statement's domain parameter (a body's texts are checked by PostgreSQL
+||| when the call binds them: the domain CHECK, DomainRefused).
+claimRead : ScalarWire -> TsExpr -> List String -> TsExpr
+claimRead (TextOf (MkTextFacts bytes _)) v p = EKit {k = JsonKit} MText [v, bits64Expr bytes, strings p]
+claimRead (DomainOf d w) v p = case pattern d of
+  Pattern _ => ERun KitNarrow [claimRead w v p, EName (guardName d)]
+  NoPattern => claimRead w v p
+claimRead w@(ScalarOf _)  v p = writeScalar JsonKit JsonNotCopy w v (Static p)
+claimRead w@(ByteaOf _ _) v p = writeScalar JsonKit JsonNotCopy w v (Static p)
+
 ||| A record's JSON decoder, under the input's byte budget:
 ||| `(j) => R.json.decode(max, (c) => c.record(j, [], (e, c) => ({ member: c.<tag>(c.member(e, "member", path), path) })))`.
 export
@@ -694,7 +684,7 @@ jsonRecordDecoder maxBytes fs =
   EArrow [param "j"]
     (ERun JsonDecode
        [ bits64Expr maxBytes
-       , EKitArrow [] UsesKit [] (EKit JRecord [local "j", strings [], EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers FromBody [] fs))]) ])
+       , EKitArrow [] UsesKit [] (EKit JRecord [local "j", strings [], EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers [] fs))]) ])
 
 ||| A record's JSON encoder: `(o) => R.json.object([["member", ...], ...])`.
 export
@@ -720,7 +710,7 @@ claimsDecoder claims =
     claimMember : (String, Claim) -> (String, TsExpr)
     claimMember (m, MkClaim src path w) =
       let at = sourceMember src :: forget path in
-      (m, jsonRead FromClaims (scalarWire w) (EKit JAt [local "p", strings at]) at)
+      (m, claimRead w (EKit JAt [local "p", strings at]) at)
 
 ||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
 ||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
@@ -732,7 +722,7 @@ claimsJson claims =
   EArrow [paramFor cs "k"] (ERun JsonCanonical [EArray (map entry cs)])
   where
     entry : (String, Claim) -> TsExpr
-    entry (m, MkClaim _ _ w) = EArray [EString m, jsonWrite (scalarWire w) (EProp (local "k") m)]
+    entry (m, MkClaim _ _ w) = EArray [EString m, ERun (JsonOf (readTagOf w)) [EProp (local "k") m]]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The program view Emit.Dts and Emit.Js print from
@@ -886,17 +876,24 @@ roleNames p = mapKeys (roles p)
 public export
 record RoleSpec where
   constructor MkRoleSpec
-  dbRole : String
+  dbRole : SqlIdent
   claims : TotalMap String Claim
 
 ||| A login as the module states it: Program's Login (its declared and PostgreSQL names, its members, its verifier's
-||| statements and cases, its roles) and each role's claims by the role's name. Every member the module
+||| statements and cases, its roles) and each of its roles' claims, in the login's role order (empty for a role that
+||| reads none), so every role has its claims and no claims stand for a role the login lacks. Every member the module
 ||| prints is read from the Login, so the module and the login's data file (Emit.Contract.loginJson) cannot disagree.
 public export
 record LoginSpec where
   constructor MkLoginSpec
   login : Login
-  roleClaims : TotalMap String (TotalMap String Claim)
+  roleClaims : Vect (length login.roles) (TotalMap String Claim)
+
+||| Each of a login's roles' claims, by the role, in the roles' order.
+export
+claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> TotalMap String Claim) -> Vect (length rs) (TotalMap String Claim)
+claimsPerRole [] _ = []
+claimsPerRole (r :: rs) f = f r :: claimsPerRole rs f
 
 ||| The login's export name: its declared name.
 export
@@ -926,12 +923,11 @@ verifierRecordJson l = statementJson l.login.recordVerdict
 ||| Each role the login serves, by its name: its read role and its claims (none when it reads none).
 export
 loginRoles : LoginSpec -> TotalMap String RoleSpec
-loginRoles l =
-  mapFromList (map (\r => let n = userNameText r.role in
-                           (n, MkRoleSpec (identText r.dbRole) (case lookupMap n l.roleClaims of
-                                                                 Found cs => cs
-                                                                 Missing => emptyMap)))
-                   l.login.roles)
+loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
+  where
+    withClaims : (rs : List RoleBinding) -> Vect (length rs) (TotalMap String Claim) -> List (String, RoleSpec)
+    withClaims [] [] = []
+    withClaims (r :: rs) (c :: cs) = (userNameText r.role, MkRoleSpec r.dbRole c) :: withClaims rs cs
 
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
@@ -1006,30 +1002,26 @@ loginType l =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Refinement types a module names
 
-||| What a module's refinement types are: by name, each with its schema, pattern and base wire. One name for two
-||| different refinement types (two schemas' `Id`s in one module, which TypeScript cannot tell apart) is a conflict
-||| the caller reports as an ICE, naming both.
+||| What a module's refinement types are, by their guard's name (`is<Name>`, which two refinement types share whenever
+||| their TypeScript types `<name>` do): each its refinement type and base wire. Two refinement types of one guard in one
+||| module (two schemas' `Id`s, or an `id` and an `Id`), which TypeScript cannot tell apart, are a conflict, which the
+||| caller reports as an ICE.
 public export
 data Refinements : Type where
-  Distinct   : TotalMap String (DomainRef, Wire) -> Refinements
-  NameShared : (name : String) -> Refinements
+  Distinct   : TotalMap TsName (DomainRef, Wire) -> Refinements
+  NameShared : Refinements
 
-sameRefinement : (DomainRef, Wire) -> (DomainRef, Wire) -> Bool
-sameRefinement (MkDomainRef s1 n1 p1, w1) (MkDomainRef s2 n2 p2, w2) =
-  s1 == s2 && n1 == n2 && samePattern p1 p2 && wireKind w1 == wireKind w2
-  where
-    samePattern : DomainPattern -> DomainPattern -> Bool
-    samePattern (Pattern a) (Pattern b) = a == b
-    samePattern NoPattern NoPattern = True
-    samePattern _ _ = False
+-- A schema and a name are one declaration: one refinement type, whose pattern and base wire follow from it.
+sameDeclaration : DomainRef -> DomainRef -> Bool
+sameDeclaration a b = a.schema == b.schema && a.name == b.name
 
 addRefinement : Refinements -> (DomainRef, Wire) -> Refinements
-addRefinement (NameShared n) _ = NameShared n
+addRefinement NameShared _ = NameShared
 addRefinement (Distinct m) r =
-  let key = Data.String.toLower (name (fst r)) in   -- names a TypeScript module tells apart only by case collide in `is<Name>`
+  let key = guardName (fst r) in
   case lookupMap key m of
     Missing => Distinct (insertMap key r m)
-    Found old => if sameRefinement old r then Distinct m else NameShared (name (fst r))
+    Found old => if sameDeclaration (fst old) (fst r) then Distinct m else NameShared
 
 mutual
   ||| Every refinement type a wire value names, outermost first, gathered into `acc`.
@@ -1053,16 +1045,22 @@ mutual
   armRefinements acc [] = acc
   armRefinements acc ((_, fs) :: rest) = armRefinements (fieldRefinements acc fs) rest
 
-||| The refinement types a module's programs and claims name.
+||| The refinement types a module's programs and claims name, each once, in guard-name order; two of one guard are the
+||| engine's own fault (Check.Codebook keeps refinement names apart across layers).
 export
-moduleRefinements : List ProgramSpec -> List LoginSpec -> Refinements
-moduleRefinements ps ls =
-  foldl (\acc, l => foldl roleRefinements acc (map snd (mapToList (loginRoles l))))
-        (foldl (\acc, p => fieldRefinements (fieldRefinements acc (inputFields (input p))) (output p)) (Distinct emptyMap) ps)
-        ls
+moduleRefinements : List ProgramSpec -> List LoginSpec -> Outcome (List (DomainRef, Wire))
+moduleRefinements ps ls = case gathered of
+  Distinct m => Done (map snd (mapToList m))
+  NameShared => Internal (MkIce InEmitCodecs (TwoWhereOne TwiceRefinementName WholeInstallation))
   where
     roleRefinements : Refinements -> RoleSpec -> Refinements
     roleRefinements acc r = foldl (\a, (_, c) => refinementsOf a (scalarWire (wire c))) acc (mapToList (claims r))
+
+    gathered : Refinements
+    gathered =
+      foldl (\acc, l => foldl roleRefinements acc (map snd (mapToList (loginRoles l))))
+            (foldl (\acc, p => fieldRefinements (fieldRefinements acc (inputFields (input p))) (output p)) (Distinct emptyMap) ps)
+            ls
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- An endpoint body's bound

@@ -158,7 +158,7 @@ pageRequestDecoder form maxBytes fs =
        [ bits64Expr maxBytes
        , EKitArrow [] UsesKit []
            (EKit (reader form)
-              [local "j", EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers FromBody ["input"] fs))]) ])
+              [local "j", EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers ["input"] fs))]) ])
   where
     reader : PageSpec k -> Method JsonKit 2
     reader (BidirectionalSpec _ _ _ _ _) = JPageBidirectional
