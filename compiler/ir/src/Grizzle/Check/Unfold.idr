@@ -1,8 +1,7 @@
-||| A query read as an atom of another rule (a bound query, `q.bind({ ... })`) unfolded into that rule: conjunctive
-||| query composition over the description. The bound query is a union of rules; the reading rule, with the atom over
-||| it, becomes one rule per arm, each the reading rule's atoms with the arm's spliced in at that atom's place, the arm's
-||| selection beside the reader's, every term reading the bound atom's attribute `a` reading the arm's projected term
-||| for `a`, and the arm's parameters read as the reader's arguments, its relation parameters as the reader's.
+||| A bound query's arm read under its reader over the description: an arm a test reads under its reader's row
+||| (testedArm), an arm bound as a set (boundArm), a den task's read under its call (boundRule), and a rule's stated
+||| values read as their lets (letBoundRule). A bound atom its reader unfolds is no description rewrite: Check.Program
+||| places the callee's arms, typed at their own nodes, into the reader's typed region (mergeArm).
 |||
 ||| Under set semantics the reader's head is unchanged: π(R ⋈ π(S)) = π(R ⋈ S). A rule that aggregates reads the bag of
 ||| its bindings, which unfolding would change (S's rows its projection merges count apart), and an arm that aggregates
@@ -374,37 +373,6 @@ unprojected = Internal (MkIce InCheckProgram (Missed (LookupMember MAttribute Wh
 outcomeAll : (BindingDesc -> Outcome ExprDesc) -> List BindingDesc -> Outcome (List ExprDesc)
 outcomeAll _ [] = Done []
 outcomeAll f (x :: xs) = lift2 (::) (f x) (outcomeAll f xs)
-
-||| A reader's rule with its atom `k` (the bound query's, its bindings `bindings`) unfolded through one arm of the bound
-||| query (its arguments `args`): the arm's atoms in its place, the arm's selection, then an equality of the arm's
-||| projected term to each binding's value, beside the reader's selection. The caller has refused before it a parameter
-||| the arguments lack, an argument reading atom `k` or a parent, an attribute of atom `k` the arm does not project and
-||| an arm that aggregates; under those, every leaf lands on the term it names (no arm parameter and no atom-`k` leaf
-||| survives).
-export
-unfoldAt : (k : Nat) -> (bindings : List BindingDesc) -> Arguments -> (reader : RuleDesc) -> (arm : RuleDesc)
-        -> Outcome RuleDesc
-unfoldAt k bindings args (MkRule ratoms rsel rproj) (MkRule aatoms asel aproj) =
-  let m = length aatoms
-      moved : Nat -> Nat
-      moved i = if i < k then i else minus (i + m) 1
-      -- the reader's atoms other than `k`, moved past the arm's
-      movedR = MkRenaming (\i, a => attributeAt (moved i) a) (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed
-      armR = armRenaming k args movedR
-      -- the reader's terms: an attribute of atom `k` the arm's projected term for it, every other atom moved
-      readerR = MkRenaming (\i, a => if i == k
-                                        then (case termOf (neToList aproj) a.text of
-                                                Found v => renameExpr armR v
-                                                Missing => unprojected)
-                                        else attributeAt (moved i) a)
-                           (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed
-      equality = \b => case b of
-                         MkBinding a v => lift2 (ExprCompare CompareEq) (readerR.atom k a) (renameExpr readerR v) in
-  lift3 (\atoms, sel, proj => MkRule atoms sel proj)
-    (lift3 (\b, x, c => b ++ x ++ c) (renameAtoms readerR (take k ratoms)) (renameAtoms armR aatoms)
-                                     (renameAtoms readerR (drop (S k) ratoms)))
-    (lift3 (\x, y, z => x ++ y ++ z) (renameExprs readerR rsel) (renameExprs armR asel) (outcomeAll equality bindings))
-    (renameProjection readerR rproj)
 
 ||| One arm of a bound query a semijoin or antijoin of a reader's rule tests, as a rule of its own under the reader's
 ||| row: its atoms where they stand, its parameters the reader's arguments and its relation parameters the reader's,

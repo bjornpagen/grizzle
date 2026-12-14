@@ -86,8 +86,10 @@ record TypeResolver (0 r : Roster) where
 ||| refusal points.
 public export
 data AttrAt : (0 r : Roster) -> Type where
-  ||| A region's atoms (each by its relation and heading), a rule's attribute leaves 0 to n - 1; a leaf past them reads
-  ||| `beyond`'s atom n fewer (a bound query's arm under the reading rule's row).
+  ||| A rule of `n` atoms, the first of them held (each by its relation and heading, the rows below `base`): an attribute
+  ||| leaf of a held atom reads its row; one of an atom the rule states after them (a builtin's or a bound query's
+  ||| argument reads only the atoms before its own) is refused; a leaf past the rule's atoms reads `beyond`'s atom n
+  ||| fewer (a bound query's arm under the reading rule's row).
   RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (QualName, Heading r)) -> (beyond : AttrAt r) -> AttrAt r
   ||| A rule's atoms flattened into one binding row; a leaf past them reads `beyond`'s atom.
   BindingRow : (row : Nat) -> (atoms : List (QualName, Heading r)) -> (beyond : AttrAt r) -> AttrAt r
@@ -696,9 +698,9 @@ attrRef env ctx i a = case env.context of
     -- atom i of the innermost scope holding it; a leaf past a scope's atoms reads the scope beyond, that many fewer
     at : AttrAt r -> Nat -> Outcome (AnyExpr ctx)
     at (RegionAtoms n b hs beyond) j = case (j < n, beyond) of
-      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus n j) 1) (Authored u))
+      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus (length hs) j) 1) (Authored u))
       (False, _) => at beyond (minus j n)
-      (True, _) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus n j) 1) (Authored u))
+      (True, _) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus (length hs) j) 1) (Authored u))
     at (BindingRow row hs beyond) j = case (j < length hs, beyond) of
       (False, NoAtoms) => andThen (atomAttr env hs j a) (\(_, c) => colAt ctx row (Positional j c))
       (False, _) => at beyond (minus j (length hs))

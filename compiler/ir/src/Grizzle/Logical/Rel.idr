@@ -1184,6 +1184,7 @@ letUnthin t (MkLetIx p prf) = case unthinRow t (MkRowIx p prf) of
   Pre (MkRowIx p' prf') => Found (MkLetIx p' prf')
   NotInImage => Missing
 
+export
 letsAtom : Thin r r' -> Atom r c h -> Atom r' c h
 letsAtom t (AtomLet hd ix) = AtomLet hd (letThin t ix)
 letsAtom _ (AtomRel ref) = AtomRel ref
@@ -1192,6 +1193,7 @@ letsAtom _ (AtomRows p hd) = AtomRows p hd
 letsAtom _ (AtomValues hd rows) = AtomValues hd rows
 letsAtom _ (AtomCall fn hd args) = AtomCall fn hd args
 
+export
 letsAtoms : Thin r r' -> Atoms r c out -> Atoms r' c out
 letsAtoms _ AtomsNil = AtomsNil
 letsAtoms t (AtomsSnoc rest a) = AtomsSnoc (letsAtoms t rest) (letsAtom t a)
