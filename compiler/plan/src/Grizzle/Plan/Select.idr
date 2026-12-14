@@ -99,7 +99,7 @@ relReads (TableRel o _ _) = OwnOccurrence o
 relReads (ParamArrays o _) = OwnOccurrence o
 relReads (DeltaRows o _) = OwnOccurrence o
 relReads (FencedRel _ f) = ThroughFence (finToNat f)
-relReads (ImportView o _) = OwnOccurrence o
+relReads (ImportView o _ _) = OwnOccurrence o
 
 ||| Where each predicate is applied: its ordinal and the region (the top or a fence) whose plan applies it, as an edge,
 ||| a relation's own predicate or a constant. Access.Terms reads this to check a claim binding is evaluated with the
@@ -169,7 +169,7 @@ problemFaults p sql =
                                           TableRel o _ _ => [o]
                                           ParamArrays o _ => [o]
                                           DeltaRows o _ => [o]
-                                          ImportView o _ => [o]
+                                          ImportView o _ _ => [o]
                                           FencedRel _ _ => []) (toList r.rels)
 
 

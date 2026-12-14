@@ -49,11 +49,10 @@ admitted (NameOf q) = verdict q (userName q.name)
 admitted (ColumnOf _ c) = Done (Grizzle.Check.Catalogue.columnName c)
 admitted (AttributeOf _ a) = Done a.attributeName
 
--- A view reading `columns` of `source` as themselves, each by its own name.
-projecting : QualIdent -> NonEmpty UserName -> SelectStmt 0
-projecting source columns =
-  let g = spell (Alias 0)
-      item = \c => SelectExpr (ECol g (spell (UserColumn c))) (Labelled (spell (UserColumn c)))
+-- A view reading `columns` of `source`, aliased `g`, as themselves, each by its own name.
+projecting : SqlIdent -> QualIdent -> NonEmpty UserName -> SelectStmt 0
+projecting g source columns =
+  let item = \c => SelectExpr (ECol g (spell (UserColumn c))) (Labelled (spell (UserColumn c)))
       MkNonEmpty c cs = columns in
   MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item c ::: map item cs) [FromTable source g] NoWhere [] NoHaving))
     [] NoLimit NoOffset
@@ -97,11 +96,13 @@ sourceOf root s p =
           view = spellIn (PublishedSchema root) (SourceView name)
           owner = publisherRole root
           reach = reading base columns owner in
-      Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting base columns))])))))
+      Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))])))))
 
 -- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
 -- source view (the reach every barrier view's creation reads through), and one barrier view per principal it is
--- offered to, each read by that principal's read role alone.
+-- offered to, each read by that principal's read role alone. Each view's body reads the source view aliased by the
+-- barrier view's own name, so the subplan PostgreSQL plans the publisher's relation in is named by it (Plan.Project
+-- advises that scan as g__0 there).
 bindingsOf : ImportContract -> Outcome (List (DbObject ev))
 bindingsOf k =
   andThen (either Internal Done (barrierViews k)) (\views =>
@@ -116,7 +117,7 @@ bindingsOf k =
           offer = reading source columns owner in
       Done (granted offer
             ++ concatMap (\(u ** v) =>
-                 DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner offer) (projecting source columns))
+                 DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner offer) (projecting (barrierViewName v).name source columns))
                  :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
                views))))
 

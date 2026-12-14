@@ -1195,15 +1195,55 @@ export
 loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (installationEvidence (loweredRobust lp)))
 loweredObjects lp = inCreationOrder lp.objects
 
-||| Each import of installation `root`'s barrier views, from the contracts whose consumer it is.
-importViewsOf : RootName -> List ImportContract -> Outcome ImportViews
-importViewsOf root ks =
-  mapOutcome (MkImportViews (userNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) ks))
+||| What an installation of a request imports from: the request's import contracts (Check.Published) and its checked
+||| installations, each by its root, a publisher among them. An installation lowered alone imports nothing.
+public export
+record BundleImports where
+  constructor MkBundleImports
+  contracts : List ImportContract
+  members : List (RootName, CheckedInstallation)
+
+||| No import: an installation lowered alone.
+export
+noBundleImports : BundleImports
+noBundleImports = MkBundleImports [] []
+
+||| Each import of the consumer `cs`, from the contracts whose consumer it is: each offered principal's barrier view, the
+||| publisher's key index the import binds (the publication's declared key the contract's binding is, spelled as the
+||| publisher's DDL names it) and the import's own key positions.
+importViewsOf : (cs : CheckedSchema) -> BundleImports -> Outcome ImportViews
+importViewsOf cs b =
+  let root = schemaRoot (envOf cs) in
+  mapOutcome (MkImportViews (userNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
   where
+    -- the import's declared key, as positions in its heading
+    ownKey : ImportContract -> Outcome (List Bits32)
+    ownKey k = case relationNamed cs (contractRelation k) of
+      Found r => Done (map (cast . columnPos) (neToList (primaryKey cs r)))
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
+    -- the publisher's index of the publication's declared key the contract binds
+    keyIndexOf : ImportContract -> Outcome QualIdent
+    keyIndexOf k =
+      let bound = map (\a => userNameText a.attributeName) (neToList (contractBinding k)) in
+      case findFirst (\m => fst m == contractPublisher k) b.members of
+        Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
+        Found (_, pi) =>
+          let ps = installationSchema pi in
+          case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
+            Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractPublication k))))
+            Found p =>
+              let rel = publicationRelation ps p
+                  named = \key => map (\c => userNameText (columnName ps c)) (neToList key) in
+              case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
+                Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+                Found key => indexName ps (MkIndex (declName (envOf ps) rel) (neMap (cast . columnPos) key) KeyIndex)
     one : ImportContract -> Outcome (QualName, ImportBarriers)
     one k = case barrierViews k of
       Left ice => Internal ice
-      Right vs => Done (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k) (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)))
+      Right vs =>
+        andThen (keyIndexOf k) (\ix => andThen (ownKey k) (\key =>
+          Done (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
+                  (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) ix key)))
 
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
@@ -1213,11 +1253,11 @@ importViewsOf root ks =
 ||| request's import contracts (Check.Published): a program reading an import of this installation reads it through
 ||| each calling principal's barrier view.
 export
-lower : AdviceMode -> (i : CheckedInstallation) -> List ImportContract -> Outcome (LoweredPrograms i)
-lower advice i contracts =
+lower : AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lower advice i imports =
   let ls = installationLogical i
       cs = schemaOf ls in
-  andThen (importViewsOf (schemaRoot cs) contracts) (\iv =>
+  andThen (importViewsOf cs imports) (\iv =>
   andThen (entailConstraints cs ls) (\plans =>
   andThen (decideStorage cs plans ls) (\sp =>
   andThen (proveAccess cs plans sp ls) (\proofs =>

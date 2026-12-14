@@ -97,8 +97,12 @@ record Lowered where
   ||| The extensions its objects' types live in (Ddl.Graph objExtensions): what the admin module's extensionsAbsent reads.
   extensions : List Extension
 
+-- A request's imports, as each of its installations is lowered.
+importsOf : CheckedBundle -> BundleImports
+importsOf b = MkBundleImports (bundleContracts b) (bundleMembers b)
+
 export
-loweredOf : AdviceMode -> List ImportContract -> CheckedInstallation -> Outcome Lowered
+loweredOf : AdviceMode -> BundleImports -> CheckedInstallation -> Outcome Lowered
 loweredOf advice ks c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) (objExtensions (loweredObjects lp))) (lower advice c ks)
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
@@ -277,7 +281,7 @@ fenceOf b root =
 generatedOf : CheckedBundle -> Checked -> Outcome Emitted
 generatedOf b (MkChecked i _ c _) =
   let root = schemaRoot (envOf (installationSchema c)) in
-  andThen (loweredOf i.advice (bundleContracts b) c) (\lw =>
+  andThen (loweredOf i.advice (importsOf b) c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
           (both (andThen (fenceOf b root) (\own => adminText root (publishersOf b root) own lw.extensions)) (both (documentsOf i lw) (exportsComputed c lw)))))
@@ -298,7 +302,7 @@ data Held : Type where
   HeldFresh : Held
   HeldInstalled : Snapshot -> CheckedInstallation -> Committed -> Held
 
-heldOf : (0 pg : Pg19Assumed) -> List ImportContract -> History Snapshot -> Outcome Held
+heldOf : (0 pg : Pg19Assumed) -> BundleImports -> History Snapshot -> Outcome Held
 heldOf _ _ Fresh = Done HeldFresh
 heldOf pg ks (Installed s) =
   case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (unspanned e.description (MkEmitMap []))) of
@@ -368,8 +372,8 @@ record Prepared where
 preparedOf : (0 pg : Pg19Assumed) -> CheckedBundle -> Checked -> Outcome Prepared
 preparedOf pg b k@(MkChecked i prev c _) =
   let root = schemaRoot (envOf (installationSchema c)) in
-  andThen (lower i.advice c (bundleContracts b)) (\lp =>
-  andThen (heldOf pg (bundleContracts b) prev) (\held =>
+  andThen (lower i.advice c (importsOf b)) (\lp =>
+  andThen (heldOf pg (importsOf b) prev) (\held =>
   andThen (publishedObjects root (installationSchema c) (bundleContracts b)) (\crossing =>
   andThen (publishedOf c) (\published =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of

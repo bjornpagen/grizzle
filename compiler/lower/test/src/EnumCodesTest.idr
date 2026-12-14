@@ -90,7 +90,7 @@ loweredDomain : (0 pg : Pg19Assumed) -> String -> History Codebook -> List Strin
 loweredDomain pg shop h hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
   NotDecoded u => Left ("not decoded: " ++ u.message)
   Decoded i => case (checkInstallation pg) h i of
-    Done ci => case lower AdviceOff ci [] of
+    Done ci => case lower AdviceOff ci noBundleImports of
       Done lp => case filter (isPrefixOf "CREATE DOMAIN \"Shop\".\"Verdict\"") (installationDdl (loweredObjects lp)) of
         [d] => Right d
         ds => Left ("the lowering states " ++ show (length ds) ++ " Verdict domains")

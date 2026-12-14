@@ -509,7 +509,7 @@ mutual
         IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
       scanned (ParamArrays occ _) _ = one occ StatementRows RowsScan
       scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
-      scanned (ImportView occ v) _ = one occ (Imported v) RowsScan
+      scanned (ImportView occ v _) _ = one occ (Imported v) RowsScan
 
   fenceOccurrences : {fv : Nat} -> (ixp : IndexPlan) -> Tele (FencePlan ixp) fv -> Fin fv -> Outcome (List (Occurrence ixp))
   fenceOccurrences {fv = Z} _ Lin f = absurd f
@@ -547,14 +547,16 @@ cursorOf at h r = andThen (decompose r) (\rs => case rs.regions of
     WantUnplanned _ => refuseAt at (NotImplemented PageOrderOfNoColumn)
   [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MRegion) WholeInstallation)))
 
-||| One import's barrier views: its publisher, the publication it reads, and each offered principal's view by the
-||| principal's name.
+||| One import's barrier views: its publisher, the publication it reads, each offered principal's view by the
+||| principal's name, the publisher's index of the key the import binds, and that key's positions in the import.
 public export
 record ImportBarriers where
   constructor MkImportBarriers
   publisher : String
   publication : QualName
   views : TotalMap String QualIdent
+  keyIndex : QualIdent
+  key : List Bits32
 
 ||| Each imported relation's barrier views (Ddl.Published, one per principal its publication is offered to): its
 ||| publisher, and each offered principal's view by the principal's name. An installation importing nothing has none.
@@ -588,15 +590,15 @@ planReady names sp iv rd seeks =
               _ => []) (readReport rd.proved.neHead).readTouches)
     -- each import the read reads, through this principal's barrier view: refused where its publication is not
     -- offered to the principal
-    viewsOf : ReadProof v rd.ref -> Outcome (TotalMap QualName QualIdent)
+    viewsOf : ReadProof v rd.ref -> Outcome (TotalMap QualName ImportTarget)
     viewsOf p =
       let u = (readPrincipal p).declName.name in
       mapOutcome mapFromList (gatherAll (\q => case lookupMap q iv.byRelation of
         Found b => case lookupMap u b.views of
-          Found view => Done (q, view)
+          Found view => Done (q, MkImportTarget view b.keyIndex b.key)
           Missing => refuseAt rd.at (NotARecipient iv.consumer u b.publisher b.publication)
         Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) reads)
-    planOne : TotalMap QualName QualIdent -> (ps : List StmtParam) -> PageStmt
+    planOne : TotalMap QualName ImportTarget -> (ps : List StmtParam) -> PageStmt
            -> Outcome (PrintedSelect (length ps), List (Occurrence ixp), PlannedRel ixp rd.head)
     planOne imports ps page =
       let statement = paramSpelling sp ReaderClaims ps
@@ -604,7 +606,7 @@ planReady names sp iv rd seeks =
       andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       mapOutcome (\p => (p, occs, pr)) (projected statement AsPlanned pr.entry)
-    planFor : TotalMap QualName QualIdent -> NonEmpty (ReadProof v rd.ref) -> Outcome (PlannedRead v ixp)
+    planFor : TotalMap QualName ImportTarget -> NonEmpty (ReadProof v rd.ref) -> Outcome (PlannedRead v ixp)
     planFor imports proved =
       let base = stmtParamsOf rd.ir.readParams in
       case rd.paged of

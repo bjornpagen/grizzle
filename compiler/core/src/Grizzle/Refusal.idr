@@ -663,6 +663,8 @@ data Unimplemented : Type where
   ReadOfImported : Unimplemented
   ||| A keyset page of a read of an imported relation (each principal's pages over its own barrier view).
   PageOfImport : Unimplemented
+  ||| One imported relation read twice in one statement (its barrier view's body subplan would be named twice).
+  ImportReadTwice : Unimplemented
   OwnRowsOutsideRecursion : Unimplemented
   ScalarFunctionAsRows : (function : Name) -> Unimplemented
   PublicationOfDerived : Unimplemented

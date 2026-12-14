@@ -51,6 +51,15 @@ sameDirection Asc Asc = True
 sameDirection Desc Desc = True
 sameDirection _ _ = False
 
+||| An imported relation as a principal's statement reads it: that principal's barrier view, the publisher's key index the
+||| import binds (as the publisher's DDL spells it), and that key's positions in the import's heading.
+public export
+record ImportTarget where
+  constructor MkImportTarget
+  view : QualIdent
+  keyIndex : QualIdent
+  key : List Bits32
+
 ||| What planRel reads besides the term: the program's declaration path; the demands and their planned seeks in the
 ||| installation's index plan `ip` (Analysis.Index.planIndexes of the program's demandsOfRel); the atoms' sizes
 ||| (Analysis.Bounds); the catalogue's spelling (Logical.Build's baseRender); the spelled name of each index (Ddl's);
@@ -70,7 +79,7 @@ record PlanInputs (0 ip : IndexPlan) where
   ||| Which statement of the read this plan is: its whole result, or a keyset page's (PageStmt).
   page : PageStmt
   ||| Each imported relation's barrier view of the principal the statement runs as: an import is read through it alone.
-  imports : TotalMap QualName QualIdent
+  imports : TotalMap QualName ImportTarget
 
 ||| A planned term: its entry and the next occurrence and plan name number free in the statement.
 public export
@@ -741,9 +750,13 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
     relOf f n reads locals occOf (i, TableRead (MkRelRef rel h _ _)) =
       let occ = occOf i in
       case lookupMap rel inp.imports of
-        Found view =>
-          let visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses in
-          Right (MkDraftRel (ImportView occ view) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
+        Found t =>
+          let visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
+              -- a read binding the import's key seeks the publisher's key index; any other scans the relation whole
+              read = case atomAt f i of
+                       Found ai => if all (\c => elem c (fixedColumns f [] ai)) t.key then KeyedImport t.keyIndex else WholeImport
+                       Missing => WholeImport in
+          Right (MkDraftRel (ImportView occ t.view read) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
                    (MkNonEmpty (MkDraftAccess ViewScan [] visits []) []))
         Missing =>
           let filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals

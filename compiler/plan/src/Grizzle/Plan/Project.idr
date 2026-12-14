@@ -159,7 +159,7 @@ relAlias rr = case rr.source of
   ParamArrays o _ => Right (aliasIdent o)
   DeltaRows o _ => Right (aliasIdent o)
   FencedRel sig _ => Right (fenceIdent sig.name)
-  ImportView o _ => Right (aliasIdent o)
+  ImportView o _ _ => Right (aliasIdent o)
 
 positionOf : (OccId, SqlIdent) -> List (OccId, SqlIdent) -> Lookup Nat
 positionOf c = go 0
@@ -179,7 +179,7 @@ colExpr r c =
         Found n => Right (ECol (fenceIdent sig.name) (spell (FenceColumn (fromInteger (natToInteger n)))))
       TableRel o _ _ => own o rr
       ParamArrays o _ => own o rr
-      ImportView o _ => own o rr
+      ImportView o _ _ => own o rr
       DeltaRows o _ => own o rr
   where
     own : OccId -> RegionRel ip fv n -> Out (SqlExpr ar NotNull)
@@ -328,7 +328,7 @@ mutual
     let rr = index k r.rels in
       case rr.source of
         TableRel o _ q => Right (FromTable q (aliasIdent o))
-        ImportView o v => Right (FromTable v (aliasIdent o))
+        ImportView o v _ => Right (FromTable v (aliasIdent o))
         ParamArrays o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
         DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
         FencedRel sig f => case sig.kind of
@@ -619,8 +619,20 @@ spine tgt (Join _ _ _ o i) =
 nodeItems : (r : JoinRegion ip fv n) -> (Fin n -> Out AdviceTarget) -> JoinPlan r -> Out (List AdviceItem)
 nodeItems r tgt (Scan k ak) =
   let a = accessOf r k ak in
-    map (\t => scanItem t a.access.scan ++ [NoGatherItem t]) (tgt k)
+    map (\t => scanItem t a.access.scan ++ [NoGatherItem t] ++ importItems t (index k r.rels).source) (tgt k)
   where
+    -- an import's barrier view is the subplan named by its alias here, and the publisher's relation is scanned in it as
+    -- g__0 under the subplan named by the barrier view's body alias, the view's own name (Ddl.Published), so a read of
+    -- an import states its every expanded relation
+    importItems : AdviceTarget -> RelSource fv -> List AdviceItem
+    importItems t (ImportView _ v read) =
+      let body = MkAdviceTarget (spell (Alias 0)) (Subplan v.name)
+          view = MkAdviceTarget v.name (Subplan t.alias)
+          scan = case read of
+                   KeyedImport ix => IndexScanItem body ix
+                   WholeImport => SeqScanItem body in
+      [scan, NoGatherItem view, NoGatherItem body]
+    importItems _ _ = []
     scanItem : AdviceTarget -> ScanFor ip source -> List AdviceItem
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]
     scanItem _ ValuesScan = []
@@ -663,9 +675,18 @@ export
 adviceUnder : PlanOf -> PlanEntry ip h -> Out (List AdviceItem)
 adviceUnder outer e =
   case traverseOut problemItems (problemsOf e.node) of
-    Right items => Right (concat items)
+    Right items =>
+      -- an import's barrier view twice in one statement: PostgreSQL names the second's body subplan `<view>_1`, which
+      -- this advice does not state, so the statement is refused rather than advised incompletely
+      let views = concatMap importViews (problemsOf e.node) in
+      if length (nub views) == length views then Right (concat items)
+      else Left (TermRefused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented ImportReadTwice)) []))
     Left why => Left why
   where
+    viewsIn : JoinRegion ip fv n -> List String
+    viewsIn r = concatMap (\rr => case rr.source of { ImportView _ v _ => [identText v.name]; _ => [] }) (toList r.rels)
+    importViews : (ArmName, SomeProblem ip) -> List String
+    importViews (_, MkSomeProblem pp) = viewsIn pp.top.region ++ concatMap (\t => viewsIn t.item.chosen.region) (teleItems pp.fences)
     problemItems : (ArmName, SomeProblem ip) -> Out (List AdviceItem)
     problemItems (arm, MkSomeProblem pp) =
       let topPlanOf = case arm of
