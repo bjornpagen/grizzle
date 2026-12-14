@@ -8,6 +8,10 @@ data Lookup : Type -> Type where
   Found   : a -> Lookup a
   Missing : Lookup a
 
+export
+Uninhabited (Missing = Found x) where
+  uninhabited Refl impossible
+
 public export
 isFound : Lookup a -> Bool
 isFound (Found _) = True

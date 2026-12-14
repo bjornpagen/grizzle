@@ -432,6 +432,20 @@ public export
 mkDJoin : (k : DKind) -> Rel renv cenv l -> Rel renv (l :: cenv) r -> DOut k cenv l r h -> Rel renv cenv h
 mkDJoin k left right out = DJoin k left right out (freshMask _)
 
+||| A term's rows by its form: a set (a set-headed region, an aggregation, a union, a recursion; an order and limit, a
+||| let body or an existence test over a set) or a bag. Public, so a closed term's form reduces.
+public export
+rowsOf : Rel renv cenv h -> SetOrBag
+rowsOf (Join _ _ _ _ sb _)      = sb
+rowsOf (GroupBy _ _ _ _)        = SetHead
+rowsOf (FacetUnion _ _ _ _)     = SetHead
+rowsOf (Fix _ _ _)              = SetHead
+rowsOf (OrderLimit input _ _)   = rowsOf input
+rowsOf (Let _ body _)           = rowsOf body
+rowsOf (DJoin DSemi left _ _ _) = rowsOf left
+rowsOf (DJoin DAnti left _ _ _) = rowsOf left
+rowsOf (DJoin DInner _ _ _ _)   = BagHead
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Let uses
 ------------------------------------------------------------------------------------------------------------------------
@@ -1039,6 +1053,44 @@ dropLet body = case unlets (Drop ThinId) body of
   Found r => Dropped r
   Missing => ReadsLet
 
+||| Moving a term out of a binding keeps its form, so its rows.
+0 unletsRows : (t : Thin r r') -> (q : Rel r' c h) -> unlets t q = Found q' -> rowsOf q' = rowsOf q
+unletsRows t (Join hd atoms sel p sb m) eq with (unletsAtoms t atoms)
+  unletsRows t (Join hd atoms sel p sb m) Refl | Found _ = Refl
+  unletsRows t (Join hd atoms sel p sb m) eq | Missing = absurd eq
+unletsRows t (GroupBy hd input g m) eq with (unlets t input)
+  unletsRows t (GroupBy hd input g m) Refl | Found _ = Refl
+  unletsRows t (GroupBy hd input g m) eq | Missing = absurd eq
+unletsRows t (OrderLimit input spec m) eq with (unlets t input) proof e
+  unletsRows t (OrderLimit input spec m) Refl | Found _ = unletsRows t input e
+  unletsRows t (OrderLimit input spec m) eq | Missing = absurd eq
+unletsRows t (FacetUnion a b rest m) eq with ((unlets t a, unlets t b, unletsAll t rest))
+  unletsRows t (FacetUnion a b rest m) Refl | (Found _, Found _, Found _) = Refl
+  unletsRows t (FacetUnion a b rest m) eq | (Missing, _, _) = absurd eq
+  unletsRows t (FacetUnion a b rest m) eq | (Found _, Missing, _) = absurd eq
+  unletsRows t (FacetUnion a b rest m) eq | (Found _, Found _, Missing) = absurd eq
+unletsRows t (Fix base arm m) eq with ((unlets t base, unlets (Keep t) arm))
+  unletsRows t (Fix base arm m) Refl | (Found _, Found _) = Refl
+  unletsRows t (Fix base arm m) eq | (Missing, _) = absurd eq
+  unletsRows t (Fix base arm m) eq | (Found _, Missing) = absurd eq
+unletsRows t (Let bound body m) eq with ((unlets t bound, unlets (Keep t) body)) proof e
+  unletsRows t (Let bound body m) Refl | (Found _, Found _) = unletsRows (Keep t) body (cong snd e)
+  unletsRows t (Let bound body m) eq | (Missing, _) = absurd eq
+  unletsRows t (Let bound body m) eq | (Found _, Missing) = absurd eq
+unletsRows t (DJoin k left right out m) eq with ((unlets t left, unlets t right)) proof e
+  unletsRows t (DJoin DSemi left right out m) Refl | (Found _, Found _) = unletsRows t left (cong fst e)
+  unletsRows t (DJoin DAnti left right out m) Refl | (Found _, Found _) = unletsRows t left (cong fst e)
+  unletsRows t (DJoin DInner left right out m) Refl | (Found _, Found _) = Refl
+  unletsRows t (DJoin k left right out m) eq | (Missing, _) = absurd eq
+  unletsRows t (DJoin k left right out m) eq | (Found _, Missing) = absurd eq
+
+||| A dead let's body, moved out of its binding, has the let's rows.
+export
+0 dropLetRows : {0 body : Rel (l :: renv) cenv h} -> dropLet body = Dropped b -> rowsOf b = rowsOf body
+dropLetRows eq with (unlets (Drop ThinId) body) proof e
+  dropLetRows Refl | Found _ = unletsRows (Drop ThinId) body e
+  dropLetRows Refl | Missing impossible
+
 ||| An atom that reads neither environment: it can stand at any depth of either.
 public export
 data ClosedAtom : Heading -> Type where
@@ -1100,6 +1152,22 @@ mutual
 export
 replaceLetAtom : Rel (l :: renv) cenv h -> ClosedAtom l -> Rel renv cenv h
 replaceLetAtom body a = letSubRel (LetSubHere a) body
+
+0 letSubRows : (s : LetSub r r') -> (q : Rel r c h) -> rowsOf (letSubRel s q) = rowsOf q
+letSubRows _ (Join _ _ _ _ _ _) = Refl
+letSubRows _ (GroupBy _ _ _ _) = Refl
+letSubRows s (OrderLimit input _ _) = letSubRows s input
+letSubRows _ (FacetUnion _ _ _ _) = Refl
+letSubRows _ (Fix _ _ _) = Refl
+letSubRows s (Let _ body _) = letSubRows (LetSubUnder s) body
+letSubRows s (DJoin DSemi left _ _ _) = letSubRows s left
+letSubRows s (DJoin DAnti left _ _ _) = letSubRows s left
+letSubRows _ (DJoin DInner _ _ _ _) = Refl
+
+||| A let's body with its binding replaced by a closed atom has the body's rows.
+export
+0 replaceLetAtomRows : {body : Rel (l :: renv) cenv h} -> {a : ClosedAtom l} -> rowsOf (replaceLetAtom body a) = rowsOf body
+replaceLetAtomRows = letSubRows (LetSubHere a) body
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Relations read

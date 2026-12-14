@@ -479,20 +479,6 @@ emptyOf hd = mkJoin hd (AtomsSnoc AtomsNil (AtomValues hd [])) [] (identityProj 
 --------------------------------------------------------------------------------------------------------------------
 -- What a contraction may not change: a set's rows
 
-||| A term's rows by its form: a set (a set-headed region, an aggregation, a union, a recursion; an order and limit, a
-||| let body or an existence test over a set) or a bag. Public, so a closed term's form reduces.
-public export
-rowsOf : Rel renv cenv h -> SetOrBag
-rowsOf (Join _ _ _ _ sb _)      = sb
-rowsOf (GroupBy _ _ _ _)        = SetHead
-rowsOf (FacetUnion _ _ _ _)     = SetHead
-rowsOf (Fix _ _ _)              = SetHead
-rowsOf (OrderLimit input _ _)   = rowsOf input
-rowsOf (Let _ body _)           = rowsOf body
-rowsOf (DJoin DSemi left _ _ _) = rowsOf left
-rowsOf (DJoin DAnti left _ _ _) = rowsOf left
-rowsOf (DJoin DInner _ _ _ _)   = BagHead
-
 public export
 decRows : (a, b : SetOrBag) -> Dec (a = b)
 decRows SetHead SetHead = Yes Refl

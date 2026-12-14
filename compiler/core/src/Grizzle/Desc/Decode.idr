@@ -195,10 +195,6 @@ mutual
       else Fails [AtKey "spans", AtKey "spans", AtIndex i, AtKey "node"] SpansNotAscending
 
 export
-Uninhabited (Missing = Found x) where
-  uninhabited Refl impossible
-
-export
 Uninhabited (Fails p e = Holds x) where
   uninhabited Refl impossible
 
