@@ -6,14 +6,17 @@
 |||   A write's read-backs are reads over the state after it, and its counts are not returned (CountUnused), so
 |||   nothing else of a write is seen.
 ||| - `ChangesWithin`: what the caller may change. Every change has its operation's grant: an insert's new rows lie in
-|||   the Insert view (every binding pinned to its claim by the input or a guard), an update's columns among the
-|||   Update grant's and both images in an every-row grant, a delete's old rows in an every-row Delete grant. No view
-|||   of this cut reads a relation beside the one it governs, so no write can widen any principal's views (no
-|||   escalation, by the views' shape, not by a check).
+|||   the Insert view (every binding pinned to its claim by the input or a guard); a keyed change (a put, an update, a
+|||   delete) reaches the stored row its key names, so its old image holds the pins of the key's attributes
+|||   (Access.Terms.keyPins) and lies in the grant's rows when they hold every binding, and its new image holds the
+|||   pins of the attributes it writes. An update's columns lie among the Update grant's; the stored row it reaches is
+|||   read whole within the Read grant the same way. A bound attribute the key does not pin leaves the old image
+|||   unproved: the change is refused at compile (ImageOutside), never filtered at run time. No view of this cut reads
+|||   a relation beside the one it governs, so no write can widen any principal's views (no escalation, by the views'
+|||   shape, not by a check).
 ||| - ErrorChannelWithin (Access.ErrorChannel): what a refused write may reveal.
 |||
-||| An update or a delete under a claim-bound grant, and a cascading inclusion dependency, are refused NotImplemented:
-||| their old images' filter is Lower.Write's, which does not exist yet, so this module never claims it.
+||| A cascading inclusion dependency is refused NotImplemented: a cascade's children are not proved in this cut.
 module Grizzle.Access.ReadWrite
 
 import Data.List
@@ -61,8 +64,8 @@ record ReadReport where
   claimBoundReads : List QualName
   readTouches : List Touch
 
-||| What Lower.Write states and the policy review lists, per write: the changes' touches (every old image is in an
-||| every-row grant in this cut, so no old image needs a filter and no update hands a row out of view).
+||| What Lower.Write states and the policy review lists, per write: the changes' touches (every old image is proved in
+||| its grant's rows by its key's pins, so no old image needs a filter and no update hands a row out of view).
 public export
 record WritePlan where
   constructor MkWritePlan
@@ -93,14 +96,19 @@ readsWithin _ s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r))
 -- ---------------------------------------------------------------------------------------------------------------
 -- Changes
 
-||| A relation read in full: an every-row Read grant of every attribute.
-readsWhole : Site -> ViewsFor {r} vs p -> QualName -> List String -> Outcome ()
-readsWhole s v rel heading = case readGrant v rel of
+||| The stored rows a keyed change reaches read in full (the row its key reaches, every attribute): a Read grant of every
+||| attribute whose rows hold them, each binding of a claim-bound grant pinned by `reached` (the pins every reached row
+||| holds, Access.Terms.keyPins), so whether a row stands at the key, and what it holds, is a fact of the view.
+readsWhole : Site -> ViewsFor {r} vs p -> QualName -> List String -> List (Pin r) -> Outcome ()
+readsWhole s v rel heading reached = case readGrant v rel of
   NoRead => refuse s (NoReadPolicy rel)
-  ReadGranted cols EveryRow => case missingFrom heading cols of
-    [] => Done ()
-    (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
-  ReadGranted _ (ClaimBound _) => notYet s ClaimBoundReadOldImage
+  ReadGranted cols rows =>
+    let visible = cols ++ boundAttributes rows in
+    case (missingFrom heading visible, map bindingText (unpinned reached rows)) of
+      ([], []) => Done ()
+      (a :: as, []) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
+      ([], c :: cs) => refuse s (ReadOutsideView rel (MissingConditions (MkNonEmpty c cs)) 0)
+      (a :: as, c :: cs) => refuse s (ReadOutsideView rel (MissingAttributesAndConditions (MkNonEmpty a as) (MkNonEmpty c cs)) 0)
   ReadThroughBody cols => case missingFrom heading cols of
     [] => Done ()
     (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
@@ -142,29 +150,37 @@ insertReads s cs v r heading =
     parentReads (NativeInclusion i) = [(declName (envOf cs) (nativeParent i), map (\pr => userNameText (columnName cs pr.parentColumn)) (neToList (nativePairs i)))]
     parentReads (SetWise sw) = [(sw.parent, nub (map snd (neToList sw.columns) ++ selectionReads sw.parentRows))]
 
+||| A row image in a view's rows: every binding held by the pins every row of the image holds, else refused as outside
+||| the view, naming each binding the image does not state.
+imageWithin : Site -> QualName -> WriteImage -> List (Pin r) -> ViewRows r -> Outcome ()
+imageWithin s rel image pins rows = case unpinned pins rows of
+  [] => Done ()
+  (b :: rest) => refuse s (ImageOutside rel image (MkNonEmpty (bindingText b) (map bindingText rest)))
+
 ||| An insert's new rows in the Insert view: every binding pinned to its claim.
 insertWithin : Site -> ViewsFor {r} vs p -> QualName -> List (Pin r) -> Outcome ()
 insertWithin s v rel pins = case insertGrant v rel of
   NoInsert => refuse s (NoWritePolicy rel WriteInsert)
-  InsertGranted EveryRow => Done ()
-  InsertGranted (ClaimBound bs) => case filter (not . pinned pins) (neToList bs) of
-    [] => Done ()
-    (b :: rest) => refuse s (ImageOutside rel InsertedRow (MkNonEmpty (bindingText b) (map bindingText rest)))
+  InsertGranted rows => imageWithin s rel InsertedRow pins rows
 
-||| An update's columns among an every-row Update grant's.
-updateWithin : Site -> ViewsFor {r} vs p -> QualName -> List String -> Outcome ()
-updateWithin s v rel set = case updateGrant v rel of
+||| An update's (or a put's replacement's) columns among the Update grant's, its old image (the stored row its key
+||| reaches, holding `reached`) in the grant's old rows and its new image (holding `written`) in its new rows. A bound
+||| attribute the key does not pin leaves the old image unproved: refused at compile, never filtered at run time.
+updateWithin : Site -> ViewsFor {r} vs p -> QualName -> List String -> (reached : List (Pin r)) -> (written : List (Pin r)) -> Outcome ()
+updateWithin s v rel set reached written = case updateGrant v rel of
   NoUpdate => refuse s (NoWritePolicy rel WriteUpdate)
-  UpdateGranted (MkUpdateView cols EveryRow EveryRow) => case missingFrom set cols of
-    [] => Done ()
-    (a :: as) => refuse s (AttributesOutside rel UpdateAttributes (MkNonEmpty a as))
-  UpdateGranted _ => notYet s ClaimBoundOldImage
+  UpdateGranted (MkUpdateView cols old new) =>
+    allOf [ case missingFrom set cols of
+              [] => Done ()
+              (a :: as) => refuse s (AttributesOutside rel UpdateAttributes (MkNonEmpty a as))
+          , imageWithin s rel (UpdatedRow OldImage) reached old
+          , imageWithin s rel (UpdatedRow NewImage) written new ]
 
-deleteWithin : Site -> ViewsFor {r} vs p -> QualName -> Outcome ()
-deleteWithin s v rel = case deleteGrant v rel of
+||| A delete's old image (the stored rows its key reaches, holding `reached`) in the Delete grant's rows.
+deleteWithin : Site -> ViewsFor {r} vs p -> QualName -> (reached : List (Pin r)) -> Outcome ()
+deleteWithin s v rel reached = case deleteGrant v rel of
   NoDelete => refuse s (NoWritePolicy rel WriteDelete)
-  DeleteGranted EveryRow => Done ()
-  DeleteGranted (ClaimBound _) => notYet s ClaimBoundOldImage
+  DeleteGranted rows => imageWithin s rel DeletedRow reached rows
 
 ||| A change of a relation some inclusion dependency cascades from (a delete, or an update of the referenced
 ||| attributes): refused (the check decides RestrictChildren for every inclusion today; a cascade's children are not
@@ -213,10 +229,13 @@ changeWithin s cs v c = case relationNamed cs rel of
     -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
     bySite r (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
       (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
+    -- a put inserts its new row where its key holds none and replaces the stored row where one does: the new row in the
+    -- Insert view, the replacement an update of that row, which is read whole (ON CONFLICT DO UPDATE and its replay)
     bySite _ (PutSite _ _ set0) = let set = map attrNameText set0 in mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
-      (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set, readsWhole s v rel heading])
-    bySite _ (UpdateSite _ set0 _) = let set = map attrNameText set0 in mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
-    bySite _ (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel, readsWhole s v rel heading])
+      (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set (keyPins c) (newRowPins c), readsWhole s v rel heading (keyPins c)])
+    bySite _ (UpdateSite _ set0 _) = let set = map attrNameText set0 in mapOutcome (const [TouchUpdate rel set])
+      (allOf [updateWithin s v rel set (keyPins c) (newRowPins c), readsWhole s v rel heading (keyPins c)])
+    bySite _ (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel (keyPins c), readsWhole s v rel heading (keyPins c)])
 
 ||| Proves what a write's caller sees and what it changes, every refusal gathered.
 export

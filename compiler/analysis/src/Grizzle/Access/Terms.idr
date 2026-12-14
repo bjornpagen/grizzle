@@ -174,6 +174,13 @@ bindingText b = attrNameText b.attribute ++ " = "
   ++ foldr (\f, inner => (case f of { FoldLowerAscii => "lowerAscii("; FoldLowercase => "lowercase(" }) ++ inner ++ ")")
            (claimsText b.claim ++ "." ++ fieldText b.claim) b.folds
 
+||| The attributes a view's rows bind to claims: a row of the view holds each at its claim, so it is seen beside the
+||| grant's columns (its value is the caller's own).
+export
+boundAttributes : (ViewRows r) -> List String
+boundAttributes EveryRow = []
+boundAttributes (ClaimBound bs) = map (attrNameText . (.attribute)) (neToList bs)
+
 ||| Whether a selection states the binding of the atom at row `i` (heading `hd`): the column is named by the
 ||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position.
 statesBinding : List (Attribute r) -> List (ClaimEq r) -> Nat -> (ClaimBinding r) -> Bool
@@ -210,7 +217,7 @@ occurrence s v eqs used i q hd =
     ReadGranted vcols rows =>
       let (visible, missingConds, bound) = case rows of
             EveryRow => (vcols, the (List String) [], the (List QualName) [])
-            ClaimBound bs => (vcols ++ map (attrNameText . (.attribute)) (neToList bs),
+            ClaimBound bs => (vcols ++ boundAttributes rows,
                               map bindingText (filter (not . statesBinding (attributes hd) eqs i) (neToList bs)), [q])
           missingCols = missingFrom cols visible
           reading = Done (MkReading (singletonMap q cols) bound AllLeakproof OrdersDecided) in
@@ -445,8 +452,28 @@ newRowPins (MkChange _ th _ _ input guards asg) =
     go (_ :: fs) (AssignNow _ rest) = go fs rest
     go (_ :: fs) (AssignKept rest) = go fs rest
 
+||| The pins every stored row a keyed change (a put, an update, a delete) reaches holds: those of its key's attributes,
+||| since the change reaches only the stored row agreeing with its input row on the key (a delete under a key, on the
+||| key's lead it assigns; every other attribute an update or a put assigns is its new image's, never the old one's).
+export
+keyPins : (Change r) -> List (Pin r)
+keyPins c = filter (\p => elem p.pinAttribute keyAttributes) (newRowPins c)
+  where
+    keyAttributes : List String
+    keyAttributes = case relRefKeys (target c) of
+      MkNonEmpty pk _ => concatMap (\i => case indexList i (attributes (targetHeading c)) of
+                                            Found a => [attrNameText (attributeName a)]
+                                            Missing => []) (neToList pk)
+
 ||| Whether the pins hold a binding: the same attribute equal to the same claim (both equalities are identities, so
 ||| the type each was compared at adds nothing: a pin at the claim's refinement holds a binding at its base).
 export
 pinned : List (Pin r) -> (ClaimBinding r) -> Bool
 pinned ps b = null b.folds && any (\p => andB (p.pinAttribute == attrNameText b.attribute) (p.pinClaim == b.claim)) ps
+
+||| The bindings of a view's rows the pins do not hold: none for every row, or each claim-bound binding unpinned. A row
+||| every one of whose bindings is pinned satisfies them all, so it lies in the view's rows.
+export
+unpinned : List (Pin r) -> (ViewRows r) -> List (ClaimBinding r)
+unpinned _ EveryRow = []
+unpinned ps (ClaimBound bs) = filter (not . pinned ps) (neToList bs)

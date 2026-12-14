@@ -11,7 +11,9 @@
 ||| (the key, the referenced columns, the dense sequence's group). Those rows lie in the view when the Read grant
 ||| covers K and, for a claim-bound grant, every binding's attribute is in K and pinned by the written row to the
 ||| same claim (Access.Terms.newRowPins): then every such row satisfies the binding, so whether one exists is a fact
-||| of V_p. An update's or delete's rows are pinned to nothing, so they need an every-row grant.
+||| of V_p. A keyed change's stored rows (an update's or a delete's old image, and the children they keep back) are
+||| pinned by its key (Access.Terms.keyPins); whether a stored row stands at a submitted key (the missing-row refusal)
+||| is read by Access.ReadWrite's readsWhole, proved within the view the same way.
 module Grizzle.Access.ErrorChannel
 
 import Grizzle.Base.Prelude
@@ -204,12 +206,14 @@ itemsOf cs c = case relationNamed cs rel of
     rel = relRefName (target c)
     site : WriteSite
     site = siteOf c
-    -- Only a new row is pinned (by its input and guards); an update's or delete's rows are pinned to nothing.
+    -- A written row (an insert's, a put's, an update's new image) is pinned by its input and guards; the stored rows a
+    -- keyed change reaches (an update's or a delete's old image) by its key (Access.Terms.keyPins).
     pins : List (Pin (rosterOf (envOf cs)))
     pins = case site of
-      InsertSite _ => newRowPins c
-      InsertOrSelectSite _ _ => newRowPins c
-      _ => []
+      DeleteSite _ _ => keyPins c
+      _ => newRowPins c
+    reached : List (Pin (rosterOf (envOf cs)))
+    reached = keyPins c
     item : DeclPath -> Disclosure -> Reveal cs -> List (Item cs)
     item k d rv = [MkItem k d rel rv]
 
@@ -223,11 +227,12 @@ itemsOf cs c = case relationNamed cs rel of
     one _ (InclusionOut k d parent pairs) = case site of
       DeleteSite _ _ => []
       _ => item k d (RowsOf parent (map snd pairs) (throughPairs pairs pins))
-    -- A delete keeps back children; an update of a parent may too. pairs are (parent, child) here.
+    -- A delete keeps back children; an update of a parent may too: the children of the stored row it reaches, whose
+    -- pins carry through the pairs (parent, child) here.
     one _ (InclusionIn k d child pairs) = case site of
       InsertSite _ => []
       InsertOrSelectSite _ _ => []
-      _ => item k d (RowsOf child (map snd pairs) [])
+      _ => item k d (RowsOf child (map snd pairs) (throughPairs pairs reached))
     one _ (TupleOf k) = case site of
       DeleteSite _ _ => []
       _ => item k Hidden OwnRowOnly
@@ -257,7 +262,7 @@ inView v holder cols pins = case readGrant v holder of
   ReadReleased _ => False
   ReadThroughImport vcols => null (missingFrom cols vcols)
   ReadGranted vcols (ClaimBound bs) =>
-    andB (null (missingFrom cols (vcols ++ map (attrNameText . (.attribute)) (neToList bs))))
+    andB (null (missingFrom cols (vcols ++ boundAttributes (ClaimBound bs))))
          (all (\b => andB (elem (attrNameText b.attribute) cols) (pinned pins b)) (neToList bs))
 
 classify : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> (it : Item cs) -> Outcome (ChannelEntry p)

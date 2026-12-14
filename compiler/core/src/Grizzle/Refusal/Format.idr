@@ -618,10 +618,6 @@ unimplementedDoc RaisingTermOverHiddenRow =
   "a term that can raise an error in a program reading a claim-bound relation (PostgreSQL may evaluate it on a hidden row)"
 unimplementedDoc UndecidedOrderOverHiddenRow =
   "an order that does not decide every row in a program reading a claim-bound relation (ties are broken by the rows' physical layout, which a hidden row changes)"
-unimplementedDoc ClaimBoundReadOldImage =
-  "an update, put or delete of a relation read under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
-unimplementedDoc ClaimBoundOldImage =
-  "an update, put or delete under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
 unimplementedDoc ChangeUnderCascade = "a change under a cascading inclusion dependency"
 unimplementedDoc PolicyOutsideClaimEqualities =
   "a policy predicate outside the claim equalities (each conjunct " <+> Quote (QName "attribute = claims.field") <+> ")"

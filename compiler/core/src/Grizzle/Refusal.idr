@@ -679,8 +679,6 @@ data Unimplemented : Type where
   CallWhereAccessProofReads : Unimplemented
   RaisingTermOverHiddenRow : Unimplemented
   UndecidedOrderOverHiddenRow : Unimplemented
-  ClaimBoundReadOldImage : Unimplemented
-  ClaimBoundOldImage : Unimplemented
   ChangeUnderCascade : Unimplemented
   PolicyOutsideClaimEqualities : Unimplemented
   ClaimBoundReadPolicyOnDerived : Unimplemented
