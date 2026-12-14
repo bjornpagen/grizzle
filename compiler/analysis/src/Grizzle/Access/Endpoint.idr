@@ -113,7 +113,7 @@ data ProofsOf : (0 views : PolicyViews) -> Type where
   NoSuchProgram : ProofsOf views
 
 export
-provedFor : (ap : AccessProofs) -> DeclPath -> ProofsOf ap.accessViews
+provedFor : (ap : AccessProofs) -> DeclPath -> ProofsOf (proofViews ap)
 provedFor ap path = case lookupMap path ap.programs of
   Found ps => ProvedFor ps
   Missing => NoSuchProgram

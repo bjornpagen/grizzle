@@ -157,6 +157,14 @@ record AdmittedWrite where
   desc : UpdateProgramDesc
   0 admitted : AdmittedUpdate desc
 
+-- A relation parameter's heading, of a query or an update program alike: each attribute's type well formed, no
+-- attribute named twice.
+headingRefusals : CheckedSchema -> JsonPath -> NonEmpty AttributeDesc -> List Refusal
+headingRefusals c p heading =
+  concatMap (\(k, a) => typeRefusalsIn c (p ++ [AtIndex k, AtKey "type"]) a.type) (indexed (neToList heading))
+  ++ map (\k => refuseAt (p ++ [AtIndex k]) (NotImplemented "a heading naming an attribute twice"))
+         (repeatedNames (map (.name.text) (neToList heading)))
+
 queryRefusals : CheckedSchema -> JsonPath -> QueryDesc -> List Refusal
 queryRefusals c p q =
   (case q.cardinality of
@@ -164,11 +172,7 @@ queryRefusals c p q =
      Many => [])
   ++ concatMap (\(j, x) => let at = p ++ [AtKey "params", AtIndex j] in case x.type of
                   ParamScalar t => typeRefusalsIn c (at ++ [AtKey "type", AtKey "type"]) t
-                  ParamRelation heading =>
-                    concatMap (\(k, a) => typeRefusalsIn c (at ++ [AtKey "type", AtKey "heading", AtIndex k, AtKey "type"]) a.type)
-                              (indexed (neToList heading))
-                    ++ map (\k => refuseAt (at ++ [AtKey "type", AtKey "heading", AtIndex k]) (NotImplemented "a heading naming an attribute twice"))
-                           (repeatedNames (map (.name.text) (neToList heading)))
+                  ParamRelation heading => headingRefusals c (at ++ [AtKey "type", AtKey "heading"]) heading
                   ParamPattern => notYet at "a pattern parameter of a query")
                (indexed q.params)
   ++ map (\j => refuseAt (p ++ [AtKey "params", AtIndex j]) (NotImplemented "two parameters of one name"))
@@ -224,8 +228,7 @@ writeRefusals c p w =
          (repeatedNames (map (.name.text) w.params))
   ++ concatMap (\(j, x) => let at = p ++ [AtKey "params", AtIndex j] in case x.type of
                   ParamRelation heading =>
-                    map (\k => refuseAt (at ++ [AtKey "type", AtKey "heading", AtIndex k]) (NotImplemented "a heading naming an attribute twice"))
-                        (repeatedNames (map (.name.text) (neToList heading)))
+                    headingRefusals c (at ++ [AtKey "type", AtKey "heading"]) heading
                     ++ (if any (\ch => case ch.tuples of { TuplesParam n => n == x.name; _ => False }) (neToList w.changes)
                           then [] else notYet at "a parameter no change reads")
                   _ => notYet at "a scalar or pattern parameter of an update program")
