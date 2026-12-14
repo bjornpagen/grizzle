@@ -32,20 +32,14 @@ import {
 	author,
 	encodedEmpty,
 	endpointsOver,
-	getItem,
-	idOf,
 	insertedJson,
 	insertItem,
-	itemJson,
 	itemKeyJson,
 	type Item,
 	itemOf,
 	listItems,
 	listJson,
-	rowsJson,
-	type Runs,
-	titledItems,
-	titleOf
+	type Runs
 } from "#edge-test/qti.endpoints.ts"
 import { authorize, type Query } from "#edge/authorize.ts"
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
@@ -370,29 +364,12 @@ class ModelDb extends Context.Service<ModelDb, Store>()(
 
 const byId = Order.mapInput(Order.String, (item: Item) => item.id)
 
-/**
- * The model's runs: Item.list answers the items in key order, Item.get the item of an id (none where no item has it),
- * Item.titled the items of a title in key order, Item.insert inserts one or is refused for Item's key, every call
- * Unavailable while the store is unreachable.
- */
+/** The model's runs: Item.list answers the items in key order, Item.insert inserts one or is refused for Item's key, every call Unavailable while the store is unreachable. */
 const modelRuns: Runs<ModelDb> = {
 	list: () =>
 		Effect.gen(function* () {
 			const db = yield* reachable
 			return Arr.sort(db.items.values(), byId)
-		}),
-	get: (id) =>
-		Effect.gen(function* () {
-			const db = yield* reachable
-			return Arr.filter(Arr.fromIterable(db.items.values()), (item) => item.id === id)
-		}),
-	titled: (title) =>
-		Effect.gen(function* () {
-			const db = yield* reachable
-			return Arr.sort(
-				Arr.filter(Arr.fromIterable(db.items.values()), (item) => item.title === title),
-				byId
-			)
 		}),
 	insert: (item) =>
 		Effect.gen(function* () {
@@ -648,16 +625,6 @@ const item = (id: string, title: string): Json =>
 
 const plain = { reachable: true, lifetime: farFuture } as const
 
-/** A GET of Item's CRUD get by the active session, its path binding `id`. */
-const getOf = (id: string) => (k: Keys) =>
-	Effect.map(
-		sessionToken(activeSession, k.current),
-		(token) =>
-			new Request(at(`/web/author/items/${id}`), {
-				headers: { authorization: `Bearer ${token}` }
-			})
-	)
-
 /** Every request the suite sends, with its answer. */
 export const requestCases: ReadonlyArray<RequestCase> = [
 	{
@@ -879,32 +846,21 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		}
 	},
 	{
-		name: "a CRUD get whose path binds the key of a row: the row's object",
+		name: "a GET whose path binds its input's member",
 		situation: "a mounted answer",
 		...plain,
-		request: getOf("i_a"),
+		request: (k) =>
+			Effect.map(
+				sessionToken(activeSession, k.current),
+				(token) =>
+					new Request(at("/web/author/items/i_a"), {
+						headers: { authorization: `Bearer ${token}` }
+					})
+			),
 		expected: {
 			status: 200,
-			body: (json) => member(json, "id") === "i_a" && member(json, "title") === "a",
-			holds: "the object {id: i_a, title: a}"
-		}
-	},
-	{
-		name: "a CRUD get whose path binds a key no row has: NoRow",
-		situation: "a runtime error",
-		...plain,
-		request: getOf("i_z"),
-		expected: { status: 404, body: tagged("NoRow", always), holds: "NoRow" }
-	},
-	{
-		name: "a declared read that reads no row: its rows, none",
-		situation: "a mounted answer",
-		...plain,
-		request: call("/web/author/Item.titled", jsonObject([["title", "z"]]), activeSession),
-		expected: {
-			status: 200,
-			body: (json) => isArray(json) && json.items.length === 0,
-			holds: "[]"
+			body: (json) => member(json, "rows", 0, "id") === "i_a",
+			holds: "rows [i_a]"
 		}
 	},
 	{
@@ -1734,30 +1690,23 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
 
 /**
  * The fixture module over grizzle's runtime itself, each endpoint's authorize built as a generated module builds it,
- * by the edge's authorize helpers (authorize.read, authorize.get, authorize.write) over R.read and R.write.
+ * by the edge's authorize helpers (authorize.read, authorize.write) over R.read and R.write.
  */
 const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Query<"web">> => {
 	const over = endpointsOver<Query<"web">>({
 		list: (who) => R.read(listItems, {}, who),
-		get: (id, who) => R.read(getItem, { id }, who),
-		titled: (title, who) => R.read(titledItems, { title }, who),
 		insert: (written, who) => R.write(insertItem, written, who)
 	})
-	const authorizeOf = (path: string) => {
-		switch (path) {
-			case list:
-				return authorize.read(listItems, author, () => encodedEmpty, listJson)
-			case "/web/author/items/{id}":
-				return authorize.get(getItem, author, idOf, itemJson)
-			case "/web/author/Item.titled":
-				return authorize.read(titledItems, author, titleOf, rowsJson)
-			default:
-				return authorize.write(insertItem, author, itemOf, insertedJson)
-		}
-	}
 	return {
 		...over,
-		http: Arr.map(over.http, (endpoint) => ({ ...endpoint, authorize: authorizeOf(endpoint.path) }))
+		http: Arr.map(over.http, (endpoint) =>
+			endpoint.path === list
+				? {
+						...endpoint,
+						authorize: authorize.read(listItems, author, () => encodedEmpty, listJson)
+					}
+				: { ...endpoint, authorize: authorize.write(insertItem, author, itemOf, insertedJson) }
+		)
 	}
 })()
 

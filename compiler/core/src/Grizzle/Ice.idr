@@ -29,7 +29,6 @@ data Pass : Type where
   InCheckProgram : Pass
   InLogicalBuild : Pass
   InLogicalTyping : Pass
-  InLogicalCrud : Pass
   InLogicalPosition : Pass
   InLogicalSetWise : Pass
   InLogicalSql : Pass
@@ -365,7 +364,6 @@ passDoc InCheckPublished = "Check.Published"
 passDoc InCheckProgram = "Check.Program"
 passDoc InLogicalBuild = "Logical.Build"
 passDoc InLogicalTyping = "Logical.Typing"
-passDoc InLogicalCrud = "Logical.Crud"
 passDoc InLogicalPosition = "Logical.Position"
 passDoc InLogicalSetWise = "Logical.SetWiseCheck"
 passDoc InLogicalSql = "Logical.Sql"

@@ -683,11 +683,6 @@ data Unimplemented : Type where
   PolicyOutsideClaimEqualities : Unimplemented
   ClaimBoundReadPolicyOnDerived : Unimplemented
   CallWhereConcurrencyProofReads : (function : String) -> Unimplemented
-  GeneratedReadOfSomeAttributes : Unimplemented
-  GeneratedReadRestricted : Unimplemented
-  GeneratedInsertRestricted : Unimplemented
-  GeneratedUpdatePrograms : Unimplemented
-  GeneratedDeletePrograms : Unimplemented
   -- derived relations, keys and constraints
   DerivedOverShapedBody : Unimplemented
   DerivedReadsItself : Unimplemented
@@ -1063,11 +1058,9 @@ systemColumnNamed "cmax" = IsSystemColumn SysCmax
 systemColumnNamed "ctid" = IsSystemColumn SysCtid
 systemColumnNamed _ = NoSystemColumn
 
-||| What a reserved name is reserved for: a program the engine generates from a policy (its name), or a PostgreSQL
-||| system column.
+||| What a reserved name is reserved for: a PostgreSQL system column.
 public export
 data Reserved : Type where
-  GeneratedProgram : (program : String) -> Reserved
   SystemColumn : PgSystemColumn -> Reserved
 
 ||| A use only a relation the installation holds may be put to, which an imported relation is refused: a write's
@@ -1170,8 +1163,8 @@ data RefusalKind : Type where
   NameTooLong : (name : String) -> RefusalKind
   ||| A partial operation whose precondition nothing in the read proves.
   PartialOperation : (operation : String) -> (precondition : PartialPrecondition) -> RefusalKind
-  ||| A name the engine makes itself: spelt like one of its identifiers, or the name of a program it generates from a
-  ||| policy. The engine never overwrites or renames the author's declaration.
+  ||| A name PostgreSQL reserves: a system column's, which no attribute may take. The engine never overwrites or
+  ||| renames the author's declaration.
   ReservedName : (reserved : Reserved) -> RefusalKind
   ||| An attribute the relation does not hold.
   UnknownAttribute : (relation : QualName) -> (attribute : String) -> (nearest : Nearest) -> RefusalKind

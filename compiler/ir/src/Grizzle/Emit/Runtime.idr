@@ -160,8 +160,6 @@ data RMember : Nat -> Type where
   JsonPage        : RMember 1
   ||| `E.authorize.read(program, role, input, output)`.
   AuthorizeRead   : RMember 4
-  ||| `E.authorize.get(program, role, input, output)`: a CRUD get's route, its one row or the edge's NoRow (404).
-  AuthorizeGet    : RMember 4
   ||| `E.authorize.page(program, role, input, output)`.
   AuthorizePage   : RMember 4
   ||| `E.authorize.write(program, role, input, output)`.
@@ -208,7 +206,6 @@ memberRef JsonCanonical   = (Runtime, ["json", "canonical"])
 memberRef JsonCanonicalArm = (Runtime, ["json", "canonicalArm"])
 memberRef JsonPage        = (Runtime, ["json", "page"])
 memberRef AuthorizeRead   = (Edge, ["authorize", "read"])
-memberRef AuthorizeGet    = (Edge, ["authorize", "get"])
 memberRef AuthorizePage   = (Edge, ["authorize", "page"])
 memberRef AuthorizeWrite  = (Edge, ["authorize", "write"])
 
@@ -470,7 +467,7 @@ allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
-  , member AuthorizeRead, member AuthorizeGet, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
+  , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit (MHandle EncodeNotCopy), method JsonKit (MHandle JsonNotCopy)]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed

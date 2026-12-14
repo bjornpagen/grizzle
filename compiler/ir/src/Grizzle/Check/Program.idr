@@ -45,7 +45,6 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
-import Grizzle.Logical.Origin
 import Grizzle.Logical.Scan
 import Grizzle.Logical.Typing
 import Grizzle.Check.Claims
@@ -2248,9 +2247,9 @@ readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' premise =
                 (gatesOf c nt penv at gates)) (\(sh, gs) =>
     andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
       MkSomePlan (OutNode h kids) plan =>
-        let ir0 = MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) gs scans' premise Declared in
+        let ir0 = MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) gs scans' premise in
         andThen (inheritedGatesOf c nt penv (namedRelations qs (S qs.remaining) (exprSources body)) (ReadLogical ir0)) (\igs =>
-        mapOutcome (\rf => MkBuiltRead (MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) (gs ++ igs) scans' premise Declared) params'.facts rf)
+        mapOutcome (\rf => MkBuiltRead (MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) (gs ++ igs) scans' premise) params'.facts rf)
           (factsAlong (attributes h) (\a => case authoredAssoc a.attributeName ws of
             Found w => Done w
             Missing => Done NoWireFacts)))))

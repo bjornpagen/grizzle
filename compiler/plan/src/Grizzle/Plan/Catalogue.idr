@@ -33,7 +33,6 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Program
-import Grizzle.Logical.Origin
 import Grizzle.Logical.Scan
 import Grizzle.Check.Program
 import Grizzle.Logical.Build
@@ -590,18 +589,18 @@ ready : Dependencies -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (en
 ready deps cs facts pr =
   andThen (optimizeRead (declaredCallBounds cs) facts (provedReadIR pr)) $ \o =>
   case optimizedRead o of
-    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order kids) Unpaged _ scans premise _) =>
+    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order kids) Unpaged _ scans premise) =>
       andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
       andThen (demandsOfRel cs deps scans path at root) $ \ds =>
       mapOutcome (\children => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds children WholeRead)
         (readyChildren cs deps scans facts path at h [] kids)
-    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset) _ scans premise _) =>
+    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset) _ scans premise) =>
       andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
       mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds [] KeysetRead)
         (demandsOfRel cs deps scans path at root)
-    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) (Paged _) _ _ _ _ => refuseAt at (NotImplemented PlanPagedNestedRead)
-    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
-    MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ _ _ _ => refuseAt at (NotImplemented PlanPositionedPage)
+    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) (Paged _) _ _ _ => refuseAt at (NotImplemented PlanPagedNestedRead)
+    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
+    MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ _ _ => refuseAt at (NotImplemented PlanPositionedPage)
 
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
@@ -1992,9 +1991,9 @@ record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
 
 readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (ReadBack (rosterOf (envOf cs))) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 readBackReady deps cs facts w (MkReadBack n ty plan) =
-  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty plan Unpaged [] w.scans NoPremise Declared)) $ \o =>
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty plan Unpaged [] w.scans NoPremise)) $ \o =>
   case optimizedRead o of
-    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ _ _ =>
+    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ _ =>
       mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps w.scans path at root)
     _ => refuseAt w.at (NotImplemented PlanNestedReadBack)
 
@@ -2447,9 +2446,9 @@ releaseReady deps ls facts rl =
         let at = declAt (envOf (schemaOf ls)) d.relDecl
             scans = declaredScans (map fst (readsOf (definitionsOf ls) body)) in
         andThen (optimizeRead (declaredCallBounds (schemaOf ls)) facts
-                   (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan body ByResultKey NoChildren) Unpaged [] scans NoPremise Declared)) $ \o =>
+                   (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan body ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
         case optimizedRead o of
-          MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ _ =>
+          MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
             andThen (readingWith (MkSite (releasedPrincipal rl) path at) owned [MkSomeRel [] [] h' root]) $ \reading =>
             mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds (columnsOf reading.readColumns))
               (demandsOfRel (schemaOf ls) deps scans path at root)

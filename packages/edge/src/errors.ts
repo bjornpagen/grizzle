@@ -2,18 +2,11 @@ import type * as R from "@bjornpagen/grizzle-run"
 import { type Json, jsonArray, jsonNumber, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Data } from "effect"
 
-/**
- * A CRUD get whose key finds no row (Grizzle.Emit.Http's ReadAnswer AnswerRowOrNoRow, `authorize.get`): the get's one
- * absent answer, a named arm, never a 200 of an empty array. A declared read answers its rows, none included, and never
- * this.
- */
-export class NoRow extends Data.TaggedError("NoRow")<Record<never, never>> {}
-
-/** Every error a callable program's run can answer (docs/generated-module.md 5.6), and a CRUD get's NoRow. */
-export type CallError = R.WriteError<R.RefusalKeys> | NoRow
+/** Every error a callable program's run can answer (docs/generated-module.md 5.6). */
+export type CallError = R.WriteError<R.RefusalKeys>
 
 /**
- * The status each runtime error is answered with: a CRUD get whose key finds no row 404; an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
+ * The status each runtime error is answered with: an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
  * refuse 409; a call past its transaction's share of the server's lock table, which the same input meets again, 413; an
  * installation that does not serve the deployed binding, or a call that reached no COMMIT, nothing
  * committed and safe to retry, 503; a COMMIT whose answer never came, which may have committed, 500. Total over the
@@ -27,8 +20,7 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
 	Unavailable: 503,
 	CommitUnknown: 500,
 	NotPermitted: 403,
-	OverShare: 413,
-	NoRow: 404
+	OverShare: 413
 }
 
 /**
@@ -133,7 +125,6 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 				["phase", error.phase]
 			])
 		case "NotPermitted":
-		case "NoRow":
 			return jsonObject([["_tag", error._tag]])
 		case "OverShare":
 			return jsonObject([

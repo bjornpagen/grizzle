@@ -625,11 +625,6 @@ unimplementedDoc PolicyOutsideClaimEqualities =
 unimplementedDoc ClaimBoundReadPolicyOnDerived = "a claim-bound Read policy on a derived relation"
 unimplementedDoc (CallWhereConcurrencyProofReads fn) =
   "a call of " <+> Quote (QName fn) <+> " in a program the concurrency proof reads (its body's reads are not yet known)"
-unimplementedDoc GeneratedReadOfSomeAttributes = "generated programs of a read policy over some attributes"
-unimplementedDoc GeneratedReadRestricted = "generated programs of a read policy restricted by a predicate"
-unimplementedDoc GeneratedInsertRestricted = "generated programs of an insert policy restricted by a predicate"
-unimplementedDoc GeneratedUpdatePrograms = "generated update programs"
-unimplementedDoc GeneratedDeletePrograms = "generated delete programs"
 unimplementedDoc DerivedOverShapedBody = "a derived relation over a nested or paged body"
 unimplementedDoc DerivedReadsItself =
   "a derived relation that reads itself through derived relations (a recursive body reads itself as self)"
@@ -978,7 +973,6 @@ refusalDoc (PartialOperation op pre) =
   quoted op <+> " is defined only where " <+> preconditionDoc pre <+> ", which nothing here proves; guard the operand, or give it a type that holds it"
 refusalDoc (NameTooLong n) =
   Shown n <+> " is " <+> numNat (utf8Length n) <+> " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
-refusalDoc (ReservedName (GeneratedProgram n)) = quoted n <+> " is the name of a program generated from a policy; rename the declaration"
 refusalDoc (ReservedName (SystemColumn c)) = quoted (systemColumnName c) <+> " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 refusalDoc (DeclaredTwice k n first) =
   KindWord k <+> " " <+> qual n <+> " is declared twice: first in schema layer " <+> Quote (QSchema first) <+> "; rename one"

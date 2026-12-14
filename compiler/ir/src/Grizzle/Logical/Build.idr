@@ -348,14 +348,8 @@ traversePrograms (MkLogicalSet sc pc ad bs rels ps pols sides rg) f =
     one : ServedProgram (rosterOf (envOf sc)) -> Outcome (ServedProgram (rosterOf (envOf sc)))
     one (MkServed p who) = mapOutcome (\p' => MkServed p' who) (f p)
 
-||| Programs added with the principals each serves (Logical.Crud's generated programs enter here, then take the one
-||| pipeline).
-export
-addPrograms : (ls : LogicalSet) -> List (ServedProgram (SetRoster ls)) -> LogicalSet
-addPrograms (MkLogicalSet sc pc ad bs rels ps pols sides rg) more = MkLogicalSet sc pc ad bs rels (ps ++ more) pols sides rg
-
 -- Each declared program's principals, by the program's path: those whose reads or updates name it. A principal's
--- read of a relation names no program (Logical.Crud's programs carry their granting policies' principals).
+-- read of a relation names no program.
 servingOf : (s : CheckedSchema) -> TotalMap DeclPath (List DeclPath)
 servingOf s = foldl add emptyMap (concatMap one (declarations (envOf s) KPrincipal))
   where
@@ -595,7 +589,7 @@ pathKey : DeclPath -> String
 pathKey (MkDeclPath k q) = nk (cast (declKindIndex k)) ++ tk (qualNameKey q)
 
 readKey : RosterSpell r -> String -> (ReadIR r) -> List String
-readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _ _) =
+readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _) =
   tag :: pathKey p :: (case card of { One => "1"; AtLeastOne => "+"; Many => "*" }) :: nk (length ps) :: concatMap (paramKey sp) ps
   ++ planKey sp plan ++ pageKey pg
   -- an ungated read's key is its key before gates existed, so its digest stands

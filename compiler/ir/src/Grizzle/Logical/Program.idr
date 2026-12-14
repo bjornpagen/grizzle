@@ -12,7 +12,6 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Scan
-import Grizzle.Logical.Origin
 
 %default total
 
@@ -54,8 +53,6 @@ record ReadIR (0 r : Roster) where
   readScans : DeclaredScans
   ||| The row its call holds, the premise a proof of at least one row rests on (Desc PremiseDesc).
   readPremise : ReadPremise
-  ||| Where it comes from: an author's declaration, or a relation's CRUD get (Logical.Origin).
-  readOrigin : ReadOrigin
 
 public export
 data LogicalProgram : (0 r : Roster) -> Type where
@@ -124,7 +121,7 @@ travChange f (MkChange op th tref ih irel gs asg) = andThen (f irel) (\ir =>
 ||| Every relation of a read replaced by a pass, at every nesting depth: the read stays a read.
 export
 traverseReadRels : Visit r a -> (ReadIR r) -> Outcome ((ReadIR r), List a)
-traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr o) = mapOutcome (\x => (MkReadIR p at card ps ty (Builtin.fst x) pg gs sc pr o, Builtin.snd x)) (travPlan f plan)
+traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr) = mapOutcome (\x => (MkReadIR p at card ps ty (Builtin.fst x) pg gs sc pr, Builtin.snd x)) (travPlan f plan)
 
 ||| Every relation of a program replaced by a pass, in `programTerms`' order: a read's plan at every nesting depth, a
 ||| write's inputs and guards, then its read-backs.

@@ -78,9 +78,9 @@ childrenJson (MkChildSpec key c csp _ grand :: rest) =
 
 export
 programJson : (ProgramSpec ev) -> Json
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ card sp kids) _ g) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g) =
   JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson g), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase _ card) calls g) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g) =
   JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                   , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])

@@ -29,7 +29,6 @@ import Grizzle.Emit.Runtime
 import Data.Vect
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
-import Grizzle.Logical.Origin
 
 %default total
 
@@ -110,8 +109,8 @@ mutual
 ||| The programs an endpoint may serve: the cases `QueryDb` runs, so a load is not a route by type.
 public export
 data RouteCase : CaseSpec ev k -> Type where
-  RouteRead  : RouteCase (ReadCase o c ps kids)
-  RouteRoleRead : RouteCase (RoleReadCase o c)
+  RouteRead  : RouteCase (ReadCase c ps kids)
+  RouteRoleRead : RouteCase (RoleReadCase c)
   RoutePage  : RouteCase (PageCase f)
   RouteWrite : RouteCase (WriteCase rs bs fp)
 
@@ -235,35 +234,16 @@ nestedSchema fs kids@(_ :: _) =
     kidSchemas (MkChildSpec key AtLeastOne _ out grand :: rest) =
       (keyText key, obj [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
 
-||| How a route answers a read, by its origin and cardinality: its one row (a read proved to read exactly one); its rows,
-||| a JSON array, none included (a declared read of any other cardinality); or a CRUD get's row by its key, which the
-||| edge answers as the row's object, or as NoRow (404) where the key finds none (`E.authorize.get`).
-public export
-data ReadAnswer = AnswerRow | AnswerRows | AnswerRowOrNoRow
-
-export
-readAnswer : ReadOrigin -> Cardinality -> ReadAnswer
-readAnswer _ One = AnswerRow
-readAnswer Declared _ = AnswerRows
-readAnswer CrudGet _ = AnswerRowOrNoRow
-
-answersNoRow : ReadAnswer -> Bool
-answersNoRow AnswerRowOrNoRow = True
-answersNoRow _ = False
-
-||| Whether a route of a program's case answers NoRow (404): a read whose answer is a CRUD get's.
-export
-noRow : CaseSpec ev k -> Bool
-noRow (ReadCase o c _ _) = answersNoRow (readAnswer o c)
-noRow (RoleReadCase o c) = answersNoRow (readAnswer o c)
-noRow _ = False
-
-||| A route's output JSON Schema: a read's row or rows (ReadAnswer), a page of rows with its edges, a write's read-back.
+||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back.
 export
 outputSchemaOf : (ProgramSpec ev) -> Json
 outputSchemaOf p = case shape p of
-  ReadCase o c _ kids => answered (readAnswer o c) (nestedSchema (output p) kids)
-  RoleReadCase o c => answered (readAnswer o c) (objectSchema (output p))
+  ReadCase One _ kids  => nestedSchema (output p) kids
+  ReadCase Many _ kids => obj [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  ReadCase AtLeastOne _ kids => obj [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  RoleReadCase One => objectSchema (output p)
+  RoleReadCase Many => obj [("type", JString "array"), ("items", objectSchema (output p))]
+  RoleReadCase AtLeastOne => obj [("type", JString "array"), ("items", objectSchema (output p))]
   PageCase _      =>
     obj [ ("type", JString "object")
         , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", objectSchema (output p))])
@@ -278,9 +258,6 @@ outputSchemaOf p = case shape p of
           , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
     edgeSchema : Json
     edgeSchema = obj [("oneOf", JArray [edge "End" [], edge "More" [("cursor", obj [("type", JString "string")])]])]
-    answered : ReadAnswer -> Json -> Json
-    answered AnswerRows row = obj [("type", JString "array"), ("items", row)]
-    answered _ row = row
 
 ||| A route's `authorize`: the edge's typed helper for its case over the program, its role and its JSON codecs. The
 ||| case is the route's (`routable`), so a load or a watch has no clause.
@@ -300,19 +277,27 @@ authorizeOf l role p routable = go (shape p) routable
     readOut : List (ChildSpec ev k) -> TsExpr
     readOut kids = nestedJsonEncoder (output p) kids
 
-    ||| A read's authorize by how its route answers it (ReadAnswer), `row` its one row's JSON: the row, the rows as a
-    ||| JSON list, or a CRUD get's row or NoRow.
-    readOf : ReadAnswer -> TsExpr -> TsExpr
-    readOf AnswerRow row = ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), row]
-    readOf AnswerRows row =
+    go : (c : CaseSpec ev k) -> (0 _ : RouteCase c) -> TsExpr
+    go (ReadCase One _ kids) RouteRead =
+      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), readOut kids]
+    go (ReadCase Many _ kids) RouteRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
-        , EArrow [param POut] (ERun JsonList [EMap (local POut) row]) ]
-    readOf AnswerRowOrNoRow row = ERun AuthorizeGet [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), row]
-
-    go : (c : CaseSpec ev k) -> (0 _ : RouteCase c) -> TsExpr
-    go (ReadCase o c _ kids) RouteRead = readOf (readAnswer o c) (readOut kids)
-    go (RoleReadCase o c) RouteRoleRead = readOf (readAnswer o c) rowOut
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
+    go (ReadCase AtLeastOne _ kids) RouteRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
+    go (RoleReadCase One) RouteRoleRead =
+      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
+    go (RoleReadCase Many) RouteRoleRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
+    go (RoleReadCase AtLeastOne) RouteRoleRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
     go (PageCase f) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [rowOut]]
@@ -428,8 +413,6 @@ record RouteDoc where
   docMethod : Method
   docOperation : String
   docWrites : Bool
-  ||| Whether the route answers NoRow (404): a CRUD get's (ReadAnswer's AnswerRowOrNoRow).
-  docNoRow : Bool
   docInput : Json
   docOutput : Json
   docMaxBodyBytes : Bits64
@@ -441,5 +424,5 @@ routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
   where
     doc : (EndpointRoutes l.login.declared, Route) -> RouteDoc
     doc (e, r) = let p = program r in
-      MkRouteDoc (routePath l (roleOf e) r) (routeMethod r) (roleOf e ++ "." ++ programName p) (caseWrites (shape p)) (noRow (shape p))
+      MkRouteDoc (routePath l (roleOf e) r) (routeMethod r) (roleOf e ++ "." ++ programName p) (caseWrites (shape p))
                  (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p)
