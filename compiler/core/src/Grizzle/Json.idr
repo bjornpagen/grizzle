@@ -35,18 +35,48 @@ maxSafeInteger = 9007199254740991
 hexDigit : Int -> Char
 hexDigit n = if n < 10 then chr (n + 48) else chr (n + 87)
 
+||| How JSON.stringify writes a code point inside a string: as itself, as a backslash and its letter, or as \u00xx.
+||| The one table both the writer and the reader read.
+data Escape = AsItself | ShortEscape Char | UnicodeEscape
+
+stringifyEscape : Char -> Escape
+stringifyEscape '"' = ShortEscape '"'
+stringifyEscape '\\' = ShortEscape '\\'
+stringifyEscape '\b' = ShortEscape 'b'
+stringifyEscape '\t' = ShortEscape 't'
+stringifyEscape '\n' = ShortEscape 'n'
+stringifyEscape '\f' = ShortEscape 'f'
+stringifyEscape '\r' = ShortEscape 'r'
+stringifyEscape c = if ord c < 0x20 then UnicodeEscape else AsItself
+
+||| The character a short escape's letter stands for: stringifyEscape's inverse on its short escapes.
+shortEscaped : Char -> Lookup Char
+shortEscaped '"' = Found '"'
+shortEscaped '\\' = Found '\\'
+shortEscaped 'b' = Found '\b'
+shortEscaped 't' = Found '\t'
+shortEscaped 'n' = Found '\n'
+shortEscaped 'f' = Found '\f'
+shortEscaped 'r' = Found '\r'
+shortEscaped _ = Missing
+
+-- Each short escape the writer makes reads back as its character.
+shortReadsBack : Char -> Bool
+shortReadsBack c = case stringifyEscape c of
+  ShortEscape l => (case shortEscaped l of { Found d => d == c; Missing => False })
+  _ => False
+
+0 shortEscapesRoundTrip : andB (shortReadsBack '"') (andB (shortReadsBack '\\') (andB (shortReadsBack '\b')
+                          (andB (shortReadsBack '\t') (andB (shortReadsBack '\n') (andB (shortReadsBack '\f')
+                          (shortReadsBack '\r')))))) = True
+shortEscapesRoundTrip = Refl
+
 ||| A code point as `JSON.stringify` writes it inside a string, pushed onto reversed output.
 escapeOnto : Char -> List Char -> List Char
-escapeOnto '"' acc = '"' :: '\\' :: acc
-escapeOnto '\\' acc = '\\' :: '\\' :: acc
-escapeOnto '\b' acc = 'b' :: '\\' :: acc
-escapeOnto '\t' acc = 't' :: '\\' :: acc
-escapeOnto '\n' acc = 'n' :: '\\' :: acc
-escapeOnto '\f' acc = 'f' :: '\\' :: acc
-escapeOnto '\r' acc = 'r' :: '\\' :: acc
-escapeOnto c acc =
-  let n = ord c
-   in if n < 0x20 then hexDigit (n `mod` 16) :: hexDigit (n `div` 16) :: '0' :: '0' :: 'u' :: '\\' :: acc else c :: acc
+escapeOnto c acc = case stringifyEscape c of
+  AsItself => c :: acc
+  ShortEscape l => l :: '\\' :: acc
+  UnicodeEscape => let n = ord c in hexDigit (n `mod` 16) :: hexDigit (n `div` 16) :: '0' :: '0' :: 'u' :: '\\' :: acc
 
 ||| A string literal: quoted and escaped.
 export
@@ -276,19 +306,6 @@ data Strict : Type -> Type where
 refuseAt : List JsonSegment -> Nat -> JsonSyntax -> Strict a
 refuseAt revPath off s = Refuse (reverse revPath) (NotCanonicalAt s off)
 
-||| How JSON.stringify writes a code point inside a string: as itself, as a two-character escape, or as \u00xx.
-data Escape = AsItself | ShortEscape | UnicodeEscape
-
-stringifyEscape : Char -> Escape
-stringifyEscape '"' = ShortEscape
-stringifyEscape '\\' = ShortEscape
-stringifyEscape '\b' = ShortEscape
-stringifyEscape '\t' = ShortEscape
-stringifyEscape '\n' = ShortEscape
-stringifyEscape '\f' = ShortEscape
-stringifyEscape '\r' = ShortEscape
-stringifyEscape c = if ord c < 0x20 then UnicodeEscape else AsItself
-
 lowerHex : Char -> Lookup Int
 lowerHex c = let n = ord c in
   if inRange 48 57 n then Found (n - 48) else if inRange 97 102 n then Found (n - 87) else Missing
@@ -302,13 +319,6 @@ strictString revPath input start = go input start []
     go ('"' :: rest) off acc =
       let s = pack (reverse acc) in
       if isNfc s then Took s rest (S off) else refuseAt revPath start StringNotNfc
-    go ('\\' :: '"' :: rest) off acc = go rest (off + 2) ('"' :: acc)
-    go ('\\' :: '\\' :: rest) off acc = go rest (off + 2) ('\\' :: acc)
-    go ('\\' :: 'b' :: rest) off acc = go rest (off + 2) ('\b' :: acc)
-    go ('\\' :: 't' :: rest) off acc = go rest (off + 2) ('\t' :: acc)
-    go ('\\' :: 'n' :: rest) off acc = go rest (off + 2) ('\n' :: acc)
-    go ('\\' :: 'f' :: rest) off acc = go rest (off + 2) ('\f' :: acc)
-    go ('\\' :: 'r' :: rest) off acc = go rest (off + 2) ('\r' :: acc)
     go ('\\' :: 'u' :: w :: x :: y :: z :: rest) off acc = case (lowerHex w, lowerHex x, lowerHex y, lowerHex z) of
       (Found a, Found b, Found c, Found d) =>
         let n = ((a * 16 + b) * 16 + c) * 16 + d in
@@ -321,7 +331,10 @@ strictString revPath input start = go input start []
           UnicodeEscape => go rest (off + 6) (chr n :: acc)
           _ => refuseAt revPath off ShortEscapeWrittenLong
       _ => refuseAt revPath off MalformedUnicodeEscape
-    go ('\\' :: _) off _ = refuseAt revPath off UnknownEscape
+    go ('\\' :: l :: rest) off acc = case shortEscaped l of
+      Found c => go rest (off + 2) (c :: acc)
+      Missing => refuseAt revPath off UnknownEscape
+    go ('\\' :: []) off _ = refuseAt revPath off UnknownEscape
     go (c :: rest) off acc = case stringifyEscape c of
       AsItself => go rest (S off) (c :: acc)
       _ => refuseAt revPath off UnescapedCharacter
