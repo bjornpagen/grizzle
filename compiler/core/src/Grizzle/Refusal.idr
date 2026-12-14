@@ -200,6 +200,28 @@ data ConstantFault : Type where
   KeyAbsent : ConstantFault
   KeyUnproved : ConstantFault
 
+||| What an erasable lock group's rule refuses (N-KEYS's erasure): every column of the group's identity type belongs to
+||| the group, so the group's one erase program removes it.
+public export
+data ErasureFault : Type where
+  ||| The identity names a refinement that types no column of the group's key, or more than one.
+  IdentityNotOneKeyColumn : (group : QualName) -> (identity : QualName) -> ErasureFault
+  ||| Two erasable groups name one identity refinement.
+  IdentityClaimedTwice : (identity : QualName) -> (first : QualName) -> (second : QualName) -> ErasureFault
+  ||| An erasable group whose first insert is its only one: an erase frees its key, so write-once cannot hold.
+  ErasableWriteOnce : (group : QualName) -> ErasureFault
+  ||| A lock group whose key holds another erasable group's identity (nesting is not supported).
+  GroupKeyHoldsIdentity : (group : QualName) -> (other : QualName) -> ErasureFault
+  ||| A relation holding the group's identity that does not belong to the group: not written under it (mutable or
+  ||| clocked under it), its key not led by the group's key, or the identity outside that lead.
+  HeldOutsideGroup : (relation : QualName) -> (attribute : String) -> (group : QualName) -> ErasureFault
+  ||| A relation holding the identities of two erasable groups.
+  HeldByTwoGroups : (relation : QualName) -> (first : QualName) -> (second : QualName) -> ErasureFault
+  ||| An inclusion into a member of the group from a relation outside it, or not equating the group's key.
+  InclusionIntoGroup : (constraint : QualName) -> (group : QualName) -> ErasureFault
+  ||| A term widening the identity to its base type (its value would leave the group unerased).
+  IdentityWidened : (group : QualName) -> ErasureFault
+
 public export
 data RowForeign : Type where
   ReadsParameter : RowForeign
@@ -672,6 +694,8 @@ data RefusalKind : Type where
   TupleNotRowLocal : (constraint : QualName) -> (reads : RowForeign) -> RefusalKind
   ||| A mutable relation's key that does not lead with its lock group's key.
   KeyOutsideLockGroup : (relation : QualName) -> (lockGroup : String) -> RefusalKind
+  ||| A schema breaking an erasable lock group's rule.
+  ErasureRefused : ErasureFault -> RefusalKind
   -- GZ05xx: queries
   -- GZ06xx: writes
   ||| Two members of one write over one relation's key.
@@ -822,6 +846,7 @@ data RefusalTag : Type where
   TagInclusionDependencyUnindexed : RefusalTag
   TagInclusionDependencyTypes : RefusalTag
   TagKeyOutsideLockGroup : RefusalTag
+  TagErasureRefused : RefusalTag
   TagInclusionDependencyArity : RefusalTag
   TagConstraintCheckNotIncremental : RefusalTag
   TagTupleNotRowLocal : RefusalTag
@@ -929,6 +954,7 @@ tagCode TagUndigestedText = MkBelow32 305 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
 tagCode TagInclusionDependencyTypes = MkBelow32 402 Refl
 tagCode TagKeyOutsideLockGroup = MkBelow32 403 Refl
+tagCode TagErasureRefused = MkBelow32 408 Refl
 tagCode TagInclusionDependencyArity = MkBelow32 404 Refl
 tagCode TagConstraintCheckNotIncremental = MkBelow32 406 Refl
 tagCode TagTupleNotRowLocal = MkBelow32 407 Refl
@@ -1045,6 +1071,7 @@ codeOwner 403 = OwnedBy TagKeyOutsideLockGroup
 codeOwner 404 = OwnedBy TagInclusionDependencyArity
 codeOwner 406 = OwnedBy TagConstraintCheckNotIncremental
 codeOwner 407 = OwnedBy TagTupleNotRowLocal
+codeOwner 408 = OwnedBy TagErasureRefused
 codeOwner 601 = OwnedBy TagTwoMembersOneKey
 codeOwner 602 = OwnedBy TagNotRobust
 codeOwner 701 = OwnedBy TagReadOutsideView
@@ -1149,6 +1176,7 @@ codesDistinct TagUndigestedText = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
 codesDistinct TagInclusionDependencyTypes = Refl
 codesDistinct TagKeyOutsideLockGroup = Refl
+codesDistinct TagErasureRefused = Refl
 codesDistinct TagInclusionDependencyArity = Refl
 codesDistinct TagConstraintCheckNotIncremental = Refl
 codesDistinct TagTupleNotRowLocal = Refl
@@ -1260,6 +1288,7 @@ outsideCliBand TagUndigestedText = Refl
 outsideCliBand TagInclusionDependencyUnindexed = Refl
 outsideCliBand TagInclusionDependencyTypes = Refl
 outsideCliBand TagKeyOutsideLockGroup = Refl
+outsideCliBand TagErasureRefused = Refl
 outsideCliBand TagInclusionDependencyArity = Refl
 outsideCliBand TagConstraintCheckNotIncremental = Refl
 outsideCliBand TagTupleNotRowLocal = Refl
@@ -1367,6 +1396,7 @@ refusalTag (UndigestedText _ _) = TagUndigestedText
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed
 refusalTag (InclusionDependencyTypes _ _ _) = TagInclusionDependencyTypes
 refusalTag (KeyOutsideLockGroup _ _) = TagKeyOutsideLockGroup
+refusalTag (ErasureRefused _) = TagErasureRefused
 refusalTag (InclusionDependencyArity _ _) = TagInclusionDependencyArity
 refusalTag (ConstraintCheckNotIncremental _ _) = TagConstraintCheckNotIncremental
 refusalTag (TupleNotRowLocal _ _) = TagTupleNotRowLocal

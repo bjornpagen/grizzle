@@ -351,6 +351,10 @@ webAt member j = [AtKey "schemas", AtIndex 0, AtKey member, AtIndex j]
 withRefinementItem : String -> String
 withRefinementItem = replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"int8\"},\"check\":{\"kind\":\"none\"},\"name\":\"Item\"}]"
 
+-- The e2e fixture with a second refinement Other, an int8, typing no key column.
+withRefinementOther : String -> String
+withRefinementOther = replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"int8\"},\"check\":{\"kind\":\"none\"},\"name\":\"Other\"}]"
+
 -- The e2e fixture with an enumeration named Tag, as its relation Tag is.
 withEnumerationTag : String -> String
 withEnumerationTag = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Tag\",\"values\":{\"kind\":\"ordered\",\"values\":[\"a\",\"b\"]}}]"
@@ -375,6 +379,27 @@ refusedOnce : (0 pg : Pg19Assumed) -> String -> JsonPath -> String -> Bool
 refusedOnce pg text p code = case (refusedAt pg) text of
   Right [(q, c)] => andB (q == p) (c == code)
   _ => False
+
+-- Some refusal of `code` at `p`, among others.
+refusedWith : (0 pg : Pg19Assumed) -> String -> JsonPath -> String -> Bool
+refusedWith pg text p code = case (refusedAt pg) text of
+  Right rs => any (\(q, c) => andB (q == p) (c == code)) rs
+  _ => False
+
+-- The e2e fixture with a lock group Items keyed by an ItemId `item`, its retention as given (erasure, N-KEYS).
+withItems : String -> String -> String -> String
+withItems firstInsert retention = replaceFirst "\"lockGroups\":[]"
+  ("\"lockGroups\":[{\"firstInsert\":\"" ++ firstInsert ++ "\",\"key\":[{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}}],\"locking\":\"keyed\",\"name\":\"Items\",\"retention\":" ++ retention ++ "}]")
+
+erasableBy : String -> String
+erasableBy identity = "{\"by\":\"visitor\",\"identity\":\"" ++ identity ++ "\",\"kind\":\"erasable\"}"
+
+-- Item's id and Tag's item, each an ItemId.
+itemIdAt : JsonPath
+itemIdAt = webAt "relations" 0 ++ [AtKey "definition", AtKey "attributes", AtIndex 0]
+
+tagItemAt : JsonPath
+tagItemAt = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 0]
 
 covering
 main : IO ()
@@ -465,6 +490,20 @@ main = do
             (refusedOnce pg) (withPublication "Drafts" "\"id\",\"mode\"" "Other"
                            (replaceFirst "\"reads\":[\"Item\",\"Mode\"]" "\"reads\":[\"Item\"]" principalReadsEnum))
                         [AtKey "schemas", AtIndex 0, AtKey "publications", AtIndex 0, AtKey "relation"] "GZ0090") ]
-      results = fixture ++ edits
+      erasure =
+        [ ("a learner's key held by a kept relation, outside its erasable group, is refused GZ0408 at that attribute",
+            (refusedWith pg) (withItems "any" (erasableBy "ItemId") text) itemIdAt "GZ0408")
+        , ("an erasable group's identity held by a relation on its own clock is refused GZ0408 at that attribute",
+            (refusedWith pg) (withItems "any" (erasableBy "ItemId") text) tagItemAt "GZ0408")
+        , ("an erasable group written once is refused GZ0408 at its retention",
+            (refusedWith pg) (withItems "writeOnce" (erasableBy "ItemId") text) (webAt "lockGroups" 0 ++ [AtKey "retention"]) "GZ0408")
+        , ("an erasable group's identity typing no column of its key is refused GZ0408 at its retention",
+            (refusedWith pg) (withItems "any" (erasableBy "Other") (withRefinementOther text)) (webAt "lockGroups" 0 ++ [AtKey "retention"]) "GZ0408")
+        , ("an erasable group naming no declared principal is refused at its eraser",
+            (refusedWith pg) (withItems "any" "{\"by\":\"nobody\",\"identity\":\"ItemId\",\"kind\":\"erasable\"}" text)
+                         (webAt "lockGroups" 0 ++ [AtKey "retention", AtKey "by"]) "GZ0105")
+        , ("control: a kept group holding the same key refuses nothing of erasure",
+            not ((refusedWith pg) (withItems "any" "{\"kind\":\"kept\"}" text) itemIdAt "GZ0408")) ]
+      results = fixture ++ edits ++ erasure
   traverse_ (\(l, ok) => putStrLn ((if ok then "ok   " else "FAIL ") ++ l)) results
   if all snd results then putStrLn (show (length results) ++ " catalogue checks hold") else exitFailure
