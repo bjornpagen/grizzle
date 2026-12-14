@@ -359,7 +359,12 @@ const schema = rec({
 			params: set(param),
 			strata: seq1(
 				rec({
-					lets: seq(rec({ name: str, body: relationExpr })),
+					lets: seq(
+						rec({
+							name: str,
+							value: sum({ rows: { body: relationExpr }, added: { relation: str } })
+						})
+					),
 					changes: set1(
 						rec({
 							op: oneOf(["insert", "put", "update", "delete"]),

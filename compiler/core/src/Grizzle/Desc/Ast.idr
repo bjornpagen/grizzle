@@ -1235,12 +1235,17 @@ public export
 oneBranch : ChangeOp -> Name -> TuplesDesc -> List ExprDesc -> ChangeDesc
 oneBranch o r t gs = MkChange o r (MkNonEmpty (MkBranchDesc t gs) [])
 
+||| A let's value: a relational expression's tuples, or the tuples the strata before the let's stratum added to a
+||| relation in the call (those of it after them that were not in it before the call), of its whole heading.
+public export
+data LetValueDesc = LetRows RelationExprDesc | LetAdded Name
+
 ||| A let: a relation, named, evaluated once at its stratum's start, read by name after it.
 public export
 record LetDesc where
   constructor MkLetDesc
   name : Name
-  body : RelationExprDesc
+  value : LetValueDesc
 
 ||| A stratum: its lets in order, then its changes, each reading the state the strata before it left.
 public export
@@ -2101,7 +2106,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 23
+formatVersion = 24
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

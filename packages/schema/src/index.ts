@@ -66,6 +66,7 @@ export {
 	loginRole,
 	mcp,
 	noView,
+	added,
 	parallel,
 	POST,
 	prefersBorder,
@@ -124,6 +125,7 @@ export type {
 	SnapshotReads,
 	SnapshotStart,
 	Transition,
+	Added,
 	Watch
 } from "#schema/program.ts"
 export {

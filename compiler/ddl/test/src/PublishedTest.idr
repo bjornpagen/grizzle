@@ -71,7 +71,7 @@ publisher recipients =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":23}"
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":24}"
 
 -- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
 consumer : String -> String -> String

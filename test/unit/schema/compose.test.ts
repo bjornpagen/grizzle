@@ -16,7 +16,11 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
-const cases = ["a sequential composition with a bind", "a parallel composition"] as const
+const cases = [
+	"a sequential composition with a bind",
+	"a parallel composition",
+	"a let of the tuples an earlier stratum added"
+] as const
 type Case = (typeof cases)[number]
 
 const Sitting = g.relation("Sitting", { id: g.int8, student: g.int8 }, (s) => [s.id])
@@ -46,7 +50,24 @@ const extra = g
 	.params({ more: g.tuplesOf(Entry) })
 	.changes((u, p) => [u.insert(Entry, p.more)])
 
+const Visit = g.relation("Visit", { sitting: g.int8, at: g.int8 }, (v) => [v.sitting, v.at])
+const Visits = g.layer("Visits", [Ledger], [Visit], [])
+
+/** Each tuple entered is visited: its rows are the tuples the stratum before added to Entry. */
+const visit = g
+	.transition(Visits)
+	.params({ entered: g.tuplesOf(Visit) })
+	.changes((u, p) => [u.insert(Visit, p.entered)])
+
 const programs: Readonly<Record<Case, () => unknown>> = {
+	"a let of the tuples an earlier stratum added": () =>
+		g.updateProgram(
+			"enterAndVisit",
+			Visits,
+			g.call,
+			g.sequential(enter, visit.bind({ entered: g.added(Entry) })),
+			[]
+		),
 	"a sequential composition with a bind": () =>
 		g.updateProgram(
 			"startAndEnter",
@@ -61,7 +82,9 @@ const programs: Readonly<Record<Case, () => unknown>> = {
 
 /** A stratum with its spans dropped: its lets' names and its changes' operations, relations and branches' tuples. */
 const shapeOf = (s: D.Stratum) => ({
-	lets: Arr.map(s.lets, (l) => l.name),
+	lets: Arr.map(s.lets, (l) =>
+		l.value.kind === "added" ? `${l.name} added ${l.value.relation}` : `${l.name} rows`
+	),
 	changes: Arr.map(s.changes, (c) => ({
 		op: c.op,
 		relation: c.relation,
@@ -91,9 +114,26 @@ const expected: Readonly<Record<Case, Shape>> = {
 				changes: [{ op: "insert", relation: "Sitting", tuples: [{ kind: "param", name: "rows" }] }]
 			},
 			{
-				lets: ["sittings__1"],
+				lets: ["sittings__1 rows"],
 				changes: [
 					{ op: "insert", relation: "Entry", tuples: [{ kind: "let", name: "sittings__1" }] }
+				]
+			}
+		]
+	},
+	"a let of the tuples an earlier stratum added": {
+		params: ["sittings"],
+		strata: [
+			{
+				lets: [],
+				changes: [
+					{ op: "insert", relation: "Entry", tuples: [{ kind: "param", name: "sittings" }] }
+				]
+			},
+			{
+				lets: ["entered__1 added Entry"],
+				changes: [
+					{ op: "insert", relation: "Visit", tuples: [{ kind: "let", name: "entered__1" }] }
 				]
 			}
 		]
@@ -128,7 +168,7 @@ export const aCompositionIsDescribedByItsStrata = property.exhaust(
 				const described = descOf(
 					repoRoot,
 					Arr.map(
-						Rec.toEntries({ Ledger, ownSittings, program: programs[c]() }),
+						Rec.toEntries({ Ledger, Visits, ownSittings, program: programs[c]() }),
 						([name, value]) => ({
 							module: "compose.schema.ts",
 							export: name,
@@ -140,11 +180,9 @@ export const aCompositionIsDescribedByItsStrata = property.exhaust(
 				const input = Option.getOrElse(Arr.head(described.inputs), () =>
 					assert.fail("one installation")
 				)
-				const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
-					assert.fail("the layer")
-				)
-				const program = Option.getOrElse(Arr.head(layer.updatePrograms), () =>
-					assert.fail("the program")
+				const program = Option.getOrElse(
+					Arr.head(Arr.flatMap(input.description.schemas, (s) => s.updatePrograms)),
+					() => assert.fail("the program")
 				)
 				assert.deepEqual<Shape>(
 					{
@@ -176,6 +214,12 @@ export const aCompositionIsDescribedByItsStrata = property.exhaust(
 				original: 'return found === undefined ? l.rows(name) : { kind: "let", name: found.name }',
 				replacement: "return l.rows(name)",
 				why: "A bound relation parameter is read as the caller's parameter, not its let."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: 'lower: () => (l) => ({ kind: "added", relation: l.ref(relation) })',
+				replacement: 'lower: () => (l) => ({ kind: "added", relation: l.ref(relation) + "s" })',
+				why: "A let of added tuples names another relation than the one whose additions it reads."
 			}
 		]
 	}

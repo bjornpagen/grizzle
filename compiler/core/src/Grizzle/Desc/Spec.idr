@@ -1712,9 +1712,27 @@ changeObj =
     (\(MkChange _ _ _) => Refl) Refl
 
 public export
+letValueArms : Arms Outer LetValueDesc [[RelationExprDesc], [Name]]
+letValueArms = ACons (arm "rows" (member "body" (knot KRelation) $ kind none) (\[b] => LetRows b))
+             $ ALast (arm "added" (kind $ member "relation" nameS none) (\[r] => LetAdded r))
+
+public export
+letValueFrom : LetValueDesc -> Choice [[RelationExprDesc], [Name]]
+letValueFrom (LetRows b) = Here [b]
+letValueFrom (LetAdded r) = There (Here [r])
+
+0 letValueInj : (c : Choice [[RelationExprDesc], [Name]]) -> letValueFrom (injectArms letValueArms c) = c
+letValueInj (Here [_]) = Refl
+letValueInj (There (Here [_])) = Refl
+
+0 letValueCovers : (x : LetValueDesc) -> injectArms letValueArms (letValueFrom x) = x
+letValueCovers (LetRows _) = Refl
+letValueCovers (LetAdded _) = Refl
+
+public export
 letObj : Obj LetDesc
-letObj = recordObj (member "body" (knot KRelation) $ member "name" nameS none)
-  (\[b, n] => MkLetDesc n b) (\(MkLetDesc n b) => [b, n]) (\[_, _] => Refl) (\(MkLetDesc _ _) => Refl) Refl
+letObj = recordObj (member "name" nameS $ member "value" (obj (sumObj letValueArms letValueFrom letValueInj letValueCovers Refl)) none)
+  (\[n, v] => MkLetDesc n v) (\(MkLetDesc n v) => [n, v]) (\[_, _] => Refl) (\(MkLetDesc _ _) => Refl) Refl
 
 public export
 stratumObj : Obj StratumDesc

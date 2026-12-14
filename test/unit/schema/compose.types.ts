@@ -73,3 +73,21 @@ export const refusedLayer = g.updateProgram(
 	start,
 	[]
 )
+
+/** The tuples an earlier stratum added to a relation of the parameter's heading. */
+export const visitsEntered = g.sequential(
+	start,
+	g
+		.transition(Ledger)
+		.params({ entries: g.tuplesOf(Entry) })
+		.changes((u, p) => [u.insert(Entry, p.entries)])
+		.bind({ entries: g.added(Entry) })
+)
+
+/** Added tuples of another heading. */
+export const refusedAddedOfAnotherHeading = g
+	.transition(Ledger)
+	.params({ entries: g.tuplesOf(Entry) })
+	.changes((u, p) => [u.insert(Entry, p.entries)])
+	// @ts-expect-error Sitting's tuples are not of Entry's heading
+	.bind({ entries: g.added(Sitting) })

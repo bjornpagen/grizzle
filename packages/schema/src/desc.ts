@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 23
+export const descVersion = 24
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -909,8 +909,16 @@ export interface Change {
  */
 export interface Let {
 	readonly name: string
-	readonly body: RelationExpr
+	readonly value: LetValue
 }
+
+/**
+ * A let's value: a relational expression's tuples (`rows`), or the tuples the strata before the let's stratum added to
+ * `relation` in the call (`added`): those of it after them that were not in it before the call, of its whole heading.
+ */
+export type LetValue =
+	| { readonly kind: "rows"; readonly body: RelationExpr }
+	| { readonly kind: "added"; readonly relation: string }
 
 /**
  * A stratum: its lets, in order, each reading the lets before it, then its changes, a set, each reading the state the

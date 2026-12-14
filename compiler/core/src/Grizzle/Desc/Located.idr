@@ -1317,6 +1317,7 @@ export Encoded TuplesDesc where encoding x = encodeChoice encodeKnot (Sum tuples
 export Encoded BranchDesc where encoding = encodeOut encodeKnot (SObj branchObj)
 export Encoded ChangeDesc where encoding = encodeOut encodeKnot (SObj changeObj)
 export Encoded LetDesc where encoding = encodeOut encodeKnot (SObj letObj)
+export Encoded LetValueDesc where encoding x = encodeChoice encodeKnot (Sum letValueArms) (letValueFrom x)
 export Encoded StratumDesc where encoding = encodeOut encodeKnot (SObj stratumObj)
 export Encoded ReadBackDesc where encoding = encodeOut encodeKnot (SObj readBackObj)
 export Encoded ExpectedDesc where encoding = encodeOut encodeKnot (SObj expectedObj)
@@ -2118,11 +2119,19 @@ branchTuples {b = MkBranchDesc t g} = shapeStep branchObj.shape (Here [g, t]) (I
 
 export
 letName : {l : LetDesc} -> At l -> At l.name
-letName {l = MkLetDesc n b} = shapeStep letObj.shape (Here [b, n]) (InRecord (MThere MHere))
+letName {l = MkLetDesc n v} = shapeStep letObj.shape (Here [n, v]) (InRecord MHere)
 
 export
-letBody : {l : LetDesc} -> At l -> At l.body
-letBody {l = MkLetDesc n b} = shapeStep letObj.shape (Here [b, n]) (InRecord MHere)
+letValue : {l : LetDesc} -> At l -> At l.value
+letValue {l = MkLetDesc n v} = shapeStep letObj.shape (Here [n, v]) (InRecord (MThere MHere))
+
+export
+letRowsBody : {b : RelationExprDesc} -> At (LetRows b) -> At b
+letRowsBody = shapeStep (Sum letValueArms) (Here [b]) (InArm (ArmHere MHere))
+
+export
+letAddedRelation : {r : Name} -> At (LetAdded r) -> At r
+letAddedRelation = shapeStep (Sum letValueArms) (There (Here [r])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 stratumLets : {s : StratumDesc} -> At s -> At s.lets
