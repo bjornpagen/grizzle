@@ -142,14 +142,15 @@ targetObjects goal = go (sortBy (\a, b => compare (objKey a) (objKey b)) goal.ob
     go (a :: b :: rest) = if objKey a == objKey b then go (a :: rest) else a :: go (b :: rest)
     go xs = xs
 
-||| The keys under which the target states two objects that are not the same object (their stored statements differ).
+||| The keys under which the target states two objects that are not the same object (their stored forms differ in any
+||| member: Eq StoredObject).
 export
 conflictingKeys : Target lockEv -> List ObjKey
 conflictingKeys goal = go (sortBy (\a, b => compare a.key b.key) (map storedOf goal.objects))
   where
     go : List StoredObject -> List ObjKey
     go (a :: b :: rest) =
-      if a.key == b.key then (if neToList a.statements == neToList b.statements then go (a :: rest) else a.key :: go (b :: rest))
+      if a.key == b.key then (if a == b then go (a :: rest) else a.key :: go (b :: rest))
       else go (b :: rest)
     go _ = []
 
@@ -202,10 +203,9 @@ notYet at construct = MkRefusal at (NotImplemented construct)
 keyText : ObjKey -> String
 keyText k = joinBy "." (keyParts k)
 
--- A stored table's relation, by its key's schema and name.
-relationOfKey : ObjKey -> Lookup QualName
-relationOfKey (TypeRelKey q) = Found (MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name))
-relationOfKey _ = Missing
+-- A stored relation's name, as the author's refusals spell it.
+relationOf : QualCatalog -> QualName
+relationOf q = MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name)
 
 sameRelation : QualName -> QualName -> Bool
 sameRelation a b = (a.schema == b.schema) && a.name == b.name
@@ -219,17 +219,14 @@ dropsWhole q d = case qualifiedPart d.name of
 -- A dropped object's refusal when it loses rows no `--drop` names: a table dropped (or replaced under its key by an
 -- object of another kind) without its relation named whole.
 dropRefusals : List DropEntry -> StoredObject -> List Refusal
-dropRefusals ds o = case (o.kind, relationOfKey o.key) of
-  (KTable, Found q) =>
-    if any (dropsWhole q) ds then [] else [MkRefusal (InDescription []) (DropNotAuthorized q WholeRelation)]
-  (KTable, Missing) =>
-    [MkRefusal (InDescription []) (DropNotAuthorized (MkQualName (MkSchemaName "") (keyText o.key)) WholeRelation)]
-  _ => []
+dropRefusals ds (MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _) =
+  if any (dropsWhole (relationOf q)) ds then [] else [MkRefusal (InDescription []) (DropNotAuthorized (relationOf q) WholeRelation)]
+dropRefusals _ _ = []
 
 -- Whether some dropped table is the relation a drop entry names.
 usedBy : List StoredObject -> DropEntry -> Bool
-usedBy dropped d = any (\o => case (o.kind, relationOfKey o.key) of
-                                (KTable, Found q) => dropsWhole q d
+usedBy dropped d = any (\o => case o of
+                                MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => dropsWhole (relationOf q) d
                                 _ => False) dropped
 
 -- The authorization's entries the plan never uses, and the renames it does not apply yet.
@@ -253,10 +250,10 @@ replacedRefusal o =
 
 -- A drop a retained content-addressed object (kept for `grizzle gc`) depends on: PostgreSQL refuses it (no CASCADE).
 retainedRefusals : List StoredObject -> StoredObject -> List Refusal
-retainedRefusals retained o = case filter (\r => any (== o.key) r.deps) retained of
-  [] => []
-  (r :: _) => [notYet (InDescription []) ("dropping the installed " ++ kindText o.kind ++ " " ++ keyText o.key
-                 ++ " while " ++ kindText r.kind ++ " " ++ keyText r.key ++ ", kept for grizzle gc, depends on it")]
+retainedRefusals retained o =
+  map (\r => notYet (InDescription []) ("dropping the installed " ++ kindText o.kind ++ " " ++ keyText o.key
+               ++ " while " ++ kindText r.kind ++ " " ++ keyText r.key ++ ", kept for grizzle gc, depends on it"))
+      (filter (\r => any (== o.key) r.deps) retained)
 
 -- What the gate refused, in words.
 unsafetyText : Unsafety -> String
