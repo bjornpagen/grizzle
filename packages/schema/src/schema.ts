@@ -688,6 +688,26 @@ const argumentsOf = (
 		return v === undefined ? [] : [{ name, value: v.expr(l) }]
 	})
 
+/** A call's refusals: an argument the function declares and the call lacks, or one it does not declare. */
+const callRefusals = (
+	fnName: string,
+	args: Heading,
+	given: Readonly<Record<string, Expr<Ty, string>>>,
+	span: SourceSpan
+): ReadonlyArray<Refusal> => [
+	...Object.keys(args).flatMap((a) =>
+		refusedWhen(
+			!Object.hasOwn(given, a),
+			"GZ0103",
+			span,
+			`the call of ${fnName} lacks its argument ${a}`
+		)
+	),
+	...Object.keys(given).flatMap((a) =>
+		refusedWhen(!Object.hasOwn(args, a), "GZ0103", span, `${fnName} takes no argument ${a}`)
+	)
+]
+
 /** A declared scalar function: a member, and its calls. */
 export interface ScalarFn<A extends Heading, T extends Ty> extends Member {
 	readonly name: string
@@ -766,7 +786,7 @@ export const fn = <const N extends string, const A extends Heading, T extends Ty
 					(l) => ({ kind: "call", function: l.ref(decl), args: argumentsOf(args, given, l) }),
 					terms,
 					[],
-					[]
+					callRefusals(name, args, given, here())
 				)
 			)
 		}
@@ -826,7 +846,7 @@ export const relationFn = <
 				heading: returns,
 				reads: allReadingAs(terms),
 				contexts: [],
-				refusals: terms.flatMap((t) => t.refusals),
+				refusals: [...terms.flatMap((t) => t.refusals), ...callRefusals(name, args, given, here())],
 				source: (l) => ({ kind: "call", function: l.ref(decl), args: argumentsOf(args, given, l) })
 			}
 		}

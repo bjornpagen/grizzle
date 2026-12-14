@@ -1,9 +1,9 @@
 /**
- * A schema layer's psql logins (Layer.psqlLogin): each is written into its layer's description by name with the
- * principals it reads as, in name order, at least one; no generated module names it (the emit map holds no psql login);
- * one of no principal is refused GZ0101.
+ * A schema layer's psql logins (g.psqlLogin): each is written into its layer's description by name with the
+ * principals it reads as, in name order, at least one (a login of none is no value of its type); no generated module
+ * names it (the emit map holds no psql login).
  *
- * Oracle: the specification, Layer.psqlLogin's JSDoc and the description's PsqlLogin node.
+ * Oracle: the specification, g.psqlLogin's JSDoc and the description's PsqlLogin node.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -14,22 +14,16 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
-const cases = ["two principals", "no principal"] as const
+const cases = ["two principals"] as const
 type Case = (typeof cases)[number]
 
-/** A layer of one relation and two principals, and the case's psql login over them. */
-const exportsOf = (c: Case): Record<string, unknown> => {
-	const L = g.schema("L")
-	const R = L.relation("R", { k: g.sha256 }, ["k"])
-	const writer = L.principal("writer", [], [R], [], [], [])
-	const auditor = L.principal("auditor", [], [R], [], [], [])
-	return {
-		L,
-		R,
-		writer,
-		auditor,
-		desk: L.psqlLogin("desk", c === "two principals" ? [writer, auditor] : [])
-	}
+/** A layer of one relation and two principals, and a psql login over both. */
+const exportsOf = (): Record<string, unknown> => {
+	const R = g.relation("R", { k: g.sha256 }, (r) => [r.k])
+	const L = g.schema("L", [R], [])
+	const writer = g.principal("writer", L, [], [R], [], [], [])
+	const auditor = g.principal("auditor", L, [], [R], [], [], [])
+	return { L, writer, auditor, desk: g.psqlLogin("desk", L, [writer, auditor]) }
 }
 
 export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(
@@ -37,26 +31,16 @@ export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(
 	{
 		needs: {},
 		situations: [],
-		check: () => (c: Case) =>
+		check: () => (_: Case) =>
 			Effect.sync(() => {
 				const described = descOf(
 					repoRoot,
-					Arr.map(Rec.toEntries(exportsOf(c)), ([name, value]) => ({
+					Arr.map(Rec.toEntries(exportsOf()), ([name, value]) => ({
 						module: "cases.schema.ts",
 						export: name,
 						value
 					}))
 				)
-				if (c === "no principal") {
-					assert.deepEqual(
-						described.kind === "refused"
-							? Arr.map(described.refusals, (r): string => r.code)
-							: Arr.empty<string>(),
-						["GZ0101"],
-						"a psql login of no principal"
-					)
-					return
-				}
 				assert.ok(described.kind !== "refused", "a psql login of two principals is described")
 				const input = Option.getOrElse(Arr.head(described.inputs), () =>
 					assert.fail("one installation")
@@ -77,8 +61,8 @@ export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(
 					"no generated module names a psql login"
 				)
 			}),
-		oracle: { kind: "specification", name: "Layer.psqlLogin's JSDoc and the PsqlLogin node" },
-		box: "a psql login of two principals, and one of none",
+		oracle: { kind: "specification", name: "g.psqlLogin's JSDoc and the PsqlLogin node" },
+		box: "a psql login of two principals",
 		kept: [],
 		kills: [
 			{

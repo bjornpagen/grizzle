@@ -135,11 +135,22 @@ export type {
 	Enumeration,
 	Layer,
 	LockGroup,
+	Mode,
 	Refinement,
 	Relation,
 	Sum
 } from "#schema/schema.ts"
-export type { Expr, Field, FieldType, Order, Refusal, Row, Valued } from "#schema/value.ts"
+export type {
+	Expr,
+	Field,
+	FieldType,
+	Heading,
+	Member,
+	Order,
+	Refusal,
+	Row,
+	Valued
+} from "#schema/value.ts"
 
 /** A primitive type's tag. */
 export type Prim<K extends string> = readonly ["prim", K]

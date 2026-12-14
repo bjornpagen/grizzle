@@ -6,6 +6,7 @@ import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import * as currentRelease from "#test/fixtures/consumers/blueprint/current-release.schema.ts"
 import * as standards from "#test/fixtures/consumers/blueprint/standards.schema.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 
@@ -19,33 +20,12 @@ const exportsOf = (
 const everyExport = exportsOf("test/fixtures/consumers/blueprint/standards.schema.ts", standards)
 
 /**
- * currentRelease's slice, the first end-to-end program: the declarations it and its principal reach, closed under
- * reference (the writer refuses a reference to a declaration the slice leaves out).
+ * The fixture's two module export lists: the whole schema module, and currentRelease's slice, the first end-to-end
+ * program, a module of its own listing the declarations it and its principal reach.
  */
-const currentReleaseExports: ReadonlyArray<string> = [
-	"LearningCommons",
-	"LearningCommonsRelease",
-	"KnowledgeGraph",
-	"StaffRole",
-	"LoadRequested",
-	"ReleaseLoaded",
-	"ReleaseActivation",
-	"loadWasRequested",
-	"activationOfLoad",
-	"Session",
-	"ClerkRole",
-	"currentRelease",
-	"myRole",
-	"Builder",
-	"builderReadsActivations",
-	"BlueprintApp",
-	"BlueprintEndpoint"
-]
-
-/** The fixture's two export lists: the whole schema module, and currentRelease's slice of it. */
 export const blueprintModules = [
 	everyExport,
-	Arr.filter(everyExport, (e) => Arr.contains(currentReleaseExports, e.export))
+	exportsOf("test/fixtures/consumers/blueprint/current-release.schema.ts", currentRelease)
 ] as const
 
 /** The fixture's one compile input, or a failure naming every refusal and where its call stands. */

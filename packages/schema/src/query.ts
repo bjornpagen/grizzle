@@ -51,7 +51,7 @@ export interface RelationParamType<H extends Heading> extends Refused {
 
 /** `g.relationParam({ configDigest: g.sha256 })`: a parameter that is a set of tuples of this heading. */
 export const relationParam = <const H extends Heading>(heading: H): RelationParamType<H> => ({
-	relationParam: heading,
+	relationParam: { ...heading },
 	refusals: Object.values(heading).flatMap((t) => t.refusals)
 })
 

@@ -266,7 +266,7 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 			const t: { readonly refusals: ReadonlyArray<Refusal>; readonly tuples: Lowering<D.Tuples> } =
 				"param" in tuples
 					? {
-							refusals: [],
+							refusals: foreignContexts([tuples], scope.allowed, span, `a change of ${r.name}`),
 							tuples: { kind: "lowers", lower: () => ({ kind: "param", name: tuples.param }) }
 						}
 					: ((p) => ({

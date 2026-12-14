@@ -60,8 +60,8 @@ export const theGateProjectWritesTheControlContent = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/schema.ts",
-				original: "\t\twhere: c.selection.map((conjunct) => conjunct.expr(l))",
-				replacement: "\t\twhere: []",
+				original: "\t\t\t\twhere: selected.where.map((w) => w.expr(l))",
+				replacement: "\t\t\t\twhere: []",
 				why: "A selected side is written over every tuple, so a verdict's mirror states every address."
 			},
 			{
@@ -82,13 +82,18 @@ export const aSelectionCarriesItsPredicatesRefusals = property.exhaust(
 		situations: [],
 		check: () => (malformed: number) =>
 			Effect.sync(() => {
-				const S = g.schema("Probe")
-				const R = S.relation("R", { a: g.sha256, n: g.int8 }, ["a"])
-				const T = S.relation("T", { a: g.sha256 }, ["a"])
-				const side = g
-					.cols(R, "a")
-					.where((r) => g.eq(r.n, malformed === 1 ? g.decimal("not a number") : g.integer(1n)))
-				const c = S.inclusion("probe", "hidden", side, g.cols(T, "a"))
+				const R = g.relation("R", { a: g.sha256, t: g.str.bytes(8) }, (r) => [r.a])
+				const T = g.relation("T", { a: g.sha256 }, (t) => [t.a])
+				const side = g.on(
+					g.select(R, (r) => g.eq(r.t, g.typed(g.str.bytes(malformed === 1 ? 0 : 8), "x"))),
+					(r) => [r.a]
+				)
+				const c = g.inclusion(
+					"probe",
+					g.hidden,
+					side,
+					g.on(T, (t) => [t.a])
+				)
 				assert.deepEqual(
 					Arr.map(c.decl.refusals, (x) => x.code),
 					malformed === 1 ? ["GZ0102"] : [],
@@ -100,9 +105,9 @@ export const aSelectionCarriesItsPredicatesRefusals = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "packages/schema/src/index.ts",
-				original: "\t\t\t\trefusals: [...refusals, ...selected.refusals]",
-				replacement: "\t\t\t\trefusals",
+				file: "packages/schema/src/schema.ts",
+				original: "\t\t\t\t...w.refusals,\n",
+				replacement: "",
 				why: "A malformed selection is written without its refusal, so the description states a predicate no checker read."
 			}
 		]
