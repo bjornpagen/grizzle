@@ -224,7 +224,22 @@ fixtureCases =
   , ("group-int8", "a lock group whose key the relation leads with at the same types is the stamp's clock", "group TimebackKey by [\"identifier\", \"kind\"]")
   , ("group-bool", "a lock group whose key column is bool where the relation's is an enumeration is refused GZ0403", "refused GZ0403")
   , ("group-scalar", "a lock group whose key column's text type differs from the relation's is refused GZ0403", "refused GZ0403")
-  , ("self-key", "a lock group whose key holds the stamp itself (taken before the key it is locked by) is refused GZ0403", "refused GZ0403") ]
+  , ("self-key", "a lock group whose key holds the stamp itself (taken before the key it is locked by) is refused GZ0403", "refused GZ0403")
+  , ("insert-only-group", "an insert-only relation clocked under a lock group (QTI's DocumentChange under TimebackKey, v1's explicit group) reads the group's clock", "group TimebackKey by [\"identifier\", \"kind\"]")
+  , ("insert-only-group-bool", "an insert-only relation clocked under a lock group whose key column's type differs is refused GZ0403, as a mutable one is", "refused GZ0403")
+  -- Codex 09:47 clock contracts (proof/variations.mjs): the clock's key is the group's, whatever stands between it and
+  -- the stamp; an own clock keys by every column before it; a group whose key the relation's does not lead, and a
+  -- natural stamp, are refused.
+  , ("insert-only-group-seq", "an insert-only relation under TimebackKey with seq between its key and the stamp keeps one head per TimebackKey", "group TimebackKey by [\"identifier\", \"kind\"]")
+  , ("own-seq", "an insert-only relation clocked by its own rows keys its clock by every column before the stamp", "child DocumentChange.at by [\"identifier\", \"kind\", \"seq\"]")
+  , ("insert-only-wrong-group", "an insert-only relation clocked under a group its key does not lead (FeedbackKey) is refused GZ0403", "refused GZ0403")
+  , ("insert-only-group-natural", "a natural stamp is refused GZ0217", "refused GZ0217")
+  , ("insert-only-unknown-group", "an insert-only relation clocked under a lock group the schema does not declare is refused GZ0105", "refused GZ0105")
+  -- Codex 09:53 checked heads (results953 checked-heads, captured/author.desc): the v5 TypeScript writer's own bytes of
+  -- Accounts, two stamped relations under AccountKey (one group clock), Independent clocked by its
+  -- own rows, Supplied under the group with a caller's int8 (no stamp); and the same bytes with the first stamped relation's clock left out.
+  , ("checked-heads", "two stamped relations under one lock group read its clock by its key, an own clock keys by every column before its stamp, and a caller's int8 is no stamp", "group AccountKey by [\"tenant\", \"member\"]; group AccountKey by [\"tenant\", \"member\"]; child Independent.at by [\"tenant\", \"member\", \"line\"]")
+  , ("checked-heads-no-clock", "a v5 insert-only relation that states no clock does not decode", "the description does not decode: has no member clock") ]
 
 covering
 main : IO ()
@@ -235,6 +250,8 @@ main = do
                   Right t <- readFile ("stamp/" ++ f ++ ".desc")
                     | Left e => pure (l, "unreadable: " ++ show e, want)
                   pure (l, stampsOf t, want)) fixtureCases
+  Right accounts <- readFile "stamp/checked-heads.desc"
+    | Left e => do putStrLn ("FAIL the checked-heads fixture is unreadable: " ++ show e); exitFailure
   let cases =
         [ ("no stamp declared: no stamp, no head", answer (edits [] text), " | heads: ")
         , ("a stamp after the key's columns is a clock ordering its own child",
@@ -262,7 +279,9 @@ main = do
             written "Tag" "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
             "stamped at child Web.Item.at by [\"item\"]")
         , ("the builder refuses a stamp the stamp check refuses, as it refuses it",
-            written "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219") ] ++ fixtures
+            written "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+        , ("Codex 09:53: the installation holds two heads, one per clock (Independent.at's and AccountKey's, which the two stamped relations share)",
+            installed accounts, "child Independent.at keyed [\"int4\", \"int8\", \"int8\"] of int8; group AccountKey keyed [\"int4\", \"int8\"] of int8") ] ++ fixtures
   results <- traverse (\(l, t, want) => do
                let got = t
                let ok = got == want
