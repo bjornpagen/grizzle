@@ -155,7 +155,7 @@ authorNames s =
 collisions : CheckedSchema -> List (DeclPath, CrudLogical) -> List Refusal
 collisions desc generated =
   let names = map (\(MkDeclPath _ q, _) => qualText q) generated in
-  map (\(n, at) => MkRefusal (InDescription at) (ReservedName n GeneratedProgram))
+  map (\(n, at) => MkRefusal (InDescription at) (ReservedName (GeneratedProgram n)))
     (filter (\(n, _) => elem n names) (authorNames desc))
 
 ||| The programs every policy grants, with the principals each serves.

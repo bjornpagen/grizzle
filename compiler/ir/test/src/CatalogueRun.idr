@@ -150,6 +150,10 @@ fixtureChecks s =
 itemAttributes : String
 itemAttributes = "\"definition\":{\"attributes\":[{\"name\":\"id\""
 
+withAttr : String -> String -> String -> String
+withAttr name ty writing =
+  "\"definition\":{\"attributes\":[{\"name\":\"" ++ name ++ "\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"" ++ writing ++ "\"}},{\"name\":\"id\""
+
 withAt : String -> String -> String
 withAt ty writing =
   "\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"" ++ writing ++ "\"}},{\"name\":\"id\""
@@ -279,6 +283,10 @@ main = do
             roleOfAt (replaceFirst itemAttributes (withAt "{\"kind\":\"int8\"}" "stamp") text) == "stamp int8")
         , ("a text written as a stamp is refused GZ0217 at its attribute",
             refusedOnce (replaceFirst itemAttributes (withAt "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}" "stamp") text) atAttribute "GZ0217")
+        , ("an attribute named ctid, a PostgreSQL system column, is refused GZ0107 at its attribute",
+            refusedOnce (replaceFirst itemAttributes (withAttr "ctid" "{\"kind\":\"int8\"}" "caller") text) atAttribute "GZ0107")
+        , ("an attribute named ctids, no system column, is admitted",
+            refusedAt (replaceFirst itemAttributes (withAttr "ctids" "{\"kind\":\"int8\"}" "caller") text) == Left "admitted")
         , ("a reference onto a superkey whose UNIQUE fits lands on that UNIQUE",
             taggedEnforcement (onSuperkey text) == "holds primary, on its unique")
         , ("a reference onto a superkey whose UNIQUE cannot be built, with no index to probe, is refused GZ0401 at its target",

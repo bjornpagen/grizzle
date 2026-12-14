@@ -78,3 +78,13 @@ pastFloor = PastStackFloor 1848 Refl
 failing "Mismatch between: True and False"
   withinFloor : PatternCost
   withinFloor = PastStackFloor 1847 Refl
+
+-- Control: a system column refused by its closed name.
+reservedCtid : RefusalKind
+reservedCtid = ReservedName (SystemColumn SysCtid)
+
+-- bug B31 (control reservedCtid): a system column refused by any text (`ReservedName "banana" SystemColumn`): the
+-- system columns are a closed set.
+failing "Can't find an implementation for FromString PgSystemColumn"
+  reservedBanana : RefusalKind
+  reservedBanana = ReservedName (SystemColumn "banana")

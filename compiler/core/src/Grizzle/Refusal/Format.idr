@@ -126,8 +126,6 @@ patternReasonText WhitespaceClass = "\\s and \\S are outside grizzle's pattern g
 patternReasonText WordBoundary = "word-boundary assertions are outside grizzle's pattern grammar"
 patternReasonText NulCharacter = "NUL is no admitted text, so a pattern may not spell it"
 patternReasonText LoneSurrogate = "a lone surrogate is no admitted text, so a pattern may not spell it"
-patternReasonText FlagOutsideGrammar = "the flag is outside grizzle's pattern grammar: `i` would need case-insensitive matching on both sides, `m` makes ^ and $ line anchors, `v` changes the class syntax"
-patternReasonText UnicodeFlagMissing = "a pattern needs the flag u"
 
 public export
 accessText : AccessReason -> String
@@ -208,16 +206,16 @@ formatRefusalKind (NothingGiven what) = "nothing is given for " ++ what ++ "; it
 formatRefusalKind (InvalidLiteral what (IntegerOutsideSafeRange v)) =
   "the " ++ what ++ " " ++ show v ++ " is outside the safe integer range -(2^53 - 1) to 2^53 - 1; write it as an exact value"
 formatRefusalKind (InvalidLiteral what (NotADecimal t)) =
-  "the " ++ what ++ " " ++ show t ++ " is no decimal: write an optional minus, digits, and an optional point and digits"
+  "the " ++ what ++ " " ++ shown t ++ " is no decimal: write an optional minus, digits, and an optional point and digits"
 formatRefusalKind (InclusionDependencyArity from to) =
   "the sides of this inclusion dependency name " ++ show from ++ " and " ++ show to ++ " attributes; they need one arity"
 formatRefusalKind (UnknownDeclaration k n near) = "no " ++ declKindWord k ++ " is named " ++ quoted n ++ nearest near
 formatRefusalKind (PartialOperation op pre) =
   quoted op ++ " is defined only where " ++ preconditionText pre ++ ", which nothing here proves; guard the operand, or give it a type that holds it"
 formatRefusalKind (NameTooLong n) =
-  quoted n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
-formatRefusalKind (ReservedName n GeneratedProgram) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
-formatRefusalKind (ReservedName n SystemColumn) = quoted n ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
+  shown n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
+formatRefusalKind (ReservedName (GeneratedProgram n)) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
+formatRefusalKind (ReservedName (SystemColumn c)) = quoted (systemColumnName c) ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 formatRefusalKind (DeclaredTwice k n first) =
   declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
 formatRefusalKind (TypeNameShared n first second) =
@@ -237,13 +235,13 @@ formatRefusalKind (PublishedKeyUnused r p rel) =
   "the installation " ++ quoted r ++ " binds attributes of " ++ qual rel ++ " published by " ++ quoted p
     ++ " that are no key of the publication; bind a key it publishes"
 formatRefusalKind (NotAUserName n f) =
-  quoted n ++ " is not a name: " ++ fault f
+  shown n ++ " is not a name: " ++ fault f
     ++ "; a name is ASCII letters and digits, a letter first, in runs joined by single underscores, at most 63 bytes"
   where
     fault : NameFault -> String
     fault NameEmpty = "it is empty"
-    fault (NameNotLetterFirst c) = "it starts with " ++ quoted (pack [c])
-    fault (NameBadChar c) = "it holds " ++ quoted (pack [c])
+    fault (NameNotLetterFirst c) = "it starts with " ++ shown (pack [c])
+    fault (NameBadChar c) = "it holds " ++ shown (pack [c])
     fault NameUnderscoreMisplaced = "an underscore ends it or follows another"
     fault (NameTooManyBytes b) = "it is " ++ show b ++ " bytes"
 formatRefusalKind (DerivedNameTooLong d n) =

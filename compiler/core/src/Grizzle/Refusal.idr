@@ -62,8 +62,6 @@ data PatternReason : Type where
   WordBoundary : PatternReason
   NulCharacter : PatternReason
   LoneSurrogate : PatternReason
-  FlagOutsideGrammar : PatternReason
-  UnicodeFlagMissing : PatternReason
 
 ||| Where and why a pattern is refused: the construct as the author wrote it, by its first code point's offset and
 ||| its length in code points (Refusal.Format quotes it from the pattern's own source, so it is never respelled), and
@@ -223,12 +221,41 @@ data NameFault : Type where
   ||| More bytes than PostgreSQL keeps of a name.
   NameTooManyBytes : Nat -> NameFault
 
-||| What a reserved name is reserved for.
+||| PostgreSQL 19's system columns: names every table holds, which no attribute of a stored relation may take.
+public export
+data PgSystemColumn = SysTableoid | SysXmin | SysCmin | SysXmax | SysCmax | SysCtid
+
+||| A PostgreSQL system column's name.
+public export
+systemColumnName : PgSystemColumn -> String
+systemColumnName SysTableoid = "tableoid"
+systemColumnName SysXmin = "xmin"
+systemColumnName SysCmin = "cmin"
+systemColumnName SysXmax = "xmax"
+systemColumnName SysCmax = "cmax"
+systemColumnName SysCtid = "ctid"
+
+||| Whether a name is a system column's: which one, or none.
+public export
+data SystemColumnName = IsSystemColumn PgSystemColumn | NoSystemColumn
+
+||| The system column a name spells, if it spells one (PostgreSQL compares a quoted identifier exactly).
+public export
+systemColumnNamed : String -> SystemColumnName
+systemColumnNamed "tableoid" = IsSystemColumn SysTableoid
+systemColumnNamed "xmin" = IsSystemColumn SysXmin
+systemColumnNamed "cmin" = IsSystemColumn SysCmin
+systemColumnNamed "xmax" = IsSystemColumn SysXmax
+systemColumnNamed "cmax" = IsSystemColumn SysCmax
+systemColumnNamed "ctid" = IsSystemColumn SysCtid
+systemColumnNamed _ = NoSystemColumn
+
+||| What a reserved name is reserved for: a program the engine generates from a policy (its name), or a PostgreSQL
+||| system column.
 public export
 data Reserved : Type where
-  GeneratedProgram : Reserved
-  ||| A PostgreSQL system column's name (xmin, xmax, cmin, cmax, ctid, tableoid), which no table's attribute may take.
-  SystemColumn : Reserved
+  GeneratedProgram : (program : String) -> Reserved
+  SystemColumn : PgSystemColumn -> Reserved
 
 ||| The precondition a partial operation needs of an operand: what nothing in a read proved.
 public export
@@ -275,7 +302,7 @@ data RefusalKind : Type where
   PartialOperation : (operation : String) -> (precondition : PartialPrecondition) -> RefusalKind
   ||| A name the engine makes itself: spelt like one of its identifiers, or the name of a program it generates from a
   ||| policy. The engine never overwrites or renames the author's declaration.
-  ReservedName : (name : String) -> (reserved : Reserved) -> RefusalKind
+  ReservedName : (reserved : Reserved) -> RefusalKind
   ||| An attribute the relation does not hold.
   UnknownAttribute : (relation : QualName) -> (attribute : String) -> (nearest : Nearest) -> RefusalKind
   ||| A name declared twice in one namespace; the refusal stands at the later declaration, and names the schema
@@ -936,7 +963,7 @@ refusalTag (TypeNameShared _ _ _) = TagTypeNameShared
 refusalTag (UnknownDeclaration _ _ _) = TagUnknownDeclaration
 refusalTag (NameTooLong _) = TagNameTooLong
 refusalTag (PartialOperation _ _) = TagPartialOperation
-refusalTag (ReservedName _ _) = TagReservedName
+refusalTag (ReservedName _) = TagReservedName
 refusalTag (UnknownBaseLayer _) = TagUnknownBaseLayer
 refusalTag (LayerCycle _) = TagLayerCycle
 refusalTag (UnreachableLayer _) = TagUnreachableLayer

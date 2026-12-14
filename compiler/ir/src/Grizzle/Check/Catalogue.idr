@@ -1825,9 +1825,12 @@ record Ctx (h : Header) where
 
 attributeRefusals : QualName -> JsonPath -> List BaseAttributeDesc -> List Refusal
 attributeRefusals rel p attrs =
-  concatMap (\(j, a) => if length (filter (\b => b.name.text == a.name.text) attrs) > 1
-               then [refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (DuplicateAttribute rel a.name.text)]
-               else []) (indexed attrs)
+  concatMap (\(j, a) =>
+    let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j] in
+    (if length (filter (\b => b.name.text == a.name.text) attrs) > 1 then [refuseAt at (DuplicateAttribute rel a.name.text)] else [])
+    ++ (case systemColumnNamed a.name.text of
+          IsSystemColumn c => [refuseAt at (ReservedName (SystemColumn c))]
+          NoSystemColumn => [])) (indexed attrs)
 
 -- The locking prefix must be known before the stamp is taken. Matching names
 -- alone cannot establish that the group's key and the row have the same type.
