@@ -1,0 +1,10 @@
+package grizzle-core-desc-test
+
+-- C-DESC's acceptance over desc-corpus/ (compile inputs written by packages/schema's writer and the wire's
+-- example): `idris2 --build grizzle-core-desc-test.ipkg && build/exec/grizzle-core-desc-test desc-corpus`.
+depends = grizzle-core
+opts = "--total"
+sourcedir = "src"
+main = DescTest
+executable = grizzle-core-desc-test
+modules = DescTest

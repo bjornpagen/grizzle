@@ -1,0 +1,272 @@
+||| Lane BOUNDARY: the generated modules the real emitters (Emit.Js, Emit.Dts) print for the boundary's cases, and the
+||| runtime surface (Emit.Runtime's `allMembers`), as golden files the TypeScript side checks as an external consumer of
+||| the packed package (scripts/boundary.ts: tsc over the `.g.ts`, its declarations and its stripped text held to the
+||| `.g.d.ts` and the `.g.js`, then the `.g.js` run under the hardened Node flags, every surface entry a member of its
+||| arity). `build/exec/grizzle-lower-fixtures` checks the goldens (in compiler/lower/test); `… write` rewrites them.
+|||
+||| The cases: a nested result (a composite and an array of composites in a row), a positioned page, an array of
+||| one-byte texts (each element's bound checked), a sum in the input and the output, a write that refuses by
+||| SQLSTATE and constraint, and a login whose two roles decode different claims. An endpoint (Emit.Http) needs an
+||| EndpointProof, which only Access.Endpoint constructs and nothing constructs yet, so no endpoint is printed here.
+module BoundaryFixtures
+
+import Data.List
+import Data.List1
+import Data.String
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Json
+import Grizzle.Encoding.Sha256
+import Grizzle.Emit.TsAst
+import Grizzle.Emit.Contract
+import Grizzle.Emit.Runtime
+import Grizzle.Emit.Codecs
+import Grizzle.Emit.Js
+import Grizzle.Emit.Dts
+import Grizzle.Program
+import Data.Fin
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
+
+%default total
+
+------------------------------------------------------------------------------------------------------------------------
+-- Pieces
+
+ir : Digest
+ir = sha256 emptyBytes
+
+path : DeclKind -> String -> DeclPath
+path k n = MkDeclPath k (MkQualName (MkSchemaName "qti") n)
+
+text : Bits64 -> Wire
+text n = Text (MkTextFacts n CheckNfc)
+
+column : String -> String -> Json
+column n t = JObject [("name", JString n), ("type", JString t)]
+
+||| A type of the fixtures' schema `qti` (every name here is an author's name; the goldens pin the spelling).
+qtiType : String -> SqlType
+qtiType n = case (userName "qti", userName n) of
+  (IsUserName s, IsUserName t) => TyNamed (spellIn (UserSchema s) (UserRelation t))
+  _ => TyBuiltin TText
+
+||| A staging table of the fixtures' installation `qti`: content-named in its internals schema, as a load's are.
+stagingTable : String -> QualIdent
+stagingTable n = case userName "qti" of
+  IsUserName r => spellIn (InternalsSchema r) (Content StagingTable (contentOf StagingTable (bytesFromUtf8 n)))
+  _ => spellIn (Fixed CacheProbeTable) (Fixed CacheProbeTable)
+
+||| A column name (an author's name; the goldens pin its spelling).
+
+ident : String -> SqlIdent
+ident n = case userName n of
+  IsUserName u => spell (UserColumn u)
+  _ => spell (Fixed CacheProbeCount)
+
+tText : SqlType
+tText = TyBuiltin TText
+
+tInt8 : SqlType
+tInt8 = TyBuiltin TInt8
+
+tNumeric : SqlType
+tNumeric = TyBuiltin TNumeric
+
+tTimestamp : SqlType
+tTimestamp = TyBuiltin TTimestamptz
+
+col : String -> SqlType -> Column
+col = MkColumn
+
+||| A boundary statement: the opaque statement of `SELECT 1` at its parameter and column types (Program.mkStmt, so its
+||| name is the content address of what it holds); the boundary exercises its parameters and columns, not its text.
+prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List InputMember) -> List (RootParam (length ms) root)
+        -> Outcome (PreparedSpec (length ms) root)
+prepared ps cs = preparedOf (mkStmt selectOne noAdvice ps cs)
+  where
+    selectOne : SelectStmt
+    selectOne = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
+
+itemId : DomainRef
+itemId = MkDomainRef "qti" "ItemId" (Pattern "^i_[0-9a-z]{1,32}$")
+
+itemIdWire : Wire
+itemIdWire = Domain itemId (text 34)
+
+meta : Wire
+meta = Record [("lang", text 8), ("tags", Array (text 16))]
+
+part : Wire
+part = Record [("n", Scalar WInt4), ("body", Bytea 64)]
+
+||| Roles that run a program of a case with no call each (a read, a page).
+readers : List String -> TotalMap String ()
+readers = foldl (\m, r => insertMap r () m) emptyMap
+
+shape : Wire
+shape = Sum (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
+
+------------------------------------------------------------------------------------------------------------------------
+-- The programs
+
+||| A nested result: each row holds a composite and an array of composites, read in result-key order.
+nested : Outcome ProgramSpec
+nested =
+  let input = [FieldInput "org" (text 64)] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "nested") ir "nested" input
+      [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
+      Columns 1024 (ReadCase Many st) (readers ["author", "reader"]))
+    (prepared [tText]
+       [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
+       , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
+       input (everyMember input))
+
+||| A positioned page: a seek on a natural position from the first position or the cursor's, never OFFSET.
+itemsAt : Outcome ProgramSpec
+itemsAt =
+  let input = [FieldInput "org" (text 64)] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
+      [("position", Scalar WNatural), ("title", text 128)]
+      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]))
+    (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
+       input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
+
+||| A write of an array of one-byte texts (each element checked), refused by its key's SQLSTATE and constraint.
+tagItem : Outcome ProgramSpec
+tagItem =
+  let input = [FieldInput "item" itemIdWire, FieldInput "tags" (Array (text 1))] in
+  mapOutcome (\call =>
+    MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
+      [("item", itemIdWire), ("tags", Array (text 1))]
+      OneRecord 64 (WriteCase [MkRefusalSpec "23505" "Tag__pkey" "Tag.key" ViolatingFromDetail])
+      (singletonMap "author" call))
+    (prepared [(qtiType "ItemId"), (TyArray tText)] [col "tagItem" (qtiType "tagItemRow")] input (everyMember input))
+
+||| A sum in the input and in the result, and a numeric(5,2) input checked against its typmod, and an
+||| integral numeric exact past 2^53 both ways.
+measure : Outcome ProgramSpec
+measure =
+  let input = [ FieldInput "shape" shape, FieldInput "factor" (Scalar (WNumeric (NumericFixed 5 2)))
+              , FieldInput "copies" (Scalar (WNumeric NumericIntegral)) ] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "measure") ir "measure" input
+      [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
+      Columns 128 (ReadCase One st) (readers ["reader"]))
+    (prepared [(qtiType "shape"), tNumeric, tNumeric]
+       [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
+
+||| An enumeration's value in the input and the result: its handle on the wire, its roster code (a retired code 1 left
+||| out) in the statement.
+kind : Wire
+kind = Roster "\"qti\".\"Kind\"" ((0, "draft") ::: [(2, "published")])
+
+byKind : Outcome ProgramSpec
+byKind =
+  let input = [FieldInput "kind" kind] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
+      Columns 128 (ReadCase Many st) (readers ["reader"]))
+    (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
+
+||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).
+loadInput : List InputMember
+loadInput = [RowsInput "items" [("id", itemIdWire), ("rank", Scalar WNatural)]]
+
+loadItems : Outcome ProgramSpec
+loadItems =
+  let input = loadInput
+      staging = MkStagingTableCopy (stagingTable "items") ((ident "id", qtiType "ItemId") ::: [(ident "rank", tInt8)]) in
+  mapOutcome (\call =>
+    MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
+      [("loaded", Scalar WInt8)]
+      OneRecord 4096 (LoadCase (MkCopySpec staging FZ ::: []) []) (singletonMap "author" call))
+    (prepared [] [col "loadItems" (qtiType "loadItemsRow")] loadInput [])
+
+programs : Outcome (List ProgramSpec)
+programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
+
+------------------------------------------------------------------------------------------------------------------------
+-- The login: two roles, each its own claims
+
+||| A name of the fixtures' installation (an author's name; the goldens pin its spelling).
+author : String -> Outcome UserName
+author n = case userName n of
+  IsUserName u => Done u
+  NotUserName _ _ => Internal (MkIce ("BoundaryFixtures: " ++ n ++ " is no author's name"))
+
+||| The fixtures' login: Program's mkLogin over its declaration, so every member the module prints is the contract's
+||| (Emit.Contract.loginMembers), and two roles, each with its own claims.
+web : Outcome LoginSpec
+web =
+  andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
+    [qti, w, itemId, pat, au, rd] => Done (MkLoginSpec
+      (mkLogin qti (MkLoginDecl w "f1" ir 2 1 5000 42
+         [MkDomainCheck (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
+         [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__nested AS SELECT 1"
+            "EXPLAIN (FORMAT JSON) EXECUTE v__nested" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested"
+            (JObject [("Node Type", JString "Index Scan")])]
+         [au, rd]))
+        (insertMap "author" (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
+                 (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc)))))
+           (singletonMap "reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
+    _ => Internal (MkIce "BoundaryFixtures: the login's names"))
+
+------------------------------------------------------------------------------------------------------------------------
+-- The files
+
+surfaceJson : Json
+surfaceJson =
+  JArray (map (\e => JObject [ ("owner", JString (owner e)), ("path", JArray (map JString (path e)))
+                            , ("arity", JInt (natToInteger (arity e))), ("type", JBool (isType e)) ]) allMembers)
+
+||| Each golden file's name and text, or the emitters' first refusal or ICE.
+files : Outcome (List (String, String))
+files =
+  andThen programs (\ps =>
+  andThen web (\w =>
+  andThen (moduleTypes ps [w]) (\types =>
+    andThen (moduleValues ps [w]) (\values =>
+      andThen (mergeDecls [types, values]) (\decls =>
+        let m = MkTsModule decls in
+        Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
+             , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n") ])))))
+
+dir : String
+dir = "golden/boundary/"
+
+writeAll : List (String, String) -> IO ()
+writeAll [] = putStrLn "grizzle-lower-fixtures: wrote every golden"
+writeAll ((n, t) :: rest) = do
+  r <- writeFile (dir ++ n) t
+  case r of
+    Right () => writeAll rest
+    Left e => die (n ++ ": " ++ show e)
+
+||| `covering`: readFile reads until end of file.
+covering
+checkAll : Nat -> List (String, String) -> IO ()
+checkAll Z [] = putStrLn "grizzle-lower-fixtures: every golden holds"
+checkAll n [] = die (show n ++ " goldens differ; `build/exec/grizzle-lower-fixtures write` rewrites them")
+checkAll n ((f, t) :: rest) = do
+  r <- readFile (dir ++ f)
+  case r of
+    Right golden => if golden == t then checkAll n rest else do putStrLn ("DIFFERS " ++ f); checkAll (S n) rest
+    Left e => do putStrLn ("MISSING " ++ f ++ ": " ++ show e); checkAll (S n) rest
+
+covering
+main : IO ()
+main = do
+  args <- getArgs
+  case files of
+    Done fs => if drop 1 args == ["write"] then writeAll fs else checkAll 0 fs
+    Refused _ => die "the emitters refused the boundary cases"
+    Internal (MkIce msg) => die ("ICE: " ++ msg)

@@ -1,0 +1,1281 @@
+import {
+	type Attribute,
+	type Binding,
+	type BaseAttribute,
+	type CompileInput,
+	type Constraint,
+	type Count,
+	descFormat,
+	descVersion,
+	type Endpoint,
+	type Enumeration,
+	type Expr,
+	type LockGroup,
+	type LoginRole,
+	type NonEmpty,
+	type Ordering,
+	type Projected,
+	type Query,
+	type Relation,
+	type RelationExpr,
+	type Rule,
+	type Schema,
+	type Source,
+	type Side,
+	type Type,
+	type Value,
+	type Writing
+} from "@bjornpagen/grizzle-schema/desc"
+import { compareCodePoints } from "@bjornpagen/grizzle-schema/wire"
+import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+import {
+	canonicalText,
+	isRecord,
+	type Lifts,
+	noLifts,
+	exprOf,
+	handlesOf,
+	type Named,
+	type Leaves,
+	typeOf,
+	valueOf
+} from "#oracle/import/expr.ts"
+import { type Built, type Headings, importLogins, paramsOf } from "#oracle/import/logins.ts"
+import {
+	approximate,
+	at,
+	entriesAt,
+	type Gap,
+	type Gather,
+	gap,
+	isUndefined,
+	kindOf,
+	listAt,
+	numberText,
+	textAt,
+	textsAt,
+	unshared,
+	within
+} from "#oracle/import/read.ts"
+import { isArray, isObject, type Json } from "#oracle/json.ts"
+
+/** One v1 description carried into v2: the compile input, what it could not carry, and what it carried weaker. */
+export interface Imported {
+	readonly input: CompileInput
+	readonly gaps: ReadonlyArray<Gap>
+	readonly approximations: ReadonlyArray<Gap>
+}
+
+/** A declaration of one layer as the import builds it, with the relations it reads (to leave it out after them). */
+
+/** Code point order, the order of a set's names in canonical text (packages/schema/src/desc.ts, wire rule 7: a set sorted by code point). */
+const codePoints: Order.Order<string> = Order.make((a: string, b: string) => {
+	const c = compareCodePoints(a, b)
+	return c < 0 ? -1 : c > 0 ? 1 : 0
+})
+
+const byName = Order.mapInput(codePoints, (a: { readonly name: string }) => a.name)
+
+/** A side of a key or inclusion dependency. */
+const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
+	const terms = Arr.map(listAt(side, "terms"), (t) =>
+		kindOf(t) === "field"
+			? { kind: "attribute" as const, attribute: textAt(t, "field") }
+			: { kind: "overlap" as const, attribute: textAt(t, "field") }
+	)
+	return {
+		relation: textAt(side, "relation"),
+		terms: Arr.isReadonlyArrayNonEmpty(terms)
+			? terms
+			: (() => {
+					gap(g, "a side of no term")
+					return [{ kind: "attribute" as const, attribute: "" }]
+				})(),
+		where: Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) => exprOf(g, leaves, c))
+	}
+}
+
+/**
+ * How a base attribute is written. A v1 drawn position (one v1 drew from the nested arrays its writer gave) is the
+ * caller's in v2: the writer states each position, and the family's v2 constraint (a sequence, or a hierarchy) refuses
+ * any it holds wrong, so a stored state is the one v1 would hold; recorded as an approximation, since who computes the
+ * positions moved.
+ */
+const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
+	switch (kindOf(writing)) {
+		case "caller":
+			return { kind: "caller" }
+		case "instant":
+			return { kind: "transactionTime" }
+		case "generated":
+			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
+		case "place": {
+			const order = at(writing, "order")
+			return kindOf(order) === "unordered"
+				? { kind: "position", order: { kind: "unordered" } }
+				: { kind: "position", order: { kind: "by", attribute: textAt(order, "field") } }
+		}
+		case "drawn":
+			approximate(g, "a drawn position written by its caller, held by its sequence or hierarchy")
+			return { kind: "caller" }
+		default:
+			gap(g, `an attribute written ${kindOf(writing)}`)
+			return { kind: "caller" }
+	}
+}
+
+/** The type of a rule's head term, where the import can state it from its leaves; else a gap. */
+const termType = (
+	g: Gather,
+	named: Named,
+	varTypes: ReadonlyMap<string, Type>,
+	term: Json
+): Type => {
+	const strip = (t: Type): Type =>
+		t.kind === "refinement"
+			? Option.match(Option.fromNullishOr(named.refinements.get(t.name)), {
+					onNone: () => t,
+					onSome: (r) => strip(r.base)
+				})
+			: t
+	const first = (): Type => typedOf(g, named, varTypes, listAt(term, "args"))
+	switch (kindOf(term)) {
+		case "var":
+			return Option.getOrElse(Option.fromNullishOr(varTypes.get(textAt(term, "var"))), () => {
+				gap(g, `a head variable of no known type (${textAt(term, "var")})`)
+				return { kind: "bool" }
+			})
+		case "literal": {
+			const type = at(term, "type")
+			if (isObject(type)) {
+				return typeOf(g, named, type)
+			}
+			const value = at(term, "value")
+			if (typeof value === "boolean") {
+				return { kind: "bool" }
+			}
+			gap(g, "an untyped literal head term")
+			return { kind: "bool" }
+		}
+		case "cast":
+		case "retype":
+			return typeOf(g, named, at(term, "to"))
+		case "base":
+			return strip(termType(g, named, varTypes, at(term, "arg")))
+		case "guarded":
+			return termType(g, named, varTypes, at(term, "arg"))
+		case "when":
+			return termType(g, named, varTypes, at(term, "proved"))
+		case "cond":
+			return typedOf(g, named, varTypes, [at(term, "onTrue"), at(term, "onFalse")])
+		case "compare":
+		case "and":
+		case "or":
+		case "not":
+		case "between":
+		case "in":
+		case "absent":
+		case "exists":
+		case "closedHas":
+			return { kind: "bool" }
+		case "variant": {
+			const op = at(term, "op")
+			if (kindOf(op) === "make") {
+				return typeOf(g, named, at(op, "variant"))
+			}
+			gap(g, `the head term variant ${kindOf(op)}`)
+			return { kind: "bool" }
+		}
+		case "compute":
+			switch (textAt(term, "fn")) {
+				case "add":
+				case "sub":
+				case "mul":
+				case "div":
+				case "mod":
+				case "neg":
+				case "abs":
+				case "least":
+				case "greatest":
+				case "round":
+				case "trunc":
+				case "ceil":
+				case "floor":
+					return strip(first())
+				case "upper":
+				case "lower": {
+					const range = strip(first())
+					return range.kind === "range" ? range.endpoint : range
+				}
+				case "charLength":
+				case "octetLength":
+				case "utf16Length":
+				case "cardinality":
+					return { kind: "int4" }
+				default:
+					gap(g, `a head term of the function ${textAt(term, "fn")}`)
+					return { kind: "bool" }
+			}
+		case "aggregate":
+			switch (textAt(term, "fn")) {
+				case "count":
+					return { kind: "int8" }
+				case "mean":
+					approximate(g, "a mean typed numeric")
+					return { kind: "numeric", precision: { kind: "any" } }
+				case "sum":
+					approximate(g, "a sum typed as its argument")
+					return strip(termType(g, named, varTypes, at(term, "arg")))
+				default:
+					return termType(g, named, varTypes, at(term, "arg"))
+			}
+		default:
+			gap(g, `a ${kindOf(term)} head term`)
+			return { kind: "bool" }
+	}
+}
+
+/**
+ * The type of the first of `terms` whose type the import can state (an untyped literal beside a typed term takes the
+ * typed one's, as PostgreSQL resolves it), each tried apart so the ones passed over note nothing; a gap where none can.
+ */
+const typedOf = (
+	g: Gather,
+	named: Named,
+	varTypes: ReadonlyMap<string, Type>,
+	terms: ReadonlyArray<Json>
+): Type => {
+	const typed = Arr.findFirst(terms, (term) => {
+		const trial: Gather = { declaration: g.declaration, gaps: [], approximations: [] }
+		termType(trial, named, varTypes, term)
+		return trial.gaps.length === 0
+	})
+	if (Option.isSome(typed)) {
+		return termType(g, named, varTypes, typed.value)
+	}
+	gap(g, "a head term none of whose arguments has a known type")
+	return { kind: "bool" }
+}
+
+/** One relation's rules, translated, with their heading and the relations they read. */
+interface Rules {
+	readonly body: RelationExpr
+	readonly heading: ReadonlyArray<Attribute>
+	readonly reads: ReadonlyArray<string>
+}
+
+/** The atoms an expression's `attribute` leaves name. */
+const atomsOf = (value: unknown): ReadonlyArray<number> => {
+	if (Arr.isArray(value)) {
+		return Arr.flatMap(value, atomsOf)
+	}
+	if (!isRecord(value)) {
+		return []
+	}
+	const atom = Option.getOrUndefined(Record.get(value, "atom"))
+	const kind = Option.getOrUndefined(Record.get(value, "kind"))
+	const own = kind === "attribute" && typeof atom === "number" ? [atom] : []
+	return Arr.appendAll(own, Arr.flatMap(Record.values(value), atomsOf))
+}
+
+/**
+ * A v1 rule as a v2 rule: each variable is the attribute of the first atom binding it, so the atom that binds it first
+ * drops that binding and every later binding equates its attribute to it; a binding that reads its own atom or a later
+ * one is stated in the selection instead, an equality, so every binding reads only atoms before its own. `lift` turns an inline query source (no
+ * parameters bound) into a relation of its own, named, whose heading it learns first.
+ */
+
+/** What an atom reads, and the key of its heading in the headings the import knows. */
+interface AtomSource {
+	readonly source: Source
+	readonly heading: string
+}
+
+/** The headings key of a relation parameter, apart from every relation's name. */
+export const paramHeadingKey = (name: string): string => `$param ${name}`
+
+const ruleOf = (
+	g: Gather,
+	named: Named,
+	headings: Headings,
+	clock: ReadonlySet<string>,
+	lift: Lifts,
+	rule: Json
+): {
+	readonly rule: Rule
+	readonly heading: ReadonlyArray<Attribute>
+	readonly typing: Gather
+	readonly reads: ReadonlyArray<string>
+} => {
+	const vars = new Map<string, Expr>()
+	const varTypes = new Map<string, Type>()
+	const reads: Array<string> = []
+	const typing: Gather = { declaration: g.declaration, gaps: [], approximations: [] }
+	const matches = listAt(rule, "matches")
+	const sources = Arr.map(matches, (m): Option.Option<AtomSource> => {
+		const source = at(m, "source")
+		switch (kindOf(source)) {
+			case "relation":
+				return Option.some({
+					source: { kind: "relation", name: textAt(source, "name") },
+					heading: textAt(source, "name")
+				})
+			case "param":
+				return Option.some({
+					source: { kind: "relationParam", name: textAt(source, "name") },
+					heading: paramHeadingKey(textAt(source, "name"))
+				})
+			case "query":
+				return Arr.isReadonlyArrayNonEmpty(entriesAt(source, "bind"))
+					? Option.map(lift.query(at(source, "query")), (name) => ({
+							source: { kind: "query", name, bind: [] },
+							heading: ""
+						}))
+					: Option.map(lift.relation(at(source, "query")), (name) => ({
+							source: { kind: "relation", name },
+							heading: name
+						}))
+			default:
+				gap(g, `a ${kindOf(source)} source`)
+				return Option.none()
+		}
+	})
+	for (const [atom, match] of Arr.map(matches, (m, i) => [i, m] as const)) {
+		const heading = Option.match(sources[atom] ?? Option.none(), {
+			onNone: () => undefined,
+			onSome: (s) => headings.get(s.heading)
+		})
+		for (const [attribute, term] of entriesAt(match, "bindings")) {
+			if (kindOf(term) !== "var") {
+				continue
+			}
+			const id = textAt(term, "var")
+			if (!vars.has(id)) {
+				vars.set(id, { kind: "attribute", atom, attribute })
+			}
+			const type = heading?.get(attribute)
+			if (type !== undefined && !varTypes.has(id)) {
+				varTypes.set(id, type)
+			}
+		}
+	}
+	const leaves: Leaves = { named, vars, clock, lifts: lift }
+	const equalities: Array<Expr> = []
+	const atoms = Arr.map(matches, (m, i) => {
+		const atomSource = Option.getOrElse(sources[i] ?? Option.none(), (): AtomSource => ({
+			source: { kind: "relation", name: "" },
+			heading: ""
+		}))
+		if (atomSource.source.kind === "relation" && atomSource.source.name !== "") {
+			reads.push(atomSource.source.name)
+		}
+		return {
+			source:
+				atomSource.source.kind === "query"
+					? {
+							kind: "query" as const,
+							name: atomSource.source.name,
+							bind: Arr.flatMap(entriesAt(at(m, "source"), "bind"), ([name, term]) => {
+								if (kindOf(term) === "relationParam" || kindOf(term) === "rows") {
+									gap(g, `a query bound to a ${kindOf(term)} (${name})`)
+									return []
+								}
+								return [{ name, value: exprOf(g, leaves, term) }]
+							})
+						}
+					: atomSource.source,
+			bindings: Arr.flatMap(
+				entriesAt(m, "bindings"),
+				([attribute, term]): ReadonlyArray<Binding> => {
+					const value = exprOf(g, leaves, term)
+					if (value.kind === "attribute" && value.atom === i && value.attribute === attribute) {
+						return []
+					}
+					if (Arr.some(atomsOf(value), (atom) => atom >= i)) {
+						equalities.push({
+							kind: "compare",
+							op: "eq",
+							left: { kind: "attribute", atom: i, attribute },
+							right: value
+						})
+						return []
+					}
+					return [{ attribute, value }]
+				}
+			)
+		}
+	})
+	const head = entriesAt(rule, "head")
+	const projection = Arr.map(head, ([name, term]): Projected => ({
+		name,
+		head:
+			kindOf(term) === "aggregate"
+				? textAt(term, "fn") === "count"
+					? { kind: "count" }
+					: {
+							kind: "aggregate",
+							fn: aggregateFn(g, textAt(term, "fn")),
+							arg: exprOf(g, leaves, at(term, "arg"))
+						}
+				: { kind: "term", value: exprOf(g, leaves, term) }
+	}))
+	if (Arr.isReadonlyArrayNonEmpty(listAt(rule, "interiors"))) {
+		gap(g, "a rule's interior stage")
+	}
+	if (Arr.isReadonlyArrayNonEmpty(listAt(rule, "attach"))) {
+		gap(g, "a rule's attachment (a nested relation)")
+	}
+	return {
+		rule: {
+			atoms,
+			selection: Arr.appendAll(
+				Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
+				equalities
+			),
+			projection: Arr.isReadonlyArrayNonEmpty(projection)
+				? projection
+				: (() => {
+						gap(g, "a rule of no head")
+						return [{ name: "", head: { kind: "count" } }]
+					})()
+		},
+		heading: Arr.map(head, ([name, term]) => ({
+			name,
+			type: termType(typing, named, varTypes, term)
+		})),
+		typing,
+		reads
+	}
+}
+
+const aggregateFn = (g: Gather, fn: string): "sum" | "mean" | "min" | "max" => {
+	if (fn === "sum" || fn === "mean" || fn === "min" || fn === "max") {
+		return fn
+	}
+	gap(g, `the aggregate ${fn}`)
+	return "sum"
+}
+
+/**
+ * Whether a stage's heading is stated (a derived relation's, whose types the import must know) or not (a program's
+ * body, whose result v2 types from its rules alone), so an untyped program head notes no gap.
+ */
+type HeadingNeed = "typed" | "untyped"
+
+/**
+ * A query stage of rules (v1's only stage a derived relation of metis uses; any other is a gap): its heading the first
+ * rule's whose types the import can state, every rule projecting the same attributes.
+ */
+const stageOf = (
+	g: Gather,
+	need: HeadingNeed,
+	named: Named,
+	headings: Headings,
+	clock: ReadonlySet<string>,
+	lift: Lifts,
+	stage: Json
+): Rules => {
+	switch (kindOf(stage)) {
+		case "rules": {
+			const arms = Arr.map(listAt(stage, "arms"), (arm) =>
+				ruleOf(g, named, headings, clock, lift, arm)
+			)
+			const typed = Arr.findFirst(arms, (a) => a.typing.gaps.length === 0)
+			const chosen = Option.orElse(typed, () => Arr.head(arms))
+			for (const a of need === "typed" ? Option.toArray(chosen) : []) {
+				for (const x of a.typing.gaps) {
+					g.gaps.push(x)
+				}
+				for (const x of a.typing.approximations) {
+					g.approximations.push(x)
+				}
+			}
+			const heading = Option.match(chosen, { onNone: () => [], onSome: (a) => a.heading })
+			const names = (a: { readonly heading: ReadonlyArray<Attribute> }) =>
+				Arr.join(
+					Arr.sort(
+						Arr.map(a.heading, (h) => h.name),
+						codePoints
+					),
+					","
+				)
+			if (
+				!Arr.every(
+					arms,
+					(a) => names(a) === Option.match(chosen, { onNone: () => "", onSome: names })
+				)
+			) {
+				gap(g, "a union whose rules project different attributes")
+			}
+			const rules = Arr.map(arms, (a) => a.rule)
+			return {
+				body: Arr.isReadonlyArrayNonEmpty(rules)
+					? { kind: "rules", arms: rules }
+					: (() => {
+							gap(g, "rules of no arm")
+							return { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] }
+						})(),
+				heading,
+				reads: Arr.flatMap(arms, (a) => a.reads)
+			}
+		}
+		case "order": {
+			const input = stageOf(g, need, named, headings, clock, lift, at(stage, "input"))
+			const by = Arr.flatMap(listAt(stage, "order"), (o): ReadonlyArray<Ordering> => {
+				const dir = textAt(o, "dir")
+				if (dir !== "asc" && dir !== "desc") {
+					gap(g, `an ordering of direction ${dir}`)
+					return []
+				}
+				return [{ attribute: textAt(o, "column"), direction: dir }]
+			})
+			if (!Arr.isReadonlyArrayNonEmpty(by)) {
+				return input
+			}
+			return { ...input, body: { kind: "order", input: input.body, by } }
+		}
+		case "take": {
+			const input = stageOf(g, need, named, headings, clock, lift, at(stage, "input"))
+			const take = at(stage, "take")
+			const k = Number(numberText(at(take, "k")))
+			const count: Count =
+				kindOf(take) === "param"
+					? { kind: "param", name: textAt(take, "name") }
+					: kindOf(take) === "literal" && Number.isSafeInteger(k) && k >= 0
+						? { kind: "literal", count: k }
+						: (() => {
+								gap(g, `a take of ${kindOf(take)} ${numberText(at(take, "k"))}`)
+								return { kind: "literal", count: 0 }
+							})()
+			return { ...input, body: { kind: "take", input: input.body, count } }
+		}
+		case "attach": {
+			const input = stageOf(g, need, named, headings, clock, lift, at(stage, "input"))
+			const attach = at(stage, "attach")
+			const child = stageOf(
+				g,
+				"untyped",
+				named,
+				headings,
+				clock,
+				lift,
+				at(at(attach, "child"), "stage")
+			)
+			if (need === "typed") {
+				gap(g, "a derived relation holding a nested relation")
+			}
+			if (Arr.some(input.heading, (a) => a.name === textAt(attach, "name"))) {
+				gap(g, `a nested relation named as an attribute it shadows (${textAt(attach, "name")})`)
+			}
+			approximate(
+				g,
+				"a nested relation carried as many (v1 states no cardinality on an attachment)"
+			)
+			return {
+				body: {
+					kind: "nest",
+					input: input.body,
+					name: textAt(attach, "name"),
+					cardinality: "many",
+					child: child.body
+				},
+				heading: input.heading,
+				reads: [...input.reads, ...child.reads]
+			}
+		}
+		default:
+			gap(g, `a ${kindOf(stage)} stage`)
+			return {
+				body: { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] },
+				heading: [],
+				reads: []
+			}
+	}
+}
+
+/** A heading as a nonempty list, sorted by name (a set), or a gap. */
+const headingOf = (g: Gather, heading: ReadonlyArray<Attribute>): NonEmpty<Attribute> => {
+	const sorted = Arr.sort(heading, byName)
+	if (Arr.isReadonlyArrayNonEmpty(sorted)) {
+		return sorted
+	}
+	gap(g, "a relation of no attribute")
+	return [{ name: "", type: { kind: "bool" } }]
+}
+
+/** The import of one dumped v1 installation (the dump the oracle's dumper writes: its roots and every layer, bases first). */
+export const importDesc = (shared: Json): Imported => {
+	const dump = unshared(shared)
+	const gaps: Array<Gap> = []
+	const approximations: Array<Gap> = []
+	const named: Named = { refinements: new Map(), sums: new Map() }
+	const headings: Headings = new Map()
+	const layers = listAt(dump, "layers")
+	const root = Option.getOrElse(Arr.head(textsAt(dump, "roots")), () => "")
+	const top: Gather = { declaration: "the description", gaps, approximations }
+	if (textsAt(dump, "roots").length !== 1) {
+		gap(top, "an installation of more than one root layer")
+	}
+
+	const enumerations = new Map<string, Array<Built<Enumeration>>>()
+	for (const layer of layers) {
+		const built: Array<Built<Enumeration>> = []
+		for (const r of listAt(layer, "relations")) {
+			if (kindOf(r) !== "closed") {
+				continue
+			}
+			const g = within(top, `enumeration ${textAt(r, "name")}`)
+			const values = handlesOf(r)
+			if (!Arr.isReadonlyArrayNonEmpty(values)) {
+				gap(g, "an enumeration of no value")
+				continue
+			}
+			built.push({
+				declaration: g.declaration,
+				value: {
+					name: textAt(r, "name"),
+					values:
+						textAt(r, "order") === "ordered"
+							? { kind: "ordered", values }
+							: { kind: "unordered", values: Arr.sort(values, codePoints) }
+				},
+				reads: []
+			})
+			headings.set(
+				textAt(r, "name"),
+				new Map([
+					["id", { kind: "enum", name: textAt(r, "name"), only: { kind: "every" } } as const]
+				])
+			)
+		}
+		enumerations.set(textAt(layer, "name"), built)
+	}
+
+	const lockGroups = new Map<string, Array<Built<LockGroup>>>()
+	const mutable = new Set<string>()
+	const groupTexts = new Map<string, string>()
+	for (const layer of layers) {
+		const built: Array<Built<LockGroup>> = []
+		for (const s of listAt(layer, "statements")) {
+			if (kindOf(s) === "mutable") {
+				mutable.add(textAt(s, "relation"))
+			}
+			if (kindOf(s) !== "unit") {
+				continue
+			}
+			const g = within(top, `lock group ${textAt(s, "name")}`)
+			const key = Arr.map(listAt(s, "heading"), (h) => ({
+				name: textAt(h, "field"),
+				type: typeOf(g, named, at(h, "type"))
+			}))
+			const locking = textAt(s, "borrows")
+			if (!Arr.isReadonlyArrayNonEmpty(key) || (locking !== "keyed" && locking !== "bulk")) {
+				gap(g, "a unit of no key or of another borrowing")
+				continue
+			}
+			const text = canonicalText({
+				heading: listAt(s, "heading"),
+				sealed: at(s, "sealed"),
+				locking
+			})
+			const before = groupTexts.get(textAt(s, "name"))
+			if (before !== undefined) {
+				if (before !== text) {
+					gap(g, "a unit declared in two layers with two meanings")
+				}
+				continue
+			}
+			groupTexts.set(textAt(s, "name"), text)
+			if (at(s, "sealed") === true) {
+				approximate(g, "a sealed unit read as one written once (firstInsert writeOnce)")
+			}
+			built.push({
+				declaration: g.declaration,
+				value: {
+					name: textAt(s, "name"),
+					key,
+					firstInsert: at(s, "sealed") === true ? "writeOnce" : "any",
+					locking
+				},
+				reads: []
+			})
+		}
+		lockGroups.set(textAt(layer, "name"), built)
+	}
+	const allGroups = Arr.flatMap(Arr.fromIterable(lockGroups.values()), (b) => b)
+
+	const relations = new Map<string, Array<Built<Relation>>>()
+	for (const layer of layers) {
+		const built: Array<Built<Relation>> = []
+		for (const r of listAt(layer, "relations")) {
+			const name = textAt(r, "name")
+			const g = within(top, `relation ${name}`)
+			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+			if (kindOf(r) === "relation") {
+				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
+					name: field,
+					type: typeOf(g, named, at(f, "type")),
+					writing: writingOf(g, leaves, at(f, "writing"))
+				}))
+				const key = textsAt(r, "primaryKey")
+				const group = Arr.findFirst(
+					Arr.sort(
+						allGroups,
+						Order.mapInput(Order.flip(Order.Number), (b: Built<LockGroup>) => b.value.key.length)
+					),
+					(b) =>
+						b.value.key.length <= key.length && Arr.every(b.value.key, (k, i) => key[i] === k.name)
+				)
+				if (mutable.has(name) && Option.isNone(group)) {
+					gap(g, "a mutable relation whose key leads with no unit's key")
+				}
+				const sorted = Arr.sort(attributes, byName)
+				if (!Arr.isReadonlyArrayNonEmpty(sorted) || !Arr.isReadonlyArrayNonEmpty(key)) {
+					gap(g, "a relation of no attribute or no key")
+					continue
+				}
+				headings.set(name, new Map(Arr.map(sorted, (a) => [a.name, a.type] as const)))
+				built.push({
+					declaration: g.declaration,
+					value: {
+						name,
+						key,
+						definition: {
+							kind: "base",
+							writeMode:
+								mutable.has(name) && Option.isSome(group)
+									? { kind: "mutable", lockGroup: group.value.value.name }
+									: { kind: "insertOnly" },
+							attributes: sorted
+						}
+					},
+					reads: enumerationsIn(sorted)
+				})
+			} else if (kindOf(r) === "closedRelation") {
+				const heading = headingOf(
+					g,
+					Arr.map(entriesAt(r, "fields"), ([field, f]) => ({
+						name: field,
+						type: typeOf(g, named, f)
+					}))
+				)
+				const tuples = Arr.map(listAt(r, "rows"), (row) =>
+					Arr.map(heading, (a): Value => valueOf(g, at(row, a.name)))
+				)
+				const key = textsAt(r, "key")
+				if (Arr.isReadonlyArrayNonEmpty(listAt(r, "slots"))) {
+					gap(g, "a constant relation's slots")
+				}
+				if (!Arr.isReadonlyArrayNonEmpty(key)) {
+					gap(g, "a constant relation of no key")
+					continue
+				}
+				headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
+				built.push({
+					declaration: g.declaration,
+					value: {
+						name,
+						key,
+						definition: { kind: "derived", heading, body: { kind: "values", heading, tuples } }
+					},
+					reads: enumerationsIn(heading)
+				})
+			}
+		}
+		relations.set(textAt(layer, "name"), built)
+	}
+
+	const derivedNodes = new Map<string, readonly [string, Json]>()
+	for (const layer of layers) {
+		for (const r of listAt(layer, "relations")) {
+			if (kindOf(r) === "derived") {
+				derivedNodes.set(textAt(r, "name"), [textAt(layer, "name"), at(r, "query")])
+			}
+		}
+	}
+	const keyStatements = new Map<string, ReadonlyArray<string>>()
+	for (const layer of layers) {
+		for (const s of listAt(layer, "statements")) {
+			if (kindOf(s) === "key") {
+				const side = at(s, "side")
+				if (!keyStatements.has(textAt(side, "relation"))) {
+					keyStatements.set(
+						textAt(side, "relation"),
+						Arr.map(listAt(side, "terms"), (t) => textAt(t, "field"))
+					)
+				}
+			}
+		}
+	}
+	const visiting = new Set<string>()
+	let lifted = 0
+	const derive = (name: string, layerName: string, query: Json): void => {
+		if (headings.has(name) || visiting.has(name)) {
+			return
+		}
+		visiting.add(name)
+		const g = within(top, `relation ${name}`)
+		for (const relation of relationsRead(query)) {
+			const node = derivedNodes.get(relation)
+			if (node !== undefined) {
+				derive(relation, node[0], node[1])
+			}
+		}
+		const lift = liftsFor(name, layerName, g)
+		const rules = stageOf(g, "typed", named, headings, new Set(), lift, at(query, "stage"))
+		const heading = headingOf(g, rules.heading)
+		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
+		const stated = keyStatements.get(name)
+		const key: ReadonlyArray<string> =
+			stated ??
+			(() => {
+				approximate(g, "a derived relation keyed by its whole heading")
+				return Arr.map(heading, (a) => a.name)
+			})()
+		const built = relations.get(layerName) ?? []
+		built.push({
+			declaration: g.declaration,
+			value: {
+				name,
+				key: Arr.isReadonlyArrayNonEmpty(key) ? key : [heading[0].name],
+				definition: { kind: "derived", heading, body: rules.body }
+			},
+			reads: [...rules.reads, ...enumerationsIn(heading)]
+		})
+		relations.set(layerName, built)
+		visiting.delete(name)
+	}
+	const liftedQueries: Array<Built<Query>> = []
+	const fresh = (owner: string, mark: string): string => {
+		let liftedName = ""
+		do {
+			lifted += 1
+			liftedName = `${owner}${mark}${String(lifted)}`
+		} while (headings.has(liftedName) || derivedNodes.has(liftedName) || visiting.has(liftedName))
+		return liftedName
+	}
+	/** Whether the import noted a gap of `declaration` since the gaps numbered `before`. */
+	const gappedSince = (before: number, declaration: string): boolean =>
+		Arr.some(Arr.drop(gaps, before), (x) => x.declaration === declaration)
+	const liftsFor = (owner: string, layerName: string, g: Gather): Lifts => ({
+		relation: (inner) => {
+			const liftedName = fresh(owner, "Q")
+			const before = gaps.length
+			derive(liftedName, layerName, inner)
+			if (gappedSince(before, `relation ${liftedName}`)) {
+				gap(g, `an inline query the import cannot carry (lifted as ${liftedName})`)
+				return Option.none()
+			}
+			return Option.some(liftedName)
+		},
+		query: (inner) => {
+			const liftedName = fresh(owner, "P")
+			const qg = within(top, `query ${liftedName}`)
+			const before = gaps.length
+			const params = paramsOf(qg, named, new Set(), inner)
+			const local: Headings = new Map(headings)
+			for (const p of params) {
+				local.set(
+					paramHeadingKey(p.param.name),
+					new Map(Arr.map(p.heading, (a) => [a.name, a.type] as const))
+				)
+			}
+			const rules = stageOf(
+				qg,
+				"untyped",
+				named,
+				local,
+				new Set(),
+				liftsFor(liftedName, layerName, qg),
+				at(inner, "stage")
+			)
+			if (gappedSince(before, qg.declaration)) {
+				gap(
+					g,
+					`an inline query with its parameters bound the import cannot carry (lifted as ${liftedName})`
+				)
+				return Option.none()
+			}
+			liftedQueries.push({
+				declaration: qg.declaration,
+				value: {
+					name: liftedName,
+					cardinality: "many",
+					params: Arr.map(params, (p) => p.param),
+					body: rules.body
+				},
+				reads: rules.reads
+			})
+			return Option.some(liftedName)
+		}
+	})
+	for (const [name, [layerName, query]] of derivedNodes) {
+		derive(name, layerName, query)
+	}
+	const logins = importLogins(
+		{
+			top,
+			named,
+			headings,
+			paramKey: paramHeadingKey,
+			body: (g, owner, local, clock, query) => {
+				const lift = liftsFor(owner, root, g)
+				const rules = stageOf(g, "untyped", named, local, clock, lift, at(query, "stage"))
+				return { body: rules.body, reads: rules.reads }
+			}
+		},
+		listAt(dump, "logins")
+	)
+
+	const constraints = new Map<string, Array<Built<Constraint>>>()
+	for (const layer of layers) {
+		const built: Array<Built<Constraint>> = []
+		const layerName = textAt(layer, "name")
+		for (const [i, s] of Arr.map(
+			listAt(layer, "statements"),
+			(statement, n) => [n, statement] as const
+		)) {
+			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+			const named1 = (kind: string, relation: string) =>
+				`${layerName}_${kind}_${relation}_${String(i)}`
+			switch (kindOf(s)) {
+				case "key": {
+					const side = at(s, "side")
+					const name = named1("key", textAt(side, "relation"))
+					const g = within(top, `constraint ${name}`)
+					built.push({
+						declaration: g.declaration,
+						value: {
+							name,
+							disclosure: "hidden",
+							rule: { kind: "key", side: sideOf(g, leaves, side) }
+						},
+						reads: [textAt(side, "relation")]
+					})
+					break
+				}
+				case "contained": {
+					const name = named1("in", textAt(at(s, "left"), "relation"))
+					const g = within(top, `constraint ${name}`)
+					built.push({
+						declaration: g.declaration,
+						value: {
+							name,
+							disclosure: "hidden",
+							rule: {
+								kind: "inclusion",
+								from: sideOf(g, leaves, at(s, "left")),
+								to: sideOf(g, leaves, at(s, "right"))
+							}
+						},
+						reads: [textAt(at(s, "left"), "relation"), textAt(at(s, "right"), "relation")]
+					})
+					break
+				}
+				case "check": {
+					const name = `${textAt(s, "relation")}_${textAt(s, "name")}`
+					const g = within(top, `constraint ${name}`)
+					built.push({
+						declaration: g.declaration,
+						value: {
+							name,
+							disclosure: "hidden",
+							rule: {
+								kind: "tuple",
+								relation: textAt(s, "relation"),
+								predicate: exprOf(g, leaves, at(s, "predicate"))
+							}
+						},
+						reads: [textAt(s, "relation")]
+					})
+					break
+				}
+				case "series": {
+					const name = named1("dense", textAt(s, "relation"))
+					built.push({
+						declaration: `constraint ${name}`,
+						value: {
+							name,
+							disclosure: "hidden",
+							rule: {
+								kind: "denseSequence",
+								relation: textAt(s, "relation"),
+								attribute: textAt(s, "field")
+							}
+						},
+						reads: [textAt(s, "relation")]
+					})
+					break
+				}
+				case "family": {
+					const member = at(s, "member")
+					const name = named1("sequence", textAt(member, "relation"))
+					const g = within(top, `constraint ${name}`)
+					if (textAt(s, "order") !== "ordered") {
+						gap(g, `a family ordered ${textAt(s, "order")}`)
+					}
+					built.push({
+						declaration: g.declaration,
+						value: {
+							name,
+							disclosure: "hidden",
+							rule: {
+								kind: "sequence",
+								member: sideOf(g, leaves, member),
+								slots: {
+									owner: textAt(at(s, "slots"), "owner"),
+									count: textAt(at(s, "slots"), "count")
+								}
+							}
+						},
+						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
+					})
+					break
+				}
+				case "tree": {
+					const member = at(s, "member")
+					const name = named1("hierarchy", textAt(member, "relation"))
+					const g = within(top, `constraint ${name}`)
+					const treeRoot = textsAt(s, "root")
+					if (!Arr.isReadonlyArrayNonEmpty(treeRoot)) {
+						gap(g, "a tree of no root")
+						break
+					}
+					built.push({
+						declaration: g.declaration,
+						value: {
+							name,
+							disclosure: "hidden",
+							rule: {
+								kind: "hierarchy",
+								member: sideOf(g, leaves, member),
+								slots: {
+									owner: textAt(at(s, "slots"), "owner"),
+									count: textAt(at(s, "slots"), "count")
+								},
+								root: treeRoot
+							}
+						},
+						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
+					})
+					break
+				}
+				case "mutable":
+				case "unit":
+					break
+				default:
+					gap(within(top, `a ${kindOf(s)} statement of ${layerName}`), `a ${kindOf(s)} statement`)
+			}
+		}
+		for (const f of listAt(layer, "functions")) {
+			gap(within(top, `function ${textAt(f, "name")}`), "a declared function")
+		}
+		constraints.set(layerName, built)
+	}
+
+	const left = new Set(Arr.map(gaps, (x) => x.declaration))
+	const relationLeft = (r: string) =>
+		Str.startsWith("enumeration ")(r) ? left.has(r) : left.has(`relation ${r}`)
+	let changed = true
+	while (changed) {
+		changed = false
+		for (const built of [
+			...Arr.flatMap(Arr.fromIterable(relations.values()), (b) => b),
+			...Arr.flatMap(Arr.fromIterable(constraints.values()), (b) => b),
+			...logins.queries,
+			...liftedQueries,
+			...logins.updatePrograms,
+			...logins.policies
+		]) {
+			if (!left.has(built.declaration)) {
+				const dropped = Arr.findFirst(built.reads, relationLeft)
+				if (Option.isSome(dropped)) {
+					left.add(built.declaration)
+					gaps.push({
+						declaration: built.declaration,
+						construct: Str.startsWith("enumeration ")(dropped.value)
+							? `holds a value of the left-out ${dropped.value}`
+							: `reads the left-out relation ${dropped.value}`
+					})
+					changed = true
+				}
+			}
+		}
+	}
+	const kept = <T>(built: ReadonlyArray<Built<T>>): ReadonlyArray<T> =>
+		Arr.map(
+			Arr.filter(built, (b) => !left.has(b.declaration)),
+			(b) => b.value
+		)
+
+	const keptQueries = kept([...logins.queries, ...liftedQueries])
+	const keptPrograms = kept(logins.updatePrograms)
+	const programs = new Set([
+		...Arr.map(keptQueries, (q) => q.name),
+		...Arr.map(keptPrograms, (u) => u.name)
+	])
+	const readable = (name: string) =>
+		programs.has(name) || (headings.has(name) && !relationLeft(name))
+	const principals = Arr.map(kept(logins.principals), (p) => ({
+		...p,
+		reads: Arr.dedupe(Arr.filter(p.reads, readable)),
+		updates: Arr.dedupe(Arr.filter(p.updates, (u) => programs.has(u)))
+	}))
+	const principalNames = new Set(Arr.map(principals, (p) => p.name))
+	const policies = Arr.filter(kept(logins.policies), (p) => principalNames.has(p.principal))
+	const loginRoles = Arr.flatMap(kept(logins.loginRoles), (l): ReadonlyArray<LoginRole> => {
+		const held = Arr.filter(l.principals, (p) => principalNames.has(p))
+		return Arr.isReadonlyArrayNonEmpty(held) ? [{ ...l, principals: held }] : []
+	})
+	const endpoints = Arr.flatMap(kept(logins.endpoints), (e): ReadonlyArray<Endpoint> => {
+		if (!principalNames.has(e.principal)) {
+			return []
+		}
+		if (e.kind !== "http") {
+			return [e]
+		}
+		const routes = Arr.filter(e.routes, (r) => programs.has(r.program))
+		return Arr.isReadonlyArrayNonEmpty(routes) ? [{ ...e, routes }] : []
+	})
+	const order = layerOrder(layers, root)
+	const first = Option.getOrElse(Arr.head(order), () => root)
+	const schemas = Arr.map(order, (layerName): Schema => {
+		const layer = Option.getOrElse(
+			Arr.findFirst(layers, (l) => textAt(l, "name") === layerName),
+			(): Json => ""
+		)
+		return {
+			name: layerName,
+			bases: textsAt(layer, "bases"),
+			refinements: layerName === first ? Arr.fromIterable(named.refinements.values()) : [],
+			enumerations: kept(enumerations.get(layerName) ?? []),
+			sums: layerName === first ? Arr.fromIterable(named.sums.values()) : [],
+			relations: kept(relations.get(layerName) ?? []),
+			constraints: kept(constraints.get(layerName) ?? []),
+			lockGroups: kept(lockGroups.get(layerName) ?? []),
+			functions: [],
+			claims: layerName === root ? kept(logins.claims) : [],
+			policies: layerName === root ? policies : [],
+			queries: layerName === root ? keptQueries : [],
+			updatePrograms: layerName === root ? keptPrograms : [],
+			principals: layerName === root ? principals : [],
+			loginRoles: layerName === root ? loginRoles : [],
+			endpoints: layerName === root ? endpoints : [],
+			flows: []
+		}
+	})
+	return {
+		input: {
+			format: descFormat,
+			version: descVersion,
+			description: {
+				root,
+				schemas: Arr.isReadonlyArrayNonEmpty(schemas) ? schemas : [emptyLayer(root)]
+			},
+			spans: { files: [], spans: [] },
+			emit: { exports: [] }
+		},
+		gaps,
+		approximations
+	}
+}
+
+const emptyLayer = (name: string): Schema => ({
+	name,
+	bases: [],
+	refinements: [],
+	enumerations: [],
+	sums: [],
+	relations: [],
+	constraints: [],
+	lockGroups: [],
+	functions: [],
+	claims: [],
+	policies: [],
+	queries: [],
+	updatePrograms: [],
+	principals: [],
+	loginRoles: [],
+	endpoints: [],
+	flows: []
+})
+
+/**
+ * The enumerations a heading's types name, each as its declaration (`enumeration <name>`): a relation holding a value
+ * of a left-out enumeration is left out after it, so the one cause is reported at the enumeration, never as unknown
+ * declarations at each of its uses.
+ */
+const enumerationsIn = (
+	attributes: ReadonlyArray<{ readonly type: Type }>
+): ReadonlyArray<string> => {
+	const found: Array<string> = []
+	const walk = (value: unknown): void => {
+		if (Arr.isArray(value)) {
+			for (const v of value) {
+				walk(v)
+			}
+		} else if (isRecord(value)) {
+			const kind = Option.getOrUndefined(Record.get(value, "kind"))
+			const name = Option.getOrUndefined(Record.get(value, kind === "set" ? "enumeration" : "name"))
+			if ((kind === "enum" || kind === "set") && typeof name === "string") {
+				found.push(`enumeration ${name}`)
+			}
+			for (const v of Record.values(value)) {
+				walk(v)
+			}
+		}
+	}
+	walk(Arr.map(attributes, (a) => a.type))
+	return Arr.dedupe(found)
+}
+
+/** The relations a query's rules name (their relation sources, inline queries' included). */
+const relationsRead = (query: Json): ReadonlyArray<string> => {
+	const found: Array<string> = []
+	const walk = (node: Json): void => {
+		if (isArray(node)) {
+			for (const item of node.items) {
+				walk(item)
+			}
+		} else if (isObject(node)) {
+			if (
+				kindOf(node) === "relation" &&
+				node.members.size === 2 &&
+				!isUndefined(at(node, "name"))
+			) {
+				found.push(textAt(node, "name"))
+			}
+			for (const value of node.members.values()) {
+				walk(value)
+			}
+		}
+	}
+	walk(query)
+	return found
+}
+
+/**
+ * The layers in the order SemanticDesc states (packages/schema/src/desc.ts): each after all its bases, the root last; among layers that may come next, the
+ * least name first.
+ */
+const layerOrder = (layers: ReadonlyArray<Json>, root: string): ReadonlyArray<string> => {
+	const bases = new Map(Arr.map(layers, (l) => [textAt(l, "name"), textsAt(l, "bases")] as const))
+	const placed: Array<string> = []
+	const done = new Set<string>()
+	const rest = new Set(Arr.filter(Arr.fromIterable(bases.keys()), (n) => n !== root))
+	while (rest.size > 0) {
+		const ready = Arr.sort(
+			Arr.filter(Arr.fromIterable(rest), (n) => Arr.every(bases.get(n) ?? [], (b) => done.has(b))),
+			codePoints
+		)
+		const next = Arr.head(ready)
+		if (Option.isNone(next)) {
+			break
+		}
+		placed.push(next.value)
+		done.add(next.value)
+		rest.delete(next.value)
+	}
+	placed.push(root)
+	return placed
+}
