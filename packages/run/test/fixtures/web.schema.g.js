@@ -324,7 +324,8 @@ export const itemsLive = Object.freeze({
 	keyOf: (row) => wire.recordLiteral([row.id]),
 	live: Object.freeze({
 		relation: "qti.Item",
-		key: Object.freeze([0]),
+		key: Object.freeze(["id"]),
+		keyOf: (texts) => wire.recordLiteral([text(texts[0])]),
 		refresh: Object.freeze({
 			statement: Object.freeze({
 				name: "s_hp3sqg25hbtnypndykfd53gfmg5ytku7v4l23tgpb4qqv4amc6bq",

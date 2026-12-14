@@ -26,7 +26,7 @@ import {
 	transcribe
 } from "#run/live/handoff.ts"
 import type { Message, Tuple } from "#run/live/pgoutput.ts"
-import { record } from "#run/wire.ts"
+import { record, recordLiteral } from "#run/wire.ts"
 
 /** One write of a transaction: a row upserted, a row deleted, a row's key changed, or the table truncated. */
 type Op =
@@ -408,7 +408,7 @@ class World {
 						`watch ${i} subscribes`,
 						() => {
 							w.subscription = hub.subscribe(
-								{ relation, key: [0], holding: () => w.held.size },
+								{ relation, key: ["id"], keyOf: recordLiteral, holding: () => w.held.size },
 								() => {
 									w.woken = true
 								}

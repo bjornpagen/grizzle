@@ -124,6 +124,14 @@ const snapshotName = (name: unknown): Effect.Effect<string, LeaderFailed> =>
 		? Effect.succeed(name)
 		: Effect.fail(new LeaderFailed({ reason: `not an exported snapshot's name: ${String(name)}` }))
 
+/**
+ * The session settings every connection of the leader starts with, so a tuple's text is the text the generated
+ * readers read (LiveSpec.keyOf), as the runtime's own sessions are pinned: UTC, ISO dates, PostgreSQL's interval
+ * style, and the shortest exact float text.
+ */
+const pinnedSettings =
+	"-c TimeZone=UTC -c DateStyle=ISO,YMD -c IntervalStyle=postgres -c extra_float_digits=1"
+
 const connected = (
 	config: Pg.ClientConfig,
 	what: string
@@ -131,7 +139,11 @@ const connected = (
 	Effect.acquireRelease(
 		Effect.tryPromise({
 			try: () => {
-				const c = new Pg.Client(config)
+				const c = new Pg.Client({
+					...config,
+					options:
+						config.options === undefined ? pinnedSettings : `${config.options} ${pinnedSettings}`
+				})
 				return c.connect().then(() => c)
 			},
 			catch: (cause) => new LeaderFailed({ reason: `${what} connect: ${String(cause)}` })

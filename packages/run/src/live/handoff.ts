@@ -10,8 +10,7 @@
  */
 import { regex } from "arkregex"
 import { Array as Arr, Result, String as Str } from "effect"
-import type { Message, Tuple } from "#run/live/pgoutput.ts"
-import { recordLiteral } from "#run/wire.ts"
+import type { Column, Message, OldImage, Tuple } from "#run/live/pgoutput.ts"
 
 /** A `pg_snapshot` (`xmin:xmax:xip,…`): its 64-bit transaction ids. */
 export interface Snapshot {
@@ -121,10 +120,23 @@ export const sift = (
 	return { shown, kept, through }
 }
 
-/** One change a transaction made to a relation (`schema.table`): a row's image, or every row (a TRUNCATE). */
+/** A relation as its Relation message names it: `schema.table`, and its published columns in tuple order. */
+export interface RelationShape {
+	readonly name: string
+	readonly columns: ReadonlyArray<Column>
+}
+
+/**
+ * One change a transaction made to a relation: a row's whole image (`Row`: a new row, or a whole old one under
+ * REPLICA IDENTITY FULL); an old row's replica identity key alone (`KeyImage`: every other column is NULL there,
+ * which says nothing of it); a new row whose replica identity key the update kept, its old row not sent (`Kept`); or
+ * every row (`Truncated`).
+ */
 export type Change =
-	| { readonly tag: "Row"; readonly relation: string; readonly tuple: Tuple }
-	| { readonly tag: "Truncated"; readonly relation: string }
+	| { readonly tag: "Row"; readonly relation: RelationShape; readonly tuple: Tuple }
+	| { readonly tag: "KeyImage"; readonly relation: RelationShape; readonly tuple: Tuple }
+	| { readonly tag: "Kept"; readonly relation: RelationShape; readonly tuple: Tuple }
+	| { readonly tag: "Truncated"; readonly relation: RelationShape }
 
 /** A transaction decoded whole at its Commit: its 32-bit xid, its end position, and its changes. */
 export interface Decoded {
@@ -135,13 +147,25 @@ export interface Decoded {
 
 /** The stream between transactions, or within one; each with the relations its Relation messages named. */
 export type Transcript =
-	| { readonly tag: "Between"; readonly relations: ReadonlyMap<number, string> }
+	| { readonly tag: "Between"; readonly relations: ReadonlyMap<number, RelationShape> }
 	| {
 			readonly tag: "Within"
-			readonly relations: ReadonlyMap<number, string>
+			readonly relations: ReadonlyMap<number, RelationShape>
 			readonly xid: number
 			readonly changes: ReadonlyArray<Change>
 	  }
+
+/** One image of a change, before its relation is named: which kind (Change) and its tuple. */
+interface Image {
+	readonly tag: "Row" | "KeyImage" | "Kept"
+	readonly tuple: Tuple
+}
+
+/** An update's or a delete's old image: its key alone (KeyImage), or the whole old row (Row). */
+const oldImage = (previous: OldImage): Image => ({
+	tag: previous.kind === "key" ? "KeyImage" : "Row",
+	tuple: previous.tuple
+})
 
 /** What a message ended: nothing, or a transaction (its Commit). */
 export type Ended =
@@ -163,7 +187,7 @@ export const transcribe = (
 	const added = (
 		what: string,
 		oids: ReadonlyArray<number>,
-		change: (relation: string, at: number) => Change
+		change: (relation: RelationShape, at: number) => Change
 	) => {
 		if (transcript.tag !== "Within") {
 			return Result.fail(`${what} outside a transaction`)
@@ -178,11 +202,14 @@ export const transcribe = (
 		}
 		return same({ ...transcript, changes })
 	}
-	const rows = (oid: number, tuples: ReadonlyArray<Tuple>) =>
+	const images = (oid: number, all: ReadonlyArray<Image>) =>
 		added(
 			"a change",
-			Arr.map(tuples, () => oid),
-			(relation, at): Change => ({ tag: "Row", relation, tuple: tuples[at] ?? [] })
+			Arr.map(all, () => oid),
+			(relation, at): Change => {
+				const image = all[at] ?? { tag: "Row", tuple: [] }
+				return { tag: image.tag, relation, tuple: image.tuple }
+			}
 		)
 	switch (message.kind) {
 		case "begin":
@@ -192,19 +219,22 @@ export const transcribe = (
 		case "relation":
 			return same({
 				...transcript,
-				relations: new Map(relations).set(message.relation, message.name)
+				relations: new Map(relations).set(message.relation, {
+					name: message.name,
+					columns: message.columns
+				})
 			})
 		case "insert":
-			return rows(message.relation, [message.next])
+			return images(message.relation, [{ tag: "Row", tuple: message.next }])
 		case "update":
-			return rows(
+			return images(
 				message.relation,
 				message.previous.kind === "keptKey"
-					? [message.next]
-					: [message.previous.tuple, message.next]
+					? [{ tag: "Kept", tuple: message.next }]
+					: [oldImage(message.previous), { tag: "Row", tuple: message.next }]
 			)
 		case "delete":
-			return rows(message.relation, [message.previous.tuple])
+			return images(message.relation, [oldImage(message.previous)])
 		case "truncate":
 			return added("a Truncate", message.relations, (relation): Change => ({
 				tag: "Truncated",
@@ -226,12 +256,15 @@ export const transcribe = (
 }
 
 /**
- * What a watch reads of the hub: its relation, the positions of its key's columns in a tuple, and how many rows it
- * holds now (the bound past which it reads its whole answer again rather than its keys).
+ * What a watch reads of the hub: its relation (`schema.table`), its key's columns by name in key order, `keyOf`, the
+ * key text the watch keys its rows by, from those columns' server texts in key order (the generated module's, the
+ * same column readers and key parts the watch's own keyOf composes, so a change and a row key alike), and how many
+ * rows it holds now (the bound past which it reads its whole answer again rather than its keys).
  */
 export interface Interest {
 	readonly relation: string
-	readonly key: ReadonlyArray<number>
+	readonly key: ReadonlyArray<string>
+	readonly keyOf: (texts: ReadonlyArray<string>) => string
 	readonly holding: () => number
 }
 
@@ -247,17 +280,42 @@ const clean: Pending = { tag: "Clean" }
 
 const everything: Invalidation = { tag: "Everything" }
 
-/** The key text of a tuple at the key positions (wire.recordLiteral of their texts), or none where one is not sent. */
-const keyOfTuple = (tuple: Tuple, positions: ReadonlyArray<number>): string | undefined => {
+/**
+ * The key a change invalidates for `interest`, its texts read at its columns' positions in the relation's tuple; or
+ * Everything where the change does not say it: a column of the key the relation does not publish, a key column not
+ * sent (TOASTed and unchanged), a key image (KeyImage) or a kept key (Kept) where the watch's key is not within the
+ * replica identity's (its old key then unsent), or a TRUNCATE.
+ */
+const keyOfChange = (
+	change: Change,
+	interest: Interest
+): { readonly tag: "Key"; readonly key: string } | Invalidation => {
+	if (change.tag === "Truncated") {
+		return everything
+	}
+	const positions: Array<number> = []
+	for (const name of interest.key) {
+		const position = Arr.findFirstIndex(change.relation.columns, (c) => c.name === name)
+		if (position._tag === "None") {
+			return everything
+		}
+		positions.push(position.value)
+	}
+	if (
+		change.tag !== "Row" &&
+		!Arr.every(positions, (p) => change.relation.columns[p]?.key === true)
+	) {
+		return everything
+	}
 	const texts: Array<string> = []
 	for (const p of positions) {
-		const cell = tuple[p]
+		const cell = change.tuple[p]
 		if (cell?.kind !== "text") {
-			return undefined
+			return everything
 		}
 		texts.push(cell.text)
 	}
-	return recordLiteral(texts)
+	return { tag: "Key", key: interest.keyOf(texts) }
 }
 
 /** What a subscription's take answers: an invalidation, nothing yet, or the leader's end. */
@@ -313,16 +371,16 @@ export class Hub {
 		for (const s of this.#subscribers) {
 			let pending = s.pending
 			for (const change of changes) {
-				if (pending.tag === "Everything" || change.relation !== s.interest.relation) {
+				if (pending.tag === "Everything" || change.relation.name !== s.interest.relation) {
 					continue
 				}
-				const key = change.tag === "Row" ? keyOfTuple(change.tuple, s.interest.key) : undefined
-				if (key === undefined) {
+				const keyed = keyOfChange(change, s.interest)
+				if (keyed.tag !== "Key") {
 					pending = everything
 					continue
 				}
 				const keys = pending.tag === "Keys" ? new Set(pending.keys) : new Set<string>()
-				keys.add(key)
+				keys.add(keyed.key)
 				pending = keys.size > s.interest.holding() ? everything : { tag: "Keys", keys }
 			}
 			if (pending !== s.pending) {

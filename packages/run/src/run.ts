@@ -883,11 +883,11 @@ export const watch = <I, Row, R extends string>(
 				const live = yield* LiveDb
 				const within = Deadline.within(perRead)
 				const held = new Set<string>()
-				const { relation, key, refresh } = program.live
+				const { relation, key, keyOf, refresh } = program.live
 				const ended = (failed: LeaderFailed) =>
 					unavailable("live", `the live leader ended: ${failed.reason}`)
 				const subscription = yield* live
-					.subscribe({ relation, key, holding: () => held.size })
+					.subscribe({ relation, key, keyOf, holding: () => held.size })
 					.pipe(Effect.mapError(ended))
 				const offer = (event: LiveEvent<Row>) => Queue.offer(queue, event)
 				const params = yield* encoded(program.snapshot.encode(input))

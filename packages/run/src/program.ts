@@ -111,14 +111,16 @@ export interface StagingTable<I> {
 }
 
 /**
- * A live read's replication facts: the relation (`schema.table`, in the installation's publication), the positions of
- * its key columns in a pgoutput tuple, and `refresh`, the watch's query restricted to `key = ANY($n)` (after the input's
- * parameters), whose parameter is the changed keys as an array literal of key texts (each `R.wire.recordLiteral` of the
- * key columns' texts, which `keyOf` also answers).
+ * A live read's replication facts: the relation (`schema.table`, in the installation's publication), its key's columns
+ * by name in key order, `keyOf`, the key text from those columns' server texts in key order (the same column readers
+ * and key parts Watch.keyOf composes, so a changed row and a read row key alike), and `refresh`, the watch's query
+ * restricted to `key = ANY($n)` (after the input's parameters), whose parameter is the changed keys as an array literal
+ * of key texts.
  */
 export interface LiveSpec<I> {
 	readonly relation: string
-	readonly key: ReadonlyArray<number>
+	readonly key: ReadonlyArray<string>
+	readonly keyOf: (texts: ReadonlyArray<string>) => string
 	readonly refresh: Prepared<{ readonly input: I; readonly keys: ReadonlyArray<string> }>
 }
 
