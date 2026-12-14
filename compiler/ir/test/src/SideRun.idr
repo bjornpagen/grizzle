@@ -187,9 +187,9 @@ rowTermDone x = case rowHeading of
     _ => False
   Missing => False
 
-predicateAt : NonEmpty ExprDesc -> Lookup (JsonPath, RefusalKind)
-predicateAt xs = case rowHeading of
-  Found h => oneRefusal (typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) root xs)
+predicateAt : RowPredicateAt -> Lookup (JsonPath, RefusalKind)
+predicateAt p = case rowHeading of
+  Found h => oneRefusal (typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) p)
   Missing => Missing
 
 isUnknown : String -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
@@ -216,6 +216,17 @@ fa, fzz : ExprDesc
 fa = ExprField a
 fzz = ExprField (MkName "zz" Refl)
 
+-- A tuple constraint's one predicate, typed at its own node: the shape names where each term stands.
+tupleTypedAtItsNode : (h : Heading) -> Outcome (TupleCheck h)
+tupleTypedAtItsNode h = typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) (PredicateNode root fa)
+
+-- bug B23 (control tupleTypedAtItsNode): a tuple constraint's one predicate passed as a one-conjunct list beside a
+-- path, so its terms were typed at predicate[0], a path naming no node of the description, and the pipeline answered
+-- an internal error for an author's refusal.
+failing "Mismatch between: Outcome (TupleCheck h) and NonEmpty ExprDesc -> Outcome (TupleCheck h)"
+  tupleTypedAsList : (h : Heading) -> Outcome (TupleCheck h)
+  tupleTypedAsList h = typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) root (MkNonEmpty fa [])
+
 typingChecks : List (String, Bool)
 typingChecks =
   [ ("a row term over its own row is typed (a + a)", rowTermDone (ExprCompute FnAdd [fa, fa]))
@@ -235,12 +246,15 @@ typingChecks =
   , ("a function call on a row is refused at its node as calling a function",
       isForeign callsF (rowTermAt (ExprCall (MkName "f" Refl) [])) root)
   , ("a row predicate's second conjunct reading a claim is refused at that conjunct's `right`",
-      isForeign readsClaim (predicateAt (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareEq fa (ExprClaim a b)]))
+      isForeign readsClaim (predicateAt (ConjunctArray root (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareEq fa (ExprClaim a b)])))
         (root ++ [AtIndex 1, AtKey "right"]))
+  , ("a tuple constraint's one predicate is typed at its own node: an `or` whose first arg reads a claim is refused at args[0].right, never below an index of the predicate (B23)",
+      isForeign readsClaim (predicateAt (PredicateNode root (ExprOr (MkNonEmpty (ExprCompare CompareEq fa (ExprClaim a b)) [ExprCompare CompareLt fa fa]))))
+        (root ++ [AtKey "args", AtIndex 0, AtKey "right"]))
   , ("negative control: a row predicate of two row-local conjuncts is admitted",
       case rowHeading of
-        Found h => case typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) root
-                          (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareLt fa fa]) of
+        Found h => case typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ)
+                          (ConjunctArray root (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareLt fa fa])) of
           Done _ => True
           _ => False
         Missing => False)

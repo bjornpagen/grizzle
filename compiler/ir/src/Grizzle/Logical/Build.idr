@@ -229,7 +229,7 @@ buildSideRows : CheckedSchema -> DeclPath -> (rel : QualName) -> (h : Heading) -
 buildSideRows _ _ _ _ EveryRowOf = Done EveryRowIR
 buildSideRows cat c rel h (Filtered sel _) =
   mapOutcome SelectedIR
-    (typeRowPredicate (typeResolver cat) faults rel h c sel.at (neMap rowTerm sel.conjuncts))
+    (typeRowPredicate (typeResolver cat) faults rel h c (ConjunctArray sel.at (neMap rowTerm sel.conjuncts)))
   where
     faults : TermFaults RowScope
     faults = MkTermFaults (\a => UnknownAttribute rel a NoNearest) (TupleNotRowLocal c.declName)

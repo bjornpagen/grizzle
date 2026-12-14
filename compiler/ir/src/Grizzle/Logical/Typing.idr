@@ -1189,17 +1189,32 @@ rowLocalAt f at e = case rowLocal e of
   IsRowLocal local => Done local
   NotRowLocal why => notLocal f at why
 
+||| A row predicate as its description holds it, so the node of each term is read off the shape, never stated beside it:
+||| one term at its own node (a tuple constraint's `predicate`), or a conjunct array at its node, conjunct j at index j
+||| below it (a side's or a conditional key's selection).
+public export
+data RowPredicateAt : Type where
+  PredicateNode : (at : JsonPath) -> ExprDesc -> RowPredicateAt
+  ConjunctArray : (at : JsonPath) -> NonEmpty ExprDesc -> RowPredicateAt
+
+-- The node the whole predicate stands at, and each term with the node it stands at.
+predicateTerms : RowPredicateAt -> (JsonPath, NonEmpty (JsonPath, ExprDesc))
+predicateTerms (PredicateNode at x) = (at, MkNonEmpty (at, x) [])
+predicateTerms (ConjunctArray at (MkNonEmpty x xs)) =
+  (at, MkNonEmpty (at ++ [AtIndex 0], x) (zipWith (\i, d => (at ++ [AtIndex i], d)) [1 .. length xs] xs))
+
 ||| A predicate over one row of `h` (a tuple constraint's, a side's selection conjuncts, a conditional key's
-||| selection, a derived relation's tuple constraint): each conjunct typed at Boolean at its own index below `at`,
-||| their conjunction's RowLocal proof decided here once (a stable built-in refused by the construct's foreignLeaf).
+||| selection, a derived relation's tuple constraint): each term typed at Boolean at the node its shape gives it,
+||| their conjunction's RowLocal proof decided here once (a stable built-in refused by the construct's foreignLeaf, at
+||| the predicate's node).
 export
-typeRowPredicate : TypeResolver -> TermFaults RowScope -> (rel : QualName) -> (h : Heading) -> (constraint : DeclPath) -> (at : JsonPath)
-                -> NonEmpty ExprDesc -> Outcome (TupleCheck h)
-typeRowPredicate r f rel h c at (MkNonEmpty x xs) =
-  let env = rowEnv r RowScope f rel at
-      conj : Nat -> ExprDesc -> Outcome (Expr [h] TyBool)
-      conj i d = typeTerm (under env [AtIndex i]) [h] TyBool d
-  in andThen (both (conj 0 x) (outcomeList (\(i, d) => conj i d) (zip [1 .. length xs] xs))) (\(p, ps) =>
+typeRowPredicate : TypeResolver -> TermFaults RowScope -> (rel : QualName) -> (h : Heading) -> (constraint : DeclPath)
+                -> RowPredicateAt -> Outcome (TupleCheck h)
+typeRowPredicate r f rel h c shape =
+  let (at, MkNonEmpty x xs) = predicateTerms shape
+      conj : (JsonPath, ExprDesc) -> Outcome (Expr [h] TyBool)
+      conj (p, d) = typeTerm (rowEnv r RowScope f rel p) [h] TyBool d
+  in andThen (both (conj x) (outcomeList conj xs)) (\(p, ps) =>
        case tupleCheck c at (conjoin (p :: ps)) of
          Right tc => Done tc
          Left why => notLocal f at why)

@@ -217,7 +217,15 @@ derivedChecks = do
   t6 <- check "control: the same rule over value tuples one breaking it is refused"
           (refusedTuple pg [valuesNamed other [[ValueBoolean True, ValueBoolean False]],
                          derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) []))] (yIs True))
-  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6]))
+  t7 <- check "a tuple constraint whose `or` holds a refused term is refused at a node of the description, never at a path naming none (B23)"
+          (let d = describeWith [] [MkConstraint (MkName "BaseOr" Refl) Hidden
+                     (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText "timeback"))) [yIs True])))] in
+           case (checkSchema pg) (inputOf d) of
+             Refused rs => all (\q => case q.at of
+                                       InDescription p => case nodeIndex d p of { Found _ => True; Missing => False }
+                                       _ => False) (neToList rs)
+             _ => False)
+  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7]))
   where
     cycles : (0 pg : Pg19Assumed) -> List RelationDesc -> Nat
     cycles pg rs = length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False }) ((kinds pg) rs))

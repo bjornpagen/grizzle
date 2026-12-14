@@ -3031,7 +3031,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DTuple r c at pr => andThen (relationSlot h ds r) (\ri =>
         mapOutcome (\t => MkConstraintEntry (RTuple ri t) x.disclosure)
           (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (relQ ri) a NoNearest) (TupleNotRowLocal c)) (relQ ri)
-             (index ri rels).heading (MkDeclPath DeclConstraint c) at (MkNonEmpty pr [])))
+             (index ri rels).heading (MkDeclPath DeclConstraint c) (PredicateNode at pr)))
       DDenseSequence r a => andThen (relationSlot h ds r.name) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
       DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r.name)
