@@ -6,7 +6,16 @@ module CheckRun
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
+import Grizzle.Types
+import Grizzle.Refusal
 import Grizzle.Check.Schema
+import Grizzle.Check.Schema.Verdict
+import Grizzle.Base.Bytes
+import Grizzle.Encoding.Sha256
+import Grizzle.Name
+import Grizzle.Logical.Rel
+import Grizzle.Desc.Interface
+import Grizzle.Check.Published
 import ElabRun
 
 %default total
@@ -29,6 +38,79 @@ attemptPatterns =
   [ pat "^(fleet(/[^/]*){0,2}|fleet/[^/]*/[^/]*/app:[a-z0-9-]{1,80}(/.*)?|org:.*)$"
   , pat "^(fleet|fleet/(math|reading|language|writing|vocabulary|science)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}/lesson:[0-9a-f]{64}|org:[0-9a-f]{64}|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8))$"
   ]
+
+-- A name the rule admits, or Missing (the fixture's names are all admitted, so a Missing fails the checks).
+un : String -> Lookup UserName
+un n = case userName n of
+  IsUserName u => Found u
+  NotUserName _ _ => Missing
+
+-- QTI publishes Item(id, title) to metis's principal `reader`, keyed by id; metis reads Item.title.
+itemName : QualName
+itemName = MkQualName (MkSchemaName "qti") "Item"
+
+record Names where
+  constructor MkNames
+  metis : UserName
+  qti : UserName
+  reader : UserName
+  writer : UserName
+
+names : Lookup Names
+names = case (un "metis", un "qti", un "reader", un "writer") of
+  (Found m, Found q, Found r, Found w) => Found (MkNames m q r w)
+  _ => Missing
+
+-- No publication when the heading names an attribute twice (the fixture's does not).
+publications : Names -> ScalarTy -> List PublishedRelation
+publications ns titleTy = case mkHeading itemName [MkAttribute "id" TyText, MkAttribute "title" titleTy] of
+  HeadingOk hd => [Publish ns.metis ns.reader (sha256 emptyBytes) (MkRelRef itemName hd (MkNonEmpty (MkNonEmpty 0 []) []))]
+  AttributeTwice _ => []
+
+readTitle : Names -> Occurrence
+readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") "titles")) ns.metis ns.reader
+                 ns.qti itemName (MkNonEmpty (MkAttribute "title" TyText) []) []
+
+resolves : Verdict ResolvedRead -> Bool
+resolves (Accepted _) = True
+resolves (Declined _) = False
+
+refusedWith : (RefusalKind -> Bool) -> Verdict ResolvedRead -> Bool
+refusedWith f (Declined (MkNonEmpty (MkRefusal _ k) _)) = f k
+refusedWith _ (Accepted _) = False
+
+isDomainChanged : RefusalKind -> Bool
+isDomainChanged (PublishedDomainChanged "metis" "qti" _ "title") = True
+isDomainChanged _ = False
+
+isPrivate : RefusalKind -> Bool
+isPrivate (PrivateAcrossInstallations "metis" "qti" _) = True
+isPrivate _ = False
+
+isNotRecipient : RefusalKind -> Bool
+isNotRecipient (NotARecipient "metis" "writer" "qti" _) = True
+isNotRecipient _ = False
+
+-- A reader's read resolves against the one catalog its publisher publishes, and an incompatible publisher change (the
+-- published attribute's domain) fails to check while the read depends on it; a private relation and a principal the
+-- relation is not published to are refused, naming both installations.
+publishedChecks : List (String, Bool)
+publishedChecks = case names of
+  Missing => [("the fixture's names are names", False)]
+  Found ns =>
+    let v1 = targetCatalog ns.qti (publications ns TyText)
+        v2 = targetCatalog ns.qti (publications ns TyInt8)
+        read = readTitle ns in
+    [ ("metis's read of QTI's published Item.title resolves", resolves (resolveRead [] v1 read))
+    , ("QTI changing Item.title's domain fails metis's read that depends on it", refusedWith isDomainChanged (resolveRead [] v2 read))
+    , ("a read of a relation QTI does not publish is refused as private",
+        refusedWith isPrivate (resolveRead [] (targetCatalog ns.qti []) read))
+    , ("a principal the relation is not published to is refused",
+        refusedWith isNotRecipient (resolveRead [] v1 ({ principal := ns.writer } read)))
+    , ("a read binding no key of the publication is refused", not (resolves (resolveRead [] v1 ({ usedKey := ["title"] } read))))
+    , ("a read binding the publication's key resolves", resolves (resolveRead [] v1 ({ usedKey := ["id"] } read)))
+    , ("a catalog of another publisher resolves no read of QTI's",
+        refusedWith isPrivate (resolveRead [] (targetCatalog ns.metis (publications ns TyText)) read)) ]
 
 check : String -> Bool -> IO Bool
 check what ok = do
@@ -55,5 +137,6 @@ main = do
           (not (typeWithin [] (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
   i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits [] [TypeText [] BytesUnbounded]))
+  pb <- traverse (\(what, ok) => check what ok) publishedChecks
   el <- elabChecks
-  if all id [b, t1, t2, e1, e2, i1, i2, el] then exitSuccess else exitWith (ExitFailure 1)
+  if all id ([b, t1, t2, e1, e2, i1, i2, el] ++ pb) then exitSuccess else exitWith (ExitFailure 1)
