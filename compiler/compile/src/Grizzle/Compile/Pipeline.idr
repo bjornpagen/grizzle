@@ -124,7 +124,7 @@ finish acc = case reverse acc of
 -- over it (Desc.Encode.nodeIndexes), in the refusals' order.
 locate : String -> List (JsonPath, Refusal) -> List (Lookup Nat) -> List Located -> Checked
 locate _    []             _               acc = finish acc
-locate root ((_, r) :: rs) (Found n :: ns) acc = locate root rs ns (MkLocated root n r :: acc)
+locate root ((_, r) :: rs) (Found n :: ns) acc = locate root rs ns (MkLocated (AtNode root n) r :: acc)
 locate _    ((p, _) :: _)  (Missing :: _)  _   =
   Broken (MkIce ("a refusal's path names no node of its description: " ++ printJsonPath p))
 locate _    ((p, _) :: _)  []              _   =
@@ -151,10 +151,18 @@ addInstallations : List Installation -> TotalMap String ModulePair -> TotalMap S
 addInstallations []        m = m
 addInstallations (i :: is) m = addInstallations is (addExports i.input.emit.exports m)
 
+-- A request kind the pipeline does not compute yet: refused, request-wide, at the request's authorization (the one
+-- node that belongs to the whole request), never answered with a fixed output.
+notYet : String -> Answer
+notYet construct =
+  AnswerRefused (MkNonEmpty (MkLocated (AtAuthorization []) (MkRefusal (InAuthorization []) (NotImplemented construct))) [])
+
 ||| The answer to one request.
 export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
 answer _ (Generate (MkNonEmpty i is)) = case checkAll (i :: is) [] of
   Broken ice  => AnswerIce ice
   Rejected rs => AnswerRefused rs
-  Accepted    => AnswerGenerated (MkOutputs (addInstallations (i :: is) emptyMap) emptyMap)
+  Accepted    => AnswerGenerated (MkOutputs (addInstallations (i :: is) emptyMap) emptyMap emptyMap emptyMap)
+answer _ (MigrateNew _ _) = notYet "grizzle migrate new (drafting a migration)"
+answer _ (Plan _ _)       = notYet "grizzle plan (judging the drafts against running bindings)"
