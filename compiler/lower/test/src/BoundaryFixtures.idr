@@ -91,8 +91,8 @@ col = MkColumn
 ||| A boundary statement: the opaque statement of `SELECT 1` at its parameter and column types (Program.mkStmt, so its
 ||| name is the content address of what it holds); the boundary exercises its parameters and columns, not its text.
 prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List InputMember) -> List (RootParam (length ms) root)
-        -> Outcome (PreparedSpec (length ms) root)
-prepared ps cs = preparedOf (mkStmt selectOne noAdvice (fromList ps) cs)
+        -> Outcome (PreparedSpec NoBodies (length ms) root)
+prepared ps cs = preparedOf (mkStmt selectOne (Planned noAdvice ()) (fromList ps) cs)
   where
     selectOne : {0 ar : Nat} -> SelectStmt ar
     selectOne = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
@@ -120,7 +120,7 @@ shape = Sum (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", 
 -- The programs
 
 ||| A nested result: each row holds a composite and an array of composites, read in result-key order.
-nested : Outcome ProgramSpec
+nested : Outcome (ProgramSpec NoBodies)
 nested =
   let input = [FieldInput "org" (text 64)] in
   mapOutcome (\st =>
@@ -133,7 +133,7 @@ nested =
        input (everyMember input))
 
 ||| A positioned page: a seek on a natural position from the first position or the cursor's, never OFFSET.
-itemsAt : Outcome ProgramSpec
+itemsAt : Outcome (ProgramSpec NoBodies)
 itemsAt =
   let input = [FieldInput "org" (text 64)] in
   mapOutcome (\st =>
@@ -145,7 +145,7 @@ itemsAt =
 
 ||| A write of an array of one-byte texts (each element checked), refused by its key's SQLSTATE and constraint, and
 ||| its read-back `tagged`: the item's tags after the write, one row each, read in the write's transaction.
-tagItem : Outcome ProgramSpec
+tagItem : Outcome (ProgramSpec NoBodies)
 tagItem =
   let input = [FieldInput "item" itemIdWire, FieldInput "tags" (Array (text 1))]
       taggedRow = [("item", itemIdWire), ("tag", text 1)] in
@@ -160,7 +160,7 @@ tagItem =
 
 ||| A sum in the input and in the result, and a numeric(5,2) input checked against its typmod, and an
 ||| integral numeric exact past 2^53 both ways.
-measure : Outcome ProgramSpec
+measure : Outcome (ProgramSpec NoBodies)
 measure =
   let input = [ FieldInput "shape" shape, FieldInput "factor" (Scalar (WNumeric (NumericFixed 5 2 Refl)))
               , FieldInput "copies" (Scalar (WNumeric NumericIntegral)) ] in
@@ -176,7 +176,7 @@ measure =
 kind : Wire
 kind = EnumCodes "\"qti\".\"Kind\"" ((0, "draft") ::: [(2, "published")])
 
-byKind : Outcome ProgramSpec
+byKind : Outcome (ProgramSpec NoBodies)
 byKind =
   let input = [FieldInput "kind" kind] in
   mapOutcome (\st =>
@@ -188,7 +188,7 @@ byKind =
 loadInput : List InputMember
 loadInput = [RowsInput "items" [("id", itemIdWire), ("rank", Scalar WNatural)]]
 
-loadItems : Outcome ProgramSpec
+loadItems : Outcome (ProgramSpec NoBodies)
 loadItems =
   let input = loadInput
       table = MkStagingTableCopy (stagingTable "items") ((ident "id", qtiType "ItemId") ::: [(ident "rank", tInt8)]) in
@@ -198,7 +198,7 @@ loadItems =
       OneRecord 4096 (LoadCase (MkCopySpec table FZ ::: []) []) (singletonMap "author" call))
     (prepared [] [col "loadItems" (qtiType "loadItemsRow")] loadInput [])
 
-programs : Outcome (List ProgramSpec)
+programs : Outcome (List (ProgramSpec NoBodies))
 programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -216,13 +216,13 @@ web : Outcome LoginSpec
 web =
   andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
     [qti, w, itemId, pat, au, rd] =>
-      let l = mkLogin qti (MkLoginDecl w "f1" ir (MkPositiveInt 2 Refl) 1 (MkPositiveInt 5000 Refl) 42
+      andThen (mkLogin qti (MkLoginDecl w "f1" ir (MkPositiveInt 2 Refl) 1 (MkPositiveInt 5000 Refl) 42
                 [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
                 [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__nested AS SELECT 1"
                    "EXPLAIN (FORMAT JSON) EXECUTE v__nested" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested"
                    (JObject [("Node Type", JString "Index Scan")])]
-                [au, rd])
-          sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))
+                [au, rd])) $ \l =>
+      let sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))
           org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))
           claimsOf : RoleBinding -> TotalMap PropKey Claim
           claimsOf r = if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub in
@@ -246,11 +246,11 @@ files =
     andThen (moduleValues ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
       andThen (author "Shop") (\root =>
-      let admin = adminText root (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist] in
+      andThen (adminText root (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist]) (\admin =>
         let m = MkTsModule decls in
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
              , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n")
-             , ("admin.Shop.g.ts", admin) ]))))))
+             , ("admin.Shop.g.ts", admin) ])))))))
 
 dir : String
 dir = "golden/boundary/"

@@ -47,7 +47,7 @@ exportedName s = case tsName s of
 
 ||| `{ statement, encode }`: a prepared statement bound by a call (`R.Prepared<I>`), its parameters under its root by
 ||| type.
-prepared : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> PreparedSpec (length ms) root -> TsExpr
+prepared : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> PreparedSpec ev (length ms) root -> TsExpr
 prepared maxBytes ms ps =
   EObject [("statement", jsonExpr (statementJson (statement ps))), ("encode", preparedEncoder maxBytes ms (params ps))]
 
@@ -61,7 +61,7 @@ cardinalityText Many = "Many"
 ||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). Its
 ||| roles are a map, each once, and a write's or load's calls are that map's values, one per role by type.
 export
-programValue : ProgramSpec -> Outcome TsExpr
+programValue : (ProgramSpec ev) -> Outcome TsExpr
 programValue p = valueOf (shape p) (roles p)
   where
     prog : String
@@ -83,17 +83,17 @@ programValue p = valueOf (shape p) (roles p)
     ms : List InputMember
     ms = input p
 
-    byRole : TotalMap String (PreparedSpec (length (input p)) WholeInput) -> TsExpr
+    byRole : TotalMap String (PreparedSpec ev (length (input p)) WholeInput) -> TsExpr
     byRole calls = EObject (map (\(r, ps) => (propKey r, prepared m ms ps)) (mapToList calls))
 
     ||| A keyset page's cursor holds its key; a positioned page's the next position.
-    pageCursor : PageSpec (length (input p)) -> TsExpr
+    pageCursor : PageSpec ev (length (input p)) -> TsExpr
     pageCursor (KeysetSpec _ _ key) = keyEncoder key
     pageCursor (BidirectionalSpec _ _ _ _ key) = keyEncoder key
     pageCursor (PositionedSpec _ position w isPosition) = positionCursor position w isPosition
 
     ||| `{ tag: "Keyset", first, after }`, the bidirectional form, or `{ tag: "Positioned", at }`.
-    pageForm : PageSpec (length (input p)) -> TsExpr
+    pageForm : PageSpec ev (length (input p)) -> TsExpr
     pageForm (KeysetSpec first after _) =
       EObject [("tag", str "Keyset"), ("first", prepared m ms first), ("after", prepared m ms after)]
     pageForm (BidirectionalSpec first after last before _) =
@@ -103,13 +103,13 @@ programValue p = valueOf (shape p) (roles p)
 
     ||| A refusal: `{ sqlstate, constraint, id, violating, keyJson }`, its violating keys, typed by its key's columns, from
     ||| DETAIL or by a read after the rollback under the same principal, and its key's JSON (each column by its wire).
-    refusal : RefusalSpec (length (input p)) -> TsExpr
+    refusal : RefusalSpec ev (length (input p)) -> TsExpr
     refusal r =
       EObject [ ("sqlstate", str (pack (sqlstateChars (sqlstate r)))), ("constraint", str (constraintName r))
               , ("id", str (constraintId r)), ("violating", violatingExpr (violating r))
               , ("keyJson", jsonRecordEncoder (forget r.key)) ]
       where
-        violatingExpr : ViolatingSpec (length (input p)) -> TsExpr
+        violatingExpr : ViolatingSpec ev (length (input p)) -> TsExpr
         violatingExpr ViolatingFromDetail = EObject [("tag", str "Detail"), ("decode", violatingDetail r.key)]
         violatingExpr (ViolatingFromRead ps) =
           EObject [("tag", str "Read"), ("prepared", prepared m ms ps), ("decode", violatingRow r.key)]
@@ -140,32 +140,32 @@ programValue p = valueOf (shape p) (roles p)
 
     ||| A nested read's children: each `{ name, prepared, children }`, its statement over the call's input and its
     ||| parents' rows.
-    children : List (ChildSpec (length (input p))) -> TsExpr
+    children : List (ChildSpec ev (length (input p))) -> TsExpr
     children kids = EArray (go kids)
       where
-        go : List (ChildSpec (length (input p))) -> List TsExpr
+        go : List (ChildSpec ev (length (input p))) -> List TsExpr
         go [] = []
         go (MkChildSpec key _ ps _ grand :: rest) =
           EObject [("name", str (keyText key)), ("prepared", prepared m ms ps), ("children", EArray (go grand))] :: go rest
 
     ||| A write's read-back: `{ name, prepared }`, its statement over the write's whole input.
-    readBack : ReadBackSpec (length (input p)) -> TsExpr
+    readBack : ReadBackSpec ev (length (input p)) -> TsExpr
     readBack b = EObject [("name", str (keyText b.readKey)), ("prepared", prepared m ms b.prepared)]
 
     ||| A write's outcome, `(_rows, backs) => ({ <name>: R.kit.back(backs, i).map(decode), ... })`: each read-back's
     ||| rows, answered after the call in the write's pipeline, in the program's order. The call's own row (its function's
     ||| transaction id) is no field of it.
-    writeOutcome : List (ReadBackSpec (length (input p))) -> TsExpr
+    writeOutcome : List (ReadBackSpec ev (length (input p))) -> TsExpr
     writeOutcome [] = EArrow [unread PRows, unread PBacks] (EObject [])
     writeOutcome bs = EArrow [unread PRows, param PBacks] (EObject (fields 0 bs))
       where
-        fields : Integer -> List (ReadBackSpec (length (input p))) -> List (PropKey, TsExpr)
+        fields : Integer -> List (ReadBackSpec ev (length (input p))) -> List (PropKey, TsExpr)
         fields _ [] = []
         fields i (b :: rest) =
           (b.readKey, EMap (ERun KitBack [local PBacks, EInteger i]) (rowDecoder Columns b.output)) :: fields (i + 1) rest
 
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
-    valueOf : (sh : CaseSpec (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
+    valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
     valueOf (ReadCase card ps kids) _ =
       Done (EObject (common "Read" ++
         [ ("prepared", prepared m ms ps), ("cardinality", str (cardinalityText card)), ("children", children kids)
@@ -184,7 +184,7 @@ programValue p = valueOf (shape p) (roles p)
         (gatherAll copyTable (forget copies))
 
 export
-programDecl : ProgramSpec -> Outcome TsDecl
+programDecl : (ProgramSpec ev) -> Outcome TsDecl
 programDecl p =
   andThen (exportedName (exportName p)) (\n => mapOutcome (DConst n (programType p) . frozen) (programValue p))
 
@@ -226,7 +226,7 @@ loginDecl l = mapOutcome (\n => DConst n (loginType l) (frozen (loginValue l))) 
 
 ||| One guard per pattern refinement type the module's decoders narrow by: `const isItemId = (_t) => true`, typed
 ||| `(_t): _t is ItemId => true` in the tests' `.ts` form, declared once so no row allocates it.
-guards : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
+guards : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
 guards ps ls = mapOutcome (concatMap guardOf) (moduleRefinements ps ls)
   where
     guardOf : (DomainRef, Wire) -> List TsDecl
@@ -236,7 +236,7 @@ guards ps ls = mapOutcome (concatMap guardOf) (moduleRefinements ps ls)
 
 ||| A module's values: the runtime import, its guards, then its programs and logins in the order given.
 export
-moduleValues : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
+moduleValues : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
 moduleValues ps ls =
   andThen (guards ps ls) (\gs =>
     mapOutcome (\ds => DImport Runtime :: gs ++ ds)

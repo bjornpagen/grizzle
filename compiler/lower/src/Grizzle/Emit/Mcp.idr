@@ -87,7 +87,7 @@ record Message where
 ||| A tool's confirmation before it runs: none, or a form elicitation, only on a route whose program writes (the index
 ||| is the route's case), asking fields of that program's input.
 public export
-data Confirm : (k : Nat) -> CaseSpec k -> Type where
+data Confirm : (k : Nat) -> CaseSpec ev k -> Type where
   NoConfirm : Confirm k c
   Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs bs)
 
@@ -153,7 +153,7 @@ record AppResource where
 ||| Whether an app may call a tool under the endpoint's apps (C-ACCESS's decision): any tool when apps read and write;
 ||| under `apps: reads`, a tool only the model calls, or one whose program reads.
 public export
-data AppLegal : McpApps e -> ToolUi apps -> CaseSpec k -> Type where
+data AppLegal : McpApps e -> ToolUi apps -> CaseSpec ev k -> Type where
   UnderReadsAndWrites : AppLegal AppsReadsAndWrites ui c
   ModelViewOnly       : AppLegal (AppsReadsOnly ok) (AppUi r ModelOnly) c
   ModelViewlessOnly   : AppLegal (AppsReadsOnly ok) (Viewless ModelOnly) c
@@ -251,7 +251,7 @@ fieldValue ms f =
   EObject ([ ("kind", askKind f.ask), ("name", EString (keyText (memberName (index' ms f.member))))
            , ("title", EString f.title), ("description", EString f.fieldDescription) ] ++ askOptions f.ask)
 
-confirmValue : (ms : List InputMember) -> {0 c : CaseSpec (length ms)} -> Confirm (length ms) c -> TsExpr
+confirmValue : (ms : List InputMember) -> {0 c : CaseSpec ev (length ms)} -> Confirm (length ms) c -> TsExpr
 confirmValue _ NoConfirm = EObject [("kind", EString "none")]
 confirmValue ms (Elicit msg fs) =
   EObject [("kind", EString "elicit"), ("message", EString msg.text), ("fields", EArray (map (fieldValue ms) fs))]

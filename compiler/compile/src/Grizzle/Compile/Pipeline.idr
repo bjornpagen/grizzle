@@ -41,6 +41,7 @@ import Grizzle.Emit.Js
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.TsAst
 import Grizzle.Lower.Program
+import Grizzle.Lower.Locks
 import Grizzle.Lower.Endpoints
 import Grizzle.Emit.Http
 import Grizzle.Emit.OpenApi
@@ -85,7 +86,7 @@ descriptionOf r with (r.at) proof atPath
 export
 record Lowered where
   constructor MkLowered
-  programs : List ProgramSpec
+  programs : List (ProgramSpec ev)
   logins   : List LoginSpec
   endpoints : List LoginEndpoints
   ||| The extensions its objects' types live in (Ddl.Graph objExtensions): what the admin module's extensionsAbsent reads.
@@ -117,7 +118,7 @@ modulesByProgram es =
 modulesOf : List Export -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
 modulesOf es lw =
   let byKey = modulesByProgram es
-      empty : TotalMap ProjectPath (List ProgramSpec, List LoginSpec)
+      empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
       withPrograms = foldl (\m, p => case lookupMap (programKey p.programPath.declKind p.programPath.declName.name) byKey of
                                         Found mo => insertWithMap (\_, (ps, ls) => (ps ++ [p], ls)) mo ([p], []) m
@@ -134,7 +135,7 @@ modulesOf es lw =
         (gatherAll (\e => endpointsOf e.spec e.http e.mcp) (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints))
     -- The types, the values and the endpoints read the programs and logins alone and are emitted side by side, each
     -- refusal of any answered.
-    pair : (ProjectPath, (List ProgramSpec, List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
+    pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
     pair (mo, (ps, ls)) =
       andThen (both (moduleTypes ps ls) (both (moduleValues ps ls) (endpointsIn ls))) $ \(types, (values, eps)) =>
         mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps])
@@ -251,7 +252,7 @@ generatedOf (MkChecked i _ c _) =
   andThen (loweredOf i.advice c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
-          (both (mapOutcome (\own => adminText (schemaRoot (envOf (installationSchema c))) own lw.extensions) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw)))))
+          (both (andThen (ownSchemas (installationSchema c)) (\own => adminText (schemaRoot (envOf (installationSchema c))) own lw.extensions)) (both (documentsOf i lw) (exportsComputed i c lw)))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.

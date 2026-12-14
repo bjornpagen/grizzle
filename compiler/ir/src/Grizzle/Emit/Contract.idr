@@ -82,7 +82,7 @@ jbits32 : Bits32 -> Json
 jbits32 n = JInt (cast n)
 
 export
-statementJson : Stmt -> Json
+statementJson : Stmt ev -> Json
 statementJson s =
   JObject
     [ ("name", jstr (identText (stmtName s)))

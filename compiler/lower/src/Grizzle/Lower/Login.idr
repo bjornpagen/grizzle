@@ -81,11 +81,11 @@ contractIdOf decls l =
   sha256Domain (digestDomain "grizzle.contract.v1" Refl) (bytesFromUtf8 text)
 
 ||| The programs a login serves: each whose roles include one of its principals.
-programsOfPrincipals : List String -> List ProgramSpec -> List ProgramSpec
+programsOfPrincipals : List String -> List (ProgramSpec ev) -> List (ProgramSpec ev)
 programsOfPrincipals principals = filter (\p => any (\r => elem r principals) (mapKeys p.roles))
 
 -- Whether a program is a load (its staging tables stream on the login's load connections).
-isLoad : ProgramSpec -> Bool
+isLoad : (ProgramSpec ev) -> Bool
 isLoad p = case p.shape of
   LoadCase _ _ => True
   _ => False
@@ -119,7 +119,7 @@ seconds ((_, y) :: xs) = y :: seconds xs
 ||| each role's claims are its principal's, carried beside it in the login's role order (Program.alongRoles), never
 ||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires).
 export
-loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec -> Outcome ScalarWire) -> List DomainObj -> List ProgramSpec
+loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
             -> Outcome (List LoginSpec)
 loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (envOf cs) KLogin)
   where

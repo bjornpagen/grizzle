@@ -22,24 +22,24 @@ import Grizzle.Emit.TsAst
 jstr : String -> Json
 jstr = JString
 
-prepared : PreparedSpec k root -> Json
+prepared : PreparedSpec ev k root -> Json
 prepared sp = JObject [("statement", statementJson sp.statement)]
 
 cardinalityJson : Cardinality -> Json
 cardinalityJson One = jstr "One"
 cardinalityJson Many = jstr "Many"
 
-formJson : PageSpec k -> Json
+formJson : PageSpec ev k -> Json
 formJson (KeysetSpec f a _) = JObject [("tag", jstr "Keyset"), ("first", prepared f), ("after", prepared a)]
 formJson (BidirectionalSpec f a l b _) =
   JObject [("tag", jstr "Bidirectional"), ("first", prepared f), ("after", prepared a), ("last", prepared l), ("before", prepared b)]
 formJson (PositionedSpec at _ _ _) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
 
-violatingJson : ViolatingSpec k -> Json
+violatingJson : ViolatingSpec ev k -> Json
 violatingJson ViolatingFromDetail = JObject [("tag", jstr "Detail")]
 violatingJson (ViolatingFromRead sp) = JObject [("tag", jstr "Read"), ("prepared", prepared sp)]
 
-refusalJson : RefusalSpec k -> Json
+refusalJson : RefusalSpec ev k -> Json
 refusalJson r =
   JObject [ ("sqlstate", jstr (pack (sqlstateChars r.sqlstate))), ("constraint", jstr r.constraintName), ("id", jstr r.constraintId)
           , ("key", JArray (map (jstr . keyText . fst) (forget r.key))), ("violating", violatingJson r.violating) ]
@@ -47,21 +47,21 @@ refusalJson r =
 stagingTableJson : CopySpec k -> Json
 stagingTableJson c = JObject [("copy", jstr (copyText c.table)), ("columns", stagingTableColumnsJson c.table)]
 
-header : String -> ProgramSpec -> List (String, Json)
+header : String -> (ProgramSpec ev) -> List (String, Json)
 header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArray (map jstr (mapKeys p.roles)))]
 
 ||| A program's JSON in its login's data file, by its case: a read's statement and cardinality, a page's statements, a write's calls (one a
 ||| role) and refusals, a load's staging tables, calls and refusals.
 -- A write's read-back: its outcome field and its prepared statement.
-readBack : ReadBackSpec k -> Json
+readBack : ReadBackSpec ev k -> Json
 readBack b = JObject [("name", JString (keyText b.readKey)), ("prepared", prepared b.prepared)]
 
 export
-programJson : ProgramSpec -> Json
+programJson : (ProgramSpec ev) -> Json
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _) =
   JObject (header "Read" p ++ [("prepared", prepared sp), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
   where
-    childrenJson : List (ChildSpec k) -> List Json
+    childrenJson : List (ChildSpec ev k) -> List Json
     childrenJson [] = []
     childrenJson (MkChildSpec key c csp _ grand :: rest) =
       JObject [ ("name", JString (keyText key)), ("cardinality", cardinalityJson c), ("prepared", prepared csp)
@@ -79,5 +79,5 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs) calls) =
 ||| An installation's login data files, one a login: its declared name (its file `<name>.json`) and its JSON, its
 ||| login (Emit.Contract.loginJson, the members the module prints) and the programs it serves.
 export
-loginDataFiles : List (LoginSpec, List ProgramSpec) -> List (String, Json)
+loginDataFiles : List (LoginSpec, List (ProgramSpec ev)) -> List (String, Json)
 loginDataFiles = map (\(l, ps) => (loginExport l, JObject [("login", loginJson l.login), ("programs", JArray (map programJson ps))]))

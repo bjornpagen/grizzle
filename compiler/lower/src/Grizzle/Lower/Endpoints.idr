@@ -57,17 +57,17 @@ boundAt s (BoundQuery q) = declAt (envOf s) (queryDecl q)
 boundAt s (BoundWrite w) = declAt (envOf s) (writeDecl w)
 
 -- The lowered program of a declaration.
-specOf : List ProgramSpec -> DeclPath -> Outcome ProgramSpec
+specOf : List (ProgramSpec ev) -> DeclPath -> Outcome (ProgramSpec ev)
 specOf ps p = case findFirst (\x => x.programPath == p) ps of
   Found x => Done x
   Missing => ice (Missed (LookupDecl p))
 
 -- Whether a program is one a route may serve (a read, a page or a write), with the proof, or a load.
-data Routable : CaseSpec k -> Type where
+data Routable : CaseSpec ev k -> Type where
   IsRoute : (0 ok : RouteCase c) -> Routable c
   IsLoad : Routable c
 
-routable : (c : CaseSpec k) -> Routable c
+routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (PageCase _) = IsRoute RoutePage
 routable (WriteCase _ _) = IsRoute RouteWrite
@@ -106,7 +106,7 @@ segmentOf ps ms prog (PathBinds i _) = case memberFor ms (index' ps i) of
   Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
 
 -- One checked route as the route Emit.Http prints: its program's lowered spec, at its checked method and path.
-routeOf : (s : CheckedSchema) -> List ProgramSpec -> CheckedRoute s pol progs -> Outcome Route
+routeOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> CheckedRoute s pol progs -> Outcome Route
 routeOf s specs r =
   let prog = boundPath s (bindingProgram (binding r))
       at = InDescription (boundAt s (bindingProgram (binding r))) in
@@ -119,7 +119,7 @@ routeOf s specs r =
         (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
 
 -- An HTTP endpoint's routes under its proof: one route per proved program, in the proof's order.
-httpRoutesOf : (s : CheckedSchema) -> List ProgramSpec -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)
+httpRoutesOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)
 httpRoutesOf s specs pe rs =
   andThen (gatherAll (routeOf s specs) rs) $ \routes =>
     if map (\r => programPath (program r)) routes /= map (.path) (provedEndpointPrograms pe)
@@ -191,7 +191,7 @@ fieldOf ep at tool ms f = case f of
       Missing => mcpRefuse at ep (ConfirmFieldUnknown tool n)
 
 -- A tool's confirmation: none, or a form of its write's input members under a message.
-confirmOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> (c : CaseSpec (length ms)) -> ConfirmDesc
+confirmOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> (c : CaseSpec ev (length ms)) -> ConfirmDesc
          -> Outcome (Confirm (length ms) c)
 confirmOf _ _ _ _ _ ConfirmNone = Done NoConfirm
 confirmOf ep at tool ms (WriteCase rs bs) (ConfirmElicit m fs) = case checkBool (m == "") of
@@ -208,7 +208,7 @@ uiOf ep at tool vs (UiApp v vis) = case viewAt vs v of
 uiOf _ _ _ _ (UiViewless vis) = Done (Viewless (visibilityOf vis))
 
 -- One program tool: its route (the tool's POST, as the endpoint's principal), title, view and confirmation.
-toolOf : (s : CheckedSchema) -> List ProgramSpec -> DeclPath -> JsonPath -> (vs : List AppResource)
+toolOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> DeclPath -> JsonPath -> (vs : List AppResource)
       -> (Nat, ((Binding s pol progs, EndpointUse), ToolDesc)) -> Outcome (Tool (length vs))
 toolOf s specs ep at vs (j, ((b, _), t)) =
   let tat = at ++ [AtKey "tools", AtIndex j] in
@@ -221,7 +221,7 @@ toolOf s specs ep at vs (j, ((b, _), t)) =
 
 -- Whether a tool's apps may call it: proved from what the endpoint's proof decided (an app-callable write under
 -- `apps: reads` was refused by Access.Endpoint before this).
-legalOf : DeclPath -> (a : McpApps e) -> (u : ToolUi n) -> (c : CaseSpec k) -> Outcome (AppLegal a u c)
+legalOf : DeclPath -> (a : McpApps e) -> (u : ToolUi n) -> (c : CaseSpec ev k) -> Outcome (AppLegal a u c)
 legalOf _ AppsReadsAndWrites _ _ = Done UnderReadsAndWrites
 legalOf _ (AppsReadsOnly ok) (AppUi _ ModelOnly) _ = Done ModelViewOnly
 legalOf _ (AppsReadsOnly ok) (Viewless ModelOnly) _ = Done ModelViewlessOnly
@@ -235,7 +235,7 @@ legalAll ep a (t :: ts) = andThen (legalOf ep a (ui t) (shape (program (route t)
 
 -- An SQL tool as the export states it: its login's name and role, its cursor function in the reader schema (Ddl.SqlTool),
 -- its budget, and its audit's route (a tool route of the endpoint's principal).
-sqlToolOf : (s : CheckedSchema) -> List ProgramSpec -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
+sqlToolOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
          -> Outcome McpSqlTool
 sqlToolOf s specs ep at (j, q, audit) =
   let root = schemaRoot (envOf s)
@@ -253,7 +253,7 @@ sqlToolOf s specs ep at (j, q, audit) =
       _ => ice (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) q.login)))
 
 -- An MCP endpoint under its proof: its resources (texts and views, each name once), its tools in its proof's order.
-mcpOf : (s : CheckedSchema) -> List ProgramSpec -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
+mcpOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
      -> NonEmpty ((Binding s pol progs, EndpointUse), ToolDesc) -> List (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
      -> Outcome (McpEndpoint lg)
 mcpOf s specs pe at (EndpointMcp _ _ about _ _ _ resources) ItIsMcp tms qs =
@@ -315,7 +315,7 @@ toolsOn s pe ts ds = concatMap one (zip (neToList ts) (neToList ds))
 
 ||| Each login's endpoints: its HTTP endpoints' routes and its MCP endpoints, each under its proof.
 export
-loginEndpointsOf : (ls : LogicalSet) -> AccessProofs -> List ProgramSpec -> List LoginSpec -> Outcome (List LoginEndpoints)
+loginEndpointsOf : (ls : LogicalSet) -> AccessProofs -> List (ProgramSpec ev) -> List LoginSpec -> Outcome (List LoginEndpoints)
 loginEndpointsOf ls proofs specs logins = gatherAll forLogin logins
   where
     -- an MCP door's part on this login: its tools served here under the one principal proved here; a caller's claims

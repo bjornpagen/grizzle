@@ -5,9 +5,11 @@ import Data.List1
 import Data.Fin
 import Data.Vect
 import Data.String
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
@@ -39,36 +41,36 @@ record Column where
 ||| text is Sql.Print's and its name is the content address of what it holds. Its body binds exactly its parameters,
 ||| one type each, so its text casts every `$n` it states and states none past them.
 export
-data Stmt : Type where
-  MkStmt : (content : ContentName) -> (text : String) -> Advice -> {arity : Nat} -> (params : Vect arity SqlType)
-        -> (body : SqlBody arity) -> (columns : List Column) -> Stmt
+data Stmt : (0 ev : Evidence) -> Type where
+  MkStmt : (content : ContentName) -> (text : String) -> {arity : Nat} -> (params : Vect arity SqlType)
+        -> (body : SqlBody arity) -> Advised ev body -> (columns : List Column) -> Stmt ev
 
 ||| The statement's protocol name: `s_` and its content name.
 export
-stmtName : Stmt -> SqlIdent
+stmtName : Stmt ev -> SqlIdent
 stmtName (MkStmt c _ _ _ _ _) = spell (Content Statement c)
 
 export
-stmtText : Stmt -> String
+stmtText : Stmt ev -> String
 stmtText (MkStmt _ t _ _ _ _) = t
 
 export
-stmtAdvice : Stmt -> Advice
-stmtAdvice (MkStmt _ _ a _ _ _) = a
+stmtAdvice : Stmt ev -> Advice
+stmtAdvice (MkStmt _ _ _ _ a _) = adviceOf a
 
 ||| Each `$n`'s type, in order: the type the server infers for it (the text casts every parameter to it).
 export
-stmtParams : Stmt -> List SqlType
-stmtParams (MkStmt _ _ _ ps _ _) = toList ps
+stmtParams : Stmt ev -> List SqlType
+stmtParams (MkStmt _ _ ps _ _ _) = toList ps
 
 export
-stmtColumns : Stmt -> List Column
+stmtColumns : Stmt ev -> List Column
 stmtColumns (MkStmt _ _ _ _ _ cs) = cs
 
 ||| `PREPARE name(types) AS text`: the statement prepared under another name, its parameters typed.
 export
-stmtPrepareText : SqlIdent -> Stmt -> String
-stmtPrepareText n (MkStmt _ _ _ ps b _) = printSql (StmtPrepare n ps b)
+stmtPrepareText : SqlIdent -> Stmt ev -> String
+stmtPrepareText n (MkStmt _ _ ps b _ _) = printSql (StmtPrepare n ps b)
 
 ||| A type as the contract writes it: a built-in by `format_type`'s name, an installation's type as `"schema"."name"`,
 ||| both parts quoted.
@@ -94,20 +96,20 @@ stmtContent text advice params columns =
       ++ concatMap (\c => [framed (name c), framed (wireTypeText (type c))]) columns)
 
 export
-preparedStmt : {n : Nat} -> SqlBody n -> Advice -> Vect n SqlType -> List Column -> Stmt
-preparedStmt q advice params columns =
+preparedStmt : {n : Nat} -> (q : SqlBody n) -> Advised ev q -> Vect n SqlType -> List Column -> Stmt ev
+preparedStmt q advised params columns =
   let text = printTypedBody params q in
-  MkStmt (contentNameOf (sha256Domain (digestDomain "grizzle.statement.v1" Refl) (stmtContent text advice (toList params) columns)))
-    text advice params q columns
+  MkStmt (contentNameOf (sha256Domain (digestDomain "grizzle.statement.v1" Refl) (stmtContent text (adviceOf advised) (toList params) columns)))
+    text params q advised columns
 
 ||| A prepared select: its text printed, its name `s_` and the base32 SHA-256 of its text, parameter types,
 ||| columns and advice (domain-separated), so one name never denotes two statements.
 export
-mkStmt : {n : Nat} -> SelectStmt n -> Advice -> Vect n SqlType -> List Column -> Stmt
-mkStmt q advice params columns = preparedStmt (BodySelect q) advice params columns
+mkStmt : {n : Nat} -> (q : SelectStmt n) -> Advised ev (BodySelect q) -> Vect n SqlType -> List Column -> Stmt ev
+mkStmt q advised params columns = preparedStmt (BodySelect q) advised params columns
 
 -- The verifier's prepared name of a statement: `v_` and the statement's own content name.
-verifyName : Stmt -> SqlIdent
+verifyName : Stmt ev -> SqlIdent
 verifyName (MkStmt c _ _ _ _ _) = spell (Content VerifyPrepared c)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -162,8 +164,8 @@ exactLength _ _ = OtherLength
 ||| The verifier's case for a statement, given one literal per parameter (of the parameter's type, accepted by its
 ||| input function; the plan is generic, so the values are never used) and the plan it is decided against.
 export
-verifyCase : Stmt -> List SqlLit -> Json -> VerifyCaseCheck
-verifyCase s@(MkStmt _ _ _ {arity} ps b _) args expected = case exactLength arity args of
+verifyCase : Stmt ev -> List SqlLit -> Json -> VerifyCaseCheck
+verifyCase s@(MkStmt _ _ {arity} ps b _ _) args expected = case exactLength arity args of
   OtherLength => ArgumentsDiffer arity (length args)
   Exactly ls =>
     let v = verifyName s in
@@ -203,15 +205,15 @@ record Login where
   connections : PositiveInt
   loadConnections : Bits32
   slaMillis : PositiveInt
-  diagnose : Stmt
+  diagnose : Stmt NoBodies
   domains : List DomainCheck
-  prologue : Stmt
-  handshake : Stmt
-  cacheProbeRead : Stmt
-  cacheProbeBump : Stmt
-  lease : Stmt
+  prologue : Stmt NoBodies
+  handshake : Stmt NoBodies
+  cacheProbeRead : Stmt NoBodies
+  cacheProbeBump : Stmt NoBodies
+  lease : Stmt NoBodies
   verifierLockKey : Int64
-  recordVerdict : Stmt
+  recordVerdict : Stmt NoBodies
   cases : List VerifyCase
   roles : List RoleBinding
 
@@ -227,6 +229,19 @@ param = EParam
 
 setConfig : {0 ar : Nat} -> (s : Setting) -> (0 ok : Assignable s) -> SqlExpr ar NotNull -> SelectItem ar
 setConfig s ok v = SelectExpr (ESetConfig s ok v) DerivedLabel
+
+||| A fixed internals statement's advice: none, every relation and function its body names being the installation's
+||| internals (decided over the body; any other it names is an internal error of `pass`).
+export
+internalAdvice : Pass -> (root : RootName) -> (b : SqlBody n) -> Outcome (Advised ev b)
+internalAdvice pass root b = case decEq (readsInternalsOnly root b) True of
+  Yes only => Done (Grizzle.Sql.PlPgSql.Internal root only)
+  No _ => Grizzle.Refusal.Internal (MkIce pass (Rejected InternalsReadOutside WholeInstallation))
+
+-- A login's fixed statement: a SELECT of the login's own protocol, no program's, so under no planner's evidence
+-- (NoBodies) and no advice.
+fixedStmt : {n : Nat} -> RootName -> (q : SelectStmt n) -> Vect n SqlType -> List Column -> Stmt NoBodies
+fixedStmt _ q params columns = mkStmt q (Planned noAdvice ()) params columns
 
 ||| A SELECT of items alone, from no relation.
 export
@@ -244,25 +259,25 @@ internalFn root f = Installed (spellIn (InternalsSchema root) (Fixed f))
 ||| (last) checks against the accepted installation contracts' members for the calling login, raising GZ001.
 ||| A plain SELECT of set_config calls, never one SECURITY DEFINER function: PostgreSQL refuses SET ROLE inside one.
 export
-prologueStmt : RootName -> Stmt
+prologueStmt : RootName -> Stmt NoBodies
 prologueStmt root =
-  mkStmt
+  fixedStmt root
     (selectOnly
       (setConfig SetRole AssignRole (param 0) :::
         [ setConfig StatementTimeout AssignStatementTimeout (param 1)
         , setConfig LockTimeout AssignLockTimeout (param 1)
         , setConfig ClaimsRead AssignClaimsRead (param 2), setConfig PlanAdvice AssignPlanAdvice (param 3)
         , SelectExpr (EFnCall (internalFn root FenceFn) [param 4]) DerivedLabel ]))
-    noAdvice [text, text, text, text, TyBuiltin TBytea]
+    [text, text, text, text, TyBuiltin TBytea]
     [ MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text
     , MkColumn "set_config" text, MkColumn (fixedColumn FenceFn) (TyBuiltin TBool) ]
 
 ||| `diagnose($1 member)`: one text column, Behind | Migrating | Migrated | NotInstalled.
 export
-diagnoseStmt : RootName -> Stmt
+diagnoseStmt : RootName -> Stmt NoBodies
 diagnoseStmt root =
-  mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root DiagnoseFn) [param 0]) DerivedLabel ::: []))
-    noAdvice [TyBuiltin TBytea] [MkColumn (fixedColumn DiagnoseFn) text]
+  fixedStmt root (selectOnly (SelectExpr (EFnCall (internalFn root DiagnoseFn) [param 0]) DerivedLabel ::: []))
+    [TyBuiltin TBytea] [MkColumn (fixedColumn DiagnoseFn) text]
 
 ||| The plan-advice mode an installation holds, as the handshake answers it.
 public export
@@ -294,47 +309,47 @@ fact HandshakeStash = (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (Lit
 ||| wire columns cannot differ. The session's settings are read as the calling session; the recorded advice mode is the
 ||| internals `handshake()` function's one column.
 export
-handshakeStmt : RootName -> Stmt
+handshakeStmt : RootName -> Stmt NoBodies
 handshakeStmt root =
   let project = \f => SelectExpr (fst (fact {ar = 0} f)) (Labelled (spell (HandshakeColumn f)))
       column = \f => MkColumn (handshakeText f) (snd (fact {ar = 0} f)) in
-  mkStmt
+  fixedStmt root
     (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map project allHandshakeFacts)
       [FromInstalled (spellIn (InternalsSchema root) (Fixed HandshakeFn)) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))
       [] NoLimit NoOffset)
-    noAdvice [] (map column (forget allHandshakeFacts))
+    [] (map column (forget allHandshakeFacts))
 
 ||| The cache probe's read: one cacheable row of a counter.
 export
-cacheProbeReadStmt : RootName -> Stmt
+cacheProbeReadStmt : RootName -> Stmt NoBodies
 cacheProbeReadStmt root =
   let g = spell (Alias 0) in
-  mkStmt
+  fixedStmt root
     (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol g (spell (Fixed CacheProbeCount))) DerivedLabel ::: [])
       [FromTable (spellIn (InternalsSchema root) (Fixed CacheProbeTable)) g] NoWhere [] NoHaving)) [] NoLimit NoOffset)
-    noAdvice [] [MkColumn (fixedColumn CacheProbeCount) (TyBuiltin TInt8)]
+    [] [MkColumn (fixedColumn CacheProbeCount) (TyBuiltin TInt8)]
 
 export
-cacheProbeBumpStmt : RootName -> Stmt
+cacheProbeBumpStmt : RootName -> Stmt NoBodies
 cacheProbeBumpStmt root =
-  mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root CacheProbeBumpFn) []) DerivedLabel ::: []))
-    noAdvice [] [MkColumn (fixedColumn CacheProbeBumpFn) (TyBuiltin TInt8)]
+  fixedStmt root (selectOnly (SelectExpr (EFnCall (internalFn root CacheProbeBumpFn) []) DerivedLabel ::: []))
+    [] [MkColumn (fixedColumn CacheProbeBumpFn) (TyBuiltin TInt8)]
 
 ||| `lease_binding($1 deployment id, $2 member)`: the login's member, its contract id's 32 bytes.
 export
-leaseStmt : RootName -> Stmt
+leaseStmt : RootName -> Stmt NoBodies
 leaseStmt root =
-  mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root LeaseBindingFn) [param 0, param 1]) DerivedLabel ::: []))
-    noAdvice [text, TyBuiltin TBytea] [MkColumn (fixedColumn LeaseBindingFn) (TyBuiltin TBool)]
+  fixedStmt root (selectOnly (SelectExpr (EFnCall (internalFn root LeaseBindingFn) [param 0, param 1]) DerivedLabel ::: []))
+    [text, TyBuiltin TBytea] [MkColumn (fixedColumn LeaseBindingFn) (TyBuiltin TBool)]
 
 ||| `record_plan_verdict($1 mode, $2 statement name, $3 verdict tag, $4 notes)`.
 export
-recordVerdictStmt : RootName -> Stmt
+recordVerdictStmt : RootName -> Stmt NoBodies
 recordVerdictStmt root =
-  mkStmt
+  fixedStmt root
     (selectOnly (SelectExpr (EFnCall (internalFn root RecordPlanVerdictFn)
       [param 0, param 1, param 2, param 3]) DerivedLabel ::: []))
-    noAdvice [text, text, text, TyArray text] [MkColumn (fixedColumn RecordPlanVerdictFn) (TyBuiltin TBool)]
+    [text, text, text, TyArray text] [MkColumn (fixedColumn RecordPlanVerdictFn) (TyBuiltin TBool)]
 
 ||| What a login's declaration states; the rest of the Login is made from the installation's root.
 public export

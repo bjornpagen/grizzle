@@ -48,13 +48,13 @@ namedRecord : TsName -> List TsField -> TsDecl
 namedRecord n [] = DTypeAlias n (TRecord [])
 namedRecord n fs = DInterface n fs
 
-programInterfaces : ProgramSpec -> List TsDecl
+programInterfaces : (ProgramSpec ev) -> List TsDecl
 programInterfaces p =
   [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
   , namedRecord (rowTypeName p) (fieldTypes (output p) ++ kidTypes (shape p)) ]
   where
     -- A read's children are fields of its row: a Many child an array of its rows, a One child its row.
-    kidTypes : CaseSpec k -> List TsField
+    kidTypes : CaseSpec ev k -> List TsField
     kidTypes (ReadCase _ _ kids) = childFieldTypes kids
     kidTypes _ = []
 
@@ -72,7 +72,7 @@ claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
 ||| What one schema module declares, in the order the module prints them: the runtime import, the refinement types
 ||| ascending by name, then per program its interfaces, then per login its claims interfaces.
 export
-moduleTypes : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
+moduleTypes : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
 moduleTypes ps ls =
   if any (\p => fieldsShadowTag (inputFields (input p)) || fieldsShadowTag (output p)) ps
     then Internal (MkIce InEmitDts (TwoWhereOne TwiceTagField WholeInstallation))

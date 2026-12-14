@@ -27,6 +27,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Name
 import Grizzle.Emit.Contract
 import Grizzle.Program
+import public Grizzle.Sql.PlPgSql
 import Grizzle.Json
 import Grizzle.Base.Collections
 import Grizzle.Encoding.Sha256
@@ -850,9 +851,9 @@ jsonValue (JObject ms) = ERun JsonObject [EArray (members ms)]
 ||| only by Emit.Js) and where each `$n` comes from, one per parameter the statement states (the erased `arity`,
 ||| minted by `preparedOf`), indexed by the program's input length and where its input lives.
 public export
-record PreparedSpec (k : Nat) (root : InputRoot) where
+record PreparedSpec (0 ev : Evidence) (k : Nat) (root : InputRoot) where
   constructor MkPreparedSpec
-  statement : Stmt
+  statement : Stmt ev
   params : List (RootParam k root)
   ||| Each input member's width (how many `$n` it binds), by position.
   0 widths : Vect k Nat
@@ -862,8 +863,8 @@ record PreparedSpec (k : Nat) (root : InputRoot) where
 ||| input one a field); any other count is an internal error. Its text states no `$n` past them: a statement's body is
 ||| indexed by its parameters (Program.Stmt).
 export
-preparedOf : Stmt -> (ms : List InputMember) -> (ps : List (RootParam (length ms) root))
-          -> Outcome (PreparedSpec (length ms) root)
+preparedOf : Stmt ev -> (ms : List InputMember) -> (ps : List (RootParam (length ms) root))
+          -> Outcome (PreparedSpec ev (length ms) root)
 preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtParams st)) of
   Yes ok => Done (MkPreparedSpec st ps (widthsOf ms) ok)
   No _ => Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
@@ -872,12 +873,12 @@ preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtPar
 ||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire), a positioned page's one
 ||| int8 position member.
 public export
-data PageSpec : Nat -> Type where
-  KeysetSpec        : (first, after : PreparedSpec k PageInput) -> (cursor : List1 (PropKey, ScalarWire)) -> PageSpec k
-  BidirectionalSpec : (first, after, last, before : PreparedSpec k PageInput) -> (cursor : List1 (PropKey, ScalarWire))
-                   -> PageSpec k
-  PositionedSpec    : (at : PreparedSpec k PageInput) -> (position : PropKey) -> (w : ScalarWire) -> (0 _ : PositionWire w)
-                   -> PageSpec k
+data PageSpec : (0 ev : Evidence) -> Nat -> Type where
+  KeysetSpec        : (first, after : PreparedSpec ev k PageInput) -> (cursor : List1 (PropKey, ScalarWire)) -> PageSpec ev k
+  BidirectionalSpec : (first, after, last, before : PreparedSpec ev k PageInput) -> (cursor : List1 (PropKey, ScalarWire))
+                   -> PageSpec ev k
+  PositionedSpec    : (at : PreparedSpec ev k PageInput) -> (position : PropKey) -> (w : ScalarWire) -> (0 _ : PositionWire w)
+                   -> PageSpec ev k
 
 ||| One COPY of a load: its staging table and columns (Program's StagingTableCopy, which prints the COPY statement and its
 ||| columns' JSON) and the relation input it streams (by position), whose fields, each a scalar wire in the columns'
@@ -890,56 +891,56 @@ record CopySpec (k : Nat) where
 
 ||| How a refusal's violating keys are learned: from the error's DETAIL, or by a read after the rollback.
 public export
-data ViolatingSpec : Nat -> Type where
-  ViolatingFromDetail : ViolatingSpec k
-  ViolatingFromRead   : PreparedSpec k WholeInput -> ViolatingSpec k
+data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
+  ViolatingFromDetail : ViolatingSpec ev k
+  ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
 public export
-record RefusalSpec (k : Nat) where
+record RefusalSpec (0 ev : Evidence) (k : Nat) where
   constructor MkRefusalSpec
   sqlstate : SqlState
   constraintName : String
   constraintId : String
   ||| The constraint's key: the columns a violating row is named by, each with its wire.
   key : List1 (PropKey, Wire)
-  violating : ViolatingSpec k
+  violating : ViolatingSpec ev k
 
 ||| A write's read-back as its module states it: its field of the write's outcome, its prepared statement (over the
 ||| write's whole input, run after the call in the write's transaction, so it reads the write's rows) and its rows'
 ||| wires.
 public export
-record ReadBackSpec (k : Nat) where
+record ReadBackSpec (0 ev : Evidence) (k : Nat) where
   constructor MkReadBackSpec
   readKey : PropKey
-  prepared : PreparedSpec k WholeInput
+  prepared : PreparedSpec ev k WholeInput
   output : List (PropKey, Wire)
 
 ||| A nested read's child as its module states it: its field of its parent's row, its cardinality (a Many child an array
 ||| of its rows, a One child its one row itself, never absent), its prepared statement (over the call's input and its
 ||| parent level's rows, each answered row led by its parent row's ordinal), its rows' wires and its own children.
 public export
-data ChildSpec : Nat -> Type where
-  MkChildSpec : (field : PropKey) -> Cardinality -> PreparedSpec k ChildInput -> (output : List (PropKey, Wire))
-             -> List (ChildSpec k) -> ChildSpec k
+data ChildSpec : (0 ev : Evidence) -> Nat -> Type where
+  MkChildSpec : (field : PropKey) -> Cardinality -> PreparedSpec ev k ChildInput -> (output : List (PropKey, Wire))
+             -> List (ChildSpec ev k) -> ChildSpec ev k
 
 ||| What a program is, by its case, with what each case alone holds.
 public export
-data CaseSpec : Nat -> Type where
+data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| A read: its cardinality, its statement and its children, each run after its parents' rows (none for a flat read).
-  ReadCase  : Cardinality -> PreparedSpec k WholeInput -> List (ChildSpec k) -> CaseSpec k
-  PageCase  : PageSpec k -> CaseSpec k
+  ReadCase  : Cardinality -> PreparedSpec ev k WholeInput -> List (ChildSpec ev k) -> CaseSpec ev k
+  PageCase  : PageSpec ev k -> CaseSpec ev k
   ||| A write: its refusals and its read-backs (each role's call of its own write function is the program's `roles`,
   ||| `CallOf`).
-  WriteCase : List (RefusalSpec k) -> List (ReadBackSpec k) -> CaseSpec k
+  WriteCase : List (RefusalSpec ev k) -> List (ReadBackSpec ev k) -> CaseSpec ev k
   ||| A load: its COPYs and its refusals (each role's call of its own apply function is the program's `roles`).
-  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec k) -> CaseSpec k
+  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CaseSpec ev k
 
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
 public export
-CallOf : {k : Nat} -> CaseSpec k -> Type
-CallOf (WriteCase _ _)  = PreparedSpec k WholeInput
-CallOf (LoadCase _ _) = PreparedSpec k WholeInput
+CallOf : {k : Nat} -> CaseSpec ev k -> Type
+CallOf (WriteCase _ _)  = PreparedSpec ev k WholeInput
+CallOf (LoadCase _ _) = PreparedSpec ev k WholeInput
 CallOf (ReadCase _ _ _) = ()
 CallOf (PageCase _)    = ()
 
@@ -952,24 +953,24 @@ childRun Many = KitMany
 mutual
   ||| A nested row's object: its fields read off `r`, then each child (the `j`th of the level `l`) at its field, its
   ||| rows of the row at `ix`.
-  nodeObject : List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr -> TsExpr
+  nodeObject : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr -> TsExpr
   nodeObject fs kids ix = EObject (readFields fs (local PRow) ++ childFields 0 kids ix)
 
-  childFields : Integer -> List (ChildSpec k) -> TsExpr -> List (PropKey, TsExpr)
+  childFields : Integer -> List (ChildSpec ev k) -> TsExpr -> List (PropKey, TsExpr)
   childFields _ [] _ = []
   childFields j (MkChildSpec key card _ out kids :: rest) ix =
     (key, ERun (childRun card) [local PLevel, EInteger j, ix, childRow out kids]) :: childFields (j + 1) rest ix
 
   ||| A child's row decoder: `(r) => ({ ... })`, or with children of its own `(r, n, l) => ({ ... })`, `n` its position
   ||| in its level `l`.
-  childRow : List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr
+  childRow : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
   childRow out [] = rowDecoder Columns out
   childRow out kids@(_ :: _) = EArrow [paramFor out PRow, param PIndex, param PLevel] (nodeObject out kids (local PIndex))
 
 ||| A read's decoder over its rows and its children's (`l`, the runtime's Level): its one row (`R.kit.one`, exactly one,
 ||| else a defect) or its rows in result-key order, each with its children by their cardinalities.
 export
-readDecoder : Cardinality -> List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr
+readDecoder : Cardinality -> List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
 readDecoder One fs [] = EArrow [param PLevel] (ERun KitOne [EProp (local PLevel) "rows", rowDecoder Columns fs])
 readDecoder Many fs [] = EArrow [param PLevel] (EMap (EProp (local PLevel) "rows") (rowDecoder Columns fs))
 readDecoder One fs kids@(_ :: _) =
@@ -980,7 +981,7 @@ readDecoder Many fs kids@(_ :: _) =
 ||| A nested read's child fields as its row type states them: a Many child a readonly array of its rows, a One child its
 ||| row, each row its fields and its own children.
 export
-childFieldTypes : List (ChildSpec k) -> List TsField
+childFieldTypes : List (ChildSpec ev k) -> List TsField
 childFieldTypes [] = []
 childFieldTypes (MkChildSpec key card _ out kids :: rest) =
   MkTsField key (delivered card (TRecord (fieldTypes out ++ childFieldTypes kids))) :: childFieldTypes rest
@@ -992,15 +993,15 @@ childFieldTypes (MkChildSpec key card _ out kids :: rest) =
 ||| A nested read's row as JSON: its fields, then each child at its field, a Many child's rows a list, a One child's row
 ||| an object.
 export
-nestedJsonEncoder : List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr
+nestedJsonEncoder : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
 nestedJsonEncoder fs [] = jsonRecordEncoder fs
 nestedJsonEncoder fs kids@(_ :: _) = EArrow [param POut] (nodeJson fs kids (local POut))
   where
     mutual
-      nodeJson : List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr -> TsExpr
+      nodeJson : List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr -> TsExpr
       nodeJson out grand v = ERun JsonObject [EArray (jsonFields out v ++ kidsJson grand v)]
 
-      kidsJson : List (ChildSpec k) -> TsExpr -> List TsExpr
+      kidsJson : List (ChildSpec ev k) -> TsExpr -> List TsExpr
       kidsJson [] _ = []
       kidsJson (MkChildSpec key One _ out grand :: rest) v =
         EArray [EString (keyText key), nodeJson out grand (EProp v key)] :: kidsJson rest v
@@ -1014,7 +1015,7 @@ nestedJsonEncoder fs kids@(_ :: _) = EArrow [param POut] (nodeJson fs kids (loca
 ||| input's byte budget, its case, and the roles that may run it, each once by the map, a write's or load's each with
 ||| its call, so a role without a call or a call without a role is not expressible.
 public export
-record ProgramSpec where
+record ProgramSpec (0 ev : Evidence) where
   constructor MkProgramSpec
   programPath : DeclPath
   0 programDigest : Digest
@@ -1023,17 +1024,17 @@ record ProgramSpec where
   output : List (PropKey, Wire)
   source : RowSource
   maxInputBytes : Bits64
-  shape : CaseSpec (length input)
+  shape : CaseSpec ev (length input)
   roles : TotalMap String (CallOf shape)
 
 ||| A program's name: its declaration's.
 export
-programName : ProgramSpec -> String
+programName : (ProgramSpec ev) -> String
 programName p = p.programPath.declName.name
 
 ||| The names of the roles that may run a program, ascending.
 export
-roleNames : ProgramSpec -> List String
+roleNames : (ProgramSpec ev) -> List String
 roleNames p = mapKeys (roles p)
 
 ||| A role of a login, by its name (the login's `TotalMap`): the PostgreSQL role its calls `SET ROLE` to, its claims.
@@ -1096,7 +1097,7 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
 public export
-caseWrites : CaseSpec k -> Bool
+caseWrites : CaseSpec ev k -> Bool
 caseWrites (WriteCase _ _)  = True
 caseWrites (LoadCase _ _) = True
 caseWrites _                = False
@@ -1107,11 +1108,11 @@ caseWrites _                = False
 ||| `<prog>$Input`, `<prog>$Row`, `<login>$<role>$Claims` (derivedName: injective, so no two declarations print one
 ||| name).
 export
-inputTypeName : ProgramSpec -> TsName
+inputTypeName : (ProgramSpec ev) -> TsName
 inputTypeName p = derivedName (ProgramType (exportName p) PartInput)
 
 export
-rowTypeName : ProgramSpec -> TsName
+rowTypeName : (ProgramSpec ev) -> TsName
 rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
 
 export
@@ -1131,7 +1132,7 @@ literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 ||| `R.Load<I, O, Ks, R>` (Ks each refusal's constraint id with its key's type), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
 ||| a readonly array of rows by cardinality, a write's and a load's `O` the read-back row.
 export
-programType : ProgramSpec -> TsType
+programType : (ProgramSpec ev) -> TsType
 programType p =
   let i = named (inputTypeName p)
       row = named (rowTypeName p)
@@ -1146,7 +1147,7 @@ programType p =
        LoadCase _ refusals    => TRun TyLoad [i, row, refusalKeys refusals, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
-    refusalKeys : List (RefusalSpec k) -> TsType
+    refusalKeys : List (RefusalSpec ev k) -> TsType
     refusalKeys rs = TRecord (map (\r => MkTsField (propKey r.constraintId) (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
@@ -1207,7 +1208,7 @@ mutual
 ||| The refinement types a module's programs and claims name, each once, in guard-name order; two of one guard are the
 ||| engine's own fault (Check.Codebook keeps refinement names apart across layers).
 export
-moduleRefinements : List ProgramSpec -> List LoginSpec -> Outcome (List (DomainRef, Wire))
+moduleRefinements : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List (DomainRef, Wire))
 moduleRefinements ps ls = case gathered of
   Distinct m => Done (map snd (mapToList m))
   NameShared => Internal (MkIce InEmitCodecs (TwoWhereOne TwiceRefinementName WholeInstallation))
