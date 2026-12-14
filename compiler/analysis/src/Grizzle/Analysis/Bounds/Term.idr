@@ -30,39 +30,39 @@ record SizeEnv where
   relationRows : QualName -> Extent
 
 -- A literal LIMIT's rows (a negative one raises 2201W, so the term returns no row).
-limitCap : Limit cenv -> Lookup Nat
+limitCap : Limit {r} cenv -> Lookup Nat
 limitCap (LimitTo (ELit _ (LitInteger n))) = if n >= 0 then Found (cast n) else Found 0
 limitCap _ = Missing
 
 ||| One size per relation binding enclosing a term, innermost first, indexed by the term's relation environment, so
 ||| a list that skips a let or a recursive rule's rows cannot be passed for the term.
 public export
-data Bindings : List Heading -> Type where
-  NoBindings : Bindings []
-  Binds : Size -> Bindings renv -> Bindings (h :: renv)
+data Bindings : List (Heading r) -> Type where
+  NoBindings : Bindings {r} []
+  Binds : Size -> Bindings {r} renv -> Bindings (h :: renv)
 
 -- The size of the binding at an environment position (innermost first). A position past the environment, which no
 -- term of this environment reads, has none.
-bindingAt : Bindings renv -> Nat -> Size
+bindingAt : Bindings {r} renv -> Nat -> Size
 bindingAt NoBindings _ = Unknown UnreadableView
 bindingAt (Binds s _) Z = s
 bindingAt (Binds _ rest) (S k) = bindingAt rest k
 
 -- A region's size from its closure at its path.
-regionAt : SizeEnv -> Bindings renv -> Outcome (Closure q at) -> Size
+regionAt : SizeEnv -> Bindings {r} renv -> Outcome (Closure {r} q at) -> Size
 regionAt sz env (Done (Consistent f)) = regionSize (MkAtomSizes (bindingAt env) sz.callRows sz.relationRows) f
 -- two distinct canonical constants in one class: the region has no row
 regionAt _ _ (Done (EmptyRegion _)) = noRows
 regionAt _ _ _ = Unknown UnreadableView
 
 mutual
-  sizeAt : SizeEnv -> Bindings renv -> (r : Rel renv cenv h)
-        -> (0 at : RegionAt q (MkSomeRel renv cenv h r)) -> Size
+  sizeAt : SizeEnv -> Bindings {r} renv -> (rel : Rel renv cenv h)
+        -> (0 at : RegionAt {r} q (MkSomeRel renv cenv h rel)) -> Size
   sizeAt sz env (Join hd atoms sel p sb m) at = regionAt sz env (closureAt hd atoms sel p sb m at)
-  sizeAt sz env (GroupBy hd r g m) at = sizeGrouped (sizeAt sz env r (AtGroupInput at))
-  sizeAt sz env (OrderLimit r spec m) at = case limitCap (specLimit spec) of
-    Found n => sizeLimit n (sizeAt sz env r (AtOrderInput at))
-    Missing => sizeAt sz env r (AtOrderInput at)
+  sizeAt sz env (GroupBy hd rel g m) at = sizeGrouped (sizeAt sz env rel (AtGroupInput at))
+  sizeAt sz env (OrderLimit rel spec m) at = case limitCap (specLimit spec) of
+    Found n => sizeLimit n (sizeAt sz env rel (AtOrderInput at))
+    Missing => sizeAt sz env rel (AtOrderInput at)
   sizeAt sz env (FacetUnion a b cs m) at =
     foldl sizeSum (sizeSum (sizeAt sz env a (AtUnionFirst at)) (sizeAt sz env b (AtUnionSecond at)))
           (sizesAt sz env cs (\e => AtUnionMore e at))
@@ -70,11 +70,11 @@ mutual
   sizeAt sz env (Let d body m) at = sizeAt sz (Binds (sizeAt sz env d (AtLetDef at)) env) body (AtLetBody at)
   sizeAt sz env (DJoin DSemi l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
   sizeAt sz env (DJoin DAnti l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
-  sizeAt sz env (DJoin DInner l r _ _) at =
-    sizeProduct (sizeAt sz env l (AtDJoinLeft at)) (sizeAt sz env r (AtDJoinRight at))
+  sizeAt sz env (DJoin DInner l rel _ _) at =
+    sizeProduct (sizeAt sz env l (AtDJoinLeft at)) (sizeAt sz env rel (AtDJoinRight at))
 
-  sizesAt : SizeEnv -> Bindings renv -> (cs : List (Rel renv cenv h))
-         -> (0 path : {c : Rel renv cenv h} -> Elem c cs -> RegionAt q (MkSomeRel renv cenv h c)) -> List Size
+  sizesAt : SizeEnv -> Bindings {r} renv -> (cs : List (Rel renv cenv h))
+         -> (0 path : {c : Rel renv cenv h} -> Elem c cs -> RegionAt {r} q (MkSomeRel renv cenv h c)) -> List Size
   sizesAt _ _ [] _ = []
   sizesAt sz env (c :: cs) path = sizeAt sz env c (path Here) :: sizesAt sz env cs (\e => path (There e))
 
@@ -86,8 +86,8 @@ mutual
 ||| product (the right side's size holds for every outer row, its outer columns bound). A recursive rule is Unknown: it
 ||| can compute values no table holds.
 export
-relSize : (sizes : SizeEnv) -> (lets : Bindings renv) -> Rel renv cenv h -> Size
-relSize sizes lets r = sizeAt sizes lets r (AtRoot {q = whole r})
+relSize : (sizes : SizeEnv) -> (lets : Bindings {r} renv) -> Rel renv cenv h -> Size
+relSize sizes lets rel = sizeAt sizes lets rel (AtRoot {q = whole rel})
 
 ||| Whether a term has a proved constant cap (a certified bound independent of every table and array): a dependent
 ||| join stays correlated only under one (Opt.Decorrelate). An estimate never caps.
@@ -97,8 +97,8 @@ data CapDecision : Type where
   NoCap : CapDecision
 
 export
-outerCap : (sizes : SizeEnv) -> (lets : Bindings renv) -> Rel renv cenv h -> CapDecision
-outerCap sizes lets r = case relSize sizes lets r of
+outerCap : (sizes : SizeEnv) -> (lets : Bindings {r} renv) -> Rel renv cenv h -> CapDecision
+outerCap sizes lets rel = case relSize sizes lets rel of
   Proved c => case constantCap (certifiedValue c) of
                 Found n => ProvedCap n
                 Missing => NoCap
@@ -106,19 +106,19 @@ outerCap sizes lets r = case relSize sizes lets r of
 
 ||| A catalogue relation as sizing reads it: a base relation by its name, or a derived one with its definition.
 public export
-data CatalogueExtent : Type where
-  BaseExtent : QualName -> CatalogueExtent
-  DerivedExtent : QualName -> {h : Heading} -> Rel [] [] h -> CatalogueExtent
+data CatalogueExtent : (0 r : Roster) -> Type where
+  BaseExtent : QualName -> (CatalogueExtent r)
+  DerivedExtent : QualName -> {h : (Heading r)} -> Rel {r} [] [] h -> (CatalogueExtent r)
 
 ||| A logical set's relation as sizing reads it.
 export
-extentOf : {s : CheckedSchema} -> RelationIR s -> CatalogueExtent
-extentOf r = case r.relDefinition of
-  Extensional _ _ => BaseExtent (relationName r)
-  Intensional d => DerivedExtent (relationName r) d
+extentOf : {s : CheckedSchema} -> RelationIR s -> CatalogueExtent (rosterOf (envOf s))
+extentOf rel = case rel.relDefinition of
+  Extensional _ _ => BaseExtent (relationName rel)
+  Intensional d => DerivedExtent (relationName rel) d
 
 -- A catalogue relation's name.
-extentName : CatalogueExtent -> QualName
+extentName : (CatalogueExtent r) -> QualName
 extentName (BaseExtent n) = n
 extentName (DerivedExtent n _) = n
 
@@ -127,11 +127,11 @@ extentName (DerivedExtent n _) = n
 ||| definition's rows), so no derived relation is ever sized as a table. One pass in dependency order: each relation is
 ||| sized once, depth first, its reads before it.
 export
-catalogueSizes : (String -> CallRows) -> List CatalogueExtent -> SizeEnv
+catalogueSizes : (String -> CallRows) -> List (CatalogueExtent r) -> SizeEnv
 catalogueSizes callRows rels = MkSizeEnv callRows (extentIn sized)
   where
-    defs : TotalMap QualName CatalogueExtent
-    defs = mapFromList (map (\r => (extentName r, r)) rels)
+    defs : TotalMap QualName (CatalogueExtent r)
+    defs = mapFromList (map (\x => (extentName x, x)) rels)
 
     extentIn : TotalMap QualName Extent -> QualName -> Extent
     extentIn known q = case lookupMap q known of
