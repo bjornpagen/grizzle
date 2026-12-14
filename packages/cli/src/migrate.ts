@@ -32,7 +32,7 @@ import type { Project } from "#cli/project.ts"
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
 /** A committed folder's ordinal: its name's leading digits before `_`, or none for any other name. */
-const ordinalOf = (folder: string): bigint | undefined => {
+export const folderOrdinal = (folder: string): bigint | undefined => {
 	const [digits] = Str.split("_")(folder)
 	return digits !== "" &&
 		digits !== folder &&
@@ -60,7 +60,7 @@ const nextFolder = (
 			: []
 		let highest = 0n
 		for (const e of entries) {
-			const ordinal = ordinalOf(e)
+			const ordinal = folderOrdinal(e)
 			if (ordinal === undefined || ordinal <= highest) {
 				continue
 			}

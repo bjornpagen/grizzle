@@ -33,7 +33,7 @@
 		"scripts/boundary.ts"
 	],
 	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
-	"ignoreDependencies": ["grizzle:config", "grizzle:schemas"],
+	"ignoreDependencies": ["grizzle:admin", "grizzle:config", "grizzle:schemas"],
 	"ignorePatterns": [
 		// The toolchain, another repository's, which its own gate checks.
 		"vendor/**",

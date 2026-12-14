@@ -34,6 +34,7 @@ export type Command =
 			readonly declared: Declared
 	  }
 	| { readonly kind: "plan"; readonly config: string; readonly declared: Declared }
+	| { readonly kind: "migrate"; readonly config: string; readonly lockWaitSeconds: number }
 
 export type Parsed =
 	| { readonly kind: "command"; readonly command: Command }
@@ -56,6 +57,10 @@ export const usage = `Usage:
   grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
       whether applying the drafts keeps every object a running binding still uses: one line per
       installation, compatible or breaking with the objects it would break; exit 1 if any is breaking.
+  grizzle migrate <config> --lock-wait <seconds>
+      apply each installation's committed folders, in order, to the database PostgreSQL's environment
+      names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
+      lock, waited for at most <seconds> (a positive whole number); an applied folder is a no-op.
 
 <config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
 grizzle runs in; its directory is the project root every path is read from.
@@ -201,7 +206,13 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 	const isMigrateNew = name === "migrate" && after[0] === "new"
 	const sub = isMigrateNew ? "migrate new" : name === "migrate new" ? "" : name
 	const [config, ...rest] = isMigrateNew ? Arr.drop(after, 1) : after
-	if (sub !== "generate" && sub !== "check" && sub !== "migrate new" && sub !== "plan") {
+	if (
+		sub !== "generate" &&
+		sub !== "check" &&
+		sub !== "migrate new" &&
+		sub !== "plan" &&
+		sub !== "migrate"
+	) {
 		return malformed(`no command ${jsonString(name)}; grizzle --help lists them`)
 	}
 	if (config === undefined || config === "" || Str.startsWith("-")(config)) {
@@ -229,6 +240,25 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 						kind: "command",
 						command: { kind: "migrateNew", config, name: migration, declared: read.declared }
 					}
+		}
+		case "migrate": {
+			const [flag, seconds, ...extra] = rest
+			const split = flag === undefined ? undefined : splitAt(flag, "=")
+			const named = split === undefined ? flag : split.left
+			const value = split === undefined ? seconds : split.right
+			const more = split === undefined ? extra : Arr.drop(rest, 1)
+			if (named !== "--lock-wait" || value === undefined || !isIndexText(value) || value === "0") {
+				return malformed(
+					"grizzle migrate takes its configuration file and --lock-wait <seconds>, a positive whole number"
+				)
+			}
+			if (Arr.isArrayNonEmpty(more)) {
+				return malformed(`grizzle migrate takes nothing after --lock-wait: ${Arr.join(more, " ")}`)
+			}
+			const lockWaitSeconds = Number(value)
+			return Number.isSafeInteger(lockWaitSeconds)
+				? { kind: "command", command: { kind: "migrate", config, lockWaitSeconds } }
+				: malformed(`--lock-wait ${value}: past the safe integers`)
 		}
 		case "plan": {
 			const read = readDeclared(sub, rest)

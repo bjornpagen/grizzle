@@ -1,0 +1,1 @@
+CREATE DOMAIN "__grizzle__TimebackLists".pd__mnrnz5wdmcgvzfrqr2bfwf3zrm42jh55gcuzcu4c33tkbfmahnpa AS text NOT NULL CONSTRAINT pc__wq42k2iysszhwvaz6uidct3rd4voy5qqzyx7rjqng57kkkhf5eba CHECK (pg_catalog.octet_length(VALUE) <= 2048) CONSTRAINT pc__d4a6vrc675jdu3y6q3kjuataphhiuwmlwpurelfllkc2d3wtrjoq CHECK (VALUE IS NFC NORMALIZED);

@@ -16,6 +16,7 @@ import * as Pg from "pg"
 import { from as copyFrom } from "pg-copy-streams"
 import { Unavailable } from "#run/errors.ts"
 import {
+	type Connection,
 	type CopyIn,
 	connectionOf,
 	failureOf,
@@ -261,3 +262,24 @@ export const CloudflareDb = Object.freeze({
 		return Layer.succeed(QueryDb, session)
 	}
 })
+
+/**
+ * The deploy verbs' connection (`grizzle migrate`): one client out of pipeline mode, opened from the process's
+ * PostgreSQL environment (PGHOST, PGDATABASE, ...) and ended with its scope, as a Connection, so a migration's
+ * statements and the SQLSTATE of each failure pass through the runtime's one contact with node-postgres (pg.ts).
+ */
+export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope> = Effect.map(
+	Effect.acquireRelease(
+		connected(
+			() => {
+				const client = new Pg.Client({ types: rawTypes })
+				return client.connect().then(() => client)
+			},
+			(client) => {
+				client.end().catch(() => undefined)
+			}
+		),
+		(client) => Effect.promise(() => client.end())
+	),
+	(client) => connectionOf(pgClientOf(client, backendOf(client)), copyInOf(client))
+)

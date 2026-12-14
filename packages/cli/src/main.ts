@@ -7,6 +7,7 @@
 
 import { Array as Arr, Console, Effect, type FileSystem, Path } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
+import { migrate } from "#cli/apply.ts"
 import { parseCommand, usage } from "#cli/command.ts"
 import type { Engine } from "#cli/engine.ts"
 import { ArgumentsMalformed, type CliError, cliError, diagnosticOf } from "#cli/errors.ts"
@@ -44,19 +45,21 @@ export const runCli = <R>(
 		}
 		const path = yield* Path.Path
 		const project = yield* loadProject(path.resolve(cwd, command.config))
-		const located = yield* engine
 		switch (command.kind) {
 			case "generate":
-				yield* generate(project, located)
+				yield* Effect.flatMap(engine, (e) => generate(project, e))
 				break
 			case "check":
-				yield* check(project, located)
+				yield* Effect.flatMap(engine, (e) => check(project, e))
 				break
 			case "migrateNew":
-				yield* migrateNew(project, located, command.name, command.declared)
+				yield* Effect.flatMap(engine, (e) => migrateNew(project, e, command.name, command.declared))
 				break
 			case "plan":
-				yield* plan(project, located, command.declared)
+				yield* Effect.flatMap(engine, (e) => plan(project, e, command.declared))
+				break
+			case "migrate":
+				yield* migrate(project, command.lockWaitSeconds)
 		}
 		return done
 	}).pipe(

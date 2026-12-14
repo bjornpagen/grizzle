@@ -103,6 +103,13 @@ const answerOf = (result: PgResult): Answer => ({
 	rows: Arr.map(result.rows, cellsOf)
 })
 
+/**
+ * A utility text's answer: its statement's, or, for a text of several statements (a migration's file, run whole by
+ * the simple protocol, which answers each in turn, never split by its semicolons), its last one's.
+ */
+const utilityAnswerOf = (result: PgResult | Arr.NonEmptyReadonlyArray<PgResult>): Answer =>
+	answerOf("command" in result ? result : Arr.lastNonEmpty(result))
+
 const rejected = (cause: unknown): never => {
 	throw new StatementFailed({ failure: failureOf(cause) })
 }
@@ -118,7 +125,8 @@ export interface PgQuery {
 
 /** The pg client surface a Connection uses (structural, so tests pass a fake). */
 export interface PgClient {
-	readonly query: (query: PgQuery) => Promise<PgResult>
+	/** One result per statement: a text of several, which only the simple protocol runs, answers each in turn. */
+	readonly query: (query: PgQuery) => Promise<PgResult | Arr.NonEmptyReadonlyArray<PgResult>>
 	readonly processID: number
 }
 
@@ -139,11 +147,11 @@ export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 	statement: (name, text, values) =>
 		client
 			.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
-			.then(answerOf, rejected),
+			.then(utilityAnswerOf, rejected),
 	utility: (text) =>
 		client
 			.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
-			.then(answerOf, rejected),
+			.then(utilityAnswerOf, rejected),
 	copyIn,
 	backend: client.processID
 })

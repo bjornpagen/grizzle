@@ -62,6 +62,38 @@ export class FileFault extends Data.TaggedError("FileFault")<{
 	readonly detail: string
 }> {}
 
+/** An installation's generated admin module, admin/<root>.ts, is missing or no admin module of it (GZ0915). */
+export class AdminUnloaded extends Data.TaggedError("AdminUnloaded")<{
+	readonly at: string
+	readonly detail: string
+}> {}
+
+/** Another session held an installation's history lock past the lock-wait budget (GZ0916). */
+export class Busy extends Data.TaggedError("Busy")<{
+	readonly root: string
+	readonly refusals: number
+}> {}
+
+/** An installation's applied history is no prefix of its committed folders (GZ0917). */
+export class Diverged extends Data.TaggedError("Diverged")<{
+	readonly at: string
+	readonly detail: string
+}> {}
+
+/** A later folder met bindings leased under members no contract it accepts holds: those deployments drain first (GZ0918). */
+export class Leased extends Data.TaggedError("Leased")<{
+	readonly at: string
+	readonly deployments: Arr.NonEmptyReadonlyArray<string>
+}> {}
+
+/** The installer may not grant CONNECT on the database, which a first folder's logins need (GZ0919). */
+export class ConnectNotGrantable extends Data.TaggedError("ConnectNotGrantable")<{
+	readonly at: string
+}> {}
+
+/** The database refused a statement, or the connection failed (GZ0922). */
+export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
+
 export type CliReason =
 	| ArgumentsMalformed
 	| ConfigUnloaded
@@ -71,6 +103,12 @@ export type CliReason =
 	| Breaking
 	| EngineFault
 	| FileFault
+	| AdminUnloaded
+	| Busy
+	| Diverged
+	| Leased
+	| ConnectNotGrantable
+	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
 export interface Diagnostic {
@@ -89,7 +127,11 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * migrations/<key>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0907 migrate new: the folder a draft
  * would write exists (1); GZ0908 grizzle.generated.json is malformed, or names a path generate may not own (1); GZ0909 generate answers a
  * file on disk that grizzle.generated.json does not name (1); GZ0914 a generated file's path passes through a symbolic
- * link (1); GZ0910, GZ0911, GZ0912 check: a file
+ * link (1); GZ0915 migrate: an installation's admin/<root>.ts is missing or no admin module of it (1); GZ0916 migrate:
+ * another session held the history lock past --lock-wait (1); GZ0917 migrate: the applied history is no prefix of the
+ * committed folders (1); GZ0918 migrate: a later folder met bindings leased under members no contract it accepts holds, whose deployments drain first (1); GZ0919
+ * migrate: the installer may not grant CONNECT on the database a first folder's logins connect to (1); GZ0922 migrate: the database refused a statement or the connection failed (70); GZ0910,
+ * GZ0911, GZ0912 check: a file
  * the engine answers is not on disk, one on disk differs, a recorded generated file the engine no longer answers (1); GZ0913 plan: an installation's drafts would break objects a running
  * binding uses (1); GZ0920 the
  * engine faulted: none for this target, a digest that does not hold, a crash, an unreadable request, an internal
@@ -123,6 +165,33 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return { lines: [`grizzle-compile GZ0920 ${reason.detail}`], status: 70 }
 		case "FileFault":
 			return { lines: [`${reason.path} GZ0921 ${reason.detail}`], status: 70 }
+		case "AdminUnloaded":
+			return { lines: [`${reason.at} GZ0915 ${reason.detail}`], status: 1 }
+		case "Busy":
+			return {
+				lines: [
+					`${reason.root} GZ0916 another session held the migration history's lock past --lock-wait (${reason.refusals} refusals)`
+				],
+				status: 1
+			}
+		case "Diverged":
+			return { lines: [`${reason.at} GZ0917 ${reason.detail}`], status: 1 }
+		case "Leased":
+			return {
+				lines: [
+					`${reason.at} GZ0918 ${Arr.join(reason.deployments, ", ")} still lease bindings no contract the folder accepts holds: each drains first`
+				],
+				status: 1
+			}
+		case "ConnectNotGrantable":
+			return {
+				lines: [
+					`${reason.at} GZ0919 the installer may not grant CONNECT on this database (CONNECT WITH GRANT OPTION), which the installation's logins connect by`
+				],
+				status: 1
+			}
+		case "DatabaseFault":
+			return { lines: [`grizzle GZ0922 ${reason.detail}`], status: 70 }
 	}
 }
 
