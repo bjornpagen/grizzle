@@ -185,17 +185,15 @@ documentsOf i lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endp
 -- program the lowering did not lower is refused, each at its declaration (the checked emit map's, Check.Catalogue's
 -- exports, so every export is its declaration and none is looked up again by name).
 exportsComputed : CheckedInstallation -> Lowered -> Outcome ()
-exportsComputed c lw = mapOutcome (const ()) (gatherAll computed (exports s))
+exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationSchema c)) (exports (installationSchema c)))
   where
-    s : CheckedSchema
-    s = installationSchema c
     lowered : TotalMap (DeclKind, String) ()
     lowered = foldl (\m, l => insertMap (programKey DeclLoginRole (loginExport l)) () m)
                 (foldl (\m, p => insertMap (programKey p.programPath.declKind p.programPath.declName.name) () m) emptyMap lw.programs)
                 lw.logins
-    computed : CheckedExport s -> Outcome ()
-    computed x = let (_ ** d) = x.decl
-                     path = declPath (envOf s) d in
+    computed : (s : CheckedSchema) -> CheckedExport s -> Outcome ()
+    computed s x = let (_ ** d) = x.decl
+                       path = declPath (envOf s) d in
       if (isProgram path.declKind || path.declKind == DeclLoginRole) && not (memberMap (programKey path.declKind path.declName.name) lowered)
         then refuseNotYet (declAt (envOf s) d) (LoweringExport path)
         else Done ()
@@ -230,12 +228,13 @@ fromOrigin _ other = other
 -- The installation's description with its den flows lowered (expandFlows: each flow's relations, constraints and
 -- programs added beside the author's), checked: refusals of a node the lowering added stand at its flow, and the
 -- flows' programs are kept for the emitter. A lowering that refuses hides none of the description's own refusals: the
--- author's description is checked beside it.
+-- author's description is checked beside it. The expanded description is checked unspanned: its nodes are not the
+-- author's, and every refusal is carried back to an author's node (fromOrigin) and answered by the request's spans.
 expandedOf : (0 pg : Pg19Assumed) -> History Codebook -> Installation
           -> Outcome (CheckedInstallation, List FlowManifest)
 expandedOf pg h i = case expandFlows i.input.description of
   Done e => mapOutcome (\c => (c, e.den))
-              (fromOrigin e.origin (checkInstallation pg h ({ description := e.description } i.input)))
+              (fromOrigin e.origin (checkInstallation pg h (unspanned e.description i.input.emit)))
   unlowered => mapOutcome (\(e, c) => (c, e.den)) (both unlowered (checkInstallation pg h i.input))
 
 -- The installation's one check (expandedOf), under the codebook its history holds, with that history. A history that
