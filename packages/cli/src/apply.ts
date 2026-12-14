@@ -149,10 +149,9 @@ const messageOf = (e: unknown): string =>
 const isAdmin = (v: unknown): v is Admin =>
 	isRecord(v) &&
 	v["format"] === "grizzle.admin" &&
-	v["version"] === 2 &&
+	v["version"] === 3 &&
 	typeof v["root"] === "string" &&
-	Arr.isArray(v["publishers"]) &&
-	Arr.every(v["publishers"], Predicate.isString) &&
+	Number.isSafeInteger(v["position"]) &&
 	isRecord(v["history"])
 
 /**
@@ -187,7 +186,7 @@ const adminOf = (project: Project, root: string): Effect.Effect<Admin, CliError,
 			return yield* cliError(
 				new AdminUnloaded({
 					at,
-					detail: `its export admin is no grizzle.admin version 2 of ${root}; run grizzle generate`
+					detail: `its export admin is no grizzle.admin version 3 of ${root}; run grizzle generate`
 				})
 			)
 		}
@@ -808,47 +807,27 @@ interface Locked extends Loaded {
 }
 
 /**
- * The installations publishers first: each after every installation its admin module names as a publisher, those of
- * no order between them by root. A publisher the project does not install, or installations reading each other, is
- * Diverged (the engine generates neither).
+ * The installations in the bundle's one apply order, publishers before readers: the engine's, which each admin module
+ * states as its position (Migrate.Coordinated.applyOrder). The positions not exactly 0 to n - 1, one each, is Diverged:
+ * the admin modules were generated from different bundles.
  */
-const publishersFirst = <L extends Loaded>(
+const inApplyOrder = <L extends Loaded>(
 	loaded: ReadonlyArray<L>
 ): Effect.Effect<ReadonlyArray<L>, CliError> =>
 	Effect.gen(function* () {
-		const byRoot = new Map(Arr.map(loaded, (l) => [l.root, l] as const))
-		const placed: Array<L> = []
-		const done = new Set<string>()
-		const visit = (l: L, path: ReadonlyArray<string>): Effect.Effect<void, CliError> =>
-			Effect.gen(function* () {
-				if (done.has(l.root)) {
-					return
-				}
-				if (Arr.contains(path, l.root)) {
-					return yield* cliError(
-						new Diverged({
-							at: `admin/${l.root}.ts`,
-							detail: `its installations read each other (${Arr.join([...path, l.root], " reads ")}): run grizzle generate`
-						})
-					)
-				}
-				for (const p of l.admin.publishers) {
-					const publisher = byRoot.get(p)
-					if (publisher === undefined) {
-						return yield* cliError(
-							new Diverged({
-								at: `admin/${l.root}.ts`,
-								detail: `it reads from ${p}, an installation the project does not install: run grizzle generate`
-							})
-						)
-					}
-					yield* visit(publisher, [...path, l.root])
-				}
-				done.add(l.root)
-				placed.push(l)
-			})
-		for (const l of loaded) {
-			yield* visit(l, [])
+		const placed = Arr.sort(
+			loaded,
+			Order.mapInput(Order.Number, (l: L) => l.admin.position)
+		)
+		for (const [n, l] of placed.entries()) {
+			if (l.admin.position !== n) {
+				return yield* cliError(
+					new Diverged({
+						at: `admin/${l.root}.ts`,
+						detail: `its position ${l.admin.position} in the bundle's apply order is not the ${n} the installations' admin modules leave it: run grizzle generate`
+					})
+				)
+			}
 		}
 		return placed
 	})
@@ -1005,7 +984,7 @@ export const migrate = (
 			const decide = (locked: ReadonlyArray<Locked>) =>
 				Effect.gen(function* () {
 					const decided: Array<Readonly<{ at: string; decision: Decision }>> = []
-					for (const l of yield* publishersFirst(locked)) {
+					for (const l of yield* inApplyOrder(locked)) {
 						const earlier: Array<Folder> = []
 						for (const [n, f] of l.folders.entries()) {
 							const decision = yield* applyFolder(

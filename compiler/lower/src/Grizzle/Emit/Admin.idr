@@ -72,17 +72,17 @@ historyJson r own es locks = JObject
   , ("generations", prepared (historyGenerations r))
   , ("members", prepared (historyMembers r)) ]
 
-||| The admin module's data: its format and version, the installation's root and internals schema, the installations it
-||| reads from (its publishers, whose folders `grizzle migrate` applies before its own in the one transaction), and its
-||| history.
+||| The admin module's data: its format and version, the installation's root and internals schema, its position in the
+||| bundle's one apply order (Migrate.Coordinated.applyOrder: `grizzle migrate` applies the installations' folders in
+||| it, publishers before readers, in the one transaction), and its history.
 export
-adminJson : RootName -> List RootName -> List1 SqlIdent -> List Extension -> Nat -> Json
-adminJson r publishers own es locks = JObject
+adminJson : RootName -> Nat -> List1 SqlIdent -> List Extension -> Nat -> Json
+adminJson r position own es locks = JObject
   [ ("format", JString "grizzle.admin")
-  , ("version", JInt 2)
+  , ("version", JInt 3)
   , ("root", JString (userNameText r))
   , ("internals", JString (identText (spell (InternalsSchema r))))
-  , ("publishers", JArray (map (JString . userNameText) publishers))
+  , ("position", JInt (cast position))
   , ("history", historyJson r own es locks) ]
 
 ||| The schemas the installation owns: each layer's, its internals', its reader's, and its published and imports schemas
@@ -99,11 +99,11 @@ ownSchemas s =
 
 ||| `admin/<root>.ts`: the runtime's import and `export const admin: R.Admin = R.frozen({...})`.
 export
-adminModule : RootName -> List RootName -> List1 SqlIdent -> List Extension -> Nat -> TsModule
-adminModule r ps own es locks =
-  MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r ps own es locks)))]
+adminModule : RootName -> Nat -> List1 SqlIdent -> List Extension -> Nat -> TsModule
+adminModule r n own es locks =
+  MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r n own es locks)))]
 
 ||| The admin module's text, as `grizzle generate` writes it.
 export
-adminText : RootName -> List RootName -> List1 SqlIdent -> List Extension -> Nat -> String
-adminText r ps own es locks = printTs Ts (adminModule r ps own es locks)
+adminText : RootName -> Nat -> List1 SqlIdent -> List Extension -> Nat -> String
+adminText r n own es locks = printTs Ts (adminModule r n own es locks)

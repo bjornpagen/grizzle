@@ -269,9 +269,18 @@ checkedOf pg i = case historyOf i of
   Done h => mapOutcome (\(c, den) => MkChecked i h c den) (expandedOf pg (map (snapshotCodebook . chainCurrent) h) i)
   unread => mapOutcome (\(_, (c, den)) => MkChecked i Fresh c den) (both unread (expandedOf pg Fresh i))
 
--- The installations an installation reads from: the publishers of the bundle's import contracts it consumes, each once.
-publishersOf : CheckedBundle -> RootName -> List RootName
-publishersOf b root = nub (map contractPublisher (filter (\k => contractConsumer k == root) (bundleContracts b)))
+-- An installation's position in the bundle's one apply order (Migrate.Coordinated.applyOrder over the bundle's import
+-- contracts, publisher before consumer), which its admin module states and `grizzle migrate` applies the folders in.
+-- The bundle's check refuses installations reading each other, so a cycle here is the engine's fault.
+positionOf : CheckedBundle -> RootName -> Outcome Nat
+positionOf b root =
+  case applyOrder (map fst (bundleMembers b)) (map (\k => (contractPublisher k, contractConsumer k)) (bundleContracts b)) of
+    Grizzle.Base.Collections.Ordered rs => at 0 rs
+    Cyclic _ => Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
+  where
+    at : Nat -> List RootName -> Outcome Nat
+    at _ [] = Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
+    at n (r :: rs) = if r == root then Done n else at (S n) rs
 
 -- The installations `grizzle migrate` installs in one transaction with `root`: those the bundle's import contracts
 -- connect it to, itself first. Each step adds a connected installation or none, so as many steps as installations
@@ -325,7 +334,7 @@ pinsOf c =
                                          , ("version", JInt 1) ]) ++ "\n") emptyMap
 
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module
--- (its publishers and its owner fence read off the bundle), the documents and every export's value, each decided on
+-- (its position in the bundle's apply order and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
 generatedOf : CheckedBundle -> Checked -> Outcome Emitted
 generatedOf b (MkChecked i _ c den) =
@@ -333,7 +342,7 @@ generatedOf b (MkChecked i _ c den) =
   andThen (loweredOf i.installer i.advice (importsOf b) c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs (pinsOf c))
     (both (modulesOf i.input.emit.exports den lw)
-          (both (mapOutcome (\own => adminText root (publishersOf b root) own lw.extensions lw.migrationLocks) (fenceOf b root)) (both (documentsOf i lw) (exportsComputed c lw)))))
+          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf i lw) (exportsComputed c lw)))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.
@@ -676,6 +685,7 @@ coordinatedOf pg auth b ps =
       Left (ReadCycle (MkNonEmpty r _)) => refusedAt ps r (MkNonEmpty InstallationsReadEachOther [])
       Left (Locks us) => refusedAt ps firstRoot (neMap (StatementOutsideTransaction . unsafeStatement) us)
       Left (RetainedReads r) => refusedAt ps r (MkNonEmpty RetainedLoginReadsLess [])
+      Left (OutOfOrder _) => AnswerIce (MkIce InMigrateCoordinated (Rejected PlanOutOfOrder WholeInstallation))
       Left (Views _) => AnswerIce (MkIce InMigrateCoordinated (Rejected ViewIdentityLost WholeInstallation))
       Left (Roles _) => AnswerIce (MkIce InMigrateCoordinated (Rejected RoleBroken WholeInstallation))
       Left (GenerationMismatch _) => AnswerIce (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))

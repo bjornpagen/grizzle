@@ -119,16 +119,16 @@ export interface AdminHistory {
 }
 
 /**
- * A generated admin module's one export (`admin/<root>.ts`): the installation's root and internals schema, the roots of
- * the installations it reads from (its publishers, each one's folders applied before its own in `grizzle migrate`'s one
- * transaction), and the statements of every deploy verb the engine implements, all the engine's. A verb the engine
+ * A generated admin module's one export (`admin/<root>.ts`): the installation's root and internals schema, its position
+ * in the bundle's one apply order (the engine's: `grizzle migrate` applies the installations' folders in it, publishers
+ * before readers, in its one transaction), and the statements of every deploy verb the engine implements, all the engine's. A verb the engine
  * does not implement yet has no member, never a placeholder.
  */
 export interface Admin {
 	readonly format: "grizzle.admin"
-	readonly version: 2
+	readonly version: 3
 	readonly root: string
 	readonly internals: string
-	readonly publishers: ReadonlyArray<string>
+	readonly position: number
 	readonly history: AdminHistory
 }

@@ -38,6 +38,8 @@ import Grizzle.Migrate.Verified
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Draft
+import Grizzle.Migrate.Sequence
+import Grizzle.Migrate.Sequencing
 import Grizzle.Ddl.Snapshot
 
 %default total
@@ -98,6 +100,9 @@ data CoordinationError : Type where
   ||| Each installation's own draft refused, under its root.
   Drafts        : NonEmpty (RootName, NonEmpty Refusal) -> CoordinationError
   Locks         : NonEmpty Unsafety -> CoordinationError
+  ||| The parts' changes, in the one transaction's order, do not step every installation's previous catalog to its
+  ||| next one in dependency order (Migrate.Sequencing): the drafter's own fault.
+  OutOfOrder    : Unsequenced ObjKey -> CoordinationError
   Views         : ViewFailure -> CoordinationError
   Roles         : RoleFault -> CoordinationError
   ||| No installation writes a folder: nothing it installs or serves changes.
@@ -260,33 +265,41 @@ data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
                -> (0 bindings : All (Bound (checkedTransition complete)) parts)
                -> (0 publishes : NonEmpty (publishedParts parts))
                -> (0 inTx : All RunsInTransaction (allChanges parts))
+               -> (0 ordered : OrdLaws ObjKey Prelude.compare
+                                -> Grizzle.Migrate.Sequence.Ordered (storedCatalog (allPrevious parts)) (allChanges parts) (storedCatalog (allNext parts)))
                -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) inTx))
                -> Coordinated inv ev
 
 ||| The transition a coordinated migration carries.
 export
 transition : Coordinated inv ev -> Transition
-transition (MkCoordinated c _ _ _ _ _ _) = checkedTransition c
+transition (MkCoordinated c _ _ _ _ _ _ _) = checkedTransition c
 
 ||| Each folder the migration writes, publishers before readers, with its files: a restamp's has none, and an
 ||| installation that writes nothing has no folder.
 export
 folders : Coordinated inv ev -> List (RootName, List FolderFile)
-folders (MkCoordinated _ parts _ _ _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
+folders (MkCoordinated _ parts _ _ _ _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
 
 ||| Every installation's part, publishers before readers: each one's draft, which writes its folder (or nothing).
 export
 coordinatedParts : Coordinated inv ev -> List (Part ev)
-coordinatedParts (MkCoordinated _ parts _ _ _ _ _) = parts
+coordinatedParts (MkCoordinated _ parts _ _ _ _ _ _) = parts
 
--- Publishers before readers: the order of the target candidate's read edges (publisher -> reader), least root first
--- among the ready, or the cycle.
+||| The bundle's one apply order: every installation after each it reads from (each pair publisher, reader), the least
+||| root first among the ready, or the cycle. The coordinated migration orders its parts by it, and `grizzle generate`
+||| states each installation's position in it in its admin module, which `grizzle migrate` applies the folders in.
+export
+applyOrder : List RootName -> List (RootName, RootName) -> TopoOrder RootName
+applyOrder roots pairs = topoSort (graphFromEdges roots pairs)
+
+-- Publishers before readers: the target candidate's read edges in applyOrder, or the cycle.
 ordered : List (Part ev) -> List ReadEdge -> Either CoordinationError (List (Part ev))
 ordered ps edges =
   let byRoot = mapFromList (map (\p => (p.request.goal.root, p)) ps)
       pairs = map (\e => withReadEdge e (\c, p, _, _, _, _ => (p.root, c.root))) edges in
-  case topoSort (graphFromEdges (map (\p => p.request.goal.root) ps) pairs) of
-    Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found p => [p]; Missing => [] }) roots)
+  case applyOrder (map (\p => p.request.goal.root) ps) pairs of
+    Grizzle.Base.Collections.Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found p => [p]; Missing => [] }) roots)
     Cyclic c => Left (ReadCycle c)
 
 -- The generation a draft leaves its installation at: its request's successor when it writes; when it writes nothing,
@@ -323,12 +336,14 @@ verifiedAll : (0 pg : Pg19Assumed) -> (c : Complete inv) -> (parts : List (Part 
               (0 bindings : All (Bound (checkedTransition c)) parts) -> Either CoordinationError (Coordinated inv ev)
 verifiedAll pg c parts exact bindings with (publishedParts parts) proof written
   _ | [] = Left NothingToApply
-  _ | (_ :: _) =
-     case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) (allInTransaction (allChanges parts))) of
-      MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) (allInTransaction (allChanges parts)) ok)
-      LocksRejected us => Left (Locks us)
-      ViewsRejected v => Left (Views v)
-      RolesRejected r => Left (Roles r)
+  _ | (_ :: _) = case sequenced (allPrevious parts) (allNext parts) (allChanges parts) of
+     EffectsOutOfOrder u => Left (OutOfOrder u)
+     EffectsInOrder ordered =>
+       case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) (allInTransaction (allChanges parts))) of
+        MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) (allInTransaction (allChanges parts)) ordered ok)
+        LocksRejected us => Left (Locks us)
+        ViewsRejected v => Left (Views v)
+        RolesRejected r => Left (Roles r)
 
 ||| A coordinated migration of one database, or why it is refused: every installation's committed generation (none for
 ||| a fresh database), admitted here as the committed candidate, which each request's committed snapshot must match, the

@@ -18,7 +18,8 @@
  * - Cbx's import is pinned to the definition `grizzle generate` writes to publications/Pbx.json;
  * - a schema the migrating role owns outside the bundle is refused before any statement (GZ0924, naming it);
  * - Pbx changing its publication's definition is refused at its importer's stale pin (GZ1110), naming the stale pin and
- *   the new definition, which Pbx's own project (a configuration listing its module alone) writes to publications/Pbx.json.
+ *   the new definition; Cbx's import re-pinned to the definition it names generates, and publications/Pbx.json states it
+ *   (Pbx's module imports Cbx's, the recipient it names, so no project holds Pbx without Cbx).
  *
  * Oracle: the specification, apply.ts's JSDoc and Ddl.Published's header.
  */
@@ -178,10 +179,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const lastText = yield* fs.readFileString(lastPath)
 			yield* fs.writeFileString(lastPath, `${lastText}SELECT 1 / 0;\n`)
 			const late = yield* migrate
-			assert.equal(
-				late.status,
-				1,
-				`a refusal after Pbx's folder ran: ${Arr.join(late.lines, "; ")}`
+			assert.deepEqual(
+				[late.status, ...late.lines],
+				[70, `grizzle GZ0922 migrations/Cbx/1_init/${lastFile.value}: 22012 division by zero`],
+				"a refusal after Pbx's folder ran: the database's, GZ0922"
 			)
 			const halfInstalled = yield* schemas
 			unorderedEqual(
@@ -347,9 +348,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[bridged.status, ...bridged.lines],
 				[
 					1,
-					"Pbx GZ0924 the migrating role owns Other outside this installation, so one owner would bridge two installations: migrate each installation as a role that owns only it"
+					"Cbx GZ0924 the migrating role owns Other outside this installation, so one owner would bridge two installations: migrate each installation as a role that owns only it"
 				],
-				"a schema the migrating role owns outside the bundle"
+				"a schema the migrating role owns outside the bundle, named at the first installation fenced (ascending root)"
 			)
 
 			yield* q(`DROP SCHEMA "Other"`)
@@ -367,34 +368,32 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				Arr.some(repinned.lines, Str.includes("GZ1110")),
 				`its importer's pin is refused GZ1110: ${Arr.join(repinned.lines, "; ")}`
 			)
+			const named = Arr.flatMap(Arr.filter(repinned.lines, Str.includes("GZ1110")), (line) =>
+				Arr.filter(Str.split("`")(line), (d) => d.length === pinned.length && d !== pinned)
+			)
+			assert.ok(
+				named.length === 1 &&
+					Arr.some(
+						repinned.lines,
+						(line) => Str.includes("GZ1110")(line) && Str.includes(pinned)(line)
+					),
+				`GZ1110 names the stale pin and the one definition Pbx publishes now: ${Arr.join(repinned.lines, "; ")}`
+			)
+			const current = named[0] ?? ""
 			yield* fs.writeFileString(
-				`${dir}/grizzle.publisher.config.ts`,
-				Str.replace(
-					'modules: ["consumer.schema.ts", "publisher.schema.ts"]',
-					'modules: ["publisher.schema.ts"]'
-				)(config)
+				`${dir}/consumer.schema.ts`,
+				Str.replace(pinned, current)(yield* fs.readFileString(`${dir}/consumer.schema.ts`))
 			)
-			const own = yield* run(["generate", "grizzle.publisher.config.ts"])
+			const followed = yield* run(["generate", "grizzle.config.ts"])
 			assert.equal(
-				own.status,
+				followed.status,
 				0,
-				`the publisher's own project generates: ${Arr.join(own.lines, "; ")}`
+				`the import re-pinned to the definition GZ1110 names generates: ${Arr.join(followed.lines, "; ")}`
 			)
-			const ownText = yield* fs.readFileString(`${dir}/publications/Pbx.json`)
-			const ownPin = definitionIn(ownText)
-			assert.ok(
-				ownPin.length === 1 && ownPin[0] !== pinned,
-				`the publisher's own generate rewrites its pin: ${Arr.join(ownPin, ", ")}`
-			)
-			assert.ok(
-				Arr.some(
-					repinned.lines,
-					(line) =>
-						Str.includes("GZ1110")(line) &&
-						Str.includes(pinned)(line) &&
-						Arr.every(ownPin, (d) => Str.includes(d)(line))
-				),
-				`GZ1110 names the stale pin and the definition the publisher's file now states: ${Arr.join(repinned.lines, "; ")}`
+			assert.deepEqual(
+				definitionIn(yield* fs.readFileString(`${dir}/publications/Pbx.json`)),
+				[current],
+				"publications/Pbx.json states the definition the import now pins"
 			)
 		})
 	)
@@ -426,8 +425,8 @@ export const aBundleInstallsInOneMigration = property.exhaust(
 		kills: [
 			{
 				file: "packages/cli/src/apply.ts",
-				original: "\t\t\t\t\tyield* visit(publisher, [...path, l.root])\n",
-				replacement: "",
+				original: "\t\t\tOrder.mapInput(Order.Number, (l: L) => l.admin.position)\n",
+				replacement: "\t\t\tOrder.mapInput(textOrder, (l: L) => l.root)\n",
 				why: "The consumer's folder runs before its publisher's: its barrier view reads a source view not created yet."
 			}
 		]

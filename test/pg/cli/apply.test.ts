@@ -78,7 +78,7 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	yield* fs.makeDirectory(`${dir}/admin`)
 	yield* fs.writeFileString(
 		`${dir}/admin/${root}.ts`,
-		`export const admin = { format: "grizzle.admin", version: 2, root: "${root}", internals: "__grizzle__${root}", publishers: [], history: ${history} }\n`
+		`export const admin = { format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 0, history: ${history} }\n`
 	)
 	const folders = `${dir}/migrations/${root}`
 	yield* fs.makeDirectory(`${folders}/1_init`, { recursive: true })
