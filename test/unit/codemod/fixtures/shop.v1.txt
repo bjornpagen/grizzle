@@ -166,3 +166,7 @@ const listedProducts = g.query(Shop).rule((r) => {
 	return r.match(Product, { sku, name }).find({ sku, name })
 })
 export const listedWithOrders = listedProducts.attach("orders", ordersOf, "array")
+
+/** A sum type: an order's source, a shop or a reseller, its arms the tags of an enumeration. */
+const SourceKind = g.closed.unordered("SourceKind", ["shop", "reseller"])
+export const OrderSource = g.variant("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } })

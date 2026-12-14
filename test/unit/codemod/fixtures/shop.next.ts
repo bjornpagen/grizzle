@@ -154,3 +154,7 @@ const listedProducts = g.query("listedProducts", Shop).rule((r) => {
 	return r.atom(Product, { sku, name }).project({ sku, name })
 })
 export const listedWithOrders = g.query("listedWithOrders", Shop).rule((r) => { const source = listedProducts.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, name: row.name }).project({ sku: row.sku, name: row.name }) }).nest({ orders: (q, o) => q.rule((r) => { const source = ordersOf.bind({ sku: o.sku }); const { row } = r.vars({ row: source }); return r.atom(source, { at: row.at }).project({ at: row.at }) }) }, g.many)
+
+/** A sum type: an order's source, a shop or a reseller, its arms the tags of an enumeration. */
+const SourceKind = g.unorderedEnumeration("SourceKind", ["shop", "reseller"])
+export const OrderSource = g.sum("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } })

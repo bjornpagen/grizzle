@@ -2748,6 +2748,11 @@ export const rewrite = (
 				return true
 			}
 		}
+		if (key === "variant" && args.length === 3) {
+			renameCallee("sum")
+			visitArgs()
+			return true
+		}
 		if (key === "Crypto.sha256" && args.length === 1) {
 			renameCallee("sha256Of")
 			visitArgs()
