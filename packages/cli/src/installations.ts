@@ -202,7 +202,7 @@ export interface Installation {
 	readonly folders: ReadonlyArray<CommittedFolder>
 }
 
-/** The project's installations, ascending by root, each once, at least one. */
+/** The project's installations, ascending by root. A committed root stays independent even when a layer extends it. */
 export const installationsOf = (
 	project: Project
 ): Effect.Effect<NonEmpty<Installation>, CliError, FileSystem.FileSystem | Path.Path> =>
@@ -243,6 +243,20 @@ export const installationsOf = (
 				)
 			}
 			seen.add(root)
+			for (const { name } of d.input.description.schemas) {
+				if (name === root || !isOwnedSegment(name)) {
+					continue
+				}
+				const prior = yield* committedFolders(project, name)
+				if (Arr.isReadonlyArrayNonEmpty(prior)) {
+					return yield* cliError(
+						new Diverged({
+							at: `migrations/${name}`,
+							detail: `${name} has its own migration history. Keep it as a root and use g.publish and g.import to read it from ${root}.`
+						})
+					)
+				}
+			}
 			out.push({
 				root,
 				input: d.input,

@@ -22,6 +22,7 @@ import Grizzle.TypeSpelling
 import public Grizzle.Roster
 import public Grizzle.Schema.Names
 import Grizzle.Name
+import Grizzle.UserName
 import Grizzle.Logical.Claim
 
 %default total
@@ -118,13 +119,30 @@ record RelSig (0 r : Roster) where
 -- The env
 ------------------------------------------------------------------------------------------------------------------------
 
+||| The last layer names the installation. Keep its checked spelling so each use takes constant time.
+export
+data LayerRoot : {0 n : Nat} -> Vect n Named -> Type where
+  MkLayerRoot : {0 n : Nat} -> {0 layers : Vect (S n) Named} -> (root : RootName)
+             -> (0 same : root.userNameText = (Data.Vect.last layers).namedName.name) -> LayerRoot layers
+
+export
+bindRoot : {0 n : Nat} -> (layers : Vect n Named) -> Lookup (LayerRoot layers)
+bindRoot [] = Missing
+bindRoot (x :: xs) with (isUserName (Data.Vect.last (x :: xs)).namedName.name) proof valid
+  bindRoot (x :: xs) | True = Found (MkLayerRoot (MkUserName _ valid) Refl)
+  bindRoot (x :: xs) | False = Missing
+
+export
+boundName : LayerRoot layers -> RootName
+boundName (MkLayerRoot root _) = root
+
 ||| Every signature but the relations': decided first (passes 0 and 1a), the base every later entry is typed over.
 public export
 record EnvBase where
   constructor MkEnvBase
-  root : RootName
   roster : Roster
   names : KindTables roster.counts Named
+  top : LayerRoot names.layers
   labels : PerVect (\m => Vect (S m.labelsLess) String) roster.enums
   refinements : Vect roster.counts.nRefinements (RefinementSig roster)
   functions : Vect roster.counts.nFunctions (FunctionSig roster)
@@ -234,7 +252,7 @@ declPath e d = MkDeclPath (slotDeclKind k) (declName e d)
 ||| The installation's root.
 export
 schemaRoot : SchemaEnv -> RootName
-schemaRoot e = e.base.root
+schemaRoot e = boundName e.base.top
 
 ||| A relation's signature.
 public export

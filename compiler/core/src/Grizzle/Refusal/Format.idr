@@ -483,6 +483,8 @@ crossDoc (CrossHandleUnheld e h) =
   "v1's enumeration " <+> named e <+> " holds " <+> named h
     <+> ", for which the Next codebook holds no live code: declare it in Next, or migrate its rows away at v1, first"
 crossDoc (CrossNotCarried r g) = qual r <+> " is not carried: " <+> gapDoc g
+crossDoc (CrossSchemaOverlap s) =
+  "v1 and Next both use PostgreSQL schema " <+> named s <+> ". Choose a fresh Next schema and map the v1 layer to it before copying rows."
 crossDoc (CrossLoginUnheld l) =
   "the crossing names " <+> named l <+> " as a login that replaces a v1 login, and the installation's contract holds no login of that name"
 

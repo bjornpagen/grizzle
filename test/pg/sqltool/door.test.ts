@@ -101,7 +101,7 @@ const textOf = (value: Json): string => (typeof value === "string" ? value : "")
  * An error oracle (metis's G10): a statement that divides by zero exactly when a row it may read matches, so its failure
  * carries data. Its audit must stand whether the read fails or not: the door commits the audit, then reads.
  */
-const divisionProbe = `SELECT 1 / (SELECT count(*) - count(*) FROM "Door__read"."reviewer__Item"())`
+const divisionProbe = `SELECT 1 / (SELECT count(*) - count(*) FROM "__grizzle__Door__read"."reviewer__Item"())`
 
 const agentProgram = (checkoutRoot: string, tooLong: string) =>
 	Arr.join(
@@ -115,17 +115,17 @@ const agentProgram = (checkoutRoot: string, tooLong: string) =>
 			`const pools = kept(NodeDb.layer({ login: endpoints.login, reach, credential: { tag: "Peer" }, host: { tag: "LongLived" }, deploymentId: "door" }))`,
 			`const services = { provide: (self) => pools.provide(Deadline.within(Duration.seconds(30))(self)), dispose: pools.dispose }`,
 			`const session = (name) => NodeDb.sqlTool({ login: { name, slaMillis: 2000 }, reach, credential: { tag: "Peer" }, host: { tag: "LongLived" }, deploymentId: "door" })`,
-			`const pseudonyms = 'SELECT pseudonym FROM "Door__read"."reviewer__ReviewLearner"() ORDER BY pseudonym'`,
+			`const pseudonyms = 'SELECT pseudonym FROM "__grizzle__Door__read"."reviewer__ReviewLearner"() ORDER BY pseudonym'`,
 			`const program = Effect.gen(function* () {`,
 			`  const served = yield* serveOracle(endpoints, services, [session("p__Door__review")], {}, 0)`,
 			`  const call = (statements) => Effect.promise(() => fetch(served.mcp + "/reviewDoor", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "review", "x-oracle-claims": "{}" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "review", arguments: { statements }, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } }) }).then((r) => r.json()))`,
-			`  const audited = yield* call(['SELECT statement FROM "Door__read"."reviewer__ReviewRead"() ORDER BY statement'])`,
+			`  const audited = yield* call(['SELECT statement FROM "__grizzle__Door__read"."reviewer__ReviewRead"() ORDER BY statement'])`,
 			`  const refused = yield* call(['${tooLong}'])`,
 			`  const probe = yield* call(['${divisionProbe}'])`,
 			`  const read = yield* call([pseudonyms])`,
 			`  const key = yield* call(['SELECT key FROM "Door"."ReviewKey"'])`,
 			`  const identity = yield* call(['SELECT id FROM "Door"."Learner"'])`,
-			`  const peer = yield* sqlTool(session("p__Door__peer"), { name: "peer", call: 'SELECT x__0, x__1, x__2, x__3 FROM "Door__read"."__sql__review"($1::text[])', budget: 2000 }, [pseudonyms]).pipe(Effect.result)`,
+			`  const peer = yield* sqlTool(session("p__Door__peer"), { name: "peer", call: 'SELECT x__0, x__1, x__2, x__3 FROM "__grizzle__Door__read"."__sql__review"($1::text[])', budget: 2000 }, [pseudonyms]).pipe(Effect.result)`,
 			`  console.log(JSON.stringify({ audited, refused, probe, read, key, identity, peer: peer._tag === "Success" ? peer.success.map((s) => s.rows) : peer.failure._tag + " " + (peer.failure.code ?? "") }))`,
 			`})`,
 			`await Effect.runPromise(Effect.scoped(program))`,
@@ -169,7 +169,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 
 			const audited = Arr.map(answeredRows(at(answer, "audited")), (row) => textOf(Arr.head(itemsOf(row)).pipe(Option.getOrElse((): Json => ""))))
 			assert.ok(
-				Arr.contains(audited, 'SELECT statement FROM "Door__read"."reviewer__ReviewRead"() ORDER BY statement'),
+				Arr.contains(audited, 'SELECT statement FROM "__grizzle__Door__read"."reviewer__ReviewRead"() ORDER BY statement'),
 				`the call's read finds its own statement audited, so the audit committed before it: ${Arr.join(audited, " | ")}`
 			)
 

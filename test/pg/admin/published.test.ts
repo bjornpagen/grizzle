@@ -93,7 +93,7 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 							() =>
 								Effect.promise(() =>
 									client.query(
-										`RESET ROLE; DROP SCHEMA IF EXISTS "Wbr__imports", "Qti__published", "Qti" CASCADE; ${Arr.join(
+										`RESET ROLE; DROP SCHEMA IF EXISTS "__grizzle__Wbr__imports", "__grizzle__Qti__published", "Qti" CASCADE; ${Arr.join(
 											Arr.map(roles, (r) => `DROP OWNED BY "${r}"; DROP ROLE IF EXISTS "${r}"`),
 											"; "
 										)}`
@@ -112,7 +112,7 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 						yield* q(`SET ROLE "r__Wbr__visitor"`)
 						const read = yield* Effect.promise(() =>
 							client.query<{ id: number }>(
-								`SELECT id FROM "Wbr__imports"."visitor__Zone" ORDER BY id`
+								`SELECT id FROM "__grizzle__Wbr__imports"."visitor__Zone" ORDER BY id`
 							)
 						)
 						assert.deepEqual(
@@ -120,14 +120,17 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 							[1, 2],
 							"the visitor reads the publisher's rows through its barrier view"
 						)
-						const sourceRead = yield* stateOf(client, `SELECT id FROM "Qti__published"."items"`)
+						const sourceRead = yield* stateOf(
+							client,
+							`SELECT id FROM "__grizzle__Qti__published"."items"`
+						)
 						assert.equal(sourceRead, "42501", "the visitor is refused the source view")
 						const relationRead = yield* stateOf(client, `SELECT id FROM "Qti"."Item"`)
 						assert.equal(relationRead, "42501", "the visitor is refused the publisher's relation")
 						yield* q(`RESET ROLE; SET ROLE "r__Wbr__other"`)
 						const otherRead = yield* stateOf(
 							client,
-							`SELECT id FROM "Wbr__imports"."visitor__Zone"`
+							`SELECT id FROM "__grizzle__Wbr__imports"."visitor__Zone"`
 						)
 						assert.equal(
 							otherRead,
@@ -153,8 +156,9 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 			{
 				file: "compiler/ddl/test/golden/published.Qti-Wbr.sql",
 				original:
-					'GRANT SELECT ("id") ON TABLE "Wbr__imports"."visitor__Zone" TO "r__Wbr__visitor"',
-				replacement: 'GRANT SELECT ("id") ON TABLE "Qti__published"."items" TO "r__Wbr__visitor"',
+					'GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports"."visitor__Zone" TO "r__Wbr__visitor"',
+				replacement:
+					'GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published"."items" TO "r__Wbr__visitor"',
 				why: "A principal granted the source view directly reads past its barrier view."
 			}
 		]

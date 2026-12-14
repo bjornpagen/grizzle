@@ -84,10 +84,12 @@ generatedObjs =
      , InternalConstraint TableAcceptedContract (InternalForeignKey (MkNonEmpty ColContract []))
      , InternalConstraint TableGeneration (InternalForeignKey (MkNonEmpty ColFolder [ColContract])) ]
   ++ map HandshakeColumn (forget allHandshakeFacts)
-  ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
+  ++ concatMap (\u => [UserSchema u, InternalsSchema u, ReaderSchema u, PublishedSchema u, ImportsSchema u])
+       (user "extensions" :: user "shared" :: users)
+  ++ concatMap (\u => [UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
                        ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u]) users
   ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
-  ++ concatMap (\u => [PsqlLoginRole u u, PsqlLoginRole (user "qti") u, ReaderOwnerRole u, ReaderSchema u, ReaderEntry u (user "Item")]) users
+  ++ concatMap (\u => [PsqlLoginRole u u, PsqlLoginRole (user "qti") u, ReaderOwnerRole u, ReaderEntry u (user "Item")]) users
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared,
                                 ParameterDomain, ParameterCheck, IndexContent])
@@ -140,6 +142,7 @@ nameChecks pg =
   [ ("every generated object reads back as itself", all roundTrips generatedObjs)
   , ("every generated object's spelling begins with its lead", all leadHolds generatedObjs)
   , ("the generated objects' names are distinct and fit", namesHold generatedObjs)
+  , ("the 63-byte limit includes schema affixes and the reader owner's suffix", all rootFits [1..63])
   , ("an internals table's key and a NOT NULL spell as a user table's",
       andB (identText (spell (InternalConstraint TableMigrationHistory InternalPrimaryKey)) == "migration_history__pkey")
            (identText (spell (InternalConstraint TableInstallation (InternalNotNull ColAdviceMode))) == "advice_mode__not_null"))
@@ -190,6 +193,12 @@ nameChecks pg =
     namesHold : List Obj -> Bool
     namesHold objs = case checkNames (axiomHolds pg AxNameDataLen) objs of { NamesOk _ => True; _ => False }
 
+    rootFits : Nat -> Bool
+    rootFits n =
+      let root = user (pack (replicate n 'a'))
+          objs = the (List Obj) [InternalsSchema root, ReaderSchema root, ImportsSchema root, PublishedSchema root, ReaderOwnerRole root] in
+      map (\o => namesHold [o]) objs == [n <= 52, n <= 46, n <= 43, n <= 41, n <= 49]
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Printer goldens
 
@@ -224,7 +233,7 @@ printerGoldens =
       "pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.numeric_send(pg_catalog.trim_scale($1)))::int8) || pg_catalog.numeric_send(pg_catalog.trim_scale($1)) || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.timestamptz_send($2))::int8) || pg_catalog.timestamptz_send($2)))")
   , ("pgvector's type and operator are qualified by their schema",
       printE (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
-      "$1::grizzle__extensions.vector(3) OPERATOR(grizzle__extensions.<=>) $2::grizzle__extensions.vector(3)")
+      "$1::__grizzle__shared__extensions.vector(3) OPERATOR(__grizzle__shared__extensions.<=>) $2::__grizzle__shared__extensions.vector(3)")
   , ("a text digest reads the UTF-8 bytes through the installed helper",
       printE (scalarSql spellR qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr 3 NotNull)) [ELit (LitText (pgText "a"))])),
       "pg_catalog.sha256(\"__grizzle__qti\".utf8_bytes(E'a'))")
@@ -242,6 +251,12 @@ printerGoldens =
   , ("text literal escaping", printE (ELit (LitText (pgText "it's a \\ test"))), "E'it''s a \\\\ test'")
   , ("quoted identifier", printQual (spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))), "\"qti\".\"Item\"")
   , ("internals schema", printIdent (spell (InternalsSchema (user "qti"))), "\"__grizzle__qti\"")
+  , ("reader schema", printIdent (spell (ReaderSchema (user "qti"))), "\"__grizzle__qti__read\"")
+  , ("reader owner", printIdent (spell (ReaderOwnerRole (user "qti"))), "\"qti__reader_owner\"")
+  , ("reader principal", printIdent (spell (ReadRole (user "qti") (user "reader"))), "\"r__qti__reader\"")
+  , ("imports schema", printIdent (spell (ImportsSchema (user "qti"))), "\"__grizzle__qti__imports\"")
+  , ("published schema", printIdent (spell (PublishedSchema (user "qti"))), "\"__grizzle__qti__published\"")
+  , ("shared extensions schema", printIdent (spell (Fixed ExtensionsSchema)), "__grizzle__shared__extensions")
   , ("total CASE", printE (ECase ((p 0, p 1) ::: []) (p 2)), "CASE WHEN $1 THEN $2 ELSE $3 END")
   , ("empty array", printE (EArray (TyBuiltin TText) []), "'{}'::text[]")
   , ("coalesce of a missing-ok setting",

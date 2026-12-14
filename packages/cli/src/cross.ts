@@ -123,20 +123,13 @@ const relationsOf = (
 		const relations: Array<V1Relation> = []
 		for (const t of v1.tables) {
 			const columns = bySchema.get(t.schema)?.get(t.table)
-			const layer = v1.layers.get(t.schema)
 			if (columns === undefined) {
 				return yield* unfit(
 					at,
 					`the database holds no table ${t.schema}.${t.table} for v1's ${t.relation}: it is not this v1 installation's catalogue`
 				)
 			}
-			relations.push({
-				placement: layer === undefined ? { kind: "internals" } : { kind: "layer", name: layer },
-				relation: t.relation,
-				schema: t.schema,
-				table: t.table,
-				columns
-			})
+			relations.push({ ...t, columns })
 		}
 		return relations
 	})
@@ -186,7 +179,7 @@ export const migrateCross = (
 		)
 		const source: CrossSource = {
 			format: v1.format,
-			layers: v1.layerNames,
+			layers: v1.layers,
 			logins,
 			relations,
 			renames,

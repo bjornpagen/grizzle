@@ -351,6 +351,130 @@ export
 Eq ContentKind where
   a == b = contentTag a == contentTag b
 
+||| A fixed word of a shaped name, in the role and schema namespaces: the login, reader, writer and psql login roles'
+||| tags, the root-led roles' words, and the schemas' words.
+public export
+data ShapeWord
+  = WLogin | WReadRole | WWriterRole | WPsqlLogin | WMaintainer | WPolicyReader | WInternals | WReaderOwner
+  | WGeneratedLead | WGrizzle | WReadSchema | WShared | WExtensions | WPublisher | WImporter | WPublished | WImports
+
+||| A shape word's text: the one place it is spelled.
+public export
+wordText : ShapeWord -> String
+wordText WLogin = "l"
+wordText WReadRole = "r"
+wordText WWriterRole = "w"
+wordText WPsqlLogin = "p"
+wordText WMaintainer = "maintainer"
+wordText WPolicyReader = "policy_reader"
+wordText WInternals = "internals"
+wordText WReaderOwner = "reader_owner"
+wordText WGeneratedLead = ""
+wordText WGrizzle = "grizzle"
+wordText WReadSchema = "read"
+wordText WShared = "shared"
+wordText WExtensions = "extensions"
+wordText WPublisher = "publisher"
+wordText WImporter = "importer"
+wordText WPublished = "published"
+wordText WImports = "imports"
+
+||| A shaped name's spelling, its parts joined by `__`, indexed by how many authors' names it holds.
+public export
+data Shape : Nat -> Type where
+  SEnd : Shape 0
+  SWord : ShapeWord -> Shape n -> Shape n
+  SAuthor : Shape n -> Shape (S n)
+
+||| Every class of name in the cluster's role namespace (roles are the cluster's, so two installations' roles share it)
+||| and the database's schema namespace.
+public export
+data ShapeClass
+  = LoginRoleShape | ReadRoleShape | WriterRoleShape | PsqlLoginRoleShape | MaintainerRoleShape | PolicyReaderRoleShape
+  | InternalsRoleShape | ReaderOwnerRoleShape | UserSchemaShape | InternalsSchemaShape | ReaderSchemaShape
+  | ExtensionsSchemaShape | PublisherRoleShape | ImportRoleShape | PublishedSchemaShape | ImportsSchemaShape
+
+public export
+shapeCode : ShapeClass -> Nat
+shapeCode LoginRoleShape = 0
+shapeCode ReadRoleShape = 1
+shapeCode WriterRoleShape = 2
+shapeCode PsqlLoginRoleShape = 3
+shapeCode MaintainerRoleShape = 4
+shapeCode PolicyReaderRoleShape = 5
+shapeCode InternalsRoleShape = 6
+shapeCode ReaderOwnerRoleShape = 7
+shapeCode UserSchemaShape = 8
+shapeCode InternalsSchemaShape = 9
+shapeCode ReaderSchemaShape = 10
+shapeCode ExtensionsSchemaShape = 11
+shapeCode PublisherRoleShape = 12
+shapeCode ImportRoleShape = 13
+shapeCode PublishedSchemaShape = 14
+shapeCode ImportsSchemaShape = 15
+
+||| How many authors' names a class's spelling holds.
+public export
+authorsOf : ShapeClass -> Nat
+authorsOf LoginRoleShape = 2
+authorsOf ReadRoleShape = 2
+authorsOf WriterRoleShape = 2
+authorsOf PsqlLoginRoleShape = 2
+authorsOf MaintainerRoleShape = 1
+authorsOf PolicyReaderRoleShape = 1
+authorsOf InternalsRoleShape = 1
+authorsOf ReaderOwnerRoleShape = 1
+authorsOf UserSchemaShape = 1
+authorsOf InternalsSchemaShape = 1
+authorsOf ReaderSchemaShape = 1
+authorsOf ExtensionsSchemaShape = 0
+authorsOf PublisherRoleShape = 1
+authorsOf ImportRoleShape = 1
+authorsOf PublishedSchemaShape = 1
+authorsOf ImportsSchemaShape = 1
+
+||| No author name starts with the empty segment. Shared objects have a fixed tail distinct
+||| from every installation surface, even for installations called shared or extensions.
+public export
+generatedSchema : Shape n -> Shape n
+generatedSchema = SWord WGeneratedLead . SWord WGrizzle
+
+public export
+rootSchema : Shape 0 -> Shape 1
+rootSchema = generatedSchema . SAuthor
+
+||| A class's shape: what `spelling` renders and `parse` matches, so the spelling is the shape by construction.
+public export
+shapeOf : (c : ShapeClass) -> Shape (authorsOf c)
+shapeOf LoginRoleShape = SWord WLogin (SAuthor (SAuthor SEnd))
+shapeOf ReadRoleShape = SWord WReadRole (SAuthor (SAuthor SEnd))
+shapeOf WriterRoleShape = SWord WWriterRole (SAuthor (SAuthor SEnd))
+shapeOf PsqlLoginRoleShape = SWord WPsqlLogin (SAuthor (SAuthor SEnd))
+shapeOf MaintainerRoleShape = SAuthor (SWord WMaintainer SEnd)
+shapeOf PolicyReaderRoleShape = SAuthor (SWord WPolicyReader SEnd)
+shapeOf InternalsRoleShape = SAuthor (SWord WInternals SEnd)
+shapeOf ReaderOwnerRoleShape = SAuthor (SWord WReaderOwner SEnd)
+shapeOf UserSchemaShape = SAuthor SEnd
+shapeOf InternalsSchemaShape = rootSchema SEnd
+shapeOf ReaderSchemaShape = rootSchema (SWord WReadSchema SEnd)
+shapeOf ExtensionsSchemaShape = generatedSchema (SWord WShared (SWord WExtensions SEnd))
+shapeOf PublisherRoleShape = SAuthor (SWord WPublisher SEnd)
+shapeOf ImportRoleShape = SAuthor (SWord WImporter SEnd)
+shapeOf PublishedSchemaShape = rootSchema (SWord WPublished SEnd)
+shapeOf ImportsSchemaShape = rootSchema (SWord WImports SEnd)
+
+||| A shape's segments, its authors' names filled in, in order.
+public export
+render : Shape n -> Vect n UserName -> List String
+render SEnd [] = []
+render (SWord w s) as = wordText w :: render s as
+render (SAuthor s) (a :: as) = userNameText a :: render s as
+
+||| Parts joined by `__`, which no part holds.
+public export
+underscored : List String -> String
+underscored = joinBy "__"
+
 ||| The internals every installation has, under fixed names in its `__grizzle__<root>` schema, and the columns grizzle
 ||| adds to tables (prefixed `__`, which no author's name can start with).
 ||| The helpers (Scalar.Sql's installed functions of what PostgreSQL has no expression for) are internals too.
@@ -428,7 +552,7 @@ fixedText HelperUtcHour = "utc_hour"
 -- the one database-wide schema of the extensions grizzle uses (btree_gist, which every migration installs first,
 -- Ddl.Alter InstallExtensions; pgvector's type is read from it): an extension exists once per database, so every
 -- installation in it shares this schema, which no uninstall drops
-fixedText ExtensionsSchema = "grizzle__extensions"
+fixedText ExtensionsSchema = underscored (render (shapeOf ExtensionsSchemaShape) [])
 fixedText HistoryOrdinal = "ordinal"
 fixedText HistoryFolder = "folder"
 fixedText HistoryFile = "file"
@@ -900,9 +1024,9 @@ data Obj : Type where
   InternalsRole : RootName -> Obj
   ||| A read-only psql login the schema declares: `p_<root>_<login>`.
   PsqlLoginRole : RootName -> UserName -> Obj
-  ||| The NOLOGIN, SELECT-only owner of the installation's reader views and functions: `<root>__reader`.
+  ||| The NOLOGIN, SELECT-only owner of the installation's reader views and functions: `<root>__reader_owner`.
   ReaderOwnerRole : RootName -> Obj
-  ||| The schema holding the installation's reader views and functions: `<root>__read`.
+  ||| The schema holding the installation's reader views and functions: `__grizzle__<root>__read`.
   ReaderSchema : RootName -> Obj
   ||| One principal's read of one relation in the reader schema (a view, or a function of its claims):
   ||| `<principal>__<relation>`.
@@ -916,9 +1040,9 @@ data Obj : Type where
   ||| The role owning an installation's barrier views over its imports, holding SELECT on the source views offered to
   ||| it: `<root>__importer`.
   ImportRole : RootName -> Obj
-  ||| The schema holding a publisher's source views, one per publication: `<root>__published`.
+  ||| The schema holding a publisher's source views, one per publication: `__grizzle__<root>__published`.
   PublishedSchema : RootName -> Obj
-  ||| The schema holding a consumer's barrier views, one per principal and imported relation: `<root>__imports`.
+  ||| The schema holding a consumer's barrier views, one per principal and imported relation: `__grizzle__<root>__imports`.
   ImportsSchema : RootName -> Obj
   ||| One publication's source view in its publisher's published schema, named by the publication.
   SourceView : (publication : UserName) -> Obj
@@ -1268,107 +1392,6 @@ tagLed StatementSpace = True
 tagLed PreparedSpace = True
 tagLed _ = False
 
-||| A fixed word of a shaped name, in the role and schema namespaces: the login, reader, writer and psql login roles'
-||| tags, the root-led roles' words, and the schemas' words.
-public export
-data ShapeWord
-  = WLogin | WReadRole | WWriterRole | WPsqlLogin | WMaintainer | WPolicyReader | WInternals | WReaderOwner
-  | WInternalsLead | WGrizzle | WReadSchema | WExtensions | WPublisher | WImporter | WPublished | WImports
-
-||| A shape word's text: the one place it is spelled.
-public export
-wordText : ShapeWord -> String
-wordText WLogin = "l"
-wordText WReadRole = "r"
-wordText WWriterRole = "w"
-wordText WPsqlLogin = "p"
-wordText WMaintainer = "maintainer"
-wordText WPolicyReader = "policy_reader"
-wordText WInternals = "internals"
-wordText WReaderOwner = "reader"
-wordText WInternalsLead = ""
-wordText WGrizzle = "grizzle"
-wordText WReadSchema = "read"
-wordText WExtensions = "extensions"
-wordText WPublisher = "publisher"
-wordText WImporter = "importer"
-wordText WPublished = "published"
-wordText WImports = "imports"
-
-||| A shaped name's spelling, its parts joined by `__`, indexed by how many authors' names it holds.
-public export
-data Shape : Nat -> Type where
-  SEnd : Shape 0
-  SWord : ShapeWord -> Shape n -> Shape n
-  SAuthor : Shape n -> Shape (S n)
-
-||| Every class of name in the cluster's role namespace (roles are the cluster's, so two installations' roles share it)
-||| and the database's schema namespace.
-public export
-data ShapeClass
-  = LoginRoleShape | ReadRoleShape | WriterRoleShape | PsqlLoginRoleShape | MaintainerRoleShape | PolicyReaderRoleShape
-  | InternalsRoleShape | ReaderOwnerRoleShape | UserSchemaShape | InternalsSchemaShape | ReaderSchemaShape
-  | ExtensionsSchemaShape | PublisherRoleShape | ImportRoleShape | PublishedSchemaShape | ImportsSchemaShape
-
-public export
-shapeCode : ShapeClass -> Nat
-shapeCode LoginRoleShape = 0
-shapeCode ReadRoleShape = 1
-shapeCode WriterRoleShape = 2
-shapeCode PsqlLoginRoleShape = 3
-shapeCode MaintainerRoleShape = 4
-shapeCode PolicyReaderRoleShape = 5
-shapeCode InternalsRoleShape = 6
-shapeCode ReaderOwnerRoleShape = 7
-shapeCode UserSchemaShape = 8
-shapeCode InternalsSchemaShape = 9
-shapeCode ReaderSchemaShape = 10
-shapeCode ExtensionsSchemaShape = 11
-shapeCode PublisherRoleShape = 12
-shapeCode ImportRoleShape = 13
-shapeCode PublishedSchemaShape = 14
-shapeCode ImportsSchemaShape = 15
-
-||| How many authors' names a class's spelling holds.
-public export
-authorsOf : ShapeClass -> Nat
-authorsOf LoginRoleShape = 2
-authorsOf ReadRoleShape = 2
-authorsOf WriterRoleShape = 2
-authorsOf PsqlLoginRoleShape = 2
-authorsOf MaintainerRoleShape = 1
-authorsOf PolicyReaderRoleShape = 1
-authorsOf InternalsRoleShape = 1
-authorsOf ReaderOwnerRoleShape = 1
-authorsOf UserSchemaShape = 1
-authorsOf InternalsSchemaShape = 1
-authorsOf ReaderSchemaShape = 1
-authorsOf ExtensionsSchemaShape = 0
-authorsOf PublisherRoleShape = 1
-authorsOf ImportRoleShape = 1
-authorsOf PublishedSchemaShape = 1
-authorsOf ImportsSchemaShape = 1
-
-||| A class's shape: what `spelling` renders and `parse` matches, so the spelling is the shape by construction.
-public export
-shapeOf : (c : ShapeClass) -> Shape (authorsOf c)
-shapeOf LoginRoleShape = SWord WLogin (SAuthor (SAuthor SEnd))
-shapeOf ReadRoleShape = SWord WReadRole (SAuthor (SAuthor SEnd))
-shapeOf WriterRoleShape = SWord WWriterRole (SAuthor (SAuthor SEnd))
-shapeOf PsqlLoginRoleShape = SWord WPsqlLogin (SAuthor (SAuthor SEnd))
-shapeOf MaintainerRoleShape = SAuthor (SWord WMaintainer SEnd)
-shapeOf PolicyReaderRoleShape = SAuthor (SWord WPolicyReader SEnd)
-shapeOf InternalsRoleShape = SAuthor (SWord WInternals SEnd)
-shapeOf ReaderOwnerRoleShape = SAuthor (SWord WReaderOwner SEnd)
-shapeOf UserSchemaShape = SAuthor SEnd
-shapeOf InternalsSchemaShape = SWord WInternalsLead (SWord WGrizzle (SAuthor SEnd))
-shapeOf ReaderSchemaShape = SAuthor (SWord WReadSchema SEnd)
-shapeOf ExtensionsSchemaShape = SWord WGrizzle (SWord WExtensions SEnd)
-shapeOf PublisherRoleShape = SAuthor (SWord WPublisher SEnd)
-shapeOf ImportRoleShape = SAuthor (SWord WImporter SEnd)
-shapeOf PublishedSchemaShape = SAuthor (SWord WPublished SEnd)
-shapeOf ImportsSchemaShape = SAuthor (SWord WImports SEnd)
-
 ||| One part of a shape, for the disjointness proofs: a fixed word, or an author's name.
 public export
 data Part = Word ShapeWord | AuthorPart
@@ -1378,13 +1401,6 @@ partsOf : Shape n -> List Part
 partsOf SEnd = []
 partsOf (SWord w s) = Word w :: partsOf s
 partsOf (SAuthor s) = AuthorPart :: partsOf s
-
-||| A shape's segments, its authors' names filled in, in order.
-export
-render : Shape n -> Vect n UserName -> List String
-render SEnd [] = []
-render (SWord w s) as = wordText w :: render s as
-render (SAuthor s) (a :: as) = userNameText a :: render s as
 
 ||| Whether a word could be an author's name.
 public export
@@ -1643,11 +1659,6 @@ leadOf (DeltaOf _ _) = Untagged Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Spelling
-
-||| Parts joined by `__`, which no part holds.
-export
-underscored : List String -> String
-underscored = joinBy "__"
 
 derivedOnText : DerivedOn -> String
 derivedOnText (OnUser t cs) = underscored (userNameText t :: map userNameText cs)
@@ -1981,13 +1992,16 @@ accessorIn _ = Missing
 export
 parse : Space -> String -> Lookup Obj
 parse SchemaSpace t =
-  if t == fixedText ExtensionsSchema then Found (Fixed ExtensionsSchema)
-  else firstFound id
-    [ mapLookup (\[u] => UserSchema u) (matchShape (shapeOf UserSchemaShape) (segments t))
-    , mapLookup (\[r] => InternalsSchema r) (matchShape (shapeOf InternalsSchemaShape) (segments t))
-    , mapLookup (\[r] => ReaderSchema r) (matchShape (shapeOf ReaderSchemaShape) (segments t))
-    , mapLookup (\[r] => PublishedSchema r) (matchShape (shapeOf PublishedSchemaShape) (segments t))
-    , mapLookup (\[r] => ImportsSchema r) (matchShape (shapeOf ImportsSchemaShape) (segments t)) ]
+  firstFound id
+    [ mapLookup (\[] => Fixed ExtensionsSchema) (matchShape (shapeOf ExtensionsSchemaShape) segs)
+    , mapLookup (\[u] => UserSchema u) (matchShape (shapeOf UserSchemaShape) segs)
+    , mapLookup (\[r] => InternalsSchema r) (matchShape (shapeOf InternalsSchemaShape) segs)
+    , mapLookup (\[r] => ReaderSchema r) (matchShape (shapeOf ReaderSchemaShape) segs)
+    , mapLookup (\[r] => PublishedSchema r) (matchShape (shapeOf PublishedSchemaShape) segs)
+    , mapLookup (\[r] => ImportsSchema r) (matchShape (shapeOf ImportsSchemaShape) segs) ]
+  where
+    segs : List String
+    segs = segments t
 parse RoleSpace t = firstFound id
     [ mapLookup (\[r, u] => LoginRole r u) (matchShape (shapeOf LoginRoleShape) segs)
     , mapLookup (\[r, u] => ReadRole r u) (matchShape (shapeOf ReadRoleShape) segs)

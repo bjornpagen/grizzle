@@ -68,6 +68,55 @@ export const drafts: Gen<Draft> = (s) =>
 
 const folder = (project: Project, path: string) => joinPath(project.root, "migrations/Shop", path)
 
+/** A second module can stand alone, extend Shop directly, or reach Shop through another layer. */
+export const composed = (pinned: boolean, shape: "separate" | "direct" | "transitive") =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const shop = folder(project, "1_init/snapshot.json")
+			if (pinned) {
+				yield* migrateNew(project, engine("generate"), "init", declaredOf([]))
+			} else {
+				yield* fs.makeDirectory(folder(project, ""), { recursive: true })
+			}
+			const before = pinned ? yield* fs.readFileString(shop) : ""
+			const base = shape === "transitive" ? "Middle" : "Shop"
+			const top =
+				shape === "separate" ? 'g.schema("Top", [], [])' : `g.layer("Top", [${base}], [], [])`
+			yield* fs.writeFileString(
+				joinPath(project.root, "top.schema.ts"),
+				`import * as g from "@bjornpagen/grizzle/schema"
+import { Shop } from "./app.schema.ts"
+${shape === "transitive" ? 'export const Middle = g.layer("Middle", [Shop], [], [])' : ""}
+export const Top = ${top}
+`
+			)
+			const next: Project = {
+				...project,
+				inputs: { kind: "modules", modules: ["app.schema.ts", "top.schema.ts"] }
+			}
+			const draft = migrateNew(next, engine("generate"), "compose", declaredOf([]))
+			const absorbed = pinned && shape !== "separate"
+			const result = yield* Effect.result(draft)
+			assert.equal(result._tag, absorbed ? "Failure" : "Success", "only a pin prevents composition")
+			if (result._tag === "Failure") {
+				const { reason } = result.failure
+				assert.equal(reason._tag, "Diverged", "a committed root cannot become another root's base")
+				if (reason._tag === "Diverged") {
+					assert.equal(reason.at, "migrations/Shop", "name the independent history")
+				}
+			}
+			const published = yield* fs.exists(
+				joinPath(project.root, "migrations/Top/1_compose/snapshot.json")
+			)
+			assert.equal(published, !absorbed, "only a valid composition drafts a new history")
+			if (pinned) {
+				const after = yield* fs.readFileString(shop)
+				assert.equal(after, before, "the first snapshot remains byte for byte")
+			}
+		})
+	)
+
 /**
  * A first draft writes migrations/Shop/1_init/ with the engine's files and snapshot together; a second draft of the
  * same schema writes nothing and leaves the first folder byte for byte; a refused authorization entry prints at the

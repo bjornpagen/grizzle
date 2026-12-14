@@ -137,12 +137,20 @@ record Rename where
   from : Name
   to : Name
 
+||| One binding for every declared layer, including layers that hold only views.
+public export
+record V1Layer where
+  constructor MkV1Layer
+  at : JsonPath
+  name : Name
+  schema : CatalogName
+
 ||| The source as read, before its format is held against the declared ones.
 public export
 record SourceRead where
   constructor MkSourceRead
   format : V1Format
-  layers : List Name
+  layers : List V1Layer
   logins : List Rename
   relations : List V1Relation
   renames : List Rename
@@ -197,20 +205,28 @@ readColumn p (JObject [("column", c), ("stored", s)]) =
   [| MkV1Column (readCatalog (p ++ [AtKey "column"]) c) (readStored (p ++ [AtKey "stored"]) s) |]
 readColumn p _ = bad p "{column, stored}"
 
-readPlacement : JsonPath -> Json -> Reading V1Placement
-readPlacement p (JObject [("kind", JString "layer"), ("name", n)]) = map InLayer (readName (p ++ [AtKey "name"]) n)
-readPlacement p (JObject [("kind", JString "internals")]) = Right InInternals
-readPlacement p _ = bad p "{kind: layer, name} or {kind: internals}"
+readLayer : JsonPath -> Json -> Reading V1Layer
+readLayer p (JObject [("name", n), ("schema", s)]) =
+  [| MkV1Layer (pure p) (readName (p ++ [AtKey "name"]) n) (readCatalog (p ++ [AtKey "schema"]) s) |]
+readLayer p _ = bad p "{name, schema}"
 
-readRelation : JsonPath -> Json -> Reading V1Relation
-readRelation p (JObject [("columns", cs), ("placement", l), ("relation", r), ("schema", s), ("table", t)]) = do
+uniqueLayers : List V1Layer -> Reading ()
+uniqueLayers [] = Right ()
+uniqueLayers (l :: ls) = case findFirst (\x => x.schema == l.schema || x.name == l.name) ls of
+  Found x => bad x.at "a distinct layer and PostgreSQL schema"
+  Missing => uniqueLayers ls
+
+readRelation : List V1Layer -> JsonPath -> Json -> Reading V1Relation
+readRelation layers p (JObject [("columns", cs), ("relation", r), ("schema", s), ("table", t)]) = do
   columns <- readEach (p ++ [AtKey "columns"]) readColumn cs
-  layer <- readPlacement (p ++ [AtKey "placement"]) l
   rel <- readName (p ++ [AtKey "relation"]) r
   schema <- readCatalog (p ++ [AtKey "schema"]) s
   table <- readCatalog (p ++ [AtKey "table"]) t
-  Right (MkV1Relation p layer rel (MkQualCatalog schema table) columns)
-readRelation p _ = bad p "{columns, placement, relation, schema, table}"
+  let placement = case findFirst (\l => l.schema == schema) layers of
+        Found l => InLayer l.name
+        Missing => InInternals
+  Right (MkV1Relation p placement rel (MkQualCatalog schema table) columns)
+readRelation _ p _ = bad p "{columns, relation, schema, table}"
 
 readRename : JsonPath -> Json -> Reading Rename
 readRename p (JObject [("from", f), ("to", t)]) = do
@@ -233,8 +249,10 @@ readRoster p _ = bad p "{name, slots}"
 ||| a login is a `{from, to}` pair: the v1 login role `from` that the installation's login role `to` replaces.
 export
 readSource : Json -> Either SourceUnreadable SourceRead
-readSource (JObject [("format", f), ("layers", ls), ("logins", gs), ("relations", rs), ("renames", ns), ("rosters", os)]) =
-  [| MkSourceRead (pure (readFormat f)) (readEach [AtKey "layers"] readName ls) (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] readRelation rs)
+readSource (JObject [("format", f), ("layers", ls), ("logins", gs), ("relations", rs), ("renames", ns), ("rosters", os)]) = do
+  layers <- readEach [AtKey "layers"] readLayer ls
+  uniqueLayers layers
+  [| MkSourceRead (pure (readFormat f)) (pure layers) (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] (readRelation layers) rs)
                   (readEach [AtKey "renames"] readRename ns) (readEach [AtKey "rosters"] readRoster os) |]
 readSource _ = bad [] "a crossing source: {format, layers, logins, relations, renames, rosters}"
 
@@ -486,6 +504,21 @@ allOf ds = case concatMap (either id (const [])) ds of
   [] => Right (concatMap (either (const []) (\x => [x])) ds)
   rs => Left rs
 
+||| A shared layer name is harmless. A shared physical schema would let the two owners alter each other's data.
+||| Check view-only layers and the internal schemas present only on stored tables as well.
+export
+namespaceConflicts : List CatalogName -> SourceRead -> List Refusal
+namespaceConflicts targets src = concatMap overlap (nub targets)
+  where
+    overlap : CatalogName -> List Refusal
+    overlap n =
+      let refuseAt = \p => [cross (p ++ [AtKey "schema"]) (CrossSchemaOverlap (textName (catalogText n)))] in
+      case findFirst (\l => l.schema == n) src.layers of
+        Found l => refuseAt l.at
+        Missing => case findFirst (\v => v.table.schema == n) src.relations of
+          Found v => refuseAt v.at
+          Missing => []
+
 renamed : List Rename -> Name -> Name
 renamed rs l = case findFirst (\r => r.from == l) rs of
   Found r => r.to
@@ -620,11 +653,15 @@ crossingOf : Snapshot -> CarryFacts -> SourceRead -> CrossDecided Crossing
 crossingOf s facts src = case src.format of
   FormatUndeclared => Left [cross [AtKey "format"] CrossSourceUndeclared]
   FormatOf layout =>
-    case (renameFaults ++ derivedFaults ++ twice ++ loginFaults, allOf (map carriedOf next)) of
+    case (namespaceConflicts schemas src ++ renameFaults ++ derivedFaults ++ twice ++ loginFaults, allOf (map carriedOf next)) of
       ([], Right cs) => map (\o => MkCrossing layout o (filter mustBeEmpty src.relations) src.logins facts.heads facts.foundings (bulkOf o)) (Right (concat cs))
       (rs, Left more) => Left (rs ++ more)
       (rs, Right _) => Left rs
   where
+    schemas : List CatalogName
+    -- The database-wide extension schema is installed outside the per-root snapshot.
+    schemas = catalogName (spell (Fixed ExtensionsSchema)) ::
+              mapMaybe (\o => case o.key of { SchemaKey n => Just n; _ => Nothing }) (snapshotObjects s)
     next : List NextRelation
     next = nextRelationsOf s facts.keys
     onAny : List QualCatalog -> ObjKey -> Bool
@@ -653,7 +690,7 @@ crossingOf s facts src = case src.format of
     sourcesOf n = filter (\v => target v == Found (named n)) src.relations
     renameFaults : List Refusal
     renameFaults =
-      concatMap (\r => (if elem r.from src.layers then [] else [cross r.at (CrossRenameUnheld r.from)])
+      concatMap (\r => (if any (\l => r.from == l.name) src.layers then [] else [cross r.at (CrossRenameUnheld r.from)])
                        ++ (if elem r.to (layerNames (snapshotDesc s)) then [] else [cross r.at (CrossRenameUnheld r.to)]))
                 src.renames
     derivedFaults : List Refusal

@@ -300,10 +300,13 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 										)
 									: ""
 							assert.ok(
-								Str.includes('tag: "RoleRead", name: "zone"')(js) &&
-									Str.includes(
-										'FROM \\"Web__imports\\".\\"visitor__Zone\\" AS g__0 WHERE g__0.\\"id\\" = $1::int4'
-									)(js),
+								Arr.some(
+									Str.split(js, "\n"),
+									(line) =>
+										Str.includes('tag: "RoleRead", name: "zone"')(line) &&
+										Str.includes('FROM \\"__grizzle__Web__imports\\".\\"visitor__Zone\\"')(line) &&
+										Str.includes('WHERE g__0.\\"id\\" = $1::int4')(line)
+								),
 								"the visitor's keyed read of Zone reads its own barrier view, its key bound"
 							)
 							break
@@ -388,14 +391,16 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 									""
 								)
 							assert.ok(
-								Str.includes(`CREATE VIEW "Qti__published"."items"`)(texts("Qti")),
+								Str.includes(`CREATE VIEW "__grizzle__Qti__published"."items"`)(texts("Qti")),
 								"the publisher's folder creates its source view"
 							)
 							assert.ok(
 								Str.includes(
-									`GRANT SELECT ("id") ON TABLE "Qti__published"."items" TO "Web__importer"`
+									`GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published"."items" TO "Web__importer"`
 								)(texts("Web")) &&
-									Str.includes(`CREATE VIEW "Web__imports"."visitor__Zone"`)(texts("Web")),
+									Str.includes(`CREATE VIEW "__grizzle__Web__imports"."visitor__Zone"`)(
+										texts("Web")
+									),
 								"the consumer's folder takes its offer and creates its barrier view"
 							)
 							const committed = (root: string, text: string): Installed => ({

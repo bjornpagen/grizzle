@@ -20,6 +20,24 @@ generated output, docs, tests, comments, error and refusal names, commit message
 layers has two names, each confined to its layer. A new concept gets its name here first, in the same change that
 introduces it.
 
+### PostgreSQL schemas
+
+The top layer names the installation and its migration directory. Its bases keep their own PostgreSQL
+schemas. A layer with a committed history stays a separate root. Read across roots through a publication
+and a pinned import. For example, the `qti` root owns `migrations/qti` and may include `qti_documents`.
+
+An authored schema keeps its declared name. Every generated schema starts with `__grizzle__`.
+For `qti`, internals live in `__grizzle__qti`. The reader, publication and import surfaces, when present,
+live in `__grizzle__qti__read`, `__grizzle__qti__published` and `__grizzle__qti__imports`. The database
+shares `__grizzle__shared__extensions`. Even a root called `extensions` has distinct internals.
+The reader surface belongs to the cluster role `qti__reader_owner`. The longest schema suffix leaves
+41 ASCII bytes for a root. The compiler refuses overlong names without truncating or hashing them.
+
+During a V1 import, a layer name identifies what moves and its PostgreSQL schema identifies where it
+lives. Even a layer with no tables reserves its physical schema. Choose fresh names before copying.
+
+### Semantic and PostgreSQL terminology
+
 - **(A) The semantic layer** (the TypeScript and Idris APIs, `Desc`, the type spine of section 3, the logical IR's
   operators, schema refusals, the docs' concepts): relational-algebra, Datalog and type-theory names. Sources:
   Abiteboul, Hull and Vianu, *Foundations of Databases* (1995; "AHV"), Codd (1970), the Datalog EDB/IDB split (AHV

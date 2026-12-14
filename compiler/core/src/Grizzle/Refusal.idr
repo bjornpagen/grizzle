@@ -1119,6 +1119,8 @@ data CrossFault : Type where
   CrossNotCarried : (relation : QualName) -> (why : CrossGap) -> CrossFault
   ||| A declared replacement naming a login role the installation's contract does not hold.
   CrossLoginUnheld : (login : Name) -> CrossFault
+  ||| Both installations would occupy the same physical PostgreSQL schema during an offline copy.
+  CrossSchemaOverlap : (schema : Name) -> CrossFault
 
 ||| Every refusal of an author's schema description.
 ||| The half of a read's cardinality the compiler could not prove: at least one rests on a row the call holds
@@ -1603,6 +1605,7 @@ data RefusalTag : Type where
   TagCrossHandleUnheld : RefusalTag
   TagCrossNotCarried : RefusalTag
   TagCrossLoginUnheld : RefusalTag
+  TagCrossSchemaOverlap : RefusalTag
 
 ||| Each tag's code number.
 public export
@@ -1741,6 +1744,7 @@ tagCode TagCrossTypeDiffers = MkBelow32 1205 Refl
 tagCode TagCrossHandleUnheld = MkBelow32 1206 Refl
 tagCode TagCrossNotCarried = MkBelow32 1207 Refl
 tagCode TagCrossLoginUnheld = MkBelow32 1208 Refl
+tagCode TagCrossSchemaOverlap = MkBelow32 1209 Refl
 
 ||| What a code number names: the tag owning it, or no tag.
 public export
@@ -1885,6 +1889,7 @@ codeOwner 1205 = OwnedBy TagCrossTypeDiffers
 codeOwner 1206 = OwnedBy TagCrossHandleUnheld
 codeOwner 1207 = OwnedBy TagCrossNotCarried
 codeOwner 1208 = OwnedBy TagCrossLoginUnheld
+codeOwner 1209 = OwnedBy TagCrossSchemaOverlap
 codeOwner _ = Ownerless
 
 ||| Every tag's code reads back as that tag, so tagCode is injective: no two tags share a code.
@@ -2023,6 +2028,7 @@ codesDistinct TagCrossTypeDiffers = Refl
 codesDistinct TagCrossHandleUnheld = Refl
 codesDistinct TagCrossNotCarried = Refl
 codesDistinct TagCrossLoginUnheld = Refl
+codesDistinct TagCrossSchemaOverlap = Refl
 
 ||| Whether a code lies outside the command line's band, GZ0900 to GZ0999, which packages/cli alone allocates.
 public export
@@ -2165,6 +2171,7 @@ outsideCliBand TagCrossTypeDiffers = Refl
 outsideCliBand TagCrossHandleUnheld = Refl
 outsideCliBand TagCrossNotCarried = Refl
 outsideCliBand TagCrossLoginUnheld = Refl
+outsideCliBand TagCrossSchemaOverlap = Refl
 
 ||| A refusal kind's tag.
 export
@@ -2304,6 +2311,7 @@ refusalTag (CrossRefused (CrossTypeDiffers _ _ _ _)) = TagCrossTypeDiffers
 refusalTag (CrossRefused (CrossHandleUnheld _ _)) = TagCrossHandleUnheld
 refusalTag (CrossRefused (CrossNotCarried _ _)) = TagCrossNotCarried
 refusalTag (CrossRefused (CrossLoginUnheld _)) = TagCrossLoginUnheld
+refusalTag (CrossRefused (CrossSchemaOverlap _)) = TagCrossSchemaOverlap
 
 ||| A refusal's code number: `GZ` and these four digits.
 export

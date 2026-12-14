@@ -282,7 +282,7 @@ bundleChecks = do
         [ ("an import of a publication offered to its principal is one contract, keyed by the publication's key",
             contractText ((bundle pg) [publisher "Web", web]) == "Web Web.Zone <- Qti Qti.items to visitor by id")
         , ("an import's barrier views are one per principal it is offered to, in the consumer's imports schema",
-            viewsText ((bundle pg) [publisher "Web", web]) == "Web__imports.visitor__Zone")
+            viewsText ((bundle pg) [publisher "Web", web]) == "__grizzle__Web__imports.visitor__Zone")
         , ("a publisher cannot create an import for a principal the consumer does not declare",
             refusedOnce ((bundle pg) [replaceFirst "\"visitor\"" "\"auditor\"" (publisher "Web"), web])
                         "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "publication"]) "GZ0105")

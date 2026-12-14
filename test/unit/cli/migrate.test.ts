@@ -8,9 +8,43 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, finite } from "@bjornpagen/testing/gen"
+import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { drafted, drafts, planned, plans, refusedDraft } from "#test/unit/cli/migrate.fixtures.ts"
+import {
+	composed,
+	drafted,
+	drafts,
+	planned,
+	plans,
+	refusedDraft
+} from "#test/unit/cli/migrate.fixtures.ts"
+
+/** Only a layer without its own migration history can become another root's base. */
+export const aCommittedRootSurvivesComposition = property.exhaust(
+	finite((s) => ({
+		pinned: s.draw(boolean),
+		shape: s.draw(element(["separate", "direct", "transitive"] as const))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ pinned, shape }) =>
+				composed(pinned, shape),
+		oracle: { kind: "specification", name: "packages/cli/src/installations.ts installationsOf" },
+		box: "empty or committed history, then a separate schema, direct base or transitive base",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/installations.ts",
+				original: "Arr.isReadonlyArrayNonEmpty(prior)",
+				replacement: "false",
+				why: "A new top would silently start a fresh history over a committed installation."
+			}
+		]
+	}
+)
 
 /** A draft writes its folder whole once, never rewrites it, and a refused entry prints at its argument. */
 export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = property.exhaust(

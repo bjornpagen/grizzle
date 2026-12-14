@@ -66,8 +66,10 @@ const templateBudgetMillis = 30_000
 const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-reader", import.meta.url)
 	.pathname
 const fixtures = {
-	psql: new URL("../../../compiler/ddl/test/reader/web-reader-auditor.desc", import.meta.url).pathname,
-	claimBound: new URL("../../../compiler/ddl/test/reader/web-reader.desc", import.meta.url).pathname,
+	psql: new URL("../../../compiler/ddl/test/reader/web-reader-auditor.desc", import.meta.url)
+		.pathname,
+	claimBound: new URL("../../../compiler/ddl/test/reader/web-reader.desc", import.meta.url)
+		.pathname,
 	nopsql: new URL("../../../compiler/ddl/test/reader/web-reader-nopsql.desc", import.meta.url)
 		.pathname
 } as const
@@ -117,7 +119,10 @@ const managedInstaller = "Mall__installer"
  * so a build keeps a role that already stands (its attributes are themselves a check) and creates the others: each
  * printed `CREATE ROLE` of a standing role is left out.
  */
-const surfaceRoles = (root: string): ReadonlyArray<string> => [`p__${root}__ops`, `${root}__reader`]
+const surfaceRoles = (root: string): ReadonlyArray<string> => [
+	`p__${root}__ops`,
+	`${root}__reader_owner`
+]
 
 const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =>
 	Arr.join(
@@ -174,7 +179,7 @@ const asManaged = (root: string, sql: string): ReadonlyArray<string> => {
 	return [
 		"SET createrole_self_grant = 'set'",
 		Arr.join(roles, "\n"),
-		`GRANT CREATE ON SCHEMA "${root}__read" TO "${root}__reader"`,
+		`GRANT CREATE ON SCHEMA "__grizzle__${root}__read" TO "${root}__reader_owner"`,
 		Arr.join(functions, "\n")
 	]
 }
@@ -366,7 +371,7 @@ const tables = [
 /** A claim-free entry's read, as the psql login reads it. */
 const itemsRead = (root: string, answer: string): Step => ({
 	as: "psql",
-	sql: `SELECT id, title FROM "${root}__read"."auditor__Item"() ORDER BY id`,
+	sql: `SELECT id, title FROM "__grizzle__${root}__read"."auditor__Item"() ORDER BY id`,
 	answer
 })
 
@@ -378,17 +383,25 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 	"a second claim-free entry reads every row": [
 		{
 			as: "psql",
-			sql: `SELECT item, tag FROM "${root}__read"."auditor__Tag"() ORDER BY item`,
+			sql: `SELECT item, tag FROM "__grizzle__${root}__read"."auditor__Tag"() ORDER BY item`,
 			answer: "i1|red i2|blue"
 		}
 	],
-	"no entry reads another principal's claim-bound rows: no psql entry is made over a claim-bound read": [
+	"the reader schema has no entry over a claim-bound read": [
 		{
 			as: "superuser",
-			sql: `SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '${root}__read' AND p.proname LIKE '%Note%'`,
+			sql: `SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__${root}__read' AND p.proname LIKE '%Note%'`,
 			answer: "0"
-		},
-		{ as: "psql", sql: `SELECT owner, body FROM "${root}__read"."visitor__Note"('bob')`, answer: "fails 42883" },
+		}
+	],
+	"a psql caller cannot supply a visitor's claim": [
+		{
+			as: "psql",
+			sql: `SELECT owner, body FROM "__grizzle__${root}__read"."visitor__Note"('bob')`,
+			answer: "fails 42883"
+		}
+	],
+	"a psql caller cannot read the claim-bound table": [
 		{ as: "psql", sql: `SELECT owner, body FROM "${root}"."Note"`, answer: "fails 42501" }
 	],
 	"an entry reads in a session that set its read-only default back": [
@@ -448,18 +461,26 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 	"an INSERT through an entry is refused": [
 		{
 			as: "writing",
-			sql: `INSERT INTO "${root}__read"."auditor__Item" VALUES ('i3', 'x')`,
+			sql: `INSERT INTO "__grizzle__${root}__read"."auditor__Item" VALUES ('i3', 'x')`,
 			answer: "fails 42P01"
 		}
 	],
 	"a CREATE in the reader schema is refused": [
-		{ as: "writing", sql: `CREATE TABLE "${root}__read".t (x int)`, answer: "fails 42501" }
+		{
+			as: "writing",
+			sql: `CREATE TABLE "__grizzle__${root}__read".t (x int)`,
+			answer: "fails 42501"
+		}
 	],
 	"entering the reader owner is refused": [
-		{ as: "writing", sql: `SET ROLE "${root}__reader"`, answer: "fails 42501" }
+		{ as: "writing", sql: `SET ROLE "${root}__reader_owner"`, answer: "fails 42501" }
 	],
 	"the psql login cannot call the guard itself": [
-		{ as: "psql", sql: `SELECT "${root}__read".no_large_object()`, answer: "fails 42501" }
+		{
+			as: "psql",
+			sql: `SELECT "__grizzle__${root}__read".no_large_object()`,
+			answer: "fails 42501"
+		}
 	],
 	"server-side lo_import is refused (PostgreSQL revokes it from PUBLIC itself)": [
 		{ as: "writing", sql: "SELECT lo_import('/etc/hostname')", answer: "fails 42501" }
@@ -497,22 +518,22 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 	"neither reader role holds a table-wide privilege": [
 		{
 			as: "superuser",
-			sql: `SELECT count(*) FROM information_schema.table_privileges WHERE grantee IN ('${root}__reader', 'p__${root}__ops')`,
+			sql: `SELECT count(*) FROM information_schema.table_privileges WHERE grantee IN ('${root}__reader_owner', 'p__${root}__ops')`,
 			answer: "0"
 		}
 	],
 	"the reader owner holds SELECT alone, on columns": [
 		{
 			as: "superuser",
-			sql: `SELECT count(*) FROM information_schema.column_privileges WHERE grantee = '${root}__reader' AND privilege_type <> 'SELECT'`,
+			sql: `SELECT count(*) FROM information_schema.column_privileges WHERE grantee = '${root}__reader_owner' AND privilege_type <> 'SELECT'`,
 			answer: "0"
 		}
 	],
 	"the psql login logs in, the owner does not, and neither bypasses row security": [
 		{
 			as: "superuser",
-			sql: `SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls || rolinherit, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('${root}__reader', 'p__${root}__ops')`,
-			answer: `${root}__reader:falsefalsefalse p__${root}__ops:truefalsefalse`
+			sql: `SELECT string_agg(rolname || ':' || rolcanlogin || rolbypassrls || rolinherit, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('${root}__reader_owner', 'p__${root}__ops')`,
+			answer: `${root}__reader_owner:falsefalsefalse p__${root}__ops:truefalsefalse`
 		}
 	]
 })
@@ -662,7 +683,7 @@ export const aManagedInstallerGetsTheSurfaceWithoutTheCatalogRevoke = property.e
 							`the login's sessions are read-only: ${out}`
 						)
 						assert.ok(
-							Str.includes('"Web__read".no_large_object()')(out),
+							Str.includes('"__grizzle__Web__read".no_large_object()')(out),
 							`entries call the guard: ${out}`
 						)
 					}
@@ -693,7 +714,9 @@ export const aManagedInstallerGetsTheSurfaceWithoutTheCatalogRevoke = property.e
  * rows by naming them).
  */
 export const aPsqlLoginServingAClaimBoundReadIsRefusedAtGenerate = property.exhaust(
-	finite((source) => source.draw(element(["web-reader.desc, ops serving visitor's claim-bound Note"]))),
+	finite((source) =>
+		source.draw(element(["web-reader.desc, ops serving visitor's claim-bound Note"]))
+	),
 	{
 		needs: {},
 		situations: [],
@@ -704,14 +727,19 @@ export const aPsqlLoginServingAClaimBoundReadIsRefusedAtGenerate = property.exha
 					for (const { stdout, status } of outs) {
 						assert.notEqual(status, 0, `the claim-bound psql read is refused: ${stdout}`)
 						assert.ok(
-							Str.includes("GZ0715")(stdout) && Str.includes("Note")(stdout) && Str.includes("Session.sub")(stdout),
+							Str.includes("GZ0715")(stdout) &&
+								Str.includes("Note")(stdout) &&
+								Str.includes("Session.sub")(stdout),
 							`GZ0715 naming Note and Session.sub: ${stdout}`
 						)
 						assert.ok(!Str.includes("CREATE FUNCTION")(stdout), `no DDL is printed: ${stdout}`)
 					}
 				}
 			),
-		oracle: { kind: "specification", name: "Ddl.Reader's refusal of a claim-bound psql read (GZ0715)" },
+		oracle: {
+			kind: "specification",
+			name: "Ddl.Reader's refusal of a claim-bound psql read (GZ0715)"
+		},
 		box: "web-reader.desc under both installers: its psql login serving a claim-bound read",
 		kept: [],
 		kills: []

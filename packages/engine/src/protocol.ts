@@ -907,14 +907,8 @@ export type V1Stored =
 			readonly base: string
 	  }
 
-/** Where v1 stores a relation: in its layer's schema, or in the installation's internals schema (C4's `__grizzle_qti`). */
-export type V1Placement =
-	| { readonly kind: "layer"; readonly name: string }
-	| { readonly kind: "internals" }
-
 /** A v1 relation: where it stands and its name (the v1 snapshot's), its table and its columns in the catalogue's order. */
 export interface V1Relation {
-	readonly placement: V1Placement
 	readonly relation: string
 	readonly schema: string
 	readonly table: string
@@ -930,10 +924,8 @@ export interface V1Roster {
 /** What the v1 snapshot states that a crossing reads: its format, layers, relations' tables and rosters. */
 export interface V1Snapshot {
 	readonly format: string
-	/** By schema: its layer's name. */
+	/** Schema to layer name, in declaration order, including layers without stored relations. */
 	readonly layers: ReadonlyMap<string, string>
-	/** Every layer's name, in the snapshot's order. */
-	readonly layerNames: ReadonlyArray<string>
 	/** Each relation's schema, table and name. */
 	readonly tables: ReadonlyArray<{
 		readonly schema: string
@@ -969,6 +961,7 @@ export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
 		return malformed("no v1 snapshot: it states no format, levels (an array), derived and rosters")
 	}
 	const layers = new Map<string, string>()
+	const names = new Set<string>()
 	for (const level of levels.items) {
 		if (!isObject(level)) {
 			return malformed("a v1 level is no object")
@@ -978,7 +971,14 @@ export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
 		if (typeof name !== "string" || typeof schema !== "string") {
 			return malformed("a v1 level states no name and schema")
 		}
+		if (layers.has(schema)) {
+			return malformed(`the v1 snapshot repeats schema ${jsonString(schema)}`)
+		}
+		if (names.has(name)) {
+			return malformed(`the v1 snapshot repeats layer ${jsonString(name)}`)
+		}
 		layers.set(schema, name)
+		names.add(name)
 	}
 	const byTable = derived.members.get("tables")
 	if (byTable === undefined || !isObject(byTable)) {
@@ -1016,21 +1016,18 @@ export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
 		}
 		rostersRead.push({ name, slots: entries })
 	}
-	return read({ format, layers, layerNames: [...layers.values()], tables, rosters: rostersRead })
+	return read({ format, layers, tables, rosters: rostersRead })
 }
 
 /**
  * A crossing's v1 source (compiler/ddl Migrate.Crossing): the v1 snapshot's format (which declared source it is), its
  * relations with the catalogue's columns, its rosters, and the author's renames of v1 layers to Next ones.
  */
-export interface CrossSource {
-	readonly format: string
-	readonly layers: ReadonlyArray<string>
+export interface CrossSource extends Pick<V1Snapshot, "format" | "layers" | "rosters"> {
 	/** Each Next login and the v1 login it replaces, by role name: the crossing proves the v1 login can no longer reach the moved data. */
 	readonly logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	readonly relations: ReadonlyArray<V1Relation>
 	readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
-	readonly rosters: ReadonlyArray<V1Roster>
 }
 
 const storedText = (s: V1Stored): string =>
@@ -1040,10 +1037,10 @@ const storedText = (s: V1Stored): string =>
 
 /** A crossing source's canonical text. */
 export const crossSourceText = (s: CrossSource): string =>
-	`{"format":${jsonString(s.format)},"layers":[${s.layers.map(jsonString).join(",")}],"logins":[${s.logins.map(renameText).join(",")}],"relations":[${s.relations
+	`{"format":${jsonString(s.format)},"layers":[${[...s.layers].map(([schema, name]) => `{"name":${jsonString(name)},"schema":${jsonString(schema)}}`).join(",")}],"logins":[${s.logins.map(renameText).join(",")}],"relations":[${s.relations
 		.map(
 			(r) =>
-				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"stored":${storedText(c.stored)}}`).join(",")}],"placement":${r.placement.kind === "layer" ? `{"kind":"layer","name":${jsonString(r.placement.name)}}` : `{"kind":"internals"}`},"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`
+				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"stored":${storedText(c.stored)}}`).join(",")}],"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`
 		)
 		.join(",")}],"renames":[${s.renames.map(renameText).join(",")}],"rosters":[${s.rosters
 		.map(

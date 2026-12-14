@@ -1699,11 +1699,10 @@ typeNameCollisions layer = go []
       Found (k', _) => refuseAt p (TypeNameShared (MkQualName (MkSchemaName layer.text) n.text) k' k) :: go seen rest
       Missing => go ((k, n) :: seen) rest
 
-nameRefusals : (0 ax : Holds AxNameDataLen) -> SemanticDesc -> List (Nat, SchemaDesc) -> List Refusal
-nameRefusals ax d layers =
-  let root = asUser (rootLayer d).name.text in
+nameRefusals : (0 ax : Holds AxNameDataLen) -> Lookup RootName -> List (Nat, SchemaDesc) -> List Refusal
+nameRefusals ax root layers =
   (case root of
-     Found r => derivedAt ax [AtKey "root"] (rootLayer d).name.text [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
+     Found r => derivedAt ax [AtKey "root"] r.userNameText [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
                                                       ReaderOwnerRole r, ReaderSchema r, PublisherRole r, ImportRole r,
                                                       PublishedSchema r, ImportsSchema r]
      Missing => [])
@@ -3581,14 +3580,12 @@ watchOf c ds (MkLayered l p w) =
 -- A publication's refusals its description decides: its relation declared and held by this installation (an import
 -- is republished by no one: CannotRepublishImport), each attribute its relation's, and no recipient this installation
 -- itself (CannotImportSelf). Its keys are decided over the relations' slots (publicationOf).
-publicationRefusals : List (Nat, SchemaDesc) -> Lookup UserName -> Layered PublicationDesc -> List Refusal
+publicationRefusals : List (Nat, SchemaDesc) -> RootName -> Layered PublicationDesc -> List Refusal
 publicationRefusals layers root (MkLayered l p pub) =
   let q = MkQualName l pub.name.text
-      toSelf = concatMap (\(k, rc) => case root of
-                 Found r => if rc.installation.text == userNameText r
-                              then [refuseAt (p ++ [AtKey "recipients", AtIndex k, AtKey "installation"]) (CannotImportSelf (MkSchemaName rc.installation.text))]
-                              else []
-                 Missing => []) (neIndexed pub.recipients)
+      toSelf = concatMap (\(k, rc) => if rc.installation.text == root.userNameText
+                 then [refuseAt (p ++ [AtKey "recipients", AtIndex k, AtKey "installation"]) (CannotImportSelf (MkSchemaName rc.installation.text))]
+                 else []) (neIndexed pub.recipients)
   in toSelf ++ case relationIn layers pub.relation.text of
        Missing => [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pub.relation.text NoNearest)]
        Found (rq, r) => case r.definition of
@@ -3606,15 +3603,15 @@ publicationRefusals layers root (MkLayered l p pub) =
 -- of an import land, every read of one a derived body or a principal's direct read states (NotImplemented, at that
 -- node). A query's or a guard's read is refused where Check.Program admits its atom; a write and a constraint are
 -- refused for good (ImportNotHeld).
-importRefusals : Lookup UserName -> List (Layered RelationDesc) -> List (Layered PrincipalDesc) -> List Refusal
+importRefusals : RootName -> List (Layered RelationDesc) -> List (Layered PrincipalDesc) -> List Refusal
 importRefusals root rels principals =
   let imports = the (List Name) $ concatMap (\x => case x.lDesc.definition of
                   DefinitionImported _ _ _ => the (List Name) [x.lDesc.name]
                   _ => []) rels
       imported = \t => any (\i => i.text == t) imports
-      self = concatMap (\x => case (x.lDesc.definition, root) of
-               (DefinitionImported _ src _, Found r) =>
-                 if src.installation.text == userNameText r
+      self = concatMap (\x => case x.lDesc.definition of
+               DefinitionImported _ src _ =>
+                 if src.installation.text == root.userNameText
                    then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "source", AtKey "installation"]) (CannotImportSelf (MkSchemaName src.installation.text))]
                    else []
                _ => []) rels
@@ -3665,8 +3662,8 @@ domainPinsOf h sc sums =
 -- keys of its relation it projects whole (none refused, PublicationHoldsNoKey, at its attributes), its recipients and
 -- its digest.
 publicationOf : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> TypeNames h.roster -> List (Layered SumTypeDesc) -> List (Nat, SchemaDesc)
-             -> RootName -> Layered PublicationDesc -> Outcome (PublicationEntry h rels)
-publicationOf h rels sc sums layers root (MkLayered l p pub) =
+             -> Layered PublicationDesc -> Outcome (PublicationEntry h rels)
+publicationOf h rels sc sums layers (MkLayered l p pub) =
   let q = MkQualName l pub.name.text
       wanted = neToList pub.attributes in
   case (lookupKind DeclRelation pub.relation.text sc.declared, relationIn layers pub.relation.text) of
@@ -3677,7 +3674,7 @@ publicationOf h rels sc sums layers root (MkLayered l p pub) =
             [] => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "attributes"]) (PublicationHoldsNoKey q rq)) [])
             (k :: ks) =>
               case (checkBool (ascendingAttributes (map (atSlot (index r rels).heading.attributes) (j :: js))),
-                    publicationDigest domain (mapSize sc.declared) root q rdesc (projectedHeading rdesc wanted)
+                    publicationDigest domain (mapSize sc.declared) (boundName h.top) q rdesc (projectedHeading rdesc wanted)
                                       (map (map finToNat . neToList) (k :: ks))) of
                 (IsTrue sorted, Found pin) => Done (MkPublicationEntry r (MkNonEmpty j js) sorted (MkNonEmpty k ks) (MkNonEmpty rc rcs) pin)
                 _ => ice (Unadmitted (AdmittedName (SubjectNode p)))
@@ -3841,16 +3838,18 @@ checkSchema pg input =
       refs = map (.lDesc) lRefs
       enumParts = map (\x => enumMetaOf x.lDesc) lEnums
       armCounts = map (\x => length x.lDesc.arms.neTail) lSums
-      rootName = asUser (rootLayer d).name.text
-      first = reverse idx.refusals ++ nameRefusals (axiomHolds pg AxNameDataLen) d layers
+      names = namesOf nm
+      top = bindRoot names.layers
+      rootName = mapLookup boundName top
+      first = reverse idx.refusals ++ nameRefusals (axiomHolds pg AxNameDataLen) rootName layers
               ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] (rootLayer d).name.text })
-  in case rootName of
+  in case top of
     Missing => closeWith (refusing first) (ice (Unadmitted (AdmittedName WholeInstallation)))
-    Found root =>
+    Found bound =>
      andThen (vectOfLength counts.nEnumerations (map fst enumParts)) (\metas =>
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
-     let sc0 = typeNamesFor (MkRoster counts metas arms ranges) (namesOf nm) ds refs lEnums pg
+     let sc0 = typeNamesFor (MkRoster counts metas arms ranges) names ds refs lEnums pg
          refinementEntries = map (refinementOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lRefs
          sums = map (sumEntryOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lSums
          claims = map (claimsEntryOf sc0) lClaims
@@ -3869,7 +3868,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
-         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase root (MkRoster counts metas arms ranges) (namesOf nm) labels sigs fv cv sumv) (map (.facts) rv) checks sf
+         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
          sc = typeNamesFor h.roster h.names ds refs lEnums pg
          groups = map (lockGroupOf sc) lGroups
          constraints = checkConstraints (keyLimits pg) (declaredNameIn ds) layers refs lCons
@@ -3882,8 +3881,8 @@ checkSchema pg input =
          exported = map (exportOf h.roster.counts ds) (input.emit.exports ++ eraseExports (layerList d) input.emit.exports)
          relations = map (\r => mapOutcome (\dr => (r.lDesc.name.text, dr)) (checkRelation h cx r)) lRels
          checked = concatMap gathered relations
-                   <+> refusing (concatMap (publicationRefusals layers rootName) lPubs)
-                   <+> refusing (importRefusals rootName lRels lPrincipals)
+                   <+> refusing (concatMap (publicationRefusals layers (boundName h.top)) lPubs)
+                   <+> refusing (importRefusals (boundName h.top) lRels lPrincipals)
                    <+> concatMap gathered groups
                    <+> refusing (groupErasureRefusals sc lGroups)
                    <+> refusing (inclusionErasureRefusals sc (erasableGroups sc lGroups) lRels lCons)
@@ -3908,7 +3907,7 @@ checkSchema pg input =
               andThen (outcomes logins) (\ls =>
               andThen (outcomes psqls) (\qs =>
               andThen (outcomes watched) (\ws =>
-              andThen (outcomes (map (publicationOf h rels sc lSums layers root) lPubs)) (\pubs =>
+              andThen (outcomes (map (publicationOf h rels sc lSums layers) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex) (\s =>

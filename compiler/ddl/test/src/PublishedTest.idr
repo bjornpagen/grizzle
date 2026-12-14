@@ -118,11 +118,11 @@ grantsOf : List (DbObject Ev) -> List String
 grantsOf = concatMap grantText
 
 -- The roles holding any SELECT on a relation of a schema.
-selectorsOn : String -> List (String, List (DbObject Ev)) -> List String
+selectorsOn : Obj -> List (String, List (DbObject Ev)) -> List SqlIdent
 selectorsOn schema os = nub (concatMap (\(_, o) => concatMap selector o) os)
   where
-    selector : DbObject Ev -> List String
-    selector (DbGrant _ (GrantSelect q _ r)) = if identText q.schema == schema then [identText (roleIdent r)] else []
+    selector : DbObject Ev -> List SqlIdent
+    selector (DbGrant _ (GrantSelect q _ r)) = if q.schema == spell schema then [roleIdent r] else []
     selector _ = []
 
 
@@ -182,17 +182,22 @@ checkPublished pg = do
       two = objectsOf pg [publisher ["Web", "Wex"], consumer "Web" e2e, consumer "Wex" e2e]
   case (one, two) of
     (Right os, Right ts) => do
-      let checks =
+      let qti = userNameLit "Qti"
+          wbr = userNameLit "Wbr"
+          web = userNameLit "Web"
+          wex = userNameLit "Wex"
+          visitor = userNameLit "visitor"
+          checks =
             [ ("the publisher role alone reads the publisher's relation",
-                selectorsOn "Qti" os == ["Qti__publisher"])
+                selectorsOn (UserSchema qti) os == [spell (PublisherRole qti)])
             , ("the consumer's import role alone reads the source view offered to it",
-                selectorsOn "Qti__published" os == ["Wbr__importer"])
+                selectorsOn (PublishedSchema qti) os == [spell (ImportRole wbr)])
             , ("the visitor's read role alone reads its barrier view, never the source or the relation",
-                selectorsOn "Wbr__imports" os == ["r__Wbr__visitor"])
+                selectorsOn (ImportsSchema wbr) os == [spell (ReadRole wbr visitor)])
             , ("two consumers sharing one projection each hold only their own import role's grants",
-                selectorsOn "Qti__published" ts == ["Web__importer", "Wex__importer"]
-                && selectorsOn "Web__imports" ts == ["r__Web__visitor"]
-                && selectorsOn "Wex__imports" ts == ["r__Wex__visitor"])
+                selectorsOn (PublishedSchema qti) ts == [spell (ImportRole web), spell (ImportRole wex)]
+                && selectorsOn (ImportsSchema web) ts == [spell (ReadRole web visitor)]
+                && selectorsOn (ImportsSchema wex) ts == [spell (ReadRole wex visitor)])
             , ("a USAGE grant is given once per schema and role",
                 all (\(_, o) => let us = filter (isInfixOf " USAGE ") (grantsOf o) in length (nub us) == length us) ts)
             , ("each view is ordered after its owner and the grants its creation reads through: a source view after the publisher's grants, a barrier view after the offers to its import role",

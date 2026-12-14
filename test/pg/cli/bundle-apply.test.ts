@@ -7,6 +7,7 @@
  *
  * - a refusal late in that transaction (Cbx's last file failing, after every statement of Pbx's ran) commits nothing:
  *   neither installation's schemas exist after it;
+ * - the bundle adds just the declared layers, both histories, two barrier schemas and one shared extension home;
  * - Pbx's source view is owned by its publisher role, Cbx's barrier view by its import role;
  * - the visitor reads Pbx's rows through its barrier view, and is refused the source view and the relation (42501);
  * - Pbx dropping the column the offered source view reads is refused (2BP01);
@@ -23,7 +24,7 @@
  */
 
 import { readCanonical } from "@bjornpagen/grizzle-engine/protocol"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
@@ -151,6 +152,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const run = (argv: ReadonlyArray<string>) =>
 				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
 			const q = (sql: string) => rows(member, database, sql)
+			const schemas = q(
+				`SELECT nspname FROM pg_catalog.pg_namespace WHERE NOT pg_catalog.starts_with(nspname, 'pg_')`
+			)
+			const initial = yield* schemas
 			const migrate = run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
 
 			const generated = yield* run(["generate", "grizzle.config.ts"])
@@ -178,12 +183,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				1,
 				`a refusal after Pbx's folder ran: ${Arr.join(late.lines, "; ")}`
 			)
-			const halfInstalled = yield* q(
-				`SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname IN ('Pbx', 'Pbx__published', '__grizzle__Pbx', 'Cbx', 'Cbx__imports') ORDER BY 1`
-			)
-			assert.deepEqual(
+			const halfInstalled = yield* schemas
+			unorderedEqual(
 				halfInstalled,
-				[],
+				initial,
 				"nothing of either installation commits: no half-installed bundle"
 			)
 			yield* fs.writeFileString(lastPath, lastText)
@@ -194,12 +197,38 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[0, "migrations/Pbx/1_init applied", "migrations/Cbx/1_init applied"],
 				"both installed in one migration, the publisher first"
 			)
+			const installed = yield* schemas
+			unorderedEqual(
+				installed,
+				[
+					...initial,
+					"Cbx",
+					"Pbx",
+					"__grizzle__Cbx",
+					"__grizzle__Cbx__imports",
+					"__grizzle__Pbx",
+					"__grizzle__Pbx__published",
+					"__grizzle__shared__extensions"
+				],
+				"only declared layers and the generated schemas the bundle needs"
+			)
+			const extensionHome = yield* q(
+				`SELECT n.nspname FROM pg_catalog.pg_extension AS e JOIN pg_catalog.pg_namespace AS n ON n.oid = e.extnamespace WHERE e.extname = 'btree_gist'`
+			)
+			assert.deepEqual(
+				extensionHome,
+				["__grizzle__shared__extensions"],
+				"both installations use the same btree_gist schema"
+			)
 			const owners = yield* q(
-				`SELECT n.nspname || '.' || c.relname, pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname IN ('Pbx__published', 'Cbx__imports') ORDER BY 1`
+				`SELECT n.nspname || '.' || c.relname, pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname IN ('__grizzle__Pbx__published', '__grizzle__Cbx__imports') ORDER BY 1`
 			)
 			assert.deepEqual(
 				owners,
-				["Cbx__imports.visitor__Zone|Cbx__importer", "Pbx__published.items|Pbx__publisher"],
+				[
+					"__grizzle__Cbx__imports.visitor__Zone|Cbx__importer",
+					"__grizzle__Pbx__published.items|Pbx__publisher"
+				],
 				"each barrier view owned by its role"
 			)
 			yield* q(`INSERT INTO "Pbx"."Item" VALUES (1, 10), (2, 20)`)
@@ -208,10 +237,14 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const barrier = yield* stateAs(
 				client,
 				visitor,
-				`SELECT id FROM "Cbx__imports"."visitor__Zone"`
+				`SELECT id FROM "__grizzle__Cbx__imports"."visitor__Zone"`
 			)
 			assert.equal(barrier, "ok", "the visitor reads its barrier view")
-			const source = yield* stateAs(client, visitor, `SELECT id FROM "Pbx__published"."items"`)
+			const source = yield* stateAs(
+				client,
+				visitor,
+				`SELECT id FROM "__grizzle__Pbx__published"."items"`
+			)
 			assert.equal(source, "42501", "the visitor is refused the source view")
 			const relation = yield* stateAs(client, visitor, `SELECT id FROM "Pbx"."Item"`)
 			assert.equal(relation, "42501", "the visitor is refused the publisher's relation")
@@ -278,7 +311,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const resumed = yield* stateAs(
 				client,
 				visitor,
-				`SELECT id FROM "Cbx__imports"."visitor__Zone"`
+				`SELECT id FROM "__grizzle__Cbx__imports"."visitor__Zone"`
 			)
 			assert.equal(
 				resumed,

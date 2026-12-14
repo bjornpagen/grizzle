@@ -2,7 +2,7 @@
  * An MCP endpoint's read-only SQL tool (compiler/ddl Grizzle.Ddl.SqlTool, packages/run sqlTool), against PostgreSQL
  * 19: the DDL the gate's build of compiler/ddl/test/grizzle-ddl-sqltool prints for
  * compiler/ddl/test/sqltool/review.desc (test/pg/sqltool/review.schema.ts: its tables, its psql surface, and the SQL
- * tool's cursor function `"Review__read"."__sql__review"`), installed by the bootstrap superuser, rows seeded and row
+ * tool's cursor function `"__grizzle__Review__read"."__sql__review"`), installed by the bootstrap superuser, rows seeded and row
  * security enabled; then each check's statements run through the tool as its psql login `p__Review__review`, a
  * non-superuser, by the runtime's own call (BEGIN READ ONLY, the cursor function, ROLLBACK, the session destroyed).
  *
@@ -30,7 +30,16 @@ import {
 	Template,
 	type TemplateDatabase
 } from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, Exit, Record as Rec, Redacted, Stream, String as Str } from "effect"
+import {
+	Array as Arr,
+	Duration,
+	Effect,
+	Exit,
+	Record as Rec,
+	Redacted,
+	Stream,
+	String as Str
+} from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
@@ -52,8 +61,13 @@ const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-sqltool",
 	.pathname
 const fixture = new URL("../../../compiler/ddl/test/sqltool/review.desc", import.meta.url).pathname
 
-/** The tool's psql login and the reader owner: cluster-wide roles a former template may already hold. */
-const surfaceRoles = ["p__Review__review", "p__Review__capped", "p__Review__peer", "Review__reader"] as const
+/** The psql logins and reader owner are cluster-wide and may belong to another template too. */
+const surfaceRoles = [
+	"p__Review__review",
+	"p__Review__capped",
+	"p__Review__peer",
+	"Review__reader_owner"
+] as const
 
 const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =>
 	Arr.join(
@@ -67,7 +81,7 @@ const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =
 /** The tool as the generated module states it: its login's name, its cursor function's call, its budget. */
 const tool: R.SqlTool = {
 	name: "review",
-	call: 'SELECT x__0, x__1, x__2, x__3 FROM "Review__read"."__sql__review"($1::text[])',
+	call: 'SELECT x__0, x__1, x__2, x__3 FROM "__grizzle__Review__read"."__sql__review"($1::text[])',
 	budget: 2_000
 }
 
@@ -81,21 +95,22 @@ ALTER ROLE "p__Review__review" PASSWORD 'review';
 ALTER ROLE "p__Review__capped" PASSWORD 'capped'`
 
 /** The DDL the driver prints for the description, installed by the bootstrap superuser. */
-const printedDdl: Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner> = Effect.scoped(
-	Effect.gen(function* () {
-		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-		const handle = yield* Effect.orDie(
-			spawner.spawn(ChildProcess.make(driver, ["superuser", fixture], { env: {} }))
-		)
-		const [stdout, status] = yield* Effect.orDie(
-			Effect.all([handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.exitCode], {
-				concurrency: "unbounded"
-			})
-		)
-		assert.equal(Number(status), 0, `${driver} ended with status ${String(status)}: ${stdout}`)
-		return stdout
-	})
-)
+const printedDdl: Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner> =
+	Effect.scoped(
+		Effect.gen(function* () {
+			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+			const handle = yield* Effect.orDie(
+				spawner.spawn(ChildProcess.make(driver, ["superuser", fixture], { env: {} }))
+			)
+			const [stdout, status] = yield* Effect.orDie(
+				Effect.all([handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.exitCode], {
+					concurrency: "unbounded"
+				})
+			)
+			assert.equal(Number(status), 0, `${driver} ended with status ${String(status)}: ${stdout}`)
+			return stdout
+		})
+	)
 
 const connected = (config: Pg.ClientConfig): Promise<Pg.Client> => {
 	const client = new Pg.Client(config)
@@ -130,7 +145,12 @@ const installed = Template.database({
 								[surfaceRoles]
 							)
 							.then((standing) =>
-								client.query(withoutStanding(sql, Arr.map(standing.rows, (row) => row.rolname)))
+								client.query(
+									withoutStanding(
+										sql,
+										Arr.map(standing.rows, (row) => row.rolname)
+									)
+								)
 							)
 							.then(() => client.query(seeded))
 					),
@@ -180,9 +200,12 @@ const asSuperuser = (member: PgMember, database: string, text: string): Effect.E
 		Effect.promise(() => connected(superuser(member, database))),
 		(client) =>
 			Effect.promise(() =>
-				client
-					.query({ text, rowMode: "array" })
-					.then((r) => Arr.join(Arr.map(r.rows, (row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "|")), " "))
+				client.query({ text, rowMode: "array" }).then((r) =>
+					Arr.join(
+						Arr.map(r.rows, (row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "|")),
+						" "
+					)
+				)
 			),
 		(client) => Effect.promise(() => client.end())
 	)
@@ -220,7 +243,7 @@ const refusedWith =
 	(c: Called): string =>
 		c.tag === "Refused" && c.code === code ? "" : `refused ${code}, not ${described(c)}`
 
-const item = '"Review__read"."reviewer__Item"()'
+const item = '"__grizzle__Review__read"."reviewer__Item"()'
 
 const checks: Readonly<Record<string, Check>> = {
 	"a SELECT over the login's projection answers its rows": {
@@ -244,8 +267,9 @@ const checks: Readonly<Record<string, Check>> = {
 			}
 			const [only] = c.statements
 			const rows = rowsOf(only?.rows ?? false)
-			const shown = Arr.reduce(rows, 0, (n, row) => n + [...writeJson(row)].length)
-			const next = [...writeJson(rows[0] ?? false)].length
+			const characters = (row: Json) => Arr.fromIterable(writeJson(row)).length
+			const shown = Arr.reduce(rows, 0, (n, row) => n + characters(row))
+			const next = characters(rows[0] ?? false)
 			return only !== undefined &&
 				shown <= tool.budget &&
 				shown + next > tool.budget &&
@@ -256,7 +280,10 @@ const checks: Readonly<Record<string, Check>> = {
 	},
 	"a later statement shows only what the budget leaves": {
 		before: "",
-		statements: [`SELECT id, body FROM ${item} ORDER BY id`, `SELECT id FROM ${item} WHERE id = 'i001'`],
+		statements: [
+			`SELECT id, body FROM ${item} ORDER BY id`,
+			`SELECT id FROM ${item} WHERE id = 'i001'`
+		],
 		holds: (c) =>
 			c.tag === "Answered" &&
 			c.statements.length === 2 &&
@@ -277,18 +304,20 @@ const checks: Readonly<Record<string, Check>> = {
 	},
 	"SET ROLE is refused": {
 		before: "",
-		statements: ['SET ROLE "Review__reader"'],
+		statements: ['SET ROLE "Review__reader_owner"'],
 		holds: refusedWith("42P11")
 	},
 	"RESET ROLE is refused": { before: "", statements: ["RESET ROLE"], holds: refusedWith("42P11") },
 	"entering a role by set_config is refused": {
 		before: "",
-		statements: ["SELECT pg_catalog.set_config('role', 'Review__reader', true)"],
+		statements: ["SELECT pg_catalog.set_config('role', 'Review__reader_owner', true)"],
 		holds: refusedWith("42501")
 	},
 	"session authorization by set_config is refused": {
 		before: "",
-		statements: [`SELECT pg_catalog.set_config('session_authorization', '${bootstrapSuperuser()}', true)`],
+		statements: [
+			`SELECT pg_catalog.set_config('session_authorization', '${bootstrapSuperuser()}', true)`
+		],
 		holds: refusedWith("42501")
 	},
 	"BEGIN is refused": { before: "", statements: ["BEGIN"], holds: refusedWith("42P11") },
@@ -316,7 +345,8 @@ const checks: Readonly<Record<string, Check>> = {
 		holds: refusedWith("42501")
 	},
 	"a write the login were granted is refused by the read-only transaction": {
-		before: 'GRANT USAGE ON SCHEMA "Review" TO "p__Review__review"; GRANT INSERT ON "Review"."ReviewRead" TO "p__Review__review"',
+		before:
+			'GRANT USAGE ON SCHEMA "Review" TO "p__Review__review"; GRANT INSERT ON "Review"."ReviewRead" TO "p__Review__review"',
 		statements: [`INSERT INTO "Review"."ReviewRead" (statement) VALUES ('x') RETURNING statement`],
 		holds: (c) =>
 			c.tag === "Refused" && (c.code === "25006" || c.code === "0A000")
@@ -416,16 +446,27 @@ export const theSqlToolsLoginIsAMemberOfNoRole = property.exhaust(
 							clone.name,
 							"SELECT rolcanlogin || '|' || rolsuper || '|' || rolbypassrls || '|' || rolinherit FROM pg_roles WHERE rolname = 'p__Review__review'"
 						)
-						assert.equal(login, "true|false|false|false", "a non-superuser login that bypasses no row security")
+						assert.equal(
+							login,
+							"true|false|false|false",
+							"a non-superuser login that bypasses no row security"
+						)
 						const callable = yield* asSuperuser(
 							clone.member,
 							clone.name,
-							"SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'Review__read' AND has_function_privilege('p__Review__review', p.oid, 'EXECUTE')"
+							"SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Review__read' AND has_function_privilege('p__Review__review', p.oid, 'EXECUTE')"
 						)
-						assert.equal(callable, "__sql__review,reviewer__Item,reviewer__ReviewRead", "EXECUTE on the tool and its entries alone")
+						assert.equal(
+							callable,
+							"__sql__review,reviewer__Item,reviewer__ReviewRead",
+							"EXECUTE on the tool and its entries alone"
+						)
 					})
 				),
-		oracle: { kind: "specification", name: "pg_auth_members, information_schema and has_function_privilege" },
+		oracle: {
+			kind: "specification",
+			name: "pg_auth_members, information_schema and has_function_privilege"
+		},
 		box: "the SQL tool's login on review.desc",
 		kept: [],
 		kills: []
@@ -438,12 +479,24 @@ const session = (
 	database: string,
 	login: string,
 	password: string
-): Promise<{ readonly tag: "Open"; readonly client: Pg.Client } | { readonly tag: "Refused"; readonly code: string }> => {
-	const client = new Pg.Client({ host: member.socket, port: member.port, user: login, password, database })
+): Promise<
+	| { readonly tag: "Open"; readonly client: Pg.Client }
+	| { readonly tag: "Refused"; readonly code: string }
+> => {
+	const client = new Pg.Client({
+		host: member.socket,
+		port: member.port,
+		user: login,
+		password,
+		database
+	})
 	return client.connect().then(
 		() => ({ tag: "Open", client }) as const,
 		(e: unknown) =>
-			({ tag: "Refused", code: typeof e === "object" && e !== null && "code" in e ? String(e.code) : String(e) }) as const
+			({
+				tag: "Refused",
+				code: typeof e === "object" && e !== null && "code" in e ? String(e.code) : String(e)
+			}) as const
 	)
 }
 
@@ -468,19 +521,35 @@ export const aPsqlLoginsRoleHoldsItsDeclaredConnectionLimit = property.exhaust(
 							clone.name,
 							"SELECT string_agg(rolname || '=' || rolconnlimit, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('p__Review__review', 'p__Review__capped')"
 						)
-						assert.equal(limits, "p__Review__capped=2,p__Review__review=64", "each login's rolconnlimit is its declared connections")
-						const capped = Effect.promise(() => session(clone.member, clone.name, "p__Review__capped", "capped"))
+						assert.equal(
+							limits,
+							"p__Review__capped=2,p__Review__review=64",
+							"each login's rolconnlimit is its declared connections"
+						)
+						const capped = Effect.promise(() =>
+							session(clone.member, clone.name, "p__Review__capped", "capped")
+						)
 						const opened = Effect.flatMap(capped, (s) => {
-							assert.ok(s.tag === "Open", `a session within the limit opens, not refused ${s.tag === "Refused" ? s.code : ""}`)
+							assert.ok(
+								s.tag === "Open",
+								`a session within the limit opens, not refused ${s.tag === "Refused" ? s.code : ""}`
+							)
 							return Effect.succeed(s.client)
 						})
 						const closed = (client: Pg.Client) => Effect.promise(() => client.end())
 						yield* Effect.acquireRelease(opened, closed)
-						const third = yield* Effect.acquireRelease(opened, closed).pipe(Effect.andThen(capped), Effect.scoped)
+						const third = yield* Effect.acquireRelease(opened, closed).pipe(
+							Effect.andThen(capped),
+							Effect.scoped
+						)
 						if (third.tag === "Open") {
 							yield* closed(third.client)
 						}
-						assert.equal(third.tag === "Refused" ? third.code : "opened", "53300", "the session past the limit is refused")
+						assert.equal(
+							third.tag === "Refused" ? third.code : "opened",
+							"53300",
+							"the session past the limit is refused"
+						)
 						const again = yield* capped
 						assert.equal(again.tag, "Open", "a session opens once the second has closed")
 						if (again.tag === "Open") {
@@ -488,7 +557,10 @@ export const aPsqlLoginsRoleHoldsItsDeclaredConnectionLimit = property.exhaust(
 						}
 					})
 				),
-		oracle: { kind: "specification", name: "pg_roles.rolconnlimit and PostgreSQL's too_many_connections (53300)" },
+		oracle: {
+			kind: "specification",
+			name: "pg_roles.rolconnlimit and PostgreSQL's too_many_connections (53300)"
+		},
 		box: "the psql logins of review.desc: their CONNECTION LIMITs and the session one past capped's",
 		kept: [],
 		kills: []

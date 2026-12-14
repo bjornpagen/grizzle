@@ -1,9 +1,9 @@
 /** A committed snapshot preserves every relation's key declaration, and v1 layers keep their declaration order. */
-import { readV1Snapshot, textOf } from "@bjornpagen/grizzle-engine/protocol"
+import { crossSourceText, readV1Snapshot, textOf } from "@bjornpagen/grizzle-engine/protocol"
 import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite } from "@bjornpagen/testing/gen"
+import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Result, Struct } from "effect"
 import { indexesOf, constraintsOf } from "#cli/snapshot.ts"
@@ -146,59 +146,109 @@ export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 	}
 )
 
-/** The crossing reads v1's ordered level array and rejects the object-shaped approximation. */
+/** The two v1 snapshot formats, T1 and C4. */
+const formats = [
+	"14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
+	"14:763fef4f100b2e18ced2bb2509e76bb1f41ac3090e48c2b217b1c67d4864f325"
+] as const
+
+/** The migration request carries each distinct schema and layer once, including layers without a stored table. */
 export const crossingPreservesV1Levels = property.exhaust(
-	finite((s) => s.draw(element(["ordered", "object", "no schema", "bad slot"] as const))),
+	finite((s) => {
+		const shape = s.draw(element(["ordered", "object", "no schema", "bad slot"] as const))
+		return {
+			format: s.draw(element(formats)),
+			shape,
+			sameName: shape === "ordered" && s.draw(boolean),
+			sameSchema: shape === "ordered" && s.draw(boolean)
+		}
+	}),
 	{
-		box: "v1 levels in declaration order, a keyed object, an incomplete level and an unknown roster slot",
+		box: "T1 and C4 with independent schema and layer collisions, a keyed object, an incomplete layer or an unknown slot",
 		needs: {},
 		situations: [],
-		check: () => (shape) =>
-			Effect.sync(() => {
-				const levels =
-					shape === "object"
-						? '{"first":{"name":"Z","schema":"z"}}'
-						: shape === "no schema"
-							? '[{"name":"Z"}]'
-							: '[{"name":"Z","schema":"z"},{"name":"A","schema":"a"}]'
-				const kind = shape === "bad slot" ? "gone" : "retired"
-				const parsed = readV1Snapshot(`{
-				"format":"14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
+		check:
+			() =>
+			({ format, shape, sameName, sameSchema }) =>
+				Effect.sync(() => {
+					const second = { name: sameName ? "Z" : "A", schema: sameSchema ? "z" : "a" }
+					const levels =
+						shape === "object"
+							? '{"first":{"name":"Z","schema":"z"}}'
+							: shape === "no schema"
+								? '[{"name":"Z"}]'
+								: textOf([{ name: "Z", schema: "z" }, second])
+					const kind = shape === "bad slot" ? "gone" : "retired"
+					const parsed = readV1Snapshot(`{
+				"format":"${format}",
 				"levels":${levels},
 				"derived":{"tables":{"z":{"items":{"relation":"Item"}}}},
 				"rosters":{"State":[{"kind":"${kind}","handle":"Old"}]}
 			}`)
-				if (shape !== "ordered") {
-					assert.equal(parsed.kind, "malformed")
-					return
-				}
-				if (parsed.kind === "malformed") {
-					return assert.fail(parsed.detail)
-				}
-				assert.deepEqual(parsed.value.layerNames, ["Z", "A"])
-				assert.deepEqual(
-					[...parsed.value.layers],
-					[
-						["z", "Z"],
-						["a", "A"]
-					]
-				)
-				assert.deepEqual(parsed.value.tables, [{ schema: "z", table: "items", relation: "Item" }])
-				assert.deepEqual(parsed.value.rosters, [
-					{ name: "State", slots: [{ kind: "retired", handle: "Old" }] }
-				])
-			}),
+					if (shape !== "ordered" || sameName || sameSchema) {
+						assert.equal(parsed.kind, "malformed")
+						return
+					}
+					if (parsed.kind === "malformed") {
+						return assert.fail(parsed.detail)
+					}
+					assert.deepEqual(
+						[...parsed.value.layers],
+						[
+							["z", "Z"],
+							["a", "A"]
+						]
+					)
+					assert.deepEqual(parsed.value.tables, [{ schema: "z", table: "items", relation: "Item" }])
+					assert.deepEqual(parsed.value.rosters, [
+						{ name: "State", slots: [{ kind: "retired", handle: "Old" }] }
+					])
+					const columns = [{ column: "id", stored: { kind: "base", base: "int4" } }] as const
+					const { tables, layers, ...contract } = parsed.value
+					const source = crossSourceText({
+						...contract,
+						layers,
+						logins: [],
+						relations: Arr.map(tables, (t) => ({ ...t, columns })),
+						renames: []
+					})
+					assert.equal(
+						source,
+						textOf({
+							...contract,
+							layers: [
+								{ name: "Z", schema: "z" },
+								{ name: "A", schema: "a" }
+							],
+							logins: [],
+							relations: [{ columns, relation: "Item", schema: "z", table: "items" }],
+							renames: []
+						})
+					)
+				}),
 		oracle: {
 			kind: "specification",
-			name: "v1 T1 snapshot, layers in declaration order and rosters by slot"
+			name: "V1 migration request with schema and layer pairs in declaration order"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/protocol.ts",
-				original: "layerNames: [...layers.values()]",
-				replacement: "layerNames: [...layers.keys()]",
-				why: "A crossing naming schemas as layers would send z and a instead of Z and A."
+				original: "layers.has(schema)",
+				replacement: "false",
+				why: "A repeated schema would replace its first layer before the compiler sees it."
+			},
+			{
+				file: "packages/engine/src/protocol.ts",
+				original: "names.has(name)",
+				replacement: "false",
+				why: "Two physical schemas would claim the same logical layer."
+			},
+			{
+				file: "packages/engine/src/protocol.ts",
+				original: "[...s.layers]",
+				replacement: "[...s.layers].reverse()",
+				why: "A reordered wire array loses the snapshot's declaration order."
 			}
 		]
 	}
