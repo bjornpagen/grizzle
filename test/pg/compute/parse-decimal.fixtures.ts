@@ -4,7 +4,6 @@ import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { aimed, array, element, type Gen, recorded, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
@@ -22,7 +21,8 @@ import { numericMaxFractionDigits } from "#compiler/scalar/values/fault.ts"
 import { generatedField } from "#compiler/schema/relation.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationSql, fixtureInstallation } from "#test/support/compile.ts"
-import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { decimalTextGen } from "#test/support/lexical.ts"
 import {
 	canonicalDecimal,
@@ -223,8 +223,7 @@ export const parseDecimalInstallation = (schemaName: string) =>
 	Effect.gen(function* () {
 		const owned = owning(parsed)
 		const real = fixtureInstallation(owned, {
-			...installOptions(owned, "pinned"),
-			levels: [identity.schema(parsedSchemaName(schemaName))]
+			...installOptions(owned, parsedKey(schemaName), "pinned")
 		})
 		return real.ok ? real.value : yield* Effect.die(new Error(`compile ${real.error.message}`))
 	})

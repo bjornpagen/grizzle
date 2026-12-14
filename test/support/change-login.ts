@@ -39,6 +39,7 @@ import { planWorkload, type WorkloadPlanRefused } from "#compiler/program/worklo
 import { rostersOf } from "#compiler/schema/own.ts"
 import { servedReachOf } from "#compiler/schema/reach.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 /**
  * `value`, a login, as its change members compile (ChangeLogin), or its workload plan's refusal of a role or a program
@@ -59,7 +60,10 @@ export const changeLoginOrRefused = (
 		),
 		"the base's basis"
 	)
-	const checking = succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts")
+	const checking = succeeded(
+		artifactsOver(basis, unserved, "pinned", testKey),
+		"the base's artifacts"
+	)
 	return Result.map(
 		planWorkload(
 			[{ login: ownedLogin, workloads: built.workload, artifacts: checking }],
@@ -69,7 +73,7 @@ export const changeLoginOrRefused = (
 		),
 		(planned) => {
 			const artifacts = succeeded(
-				artifactsOver(basis, { kind: "planned", types: planned.plan.params }, "pinned"),
+				artifactsOver(basis, { kind: "planned", types: planned.plan.params }, "pinned", testKey),
 				"the login's artifacts"
 			)
 			return compilingLogin(

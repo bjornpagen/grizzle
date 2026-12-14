@@ -1,14 +1,14 @@
 import { databaseDropped } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, type Scope } from "effect"
 import { Client } from "pg"
-import { admittedIdentifier, installationRoleOf } from "#compiler/core/identity.ts"
+import { type InstallationKey, installationRoleOf } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { InitializedCluster, lentVariable, type TlsMember } from "#test/support/cluster.ts"
 import { adminUrl, pgCluster } from "#test/support/env.ts"
 import { devSession, type PgConnection, type SqlError, sqlErrorOf } from "#test/support/pg.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
-import { allocatingPid } from "#test/support/substrate/names.ts"
+import { allocatingPid, allocationKeyOf } from "#test/support/substrate/names.ts"
 
 /** A column's text as pg hands it over, unparsed. */
 const asText = (text: string): string => text
@@ -152,9 +152,6 @@ const dropDatabase = (admin: PgConnection, name: string): Effect.Effect<void, Sq
  */
 const ended = (pid: number): boolean => pid === process.pid || !running(pid)
 
-/** The allocation a role `<allocation>__<name>` is named under: its name's lead. */
-const allocationOf = (role: string): string => Arr.headNonEmpty(Str.split("__")(role))
-
 /**
  * Drops what ended processes left on the cluster: their gz_t_ databases, their `<schema>__<access>` roles and every
  * role an installation at its stems on one of their allocations creates (core/identity.ts installationRoleOf: its live
@@ -194,12 +191,15 @@ export const sweep = (
 			)
 			const roles = Arr.map(rows, ([value]) => String(value))
 			const dead = Arr.filter(roles, (role) => Option.exists(allocatingPid(role), ended))
-			const installedByDead = installationRoleOf(
-				{ kind: "stems" },
-				new Set(Arr.map(dead, (role) => admittedIdentifier<"schema">(allocationOf(role))))
+			const deadKeys = Arr.dedupe(Arr.getSomes(Arr.map(dead, allocationKeyOf)))
+			const installedByDead = Arr.map(deadKeys, (key) =>
+				installationRoleOf({ kind: "stems" }, trusted<InstallationKey>(key))
 			)
 			for (const role of roles) {
-				if (installedByDead(role) !== undefined || Option.exists(allocatingPid(role), ended)) {
+				if (
+					Arr.some(installedByDead, (of) => of(role) !== undefined) ||
+					Option.exists(allocatingPid(role), ended)
+				) {
 					yield* Effect.ignore(dropRole(cluster, admin, role))
 				}
 			}

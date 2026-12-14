@@ -47,7 +47,7 @@ export const aWorldViewSplitIntoSeeksAtInstallIsReadThroughThemNoReadersQualRest
 				Effect.gen(function* () {
 					const { connection, value } = yield* stored
 					const installed = value.installed
-					const built = builtOf(installed.declared)
+					const built = builtOf(installed.key)
 					yield* connection.query(
 						`INSERT INTO ${namesOf(installed).table(built.Item)} (doc, no, v) SELECT d, n, d * 100 + n FROM generate_series(1, 2) AS d(d), generate_series(0, ${String(numbers - 1)}) AS n(n)`,
 						[]

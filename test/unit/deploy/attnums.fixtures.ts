@@ -12,11 +12,11 @@ import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -128,12 +128,10 @@ const draft = (previous: PriorSnapshot, m: Model, declared: Declarations): Migra
 	const installation = succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value, "pinned")
+			completeInstallOptions(owned, testKey, [], [], codes.value, "pinned")
 		)
 	)
-	return succeeded(
-		draftMigration({ previous, installation, declared, abandoned: [] }, silentPhases)
-	)
+	return succeeded(draftMigration({ previous, installation, declared }, silentPhases))
 }
 
 /** A program's state after a prefix of its applied commands: the model, and the draft that reached it. */
@@ -195,7 +193,7 @@ export const draftsByPrefix: Need<ReadonlyMap<string, Drafted>> = {
 	open: Effect.sync(() => {
 		const created: Drafted = {
 			model: initial,
-			drafted: draft(emptySnapshot({ schemaName: "Attnums", schema: "attnums" }), initial, {
+			drafted: draft(emptySnapshot(testKey), initial, {
 				writes: [],
 				renames: [],
 				drops: []

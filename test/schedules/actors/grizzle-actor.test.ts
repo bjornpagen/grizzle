@@ -60,7 +60,7 @@ export const grizzleActorsAGrizzleActorIsTheBackendItsDbsCallsRunOnWhateverSessi
 							const s = yield* Substrate
 							const opened = {
 								installed: install.installed,
-								schema: timekeeping(install.params)(install.installed.declared)
+								schema: timekeeping(install.params)(install.installed.key)
 							}
 							/** A Db of the writers' login whose pool leases one session, which the case holds to its end. */
 							const held = Effect.flatMap(openWriter(opened), (db) => leaseOf(db.ctx.pool))

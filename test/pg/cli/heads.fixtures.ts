@@ -12,6 +12,7 @@ import { param, query } from "#compiler/public/query.ts"
 import { key, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { defineConfig } from "#index.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import {
 	cliOver,
@@ -106,7 +107,9 @@ export const runHistory = (history: ReadonlyArray<HeadsVersion>) =>
 		for (const version of history) {
 			const s = headsSchema(name, version)
 			const config = defineConfig({
-				installations: () => Promise.resolve({ schemas: [s.schema], logins: [s.login] }),
+				installations: {
+					[parsedKey(name)]: () => Promise.resolve({ schema: s.schema, logins: [s.login] })
+				},
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",

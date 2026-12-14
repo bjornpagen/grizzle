@@ -4,7 +4,6 @@ import { element, type Gen, int, steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { type MigrateError } from "#adapter/migrate/errors.ts"
 import { type FolderTexts } from "#adapter/migrate/input.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { type ConstraintName } from "#compiler/core/ids.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { type ParamText } from "#compiler/core/wire.ts"
@@ -37,7 +36,7 @@ import {
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { generatedDraft, type Installed, type Version } from "#test/support/install-migrate.ts"
 import { migrated, noObservation } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { planStatements } from "#test/support/migrate/review.ts"
 import { type RealInstallPlan } from "#test/support/oracle/install/real.ts"
@@ -77,7 +76,7 @@ export const draftNext = (
 	generatedDraft(
 		{ schema: version.schema, logins: version.logins, declarations: declared },
 		{
-			installation: identity.schema(parsedSchemaName(m.declared)),
+			key: m.key,
 			previous: fromSnapshot(previous),
 			step: ordinal - 1
 		},

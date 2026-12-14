@@ -13,7 +13,6 @@ import { generatedField } from "#compiler/schema/relation.ts"
 import { roleBuilder as role } from "#compiler/schema/world.ts"
 import { Id } from "#test/support/ids.ts"
 import { type Version } from "#test/support/install-migrate.ts"
-import { renamed } from "#test/support/installed.ts"
 import {
 	type RowCase,
 	rowCaseGen,
@@ -142,12 +141,12 @@ const unreadSchemaOf = (held: ReadonlyArray<Handle>, at: Handle) => {
 export const functionSchemaOf = (c: FunctionCase, name: string): Version => {
 	switch (c.kind) {
 		case "rows":
-			return { schema: renamed(rowSchemaOf(c.row), name), logins: [] }
+			return { schema: rowSchemaOf(c.row), logins: [] }
 		case "library": {
 			const built = librarySchemaOf(c.use, name)
 			return { schema: built.schema, logins: [built.login] }
 		}
 		case "unread":
-			return { schema: renamed(unreadSchemaOf(c.held, c.at), name), logins: [] }
+			return { schema: unreadSchemaOf(c.held, c.at), logins: [] }
 	}
 }

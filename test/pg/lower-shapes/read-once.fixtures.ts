@@ -475,7 +475,7 @@ const measured = (
 	Effect.gen(function* () {
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			program,
 			program === sets ? "the read of the terms" : "the read of the versions"
 		)

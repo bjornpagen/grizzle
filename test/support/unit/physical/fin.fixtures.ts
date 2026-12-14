@@ -48,6 +48,7 @@ import type { ConstantFunctions } from "#compiler/sql/constants.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /** PostgreSQL's plain descriptors, by their pg_type names. */
@@ -234,7 +235,7 @@ export const schemaOf = (d: Declaration) => {
 /** A schema value's installation, its refusal on the way included. */
 export const compiled = (value: FixtureSchema) =>
 	Result.flatMap(ownedInput(value), (owned) =>
-		fixtureInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	)
 
 /** A pack's elements, an index or a payload code each, read back from its literal over its layout. */

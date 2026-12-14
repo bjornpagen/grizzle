@@ -4,7 +4,7 @@ import type * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option } from "effect"
-import { atDeclaredName } from "#test/support/kernel/naming.ts"
+import { atTestKey } from "#test/support/kernel/naming.ts"
 import { type Built, buildInstall } from "#test/support/worlds/execute/build.ts"
 import { namesOfBuilt } from "#test/support/worlds/execute/names.ts"
 import { additionsOf } from "#test/support/worlds/features.ts"
@@ -103,7 +103,7 @@ const caseOf =
  */
 const builtOf = (install: InstallSpec): Pick<CompileCase, "install" | "built" | "names"> => {
 	const built = buildInstall(install, install.base.name).pipe(Effect.orDie, Effect.runSync)
-	return { install, built, names: Effect.runSync(namesOfBuilt(install, built, atDeclaredName)) }
+	return { install, built, names: Effect.runSync(namesOfBuilt(install, built, atTestKey)) }
 }
 
 /**

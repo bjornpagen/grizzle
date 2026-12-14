@@ -41,21 +41,22 @@ export type MigrationConnectionConfig = DbConnection & {
 }
 
 /**
- * The module a configuration's `installations` imports: its schemas and its logins, two named exports, so the module that
- * composes an application's schemas is loaded only by the commands that compile them (`grizzle generate`, `grizzle
- * check` and `grizzle draft-key`), never by the ones that apply what generate committed:
+ * The module an installation's entry in a configuration's `installations` imports: its schema and its logins, two named
+ * exports, so the module that composes an application's schema is loaded only by the commands that compile it (`grizzle
+ * generate`, `grizzle check` and `grizzle draft-key`), never by the ones that apply what generate committed:
  *
- *     export const schemas = [Blog] as const
+ *     export const schema = Blog
  *     export const logins = [Web, EtlJob] as const
  */
-export interface Installations {
+export interface InstallationModule {
 	/**
-	 * The declared schema values to migrate, each a schema(...) or schema.extend(...) value in its own PostgreSQL schema.
+	 * The declared schema value to migrate, the installation's top level, a schema(...) or schema.extend(...) value:
+	 * the installation is every level of it, each in its own PostgreSQL schema, `<key>_<level>`.
 	 */
-	readonly schemas: readonly [AnySchema, ...ReadonlyArray<AnySchema>]
+	readonly schema: AnySchema
 	/**
-	 * The logins installed with them, each over a configured schema; every role a Db opens is in exactly one of them,
-	 * and their workloads plan the schemas' access paths. A login served through an MCP door stands here as its door
+	 * The logins installed with it, each over a level of the schema; every role a Db opens is in exactly one of them,
+	 * and their workloads plan the schema's access paths. A login served through an MCP door stands here as its door
 	 * (mcp(login, declaration)), in place of the login.
 	 */
 	readonly logins: ReadonlyArray<AnyLogin | AnyMcpLogin>
@@ -68,7 +69,7 @@ export interface Installations {
  * required form.
  *
  * Every setting is required, and nothing else is configurable: grizzle chooses no directory and takes no setting from
- * the environment. A configuration names the module of its installations, its schemas and its logins (and through them
+ * the environment. A configuration names its installations, each by its key with the module of its schema and its logins (and through them
  * every role and workload), the migrations directory, the longest role prefix an installation is under, whether its
  * database has pg_plan_advice, and where migrate, drift, roles and uninstall connect:
  *
@@ -76,7 +77,7 @@ export interface Installations {
  *     import { connection } from "./src/connection.ts"
  *
  *     export default g.defineConfig({
- *         installations: () => import("./src/installations.ts"),
+ *         installations: { blog: () => import("./src/installations.ts") },
  *         migrations: "migrations", rolePrefixBytes: 0, planAdvice: "pinned", connection
  *     })
  *
@@ -93,8 +94,14 @@ export interface Installations {
  * The default export of a configuration file.
  */
 export interface GrizzleConfig {
-	/** The import of the module of the configuration's installations (Installations), called only by a command that compiles them. */
-	readonly installations: () => Promise<Installations>
+	/**
+	 * The configuration's installations, at least one, each under its installation key (InstallationKey's rule,
+	 * `[a-z][a-z0-9]*`, not `pg` or `grizzle`): the one identity of its migration history, declared here once and never
+	 * derived from a level. Its migrations directory is `<migrations>/<key>/`, its internals schema `__grizzle_<key>`,
+	 * its apply lock is its key's, and every level installs as `<key>_<level>`, its logins' and roles' roles under it.
+	 * Each is the import of its module (InstallationModule), called only by a command that compiles it.
+	 */
+	readonly installations: Readonly<Record<string, () => Promise<InstallationModule>>>
 	/** The migrations directory: absolute, or relative to the configuration file's directory. */
 	readonly migrations: string
 	/**

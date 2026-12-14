@@ -32,6 +32,7 @@ import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { breachGuard } from "#compiler/write/refusal.ts"
 import { closed, decodedSchema, f, relation } from "#test/support/fixtures/ir/desc.ts"
 import {
+	atTestKey,
 	installationOf,
 	localVectorSchema,
 	productionNames,
@@ -60,11 +61,11 @@ const centsDomain = installationOf(
 		statements: [],
 		bases: []
 	}),
-	{ kind: "declared" }
+	atTestKey
 ).names.domain
 
 const names: PhysicalNames = {
-	...productionNames("Ledger", { kind: "declared" }, localVectorSchema, fixtureCodes),
+	...productionNames("Ledger", atTestKey, localVectorSchema, fixtureCodes),
 	domain: centsDomain
 }
 

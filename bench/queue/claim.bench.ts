@@ -531,7 +531,7 @@ export default defineGate({
 			})
 			const installedIndexes = (yield* lawObjects(fx)).indexes
 			yield* seed(fx)
-			const Q = queueSchema(fx.installed.declared)
+			const Q = queueSchema(fx.installed.key)
 			/** The worlds over the rebuilt schemas, which a Db opens. */
 			const worlds = queueBenchWorlds(Q)
 			const observer = yield* s.session({ ...ownerSession(), label: "m15c queue observer" })

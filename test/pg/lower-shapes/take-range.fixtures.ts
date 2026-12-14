@@ -145,7 +145,7 @@ export const runTakeRange = (
 		)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ranges, []),
+			fullWorldRole(Ranges, []),
 			firstInRange,
 			"the first item of a range"
 		)

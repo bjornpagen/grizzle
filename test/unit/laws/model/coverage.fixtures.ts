@@ -19,6 +19,7 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { assertReferencesServed } from "#test/support/laws/referencing.ts"
 import { owning } from "#test/support/policy.ts"
 import {
@@ -127,7 +128,7 @@ export const checkShape = (s: Shape): void => {
 	assertWellFormed(model)
 	const owned = owning(schemaOf(s))
 	const statements = succeeded(
-		fixtureInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	).statements
 	assertColumnsBeforeConstraints(statements)
 	assertReferencesServed(statements)
@@ -227,7 +228,7 @@ export const checkCloser = (closer: Closer): void => {
 	const model = modelOf(cycleOf(closer))
 	assertWellFormed(model)
 	const owned = owning(cycleOf(closer))
-	succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
 	const natives = nativesOf(model)
 	const [reference, ...more] = Arr.filter(
 		natives,

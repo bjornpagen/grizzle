@@ -350,7 +350,7 @@ const runAt = (c: HeldCase, learners: number) =>
 				writes: {},
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			const names = namesOf(fx.installed)
 			yield* standIn({ values: s0.admin.queryValues }, stored(fx, learners), c.state)
 			const db = yield* openFull(fx, S)

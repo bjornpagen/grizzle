@@ -23,7 +23,6 @@ import {
 	select
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { btreeMaxItemSize, typlens } from "#compiler/schema/representability.ts"
 import { everyRow } from "#compiler/sql/requests.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
@@ -33,6 +32,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { codebookOfStates, type RosterState } from "#test/support/closed/generate.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
@@ -393,7 +393,7 @@ export const installCase = (c: KeysCase) => {
 	)
 	const options: InstallOptions = completeInstallOptions(
 		owned,
-		installationsOf(owned),
+		testKey,
 		[],
 		[
 			requesting(

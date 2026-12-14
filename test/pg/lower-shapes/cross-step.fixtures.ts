@@ -234,7 +234,7 @@ export const runCross = (
 		yield* standIn(session, storing(1), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Served_, []),
+			fullWorldRole(Served_, []),
 			filesRead,
 			"the read of the learner's sessions"
 		)

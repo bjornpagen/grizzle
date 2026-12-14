@@ -125,12 +125,7 @@ export const runProbe = (
 				)
 		}
 		yield* standIn(session, load, c.state)
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, store, []),
-			atPaths,
-			"the strings"
-		)
+		const read = yield* servedRead(installed, fullWorldRole(store, []), atPaths, "the strings")
 		const plan = yield* unadvisedRun(session, read, {
 			kind: "item",
 			rows: Array.from({ length: c.named }, (_, i) => ({ path: BigInt(i + 1) }))

@@ -63,7 +63,7 @@ export const aClocksGuardReadsItsScopesKeyByNameInEveryKeyOrder = property.exhau
 											: "both in one call"
 								)
 								const m = taken.value
-								const s0 = ordersAt(m.declared)
+								const s0 = ordersAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "orders owner" })
 								const served = yield* servedFixture(m, s0.login)

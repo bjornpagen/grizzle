@@ -7,6 +7,7 @@ import { Array as Arr } from "effect"
 import {
 	type Identity,
 	identity,
+	type InstallationKey,
 	type StandingName,
 	type TemporaryCensus,
 	type TemporaryKind
@@ -35,10 +36,10 @@ import { roleBuilder as role } from "#compiler/schema/world.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import type { CommentTarget } from "#compiler/sql/ast.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
-import { allocatedLevels, fixtureInstallation } from "#test/support/compile.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import type { relation as descRelation } from "#test/support/fixtures/ir/desc.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { ledger, shopV1 } from "#test/support/pg/cli/fixture.ts"
 import { owning } from "#test/support/policy.ts"
 import { aliasPairs, refusedNameWords } from "#test/unit/core/identity.dictionary.ts"
@@ -135,21 +136,14 @@ export const fixtureOf = (
  * The schema names an installation is drawn under, none of which the declared name, a digest or another name holds as
  * a part: plain pairs, and pairs one of which is a prefix of the other.
  */
-const schemaNames = ["gz_naming_one", "gz_naming_two", "gz_naming", "gz_naming_alt"] as const
+const schemaNames = ["namingone", "namingtwo", "naming", "namingalt"] as const
 
-export const installed = (owned: Owned, login: AnyLogin, at: Identity<"schema">): Installation => {
+export const installed = (owned: Owned, login: AnyLogin, key: InstallationKey): Installation => {
 	const logins = [succeeded(ownLogin(defined(loginDescOf(login), "a login value")))]
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				allocatedLevels(at, owned.levels),
-				logins,
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, key, logins, [], firstCodebook(rostersOf(owned)), "pinned")
 		)
 	)
 }
@@ -288,11 +282,7 @@ interface Snapshot {
 /** The snapshot a fixture's installation under one schema name leaves. */
 const snapshotOf = (fixture: Fixture): Snapshot => {
 	const { schema, server } = fixtureOf(fixture)
-	const installation = installed(
-		owning(schema),
-		server,
-		identity.schema(parsedSchemaName("gz_naming"))
-	)
+	const installation = installed(owning(schema), server, parsedKey("naming"))
 	const names = Arr.dedupe(Arr.map(installation.identities, (i): string => i.identifier))
 	return {
 		standing: Arr.map([...displaysOf(installation.manifest.comments)], ([identifier, display]) => ({

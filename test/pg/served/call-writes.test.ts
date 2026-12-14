@@ -63,14 +63,14 @@ export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuarde
 							const installed = taken.value.installed
 							yield* loadMigrated(installed, factsOf(c))
 							const expected = yield* expectedOf(substrate.admin, installed.schema, c)
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							yield* withServedDb(
 								installed,
 								world.server.roles.app,
 								{},
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
-										const loaded = yield* loadWithTables(programsOf(installed.declared))
+										const loaded = yield* loadWithTables(programsOf(installed.key))
 										const answer = member(loaded.members, "answer")
 										const input = { params: { session: c.answered }, facts: {} }
 										const explains = memberExplains(db, loaded.tables, answer)

@@ -18,7 +18,7 @@ import {
 	expectFreshCatalog,
 	noPlaceholders
 } from "#test/support/install-migrate.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import {
 	fromEmpty,
 	fromSnapshot,
@@ -109,7 +109,8 @@ export const walk = (c: DeferralCase, note: (feature: Feature) => void) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const name = yield* substrate.schema({ create: false, label: "deferral" })
-		const installation = identity.schema(parsedSchemaName(name))
+		const key = parsedKey(name)
+		const installation = keyedSchema(key, name)
 		const table = (relationName: string) =>
 			`${quoteIdent(identifierOf(installation))}.${quoteIdent(identifierOf(identity.table(parsedName(relationName))))}`
 		const ownerLogin = yield* ambientOwner(ordinarySession, [identifierOf(installation)])
@@ -119,7 +120,7 @@ export const walk = (c: DeferralCase, note: (feature: Feature) => void) =>
 		for (const [step, shape] of [c.before, c.after].entries()) {
 			const draft = yield* draftVersion(
 				{ schema: schemaOf(name, shape), declarations: noDeclarations },
-				{ installation, previous, step },
+				{ key, previous, step },
 				{ extensions: [], compile: fixtureInstallation, review: noPlaceholders }
 			)
 			drafted.push(draft)

@@ -274,7 +274,7 @@ export const runSlots = (
 		yield* standIn(session, load, c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, worlds[holding].store, []),
+			fullWorldRole(worlds[holding].store, []),
 			worlds[holding].reads[c.order],
 			"the reply"
 		)

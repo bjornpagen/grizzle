@@ -78,7 +78,7 @@ export const runFill = (c: FillCase, noteReached: (f: FillFeature) => void) =>
 				writes: { Latest: "write" },
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			const substrate = yield* Substrate
 			const table = fx.table("Latest")

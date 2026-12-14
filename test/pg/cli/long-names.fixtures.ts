@@ -14,7 +14,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Option, Record as Rec, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
-import { conversionOf, maxIdentifierBytes, schemaNameMaxBytes } from "#compiler/core/identity.ts"
+import { conversionOf, maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -35,7 +35,7 @@ import { defineConfig } from "#index.ts"
 import { throwsRefused } from "#test/support/assert.ts"
 import { readCatalog } from "#test/support/catalog/read.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedName } from "#test/support/kernel/naming.ts"
+import { parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import {
 	cliOver,
@@ -67,21 +67,11 @@ const spelled: { readonly [S in Spelling]: (segment: string) => string } = {
 	capitals: Str.toUpperCase
 }
 
-/** The allocation's spelling: its i-th letter segment written as the i-th spelling, cycling; digits as they are. */
-const spell = (allocated: string, spellings: Arr.NonEmptyReadonlyArray<Spelling>): string =>
-	Arr.join(
-		Arr.map(Str.split("_")(allocated), (segment, i) =>
-			spelled[Arr.getUnsafe(spellings, i % spellings.length)](segment)
-		),
-		"_"
-	)
+/** The level's declared name, spelled as `spelling`: each spelling converts to `limit`. */
+const levelSpelled = (spelling: Spelling): string => spelled[spelling]("limit")
 
-/**
- * The fewest letters a name's head takes: a role `<schema>__<name>` one byte past maxIdentifierBytes leaves its schema at
- * most schemaNameMaxBytes, the longest a schema whose internals schema, `grizzle_<schema>`, fits takes, so the case's
- * schema is admitted and only its role is past the limit.
- */
-const headMin = maxIdentifierBytes - 2 + 1 - schemaNameMaxBytes
+/** The fewest letters a name's head takes before the case pads its longest name to the limit (padded). */
+const headMin = 1
 
 /** A declared name: lowercase letters, then maybe a capitalized word, which the naming door converts with `_`. */
 const nameGen: Gen<string> = (source) => {
@@ -93,7 +83,7 @@ const nameGen: Gen<string> = (source) => {
 	})
 }
 
-/** A name's PostgreSQL conversion, as `<schema>__<conversion>` ends. */
+/** A name's PostgreSQL conversion, as `<key>__<conversion>` ends. */
 const converted = (name: string): string => conversionOf(parsedName(name))
 
 /** The login's name and its roles' names, every conversion apart from every other. */
@@ -165,19 +155,44 @@ const notesOf = (n: Names): ReadonlyArray<LimitFeature> => [
 		: [])
 ]
 
-export const limitCase = (n: Names, c: Case<LimitFeature>) =>
+/**
+ * `n` with its longest name, the first of the longest, padded with `x`s to a conversion of `bytes`: the case's key
+ * then takes its longest role to exactly maxIdentifierBytes, or one byte past, `<key>__<conversion>`.
+ */
+const padded = (n: Names, bytes: number): Names => {
+	const most = longest(n)
+	const pad = (name: string): string => `${name}${Str.repeat(Math.max(0, bytes - most))("x")}`
+	const longestName = Arr.findFirst(
+		[n.login, ...n.roles],
+		(name) => utf8Length(converted(name)) === most
+	)
+	const target = Option.getOrElse(longestName, () => n.login)
+	return {
+		...n,
+		login: n.login === target ? pad(n.login) : n.login,
+		roles: Arr.map(n.roles, (r) => (r === target ? pad(r) : r))
+	}
+}
+
+export const limitCase = (drawn: Names, c: Case<LimitFeature>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			c.noteAll(notesOf(n))
+			c.noteAll(notesOf(drawn))
 			const substrate = yield* Substrate
-			const length = maxIdentifierBytes - 2 - longest(n) + (n.past ? 1 : 0)
-			const allocated = yield* substrate.schemaOfLength("gzlimit", length)
-			const declared = spell(allocated, n.spellings)
-			if (declared !== allocated) {
+			const keyAllocated = yield* substrate.schema({ create: false, label: "limit" })
+			const key = parsedKey(keyAllocated)
+			const n = padded(drawn, maxIdentifierBytes - 2 - utf8Length(key) + (drawn.past ? 1 : 0))
+			const level = levelSpelled(Arr.headNonEmpty(n.spellings))
+			const allocated = `${key}_${conversionOf(level)}`
+			if (level !== conversionOf(level)) {
 				c.note("a schema spelled apart from its conversion")
 			}
-			const world = worldOf(declared, n)
-			assert.equal(schemaNameOf(world.schema), allocated, "schemaNameOf names the allocation")
+			const world = worldOf(level, n)
+			assert.equal(
+				schemaNameOf(world.schema, key),
+				allocated,
+				"schemaNameOf names the key's schema of the level"
+			)
 			const worlds: ReadonlyArray<Declared> = [
 				{ name: n.login, world: world.login },
 				...Arr.zipWith(n.roles, world.roles, (name, value) => ({ name, world: value }))
@@ -185,7 +200,9 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 			const fs = yield* FileSystem.FileSystem
 			const dir = yield* workspace("limit")
 			const config = defineConfig({
-				installations: () => Promise.resolve({ schemas: [world.schema], logins: [world.login] }),
+				installations: {
+					[key]: () => Promise.resolve({ schema: world.schema, logins: [world.login] })
+				},
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",
@@ -205,19 +222,19 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 						report.refusal.reason.error.reason._tag === "IdentifierTooLong",
 					`generate refuses a role past the limit: ${ran.stderr}`
 				)
-				const drafted = yield* fs.exists(`${dir}/migrations/${allocated}`)
+				const drafted = yield* fs.exists(`${dir}/migrations/${key}`)
 				assert.ok(!drafted, "generate drafts nothing")
 				for (const w of worlds) {
-					const bytes = utf8Length(allocated) + 2 + utf8Length(converted(w.name))
+					const bytes = utf8Length(key) + 2 + utf8Length(converted(w.name))
 					if (bytes > maxIdentifierBytes) {
 						throwsRefused(
-							() => roleNameOf(w.world, { kind: "stems" }),
+							() => roleNameOf(w.world, key, { kind: "stems" }),
 							"IdentifierTooLong",
 							`${w.name} past the limit`
 						)
 					} else {
 						assert.equal(
-							utf8Length(roleNameOf(w.world, { kind: "stems" })),
+							utf8Length(roleNameOf(w.world, key, { kind: "stems" })),
 							bytes,
 							`roleNameOf names ${w.name}`
 						)
@@ -229,17 +246,17 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 				const ran = yield* run(command)
 				assert.equal(ran.code, 0, `grizzle ${command}: ${ran.stderr}`)
 			}
-			const catalog = yield* readCatalog(substrate.admin, [allocated])
+			const catalog = yield* readCatalog(substrate.admin, key, [allocated])
 			assert.equal(catalog.kind, "present", `the schema is installed as ${allocated}`)
-			const loginRole = roleNameOf(world.login, { kind: "stems" })
-			const roles = Arr.map(world.roles, (role) => roleNameOf(role, { kind: "stems" }))
+			const loginRole = roleNameOf(world.login, key, { kind: "stems" })
+			const roles = Arr.map(world.roles, (role) => roleNameOf(role, key, { kind: "stems" }))
 			assert.ok(
 				Arr.some([loginRole, ...roles], (r) => utf8Length(r) === maxIdentifierBytes),
 				"a role fills the identifier"
 			)
 			const roleRows = yield* substrate.admin.queryValues(
 				"SELECT r.rolname::text, r.rolcanlogin::text FROM pg_catalog.pg_roles AS r WHERE starts_with(r.rolname::text, $1::text)",
-				[rolePrefix(allocated)]
+				[rolePrefix(key)]
 			)
 			const heldRoles = trusted<ReadonlyArray<readonly [string, string]>>(roleRows)
 			assertThat(
@@ -253,23 +270,23 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 				"roleNameOf names every role the installation holds, and only those"
 			)
 			const schemaRows = yield* substrate.admin.queryValues(
-				"SELECT n.nspname::text FROM pg_catalog.pg_namespace AS n WHERE starts_with(n.nspname::text, $1::text) OR n.nspname::text = $2::text ORDER BY 1",
-				[rolePrefix(allocated), wholeSchemaNameOf(world.schema)]
+				"SELECT n.nspname::text FROM pg_catalog.pg_namespace AS n WHERE (starts_with(n.nspname::text, $1::text) AND n.nspname::text <> $3::text) OR n.nspname::text = $2::text ORDER BY 1",
+				[rolePrefix(key), wholeSchemaNameOf(world.schema, key), allocated]
 			)
 			const heldSchemas = trusted<ReadonlyArray<readonly [string]>>(schemaRows)
 			assert.deepEqual(
 				Arr.map(heldSchemas, ([held]) => held),
-				[wholeSchemaNameOf(world.schema)],
+				[wholeSchemaNameOf(world.schema, key)],
 				"its roles hold whole entries alone, so it holds no role's schema, and wholeSchemaNameOf names the schema of the whole views they read"
 			)
 			for (const r of world.roles) {
 				assert.deepEqual(
-					roleSchemaNameOf(r),
+					roleSchemaNameOf(r, key),
 					{ kind: "wholeOnly" },
 					"a role holding whole entries alone names no schema of views, which the installation creates none of"
 				)
 			}
-			const servedLogin = yield* servedFromFile(dir, allocated, world.login)
+			const servedLogin = yield* servedFromFile(dir, key, world.login)
 			for (const r of Rec.values(servedLogin.login.roles)) {
 				yield* Effect.scoped(Db.open(r, {})).pipe(withLayer(servedLogin.layer))
 			}

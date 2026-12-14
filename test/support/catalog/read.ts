@@ -3,6 +3,7 @@ import {
 	admittedIdentifier,
 	identifierOf,
 	identity,
+	type InstallationKey,
 	internalsSchema
 } from "#compiler/core/identity.ts"
 import type {
@@ -674,13 +675,14 @@ const documentText =
  */
 export const readCatalogWith = <E>(
 	run: CatalogStatement<E>,
+	key: InstallationKey,
 	schemas: Arr.NonEmptyReadonlyArray<string>
 ): Effect.Effect<InstalledCatalog, E> =>
 	Effect.gen(function* () {
 		const schema = schemas[0]
-		/** The level schemas, the root's first, then the installation's internals schema, `grizzle_<root>`, which holds
+		/** The level schemas, the root's first, then the installation's internals schema, `__grizzle_<key>`, which holds
 		 * every object grizzle makes that no client table binds: its functions, domains, types and bookkeeping tables. */
-		const installed = [...schemas, internalsSchema(schema)]
+		const installed = [...schemas, internalsSchema(key)]
 		/** A query over the installation's schemas, $1; and one over them and the levels' schemas of whole views, $2. */
 		const read = documentText(run, [installed])
 		const readWithWholes = documentText(run, [
@@ -692,7 +694,7 @@ export const readCatalogWith = <E>(
 		if (head.kind === "absent") {
 			return { kind: "absent", schema }
 		}
-		const internals = internalsSchema(schema)
+		const internals = internalsSchema(key)
 		const internalsText = yield* documentText(run, [[internals]])(queries.schema)
 		const internalsHead = trustedJson<SchemaHead>(internalsText)
 		const texts = yield* Effect.all({
@@ -707,13 +709,7 @@ export const readCatalogWith = <E>(
 			policies: read(queries.policies),
 			roles: documentText(run, [
 				installed,
-				Arr.map(
-					[
-						identity.functionOwner(admittedIdentifier<"schema">(schema)),
-						identity.liveSource(admittedIdentifier<"schema">(schema))
-					],
-					identifierOf
-				)
+				Arr.map([identity.functionOwner(key), identity.liveSource(key)], identifierOf)
 			])(queries.roles),
 			worlds: read(queries.worlds),
 			wholes: readWithWholes(queries.wholes),
@@ -763,10 +759,11 @@ export const readCatalogWith = <E>(
 		}
 	})
 
-/** The catalog of an installation's level schemas `schemas`, its root's first, as `connection` (the owner) sees it, or
- * the root schema's absence. */
+/** The catalog of the installation of key `key`, its level schemas `schemas`, its root's first, as `connection` (the
+ * owner) sees it, or the root schema's absence. */
 export const readCatalog = (
 	connection: PgConnection,
+	key: InstallationKey,
 	schemas: Arr.NonEmptyReadonlyArray<string>
 ): Effect.Effect<InstalledCatalog, SqlError> =>
-	readCatalogWith((sql, params) => connection.queryValues(sql, params), schemas)
+	readCatalogWith((sql, params) => connection.queryValues(sql, params), key, schemas)

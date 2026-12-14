@@ -2,7 +2,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Effect, Result as EffectResult } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { Identity } from "#compiler/core/identity.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
@@ -14,7 +14,7 @@ import { oracleLogin, type RealInstallPlan } from "#test/support/oracle/install/
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
- * The plan of a generated schema on the real installer under `installation`, installed as `grizzle generate` installs a
+ * The plan of a generated schema on the real installer in the installation of key `key`, installed as `grizzle generate` installs a
  * schema's Description with the one login a generated schema runs as (oracleLogin), which serves no workload
  * (generate-draft.ts describedPlan): every grant, certificate, guard and fence generate gives such a login, its
  * rosters numbered by `codes`, the codes its case states, holes included, which every literal and parameter of the
@@ -28,7 +28,7 @@ import { ownedInput } from "#test/support/policy.ts"
  */
 export const oraclePlanUnder = (
 	desc: SchemaDesc,
-	installation: Identity<"schema">,
+	key: InstallationKey,
 	codes: Codebook,
 	params: ReadonlyArray<ParamDecl>
 ): Result.Result<RealInstallPlan, CompileError> =>
@@ -39,7 +39,7 @@ export const oraclePlanUnder = (
 				const planned = describedPlan(
 					admitted,
 					[{ desc: login, stated: declaredTypes("the case's query", params) }],
-					installation,
+					key,
 					codes
 				).pipe(Effect.result, Effect.runSync)
 				return EffectResult.isSuccess(planned)
@@ -55,9 +55,9 @@ export const oraclePlanUnder = (
  */
 export const oraclePlan = (
 	desc: SchemaDesc,
-	installation: Identity<"schema">,
+	key: InstallationKey,
 	params: ReadonlyArray<ParamDecl>
 ): Result.Result<RealInstallPlan, CompileError> =>
 	Result.flatMap(ownedInput(desc), (owned) =>
-		oraclePlanUnder(desc, installation, firstCodebook(rostersOf(owned)), params)
+		oraclePlanUnder(desc, key, firstCodebook(rostersOf(owned)), params)
 	)

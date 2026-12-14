@@ -16,6 +16,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile, fixtureInstallation } from "#test/support/compile.ts"
 import { queryOf, type Shape, shapes } from "#test/support/fixtures/per-row-reads.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
@@ -91,7 +92,7 @@ const judgedSchema = () => {
 export const judgeOf = (written: Written): { readonly text: string; readonly advice: string } => {
 	const owned = owning(judgedSchema())
 	const installation = succeeded(
-		fixtureInstallation(owned, installOptions(owned, "pinned")),
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned")),
 		"the judges' installation compiles"
 	)
 	const judges = Arr.flatMap(installation.statements, (s) => {

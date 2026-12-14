@@ -23,6 +23,7 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { assertReferencesServed } from "#test/support/laws/referencing.ts"
 import { owning } from "#test/support/policy.ts"
 import {
@@ -418,7 +419,7 @@ export const checkShape = (s: Shape): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertReferencesServed(
-		succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))).statements
+		succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))).statements
 	)
 	assertThat(
 		foreignKeyShapes(model),
@@ -565,7 +566,7 @@ export const checkDisjoint = (d: Disjoint): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertColumnsBeforeConstraints(
-		succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))).statements
+		succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))).statements
 	)
 	const families = model.families
 	assert.equal(families.length, d.length, "one family per counted statement")

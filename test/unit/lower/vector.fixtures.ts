@@ -6,7 +6,6 @@ import { Array as Arr, Option } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { relNode, rooted, topoOrder, unchangedEdges } from "#compiler/ir/dag.ts"
@@ -55,7 +54,7 @@ import {
 	Search
 } from "#test/support/fixtures/api/search.ts"
 import { Id, toId } from "#test/support/ids.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { validateDag } from "#test/support/oracle/dag-validate.ts"
 import { checking, checkOptions, owning } from "#test/support/policy.ts"
 import { transformOperand } from "#test/support/sql.ts"
@@ -68,10 +67,7 @@ const kept = (node: RelNode, inputs: NodeOver<ValueRefs<RelNode>>): RelNode =>
 const ownedSearch = owning(Search)
 
 const installation = succeeded(
-	fixtureInstallation(ownedSearch, {
-		...installOptions(ownedSearch, "pinned"),
-		levels: [identity.schema(parsedSchemaName("search"))]
-	})
+	fixtureInstallation(ownedSearch, installOptions(ownedSearch, parsedKey("search"), "pinned"))
 )
 
 /** The installation's own catalog (laws/model/catalog.ts), as compileQuery reads it before admission. */

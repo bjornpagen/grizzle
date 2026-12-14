@@ -7,14 +7,11 @@ import {
 	alterationStatement,
 	type Confirm,
 	type Draft,
-	type LossDecision,
 	type MigrationPlan,
 	type SetAside
 } from "#compiler/deploy/diff/plan.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import {
-	type LossDecided,
-	lossDecisions,
 	type ReadMeta,
 	readMeta,
 	type RecordedStanding,
@@ -25,7 +22,6 @@ import {
 	confirmMarker,
 	findMarkers,
 	isNoTransaction,
-	lossMarker,
 	placeholderMarker,
 	splitStatements
 } from "#compiler/deploy/render/markers.ts"
@@ -39,18 +35,15 @@ import { chunked, joined } from "#test/support/chunked.ts"
  * The reviewer of a drafted migration folder: the one implementation of what a person does with grizzle generate's
  * draft, for every test that reviews a folder before checking or applying it.
  *
- * Rule: a review decides each marked step on its own (`Decisions.decide`): a loss of stored data, its statement written
- * in or left commented, and a confirmed group, confirmed or left marked; and it gives every placeholder a value. A rename is declared before the draft (`--rename`, `--drop`), so a draft
+ * Rule: a review decides each marked step on its own (`Decisions.decide`): a confirmed group, confirmed or left marked;
+ * and it gives every placeholder a value. A rename is declared before the draft (`--rename`, `--drop`), so a draft
  * offers no candidate to choose. It is done twice, and the two must spell the same statements (`renderReviewed` prints
  * the first for the comparison):
  *
- * - On the plan (`reviewPlan`): each loss becomes its statement or nothing, each confirmed group its statements, and
- *   every other drafted action stays. This is the reviewed migration as the draft means it.
+ * - On the plan (`reviewPlan`): each confirmed group its statements, and every other drafted action stays. This is the reviewed migration as the draft means it.
  * - On the files' text (`review`), exactly as the markers instruct a person: each file's marked steps, in the draft's
- *   order (a loss, a confirmed group), are met one by one in the text, each in its place. A confirm marker taken is
- *   confirmed: its two lines go and its statements stay; one left keeps its lines, so `grizzle migrate` refuses it. A
- *   loss taken is written in: it loses its two lines and its statement, which must end at a terminated line, is
- *   uncommented; one left keeps its lines, so `grizzle check` refuses it as unresolved. Each is decided as its own
+ *   order, are met one by one in the text, each in its place. A confirm marker taken is confirmed: its two lines go
+ *   and its statements stay; one left keeps its lines, so `grizzle migrate` refuses it. Each is decided as its own
  *   step, never looked up by its text. Then each placeholder marker line goes and the token below it takes the value of
  *   the placeholder, the placeholders of the SQL being met in the plan's order.
  *
@@ -69,12 +62,11 @@ export const fillPlaceholder = (table: ObjectName, field: SetAside): Placeholder
 	...field
 })
 
-/** A drafted step the text marks: a loss, a confirmed group. */
-type Marked = LossDecision | Confirm
+/** A drafted step the text marks: a confirmed group. */
+type Marked = Confirm
 
 /**
- * How a review decides one marked step: `taken`, a loss's statement written in (the data is lost) or a group
- * confirmed; or `left`, its marker kept, so the folder stays unresolved.
+ * How a review decides one marked step: `taken`, a group confirmed; or `left`, its marker kept, so the folder stays unresolved.
  */
 type Decided = "taken" | "left"
 
@@ -84,7 +76,7 @@ export interface Decisions {
 	readonly value: (placeholder: Placeholder) => string
 }
 
-/** Every marked step taken: each loss written in, each group confirmed. */
+/** Every marked step taken: each group confirmed. */
 export const takeEvery: Decisions["decide"] = () => "taken"
 
 /** One file of the reviewed plan: the drafted file and its reviewed actions. */
@@ -114,13 +106,11 @@ export const actionPlaceholders = (a: Action): ReadonlyArray<Placeholder> => {
 	}
 }
 
-/** Every action a draft holds, a loss's statement and a confirmed group's among them. */
+/** Every action a draft holds, a confirmed group's among them. */
 export const draftActions = (d: Draft): ReadonlyArray<Action> => {
 	switch (d.kind) {
 		case "confirm":
 			return Arr.map(d.keep, (statement) => actionOf(statement))
-		case "loss":
-			return [actionOf(d.statement)]
 		case "statement":
 		case "alteration":
 		case "fill":
@@ -148,7 +138,7 @@ export const reviewedStatements = (a: Action): ReadonlyArray<SqlStatement> => {
 	}
 }
 
-/** Every statement a plan drafts as the reviewer leaves it (reviewedStatements), a loss's among them. */
+/** Every statement a plan drafts as the reviewer leaves it (reviewedStatements). */
 export const planStatements = (plan: MigrationPlan): ReadonlyArray<SqlStatement> =>
 	Arr.flatMap(plan.steps, (step) => Arr.flatMap(draftActions(step.draft), reviewedStatements))
 
@@ -156,30 +146,16 @@ export const planStatements = (plan: MigrationPlan): ReadonlyArray<SqlStatement>
 export const draftFiles = (g: GenerateResult): ReadonlyArray<DraftFile> =>
 	g.change === "none" ? [] : planFiles(g.plan)
 
-/** The plan of a generated folder reviewed as `decide` decides each marked step, file by file: a loss left is no
- * statement, and a group, confirmed or left, keeps its statements in the text. */
-const reviewPlan = (g: GenerateResult, decide: Decisions["decide"]): ReadonlyArray<ReviewedFile> =>
+/** The plan of a generated folder reviewed, file by file: a group, confirmed or left, keeps its statements in the
+ * text, so its plan is its drafts' actions whatever the review decides. */
+const reviewPlan = (g: GenerateResult): ReadonlyArray<ReviewedFile> =>
 	Arr.map(draftFiles(g), (draft) => ({
 		draft,
-		actions: Arr.flatMap(draft.drafts, (d): ReadonlyArray<Action> => {
-			switch (d.kind) {
-				case "loss":
-					return decide(d) === "taken" ? draftActions(d) : []
-				case "confirm":
-				case "statement":
-				case "alteration":
-				case "fill":
-				case "violation":
-				case "reviewerRecheck":
-				case "zones":
-					return draftActions(d)
-			}
-		})
+		actions: Arr.flatMap(draft.drafts, draftActions)
 	}))
 
 /** The reviewed plan of a folder, each marked step taken. */
-export const plainPlan = (g: GenerateResult): ReadonlyArray<ReviewedFile> =>
-	reviewPlan(g, takeEvery)
+export const plainPlan = (g: GenerateResult): ReadonlyArray<ReviewedFile> => reviewPlan(g)
 
 /** The placeholders of a reviewed file, in order. */
 const placeholdersOf = (file: ReviewedFile): ReadonlyArray<Placeholder> =>
@@ -222,12 +198,10 @@ const resolvePlaceholders = (
 
 /** The marked steps of a file's drafts, in draft order. */
 const markedIn = (drafts: ReadonlyArray<Draft>): ReadonlyArray<Marked> =>
-	Arr.filter(drafts, (d): d is Marked => d.kind === "loss" || d.kind === "confirm")
+	Arr.filter(drafts, (d): d is Marked => d.kind === "confirm")
 
 /**
- * One file's text with its marked steps met in order, each decided as `decide` decides it. A loss marker is the next
- * marked step's loss: its marker, its instruction, and its statement commented line by line to its terminated line,
- * which must stand before the file ends or an uncommented line. A confirm marker is the next marked step's group: taken,
+ * One file's text with its marked steps met in order, each decided as `decide` decides it. A confirm marker is the next marked step's group: taken,
  * the marker and its instruction go and the statements below stay; left, all of it stays.
  */
 const decideLines = (
@@ -252,45 +226,6 @@ const decideLines = (
 	let i = 0
 	while (i < lines.length) {
 		const line = at(i)
-		if (Str.startsWith(lossMarker)(line)) {
-			const loss = nextMarked("a loss marker")
-			if (loss.kind !== "loss") {
-				throw new DraftTextDefect({
-					defect: `${file}: a loss marker where the draft holds a ${loss.kind}`
-				})
-			}
-			const start = i + 2
-			let end = start
-			while (
-				end < lines.length &&
-				pipe(at(end), Str.startsWith("-- ")) &&
-				!pipe(at(end), Str.endsWith(";"))
-			) {
-				end++
-			}
-			if (!(pipe(at(end), Str.startsWith("-- ")) && pipe(at(end), Str.endsWith(";")))) {
-				throw new DraftTextDefect({
-					defect: `${file}: the loss marked at line ${i + 1} has no terminated statement line`
-				})
-			}
-			switch (decide(loss)) {
-				case "taken":
-					decided.push(
-						Arr.join(
-							Arr.map(lines.slice(start, end + 1), (l) => Str.slice("-- ".length)(l)),
-							"\n"
-						)
-					)
-					break
-				case "left":
-					for (const kept of lines.slice(i, end + 1)) {
-						decided.push(kept)
-					}
-					break
-			}
-			i = end + 1
-			continue
-		}
 		if (Str.startsWith(confirmMarker)(line)) {
 			const group = nextMarked("a confirm marker")
 			if (group.kind !== "confirm") {
@@ -330,7 +265,7 @@ interface Reviewed {
  * values `decisions` gives the placeholders of the statements it writes; its plan, the decided one.
  */
 export const review = (g: GenerateResult, decisions: Decisions): Reviewed => {
-	const plan = reviewPlan(g, decisions.decide)
+	const plan = reviewPlan(g)
 	if (g.folder.files.length !== plan.length) {
 		throw new DraftTextDefect({
 			defect: `the folder holds ${g.folder.files.length} files, the plan ${plan.length}`
@@ -360,11 +295,10 @@ export const review = (g: GenerateResult, decisions: Decisions): Reviewed => {
 	return { files, plan }
 }
 
-/** How a review fails to read back as the decision made: its meta.json unread, a loss left undecided, or a file still
- * holding a confirm or a placeholder (render/markers.ts findMarkers). */
+/** How a review fails to read back as the decision made: its meta.json unread, or a file still holding a confirm or a
+ * placeholder (render/markers.ts findMarkers). */
 type ReadBackFault =
 	| { readonly kind: "unread"; readonly reason: string }
-	| { readonly kind: "undecided"; readonly loss: LossDecided }
 	| {
 			readonly kind: "marked"
 			readonly file: string
@@ -374,7 +308,7 @@ type ReadBackFault =
 /**
  * The read-back oracle (CONTRIBUTING, the decision read back is the decision made): a folder reviewed with every
  * marked step taken and every placeholder given a value is read by `grizzle check` from its meta.json as written
- * (render/folder.ts readMeta) with no loss left undecided, and `grizzle migrate` finds no confirm or placeholder in
+ * (render/folder.ts readMeta), and `grizzle migrate` finds no confirm or placeholder in
  * any of its files (findMarkers). Every fault found, none when it reads back.
  */
 export const readsBack = (
@@ -391,9 +325,6 @@ export const readsBack = (
 		]
 	}
 	return [
-		...Arr.flatMap(lossDecisions(meta.value.record, files), (loss): ReadonlyArray<ReadBackFault> =>
-			loss.kind === "unresolved" ? [{ kind: "undecided", loss }] : []
-		),
 		...Arr.flatMap(files, (f) =>
 			Arr.map(findMarkers(new ChunkView(f.text)), (marker): ReadBackFault => ({
 				kind: "marked",

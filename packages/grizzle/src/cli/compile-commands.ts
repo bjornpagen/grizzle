@@ -129,12 +129,6 @@ const renderWrites = (
 	const markers = Arr.flatMap(folders, (r) =>
 		Arr.map(r.folder.markers, (m) => markerLine(folderOf(r), m))
 	)
-	const losses = Arr.flatMap(folders, (r) =>
-		Arr.map(
-			r.folder.losses,
-			(l) => `${folderOf(r)}/${l.file}: data loss: ${l.loses}: ${refusalText.unresolvedLoss.fix}`
-		)
-	)
 	const locks = Arr.flatMap(folders, (r) =>
 		Arr.isReadonlyArrayNonEmpty(r.folder.locks) ? [locksLine(folderOf(r), r.folder.locks)] : []
 	)
@@ -143,8 +137,7 @@ const renderWrites = (
 		...files,
 		...locks,
 		...markers,
-		...losses,
-		markers.length + losses.length > 0
+		markers.length > 0
 			? "next: resolve the markers, then run grizzle check"
 			: custom
 				? "next: write the SQL files, then run grizzle check"

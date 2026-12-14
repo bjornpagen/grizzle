@@ -283,7 +283,7 @@ export const servedRoles = (c: Case) =>
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
-					installations: () => Promise.resolve({ schemas: [Base], logins: [loginOf(c.roles)] }),
+					installations: { t: () => Promise.resolve({ schema: Base, logins: [loginOf(c.roles)] }) },
 					migrations: "migrations",
 					rolePrefixBytes: 0,
 					planAdvice: "pinned",
@@ -297,8 +297,7 @@ export const servedRoles = (c: Case) =>
 		const compiled = yield* Effect.fromResult(compileSchema(configured))
 		const draft = yield* draftSchema(
 			compiled,
-			emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-			[],
+			emptySnapshot(configured.key),
 			noDeclarations,
 			silentPhases
 		)

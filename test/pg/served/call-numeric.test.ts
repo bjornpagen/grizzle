@@ -118,14 +118,14 @@ export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites 
 						Effect.gen(function* () {
 							const installed = taken.value.installed
 							yield* loadMigrated(installed, factsOf(c))
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							yield* withServedDb(
 								installed,
 								world.server.roles.app,
 								{},
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
-										const loaded = yield* loadWithTables(programsOf(installed.declared))
+										const loaded = yield* loadWithTables(programsOf(installed.key))
 										const call = (name: string) => memberCalls(db, member(loaded.members, name))
 										const none = { params: {}, facts: {} }
 										const held = yield* Effect.result(

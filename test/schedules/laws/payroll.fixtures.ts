@@ -17,7 +17,6 @@ import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import * as P from "#test/support/fixtures/api/payroll.ts"
 import { ada, stateA, t0 } from "#test/support/fixtures/golden/payroll.ts"
 import { replaceMigrated } from "#test/support/install-migrate.ts"
-import { rebuild, renamed } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openFixture } from "#test/support/open-fixture.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -164,13 +163,13 @@ export const runRace = (
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const f = yield* openFixture(
-			(name) => ({
-				schema: renamed(P.Reporting, name),
-				logins: [P.reportingWorlds(rebuild(P.Payroll, name)).server]
+			() => ({
+				schema: P.Reporting,
+				logins: [P.reportingWorlds(P.Payroll).server]
 			}),
 			{ facts: stateA, after: [] }
 		)
-		const s = f.rebuilt(P.Payroll)
+		const s = P.Payroll
 		const worlds = P.reportingWorlds(s)
 		const served = yield* f.served(worlds.server)
 		const serverContext = yield* Layer.build(served.layer)

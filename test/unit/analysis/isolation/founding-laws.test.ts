@@ -205,7 +205,7 @@ const run = (c: Case, pc: PropertyCase<Feature>) =>
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
-					installations: () => Promise.resolve({ schemas: [S], logins }),
+					installations: { t: () => Promise.resolve({ schema: S, logins }) },
 					migrations: "migrations",
 					rolePrefixBytes: 0,
 					planAdvice: "pinned",
@@ -218,13 +218,7 @@ const run = (c: Case, pc: PropertyCase<Feature>) =>
 		const configured = defined(config.schemas[0], "the configured schema")
 		const compiled = yield* Effect.fromResult(compileSchema(configured))
 		const draft = yield* Effect.result(
-			draftSchema(
-				compiled,
-				emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-				[],
-				noDeclarations,
-				silentPhases
-			)
+			draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 		)
 		const shown = Formatter.format(c)
 		if (c.containment === "founded") {

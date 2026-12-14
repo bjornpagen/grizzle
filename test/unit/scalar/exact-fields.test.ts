@@ -43,6 +43,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { undeclared } from "#test/support/fixtures/ir/scalar.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { checkedIn, ownedInput } from "#test/support/policy.ts"
 import { codecOf } from "#test/support/unit/codec/support.ts"
 import { outputText } from "#test/support/wire.ts"
@@ -207,7 +208,7 @@ const installedText = (value: Parameters<typeof ownedInput>[0]): string => {
 	const owned = succeeded(ownedInput(value))
 	return Arr.join(
 		Arr.map(
-			succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))).statements,
+			succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))).statements,
 			printStatement
 		),
 		"\n"
@@ -238,7 +239,7 @@ export const noKeyHoldsAnExactFieldWhoseRefusalNamesItsPrecisionAndOneBesideItsK
 							case "in a candidate key": {
 								const error = refused(
 									Result.flatMap(ownedInput(declaredSchema(carrier, placement)), (owned) =>
-										fixtureInstallation(owned, installOptions(owned, "pinned"))
+										fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 									),
 									"UnrepresentableKey",
 									shown

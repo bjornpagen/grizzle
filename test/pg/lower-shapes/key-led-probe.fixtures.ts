@@ -366,7 +366,7 @@ export const runKeyLed = (
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const page = yield* unadvisedPageRead(
 			installed,
-			fullWorldRole(installed, Store, []),
+			fullWorldRole(Store, []),
 			listing,
 			"the keys the filter lists"
 		)

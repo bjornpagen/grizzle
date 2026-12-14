@@ -23,7 +23,7 @@ import { str } from "#compiler/public/text.ts"
 import { Id } from "#test/support/ids.ts"
 import { noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { migrationRefusedLaws } from "#test/support/pg/migrate/support.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -99,7 +99,7 @@ export type ForcedFeature =
  */
 const plant = (name: string, k: Box, owner: RawSession) =>
 	Effect.gen(function* () {
-		const level = quoteIdent(identifierOf(identity.schema(parsedSchemaName(name))))
+		const level = quoteIdent(identifierOf(keyedSchema(parsedKey(name), name)))
 		const tableOf = (relationName: string) =>
 			`${level}.${quoteIdent(identifierOf(identity.table(parsedName(relationName))))}`
 		yield* owner.query(

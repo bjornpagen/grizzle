@@ -21,6 +21,7 @@ import {
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /**
@@ -167,7 +168,7 @@ const capturesOf = (installation: Installation): ReadonlyArray<string> =>
 /** `shape`'s installation under its first spelling, its readers named in T's heading's order. */
 export const installedShape = (shape: Shape): Installation => {
 	const owned = owning(schemaOf(shape, readerNames.slice(0, shape.read)))
-	return succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	return succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
 }
 
 /**
@@ -180,7 +181,7 @@ export const respelled = (shape: Shape, note: (r: Reached) => void): void => {
 		const owned = owning(schemaOf(shape, spelling))
 		return {
 			spelling,
-			installation: succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+			installation: succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
 		}
 	})
 	assert.ok(first !== undefined, "a spelling")

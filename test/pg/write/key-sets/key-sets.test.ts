@@ -88,7 +88,7 @@ const runAt = (readers: Readers, scale: number) =>
 				writes: {},
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			const names = namesOf(fx.installed)
 			/** The INSERT of `rows` into `r`, each row its `fields`' values in order; none for no row. */
 			const insert = (

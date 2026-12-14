@@ -35,7 +35,7 @@ import type {
 } from "#adapter/types/layer.ts"
 import { sessionSecret } from "#adapter/wire/session.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { type Identity, identity } from "#compiler/core/identity.ts"
+import { type InstallationKey } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -63,11 +63,12 @@ import {
 	type Installed,
 	noPlaceholders
 } from "#test/support/install-migrate.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import {
-	type InstalledAt,
+	atKey,
 	installationNamesOf,
 	installationOf,
-	parsedSchemaName
+	type InstalledAt
 } from "#test/support/kernel/naming.ts"
 import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -428,7 +429,7 @@ const unheldServed = (
 		generatedDrafting(
 			{ schema: base, logins: [login], declarations: noDeclarations },
 			{
-				installation: identity.schema(parsedSchemaName(declared)),
+				key: parsedKey(declared),
 				previous: fromEmpty,
 				step: 0
 			}
@@ -454,10 +455,7 @@ const versionPlanOf = (
 ): Effect.Effect<VersionPlan, RealizeRefused> =>
 	Effect.gen(function* () {
 		const built = yield* buildInstall(spec, declared)
-		const at: InstalledAt = {
-			kind: "installed",
-			installation: identity.schema(parsedSchemaName(declared))
-		}
+		const at: InstalledAt = atKey(declared)
 		const names = yield* namesOfBuiltAt(spec, built, at, codebookOf(snapshot))
 		const snapshotJson = snapshotValue(snapshot, plan.installation)
 		const compiled = yield* Effect.forEach(spec.logins, (l) =>
@@ -490,21 +488,21 @@ const versionPlanOf = (
  */
 const releaseSnapshot = (
 	base: Built["base"],
-	installation: Identity<"schema">,
+	key: InstallationKey,
 	name: string,
 	ordinal: FolderOrdinal
 ): Effect.Effect<Effect.Effect<Fingerprinted>> =>
-	Effect.cached(Effect.suspend(() => releaseDraft(base, installation, name, ordinal)))
+	Effect.cached(Effect.suspend(() => releaseDraft(base, key, name, ordinal)))
 
 /** releaseSnapshot's draft, run when it is first read. */
 const releaseDraft = (
 	base: Built["base"],
-	installation: Identity<"schema">,
+	key: InstallationKey,
 	name: string,
 	ordinal: FolderOrdinal
 ): Effect.Effect<Fingerprinted> => {
 	const draft = generate({
-		installation: installationOf(base, { kind: "installed", installation }),
+		installation: installationOf(base, { kind: "keyed", key }),
 		name,
 		ordinal,
 		previous: fromEmpty,
@@ -534,11 +532,11 @@ export interface WorldPlan {
  */
 export const worldPlanOf = (
 	spec: InstallSpec,
-	installed: Pick<Installed, "declared" | "plan" | "snapshot">
+	installed: Pick<Installed, "key" | "plan" | "snapshot">
 ): Effect.Effect<WorldPlan, RealizeRefused> =>
 	Effect.gen(function* () {
 		const declared = yield* baseBuild(spec)
-		const first = yield* versionPlanOf(spec, installed.declared, installed.plan, installed.snapshot)
+		const first = yield* versionPlanOf(spec, installed.key, installed.plan, installed.snapshot)
 		for (const l of spec.logins) {
 			const planned = yield* get(installed.plan.logins, l.name, "planned login")
 			if (planned.role !== first.names.logins[l.name]) {
@@ -551,15 +549,10 @@ export const worldPlanOf = (
 		}
 		return {
 			first,
-			earlier: yield* releaseSnapshot(
-				declared.base,
-				identity.schema(parsedSchemaName(installed.declared)),
-				"earlier",
-				draftedAt(0)
-			),
+			earlier: yield* releaseSnapshot(declared.base, installed.key, "earlier", draftedAt(0)),
 			foreign: yield* releaseSnapshot(
 				declared.base,
-				identity.schema(parsedSchemaName(`${installed.declared}_foreign`)),
+				parsedKey(`${installed.key}foreign`),
 				"foreign",
 				draftedAt(1)
 			)
@@ -590,7 +583,7 @@ const realizeWith = (
 		)
 		const { installed } = yield* appliedGenerated(
 			[seat.drafted],
-			seat.name,
+			parsedKey(seat.name),
 			ambient,
 			freshOf(installSpec)
 		)
@@ -655,7 +648,7 @@ const seatOf = (
 		const name = yield* substrate.vacantName("worlds")
 		const drafted = yield* draftedWorld(install, name)
 		const world = yield* worldPlanOf(install, {
-			declared: name,
+			key: parsedKey(name),
 			plan: drafted.plan,
 			snapshot: drafted.snapshot
 		})
@@ -704,7 +697,7 @@ export const draftedWorld = (install: InstallSpec, name: string) =>
 		const declared = yield* buildInstall(install, name)
 		return yield* generatedDraft(
 			{ schema: declared.base, logins: declared.drafting, declarations: noDeclarations },
-			{ installation: identity.schema(parsedSchemaName(name)), previous: fromEmpty, step: 0 },
+			{ key: parsedKey(name), previous: fromEmpty, step: 0 },
 			noPlaceholders
 		)
 	})
@@ -921,7 +914,7 @@ const worldOver = (
 				const file = yield* Option.match(Option.fromUndefinedOr(files.get(key)), {
 					onSome: Effect.succeed,
 					onNone: () =>
-						unheldServed(current.built.base, installed.declared, reached.login).pipe(
+						unheldServed(current.built.base, installed.key, reached.login).pipe(
 							Effect.result,
 							Effect.tap((drafted) => Effect.sync(() => files.set(key, drafted)))
 						)
@@ -1031,7 +1024,7 @@ const worldOver = (
 
 		/** The options a session's per-action compile of a read again runs under (artifacts.ts sessionCompileOptions). */
 		const compileOf = (v: Version): TestCompileOptions =>
-			sessionCompileOptions(v.snapshot, installed.declared)
+			sessionCompileOptions(v.snapshot, installed.key)
 
 		/**
 		 * An open's end: a refusal of Db.open at its stage; a served compile's refusal of the login's file under the
@@ -1598,7 +1591,7 @@ const worldOver = (
 					}
 				}
 				const nextPlan = yield* Effect.orDie(
-					versionPlanOf(next.spec, installed.declared, next.plan, next.snapshot)
+					versionPlanOf(next.spec, installed.key, next.plan, next.snapshot)
 				)
 				const version = yield* versionOver(nextPlan, credentials)
 				if (version.snapshot.fingerprint !== state.current.snapshot.fingerprint) {
@@ -1674,11 +1667,8 @@ const worldOver = (
 		/** The names of a drafted version as the installation installs them, under the installation's declared name. */
 		const namesOfNext = (next: Next): Effect.Effect<InstalledNames> =>
 			Effect.gen(function* () {
-				const built = yield* Effect.orDie(buildInstall(next.spec, installed.declared))
-				const at: InstalledAt = {
-					kind: "installed",
-					installation: identity.schema(parsedSchemaName(installed.declared))
-				}
+				const built = yield* Effect.orDie(buildInstall(next.spec, installed.key))
+				const at: InstalledAt = atKey(installed.key)
 				return yield* namesOfBuiltAt(next.spec, built, at, codebookOf(next.snapshot))
 			})
 
@@ -1690,12 +1680,12 @@ const worldOver = (
 		 */
 		const migrate = (action: Extract<Action, { readonly kind: "migrate" }>): Effect.Effect<Seen> =>
 			Effect.gen(function* () {
-				const built = yield* Effect.result(buildInstall(action.to, installed.declared))
+				const built = yield* Effect.result(buildInstall(action.to, installed.key))
 				if (Result.isFailure(built)) {
 					return refusedWith({ kind: "compile-refused" }, built.failure.refusal)
 				}
 				const next_ = yield* Effect.result(
-					draftNext(built.success.base, built.success.drafting, installed.declared, {
+					draftNext(built.success.base, built.success.drafting, installed.key, {
 						snapshot: directorySnapshot(),
 						folders: foldersOf(state.directory)
 					})

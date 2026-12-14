@@ -102,7 +102,7 @@ export const runSwap = (c: SwapCase, noteReached: (f: SwapFeature) => void) =>
 				writes: { Test: "write", Item: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared, c.copied)
+			const S: Schema = build(fx.installed.key, c.copied)
 			const db = yield* openFull(fx, S)
 			const stored = Arr.makeBy(tests, (i) => ({
 				test: BigInt(i + 1),

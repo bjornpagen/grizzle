@@ -61,7 +61,7 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const { desk } = seatsAt(m.declared)
+								const { desk } = seatsAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "seats owner" })
 								const names = namesOf(m)
@@ -244,7 +244,7 @@ export const aQueryEntrysInsertMeetingAStoredFactAtARangeKeyInsideTheEntryOrOuts
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const { desk } = staysAt(m.declared)
+								const { desk } = staysAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "stays owner" })
 								const names = namesOf(m)

@@ -15,11 +15,10 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, String as Str } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { crossing } from "#test/support/pg/cli/fixture.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -57,7 +56,7 @@ export const crossingPlanOf = (name: string, stage: "repinned" | "followed up") 
 				declarations: noDeclarations
 			},
 			{
-				installation: identity.schema(parsedSchemaName(name)),
+				key: parsedKey(name),
 				previous: fromEmpty,
 				step: 1
 			}

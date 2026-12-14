@@ -35,6 +35,7 @@ import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import type { Term as TermOf } from "#compiler/types/core/phantom.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /**
@@ -240,7 +241,7 @@ export const installedArmCase = (c: ArmCase): Result.Result<Installation, Compil
 			[]
 		)
 	)
-	return fixtureInstallation(owned, installOptions(owned, "pinned"))
+	return fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 }
 
 /** The verdict the rule restated gives the join of `c` (shapeOfTerm). */
@@ -270,7 +271,7 @@ export const installedCase = (term: Term): Result.Result<Installation, CompileEr
 			[]
 		)
 	)
-	return fixtureInstallation(owned, installOptions(owned, "pinned"))
+	return fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 }
 
 /** A term as its generation states it over the row's fields. */

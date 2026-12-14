@@ -18,7 +18,7 @@ import { installationRefusals } from "#adapter/served/refusals.ts"
 import type { DomainRefusal } from "#adapter/witness/classify.ts"
 import { servedWitness } from "#adapter/witness/index.ts"
 import { noLevelAbove } from "#adapter/witness/keylaw.ts"
-import { identity, type ParamPlace } from "#compiler/core/identity.ts"
+import { type ParamPlace } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { paramDomainsOf } from "#compiler/physical/ddl/domains.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -40,7 +40,7 @@ import {
 	noPlaceholders
 } from "#test/support/install-migrate.ts"
 import { fullVersion } from "#test/support/installed.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { owning } from "#test/support/policy.ts"
@@ -116,10 +116,10 @@ const echoed = query(Shop).rule((r) => {
 const shopDraft = (name: string) =>
 	generatedDraft(
 		{
-			...fullVersion(Shop, { bySlug, tagged, byAmount, byRate, echoed }, [], name),
+			...fullVersion(Shop, { bySlug, tagged, byAmount, byRate, echoed }, []),
 			declarations: noDeclarations
 		},
-		{ installation: identity.schema(parsedSchemaName(name)), previous: fromEmpty, step: 0 },
+		{ key: parsedKey(name), previous: fromEmpty, step: 0 },
 		noPlaceholders
 	)
 
@@ -281,12 +281,12 @@ export const shopTemplate = installTemplate({
 	},
 	plan: (names) =>
 		Effect.gen(function* () {
-			const installationName = identity.schema(parsedSchemaName(names.schema))
+			const key = parsedKey(names.schema)
 			const templates = new Map(
 				Arr.map(lookups, (l): readonly [Lookup, OracleTemplate] => {
 					const compiled = compileTemplate(l.query, undefined, {
 						...testCompile,
-						installation: installationName
+						key
 					})
 					if (!compiled.ok) {
 						throw new Error(`${l.label}: ${Formatter.format(compiled.error)}`)
@@ -297,7 +297,7 @@ export const shopTemplate = installTemplate({
 			const params = Arr.flatMap([...templates.values()], (t) => t.params)
 			const drafted = yield* shopDraft(names.schema)
 			const artifacts = testArtifacts(Shop, {
-				installation: installationName,
+				key,
 				codes: testCompile.codes
 			})
 			if (!artifacts.ok) {
@@ -314,7 +314,7 @@ export const shopTemplate = installTemplate({
 		Effect.asVoid(
 			appliedGenerated(
 				[drafted],
-				names.schema,
+				parsedKey(names.schema),
 				ordinarySession,
 				freshCatalog((fresh) => Effect.map(shopDraft(fresh), (again) => again.plan))
 			)

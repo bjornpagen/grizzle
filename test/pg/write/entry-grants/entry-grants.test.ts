@@ -59,7 +59,7 @@ export const aWriteThroughAColumnGrantedQueryEntryReadsAndWritesOnlyWhatItsGrant
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const notesOf = notesAt(m.declared)
+								const notesOf = notesAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "notes owner" })
 								const names = namesOf(m)

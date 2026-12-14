@@ -28,7 +28,8 @@ import { int4 } from "#compiler/public/fields.ts"
 import * as api from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import {
 	type DeploySubject,
 	draftChain,
@@ -74,7 +75,7 @@ const changed = (change: Change): DeploySubject => {
 /** The base drafted from nothing, then `change` drafted from its snapshot: the second draft. */
 const secondDraft = (change: Change): GenerateResult => {
 	const options = {
-		schema: atName("lock_protocol"),
+		schema: atKey("lockprotocol"),
 		logins: [],
 		extensions: [],
 		codes: firstCodes
@@ -116,7 +117,7 @@ const protocolReplacements = (files: ReadonlyArray<StepFile>): ReadonlyArray<Ste
 /** The protocol function's name as a statement spells it, qualified by the internals schema: its bare name is also the
  * schema's own here, which every statement of the folder names. */
 const protocolSpelled = printObjectName({
-	schema: internalsSchema("lock_protocol"),
+	schema: internalsSchema(parsedKey("lockprotocol")),
 	name: protocolName
 })
 

@@ -20,7 +20,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
-import { atDeclaredName, installationOf } from "#test/support/kernel/naming.ts"
+import { atTestKey, installationOf } from "#test/support/kernel/naming.ts"
 import type { PgErrorFields } from "#test/support/substrate/errors.ts"
 import { buildInstall } from "#test/support/worlds/execute/build.ts"
 import { namesOfBuilt } from "#test/support/worlds/execute/names.ts"
@@ -34,8 +34,8 @@ const built = buildInstall(roomsInstall, roomsInstall.base.name).pipe(Effect.orD
 
 const reading: LawReading = {
 	base: roomsInstall.base,
-	names: Effect.runSync(namesOfBuilt(roomsInstall, built, atDeclaredName)),
-	installation: installationOf(built.base, atDeclaredName)
+	names: Effect.runSync(namesOfBuilt(roomsInstall, built, atTestKey)),
+	installation: installationOf(built.base, atTestKey)
 }
 
 /** The field the containment's witness names, per rooms.ts's law: its source side's, or its target side's. */

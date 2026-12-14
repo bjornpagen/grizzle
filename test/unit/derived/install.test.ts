@@ -37,6 +37,7 @@ import { own } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { decodedSchema } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import {
 	type Feature,
@@ -63,7 +64,7 @@ export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumn
 				const a = spell(p.left, p.spelled[0])
 				const b = spell(p.right, p.spelled[1])
 				const installed = Result.flatMap(own(decodedSchema(pairs(a, b))), (owned) =>
-					fixtureInstallation(owned, installOptions(owned, "pinned"))
+					fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 				)
 				if (Arr.makeEquivalence(Str.Equivalence)(p.left, p.right)) {
 					c.note(
@@ -134,7 +135,7 @@ export const aDerivedRelationsClosedIdHeadIsHeldToItsDecodedColumnsBoundAsARelat
 				const name = `t${Str.repeat(bytes - 1)("x")}`
 				const installed = succeeded(
 					Result.flatMap(own(decodedSchema(tintedUnder(name))), (owned) =>
-						fixtureInstallation(owned, installOptions(owned, "pinned"))
+						fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 					)
 				)
 				const holding = installed.checked.holding("Tints")

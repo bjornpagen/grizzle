@@ -18,6 +18,7 @@ import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -120,7 +121,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 			})
 		)
 		return Result.flatMap(ownedInput(schema.extend([middle], "Top", [copiedOnce], [])), (owned) =>
-			fixtureInstallation(owned, installOptions(owned, "pinned"))
+			fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 		)
 	}
 	const copied = queryOver(base).rule((r: RuleValue) => {
@@ -137,7 +138,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	})
 	const top = schema.extend([base], "Top", [derivedBuilder("Copied", copied, [])], [])
 	return Result.flatMap(ownedInput(top), (owned) =>
-		fixtureInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	)
 }
 

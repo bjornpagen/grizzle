@@ -14,7 +14,7 @@ import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { Id } from "#test/support/ids.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { type GenParam, normalQuery } from "#test/support/oracle/gen/query.ts"
 import type { GenSchema } from "#test/support/oracle/gen/schema.ts"
@@ -336,9 +336,4 @@ export type CounterFeature =
 	| "a non-strict bound"
 	| "rows reached past a seed"
 
-export const names = productionNames(
-	"Network",
-	{ kind: "declared" },
-	localVectorSchema,
-	emptyCodebook
-)
+export const names = productionNames("Network", atTestKey, localVectorSchema, emptyCodebook)

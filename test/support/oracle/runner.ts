@@ -49,7 +49,6 @@ import {
 } from "#compiler/codec/delivery.ts"
 import { canonicalTag, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { moneyMinorUnits } from "#compiler/ir/carriers.ts"
 import { type Codebook, codecOf, codeOf, type RosterCodec } from "#compiler/ir/codes.ts"
 import { decimalPayload } from "#compiler/ir/decimal.ts"
@@ -438,7 +437,7 @@ export const caseInstallation = (
 		const seat = yield* OracleSeat
 		const name = yield* seat.schema("oracle")
 		const plan = yield* fromEngine(
-			oraclePlanUnder(schemaDesc(schema), identity.schema(name), schemaCodes(schema), params)
+			oraclePlanUnder(schemaDesc(schema), name, schemaCodes(schema), params)
 		).pipe(
 			Effect.mapError(
 				(e) =>

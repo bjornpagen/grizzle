@@ -24,7 +24,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { joined } from "#test/support/chunked.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import {
 	books1,
@@ -66,7 +66,7 @@ export const aSchemasManifestHoldsAtMostItsBoundOfBytesPerInstalledObject = prop
 						{
 							desc: entry.desc,
 							options: {
-								schema: atName("manifest_bytes"),
+								schema: atKey("manifestbytes"),
 								logins: [],
 								extensions: [],
 								codes: firstCodes

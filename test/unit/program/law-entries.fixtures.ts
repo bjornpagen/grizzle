@@ -20,7 +20,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { derivedEntry, derivedLaw } from "#compiler/runtime/law-entry.ts"
 import { lawBuilder } from "#compiler/schema/law-entries.ts"
-import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import { ownedKind } from "#compiler/schema/protocol.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { statementDescOf } from "#compiler/schema/statements.ts"
@@ -31,6 +31,7 @@ import type { Statement } from "#compiler/types/schema/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { caseGen as lawsCaseGen, lawText, levelsOf } from "#test/unit/program/laws.fixtures.ts"
 
 /** A drawn schema of every law kind, as lawsOf's property draws it (laws.fixtures.ts caseGen). */
@@ -323,14 +324,7 @@ export const builtInstallationOf = (subject: AnySchema): Installation => {
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				[],
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, [], [], firstCodebook(rostersOf(owned)), "pinned")
 		)
 	)
 }

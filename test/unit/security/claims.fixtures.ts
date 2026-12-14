@@ -10,6 +10,7 @@ import { parseSchemaInput } from "#compiler/program/input.ts"
 import { schemaArtifacts } from "#compiler/program/schema.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownInput } from "#test/support/policy.ts"
 import { buildInstall } from "#test/support/worlds/execute/build.ts"
 import { docsBase, docsInstall } from "#test/support/worlds/model/bases/docs.ts"
@@ -39,7 +40,8 @@ export const memberContexts: ReadonlyArray<TypedContext> = (() => {
 	}
 	const artifacts = schemaArtifacts(input.value, {
 		codes: firstCodebook(rostersOf(succeeded(ownInput(input.value), "the member role's base"))),
-		planAdvice: "pinned"
+		planAdvice: "pinned",
+		key: testKey
 	})
 	if (!artifacts.ok) {
 		throw new Error(`the member role did not compile: ${artifacts.error.message}`)

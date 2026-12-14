@@ -18,6 +18,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import { liveSourceRefusal, walLevelOf } from "#adapter/migrate/live.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import {
 	features,
 	specified,
@@ -33,7 +34,9 @@ export const aLiveSourceIsRefusedAtWalLevelMinimalAloneAndDecodedAtReplicaAndLog
 		check: (_, c: Case<WalFeature>) => (text) =>
 			Effect.sync(() => {
 				const level = walLevelOf(text)
-				const refusal = Option.flatMap(level, (parsed) => liveSourceRefusal(parsed, "app"))
+				const refusal = Option.flatMap(level, (parsed) =>
+					liveSourceRefusal(parsed, parsedKey("app"))
+				)
 				switch (specified(text)) {
 					case "no level":
 						c.note("a text no server reads as a level")
@@ -42,9 +45,9 @@ export const aLiveSourceIsRefusedAtWalLevelMinimalAloneAndDecodedAtReplicaAndLog
 					case "refused":
 						c.note("a live source refused at minimal")
 						assert.deepEqual(
-							Option.map(refusal, (refused) => [refused._tag, refused.schema] as const),
-							Option.some(["WalLevelMinimal", "app"] as const),
-							"a live source at minimal is refused, naming its schema"
+							Option.map(refusal, (refused) => [refused._tag, refused.key] as const),
+							Option.some(["WalLevelMinimal", parsedKey("app")] as const),
+							"a live source at minimal is refused, naming its installation"
 						)
 						break
 					case "decoded":

@@ -93,7 +93,7 @@ export default defineGate({
 				writes: { Item: "insert" },
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			const itemKey = namesOf(fx.installed).primaryKeyLaw(Item)
 			/** An outcome's law read back to its LawId. */
 			const reported = namesOf(fx.installed).reported

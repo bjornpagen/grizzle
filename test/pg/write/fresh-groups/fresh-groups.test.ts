@@ -111,7 +111,7 @@ const installed = (k: FreshCase, label: string, byDepth: boolean) =>
 		const built = buildFill(k.spec)
 		const declared = built.rename("Fresh")
 		const done = yield* installFullWorld(declared, {}, [], { ambient: ordinarySession, label })
-		const value = built.rename(done.schema)
+		const value = built.rename(done.key)
 		const world = fullWorld(value, {}, [])
 		const relationAt = (r: number) => defined(built.relations[relationName(r)])
 		const inserting = (relations: ReadonlyArray<number>) =>

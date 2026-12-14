@@ -665,7 +665,7 @@ export const measuredWorld = <F extends string>(
 			{ label: "planned_queries", ambient: ordinarySession }
 		)
 		const installed = generated.installed
-		const b = w.built(installed.declared)
+		const b = w.built(installed.key)
 		const login = b.login
 		const substrate = yield* Substrate
 		for (const setting of tracked) {

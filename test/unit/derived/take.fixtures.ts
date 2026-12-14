@@ -19,7 +19,6 @@ import { login } from "#compiler/program/workload/login.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { queryOver as query, type QueryValue, varsOver as v } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
@@ -29,6 +28,7 @@ import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { argumentsOf } from "#test/support/list.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -154,7 +154,7 @@ const installed = (s: Sketch): ReadonlyArray<SqlStatement> => {
 			owned,
 			completeInstallOptions(
 				owned,
-				installationsOf(owned),
+				testKey,
 				[succeeded(ownLogin(app))],
 				[],
 				firstCodebook(rostersOf(owned)),

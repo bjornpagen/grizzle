@@ -16,7 +16,6 @@ import { textArrayParam } from "#compiler/codec/recordset.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { ProofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { innerIdent, parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4, natural } from "#compiler/public/fields.ts"
@@ -34,7 +33,7 @@ import {
 import { firstCodes } from "#test/support/compile.ts"
 import { triggerDisabled } from "#test/support/drift/hand-change.ts"
 import { mutable as mutableDesc } from "#test/support/fixtures/ir/desc.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import {
 	type DeploySubject,
 	draftChain,
@@ -192,7 +191,7 @@ export const madeEdit = (
 	edit: HandEdit,
 	k: number
 ): Option.Option<MadeEdit> => {
-	const schema = levelsRoot(snapshot.levels).schema
+	const schema = snapshot.levels[0].schema
 	const objects = snapshot.manifest.objects
 	const parsed = Arr.map(objects, (o) => ({ object: o, ident: parseIdent(o.ident) }))
 	const edits: { readonly [E in HandEdit]: () => ReadonlyArray<MadeEdit> } = {
@@ -261,7 +260,7 @@ const editable: Arr.NonEmptyReadonlyArray<readonly [HandEdit, Arr.NonEmptyReadon
 		const drafted = draftChain(
 			Arr.map(versions, ([desc, declared]) => ({
 				desc,
-				options: { schema: atName("proofs"), logins: [], extensions: [], codes: firstCodes },
+				options: { schema: atKey("proofs"), logins: [], extensions: [], codes: firstCodes },
 				declared
 			})),
 			fromEmpty

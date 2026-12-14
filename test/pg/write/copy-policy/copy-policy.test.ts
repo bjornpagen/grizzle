@@ -53,7 +53,7 @@ export const anOwnersUpdateRewritesItsMembersCopiesUnderTheRolesOwnPolicyOnTheMe
 								Effect.gen(function* () {
 									c.note(count === 1 ? "one ticket" : "two tickets")
 									const m = taken.value
-									const s0 = showsAt(m.declared)
+									const s0 = showsAt(m.key)
 									const s = yield* Substrate
 									const owner = yield* s.session({ ...ownerSession(), label: "shows owner" })
 									const names = namesOf(m)

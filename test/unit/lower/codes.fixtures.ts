@@ -27,7 +27,7 @@ import {
 	type RosterState,
 	sizeOf
 } from "#test/support/closed/generate.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 
 /** The roster every history is of. */
 export const closed: DeclaredName = succeeded(parseDeclaredName("Kind"))
@@ -48,7 +48,7 @@ const typeOver = (state: RosterState, desc: FieldDesc): ScalarType =>
 
 /** The names a lowering of the roster's literals reads: the installation's codes, which are the model's. */
 const namesOf = (state: RosterState): PhysicalNames =>
-	productionNames("codes", { kind: "declared" }, localVectorSchema, codebookOfStates([state]))
+	productionNames("codes", atTestKey, localVectorSchema, codebookOfStates([state]))
 
 /** The code a lowered handle literal states: an integer literal typed smallint, the type of a closed id's code. */
 const loweredCode = (e: Expr, handle: string): number => {

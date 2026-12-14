@@ -204,7 +204,7 @@ export const runWitness = (clone: RolledBack<Generated>, c: Witness, k: Case<Wit
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Stored, []),
+			fullWorldRole(Stored, []),
 			negated(c.shape),
 			`the asked keys ${c.shape} does not match`
 		)

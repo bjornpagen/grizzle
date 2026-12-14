@@ -367,7 +367,7 @@ export const runRead = (
 		}
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Base, []),
+			fullWorldRole(Base, []),
 			childsBudgets,
 			"the read of child 1's budgets"
 		)

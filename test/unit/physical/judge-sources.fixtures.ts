@@ -40,6 +40,7 @@ import {
 	judgedStatementsOf,
 	judgeFunctionsOf
 } from "#test/support/judge.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
@@ -474,7 +475,9 @@ const advicesIn = (installation: Installation): ReadonlyMap<string, string> =>
  */
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const read = readFields(shape)
 	const advices = advicesIn(installation)
 	for (const { routine, query: statement } of judgedStatementsOf(installation)) {
@@ -686,7 +689,9 @@ const deltasRead = (
  */
 export const guarded = (g: Guarded, note: (r: GuardReached) => void): void => {
 	const owned = owning(guardedSchemaOf(g))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const advices = advicesIn(installation)
 	const routines = new Map(
 		Arr.map(judgeFunctionsOf(installation), (f) => [f.created.name.name, f] as const)

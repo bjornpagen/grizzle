@@ -93,6 +93,7 @@ import {
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { bounded, leaseOf } from "#test/support/deadline.ts"
 import { repoRoot } from "#test/support/files.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { ownerOn, workspace, writeConfig } from "#test/support/pg/cli/support.ts"
 import { treeAt, treeWorkspace, writeTreeConfig } from "#test/support/pg/migrate/previous.ts"
@@ -208,7 +209,7 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 								"SELECT pg_catalog.to_regprocedure($1) IS NULL, pg_catalog.to_regprocedure($2) IS NOT NULL",
 								[
 									`${rooted(claims)}()`,
-									`${printObjectName({ schema: internalsSchema(crossed), name: claims })}()`
+									`${printObjectName({ schema: internalsSchema(parsedKey(crossed)), name: claims })}()`
 								]
 							)
 							assert.deepEqual(
@@ -283,7 +284,7 @@ export const aSessionTheFormerLayoutSealedAliveIntoTheCrossingRefusesItTypedAndO
 							})
 							const standing = substrate.admin.queryValues(
 								"SELECT pg_catalog.to_regclass($1) IS NOT NULL, pg_catalog.to_regnamespace($2) IS NULL",
-								[ledger, internalsSchema(crossed)]
+								[ledger, internalsSchema(parsedKey(crossed))]
 							)
 							const sessionScope = yield* Scope.make()
 							const sealed = yield* Scope.provide(
@@ -429,7 +430,7 @@ export const aDbOfTheTargetBetweenTheCrossingAndTheFolderAfterItReadsMigratingNe
 								Effect.forkChild
 							)
 							yield* Deferred.await(crossedAt)
-							const guard = `${printObjectName({ schema: internalsSchema(crossed), name: identifierOf(identity.snapshotGuard()) })}($1::pg_catalog.text)`
+							const guard = `${printObjectName({ schema: internalsSchema(parsedKey(crossed)), name: identifierOf(identity.snapshotGuard()) })}($1::pg_catalog.text)`
 							const probe = yield* substrate.session({ ...ownerSession(), label: "probe" })
 							const between = yield* Effect.result(
 								probe.values(`SELECT ${guard} IS NULL`, [target.snapshot.fingerprint])

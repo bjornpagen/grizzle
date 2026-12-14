@@ -12,7 +12,7 @@ import {
 	SizesUnstated,
 	stopped
 } from "#adapter/migrate/errors.ts"
-import { type MigrationTarget, targetSchema } from "#adapter/migrate/input.ts"
+import { type MigrationTarget, targetKey } from "#adapter/migrate/input.ts"
 import {
 	apartRows,
 	type MigrationConnection,
@@ -21,7 +21,7 @@ import {
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
-import type { ObjectName } from "#compiler/plan/common.ts"
+import type { InstallationKey, ObjectName } from "#compiler/plan/common.ts"
 import { C, emitCatalog, levelSchemaOf, textArrayParam, textParam } from "#compiler/plan/migrate.ts"
 import type { SnapshotLevel } from "#compiler/plan/serve.ts"
 
@@ -158,13 +158,13 @@ const restated = (scope: TableScope, restating: Restating): CatalogQuery<string>
 const countedEmpty = restated("levels", "countedEmpty")
 
 /**
- * The tables of `levels` counted empty stated of unknown size (countedEmpty), in one statement apart, `schema` the
+ * The tables of `levels` counted empty stated of unknown size (countedEmpty), in one statement apart, `key` the
  * installation's: the last statement of every migrate, after every schema's drift check, whatever it applied, so a
  * migrate that applies nothing heals what a VACUUM counted during a load since the last. A failure is SizesUnstated.
  */
 export const sizesUnknown = (
 	session: MigrationSession,
-	schema: string,
+	key: InstallationKey,
 	levels: ReadonlyArray<SnapshotLevel>
 ): Effect.Effect<void, MigrateError<SizesUnstated>> =>
 	session
@@ -174,7 +174,7 @@ export const sizesUnknown = (
 				Effect.fromResult(apartRows(countedEmpty, sentAnswer(answers, 0)))
 			),
 			Effect.asVoid,
-			Effect.mapError((failure) => stopped(new SizesUnstated({ schema, failure })))
+			Effect.mapError((failure) => stopped(new SizesUnstated({ key, failure })))
 		)
 
 /** A table a vacuum-analyze or a reindex runs over, as the catalog states it: its oid, as text, and its name. */
@@ -218,9 +218,9 @@ export const tablesOf: CatalogQuery<CatalogTable> = (() => {
  * right after the table's VACUUM, which counted it. */
 const restatedOf = restated("table", "every")
 
-/** What `grizzle vacuum-analyze` did to one installation: its PostgreSQL schema and every table it vacuumed. */
+/** What `grizzle vacuum-analyze` did to one installation: its key and every table it vacuumed. */
 export interface VacuumAnalyzeReport {
-	readonly schema: string
+	readonly key: InstallationKey
 	/** Every table of its levels, grizzle's own ledger's among them. */
 	readonly vacuumed: ReadonlyArray<ObjectName>
 }
@@ -262,7 +262,7 @@ const vacuumAnalyzeTarget = Effect.fn("vacuumAnalyzeTarget")(function* (
 	session: MigrationSession,
 	target: MigrationTarget
 ): Effect.fn.Return<VacuumAnalyzeReport, MigrateError<VacuumAnalyzeReason>> {
-	const schema = targetSchema(target)
+	const key = targetKey(target)
 	const tables = yield* session
 		.apart([
 			oneShotStatement(tablesOf.sql, [
@@ -272,7 +272,7 @@ const vacuumAnalyzeTarget = Effect.fn("vacuumAnalyzeTarget")(function* (
 		.pipe(
 			Effect.flatMap((answers) => Effect.fromResult(apartRows(tablesOf, sentAnswer(answers, 0)))),
 			Effect.mapError((failure) =>
-				stopped(new VacuumAnalyzeFailed({ schema, step: { kind: "tables", failure } }))
+				stopped(new VacuumAnalyzeFailed({ key, step: { kind: "tables", failure } }))
 			)
 		)
 	const immutable = immutableTables(target.snapshot)
@@ -292,17 +292,17 @@ const vacuumAnalyzeTarget = Effect.fn("vacuumAnalyzeTarget")(function* (
 					)
 				),
 				Effect.mapError((failure) =>
-					stopped(new VacuumAnalyzeFailed({ schema, step: { kind: "table", table, failure } }))
+					stopped(new VacuumAnalyzeFailed({ key, step: { kind: "table", table, failure } }))
 				)
 			)
 	}
 	yield* session.apart([oneShotStatement(emitCatalog({ kind: "databaseStats" }), [])]).pipe(
 		Effect.flatMap((answers) => Effect.fromResult(sentAnswer(answers, 0))),
 		Effect.mapError((failure) =>
-			stopped(new VacuumAnalyzeFailed({ schema, step: { kind: "database", failure } }))
+			stopped(new VacuumAnalyzeFailed({ key, step: { kind: "database", failure } }))
 		)
 	)
-	return { schema, vacuumed: Arr.map(tables, (t) => t.table) }
+	return { key, vacuumed: Arr.map(tables, (t) => t.table) }
 })
 
 /**

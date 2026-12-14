@@ -46,10 +46,7 @@ export const eachDatabaseOfOneInstallationHoldsTheSlotOfItsOwnLeader = property.
 						const clones = [yield* first, yield* second] as const
 						const started = firstLeads ? clones : ([clones[1], clones[0]] as const)
 						for (const taken of started) {
-							const served = servedGenerated(
-								taken.value,
-								campusAt(taken.value.installed.declared).web
-							)
+							const served = servedGenerated(taken.value, campusAt(taken.value.installed.key).web)
 							const context = yield* Layer.build(served.layer)
 							yield* Effect.provideContext(
 								Effect.gen(function* () {
@@ -66,7 +63,7 @@ export const eachDatabaseOfOneInstallationHoldsTheSlotOfItsOwnLeader = property.
 							)
 						}
 						const stem = identifierOf(
-							identity.liveSource(clones[0].value.installed.installation.names.root)
+							identity.liveSource(clones[0].value.installed.installation.names.key)
 						)
 						const slots = yield* Effect.forEach(clones, (taken) =>
 							taken.substrate.admin.queryValues(

@@ -20,7 +20,6 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import {
 	admitted,
@@ -32,7 +31,8 @@ import {
 	sourceHolds
 } from "#test/pg/compute/bytes-guard.fixtures.ts"
 import { installationSql, fixtureInstallation } from "#test/support/compile.ts"
-import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { inInstallation } from "#test/support/pg/compute/support.ts"
 import { probe } from "#test/support/pg/physical/checks.ts"
 import { ownedInput } from "#test/support/policy.ts"
@@ -72,8 +72,7 @@ export const aGuardOfATextsBytesOnPostgreSQL19AdmitsACastIntoStrBytesExactlyWhen
 							const schemaName = yield* schema("bytes")
 							const compiled = Result.flatMap(ownedInput(value), (owned) =>
 								fixtureInstallation(owned, {
-									...installOptions(owned, "pinned"),
-									levels: [identity.schema(parsedSchemaName(schemaName))]
+									...installOptions(owned, parsedKey(schemaName), "pinned")
 								})
 							)
 							if (!admitted(c)) {

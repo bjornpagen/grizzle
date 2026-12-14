@@ -149,7 +149,7 @@ export const runShared = (c: Shared, generated: Generated, k: Case<SharedFeature
 				generated.installed,
 				wholeWritesOf(build("SharedReadback"))
 			)
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			const served = yield* db.serve({ stamp: changeOf(S) })
 			const call = member(served, "stamp")

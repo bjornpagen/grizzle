@@ -17,6 +17,7 @@ import type { AccessIndexRequest, AccessUse, IndexKey } from "#compiler/sql/requ
 import { everyRow } from "#compiler/sql/requests.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
 
@@ -134,7 +135,7 @@ export const computedLookup = (read: ComputedRead): AccessIndexRequest => {
 export const installPeople = (requests: ReadonlyArray<AccessIndexRequest>) => {
 	const owned = owning(People)
 	return fixtureInstallation(owned, {
-		...installOptions(owned, "pinned"),
+		...installOptions(owned, testKey, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }

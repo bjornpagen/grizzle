@@ -169,8 +169,7 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 	})
 
 /**
- * A meta.json edited by hand under its seal, generated: a recorded statement's digest changed at any digit, or a
- * decision's text changed by words, a comment or whitespace, is refused by every reader of meta.json (generate, check,
+ * A meta.json edited by hand under its seal, generated: a recorded statement's digest changed at any digit, is refused by every reader of meta.json (generate, check,
  * migrate and the lock report), each naming the folder's meta.json, where the folder as drafted reads.
  *
  * Budget: every case edits a copy of the drafted directory (decidedNeed) each way, where it draws, and runs the four
@@ -192,7 +191,7 @@ export const aMetaJsonEditedByHandUnderItsSealIsRefusedByEveryReaderOfMetaJsonEa
 								Effect.sync(() => {
 									c.note(edit)
 								}),
-								metaEdited(edit, e, decided)
+								metaEdited(e, decided)
 							),
 						{ discard: true }
 					)
@@ -216,16 +215,16 @@ export const aMetaJsonEditedByHandUnderItsSealIsRefusedByEveryReaderOfMetaJsonEa
 			{
 				file: "packages/grizzle/src/cli/migrate.ts",
 				original:
-					'\t\t\tconst checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))\n\t\t\tconst applied = yield* Effect.forEach(checked, (c) =>\n\t\t\t\tEffect.catchTag(appliedMigration(c, command.lockWait), "MigrateError", (error) =>\n',
+					'\t\t\tconst checked = yield* Effect.forEach(keys, (key) => checkedMigration(config, key))\n\t\t\tconst applied = yield* Effect.forEach(checked, (c) =>\n\t\t\t\tEffect.catchTag(appliedMigration(c, command.lockWait), "MigrateError", (error) =>\n',
 				replacement:
-					'\t\t\tconst applied = yield* Effect.forEach(schemas, (schema) =>\n\t\t\t\tEffect.catchTag(migrate(config, schema, command.lockWait), "MigrateError", (error) =>\n',
+					'\t\t\tconst applied = yield* Effect.forEach(keys, (key) =>\n\t\t\t\tEffect.catchTag(migrate(config, key, command.lockWait), "MigrateError", (error) =>\n',
 				why: "Each installation's files checked only as its turn comes: an installation before the tampered one connects first, and migrate is refused at connect, never naming the tampered folder."
 			},
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
 				original: '\treturn computed.ok && computed.value === file["seal"]',
 				replacement: "\treturn computed.ok",
-				why: "meta.json's seal is not checked: a meta.json edited by hand, a digest or a decision's text, is read as grizzle wrote it, and no reader proves its record again (lane META8)."
+				why: "meta.json's seal is not checked: a meta.json edited by hand, a digest, is read as grizzle wrote it, and no reader proves its record again (lane META8)."
 			}
 		]
 	})

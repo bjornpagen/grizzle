@@ -25,10 +25,11 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { type Expr, policyFilters } from "#compiler/sql/ast.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 const Name = str.and(str.bytes(64), str.regex("^[a-z_0-9]+$"))
@@ -191,7 +192,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 		owned,
 		completeInstallOptions(
 			owned,
-			installationsOf(owned),
+			testKey,
 			[own.ok ? own.value : assert.fail(own.error.message)],
 			[],
 			firstCodebook(rostersOf(owned)),

@@ -548,7 +548,7 @@ const installedAt = <U>(ext: Extensions, world: HistoryWorld<U>, label: string) 
 				`(SELECT pg_catalog.array_agg(c.oid::pg_catalog.regclass) FROM (${relationsSql(installed)}) AS c WHERE c.relkind = 'r')`
 			)
 		)
-		const b = world.built(installed.declared)
+		const b = world.built(installed.key)
 		const tap = makeTap(substrate.cluster)
 		const db = yield* Effect.orDie(openServedDb(installed, b.login.roles.app, world.payload))
 		const loaded = yield* Effect.orDie(db.load(b.programs))

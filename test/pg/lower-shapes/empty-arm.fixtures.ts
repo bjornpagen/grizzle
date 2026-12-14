@@ -301,7 +301,7 @@ export const runUnions = (
 	c: EmptyArmCase,
 	k: Case<EmptyArmFeature>
 ) =>
-	runReads(installed, connection, c, k, fullWorldRole(installed, Base, []), [
+	runReads(installed, connection, c, k, fullWorldRole(Base, []), [
 		["the UNION ALL at an id", allAt, { p: c.at, q: c.at }, 1],
 		["the UNION ALL's first three rows of a w", takenAll, { p: c.at % 7, q: c.at }, 1],
 		["the attach of an id's rows at kind 2", attachedAt, { p: c.at, q: c.at % 7 }, 1]
@@ -314,7 +314,7 @@ export const runViews = (
 	c: EmptyArmCase,
 	k: Case<EmptyArmFeature>
 ) => {
-	const built = builtOf(installed.declared)
+	const built = builtOf(installed.key)
 	return runReads(installed, connection, c, k, built.login.roles.reader, [
 		["Emptied at an id", built.programs.emptiedAt, { id: c.at }, 1],
 		["EmptiedAll at an id", built.programs.emptiedAllAt, { id: c.at }, 1],

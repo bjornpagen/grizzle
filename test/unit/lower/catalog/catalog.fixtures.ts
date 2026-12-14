@@ -25,7 +25,7 @@ import { plainType } from "#compiler/scalar/native.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { catalogDispatch } from "#test/support/compile.ts"
 import type { AuthoredExprDesc as ExprDesc, QueryDesc } from "#test/support/fixtures/ir/desc.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 import { schemaCodes } from "#test/support/oracle/gen/schema.ts"
 import * as Q from "#test/support/pg/catalog/queries.ts"
 import { checkedQuery, lab } from "#test/support/pg/catalog/support.ts"
@@ -60,12 +60,7 @@ export const sql = (q: LogicalQuery, r: CatalogResult): ReadonlyArray<string> =>
 							r.dag,
 							unnarrowed,
 							{
-								names: productionNames(
-									"lab",
-									{ kind: "declared" },
-									localVectorSchema,
-									schemaCodes(lab)
-								),
+								names: productionNames("lab", atTestKey, localVectorSchema, schemaCodes(lab)),
 								params: q.params,
 								subject: { kind: "query" }
 							},

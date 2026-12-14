@@ -14,6 +14,7 @@ import { selectMaxEntries, statementMaxParams, printObjectName } from "#compiler
 import { tableMaxColumns } from "#compiler/write/carriers/carriers.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -57,7 +58,7 @@ const wideSchema = (columns: number) =>
 /** The installation of a schema of one relation of `columns` integer fields (`wideSchema`). */
 const wideInstallation = (columns: number) =>
 	Engine.flatMap(ownedInput(wideSchema(columns)), (owned) =>
-		fixtureInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	)
 
 /** SELECT of `entries` integer literals. */

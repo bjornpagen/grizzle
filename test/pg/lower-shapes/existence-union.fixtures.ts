@@ -203,7 +203,7 @@ export const runListing = (
 		const session = caseTransaction(connection)
 		yield* standIn(session, loaded(session, installed), c.state)
 		const what = "the kind's entries at the title in the range"
-		const read = yield* servedRead(installed, fullWorldRole(installed, Stored, []), listing, what)
+		const read = yield* servedRead(installed, fullWorldRole(Stored, []), listing, what)
 		const params = { kind: "test", title: "title 17", from: keyOf(rangeStart) }
 		const rows = yield* connection.queryValues(read.statement.sql, read.params(params))
 		const expected = Arr.map(

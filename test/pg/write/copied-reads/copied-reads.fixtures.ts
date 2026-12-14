@@ -156,7 +156,7 @@ export const runCopied = (c: CopiedCase) =>
 				writes: { Team: "write", Player: "write", Roster: "write", Uniform: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			yield* applied(
 				db,

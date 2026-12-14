@@ -206,7 +206,7 @@ export const runDurations = (
 		)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			durations,
 			"the read of learner 1's sitting"
 		)

@@ -117,11 +117,13 @@ export const liveIsTheUnion = (
 			`${printCase(drawnSchemaCase.case)}\n${Formatter.format(level)}\n${Formatter.format(shapes)}`
 		const config = yield* resolveConfig(
 			defineConfig({
-				installations: () =>
-					Promise.resolve({
-						schemas: [drawnSchemaCase.laws.schema],
-						logins: [drawnLogin(drawnSchemaCase, shapes)]
-					}),
+				installations: {
+					t: () =>
+						Promise.resolve({
+							schema: drawnSchemaCase.laws.schema,
+							logins: [drawnLogin(drawnSchemaCase, shapes)]
+						})
+				},
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",
@@ -138,13 +140,7 @@ export const liveIsTheUnion = (
 			return
 		}
 		const draft = yield* Effect.result(
-			draftSchema(
-				compiled,
-				emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-				[],
-				noDeclarations,
-				silentPhases
-			)
+			draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 		)
 		if (Answered.isFailure(draft)) {
 			return

@@ -63,7 +63,7 @@ export const aKeyedReadProbesItsKeyAfterMigrateWhateverAVacuumDuringALoadCounted
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\tyield* sizesUnknown(session, p.checked.schema, p.checked.snapshot.levels)\n",
+				original: "\t\tyield* sizesUnknown(session, p.checked.key, p.checked.snapshot.levels)\n",
 				replacement: "",
 				why: "Migrate leaves a table counted empty as the VACUUM counted it: the keyed read ties every index path at a row and keeps the second key's index, made last, filtering the item's 2,000 sittings."
 			},

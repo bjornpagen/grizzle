@@ -7,7 +7,6 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Deferred, Effect, FileSystem, Option, String as Str } from "effect"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -16,7 +15,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { recheckFamily } from "#test/support/pg/cli/fixture.ts"
 import { binOf, configName, harnessCaVariable } from "#test/support/pg/cli/support.ts"
@@ -65,7 +64,7 @@ export const recheckPlanOf = (name: string) =>
 				declarations: noDeclarations
 			},
 			{
-				installation: identity.schema(parsedSchemaName(name)),
+				key: parsedKey(name),
 				previous: fromEmpty,
 				step: 1
 			}

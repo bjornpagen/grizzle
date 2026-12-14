@@ -43,46 +43,47 @@ import type {
 } from "#adapter/errors/failures.ts"
 import {
 	AdviceRefused,
+	type ApplyReason,
 	BracketFailed,
+	type ConnectRefused,
+	type DriftCheckReason,
 	Drifted,
+	type DriftReason,
 	DriftUnchecked,
 	FileCommitLost,
 	FileCommitRefused,
+	FolderRefused,
 	GuardedTableUnbracketed,
+	HistoryRefused,
 	InputRefused,
+	LedgerDamaged,
 	LedgerUncompiled,
 	LedgerUnlocked,
-	LockTableExhausted,
+	LedgerUnread,
 	type LockedTransaction,
+	type LockHolder,
+	LockTableExhausted,
 	LockTableShort,
+	LockWaitExpired,
 	type MigrateError,
 	type MigrateReason,
-	type TargetReason,
-	type ApplyReason,
-	type ConnectRefused,
-	type DriftCheckReason,
-	type DriftReason,
-	FolderRefused,
-	LedgerDamaged,
-	type LockHolder,
-	LockWaitExpired,
 	MigratorPreloads,
 	OldColourSessions,
 	OrphansUnadopted,
 	OwnedByAnother,
 	OwnerUnread,
 	ProofsUnrecorded,
-	SurveyFailed,
-	type RecordPlace,
 	RecordFailed,
+	type RecordPlace,
 	ReplayRefused,
 	RoleUnread,
 	SignInUnplanned,
 	StackTooShallow,
 	StatementFailed,
 	type StatementFailure,
-	LedgerUnread,
 	stopped,
+	SurveyFailed,
+	type TargetReason,
 	TransactionFailed
 } from "#adapter/migrate/errors.ts"
 
@@ -169,47 +170,56 @@ import {
 } from "#adapter/wire/batch.ts"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import { reportedOwner } from "#adapter/witness/keylaw.ts"
-import type { EmittedText, LawId, ObjectName, SchemaFingerprint } from "#compiler/plan/common.ts"
+import type {
+	EmittedText,
+	InstallationKey,
+	LawId,
+	ObjectName,
+	SchemaFingerprint
+} from "#compiler/plan/common.ts"
 import {
-	levelsRoot,
+	autovacuumProbe,
 	C,
 	checkpoint,
 	createsTable,
 	dataStepBracket,
 	draftedWhole,
 	emitCatalog,
-	immutableTriggerName,
-	folderLawsOf,
-	type FolderStep,
-	folderStep,
-	type RunVerdict,
-	runStep,
-	type StepFile,
-	ledgerRunTableName,
-	ledgerTableName,
-	loadedModuleColumns,
-	planAdviceModule,
-	type PlanAdvice,
-	proofsIdent,
-	lockTimeoutStatement,
-	proofStatements,
-	replayLocks,
-	sqlstateClass,
-	sqlstates,
-	statementOrigin,
-	textArrayParam,
-	textParam,
-	internalsSchema,
-	malformedArtifact,
+	emptyFingerprint,
 	firstLedgerPlace,
+	folderLawsOf,
 	type FolderPlaces,
 	folderPlaces,
-	type LedgerPlace,
+	type FolderStep,
+	folderStep,
 	type FormerLedger,
 	formerLedgerName,
 	formerRunName,
+	historyFault,
+	immutableTriggerName,
+	internalsSchema,
+	type LedgerPlace,
+	ledgerRunTableName,
+	ledgerTableName,
+	loadedModuleColumns,
+	lockTimeoutStatement,
+	malformedArtifact,
+	metaSource,
+	metaTarget,
+	type PlanAdvice,
+	planAdviceModule,
+	proofsIdent,
+	proofStatements,
 	recheckNameAt,
-	autovacuumProbe
+	replayLocks,
+	runStep,
+	type RunVerdict,
+	sqlstateClass,
+	sqlstates,
+	statementOrigin,
+	type StepFile,
+	textArrayParam,
+	textParam
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderLaws,
@@ -297,9 +307,8 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  * What an apply did to one schema.
  */
 export interface SchemaApplyReport {
-	/** The declared schema's name and its PostgreSQL schema. */
-	readonly schemaName: string
-	readonly schema: string
+	/** The key of the installation applied. */
+	readonly key: InstallationKey
 	/** The latest applied target before and after. */
 	readonly before: SchemaFingerprint
 	readonly after: SchemaFingerprint
@@ -600,7 +609,7 @@ const autovacuumMode = "ShareUpdateExclusiveLock"
  */
 const underLockWait = <E>(
 	session: MigrationSession,
-	schema: string,
+	key: InstallationKey,
 	at: RecordPlace,
 	levels: ReadonlyArray<string>,
 	ledger: ObjectName,
@@ -609,7 +618,7 @@ const underLockWait = <E>(
 	lockRefused: (failure: E) => boolean,
 	failed: (failure: E) => Effect.Effect<never, MigrateError<ApplyReason>>
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
-	const unread = (failure: StatementFailure) => stopped(new LedgerUnread({ schema, failure }))
+	const unread = (failure: StatementFailure) => stopped(new LedgerUnread({ key, failure }))
 	/** The installation's tables other sessions hold a lock on, read once a try is refused. */
 	const held = session
 		.apart([oneShotStatement(lockHoldersRead.sql, [textArrayParam(levels)])])
@@ -692,7 +701,7 @@ const underLockWait = <E>(
 							const nowait: LedgerLock = { kind: "nowait", hold }
 							return waited + step > lockWait.millis
 								? new LockWaitExpired({
-										schema,
+										key,
 										at,
 										waitedMillis: waited,
 										holders: Arr.dedupeWith(
@@ -842,17 +851,13 @@ export const checkTarget = (
 	installation: InstallationNames
 ): Result.Result<Checked, MigrateError<TargetReason>> =>
 	Result.flatMap(filledTarget(target, installation), (parsed) =>
-		Result.flatMap(statementsFor(parsed.schema), (statements) =>
-			Result.flatMap(formerStatementsOf(parsed.schema), (former) =>
-				toResult(proofStatements(internalsSchema(parsed.schema))).pipe(
-					Result.mapError((error) =>
-						stopped(new LedgerUncompiled({ schema: parsed.schema, error }))
-					),
+		Result.flatMap(statementsFor(parsed.key), (statements) =>
+			Result.flatMap(formerStatementsOf(parsed.key, formerRoot(parsed.snapshot)), (former) =>
+				toResult(proofStatements(internalsSchema(parsed.key))).pipe(
+					Result.mapError((error) => stopped(new LedgerUncompiled({ key: parsed.key, error }))),
 					Result.flatMap((proofs) =>
 						snapshotLogins(parsed.snapshot, installation.roles).pipe(
-							Result.mapError((error) =>
-								stopped(new SignInUnplanned({ schema: parsed.schema, error }))
-							),
+							Result.mapError((error) => stopped(new SignInUnplanned({ key: parsed.key, error }))),
 							Result.map((logins) => ({
 								...parsed,
 								statements,
@@ -870,11 +875,19 @@ export const checkTarget = (
 
 /** The ledger's statements where each former layout holds it (Checked `former`). */
 const formerStatementsOf = (
-	schema: string
+	key: InstallationKey,
+	root: string
 ): Result.Result<Checked["former"], MigrateError<LedgerUncompiled>> =>
-	Result.flatMap(formerStatementsFor(schema, "rooted"), (rooted) =>
-		Result.map(formerStatementsFor(schema, "prefixed"), (prefixed) => ({ rooted, prefixed }))
+	Result.flatMap(formerStatementsFor(key, root, "rooted"), (rooted) =>
+		Result.map(formerStatementsFor(key, root, "prefixed"), (prefixed) => ({ rooted, prefixed }))
 	)
+
+/**
+ * The schema a former layout laid an installation's ledger in or after (deploy/ledger/ledger.ts FormerLedger), its
+ * root's as the committed snapshot records it: what the crossing that carries the ledger into the internals schema
+ * reads it at (SCHEMA-195, which owns the crossing).
+ */
+const formerRoot = (snapshot: DeploySnapshot): string => snapshot.levels[0].schema
 
 /**
  * Every committed target bound to `installation` (checkTarget), in order: what migrate binds before it connects and
@@ -886,11 +899,11 @@ const checkTargets = (
 	installation: InstallationNames
 ): Result.Result<ReadonlyArray<Checked>, MigrateError<TargetReason>> =>
 	Result.gen(function* () {
-		const schemas = Arr.map(targets, (t) => t.schema)
+		const schemas = Arr.map(targets, (t) => t.key)
 		const repeated = Arr.findFirst(schemas, (s, i) => schemas.indexOf(s) !== i)
 		if (Option.isSome(repeated)) {
 			return yield* new InputRefused({
-				schema: repeated.value,
+				key: repeated.value,
 				faults: [{ kind: "repeatedSchema" }]
 			}).pipe(stopped, Result.fail)
 		}
@@ -922,16 +935,17 @@ type SchemaRead = (typeof schemaReadOrder)[number]
 
 /** The statements of a schema's survey reads, in schemaReadOrder. */
 const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
-	const schema = checked.schema
+	const key = checked.key
+	const root = formerRoot(checked.snapshot)
 	return [
-		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
-		ledgerExistsRead(schema),
-		proofsExistRead(schema),
-		runExistsRead(schema),
-		formerLedgerRead(schema, "rooted"),
-		formerRunRead(schema, "rooted"),
-		formerLedgerRead(schema, "prefixed"),
-		formerRunRead(schema, "prefixed")
+		oneShotStatement(schemaOwner.sql, [textParam(internalsSchema(key))]),
+		ledgerExistsRead(key),
+		proofsExistRead(key),
+		runExistsRead(key),
+		formerLedgerRead(root, "rooted"),
+		formerRunRead(root, "rooted"),
+		formerLedgerRead(root, "prefixed"),
+		formerRunRead(root, "prefixed")
 	]
 }
 
@@ -1044,38 +1058,42 @@ const surveySchema = (
 	user: string
 ): Result.Result<Standing, MigrateError<ApplyReason>> =>
 	Result.gen(function* () {
-		const { schema } = checked
+		const { key } = checked
 		const [owner] = yield* Result.mapError(
 			apartRows(schemaOwner, readAnswer(answers, at, "owner")),
-			(failure) => stopped(new OwnerUnread({ schema, failure }))
+			(failure) => stopped(new OwnerUnread({ key, failure }))
 		)
 		if (owner !== undefined && owner !== user) {
-			return yield* new OwnedByAnother({ schema, owner, user }).pipe(stopped, Result.fail)
+			return yield* new OwnedByAnother({ key, owner, user }).pipe(stopped, Result.fail)
 		}
 		yield* lockHeld(lock)
 		const internals = yield* Result.mapError(
-			ledgerPresence(schema, readAnswer(answers, at, "ledger")),
+			ledgerPresence(key, readAnswer(answers, at, "ledger")),
 			stopped
 		)
 		const rooted = yield* Result.mapError(
-			ledgerPresence(schema, readAnswer(answers, at, "rootedLedger")),
+			ledgerPresence(key, readAnswer(answers, at, "rootedLedger")),
 			stopped
 		)
 		const prefixed = yield* Result.mapError(
-			ledgerPresence(schema, readAnswer(answers, at, "prefixedLedger")),
+			ledgerPresence(key, readAnswer(answers, at, "prefixedLedger")),
 			stopped
 		)
 		const proofs = yield* readAnswer(answers, at, "proofs").pipe(
 			proofsPresence,
-			Result.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
+			Result.mapError((failure) => stopped(new LedgerUnread({ key, failure })))
 		)
-		const standing = ledgerPlaced(schema, { internals, rooted, prefixed })
+		const standing = ledgerPlaced(key, formerRoot(checked.snapshot), {
+			internals,
+			rooted,
+			prefixed
+		})
 		if (Result.isFailure(standing)) {
 			return yield* standing.failure.pipe(stopped, Result.fail)
 		}
 		const ledger = standing.success
 		const run = yield* Result.mapError(
-			runPresence(schema, readAnswer(answers, at, runRead[ledger])),
+			runPresence(key, readAnswer(answers, at, runRead[ledger])),
 			stopped
 		)
 		return { ledger, proofs, run }
@@ -1094,7 +1112,8 @@ const runRead: { readonly [A in LedgerAt]: SchemaRead } = {
  * standing in two places is LedgerDamaged, naming them.
  */
 const ledgerPlaced = (
-	schema: string,
+	key: InstallationKey,
+	root: string,
 	found: { readonly [P in LedgerPlace]: LedgerRead["kind"] }
 ): Result.Result<LedgerAt, LedgerDamaged> => {
 	const standing = Arr.filter(ledgerPlaceOrder, (p) => found[p] === "installed")
@@ -1102,12 +1121,12 @@ const ledgerPlaced = (
 	if (two !== undefined) {
 		return Result.fail(
 			new LedgerDamaged({
-				schema,
+				key,
 				error: malformedArtifact(
 					"ledger",
 					["schema"],
-					`one ledger of ${schema}; it stands in ${Arr.join(
-						Arr.map(standing, (p) => printedPlace(schema, p)),
+					`one ledger of ${key}; it stands in ${Arr.join(
+						Arr.map(standing, (p) => printedPlace(key, root, p)),
 						" and in "
 					)}`
 				)
@@ -1121,11 +1140,11 @@ const ledgerPlaced = (
 const ledgerPlaceOrder: ReadonlyArray<LedgerPlace> = ["internals", "rooted", "prefixed"]
 
 /** The ledger's table at `place`, as a refusal names it. */
-const printedPlace = (schema: string, place: LedgerPlace): string => {
+const printedPlace = (key: InstallationKey, root: string, place: LedgerPlace): string => {
 	if (place === "internals") {
-		return `${internalsSchema(schema)}.${ledgerTableName}`
+		return `${internalsSchema(key)}.${ledgerTableName}`
 	}
-	const name = formerLedgerName(schema, place)
+	const name = formerLedgerName(root, place)
 	return `${name.schema}.${name.name}`
 }
 
@@ -1176,6 +1195,30 @@ export interface LockWait {
 	readonly millis: number
 }
 
+/**
+ * The ledger state `state` of `checked` held to its committed history before anything is decided or appended
+ * (deploy/ledger/decide.ts historyFault): its first folder's source is the installation's own empty snapshot, its first
+ * folder is the committed history's first, and every folder it records is one the committed history holds with the
+ * fingerprints it recorded; else HistoryRefused, naming the installation's key and what the ledger holds.
+ */
+const verifiedHistory = (
+	checked: Checked,
+	state: LedgerState
+): Result.Result<LedgerState, MigrateError<HistoryRefused>> => {
+	const verdict = historyFault(
+		state,
+		emptyFingerprint(checked.key),
+		Arr.map(checked.folders, (f) => ({
+			name: f.name,
+			source: metaSource(f.meta),
+			target: metaTarget(f.meta)
+		}))
+	)
+	return verdict.kind === "none"
+		? Result.succeed(state)
+		: new HistoryRefused({ key: checked.key, fault: verdict.fault }).pipe(stopped, Result.fail)
+}
+
 /** One schema's plan from its ledger and its proofs as the survey read them, its replay's locks `replay`. */
 const planSchema = (
 	checked: Checked,
@@ -1185,15 +1228,18 @@ const planSchema = (
 	proofs: ReadonlyMap<string, ProofRow>,
 	replay: number
 ): Result.Result<Planned, MigrateError<ApplyReason>> =>
-	Result.map(planApply(checked, ledgerStateOf(checked.schema, read)), (plan) => ({
-		checked,
-		plan,
-		ledger: read.kind,
-		at,
-		run,
-		proofs,
-		replay
-	}))
+	verifiedHistory(checked, ledgerStateOf(checked.key, read)).pipe(
+		Result.flatMap((state) => planApply(checked, state)),
+		Result.map((plan) => ({
+			checked,
+			plan,
+			ledger: read.kind,
+			at,
+			run,
+			proofs,
+			replay
+		}))
+	)
 
 /**
  * The survey step (see the header): every schema's reads in one flight under the apply locks it tries (apply-lock.ts
@@ -1217,7 +1263,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	const schemas = placed(checked)
 	const step = yield* lockedStep(
 		session,
-		Arr.map(checked, (c) => c.schema),
+		Arr.map(checked, (c) => c.key),
 		Arr.appendAll(sessionReads(checked), Arr.flatMap(checked, schemaReads))
 	)
 	const answers = step.answers
@@ -1247,8 +1293,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		return yield* stopped(library.value)
 	}
 	const [sourced] = Arr.filter(checked, (c) => c.decoder.kind === "decoder")
-	const refused =
-		sourced === undefined ? Option.none() : liveSourceRefusal(walLevel, sourced.schema)
+	const refused = sourced === undefined ? Option.none() : liveSourceRefusal(walLevel, sourced.key)
 	if (Option.isSome(refused)) {
 		return yield* stopped(refused.value)
 	}
@@ -1292,7 +1337,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		const read: LedgerRead =
 			standing.ledger === "absent"
 				? { kind: "absent" }
-				: yield* installedLedger(c.schema, [answer("folders"), answer("files")]).pipe(
+				: yield* installedLedger(c.key, [answer("folders"), answer("files")]).pipe(
 						Result.mapError(stopped),
 						Effect.fromResult
 					)
@@ -1300,7 +1345,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 			standing.proofs === "absent"
 				? new Map()
 				: yield* heldProofs(c.proofs, answer("proofs")).pipe(
-						Result.mapError((failure) => stopped(new LedgerUnread({ schema: c.schema, failure }))),
+						Result.mapError((failure) => stopped(new LedgerUnread({ key: c.key, failure }))),
 						Effect.fromResult
 					)
 		const replayed = replayBound(c.snapshot, session.installation, server, proofs)
@@ -1322,7 +1367,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 
 /** An apply's transaction by the locks it holds, as its folders state them (LockedTransaction). */
 interface Locked {
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly at: LockedTransaction
 	readonly locks: number
 }
@@ -1340,14 +1385,14 @@ const lockedTransactions = (p: Planned): ReadonlyArray<Locked> => [
 				? []
 				: [
 						{
-							schema: p.plan.schema,
+							key: p.plan.key,
 							at: { kind: "file", folder: r.folder.name, file: f.name },
 							locks: f.standing.locks
 						}
 					]
 		)
 	),
-	{ schema: p.plan.schema, at: { kind: "replay" }, locks: p.replay }
+	{ key: p.plan.key, at: { kind: "replay" }, locks: p.replay }
 ]
 
 /**
@@ -1563,7 +1608,7 @@ interface Segment {
 /** What runFile reads of a file's folder and run, beside the file (RunnerFile). */
 interface RunnerFolder {
 	readonly session: MigrationSession
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly planAdvice: PlanAdvice
 	readonly folder: ParsedFolder
 	readonly run: RunRow
@@ -1577,8 +1622,8 @@ interface RunnerFolder {
  * was written at, whose levels stand while it runs, never the apply's last target's, which a folder after it may drop
  * or add to.
  */
-const levelsOf = (schema: string, folder: ParsedFolder): ReadonlyArray<string> => [
-	internalsSchema(schema),
+const levelsOf = (key: InstallationKey, folder: ParsedFolder): ReadonlyArray<string> => [
+	internalsSchema(key),
 	...folder.meta.laws.schemas
 ]
 
@@ -1601,7 +1646,7 @@ const statementFailedOf =
 	(of: RunnerFolder, file: ParsedFile) => (index: number) => (failure: StatementFailure) =>
 		stopped(
 			new StatementFailed({
-				schema: of.schema,
+				key: of.key,
 				folder: of.folder.name,
 				file: file.name,
 				statement: index + 1,
@@ -1627,14 +1672,14 @@ const segmentOf = (
 	steps: ReadonlyArray<FileStep>,
 	bracket: DataStepBracket
 ): Segment => {
-	const { schema, folder } = of
+	const { key, folder } = of
 	const { file } = f
 	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
 	const advise = advised[of.planAdvice](f.statements)
 	const lawsFailed = (failure: StatementFailure) =>
 		stopped(
 			new FileCommitRefused({
-				schema,
+				key,
 				folder: folder.name,
 				file: file.name,
 				failure,
@@ -1679,17 +1724,17 @@ const segmentOf = (
 		refusedAt: (stage, refusal) => {
 			switch (stage.kind) {
 				case "advice":
-					return stopped(new AdviceRefused({ schema, at, failure: refusal }))
+					return stopped(new AdviceRefused({ key, at, failure: refusal }))
 				case "lock":
-					return lockFailed(schema, at, refusal)
+					return lockFailed(key, at, refusal)
 				case "bracket":
-					return bracketFailed(schema, at, refusal)
+					return bracketFailed(key, at, refusal)
 				case "statement":
 					return refusal._tag === "ServerError" &&
 						refusal.sqlstate === sqlstates.grizzleOldColourSessions
 						? stopped(
 								new OldColourSessions({
-									schema,
+									key,
 									folder: folder.name,
 									pids: pidsOf(refusal.detail)
 								})
@@ -1698,12 +1743,12 @@ const segmentOf = (
 				case "laws":
 					return lawsFailed(refusal)
 				case "record":
-					return stopped(new RecordFailed({ schema, at, failure: refusal }))
+					return stopped(new RecordFailed({ key, at, failure: refusal }))
 			}
 		},
 		lawsFailed,
 		lost: (failure) =>
-			stopped(new TransactionFailed({ schema, folder: folder.name, file: file.name, failure }))
+			stopped(new TransactionFailed({ key, folder: folder.name, file: file.name, failure }))
 	}
 }
 
@@ -1756,7 +1801,7 @@ const runSegments = (
 			case "CommitRefused":
 				return failure.failure.pipe(last.lawsFailed, Effect.fail)
 			case "CommitLost":
-				return new FileCommitLost({ schema: of.schema, at: last.at }).pipe(stopped, Effect.fail)
+				return new FileCommitLost({ key: of.key, at: last.at }).pipe(stopped, Effect.fail)
 			case "BeginRefused":
 			case "RollbackRefused":
 			case "ConnectionLost":
@@ -1784,9 +1829,9 @@ const runSegments = (
 	}
 	return underLockWait(
 		session,
-		of.schema,
+		of.key,
 		Arr.headNonEmpty(segments).at,
-		levelsOf(of.schema, of.folder),
+		levelsOf(of.key, of.folder),
 		Arr.headNonEmpty(segments).ledger,
 		of.lockWait,
 		(lock) =>
@@ -1806,9 +1851,9 @@ const segmentRead = (of: RunnerFolder, f: RunnerFile) => {
 		Arr.some(steps, (s) => s.kind === "bracket")
 			? guardBracket(
 					of.session,
-					{ levels: levelsOf(of.schema, of.folder), recheck: recheckNameAt(f.place) },
+					{ levels: levelsOf(of.key, of.folder), recheck: recheckNameAt(f.place) },
 					at,
-					of.schema
+					of.key
 				)
 			: Effect.succeed(noLevels),
 		(bracket) => segmentOf(of, f, steps, bracket)
@@ -1830,9 +1875,9 @@ const runFile = (
 		case "transaction":
 			return Effect.flatMap(segmentRead(of, f), (segment) => runSegments(of, [segment]))
 		case "apart":
-			return runApart(of.session, of.schema, f.statements, f.file, f.ledger, {
+			return runApart(of.session, of.key, f.statements, f.file, f.ledger, {
 				at: { kind: "file", folder: of.folder.name, file: f.file.name },
-				levels: levelsOf(of.schema, of.folder),
+				levels: levelsOf(of.key, of.folder),
 				statementFailed: statementFailedOf(of, f.file),
 				entered: [
 					...(f.ledger === "open"
@@ -1899,7 +1944,7 @@ type PendingCrossing =
  */
 const runApart = (
 	session: MigrationSession,
-	schema: string,
+	key: InstallationKey,
 	statements: LedgerStatements,
 	file: ParsedFile,
 	ledger: FolderLedger,
@@ -1917,10 +1962,10 @@ const runApart = (
 	Effect.gen(function* () {
 		const guarded = draftedWhole(file.standing)
 			? noGuards
-			: yield* guardedOf(session, of.levels, of.at, schema)
+			: yield* guardedOf(session, of.levels, of.at, key)
 		yield* recordAlone(
 			session,
-			schema,
+			key,
 			statements,
 			{ kind: "folder", folder: of.at.folder },
 			of.entered,
@@ -1936,12 +1981,12 @@ const runApart = (
 			const answer = sentAnswer(answers, 0)
 			if (Result.isFailure(answer)) {
 				const refusal = yield* refusalOf(session, answer.failure)
-				return yield* aloneFailed(schema, of.at, index, guarded, refusal, of)
+				return yield* aloneFailed(key, of.at, index, guarded, refusal, of)
 			}
 		}
 		yield* recordAlone(
 			session,
-			schema,
+			key,
 			statements,
 			of.at,
 			of.recorded,
@@ -1960,7 +2005,7 @@ const noGuards: ReadonlySet<string> = new Set()
  * bracket lifts no TRUNCATE guard, so it is the statement's refusal wherever it runs.
  */
 const aloneFailed = (
-	schema: string,
+	key: InstallationKey,
 	at: FilePlace,
 	index: number,
 	guarded: ReadonlySet<string>,
@@ -1982,7 +2027,7 @@ const aloneFailed = (
 	return table !== undefined && guarded.has(table)
 		? stopped(
 				new GuardedTableUnbracketed({
-					schema,
+					key,
 					folder: at.folder,
 					file: at.file,
 					statement: index + 1,
@@ -2001,7 +2046,7 @@ const guardedOf = (
 	session: MigrationSession,
 	levels: ReadonlyArray<string>,
 	at: FilePlace,
-	schema: string
+	key: InstallationKey
 ): Effect.Effect<ReadonlySet<string>, MigrateError<ApplyReason>> =>
 	session
 		.apart([
@@ -2017,7 +2062,7 @@ const guardedOf = (
 					Effect.map((tables) => new Set(tables))
 				)
 			),
-			Effect.mapError((failure) => bracketFailed(schema, at, failure))
+			Effect.mapError((failure) => bracketFailed(key, at, failure))
 		)
 
 /**
@@ -2029,7 +2074,7 @@ const rechecksRead = (
 	session: MigrationSession,
 	search: RecheckSearch,
 	at: FilePlace,
-	schema: string
+	key: InstallationKey
 ): Effect.Effect<ReadonlyArray<ObjectName>, MigrateError<ApplyReason>> =>
 	session
 		.apart([
@@ -2050,7 +2095,7 @@ const rechecksRead = (
 					)
 				)
 			),
-			Effect.mapError((failure) => bracketFailed(schema, at, failure))
+			Effect.mapError((failure) => bracketFailed(key, at, failure))
 		)
 
 /**
@@ -2066,9 +2111,9 @@ const guardBracket = (
 	session: MigrationSession,
 	search: RecheckSearch,
 	at: FilePlace,
-	schema: string
+	key: InstallationKey
 ): Effect.Effect<DataStepBracket, MigrateError<ApplyReason>> =>
-	Effect.map(rechecksRead(session, search, at, schema), (rechecks) =>
+	Effect.map(rechecksRead(session, search, at, key), (rechecks) =>
 		dataStepBracket(search.levels, rechecks)
 	)
 
@@ -2136,10 +2181,10 @@ const ledgerLockTexts = (
 
 /** The ledger's lock refused or failed. */
 const lockFailed = (
-	schema: string,
+	key: InstallationKey,
 	at: RecordPlace,
 	failure: StatementFailure
-): MigrateError<ApplyReason> => stopped(new LedgerUnlocked({ schema, at, failure }))
+): MigrateError<ApplyReason> => stopped(new LedgerUnlocked({ key, at, failure }))
 
 /** A file's place in the ledger (RecordPlace `file`). */
 type FilePlace = Extract<RecordPlace, { readonly kind: "file" }>
@@ -2149,11 +2194,11 @@ type FilePlace = Extract<RecordPlace, { readonly kind: "file" }>
  * its lifting of the guards.
  */
 const bracketFailed = (
-	schema: string,
+	key: InstallationKey,
 	at: FilePlace,
 	failure: StatementFailure
 ): MigrateError<ApplyReason> =>
-	stopped(new BracketFailed({ schema, folder: at.folder, file: at.file, failure }))
+	stopped(new BracketFailed({ key, folder: at.folder, file: at.file, failure }))
 
 /**
  * Rows of the ledger, `rows`, at `at`, in a transaction of their own under the ledger's lock, taken NOWAIT within the
@@ -2164,7 +2209,7 @@ const bracketFailed = (
  */
 const recordAlone = (
 	session: MigrationSession,
-	schema: string,
+	key: InstallationKey,
 	statements: LedgerStatements,
 	at: RecordPlace,
 	rows: ReadonlyArray<FileStatement>,
@@ -2174,10 +2219,10 @@ const recordAlone = (
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	/** The statements that take the ledger's lock as `lock` says. */
 	const fence = (lock: LedgerLock) => fenceOf(statements, ledger, lock)
-	const failed = (failure: StatementFailure) => stopped(new RecordFailed({ schema, at, failure }))
+	const failed = (failure: StatementFailure) => stopped(new RecordFailed({ key, at, failure }))
 	return underLockWait(
 		session,
-		schema,
+		key,
 		at,
 		levels,
 		statements.ledger,
@@ -2195,13 +2240,13 @@ const recordAlone = (
 				case "BatchRefused":
 					return Effect.fail(
 						failure.index < fence(lock).length
-							? lockFailed(schema, at, failure.failure)
+							? lockFailed(key, at, failure.failure)
 							: failed(failure.failure)
 					)
 				case "CommitRefused":
 					return failure.failure.pipe(failed, Effect.fail)
 				case "CommitLost":
-					return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
+					return new FileCommitLost({ key, at }).pipe(stopped, Effect.fail)
 				case "BeginRefused":
 				case "RollbackRefused":
 				case "ConnectionLost":
@@ -2233,6 +2278,7 @@ interface RunPlaces extends FolderPlaces {
  */
 const ledgerPlaces = (
 	plan: ApplyPlan,
+	root: string,
 	found: LedgerAt
 ):
 	| { readonly kind: "placed"; readonly runs: ReadonlyArray<RunPlaces> }
@@ -2242,10 +2288,11 @@ const ledgerPlaces = (
 		found === "absent"
 			? first === undefined
 				? "internals"
-				: firstLedgerPlace(plan.schema, first.folder.files)
+				: firstLedgerPlace(root, first.folder.files)
 			: found
 	const history = folderPlaces(
-		plan.schema,
+		plan.key,
+		root,
 		start,
 		Arr.map(plan.runs, (r) => runFiles(r))
 	)
@@ -2268,10 +2315,10 @@ const ledgerPlaces = (
 const formerLayouts: ReadonlyArray<FormerLedger> = ["rooted", "prefixed"]
 
 /** Whether the files `files` of a folder create the ledger's run, wherever this grizzle or a former layout lays it. */
-const createsRun = (schema: string, files: ReadonlyArray<StepFile>): boolean =>
-	createsTable(files, internalsSchema(schema), ledgerRunTableName) ||
+const createsRun = (key: InstallationKey, root: string, files: ReadonlyArray<StepFile>): boolean =>
+	createsTable(files, internalsSchema(key), ledgerRunTableName) ||
 	Arr.some(formerLayouts, (former) => {
-		const name = formerRunName(schema, former)
+		const name = formerRunName(root, former)
 		return createsTable(files, name.schema, name.name)
 	})
 
@@ -2283,10 +2330,10 @@ const runPlan = Effect.fn("runPlan")(function* (
 ): Effect.fn.Return<SchemaApplyReport, MigrateError<ApplyReason>> {
 	const { plan } = planned
 	const { snapshot } = planned.checked
-	const history = ledgerPlaces(plan, planned.at)
+	const history = ledgerPlaces(plan, formerRoot(snapshot), planned.at)
 	if (history.kind === "uncrossed") {
 		return yield* new FolderRefused({
-			schema: plan.schema,
+			key: plan.key,
 			folder: history.folder,
 			refusal: { kind: "formerUncrossed", former: history.former }
 		}).pipe(stopped, Effect.fail)
@@ -2306,7 +2353,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		const step = folderStep(r.folder.files)
 		steps.push(step)
 		const run: RunRow = runStands ? { kind: "kept", step } : { kind: "unmade" }
-		runStands = runStands || createsRun(plan.schema, r.folder.files)
+		runStands = runStands || createsRun(plan.key, formerRoot(snapshot), r.folder.files)
 		/** This folder entered after the crossing before it, in that crossing's transaction: whole where it holds no
 		 * file, else its row and the head naming it unfinished. */
 		const entering = crossing
@@ -2330,7 +2377,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		} else if (r.folder.files.length === 0) {
 			yield* recordAlone(
 				session,
-				plan.schema,
+				plan.key,
 				statements,
 				{ kind: "folder", folder: r.folder.name },
 				[
@@ -2339,7 +2386,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 					recordOf("head", headRecord(statements, r.folder, 0))
 				],
 				ledger,
-				[internalsSchema(plan.schema), ...r.folder.meta.laws.schemas],
+				[internalsSchema(plan.key), ...r.folder.meta.laws.schemas],
 				lockWait
 			)
 			ledger = "installed"
@@ -2349,7 +2396,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		let held: FolderLedger = r.kind === "start" && entering.kind === "none" ? ledger : "open"
 		const of: RunnerFolder = {
 			session,
-			schema: plan.schema,
+			key: plan.key,
 			planAdvice: snapshot.planAdvice,
 			folder: r.folder,
 			run,
@@ -2383,8 +2430,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		yield* runCrossing(crossing.of, crossing.files, [])
 	}
 	return {
-		schemaName: levelsRoot(snapshot.levels).name,
-		schema: plan.schema,
+		key: plan.key,
 		before: plan.before.latest,
 		after: plan.after,
 		applied: Arr.map(Arr.zip(plan.runs, steps), ([r, step]) => ({
@@ -2447,12 +2493,12 @@ export const checkDrift = Effect.fn("checkDrift")(function* (
 	target: Checked,
 	proofs: DriftProofs
 ): Effect.fn.Return<DriftVerdict, MigrateError<DriftCheckReason>> {
-	const { schema, snapshot } = target
+	const { key, snapshot } = target
 	const { verdict, ledger } = yield* readDrift(session, target, proofs)
 	/** Each mismatch is a fact of its own, which the report lists one per line. */
 	const mismatches = [...ledgerMismatches(snapshot, ledger), ...verdict.mismatches]
 	if (Arr.isReadonlyArrayNonEmpty(mismatches)) {
-		return yield* stopped(new Drifted({ schema, snapshot: snapshot.fingerprint, mismatches }))
+		return yield* stopped(new Drifted({ key, snapshot: snapshot.fingerprint, mismatches }))
 	}
 	return verdict
 })
@@ -2478,18 +2524,18 @@ const readDrift = Effect.fn("readDrift")(function* (
 	{ readonly verdict: DriftVerdict; readonly ledger: LedgerState },
 	MigrateError<DriftUnchecked>
 > {
-	const { schema, snapshot, statements, proofs, folders } = target
-	const unchecked = uncheckedOf(schema)
+	const { key, snapshot, statements, proofs, folders } = target
+	const unchecked = uncheckedOf(key)
 	/** Whether the ledger and, where the check reads them, the proofs exist, so the reads after name only tables the
 	 * catalog holds. */
 	const present = yield* Effect.mapError(
 		session.apart([
-			ledgerExistsRead(schema),
-			...(given.kind === "read" ? [proofsExistRead(schema)] : [])
+			ledgerExistsRead(key),
+			...(given.kind === "read" ? [proofsExistRead(key)] : [])
 		]),
 		unchecked
 	)
-	const ledger = yield* ledgerPresence(schema, sentAnswer(present, 0)).pipe(
+	const ledger = yield* ledgerPresence(key, sentAnswer(present, 0)).pipe(
 		Effect.fromResult,
 		Effect.mapError(unchecked)
 	)
@@ -2528,18 +2574,18 @@ const readDrift = Effect.fn("readDrift")(function* (
 	const read: LedgerRead =
 		ledger === "absent"
 			? { kind: "absent" }
-			: yield* installedLedger(schema, [sentAnswer(alone, 0), sentAnswer(alone, 1)]).pipe(
+			: yield* installedLedger(key, [sentAnswer(alone, 0), sentAnswer(alone, 1)]).pipe(
 					Effect.fromResult,
 					Effect.mapError(unchecked)
 				)
-	return { verdict, ledger: ledgerStateOf(schema, read) }
+	return { verdict, ledger: ledgerStateOf(key, read) }
 })
 
 /** A drift check's failure to reach a verdict on `schema`'s catalog. */
 const uncheckedOf =
-	(schema: string) =>
+	(key: InstallationKey) =>
 	(failure: DriftUnchecked["failure"]): MigrateError<DriftUnchecked> =>
-		stopped(new DriftUnchecked({ schema, failure }))
+		stopped(new DriftUnchecked({ key, failure }))
 
 /**
  * The drift check of `snapshot` as one transaction over two flights (checkDrift's header), the statements `apart` sent
@@ -2557,7 +2603,7 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
 	{ readonly verdict: DriftVerdict; readonly alone: ReadonlyArray<ApartAnswer> },
 	MigrateError<DriftUnchecked>
 > {
-	const unchecked = uncheckedOf(levelsRoot(snapshot.levels).schema)
+	const unchecked = uncheckedOf(snapshot.key)
 	const drift = yield* driftCheck(snapshot, session.installation, folders).pipe(
 		Effect.fromResult,
 		Effect.mapError(unchecked)
@@ -2595,42 +2641,41 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
  */
 export const readLedger = Effect.fn("readLedger")(function* (
 	session: MigrationSession,
-	schema: string,
+	key: InstallationKey,
+	root: string,
 	statements: LedgerStatements
 ): Effect.fn.Return<LedgerState, MigrateError<ApplyReason>> {
 	const apart = (read: readonly [BatchStatement, ...Array<BatchStatement>]) =>
-		Effect.mapError(session.apart(read), (failure) =>
-			stopped(new LedgerUnread({ schema, failure }))
-		)
+		Effect.mapError(session.apart(read), (failure) => stopped(new LedgerUnread({ key, failure })))
 	const present = yield* apart([
-		ledgerExistsRead(schema),
-		formerLedgerRead(schema, "rooted"),
-		formerLedgerRead(schema, "prefixed")
+		ledgerExistsRead(key),
+		formerLedgerRead(root, "rooted"),
+		formerLedgerRead(root, "prefixed")
 	])
 	const presence = (at: number) =>
-		ledgerPresence(schema, sentAnswer(present, at)).pipe(
-			Effect.fromResult,
-			Effect.mapError(stopped)
-		)
+		ledgerPresence(key, sentAnswer(present, at)).pipe(Effect.fromResult, Effect.mapError(stopped))
 	const found = {
 		internals: yield* presence(0),
 		rooted: yield* presence(1),
 		prefixed: yield* presence(2)
 	}
-	const place = yield* ledgerPlaced(schema, found).pipe(Effect.fromResult, Effect.mapError(stopped))
+	const place = yield* ledgerPlaced(key, root, found).pipe(
+		Effect.fromResult,
+		Effect.mapError(stopped)
+	)
 	if (place === "absent") {
-		return ledgerStateOf(schema, { kind: "absent" })
+		return ledgerStateOf(key, { kind: "absent" })
 	}
 	const at =
 		place === "internals"
 			? statements
-			: yield* Effect.fromResult(formerStatementsFor(schema, place))
+			: yield* Effect.fromResult(formerStatementsFor(key, root, place))
 	const rows = yield* apart(ledgerRowsRead(at))
-	const read = yield* installedLedger(schema, [sentAnswer(rows, 0), sentAnswer(rows, 1)]).pipe(
+	const read = yield* installedLedger(key, [sentAnswer(rows, 0), sentAnswer(rows, 1)]).pipe(
 		Effect.fromResult,
 		Effect.mapError(stopped)
 	)
-	return ledgerStateOf(schema, read)
+	return ledgerStateOf(key, read)
 })
 
 /**
@@ -2645,10 +2690,10 @@ const recordProofs = (
 	verdict: DriftVerdict
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const held = verdict.proofs
-	const { schema, snapshot, proofs } = target
+	const { key, snapshot, proofs } = target
 	if (
 		held.kind === "held" ||
-		!Arr.some(snapshot.manifest.objects, (o) => o.ident === proofsIdent(internalsSchema(schema)))
+		!Arr.some(snapshot.manifest.objects, (o) => o.ident === proofsIdent(internalsSchema(key)))
 	) {
 		return Effect.void
 	}
@@ -2668,7 +2713,7 @@ const recordProofs = (
 		(failure: BatchFailure | InputTooLarge | StatementTooLarge) =>
 			stopped(
 				new ProofsUnrecorded({
-					schema,
+					key,
 					failure: decidingFailure(failure)
 				})
 			)
@@ -2734,7 +2779,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	const fresh = Arr.filter(planned, (p) => p.ledger === "absent")
 	yield* orphansDroppedOf(
 		session,
-		new Set(Arr.flatMap(fresh, (p) => Arr.map(p.checked.snapshot.levels, (l) => l.schema))),
+		Arr.map(fresh, (p) => p.checked.snapshot.key),
 		orphans
 	).pipe(Effect.mapError((failure) => stopped(new OrphansUnadopted({ orphans: failure }))))
 	const reports: Array<SchemaApplyReport> = []
@@ -2744,14 +2789,14 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	}
 	yield* applySignIns(session, signIns)
 	for (const p of planned) {
-		yield* grantReplicationRight(session, p.checked.schema, p.checked.decoder, given)
+		yield* grantReplicationRight(session, p.checked.key, p.checked.decoder, given)
 	}
 	for (const p of planned) {
 		const verdict = yield* checkDrift(session, p.checked, { kind: "surveyed", held: p.proofs })
 		yield* recordProofs(session, p.checked, verdict)
 	}
 	for (const p of planned) {
-		yield* sizesUnknown(session, p.checked.schema, p.checked.snapshot.levels)
+		yield* sizesUnknown(session, p.checked.key, p.checked.snapshot.levels)
 	}
 	return reports
 })
@@ -2763,17 +2808,15 @@ const applyChecked = Effect.fn("applyChecked")(function* (
  * each classed whole from its files, a resumed one's among them (deploy/ledger/compat.ts runStep).
  */
 export interface SchemaVerdict {
-	readonly schemaName: string
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly verdict: RunVerdict
 }
 
-/** The verdict of `checked`'s plan `plan` (SchemaVerdict). */
-const verdictOf = (checked: Checked, plan: ApplyPlan): SchemaVerdict => {
+/** The verdict of a plan `plan` (SchemaVerdict). */
+const verdictOf = (plan: ApplyPlan): SchemaVerdict => {
 	const runs = plan.runs
 	return {
-		schemaName: levelsRoot(checked.snapshot.levels).name,
-		schema: plan.schema,
+		key: plan.key,
 		verdict: Arr.isReadonlyArrayNonEmpty(runs)
 			? {
 					kind: "folders",
@@ -2796,9 +2839,11 @@ const planChecked = Effect.fn("planChecked")(function* (
 ): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>> {
 	const verdicts: Array<SchemaVerdict> = []
 	for (const c of checked) {
-		const state = yield* readLedger(session, c.schema, c.statements)
-		const plan = yield* Effect.fromResult(planApply(c, state))
-		verdicts.push(verdictOf(c, plan))
+		const state = yield* readLedger(session, c.key, formerRoot(c.snapshot), c.statements)
+		const plan = yield* Effect.fromResult(
+			verifiedHistory(c, state).pipe(Result.flatMap((verified) => planApply(c, verified)))
+		)
+		verdicts.push(verdictOf(plan))
 	}
 	return verdicts
 })

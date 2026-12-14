@@ -21,6 +21,7 @@ import { servedReachOf } from "#compiler/schema/reach.ts"
 import { selectMaxEntries } from "#compiler/sql/print.ts"
 import { defineConfig } from "#index.ts"
 import { jsonOf } from "#test/support/chunked.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { clusterPool } from "#test/support/pg.ts"
@@ -67,8 +68,9 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({
-							installations: () =>
-								Promise.resolve({ schemas: [pairs.schema], logins: [pairs.login] }),
+							installations: {
+								t: () => Promise.resolve({ schema: pairs.schema, logins: [pairs.login] })
+							},
 							migrations: "migrations",
 							rolePrefixBytes: 0,
 							planAdvice: "pinned",
@@ -83,8 +85,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 				const compiledLogin = defined(compiledSchema.logins[0], "the login")
 				const generated = yield* draftSchema(
 					compiledSchema,
-					emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-					[],
+					emptySnapshot(configured.key),
 					noDeclarations,
 					silentPhases
 				).pipe(
@@ -101,7 +102,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 					Effect.flatMap((reach) =>
 						fromEngine(
 							Engine.flatMap(installBasis(base, codes, reach), (basis) =>
-								artifactsOver(basis, boxParams, "pinned")
+								artifactsOver(basis, boxParams, "pinned", testKey)
 							)
 						)
 					),

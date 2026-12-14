@@ -127,7 +127,7 @@ export const lockedCalls = (
 			{ label: "locked_relations", ambient: ordinarySession }
 		)
 		const installed = generated.installed
-		const b = builtPlan(s, installed.declared)
+		const b = builtPlan(s, installed.key)
 		const login = b.world.server
 		const substrate = yield* Substrate
 		const stated = defined(

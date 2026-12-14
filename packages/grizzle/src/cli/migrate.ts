@@ -37,17 +37,21 @@ import {
 	uninstallTargets
 } from "#adapter/migrate/uninstall.ts"
 import type { GrizzleConfig } from "#adapter/types/config.ts"
-import type { ConnectingCommand, DeployCommand } from "#cli/args.ts"
+import type { DeployCommand } from "#cli/args.ts"
 import {
 	type CommittedInstallation,
 	committedInstallations,
 	namedAmong,
-	namedIn,
-	unabandoned
+	namedIn
 } from "#cli/committed.ts"
 import { malformedSetting, type ResolvedConfig } from "#cli/config.ts"
 import { migrationConnection } from "#cli/connection.ts"
-import { type CliError, CommittedFilesRefused, cliError, SchemaChoiceRefused } from "#cli/errors.ts"
+import {
+	type CliError,
+	CommittedFilesRefused,
+	cliError,
+	InstallationChoiceRefused
+} from "#cli/errors.ts"
 import { checkFiles, targetOf } from "#cli/files-check.ts"
 import { names } from "#cli/names.ts"
 import {
@@ -64,6 +68,7 @@ import {
 	refused,
 	UninstallStopped
 } from "#cli/report.ts"
+import type { InstallationKey } from "#compiler/plan/common.ts"
 import {
 	folderStepText,
 	parsePlanAdvice,
@@ -91,30 +96,11 @@ export type Deployment = Pick<
 export type DeploymentError<R extends MigrateReason> = CliError | MigrateError<R>
 
 /**
- * The installations each command that connects takes of those chosen: migrate and drift, which apply or check the
- * folders as a target, refuse an abandoned one (committed.ts unabandoned); roles and uninstall read it, since an
- * abandoned installation is installed until it is uninstalled.
- */
-const taken: {
-	readonly [C in ConnectingCommand]: (
-		chosen: ReadonlyArray<CommittedInstallation>
-	) => Result.Result<ReadonlyArray<CommittedInstallation>, CliError>
-} = {
-	plan: unabandoned,
-	migrate: unabandoned,
-	drift: unabandoned,
-	"vacuum-analyze": unabandoned,
-	reindex: unabandoned,
-	roles: Result.succeed,
-	uninstall: Result.succeed
-}
-
-/**
  * The installations a command line takes of those the migrations directory commits, read before connecting, compiling
  * nothing (committed.ts committedInstallations), each by its PostgreSQL schema, which every deployment Effect takes: the
- * ones `--schema` names, by the rule of every command that takes it (committed.ts namedAmong), or, without it, every
- * one; uninstall, which drops one installation, refused (SchemaChoiceRefused) where the directory commits several and
- * `--schema` names none, so no uninstall drops an installation its command line does not name. The command line's
+ * ones `--installation` names, by the rule of every command that takes it (committed.ts namedAmong), or, without it, every
+ * one; uninstall, which drops one installation, refused (InstallationChoiceRefused) where the directory commits several and
+ * `--installation` names none, so no uninstall drops an installation its command line does not name. The command line's
  * boundary: past it, every Effect is given the one schema it acts on.
  */
 const chosenInstallations = Effect.fn("chosenInstallations")(function* (
@@ -126,19 +112,19 @@ const chosenInstallations = Effect.fn("chosenInstallations")(function* (
 	FileSystem.FileSystem | Path.Path
 > {
 	const committed = yield* committedInstallations(migrations)
-	const choice = command.schema
+	const choice = command.installation
 	if (choice.kind === "named") {
 		return yield* Effect.fromResult(
-			namedAmong(committed, (c) => c.installation, choice.name, "migrations")
+			namedAmong(committed, (c) => c.installation.key, choice.name, "migrations")
 		)
 	}
 	return yield* command.kind === "uninstall" && committed.length > 1
 		? cliError(
-				new SchemaChoiceRefused({
+				new InstallationChoiceRefused({
 					fault: {
 						kind: "unchosen",
 						by: { kind: "uninstall" },
-						schemas: Arr.map(committed, (c) => c.installation)
+						keys: Arr.map(committed, (c) => c.installation.key)
 					}
 				})
 			)
@@ -146,16 +132,14 @@ const chosenInstallations = Effect.fn("chosenInstallations")(function* (
 })
 
 /**
- * Where `deployment` connects, then the installation `schema` names among those its migrations directory commits, by
- * its declared name or its PostgreSQL schema: the connection first (connection.ts migrationConnection), so a
- * connection, a role prefix or a process environment it refuses is refused before any directory is read; then the
- * committed installations, each directory, its snapshot.json and its folders read as text once, the one named
- * (committed.ts namedIn, SchemaChoiceRefused where none is) and as `command` takes it (taken).
+ * Where `deployment` connects, then the installation of key `key` among those its migrations directory commits: the
+ * connection first (connection.ts migrationConnection), so a connection, a role prefix or a process environment it
+ * refuses is refused before any directory is read; then the committed installations, each directory, its snapshot.json
+ * and its folders read as text once, and the one named (committed.ts namedIn, InstallationChoiceRefused where none is).
  */
 const opened = Effect.fn("opened")(function* (
 	deployment: Deployment,
-	command: ConnectingCommand,
-	schema: string
+	key: InstallationKey
 ): Effect.fn.Return<
 	{
 		readonly connection: MigrationConnection
@@ -166,10 +150,9 @@ const opened = Effect.fn("opened")(function* (
 > {
 	const connection = yield* migrationConnection(deployment)
 	const committed = yield* committedInstallations(deployment.migrations)
-	const chosen = yield* Effect.fromResult(
-		namedIn(committed, (c) => c.installation, schema, "migrations")
+	const installations = yield* Effect.fromResult(
+		namedIn(committed, (c) => c.installation.key, key, "migrations")
 	)
-	const installations = yield* Effect.fromResult(taken[command](chosen))
 	return { connection, installations }
 })
 
@@ -181,7 +164,7 @@ interface CheckedMigration {
 }
 
 /**
- * `deployment`'s installation `schema`, by its declared name or its PostgreSQL schema, as `grizzle migrate` applies it:
+ * `deployment`'s installation of key `key`, as `grizzle migrate` applies it:
  * every check of the committed files `grizzle check` runs (files-check.ts checkFiles), compiling nothing, since migrate
  * applies the files as they are, a finding refusing it before anything connects (CommittedFilesRefused), its paths
  * relative to the migrations directory's parent; else each installation's target as the one parse of its files proved
@@ -189,10 +172,10 @@ interface CheckedMigration {
  */
 const checkedMigration = Effect.fn("checkedMigration")(function* (
 	deployment: Deployment,
-	schema: string
+	key: InstallationKey
 ): Effect.fn.Return<CheckedMigration, CliError, FileSystem.FileSystem | Path.Path> {
 	const path = yield* Path.Path
-	const opening = yield* opened(deployment, "migrate", schema)
+	const opening = yield* opened(deployment, key)
 	const checks = yield* checkFiles(opening.installations, path.dirname(deployment.migrations))
 	const findings = Arr.flatten(Arr.getFailures(checks))
 	if (Arr.isReadonlyArrayNonEmpty(findings)) {
@@ -220,76 +203,76 @@ const appliedMigration = (checked: CheckedMigration, lockWait: LockWait) =>
 	})
 
 /**
- * `grizzle plan` over `deployment`'s installation `schema`: its committed files checked (checkedMigration), then each
+ * `grizzle plan` over `deployment`'s installation of key `key`: its committed files checked (checkedMigration), then each
  * schema's apply stated before anything runs (adapter/migrate/apply.ts planMigrations), its ledger read and its folders
  * planned and classed, no apply lock taken and nothing written.
  */
 export const plan = (
 	deployment: Deployment,
-	schema: string
+	key: InstallationKey
 ): Effect.Effect<
 	ReadonlyArray<SchemaVerdict>,
 	DeploymentError<ApplyReason>,
 	FileSystem.FileSystem | Path.Path
 > =>
-	Effect.flatMap(checkedMigration(deployment, schema), (checked) =>
+	Effect.flatMap(checkedMigration(deployment, key), (checked) =>
 		planMigrations({ connection: checked.connection, targets: checked.targets })
 	)
 
 /** Each schema's verdict line (deploy/ledger/compat.ts runVerdictText), one a schema, whatever its apply's shape. */
 const renderVerdicts = (verdicts: ReadonlyArray<SchemaVerdict>): ReadonlyArray<string> =>
-	Arr.map(verdicts, (v) => runVerdictText(v.schemaName, v.verdict))
+	Arr.map(verdicts, (v) => runVerdictText(v.key, v.verdict))
 
 /** Whether any schema's apply is BREAKING, which `grizzle plan` exits 3 on. */
 const anyBreaking = (verdicts: ReadonlyArray<SchemaVerdict>): boolean =>
 	Arr.some(verdicts, (v) => v.verdict.kind === "folders" && v.verdict.step.kind === "breaking")
 
 /**
- * `grizzle migrate` over `deployment`'s installation `schema`: its committed files checked (checkedMigration), then
+ * `grizzle migrate` over `deployment`'s installation of key `key`: its committed files checked (checkedMigration), then
  * applied (appliedMigration).
  */
 export const migrate = (
 	deployment: Deployment,
-	schema: string,
+	key: InstallationKey,
 	lockWait: LockWait
 ): Effect.Effect<
 	ReadonlyArray<SchemaApplyReport>,
 	DeploymentError<ApplyReason>,
 	FileSystem.FileSystem | Path.Path
 > =>
-	Effect.flatMap(checkedMigration(deployment, schema), (checked) =>
+	Effect.flatMap(checkedMigration(deployment, key), (checked) =>
 		appliedMigration(checked, lockWait)
 	)
 
-/** A schema whose catalog matched its snapshot. */
+/** An installation whose catalog matched its snapshot, by its key. */
 export interface DriftReport {
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly fingerprint: string
 }
 
 /**
- * `grizzle drift` over `deployment`'s installation `schema`: the drift check of every
+ * `grizzle drift` over `deployment`'s installation of key `key`: the drift check of every
  * schema (adapter/migrate/apply.ts checkDriftOf), which takes no apply lock, runs no file and commits nothing. A folder
  * not yet applied is a mismatch of its own.
  */
 export const drift = Effect.fn("drift")(function* (
 	deployment: Deployment,
-	schema: string
+	key: InstallationKey
 ): Effect.fn.Return<
 	ReadonlyArray<DriftReport>,
 	DeploymentError<DriftReason>,
 	FileSystem.FileSystem | Path.Path
 > {
-	const { connection, installations } = yield* opened(deployment, "drift", schema)
+	const { connection, installations } = yield* opened(deployment, key)
 	const targets = yield* Effect.fromResult(
 		Result.all(Arr.map(installations, (i) => committedInput(targetOf(i))))
 	)
 	yield* checkDriftOf({ connection, targets })
-	return Arr.map(targets, (t) => ({ schema: t.schema, fingerprint: t.snapshot.fingerprint }))
+	return Arr.map(targets, (t) => ({ key: t.key, fingerprint: t.snapshot.fingerprint }))
 })
 
 /**
- * `grizzle vacuum-analyze` over `deployment`'s installation `schema`: every table of its levels vacuumed and analyzed,
+ * `grizzle vacuum-analyze` over `deployment`'s installation of key `key`: every table of its levels vacuumed and analyzed,
  * an immutable relation's frozen, one statement and one lock at a time, each then stated of unknown size where it was
  * counted empty, and the database's frozen horizon stated once after them (adapter/migrate/statistics.ts
  * vacuumAnalyzeTargets), as the migration identity, which owns them. A load runs it once a phase's rows have committed:
@@ -299,18 +282,18 @@ export const drift = Effect.fn("drift")(function* (
  */
 export const vacuumAnalyze = Effect.fn("vacuumAnalyze")(function* (
 	deployment: Deployment,
-	schema: string
+	key: InstallationKey
 ): Effect.fn.Return<
 	ReadonlyArray<VacuumAnalyzeReport>,
 	DeploymentError<VacuumAnalyzeReason>,
 	FileSystem.FileSystem | Path.Path
 > {
-	const { connection, installations } = yield* opened(deployment, "vacuum-analyze", schema)
+	const { connection, installations } = yield* opened(deployment, key)
 	return yield* vacuumAnalyzeTargets({ connection, targets: Arr.map(installations, targetOf) })
 })
 
 /**
- * `grizzle reindex` over `deployment`'s installation `schema`: every index of its levels' tables rebuilt, one table's
+ * `grizzle reindex` over `deployment`'s installation of key `key`: every index of its levels' tables rebuilt, one table's
  * REINDEX at a time, as the migration identity, which owns them (adapter/migrate/reindex.ts reindexTargets). A bulk load
  * runs it once, after its last phase has committed and before vacuumAnalyze, with no writer or reader connected: the
  * concurrent writers of a load leave each B-tree's leaves about half full, and the rebuild packs them. It reads the
@@ -318,45 +301,45 @@ export const vacuumAnalyze = Effect.fn("vacuumAnalyze")(function* (
  */
 export const reindex = Effect.fn("reindex")(function* (
 	deployment: Deployment,
-	schema: string
+	key: InstallationKey
 ): Effect.fn.Return<
 	ReadonlyArray<ReindexReport>,
 	DeploymentError<ReindexReason>,
 	FileSystem.FileSystem | Path.Path
 > {
-	const { connection, installations } = yield* opened(deployment, "reindex", schema)
+	const { connection, installations } = yield* opened(deployment, key)
 	return yield* reindexTargets({ connection, targets: Arr.map(installations, targetOf) })
 })
 
 /**
- * `grizzle roles` over `deployment`'s installation `schema`: the installation's PostgreSQL roles in the cluster, under the connection's role prefix (adapter/migrate/uninstall.ts installationRoles).
+ * `grizzle roles` over `deployment`'s installation of key `key`: the installation's PostgreSQL roles in the cluster, under the connection's role prefix (adapter/migrate/uninstall.ts installationRoles).
  */
 export const roles = Effect.fn("roles")(function* (
 	deployment: Deployment,
-	schema: string
+	key: InstallationKey
 ): Effect.fn.Return<
 	ReadonlyArray<string>,
 	DeploymentError<RolesReason>,
 	FileSystem.FileSystem | Path.Path
 > {
-	const { connection, installations } = yield* opened(deployment, "roles", schema)
+	const { connection, installations } = yield* opened(deployment, key)
 	return yield* installationRoles({ connection, targets: Arr.map(installations, targetOf) })
 })
 
 /**
- * `grizzle uninstall` over `deployment`'s installation `schema`: its schemas dropped from the
+ * `grizzle uninstall` over `deployment`'s installation of key `key`: its schemas dropped from the
  * connection's database, with every row they hold, and its roles from the cluster, in one transaction
  * (adapter/migrate/uninstall.ts).
  */
 export const uninstall = Effect.fn("uninstall")(function* (
 	deployment: Deployment,
-	schema: string
+	key: InstallationKey
 ): Effect.fn.Return<
 	UninstallReport,
 	DeploymentError<UninstallReason>,
 	FileSystem.FileSystem | Path.Path
 > {
-	const { connection, installations } = yield* opened(deployment, "uninstall", schema)
+	const { connection, installations } = yield* opened(deployment, key)
 	return yield* uninstallTargets({ connection, targets: Arr.map(installations, targetOf) })
 })
 
@@ -412,7 +395,7 @@ export const copyDatabase = Effect.fn("copyDatabase")(function* (
 /**
  * The deployment's database closed to new sessions, every client's and WAL sender's session in it ended, the
  * replication slots made in it dropped, and the database dropped without FORCE, PostgreSQL ending its autovacuum
- * workers itself; then every role of the installations its migrations directory commits, abandoned ones among them, that no
+ * workers itself; then every role of the installations its migrations directory commits that no
  * database or shared object depends on any longer, in one transaction, on a session of `maintenance`
  * (adapter/migrate/database.ts): a copy's drop leaves the roles its template still holds, the last drop takes them, and
  * a rerun drops what a refused one left.
@@ -438,7 +421,7 @@ export const dropDatabase = Effect.fn("dropDatabase")(function* (
  * A command over the committed files alone, `config`'s: it never imports the configuration's installations, so it
  * loads no schema and no compiler (run.ts imports this module for it). `grizzle names` lists the installations it
  * takes (chosenInstallations); each command that connects runs its deployment Effect over the configuration's
- * deployment once for each of them, in the directory's order, by its PostgreSQL schema, and renders what they return;
+ * deployment once for each of them, in the directory's order, by its key, and renders what they return;
  * `grizzle migrate` checks every one's committed files before any of them connects (checkedMigration), so a finding in
  * any is refused before anything connects, whatever the directory's order.
  */
@@ -447,13 +430,13 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 	config: ResolvedConfig
 ): Effect.fn.Return<Ran, CliError | CommandRefused, FileSystem.FileSystem | Path.Path> {
 	const chosen = yield* chosenInstallations(config.migrations, command)
-	const schemas = Arr.map(chosen, (c) => c.installation.ident)
+	const keys = Arr.map(chosen, (c) => c.installation.key)
 	switch (command.kind) {
 		case "names":
 			return ran(exitCodes.ok, names(chosen), [])
 		case "plan": {
-			const planned = yield* Effect.forEach(schemas, (schema) =>
-				Effect.catchTag(plan(config, schema), "MigrateError", (error) =>
+			const planned = yield* Effect.forEach(keys, (key) =>
+				Effect.catchTag(plan(config, key), "MigrateError", (error) =>
 					refused(new PlanStopped({ error, outcome: "nothingApplied" }))
 				)
 			)
@@ -465,7 +448,7 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 			)
 		}
 		case "migrate": {
-			const checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))
+			const checked = yield* Effect.forEach(keys, (key) => checkedMigration(config, key))
 			const applied = yield* Effect.forEach(checked, (c) =>
 				Effect.catchTag(appliedMigration(c, command.lockWait), "MigrateError", (error) =>
 					refused(new MigrateStopped({ error }))
@@ -474,8 +457,8 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 			return ran(exitCodes.ok, renderApply(Arr.flatten(applied)), [])
 		}
 		case "vacuum-analyze": {
-			const vacuumed = yield* Effect.forEach(schemas, (schema) =>
-				Effect.catchTag(vacuumAnalyze(config, schema), "MigrateError", (error) =>
+			const vacuumed = yield* Effect.forEach(keys, (key) =>
+				Effect.catchTag(vacuumAnalyze(config, key), "MigrateError", (error) =>
 					refused(new VacuumAnalyzeStopped({ error }))
 				)
 			)
@@ -484,14 +467,14 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 				Arr.map(
 					Arr.flatten(vacuumed),
 					(v) =>
-						`grizzle vacuum-analyze: ${v.schema} vacuumed and analyzed ${v.vacuumed.length} table${v.vacuumed.length === 1 ? "" : "s"}`
+						`grizzle vacuum-analyze: installation ${v.key} vacuumed and analyzed ${v.vacuumed.length} table${v.vacuumed.length === 1 ? "" : "s"}`
 				),
 				[]
 			)
 		}
 		case "reindex": {
-			const rebuilt = yield* Effect.forEach(schemas, (schema) =>
-				Effect.catchTag(reindex(config, schema), "MigrateError", (error) =>
+			const rebuilt = yield* Effect.forEach(keys, (key) =>
+				Effect.catchTag(reindex(config, key), "MigrateError", (error) =>
 					refused(new ReindexStopped({ error }))
 				)
 			)
@@ -500,22 +483,22 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 				Arr.map(
 					Arr.flatten(rebuilt),
 					(r) =>
-						`grizzle reindex: ${r.schema} rebuilt the indexes of ${r.reindexed.length} table${r.reindexed.length === 1 ? "" : "s"}`
+						`grizzle reindex: installation ${r.key} rebuilt the indexes of ${r.reindexed.length} table${r.reindexed.length === 1 ? "" : "s"}`
 				),
 				[]
 			)
 		}
 		case "roles": {
-			const listed = yield* Effect.forEach(schemas, (schema) =>
-				Effect.catchTag(roles(config, schema), "MigrateError", (error) =>
+			const listed = yield* Effect.forEach(keys, (key) =>
+				Effect.catchTag(roles(config, key), "MigrateError", (error) =>
 					refused(new RolesStopped({ error }))
 				)
 			)
 			return ran(exitCodes.ok, Arr.flatten(listed), [])
 		}
 		case "uninstall": {
-			const dropped = yield* Effect.forEach(schemas, (schema) =>
-				Effect.catchTag(uninstall(config, schema), "MigrateError", (error) =>
+			const dropped = yield* Effect.forEach(keys, (key) =>
+				Effect.catchTag(uninstall(config, key), "MigrateError", (error) =>
 					refused(new UninstallStopped({ error }))
 				)
 			)
@@ -529,8 +512,8 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 			)
 		}
 		case "drift": {
-			const matched = yield* Effect.forEach(schemas, (schema) =>
-				Effect.catchTag(drift(config, schema), "MigrateError", (error) =>
+			const matched = yield* Effect.forEach(keys, (key) =>
+				Effect.catchTag(drift(config, key), "MigrateError", (error) =>
 					refused(new DriftStopped({ error }))
 				)
 			)
@@ -538,7 +521,7 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 				exitCodes.ok,
 				Arr.map(
 					Arr.flatten(matched),
-					(m) => `grizzle drift: ${m.schema} matches snapshot ${m.fingerprint}`
+					(m) => `grizzle drift: installation ${m.key} matches snapshot ${m.fingerprint}`
 				),
 				[]
 			)
@@ -552,8 +535,8 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 const renderApply = (reports: ReadonlyArray<SchemaApplyReport>): ReadonlyArray<string> =>
 	Arr.flatMap(reports, (r) => [
 		r.applied.length === 0
-			? `${r.schemaName}: up to date at ${r.after}`
-			: `${r.schemaName}: applied ${r.applied.length} migration${r.applied.length === 1 ? "" : "s"}, now at ${r.after}`,
+			? `installation ${r.key}: up to date at ${r.after}`
+			: `installation ${r.key}: applied ${r.applied.length} migration${r.applied.length === 1 ? "" : "s"}, now at ${r.after}`,
 		...Arr.map(
 			r.applied,
 			(a) =>

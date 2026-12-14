@@ -38,6 +38,7 @@ import { own } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { KeyHost, Law, Witness } from "#compiler/types/changeset/changeset.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { type CaseSketch, caseSketchGen } from "#test/support/oracle/public/generate.ts"
 import { type LawFeature, type LawLevel, lawLevelGen } from "#test/support/oracle/public/laws.ts"
 import { type DrawnSchema } from "#test/support/served-login.ts"
@@ -80,7 +81,8 @@ export const artifactsOf = (drawn: DrawnSchema): SchemaArtifacts =>
 			codes: drawn.laws.codes(
 				succeeded(own(defined(schemaDescOf(drawn.laws.schema), "the extended schema is built")))
 			),
-			planAdvice: "pinned"
+			planAdvice: "pinned",
+			key: testKey
 		})
 	)
 

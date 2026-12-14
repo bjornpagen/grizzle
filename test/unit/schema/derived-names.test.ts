@@ -32,6 +32,7 @@ import { recordsBuilder } from "#compiler/program/records.ts"
 import { generated, sha256, int4 } from "#compiler/public/fields.ts"
 import { derivedName, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import {
 	type AlikeNaming,
 	alikeGen,
@@ -101,7 +102,7 @@ export const aDerivedNameIsReadableAtAnyLengthAndEveryIdentifierItsLevelInstalls
 					catchCompileError(() => lawsOf(level)),
 					`${what}: the level compiles`
 				)
-				const identifiers = installedIdentifiersOf(level)
+				const identifiers = installedIdentifiersOf(level, testKey)
 				for (const i of identifiers) {
 					assert.ok(
 						utf8Length(i.identifier) <= maxIdentifierBytes,
@@ -289,7 +290,7 @@ export const denRelationsOfOneStemAndPathAreEachTheirOwnTableAndWholeView = prop
 				c.note(kept)
 				const { level, names } = keptLevel(kept)
 				lawsOf(level)
-				const identifiers = installedIdentifiersOf(level)
+				const identifiers = installedIdentifiersOf(level, testKey)
 				const [first, second] = names
 				for (const display of ["relation", "whole view of relation"]) {
 					const one = theOne(identifiers, `${display} ${first}`, kept)

@@ -114,7 +114,7 @@ export const everyMemberOfANestedWriteUnderAStampedOwnerStoresExactlyItsOwnersSt
 							ambient: ordinarySession,
 							label: "stamped"
 						})
-						const built = stampedSchemaOf(c, done.schema)
+						const built = stampedSchemaOf(c, done.key)
 						const world = fullWorld(built.schema, {}, [])
 						const db = yield* openServedDb(done, world.server.roles.app, {})
 						const flight = yield* oneFlight(db.ctx, done.as(world.server))

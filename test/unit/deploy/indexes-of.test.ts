@@ -40,10 +40,11 @@ import {
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { installationsOf, own, rostersOf } from "#compiler/schema/own.ts"
+import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { snapshotJson } from "#test/support/snapshot-json.ts"
 import {
 	caseGen,
@@ -75,7 +76,7 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 						owned,
 						completeInstallOptions(
 							owned,
-							installationsOf(owned),
+							testKey,
 							[],
 							[],
 							firstCodebook(rostersOf(owned)),

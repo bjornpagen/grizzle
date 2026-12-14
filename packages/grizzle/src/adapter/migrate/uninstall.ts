@@ -10,7 +10,7 @@ import {
 	UninstallRefused,
 	type UninstallReason
 } from "#adapter/migrate/errors.ts"
-import { type MigrationTarget, targetSchema } from "#adapter/migrate/input.ts"
+import { type MigrationTarget, targetKey } from "#adapter/migrate/input.ts"
 import { type HeldRole, installationRolesAmong } from "#adapter/migrate/orphans.ts"
 import {
 	apartRows,
@@ -23,6 +23,7 @@ import {
 import { type BatchStatement, oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
 import type { UninstallStatement } from "#compiler/plan/catalog.ts"
+import type { InstallationKey } from "#compiler/plan/common.ts"
 import {
 	C,
 	costChosen,
@@ -80,6 +81,7 @@ import {
 
 /** An installation's namespace: its levels' PostgreSQL schemas, its targets'; and its connection. */
 interface Namespace {
+	readonly installations: ReadonlyArray<InstallationKey>
 	readonly levels: ReadonlySet<Identifier<"schema">>
 	readonly session: MigrationSession
 }
@@ -157,7 +159,7 @@ const readAlone = <Row>(
 
 /** The installation's roles among the cluster's roles `names` (see the header), each once, in code point order. */
 const rolesHeld = (namespace: Namespace, names: ReadonlyArray<string>): ReadonlyArray<HeldRole> =>
-	installationRolesAmong(namespace.session.installation.roles, namespace.levels, names)
+	installationRolesAmong(namespace.session.installation.roles, namespace.installations, names)
 
 /**
  * A catalog statement as uninstall sends it, printed as its commands (emitCatalogCommands), the database lock's first
@@ -213,7 +215,7 @@ const uninstallStatements = (
 ): ReadonlyArray<BatchStatement> => {
 	const slots = Arr.flatMap(roles, (r) =>
 		r.is.kind === "liveSource"
-			? [liveSlotOf(identifierOf(identity.liveSource(r.is.level)), database)]
+			? [liveSlotOf(identifierOf(identity.liveSource(r.key)), database)]
 			: []
 	)
 	const names = Arr.map(roles, (r) => r.role)
@@ -236,6 +238,7 @@ const namespaceOf = (
 	session: MigrationSession,
 	targets: ReadonlyArray<MigrationTarget>
 ): Namespace => ({
+	installations: Arr.map(targets, (t) => t.snapshot.key),
 	levels: new Set(Arr.flatMap(targets, (t) => Arr.map(t.snapshot.levels, (l) => l.schema))),
 	session
 })
@@ -285,7 +288,7 @@ export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 		oneShotStatement(roleNames.sql, []),
 		oneShotStatement(publicationsOf.sql, [textArrayParam([...namespace.levels])])
 	]
-	const step = yield* lockedStep(session, Arr.dedupe(Arr.map(targets, targetSchema)), reads)
+	const step = yield* lockedStep(session, Arr.dedupe(Arr.map(targets, targetKey)), reads)
 	for (const lock of step.locks) {
 		yield* Effect.fromResult(lockHeld(lock))
 	}
@@ -301,7 +304,7 @@ export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 	const published = Arr.dedupe(publications)
 	const candidates = [
 		...namespace.levels,
-		...Arr.map(targets, (t) => internalsSchema(targetSchema(t))),
+		...Arr.map(targets, (t) => internalsSchema(targetKey(t))),
 		...Arr.map([...namespace.levels], (level) => identifierOf(identity.wholeSchema(level))),
 		...Arr.flatMap(roles, (r) => (r.is.kind === "stem" ? [r.is.stem] : []))
 	]

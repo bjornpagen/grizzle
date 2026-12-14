@@ -281,7 +281,7 @@ export const searchCaseRun =
 		Effect.scoped(
 			Effect.gen(function* () {
 				const { value: generated } = yield* resources.staff
-				const { world } = staffWorld(generated.installed.declared)
+				const { world } = staffWorld(generated.installed.key)
 				const served = servedGenerated(generated, world.server)
 				const context = yield* Layer.build(served.layer)
 				const db = yield* Db.open(served.login.roles.app, {}).pipe(Effect.provideContext(context))

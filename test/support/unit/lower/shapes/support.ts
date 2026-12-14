@@ -30,7 +30,7 @@ import { inputSetLowerer } from "#compiler/lower/shapes/relparam/index.ts"
 import { type ShapeFacts, shapeFactsFromPlan } from "#compiler/lower/shapes/share/physical.ts"
 import { takeShape } from "#compiler/lower/shapes/take/index.ts"
 import { unionLowerer } from "#compiler/lower/shapes/union/index.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 import { fixtureCodes } from "#test/support/unit/ir/fixture.ts"
 import { ledgerCatalog } from "#test/support/unit/lower/rewrite/support.ts"
 
@@ -218,7 +218,7 @@ const shapeDispatch = (facts: ShapeFacts): NodeDispatch => {
 
 /** What production passes to lower a query that declares no take bound parameter: no parameters. */
 export const testOptions = (schema: string): ConservativeOptions => ({
-	names: productionNames(schema, { kind: "declared" }, localVectorSchema, fixtureCodes),
+	names: productionNames(schema, atTestKey, localVectorSchema, fixtureCodes),
 	params: [],
 	subject: { kind: "query" }
 })

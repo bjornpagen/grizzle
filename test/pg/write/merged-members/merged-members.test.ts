@@ -84,7 +84,7 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 						writes: {},
 						logins: () => []
 					})
-					const S = build(fx.installed.declared)
+					const S = build(fx.installed.key)
 					const names = namesOf(fx.installed)
 					const column = (r: typeof Moment | typeof Budget | typeof Old, field: string) =>
 						quoteIdent(names.columnIdent(r, field))

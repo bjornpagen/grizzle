@@ -86,7 +86,7 @@ export const anAnonymousCanonicalTableIsGrantedExactlyToTheRolesThatSeeEveryRela
 							{ label: "canonical_grants", ambient: ordinarySession }
 						)
 						const installed = generated.installed
-						const built = builtOf(installed.declared)
+						const built = builtOf(installed.key)
 						const stored = Arr.filter(
 							[...installed.installation.checked.canonical.values()],
 							(r) => r.holding.kind === "stored"

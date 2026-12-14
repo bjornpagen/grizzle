@@ -15,6 +15,7 @@ import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import { judgedStatementsOf } from "#test/support/judge.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -199,7 +200,9 @@ const statementWide = (query: OperandSelect): ReadonlyArray<Cte> => {
  */
 export const judgedOverUnits = (c: Roots, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const whole = new Set<string>(
 		Arr.flatMap(installation.laws.rules, (rule) =>
 			rule.rule.kind === "whole" ? [identifierOf(rule.named)] : []

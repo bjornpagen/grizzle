@@ -25,6 +25,8 @@ import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import { buildTheory } from "#compiler/analysis/theory/theory.ts"
 import { conversionOf, identifierOf } from "#compiler/core/identity.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
+import { testKey } from "#test/support/kernel/key.ts"
+import { keyedSchema } from "#test/support/kernel/naming.ts"
 import {
 	installedAlone,
 	judgedLevels,
@@ -60,9 +62,9 @@ export const aLevelsLawsOverTheLevelsBelowItReachALowerRelationOnlyByAContainmen
 					assert.equal(owned.ok, true, `${shapeText(shape)} owns`)
 					if (owned.ok) {
 						assert.deepEqual<ReadonlyArray<string>>(
-							Arr.map(owned.value.levels, (l) => identifierOf(l.installation)),
-							[conversionOf("Lo"), conversionOf("Up")],
-							"each level installs in the schema its own name converts to"
+							Arr.map(owned.value.levels, (l) => identifierOf(keyedSchema(testKey, l.level))),
+							[`${testKey}_${conversionOf("Lo")}`, `${testKey}_${conversionOf("Up")}`],
+							"each level installs in the schema its key and its own name convert to"
 						)
 					}
 					c.note("admitted")

@@ -11,7 +11,12 @@ import { readLedger } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import {
+	identifierOf,
+	identity,
+	type InstallationKey,
+	internalsSchema
+} from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -50,12 +55,11 @@ const guardRelations = [
  * head holds. The pages are a second call's, its statement planned by the first, so what they count is the read alone,
  * never the planner's look at an index's metapage, as every Db's session calls the guard again under its cached plan.
  */
-export const guardCall = (schema: string, fingerprint: string) =>
+export const guardCall = (key: InstallationKey, fingerprint: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const admin = yield* (yield* Substrate).admin.pin
-			const qualified = (name: string) =>
-				`${quoteIdent(internalsSchema(schema))}.${quoteIdent(name)}`
+			const qualified = (name: string) => `${quoteIdent(internalsSchema(key))}.${quoteIdent(name)}`
 			const fetched = Arr.map(
 				guardRelations,
 				(_, i) =>
@@ -142,21 +146,21 @@ export const runOf = (
 }
 
 /**
- * The snapshot guard of `schema` holds `state`, called at its latest target and at `another`, a fingerprint the ledger
+ * The snapshot guard of the installation of key `key` holds `state`, called at its latest target and at `another`, a fingerprint the ledger
  * never reached: refused (55Z02) at every snapshot while a folder is unfinished; else admitted at the latest target and
  * refused (55Z01) at another. Admitted, it reads no page of the ledger and of the head's key, and of the head no more
  * pages than it holds, one where its one row's versions are pruned, whatever the ledger holds: one keyed read of a
  * derived fact, where the ledger's rule read every folder row and counted each one's files in every Db transaction.
  */
 export const expectGuard = (
-	schema: string,
+	key: InstallationKey,
 	state: GuardState,
 	another: string,
 	run: ReadonlyArray<string>
 ) =>
 	Effect.gen(function* () {
 		for (const t of run) {
-			const atRun = yield* guardCall(schema, t)
+			const atRun = yield* guardCall(key, t)
 			assert.equal(
 				atRun.kind,
 				"admitted",
@@ -168,8 +172,8 @@ export const expectGuard = (
 			case "unwritten":
 				return
 			case "migrating": {
-				const atLatest = yield* guardCall(schema, state.latest)
-				const atAnother = yield* guardCall(schema, another)
+				const atLatest = yield* guardCall(key, state.latest)
+				const atAnother = yield* guardCall(key, another)
 				if (!inRun) {
 					assert.deepEqual(
 						atLatest,
@@ -185,8 +189,8 @@ export const expectGuard = (
 				return
 			}
 			case "at": {
-				const atLatest = yield* guardCall(schema, state.latest)
-				const atAnother = yield* guardCall(schema, another)
+				const atLatest = yield* guardCall(key, state.latest)
+				const atAnother = yield* guardCall(key, another)
 				assert.deepEqual(
 					atAnother,
 					{ kind: "refused", sqlstate: sqlstates.grizzleMigrated },
@@ -276,18 +280,18 @@ const strictCells = (row: ReadonlyArray<unknown>, columns: ReadonlyArray<string>
  * a nonempty text, each digest its hex, and files and ordinal PostgreSQL's output of an integer at least zero. The apply runner converts its rows and trusts them
  * (adapter/migrate/ledger.ts), so what it writes is checked here, by reads of this file's own.
  */
-const strictLedgerRows = (schema: string) =>
+const strictLedgerRows = (key: InstallationKey) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const present = yield* substrate.admin.queryValues(
 			"SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname = $1::text AND tablename = $2::text",
-			[internalsSchema(schema), ledgerTableName]
+			[internalsSchema(key), ledgerTableName]
 		)
 		if (present.length === 0) {
 			return { folders: [], files: [] } satisfies LedgerRows
 		}
 		const table = (name: string): string =>
-			`${quoteIdent(internalsSchema(schema))}.${quoteIdent(name)}`
+			`${quoteIdent(internalsSchema(key))}.${quoteIdent(name)}`
 		const folderColumns = ["folder", "source", "target", "files", "meta", "started"]
 		const folderRows = yield* substrate.admin.queryValues(
 			`SELECT "folder"::text, pg_catalog.encode("source", 'hex'), pg_catalog.encode("target", 'hex'), "files"::text, pg_catalog.encode("meta", 'hex'), "started"::text FROM ${table(ledgerTableName)} AS r ORDER BY r."folder"`,
@@ -322,11 +326,21 @@ const strictLedgerRows = (schema: string) =>
 		} satisfies LedgerRows
 	})
 
-/** The ledger of `schema` as the runner reads it, by `m`, its rows read strictly from its tables and held to it. */
-export const observedLedger = (m: MigrationSession, schema: string) =>
+/**
+ * An installation as the ledger's readers read it: its key and its root level's PostgreSQL schema (install-migrate.ts
+ * Installed's `key` and `schema`).
+ */
+export interface LedgerAt {
+	readonly key: InstallationKey
+	readonly schema: string
+}
+
+/** The ledger of the installation `at` as the runner reads it, by `m`, its rows read strictly from its tables and held
+ * to it. */
+export const observedLedger = (m: MigrationSession, at: LedgerAt) =>
 	Effect.gen(function* () {
-		const ledger = yield* readLedger(m, schema, succeeded(statementsFor(schema)))
-		const rows = yield* strictLedgerRows(schema)
+		const ledger = yield* readLedger(m, at.key, at.schema, succeeded(statementsFor(at.key)))
+		const rows = yield* strictLedgerRows(at.key)
 		assert.deepEqual(
 			ledgerRows(ledger),
 			rows,
@@ -360,26 +374,26 @@ const declared = (read: InstalledCatalog): InstalledCatalog =>
 				}
 			}
 
-/** The ledger (observedLedger) and the declared catalog of `schema`, read back. */
-export const observedState = (m: MigrationSession, schema: string) =>
+/** The ledger (observedLedger) and the declared catalog of the installation `at`'s root level, read back. */
+export const observedState = (m: MigrationSession, at: LedgerAt) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const ledger = yield* observedLedger(m, schema)
-		const catalog = yield* readCatalog(substrate.admin, [schema])
+		const ledger = yield* observedLedger(m, at)
+		const catalog = yield* readCatalog(substrate.admin, at.key, [at.schema])
 		return { ledger, catalog: declared(catalog) }
 	})
 
-/** An apply refused before any statement of it ran: its refusal, the ledger and the catalog of `schema` read back
- * unchanged around it, and the ledger after it. */
+/** An apply refused before any statement of it ran: its refusal, the ledger and the catalog of the installation `at`
+ * read back unchanged around it, and the ledger after it. */
 export const ranNothing = <A>(
 	m: MigrationSession,
-	schema: string,
+	at: LedgerAt,
 	attempt: Effect.Effect<A, MigrateError>
 ) =>
 	Effect.gen(function* () {
-		const before = yield* observedState(m, schema)
+		const before = yield* observedState(m, at)
 		const refused = yield* refusal(attempt)
-		const after = yield* observedState(m, schema)
+		const after = yield* observedState(m, at)
 		assert.deepEqual(after.ledger, before.ledger, "nothing ran: the ledger")
 		assert.deepEqual(after.catalog, before.catalog, "nothing ran: the catalog")
 		return { refused, ledger: after.ledger }

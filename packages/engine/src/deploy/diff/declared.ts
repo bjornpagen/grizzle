@@ -66,7 +66,6 @@ import {
 	type DeclaredRelation,
 	type InstallationState,
 	levelSchemaOf,
-	levelsRoot,
 	type SnapshotContent,
 	type SnapshotLaw,
 	type SnapshotRelation,
@@ -360,7 +359,7 @@ export const applyDeclarations = (
 	temporaries: TemporaryCensus,
 	checks: LawChecks
 ): Applied => {
-	const loc = SourceLoc(`grizzle generate of schema ${levelsRoot(target.levels).name}`, [])
+	const loc = SourceLoc(`grizzle generate of installation ${target.key}`, [])
 	/** The refusal of a declaration naming `n`, for `m`. */
 	const refuse = (n: Named, m: Misdeclaration): never => {
 		throw new Refusal(misdeclared(SourceLoc(loc.label, [namedSpelling(n)]), m))
@@ -2301,7 +2300,7 @@ export const declaredWrites = (
 	installation: Installation,
 	declarations: Declarations
 ): ReadonlyArray<WrittenTable> => {
-	const loc = SourceLoc(`grizzle generate of schema ${levelsRoot(target.levels).name}`, [])
+	const loc = SourceLoc(`grizzle generate of installation ${target.key}`, [])
 	const refuse = (written: Named): never => {
 		throw new Refusal(
 			misdeclared(SourceLoc(loc.label, [namedSpelling(written)]), {

@@ -89,7 +89,7 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({
-							installations: () => Promise.resolve({ schemas: [Shop], logins: [app] }),
+							installations: { t: () => Promise.resolve({ schema: Shop, logins: [app] }) },
 							migrations: "migrations",
 							rolePrefixBytes: 0,
 							planAdvice: "pinned",
@@ -102,13 +102,7 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 				const configured = defined(config.schemas[0], "the configured schema")
 				const compiled = yield* Effect.fromResult(compileSchema(configured))
 				const draft = yield* Effect.result(
-					draftSchema(
-						compiled,
-						emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-						[],
-						noDeclarations,
-						silentPhases
-					)
+					draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 				)
 				assert.ok(
 					Result.isSuccess(draft) && draft.success.served.kind === "logins",

@@ -75,7 +75,12 @@ import type { OwnLaw } from "#compiler/types/changeset/changeset.ts"
 import { throwsRefused } from "#test/support/assert.ts"
 import { relationName, rootTextFieldsOf, rootTextPattern } from "#test/support/families/fill.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
-import { identityText, installationNamesOf, installationOf } from "#test/support/kernel/naming.ts"
+import {
+	atTestKey,
+	identityText,
+	installationNamesOf,
+	installationOf
+} from "#test/support/kernel/naming.ts"
 import {
 	baseDomainsOf,
 	caseGen,
@@ -175,7 +180,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 					"two insertPreviews of one schema value compile its family inserts once"
 				)
 				const laws = Arr.map(ids, (l) => l.law)
-				const installation = installationOf(subject, { kind: "declared" })
+				const installation = installationOf(subject, atTestKey)
 				const names = installationNamesOf(installation)
 				const identified = reportable(installation)
 				const reported = Arr.map(identified, (r) => r.law)

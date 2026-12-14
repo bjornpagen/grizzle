@@ -70,14 +70,14 @@ export const aReadOfAStoredRelationExplainsOverItsTableAndAnUnnamedTableIsRefuse
 								const substrate = yield* Substrate
 								const installed = taken.value.installed
 								yield* loadMigrated(installed, factsOf(n))
-								const world = worldOf(installed.declared)
+								const world = worldOf(installed.key)
 								yield* withServedDb(
 									installed,
 									world.server.roles.app,
 									{},
 									({ ctx: db, loadWithTables }) =>
 										Effect.gen(function* () {
-											const loaded = yield* loadWithTables(programsOf(installed.declared))
+											const loaded = yield* loadWithTables(programsOf(installed.key))
 											const named = Arr.flatMap(Rec.toEntries(loaded.tables), ([schema, tables]) =>
 												Arr.map(Rec.toEntries(tables), ([table, served]) => ({
 													schema,

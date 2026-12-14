@@ -73,14 +73,14 @@ export const aLiveSourceRemovedAndAddedAgainLeavesItsDecoderLoginHoldingTheRepli
 					const removed = yield* draftNext(
 						m,
 						m.snapshot,
-						versionOf(m.declared, false),
+						versionOf(m.key, false),
 						m.folders.length + 1,
 						noDeclarations
 					)
 					const again = yield* draftNext(
 						m,
 						removed.snapshot,
-						versionOf(m.declared, true),
+						versionOf(m.key, true),
 						m.folders.length + 2,
 						noDeclarations
 					)

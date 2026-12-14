@@ -13,7 +13,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Id } from "#test/support/ids.ts"
-import { installationNamesOf, installationOf } from "#test/support/kernel/naming.ts"
+import { atTestKey, installationNamesOf, installationOf } from "#test/support/kernel/naming.ts"
 
 const Region = closed.ordered("Region", ["North", "South"])
 const seatsKey = Symbol("Seats")
@@ -83,7 +83,7 @@ export const Clubs = schema(
  * The names of Clubs' fresh installation, and its laws, each read through the naming door from the statement that
  * declares it.
  */
-export const clubs = installationNamesOf(installationOf(Clubs, { kind: "declared" }))
+export const clubs = installationNamesOf(installationOf(Clubs, atTestKey))
 export const memberKey: LawId = clubs.lawOf(emailKey)
 export const positiveSeats: LawId = clubs.lawOf(positiveSeatsCheck)
 export const seatsLaw: LawId = clubs.domain("Seats").law

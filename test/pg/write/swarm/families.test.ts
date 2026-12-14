@@ -57,7 +57,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 							ambient: ordinarySession,
 							label: "swarm"
 						})
-						const value = built.rename(done.schema)
+						const value = built.rename(done.key)
 						const names = namesOf(done)
 						const lawNames = lawNamesOf(value)
 						const laws: Laws = {

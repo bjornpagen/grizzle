@@ -23,6 +23,7 @@ import {
 	String as Str
 } from "effect"
 import { type BorrowLock, keyPrefix, type LockFact } from "#compiler/core/certificate.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { type ScalarType, capabilitiesOf, wildcardText } from "#compiler/ir/scalar.ts"
@@ -551,10 +552,16 @@ const lockTerms =
 	}
 
 /** A call's borrow statement's text (write/borrow/statement.ts borrowQuery) in the installation's schema. */
-const borrowSql = (race: BorrowRace, call: BorrowCall, installedSchema: string): string => {
+const borrowSql = (
+	race: BorrowRace,
+	call: BorrowCall,
+	installedSchema: string,
+	key: InstallationKey
+): string => {
 	const supply = new NameSupply(ownStatement)
 	const ast = borrowQuery(
 		installedSchema,
+		key,
 		Arr.map(call.borrows, armOf),
 		lockTerms(race),
 		{ kind: "plain" },
@@ -563,15 +570,15 @@ const borrowSql = (race: BorrowRace, call: BorrowCall, installedSchema: string):
 	return emitText(ast, supply.map(), costChosen).text
 }
 
-/** One statement reading every borrow's lock id (write/borrow/lock.ts lockId) in the installation whose internals schema
- * is `schema`, in the race's calls' borrows' order. */
-const idsSql = (race: BorrowRace, schema: string): string => {
+/** One statement reading every borrow's lock id (write/borrow/lock.ts lockId) in the installation of key `key`, in the
+ * race's calls' borrows' order. */
+const idsSql = (race: BorrowRace, key: InstallationKey): string => {
 	const supply = new NameSupply(ownStatement)
 	const targets = Arr.flatMap(race.calls, (call) =>
 		Arr.map(call.borrows, (b) =>
 			targetAs(
 				cast(
-					lockId(lockTerms(race)(lockKindOf(b.kind), "prefix"), schema, b.kind, lockKeys(b)),
+					lockId(lockTerms(race)(lockKindOf(b.kind), "prefix"), key, b.kind, lockKeys(b)),
 					types.text
 				),
 				supply.column({ kind: "internal", purpose: "lock id" })
@@ -708,7 +715,7 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				features: [...features]
 			})
 			const [idRow] = yield* env.observer.queryValues(
-				idsSql(race, installed.installation.names.schema),
+				idsSql(race, installed.installation.names.key),
 				[]
 			)
 			const ids = Arr.map(defined(idRow, "the ids' row"), (v) => BigInt(String(textOfValue(v))))
@@ -806,7 +813,8 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				const sql = borrowSql(
 					race,
 					defined(race.calls[i], `call ${i}`),
-					installed.installation.names.schema
+					installed.installation.names.schema,
+					installed.installation.names.key
 				)
 				const fiber = yield* Effect.forkChild(actorOf(i).perform({ _tag: "Sql", sql }))
 				fibers.set(i, fiber)

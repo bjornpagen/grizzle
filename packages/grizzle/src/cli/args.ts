@@ -25,24 +25,24 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  *
  * Exactly these commands exist, each over the configuration file its one argument names:
  *
- *     grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]… [--drop <old>]…
+ *     grizzle generate <config> [--name <name>] [--installation <key>] [--rename <old>=<new>]… [--drop <old>]…
  *         [--writes <Relation>(<field>, …)]… [--phases]
- *     grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
+ *     grizzle generate <config> --custom --name <name> [--installation <key>] [--phases]
  *     grizzle draft-key <config> [generate's flags]
  *     grizzle check <config> [--phases]
- *     grizzle migrate <config> --lock-wait <seconds> [--schema <schema>]
- *     grizzle drift <config> [--schema <schema>]
- *     grizzle vacuum-analyze <config> [--schema <schema>]
- *     grizzle reindex <config> [--schema <schema>]
- *     grizzle names <config> [--schema <schema>]
- *     grizzle roles <config> [--schema <schema>]
- *     grizzle uninstall <config> [--schema <schema>]
+ *     grizzle migrate <config> --lock-wait <seconds> [--installation <key>]
+ *     grizzle drift <config> [--installation <key>]
+ *     grizzle vacuum-analyze <config> [--installation <key>]
+ *     grizzle reindex <config> [--installation <key>]
+ *     grizzle names <config> [--installation <key>]
+ *     grizzle roles <config> [--installation <key>]
+ *     grizzle uninstall <config> [--installation <key>]
  *
  * `<config>` is the configuration file, absolute or relative to the directory grizzle runs in; no command reads one it
  * does not name. `--name` names the migration folder, parsed here into a MigrationName, so a name of no folder name's
  * shape is refused here and never reaches the compiler (folder.ts parseMigrationName): without it a drafted folder is
  * named after its change, and a custom one needs it.
- * `--schema` chooses one configured schema, by its declared name or its PostgreSQL schema identifier; it is accepted
+ * `--installation` chooses one configured installation, by its key; it is accepted
  * only when the configuration declares several, and `--custom` and a declaration need it there (generate.ts). For the
  * commands over the committed files it chooses one installation the migrations directory commits, by the same rule
  * (committed.ts namedAmong), and uninstall, which drops one installation, needs it where the directory commits several
@@ -53,7 +53,7 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  * custom migration drafts nothing and takes none. `--phases` reports each phase of the run on stderr as it starts and ends, with the process's
  * readings (phases.ts), and changes nothing else the command writes or prints. Flags follow drizzle's spelling, as
  * `--flag value` or `--flag=value`, anywhere after the command, and only generate and draft-key, which takes exactly
- * generate's, take any but `--phases`, which check takes too, and `--schema`, which the commands over the committed files
+ * generate's, take any but `--phases`, which check takes too, and `--installation`, which the commands over the committed files
  * take alone. `--help` (or `-h`, anywhere, or no argument) prints the
  * usage. Anything else is a usage error.
  *
@@ -71,15 +71,15 @@ export type GenerateMode =
  */
 export interface DraftRequest {
 	readonly mode: GenerateMode
-	/** `--schema`: the configured schema it names, or every one (SchemaChoice). */
-	readonly schema: SchemaChoice
+	/** `--installation`: the configured installation it names by its key, or every one (InstallationChoice). */
+	readonly installation: InstallationChoice
 }
 
 /**
- * Which installations `--schema` chooses: every one, where it is not given; or the one it names, by its declared name
- * or its PostgreSQL schema identifier.
+ * Which installations `--installation` chooses: every one, where it is not given; or the one it names, by its key
+ * (core/identity.ts InstallationKey).
  */
-export type SchemaChoice =
+export type InstallationChoice =
 	| { readonly kind: "every" }
 	| { readonly kind: "named"; readonly name: string }
 
@@ -95,17 +95,17 @@ export type CompileCommand =
 /**
  * A command over the committed files alone: `grizzle names`, and the commands that connect, `grizzle migrate`,
  * `grizzle drift`, `grizzle vacuum-analyze`, `grizzle reindex`, `grizzle roles` and `grizzle uninstall`, with the
- * installation `--schema` names, or none.
+ * installation `--installation` names, or none.
  */
 export type DeployCommand =
 	| {
 			readonly kind: Exclude<CommandName, CompileCommand["kind"] | "migrate">
-			/** `--schema`: the committed installation it names, or every one (SchemaChoice). */
-			readonly schema: SchemaChoice
+			/** `--installation`: the committed installation it names by its key, or every one (InstallationChoice). */
+			readonly installation: InstallationChoice
 	  }
 	| {
 			readonly kind: "migrate"
-			readonly schema: SchemaChoice
+			readonly installation: InstallationChoice
 			/** `--lock-wait <seconds>`: how long the run waits for a folder's locks taken at once (apply.ts LockWait). */
 			readonly lockWait: LockWait
 	  }
@@ -264,15 +264,16 @@ const switchedOn = (scanned: Scanned, flag: SwitchFlag): boolean =>
 const phasesOf = (scanned: Scanned): PhaseReport =>
 	switchedOn(scanned, "phases") ? "reported" : "silent"
 
-/** The installations a scan's `--schema` chooses (SchemaChoice): the one it names, or every one where none is given. */
-const schemaChoice = (scanned: Scanned): SchemaChoice =>
+/** The installations a scan's `--installation` chooses (InstallationChoice): the one it names, or every one where none is
+ * given. */
+const installationChoice = (scanned: Scanned): InstallationChoice =>
 	Option.match(
 		Arr.findFirst(scanned.given, (g) =>
-			g.kind === "valued" && g.flag === "schema" ? Option.some(g.value) : Option.none()
+			g.kind === "valued" && g.flag === "installation" ? Option.some(g.value) : Option.none()
 		),
 		{
-			onNone: (): SchemaChoice => ({ kind: "every" }),
-			onSome: (name): SchemaChoice => ({ kind: "named", name })
+			onNone: (): InstallationChoice => ({ kind: "every" }),
+			onSome: (name): InstallationChoice => ({ kind: "named", name })
 		}
 	)
 
@@ -355,7 +356,7 @@ const parseDrafting = (
 		Result.map(modeOf(command, scanned), (mode): CommandLine => ({
 			kind: "compile",
 			config: scanned.config,
-			command: { kind: command, mode, schema: schemaChoice(scanned) },
+			command: { kind: command, mode, installation: installationChoice(scanned) },
 			phases: phasesOf(scanned)
 		}))
 	)
@@ -369,7 +370,7 @@ const parseCheck = (rest: ReadonlyArray<string>): Result.Result<CommandLine, Cli
 		phases: phasesOf(scanned)
 	}))
 
-/** A command over the committed files alone, which takes `--schema` alone (errors.ts commandFlags). */
+/** A command over the committed files alone, which takes `--installation` alone (errors.ts commandFlags). */
 const parseDeploy = (
 	command: Exclude<DeployCommand["kind"], "migrate">,
 	rest: ReadonlyArray<string>
@@ -377,7 +378,7 @@ const parseDeploy = (
 	Result.map(scan(command, rest), (scanned): CommandLine => ({
 		kind: "deploy",
 		config: scanned.config,
-		command: { kind: command, schema: schemaChoice(scanned) }
+		command: { kind: command, installation: installationChoice(scanned) }
 	}))
 
 /** `grizzle migrate`'s arguments: a deploy command's, and its required `--lock-wait`, whole seconds (LockWait). */
@@ -396,7 +397,7 @@ const parseMigrate = (rest: ReadonlyArray<string>): Result.Result<CommandLine, C
 								config: scanned.config,
 								command: {
 									kind: "migrate",
-									schema: schemaChoice(scanned),
+									installation: installationChoice(scanned),
 									lockWait: { millis: Number(value) * 1000 }
 								}
 							})

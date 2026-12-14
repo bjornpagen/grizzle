@@ -168,12 +168,7 @@ export const runNegation = (
 				)
 		}
 		yield* standIn(session, load, c.state)
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, Stored, []),
-			driven,
-			"the driven keys"
-		)
+		const read = yield* servedRead(installed, fullWorldRole(Stored, []), driven, "the driven keys")
 		const plan = yield* unadvisedRun(session, read, {
 			kind: "item",
 			path: thePath,

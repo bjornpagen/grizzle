@@ -36,6 +36,7 @@ import {
 	Misjudged,
 	scheduleGen
 } from "#test/pg/live/visibility.fixtures.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { qualified } from "#test/support/substrate.ts"
 import {
 	freshSchema,
@@ -72,8 +73,8 @@ export const theLiveLeadersVisibilityJudgmentHoldsACommitSeenExactlyWhereASnapsh
 							const table = qualified(schema, "written")
 							yield* substrate.admin.query(`CREATE TABLE ${table} (writer int4 NOT NULL)`, [])
 							const served = servedLiveOf(
-								admittedIdentifier<"schema">(schema),
-								admittedIdentifier<"schema">(internalsSchema(schema)),
+								parsedKey(schema),
+								admittedIdentifier<"schema">(internalsSchema(parsedKey(schema))),
 								{ kind: "source", tables: {} }
 							)
 							const writers = yield* Effect.forEach(indices(c.writers), (writer) =>

@@ -27,6 +27,7 @@ import { schemaBuilder } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { deltaOfSide, type JudgeStatement } from "#test/support/judge.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The parent: whether it is mutable inside the unit. */
@@ -164,7 +165,7 @@ const schemaOf = (s: LawShape) => {
 /** The shape's installation, as the fresh-install compiler compiles it. */
 export const installationOf = (s: LawShape): Installation => {
 	const owned = owning(schemaOf(s))
-	return succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	return succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
 }
 
 /** A side of a relation's writes the judge holds a delta of: its news, the rows a write adds, or its olds. */

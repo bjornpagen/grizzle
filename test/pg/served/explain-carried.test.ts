@@ -51,14 +51,14 @@ export const anExplainPlansAReadBackOverADeltaAPlannedWriteStatementCarries = pr
 						Effect.gen(function* () {
 							const installed = taken.value.installed
 							yield* loadMigrated(installed, { Attempt: [], Graded: [] })
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							yield* withServedDb(
 								installed,
 								world.server.roles.app,
 								{},
 								({ ctx: db, loadWithTables }) =>
 									Effect.gen(function* () {
-										const loaded = yield* loadWithTables(programsOf(installed.declared))
+										const loaded = yield* loadWithTables(programsOf(installed.key))
 										const answer = member(loaded.members, "answer")
 										const change =
 											answer.kind === "change" && answer.variants.kind === "change"

@@ -82,7 +82,7 @@ export const runRange = (c: RangeCase, noteReached: (f: RangeFeature) => void) =
 				writes: { Stay: "write" },
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			yield* applied(db, ChangeSet.empty(S).insert(Stay, stays(c, false)), {}, "the stored stays")
 			const observed = yield* applied(

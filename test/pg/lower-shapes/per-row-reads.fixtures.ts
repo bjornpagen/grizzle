@@ -181,7 +181,7 @@ export const runPerRow = (
 		)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, S, []),
+			fullWorldRole(S, []),
 			queryOf(c.shape),
 			`the ${c.shape.read} read beside ${c.shape.beside}`
 		)

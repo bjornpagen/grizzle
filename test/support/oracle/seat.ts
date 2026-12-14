@@ -1,6 +1,6 @@
 import { Array as Arr, Context, Effect, Option } from "effect"
-import type { SchemaName } from "#compiler/core/identity.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { messageOf } from "#test/support/message.ts"
 import { elementAt } from "#test/support/oracle/pick.ts"
 import type { PgConnection, PipelineRefused } from "#test/support/pg.ts"
@@ -66,7 +66,7 @@ const readingUndone = staged("reading", [
 interface OracleSeatShape {
 	readonly database: string
 	/** A unique schema name under `label`, which no other case takes, parsed by the naming door's rule for schemas. */
-	readonly schema: (label: string) => Effect.Effect<SchemaName>
+	readonly schema: (label: string) => Effect.Effect<InstallationKey>
 	/**
 	 * One reading of the case: `opening` sent in one flush with the savepoint the reading runs under, then `body` on the
 	 * reading's session, then the savepoint rolled back to and released, whatever the body ended with. A refusal of the
@@ -91,7 +91,7 @@ export class OracleSeat extends Context.Service<OracleSeat, OracleSeatShape>()(
 	 */
 	static readonly rolledBack = (held: RolledBack<unknown>): OracleSeatShape => ({
 		database: held.database,
-		schema: (label) => Effect.map(held.schema(label), parsedSchemaName),
+		schema: (label) => Effect.map(held.schema(label), parsedKey),
 		reading: <S extends string, A, E, F>(
 			opening: ReadonlyArray<Staged<S>>,
 			failed: (refusal: Refusal<S | "reading">) => F,

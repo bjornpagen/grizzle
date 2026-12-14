@@ -113,7 +113,7 @@ export const everyRowOfACallInsertingACountedFamilysOwnersBesideItsMembersAField
 							[],
 							{ ambient: ordinarySession, label: "copies" }
 						)
-						const built = copyingOf(c, done.schema)
+						const built = copyingOf(c, done.key)
 						const world = fullWorld(built.schema, { publish: built.changeSet("call") }, [])
 						const db = yield* openServedDb(done, world.server.roles.app, {})
 						const served = yield* db.serve({ publish: built.changeSet("call") })

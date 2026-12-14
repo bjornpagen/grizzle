@@ -224,12 +224,7 @@ export const runTrigramCount = (
 				)
 		}
 		yield* standIn(session, load, c.state)
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, store, []),
-			matchCount,
-			"the count"
-		)
+		const read = yield* servedRead(installed, fullWorldRole(store, []), matchCount, "the count")
 		const admitted = AdmittedCallPattern.admit(c.pattern, "isu")
 		assert.ok(admitted.ok, `${c.pattern} is admitted`)
 		const pattern = admitted.value
@@ -381,12 +376,7 @@ export const runOracle = (
 				)
 		}
 		yield* standIn(session, load, c.state)
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, store, []),
-			matchCount,
-			"the count"
-		)
+		const read = yield* servedRead(installed, fullWorldRole(store, []), matchCount, "the count")
 		const values = { kind: "test", q: pattern }
 		const plan = yield* unadvisedRun(session, read, values)
 		const answer = yield* countOf(connection, read.statement.sql, read.params(values))
@@ -515,13 +505,13 @@ export const runPage = (installed: Installed, direction: "asc" | "desc") =>
 	Effect.gen(function* () {
 		const page = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, store, []),
+			fullWorldRole(store, []),
 			matchPages[direction],
 			"the matches' page"
 		)
 		const rows = yield* servedRead(
 			installed,
-			fullWorldRole(installed, store, []),
+			fullWorldRole(store, []),
 			matchPages[direction],
 			"the matches' page's rows"
 		)

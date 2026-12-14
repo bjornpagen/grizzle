@@ -47,7 +47,7 @@ export const aLawsKeyOnACycleWithAFamilysOwnerAxisIsDeferredSoEveryLawfulWriteOf
 							ambient: ordinarySession,
 							label: "cycle"
 						})
-						const value = built.rename(done.schema)
+						const value = built.rename(done.key)
 						const names = namesOf(done)
 						const world = fullWorld(value, {}, [])
 						const lawOf = (s: Statement): LawId => statementLawId(value, s)

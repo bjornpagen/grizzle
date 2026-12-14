@@ -14,11 +14,12 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { generated, int8 } from "#compiler/public/fields.ts"
 import { contained, login, on, relation, role, schema } from "#compiler/public/schema.ts"
-import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -75,7 +76,7 @@ const installationOf = (turn: Turn, keyed: boolean, step: bigint): Installation 
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [desk], [], codes.value, "pinned")
+			completeInstallOptions(owned, testKey, [desk], [], codes.value, "pinned")
 		)
 	)
 }
@@ -85,8 +86,7 @@ const drafted = (installation: Installation, previous: PriorSnapshot) => {
 		{
 			previous,
 			installation,
-			declared: noDeclarations,
-			abandoned: []
+			declared: noDeclarations
 		},
 		silentPhases
 	)
@@ -112,10 +112,7 @@ interface Drafted {
 /** The second version drafted over the first's snapshot, the first drafted from no installation. */
 export const secondDraft = (turn: Turn): Drafted => {
 	const first = installationOf(turn, false, 1n)
-	const one = drafted(
-		first,
-		emptySnapshot({ schemaName: first.owned.name, schema: first.names.root })
-	)
+	const one = drafted(first, emptySnapshot(first.names.key))
 	const two = drafted(
 		installationOf(
 			turn,

@@ -306,9 +306,9 @@ export const dictionaryNameGenOtherThan = (excluded: ReadonlySet<string>): Gen<A
 
 /**
  * The admitted names a schema may take: every candidate the schema rule admits (core/identity.ts parseSchemaName), so
- * none whose conversion is pg or starts with pg_ or grizzle_, and none past schemaNameMaxBytes, the bytes a schema
- * whose internals schema, `grizzle_<schema>`, fits takes; a long one's feature under that limit, so a schema name at
- * the limit is one of schemaNameMaxBytes.
+ * none past schemaNameMaxBytes, the bytes a level's conversion takes so the shortest key and `_` lead it within
+ * PostgreSQL's identifiers; a long one's feature under that limit, so a schema name at the limit is one of
+ * schemaNameMaxBytes.
  */
 export const admittedSchemaNames: Arr.NonEmptyReadonlyArray<Admitted> = nonEmpty(
 	Arr.flatMap(candidates, (c) => {

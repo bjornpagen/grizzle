@@ -16,6 +16,7 @@ import {
 	relation
 } from "#test/support/fixtures/ir/desc.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -145,7 +146,7 @@ export const callsAt = (depth: number) =>
 		const [, counts] = yield* everyCallCount(
 			Effect.sync(() =>
 				succeeded(
-					fixtureInstallation(owned, installOptions(owned, "pinned")),
+					fixtureInstallation(owned, installOptions(owned, testKey, "pinned")),
 					`the schema of depth ${depth} compiles`
 				)
 			),

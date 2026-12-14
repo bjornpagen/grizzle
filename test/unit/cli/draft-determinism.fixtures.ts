@@ -14,7 +14,6 @@ import { matching } from "@bjornpagen/testing/pattern"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
 import {
 	binIn,
 	type Cwd,
@@ -27,7 +26,6 @@ import {
 	type RunPair,
 	runPairGen
 } from "#test/support/bin-runs.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
 import {
 	configName,
@@ -37,10 +35,10 @@ import {
 } from "#test/support/pg/cli/support.ts"
 
 /** The declared schema every run drafts: the CLI fixture's shop (test/support/pg/cli/fixture.ts). */
-const schemaName = "DraftDet"
+const schemaName = "draftdet"
 
-/** The schema's directory under a project, `migrations/<its PostgreSQL schema>`. */
-const schemaDir = `migrations/${identifierOf(identity.schema(parsedSchemaName(schemaName)))}`
+/** The installation's directory under a project, `migrations/<its key>`. */
+const schemaDir = `migrations/${schemaName}`
 
 /** How the committed chain's one folder is named when the second folder is drafted on it: as drafted, its ordinal 1,
  * or renumbered to another ordinal, its numeral's text. */

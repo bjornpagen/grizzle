@@ -32,15 +32,16 @@ import {
 import { ChildProcessSpawner } from "effect/process"
 import { nominal } from "#compiler/core/brand.ts"
 import {
-	admittedIdentifier,
 	identifierOf,
 	identity,
+	type InstallationKey,
 	installationRoleOf,
 	internalsSchema,
 	liveSlotLead,
 	liveSlotOf
 } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { advisoryKey } from "#compiler/sql/catalog.ts"
 import { InitializedCluster, lentPlace, lentVariable } from "#test/support/cluster.ts"
@@ -266,7 +267,7 @@ export interface SubstrateShape {
 	readonly superuserRead: <A, E>(
 		read: (rows: (sql: string) => Effect.Effect<TextRows>) => Effect.Effect<A, E>
 	) => Effect.Effect<A, E>
-	/** A unique schema name. Its finalizer drops every role named `<schema>__*`, then the schema. */
+	/** A unique installation key (names.ts uniqueSchemaName). Its finalizer drops every schema and role named `<key>_*`, its internals and its roles, then the schema `<key>` where `create` made one. */
 	readonly schema: (options: SchemaOptions) => Effect.Effect<string, SqlError, Scope.Scope>
 	/**
 	 * A unique schema name under `label` that no scope holds yet and nothing drops: a world's seat
@@ -668,21 +669,21 @@ const build = Effect.fnUntraced(function* (
 		})
 
 	/**
-	 * What `name` names in the cluster and the substrate's database, in the order its drop takes them (`dropped`): its
-	 * installation's internals schema, `grizzle_<schema>`, and each schema of views its installation creates (each
-	 * role's, `<schema>__*`, and each level's of whole views, `__<schema>` and `__<schema>_*`), which the migration
-	 * identity owns, so neither releasing its role nor dropping the base schema
-	 * drops it, and which grants USAGE to roles, so it goes before them; the slot a leader of its live source created and
-	 * its publication; every role its installation creates at its stems (core/identity.ts installationRoleOf: its decoder
-	 * login and its function owner among them) and every role named `<schema>__*`; then the schema. One statement, one
-	 * read of the catalogs.
+	 * What `name`, an allocated installation key, names in the cluster and the substrate's database, in the order its drop
+	 * takes them (`dropped`): its installation's internals schema, `__grizzle_<key>`, each client schema `<key>_<level>`
+	 * and each schema of views its installation creates (each role's, `<key>_<level>__*`, and each level's of whole
+	 * views, `__<key>_*`), which the migration identity owns, so neither releasing its role nor dropping the schema drops
+	 * it, and which grants USAGE to roles, so it goes before them; the slot a leader of its live source created and its
+	 * publication; every role its installation creates (core/identity.ts installationRoleOf: its decoder login and its
+	 * function owner among them) and every role named `<key>_*`; then the schema `<key>` a test created under it. One
+	 * statement, one read of the catalogs.
 	 */
 	const heldBy = (name: string): Effect.Effect<ReadonlyArray<HeldObject>, SqlError> =>
 		Effect.gen(function* () {
 			const prefix = rolePrefix(name)
-			const level = admittedIdentifier<"schema">(name)
-			const source = identifierOf(identity.liveSource(level))
-			const installed = installationRoleOf({ kind: "stems" }, new Set([level]))
+			const key = trusted<InstallationKey>(name)
+			const source = identifierOf(identity.liveSource(key))
+			const installed = installationRoleOf({ kind: "stems" }, key)
 			const found = (kind: HeldObject["kind"], sql: string, parameters: ReadonlyArray<string>) =>
 				Effect.map(
 					admin.queryValues(sql, parameters),
@@ -690,8 +691,8 @@ const build = Effect.fnUntraced(function* (
 				)
 			const views = yield* found(
 				"schema",
-				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) OR starts_with(nspname::text, $2::text) OR nspname::text = ANY (ARRAY[$3::text, $4::text]) ORDER BY nspname",
-				[prefix, `__${prefix}`, identifierOf(identity.wholeSchema(level)), internalsSchema(name)]
+				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) OR starts_with(nspname::text, $2::text) OR nspname::text = $3::text ORDER BY nspname",
+				[prefix, `__${prefix}`, internalsSchema(key)]
 			)
 			const slots = yield* found(
 				"slot",
@@ -1094,7 +1095,7 @@ const templateAllocations = (
 
 /**
  * What a former build of the template of digest `digest` left on the member, dropped as its bootstrap superuser before
- * the build installs: every role under its allocations (`gzt_<digest>_…`, names.ts templateSchemaName), the
+ * the build installs: every role under its allocations (`gt<digest>x…`, names.ts templateSchemaName), the
  * replication slots of each allocation's live source in any database, each beginning with the source's lead
  * (core/identity.ts liveSlotLead, `__live_<digest>_`), and every role an installation at its stems on an allocation
  * creates (installationRoleOf): its live source's decoder login and its function owner, `__owner_<digest>`, which
@@ -1111,16 +1112,16 @@ const formerBuildDropped = (
 	Effect.gen(function* () {
 		const rows = yield* substrate.admin.queryValues(
 			"SELECT r.rolname::text FROM pg_catalog.pg_roles AS r WHERE pg_catalog.starts_with(r.rolname::text, $1) ORDER BY 1",
-			[`gzt_${digest}_`]
+			[`gt${digest}x`]
 		)
 		const roles = Arr.map(rows, ([role]) => String(role))
 		const allocations = Arr.dedupe([
 			templateNames(digest).schema,
-			...Arr.map(roles, (role) => Arr.headNonEmpty(Str.split("__")(role)))
+			...Arr.map(roles, (role) => Arr.headNonEmpty(Str.split("_")(role)))
 		])
 		for (const allocation of allocations) {
 			const lead = quoteString(
-				liveSlotLead(identifierOf(identity.liveSource(admittedIdentifier<"schema">(allocation))))
+				liveSlotLead(identifierOf(identity.liveSource(trusted<InstallationKey>(allocation))))
 			)
 			yield* substrate.superuser(
 				`SELECT pg_catalog.pg_terminate_backend(active_pid) FROM pg_catalog.pg_replication_slots WHERE pg_catalog.starts_with(slot_name::text, ${lead}) AND active_pid IS NOT NULL`
@@ -1129,9 +1130,8 @@ const formerBuildDropped = (
 				`SELECT pg_catalog.pg_drop_replication_slot(slot_name) FROM pg_catalog.pg_replication_slots WHERE pg_catalog.starts_with(slot_name::text, ${lead})`
 			)
 		}
-		const installed = installationRoleOf(
-			{ kind: "stems" },
-			new Set(Arr.map(allocations, (a) => admittedIdentifier<"schema">(a)))
+		const installedBy = Arr.map(allocations, (a) =>
+			installationRoleOf({ kind: "stems" }, trusted<InstallationKey>(a))
 		)
 		const hashed = yield* substrate.admin.queryValues(
 			"SELECT r.rolname::text FROM pg_catalog.pg_roles AS r WHERE pg_catalog.starts_with(r.rolname::text, '__') ORDER BY 1",
@@ -1140,7 +1140,7 @@ const formerBuildDropped = (
 		for (const role of [
 			...Arr.filter(
 				Arr.map(hashed, ([r]) => String(r)),
-				(r) => installed(r) !== undefined
+				(r) => Arr.some(installedBy, (installed) => installed(r) !== undefined)
 			),
 			...roles
 		]) {

@@ -27,7 +27,6 @@ import {
 	runtimeSession,
 	settle
 } from "#bench/query/support/kit.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { withWorkload } from "#compiler/physical/access/extension.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { parseIdent } from "#compiler/physical/obligations/graph.ts"
@@ -38,7 +37,6 @@ import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { compileTestWorkload, fixtureInstallation, testCompile } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -209,13 +207,7 @@ export default defineGate({
 				}
 				const installed = fixtureInstallation(
 					owned,
-					withWorkload(
-						{
-							...installOptions(owned, "pinned"),
-							levels: [identity.schema(parsedSchemaName(fx.installed.declared))]
-						},
-						planned.value
-					)
+					withWorkload(installOptions(owned, fx.installed.key, "pinned"), planned.value)
 				)
 				if (!installed.ok) {
 					return yield* Effect.die(new GateSetupError({ what: installed.error.message }))

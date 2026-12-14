@@ -171,7 +171,7 @@ export const runScope = (clone: RolledBack<Generated>, c: ScopeCase, k: Case<Sco
 		const session = caseTransaction(connection)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			pairsRead,
 			"the sitting's pairs"
 		)
@@ -311,7 +311,7 @@ export const runOrder = (clone: RolledBack<Generated>, c: OrderCase, k: Case<Ord
 		const session = caseTransaction(connection)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Suspensions, []),
+			fullWorldRole(Suspensions, []),
 			suspendedRead,
 			"the suspended snapshots"
 		)

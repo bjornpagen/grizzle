@@ -71,7 +71,7 @@ export const aMigrationConvertingAColumnItsLivePublicationListsAppliesAndItsSlot
 						const { m } = yield* installFirst("published_conversion", (name) => ({
 							version: versionOf(name, 4)
 						}))
-						const source = identifierOf(identity.liveSource(m.installation.names.root))
+						const source = identifierOf(identity.liveSource(m.installation.names.key))
 						const slot = liveSlotOf(source, m.database)
 						yield* s.admin.query(
 							"SELECT pg_catalog.pg_create_logical_replication_slot($1::name, 'pgoutput', false)::text",
@@ -82,7 +82,7 @@ export const aMigrationConvertingAColumnItsLivePublicationListsAppliesAndItsSlot
 						const widened = yield* draftNext(
 							m,
 							m.snapshot,
-							versionOf(m.declared, 12),
+							versionOf(m.key, 12),
 							m.folders.length + 1,
 							noDeclarations
 						)

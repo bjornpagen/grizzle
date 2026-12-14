@@ -108,7 +108,7 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 							{ label: "live_errors", ambient: ordinarySession }
 						)
 						const installed = generated.installed
-						const built = notebook(installed.declared)
+						const built = notebook(installed.key)
 						const file = Result.getOrThrow(
 							served(
 								defined(generated.served.get("app"), "app's served file"),

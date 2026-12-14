@@ -20,7 +20,7 @@ import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	closedIdFieldBytes,
 	conversionOf as converts,
-	identity,
+	type InstallationKey,
 	nameFaultText,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
@@ -77,7 +77,7 @@ import {
 	scalarOfSpec
 } from "#test/support/oracle/gen/domain.ts"
 
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedName } from "#test/support/kernel/naming.ts"
 import {
 	type FactsSketch,
 	factsSketchGen,
@@ -3374,14 +3374,9 @@ const versionCodes = (v: GenVersion): Codebook => ({
  * version's descriptions (generate-draft.ts describedPlan), so it installs every law and derived relation and its
  * logins' served workload certified.
  */
-export const planOf = (v: GenVersion, schema: string): RealInstallPlan =>
+export const planOf = (v: GenVersion, key: InstallationKey): RealInstallPlan =>
 	Effect.runSync(
-		describedPlan(
-			v.desc,
-			Arr.map(versionLogins(v), describedLogin),
-			identity.schema(parsedSchemaName(schema)),
-			versionCodes(v)
-		)
+		describedPlan(v.desc, Arr.map(versionLogins(v), describedLogin), key, versionCodes(v))
 	)
 
 /** text as the engine spells a pg_catalog type (sql/ast.ts catalogSpelling), so it names pg_catalog's text under every

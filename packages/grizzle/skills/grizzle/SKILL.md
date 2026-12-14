@@ -25,8 +25,8 @@ import pgDriver from "pg"
 import { caPem } from "./src/certs.ts"
 
 export default g.defineConfig({
-	/** Required: the module of the schemas and logins, imported only by generate, check and draft-key. */
-	installations: () => import("./src/installations.ts"),
+	/** Required: each installation under its key, the module of its schema and logins, imported only by generate, check and draft-key. */
+	installations: { blog: () => import("./src/installations.ts") },
 	/** Required: the migrations directory, relative to this file. */
 	migrations: "migrations",
 	/** Required: the bytes of the longest role prefix an installation is under, 0 where none is (a test harness states its own). */
@@ -72,25 +72,26 @@ export default g.defineConfig({
   its fix writes this form.
 - Every key is required, and nothing else is configurable: an unknown key is refused.
 - Always `export default g.defineConfig({ ... })`. A plain object is refused.
-- The installations module exports `schemas`, each declared schema in its own PostgreSQL schema
-  (`export const schemas = [Blog] as const`), and `logins`, every login, and through them every role a Db opens and
-  every workload whose access paths earn indexes (`export const logins = [Web, EtlJob] as const`). Only `generate`, `check`
-  and `draft-key` import it; `migrate`, `drift`, `roles`, `uninstall` and `names` read the committed migrations
+- `installations` declares each installation under its key, `[a-z][a-z0-9]*` (no `_`, not `pg` or `grizzle`, at most
+  53 bytes): its one identity, never inferred from a level. Its directory is `migrations/<key>/`, its internals schema
+  `__grizzle_<key>`, its apply lock its key's, and every level installs as `<key>_<level>` (`app_blog`), its logins'
+  roles `<key>_<level>__<login>`. A config that declares no key is refused by name.
+- Each installation's module exports `schema`, its top level (`export const schema = Blog`), and `logins`, every login
+  over its levels, and through them every role a Db opens and every workload whose access paths earn indexes
+  (`export const logins = [Web, EtlJob] as const`). Only `generate`, `check` and `draft-key` import it; `migrate`, `drift`, `roles`, `uninstall` and `names` read the committed migrations
   directory alone and load no schema, so keep the config file free of static imports of the schemas, and keep
   `connection`'s own imports (the CA, the driver) in modules that import none.
 - The migrations directory holds a directory for exactly the configured installations: `check` refuses any other.
-  Removing an installation is deleting its directory, after `grizzle uninstall <config> --schema <its directory's
-  name>` where it is installed (no `--schema` where the directory commits it alone); editing the config alone is
-  refused. A schema renamed in code: run `grizzle generate`, decide the old schema's data loss in the new one's first
-  folder, uninstall the old schema (`grizzle uninstall <config> --schema <old>`) where it is installed, delete its
-  directory, then run `grizzle check` and `grizzle migrate`. `migrate` and `drift` refuse a directory that another
-  installation's chain records as abandoned; `roles`, `names` and `uninstall` read it.
-- `schemas` lists each installation once, by its top level: `schema.extend([Qti], "Ledger", ...)` listed as `[Ledger]`
-  installs `Qti` and `Ledger` together, each level in its own PostgreSQL schema, under one migrations directory named
-  by the root, `migrations/qti/`. Listing `Qti` beside `Ledger`, two schemas over one root, or two schemas with a
-  level of one name (each level's PostgreSQL schema is one installation's), is refused.
-- Every role is in exactly one login. A login may be over any level of a listed installation (`login(Qti, ...)` beside
-  `login(Ledger, ...)`). The config refuses a login over a schema no listed installation holds (or over another
+  Removing an installation is deleting its directory, after `grizzle uninstall <config> --installation <its key>`
+  where it is installed (no `--installation` where the directory commits it alone); editing the config alone is
+  refused. An installation's identity is its key and its history: renaming a level is a change of that history, never
+  a new installation, so no ledger is started afresh beside another.
+- An installation's `schema` is its top level: `schema.extend([Qti], "Ledger", ...)` as `schema = Ledger` installs `Qti`
+  and `Ledger` together, as `<key>_qti` and `<key>_ledger`, under `migrations/<key>/`. Two installations may each
+  install one library level, each under its own key (`qti_qti` beside `metis_qti`); two levels rendering one schema
+  are refused, naming both installations and levels.
+- Every role is in exactly one login. A login may be over any level of its installation (`login(Qti, ...)` beside
+  `login(Ledger, ...)`). The config refuses a login over a level its installation does not hold (or over another
   version of it), and two logins or roles of one installation whose names convert alike. A login missing from `logins`
   is not installed, nor are its roles: their PostgreSQL roles don't exist, so a Db's first call through them is refused
   at stage `acquire`.
@@ -263,8 +264,7 @@ export default g.defineConfig({
    `--rename <old>=<new>` for each rename and a `--drop <old>` for each drop ([Renames and drops](#renames-and-drops)).
    It prints one line per written file, then each drafted folder's lock demand as `<folder>: locks <file> <n>, …; the
    server's lock table must hold <n> for <file>'s transaction`, then each marker to resolve as `<file>:<line>: <kind>: <what to do>`, its
-   kind `placeholder` or `confirm`, then each loss to decide as `<file>: data loss: <what it loses>: <what to do>`,
-   then `next: resolve the markers, then run grizzle check`. With no change it writes nothing and prints `no changes`,
+   kind `placeholder` or `confirm`, then `next: resolve the markers, then run grizzle check`. With no change it writes nothing and prints `no changes`,
    unless the derived facts snapshot.json records or the report `manifest.json` records are out of date or missing,
    or `manifest.json` is not the record the schemas compile to: then it writes `snapshot.json` and `manifest.json` again, drafts no folder, and prints
    `next: commit snapshot.json and manifest.json, then run grizzle check`. Beside the
@@ -286,10 +286,6 @@ export default g.defineConfig({
      declared rename takes it from there or the end of the migration
      drops it, as declared. Keep every statement as drafted and delete the two marker lines; `check` refuses a group
      kept in part.
-   - **Data loss** (`-- grizzle: data loss:` above a commented `CREATE SCHEMA`): a schema's first migration beside a
-     schema the configuration no longer lists, which a schema renamed in code leaves; see [Renames and
-     drops](#renames-and-drops). The decision is the SQL itself: `check` and `migrate` refuse the folder while it is
-     commented. The two comment lines may stay.
    - **A data step that rewrites a referenced column** (`--writes`): declare it when you generate, `grizzle generate
      grizzle.config.ts --writes 'Node(ancestry, rubric)'`, one `--writes <Relation>(<field>, ...)` per relation the
      steps you write in Structure rewrite in place. The draft then drops each foreign key whose referenced columns
@@ -317,9 +313,9 @@ export default g.defineConfig({
 For data-only work: `grizzle generate grizzle.config.ts --custom --name <name>`, write the SQL files, then `check`,
 commit and `migrate`.
 
-Commands: `grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...
+Commands: `grizzle generate <config> [--name <name>] [--installation <key>] [--rename <old>=<new>]... [--drop <old>]...
 [--writes <Relation>(<field>, ...)]...`,
-`grizzle generate <config> --custom --name <name> [--schema <schema>]`, `grizzle draft-key <config> [generate's flags]`
+`grizzle generate <config> --custom --name <name> [--installation <key>]`, `grizzle draft-key <config> [generate's flags]`
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
 output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle plan <config>` (one line a schema, COMPATIBLE or BREAKING, before
 anything is applied; exit 3 on BREAKING), `grizzle migrate
@@ -328,7 +324,7 @@ immutable relation's rows frozen, once a load's rows have committed), `grizzle r
 the installation's tables, packed, once a bulk load's last phase has committed and before vacuum-analyze, with no other
 session connected), `grizzle names <config>`, `grizzle roles <config>` (the installation's roles in
 the cluster), `grizzle uninstall <config>` (drops one installation's schemas, every row they hold, and its roles, in
-one transaction); each of these seven takes `--schema <schema>`, one committed installation, accepted only when the
+one transaction); each of these seven takes `--installation <key>`, one committed installation, accepted only when the
 migrations directory commits several, and required there by `uninstall`. Flags come anywhere after the command, as `--flag value`
 or `--flag=value`. A name is lowercase words joined by `_` or `-`, and the folder
 `<ordinal>_<name>` it names fits one file name (NAME_MAX, 255 bytes), or generate refuses it. Without `--name`, a
@@ -337,8 +333,8 @@ needs `--name`. The ordinal is the folder's place in the committed chain, never 
 folder is `1_init`, each later one's ordinal the newest folder's plus one, with no leading zero, and folders run in
 their ordinals' order (`ls` lists `10_x` before `2_y`). So a draft is a function of the source and the committed chain,
 byte for byte, wherever and whenever it runs, and two drafts on one chain share an ordinal, which generate, check and
-migrate refuse as a forked chain. `--schema`
-is accepted only when the config lists several installations, each by its top level's name; there it is required with
+migrate refuse as a forked chain. `--installation`
+is accepted only when the config declares several installations, each by its key; there it is required with
 `--custom`, `--rename`, `--drop` or `--writes`. Exit codes: 0 ok, 1
 refused, 2 usage error, 130 interrupted.
 
@@ -546,15 +542,12 @@ What a declaration drafts:
   names) sets the old holder aside first, in Setup, under its aside name, with every index it owns, under one confirm
   marker. A declared rename takes it from there; otherwise the end of the
   migration drops it there, as declared.
-- **The schema's name names its PostgreSQL schema.** A schema renamed in code is a new, empty schema. When the
-  migrations directory holds a schema the config no longer lists, the new schema's first migration drafts its `CREATE
-  SCHEMA` commented, as a data loss: the old schema keeps its rows and is never migrated again. Uncomment it to start
-  the new schema empty, then delete the old schema's directory; to keep the rows, keep the old name and delete the
-  folder.
+- **The installation's key names every PostgreSQL schema it installs.** Each level installs as `<key>_<level>`, and
+  the key, declared once in the config, is the installation's identity: no schema of it is named after a level alone.
 
 meta.json records the declarations a folder was drafted under, and every drafted statement of every file in its place: a
-data loss's, a confirmed group's and one holding a placeholder by its text, every other by the SHA-256 digest of its
-tokens. So `check` refuses a confirmed group kept in part and a loss left undecided, and reads every reviewed statement
+a confirmed group's and one holding a placeholder by its text, every other by the SHA-256 digest of its
+tokens. So `check` refuses a confirmed group kept in part, and reads every reviewed statement
 back as PostgreSQL's scanner reads it: whitespace, comments and the case of unquoted words are yours.
 
 ## Legal edits
@@ -647,7 +640,7 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   the MCP catalogue again.
 - `meta.json`: it records the folder's place in the chain, the renames and drops it was drafted under, every
   drafted statement of every file in its place (by its text, or by the SHA-256 digest of its tokens), its confirmed
-  groups and data losses among them, which `check` reads every reviewed file against, the law of each constraint the
+  groups among them, which `check` reads every reviewed file against, the law of each constraint the
   folder installs, by which `migrate` names the law a refused statement of the folder breaks, and each file's lock demand, the most objects one transaction of it locks as
   drafted, which `migrate` holds the server's lock table to before anything runs. `check` says: meta.json does not decode as a
   migration's meta.json, or names another schema; restore it from git, or broken chain: this migration does not start
@@ -693,8 +686,7 @@ step or a custom migration writes like any direct writer while no `Db` call runs
 A grizzle type refusal (`Refusal<"…">`) reported beside a TypeScript error at its source, such as TS2552 or TS2304, is
 that error's cascade: fix the first TypeScript error before reading the refusal.
 
-`check` and `migrate` print each finding as `<where>: <problem>; <fix>`, an unresolved data loss as `<where>: <what
-it loses>: <problem>; <fix>`. `migrate` refuses a connection or a process environment it cannot use first, then runs
+`check` and `migrate` print each finding as `<where>: <problem>; <fix>`. `migrate` refuses a connection or a process environment it cannot use first, then runs
 every check of the committed files, and refuses before connecting. It compiles nothing and applies the files as they
 are, so the findings that need the schema compiled (an ungenerated change, an undeclared drop, a roster reordered, a
 schema or workload that does not compile) are `check`'s alone.
@@ -727,9 +719,8 @@ schema or workload that does not compile) are `check`'s alone.
 | an ordered roster declares a handle before one that holds a lower code in snapshot.json | append new handles, since an ordered roster's order is its codes' order, or declare the roster closed.unordered where its order means nothing |
 | unresolved placeholder | write the value or the UPDATE, then delete the marker line |
 | unconfirmed group | keep every statement below the marker as drafted, then delete the two marker lines |
-| unresolved data loss: a schema's first migration starts it empty beside a schema the configuration no longer lists, and the statement that loses that schema's rows is still commented | to start the new schema empty, uncomment the statement below its -- grizzle: data loss line; to keep the rows, keep the old schema's name and delete the folder |
 | snapshot.json and manifest.json do not decode as a snapshot, or are the snapshot of another schema | restore them from git |
-| the migrations directory holds a directory that is no configured installation's | run grizzle uninstall <config> --schema <the directory's name> against each database that holds it (no --schema where the directory commits it alone), then delete the directory: removing an installation is uninstalling it and deleting its migrations directory, and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided |
+| the migrations directory holds a directory that is no configured installation's | run grizzle uninstall <config> --installation <the directory's name> against each database that holds it (no --installation where the directory commits it alone), then delete the directory: removing an installation is uninstalling it and deleting its migrations directory, which its key names |
 | snapshot.json records another format than this grizzle's | if this grizzle crosses the format it records, run grizzle generate, which crosses the committed snapshot to this grizzle's format and drafts the migration that carries the installation and its data, then grizzle migrate; a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is |
 | meta.json records another format than this grizzle's | a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is |
 | meta.json does not decode as a migration's meta.json, or names another schema | restore it from git |
@@ -774,8 +765,8 @@ by what it found: a read the server refused and a lost connection stop at one st
 | compile | grizzle could not compile its own ledger statements for the schema, as the refusal says: fix what it names, then run the command again |
 | edited | restore the applied files from git; put new steps in a new migration |
 | order | restore the migrations directory from git, then run grizzle check |
+| history | run grizzle migrate with the configuration and migrations directory of the installation whose history the database's ledger holds, or against a database of this installation's own; an installation's key and history are its identity, so no ledger is started afresh or forked |
 | marker | resolve the markers, delete the marker lines, then run grizzle check |
-| decision | decide each data loss as its -- grizzle: data loss line says, then run grizzle check |
 | locks | have the server's operator raise max_locks_per_transaction (a restart) or max_connections to what the refusal names, then run grizzle migrate again |
 | read | the server refused a read the command makes before any folder runs, as its SQLSTATE says: fix what it names, such as a privilege the connecting role lacks, then run the command again |
 | statement | fix the failing file (an applied file stays as it is), then run grizzle migrate again |
@@ -836,7 +827,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
 | usage | run grizzle --help for the commands |
 | configFile | name the configuration file as the command's argument, absolute or relative to the directory grizzle runs in |
 | configLoad | fix what the configuration's import threw, at the call site the refusal names, then run the command again |
-| export | export the configuration as default, built by defineConfig from @bjornpagen/grizzle with settings that read as data: export default defineConfig({ installations: () => import("..."), migrations: "...", rolePrefixBytes: 0, planAdvice: "pinned", connection }) |
+| export | export the configuration as default, built by defineConfig from @bjornpagen/grizzle with settings that read as data: export default defineConfig({ installations: { app: () => import("...") }, migrations: "...", rolePrefixBytes: 0, planAdvice: "pinned", connection }) |
 | configReads | import none of the files grizzle generate writes from any module the configuration reaches, and import a login's served file from the running application's entry alone |
 | setting | fix the setting it names in the configuration file, then run the command again |
 | installations | fix the entry of the installations module it names, then run the command again |

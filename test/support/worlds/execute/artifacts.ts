@@ -9,7 +9,6 @@ import { type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import type { BatchStatement } from "#adapter/wire/batch.ts"
 import type { Advice } from "#compiler/core/advice.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import { codebookOf } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { KeyFields } from "#compiler/live/index.ts"
@@ -29,7 +28,7 @@ import {
 } from "#test/support/compile.ts"
 import { conservativePageRuntime } from "#test/support/conservative.ts"
 import { bounded } from "#test/support/deadline.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { flown, readThrough } from "#test/support/read-calls.ts"
 import { factKeySet, sameFact } from "#test/support/worlds/model/host.ts"
 import type { HostFact } from "#test/support/worlds/model/types.ts"
@@ -166,7 +165,7 @@ export const sessionCompileOptions = (
 		.getOrInsertComputed(snapshot, () => new Map())
 		.getOrInsertComputed(declared, () => ({
 			...testCompile,
-			installation: identity.schema(parsedSchemaName(declared)),
+			key: parsedKey(declared),
 			codes: installedCodes(codebookOf(snapshot))
 		}))
 

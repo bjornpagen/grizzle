@@ -110,7 +110,7 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
 						},
 						{ label: "walls", ambient: ordinarySession }
 					)
-					const built = wallWorld(generated.installed.declared, c.zones)
+					const built = wallWorld(generated.installed.key, c.zones)
 					const db = yield* openServedDb(generated.installed, built.world.server.roles.app, {})
 					const served = yield* db.serve(built.programs)
 					const read = yield* zonesRead(c.zones)
@@ -292,7 +292,7 @@ export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDay
 						},
 						{ ambient: ordinarySession, label: "days" }
 					)
-					const built = daysSchema(done.schema)
+					const built = daysSchema(done.key)
 					const evaluate = succeeded(rowEvaluator(built.s), "the days schema compiles")
 					const db = yield* openServedDb(done, built.world.server.roles.app, {})
 					const served = yield* db.serve(built.programs)

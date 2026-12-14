@@ -7,7 +7,6 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { fileSteps } from "#adapter/migrate/apply.ts"
 import { internalsSchema } from "#compiler/core/identity.ts"
-import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { checkpoint } from "#compiler/physical/ddl/immutable.ts"
 import { readMeta } from "#compiler/plan/migrate.ts"
 import { splitStatements } from "#compiler/plan/migration.ts"
@@ -125,7 +124,7 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 			yield* Effect.addFinalizer(() =>
 				Effect.orDie(
 					substrate.admin.query(
-						`DROP SCHEMA IF EXISTS "${levelsRoot(tree.snapshot.levels).schema}", "${internalsSchema(levelsRoot(tree.snapshot.levels).schema)}" CASCADE`,
+						`DROP SCHEMA IF EXISTS "${tree.snapshot.levels[0].schema}", "${internalsSchema(tree.snapshot.key)}" CASCADE`,
 						[]
 					)
 				)
@@ -206,18 +205,12 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 						continue
 					}
 					if (from === undefined && stepText.includes(unterminated(x.sql))) {
-						const [row] = yield* pinned.queryValues(
-							rowsRead(levelsRoot(tree.snapshot.levels).schema),
-							[]
-						)
+						const [row] = yield* pinned.queryValues(rowsRead(tree.snapshot.levels[0].schema), [])
 						from = Number(row?.[0])
 					}
 					yield* pinned.query(x.sql, [])
 				}
-				const [row] = yield* pinned.queryValues(
-					rowsRead(levelsRoot(tree.snapshot.levels).schema),
-					[]
-				)
+				const [row] = yield* pinned.queryValues(rowsRead(tree.snapshot.levels[0].schema), [])
 				return Number(row?.[0]) - defined(from, "the folder holds the declared data step")
 			})
 			const rows = yield* run.pipe(Effect.ensuring(Effect.ignore(pinned.query("ROLLBACK", []))))

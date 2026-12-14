@@ -1,6 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { Identity } from "#compiler/core/identity.ts"
+import type { Identity, InstallationKey } from "#compiler/core/identity.ts"
 import type { ConstraintName, EntryName, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { CopyHops } from "#compiler/ir/copies.ts"
@@ -76,6 +76,8 @@ import type { FieldColumns } from "#compiler/write/defined.ts"
  * arbiter of an insert into a range primary key. `InstallNames` satisfies it. */
 export interface WriteNames extends PhysicalNames {
 	readonly schema: string
+	/** The installation's key, which every lock id it takes reads (write/borrow/lock.ts lockId). */
+	readonly key: InstallationKey
 	/** A head's stamp function, by its name (ir/instant.ts HeadName, physical/ddl/stamps.ts), which the statement that
 	 * stamps it calls. */
 	readonly stamp: (head: HeadName) => ObjectName

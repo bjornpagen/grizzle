@@ -13,7 +13,7 @@ import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 
 /** The roster's handles, in its order. */
 const handles = ["p", "q", "r", "s"] as const
@@ -155,14 +155,7 @@ const installedOf = (build: () => unknown): Installed => {
 			const codes = firstCodebook(rostersOf(owned.value))
 			const installation = fixtureInstallation(
 				owned.value,
-				completeInstallOptions(
-					owned.value,
-					[identity.schema(parsedSchemaName("generated"))],
-					[],
-					[],
-					codes,
-					"pinned"
-				)
+				completeInstallOptions(owned.value, parsedKey("generated"), [], [], codes, "pinned")
 			)
 			if (!installation.ok) {
 				throw installation.error

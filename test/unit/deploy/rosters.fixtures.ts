@@ -51,7 +51,6 @@ import type { FieldDesc, LiteralDesc } from "#compiler/ir/desc.ts"
 import { theoryViolations } from "#compiler/laws/model/violations.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -66,6 +65,7 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { lawNamesOf, parsedName } from "#test/support/kernel/naming.ts"
 import { noBindings, Reference, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
@@ -398,7 +398,6 @@ const observedOf = (draft: Draft): ReadonlyArray<string> => {
 		case "reviewerRecheck":
 		case "zones":
 			return statements(draft)
-		case "loss":
 		case "confirm":
 			return [`other ${draft.kind}`]
 	}
@@ -736,22 +735,21 @@ const drafting = (
 	const installation = succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value, "pinned")
+			completeInstallOptions(owned, testKey, [], [], codes.value, "pinned")
 		)
 	)
 	const draft = draftMigration(
 		{
 			previous,
 			installation,
-			declared,
-			abandoned: []
+			declared
 		},
 		silentPhases
 	)
 	return draft.ok ? Result.succeed({ draft: draft.value, installation }) : Result.fail(draft.error)
 }
 
-const emptyOf = (): PriorSnapshot => emptySnapshot({ schemaName: "Codes", schema: "codes" })
+const emptyOf = (): PriorSnapshot => emptySnapshot(testKey)
 
 /** A fresh installation's snapshot of a declaration: drafted from the empty snapshot under the first codebook. */
 const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
@@ -759,22 +757,14 @@ const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
 	const installation = succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				[],
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, [], [], firstCodebook(rostersOf(owned)), "pinned")
 		)
 	)
 	const draft = draftMigration(
 		{
 			previous: emptyOf(),
 			installation,
-			declared: { writes: [], renames: [], drops: [] },
-			abandoned: []
+			declared: { writes: [], renames: [], drops: [] }
 		},
 		silentPhases
 	)

@@ -56,33 +56,6 @@ class InlineLines implements Lines {
 	}
 }
 
-/**
- * Lines written as SQL line comments into `base`: every physical line, a literal's embedded line breaks included, behind
- * `-- ` and then the view's indentation, so no commented line can reach the scanner as SQL. PostgreSQL's scanner ends a
- * line comment at a line feed or a carriage return (scan.l non_newline), so a carriage return is followed by `-- ` too.
- */
-export class CommentedLines implements Lines {
-	readonly #base: Lines
-	readonly #unit: string
-	readonly #indent: string
-
-	constructor(base: Lines, unit: string, indent: string) {
-		this.#base = base
-		this.#unit = unit
-		this.#indent = indent
-	}
-
-	line(text: string): void {
-		for (const physical of `${this.#indent}${text}`.replaceAll("\r", "\r-- ").split("\n")) {
-			this.#base.line(`-- ${physical}`)
-		}
-	}
-
-	nested(): Lines {
-		return new CommentedLines(this.#base, this.#unit, `${this.#indent}${this.#unit}`)
-	}
-}
-
 /** The one row `write` writes. */
 export const inlineText = (write: (out: Lines) => void): string => {
 	const out: Array<string> = []

@@ -12,8 +12,8 @@
  * - meta.json holds four nonempty strings, its kind, drafted or custom, and its laws, the level schemas and each table's
  *   and domain's constraint names to the laws they report; a custom migration's source is its target. A drafted
  *   folder also holds the renames and drops it was drafted under, and its decisions, empty when it has none:
- *   each drafted statement in its place, each group of statements it confirms, one at least, and each loss of stored
- *   data, what it loses and its statement, each by its text, and every other statement by its tokens' digest, but one
+ *   each drafted statement in its place and each group of statements it confirms, one at least, each by its text, and
+ *   every other statement by its tokens' digest, but one
  *   holding a placeholder, by its text. A value short of any of it is refused as malformed, and a valid one reads back
  *   as written, byte for byte when written again, its record as recorded, with no proof of it run again: generate
  *   proved it.
@@ -345,8 +345,7 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 							installation: compile(labelSchema(l.after), asDrafted),
 							declared: noDeclarations,
 							naming: { kind: "derived" },
-							ordinal: draftedAt(2),
-							abandoned: []
+							ordinal: draftedAt(2)
 						},
 						silentPhases
 					)
@@ -438,9 +437,6 @@ export const metaJsonGeneratedReadsBackExactlyWhatItWritesByteForByteItsDeclarat
 							kinds(meta.files),
 							"every decision, in its place"
 						)
-						if (Arr.some(meta.files, (f) => Arr.some(f.steps, (step) => step.kind === "loss"))) {
-							c.note("a drafted meta with a loss, read")
-						}
 						return
 					}
 					const text = chunked(handEdited(joined(written), faultedMeta(meta, fault)))
@@ -470,7 +466,7 @@ const recordedAs = (s: DraftedStep): MetaStep =>
 /** Generate proves a draft's record before it records it, generated: a draft whose decision is written as another drafted statement is refused, one whose decision holds a placeholder is the generator's defect, and every other is recorded with each statement that holds no placeholder by its tokens' digest, its record holding each of its files as a reviewer writes it, its placeholder filled. */
 export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStatementAndRecordingEveryOtherStatementByItsTokensDigest =
 	property.exhaust(proofSpace, {
-		box: "a draft with a loss or none, a near miss of each kind planted or none",
+		box: "a draft, a near miss of each kind planted or none",
 		needs: {},
 		situations: proofSituations,
 		check:
@@ -728,8 +724,7 @@ export const aDraftThatAddsOneFieldIsNamedAfterTheFieldWhateverLevelItsRelationS
 							installation: compile(levelSchema(f, true), asDrafted),
 							declared: noDeclarations,
 							naming: { kind: "derived" },
-							ordinal: draftedAt(2),
-							abandoned: []
+							ordinal: draftedAt(2)
 						},
 						silentPhases
 					)

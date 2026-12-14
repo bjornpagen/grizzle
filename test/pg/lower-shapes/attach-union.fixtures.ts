@@ -199,7 +199,7 @@ const measured = (installed: Installed, connection: PgConnection, p: number) =>
 	Effect.gen(function* () {
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Files, []),
+			fullWorldRole(Files, []),
 			documents,
 			`the read of package ${p}'s files`
 		)

@@ -129,7 +129,7 @@ export const runBelow = (clone: RolledBack<Generated>, c: Boxed, k: Case<PerRowE
 		const session = caseTransaction(connection)
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const what = "the boxes some pair of boxes lies below"
-		const read = yield* servedRead(installed, fullWorldRole(installed, Stored, []), below, what)
+		const read = yield* servedRead(installed, fullWorldRole(Stored, []), below, what)
 		const plan = yield* servedRun(session, read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
 		const nodes = Arr.fromIterable(planNodes(plan)).length

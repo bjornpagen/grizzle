@@ -7,10 +7,12 @@ import { Db } from "#adapter/public/db.ts"
 
 import { assert } from "@bjornpagen/testing/assert"
 import { readLedger } from "#adapter/migrate/apply.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeAnswerOf, oneOf as oneRowOf } from "#test/support/calls.ts"
 import { chunked } from "#test/support/chunked.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
 import { ledger, shopV1 } from "#test/support/pg/cli/fixture.ts"
 import { bin, cli, harnessCaVariable, servedFromFile } from "#test/support/pg/cli/support.ts"
@@ -102,12 +104,19 @@ export const foldersOf = (dir: string, schema: string) =>
 		return migrationFolders(entries)
 	})
 
-/** The ledger of a schema, as grizzle migrate reads it. */
-export const ledgerOf = (schema: string) =>
+/** The ledger of the installation of key `key`, as grizzle migrate reads it, in its internals schema, where no former
+ * layout laid one. */
+export const ledgerOf = (key: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const migrator = yield* openMigrator(substrate, substrate.owner)
-		return yield* readLedger(migrator, schema, succeeded(statementsFor(schema)))
+		const installation = parsedKey(key)
+		return yield* readLedger(
+			migrator,
+			installation,
+			internalsSchema(installation),
+			succeeded(statementsFor(installation))
+		)
 	}).pipe(Effect.scoped)
 
 /**

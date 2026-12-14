@@ -19,6 +19,7 @@ import { derivedBuilder } from "#compiler/schema/relation.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { type PlanScan, scanIndexes, scannedItems } from "#compiler/sql/plan.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -91,7 +92,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	})
 	const top = schema.extend([base], "Top", [derivedBuilder("Flagged", flagged, [])], [])
 	return Result.flatMap(ownedInput(top), (owned) =>
-		fixtureInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	)
 }
 

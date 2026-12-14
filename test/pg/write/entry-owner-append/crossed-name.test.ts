@@ -59,7 +59,7 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const at = crossedAt(m.declared)
+								const at = crossedAt(m.key)
 								const s = yield* Substrate
 								const reader = yield* s.session({ ...ownerSession(), label: "crossed owner" })
 								const names = namesOf(m)

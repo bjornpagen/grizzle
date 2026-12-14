@@ -300,10 +300,10 @@ export const runLatest = (
 		}
 		yield* standIn(session, storing(installed, connection, c, 1, c.children), c.state)
 		const served = yield* Effect.forEach(reads, (r) =>
-			Effect.map(
-				servedRead(installed, fullWorldRole(installed, Ledger, []), r.query, r.label),
-				(read) => ({ ...r, read })
-			)
+			Effect.map(servedRead(installed, fullWorldRole(Ledger, []), r.query, r.label), (read) => ({
+				...r,
+				read
+			}))
 		)
 		const bounded = (children: number) =>
 			Effect.forEach(served, ({ read, label, own: rows }) =>
@@ -366,7 +366,7 @@ export const runLeaders = (
 		yield* store(installed, connection, c, 1, c.children)
 		const leaders = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			leaderRead,
 			"the read of a child's total among the leaders"
 		)

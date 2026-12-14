@@ -1805,7 +1805,7 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 		yield* opened(clone)
 		const page = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, Ops, [Session]),
+			fullWorldRole(Ops, [Session]),
 			windows[c.window],
 			`the ${c.window} window`
 		)

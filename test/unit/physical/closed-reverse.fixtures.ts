@@ -7,9 +7,10 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int4, natural } from "#compiler/public/fields.ts"
 import { contained, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
-import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /** Child's fields, each a name the heading may list first, between or last. */
@@ -87,14 +88,7 @@ export const installationOf = (c: ReverseCase): Installation => {
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				[],
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, [], [], firstCodebook(rostersOf(owned)), "pinned")
 		),
 		"the schema compiles"
 	)

@@ -3,8 +3,9 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Effect, Option, Order, Record as Rec, type Scope, Struct } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { type CompileError, isCompileError, malformedDescription } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, type InstallationKey } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { type Codebook, codecOf, firstCodebook, type RosterCodec } from "#compiler/ir/codes.ts"
 import {
 	admitLoginRoles,
@@ -20,24 +21,21 @@ import type { InstallExtension } from "#compiler/physical/install/extension.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
 import {
 	fullRoleDesc,
-	installationsOf,
 	type Owned,
 	type OwnedLogin,
-	own,
 	ownLogin,
 	rostersOf
 } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
 import {
-	allocatedDesc,
 	draftedSql,
 	type FixtureSchema,
 	filledSql,
 	fixtureInstallation
 } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
-import { foreignKeyColumns, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { foreignKeyColumns } from "#test/support/kernel/naming.ts"
 import {
 	type ColumnType,
 	type InstallPlan,
@@ -61,11 +59,10 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 interface RealPlanOptions {
 	/**
-	 * The allocation to install under, the substrate's unique name, because roles are cluster-wide: every level is
-	 * installed declared under its allocated name (allocatedLevelName), the root's PostgreSQL schema the allocation's
-	 * identifier.
+	 * The installation key to install under, the substrate's unique allocation, because roles are cluster-wide: every
+	 * level is installed under its own declared name, as `<key>_<level>`.
 	 */
-	readonly installation: Identity<"schema">
+	readonly key: InstallationKey
 	/**
 	 * The installer extensions besides the residual laws' and the derived relations', which every installation carries
 	 * (physical/complete.ts completeInstallOptions): a workload's index requests; [] for none.
@@ -219,22 +216,10 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 	if (!ownership.ok) {
 		throw ownership.error
 	}
-	const allocated = identifierOf(options.installation)
-	const renamed = own(allocatedDesc(ownership.value.desc, allocated))
-	if (!renamed.ok) {
-		throw renamed.error
-	}
-	const declared = renamed.value
+	const declared = ownership.value
 	const compiled = options.compile(
 		declared,
-		completeInstallOptions(
-			declared,
-			installationsOf(declared),
-			[],
-			options.extensions,
-			options.codes,
-			"pinned"
-		)
+		completeInstallOptions(declared, options.key, [], options.extensions, options.codes, "pinned")
 	)
 	if (!compiled.ok) {
 		throw compiled.error
@@ -243,7 +228,7 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 	checkedStatements(installation.statements, "installation statement")
 	const { owned, names, laws } = installation
 	const theory = laws.theory
-	const schema = installation.names.root
+	const schema = identifierOf(installation.names.levels[0])
 	const at = (what: string) => `real install of ${owned.name}: ${what}`
 
 	/**
@@ -576,7 +561,7 @@ export const installRealSchema = (
 		const owned = yield* fromEngine(ownedInput(input))
 		const plan = yield* fromEngine(
 			planRealInstall(input, {
-				installation: identity.schema(parsedSchemaName(schema)),
+				key: trusted<InstallationKey>(schema),
 				extensions: options.extensions,
 				codes: firstCodebook(rostersOf(owned)),
 				compile: fixtureInstallation

@@ -75,7 +75,7 @@ import {
 } from "#test/support/families/tree.ts"
 import { Id } from "#test/support/ids.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { asDrafted, compile, draftedAt, noDeclarations } from "#test/support/migrate/kit.ts"
 import type { Placeholder } from "#test/support/migrate/review.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
@@ -374,7 +374,7 @@ interface Stored {
 
 /** The installed identifiers of a schema's relations and fields. */
 const namesOf = (schemaName: string) => {
-	const schemaIdent = quoteIdent(identifierOf(identity.schema(parsedSchemaName(schemaName))))
+	const schemaIdent = quoteIdent(identifierOf(keyedSchema(parsedKey(schemaName), schemaName)))
 	return {
 		table: (r: string) =>
 			`${schemaIdent}.${quoteIdent(identifierOf(identity.table(parsedName(r))))}`,
@@ -1798,7 +1798,7 @@ export const rekeyed = (r: Rekey) =>
 		const keyText = (owner: number): string =>
 			Arr.join(defined(r.keys[owner], "an owner's key"), " ")
 		const states = Arr.map(r.families, (family) => foldedOver(groupsAfter(family, owners)))
-		const ownerRows = yield* rowsOf(m.declared, "O", [
+		const ownerRows = yield* rowsOf(m.key, "O", [
 			...Arr.map(r.fields, (_, j) => keyName(j)),
 			...Arr.flatMap(r.families, (family, i) => [
 				countName(i),
@@ -1830,7 +1830,7 @@ export const rekeyed = (r: Rekey) =>
 			"each owner under its new key counts its members after the data step and ends its fold over them"
 		)
 		for (const [i, family] of r.families.entries()) {
-			const memberRows = yield* rowsOf(m.declared, memberName(i), [
+			const memberRows = yield* rowsOf(m.key, memberName(i), [
 				"member",
 				...Arr.map(r.fields, (_, j) => groupName(j)),
 				"at",

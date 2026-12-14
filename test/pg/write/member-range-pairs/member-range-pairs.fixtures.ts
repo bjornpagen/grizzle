@@ -247,7 +247,7 @@ export const runMemberPairs = (c: MemberPairsCase, noteReached: (f: MemberPairsF
 				writes: { Room: "write", Stay: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			const load = yield* observedChange(db, loadOf(S), attemptLabel, { kind: "none" })
 			const loaded = yield* load.apply({})

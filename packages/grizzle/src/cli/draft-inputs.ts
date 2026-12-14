@@ -163,20 +163,20 @@ const fileItem = (
 
 /**
  * A request as the key reads it: what generate makes and its folder's name (none for one named after its change), the
- * schema `--schema` chooses (none for every one), and each declared rename and drop, spelled as the flags spell it, and
+ * installation `--installation` chooses (none for every one), and each declared rename and drop, spelled as the flags spell it, and
  * each declared write, its relation and then its fields.
  */
 const requestJson = (request: DraftRequest): Json => {
 	const mode = request.mode
-	const schema = request.schema.kind === "named" ? request.schema.name : null
+	const installation = request.installation.kind === "named" ? request.installation.name : null
 	switch (mode.kind) {
 		case "custom":
-			return { mode: mode.kind, name: mode.name, schema, renames: [], drops: [], writes: [] }
+			return { mode: mode.kind, name: mode.name, installation, renames: [], drops: [], writes: [] }
 		case "draft":
 			return {
 				mode: mode.kind,
 				name: mode.naming.kind === "named" ? mode.naming.name : null,
-				schema,
+				installation,
 				renames: Arr.map(mode.declared.renames, (r) => [
 					namedSpelling(r.from),
 					namedSpelling(r.to)
@@ -269,7 +269,7 @@ export const nodeVariables: ReadonlyArray<string> = [
 export const draftInputs = {
 	flags: {
 		documented:
-			"the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename`, `--drop` and `--writes` in order, as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone",
+			"the command line's flags: `--name`, `--custom`, `--installation`, and each `--rename`, `--drop` and `--writes` in order, as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone",
 		gather: (context) =>
 			Effect.succeed([textItem("request", jsonText(requestJson(context.request)))])
 	},

@@ -163,7 +163,7 @@ const insertOf = (
 export const runSecret = (installed: Installed, part: SecretPart, c: Case<SecretPart>) =>
 	Effect.gen(function* () {
 		c.note(part)
-		const at = secretAt(installed.declared)
+		const at = secretAt(installed.key)
 		const s = yield* Substrate
 		const owner = yield* s.session({ ...ownerSession(), label: "judge secret owner" })
 		const rows = yield* owner.values(`SELECT ${judgeSettingsOf(installed.installation).prefix}`, [])

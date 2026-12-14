@@ -272,7 +272,7 @@ export const runChainBinding = (
 		yield* standIn(session, storing(1, c.members), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Content, []),
+			fullWorldRole(Content, []),
 			membersRead,
 			"the read of the learner's stage"
 		)

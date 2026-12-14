@@ -290,7 +290,7 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number, besi
 				writes: {},
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const substrate = yield* Substrate
 			yield* Effect.forEach(
 				fx.tables,

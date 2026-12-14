@@ -82,7 +82,7 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 				Effect.flatMap(whole, ({ substrate: s, value: done }) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							const world = worldOf(done.installed.schema)
+							const world = worldOf(done.installed.key)
 							const names = namesOf(done.installed)
 							const lawNames = lawNamesOf(world)
 							/** The laws of the trees' and the shelves' relations, which a unit differing at a stored key breaks. */

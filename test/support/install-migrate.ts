@@ -11,12 +11,12 @@ import { committedInput, type FolderTexts, folderSource } from "#adapter/migrate
 import { migrationSession } from "#adapter/migrate/session.ts"
 import { served as servedLogin } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
-import type { Installations } from "#adapter/types/config.ts"
+import type { InstallationModule } from "#adapter/types/config.ts"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchemaUnder, eachServedFile } from "#cli/generate.ts"
 import { type CompiledSchema, compileSchema, loadedWith } from "#cli/installations.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, type InstallationKey } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import { folderName } from "#compiler/deploy/render/folder.ts"
@@ -44,7 +44,7 @@ import { chunked, joined, jsonOf } from "#test/support/chunked.ts"
 import { type FixtureSchema, filledSql } from "#test/support/compile.ts"
 import { paths, repoRoot } from "#test/support/files.ts"
 import { asCompiler, installedPlan, keptHistory } from "#test/support/generate-draft.ts"
-import { namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { namesOf, parsedKey } from "#test/support/kernel/naming.ts"
 import {
 	draftCodes,
 	draftedAt,
@@ -142,15 +142,12 @@ export interface Installed {
 	readonly cluster: BudgetedCluster
 	/** The substrate database the installation was migrated in. */
 	readonly database: string
-	/** The PostgreSQL schema of the installation's root level: the identifier the naming door mints from `declared`. Its
-	 * internals schema, `grizzle_<schema>`, which holds its functions, domains and bookkeeping, is
-	 * `installation.names.schema`. */
+	/** The PostgreSQL schema of the installation's root level, `<key>_<root>`. Its internals schema, `__grizzle_<key>`,
+	 * which holds its functions, domains and bookkeeping, is `installation.names.schema`. */
 	readonly schema: string
-	/**
-	 * The name the installation's schema identity is minted from (the substrate's allocation): the declared name of the
-	 * schema a test rebuilds to open it, or to compile a query against it, never its PostgreSQL schema.
-	 */
-	readonly declared: string
+	/** The installation's key, the substrate's allocation (core/identity.ts InstallationKey): what every name of the
+	 * installation is minted under, its fixture installed under its own declared level names. */
+	readonly key: InstallationKey
 	readonly installation: Installation
 	readonly plan: RealInstallPlan
 	/** The physical names the lowerings emit: the installation's own (physical/ddl/names.ts InstallNames). */
@@ -270,7 +267,9 @@ const applied = <R>(
 	effect: Effect.Effect<ReadonlyArray<SchemaApplyReport>, MigrateError, R>
 ): Effect.Effect<ReadonlyArray<SchemaApplyReport>, never, R> =>
 	Effect.catch(effect, (e) =>
-		Effect.die(new Error(`test install: ${e.message} (schema ${e.schema ?? "none"})`, { cause: e }))
+		Effect.die(
+			new Error(`test install: ${e.message} (installation ${e.key ?? "none"})`, { cause: e })
+		)
 	)
 
 /**
@@ -342,7 +341,7 @@ const decoderRoles = (files: ReadonlyMap<string, unknown>): ReadonlyArray<string
 			const { decoder } = Result.getOrThrow(
 				servedLogin<AnyLogin, "transaction">(json, name, "transaction")
 			)
-			return decoder.kind === "none" ? [] : [roleNameOf(decoder, { kind: "stems" })]
+			return decoder.kind === "none" ? [] : [roleNameOf(decoder, decoder.key, { kind: "stems" })]
 		})
 	)
 ]
@@ -395,7 +394,7 @@ export const loginCredentials = (
 /** What an installation is made of, whichever way it was installed (installedOf, installedAt). */
 interface InstalledParts {
 	readonly plan: RealInstallPlan
-	readonly declared: string
+	readonly key: InstallationKey
 	readonly folders: Arr.NonEmptyReadonlyArray<FolderTexts>
 	readonly snapshot: DeploySnapshot
 	readonly ambientOwner: AmbientOwner
@@ -404,7 +403,7 @@ interface InstalledParts {
 }
 
 /**
- * The installation of `plan` under the declared name `declared`, migrated by `folders` to `snapshot` in `binding`'s
+ * The installation of `plan` under the key `key`, migrated by `folders` to `snapshot` in `binding`'s
  * database as `ambientOwner`, each login and the decoder its served files `files` name logging in with its
  * `credentials` (loginCredentials), so a test logs in as it over verify-full TLS, and the lookups of its roles and
  * logins by their values. The one representation of an installation a test migrated, whether by one first migration
@@ -434,7 +433,7 @@ const installedAt = (input: InstalledParts, binding: TemplateBinding): Installed
 		cluster: binding.cluster,
 		database: binding.database,
 		schema: plan.schema,
-		declared: input.declared,
+		key: input.key,
 		installation: plan.installation,
 		plan,
 		names: plan.installation.names,
@@ -481,9 +480,11 @@ interface MigratedOptions {
 /** The schemas an installation creates, its root's first, then its internals schema's and each role's, as it creates
  * them: the grizzle-first path's schemas. */
 export const installedSchemas = (installation: Installation): Arr.NonEmptyReadonlyArray<string> => [
-	installation.names.root,
+	identifierOf(installation.names.levels[0]),
 	...Arr.flatMap(installation.statements, (s) =>
-		s.kind === "createSchema" && s.name !== installation.names.root ? [s.name] : []
+		s.kind === "createSchema" && s.name !== identifierOf(installation.names.levels[0])
+			? [s.name]
+			: []
 	)
 ]
 
@@ -553,9 +554,9 @@ export interface DraftedVersion {
 	readonly snapshot: DeploySnapshot
 }
 
-/** Where a version is drafted: its installation identity, the snapshot before it, and its folder's step. */
+/** Where a version is drafted: its installation's key, the snapshot before it, and its folder's step. */
 interface DraftAt {
-	readonly installation: Identity<"schema">
+	readonly key: InstallationKey
 	readonly previous: Previous
 	readonly step: number
 }
@@ -597,14 +598,14 @@ export const draftVersion = (
 	Effect.gen(function* () {
 		const desc = yield* fromEngine(schemaDescIn(version.schema))
 		const codes = yield* fromEngine(draftCodes(desc, at.previous, version.declarations))
-		const plannedUnder = (installation: Identity<"schema">) =>
+		const plannedUnder = (key: InstallationKey) =>
 			planRealInstall(desc, {
-				installation,
+				key,
 				extensions: options.extensions,
 				codes,
 				compile: options.compile
 			})
-		const plan = yield* fromEngine(plannedUnder(at.installation))
+		const plan = yield* fromEngine(plannedUnder(at.key))
 		const g = yield* fromEngine(
 			generate({
 				installation: plan.installation,
@@ -618,7 +619,7 @@ export const draftVersion = (
 		return {
 			plan,
 			migration: g.plan,
-			planned: (fresh) => fromEngine(plannedUnder(identity.schema(parsedSchemaName(fresh)))),
+			planned: (fresh) => fromEngine(plannedUnder(parsedKey(fresh))),
 			folder: {
 				name: g.folder.name,
 				metaText: g.folder.metaText,
@@ -667,11 +668,11 @@ export const draftedHistory = (
 	name: string
 ): Effect.Effect<Arr.NonEmptyReadonlyArray<DraftedVersion>, CompileError> =>
 	Effect.gen(function* () {
-		const installation = identity.schema(parsedSchemaName(name))
+		const key = parsedKey(name)
 		const drafts: Array<DraftedVersion> = []
 		let previous: Previous = fromEmpty
 		for (const [step, version] of versions.entries()) {
-			const drafted = yield* draftVersion(version, { installation, previous, step }, options)
+			const drafted = yield* draftVersion(version, { key, previous, step }, options)
 			drafts.push(drafted)
 			previous = fromSnapshot(drafted.snapshot)
 		}
@@ -705,7 +706,7 @@ export const appliedHistory = (
 		yield* expectFreshCatalog(last.plan.installation, last.planned)
 		const installed = yield* installedOf({
 			plan: last.plan,
-			declared: name,
+			key: parsedKey(name),
 			folders,
 			snapshot: last.snapshot,
 			ambientOwner: owner,
@@ -802,7 +803,7 @@ export const templateInstalledOf = (
 	installedAt(
 		{
 			plan: applied.plan,
-			declared: names.schema,
+			key: parsedKey(names.schema),
 			folders: applied.folders,
 			snapshot: applied.snapshot,
 			ambientOwner: templateAmbientOwner(ambient, templateLogin(binding, names.ownerLogin)),
@@ -938,11 +939,9 @@ export interface GeneratedDraft {
 /** Where a generated installation's configuration stands, for its directories alone: nothing is read from it. */
 const generatedConfig = `${repoRoot}app/grizzle.config.ts`
 
-/** The snapshot a draft `at` its step continues: the one before it, or the empty snapshot of `compiled`'s schema. */
-const previousSnapshot = (compiled: CompiledSchema, at: DraftAt): PriorSnapshot =>
-	at.previous.kind === "snapshot"
-		? at.previous.snapshot
-		: emptySnapshot({ schemaName: compiled.declared, schema: identifierOf(at.installation) })
+/** The snapshot a draft `at` its step continues: the one before it, or the empty snapshot of its installation's key. */
+const previousSnapshot = (at: DraftAt): PriorSnapshot =>
+	at.previous.kind === "snapshot" ? at.previous.snapshot : emptySnapshot(at.key)
 
 /**
  * A schema compiled as `grizzle generate` compiles its configuration (cli/config.ts CompiledSchema), drafted `at` its
@@ -966,9 +965,8 @@ const draftedCompiled = (
 			Effect.gen(function* () {
 				const drafted = yield* draftSchemaUnder(
 					compiled,
-					previousSnapshot(compiled, at),
+					previousSnapshot(at),
 					keptHistory(codes),
-					at.previous.kind === "empty" ? at.previous.abandoned : [],
 					declarations,
 					silentPhases
 				)
@@ -994,7 +992,7 @@ const draftedCompiled = (
 					: defect("a history of this grizzle's layout drafts no crossing"),
 			folder: { name: folderAt, ...draft.folder }
 		}
-		const plan = yield* installedPlan(schema, draft.installation, at.installation, codes)
+		const plan = yield* installedPlan(schema, draft.installation, at.key, codes)
 		return {
 			plan,
 			generated,
@@ -1023,12 +1021,12 @@ export const generatedDrafting = (
 	Effect.gen(function* () {
 		const desc = yield* fromEngine(schemaDescIn(version.schema))
 		const codes = yield* fromEngine(draftCodes(desc, at.previous, version.declarations))
-		const installations: Installations = { schemas: [version.schema], logins: version.logins }
+		const module: InstallationModule = { schema: version.schema, logins: version.logins }
 		const compiled = yield* Effect.gen(function* () {
 			const path = yield* Path.Path
 			const resolved = yield* resolveConfig(
 				defineConfig({
-					installations: () => Promise.resolve(installations),
+					installations: { [at.key]: () => Promise.resolve(module) },
 					migrations: "migrations",
 					rolePrefixBytes: 0,
 					planAdvice: "pinned",
@@ -1036,7 +1034,9 @@ export const generatedDrafting = (
 				}),
 				generatedConfig
 			)
-			const config = yield* Effect.fromResult(loadedWith(path, resolved, installations))
+			const config = yield* Effect.fromResult(
+				loadedWith(path, resolved, [{ key: Arr.headNonEmpty(resolved.installations), module }])
+			)
 			const configured = defined(config.schemas[0], "the generated schema's configuration")
 			return yield* Effect.fromResult(compileSchema(configured))
 		}).pipe(Effect.provideService(Path.Path, paths), asCompiler)
@@ -1079,15 +1079,11 @@ export const generatedHistory = (
 	reviewing: Review
 ): Effect.Effect<Arr.NonEmptyReadonlyArray<GeneratedDraft>, CompileError> =>
 	Effect.gen(function* () {
-		const installation = identity.schema(parsedSchemaName(name))
+		const key = parsedKey(name)
 		const drafts: Array<GeneratedDraft> = []
 		let previous: Previous = fromEmpty
 		for (const [step, build] of versions.entries()) {
-			const drafted = yield* generatedDraft(
-				build(name),
-				{ installation, previous, step },
-				reviewing
-			)
+			const drafted = yield* generatedDraft(build(name), { key, previous, step }, reviewing)
 			assert.equal(
 				drafted.generated.change,
 				"schema",
@@ -1103,7 +1099,7 @@ export const generatedHistory = (
 const generatedAt = (
 	drafted: GeneratedDraft,
 	input: {
-		readonly declared: string
+		readonly key: InstallationKey
 		readonly folders: Arr.NonEmptyReadonlyArray<FolderTexts>
 		readonly ambientOwner: AmbientOwner
 		readonly credentials: ReadonlyMap<string, Credentials>
@@ -1153,7 +1149,7 @@ export const installGeneratedThrough = (
 		const credentials = yield* loginCredentials(first.plan, first.served, new Map())
 		return {
 			first: yield* generatedAt(first, {
-				declared: name,
+				key: parsedKey(name),
 				folders: [first.folder],
 				ambientOwner: owner,
 				credentials
@@ -1169,7 +1165,7 @@ export const installGeneratedThrough = (
 					)
 				)
 				return yield* generatedAt(last, {
-					declared: name,
+					key: parsedKey(name),
 					folders,
 					ambientOwner: owner,
 					credentials: yield* loginCredentials(last.plan, last.served, credentials)
@@ -1252,7 +1248,7 @@ const generatedTemplateOf = <E>(
 			Effect.flatMap(
 				appliedGenerated(
 					history,
-					names.schema,
+					parsedKey(names.schema),
 					spec.ambient,
 					freshCatalog((fresh) =>
 						Effect.map(
@@ -1279,7 +1275,7 @@ const generatedTemplateOf = <E>(
  */
 export const appliedGenerated = (
 	history: Arr.NonEmptyReadonlyArray<GeneratedDraft>,
-	declared: string,
+	key: InstallationKey,
 	ambient: AmbientSession,
 	fresh: FreshCatalog
 ): Effect.Effect<
@@ -1297,7 +1293,7 @@ export const appliedGenerated = (
 		}
 		yield* heldToFresh(last.plan.installation, fresh)
 		const credentials = yield* loginCredentials(last.plan, last.served, new Map())
-		return yield* generatedAt(last, { declared, folders, ambientOwner: owner, credentials })
+		return yield* generatedAt(last, { key, folders, ambientOwner: owner, credentials })
 	})
 
 /**
@@ -1318,7 +1314,7 @@ export const templateGenerated = (
 		installed: installedAt(
 			{
 				plan: last.plan,
-				declared: names.schema,
+				key: parsedKey(names.schema),
 				folders: Arr.map(history, (d) => d.folder),
 				snapshot: last.snapshot,
 				ambientOwner: templateAmbientOwner(ambient, templateLogin(binding, names.ownerLogin)),

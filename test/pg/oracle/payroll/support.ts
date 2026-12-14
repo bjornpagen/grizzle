@@ -10,7 +10,6 @@ import {
 	String as Str
 } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
-import { identity } from "#compiler/core/identity.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
@@ -29,7 +28,7 @@ import { codebookFor, compileTemplate, testCompile } from "#test/support/compile
 import type { OracleTemplate } from "#test/support/conservative.ts"
 import * as P from "#test/support/fixtures/api/payroll.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import {
 	type Comparison,
 	compareRuns,
@@ -113,7 +112,7 @@ export const payrollPrograms = (declared: string): ReadonlyArray<PayrollProgram>
 		}
 		const compiled = compileTemplate(value, P.Reporting, {
 			...testCompile,
-			installation: identity.schema(parsedSchemaName(declared))
+			key: parsedKey(declared)
 		})
 		if (!compiled.ok) {
 			throw new Error(`the payroll program ${name} does not compile: ${compiled.error.message}`)

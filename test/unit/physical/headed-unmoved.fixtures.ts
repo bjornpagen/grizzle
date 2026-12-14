@@ -25,7 +25,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { atDeclaredName, installationOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { atTestKey, installationOf, testSchema } from "#test/support/kernel/naming.ts"
 
 /** T, whose delta the statement reads, and S, the stored table beside it every conjunct reads. */
 const T = relation("T", { k: int4, v: int4 }, ["k"])
@@ -37,7 +37,7 @@ const deltaName = "__delta_news_t"
 
 /** T as the checked schema holds it, the relation the read delta is of. */
 const relationT = defined(
-	installationOf(Headed, atDeclaredName).checked.relations.get("T"),
+	installationOf(Headed, atTestKey).checked.relations.get("T"),
 	"T, an ordinary relation"
 )
 
@@ -48,12 +48,7 @@ const selections = (): DeltaSelections =>
 			relation: relationT,
 			side: "added",
 			delta: {
-				ident: identity.ruleDelta(
-					identity.schema(parsedSchemaName("headed_unmoved")),
-					"T",
-					"news",
-					"k v"
-				),
+				ident: identity.ruleDelta(testSchema("headed_unmoved"), "T", "news", "k v"),
 				name: deltaName,
 				order: "T\u0000news",
 				columns: [

@@ -36,7 +36,7 @@ import {
 	CompileError,
 	defect,
 	Engine,
-	type RealityArtifacts,
+	type InstallationKey,
 	type InstalledSource,
 	type LoginDesc,
 	type NamedLogin,
@@ -48,20 +48,21 @@ import {
 	type OwnedLogin,
 	type ParamSource,
 	parseBuiltSchema,
-	type PlannedFacts,
+	type ParsedMcp,
 	type ParsedRole,
+	parseMcpLogin,
 	parseRole,
+	type PlannedFacts,
 	type QueryDesc,
+	type RealityArtifacts,
 	type RoleArtifacts,
+	type RoleName,
 	type SchemaArtifacts,
 	type ServedTypes,
 	silentPhases,
 	SourceLoc,
-	worldStemOf,
 	type WorldStem,
-	type RoleName,
-	type ParsedMcp,
-	parseMcpLogin
+	worldStemOf
 } from "#compiler/plan/common.ts"
 import type { PlanAdvice } from "#compiler/plan/common.ts"
 import {
@@ -166,8 +167,13 @@ export interface ServedInput {
  */
 export interface BuiltLogin extends LoginInput {
 	readonly base: BuiltSchema
-	readonly stem: WorldStem
-	readonly stems: ReadonlyArray<{ readonly name: string; readonly stem: WorldStem }>
+	/** Its stem in the installation of key `key` (core/stems.ts worldStemOf). */
+	readonly stem: (key: InstallationKey) => WorldStem
+	/** Each role's name and its stem in the installation of key `key`. */
+	readonly stems: ReadonlyArray<{
+		readonly name: string
+		readonly stem: (key: InstallationKey) => WorldStem
+	}>
 }
 
 /**
@@ -189,10 +195,10 @@ export const builtLogin = (value: unknown): BuiltLogin | undefined => {
 	return base.ok && Arr.every(roles, (r) => r.ok) && workload !== undefined
 		? {
 				desc: entry.desc,
-				stem: worldStemOf(entry.value),
+				stem: (key) => worldStemOf(entry.value, key),
 				base: base.value,
 				roles: Arr.map(roles, (r) => r.value),
-				stems: Arr.map(listed, ([name, r]) => ({ name, stem: worldStemOf(r.role) })),
+				stems: Arr.map(listed, ([name, r]) => ({ name, stem: (key) => worldStemOf(r.role, key) })),
 				workload: door === undefined ? workload : [...workload, door.mcp.admission],
 				surface: door === undefined ? plainSurface : { kind: "mcp", mcp: door.mcp },
 				stated: noServedTypes
@@ -208,8 +214,9 @@ export const builtLogin = (value: unknown): BuiltLogin | undefined => {
 export const artifactsOver = <S extends ParamSource>(
 	basis: PlanBasis,
 	params: S,
-	planAdvice: PlanAdvice
-): Engine.Result<RealityArtifacts<S>, CompileError> => baseArtifacts(basis, params, planAdvice)
+	planAdvice: PlanAdvice,
+	key: InstallationKey
+): Engine.Result<RealityArtifacts<S>, CompileError> => baseArtifacts(basis, params, planAdvice, key)
 
 /**
  * The plan's basis of a login's base (physical/install/plan.ts PlanBasis), its law model compiled under the
@@ -272,12 +279,13 @@ export const artifactsUnder = (
 	codes: Codebook,
 	derived: CompileFacts & Pick<PlannedFacts, "params">,
 	reading: RealityReading,
-	planAdvice: PlanAdvice
+	planAdvice: PlanAdvice,
+	key: InstallationKey
 ): Engine.Result<RealityArtifacts<InstalledSource>, CompileError> =>
 	Engine.flatMap(
 		basisUnder(base, codes, derived, reading),
 		(basis): Engine.Result<RealityArtifacts<InstalledSource>, CompileError> =>
-			artifactsOver(basis, { kind: "recorded", installed: derived.params }, planAdvice)
+			artifactsOver(basis, { kind: "recorded", installed: derived.params }, planAdvice, key)
 	)
 
 /** A login owned over its base's Owned, which its roles are held to (login(...) held a built login's). */

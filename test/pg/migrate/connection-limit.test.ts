@@ -38,12 +38,14 @@ import {
 	String as Str
 } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { leaseOf } from "#test/support/deadline.ts"
 import { Id } from "#test/support/ids.ts"
 import { noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { defaultPool, poolFor, rowsOn, until } from "#test/support/pg/adapter/support.ts"
 import { sealText } from "#test/support/session-seal.ts"
@@ -119,9 +121,11 @@ const limitCase = (limits: Limits, c: Case<LimitFeature>) =>
 		const substrate = yield* Substrate
 		const declared = [limits.first, limits.later] as const
 		const desks: Array<ReturnType<typeof versionOf>["desk"]> = []
+		const keys: Array<InstallationKey> = []
 		const at =
 			(connections: number) =>
 			(name: string): Version => {
+				keys.push(parsedKey(name))
 				const v = versionOf(name, connections)
 				desks.push(v.desk)
 				return { schema: v.base, logins: [v.desk] }
@@ -138,7 +142,7 @@ const limitCase = (limits: Limits, c: Case<LimitFeature>) =>
 					const desk = defined(desks[version], "the version's login")
 					const [held] = yield* owner.values(
 						"SELECT rolconnlimit FROM pg_catalog.pg_roles WHERE rolname = $1::text",
-						[roleNameOf(desk, { kind: "stems" })]
+						[roleNameOf(desk, defined(keys[0], "the installation's key"), { kind: "stems" })]
 					)
 					assert.equal(
 						Number(defined(held, "the login's role")[0]),
@@ -149,7 +153,7 @@ const limitCase = (limits: Limits, c: Case<LimitFeature>) =>
 			)
 		})
 		const desk = defined(desks[1], "the later version's login")
-		const credentials = yield* substrate.login(roleNameOf(desk, { kind: "stems" }))
+		const credentials = yield* substrate.login(roleNameOf(desk, m.key, { kind: "stems" }))
 		const scope = yield* Effect.scope
 		/** Outside sessions of the login holding every session its later limit admits, each closed on its own. */
 		const held = yield* Effect.forEach(

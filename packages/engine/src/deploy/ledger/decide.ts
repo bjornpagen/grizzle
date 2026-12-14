@@ -193,3 +193,70 @@ export const decideFolder = (state: LedgerState, folder: FolderToApply): FolderD
 	}
 	return { kind: "start" }
 }
+
+/**
+ * A folder of the committed history as the identity check reads it: its name and the fingerprints its meta.json names.
+ */
+export interface HistoryFolder {
+	readonly name: string
+	readonly source: SchemaFingerprint
+	readonly target: SchemaFingerprint
+}
+
+/**
+ * Why the ledger of an installation's internals schema is not the committed history's, so nothing is appended to it
+ * (historyFault): its first folder starts from another installation's empty snapshot, since an empty snapshot's
+ * fingerprint is its key's alone (deploy/snapshot/read.ts emptyFingerprint), so the ledger records another key
+ * (`otherKey`); its first folder is not the committed history's first (`otherHistory`, the committed one `none` where
+ * the history commits no folder); or it records a folder the committed history does not hold with the fingerprints it
+ * recorded, an applied head the history no longer reaches (`unknownApplied`).
+ */
+export type HistoryFault =
+	| { readonly kind: "otherKey"; readonly folder: string; readonly source: SchemaFingerprint }
+	| {
+			readonly kind: "otherHistory"
+			readonly recorded: string
+			readonly committed:
+				| { readonly kind: "none" }
+				| { readonly kind: "folder"; readonly name: string }
+	  }
+	| { readonly kind: "unknownApplied"; readonly folder: string }
+
+/** Whether the ledger `state` is the committed history `committed`, in ordinal order, of the installation whose empty
+ * snapshot's fingerprint is `empty`: the identity check every apply makes under its apply lock before it appends
+ * anything (adapter/migrate/apply.ts), so an installation's history is verified whole, head included, and never forked
+ * from a reordered root or a key another history holds. `none` where it is, its first fault where it is not. */
+export const historyFault = (
+	state: LedgerState,
+	empty: SchemaFingerprint,
+	committed: ReadonlyArray<HistoryFolder>
+): { readonly kind: "none" } | { readonly kind: "fault"; readonly fault: HistoryFault } => {
+	const recorded = state.kind === "partial" ? [...state.complete, state.partial] : state.complete
+	const [first] = recorded
+	if (first === undefined) {
+		return { kind: "none" }
+	}
+	const fault = (f: HistoryFault) => ({ kind: "fault", fault: f }) as const
+	if (first.source !== empty) {
+		return fault({ kind: "otherKey", folder: first.folder, source: first.source })
+	}
+	const [committedFirst] = committed
+	if (committedFirst === undefined || committedFirst.name !== first.folder) {
+		return fault({
+			kind: "otherHistory",
+			recorded: first.folder,
+			committed:
+				committedFirst === undefined
+					? { kind: "none" }
+					: { kind: "folder", name: committedFirst.name }
+		})
+	}
+	const byName = new Map(committed.map((f) => [f.name, f] as const))
+	const unknown = recorded.find((r) => {
+		const c = byName.get(r.folder)
+		return c === undefined || c.source !== r.source || c.target !== r.target
+	})
+	return unknown === undefined
+		? { kind: "none" }
+		: fault({ kind: "unknownApplied", folder: unknown.folder })
+}

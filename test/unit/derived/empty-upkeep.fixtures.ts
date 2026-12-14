@@ -20,6 +20,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -95,7 +96,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	)
 	const read = schema.extend([top], "Read", [Seen], [])
 	return Result.flatMap(ownedInput(read), (owned) =>
-		fixtureInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	)
 }
 

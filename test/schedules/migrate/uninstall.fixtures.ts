@@ -16,7 +16,7 @@ import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { ordinarySession, ambientOwner } from "#test/support/ambient.ts"
 import { Id } from "#test/support/ids.ts"
 import { generatedDraft, noPlaceholders } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
@@ -216,11 +216,12 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const name = yield* substrate.schema({ create: false, label: "uninstall_race" })
-		const root = identifierOf(identity.schema(parsedSchemaName(name)))
+		const key = parsedKey(name)
+		const root = identifierOf(keyedSchema(key, name))
 		const drafted = yield* Effect.orDie(
 			generatedDraft(
 				{ ...versionOf(name), declarations: noDeclarations },
-				{ installation: identity.schema(parsedSchemaName(name)), previous: fromEmpty, step: 0 },
+				{ key, previous: fromEmpty, step: 0 },
 				noPlaceholders
 			)
 		)
@@ -273,7 +274,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 		const roles = yield* installationRoles({ connection, targets: [installed] })
 		const [standing] = yield* substrate.admin.queryValues(
 			"SELECT count(*)::int4 FROM pg_catalog.pg_namespace WHERE nspname = ANY($1::text[])",
-			[[root, internalsSchema(root), identifierOf(identity.wholeSchema(root))]]
+			[[root, internalsSchema(key), identifierOf(identity.wholeSchema(root))]]
 		)
 		const schemas = Number(defined(standing, "the installation's schemas")[0])
 		if (expected === "gone") {
@@ -342,11 +343,12 @@ export const uninstallFirstStepLost = (way: LostFeature) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const name = yield* substrate.schema({ create: false, label: "uninstall_lost" })
-		const root = identifierOf(identity.schema(parsedSchemaName(name)))
+		const key = parsedKey(name)
+		const root = identifierOf(keyedSchema(key, name))
 		const drafted = yield* Effect.orDie(
 			generatedDraft(
 				{ ...versionOf(name), declarations: noDeclarations },
-				{ installation: identity.schema(parsedSchemaName(name)), previous: fromEmpty, step: 0 },
+				{ key, previous: fromEmpty, step: 0 },
 				noPlaceholders
 			)
 		)

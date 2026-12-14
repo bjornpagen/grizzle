@@ -166,7 +166,7 @@ export const startupWorkReadsASchemasContentOnceCompilesItOncePerCommandNothingF
 				file: "packages/grizzle/src/cli/generate.ts",
 				original: "\t\t\treturn servedArtifacts\n",
 				replacement:
-					"\t\t\tconst again = artifactsOver(basis, params, schema.planAdvice)\n\t\t\treturn again.ok ? again.value : servedArtifacts\n",
+					"\t\t\tconst again = artifactsOver(basis, params, schema.planAdvice, schema.key)\n\t\t\treturn again.ok ? again.value : servedArtifacts\n",
 				why: "generate plans each login's served artifacts again over the basis at the configured level, where it reuses the installation's (cli/generate.ts plannedLogins); the count of plans fails."
 			}
 		]

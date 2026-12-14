@@ -51,7 +51,7 @@ import { lawBuilder } from "#compiler/schema/law-entries.ts"
 import type { Law } from "#compiler/types/changeset/changeset.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
-import { installationOf } from "#test/support/kernel/naming.ts"
+import { atTestKey, installationOf } from "#test/support/kernel/naming.ts"
 import { encodeRefusalDetail } from "#test/support/oracle/write/detail.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 import { snapshotJson } from "#test/support/snapshot-json.ts"
@@ -170,7 +170,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 					const stated = statedBy(
 						installationOf(
 							subjectOf(c.laws, (items) => items),
-							{ kind: "declared" }
+							atTestKey
 						)
 					)
 					/** Each law's identity text, with the catalog entries its statements declare. */

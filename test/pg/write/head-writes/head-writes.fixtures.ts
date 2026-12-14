@@ -102,7 +102,7 @@ const runCalls = <S extends ReturnType<typeof clocked> | ReturnType<typeof place
 				writes: spec.writes,
 				logins: () => []
 			})
-			const S = spec.build(fx.installed.declared)
+			const S = spec.build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			const substrate = yield* Substrate
 			yield* substrate.superuser("CREATE EXTENSION IF NOT EXISTS pg_walinspect")
@@ -278,7 +278,7 @@ export const runPlaceRead = (c: ReadCase, noteReached: (f: ReadFeature) => void)
 					[]
 				)
 			}
-			const S = placed(fx.installed.declared)
+			const S = placed(fx.installed.key)
 			const tries = fx.table("Try")
 			yield* substrate.superuser(
 				`INSERT INTO ${tries} SELECT 1, n FROM pg_catalog.generate_series(0, ${c.stored - 1}) AS g (n)`

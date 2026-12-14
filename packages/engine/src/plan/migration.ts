@@ -41,7 +41,6 @@ export {
 	qualifiedIdent
 } from "#compiler/physical/obligations/graph.ts"
 export {
-	type AbandonedSchema,
 	type Declarations,
 	type DeclaredWrite,
 	noDeclarations,
@@ -55,8 +54,6 @@ export {
 	type FolderLaws,
 	type FolderNaming,
 	type FolderName,
-	lossDecisions,
-	lossText,
 	metaFileName,
 	type MigrationFolder,
 	type MigrationMeta,

@@ -22,6 +22,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { testKey } from "#test/support/kernel/naming.ts"
 
 /**
  * Each statement of a migration that makes a column of a composite type, or of a type that reaches one: a table's
@@ -313,7 +314,7 @@ export const statementTargets = (
 
 /** The lock model's targets of one file of `drafts` over the catalog of the installation the statement runs over. */
 const statedOf = (schema: string, drafts: ReadonlyArray<Draft>): ReadonlyArray<string> => {
-	const empty = installedState(emptySnapshot({ schemaName: schema, schema }))
+	const empty = installedState(emptySnapshot(testKey))
 	const previous = {
 		...empty,
 		manifest: {

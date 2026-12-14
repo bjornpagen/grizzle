@@ -183,7 +183,7 @@ export const runQuestionOf = (
 		const session = caseTransaction(connection)
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const what = "the question feedback f7-1 names and its live count"
-		const read = yield* servedRead(installed, fullWorldRole(installed, Level, []), questionOf, what)
+		const read = yield* servedRead(installed, fullWorldRole(Level, []), questionOf, what)
 		const params = { feedbackId: "f7-1", ordinal: 1n }
 		const rows = yield* connection.queryValues(read.statement.sql, read.params(params))
 		assertThat(

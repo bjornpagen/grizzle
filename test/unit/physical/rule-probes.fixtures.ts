@@ -13,6 +13,7 @@ import { contained, derived, mutable, on, relation, schema, unit } from "#compil
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile, fixtureInstallation } from "#test/support/compile.ts"
 import { judgedStatementsOf } from "#test/support/judge.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { probedRule } from "#test/support/probed.ts"
 
@@ -91,7 +92,9 @@ const rowArmsOf = (q: InferredQuery): number => {
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const built = schemaOf(shape)
 	const owned = owning(built)
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const laws = succeeded(testArtifacts(built, testCompile)).laws
 	const proofs = lawProofs(laws.theory)
 	for (const rule of laws.rules) {

@@ -3,12 +3,8 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
-import {
-	admittedIdentifier,
-	identifierOf,
-	identity,
-	internalsSchema
-} from "#compiler/core/identity.ts"
+import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import { keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
 import { noLockWaitArgs } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
@@ -82,20 +78,23 @@ export const uninstallOne = (c: UninstallCase) =>
 			assert.ok(listed.length > 0, `installation ${i} has roles`)
 		}
 		/** The schemas of `name` in the database: its level's, its internals schema and its schema of whole views. */
-		const standing = (name: string) =>
-			Effect.map(
+		const standing = (name: string) => {
+			const key = parsedKey(name)
+			const root = keyedSchema(key, name)
+			return Effect.map(
 				substrate.admin.queryValues(
 					"SELECT count(*)::int4 FROM pg_catalog.pg_namespace WHERE nspname = ANY($1::text[])",
 					[
 						[
-							name,
-							internalsSchema(name),
-							identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(name)))
+							identifierOf(root),
+							internalsSchema(key),
+							identifierOf(identity.wholeSchema(root.identifier))
 						]
 					]
 				),
 				(rows) => Number(defined(defined(rows[0], "a count")[0], "the count"))
 			)
+		}
 		const wholes = yield* Effect.forEach(names, standing)
 		const unchosen = yield* run("uninstall", [])
 		assert.equal(

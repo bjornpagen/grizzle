@@ -436,11 +436,7 @@ export const installedScope = (
 			)
 			/** Each query entry's view, by the naming door, and each instance of one the installation creates past its first
 			 * (physical/ddl/roles.ts InstalledRole `instances`). */
-			const theory = roleIdentity(
-				defined(installation.names.levels[r.base.levels.length - 1], `the level of role ${r.name}`),
-				parsedName(r.name),
-				r.loc
-			)
+			const theory = roleIdentity(installation.names.key, parsedName(r.name), r.loc)
 			const roleSchema = identifierOf(identity.roleSchema(theory))
 			const barrierViews = [
 				...Arr.flatMap(Rec.values(r.relations), (e) =>
@@ -1091,7 +1087,11 @@ export const checkInstallation = (installed: Installed): Effect.Effect<void, nev
 			"the installed-catalog checker reads the substrate's own database"
 		)
 		const read = yield* Effect.orDie(
-			readCatalog(substrate.admin, mapNonEmpty(installed.installation.names.levels, identifierOf))
+			readCatalog(
+				substrate.admin,
+				installed.installation.names.key,
+				mapNonEmpty(installed.installation.names.levels, identifierOf)
+			)
 		)
 		assert.ok(read.kind === "present", `the installed schema ${installed.schema} is absent`)
 		assert.deepEqual(

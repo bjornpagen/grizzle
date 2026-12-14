@@ -17,7 +17,6 @@ import {
 } from "#compiler/ir/desc.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { fullRoleDesc, type Owned, ownLogin } from "#compiler/schema/own.ts"
 import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
 import { domainPredicate } from "#compiler/sql/build.ts"
@@ -40,6 +39,7 @@ import {
 	f,
 	relation
 } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /** A generated world: its rosters' histories, the rosters a set field of Item is typed over, and its closed relation. */
@@ -153,10 +153,7 @@ export const installationOf = (owned: Owned, codes: Codebook): Installation => {
 		)
 	)
 	return succeeded(
-		fixtureInstallation(
-			owned,
-			completeInstallOptions(owned, installationsOf(owned), [login], [], codes, "pinned")
-		)
+		fixtureInstallation(owned, completeInstallOptions(owned, testKey, [login], [], codes, "pinned"))
 	)
 }
 

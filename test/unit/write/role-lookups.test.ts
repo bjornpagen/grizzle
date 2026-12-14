@@ -65,7 +65,7 @@ import type { ObjectName } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
 import { changeLogin, membersOrRefused } from "#test/support/change-login.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedName, testSchema } from "#test/support/kernel/naming.ts"
 import { type LookupCase, lookupGen, loginOf } from "#test/unit/write/role-lookups.fixtures.ts"
 
 type Feature =
@@ -139,7 +139,7 @@ const outcomeOf = (c: LookupCase): Outcome => {
  * (core/identity.ts identity.schema, identity.table), never spelled: a role reads a relation it holds whole from its
  * table (physical/ddl/names.ts worldNames). */
 const tableOf = (schema: string, relation: string): ObjectName => ({
-	schema: identifierOf(identity.schema(parsedSchemaName(schema))),
+	schema: identifierOf(testSchema(schema)),
 	name: identifierOf(identity.table(parsedName(relation)))
 })
 

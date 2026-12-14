@@ -22,6 +22,7 @@ import {
 	type SchemaDesc,
 	unit
 } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { judgedInto } from "#test/support/laws/model.ts"
 import { assertReferencesServed } from "#test/support/laws/referencing.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
@@ -424,7 +425,7 @@ export const checkShape = (s: Shape): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertReferencesServed(
-		succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))).statements
+		succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))).statements
 	)
 	assertThat(
 		foreignKeyShapes(model),

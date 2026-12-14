@@ -40,6 +40,7 @@ import type { CallError } from "#compiler/live/index.ts"
 import { assert, defined, lacksText } from "@bjornpagen/testing/assert"
 import { readLedger } from "#adapter/migrate/apply.ts"
 import type { RoleSecret } from "#adapter/types/layer.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -47,6 +48,7 @@ import { oneOf } from "#test/support/calls.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
+import { keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
 import { clusterConnection, type SqlError } from "#test/support/pg.ts"
@@ -1240,6 +1242,7 @@ export const runCommands = (c: Case<CommandKind>, steps: Program<WorkflowParamet
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
 			const schema = yield* substrate.schema({ create: false, label: "workflow" })
+			const key = parsedKey(schema)
 			const ws = yield* workspace("workflow")
 			yield* substrate.cluster.budget.within("a command line's run", commandConnections)
 			const m = yield* openMigrator(substrate, substrate.owner)
@@ -1247,7 +1250,7 @@ export const runCommands = (c: Case<CommandKind>, steps: Program<WorkflowParamet
 			const logins = new Map<string, Credentials>()
 			const login = (value: AnyLogin): Effect.Effect<Credentials, SqlError, Services> =>
 				Effect.suspend(() => {
-					const role = roleNameOf(value, { kind: "stems" })
+					const role = roleNameOf(value, key, { kind: "stems" })
 					const known = logins.get(role)
 					if (known !== undefined) {
 						return Effect.succeed(known)
@@ -1268,8 +1271,9 @@ export const runCommands = (c: Case<CommandKind>, steps: Program<WorkflowParamet
 				cluster: substrate.cluster,
 				c,
 				login,
-				applied: Effect.map(readLedger(m, schema, succeeded(statementsFor(schema))), (state) =>
-					Arr.map(state.complete, (f) => f.folder)
+				applied: Effect.map(
+					readLedger(m, key, identifierOf(keyedSchema(key, schema)), succeeded(statementsFor(key))),
+					(state) => Arr.map(state.complete, (f) => f.folder)
 				)
 			}
 			yield* configureAs(r, initialConfig, "owner")

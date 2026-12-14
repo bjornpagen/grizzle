@@ -27,6 +27,7 @@ import type { Statement } from "#compiler/types/schema/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
 	featuresOf,
@@ -68,7 +69,7 @@ export const strBytesMeetsATextAByteBoundRefinesMeetsEveryTextItsPatternMeetsAnd
 				]
 				const installation = succeeded(
 					Result.flatMap(ownedInput(schema("Meets", [A, B], statements, [])), (owned) =>
-						fixtureInstallation(owned, installOptions(owned, "pinned"))
+						fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 					),
 					"the containment compiles"
 				)

@@ -52,7 +52,7 @@ import { namedEdges, parseIdent } from "#compiler/physical/obligations/graph.ts"
 import { nameKey, type NameKey } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import {
 	compile,
 	type DeploySubject,
@@ -94,7 +94,7 @@ export const everyObjectAStatementNamesIsOneItsEdgesCreateItAfter = property.exp
 				[
 					{
 						desc,
-						options: { schema: atName("edges"), logins: [], extensions: [], codes: firstCodes },
+						options: { schema: atKey("edges"), logins: [], extensions: [], codes: firstCodes },
 						declared: noDeclarations
 					}
 				],
@@ -177,7 +177,7 @@ export const theRecordStatesEachEdgeOnceAndReadsBackExactlyTheCompilesEdges = pr
 		check: (_, c: Case<RecordFeature>) => (desc) =>
 			Effect.sync(() => {
 				const installation = compile(desc, {
-					schema: atName("edges"),
+					schema: atKey("edges"),
 					logins: [],
 					extensions: [],
 					codes: firstCodes
@@ -255,7 +255,7 @@ export const aRenamingOfTheRecordRenamesTheEdgesItReadsGainingAndLosingNone = pr
 					[
 						{
 							desc,
-							options: { schema: atName("edges"), logins: [], extensions: [], codes: firstCodes },
+							options: { schema: atKey("edges"), logins: [], extensions: [], codes: firstCodes },
 							declared: noDeclarations
 						}
 					],

@@ -15,6 +15,7 @@ import { printExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The text Image computes of a Source's: its white space collapsed, or its ASCII letters lowered. */
@@ -72,7 +73,7 @@ const indexesUnder = (
 ): { readonly indexes: ReadonlyArray<CreateIndex>; readonly types: string } => {
 	const owned = owning(schemaOf(map, name))
 	const installation = succeeded(
-		fixtureInstallation(owned, installOptions(owned, "pinned")),
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned")),
 		`the box installed under ${name}`
 	)
 	return {

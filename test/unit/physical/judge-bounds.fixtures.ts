@@ -11,6 +11,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { check, derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The learner key every learner relation leads with, and the field every read of one must be looked up by. */
@@ -252,7 +253,9 @@ export type Feature =
  */
 export const judged = (shape: Shape, note: (f: Feature) => void): void => {
 	const owned = owning(shapes[shape]())
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	assert.ok(
 		Arr.every(installation.laws.rules, (r) => r.rule.kind !== "whole"),
 		"every rule over the learner's relations is probed"

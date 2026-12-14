@@ -502,7 +502,7 @@ export const markerReadBound = (installed: Installed, marker: string) =>
 		s.superuserRead((rows) =>
 			Effect.gen(function* () {
 				const n = namesOf(installed)
-				const gin = `${quoteIdent(parsedSchemaName(installed.declared))}.${quoteIdent(n.accessIndex(Lesson, ["search"]))}`
+				const gin = `${quoteIdent(parsedSchemaName(installed.key))}.${quoteIdent(n.accessIndex(Lesson, ["search"]))}`
 				const heights = yield* heightsOf(rows, [gin])
 				const height = defined(heights.get(gin), `the height of ${gin}`)
 				const [pending] = yield* rows(

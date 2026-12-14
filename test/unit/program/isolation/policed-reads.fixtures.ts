@@ -29,6 +29,7 @@ import { workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { noServedReach } from "#compiler/schema/reach.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 /**
  * What the writer's entry over T holds: T's rows while the session's user holds the program `act`, a filter reading
@@ -191,7 +192,10 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 		installBasis(owned, firstCodebook(rostersOf(owned)), noServedReach),
 		"the base's basis"
 	)
-	const checking = succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts")
+	const checking = succeeded(
+		artifactsOver(basis, unserved, "pinned", testKey),
+		"the base's artifacts"
+	)
 	const ownedLogin = succeeded(ownLoginOver(built, owned), "the login over its base")
 	const planned = succeeded(
 		planWorkload(
@@ -203,7 +207,7 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 		"the login's workload plan"
 	)
 	const artifacts = succeeded(
-		artifactsOver(basis, { kind: "planned", types: planned.plan.params }, "pinned"),
+		artifactsOver(basis, { kind: "planned", types: planned.plan.params }, "pinned", testKey),
 		"the login's artifacts"
 	)
 	return compilingLogin(

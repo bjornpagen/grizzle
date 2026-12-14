@@ -70,6 +70,7 @@ import {
 import { malformedArtifact } from "#compiler/core/errors.ts"
 import { blockSize } from "#compiler/core/page.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 
 /** A reason a superuser fixes on the server, by its tag. */
 type ServerReason =
@@ -133,7 +134,7 @@ const refusalGen: Gen<Refused> = weighted<Refused>([
 		1,
 		(source) => ({
 			error: new MigrateError({
-				reason: new WalLevelMinimal({ schema: source.draw(identifierGen) })
+				reason: new WalLevelMinimal({ key: parsedKey(`k${source.draw(identifierGen)}`) })
 			}),
 			found: "WalLevelMinimal",
 			names: "wal_level",
@@ -145,7 +146,7 @@ const refusalGen: Gen<Refused> = weighted<Refused>([
 		(source) => ({
 			error: new MigrateError({
 				reason: new DecoderUnreplicated({
-					schema: source.draw(identifierGen),
+					key: parsedKey(`k${source.draw(identifierGen)}`),
 					role: source.draw(identifierGen),
 					failure: refused
 				})
@@ -160,7 +161,7 @@ const refusalGen: Gen<Refused> = weighted<Refused>([
 		(source) => ({
 			error: new MigrateError({
 				reason: new LockTableShort({
-					schema: source.draw(identifierGen),
+					key: parsedKey(`k${source.draw(identifierGen)}`),
 					at: { kind: "replay" },
 					locks: source.draw(int(1, 100_000)),
 					held: 1,
@@ -322,19 +323,19 @@ const migrateStop = (reason: ApplyReason): CommandStop =>
 const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 	stoppedBy(
 		"ProofsUnrecorded",
-		migrateStop(new ProofsUnrecorded({ schema: "s", failure: refused })),
+		migrateStop(new ProofsUnrecorded({ key: parsedKey("s"), failure: refused })),
 		"records its proofs",
 		"applied"
 	),
 	stoppedBy(
 		"LedgerUnread refused",
-		migrateStop(new LedgerUnread({ schema: "s", failure: refused })),
+		migrateStop(new LedgerUnread({ key: parsedKey("s"), failure: refused })),
 		readRefused,
 		"nothingRan"
 	),
 	stoppedBy(
 		"LedgerUnread lost",
-		migrateStop(new LedgerUnread({ schema: "s", failure: lost })),
+		migrateStop(new LedgerUnread({ key: parsedKey("s"), failure: lost })),
 		connectionLost,
 		"nothingRan"
 	),
@@ -346,19 +347,19 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 	),
 	stoppedBy(
 		"LocksUnread",
-		migrateStop(new LocksUnread({ schemas: ["s"], failure: lost })),
+		migrateStop(new LocksUnread({ keys: [parsedKey("s")], failure: lost })),
 		connectionLost,
 		"nothingRan"
 	),
 	stoppedBy(
 		"OwnerUnread",
-		migrateStop(new OwnerUnread({ schema: "s", failure: refused })),
+		migrateStop(new OwnerUnread({ key: parsedKey("s"), failure: refused })),
 		readRefused,
 		"nothingRan"
 	),
 	stoppedBy(
 		"LockUnread",
-		migrateStop(new LockUnread({ schema: "s", failure: refused })),
+		migrateStop(new LockUnread({ key: parsedKey("s"), failure: refused })),
 		readRefused,
 		"nothingRan"
 	),
@@ -382,7 +383,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		"FileCommitRefused",
 		migrateStop(
 			new FileCommitRefused({
-				schema: "s",
+				key: parsedKey("s"),
 				folder: "1_f",
 				file: "01-setup.sql",
 				failure: refused,
@@ -396,7 +397,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		"TransactionFailed",
 		migrateStop(
 			new TransactionFailed({
-				schema: "s",
+				key: parsedKey("s"),
 				folder: "1_f",
 				file: "01-setup.sql",
 				failure: lost
@@ -428,7 +429,9 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 	stoppedBy(
 		"DriftUnchecked drift",
 		new DriftStopped({
-			error: new MigrateError({ reason: new DriftUnchecked({ schema: "s", failure: lost }) })
+			error: new MigrateError({
+				reason: new DriftUnchecked({ key: parsedKey("s"), failure: lost })
+			})
 		}),
 		connectionLost,
 		"noVerdict"
@@ -447,7 +450,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		"StatementFailed session held",
 		migrateStop(
 			new StatementFailed({
-				schema: "s",
+				key: parsedKey("s"),
 				folder: "1_f",
 				file: "01-setup.sql",
 				statement: 1,
@@ -466,9 +469,9 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		new DriftStopped({
 			error: new MigrateError({
 				reason: new DriftUnchecked({
-					schema: "s",
+					key: parsedKey("s"),
 					failure: new LedgerDamaged({
-						schema: "s",
+						key: parsedKey("s"),
 						error: malformedArtifact("ledger", ["row"], "a ledger row the apply runner writes")
 					})
 				})
@@ -481,7 +484,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		"RecordFailed no ledger",
 		migrateStop(
 			new RecordFailed({
-				schema: "s",
+				key: parsedKey("s"),
 				at: { kind: "folder", folder: "1_f" },
 				failure: serverError(sqlstates.undefinedTable, undefined)
 			})
@@ -508,7 +511,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		found: "FileTooLarge",
 		error: new CliError({
 			reason: new FileTooLarge({
-				declared: "s",
+				key: parsedKey("s"),
 				file: "snapshot.json",
 				bytes: 60_000_000,
 				bound: 50_000_000

@@ -176,7 +176,7 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 				{
 					file: "packages/grizzle/src/adapter/migrate/apply-lock.ts",
 					original:
-						"\t\t\theld ? Result.void : new ApplyBusy({ schema: tried.schema }).pipe(stopped, Result.fail)",
+						"\t\t\theld ? Result.void : new ApplyBusy({ key: tried.key }).pipe(stopped, Result.fail)",
 					replacement: "\t\t\tResult.void",
 					why: "The apply lock another session holds is taken as held: the apply runs beside it where it is refused at `busy`, running nothing."
 				},

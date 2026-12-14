@@ -7,7 +7,7 @@ import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Layer, Option, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { isPrimaryKey, type NativeColumn } from "#compiler/ir/law.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
@@ -44,7 +44,7 @@ import {
 	type Version
 } from "#test/support/install-migrate.ts"
 import { migratedOnceTemplate } from "#test/support/installed.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { draftCodes, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { planRealInstall } from "#test/support/oracle/install/real.ts"
 import type { PgErrorFields } from "#test/support/pg.ts"
@@ -1006,7 +1006,7 @@ const plannedOf = (shape: Shape): Installation => {
 	const desc = succeeded(schemaDescIn(version.schema))
 	return succeeded(
 		planRealInstall(desc, {
-			installation: identity.schema(parsedSchemaName(plannedName)),
+			key: parsedKey(plannedName),
 			extensions: [],
 			codes: succeeded(draftCodes(desc, fromEmpty, noDeclarations)),
 			compile: fixtureInstallation

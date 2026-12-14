@@ -64,6 +64,7 @@ import {
 import { laidOut, laidOutFiles } from "#compiler/deploy/render/parts.ts"
 import { manifestFileName, snapshotFileName } from "#compiler/deploy/snapshot/types.ts"
 import { joined } from "#test/support/chunked.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 
 /** A run of one character: ASCII, two-byte, three-byte or astral. */
 const runGen: Gen<string> = (source) =>
@@ -270,21 +271,21 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 					const putSnapshotFiles = (manifest: string) =>
 						Effect.scoped(
 							Effect.gen(function* () {
-								const staging = yield* stagingArea("s", directory, directory)
+								const staging = yield* stagingArea(parsedKey("s"), directory, directory)
 								const parts = yield* stageSnapshotFiles(
-									"s",
+									parsedKey("s"),
 									staging,
 									{ snapshot: text(x.snapshot), manifest: text(manifest) },
 									x.bound
 								)
-								yield* commitSnapshotFiles("s", staging, parts, [])
+								yield* commitSnapshotFiles(parsedKey("s"), staging, parts, [])
 							})
 						)
 					yield* Effect.scoped(
 						Effect.gen(function* () {
-							const staging = yield* stagingArea("s", directory, directory)
-							yield* stageFolder("s", staging, folder, x.bound)
-							yield* commitFolder("s", staging, folder.name, [])
+							const staging = yield* stagingArea(parsedKey("s"), directory, directory)
+							yield* stageFolder(parsedKey("s"), staging, folder, x.bound)
+							yield* commitFolder(parsedKey("s"), staging, folder.name, [])
 						})
 					)
 					yield* putSnapshotFiles(first)
@@ -322,7 +323,7 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 						const bytes = (yield* fs.stat(path.join(directory, entry))).size
 						assert.ok(Number(bytes) <= x.bound, `${entry} holds ${bytes} bytes, past ${x.bound}`)
 					}
-					const tree = yield* readSchemaTree("s", {
+					const tree = yield* readSchemaTree(parsedKey("s"), {
 						kind: "directory",
 						name: path.basename(directory),
 						path: directory
@@ -354,7 +355,7 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 						...Arr.map(x.sql, (t, i) => ({ file: `served/l${String(i)}.json`, text: text(t) }))
 					]
 					const past = Arr.findFirst(imported, (f) => utf8Length(joined(f.text)) > x.bound)
-					const outcome = yield* Effect.result(unsplitWithin("s", imported, x.bound))
+					const outcome = yield* Effect.result(unsplitWithin(parsedKey("s"), imported, x.bound))
 					if (Option.isSome(past)) {
 						c.note("an imported file past the bound")
 					}
@@ -413,7 +414,7 @@ export const everyReaderOfALaidOutFileHoldsItToItsNamesLayout = property.exhaust
 					}
 					c.note(x)
 					const tree = yield* Effect.result(
-						readSchemaTree("s", { kind: "directory", name: "s", path: directory })
+						readSchemaTree(parsedKey("s"), { kind: "directory", name: "s", path: directory })
 					)
 					assert.ok(
 						Result.isFailure(tree) && tree.failure.reason._tag === "TreeRefused",

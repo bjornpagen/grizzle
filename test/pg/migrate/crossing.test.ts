@@ -77,6 +77,7 @@ import {
 	writtenAtCutover
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { ownerOn, workspace, writeConfig } from "#test/support/pg/cli/support.ts"
@@ -260,7 +261,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								const standing = Effect.map(
 									substrate.admin.queryValues(
 										`SELECT pg_catalog.to_regclass($1)::text, pg_catalog.to_regnamespace($2)::text`,
-										[`${quoteIdent(crossed)}.__ledger`, internalsSchema(crossed)]
+										[`${quoteIdent(crossed)}.__ledger`, internalsSchema(parsedKey(crossed))]
 									),
 									(rows) => Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell)))
 								)
@@ -296,7 +297,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								yield* ran(repoRoot, after, command, "repinned")
 							}
 							const stale = yield* substrate.admin.queryValues(formerNamesHeld, [
-								internalsSchema(crossed),
+								internalsSchema(parsedKey(crossed)),
 								crossedPlan.installation.names.installed.schemas
 							])
 							assert.deepEqual(

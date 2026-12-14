@@ -3,7 +3,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
 import { type LawChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -26,7 +25,7 @@ import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 
 /**
@@ -247,12 +246,18 @@ export const checksIn = (shape: Shape, name: string): LawChecks => {
 	const owned = succeeded(
 		own(defined(schemaDescOf(schemaOf(shape, "first")), "the case's description"))
 	)
-	const levels = Arr.map(owned.levels, (_, i) => identity.schema(parsedSchemaName(`${name}_${i}`)))
 	return lawChecks(
 		succeeded(
 			fixtureInstallation(
 				owned,
-				completeInstallOptions(owned, levels, [], [], firstCodebook(rostersOf(owned)), "pinned")
+				completeInstallOptions(
+					owned,
+					parsedKey(name),
+					[],
+					[],
+					firstCodebook(rostersOf(owned)),
+					"pinned"
+				)
 			)
 		)
 	)

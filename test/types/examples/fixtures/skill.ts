@@ -11,8 +11,8 @@ declare const caPem: string
  * declared above. Typechecked, never executed.
  */
 export default g.defineConfig({
-	/** Required: the module of the schemas and logins, imported only by generate, check and draft-key. */
-	installations: () => import("#test/types/examples/fixtures/src/installations.ts"),
+	/** Required: each installation under its key, the module of its schema and logins, imported only by generate, check and draft-key. */
+	installations: { blog: () => import("#test/types/examples/fixtures/src/installations.ts") },
 	/** Required: the migrations directory, relative to this file. */
 	migrations: "migrations",
 	/** Required: the bytes of the longest role prefix an installation is under, 0 where none is (a test harness states its own). */

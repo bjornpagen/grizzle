@@ -276,7 +276,7 @@ export const runSameRow = (
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const page = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, Stored, []),
+			fullWorldRole(Stored, []),
 			sameRowPage,
 			"the kind's keys no clause fails"
 		)
@@ -338,7 +338,7 @@ const sweptOnce = (installed: Installed, clone: RolledBack<unknown>, c: Keys) =>
 		const session = caseTransaction(connection)
 		const sweep = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, Stored, []),
+			fullWorldRole(Stored, []),
 			sameRowSweep,
 			"the kind's keys updated in the window, by id"
 		)

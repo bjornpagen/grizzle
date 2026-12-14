@@ -25,7 +25,6 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import {
 	admittedClosedId,
@@ -42,6 +41,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
 	caseGen,
@@ -133,7 +133,7 @@ export const theTextAnalysisRunsOnceForEachDistinctPatternASchemasFieldsDeclareW
 									owned.value,
 									completeInstallOptions(
 										owned.value,
-										installationsOf(owned.value),
+										testKey,
 										[],
 										[],
 										firstCodebook(rostersOf(owned.value)),

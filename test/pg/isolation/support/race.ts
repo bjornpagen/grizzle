@@ -7,7 +7,6 @@ import { fromEngine } from "#adapter/engine.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
 import { type LoadedChange, type LoadedLogin, loadServed } from "#adapter/served/load.ts"
 import type { WrittenCounts } from "#compiler/core/counts.ts"
-import { identity } from "#compiler/core/identity.ts"
 import type { OutputText, Param } from "#compiler/core/wire.ts"
 import type { AnyLogin, AnyRole, AnySchema } from "#compiler/public/schema.ts"
 import { interpretRows } from "#compiler/runtime/write/outcome.ts"
@@ -24,7 +23,8 @@ import {
 	noPlaceholders,
 	templateGenerated
 } from "#test/support/install-migrate.ts"
-import { type Names, namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { type Names, namesOf } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import type { DirectBegin, ScheduleOutcome } from "#test/support/schedules/types.ts"
 import { installTemplate, type SubstrateTemplate } from "#test/support/substrate/substrate.ts"
@@ -115,7 +115,7 @@ const shapePlan = (build: (name: string) => Shape, name: string) =>
 const shapeDraft = (shape: Shape, name: string) =>
 	generatedDraft(
 		{ schema: shape.schema, logins: [shape.login], declarations: noDeclarations },
-		{ installation: identity.schema(parsedSchemaName(name)), previous: fromEmpty, step: 0 },
+		{ key: parsedKey(name), previous: fromEmpty, step: 0 },
 		noPlaceholders
 	)
 
@@ -156,7 +156,7 @@ export const shapeTemplate = (
 			Effect.asVoid(
 				appliedGenerated(
 					[plan.drafted],
-					names.schema,
+					parsedKey(names.schema),
 					ordinarySession,
 					freshCatalog((fresh) =>
 						Effect.map(shapeDraft(build(fresh), fresh), (again) => again.plan)

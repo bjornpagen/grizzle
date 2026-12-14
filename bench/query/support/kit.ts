@@ -79,7 +79,6 @@ import {
 import { framedNow } from "#test/support/deadline.ts"
 import { ledgerPrologue, unclaimed, prologueStepOf } from "#test/support/flight/model.ts"
 import { type Installed, installGenerated, type Version } from "#test/support/install-migrate.ts"
-import { renamed } from "#test/support/installed.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { clusterConnection, parsedConnection, SqlError } from "#test/support/pg.ts"
@@ -244,7 +243,7 @@ export const fixtureVersion =
 		logins: (name: string) => ReadonlyArray<AnyLogin>
 	) =>
 	(name: string): Version => {
-		const named = renamed(schema, name)
+		const named = schema
 		return {
 			schema: named,
 			logins: [writingWorld(named, programs, [], writes).server, ...logins(name)]

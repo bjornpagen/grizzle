@@ -354,7 +354,7 @@ export const runMemberControl = (
 		yield* standIn(session, storing(1, c.members), c.state)
 		const read = yield* servedRead(
 			installed,
-			fullWorldRole(installed, Ledger, []),
+			fullWorldRole(Ledger, []),
 			controlRead,
 			"the read of the learner's stage"
 		)

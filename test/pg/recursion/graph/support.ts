@@ -3,7 +3,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Data, Effect, Result as EffectResult, Option, Record as Rec } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { checkQuery } from "#compiler/check/index.ts"
-import { identity, type SchemaName } from "#compiler/core/identity.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
@@ -270,7 +270,7 @@ class HarnessFailure extends Data.TaggedError("HarnessFailure")<{ readonly messa
  */
 export const inInstalledCase = <A, E>(
 	c: QueryCase,
-	schema: SchemaName,
+	key: InstallationKey,
 	body: (
 		session: PgConnection,
 		plan: RealInstallPlan,
@@ -281,7 +281,7 @@ export const inInstalledCase = <A, E>(
 		const seat = yield* OracleSeat
 		const planned = oraclePlanUnder(
 			schemaDesc(c.schema),
-			identity.schema(schema),
+			key,
 			schemaCodes(c.schema),
 			genParamDecls(c.query)
 		)

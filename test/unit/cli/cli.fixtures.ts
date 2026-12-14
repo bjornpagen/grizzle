@@ -24,7 +24,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { GrizzleConfig, MigrationConnectionConfig } from "#adapter/types/config.ts"
-import type { CommandLine, GenerateMode, SchemaChoice } from "#cli/args.ts"
+import type { CommandLine, GenerateMode, InstallationChoice } from "#cli/args.ts"
 import {
 	type ArgumentsRefused,
 	type CliError,
@@ -35,20 +35,15 @@ import {
 	type MigrationNameRefused
 } from "#cli/errors.ts"
 import type { LoadedConfig } from "#cli/installations.ts"
-import {
-	identifierOf,
-	identity,
-	maxIdentifierBytes,
-	maxRolePrefixBytes
-} from "#compiler/core/identity.ts"
+import { identifierOf, maxIdentifierBytes, maxRolePrefixBytes } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import { type FolderNaming, type MigrationName } from "#compiler/deploy/render/folder.ts"
 import type { RolePrefix } from "#compiler/plan/runtime.ts"
-import { login, role, schema } from "#compiler/public/schema.ts"
+import { login, role } from "#compiler/public/schema.ts"
 import { defineConfig } from "#index.ts"
 import { repoRoot } from "#test/support/files.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
 import { noDeclarations, parsedMigrationName } from "#test/support/migrate/kit.ts"
 import { shop, type ShopWorkload } from "#test/support/pg/cli/fixture.ts"
 import { offlineOwner, writeConfigText } from "#test/support/pg/cli/support.ts"
@@ -59,10 +54,10 @@ type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
 /** The commands that take none of generate's flags: every command of the command line but the drafting ones (cli/errors.ts CommandName). */
 type PlainCommand = Exclude<CommandName, DraftingCommand>
 
-/** The commands over the committed files, which take `--schema` alone: every plain command but check. */
+/** The commands over the committed files, which take `--installation` alone: every plain command but check. */
 type DeployCommandName = Exclude<PlainCommand, "check">
 
-/** Whether a plain command is one over the committed files, which takes `--schema`. */
+/** Whether a plain command is one over the committed files, which takes `--installation`. */
 const takesSchema = (command: PlainCommand): command is DeployCommandName => command !== "check"
 
 /** The drafting commands, which the grammar draws alike. */
@@ -78,27 +73,27 @@ type GrammarMode =
 	| { readonly kind: "custom"; readonly name: MigrationName }
 
 /**
- * A command line of the grammar: a plain command, with its `--schema` where it is one over the committed files (none
+ * A command line of the grammar: a plain command, with its `--installation` where it is one over the committed files (none
  * for check), or a drafting command with generate's mode and schema, over a configuration file.
  */
 type GrammarLine =
 	| {
 			readonly command: Exclude<PlainCommand, "migrate">
 			readonly config: string
-			readonly schema: Option.Option<string>
+			readonly installation: Option.Option<string>
 	  }
 	| {
 			/** migrate, and its required `--lock-wait`, whole seconds. */
 			readonly command: "migrate"
 			readonly config: string
-			readonly schema: Option.Option<string>
+			readonly installation: Option.Option<string>
 			readonly lockWait: number
 	  }
 	| {
 			readonly command: DraftingCommand
 			readonly config: string
 			readonly mode: GrammarMode
-			readonly schema: Option.Option<string>
+			readonly installation: Option.Option<string>
 	  }
 
 /** Whether a line is a drafting command's, with generate's mode and schema. */
@@ -108,12 +103,12 @@ const isDraftingLine = (
 
 /** One argument of a line, or one flag with its value: what a shuffle moves whole and a fault is injected between. */
 interface Unit {
-	readonly role: "config" | "custom" | "name" | "schema" | typeof lockWaitFlag
+	readonly role: "config" | "custom" | "name" | "installation" | typeof lockWaitFlag
 	readonly tokens: ReadonlyArray<string>
 }
 
-/** The roles of the valued flags a line draws: generate's `--name`, `--schema`, and migrate's `--lock-wait`. */
-type ValuedRole = "name" | "schema" | typeof lockWaitFlag
+/** The roles of the valued flags a line draws: generate's `--name`, `--installation`, and migrate's `--lock-wait`. */
+type ValuedRole = "name" | "installation" | typeof lockWaitFlag
 
 /** A line, and its units in the order drawn after the command. */
 interface Spelled {
@@ -158,7 +153,7 @@ const configGen: Gen<string> = map(array(element(configParts), { min: 1, max: 3 
 )
 
 /**
- * The parts of a drawn flag value: a --schema, which the parser hands on as given for generate to check against the
+ * The parts of a drawn flag value: a --installation, which the parser hands on as given for generate to check against the
  * configuration, or the value of a flag a fault adds, whose line the parser refuses before checking any name.
  */
 const valueParts = ["init", "add", "_", "note", "2", "Add Tier", "a=b", "é"] as const
@@ -214,16 +209,18 @@ const lockWaitGen: Gen<number> = weighted([
 	[4, int(1, 3600)]
 ])
 
-/** A plain command's line: its configuration file, a drawn `--schema` where the command takes one, and migrate's
+/** A plain command's line: its configuration file, a drawn `--installation` where the command takes one, and migrate's
  * `--lock-wait`. */
 const plainLineGen =
 	(command: PlainCommand): Gen<GrammarLine> =>
 	(source) => {
 		const config = source.draw(configGen)
-		const schema = takesSchema(command) ? source.draw(option(valueGen)) : Option.none<string>()
+		const installation = takesSchema(command)
+			? source.draw(option(valueGen))
+			: Option.none<string>()
 		return command === "migrate"
-			? { command, config, schema, lockWait: source.draw(lockWaitGen) }
-			: { command, config, schema }
+			? { command, config, installation, lockWait: source.draw(lockWaitGen) }
+			: { command, config, installation }
 	}
 
 const lineGen: Gen<GrammarLine> = oneOf<GrammarLine>([
@@ -237,7 +234,7 @@ const lineGen: Gen<GrammarLine> = oneOf<GrammarLine>([
 				map(nameGen, (name) => ({ kind: "custom", name }))
 			])
 		),
-		schema: source.draw(option(valueGen))
+		installation: source.draw(option(valueGen))
 	})
 ])
 
@@ -266,7 +263,7 @@ const unitsOf =
 		if (!isDraftingLine(line)) {
 			return [
 				config,
-				...source.draw(flagOf("schema", line.schema)),
+				...source.draw(flagOf("installation", line.installation)),
 				...(line.command === "migrate"
 					? [source.draw(valuedGen(lockWaitFlag, String(line.lockWait)))]
 					: [])
@@ -279,7 +276,7 @@ const unitsOf =
 			config,
 			...custom,
 			...source.draw(flagOf("name", name)),
-			...source.draw(flagOf("schema", line.schema))
+			...source.draw(flagOf("installation", line.installation))
 		]
 	}
 
@@ -308,11 +305,11 @@ export const argvOf = (command: string, units: ReadonlyArray<Unit>): ReadonlyArr
 	...Arr.flatMap(units, (u) => u.tokens)
 ]
 
-/** The installations a line's drawn `--schema` chooses: every one where it gives none. */
-const choiceOf = (schema: Option.Option<string>): SchemaChoice =>
+/** The installations a line's drawn `--installation` chooses: every one where it gives none. */
+const choiceOf = (schema: Option.Option<string>): InstallationChoice =>
 	Option.match(schema, {
-		onNone: (): SchemaChoice => ({ kind: "every" }),
-		onSome: (name): SchemaChoice => ({ kind: "named", name })
+		onNone: (): InstallationChoice => ({ kind: "every" }),
+		onSome: (name): InstallationChoice => ({ kind: "named", name })
 	})
 
 /** What the parser must read a line of the grammar as. */
@@ -324,7 +321,7 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 				config: line.config,
 				command: {
 					kind: "migrate",
-					schema: choiceOf(line.schema),
+					installation: choiceOf(line.installation),
 					lockWait: { millis: line.lockWait * 1000 }
 				}
 			}
@@ -333,7 +330,7 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 			? {
 					kind: "deploy",
 					config: line.config,
-					command: { kind: line.command, schema: choiceOf(line.schema) }
+					command: { kind: line.command, installation: choiceOf(line.installation) }
 				}
 			: { kind: "compile", config: line.config, command: { kind: "check" }, phases: "silent" }
 	}
@@ -351,7 +348,7 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 	return {
 		kind: "compile",
 		config: line.config,
-		command: { kind: line.command, mode, schema: choiceOf(line.schema) },
+		command: { kind: line.command, mode, installation: choiceOf(line.installation) },
 		phases: "silent"
 	}
 }
@@ -363,7 +360,7 @@ export type GrammarFeature =
 	| "a draft named after its change"
 	| "a draft named by --name"
 	| "a custom migration"
-	| "--schema"
+	| "--installation"
 	| "a flag spelled --flag=value"
 	| "a flag spelled --flag value"
 	| "the configuration file after a flag"
@@ -374,7 +371,7 @@ export const grammarFeatures = [
 	"a draft named after its change",
 	"a draft named by --name",
 	"a custom migration",
-	"--schema",
+	"--installation",
 	"a flag spelled --flag=value",
 	"a flag spelled --flag value",
 	"the configuration file after a flag"
@@ -384,7 +381,7 @@ export const grammarNotes = (s: Spelled): ReadonlyArray<GrammarFeature> => {
 	const line = s.line
 	const flags = Arr.filter(
 		s.units,
-		(u) => u.role === "name" || u.role === "schema" || u.role === lockWaitFlag
+		(u) => u.role === "name" || u.role === "installation" || u.role === lockWaitFlag
 	)
 	return Arr.flatMap(
 		[
@@ -399,7 +396,7 @@ export const grammarNotes = (s: Spelled): ReadonlyArray<GrammarFeature> => {
 				isDraftingLine(line) && line.mode.kind === "draft" && Option.isSome(line.mode.name)
 			],
 			["a custom migration", isDraftingLine(line) && line.mode.kind === "custom"],
-			["--schema", Option.isSome(line.schema)],
+			["--installation", Option.isSome(line.installation)],
 			["a flag spelled --flag=value", Arr.some(flags, (u) => u.tokens.length === 1)],
 			["a flag spelled --flag value", Arr.some(flags, (u) => u.tokens.length === 2)],
 			["the configuration file after a flag", s.units[0]?.role !== "config"]
@@ -453,7 +450,7 @@ const draftingNames: ReadonlyArray<string> = draftingCommands
 
 /**
  * The options the usage gives each command (usage.ts helpText), as a refusal of another option names them: generate's
- * flags for the drafting commands, `--phases` alone for check, `--schema` and `--lock-wait` for migrate, and `--schema`
+ * flags for the drafting commands, `--phases` alone for check, `--installation` and `--lock-wait` for migrate, and `--installation`
  * alone for the rest.
  */
 export const optionsTaken = (command: string): ReadonlyArray<string> =>
@@ -462,8 +459,8 @@ export const optionsTaken = (command: string): ReadonlyArray<string> =>
 		: command === "check"
 			? ["--phases"]
 			: command === "migrate"
-				? ["--schema", `--${lockWaitFlag}`]
-				: ["--schema"]
+				? ["--installation", `--${lockWaitFlag}`]
+				: ["--installation"]
 
 /** Whether `token` is an option some command takes: a flag, a valued or repeated flag with its value, or the help. */
 const knownOption = (token: string): boolean =>
@@ -586,7 +583,7 @@ const valuedFaults = (
 						source.draw(
 							insertedGen(rest, {
 								role,
-								tokens: [`--${role}`, source.draw(element(["-x", "--custom", "--schema=s"]))]
+								tokens: [`--${role}`, source.draw(element(["-x", "--custom", "--installation=s"]))]
 							})
 						)
 					)
@@ -647,7 +644,7 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 		const untaken: ReadonlyArray<Gen<Unit>> = [
 			constant({ role: "custom", tokens: ["--custom"] }),
 			valuedUnit("name"),
-			...(takesSchema(command) ? [] : [valuedUnit("schema")]),
+			...(takesSchema(command) ? [] : [valuedUnit("installation")]),
 			...(command === "migrate" ? [] : [valuedUnit(lockWaitFlag)])
 		]
 		/** migrate's own faults: no `--lock-wait`, one of no whole number of seconds, and the valued flag's. */
@@ -665,7 +662,7 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 				fault("unknownOption")(
 					source.draw(insertedGen(units, source.draw(oneOf(nonEmpty(untaken, "an untaken flag")))))
 				),
-			...(takesSchema(command) ? valuedFaults("schema", units, fault) : []),
+			...(takesSchema(command) ? valuedFaults("installation", units, fault) : []),
 			...lockWaitFaults
 		])
 	}
@@ -678,7 +675,7 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 			return fault("repeatedFlag")(present ? once : source.draw(insertedGen(once, custom)))
 		},
 		...valuedFaults("name", units, fault),
-		...valuedFaults("schema", units, fault),
+		...valuedFaults("installation", units, fault),
 		(source) => {
 			const unnamed = without("name")
 			return fault("unnamedCustom")(
@@ -767,18 +764,17 @@ type ConfigFault =
 			readonly kind: "a setting left out"
 			readonly setting: "installations" | "migrations" | "rolePrefixBytes" | "connection"
 	  }
-	| { readonly kind: "an export left out"; readonly export: "schemas" | "logins" }
+	| { readonly kind: "an export left out"; readonly export: "schema" | "logins" }
 	| { readonly kind: "an empty migrations path" }
 	| { readonly kind: "a rolePrefixBytes no bound"; readonly value: MalformedBound }
 	| { readonly kind: "a role past the limit under the prefix"; readonly of: number }
-	| { readonly kind: "no schema" }
+	| { readonly kind: "no key" }
+	| { readonly kind: "a key the rule refuses"; readonly key: "CfgA" | "cfg_a" | "pg" | "grizzle" }
 	| {
 			readonly kind: "a schema entry no schema value"
-			readonly at: number
+			readonly of: number
 			readonly entry: "a relation" | "an object" | "a login"
 	  }
-	| { readonly kind: "a schema at a second version"; readonly of: number }
-	| { readonly kind: "a level of a listed schema's name over another root"; readonly of: number }
 	| { readonly kind: "a login over an unlisted schema"; readonly at: number }
 	| { readonly kind: "a login over another version"; readonly of: number; readonly at: number }
 	| { readonly kind: "a login named as a role"; readonly of: number }
@@ -820,10 +816,9 @@ export const configFaultKinds = [
 	"an empty migrations path",
 	"a rolePrefixBytes no bound",
 	"a role past the limit under the prefix",
-	"no schema",
+	"no key",
+	"a key the rule refuses",
 	"a schema entry no schema value",
-	"a schema at a second version",
-	"a level of a listed schema's name over another root",
 	"a login over an unlisted schema",
 	"a login over another version",
 	"a login named as a role",
@@ -864,7 +859,7 @@ const faultGens: { readonly [K in Exclude<ConfigFaultKind, "none">]: FaultGen<K>
 			})
 		),
 	"an export left out": () =>
-		map(element(["schemas", "logins"] as const), (exported) => ({
+		map(element(["schema", "logins"] as const), (exported) => ({
 			kind: "an export left out",
 			export: exported
 		})),
@@ -876,32 +871,30 @@ const faultGens: { readonly [K in Exclude<ConfigFaultKind, "none">]: FaultGen<K>
 		})),
 	"a role past the limit under the prefix": (schemas) =>
 		map(int(0, schemas - 1), (of) => ({ kind: "a role past the limit under the prefix", of })),
-	"no schema": () => constant({ kind: "no schema" }),
+	"no key": () => constant({ kind: "no key" }),
+	"a key the rule refuses": () =>
+		map(element(["CfgA", "cfg_a", "pg", "grizzle"] as const), (key) => ({
+			kind: "a key the rule refuses",
+			key
+		})),
 	"a schema entry no schema value": (schemas) => (source) => ({
 		kind: "a schema entry no schema value",
-		at: source.draw(int(0, schemas)),
+		of: source.draw(int(0, schemas - 1)),
 		entry: source.draw(element(["a relation", "an object", "a login"] as const))
 	}),
-	"a schema at a second version": (schemas) =>
-		map(int(0, schemas - 1), (of) => ({ kind: "a schema at a second version", of })),
-	"a level of a listed schema's name over another root": (schemas) =>
-		map(int(0, schemas - 1), (of) => ({
-			kind: "a level of a listed schema's name over another root",
-			of
-		})),
-	"a login over an unlisted schema": (_, logins) =>
-		map(int(0, logins.length), (at) => ({ kind: "a login over an unlisted schema", at })),
-	"a login over another version": (schemas, logins) => (source) => ({
+	"a login over an unlisted schema": () =>
+		map(int(0, 1), (at) => ({ kind: "a login over an unlisted schema", at })),
+	"a login over another version": (schemas) => (source) => ({
 		kind: "a login over another version",
 		of: source.draw(int(0, schemas - 1)),
-		at: source.draw(int(0, logins.length))
+		at: source.draw(int(0, 1))
 	}),
 	"a login named as a role": (schemas) =>
 		map(int(0, schemas - 1), (of) => ({ kind: "a login named as a role", of })),
 	"a login listed twice": (schemas) =>
 		map(int(0, schemas - 1), (of) => ({ kind: "a login listed twice", of })),
-	"a login entry no login value": (_, logins) =>
-		map(int(0, logins.length), (at) => ({ kind: "a login entry no login value", at }))
+	"a login entry no login value": () =>
+		map(int(0, 1), (at) => ({ kind: "a login entry no login value", at }))
 }
 
 /** The faults that apply to a configuration of `schemas` schemas whose listed logins are `logins`: none, or any one. */
@@ -985,13 +978,10 @@ export const sketchSpace: Steered<ConfigSketch, ConfigFeature> = steeredAt(sketc
 	"a role past the limit under the prefix": sketchOf({
 		fault: faultGens["a role past the limit under the prefix"]
 	}),
-	"no schema": sketchOf({ fault: faultGens["no schema"] }),
+	"no key": sketchOf({ fault: faultGens["no key"] }),
+	"a key the rule refuses": sketchOf({ fault: faultGens["a key the rule refuses"] }),
 	"a schema entry no schema value": sketchOf({
 		fault: faultGens["a schema entry no schema value"]
-	}),
-	"a schema at a second version": sketchOf({ fault: faultGens["a schema at a second version"] }),
-	"a level of a listed schema's name over another root": sketchOf({
-		fault: faultGens["a level of a listed schema's name over another root"]
 	}),
 	"a login over an unlisted schema": sketchOf({
 		fault: faultGens["a login over an unlisted schema"]
@@ -1035,8 +1025,11 @@ export const migrationsOf = (
 /** The schema and login values of a configured schema. */
 const built = (e: SchemaEntry) => shop(e.name, e.version, e.workload)
 
-/** The PostgreSQL schema of a configured schema's root, which its logins' stems lead with. */
-const identOf = (e: SchemaEntry): string => identifierOf(identity.schema(parsedSchemaName(e.name)))
+/** The installation key a configured schema is declared under: its name's letters, lowercased. */
+export const keyOf = (e: SchemaEntry): string => Str.toLowerCase(e.name)
+
+/** The PostgreSQL schema of a configured schema's root under its key, which its logins' stems lead with. */
+const identOf = (e: SchemaEntry): string => identifierOf(keyedSchema(parsedKey(keyOf(e)), e.name))
 
 /**
  * The name of a login over `e` whose PostgreSQL role, `<prefix>__<schema>__<name>`, takes 63 bytes under a prefix of
@@ -1108,36 +1101,55 @@ export const valueOf = (
 	const connection = Effect.succeed<MigrationConnectionConfig>(
 		s.broken ? { ...prefixed, transport: { ...prefixed.transport, port: 70000 } } : prefixed
 	)
-	const schemas = Arr.map(values, (v) => v.schema)
-	const logins = [
-		...Arr.map(s.logins, (i) => at(i).server),
-		...s.atLimit.pipe(
-			Option.toArray,
-			Arr.map((i) =>
-				loginUnderPrefix(
-					defined(s.schemas[i], "the planted login's schema"),
-					s.rolePrefixBytes,
-					0,
-					"steward"
+	/** Each installation's module as the sketch lists it: its schema, and its logins, its own server's where listed and
+	 * the login planted at the limit where planted over it. */
+	const modules: Array<{ schema: unknown; logins: ReadonlyArray<unknown> }> = Arr.map(
+		s.schemas,
+		(e, i) => ({
+			schema: at(i).schema,
+			logins: [
+				...(Arr.contains(s.logins, i) ? [at(i).server] : []),
+				...s.atLimit.pipe(
+					Option.filter((planted) => planted === i),
+					Option.toArray,
+					Arr.map(() => loginUnderPrefix(e, s.rolePrefixBytes, 0, "steward"))
 				)
-			)
+			]
+		})
+	)
+	const installationsOf = (): Record<string, () => Promise<unknown>> =>
+		Rec.fromEntries(
+			Arr.map(s.schemas, (e, i) => {
+				const m = defined(modules[i], "an installation's module")
+				return [keyOf(e), () => Promise.resolve({ schema: m.schema, logins: m.logins })] as const
+			})
 		)
-	]
 	const config = defineConfig({
-		installations: () =>
-			Promise.resolve({ schemas: [at(0).schema, ...Arr.drop(schemas, 1)], logins: logins }),
+		installations: installationsOf() as GrizzleConfig["installations"],
 		migrations: migrationsOf(s.migrations).given,
 		rolePrefixBytes: s.rolePrefixBytes,
 		planAdvice: "pinned",
 		connection
 	})
-	const listed = (of: number): ReadonlyArray<unknown> =>
-		Arr.contains(s.logins, of) ? logins : [...logins, at(of).server]
-	/** The configuration whose installations' import answers `exports`, a module of exports defineConfig never typed. */
-	const answering = (exports: { readonly schemas?: unknown; readonly logins?: unknown }) => {
-		Reflect.set(config, "installations", () => Promise.resolve(exports))
+	/** The configuration whose installation `of` imports `exports`, a module of exports defineConfig never typed. */
+	const answering = (
+		of: number,
+		exports: { readonly schema?: unknown; readonly logins?: unknown }
+	) => {
+		const installations = installationsOf()
+		installations[keyOf(defined(s.schemas[of], "the installation planted"))] = () =>
+			Promise.resolve(exports)
+		Reflect.set(config, "installations", installations)
 		return { value: config, connection }
 	}
+	const moduleOf = (of: number) => defined(modules[of], "an installation's module")
+	const appended = (of: number, login: unknown) =>
+		answering(of, { schema: moduleOf(of).schema, logins: [...moduleOf(of).logins, login] })
+	const insertedAt = (of: number, place: number, login: unknown) =>
+		answering(of, {
+			schema: moduleOf(of).schema,
+			logins: inserted(moduleOf(of).logins, place, login)
+		})
 	const f = s.fault
 	switch (f.kind) {
 		case "none":
@@ -1165,7 +1177,10 @@ export const valueOf = (
 			Reflect.deleteProperty(config, f.setting)
 			return { value: config, connection }
 		case "an export left out":
-			return answering(f.export === "schemas" ? { logins } : { schemas })
+			return answering(
+				0,
+				f.export === "schema" ? { logins: moduleOf(0).logins } : { schema: moduleOf(0).schema }
+			)
 		case "an empty migrations path":
 			Reflect.set(config, "migrations", "")
 			return { value: config, connection }
@@ -1174,37 +1189,32 @@ export const valueOf = (
 			return { value: config, connection }
 		case "a role past the limit under the prefix": {
 			const e = defined(s.schemas[f.of], "the schema of the planted login")
-			return answering({
-				schemas,
-				logins: [...listed(f.of), loginUnderPrefix(e, s.rolePrefixBytes, 1, "examiner")]
-			})
+			return appended(f.of, loginUnderPrefix(e, s.rolePrefixBytes, 1, "examiner"))
 		}
-		case "no schema":
-			return answering({ schemas: [], logins })
+		case "no key":
+			Reflect.set(config, "installations", {})
+			return { value: config, connection }
+		case "a key the rule refuses":
+			Reflect.set(config, "installations", {
+				[f.key]: () => Promise.resolve({ schema: moduleOf(0).schema, logins: [] })
+			})
+			return { value: config, connection }
 		case "a schema entry no schema value": {
 			const entry = { "a relation": at(0).Customer, "an object": {}, "a login": at(0).server }[
 				f.entry
 			]
-			return answering({ schemas: inserted(schemas, f.at, entry), logins })
-		}
-		case "a schema at a second version": {
-			const e = defined(s.schemas[f.of], "the schema at two versions")
-			return answering({
-				schemas: [...schemas, built({ ...e, version: e.version === 1 ? 2 : 1 }).schema],
-				logins
-			})
-		}
-		case "a level of a listed schema's name over another root": {
-			const e = defined(s.schemas[f.of], "the schema whose name the level takes")
-			const over = schema.extend([shop("CfgRoot", 1, "none").schema], e.name, [], [])
-			return answering({ schemas: [...schemas, over], logins })
+			return answering(f.of, { schema: entry, logins: [] })
 		}
 		case "a login over an unlisted schema":
-			return answering({ schemas, logins: inserted(logins, f.at, shop("CfgZ", 1, "none").server) })
+			return insertedAt(
+				0,
+				Math.min(f.at, moduleOf(0).logins.length),
+				shop("CfgZ", 1, "none").server
+			)
 		case "a login over another version": {
 			const e = defined(s.schemas[f.of], "the schema of another version")
 			const other = built({ ...e, version: e.version === 1 ? 2 : 1 }).server
-			return answering({ schemas, logins: inserted(logins, f.at, other) })
+			return insertedAt(f.of, Math.min(f.at, moduleOf(f.of).logins.length), other)
 		}
 		case "a login named as a role": {
 			const v = at(f.of)
@@ -1214,100 +1224,139 @@ export const valueOf = (
 				[role(v.schema, "auditor", v.schema.relations, { writes: {}, contexts: [], scope: {} })],
 				{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 			)
-			return answering({ schemas, logins: [...listed(f.of), named] })
+			return Arr.contains(s.logins, f.of)
+				? appended(f.of, named)
+				: answering(f.of, { schema: v.schema, logins: [...moduleOf(f.of).logins, v.server, named] })
 		}
 		case "a login listed twice":
-			return answering({ schemas, logins: [...listed(f.of), at(f.of).server] })
+			return Arr.contains(s.logins, f.of)
+				? appended(f.of, at(f.of).server)
+				: answering(f.of, {
+						schema: at(f.of).schema,
+						logins: [...moduleOf(f.of).logins, at(f.of).server, at(f.of).server]
+					})
 		case "a login entry no login value":
-			return answering({ schemas, logins: inserted(logins, f.at, at(0).reader) })
+			return insertedAt(0, Math.min(f.at, moduleOf(0).logins.length), at(0).reader)
 	}
 }
 
-/** Where a planted fault's login stands in the configuration's logins: the last, after its own schema's login and the
- * login planted at the limit. */
-const appendedAt = (s: ConfigSketch, of: number): number =>
-	s.logins.length + Option.toArray(s.atLimit).length + (Arr.contains(s.logins, of) ? 0 : 1)
+/** How many logins installation `of`'s module lists before a planted login is appended: its own server's, made sure
+ * of for the faults that need it, and the one planted at the limit. */
+const loginsBefore = (s: ConfigSketch, of: number, needsServer: boolean): number =>
+	(Arr.contains(s.logins, of) || needsServer ? 1 : 0) +
+	s.atLimit.pipe(
+		Option.toArray,
+		Arr.filter((planted) => planted === of)
+	).length
 
-/** The refusal a planted fault must meet: its reason's tag, and the fault and index the reason names. */
+/** The refusal a planted fault must meet: its reason's tag, and the fault, the key and the login index it names. */
 interface Expected {
 	readonly tag: CliError["reason"]["_tag"]
 	readonly fault: string
-	readonly index: number | undefined
+	readonly at: string
 }
+
+/** The place an entry refusal names: an installation's key, and a login's index in its module. */
+const placeOf = (key: string, login: number | "schema"): string =>
+	`${key}${login === "schema" ? "" : `.logins[${login}]`}`
 
 export const expectedOf = (
 	s: ConfigSketch,
 	f: Exclude<ConfigFault, { readonly kind: "none" }>
 ): Expected => {
+	const keyAt = (of: number) => keyOf(defined(s.schemas[of], "a configured schema"))
+	const clamped = (of: number, at: number) => Math.min(at, loginsBefore(s, of, false))
 	switch (f.kind) {
 		case "not an object":
-			return { tag: "ExportRefused", fault: "notAnObject", index: undefined }
+			return { tag: "ExportRefused", fault: "notAnObject", at: "" }
 		case "a plain object":
-			return { tag: "ExportRefused", fault: "notDefined", index: undefined }
+			return { tag: "ExportRefused", fault: "notDefined", at: "" }
 		case "an unknown setting":
-			return { tag: "SettingRefused", fault: "unknown", index: undefined }
+			return { tag: "SettingRefused", fault: "unknown", at: "" }
 		case "a setting a getter throws":
-			return { tag: "ExportRefused", fault: "unreadable", index: undefined }
+			return { tag: "ExportRefused", fault: "unreadable", at: "" }
 		case "a setting left out":
 			return {
 				tag: "SettingRefused",
 				fault: f.setting === "connection" ? "unconnected" : "malformed",
-				index: undefined
+				at: ""
 			}
 		case "an export left out":
 		case "an empty migrations path":
 		case "a rolePrefixBytes no bound":
-		case "no schema":
-			return { tag: "SettingRefused", fault: "malformed", index: undefined }
+			return { tag: "SettingRefused", fault: "malformed", at: "" }
+		case "no key":
+			return { tag: "SettingRefused", fault: "keyless", at: "" }
+		case "a key the rule refuses":
+			return { tag: "SettingRefused", fault: "key", at: "" }
 		case "a role past the limit under the prefix":
-			return { tag: "LoginEntryRefused", fault: "roleTooLong", index: appendedAt(s, f.of) }
+			return {
+				tag: "LoginEntryRefused",
+				fault: "roleTooLong",
+				at: placeOf(keyAt(f.of), loginsBefore(s, f.of, false))
+			}
 		case "a schema entry no schema value":
-			return { tag: "SchemaEntryRefused", fault: "notBuilt", index: f.at }
-		case "a schema at a second version":
-		case "a level of a listed schema's name over another root":
-			return { tag: "SchemaEntryRefused", fault: "shared", index: s.schemas.length }
+			return { tag: "SchemaEntryRefused", fault: "notBuilt", at: placeOf(keyAt(f.of), "schema") }
 		case "a login over an unlisted schema":
-			return { tag: "LoginEntryRefused", fault: "unlisted", index: f.at }
+			return {
+				tag: "LoginEntryRefused",
+				fault: "unlisted",
+				at: placeOf(keyAt(0), clamped(0, f.at))
+			}
 		case "a login over another version":
-			return { tag: "LoginEntryRefused", fault: "otherVersion", index: f.at }
+			return {
+				tag: "LoginEntryRefused",
+				fault: "otherVersion",
+				at: placeOf(keyAt(f.of), clamped(f.of, f.at))
+			}
 		case "a login named as a role":
 		case "a login listed twice":
-			return { tag: "LoginEntryRefused", fault: "nameTaken", index: appendedAt(s, f.of) }
+			return {
+				tag: "LoginEntryRefused",
+				fault: "nameTaken",
+				at: placeOf(keyAt(f.of), loginsBefore(s, f.of, true))
+			}
 		case "a login entry no login value":
-			return { tag: "LoginEntryRefused", fault: "notBuilt", index: f.at }
+			return {
+				tag: "LoginEntryRefused",
+				fault: "notBuilt",
+				at: placeOf(keyAt(0), clamped(0, f.at))
+			}
 	}
 }
 
-/** What a refusal's reason names: its tag, its fault's kind and the entry's index, where it names them. */
+/** What a refusal's reason names: its tag, its fault's kind and the entry's place, where it names them. */
 export const namedBy = (e: CliError): Expected => {
 	const reason = e.reason
 	if (reason._tag === "ExportRefused") {
-		return { tag: reason._tag, fault: reason.fault, index: undefined }
+		return { tag: reason._tag, fault: reason.fault, at: "" }
 	}
 	if (reason._tag === "SettingRefused") {
-		return { tag: reason._tag, fault: reason.fault.kind, index: undefined }
+		return { tag: reason._tag, fault: reason.fault.kind, at: "" }
 	}
-	if (reason._tag === "SchemaEntryRefused" || reason._tag === "LoginEntryRefused") {
-		return { tag: reason._tag, fault: reason.fault.kind, index: reason.index }
+	if (reason._tag === "SchemaEntryRefused") {
+		return { tag: reason._tag, fault: reason.fault.kind, at: placeOf(reason.key, "schema") }
 	}
-	return { tag: reason._tag, fault: "", index: undefined }
+	if (reason._tag === "LoginEntryRefused") {
+		return { tag: reason._tag, fault: reason.fault.kind, at: placeOf(reason.key, reason.index) }
+	}
+	return { tag: reason._tag, fault: "", at: "" }
 }
 
-/** A resolved schema as the model states it: its declared name, PostgreSQL schema, directory and logins' indices. */
+/** A resolved installation as the model states it: its key, its top level's declared name, its directory and its
+ * logins' indices in its module. */
 export const resolvedSchemas = (c: LoadedConfig): ReadonlyArray<ModelSchema> =>
 	Arr.map(c.schemas, (x) => ({
-		index: x.index,
+		key: x.key,
 		declared: x.declared,
-		ident: x.ident,
 		directory: x.directory,
 		logins: Arr.map(x.logins, (l) => l.index)
 	}))
 
-/** A configured schema as the model and the command line's reading of the configuration each state it. */
+/** A configured installation as the model and the command line's reading of the configuration each state it. */
 interface ModelSchema {
-	readonly index: number
+	readonly key: string
 	readonly declared: string
-	readonly ident: string
 	readonly directory: string
 	readonly logins: ReadonlyArray<number>
 }
@@ -1315,18 +1364,12 @@ interface ModelSchema {
 export const modelSchemas = (s: ConfigSketch): ReadonlyArray<ModelSchema> => {
 	const migrations = migrationsOf(s.migrations).resolved
 	return Arr.map(s.schemas, (e, index) => {
-		const ident = identOf(e)
+		const count = loginsBefore(s, index, false)
 		return {
-			index,
+			key: keyOf(e),
 			declared: e.name,
-			ident,
-			directory: `${migrations}/${ident}`,
-			logins: [
-				...Arr.flatMap(s.logins, (listed, j) => (listed === index ? [j] : [])),
-				...Arr.flatMap(Option.toArray(s.atLimit), (planted) =>
-					planted === index ? [s.logins.length] : []
-				)
-			]
+			directory: `${migrations}/${keyOf(e)}`,
+			logins: Arr.makeBy(count, (i) => i)
 		}
 	})
 }

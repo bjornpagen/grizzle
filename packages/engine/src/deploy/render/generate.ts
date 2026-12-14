@@ -18,7 +18,6 @@ import { asidesOf, setAside } from "#compiler/deploy/diff/aside.ts"
 import { applyDeclarations, declaredWrites, handleRenames } from "#compiler/deploy/diff/declared.ts"
 import { diff } from "#compiler/deploy/diff/diff.ts"
 import {
-	type AbandonedSchema,
 	actionOf,
 	type Declarations,
 	draftedStatements,
@@ -68,11 +67,9 @@ import { installedState } from "#compiler/deploy/snapshot/read.ts"
 import {
 	type DeploySnapshot,
 	type InstallationState,
-	levelsRoot,
 	type PriorSnapshot,
 	type SnapshotContent,
-	type SnapshotFile,
-	snapshotRoot
+	type SnapshotFile
 } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import type { ConstraintEntry } from "#compiler/ir/products.ts"
@@ -93,9 +90,6 @@ export interface DraftInput {
 	readonly installation: Installation
 	/** The renames and drops this migration declares (`--rename`, `--drop`). */
 	readonly declared: Declarations
-	/** The schemas the migrations directory holds that the configuration no longer lists, which the CLI names for a
-	 * schema's first migration (none for any other): the draft starts the schema under the loss of their rows. */
-	readonly abandoned: ReadonlyArray<AbandonedSchema>
 }
 
 /** A draft and how `grizzle generate` names its folder: by `--name` or after its change, and its ordinal. */
@@ -299,14 +293,13 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		/** The installation's checks, written once: their digests the snapshot records, their queries the diff drafts. */
 		const checks = lawChecks(installation)
 		const state = unwrap(targetState({ installation, checks }))
-		const root = snapshotRoot(input.previous)
-		const installedRoot = installation.names.root
-		if (root.schema !== installedRoot) {
+		const installedKey = installation.names.key
+		if (input.previous.key !== installedKey) {
 			throw new Refusal(
 				malformedArtifact(
 					"snapshot",
-					["schema"],
-					`a previous snapshot of the installed schema ${installedRoot}; it is of ${root.schema}`
+					["key"],
+					`a previous snapshot of installation ${installedKey}; it is of installation ${input.previous.key}`
 				)
 			)
 		}
@@ -345,7 +338,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 					closed: codec.roster,
 					handles: codec.names
 				})),
-				levelsRoot(state.levels).name
+				state.key
 			)
 		)
 		const applied = applyDeclarations(
@@ -368,7 +361,6 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				renames: applied.statements,
 				asides,
 				temporaries,
-				abandoned: input.abandoned,
 				rosters,
 				written: declaredWrites(state, installation, input.declared)
 			})
@@ -502,11 +494,11 @@ const renderedFolder = (
 		})
 		assertSourcesAsRecorded(draftedRecord, recordedSources(snapshot))
 		const { files: recorded, record } = unwrap(provedRecord(draftedRecord))
-		const root = levelsRoot(snapshot.levels)
+		const [root] = snapshot.levels
 		const meta: DraftedMeta = {
 			kind: "drafted",
 			schemaName: root.name,
-			schema: root.schema,
+			schema: snapshot.key,
 			source: previous.fingerprint,
 			target: target.fingerprint,
 			laws: folderLaws(target, previous, planned.plan.swaps),
@@ -642,12 +634,12 @@ export const customMigration = (input: {
 }): Result.Result<MigrationFolder, CompileError> =>
 	catchRefusal(() => {
 		const name = unwrap(folderName(input.ordinal, input.name))
-		const root = snapshotRoot(input.snapshot)
+		const [root] = input.snapshot.levels
 		const state = installedState(input.snapshot)
 		const meta: CustomMeta = {
 			kind: "custom",
 			schemaName: root.name,
-			schema: root.schema,
+			schema: input.snapshot.key,
 			snapshot: input.snapshot.fingerprint,
 			laws: folderLaws(state, state, [])
 		}

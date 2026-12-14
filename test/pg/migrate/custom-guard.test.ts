@@ -281,8 +281,8 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\tinternalsSchema(schema),\n\t...folder.meta.laws.schemas\n",
-				replacement: "\tinternalsSchema(schema),\n\t...folder.meta.laws.schemas.slice(0, 1)\n",
+				original: "\tinternalsSchema(key),\n\t...folder.meta.laws.schemas\n",
+				replacement: "\tinternalsSchema(key),\n\t...folder.meta.laws.schemas.slice(0, 1)\n",
 				why: "A custom folder brackets the root's level alone, as the apply's last target holds it: Sets' guard stands over the data step, which is refused 42501, and the level's drop never runs."
 			},
 			{

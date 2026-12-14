@@ -19,7 +19,7 @@ import type { RosterDigest } from "#compiler/core/fingerprint.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 import { formatKey } from "#compiler/core/format.ts"
 import { formattedValue } from "#compiler/core/formatted.ts"
-import type { HeldName } from "#compiler/core/identity.ts"
+import { type HeldName, parseInstallationKey } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
@@ -864,7 +864,11 @@ export const servedFile = (json: unknown): Result.Result<ServedFile, CompileErro
 			return unread([], "a served file's members, a record")
 		}
 		fileRoles(read["roles"])
-		return trusted<ServedFile>({ ...read, rosters: codes })
+		const key = typeof read["key"] === "string" ? parseInstallationKey(read["key"]) : undefined
+		if (key === undefined || !key.ok) {
+			return unread(["key"], "the key of the login's installation")
+		}
+		return trusted<ServedFile>({ ...read, key: key.value, rosters: codes })
 	})
 }
 

@@ -10,7 +10,6 @@ import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import type { Law } from "#compiler/types/changeset/changeset.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
-import { levelNameAt } from "#test/support/compile.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
@@ -141,8 +140,8 @@ export const runCrossLevel = (cross: CrossLevel, c: Case<CrossLevelFeature>) =>
 			{ ambient: ordinarySession, label: "cross_level" }
 		)
 		c.note(cross.login === "ledger" ? "a login below the laws" : "a login at the laws' level")
-		const ledger = ledgerOf(done.schema)
-		const above = levelNameAt(done.schema, 1)
+		const ledger = ledgerOf(done.key)
+		const above = `${done.key}_1`
 		const write =
 			cross.call === "lawful, shown last"
 				? ChangeSet.empty(ledger).insert(Gate, []).insert(Stop, []).insert(Shown, [])
@@ -152,7 +151,7 @@ export const runCrossLevel = (cross: CrossLevel, c: Case<CrossLevelFeature>) =>
 							ChangeSet.empty(ledger).insert(Gate, []).insert(Stop, [])
 						)
 					: ChangeSet.empty(ledger).insert(Shown, []).insert(Gate, []).insert(Stop, [])
-		yield* withServedDb(done, world(done.schema).server.roles.app, {}, ({ serve }) =>
+		yield* withServedDb(done, world(done.key).server.roles.app, {}, ({ serve }) =>
 			Effect.gen(function* () {
 				const served = yield* serve({ write })
 				const call = writeOnce(member(served, "write"))

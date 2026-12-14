@@ -40,7 +40,7 @@ import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { type Generated, generatedTemplate, type Installed } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
-import { namesOf, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, namesOf, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { refusedLaws } from "#test/support/refused.ts"
@@ -972,11 +972,11 @@ type MigrationFeature =
 export const standingsSpace: Gen<readonly [Standing, Standing]> = (source) =>
 	[source.draw(element(standings)), source.draw(element(standings))] as const
 
-/** A stored relation's table in the installation `name` of homeLevels, schema-qualified. */
+/** A stored relation's table in the installation of key `name` of homeLevels, its root level declared `name`, schema-qualified. */
 const storedTable =
 	(name: string) =>
 	(relation: string): string =>
-		`${quoteIdent(identifierOf(identity.schema(parsedSchemaName(name))))}.${quoteIdent(identifierOf(identity.table(parsedName(relation))))}`
+		`${quoteIdent(identifierOf(keyedSchema(parsedKey(name), name)))}.${quoteIdent(identifierOf(identity.table(parsedName(relation))))}`
 
 /**
  * One case of the later migration (the test module's header): the first version installed, the standings' rows stored
@@ -1193,7 +1193,7 @@ export const runCurriculum =
 	(batch: Arr.NonEmptyReadonlyArray<readonly [CurriculumCase, Case<CurriculumFeature>]>) =>
 		Effect.gen(function* () {
 			const { substrate, value: generated } = yield* resources.fresh
-			const world = curriculumWorld(generated.installed.declared, true).world
+			const world = curriculumWorld(generated.installed.key, true).world
 			const served = servedGenerated(generated, world.server)
 			const context = yield* Layer.build(served.layer)
 			const db = yield* Db.open(served.login.roles.app, {}).pipe(Effect.provideContext(context))

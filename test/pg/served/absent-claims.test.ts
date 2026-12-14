@@ -56,7 +56,7 @@ export const aSettingThatHoldsNoClaimsDocumentIsRefusedAsAbsentAndNeverReadAsADo
 								notes.note(setting)
 								const installed = taken.value
 								const s = yield* Substrate
-								const { holder: holderRole, desk } = seatsAt(installed.declared)
+								const { holder: holderRole, desk } = seatsAt(installed.key)
 								const holder = installed.role(holderRole)
 								const seat = installed.names.relation("Seat")
 								const owner = yield* s.session({ ...ownerSession(), label: "claims owner" })

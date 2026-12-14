@@ -1,11 +1,10 @@
-import { lastNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, type FileSystem, Option, Order, type Path, Result } from "effect"
 import { readDraftedFrom, readSnapshot } from "#adapter/boundary/snapshot.ts"
 import type { MetaFault } from "#adapter/migrate/errors.ts"
 import { ownMeta } from "#adapter/migrate/input.ts"
 import {
-	AbandonedInstallation,
 	type ChainBreak,
 	type ChoiceSource,
 	type ChainFault,
@@ -13,21 +12,24 @@ import {
 	type CliError,
 	cliError,
 	MetaFormat,
-	SchemaChoiceRefused,
+	InstallationChoiceRefused,
+	DirectoryUnkeyed,
 	SchemaClaimed,
-	type SchemaNames,
 	TreeRefused,
 	SnapshotForeign,
 	SnapshotFormat,
 	SnapshotUnreadable
 } from "#cli/errors.ts"
 import { listMigrations, readSchemaTree, type SchemaTree } from "#cli/files.ts"
-import type { CompileError } from "#compiler/plan/common.ts"
+import {
+	type CompileError,
+	type InstallationKey,
+	parseInstallationKey
+} from "#compiler/plan/common.ts"
 import {
 	compareOrdinals,
 	emptyFingerprint,
 	emptySnapshot,
-	levelsRoot,
 	metaSource,
 	metaTarget,
 	parseFolderName
@@ -43,53 +45,52 @@ import type {
 } from "#compiler/plan/serve.ts"
 
 /**
- * An installation as its migrations directory names it, nothing compiled: its top level's declared name, which a refusal
- * names; its root's declared name and the identifier of its root's PostgreSQL schema, which name its snapshot; and its
- * directory, `<migrations>/<ident>`. A configured schema is one (installations.ts ConfiguredSchema); the committed
- * migrations directory lists them for the commands that apply what generate committed (committedInstallations).
+ * An installation as its migrations directory names it, nothing compiled: its key (core/identity.ts InstallationKey),
+ * declared in its configuration, which names its directory, `<migrations>/<key>`, its snapshot and every name it
+ * installs. A configured schema is one (installations.ts ConfiguredSchema); the committed migrations directory lists
+ * them for the commands that apply what generate committed (committedInstallations).
  */
 export interface Installation {
-	readonly declared: string
-	readonly root: string
-	readonly ident: string
+	readonly key: InstallationKey
 	readonly directory: string
 }
 
 /**
- * The installations among `among` that `named` names, by its declared name or its PostgreSQL schema identifier
- * (`names`), chosen from `from`: refused (SchemaChoiceRefused) where none is named so. The one reading of a schema's
- * name, the deploy Effects' (migrate.ts) and every `--schema`'s (namedAmong).
+ * The installations among `among` that `named` names by its key, chosen from `from`: refused
+ * (InstallationChoiceRefused) where none is named so. The one reading of an installation's name, the deploy Effects'
+ * (migrate.ts) and every `--installation`'s (namedAmong).
  */
 export const namedIn = <S>(
 	among: ReadonlyArray<S>,
-	names: (s: S) => SchemaNames,
+	keyOf: (s: S) => InstallationKey,
 	named: string,
 	from: ChoiceSource
 ): Result.Result<Arr.NonEmptyReadonlyArray<S>, CliError> =>
 	Arr.match(
-		Arr.filter(among, (s) => names(s).declared === named || names(s).ident === named),
+		Arr.filter(among, (s) => keyOf(s) === named),
 		{
 			onEmpty: () =>
-				new SchemaChoiceRefused({
-					fault: { kind: "unknown", from, named, schemas: Arr.map(among, names) }
+				new InstallationChoiceRefused({
+					fault: { kind: "unknown", from, named, keys: Arr.map(among, keyOf) }
 				}).pipe(cliError, Result.fail),
 			onNonEmpty: (found) => Result.succeed(found)
 		}
 	)
 
 /**
- * The installations among `among` that `--schema` names, `named` (namedIn), the one chooser of every command that takes
- * `--schema`: refused (SchemaChoiceRefused) where `among` holds exactly one, which a command chooses by naming none.
+ * The installations among `among` that `--installation` names, `named` (namedIn), the one chooser of every command that
+ * takes `--installation`: refused (InstallationChoiceRefused) where `among` holds exactly one, which a command chooses by
+ * naming none.
  */
 export const namedAmong = <S>(
 	among: ReadonlyArray<S>,
-	names: (s: S) => SchemaNames,
+	keyOf: (s: S) => InstallationKey,
 	named: string,
 	from: ChoiceSource
 ): Result.Result<Arr.NonEmptyReadonlyArray<S>, CliError> =>
 	among.length === 1
-		? new SchemaChoiceRefused({ fault: { kind: "single", from } }).pipe(cliError, Result.fail)
-		: namedIn(among, names, named, from)
+		? new InstallationChoiceRefused({ fault: { kind: "single", from } }).pipe(cliError, Result.fail)
+		: namedIn(among, keyOf, named, from)
 
 /**
  * What a schema's directory commits: its empty snapshot, before its first migration, which is no file and records no
@@ -119,34 +120,26 @@ export const committedSnapshot = Effect.fn("committedSnapshot")(function* (
 	if (tree.snapshot.kind === "empty") {
 		const empty: Committed = {
 			kind: "empty",
-			snapshot: emptySnapshot({ schemaName: schema.root, schema: schema.ident })
+			snapshot: emptySnapshot(schema.key)
 		}
 		return empty
 	}
-	const read = yield* committedFiles(schema.declared, tree.directory, tree.snapshot.files)
+	const read = yield* committedFiles(schema.key, tree.directory, tree.snapshot.files)
 	yield* ownSnapshot(schema, tree, read.snapshot)
 	return read
 })
 
-/** The refusal of a committed snapshot of another installation than `schema`: its PostgreSQL schema and declared name
- * are the configuration's. */
+/** The refusal of a committed snapshot of another installation than `schema`: its key is the configuration's. */
 const ownSnapshot = (
 	schema: Installation,
 	tree: SchemaTree,
 	snapshot: DeploySnapshot
-): Effect.Effect<void, CliError> => {
-	const root = levelsRoot(snapshot.levels)
-	return root.schema === schema.ident && root.name === schema.root
+): Effect.Effect<void, CliError> =>
+	snapshot.key === schema.key
 		? Effect.void
 		: cliError(
-				new SnapshotForeign({
-					declared: schema.declared,
-					ident: schema.ident,
-					directory: tree.directory,
-					found: { schemaName: root.name, schema: root.schema }
-				})
+				new SnapshotForeign({ key: schema.key, directory: tree.directory, found: snapshot.key })
 			)
-}
 
 /**
  * What `grizzle generate` drafts a schema's change from: what its directory commits (Committed), or the installed
@@ -171,13 +164,13 @@ export const draftedCommitted = Effect.fn("draftedCommitted")(function* (
 	if (tree.snapshot.kind === "empty") {
 		const empty: DraftedCommitted = {
 			kind: "empty",
-			snapshot: emptySnapshot({ schemaName: schema.root, schema: schema.ident })
+			snapshot: emptySnapshot(schema.key)
 		}
 		return empty
 	}
 	const read = yield* readDraftedFrom(tree.snapshot.files).pipe(
 		Effect.fromResult,
-		Effect.mapError((error) => snapshotRefusal(schema.declared, tree.directory, error))
+		Effect.mapError((error) => snapshotRefusal(schema.key, tree.directory, error))
 	)
 	const drafted: DraftedCommitted =
 		read.kind === "current"
@@ -193,29 +186,33 @@ export const draftedCommitted = Effect.fn("draftedCommitted")(function* (
  * directory.
  */
 const committedFiles = (
-	declared: string,
+	key: InstallationKey,
 	directory: string,
 	files: SnapshotFiles
 ): Effect.Effect<Extract<Committed, { readonly kind: "files" }>, CliError> => {
 	const read = readSnapshot(files)
 	return Result.isFailure(read)
-		? Effect.fail(snapshotRefusal(declared, directory, read.failure))
+		? Effect.fail(snapshotRefusal(key, directory, read.failure))
 		: Effect.succeed({ kind: "files", ...read.success })
 }
 
 /** The refusal of a committed snapshot's files that do not read, of the schema `declared` in `directory`: of another
  * format (SnapshotFormat) or unreadable. */
-const snapshotRefusal = (declared: string, directory: string, error: CompileError): CliError => {
+const snapshotRefusal = (
+	key: InstallationKey,
+	directory: string,
+	error: CompileError
+): CliError => {
 	const reason = error.reason
 	return cliError(
 		reason._tag === "ArtifactFormat"
 			? new SnapshotFormat({
-					declared,
+					key,
 					directory,
 					recorded: reason.recorded,
 					expected: reason.expected
 				})
-			: new SnapshotUnreadable({ declared, directory, error })
+			: new SnapshotUnreadable({ key, directory, error })
 	)
 }
 
@@ -371,8 +368,7 @@ export const committedChain = <F extends FileText>(
 		meta: f.meta,
 		files: f.files
 	}))
-	const owner = { schemaName: schema.root, schema: schema.ident }
-	const judged = Arr.map(read, (f) => ({ ...f, judged: ownMeta(f.meta, owner) }))
+	const judged = Arr.map(read, (f) => ({ ...f, judged: ownMeta(f.meta, { key: schema.key }) }))
 	/** The placed folders, in their ordinals' order. */
 	const chain = Arr.filter(judged, (f) => f.place.kind === "placed")
 	/**
@@ -390,7 +386,7 @@ export const committedChain = <F extends FileText>(
 			? { stop: at, reached }
 			: walk(at + 1, metaTarget(meta))
 	}
-	const walked = walk(0, emptyFingerprint(schema.ident))
+	const walked = walk(0, emptyFingerprint(schema.key))
 	const stop = chain[walked.stop]
 	const reached = walked.reached
 	return {
@@ -426,9 +422,7 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 	const breaks = (fault: ChainBreak): CliError =>
 		cliError(
 			new ChainRefused({
-				declared: schema.declared,
-				root: schema.root,
-				ident: schema.ident,
+				key: schema.key,
 				directory: tree.directory,
 				fault
 			})
@@ -438,7 +432,7 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 		f.meta.kind === "fault" && f.meta.fault.kind === "metaFormat"
 			? Option.some(
 					new MetaFormat({
-						declared: schema.declared,
+						key: schema.key,
 						directory: tree.directory,
 						folder: f.name,
 						recorded: f.meta.fault.recorded,
@@ -490,9 +484,7 @@ export const continuedChain = Effect.fn("continuedChain")(function* (
 		const newest = Arr.last(folders)
 		return yield* cliError(
 			new ChainRefused({
-				declared: schema.declared,
-				root: schema.root,
-				ident: schema.ident,
+				key: schema.key,
 				directory: tree.directory,
 				fault: Option.isNone(newest)
 					? { kind: "unreached", snapshot: snapshot.fingerprint }
@@ -508,62 +500,22 @@ export const continuedChain = Effect.fn("continuedChain")(function* (
 	return { ordinals, folders }
 })
 
-/**
- * Where a committed installation stands among the directory's: current, or abandoned by the installation whose first
- * migration records it so (abandonedBy): a schema renamed in code leaves its directory, which the renamed schema's
- * first draft read to decide the loss of its rows, and which never migrates again (unabandoned), though its objects
- * stay installed until it is uninstalled.
- */
-type Standing =
-	| { readonly kind: "current" }
-	| { readonly kind: "abandoned"; readonly by: Installation }
-
-/** An installation the migrations directory commits, read once: the installation, its tree, its committed snapshot and where it stands. */
+/** An installation the migrations directory commits, read once: the installation, its tree and its committed snapshot. */
 export interface CommittedInstallation {
 	readonly installation: Installation
 	readonly tree: SchemaTree
 	readonly committed: Extract<Committed, { readonly kind: "files" }>
-	readonly standing: Standing
-}
-
-/**
- * The installations a schema's first migrations record as abandoned (deploy/render/folder.ts MetaLosses `abandoned`),
- * each by its directory's name, with the installation that records it.
- */
-const abandonedBy = (
-	read: ReadonlyArray<Omit<CommittedInstallation, "standing">>
-): ReadonlyMap<string, Installation> => {
-	const abandoned = new Map<string, Installation>()
-	for (const { installation, tree } of read) {
-		for (const folder of tree.folders) {
-			const meta = folder.meta
-			if (Result.isSuccess(meta) && meta.success.kind === "drafted") {
-				for (const file of meta.success.record.files) {
-					for (const step of file.steps) {
-						if (step.kind === "loss") {
-							for (const left of step.loses.abandoned) {
-								abandoned.set(left.schema, installation)
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	return abandoned
 }
 
 /**
  * Every installation the migrations directory `migrations` commits, in its listing's order (files.ts listMigrations,
- * the one reading of the directory itself): each entry read as a schema's directory (files.ts readSchemaTree), one that
- * is no directory refused, named by its directory until its
- * snapshot names its schema; one that holds neither snapshot file nor folder is an installation `grizzle generate` has
- * not written, which holds nothing to apply, and is none; one that holds folders without its snapshot is refused, as is
- * a snapshot of another schema than its directory names, and so is one a level of which is installed in a PostgreSQL
- * schema a level of an installation read before it is installed in (SchemaClaimed): each PostgreSQL schema is one
- * installation's, so an uninstall of one drops nothing of another. Each is read with where it stands (Standing):
- * abandoned where another one's first migration records it so (abandonedBy), which the commands that read its folders
- * as a target refuse (unabandoned). The commands that apply what generate committed (migrate, drift, roles, uninstall) and names
+ * the one reading of the directory itself): each entry an installation's directory, named by its key (DirectoryUnkeyed
+ * where its name is none), read as its tree (files.ts readSchemaTree), one that is no directory refused; one that holds
+ * neither snapshot file nor folder is an installation `grizzle generate` has not written, which holds nothing to apply,
+ * and is none; one that holds folders without its snapshot is refused, as is a snapshot of another installation than
+ * its directory's key (SnapshotForeign), and so is one a level of which renders a PostgreSQL schema, whole, that a level
+ * of an installation read before it renders too (SchemaClaimed): each PostgreSQL schema is one installation's, so an
+ * uninstall of one drops nothing of another. The commands that apply what generate committed (migrate, drift, roles, uninstall) and names
  * read the installations here alone, never the configuration's schemas, which `grizzle check` holds the directory to
  * (check.ts strayInstallations).
  */
@@ -574,89 +526,50 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 	CliError,
 	FileSystem.FileSystem | Path.Path
 > {
-	const read: Array<Omit<CommittedInstallation, "standing">> = []
-	/** The PostgreSQL schema of each level of the installations read so far, with the installation that installs it. */
-	const claimed = new Map<string, Installation>()
+	const read: Array<CommittedInstallation> = []
+	/**
+	 * Each PostgreSQL schema the installations read so far install, by its whole rendered name, with the installation and
+	 * the level that install it.
+	 */
+	const claimed = new Map<string, { readonly key: InstallationKey; readonly level: string }>()
 	for (const entry of yield* listMigrations(migrations)) {
 		const { name, path: directory } = entry
-		const tree = yield* readSchemaTree(name, entry)
+		const parsed = parseInstallationKey(name)
+		if (!parsed.ok) {
+			return yield* cliError(new DirectoryUnkeyed({ directory, entry: name, fault: parsed.error }))
+		}
+		const key = parsed.value
+		const tree = yield* readSchemaTree(key, entry)
 		if (tree.snapshot.kind === "empty") {
 			if (tree.folders.length === 0) {
 				continue
 			}
-			return yield* cliError(
-				new TreeRefused({ declared: name, fault: { kind: "unsnapshotted", directory } })
-			)
+			return yield* cliError(new TreeRefused({ key, fault: { kind: "unsnapshotted", directory } }))
 		}
-		const files = yield* committedFiles(name, directory, tree.snapshot.files)
+		const files = yield* committedFiles(key, directory, tree.snapshot.files)
 		const snapshot = files.snapshot
-		const root = levelsRoot(snapshot.levels)
-		if (root.schema !== name) {
-			return yield* cliError(
-				new SnapshotForeign({
-					declared: name,
-					ident: name,
-					directory,
-					found: { schemaName: root.name, schema: root.schema }
-				})
-			)
-		}
-		const installation: Installation = {
-			declared: lastNonEmpty(snapshot.levels).name,
-			root: root.name,
-			ident: root.schema,
-			directory
+		if (snapshot.key !== key) {
+			return yield* cliError(new SnapshotForeign({ key, directory, found: snapshot.key }))
 		}
 		const clash = Arr.findFirst(snapshot.levels, (level) =>
-			Option.map(Option.fromUndefinedOr(claimed.get(level.schema)), (other) => ({
-				schema: level.schema,
-				other
-			}))
+			Option.map(Option.fromUndefinedOr(claimed.get(level.schema)), (other) => ({ level, other }))
 		)
 		if (Option.isSome(clash)) {
 			return yield* cliError(
 				new SchemaClaimed({
 					directory,
-					declared: installation.declared,
-					schema: clash.value.schema,
-					other: clash.value.other.declared
+					key,
+					level: clash.value.level.name,
+					schema: clash.value.level.schema,
+					other: clash.value.other.key,
+					otherLevel: clash.value.other.level
 				})
 			)
 		}
 		for (const level of snapshot.levels) {
-			claimed.set(level.schema, installation)
+			claimed.set(level.schema, { key, level: level.name })
 		}
-		read.push({ installation, tree, committed: files })
+		read.push({ installation: { key, directory }, tree, committed: files })
 	}
-	const abandoned = abandonedBy(read)
-	return Arr.map(read, (r): CommittedInstallation => {
-		const by = abandoned.get(r.installation.ident)
-		return { ...r, standing: by === undefined ? { kind: "current" } : { kind: "abandoned", by } }
-	})
+	return read
 })
-
-/**
- * `installations`, every one a target whose folders a command reads, migrate's or drift's: the first another
- * installation's first migration records as abandoned is refused (AbandonedInstallation), so a renamed schema's
- * leftover is never migrated again; deleting its directory, after `grizzle uninstall` of it, is how its loss is
- * accepted.
- */
-export const unabandoned = (
-	installations: ReadonlyArray<CommittedInstallation>
-): Result.Result<ReadonlyArray<CommittedInstallation>, CliError> => {
-	const left = Arr.findFirst(installations, (r) =>
-		r.standing.kind === "abandoned"
-			? Option.some({ installation: r.installation, by: r.standing.by })
-			: Option.none()
-	)
-	return Option.match(left, {
-		onNone: () => Result.succeed(installations),
-		onSome: ({ installation, by }) =>
-			new AbandonedInstallation({
-				directory: installation.directory,
-				declared: installation.declared,
-				ident: installation.ident,
-				by: by.declared
-			}).pipe(cliError, Result.fail)
-	})
-}

@@ -31,6 +31,7 @@ import type { AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownInput } from "#test/support/policy.ts"
 
 /**
@@ -347,7 +348,7 @@ const compiled = (build: () => unknown): Result.Result<unknown, CompileError> =>
 		throw thrown
 	}
 	return Result.flatMap(Result.flatMap(parseSchemaInput(built.success), ownInput), (owned) =>
-		fixtureInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	)
 }
 

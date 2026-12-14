@@ -3,7 +3,6 @@ import { nonEmpty } from "@bjornpagen/testing/assert"
 import { boolean, clone, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
 import {
 	type Action,
 	alterationStatement,
@@ -25,7 +24,6 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { float8, int4 } from "#compiler/public/fields.ts"
 import { check, relation, schema } from "#compiler/public/schema.ts"
 import { logicValue } from "#compiler/query/build/logic.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import type { Expr, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import { eq, lit, nestedConjuncts, types } from "#compiler/sql/build.ts"
@@ -41,7 +39,7 @@ import {
 import * as payroll from "#test/support/fixtures/ir/payroll.ts"
 import * as queue from "#test/support/fixtures/ir/queue.ts"
 import * as work from "#test/support/fixtures/ir/work.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey, testKey } from "#test/support/kernel/key.ts"
 import { noHoles, oneHole, selectGen, statementGen } from "#test/support/kernel/sqlgen.ts"
 import {
 	type DeploySubject,
@@ -252,7 +250,7 @@ const installationOf = (desc: FixtureSchema, codes: Codebook): Installation => {
 	}
 	const installed = fixtureInstallation(
 		owned,
-		completeInstallOptions(owned, installationsOf(owned), [login.value], [], codes, "pinned")
+		completeInstallOptions(owned, testKey, [login.value], [], codes, "pinned")
 	)
 	if (!installed.ok) {
 		throw failure("the installer", installed.error)
@@ -279,7 +277,7 @@ type Lowered = ReadonlyArray<{ readonly ast: SqlStatement; readonly text: string
  */
 const lowered = (c: QueryCase, context: TemplateContext): Lowered => {
 	const artifacts = testArtifacts(schemaDesc(c.schema), {
-		installation: identity.schema(parsedSchemaName("audit")),
+		key: parsedKey("audit"),
 		codes: installedCodes(schemaCodes(c.schema))
 	})
 	if (!artifacts.ok) {
@@ -458,15 +456,12 @@ const actionStatements = (a: Action): ReadonlyArray<SqlStatement> => {
 }
 
 /**
- * The statements a drafted step holds: its action's, the statements a reviewer confirms, or the statement of a loss a
- * reviewer writes in.
+ * The statements a drafted step holds: its action's, or the statements a reviewer confirms.
  */
 const draftStatements = (d: Draft): ReadonlyArray<SqlStatement> => {
 	switch (d.kind) {
 		case "confirm":
 			return d.keep
-		case "loss":
-			return [d.statement]
 		case "statement":
 		case "alteration":
 		case "fill":

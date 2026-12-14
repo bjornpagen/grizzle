@@ -24,7 +24,7 @@ import {
 } from "effect"
 import { type LoginFileKind, loginFiles } from "#cli/files.ts"
 import { type Json, writeCanonicalJson } from "#compiler/core/canonical.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { paramDomainIdentity } from "#compiler/physical/ddl/domains.ts"
 import { type ServedFile, servedPath } from "#compiler/served/forms.ts"
@@ -35,7 +35,7 @@ import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { joined } from "#test/support/chunked.ts"
 import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
 import { admittedNames, dictionaryNameGenOtherThan } from "#test/support/kernel/dict.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { shopV1 } from "#test/support/pg/cli/fixture.ts"
 import { cliOver, configName, offlineOwner, workspace } from "#test/support/pg/cli/support.ts"
 import { editedAt, firstSql, memberPaths, without } from "#test/support/served.ts"
@@ -158,13 +158,13 @@ const firstDraftSql = (fs: FileSystem.FileSystem, dir: string) =>
 		return Arr.join(texts, "\n")
 	})
 
-const ident = identifierOf(identity.schema(parsedSchemaName("ServedShop")))
-export const schemaDir = `migrations/${ident}`
+export const schemaDir = `migrations/${testKey}`
 export const login = "server"
 
 export const config = defineConfig({
-	installations: () =>
-		Promise.resolve({ schemas: [servedShop.schema], logins: [servedShop.server] }),
+	installations: {
+		t: () => Promise.resolve({ schema: servedShop.schema, logins: [servedShop.server] })
+	},
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",

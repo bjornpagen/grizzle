@@ -28,7 +28,7 @@ import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { Ir } from "#test/support/fixtures/ir/build.ts"
 import { workModel } from "#test/support/fixtures/ir/work.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 
 type Join = "a semi-join" | "an anti-join"
 
@@ -63,7 +63,7 @@ const statementOf = (fc: FrameCase): string => {
 			? ir.semi(left, right, [["account", "account"]])
 			: ir.anti(left, right, [["account", "account"]])
 	const lowered = lowerConservative(conservativeInput({ dag: rooted([root]) }), {
-		names: productionNames("Work", { kind: "declared" }, localVectorSchema, emptyCodebook),
+		names: productionNames("Work", atTestKey, localVectorSchema, emptyCodebook),
 		params: [],
 		subject: { kind: "query" }
 	})

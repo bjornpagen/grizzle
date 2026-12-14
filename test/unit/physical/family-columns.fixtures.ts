@@ -13,7 +13,6 @@ import { closedId } from "#compiler/public/fields.ts"
 import { closed, login, relation, schema } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
 import type { SqlStatement, TableConstraint } from "#compiler/sql/ast.ts"
@@ -28,6 +27,7 @@ import {
 	treeOn
 } from "#test/support/families/fill.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { checkedStatements } from "#test/support/oracle/verify/index.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -197,7 +197,7 @@ const installationOf = (r: Resolved): Installation => {
 			owned,
 			completeInstallOptions(
 				owned,
-				installationsOf(owned),
+				testKey,
 				[succeeded(ownLogin(defined(loginDescOf(desk), "a login built by login(...)")))],
 				[],
 				firstCodebook(rostersOf(owned)),

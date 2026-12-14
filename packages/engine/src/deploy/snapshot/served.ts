@@ -5,7 +5,7 @@ import { parsePlanAdvice } from "#compiler/core/advice.ts"
 import type { Path } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact, within } from "#compiler/core/errors.ts"
 import { formattedValue } from "#compiler/core/formatted.ts"
-import type { HeldName } from "#compiler/core/identity.ts"
+import { type HeldName, parseInstallationKey } from "#compiler/core/identity.ts"
 import type { Identifier, SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
@@ -50,7 +50,7 @@ interface LevelJson {
  * runtime facts, which a snapshot.json generate did not write may not hold whole (servedDerived). */
 type ServedJson = Pick<
 	{ readonly [K in keyof SnapshotJson]: unknown },
-	"fingerprint" | "constraintToLaw" | "derived" | "levels" | "rosters" | "planAdvice"
+	"key" | "fingerprint" | "constraintToLaw" | "derived" | "levels" | "rosters" | "planAdvice"
 > & {
 	readonly levels: ReadonlyArray<LevelJson>
 	readonly rosters: Readonly<Record<string, unknown>>
@@ -187,6 +187,12 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 	if (!derived.ok) {
 		return derived
 	}
+	const key = typeof served.key === "string" ? parseInstallationKey(served.key) : undefined
+	if (key === undefined || !key.ok) {
+		return Result.err(
+			malformedArtifact("snapshot", ["key"], "a snapshot.json whose key is an installation key")
+		)
+	}
 	const fingerprint = revived(served.fingerprint, ["fingerprint"])
 	if (!fingerprint.ok) {
 		return fingerprint
@@ -222,6 +228,7 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 		rosters.push([trusted<HeldName>(name), trusted<RosterCodes>(codes.value)])
 	}
 	return Result.ok({
+		key: key.value,
 		fingerprint: trusted<SchemaFingerprint>(fingerprint.value),
 		levels,
 		constraintToLaw: trusted<ConstraintLaws>(constraintToLaw.value),
@@ -285,6 +292,7 @@ export const servedAt = (
 		})
 	}
 	return Result.ok({
+		key: decoded.key,
 		fingerprint: decoded.fingerprint,
 		level,
 		base,

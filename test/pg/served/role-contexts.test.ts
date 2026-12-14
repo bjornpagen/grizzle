@@ -55,7 +55,7 @@ export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAP
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
-								const { desk } = sittingsAt(m.declared)
+								const { desk } = sittingsAt(m.key)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "sittings owner" })
 								const names = namesOf(m)

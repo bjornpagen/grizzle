@@ -30,7 +30,7 @@ import {
 	type WriteCarrier
 } from "#compiler/write/carriers/carriers.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, productionNames } from "#test/support/kernel/naming.ts"
 import { type SqlNames, textRows, wireSql } from "#test/support/pg/codec/support.ts"
 import type { CaseSession } from "#test/support/substrate/session.ts"
 import { kindCodes } from "#test/support/unit/codec/support.ts"
@@ -263,7 +263,7 @@ export const loginLike = (db: CaseSession, allocate: (label: string) => Effect.E
 				[]
 			))[0]?.[0]
 		)
-		const base = productionNames("Carried", { kind: "declared" }, vector, kindCodes)
+		const base = productionNames("Carried", atTestKey, vector, kindCodes)
 		const names: PhysicalNames = {
 			...base,
 			variantRow: (variant) => ({

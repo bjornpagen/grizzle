@@ -18,29 +18,37 @@ import {
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
-import { C, emitCatalog, type Identifier, installationRoleOf } from "#compiler/plan/migrate.ts"
+import type { InstallationKey } from "#compiler/plan/common.ts"
+import { C, emitCatalog, installationRoleOf } from "#compiler/plan/migrate.ts"
 import type { InstallationRole, RoleSpace } from "#compiler/plan/migration.ts"
 
-/** A role of an installation, by its name in the cluster and what it is (installationRoleOf). */
+/** A role of an installation, by its name in the cluster, the key of the installation it is of, and what it is
+ * (installationRoleOf). */
 export interface HeldRole {
 	readonly role: string
+	readonly key: InstallationKey
 	readonly is: InstallationRole
 }
 
 /**
- * The installation's roles among the cluster's roles `names`, under `roles`, the role space, at `levels`, its levels'
- * PostgreSQL schemas: each once, in code point order.
+ * The roles of `installations` among the cluster's roles `names`, under `roles`, the role space: each once, in code
+ * point order, with the installation it is of.
  */
 export const installationRolesAmong = (
 	roles: RoleSpace,
-	levels: ReadonlySet<Identifier<"schema">>,
+	installations: ReadonlyArray<InstallationKey>,
 	names: ReadonlyArray<string>
 ): ReadonlyArray<HeldRole> => {
-	const roleOf = installationRoleOf(roles, levels)
-	const held = Arr.flatMap(Arr.dedupe(names), (role): ReadonlyArray<HeldRole> => {
-		const is = roleOf(role)
-		return is === undefined ? [] : [{ role, is }]
-	})
+	const classifiers = Arr.map(installations, (key) => ({
+		key,
+		roleOf: installationRoleOf(roles, key)
+	}))
+	const held = Arr.flatMap(Arr.dedupe(names), (role): ReadonlyArray<HeldRole> =>
+		Arr.flatMap(classifiers, ({ key, roleOf }) => {
+			const is = roleOf(role)
+			return is === undefined ? [] : [{ role, key, is }]
+		})
+	)
 	return Arr.sort(
 		held,
 		Order.mapInput(Order.String, (r: HeldRole) => r.role)
@@ -87,17 +95,17 @@ export type OrphansFailure =
 const orphansStage: MigrationStage = { kind: "orphans" }
 
 /**
- * The orphaned roles of the installation at `levels` under the session's role space among `orphans`, the answer of
+ * The orphaned roles of `installations` under the session's role space among `orphans`, the answer of
  * orphanedRoles, dropped in one transaction of the session: the roles dropped, in code point order, none where there
  * were none, and then no step is sent.
  */
 export const orphansDroppedOf = (
 	session: MigrationSession,
-	levels: ReadonlySet<Identifier<"schema">>,
+	installations: ReadonlyArray<InstallationKey>,
 	orphans: ReadonlyArray<string>
 ): Effect.Effect<ReadonlyArray<string>, OrphansFailure> => {
 	const roles = Arr.map(
-		installationRolesAmong(session.installation.roles, levels, orphans),
+		installationRolesAmong(session.installation.roles, installations, orphans),
 		(r) => r.role
 	)
 	return Arr.isReadonlyArrayNonEmpty(roles)
@@ -120,17 +128,17 @@ export const orphansDroppedOf = (
 }
 
 /**
- * The orphaned roles of the installation at `levels`, read on the session in a step of their own and dropped
+ * The orphaned roles of `installations`, read on the session in a step of their own and dropped
  * (orphansDroppedOf): dropDatabase's, on the maintenance database's session, once the database is gone.
  */
 export const orphansDropped = (
 	session: MigrationSession,
-	levels: ReadonlySet<Identifier<"schema">>
+	installations: ReadonlyArray<InstallationKey>
 ): Effect.Effect<ReadonlyArray<string>, OrphansFailure> =>
 	session.apart([oneShotStatement(orphanedRoles.sql, [])]).pipe(
 		Effect.flatMap((answers) =>
 			Effect.fromResult(apartRows(orphanedRoles, sentAnswer(answers, 0)))
 		),
 		Effect.mapError((failure): OrphansFailure => ({ kind: "unread", failure })),
-		Effect.flatMap((orphans) => orphansDroppedOf(session, levels, orphans))
+		Effect.flatMap((orphans) => orphansDroppedOf(session, installations, orphans))
 	)

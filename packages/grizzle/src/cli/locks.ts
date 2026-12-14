@@ -58,13 +58,13 @@ export const servedLocks = Effect.fn("servedLocks")(function* (
 				Effect.catchTags({
 					PlatformError: (cause) =>
 						new TreeUnread({
-							declared: installation.declared,
+							key: installation.key,
 							directory: path,
 							failure: fileFailure(cause, path)
 						}).pipe(cliError, Effect.fail),
 					NotUtf8: (cause) =>
 						new TreeRefused({
-							declared: installation.declared,
+							key: installation.key,
 							fault: { kind: "notUtf8", file: cause.path }
 						}).pipe(cliError, Effect.fail)
 				})

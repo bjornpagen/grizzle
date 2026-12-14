@@ -36,7 +36,7 @@ import { proofDigests, replayedOver } from "#compiler/deploy/admission/proof.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { parseIdent } from "#compiler/physical/obligations/graph.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { specifiedAfter, specifiedReplay, specifiedTainted } from "#test/support/migrate/proofs.ts"
 import {
@@ -76,7 +76,7 @@ const chain: ReadonlyArray<DeploySnapshot> = Arr.map(
 			([desc, declared]) => ({
 				desc,
 				options: {
-					schema: atName("proof_digests"),
+					schema: atKey("proofdigests"),
 					logins: [],
 					extensions: [],
 					codes: firstCodes
@@ -199,7 +199,7 @@ const records: ReadonlyArray<DeploySnapshot> = [
 			[
 				{
 					desc: setsSchema("first"),
-					options: { schema: atName("proof_sets"), logins: [], extensions: [], codes: firstCodes },
+					options: { schema: atKey("proofsets"), logins: [], extensions: [], codes: firstCodes },
 					declared: noDeclarations
 				}
 			],

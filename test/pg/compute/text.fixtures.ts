@@ -4,14 +4,14 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
-import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { judged, probe } from "#test/support/pg/physical/checks.ts"
 import { owning } from "#test/support/policy.ts"
@@ -146,8 +146,7 @@ export const textInstallation = (s: ReturnType<typeof dictionarySchema>, schemaN
 	Effect.gen(function* () {
 		const owned = owning(s.value)
 		const real = fixtureInstallation(owned, {
-			...installOptions(owned, "pinned"),
-			levels: [identity.schema(parsedSchemaName(schemaName))]
+			...installOptions(owned, parsedKey(schemaName), "pinned")
 		})
 		if (!real.ok) {
 			return yield* Effect.die(new Error(`real compile ${real.error.message}`))

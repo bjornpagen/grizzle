@@ -183,9 +183,7 @@ export const declaredFunctions = property.explore(functionCaseSpace, {
 				const executed = yield* publicFunctions(m.owner, schemaName)
 				assert.deepEqual(Arr.map(executed, rowText), [], "PUBLIC executes no declared function")
 				const owners = Arr.dedupe(Arr.map(installed, ([, , owner]) => String(owner)))
-				const minted = identifierOf(
-					identity.functionOwner(identifierOf(Arr.headNonEmpty(m.installation.names.levels)))
-				)
+				const minted = identifierOf(identity.functionOwner(m.key))
 				assert.ok(
 					Arr.every(owners, (o) => Str.endsWith(minted)(o)),
 					`every declared function is the function owner's: ${Arr.join(owners, ", ")}`

@@ -286,7 +286,7 @@ export const plannedOf = (sketch: Sketch) =>
 				writes: {},
 				logins: () => []
 			})
-			const s = build(fx.installed.declared)
+			const s = build(fx.installed.key)
 			const db = yield* openFull(fx, s)
 			const seeded = yield* (yield* observedChange(db, seedOf(s), attemptLabel, {
 				kind: "none"

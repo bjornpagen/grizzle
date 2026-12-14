@@ -135,7 +135,7 @@ export const populatedFamilies = property.explore(aimed(familyGen, familyAims), 
 					)
 					const seat = yield* seatOfInstalled(m, ["Owner", "Member"], "backfill")
 					const f = foldSeatOf(
-						{ ...SPEC, schema: (family.copied ? copyAfter : after)(m.declared) },
+						{ ...SPEC, schema: (family.copied ? copyAfter : after)(m.key) },
 						seat
 					)
 					const read = yield* foldRead(f)
@@ -160,7 +160,7 @@ export const populatedFamilies = property.explore(aimed(familyGen, familyAims), 
 					if (!family.copied) {
 						return
 					}
-					const tagged = yield* rowsOf(m.declared, "Member", ["member", "ownerTag"])
+					const tagged = yield* rowsOf(m.key, "Member", ["member", "ownerTag"])
 					assertThat(
 						tagged,
 						multisetOf(
@@ -212,7 +212,7 @@ export const everyMonoid = property.explore(steeredAtList(seatFamilyGen, seatAim
 					)
 					const installed = yield* seatOfInstalled(m, ["Owner", "Member"], "backfill")
 					const read = yield* foldRead(
-						foldSeatOf({ ...spec, schema: seat.after(m.declared) }, installed)
+						foldSeatOf({ ...spec, schema: seat.after(m.key) }, installed)
 					)
 					assert.deepEqual(
 						read,
@@ -288,7 +288,7 @@ export const keyedForest = property.explore(aimed(forestGen, treeAims), {
 							})
 						}
 					])
-					const migratedRows = yield* rowsOf(m.declared, "Node", [
+					const migratedRows = yield* rowsOf(m.key, "Node", [
 						"doc",
 						"page",
 						"start",
@@ -391,8 +391,8 @@ export const vectorKey = property.explore(aimed(vectorKeyedGen, vectorKeyAims), 
 							Arr.filter(f.members, (mb) => mb.g === owner),
 							Order.mapInput(Order.Number, (mb: WrittenMember) => mb.member)
 						)
-					const members = yield* rowsOf(m.declared, "Member", ["g", "at", "x"])
-					const owning = yield* rowsOf(m.declared, "Owner", ["id", "n", "end"])
+					const members = yield* rowsOf(m.key, "Member", ["g", "at", "x"])
+					const owning = yield* rowsOf(m.key, "Owner", ["id", "n", "end"])
 					assertThat(
 						members,
 						multisetOf(

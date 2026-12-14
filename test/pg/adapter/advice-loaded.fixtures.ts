@@ -10,13 +10,14 @@ import {
 	writeFrame
 } from "#adapter/wire/batch.ts"
 import { sealRefused } from "#adapter/wire/pool.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { framedNow } from "#test/support/deadline.ts"
 import { fenceSql, prologueIn } from "#test/support/flight/model.ts"
-import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { atKey, keyedSchema } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
@@ -132,12 +133,12 @@ export const runCase = (x: AdviceCase) =>
 		switch (x.path) {
 			case "migrate": {
 				const allocated = yield* s.schema({ create: false, label: "advice" })
-				const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
+				const schema = identifierOf(keyedSchema(parsedKey(allocated), shopV1.name))
 				const [folder] = draftChain(
 					[
 						{
 							desc: shopV1,
-							options: { schema: atName(allocated), logins: [], extensions: [], codes: firstCodes },
+							options: { schema: atKey(allocated), logins: [], extensions: [], codes: firstCodes },
 							declared: noDeclarations
 						}
 					],

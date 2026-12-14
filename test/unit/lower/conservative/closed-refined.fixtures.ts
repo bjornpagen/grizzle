@@ -12,7 +12,7 @@ import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput } from "#compiler/lower/conservative/types.ts"
 import type { Select } from "#compiler/sql/ast.ts"
 import { identityHooks, transformSelect } from "#compiler/sql/transform.ts"
-import { localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
+import { atTestKey, localVectorSchema, productionNames } from "#test/support/kernel/naming.ts"
 import { fixtureCodes } from "#test/support/unit/ir/fixture.ts"
 import { Q, T } from "#test/support/unit/lower/conservative/fixtures.ts"
 
@@ -20,12 +20,7 @@ type Value = "abc" | "Abc"
 
 /** The names the case lowers under: production's stand-ins, which name every pattern's domain by its definition, as an
  * installation holding the domain of every refinement its programs type a value by does. */
-const names: PhysicalNames = productionNames(
-	"Rosters",
-	{ kind: "declared" },
-	localVectorSchema,
-	fixtureCodes
-)
+const names: PhysicalNames = productionNames("Rosters", atTestKey, localVectorSchema, fixtureCodes)
 
 /** The name of the payload's pattern's domain, which a cast to it spells. */
 export const domainName = defined(

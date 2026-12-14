@@ -39,7 +39,7 @@ import {
 	openMigrationSession
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
-import { identifierOf, identity, type Part } from "#compiler/core/identity.ts"
+import { identifierOf, type InstallationKey, type Part } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
@@ -59,7 +59,7 @@ import {
 } from "#test/support/catalog/read.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { describedLogin, describedPlan } from "#test/support/generate-draft.ts"
-import { isBookkeepingObject, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { isBookkeepingObject } from "#test/support/kernel/naming.ts"
 import {
 	draftCodes,
 	fromEmpty,
@@ -101,7 +101,6 @@ import type { Credentials, RawSession } from "#test/support/substrate/session.ts
 import { ownerSession, Substrate, type SubstrateShape } from "#test/support/substrate/substrate.ts"
 
 import { regex } from "arkregex"
-import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import { fieldText } from "#test/support/server-fields.ts"
 import { paramText } from "#test/support/wire.ts"
@@ -239,13 +238,17 @@ export const apply = (
 		const target = yield* Effect.fromResult(committedInput(parsedTarget(t)))
 		const [report] = yield* applyOnSession(session, [target], noLockWait)
 		assert.ok(report !== undefined, "the apply reports its one schema")
-		const schema = levelsRoot(t.snapshot.levels).schema
+		const key = t.snapshot.key
 		const problems = Option.isNone(further)
 			? []
 			: yield* Effect.mapError(further.value(session, t.snapshot), (failure) =>
-					stopped(new DriftUnchecked({ schema, failure }))
+					stopped(new DriftUnchecked({ key, failure }))
 				)
-		assert.deepEqual(problems, [], `the further admission admits the catalog of ${schema}`)
+		assert.deepEqual(
+			problems,
+			[],
+			`the further admission admits the catalog of installation ${key}`
+		)
 		return report
 	})
 
@@ -261,20 +264,17 @@ export const checkedAdmission = (
 	Option.some((_session: MigrationSession, snapshot: DeploySnapshot) =>
 		Effect.gen(function* () {
 			const installed = yield* Effect.orDie(
-				readCatalogWith(
-					(sql, params) => harness.queryValues(sql, params),
-					[
-						levelsRoot(snapshot.levels).schema,
-						...Arr.filter(
-							Arr.map(snapshot.levels, (l) => l.schema),
-							(s) => s !== levelsRoot(snapshot.levels).schema
-						)
-					]
-				)
+				readCatalogWith((sql, params) => harness.queryValues(sql, params), snapshot.key, [
+					snapshot.levels[0].schema,
+					...Arr.filter(
+						Arr.map(snapshot.levels, (l) => l.schema),
+						(s) => s !== snapshot.levels[0].schema
+					)
+				])
 			)
 			assert.ok(
 				installed.kind === "present",
-				`the applied schema ${levelsRoot(snapshot.levels).schema} is absent`
+				`the applied schema ${snapshot.levels[0].schema} is absent`
 			)
 			return Arr.map(
 				checkInstalled(installed.catalog, installedScope(installation, snapshot)),
@@ -405,9 +405,14 @@ export const installationAbstraction = (installation: Installation): ((text: str
 	const byIdentity = new Map<string, string>(
 		Arr.map(levels, ({ at, mark }) => [at.canonical, mark])
 	)
-	const byIdentifier = new Map<string, string>(
-		Arr.map(levels, ({ at, mark }) => [at.identifier, mark])
-	)
+	/** The installation's key, a plain part of the identities minted from it alone (its internals schema, its function
+	 * owner, its live source), by its own placeholder, so two installations under two keys read alike. */
+	const key = installation.names.key
+	const keyMark = `${markLead}key`
+	const byIdentifier = new Map<string, string>([
+		...Arr.map(levels, ({ at, mark }) => [at.identifier, mark] as const),
+		[key, keyMark]
+	])
 	/** `part` with each level it carries as the level's placeholder and every other part as itself, a text by its length
 	 * and its characters as an identity's canonical encoding spells one, so two parts read alike exactly when they are
 	 * equal but for their levels. */
@@ -437,6 +442,7 @@ export const installationAbstraction = (installation: Installation): ((text: str
 	const root = Arr.headNonEmpty(levels).mark
 	const entries: ReadonlyArray<readonly [string, string]> = [
 		[`${internals.length}:${internals}`, `${root}:internals`],
+		[internals, `${keyMark}:internals`],
 		...hashed,
 		...Arr.map(levels, ({ at, mark }) => [at.identifier, mark] as const),
 		...Arr.map(levels, ({ at, mark }) => [at.display, mark] as const)
@@ -638,6 +644,7 @@ const presentCatalog = (installation: Installation) =>
 		const substrate = yield* Substrate
 		const installed = yield* readCatalog(
 			substrate.admin,
+			installation.names.key,
 			mapNonEmpty(installation.names.levels, identifierOf)
 		)
 		if (installed.kind === "absent") {
@@ -735,7 +742,7 @@ interface Step {
  */
 const installationOf = (
 	version: GenVersion,
-	schema: string,
+	key: InstallationKey,
 	previous: Previous,
 	declared: Declarations
 ): Installation =>
@@ -743,7 +750,7 @@ const installationOf = (
 		describedPlan(
 			version.desc,
 			Arr.map(versionLogins(version), describedLogin),
-			identity.schema(parsedSchemaName(schema)),
+			key,
 			succeeded(draftCodes(version.desc, previous, declared))
 		)
 	).installation
@@ -756,7 +763,7 @@ const installationOf = (
  */
 export const drafted = (
 	versions: ReadonlyArray<TracedVersion>,
-	schema: string,
+	key: InstallationKey,
 	choose: boolean
 ): Result.Result<ReadonlyArray<Step>, PropertyFailed> => {
 	const steps: Array<Step> = []
@@ -764,7 +771,7 @@ export const drafted = (
 	for (const [i, step] of versions.entries()) {
 		const prior = versions[i - 1] ?? step
 		const declared = declarationsAlong(prior, step, choose && i > 0)
-		const installation = installationOf(step.version, schema, previous, declared)
+		const installation = installationOf(step.version, key, previous, declared)
 		const g = generate({
 			previous,
 			installation,
@@ -778,7 +785,7 @@ export const drafted = (
 			)
 		}
 		previous = fromSnapshot(g.value.snapshot)
-		const after = planOf(step.version, schema)
+		const after = planOf(step.version, key)
 		const reviewed = review(g.value, {
 			decide: takeEvery,
 			value: typedValue({ plan: after, version: step.version })

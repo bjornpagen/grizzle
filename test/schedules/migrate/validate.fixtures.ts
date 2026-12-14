@@ -9,7 +9,6 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Record as Rec, Result, String as Str } from "effect"
 import type { MigrateError, MigrationPlace, ServerReport } from "#adapter/migrate/errors.ts"
 import { reportedOwner } from "#adapter/witness/keylaw.ts"
-import { identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -40,7 +39,7 @@ import {
 	installationNamesOf,
 	type Names,
 	namesOf,
-	parsedSchemaName
+	parsedKey
 } from "#test/support/kernel/naming.ts"
 import {
 	draftCodes,
@@ -169,14 +168,7 @@ const withWorld = (
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				[identity.schema(parsedSchemaName(schemaIdent))],
-				[server],
-				[],
-				codes,
-				"pinned"
-			)
+			completeInstallOptions(owned, parsedKey(schemaIdent), [server], [], codes, "pinned")
 		)
 	)
 }

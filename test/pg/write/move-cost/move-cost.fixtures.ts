@@ -296,7 +296,7 @@ export const costOf = (shape: Shape, keys: number) =>
 				writes: {},
 				logins: () => []
 			})
-			const s = build(fx.installed.declared)
+			const s = build(fx.installed.key)
 			const substrate = yield* Substrate
 			yield* Effect.forEach(
 				fx.tables,

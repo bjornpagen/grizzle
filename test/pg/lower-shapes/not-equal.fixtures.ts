@@ -175,12 +175,7 @@ export const runPlaced = (clone: RolledBack<Generated>, c: Placed, k: Case<NotEq
 		const session = caseTransaction(connection)
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const what = `the pairs of a mark and a post at different places, read by ${c.program}`
-		const read = yield* servedRead(
-			installed,
-			fullWorldRole(installed, Stored, []),
-			programs[c.program],
-			what
-		)
+		const read = yield* servedRead(installed, fullWorldRole(Stored, []), programs[c.program], what)
 		const plan = yield* servedRun(session, read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
 		const expected = pairs(c)

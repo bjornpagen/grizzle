@@ -17,12 +17,13 @@ import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { installationsOf, own, rostersOf } from "#compiler/schema/own.ts"
+import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { unitCaseGen, unitSchemaOf } from "#test/unit/laws/violation-reads.fixtures.ts"
 
 /** The one printer of a query PL/pgSQL hands the planner (sql/print.ts printPlannedQuery). */
@@ -50,7 +51,7 @@ export const anInstallationPrintsNoneOfItsRoutinesPlannedQueries = property.exha
 				)
 				const options = completeInstallOptions(
 					owned,
-					installationsOf(owned),
+					testKey,
 					[],
 					[],
 					firstCodebook(rostersOf(owned)),

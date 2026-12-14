@@ -25,6 +25,7 @@ import { Id } from "#test/support/ids.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { type ChildWork, countedInChild } from "#test/support/kernel/child-counts.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { clusterPool } from "#test/support/pg.ts"
 import {
@@ -105,7 +106,7 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 			const fs = yield* FileSystem.FileSystem
 			const { base, server } = loginOf(k)
 			const config = defineConfig({
-				installations: () => Promise.resolve({ schemas: [base], logins: [server] }),
+				installations: { t: () => Promise.resolve({ schema: base, logins: [server] }) },
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",
@@ -186,7 +187,9 @@ export const orderedAt = (r: number) =>
 			)
 		)
 		const [, counts] = yield* callCounts(
-			Effect.sync(() => succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))),
+			Effect.sync(() =>
+				succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
+			),
 			orderSites
 		)
 		return counts

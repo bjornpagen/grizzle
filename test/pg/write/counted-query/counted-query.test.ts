@@ -59,7 +59,7 @@ export const aCountedMemberInsertedByAQueryIsStoredWithItsOwnersCountDrawnFromIt
 								label: "numbered"
 							}
 						)
-						const built = numberedOf(c.owner, done.schema)
+						const built = numberedOf(c.owner, done.key)
 						const world = fullWorld(built.schema, {}, [])
 						const db = yield* openServedDb(done, world.server.roles.app, {})
 						const flight = yield* oneFlight(db.ctx, done.as(world.server))

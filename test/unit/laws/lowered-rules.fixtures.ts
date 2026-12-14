@@ -48,6 +48,7 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 /**
  * A containment into a derived relation whose definition is a key-shaped conjunction of stored relations lowers to
@@ -526,7 +527,7 @@ export const compiled = (
 	compile: typeof fixtureInstallation
 ): Result.Result<Installation, CompileError> =>
 	Result.flatMap(own(decodedSchema(desc)), (owned) =>
-		compile(owned, installOptions(owned, "pinned"))
+		compile(owned, installOptions(owned, testKey, "pinned"))
 	)
 
 /** The relations the case's rule reads: S, every relation its definition matches, and the one it negates. */

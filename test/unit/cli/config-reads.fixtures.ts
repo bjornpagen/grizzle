@@ -94,7 +94,7 @@ import { App } from "./logins.ts"
 import { Book } from "./schema.ts"
 
 export default g.defineConfig({
-	installations: () => Promise.resolve({ schemas: [Book], logins: [App] }),
+	installations: { t: () => Promise.resolve({ schema: Book, logins: [App] }) },
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",

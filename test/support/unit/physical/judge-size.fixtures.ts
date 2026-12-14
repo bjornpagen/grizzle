@@ -28,6 +28,7 @@ import {
 	judgeStatementsOf,
 	upkeepWriteOf
 } from "#test/support/judge.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -265,7 +266,9 @@ const deltaReadsOf = (
  */
 export const readsDeltasAsArrays = (c: Chain, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const statements = judgedStatementsOf(installation)
 	assert.ok(statements.length > 0, "the check is judged")
 	note(
@@ -327,7 +330,9 @@ const judgeNodeReads = (statement: JudgeStatement): number => {
  */
 export const judged = (c: Chain, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const statements = judgedStatementsOf(installation)
 	assert.ok(statements.length > 0, "the check is judged")
 	note(
@@ -654,7 +659,9 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
  */
 export const judgedUnions = (u: Unions, note: (r: UnionReached) => void): void => {
 	const owned = owning(unionSchemaOf(u))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const statements = judgedStatementsOf(installation)
 	assert.ok(statements.length > 0, "the check is judged")
 	if (u.form === "chain") {
@@ -741,7 +748,9 @@ const definitionsReadsOf = (c: EveryRowCase): number => {
  */
 export const checkedOverEveryRow = (c: EveryRowCase, note: (r: EveryRowReached) => void): void => {
 	const owned = owning(c.box === "chain" ? schemaOf(c.chain) : unionSchemaOf(c.unions))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const checks = lawChecks(installation).rules
 	assert.equal(checks.length, 1, "the box's one rule, checked over every row")
 	if (c.box === "chain") {
@@ -947,7 +956,9 @@ const containmentReadsOf = (c: Containment): number => 3 * (c.negated ? 3 : 2) +
  */
 export const judgedContainment = (c: Containment, note: (r: ContainmentReached) => void): void => {
 	const owned = owning(containmentSchemaOf(c))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	const statements = judgedStatementsOf(installation)
 	assert.ok(statements.length > 0, "the containment is judged")
 	if (c.width === 3) {
@@ -1127,7 +1138,9 @@ const nestedSchemaOf = (c: Nested): FixtureSchema => {
 /** The statements the judge runs in the nested box's case `c`, its rule's and its stored relations' upkeeps'. */
 const nestedJudge = (c: Nested): ReadonlyArray<JudgeStatement> => {
 	const owned = owning(nestedSchemaOf(c))
-	return judgeStatementsOf(succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))))
+	return judgeStatementsOf(
+		succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
+	)
 }
 
 /** The statements of `judge` over Doc's delta, a rule's or an upkeep's. */
@@ -1286,7 +1299,9 @@ const foldedSchemaOf = (c: Folded): FixtureSchema => {
  */
 export const judgedFolded = (c: Folded, note: (r: FoldedReached) => void): void => {
 	const owned = owning(foldedSchemaOf(c))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	note(c.reader)
 	note(c.width === 2 ? "a union of two rules" : "a union of three rules")
 	const overMark = Arr.filter(judgedStatementsOf(installation), (r) =>

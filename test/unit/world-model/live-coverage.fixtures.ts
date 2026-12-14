@@ -235,7 +235,7 @@ export const coveredWhereMigrated = (install: InstallSpec, routing: Routing, c: 
 		}
 		const config = yield* resolveConfig(
 			defineConfig({
-				installations: () => Promise.resolve({ schemas: [built.made.base], logins: logins }),
+				installations: { t: () => Promise.resolve({ schema: built.made.base, logins: logins }) },
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",
@@ -246,13 +246,7 @@ export const coveredWhereMigrated = (install: InstallSpec, routing: Routing, c: 
 		const configured = defined(config.schemas[0], "the configured schema")
 		const compiled = yield* compileSchema(configured).pipe(Effect.fromResult, Effect.orDie)
 		const draft = yield* Effect.orDie(
-			draftSchema(
-				compiled,
-				emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-				[],
-				noDeclarations,
-				silentPhases
-			)
+			draftSchema(compiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 		)
 		const entries = yield* Effect.result(
 			eachServedFile(compiled, draft, draft.served, silentPhases, Effect.succeed)

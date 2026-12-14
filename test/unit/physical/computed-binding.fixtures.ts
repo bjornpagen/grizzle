@@ -13,6 +13,7 @@ import { keyTermText } from "#compiler/sql/requests.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { type Openable, opened } from "#test/support/open.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -137,7 +138,9 @@ const schemaOf = (c: Case) => {
  */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	assert.ok(
 		Arr.every(installation.laws.rules, (r) => (r.rule.kind === "whole") === (c.judged === "whole")),
 		`the containment is judged ${c.judged === "whole" ? "whole" : "by its probes"}`

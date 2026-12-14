@@ -15,13 +15,14 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v as v_ } from "#compiler/public/query.ts"
 import { derived, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
-import { installationsOf, type OwnedLogin, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { type OwnedLogin, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import type { Grant, GrantObjects, Grantee, SqlStatement } from "#compiler/sql/ast.ts"
 import { printType } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import type { DeploySubject } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
@@ -234,7 +235,7 @@ const installationOf = (v: Version): Installation => {
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), logins, [], codes.value, "pinned")
+			completeInstallOptions(owned, testKey, logins, [], codes.value, "pinned")
 		)
 	)
 }
@@ -263,8 +264,7 @@ const statementsOf = (
 		{
 			previous,
 			installation,
-			declared,
-			abandoned: []
+			declared
 		},
 		silentPhases
 	)
@@ -458,15 +458,11 @@ const run = (start: ReadonlySet<string>, statements: ReadonlyArray<SqlStatement>
 const freshOf = (
 	v: Version
 ): { readonly snapshot: DeploySnapshot; readonly held: ReadonlySet<string> } => {
-	const first = statementsOf(
-		installationOf(v),
-		emptySnapshot({ schemaName: "Worlds", schema: "worlds" }),
-		{
-			writes: [],
-			renames: [],
-			drops: []
-		}
-	)
+	const first = statementsOf(installationOf(v), emptySnapshot(testKey), {
+		writes: [],
+		renames: [],
+		drops: []
+	})
 	return { snapshot: first.snapshot, held: run(new Set(), first.statements).held }
 }
 

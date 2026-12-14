@@ -5,6 +5,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent, wellFormed } from "#compiler/core/text.ts"
@@ -1243,7 +1244,8 @@ export const setClosedSearchPath: SetClosedSearchPath = { kind: "setClosedSearch
 /**
  * An advisory lock grizzle takes, by what it serializes: the writes of a catalog row every installation in the database
  * may write, so concurrent installations into one database write each such row one at a time (databaseLock); the apply
- * of one schema's migrations, so two applies of the schema never interleave their files (adapter/migrate/apply.ts); or
+ * of one installation's migrations, by its key, so two applies of the installation never interleave their files and
+ * applies of two installations never wait on one another (adapter/migrate/apply.ts); or
  * the leadership
  * of an installation's live source, by its name (core/identity.ts identity.liveSource), session-level on the decoder's
  * connection, so one process at a time reads its slot (program/live.ts). Each lives in the
@@ -1253,12 +1255,12 @@ export const setClosedSearchPath: SetClosedSearchPath = { kind: "setClosedSearch
  */
 export type AdvisoryLock =
 	| { readonly kind: "database" }
-	| { readonly kind: "apply"; readonly schema: string }
+	| { readonly kind: "apply"; readonly key: InstallationKey }
 	| { readonly kind: "live"; readonly source: string }
 
 /**
  * The name of an advisory lock in grizzle's own namespace, whose digest is its key: one name per lock, since an apply
- * lock's name ends in `apply ` and its schema's name, a live lock's in `live ` and its source's, and the database's in
+ * lock's name ends in `apply ` and its installation's key, a live lock's in `live ` and its source's, and the database's in
  * neither.
  */
 const advisoryLockName = (lock: AdvisoryLock): string => {
@@ -1266,7 +1268,7 @@ const advisoryLockName = (lock: AdvisoryLock): string => {
 		case "database":
 			return "grizzle advisory lock: database"
 		case "apply":
-			return `grizzle advisory lock: apply ${lock.schema}`
+			return `grizzle advisory lock: apply ${lock.key}`
 		case "live":
 			return `grizzle advisory lock: live ${lock.source}`
 	}

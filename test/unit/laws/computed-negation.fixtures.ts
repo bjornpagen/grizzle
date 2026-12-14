@@ -9,6 +9,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /**
@@ -92,7 +93,7 @@ const schemaOf = (c: Case) => {
 /** One case: the schema compiles to its installation, the containment's violation query among it. */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = fixtureInstallation(owned, installOptions(owned, "pinned"))
+	const installation = fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
 	assert.ok(
 		installation.ok,
 		`a containment of a source computing its fields by ${c.head} into a${c.mutable ? " mutable" : "n insert-only"} target compiles: ${installation.ok ? "" : installation.error.message}`

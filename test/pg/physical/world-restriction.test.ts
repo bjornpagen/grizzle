@@ -63,7 +63,7 @@ export const aWorldViewReadAtItsKeyReadsTheBodysTableAtTheKeyPastTheBodysWith = 
 				Effect.gen(function* () {
 					const { connection, value } = yield* stored
 					const installed = value.installed
-					const built = builtOf(installed.declared)
+					const built = builtOf(installed.key)
 					const visits = namesOf(installed).table(built.Visit)
 					yield* connection.query(
 						`INSERT INTO ${visits} (no, owner, v) SELECT n, CASE WHEN n % 2 = 1 THEN '${signedIn}' ELSE '${ownerOf(2)}' END, n * 10 FROM generate_series(1, ${String(numbers)}) AS n(n)`,

@@ -140,7 +140,7 @@ const loginFinding = (
 				? []
 				: [
 						finding(
-							schema,
+							schema.key,
 							rules.extra,
 							where(entry.login),
 							`login ${entry.login}: ${refusalText[rules.extra].problem}`
@@ -152,7 +152,7 @@ const loginFinding = (
 	if (path === undefined) {
 		return Effect.succeed([
 			finding(
-				schema,
+				schema.key,
 				rules.missing,
 				where(entry.login),
 				`login ${entry.login}: ${refusalText[rules.missing].problem}`
@@ -164,7 +164,7 @@ const loginFinding = (
 			? Effect.succeed([])
 			: Effect.map(rules.parting(expected, path), (part) => [
 					finding(
-						schema,
+						schema.key,
 						rules.stale,
 						where(entry.login),
 						`login ${entry.login}, ${Option.match(part, {
@@ -177,7 +177,7 @@ const loginFinding = (
 	return Effect.catchTag(stale, "PlatformError", (cause) =>
 		Effect.fail(
 			new TreeUnread({
-				declared: schema.declared,
+				key: schema.key,
 				directory: path,
 				failure: fileFailure(cause, path)
 			})
@@ -200,7 +200,7 @@ const extraFindings = (
 		),
 		(login) =>
 			finding(
-				schema,
+				schema.key,
 				loginRules[kind].extra,
 				where(login),
 				`login ${login}: ${refusalText[loginRules[kind].extra].problem}`
@@ -248,24 +248,24 @@ const refusedFinding = (
 	const reason = refused.reason
 	if (reason._tag === "RosterReordered") {
 		return finding(
-			schema,
+			schema.key,
 			"rosterReordered",
-			schema.declared,
+			schema.key,
 			`${reason.message}: ${refusalText.rosterReordered.problem}`
 		)
 	}
 	if (reason._tag === "DraftRefused" && reason.error.reason._tag === "UndeclaredDrop") {
 		return finding(
-			schema,
+			schema.key,
 			"undeclaredDrop",
-			schema.declared,
+			schema.key,
 			`${namedSpelling(reason.error.reason.dropped)}: ${refusalText.undeclaredDrop.problem}`
 		)
 	}
 	return finding(
-		schema,
+		schema.key,
 		"compile",
-		schema.declared,
+		schema.key,
 		`${refusalText.compile.problem}: ${renderedReason(refused, root)}`
 	)
 }
@@ -293,7 +293,7 @@ const planFindings = (
 		)
 	})
 	const at = (kind: PlainKind, problem: string): CheckFinding =>
-		finding(schema, kind, schema.declared, problem)
+		finding(schema.key, kind, schema.key, problem)
 	const unchangedFiles = plan.change === "none" && recorded.kind === "files"
 	return [
 		...Arr.map(drifts, (drift) =>
@@ -346,9 +346,9 @@ const servedFindings = Effect.fn("servedFindings")(function* (
 	if (Result.isFailure(served)) {
 		return [
 			finding(
-				schema,
+				schema.key,
 				"compile",
-				schema.declared,
+				schema.key,
 				`${refusalText.compile.problem}: ${renderedReason(served.failure, root)}`
 			)
 		]
@@ -383,7 +383,7 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 		findings: ReadonlyArray<CheckFinding>,
 		snapshot: SchemaCheck["snapshot"]
 	): SchemaCheck => ({
-		schema: schema.declared,
+		schema: schema.key,
 		findings: [...committed.findings, ...findings],
 		folders: committed.folders,
 		snapshot
@@ -398,7 +398,6 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 				plannedFrom(
 					compiled,
 					recorded.snapshot,
-					[],
 					noDeclarations,
 					phases,
 					checkedPlan(schema, committed.packs)
@@ -433,23 +432,17 @@ const strayInstallations = (
 	cwd: string,
 	path: Path.Path
 ): ReadonlyArray<SchemaCheck> => {
-	const configured = new Set<string>(Arr.map(config.schemas, (s) => s.ident))
+	const configured = new Set<string>(Arr.map(config.schemas, (s) => s.key))
 	return Arr.flatMap(listing, ({ name, path: directory }): ReadonlyArray<SchemaCheck> => {
 		if (configured.has(name)) {
 			return []
-		}
-		const stray = {
-			declared: name,
-			root: name,
-			ident: name,
-			directory
 		}
 		return [
 			{
 				schema: name,
 				findings: [
 					finding(
-						stray,
+						name,
 						"strayInstallation",
 						path.relative(cwd, directory),
 						refusalText.strayInstallation.problem
@@ -479,7 +472,7 @@ export const check = Effect.fn("check")(function* (
 	const checks = yield* Effect.forEach(config.schemas, (schema) =>
 		phasedEffect(
 			phases,
-			{ name: "schema", of: [schema.declared] },
+			{ name: "schema", of: [schema.key] },
 			Effect.flatMap(
 				Effect.suspend(() =>
 					Effect.fromResult(phased(phases, { name: "build", of: [] }, () => compileSchema(schema)))

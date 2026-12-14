@@ -28,9 +28,10 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { lawsByStatement } from "#compiler/program/laws.ts"
-import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownInput } from "#test/support/policy.ts"
 import {
 	builds,
@@ -118,14 +119,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 					Result.map(
 						fixtureInstallation(
 							o,
-							completeInstallOptions(
-								o,
-								installationsOf(o),
-								[],
-								[],
-								firstCodebook(rostersOf(o)),
-								"pinned"
-							)
+							completeInstallOptions(o, testKey, [], [], firstCodebook(rostersOf(o)), "pinned")
 						),
 						() => o
 					)

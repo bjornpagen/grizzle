@@ -197,9 +197,9 @@ export const aWritesStagesDriveItsStatementsReadOnceAndEveryStoredReadIsAProbe =
 					yield* Effect.provideService(
 						Effect.gen(function* () {
 							const installed = taken.value.installed
-							const world = worldOf(installed.declared)
+							const world = worldOf(installed.key)
 							const role = world.server.roles.app
-							const programs = programsOf(installed.declared)
+							const programs = programsOf(installed.key)
 							const { advice, nothingRecorded, stages } = yield* withServedDb(
 								installed,
 								role,

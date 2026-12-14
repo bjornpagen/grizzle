@@ -25,6 +25,7 @@ import { accessKeys } from "#test/support/access-keys.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
 import {
 	btreeTupleBytes,
@@ -323,7 +324,7 @@ const lookupRequest = (s: LookupSketch): IndexRequest => ({
 export const installLookup = (s: LookupSketch) => {
 	const owned = succeeded(lookupSchema(s), "the case's schema owned")
 	return fixtureInstallation(owned, {
-		...installOptions(owned, "pinned"),
+		...installOptions(owned, testKey, "pinned"),
 		extensions: [requesting([lookupRequest(s), lookupRequest(s)])]
 	})
 }

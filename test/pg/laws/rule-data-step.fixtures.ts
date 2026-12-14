@@ -13,7 +13,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
-import { statementLawId, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName, statementLawId } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { dataStepSlot, type Placeholder } from "#test/support/migrate/review.ts"
 import { migrationRefusedLaws } from "#test/support/pg/migrate/support.ts"
@@ -64,7 +64,7 @@ const versionOf = (name: string, withW: boolean) => {
 }
 
 const namesOf = (declared: string) => {
-	const schemaIdent = quoteIdent(identifierOf(identity.schema(parsedSchemaName(declared))))
+	const schemaIdent = quoteIdent(identifierOf(keyedSchema(parsedKey(declared), declared)))
 	return {
 		table: (r: string) =>
 			`${schemaIdent}.${quoteIdent(identifierOf(identity.table(parsedName(r))))}`,

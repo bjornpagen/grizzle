@@ -6,12 +6,14 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Option, Scope } from "effect"
 import { uninstallTargets } from "#adapter/migrate/uninstall.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { Id } from "#test/support/ids.ts"
 import { noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { migrationConnection, parsedTarget } from "#test/support/pg/migrate/support.ts"
@@ -189,13 +191,13 @@ interface Doomed {
  * Opens the case's sessions as `desk` over the first version `b` (openOne), and reads the roles the drop will drop:
  * `scribe`, and under uninstall `reader` and `desk` too.
  */
-const openAll = (substrate: SubstrateShape, b: Built, k: Box) =>
+const openAll = (substrate: SubstrateShape, b: Built, k: Box, key: InstallationKey) =>
 	Effect.gen(function* () {
 		const pgRoles = {
-			scribe: roleNameOf(b.scribe, { kind: "stems" }),
-			reader: roleNameOf(b.reader, { kind: "stems" })
+			scribe: roleNameOf(b.scribe, key, { kind: "stems" }),
+			reader: roleNameOf(b.reader, key, { kind: "stems" })
 		}
-		const desk = roleNameOf(b.desk, { kind: "stems" })
+		const desk = roleNameOf(b.desk, key, { kind: "stems" })
 		const credentials = yield* substrate.login(desk)
 		const lives = yield* Effect.forEach(openedOf(k), (opened) =>
 			openOne(substrate, { _tag: "Login", credentials }, pgRoles, opened)
@@ -232,13 +234,18 @@ const dropCase = (k: Box, c: Case<RoleDropFeature>, own: Scope.Scope) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const built: Array<Built> = []
+		const keys: Array<InstallationKey> = []
 		const first = (name: string): Version => {
+			keys.push(parsedKey(name))
 			const drawn = firstOf(name)
 			built.push(drawn.built)
 			return drawn.version
 		}
 		const opening = Effect.suspend(() =>
-			Scope.provide(openAll(substrate, defined(built[0], "the first version"), k), own)
+			Scope.provide(
+				openAll(substrate, defined(built[0], "the first version"), k, defined(keys[0], "the key")),
+				own
+			)
 		)
 		const opened: Array<Effect.Success<typeof opening>> = []
 		const m = yield* migrated({

@@ -240,7 +240,7 @@ export const runHeldRow = (
 		yield* standIn(session, loaded(session, installed), m.state)
 		const page = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, Store, []),
+			fullWorldRole(Store, []),
 			heldPage,
 			"the facet's keys the rules admit"
 		)

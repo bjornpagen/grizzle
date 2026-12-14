@@ -14,6 +14,7 @@ import {
 	grizzleFirstSession
 } from "#test/support/ambient.ts"
 import { installedSchemas } from "#test/support/install-migrate.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import type { ValueFacts } from "#test/support/oracle/gen/facts.ts"
 import {
 	aliasedKeyDrawGen,
@@ -118,8 +119,10 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
-			const x = yield* substrate.schema({ create: false, label: "paths_x" })
-			const y = yield* substrate.schema({ create: false, label: "paths_y" })
+			const xName = yield* substrate.schema({ create: false, label: "paths_x" })
+			const yName = yield* substrate.schema({ create: false, label: "paths_y" })
+			const x = parsedKey(xName)
+			const y = parsedKey(yName)
 			const versions = versionsOf(p)
 			const direct = directVersion(p)
 			const login = yield* ambientOwner(
@@ -179,7 +182,7 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 				const failure = yield* refusal(apply(m, directory(w.steps, k + 1), noFurther))
 				yield* refusedAs({
 					v: defined(p.successors[k], "the refused step's version").version,
-					schema: x,
+					key: x,
 					folder: defined(w.steps[k + 1], "the refused step's draft").generated.folder.name,
 					laws: end.laws,
 					failure,
@@ -193,13 +196,13 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 				drafted([p.first, { version: direct, origins: lastOf(p).origins }], y, p.choose)
 			)
 			yield* apply(m, directory(dy, 0), noFurther)
-			yield* fixturesAt({ ...w, schema: y }, 0)
+			yield* fixturesAt({ ...w, key: y, schema: directory(dy, 0).snapshot.levels[0].schema }, 0)
 			yield* written(y, p.first.version, defined(writesOf(w.walk)[0], "the first writes"))
 			if (w.walk.direct.kind === "refused") {
 				const failure = yield* refusal(apply(m, directory(dy, 1), noFurther))
 				yield* refusedAs({
 					v: direct,
-					schema: y,
+					key: y,
 					folder: defined(dy[1], "the direct migration's draft").generated.folder.name,
 					laws: w.walk.direct.laws,
 					failure,

@@ -2,18 +2,17 @@
  * On PostgreSQL 19: a login's and its roles' PostgreSQL roles and schemas as the installation names them, at the
  * identifier limit, through the command line, generated.
  *
- * A login's or role's PostgreSQL role joins its schema's name and its own (core/identity.ts), and must fit 63 bytes:
+ * A login's or role's PostgreSQL role joins its installation's key and its own name (core/identity.ts), and must fit 63 bytes:
  * PostgreSQL would cut a longer one, and Db.open would look for a role no migration created. A caller never spells one:
  * roleNameOf and schemaNameOf (program/names.ts) name each from its value. A case draws a login and one to three roles
  * over one relation, each name lowercase words or camel case, which the naming door converts, so the longest
- * PostgreSQL role is the login's or a role's; a schema name (substrate/names.ts uniqueSchemaNameOfLength) whose longest
- * role fills exactly 63 bytes, or one byte more; and a spelling of the schema's declared name, each of its letter
- * segments lowercase, capitalized or in capitals, which converts back to the allocation. The rule and the catalog are
- * the oracles:
+ * PostgreSQL role, `<key>__<conversion>`, is the login's or a role's; an allocated installation key, the longest name
+ * padded so its role fills exactly 63 bytes, or one byte more; and a spelling of the one level's declared name,
+ * lowercase, capitalized or in capitals, which converts back. The rule and the catalog are the oracles:
  *
- * - schemaNameOf of the schema is the allocation, however its declared name is spelled;
+ * - schemaNameOf of the schema under the key is `<key>_<conversion>`, however its declared name is spelled;
  * - at 63 bytes, `grizzle generate` drafts, `grizzle check` passes and `grizzle migrate`, with the configuration's
- *   connection, applies it; the installed schema is the allocation; the roles the catalog holds under the allocation
+ *   connection, applies it; the installed schema is `<key>_<conversion>`; the roles the catalog holds under the key
  *   are exactly roleNameOf of the login, which alone logs in, and of every role, and, its roles holding whole entries
  *   alone, it holds no role's schema there, and the schema of the whole views they read is wholeSchemaNameOf of the
  *   schema; and Db.open of every role, its layer given the served file generate wrote and the

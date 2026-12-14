@@ -140,7 +140,7 @@ export const plannedAt = (size: Size, placement: Placement) =>
 				writes: {},
 				logins: () => []
 			})
-			const built = build(fx.installed.declared)
+			const built = build(fx.installed.key)
 			const db = yield* openFull(fx, built.level)
 			const seeded = yield* (yield* observedChange(db, seedOf(built, size), attemptLabel, {
 				kind: "none"

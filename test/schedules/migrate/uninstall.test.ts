@@ -69,7 +69,7 @@ export const anUninstallBesideARunningMigrateLeavesTheInstallationWholeOrGoneInE
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply-lock.ts",
 				original:
-					"\t\t\theld ? Result.void : new ApplyBusy({ schema: tried.schema }).pipe(stopped, Result.fail)\n",
+					"\t\t\theld ? Result.void : new ApplyBusy({ key: tried.key }).pipe(stopped, Result.fail)\n",
 				replacement: "\t\t\tResult.void\n",
 				why: "Uninstall runs on beside a migrate that holds the apply lock: it drops the installation between the migrate's files, or misses what the migrate makes after it read the roles."
 			}
@@ -103,7 +103,7 @@ export const anUninstallWhoseFirstStepLosesItsConnectionIsRefusedAsLocksUnreadAn
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply-lock.ts",
-				original: "\t\t(failure) => stopped(new LocksUnread({ schemas, failure }))\n",
+				original: "\t\t(failure) => stopped(new LocksUnread({ keys, failure }))\n",
 				replacement:
 					'\t\t(failure) => stopped(new LockUnread({ schema: Arr.join(schemas, ", "), failure }))\n',
 				why: "The locked step's failure is reported as another reason than its own (as uninstall's copy of the lock protocol reported it as the installation's roles unread): a lost connection while taking the locks is misnamed."

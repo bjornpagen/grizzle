@@ -8,6 +8,7 @@ import { Array as Arr, Effect, Option, Redacted, Result, String as Str } from "e
 import { ChildProcess } from "effect/process"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { pgPin } from "#test/support/env.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { noLockWait } from "#test/support/migrate/lock-wait.ts"
 import {
 	cli,
@@ -177,8 +178,8 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			{ database: templateName, outcome: "stood" },
 			"and then takes it as it stands"
 		)
-		yield* Effect.orDie(gDeploy.migrate(into(templateName), schema, noLockWait))
-		const roles = yield* Effect.orDie(gDeploy.roles(into(templateName), schema))
+		yield* Effect.orDie(gDeploy.migrate(into(templateName), parsedKey(schema), noLockWait))
+		const roles = yield* Effect.orDie(gDeploy.roles(into(templateName), parsedKey(schema)))
 		assert.ok(roles.length > 0, "the installation has roles")
 		yield* Effect.orDie(
 			gDeploy.copyDatabase(into(copyName), { maintenance, template: templateName })
@@ -188,9 +189,9 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			Str.includes("pg_plan_advice")(copiedPreloads),
 			`a copy's sessions preload pg_plan_advice, which CREATE DATABASE does not copy: ${copiedPreloads}`
 		)
-		const copied = yield* Effect.orDie(gDeploy.drift(into(copyName), schema))
+		const copied = yield* Effect.orDie(gDeploy.drift(into(copyName), parsedKey(schema)))
 		assert.deepEqual(
-			Arr.map(copied, (m) => m.schema),
+			Arr.map(copied, (m): string => m.key),
 			[schema],
 			"the copy holds the installation, its catalog its snapshot's"
 		)
@@ -202,7 +203,7 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			{ database: early, outcome: "dropped", roles: [] },
 			"the first drop leaves every role, which the other database holds"
 		)
-		const standing = yield* Effect.orDie(gDeploy.roles(into(late), schema))
+		const standing = yield* Effect.orDie(gDeploy.roles(into(late), parsedKey(schema)))
 		assert.deepEqual(standing, roles, "the other database's installation keeps its roles")
 		const slot = `${late}_leader`
 		yield* leaderStreaming(late, slot)
@@ -240,8 +241,8 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 		 */
 		const orphanedInto = into(orphanedName)
 		yield* Effect.orDie(gDeploy.ensureDatabase(orphanedInto, maintenance))
-		yield* Effect.orDie(gDeploy.migrate(orphanedInto, schema, noLockWait))
-		const installed = yield* Effect.orDie(gDeploy.roles(orphanedInto, schema))
+		yield* Effect.orDie(gDeploy.migrate(orphanedInto, parsedKey(schema), noLockWait))
+		const installed = yield* Effect.orDie(gDeploy.roles(orphanedInto, parsedKey(schema)))
 		yield* substrate.superuser(`DROP DATABASE ${quoteIdent(orphanedName)} WITH (FORCE)`)
 		const orphans = yield* substrate.admin.queryValues(
 			"SELECT count(*)::int4 FROM pg_catalog.pg_roles WHERE rolname = ANY($1::text[])",
@@ -253,12 +254,14 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			"the dropped database leaves its installation's roles standing"
 		)
 		yield* Effect.orDie(gDeploy.ensureDatabase(orphanedInto, maintenance))
-		const adopted = yield* Effect.result(gDeploy.migrate(orphanedInto, schema, noLockWait))
+		const adopted = yield* Effect.result(
+			gDeploy.migrate(orphanedInto, parsedKey(schema), noLockWait)
+		)
 		assert.ok(
 			Result.isSuccess(adopted),
 			`migrate installs again over the roles a dropped database left: ${Result.isFailure(adopted) ? adopted.failure.message : ""}`
 		)
-		const readopted = yield* Effect.orDie(gDeploy.roles(orphanedInto, schema))
+		const readopted = yield* Effect.orDie(gDeploy.roles(orphanedInto, parsedKey(schema)))
 		assert.deepEqual(readopted, installed, "the installation holds the same roles again")
 		const orphanedDrop = yield* Effect.orDie(gDeploy.dropDatabase(orphanedInto, maintenance))
 		assert.deepEqual(

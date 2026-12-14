@@ -12,7 +12,7 @@ import { check, contained, derived, on, relation, schema } from "#compiler/publi
 import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { joined } from "#test/support/chunked.ts"
-import { atName } from "#test/support/kernel/naming.ts"
+import { atKey } from "#test/support/kernel/naming.ts"
 import {
 	asDrafted,
 	compile,
@@ -329,7 +329,7 @@ export const runCase = (c: LiteralCase, note: (feature: LiteralFeature) => void)
 		for (const feature of textFeaturesOf(c)) {
 			note(feature)
 		}
-		const installation = compile(schemaOf(name, c), { ...asDrafted, schema: atName(name) })
+		const installation = compile(schemaOf(name, c), { ...asDrafted, schema: atKey(name) })
 		const g = succeeded(
 			generate({
 				previous: fromEmpty,

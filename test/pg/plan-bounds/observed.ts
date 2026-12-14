@@ -199,7 +199,7 @@ const observed = (
 			{ label: "plan_bounds", ambient: ordinarySession }
 		)
 		const installed = generated.installed
-		const b = built(s, installed.declared)
+		const b = built(s, installed.key)
 		const role = b.world.server.roles.app
 		const substrate = yield* Substrate
 		const tap = makeTap(substrate.cluster)

@@ -21,7 +21,7 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { StagedStatement } from "#adapter/migrate/session.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import { identifierOf, internalsSchema } from "#compiler/core/identity.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import {
 	adviceAtLastStatement,
@@ -46,7 +46,7 @@ import {
 } from "#test/support/advice.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { atKey, keyedSchema, parsedKey } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import {
 	apply,
@@ -76,7 +76,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 						const s = yield* Substrate
 						const allocated = yield* s.schema({ create: false, label: "runner_advice" })
 						const options = {
-							schema: atName(allocated),
+							schema: atKey(allocated),
 							logins: [],
 							extensions: [],
 							codes: firstCodes
@@ -92,8 +92,8 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 							fromEmpty
 						)
 						const g = defined(chain.at(-1), "the migration that adds Ones")
-						const schemaIdent = identifierOf(identity.schema(parsedSchemaName(allocated)))
-						const ledger = succeeded(ledgerStatements(internalsSchema(schemaIdent)))
+						const schemaIdent = identifierOf(keyedSchema(parsedKey(allocated), allocated))
+						const ledger = succeeded(ledgerStatements(internalsSchema(parsedKey(allocated))))
 						const reviewer = reviewerStatement(schemaIdent)
 						const writes =
 							migration === "a reviewer's statement among the recorded ones"

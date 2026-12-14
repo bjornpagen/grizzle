@@ -153,7 +153,7 @@ const familyPlan = (
 			},
 			c.state
 		)
-		const served = yield* servedRead(installed, fullWorldRole(installed, Family, []), read, label)
+		const served = yield* servedRead(installed, fullWorldRole(Family, []), read, label)
 		const plan = yield* servedRun(session, served, {})
 		return { plan, sql: served.statement.sql }
 	})

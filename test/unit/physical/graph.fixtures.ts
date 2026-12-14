@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
-import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
+import { compareIdentities, type Identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import {
 	type DeployPhase,
@@ -18,7 +18,8 @@ import {
 	ObligationGraph,
 	phaseOrder
 } from "#compiler/physical/obligations/graph.ts"
-import { parsedSchemaName, wild } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { wild } from "#test/support/kernel/naming.ts"
 import { pickGen } from "#test/support/pick.ts"
 
 const kinds = [
@@ -143,10 +144,7 @@ export const place = (g: ObligationGraph, spec: Spec, after: ReadonlyArray<Place
 }
 
 /** The two installations each drawn graph is built under. */
-export const installations = [
-	identity.schema(parsedSchemaName("graph_order")),
-	identity.schema(parsedSchemaName("graph_order_again"))
-] as const
+export const installations = [parsedKey("graphorder"), parsedKey("graphorderagain")] as const
 
 /** Every order of `items`. */
 const permutations = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArray<A>> =>

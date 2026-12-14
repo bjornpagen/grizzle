@@ -26,7 +26,6 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
 import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
@@ -36,6 +35,7 @@ import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import type { EntryValue, RoleWrites } from "#compiler/types/schema/world.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** A text field over lowercase words, every literal of the world one. */
@@ -316,7 +316,7 @@ export const compiled = (mutability: Mutability, writers: ReadonlyArray<Writer>)
 		owned,
 		completeInstallOptions(
 			owned,
-			installationsOf(owned),
+			testKey,
 			Arr.map(logins, (l) => {
 				const own = ownLogin(defined(loginDescOf(l), "a login built by login(...)"))
 				return own.ok ? own.value : assert.fail(own.error.message)

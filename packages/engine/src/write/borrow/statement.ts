@@ -74,6 +74,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { BorrowLock, LockFact } from "#compiler/core/certificate.ts"
+import type { InstallationKey } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { always } from "#compiler/ir/needs.ts"
 import type { WriteParams } from "#compiler/lower/conservative/context.ts"
@@ -216,7 +217,7 @@ const lockNames = (names: BorrowNames) => {
  * rank, and its group by id and rank is its group by id.
  */
 const takenLocks = (
-	root: string,
+	key: InstallationKey,
 	arms: NonEmptyReadonlyArray<BorrowArm>,
 	terms: LockTerms,
 	{ id, exclusive, rank, each, locks }: ReturnType<typeof lockNames>,
@@ -227,14 +228,14 @@ const takenLocks = (
 		switch (a.kind) {
 			case "keyed":
 				return core(
-					[targetAs(keyedId(a, terms, root), id), mode, targetAs(terms(a.lock, "rank"), rank)],
+					[targetAs(keyedId(a, terms, key), id), mode, targetAs(terms(a.lock, "rank"), rank)],
 					a.keys.from,
 					a.keys.where
 				)
 			case "series":
 				return core(
 					[
-						targetAs(lockId(terms(a, "prefix"), root, a.relation, []), id),
+						targetAs(lockId(terms(a, "prefix"), key, a.relation, []), id),
 						mode,
 						targetAs(terms(a, "rank"), rank)
 					],
@@ -294,11 +295,11 @@ const takenLocks = (
 	}
 }
 
-/** The lock id of a keyed arm's key, under its kind's class field, in the installation whose root is `root`. */
-const keyedId = (a: KeyedArm, terms: LockTerms, root: string): Expr =>
+/** The lock id of a keyed arm's key, under its kind's class field, in the installation of key `key`. */
+const keyedId = (a: KeyedArm, terms: LockTerms, key: InstallationKey): Expr =>
 	lockId(
 		terms(a.lock, "prefix"),
-		root,
+		key,
 		a.lock.kind === "unit" ? a.lock.unit : a.lock.relation,
 		a.keys.fields
 	)
@@ -353,6 +354,7 @@ const borrowCall = (schema: string, borrowing: BorrowCall, ids: Expr, exclusive:
  */
 export const borrowQuery = (
 	schema: string,
+	key: InstallationKey,
 	arms: NonEmptyReadonlyArray<BorrowArm>,
 	terms: LockTerms,
 	borrowing: BorrowCall,
@@ -360,7 +362,7 @@ export const borrowQuery = (
 ): Select => {
 	const named = lockNames(names)
 	const carried = names.column(internal("the locks' one group"))
-	const taken = takenLocks(schema, arms, terms, named, { kind: "carried", column: carried })
+	const taken = takenLocks(key, arms, terms, named, { kind: "carried", column: carried })
 	return select(
 		grouped(
 			core(
@@ -387,12 +389,13 @@ export const borrowQuery = (
  */
 const recordedBorrowQuery = (
 	schema: string,
+	key: InstallationKey,
 	arms: NonEmptyReadonlyArray<BorrowArm>,
 	terms: LockTerms,
 	borrowing: BorrowCall,
 	names: BorrowNames
 ): Select => {
-	const { ids, exclusive, from } = takenLocks(schema, arms, terms, lockNames(names), {
+	const { ids, exclusive, from } = takenLocks(key, arms, terms, lockNames(names), {
 		kind: "ungrouped"
 	})
 	const recorded = (setting: string, array: Expr, label: string) =>
@@ -432,6 +435,7 @@ export const buildBorrow = (
 	buildStatement(w, ownBuild, (params: WriteParams) => ({
 		ast: (recorded ? recordedBorrowQuery : borrowQuery)(
 			w.names.schema,
+			w.names.key,
 			arms(),
 			lockTermsOf(params),
 			isNonEmpty(bulk)
@@ -518,7 +522,7 @@ export const buildGuard = (
 		const arm = (a: GuardArm): SourcedArm => {
 			const at = w.cx.supply.relation(internal("guarded keys"))
 			const site = core(
-				[targetAs(keyedId(a, lockTermsOf(params), w.names.schema), id)],
+				[targetAs(keyedId(a, lockTermsOf(params), w.names.key), id)],
 				a.keys.from,
 				a.keys.where
 			)

@@ -8,7 +8,7 @@ import { type PlanAdvice, routineAdviceUnder } from "#compiler/core/advice.ts"
 import { catchRefusal, KeyLedger, unwrap } from "#compiler/core/canonical.ts"
 import type { InstalledWrite, LockOrder } from "#compiler/core/certificate.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
-import { maxIdentifierBytes } from "#compiler/core/identity.ts"
+import { type InstallationKey, maxIdentifierBytes } from "#compiler/core/identity.ts"
 import {
 	censusOf,
 	DeclaredNamespace,
@@ -97,7 +97,13 @@ import type { PlannedJudge } from "#compiler/physical/planned/graph.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
 import { type BorrowFacts, borrowFacts } from "#compiler/program/isolation/borrows.ts"
 import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
-import { isOwnedLevelOf, type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
+import {
+	installationsOf,
+	isOwnedLevelOf,
+	type Owned,
+	ownedIdentities,
+	rostersOf
+} from "#compiler/schema/own.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import type { ManifestStatement, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
@@ -122,16 +128,20 @@ export interface InstallOptions extends InstallSettings {
 	readonly codes: Codebook
 }
 
-/** The options of a fresh installation of `owned` under its declared name's identity, owned.installation, with the
+/** The options of a fresh installation of `owned` in the installation of key `key`, with the
  * vector extension in vector_ext and btree_gist in public (the local cluster's), on a database whose plan advice is
  * `planAdvice`, no login, no extension beyond the
  * built-in ones, and the first codebook, each roster's handles numbered from 0 with no hole. A caller that targets
  * another schema, installs logins, adds extensions or compiles for an installation with a history of codes states them
  * over these. */
-export const installOptions = (owned: Owned, planAdvice: PlanAdvice): InstallOptions => {
-	const fresh = freshPlanSettings(owned)
+export const installOptions = (
+	owned: Owned,
+	key: InstallationKey,
+	planAdvice: PlanAdvice
+): InstallOptions => {
+	const fresh = freshPlanSettings(key)
 	return {
-		levels: fresh.levels,
+		key: fresh.key,
 		vectorSchema: fresh.vectorSchema,
 		extensionSchema: "public",
 		logins: fresh.logins,
@@ -397,7 +407,7 @@ export const admittedSettings = (
 ): Result.Result<InstallSettings, CompileError> => {
 	const at = SourceLoc(`installation of schema ${owned.name}`, [])
 	const settings: InstallSettings = {
-		levels: options.levels,
+		key: options.key,
 		vectorSchema: options.vectorSchema,
 		extensionSchema: options.extensionSchema,
 		logins: options.logins,
@@ -416,15 +426,11 @@ export const admittedSettings = (
 			)
 		}
 	}
-	if (settings.levels.length !== owned.levels.length) {
-		return Result.err(
-			malformedDescription(
-				at,
-				`a PostgreSQL schema for each of the ${owned.levels.length} levels of ${owned.name}; ${settings.levels.length} are given`
-			)
-		)
+	const levels = installationsOf(owned, settings.key)
+	if (!levels.ok) {
+		return levels
 	}
-	if (settings.levels.some((l) => identifierOf(l) === settings.extensionSchema)) {
+	if (levels.value.some((l) => identifierOf(l) === settings.extensionSchema)) {
 		return Result.err(
 			malformedDescription(
 				at,

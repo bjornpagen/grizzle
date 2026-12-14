@@ -17,7 +17,7 @@ import { counted, fin, fold, Monoid, on, relation, schema } from "#compiler/publ
 import type { Update } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { keyedSchema, parsedKey, parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { Placeholder } from "#test/support/migrate/review.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -81,7 +81,7 @@ const folding = (name: string) => {
 }
 
 const namesOf = (declared: string) => {
-	const schemaIdent = quoteIdent(identifierOf(identity.schema(parsedSchemaName(declared))))
+	const schemaIdent = quoteIdent(identifierOf(keyedSchema(parsedKey(declared), declared)))
 	return {
 		table: (r: string) =>
 			`${schemaIdent}.${quoteIdent(identifierOf(identity.table(parsedName(r))))}`,

@@ -319,7 +319,7 @@ export const anMcpDoorAnswersEachMessagePastItsAdmissionAsItsRulesState = proper
 						Effect.provideService(
 							Effect.gen(function* () {
 								const generated = taken.value
-								const d = deskAt(generated.installed.declared)
+								const d = deskAt(generated.installed.key)
 								yield* loadMigrated(generated.installed, {
 									Member: Arr.map(c.members, (id) => ({ id })),
 									Note: c.notes

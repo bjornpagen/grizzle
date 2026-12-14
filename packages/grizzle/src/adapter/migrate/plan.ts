@@ -8,7 +8,7 @@ import {
 	stopped
 } from "#adapter/migrate/errors.ts"
 import type { ParsedFile, ParsedFolder, ParsedTarget } from "#adapter/migrate/input.ts"
-import type { SchemaFingerprint } from "#compiler/plan/common.ts"
+import type { InstallationKey, SchemaFingerprint } from "#compiler/plan/common.ts"
 import { decideFolder, metaSource, metaTarget } from "#compiler/plan/migrate.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/plan/serve.ts"
 
@@ -35,7 +35,7 @@ export const runFiles = (r: FolderRun): ReadonlyArray<ParsedFile> =>
 	r.kind === "start" ? r.folder.files : r.files
 
 export interface ApplyPlan {
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly before: LedgerState
 	readonly runs: ReadonlyArray<FolderRun>
 	/** The latest target once every run completed: the known snapshot's fingerprint. */
@@ -146,10 +146,10 @@ export const planApply = (
 	target: ParsedTarget,
 	state: LedgerState
 ): Result.Result<ApplyPlan, MigrateError<AppliedEdited | FolderRefused | SnapshotUnreached>> => {
-	const schema = target.schema
+	const key = target.key
 	const edits = appliedEdits(target, state)
 	if (Arr.isReadonlyArrayNonEmpty(edits)) {
-		return new AppliedEdited({ schema, edits }).pipe(stopped, Result.fail)
+		return new AppliedEdited({ key, edits }).pipe(stopped, Result.fail)
 	}
 	const runs: Array<FolderRun> = []
 	let at = state
@@ -162,7 +162,7 @@ export const planApply = (
 		}
 		switch (decision.kind) {
 			case "refused":
-				return new FolderRefused({ schema, folder: folder.name, refusal: decision.refusal }).pipe(
+				return new FolderRefused({ key, folder: folder.name, refusal: decision.refusal }).pipe(
 					stopped,
 					Result.fail
 				)
@@ -183,11 +183,11 @@ export const planApply = (
 	const known = target.snapshot.fingerprint
 	if (at.latest !== known) {
 		return new SnapshotUnreached({
-			schema,
+			key,
 			known,
 			reached: at.latest,
 			by: runs.length === 0 ? "ledger" : "folders"
 		}).pipe(stopped, Result.fail)
 	}
-	return Result.succeed({ schema, before: state, runs, after: at.latest })
+	return Result.succeed({ key, before: state, runs, after: at.latest })
 }

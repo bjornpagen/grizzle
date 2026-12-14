@@ -8,7 +8,6 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureNeedBudget, templateNeedBudget } from "#test/support/budgets.ts"
 import { Account, Work, type WorkNamed, workWorlds } from "#test/support/fixtures/api/work.ts"
 import { generatedTemplate, type Installed, type Version } from "#test/support/install-migrate.ts"
-import { rebuild } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import {
@@ -22,11 +21,8 @@ import {
 } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
-/** Work rebuilt under the allocated name `name` (installed.ts rebuild) with its server login over it. */
-const workVersion = (name: string): Version => {
-	const named = rebuild(Work, name)
-	return { schema: named, logins: [workWorlds(named).server] }
-}
+/** Work with its server login over it, installed under its own declared names. */
+const workVersion = (): Version => ({ schema: Work, logins: [workWorlds(Work).server] })
 
 /**
  * Work installed through its first migration with its server login (test/support/fixtures/api/work.ts): the template the
@@ -106,10 +102,7 @@ export const servedTemplate = generatedTemplate({
 	declaredIn: import.meta,
 	name: "work served",
 	content: { schema: "Work", logins: ["server of the full world, reading every account"] },
-	build: (name) => {
-		const named = rebuild(Work, name)
-		return { schema: named, logins: [servedWorld(named).server] }
-	},
+	build: () => ({ schema: Work, logins: [servedWorld(Work).server] }),
 	ambient: ordinarySession
 })
 

@@ -104,7 +104,7 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 							{ label: "live_text_keys", ambient: ordinarySession }
 						)
 						const installed = generated.installed
-						const book = notebook(installed.declared)
+						const book = notebook(installed.key)
 						const file = Result.getOrThrow(
 							served(
 								defined(generated.served.get(login), `the served file of ${login}`),

@@ -6,6 +6,7 @@ import {
 	type Installed,
 	templateGenerated
 } from "#test/support/install-migrate.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import {
 	installTemplate,
@@ -65,14 +66,16 @@ export const worldTemplate = (spec: {
 			Effect.gen(function* () {
 				const drafted = yield* draftedWorld(spec.install, names.schema)
 				const world = yield* worldPlanOf(spec.install, {
-					declared: names.schema,
+					key: parsedKey(names.schema),
 					plan: drafted.plan,
 					snapshot: drafted.snapshot
 				})
 				return { names, drafted, world }
 			}),
 		install: ({ names, drafted }) =>
-			Effect.asVoid(appliedGenerated([drafted], names.schema, spec.ambient, freshOf(spec.install))),
+			Effect.asVoid(
+				appliedGenerated([drafted], parsedKey(names.schema), spec.ambient, freshOf(spec.install))
+			),
 		bind: ({ names, drafted, world }, binding) => ({
 			installed: templateGenerated(names, [drafted], spec.ambient, binding).installed,
 			plan: world

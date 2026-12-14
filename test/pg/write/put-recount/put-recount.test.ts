@@ -83,7 +83,7 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 					Effect.provideService(
 						Effect.gen(function* () {
 							k.note(featureOf(c))
-							const value = declaredSchema(done.installed.schema)
+							const value = declaredSchema(done.installed.key)
 							const world = fullWorld(value, {}, [])
 							const db = yield* openServedDb(done.installed, world.server.roles.app, {})
 							const loaded = yield* db.load({

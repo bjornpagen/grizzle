@@ -1,4 +1,13 @@
-import { Array as Arr, Effect, Option, Path, Predicate, Result, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Option,
+	Path,
+	Predicate,
+	Record as Rec,
+	Result,
+	String as Str
+} from "effect"
 import { definedConfig } from "#adapter/config/define.ts"
 import { readHost } from "#adapter/engine.ts"
 import type { GrizzleConfig } from "#adapter/types/config.ts"
@@ -11,6 +20,8 @@ import {
 	SettingRefused
 } from "#cli/errors.ts"
 import {
+	type InstallationKey,
+	parseInstallationKey,
 	parsePlanAdvice,
 	parseRolePrefixBound,
 	type PlanAdvice,
@@ -30,13 +41,14 @@ import {
  *     import { connection } from "./src/connection.ts"
  *
  *     export default g.defineConfig({
- *         installations: () => import("./src/installations.ts"), migrations: "migrations", rolePrefixBytes: 0,
+ *         installations: { app: () => import("./src/installations.ts") }, migrations: "migrations", rolePrefixBytes: 0,
  *         planAdvice: "pinned", connection
  *     })
  *
- * - `installations`: the import of the module that exports the configuration's `schemas` and `logins`
- *   (adapter/types/config.ts Installations), which only the commands that compile them call (installations.ts): the
- *   configuration module imports no schema, so the commands that apply what generate committed load none.
+ * - `installations`: each installation under its key (core/identity.ts InstallationKey), the import of the module that
+ *   exports its `schema` and `logins` (adapter/types/config.ts InstallationModule), which only the commands that compile
+ *   them call (installations.ts): the configuration module imports no schema, so the commands that apply what generate
+ *   committed load none. A configuration that declares none is refused by name.
  * - `migrations`: the migrations directory, absolute or relative to the configuration file's directory.
  * - `rolePrefixBytes`: the bytes of the longest role prefix an installation of the configuration is under, 0 where
  *   none is (core/identity.ts RolePrefixBound). A login or role whose PostgreSQL role would pass PostgreSQL's 63 bytes
@@ -67,6 +79,14 @@ export interface ConfigFile {
 	readonly closure: () => ReadonlyArray<string>
 }
 
+/** An installation the configuration declares: its key, its migrations directory `<migrations>/<key>`, and the import
+ * of its module (adapter/types/config.ts InstallationModule). */
+export interface ConfiguredKey {
+	readonly key: InstallationKey
+	readonly directory: string
+	readonly load: () => Promise<unknown>
+}
+
 export interface ResolvedConfig {
 	/** The configuration file and its directory. */
 	readonly file: string
@@ -78,10 +98,12 @@ export interface ResolvedConfig {
 	/** Whether the configuration's database has pg_plan_advice (core/advice.ts PlanAdvice). */
 	readonly planAdvice: PlanAdvice
 	/**
-	 * The configuration's installations as given, a function only the commands that compile them call
-	 * (installations.ts), and check what its import yields.
+	 * The configuration's installations, each by its key (core/identity.ts InstallationKey), declared as its entry's key
+	 * in `installations` and never derived from a level, in the order the configuration lists them, with the import of
+	 * its module, which only the commands that compile it call (installations.ts), and its migrations directory,
+	 * `<migrations>/<key>`.
 	 */
-	readonly installations: () => Promise<unknown>
+	readonly installations: Arr.NonEmptyReadonlyArray<ConfiguredKey>
 	/**
 	 * The configuration's connection as given, an Effect only `grizzle migrate`, `grizzle drift`, `grizzle roles` and
 	 * `grizzle uninstall` run, and check what it yields (connection.ts).
@@ -103,7 +125,7 @@ const onlyKeys = (keys: ReadonlyArray<string>): Result.Result<void, CliError> =>
 
 /** Refuses the value of `setting`, which is not of its kind. */
 export const malformedSetting = (
-	setting: "installations" | "schemas" | "logins" | "migrations" | "rolePrefixBytes" | "planAdvice"
+	setting: "installations" | "schema" | "logins" | "migrations" | "rolePrefixBytes" | "planAdvice"
 ): Result.Result<never, CliError> =>
 	new SettingRefused({ fault: { kind: "malformed", setting } }).pipe(cliError, Result.fail)
 
@@ -114,7 +136,7 @@ const nonempty = (v: unknown): v is string => typeof v === "string" && v.length 
  * type defineConfig gave it: the installations' import, a function, and the connection, an Effect, which a copy of its
  * properties would not be.
  */
-const typedSettings: ReadonlySet<string> = new Set(["installations", "connection"])
+const typedSettings: ReadonlySet<string> = new Set(["connection"])
 
 /**
  * Checks a configuration value, the default export of `file`, whose directories `path` resolves. The export is read
@@ -146,7 +168,6 @@ const resolveConfigWith = (
 		return Result.succeed({
 			keys,
 			plain: own.value.data,
-			installations: keys.includes("installations") ? config.installations : undefined,
 			connection: keys.includes("connection") ? config.connection : undefined
 		})
 	})
@@ -158,13 +179,13 @@ const resolveConfigWith = (
 		return Result.fail(settings.failure)
 	}
 	const {
+		installations: installationsSetting,
 		migrations: migrationsSetting,
 		rolePrefixBytes: rolePrefixSetting,
 		planAdvice: planAdviceSetting
 	} = read.success.plain
-	const { installations, connection } = read.success
-	/** The same values as plain JavaScript passes them: a configuration written in JavaScript is checked all the same. */
-	const passedInstallations: unknown = installations
+	const { connection } = read.success
+	/** The same value as plain JavaScript passes it: a configuration written in JavaScript is checked all the same. */
 	const passedConnection: unknown = connection
 	if (!nonempty(migrationsSetting)) {
 		return malformedSetting("migrations")
@@ -181,8 +202,9 @@ const resolveConfigWith = (
 		return new SettingRefused({ fault: { kind: "unconnected" } }).pipe(cliError, Result.fail)
 	}
 	const migrations = path.resolve(directory, migrationsSetting)
-	if (installations === undefined || typeof passedInstallations !== "function") {
-		return malformedSetting("installations")
+	const installations = configuredKeys(path, migrations, installationsSetting)
+	if (Result.isFailure(installations)) {
+		return Result.fail(installations.failure)
 	}
 	return Result.succeed({
 		file,
@@ -190,9 +212,45 @@ const resolveConfigWith = (
 		migrations,
 		rolePrefixBytes,
 		planAdvice,
-		installations,
+		installations: installations.success,
 		connection
 	})
+}
+
+/**
+ * The configuration's `installations` read (ConfiguredKey): a record of at least one entry, each under its installation
+ * key, which parseInstallationKey admits, of a function importing its module; refused by name where it holds none
+ * (`keyless`), at the first key the rule refuses (`key`), and as malformed where it is no record of functions.
+ */
+const configuredKeys = (
+	path: Path.Path,
+	migrations: string,
+	setting: unknown
+): Result.Result<Arr.NonEmptyReadonlyArray<ConfiguredKey>, CliError> => {
+	if (!Predicate.isObject(setting) || Arr.isArray(setting) || typeof setting === "function") {
+		return malformedSetting("installations")
+	}
+	const read: Array<ConfiguredKey> = []
+	for (const [text, load] of Rec.toEntries(setting)) {
+		const key = parseInstallationKey(text)
+		if (!key.ok) {
+			return new SettingRefused({ fault: { kind: "key", fault: key.error } }).pipe(
+				cliError,
+				Result.fail
+			)
+		}
+		if (typeof load !== "function") {
+			return malformedSetting("installations")
+		}
+		read.push({
+			key: key.value,
+			directory: path.join(migrations, key.value),
+			load: () => Promise.resolve().then(() => load())
+		})
+	}
+	return Arr.isArrayNonEmpty(read)
+		? Result.succeed(read)
+		: new SettingRefused({ fault: { kind: "keyless" } }).pipe(cliError, Result.fail)
 }
 
 /**

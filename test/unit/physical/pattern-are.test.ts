@@ -40,6 +40,7 @@ import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import { textArrayLiteral } from "#compiler/sql/print.ts"
 import { refusalLoc, refused, succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 import { admittedPatternOver, families } from "#test/support/unit/text/generators.ts"
@@ -109,7 +110,9 @@ export const aStrPatternFieldsMatchReadsEachPatternsAREByItsKeyFromItsAREDiction
 				c.note(patterns.length === 1 ? "one pattern" : "several patterns")
 				const s = schemaOf(patterns)
 				const owned = owning(s.value)
-				const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+				const installation = succeeded(
+					fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+				)
 				const ordered = Arr.map(
 					Arr.sort(
 						Arr.map(patterns, (source) => ({
@@ -306,7 +309,9 @@ export const aMatchWhosePatternsKeyASplitDecidesCompilesAndStatesEachPatternAsIt
 			Effect.sync(() => {
 				c.note(decided.grammar.length === 1 ? "one kind" : "several kinds")
 				const owned = owning(decidedSchemaOf(decided))
-				const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+				const installation = succeeded(
+					fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+				)
 				const ares = new Set(
 					Arr.map(decided.patterns, (source) => matchAre(succeeded(admitSpelling(source)).spelling))
 				)
@@ -394,13 +399,19 @@ export const onlyAClosedRelationsOwnStrPatternFieldHoldsPatternsAndEachOfItsValu
 					}
 					if (kind === "a text payload no pattern reads") {
 						succeeded(
-							fixtureInstallation(succeeded(owned), installOptions(succeeded(owned), "pinned")),
+							fixtureInstallation(
+								succeeded(owned),
+								installOptions(succeeded(owned), testKey, "pinned")
+							),
 							"a text payload no match reads is never admitted as a pattern"
 						)
 						return
 					}
 					const error = refused(
-						fixtureInstallation(succeeded(owned), installOptions(succeeded(owned), "pinned")),
+						fixtureInstallation(
+							succeeded(owned),
+							installOptions(succeeded(owned), testKey, "pinned")
+						),
 						"MalformedDescription",
 						kind
 					)

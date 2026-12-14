@@ -22,6 +22,7 @@ import { contained, key, mutable, on, relation, schema, unit } from "#compiler/p
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 type Feature = "a shift past the carrier" | "a shift within it"
@@ -45,7 +46,9 @@ const statementsOf = (past: boolean): ReadonlyArray<string> => {
 			]
 		)
 	)
-	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(
+		fixtureInstallation(owned, installOptions(owned, testKey, "pinned"))
+	)
 	return Arr.map(installation.statements, printStatement)
 }
 

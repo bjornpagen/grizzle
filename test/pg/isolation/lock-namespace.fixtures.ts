@@ -4,7 +4,12 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Fiber, Formatter } from "effect"
 import { lockFacts } from "#compiler/analysis/isolation/borrows.ts"
-import { identifierOf, identity, internalsSchema } from "#compiler/core/identity.ts"
+import {
+	identifierOf,
+	identity,
+	type InstallationKey,
+	internalsSchema
+} from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema, unit, wholeEntriesOf } from "#compiler/public/schema.ts"
@@ -19,7 +24,7 @@ import {
 	migrateFolders,
 	noPlaceholders
 } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { textOfValue } from "#test/support/schedules/actors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -79,6 +84,7 @@ export type NamespaceFeature =
 /** One installation of the case: its internals schema, `__grizzle_<root>`, its draft and Key's key prefix under its lock
  * order. */
 interface Root {
+	readonly key: InstallationKey
 	readonly root: string
 	readonly version: GeneratedDraft
 	readonly prefix: bigint
@@ -93,24 +99,29 @@ const installedRoot = Effect.gen(function* () {
 	const root = yield* substrate.schema({ create: false, label: "locknamespace" })
 	const version = yield* generatedDraft(
 		versionAt(root),
-		{ installation: identity.schema(parsedSchemaName(root)), previous: fromEmpty, step: 0 },
+		{ key: parsedKey(root), previous: fromEmpty, step: 0 },
 		noPlaceholders
 	)
 	const owner = yield* ambientOwner(ordinarySession, installedSchemas(version.plan.installation))
 	yield* Effect.orDie(migrateFolders(owner, substrate.database, version.snapshot, [version.folder]))
 	yield* substrate.superuser(
-		`GRANT EXECUTE ON FUNCTION ${quoteIdent(internalsSchema(root))}."borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO ${quoteIdent(substrate.owner.role)}`
+		`GRANT EXECUTE ON FUNCTION ${quoteIdent(internalsSchema(parsedKey(root)))}."borrow_escalating"(pg_catalog.int8[], pg_catalog.bool[], pg_catalog.int8, pg_catalog.int8[]) TO ${quoteIdent(substrate.owner.role)}`
 	)
 	const facts = defined(
 		lockFacts(version.plan.installation.borrows.order, keyKind),
 		"Key's facts under the installation's lock order"
 	)
-	return { root: internalsSchema(root), version, prefix: facts.prefix } satisfies Root
+	return {
+		key: parsedKey(root),
+		root: internalsSchema(parsedKey(root)),
+		version,
+		prefix: facts.prefix
+	} satisfies Root
 })
 
 /** The lock id of Key's key `key` in `r`, as its borrow statements spell it (write/borrow/lock.ts lockId). */
 const keyIdSql = (r: Root, key: number): string =>
-	`SELECT (${printExpr(lockId(lit.int(r.prefix, types.bigint), r.root, "Key", [{ image: cast(lit.int(key, types.integer), types.text) }]))})::pg_catalog.text`
+	`SELECT (${printExpr(lockId(lit.int(r.prefix, types.bigint), r.key, "Key", [{ image: cast(lit.int(key, types.integer), types.text) }]))})::pg_catalog.text`
 
 /** The lock ids of Key's keys 0 to `n` - 1 in `r`, read from PostgreSQL. */
 const keyIds = (session: RawSession, r: Root, n: number) =>

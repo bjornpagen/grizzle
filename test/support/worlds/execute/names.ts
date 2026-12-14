@@ -18,9 +18,10 @@ import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { namedRelation } from "#compiler/schema/relation.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import {
-	type InstalledAt,
+	atTestKey,
 	installationNamesOf,
 	installationWith,
+	type InstalledAt,
 	parsedName
 } from "#test/support/kernel/naming.ts"
 import { ownedInput } from "#test/support/policy.ts"
@@ -48,11 +49,7 @@ export const rosterCodesOf = (codes: Codebook): HandleCodes =>
  */
 export const installedRoleName = (installation: Installation, name: string): string =>
 	identifierOf(
-		roleIdentity(
-			Arr.lastNonEmpty(installation.names.levels),
-			parsedName(name),
-			SourceLoc(`world ${name}`, [])
-		)
+		roleIdentity(installation.names.key, parsedName(name), SourceLoc(`world ${name}`, []))
 	)
 
 /**
@@ -260,7 +257,7 @@ export const namesOfBuiltAt = (
 							l.name,
 							identifierOf(
 								loginIdentity(
-									Arr.lastNonEmpty(installation.names.levels),
+									installation.names.key,
 									parsedName(l.name),
 									SourceLoc(`login ${l.name}`, [])
 								)
@@ -308,7 +305,7 @@ export const namesOfBuiltAt = (
  */
 export const installedNames = (spec: InstallSpec): InstalledNames =>
 	baseBuild(spec).pipe(
-		Effect.flatMap((built) => namesOfBuilt(spec, built, { kind: "declared" })),
+		Effect.flatMap((built) => namesOfBuilt(spec, built, atTestKey)),
 		Effect.orDie,
 		Effect.runSync
 	)

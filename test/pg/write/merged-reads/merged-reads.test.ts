@@ -82,7 +82,7 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 						writes: {},
 						logins: () => []
 					})
-					const S = build(fx.installed.declared)
+					const S = build(fx.installed.key)
 					const names = namesOf(fx.installed)
 					const column = (field: string) => quoteIdent(names.columnIdent(Item, field))
 					yield* owner(

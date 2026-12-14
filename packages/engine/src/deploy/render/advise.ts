@@ -530,7 +530,6 @@ const boundDraft = (
 		case "fill":
 		case "reviewerRecheck":
 		case "zones":
-		case "loss":
 		case "confirm":
 			return draft
 	}

@@ -12,14 +12,16 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Result, String as Str } from "effect"
 import {
-	maxIdentifierBytes,
 	identifierOf,
 	identity,
+	internalsSchema,
 	loginIdentity,
+	maxIdentifierBytes,
 	roleIdentity
 } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { keyedSchema, parsedName } from "#test/support/kernel/naming.ts"
 
 const lowercase = nonEmpty(Arr.fromIterable("abcdefghijklmnopqrstuvwxyz"), "lowercase letters")
 
@@ -103,15 +105,18 @@ const fitting = (make: () => string): ReadonlyArray<string> => {
 	return Result.isSuccess(made) ? [made.success] : []
 }
 
-/** Every role, login and role schema name the naming door mints under an allocated schema, and a test's role: each
- * that fits PostgreSQL's identifier, which the door refuses past it (loginIdentity, roleIdentity). */
-export const mintedUnder = (schema: string): ReadonlyArray<string> => {
-	const installation = identity.schema(parsedSchemaName(schema))
+/** Every client schema, role, login and role schema name the naming door mints under an allocated key, and a test's
+ * role: each that fits PostgreSQL's identifier, which the door refuses past it (installedSchema, loginIdentity,
+ * roleIdentity), and its internals schema. */
+export const mintedUnder = (allocated: string): ReadonlyArray<string> => {
+	const key = parsedKey(allocated)
 	const at = SourceLoc("a test's role", [])
-	const role = () => roleIdentity(installation, parsedName("Worker"), at)
+	const role = () => roleIdentity(key, parsedName("Worker"), at)
 	return [
+		internalsSchema(key),
+		...fitting(() => identifierOf(keyedSchema(key, "Level"))),
 		...fitting(() => identifierOf(role())),
-		...fitting(() => identifierOf(loginIdentity(installation, parsedName("web"), at))),
+		...fitting(() => identifierOf(loginIdentity(key, parsedName("web"), at))),
 		...fitting(() => identifierOf(identity.roleSchema(role())))
 	]
 }
@@ -189,7 +194,6 @@ export type NameFeature =
 	| "an identifier refused"
 	| "allocated"
 	| "a label refused"
-	| "a label past the limit"
 	| "a role named"
 	| "a role refused"
 	| "a role past the limit"

@@ -3,7 +3,6 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { constant, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Cause, Effect, Exit, Fiber, Formatter } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { bool, int4, vector } from "#compiler/public/fields.ts"
 import { login, relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
@@ -21,7 +20,7 @@ import {
 	migrateFolders,
 	noPlaceholders
 } from "#test/support/install-migrate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { connect } from "#test/support/substrate/session.ts"
@@ -126,7 +125,7 @@ interface Prepared {
 const draftedAt = (shape: Shape, name: string) =>
 	generatedDraft(
 		shapeAt(shape, name),
-		{ installation: identity.schema(parsedSchemaName(name)), previous: fromEmpty, step: 0 },
+		{ key: parsedKey(name), previous: fromEmpty, step: 0 },
 		noPlaceholders
 	)
 
@@ -235,7 +234,7 @@ export const walk = (c: ConcurrentCase, note: (feature: Feature) => void) =>
 			}
 			const installed = yield* installedOf({
 				plan: p.version.plan,
-				declared: p.declared,
+				key: parsedKey(p.declared),
 				folders: [p.version.folder],
 				snapshot: p.version.snapshot,
 				ambientOwner: p.owner,

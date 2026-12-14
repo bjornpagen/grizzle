@@ -44,7 +44,8 @@ import { workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { testKey } from "#test/support/kernel/key.ts"
+import { parsedName } from "#test/support/kernel/naming.ts"
 import { compiledLogin } from "#test/support/served-login.ts"
 
 /** How a letter segment of a declared name is written: each converts to the segment in lowercase. */
@@ -184,7 +185,7 @@ const installationOf = (space: Drawn): RoleSpace =>
 const roleIn = <L>(
 	named: AnyLogin | AnyRole | ServedLogin<L, ServedClock> | DecoderLogin,
 	installation: RoleSpace
-): string => roleNameOf(named, installation)
+): string => roleNameOf(named, testKey, installation)
 
 /** The specification of a role space: the naming door's stem, under `<conversion of the prefix>__` when there is one. */
 const specified = (space: Drawn, stem: string): string =>
@@ -262,14 +263,13 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 					workload: [workload(reader, { items })]
 				})
 			: login(base, n.login, roles, { connections: 1000, sla: { millis: 600_000 }, workload: [] })
-		const installation = identity.schema(parsedSchemaName(n.schema))
 		const loginStem = identifierOf(
-			loginIdentity(installation, parsedName(n.login), SourceLoc("login", []))
+			loginIdentity(testKey, parsedName(n.login), SourceLoc("login", []))
 		)
 		const roleStems = Arr.map(n.roles, (name) =>
-			identifierOf(roleIdentity(installation, parsedName(name), SourceLoc("role", [])))
+			identifierOf(roleIdentity(testKey, parsedName(name), SourceLoc("role", [])))
 		)
-		const decoderStem = identifierOf(identity.liveSource(identifierOf(installation)))
+		const decoderStem = identifierOf(identity.liveSource(testKey))
 		const compiled = yield* Effect.result(
 			compiledLogin(desk, (owned) => firstCodebook(rostersOf(owned)))
 		)
@@ -385,7 +385,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 				`${stem} set aside, ${aside}, fits under a prefix at the budget`
 			)
 		}
-		const owner = identifierOf(identity.functionOwner(identifierOf(installation)))
+		const owner = identifierOf(identity.functionOwner(testKey))
 		assert.ok(
 			roleInSpace(budgetSpace.value, owner).ok,
 			`the function owner, ${owner}, fits under a prefix at the budget, whatever the schema's name`

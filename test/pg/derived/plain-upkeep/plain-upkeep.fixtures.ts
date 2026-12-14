@@ -86,7 +86,7 @@ export const runUpkeep = (c: UpkeepCase, noteReached: (f: UpkeepFeature) => void
 					return [readerLogin(top, [Kept])]
 				}
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			if (c.stored > 0) {
 				yield* applied(db, notes(S, 0, c.stored), "the stored notes")

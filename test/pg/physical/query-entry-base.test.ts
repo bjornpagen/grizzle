@@ -75,7 +75,7 @@ export const aQueryEntryOverARelationItsRoleDoesNotHoldInstallsAndReadsItsRowsWh
 							{ label: "query_entry_base", ambient: ordinarySession }
 						)
 						const installed = generated.installed
-						const built = builtOf(installed.declared)
+						const built = builtOf(installed.key)
 						yield* loadMigrated(installed, factsOf(c))
 						yield* withServedDb(
 							installed,

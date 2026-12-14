@@ -70,11 +70,16 @@ const installations: ReadonlyArray<AnySchema> = Arr.dedupeWith(
 /** The README's configuration, every installation and login of its program in it. */
 const readmeConfig = defineConfig({
 	...readme.default,
-	installations: () =>
-		Promise.resolve({
-			schemas: nonEmpty(installations, "the README's program exports a login"),
-			logins
-		})
+	installations: Record.fromEntries(
+		Arr.map(nonEmpty(installations, "the README's program exports a login"), (schema) => [
+			Str.toLowerCase(schema.name),
+			() =>
+				Promise.resolve({
+					schema,
+					logins: Arr.filter(logins, (login) => Arr.contains(levelsOf(schema), login.base.name))
+				})
+		])
+	)
 })
 
 /** A program the README documents: its exported name and the value. */

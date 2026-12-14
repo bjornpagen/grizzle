@@ -29,6 +29,7 @@ import {
 	TreeRefused,
 	TreeUnread
 } from "#cli/errors.ts"
+import type { InstallationKey } from "#compiler/plan/common.ts"
 import {
 	isEntryOf,
 	laidOut,
@@ -47,7 +48,7 @@ import type { SnapshotFiles } from "#compiler/plan/serve.ts"
 /**
  * The migrations directory on disk.
  *
- * Each declared schema has its own directory `<migrations>/<schema>/`, `<schema>` its PostgreSQL schema identifier,
+ * Each installation has its own directory `<migrations>/<key>/`, `<key>` its installation key,
  * holding the snapshot's two files, `snapshot.json` and `manifest.json`, one folder `<ordinal>_<name>/` per
  * migration, each with its `meta.json` and its `NN-<phase>.sql` files, and two directories of per-login files for each
  * login of the configuration over the schema (loginFiles): `served/`, the login's workload compiled under the snapshot
@@ -169,8 +170,8 @@ export type LoginPaths = { readonly [K in LoginFileKind]: ReadonlyMap<string, st
 export const noLoginPaths: LoginPaths = Rec.map(loginFiles, () => new Map<string, string>())
 
 /** The refusal of a schema's migrations directory that holds what no generator writes. */
-const strayIn = (schema: string, fault: TreeRefused["fault"]): CliError =>
-	cliError(new TreeRefused({ declared: schema, fault }))
+const strayIn = (schema: InstallationKey, fault: TreeRefused["fault"]): CliError =>
+	cliError(new TreeRefused({ key: schema, fault }))
 
 const visible = (name: string): boolean => !Str.startsWith(".")(name)
 
@@ -207,13 +208,13 @@ export interface MigrationsEntry {
  * The migrations directory as a command lists it, once, before it reads anything in it: its visible entries in
  * code-unit order (visibleEntries), none when it does not exist, as before the first draft. What the command reads of
  * the directory it reads off this listing, never the directory again: the installations it commits (committed.ts
- * committedInstallations), the entries no configured installation's (check.ts strayInstallations), the schemas a first
- * draft abandons (generate.ts abandonedSchemas), and each schema's own directory (schemaDirectory).
+ * committedInstallations), the entries no configured installation's (check.ts strayInstallations), and each
+ * installation's own directory (schemaDirectory).
  */
 export type MigrationsListing = ReadonlyArray<MigrationsEntry>
 
 /**
- * A schema's directory, `<migrations>/<ident>`, as the migrations directory's listing found it: absent, a schema with
+ * An installation's directory, `<migrations>/<key>`, as the migrations directory's listing found it: absent, a schema with
  * no migration yet, or an entry of it (MigrationsEntry), which readSchemaTree reads.
  */
 export type SchemaDirectory = { readonly kind: "absent"; readonly path: string } | MigrationsEntry
@@ -256,17 +257,17 @@ export const listMigrations = Effect.fn("listMigrations")(
 /** The directory of the installation `installation` as `listing` found it (SchemaDirectory). */
 export const schemaDirectory = (
 	listing: MigrationsListing,
-	installation: { readonly ident: string; readonly directory: string }
+	installation: { readonly key: InstallationKey; readonly directory: string }
 ): SchemaDirectory =>
 	Option.getOrElse(
-		Arr.findFirst(listing, (entry) => entry.name === installation.ident),
+		Arr.findFirst(listing, (entry) => entry.name === installation.key),
 		(): SchemaDirectory => ({ kind: "absent", path: installation.directory })
 	)
 
 /** The files a directory's entries lay out (adapter/boundary/files.ts laidOutFiles), or the refusal of a file whose
  * parts are no layout generate writes. */
 const laidOutIn = (
-	schema: string,
+	schema: InstallationKey,
 	directory: string,
 	entries: ReadonlyArray<string>
 ): Effect.Effect<ReadonlyArray<LaidOutFile>, CliError> =>
@@ -277,7 +278,11 @@ const laidOutIn = (
 		)
 	)
 
-const readFolder = Effect.fnUntraced(function* (schema: string, directory: string, name: string) {
+const readFolder = Effect.fnUntraced(function* (
+	schema: InstallationKey,
+	directory: string,
+	name: string
+) {
 	const fs = yield* FileSystem.FileSystem
 	const paths = yield* Path.Path
 	const path = paths.join(directory, name)
@@ -313,7 +318,7 @@ const readFolder = Effect.fnUntraced(function* (schema: string, directory: strin
  * Anything else is no file generate writes there, refused as the first kind's stray fault.
  */
 const readLoginFiles = Effect.fnUntraced(function* (
-	schema: string,
+	schema: InstallationKey,
 	directory: string,
 	kinds: Arr.NonEmptyReadonlyArray<LoginFileKind>
 ) {
@@ -350,7 +355,7 @@ const loginDirectoryKinds = (entry: string): ReadonlyArray<LoginFileKind> =>
  * schema with no migration yet, and an entry that is no directory is refused.
  */
 export const readSchemaTree = (
-	schema: string,
+	schema: InstallationKey,
 	at: SchemaDirectory
 ): Effect.Effect<SchemaTree, CliError, FileSystem.FileSystem | Path.Path> => {
 	switch (at.kind) {
@@ -371,7 +376,7 @@ export const readSchemaTree = (
 /** Reads one schema's directory, which its listing found a directory (readSchemaTree). */
 const readSchemaDirectory = Effect.fn("readSchemaTree")(
 	function* (
-		schema: string,
+		schema: InstallationKey,
 		directory: string
 	): Effect.fn.Return<
 		SchemaTree,
@@ -444,7 +449,7 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 		Effect.catchTags(effect, {
 			PlatformError: (cause) =>
 				new TreeUnread({
-					declared: schema,
+					key: schema,
 					directory,
 					failure: fileFailure(cause, directory)
 				}).pipe(cliError, Effect.fail),
@@ -483,7 +488,7 @@ const textBytes = (text: TextChunks): number =>
  * before anything is written.
  */
 export const unsplitWithin = (
-	schema: string,
+	schema: InstallationKey,
 	files: ReadonlyArray<{ readonly file: string; readonly text: TextChunks }>,
 	bound: number
 ): Effect.Effect<void, CliError> =>
@@ -492,7 +497,7 @@ export const unsplitWithin = (
 		({ file, text }) => {
 			const bytes = textBytes(text)
 			return bytes > bound
-				? new FileTooLarge({ declared: schema, file, bytes, bound }).pipe(cliError, Effect.fail)
+				? new FileTooLarge({ key: schema, file, bytes, bound }).pipe(cliError, Effect.fail)
 				: Effect.void
 		},
 		{ discard: true }
@@ -529,7 +534,7 @@ export interface Staging {
  */
 export const stagingArea = Effect.fn("stagingArea")(
 	function* (
-		...[, directory, migrations]: [schema: string, directory: string, migrations: string]
+		...[, directory, migrations]: [schema: InstallationKey, directory: string, migrations: string]
 	): Effect.fn.Return<
 		Staging,
 		PlatformError.PlatformError,
@@ -563,7 +568,7 @@ export const stagingArea = Effect.fn("stagingArea")(
 	},
 	(effect, schema, directory) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new TreeUnread({ declared: schema, directory, failure: fileFailure(cause, directory) }).pipe(
+			new TreeUnread({ key: schema, directory, failure: fileFailure(cause, directory) }).pipe(
 				cliError,
 				Effect.fail
 			)
@@ -577,7 +582,7 @@ export const stagingArea = Effect.fn("stagingArea")(
 export const stageFolder = Effect.fn("stageFolder")(
 	function* (
 		...[, staging, folder, bound]: [
-			schema: string,
+			schema: InstallationKey,
 			staging: Staging,
 			folder: MigrationFolder,
 			bound: number
@@ -595,7 +600,7 @@ export const stageFolder = Effect.fn("stageFolder")(
 	},
 	(effect, schema, staging) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new StageUnwritten({ declared: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
+			new StageUnwritten({ key: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
 				cliError,
 				Effect.fail
 			)
@@ -610,13 +615,13 @@ export type Placed = Array<string>
 
 /** A commit's failure part way, after every path `placed` holds, of `schema`'s directory. */
 const placingFailed = (
-	schema: string,
+	schema: InstallationKey,
 	staging: Staging,
 	placed: Placed,
 	cause: PlatformError.PlatformError
 ) =>
 	new PlacingFailed({
-		declared: schema,
+		key: schema,
 		placed: [...placed],
 		failure: fileFailure(cause, staging.directory)
 	}).pipe(cliError, Effect.fail)
@@ -627,7 +632,7 @@ const placingFailed = (
  */
 export const commitFolder = Effect.fn("commitFolder")(
 	function* (
-		schema: string,
+		schema: InstallationKey,
 		staging: Staging,
 		name: string,
 		placed: Placed
@@ -640,7 +645,7 @@ export const commitFolder = Effect.fn("commitFolder")(
 		const path = yield* Path.Path
 		const final = path.join(staging.directory, name)
 		if (yield* fs.exists(final)) {
-			return yield* cliError(new FolderExists({ declared: schema, path: final }))
+			return yield* cliError(new FolderExists({ key: schema, path: final }))
 		}
 		yield* fs.rename(path.join(staging.scratch, name), final)
 		placed.push(final)
@@ -659,7 +664,7 @@ export const commitFolder = Effect.fn("commitFolder")(
 export const stageSnapshotFiles = Effect.fn("stageSnapshotFiles")(
 	function* (
 		...[, staging, files, bound]: [
-			schema: string,
+			schema: InstallationKey,
 			staging: Staging,
 			files: SnapshotFiles,
 			bound: number
@@ -681,7 +686,7 @@ export const stageSnapshotFiles = Effect.fn("stageSnapshotFiles")(
 	},
 	(effect, schema, staging) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new StageUnwritten({ declared: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
+			new StageUnwritten({ key: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
 				cliError,
 				Effect.fail
 			)
@@ -698,7 +703,7 @@ export const stageSnapshotFiles = Effect.fn("stageSnapshotFiles")(
 export const commitSnapshotFiles = Effect.fn("commitSnapshotFiles")(
 	function* (
 		...[, staging, manifest, placed]: [
-			schema: string,
+			schema: InstallationKey,
 			staging: Staging,
 			manifest: ReadonlyArray<string>,
 			placed: Placed
@@ -738,7 +743,7 @@ export const commitSnapshotFiles = Effect.fn("commitSnapshotFiles")(
 export const stageLoginFile = Effect.fn("stageLoginFile")(
 	function* (
 		...[, kind, staging, login, text]: [
-			schema: string,
+			schema: InstallationKey,
 			kind: LoginFileKind,
 			staging: Staging,
 			login: string,
@@ -753,7 +758,7 @@ export const stageLoginFile = Effect.fn("stageLoginFile")(
 	},
 	(effect, schema, _kind, staging) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new StageUnwritten({ declared: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
+			new StageUnwritten({ key: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
 				cliError,
 				Effect.fail
 			)
@@ -768,7 +773,7 @@ export const stageLoginFile = Effect.fn("stageLoginFile")(
 export const commitLoginFiles = Effect.fn("commitLoginFiles")(
 	function* (
 		...[, kind, staging, write, remove, placed]: [
-			schema: string,
+			schema: InstallationKey,
 			kind: LoginFileKind,
 			staging: Staging,
 			write: ReadonlyArray<string>,

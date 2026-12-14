@@ -12,6 +12,7 @@ import {
 	identifierOf,
 	type Identity,
 	identity,
+	type InstallationKey,
 	nameFaultText,
 	parseDeclaredName,
 	parseSchemaName,
@@ -22,16 +23,11 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { claimsReaderRef } from "#compiler/physical/ddl/session.ts"
-import {
-	installationsOf,
-	type Owned,
-	type OwnedLogin,
-	ownRole,
-	rostersOf
-} from "#compiler/schema/own.ts"
+import { type Owned, type OwnedLogin, ownRole, rostersOf } from "#compiler/schema/own.ts"
 import { eq, lit, types } from "#compiler/sql/build.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
+import { parsedKey, testKey } from "#test/support/kernel/key.ts"
 import type { NativeKind } from "#test/support/native/model.ts"
 
 import { appendNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -110,7 +106,7 @@ import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { RelationFieldsOf } from "#compiler/types/schema/relation.ts"
 import type { MirrorsBase } from "#compiler/types/schema/statements.ts"
 import { refusalRef } from "#compiler/write/refusal.ts"
-import { allocatedLevels, fixtureInstallation } from "#test/support/compile.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import type { AuthoredStatementDesc, SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { Id, idDesc } from "#test/support/ids.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
@@ -165,22 +161,30 @@ export const parsedSchemaName = (name: string): SchemaName => {
 	return parsed.value
 }
 
+/** The client schema of the level declared `level` in the installation of key `key`, `<key>_<level>`. */
+export const keyedSchema = (key: InstallationKey, level: string): Identity<"schema"> =>
+	identity.schema(key, parsedSchemaName(level))
+
+/** The client schema of the level declared `level` in the test's installation (testKey). */
+export const testSchema = (level: string): Identity<"schema"> => keyedSchema(testKey, level)
+
 /**
- * The schema identity an installation is created under: its declared name's, or the identity of a name of the test's
- * own (a unique schema of the test's, install-migrate.ts Installed.declared), whose identifier is the PostgreSQL schema.
+ * The installation key a schema is installed under: the test's own (testKey), or a key of its own (a unique key of the
+ * test's, install-migrate.ts Installed.key).
  */
 export type InstalledAt =
-	| { readonly kind: "declared" }
-	| { readonly kind: "installed"; readonly installation: Identity<"schema"> }
+	| { readonly kind: "testKey" }
+	| { readonly kind: "keyed"; readonly key: InstallationKey }
 
-/** Installed under its declared name's identity. */
-export const atDeclaredName: InstalledAt = { kind: "declared" }
+/** Installed under the test's key. */
+export const atTestKey: InstalledAt = { kind: "testKey" }
 
-/** Installed under the identity of `name`, a name of the test's own. */
-export const atName = (name: string): InstalledAt => ({
-	kind: "installed",
-	installation: identity.schema(parsedSchemaName(name))
-})
+/** Installed under `key`, a key of the test's own. */
+export const atKey = (key: string): InstalledAt => ({ kind: "keyed", key: parsedKey(key) })
+
+/** The key an InstalledAt names. */
+export const keyAt = (at: InstalledAt): InstallationKey =>
+	at.kind === "testKey" ? testKey : at.key
 
 /**
  * The schema the local cluster installs the vector extension in (pg.config.ts: CREATE EXTENSION vector SCHEMA
@@ -206,8 +210,7 @@ export const productionNames = (
 	vectorSchema: string,
 	codes: Codebook
 ): PhysicalNames => {
-	const installation =
-		at.kind === "declared" ? identity.schema(parsedSchemaName(declaredSchema)) : at.installation
+	const installation = keyedSchema(keyAt(at), declaredSchema)
 	const schema = identifierOf(installation)
 	const types = installationTypes(installation)
 	const names: PhysicalNames = {
@@ -957,7 +960,7 @@ export const lawNamesOf = (subject: NamingSubject): LawNames => {
 	}
 	let installed: Installation | undefined
 	return lawNamesOver(model.value, constraintLawMap(model.value.constraints), (domain) => {
-		installed ??= installationOf(subject, atDeclaredName)
+		installed ??= installationOf(subject, atTestKey)
 		return installed.names.domainNamed(domain)
 	})
 }
@@ -989,11 +992,9 @@ export const installationWith = (
 	logins: ReadonlyArray<OwnedLogin>
 ): Installation => {
 	const owned = lawNamesOf(subject).model.owned
-	const under =
-		at.kind === "declared" ? installationsOf(owned) : allocatedLevels(at.installation, owned.levels)
 	const installation = fixtureInstallation(
 		owned,
-		completeInstallOptions(owned, under, logins, [], codes, "pinned")
+		completeInstallOptions(owned, keyAt(at), logins, [], codes, "pinned")
 	)
 	if (!installation.ok) {
 		throw refused(installation.error)
@@ -1269,7 +1270,7 @@ const namesOver = (installation: Installation, schema: string): Names => {
 
 /** The names of a compiled installation under its declared schema, its root level's. */
 export const installationNamesOf = (installation: Installation): Names =>
-	namesOver(installation, installation.names.root)
+	namesOver(installation, identifierOf(installation.names.levels[0]))
 
 /**
  * An installed installation's names, under its installed schema: a migrated database holds the names a fresh
@@ -1371,9 +1372,9 @@ export const isBookkeepingObject = (schema: string, name: string): boolean =>
  * of its definition (physical/ddl/domains.ts textDomainIdentity).
  */
 export const standInNames = (declaredSchema: string, codes: Codebook): PhysicalNames => {
-	const schema = installationTypes(identity.schema(parsedSchemaName(declaredSchema)))
+	const schema = installationTypes(testSchema(declaredSchema))
 	return {
-		...productionNames(declaredSchema, { kind: "declared" }, localVectorSchema, codes),
+		...productionNames(declaredSchema, atTestKey, localVectorSchema, codes),
 		textDomain: (regex) => ({ schema, name: identifierOf(textDomainIdentity(regex)) })
 	}
 }
@@ -1403,3 +1404,5 @@ const mint = (prefix: string): NameMint => ({
  * never equals a production name, and quoting keeps it a valid identifier.
  */
 export const wild: NameMint = mint("~")
+
+export { parsedKey, testKey } from "#test/support/kernel/key.ts"

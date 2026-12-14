@@ -12,7 +12,7 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { schema } from "#compiler/public/schema.ts"
-import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import {
 	type AlterTableAction,
 	type CreateTable,
@@ -28,6 +28,7 @@ import {
 	type FillSpec,
 	noGeneration
 } from "#test/support/families/fill.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The most relations a drawn specification holds. */
@@ -79,14 +80,7 @@ export const installationOf = (spec: FillSpec): Installation => {
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				[],
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, [], [], firstCodebook(rostersOf(owned)), "pinned")
 		)
 	)
 }
@@ -104,7 +98,6 @@ const statementsOf = (steps: ReturnType<typeof draftMigration>): ReadonlyArray<S
 			case "violation":
 			case "reviewerRecheck":
 			case "zones":
-			case "loss":
 			case "confirm":
 				return []
 		}
@@ -158,10 +151,9 @@ export const judgedWhole = (spec: FillSpec, note: (f: WholeFeature) => void): vo
 	const installation = installationOf(spec)
 	const draft = draftMigration(
 		{
-			previous: emptySnapshot({ schemaName: "Whole", schema: "whole" }),
+			previous: emptySnapshot(installation.names.key),
 			installation,
-			declared: noDeclarations,
-			abandoned: []
+			declared: noDeclarations
 		},
 		silentPhases
 	)

@@ -24,8 +24,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num, Option, Order } from "effect"
 import {
 	compareIdentities,
-	type Identity,
 	identity,
+	type InstallationKey,
 	roleIdentity
 } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -98,7 +98,7 @@ export const theObligationGraphOrdersByPhaseThenByDependencyThenByKindAndIdentit
 					...(tie ? [[1, 0] as const] : [])
 				]
 				/** The graph under one installation: its objects and its edges by graph identity. */
-				const under = (installation: Identity<"schema">) => {
+				const under = (installation: InstallationKey) => {
 					const specs = Arr.map(shapes, (shape): Spec => {
 						const named = identity.filter(
 							roleIdentity(installation, parsedName("writer"), SourceLoc("writer", [])),
@@ -107,7 +107,7 @@ export const theObligationGraphOrdersByPhaseThenByDependencyThenByKindAndIdentit
 						return {
 							...shape,
 							named,
-							ident: { kind: "function", schema: installation, name: named }
+							ident: { kind: "function", schema: identity.internals(installation), name: named }
 						}
 					})
 					const ident = (i: number) => identText(defined(specs[i]).ident)

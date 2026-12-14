@@ -16,6 +16,7 @@ import { CallKeys, type CallKind, cellQuery, pinnedCell } from "#test/support/ca
 import { fromQueryDescription, queryFromDescription } from "#test/support/describe.ts"
 import { Work } from "#test/support/fixtures/api/work.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
 	caseGen,
@@ -43,18 +44,21 @@ export const describeQueryQueryFromDescriptionAndLowerQueryRebuildEveryGenerated
 					}
 					const q = buildRoot(built, built.schema, read.query)
 					const d = describeQuery(q)
-					const lowered = succeeded(lowerQuery(q), `the generated query lowers\n${printCase(c)}`)
+					const lowered = succeeded(
+						lowerQuery(q, testKey),
+						`the generated query lowers\n${printCase(c)}`
+					)
 					for (const sent of sentForms(d)) {
 						const rebuilt = succeeded(
 							queryFromDescription(sent, built.schema),
 							`the rebuild\n${printCase(c)}`
 						)
 						assert.equal(text(rebuilt), text(q))
-						assert.deepEqual(lowerQuery(rebuilt), Result.ok(lowered))
+						assert.deepEqual(lowerQuery(rebuilt, testKey), Result.ok(lowered))
 					}
 					/** A bare Description names no schema, so the compiler has none to lower it against. */
 					const bare = succeeded(fromQueryDescription(d), "the Description read back")
-					refused(lowerQuery(bare), "MalformedDescription", "lowered with no schema")
+					refused(lowerQuery(bare, testKey), "MalformedDescription", "lowered with no schema")
 					for (const feature of programFeatures(read.query)) {
 						if (Arr.some(programForms, (f) => f === feature)) {
 							k.note(feature)

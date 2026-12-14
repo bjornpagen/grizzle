@@ -240,7 +240,7 @@ export const compiled = (c: Case, clocked: boolean) =>
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
-					installations: () => Promise.resolve({ schemas: [Box], logins: [app] }),
+					installations: { t: () => Promise.resolve({ schema: Box, logins: [app] }) },
 					migrations: "migrations",
 					rolePrefixBytes: 0,
 					planAdvice: "pinned",
@@ -253,13 +253,7 @@ export const compiled = (c: Case, clocked: boolean) =>
 		const configured = defined(config.schemas[0], "the configured schema")
 		const schemaCompiled = yield* Effect.fromResult(compileSchema(configured))
 		const drafted = yield* Effect.result(
-			draftSchema(
-				schemaCompiled,
-				emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-				[],
-				noDeclarations,
-				silentPhases
-			)
+			draftSchema(schemaCompiled, emptySnapshot(configured.key), noDeclarations, silentPhases)
 		)
 		if (Result.isFailure(drafted)) {
 			const reason = drafted.failure.reason

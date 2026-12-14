@@ -5,6 +5,7 @@ import { element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { sameValues } from "#test/support/laws/model.ts"
 import { asDrafted, compile, noDeclarations } from "#test/support/migrate/kit.ts"
 import { baseBuild, buildInstall } from "#test/support/worlds/execute/build.ts"
@@ -732,8 +733,8 @@ export type BorrowFeature =
 	| "grizzle refuses its borrows"
 	| "grizzle refuses a lookup outside its role"
 
-/** The schema an installation's borrows are drafted under. */
-const borrowsSchema = "worlds_borrows"
+/** The installation key an installation's borrows are drafted under. */
+const borrowsSchema = "worldsborrows"
 
 /**
  * What grizzle's generate makes of an installation's first version (execute/catalog.ts plannedVersion), built through
@@ -747,7 +748,7 @@ export const draftedRefusal = (install: InstallSpec): Effect.Effect<Option.Optio
 			built.base,
 			built.drafting,
 			borrowsSchema,
-			emptySnapshot({ schemaName: borrowsSchema, schema: borrowsSchema }),
+			emptySnapshot(parsedKey(borrowsSchema)),
 			{ step: 0, declarations: noDeclarations }
 		)
 	}).pipe(

@@ -9,16 +9,13 @@ import {
 	stopped
 } from "#adapter/migrate/errors.ts"
 import type { MigrationText } from "#adapter/wire/batch.ts"
-import type { CompileError } from "#compiler/plan/common.ts"
+import type { CompileError, InstallationKey } from "#compiler/plan/common.ts"
 import {
 	fillStatement,
 	findMarkers,
-	levelsRoot,
 	isNoTransaction,
 	compareOrdinals,
 	leadingTokens,
-	lossDecisions,
-	lossText,
 	metaFileName,
 	noTransactionMarker,
 	orderFolderFiles,
@@ -64,7 +61,7 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  *   installation fills is refused;
  * - each marker a reviewer has left to resolve is refused, and so is a no-transaction marker below a file's first line;
  * - each file's standing against its folder's meta.json is read (recordedStanding), and a file that cannot run as
- *   written is refused, as is each loss of stored data a drafted folder leaves undecided (lossDecisions).
+ *   written is refused.
  *
  * Binding the parsed target to a connection only fills each variable with what its installation names it
  * (filledTarget), its one refusal a role its role space names past PostgreSQL's longest identifier: what is sent is the
@@ -167,7 +164,7 @@ export type ParsedFolder = FolderOf<MigrationText>
  * file twice, and none reaches a connection with a file the check would refuse.
  */
 export type CommittedTarget = {
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly snapshot: DeploySnapshot
 	readonly folders: ReadonlyArray<FolderOf<VariableStatement>>
 } & Brand.Brand<"CommittedTarget">
@@ -177,7 +174,7 @@ const committed = Brand.nominal<CommittedTarget>()
 
 /** A committed installation filled under the names of the installation it binds to (filledTarget). */
 export interface ParsedTarget {
-	readonly schema: string
+	readonly key: InstallationKey
 	readonly snapshot: DeploySnapshot
 	/** In ordinal order, which is the chain's order. */
 	readonly folders: ReadonlyArray<ParsedFolder>
@@ -247,10 +244,10 @@ export const transactionControl = (statement: string): string | undefined => {
 	return verb === undefined ? undefined : transactionControls.get(verb)?.(head.slice(1))
 }
 
-/** The schema a folder's meta.json must be the meta of: its declared root's name and its PostgreSQL schema. */
+/** The installation a folder's meta.json must be the meta of: its key, which meta.json records as `schema`. */
 export interface MetaOwner {
-	readonly schemaName: string
-	readonly schema: string
+	/** The key of the installation the folder is read under (meta.json `schema`). */
+	readonly key: InstallationKey
 }
 
 /**
@@ -272,7 +269,7 @@ export const ownMeta = (
 		)
 	}
 	const read = meta.success
-	return read.schema === owner.schema && read.schemaName === owner.schemaName
+	return read.schema === owner.key
 		? Result.succeed(read)
 		: Result.fail({
 				kind: "foreignMeta",
@@ -281,11 +278,10 @@ export const ownMeta = (
 }
 
 /**
- * The PostgreSQL schema a target installs, its snapshot's root level's: what its apply lock is keyed by (apply.ts
- * applyLock), for every command that takes it, migrate's survey and uninstall's first step.
+ * The key of the installation a target migrates, its snapshot's: what its apply lock and its internals schema are named
+ * by (apply.ts applyLock), for every command that takes it, migrate's survey and uninstall's first step.
  */
-export const targetSchema = (target: MigrationTarget): string =>
-	levelsRoot(target.snapshot.levels).schema
+export const targetKey = (target: MigrationTarget): InstallationKey => target.snapshot.key
 
 /** A piece of a committed folder's parse, or every fault it has. */
 type Parsed<A> = Result.Result<A, Arr.NonEmptyReadonlyArray<FileFault>>
@@ -379,29 +375,11 @@ const standingOf = (folder: string, file: SourceFile, meta: ReadMeta): Parsed<Re
 		: refusedBy({ ...standing.error, folder, file: file.name })
 }
 
-/** Each loss a drafted folder's record holds that its files leave undecided, refused (lossDecisions); a custom
- * migration drafts nothing, so it records no decisions. */
-const lossesOf = (
-	folder: string,
-	meta: ReadMeta,
-	files: ReadonlyArray<SourceFile>
-): Parsed<ReadonlyArray<void>> =>
-	gathered(
-		meta.kind === "drafted"
-			? Arr.flatMap(lossDecisions(meta.record, files), (d): ReadonlyArray<Parsed<void>> =>
-					d.kind === "unresolved"
-						? [refusedBy({ kind: "loss", folder, file: d.file, loses: lossText(d.loss.loses) })]
-						: []
-				)
-			: []
-	)
-
 /**
  * One folder of a schema `owner` parsed, offline, with every fault it has: its name (parseFolderName), given once
  * (`repeated` says it was given before); its meta.json this schema's (ownMeta); its files named once, meta.json not
  * among them, and in ordinal order (orderFolderFiles); each file's statements and lines (statementsOf); and, where its
- * meta.json is this schema's, each file's standing against it (standingOf) and each loss it leaves undecided
- * (lossesOf).
+ * meta.json is this schema's, each file's standing against it (standingOf).
  */
 const committedFolder = (
 	owner: MetaOwner,
@@ -411,7 +389,7 @@ const committedFolder = (
 	const folder = source.name
 	const parsedName = parseFolderName(folder)
 	const meta = Result.mapError(ownMeta(source.meta, owner), (fault) =>
-		Arr.of<FileFault>({ ...fault, folder, schemaName: owner.schemaName })
+		Arr.of<FileFault>({ ...fault, folder })
 	)
 	const fileNames = new Set(Arr.map(source.files, (f) => f.name))
 	/** The folder's SQL files: meta.json among them is a fault of its own, never read as SQL. */
@@ -441,13 +419,7 @@ const committedFolder = (
 				? Result.succeed(ordered.value)
 				: refusedBy({ kind: "fileNames", folder, error: ordered.error }),
 			recorded: Result.flatMap(meta, (m) =>
-				Result.map(
-					allOf({
-						standings: gathered(Arr.map(reads, (r) => r.standing)),
-						losses: lossesOf(folder, m, sqlFiles)
-					}),
-					() => m
-				)
+				Result.map(gathered(Arr.map(reads, (r) => r.standing)), () => m)
 			),
 			statements: gathered(Arr.map(reads, (r) => r.statements))
 		}),
@@ -507,10 +479,9 @@ export const committedFolders = (
 export const committedTarget = (
 	target: MigrationTarget
 ): Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<FileFault>> => {
-	const schema = targetSchema(target)
-	const owner: MetaOwner = { schemaName: levelsRoot(target.snapshot.levels).name, schema }
-	return Result.map(committedFolders(owner, target.folders), (folders) =>
-		committed({ schema, snapshot: target.snapshot, folders })
+	const key = targetKey(target)
+	return Result.map(committedFolders({ key }, target.folders), (folders) =>
+		committed({ key, snapshot: target.snapshot, folders })
 	)
 }
 
@@ -520,7 +491,7 @@ export const committedInput = (
 	target: MigrationTarget
 ): Result.Result<CommittedTarget, MigrateError<InputRefused>> =>
 	Result.mapError(committedTarget(target), (faults) =>
-		stopped(new InputRefused({ schema: targetSchema(target), faults }))
+		stopped(new InputRefused({ key: targetKey(target), faults }))
 	)
 
 /**
@@ -561,9 +532,8 @@ export const filledTarget = (
 		)
 	)
 	return Result.match(folders, {
-		onFailure: (faults) =>
-			new InputRefused({ schema: target.schema, faults }).pipe(stopped, Result.fail),
+		onFailure: (faults) => new InputRefused({ key: target.key, faults }).pipe(stopped, Result.fail),
 		onSuccess: (filled) =>
-			Result.succeed({ schema: target.schema, snapshot: target.snapshot, folders: filled })
+			Result.succeed({ key: target.key, snapshot: target.snapshot, folders: filled })
 	})
 }

@@ -161,7 +161,7 @@ export const aReadsCanonicalOrderSortsOnlyTheRowsItsKeyRestricts = property.expl
 					const installed = generated.installed
 					const item = installed.names.relation("Item")
 					const shelf = installed.names.column("Item", "shelf")
-					const served = servedOf(c.declared, installed.declared)
+					const served = servedOf(c.declared, installed.key)
 					const read = yield* servedRead(
 						installed,
 						served.world.server.roles.app,
@@ -284,7 +284,7 @@ export const aDeduplicatedReadsOrderSortsOnlyTheRowsItDelivers = property.explor
 						ambient: ordinarySession
 					})
 					const installed = generated.installed
-					const served = servedOf(c.declared, installed.declared)
+					const served = servedOf(c.declared, installed.key)
 					const read = yield* servedRead(
 						installed,
 						served.world.server.roles.app,

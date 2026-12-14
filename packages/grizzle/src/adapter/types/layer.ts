@@ -7,20 +7,21 @@ import type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/typ
 import type { ShapeOf } from "#compiler/live/index.ts"
 import type {
 	AnyLogin,
-	AnyMcpLogin,
 	AnyLoginRole,
+	AnyMcpLogin,
 	Built,
 	CompileError,
+	InstallationKey,
 	Invariant,
 	LoginReadsToken,
 	LoginWorkloadsOf,
 	McpLogin,
 	Phantom,
+	phantom,
 	ProgramsOf,
 	Refusal,
 	RolesOf,
-	RoleSpace,
-	phantom
+	RoleSpace
 } from "#compiler/plan/common.ts"
 import type { Workload } from "#compiler/plan/common.ts"
 import type { ServedFile } from "#compiler/plan/serve.ts"
@@ -303,6 +304,8 @@ export interface ServedRole<R, P, C extends ServedClock> extends Phantom<{
 export interface DecoderLogin extends Built {
 	readonly kind: "decoderLogin"
 	readonly login: string
+	/** The key of the installation its served file was generated for. */
+	readonly key: InstallationKey
 	readonly stem: string
 }
 
@@ -509,15 +512,17 @@ export interface DbLayerConstructor {
 }
 
 /**
- * Each login a configuration C lists, read off its type alone: the `logins` of the module its `installations` imports
- * (adapter/types/config.ts Installations), so no schema module is evaluated.
+ * Each login a configuration C lists, read off its type alone: the `logins` of each module its `installations` imports
+ * (adapter/types/config.ts InstallationModule), so no schema module is evaluated.
  */
-export type ConfiguredLoginOf<C> = C extends {
-	readonly installations: () => Promise<infer I>
-}
-	? I extends { readonly logins: infer Ls extends ReadonlyArray<AnyLogin | AnyMcpLogin> }
-		? LoginOfEntry<Ls[number]>
-		: never
+export type ConfiguredLoginOf<C> = C extends { readonly installations: infer R }
+	? {
+			readonly [K in keyof R]: R[K] extends () => Promise<infer I>
+				? I extends { readonly logins: infer Ls extends ReadonlyArray<AnyLogin | AnyMcpLogin> }
+					? LoginOfEntry<Ls[number]>
+					: never
+				: never
+		}[keyof R]
 	: never
 
 /** The login a configuration's entry names: its own, or the login an MCP door serves (mcp(login, declaration)). */

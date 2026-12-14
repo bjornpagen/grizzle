@@ -21,6 +21,7 @@ import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /**
@@ -117,7 +118,9 @@ export const printsAt = (shape: Shape) =>
 	Effect.gen(function* () {
 		const owned = owning(schemaOf(shape))
 		const [, counts] = yield* everyCallCount(
-			Effect.sync(() => succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))),
+			Effect.sync(() =>
+				succeeded(fixtureInstallation(owned, installOptions(owned, testKey, "pinned")))
+			),
 			(file) => file === counted
 		)
 		const callsOf = (name: string): number =>

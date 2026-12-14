@@ -150,7 +150,7 @@ export const runPerKey = (
 		yield* standIn(session, loaded(session, installed, c), c.state)
 		const page = yield* servedPageRead(
 			installed,
-			fullWorldRole(installed, Store, []),
+			fullWorldRole(Store, []),
 			matchingPage,
 			"the keys some clause matches"
 		)

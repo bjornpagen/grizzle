@@ -20,7 +20,6 @@ import {
 } from "#cli/draft-inputs.ts"
 import { scratchName } from "#cli/files.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { parseMigrationName } from "#compiler/plan/migration.ts"
 import { noDeclarations } from "#compiler/plan/migration.ts"
@@ -37,7 +36,6 @@ import {
 	runPairGen
 } from "#test/support/bin-runs.ts"
 import { repoRoot } from "#test/support/files.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { workspace } from "#test/support/pg/cli/support.ts"
 import { type ReadTrace, traceVariable } from "#test/support/read-trace.ts"
 
@@ -45,7 +43,7 @@ import { type ReadTrace, traceVariable } from "#test/support/read-trace.ts"
 const schemaName = "DraftKey"
 
 /** The schema's directory under a project, `migrations/<its PostgreSQL schema>`. */
-const schemaDir = `migrations/${identifierOf(identity.schema(parsedSchemaName(schemaName)))}`
+const schemaDir = "migrations/t"
 
 /** The module beside the configuration file that declares the schema and its login. */
 const schemaModule = "schema.ts"
@@ -94,7 +92,7 @@ import { Effect } from "effect"
 import { server, shop } from "./${schemaModule}"
 
 export default g.defineConfig({
-	installations: () => Promise.resolve({ schemas: [shop], logins: [server] }),
+	installations: { t: () => Promise.resolve({ schema: shop, logins: [server] }) },
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	planAdvice: "pinned",
@@ -301,7 +299,7 @@ const treeAt = (base: string) =>
 		const context: DraftContext = {
 			request: {
 				mode: { kind: "draft", naming: { kind: "derived" }, declared: noDeclarations },
-				schema: { kind: "every" }
+				installation: { kind: "every" }
 			},
 			config: `${project}/grizzle.config.ts`,
 			closure: [`${project}/grizzle.config.ts`, `${project}/${schemaModule}`],

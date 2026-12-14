@@ -38,6 +38,7 @@ import { exactType } from "#compiler/scalar/registry.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { adoptedLiteral, baseParams, lowerWith } from "#test/support/unit/compute/support.ts"
 import {
@@ -78,7 +79,7 @@ const outcomeOf = (build: () => Parameters<typeof ownedInput>[0]): Outcome => {
 	}
 	const owned = ownedInput(built.success)
 	const installed = owned.ok
-		? fixtureInstallation(owned.value, installOptions(owned.value, "pinned"))
+		? fixtureInstallation(owned.value, installOptions(owned.value, testKey, "pinned"))
 		: owned
 	return installed.ok
 		? {

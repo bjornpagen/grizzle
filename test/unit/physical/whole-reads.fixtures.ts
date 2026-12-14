@@ -27,12 +27,13 @@ import { baseArtifacts, roleArtifacts } from "#compiler/program/schema.ts"
 import { int2, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
-import { fullRoleDesc, installationsOf, own, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { fullRoleDesc, own, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { EmittedSql } from "#compiler/sql/ast.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { everyDerivedServed } from "#test/support/compile.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 
 /** The level below the configured schema the login stands on. */
 type Level = "Root" | "First" | "Second"
@@ -152,7 +153,7 @@ export const installedAndRead = (
 		Result.flatMap(installBasis(owned, codes, everyDerivedServed(owned, installed)), (basis) =>
 			installationOver(
 				basis,
-				completeInstallOptions(owned, installationsOf(owned), [login], [], codes, "pinned"),
+				completeInstallOptions(owned, testKey, [login], [], codes, "pinned"),
 				silentPhases
 			)
 		),
@@ -161,7 +162,7 @@ export const installedAndRead = (
 	const artifacts = succeeded(
 		Result.flatMap(
 			installBasis(login.base, codes, everyDerivedServed(login.base, levelServed)),
-			(basis) => baseArtifacts(basis, unserved, "pinned")
+			(basis) => baseArtifacts(basis, unserved, "pinned", testKey)
 		),
 		"the level's artifacts"
 	)

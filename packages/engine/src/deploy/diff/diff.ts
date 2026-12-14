@@ -53,7 +53,6 @@ import {
 	replacedClosed
 } from "#compiler/deploy/diff/backfill.ts"
 import {
-	type AbandonedSchema,
 	type Action,
 	actionOf,
 	alterationPass,
@@ -114,7 +113,6 @@ import {
 } from "#compiler/deploy/snapshot/recorded.ts"
 import {
 	type InstallationState,
-	levelsRoot,
 	type SnapshotContent,
 	type SnapshotLaw,
 	type SnapshotTheory,
@@ -237,9 +235,6 @@ interface DiffInput {
 	/** The census of this migration's temporaries, which set the holders aside and admits every other temporary the
 	 * diff mints: an index's swap name. */
 	readonly temporaries: TemporaryCensus
-	/** The schemas the migrations directory holds that the configuration no longer lists, when `previous` is the empty
-	 * snapshot: the schema's creation then leaves their rows behind (`Loss`). */
-	readonly abandoned: ReadonlyArray<AbandonedSchema>
 	/** Each roster the previous snapshot records, with what the draft makes of it (snapshot/build.ts rosterFates): which
 	 * of the previous installation's domains are a roster's, and which roster of the target each continues as. */
 	readonly rosters: ReadonlyArray<PreviousRoster>
@@ -685,7 +680,6 @@ const namedBy = (d: Draft): ReadonlyArray<string> => {
 	switch (d.kind) {
 		case "statement":
 		case "alteration":
-		case "loss":
 		case "confirm":
 			return draftedStatements(d).flatMap((s) => (takers.has(s.kind) ? [] : statementNames(s)))
 		case "violation":
@@ -1146,7 +1140,6 @@ const alteredBy = (
 		case "violation":
 		case "reviewerRecheck":
 		case "zones":
-		case "loss":
 		case "confirm":
 			return undefined
 	}
@@ -1293,7 +1286,7 @@ class Differ {
 
 	constructor(input: DiffInput) {
 		this.input = input
-		this.schema = levelsRoot(input.target.levels).schema
+		this.schema = input.target.levels[0].schema
 		this.internals = input.installation.names.schema
 		this.drawn = drawnColumns(input.installation)
 		this.stamped = stampedFieldsOf(input.installation)
@@ -3098,8 +3091,7 @@ class Differ {
 		})
 	}
 
-	/** The installed schema: created by the first migration, under the loss of the abandoned schemas' rows when the
-	 * migrations directory holds any, and never changed. */
+	/** The installed schema: created by the first migration, and never changed. */
 	schemaObject(o: ManifestObject, before: Prior): void {
 		if (before !== "anew") {
 			if (!sameRecord(before, o)) {
@@ -3110,23 +3102,7 @@ class Differ {
 			}
 			return
 		}
-		const [create, ...rest] = o.ddl
-		const abandoned = this.input.abandoned
-		if (
-			create === undefined ||
-			!isNonEmpty(abandoned) ||
-			o.ident !== namedIdent("schema", this.schema)
-		) {
-			this.sql("setup", o.ddl)
-			return
-		}
-		this.push("setup", {
-			kind: "loss",
-			schema: this.schema,
-			abandoned,
-			statement: create
-		})
-		this.sql("setup", rest)
+		this.sql("setup", o.ddl)
 	}
 
 	/** A constant the target installs. Its name is its content's digest, so one the previous installation holds under

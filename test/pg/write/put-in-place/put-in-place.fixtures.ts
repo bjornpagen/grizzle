@@ -127,7 +127,7 @@ export const runInPlace = (c: InPlaceCase, noteReached: (f: InPlaceFeature) => v
 				writes: { Latest: "write" },
 				logins: () => []
 			})
-			const S: Schema = build(fx.installed.declared)
+			const S: Schema = build(fx.installed.key)
 			const db = yield* openFull(fx, S)
 			yield* applied(
 				db,

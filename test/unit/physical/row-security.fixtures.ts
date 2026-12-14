@@ -9,7 +9,6 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { type AnyLogin, login, relation, schema } from "#compiler/public/schema.ts"
-import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
@@ -17,6 +16,7 @@ import type { EntryValue } from "#compiler/types/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { writesOf } from "#test/support/role-writes.ts"
 
@@ -200,14 +200,7 @@ export const installationOf = (p: Point): Installation => {
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				logins,
-				[],
-				firstCodebook(rostersOf(owned)),
-				"pinned"
-			)
+			completeInstallOptions(owned, testKey, logins, [], firstCodebook(rostersOf(owned)), "pinned")
 		)
 	)
 }

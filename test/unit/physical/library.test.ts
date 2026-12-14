@@ -30,7 +30,7 @@ import { Logic, Text } from "#compiler/public/compute.ts"
 import { domain, variant } from "#compiler/public/fields.ts"
 import { check, closed, login, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { generatedField } from "#compiler/schema/relation.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { FunctionName, SqlStatement } from "#compiler/sql/ast.ts"
@@ -38,6 +38,7 @@ import { types } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** Where the schema calls Text.resolveReference. */
@@ -140,7 +141,7 @@ export const aLibraryFunctionIsInstalledExactlyWhereAPersistentExpressionCallsIt
 						owned,
 						completeInstallOptions(
 							owned,
-							installationsOf(owned),
+							testKey,
 							[own.ok ? own.value : assert.fail(own.error.message)],
 							[],
 							firstCodebook(rostersOf(owned)),

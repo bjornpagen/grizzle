@@ -3,7 +3,7 @@ import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Advice, PlanAdvice } from "#compiler/core/advice.ts"
 import type { SessionsLimit } from "#compiler/core/connections.ts"
 import type { DecoderForm } from "#compiler/core/decoder.ts"
-import type { ParamPlace, HeldName } from "#compiler/core/identity.ts"
+import type { HeldName, InstallationKey, ParamPlace } from "#compiler/core/identity.ts"
 import type {
 	DomainName,
 	Identifier,
@@ -56,6 +56,12 @@ import type { UnmatchedQuery } from "#compiler/write/unmatched.ts"
 export type ServedFile = {
 	/** The login's declared name, which names its file. */
 	readonly login: string
+	/**
+	 * The key of the installation the login is installed in (core/identity.ts InstallationKey), which names its role,
+	 * its schemas and its internals: what a layer holds its installation to, so a served login is opened under its own
+	 * installation alone.
+	 */
+	readonly key: InstallationKey
 	/** The snapshot fingerprint the file was compiled under; a layer refuses a file whose snapshot it does not serve. */
 	readonly fingerprint: SchemaFingerprint
 	/** The declared name of the level the login is over, and that level's index among the snapshot's levels. */

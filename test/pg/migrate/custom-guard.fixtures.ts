@@ -219,7 +219,7 @@ export const stoppedDraftRepaired = Effect.gen(function* () {
 	const removal = yield* draftNext(
 		m,
 		m.snapshot,
-		setsOf(m.declared, stateOf("hole")).version,
+		setsOf(m.key, stateOf("hole")).version,
 		m.folders.length + 1,
 		{
 			writes: [],
@@ -332,7 +332,7 @@ export const draftedSlot = (where: "at" | "before" | "truncating") =>
 		const next = yield* draftNext(
 			m,
 			m.snapshot,
-			versionOf(m.declared, true),
+			versionOf(m.key, true),
 			m.folders.length + 1,
 			noDeclarations
 		)
@@ -404,7 +404,7 @@ export const shrinkAfterDataStep = Effect.gen(function* () {
 	const removal = yield* draftNext(
 		m,
 		m.snapshot,
-		setsOf(m.declared, stateOf("hole")).version,
+		setsOf(m.key, stateOf("hole")).version,
 		m.folders.length + 2,
 		{
 			writes: [],
@@ -487,7 +487,7 @@ export const levelDropAfterDataStep = Effect.gen(function* () {
 	const step = customDataStep(m.snapshot, m.folders.length, [
 		`UPDATE ${table} SET ${members} = X'00'::bit(8) WHERE ${id} = 1;`
 	])
-	const dropped = yield* draftNext(m, m.snapshot, rootAlone(m.declared), m.folders.length + 2, {
+	const dropped = yield* draftNext(m, m.snapshot, rootAlone(m.key), m.folders.length + 2, {
 		writes: [],
 		renames: [],
 		drops: [

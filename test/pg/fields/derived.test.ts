@@ -56,7 +56,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import { codebookOf } from "#compiler/deploy/snapshot/build.ts"
 import {
 	applyWith,
@@ -80,7 +80,8 @@ import {
 import { ambientOwner, ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type Declaration, holesOf } from "#test/support/closed/generate.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { keyedSchema } from "#test/support/kernel/naming.ts"
 import { draftCodes, fromEmpty, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { kept, reviewedSource } from "#test/support/pg/migrate/support.ts"
 import {
@@ -140,7 +141,7 @@ export const generatedFieldsOnPostgreSQL19EveryGeneratedColumnHoldsWhatTheHostEv
 					const declared = yield* substrate.schema({ create: false, label: "fields_derived" })
 					const owner = yield* substrate.session({ ...ownerSession(), label: "owner" })
 					const ambient = yield* ambientOwner(ordinarySession, [
-						identifierOf(identity.schema(parsedSchemaName(declared)))
+						identifierOf(keyedSchema(parsedKey(declared), declared))
 					])
 					const builds = Arr.map(declarations, (d, i) => versionOf(declared, d, i))
 					const first = Arr.headNonEmpty(builds)
@@ -153,7 +154,7 @@ export const generatedFieldsOnPostgreSQL19EveryGeneratedColumnHoldsWhatTheHostEv
 						)
 					)
 					const installing: System = {
-						m: { declared, owner, ownerLogin: ambient.credentials },
+						m: { key: parsedKey(declared), owner, ownerLogin: ambient.credentials },
 						writer: owner,
 						previous: fromEmpty,
 						names: installed.names,

@@ -42,6 +42,7 @@ import { phaseOrder } from "#compiler/physical/obligations/graph.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import * as work from "#test/support/fixtures/ir/work.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 import {
 	admitted,
@@ -318,7 +319,7 @@ export const theFreshInstallationNamesItsSchemaVectorSchemaAndExtensionSchemaByA
 					const vectorSchema = at("vector schema", n.vectorSchema)
 					const login = loginOver(owned.desc)
 					const result = fixtureInstallation(owned, {
-						...installOptions(owned, "pinned"),
+						...installOptions(owned, testKey, "pinned"),
 						vectorSchema,
 						extensionSchema,
 						logins: [login]

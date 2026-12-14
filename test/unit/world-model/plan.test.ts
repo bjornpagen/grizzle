@@ -38,6 +38,7 @@ import {
 import { openServed } from "#adapter/db/served.ts"
 import type { DbLayerOf } from "#adapter/types/layer.ts"
 import { educationInstall } from "#test/support/fixtures/education/index.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { clusterPool } from "#test/support/pg.ts"
 import { offlineConnection } from "#test/support/pg/cli/support.ts"
@@ -64,7 +65,7 @@ type PlanFeature =
 	| "the stranger's role beside every other login"
 
 /** The schema every case's installation is drafted under: the plan reads its names from the draft alone. */
-const declared = "worlds_plan"
+const declared = "worldsplan"
 
 /**
  * The worlds the executor plans: the fixed installations, the roster worlds of one login first, and the generated
@@ -138,7 +139,7 @@ export const everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesO
 					)
 					const plan = yield* Effect.orDie(
 						worldPlanOf(install, {
-							declared,
+							key: parsedKey(declared),
 							plan: drafted.plan,
 							snapshot: drafted.snapshot
 						})

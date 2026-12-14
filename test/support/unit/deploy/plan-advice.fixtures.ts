@@ -14,11 +14,12 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { schema } from "#compiler/public/schema.ts"
-import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { admittedFillSpecGen, buildFill, type FillSpec } from "#test/support/families/fill.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The library's name, as no statement of an installation whose advice is `absent` may spell it. */
@@ -65,26 +66,14 @@ const installationOf = (spec: FillSpec, planAdvice: PlanAdvice): Installation =>
 	return succeeded(
 		fixtureInstallation(
 			owned,
-			completeInstallOptions(
-				owned,
-				installationsOf(owned),
-				[],
-				[],
-				firstCodebook(rostersOf(owned)),
-				planAdvice
-			)
+			completeInstallOptions(owned, testKey, [], [], firstCodebook(rostersOf(owned)), planAdvice)
 		)
 	)
 }
 
 /** The draft of `installation` from `previous`. */
 const draftOf = (installation: Installation, previous: PriorSnapshot): MigrationDraft =>
-	succeeded(
-		draftMigration(
-			{ previous, installation, declared: noDeclarations, abandoned: [] },
-			silentPhases
-		)
-	)
+	succeeded(draftMigration({ previous, installation, declared: noDeclarations }, silentPhases))
 
 /** Every SQL file of a draft's folder, whole, by its name. */
 const filesOf = (draft: MigrationDraft): ReadonlyArray<readonly [string, string]> =>
@@ -134,10 +123,7 @@ export const judgedAdvice = (c: AdviceCase, note: (feature: AdviceFeature) => vo
 	note(second === "pinned" ? "the switch turned on" : "the switch turned off")
 	const before = installationOf(c.spec, c.first)
 	const after = installationOf(c.spec, second)
-	const first = draftOf(
-		before,
-		emptySnapshot({ schemaName: before.owned.name, schema: before.names.root })
-	)
+	const first = draftOf(before, emptySnapshot(before.names.key))
 	holdsTheLibrary(c.first, first, before, `the first migration under ${c.first}`)
 	const turned = draftOf(after, first.snapshot)
 	holdsTheLibrary(second, turned, after, `the migration that turns the switch to ${second}`)

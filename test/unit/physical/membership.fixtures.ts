@@ -4,7 +4,6 @@ import { defined } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import { constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -16,7 +15,7 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { codeSources, setSources } from "#test/unit/physical/membership.dictionary.ts"
 
 export type CodeSource = (typeof codeSources)[number]
@@ -209,7 +208,7 @@ export const installedWork = (
 			owned,
 			completeInstallOptions(
 				owned,
-				[identity.schema(parsedSchemaName("membership"))],
+				parsedKey("membership"),
 				[],
 				[],
 				firstCodebook(rostersOf(owned)),

@@ -1,4 +1,3 @@
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Effect, Option } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
@@ -7,7 +6,7 @@ import type { CliError } from "#cli/errors.ts"
 import { type CodesFrom, installationUnder } from "#cli/generate.ts"
 import { type CompiledSchema } from "#cli/installations.ts"
 import { type CompileError, unrepresentableKeys } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf } from "#compiler/core/identity.ts"
+import { type InstallationKey } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { type Codebook, keptRosters, noRenames } from "#compiler/ir/codes.ts"
 import type { LoginDesc, SchemaDesc as EngineSchemaDesc } from "#compiler/ir/desc.ts"
@@ -16,7 +15,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type BaseInput, roleOfDesc } from "#compiler/program/input.ts"
 import { contentOfDesc, sameLevel } from "#compiler/schema/levels.ts"
 import { type Owned, own, ownBuiltLogin } from "#compiler/schema/own.ts"
-import { allocatedDesc, type FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema } from "#test/support/compile.ts"
 import { planRealInstall, type RealInstallPlan } from "#test/support/oracle/install/real.ts"
 
 /**
@@ -45,13 +44,13 @@ const compilerRefusal = (refusal: CliError): Option.Option<CompileError> => {
 		case "ArgumentsRefused":
 		case "MigrationNameRefused":
 		case "DeclarationRefused":
-		case "SchemaChoiceRefused":
+		case "InstallationChoiceRefused":
+		case "DirectoryUnkeyed":
 		case "ConfigMissing":
 		case "ConfigUnloaded":
 		case "ExportRefused":
 		case "ConfigReadsGenerated":
 		case "InstallationsUnloaded":
-		case "AbandonedInstallation":
 		case "CommittedFilesRefused":
 		case "SchemaClaimed":
 		case "SettingRefused":
@@ -105,17 +104,17 @@ export const keptHistory = (codes: Codebook): CodesFrom => ({
 
 /**
  * The plan (oracle/install/real.ts planRealInstall) of `schema` whose installation is `installation`, the one generate
- * drafted, its logins' worlds its own, read under the allocation `allocation` and the codes `codes`.
+ * drafted, its logins' worlds its own, read under the installation key `key` and the codes `codes`.
  */
 export const installedPlan = (
 	schema: FixtureSchema,
 	installation: Installation,
-	allocation: Identity<"schema">,
+	key: InstallationKey,
 	codes: Codebook
 ): Effect.Effect<RealInstallPlan, CompileError> =>
 	fromEngine(
 		planRealInstall(schema, {
-			installation: allocation,
+			key,
 			extensions: [],
 			codes,
 			compile: () => Engine.ok(installation)
@@ -148,9 +147,8 @@ export const describedLogin = (desc: LoginDesc): DescribedLogin => ({ desc, stat
 
 /**
  * A schema's Description and logins, each over it, compiled as cli/config.ts compileSchema compiles a configuration's
- * values (CompiledSchema), under the allocation `installation` names: every level declared under its allocated name
- * (compile.ts allocatedDesc), as the oracle's plan declares it (oracle/install/real.ts planRealInstall), each login's
- * base and its roles' bases with it; the schema owned once, and each login owned over that Owned or the Owned of the
+ * values (CompiledSchema), in the installation of key `key`, every level under its own declared name, as the oracle's
+ * plan declares it (oracle/install/real.ts planRealInstall); the schema owned once, and each login owned over that Owned or the Owned of the
  * level below it is over (ownBuiltLogin), its roles read from their Descriptions (engine program/input.ts roleOfDesc),
  * its base listing no relation value, its workload none, and its stated parameter types its own (DescribedLogin). A
  * schema whose unrepresentable keys its Owned carries is refused for them before a login's refusal, met after them, as
@@ -159,21 +157,15 @@ export const describedLogin = (desc: LoginDesc): DescribedLogin => ({ desc, stat
 const describedSchema = (
 	desc: EngineSchemaDesc,
 	logins: ReadonlyArray<DescribedLogin>,
-	installation: Identity<"schema">
+	key: InstallationKey
 ): Effect.Effect<CompiledSchema, CompileError> =>
 	Effect.gen(function* () {
-		const allocated = identifierOf(installation)
-		const as = (d: EngineSchemaDesc): EngineSchemaDesc => allocatedDesc(d, allocated)
-		const owned = yield* fromEngine(own(as(desc)))
+		const owned = yield* fromEngine(own(desc))
 		const schema = ownedBase(owned)
 		const compiledLogins = yield* Effect.mapError(
 			Effect.forEach(logins, (given) =>
 				Effect.gen(function* () {
-					const login: LoginDesc = {
-						...given.desc,
-						base: as(given.desc.base),
-						roles: mapNonEmpty(given.desc.roles, (r) => ({ ...r, base: as(r.base) }))
-					}
+					const login: LoginDesc = given.desc
 					const base = yield* sameLevel(contentOfDesc(login.base), schema.content)
 						? Effect.succeed(schema)
 						: Effect.map(fromEngine(own(login.base)), ownedBase)
@@ -198,6 +190,7 @@ const describedSchema = (
 					: refused
 		)
 		return {
+			key,
 			declared: owned.desc.name,
 			schema,
 			owned,
@@ -207,7 +200,7 @@ const describedSchema = (
 	})
 
 /**
- * The plan of `desc` and `logins`, each over it, installed under the allocation `installation` and the codes `codes`,
+ * The plan of `desc` and `logins`, each over it, installed under the installation key `key` and the codes `codes`,
  * holes included, as `grizzle generate` installs a schema once its configuration is compiled (cli/generate.ts
  * installationUnder): generate's installation from compiled descriptions (describedSchema), its logins' served
  * workload certified, every grant, guard and fence of it, under a history that holds those codes (keptHistory). Its
@@ -218,11 +211,11 @@ const describedSchema = (
 export const describedPlan = (
 	desc: EngineSchemaDesc,
 	logins: ReadonlyArray<DescribedLogin>,
-	installation: Identity<"schema">,
+	key: InstallationKey,
 	codes: Codebook
 ): Effect.Effect<RealInstallPlan, CompileError> =>
 	Effect.gen(function* () {
-		const compiled = yield* describedSchema(desc, logins, installation)
+		const compiled = yield* describedSchema(desc, logins, key)
 		const under = yield* asCompiler(installationUnder(compiled, keptHistory(codes), silentPhases))
-		return yield* installedPlan(desc, under.installation, installation, codes)
+		return yield* installedPlan(desc, under.installation, key, codes)
 	})

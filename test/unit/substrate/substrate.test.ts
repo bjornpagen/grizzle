@@ -1,9 +1,10 @@
 /**
  * The database-free naming of the native PG test substrate, against a model:
  *
- * - Names. A schema label and a role name are lowercase ASCII letter words joined by single underscores; an allocated
- *   schema name is `gz_<label>_<pid>_<n>_<ten digits>`, its own conversion at the naming door, and every role and role
- *   schema minted under it starts with its prefix, so the sweep reads the allocating process off any of them
+ * - Names. A label and a role name are lowercase ASCII letter words joined by single underscores; an allocation is an
+ *   installation key, `gz`, the pid in base 36 over five digits, 32 random bits in base 36 over seven and the
+ *   allocation's number in base 36, the label no part of it, and every schema, role and role schema minted under it
+ *   starts with `<key>_` or is its internals schema `__grizzle_<key>`, so the sweep reads the allocating process off any of them
  *   and sweeps a dead one's; no name past maxIdentifierBytes is ever made, so PostgreSQL never cuts one. The oracle is
  *   the generator's own words, each drawn whole or with a fault planted, and the byte count of the name they spell.
  *
@@ -16,13 +17,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Option, Result, String as Str } from "effect"
-import {
-	identifierOf,
-	identity,
-	maxIdentifierBytes,
-	schemaNameMaxBytes
-} from "#compiler/core/identity.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { maxIdentifierBytes, parseInstallationKey } from "#compiler/core/identity.ts"
 import {
 	allocatingPid,
 	assertIdentifier,
@@ -68,7 +63,6 @@ export const substrateNamesAllocateExactlyTheNamesTheWordRuleAndTheByteLimitAdmi
 				"an identifier refused",
 				"allocated",
 				"a label refused",
-				"a label past the limit",
 				"a role named",
 				"a role refused",
 				"a role past the limit",
@@ -99,25 +93,27 @@ export const substrateNamesAllocateExactlyTheNamesTheWordRuleAndTheByteLimitAdmi
 							unallocated
 						)
 						c.note("no allocation")
-						const bytes = Buffer.byteLength(
-							`gz_${label.text}_${process.pid}_${allocation}_0000000000`
-						)
-						const fits = bytes <= schemaNameMaxBytes
 						const made = Result.try(() => uniqueSchemaName(label.text, allocation))
-						assert.equal(Result.isSuccess(made), Option.isNone(label.fault) && fits, label.text)
+						assert.equal(Result.isSuccess(made), Option.isNone(label.fault), label.text)
 						if (Result.isFailure(made)) {
-							c.note(Option.isSome(label.fault) ? "a label refused" : "a label past the limit")
+							c.note("a label refused")
 							return
 						}
 						const schema = made.success
 						c.note("allocated")
-						assert.equal(Buffer.byteLength(schema), bytes)
-						assert.equal<string>(identifierOf(identity.schema(parsedSchemaName(schema))), schema)
+						assert.equal(
+							schema,
+							`gz${Str.padStart(5, "0")(process.pid.toString(36))}${Str.slice(7, 14)(schema)}${allocation.toString(36)}`
+						)
+						assert.ok(parseInstallationKey(schema).ok, `${schema} is an installation key`)
 						assert.deepEqual(allocatingPid(schema), Option.some(process.pid))
 						const prefix = rolePrefix(schema)
 						for (const name of mintedUnder(schema)) {
 							if (Buffer.byteLength(name) <= maxIdentifierBytes) {
-								assert.ok(Str.startsWith(prefix)(name), `${name} starts with ${prefix}`)
+								assert.ok(
+									Str.startsWith(prefix)(name) || name === `__grizzle_${schema}`,
+									`${name} starts with ${prefix}`
+								)
 								assert.deepEqual(allocatingPid(name), Option.some(process.pid), name)
 							}
 						}

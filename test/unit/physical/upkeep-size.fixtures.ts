@@ -30,7 +30,7 @@ import { fn, login } from "#compiler/public/schema.ts"
 import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { derivedBuilder, relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { checkBuilder, unitBuilder } from "#compiler/schema/statements.ts"
@@ -56,6 +56,7 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { judgeDispatchesOf, judgedStatementsOf, upkeepReadsOf } from "#test/support/judge.ts"
+import { testKey } from "#test/support/kernel/key.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -340,7 +341,7 @@ export const sizesOf = (stack: Stack): Sizes => {
 			owned,
 			completeInstallOptions(
 				owned,
-				installationsOf(owned),
+				testKey,
 				[succeeded(ownLogin(defined(loginDescOf(desk), "a login built by login(...)")))],
 				[],
 				firstCodebook(rostersOf(owned)),
