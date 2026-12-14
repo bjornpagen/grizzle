@@ -1880,10 +1880,32 @@ sidesAlignRefusals refs rp f t =
        then [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
        else go (zip fas (zip fts tts))
   where
+    -- The handle a child-side selection fixes an attribute to: a conjunct `attribute = 'handle'`, either way round.
+    fixedHandle : String -> ExprDesc -> Lookup String
+    fixedHandle a (ExprCompare CompareEq (ExprField n) (ExprLiteral (ValueText h))) = if n.text == a then Found h else Missing
+    fixedHandle a (ExprCompare CompareEq (ExprLiteral (ValueText h)) (ExprField n)) = if n.text == a then Found h else Missing
+    fixedHandle _ _ = Missing
+
+    -- An enumeration attribute the child side's selection fixes to one handle stands, on that side, for that handle
+    -- alone: the pairing is sound when the parent's subset holds it, though the column's own subset is wider.
+    selectedWithin : String -> TypeDesc -> TypeDesc -> Bool
+    selectedWithin fa (TypeEnum a sa) (TypeEnum b sb) = case f.rows of
+      AllRows => False
+      SelectedRows sel => case findFirst (\x => case x of { Found _ => True; Missing => False })
+                                         (map (fixedHandle fa . rowTerm) (neToList sel.conjuncts)) of
+        Found (Found h) => andB (a.text == b.text) (andB (holds h sa) (holds h sb))
+        _ => False
+      where
+        holds : String -> EnumSubsetDesc -> Bool
+        holds _ SubsetEvery = True
+        holds h (SubsetSome hs) = elem h (map (.text) (neToList hs))
+    selectedWithin _ _ _ = False
+
     go : List (String, (TypeDesc, TypeDesc)) -> List Refusal
     go [] = []
     go ((fa, (ft, tt)) :: rest) =
-      if typeWithin refs ft tt then go rest else refuseAt rp (InclusionDependencyTypes f.relation t.relation fa) :: go rest
+      if orB (typeWithin refs ft tt) (selectedWithin fa ft tt) then go rest
+      else refuseAt rp (InclusionDependencyTypes f.relation t.relation fa) :: go rest
 
 -- The admitted declared keys, by relation, as names in each key's order.
 keyedOf : List Decided -> String -> List (Keyed String ())
