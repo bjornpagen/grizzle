@@ -1,4 +1,4 @@
-||| Den.Lower.Programs: a checked flow's attempt programs (slice 1 of den's lowering), and `lowerFlows`, the pass that
+||| Den.Lower.Programs: a checked flow's attempt programs (slice 1 of den's lowering), and `expandFlows`, the pass that
 ||| expands an installation's flows into ordinary declarations of the schema description.
 |||
 ||| Each program decides in the statement that writes, never on an earlier reading, and every row it writes is
@@ -147,12 +147,32 @@ paramsOf : Ender -> List ParamDesc
 paramsOf ByHolder = attemptParams ++ [typed sha256 PHolder]
 paramsOf ByAnyone = attemptParams
 
-||| The end row: this attempt, ended `how`, guarded by `lease`, the attempt's own absence of an end and `extra`. A claim
-||| with no end belongs to an unresulted task (a Result's attempt is ended, and a later claim follows a requeueing end),
-||| so the row reads no relation a sibling change writes.
-endRule : FlowNames -> Ender -> ExprDesc -> ExprDesc -> List ExprDesc -> RuleOf (Fixed RAttemptEnd)
-endRule ns e lease how extra = into RAttemptEnd [atom ns RClaim (claimOf e)]
-  ([lease, absent ns RAttemptEnd theAttempt] ++ extra)
+||| Which tasks an end may end: any task of its flow, or only one of these kinds. A guard is a kind set, never an
+||| expression: every rule it guards reads the task's own row as its atom 1 (`kindAtoms`) and compares its kind there
+||| (`kindSelection`), so no guard names an atom its rule does not hold.
+data KindGuard = AnyKind | OfKinds (NonEmpty Name)
+
+||| A guarded rule's atoms after its claim (atom 0): the task's own row, atom 1, one key seek.
+kindAtoms : FlowNames -> KindGuard -> List AtomDesc
+kindAtoms _ AnyKind = []
+kindAtoms ns (OfKinds _) = [atom ns RTask theTask]
+
+||| The kind test over atom 1 (the task's row): an equality per kind, a disjunction of several (N-KEYS' one key seek).
+kindSelection : FlowNames -> KindGuard -> List ExprDesc
+kindSelection _ AnyKind = []
+kindSelection ns (OfKinds (MkNonEmpty k ks)) = case ks of
+    [] => [isKind k]
+    _ => [ExprOr (MkNonEmpty (isKind k) (map isKind ks))]
+  where
+    isKind : Name -> ExprDesc
+    isKind n = ExprCompare CompareEq (attrOf (Fixed RTask) (safeNat 1) ColKind) (kindValue ns TaskKinds n)
+
+||| The end row: this attempt, ended `how`, guarded by `lease`, the attempt's own absence of an end and its kind guard. A
+||| claim with no end belongs to an unresulted task (a Result's attempt is ended, and a later claim follows a requeueing
+||| end), so the row reads no relation a sibling change writes.
+endRule : FlowNames -> Ender -> ExprDesc -> ExprDesc -> KindGuard -> RuleOf (Fixed RAttemptEnd)
+endRule ns e lease how g = into RAttemptEnd (atom ns RClaim (claimOf e) :: kindAtoms ns g)
+  ([lease, absent ns RAttemptEnd theAttempt] ++ kindSelection ns g)
   (ofTheTask [Out ColAttempt (param PAttempt), Out ColHow how])
 
 holds, passed : ExprDesc
@@ -161,16 +181,12 @@ passed = cmp CompareLt (own RClaim ColUntil) now
 
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease. The Result is guarded by its own
 ||| absence alone; if the attempt was already ended otherwise, its ResultOfEnd is the expected conflict AlreadyEnded.
-resultChanges : FlowNames -> List ExprDesc -> OutcomeHow -> NonEmpty ChangeDesc
-resultChanges ns extra h =
+resultChanges : FlowNames -> KindGuard -> OutcomeHow -> NonEmpty ChangeDesc
+resultChanges ns g h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
-      result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ extra)
-                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)])
-      -- the end reads the task's row at atom 1 as the result does, so a guard on the task's kind reads the same atom
-      ended = into RAttemptEnd [atom ns RClaim heldAttempt, atom ns RTask theTask]
-                ([holds, absent ns RAttemptEnd theAttempt] ++ extra)
-                (ofTheTask [Out ColAttempt (param PAttempt), Out ColHow outcome]) in
-  MkNonEmpty (insert ns RAttemptEnd (one ended)) [insert ns RResult (one result)]
+      result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ kindSelection ns g)
+                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
+  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g))) [insert ns RResult (one result)]
 
 ||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
 ||| one of them: a kind that fails with a value fails through its own typed end, never without its value). None when
@@ -179,10 +195,7 @@ failProgram : FlowNames -> Flow -> List UpdateProgramDesc
 failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      -- the result's rule reads the task's own row (atom 1), so its kind is a selection there: one key seek, no test
-      let isKind = \(n, _) => ExprCompare CompareEq (attrOf (Fixed RTask) (safeNat 1) ColKind) (kindValue ns TaskKinds n)
-          guard = case ks of { [] => isKind k; (k2 :: rest) => ExprOr (MkNonEmpty (isKind k) (map isKind (k2 :: rest))) } in
-      [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns [guard] Failed_) [endedBack ns]
+      [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (OfKinds (MkNonEmpty (fst k) (map fst ks))) Failed_) [endedBack ns]
         [expected ns CResultOfEnd]]
   where
     untyped : (Name, Failure) -> Bool
@@ -254,7 +267,7 @@ commitProgram at ns f app inputs end output ix arm =
         Commits => kindEdges f ix
         Fails => [] in
   gatherAll (edgeRows site group) edges `andThen` \spawned =>
-  let MkNonEmpty c cs = resultChanges ns [] (endHow end) in
+  let MkNonEmpty c cs = resultChanges ns AnyKind (endHow end) in
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
@@ -445,7 +458,7 @@ requeueing ns p e ps lease how due =
   let requeue = into RRequeue [atom ns RClaim (claimOf e)] [lease, absent ns RRequeue theAttempt, unresulted ns]
                   (ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]) in
   MkUpdateProgram (ns.program p) ModeCall (paramsOf e ++ ps)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how []))) [insert ns RRequeue (one requeue)])
+    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind))) [insert ns RRequeue (one requeue)])
     [endedBack ns]
     [expected ns CRequeueOfEnd]
 
@@ -483,7 +496,7 @@ spendProgram ns =
       first = into RRequeue [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
                 (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
   MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) [])))
+    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) AnyKind)))
       [insert ns RRequeue (MkNonEmpty counted [first])])
     [endedBack ns]
     [expected ns CRequeueOfEnd]
@@ -506,10 +519,10 @@ attemptPrograms m =
   MkNonEmpty (PClaim, claimProgram ns)
     [ (PSpend, spendProgram ns), (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ]
 
--- lowerFlows ---------------------------------------------------------------------------------------------------------
+-- Expansion ---------------------------------------------------------------------------------------------------------
 
 ||| Where each node of an expanded description came from: each node lowering inserted, by its path, and the path of
-||| the flow it stands for. Built only by `lowerFlows`.
+||| the flow it stands for. Built only by `expandFlows`.
 export
 data Origin : Type where
   MkOrigin : List (JsonPath, JsonPath) -> Origin
@@ -664,7 +677,7 @@ expandLayer i s (f :: fs) =
 ||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer: each
 ||| layer's flows are checked with every other layer's (their stems prefix-free across the installation), then each
 ||| is lowered against its own layer's programs and queries (those its commits run through and its tasks read).
-||| Its constructor is this module's: the expansion `lowerFlows` gates and the milestone harness drives.
+||| Its constructor is this module's: the expansion the pipeline checks (Compile.Pipeline.expandedOf) and the milestone harness drives.
 export
 expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
@@ -692,18 +705,3 @@ expandFlows d = case flowPaths d of
     layers (l :: rest) checked = layer l checked `andThen` \(((s', o), m), remaining) =>
       layers rest remaining `andThen` \(rest', o', m') => Done (s' :: rest', o ++ o', m ++ m')
 
-||| The flows of an installation, expanded (`expandFlows`), then refused as a whole: a flow is never compiled without
-||| the admission, spawns and payloads that reach its tasks (a typed NotImplemented at the flow's node, never a
-||| partial flow). A description holding no flow passes unchanged.
-export
-lowerFlows : SemanticDesc -> Outcome Expanded
-lowerFlows d = case flowPaths d of
-  [] => Done (MkExpanded d (MkOrigin []) [])
-  (p :: ps) => expandFlows d `andThen` \_ => refuseAll p ps
-  where
-    refuseOne : (JsonPath, FlowDesc) -> Outcome Expanded
-    refuseOne (at, f) =
-      Refused (one (MkRefusal (InDescription at) (NotImplemented ("den flow " ++ f.name.text ++ "'s admission, spawns and payloads"))))
-    refuseAll : (JsonPath, FlowDesc) -> List (JsonPath, FlowDesc) -> Outcome Expanded
-    refuseAll p [] = refuseOne p
-    refuseAll p (q :: qs) = both (refuseOne p) (refuseAll q qs) `andThen` \(e, _) => Done e

@@ -1,0 +1,2 @@
+GZ0090 $.schemas[0].queries[0] this engine does not implement a read no principal serves yet
+GZ0090 $.schemas[0].updatePrograms[0] this engine does not implement a write no principal serves yet

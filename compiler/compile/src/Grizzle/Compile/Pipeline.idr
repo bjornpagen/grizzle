@@ -210,7 +210,7 @@ record Checked where
   installation : Installation
   history : History Snapshot
   checked : CheckedInstallation
-  ||| Each den flow's programs, by the declarations its lowering added (Den.Lower.Programs.lowerFlows): what the
+  ||| Each den flow's programs, by the declarations its lowering added (Den.Lower.Programs.expandFlows): what the
   ||| emitter writes each flow's manifest from.
   den : List FlowManifest
 
@@ -225,13 +225,13 @@ fromOrigin o (Refused rs) = Refused (neMap author rs)
       _ => r
 fromOrigin _ other = other
 
--- The installation's description with its den flows lowered (lowerFlows: each flow's relations, constraints and
+-- The installation's description with its den flows lowered (expandFlows: each flow's relations, constraints and
 -- programs added beside the author's), checked: refusals of a node the lowering added stand at its flow, and the
 -- flows' programs are kept for the emitter. A lowering that refuses hides none of the description's own refusals: the
 -- author's description is checked beside it.
 expandedOf : (0 pg : Pg19Assumed) -> History Codebook -> Installation
           -> Outcome (CheckedInstallation, List FlowManifest)
-expandedOf pg h i = case lowerFlows i.input.description of
+expandedOf pg h i = case expandFlows i.input.description of
   Done e => mapOutcome (\c => (c, e.den))
               (fromOrigin e.origin (checkInstallation pg h ({ description := e.description } i.input)))
   unlowered => mapOutcome (\(e, c) => (c, e.den)) (both unlowered (checkInstallation pg h i.input))
@@ -261,13 +261,14 @@ changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
 changeOf d@(Drafted _ _ _ next) =
   Folder (mapFromList (map (\f => (folderFileName f, folderFileText f)) (draftFiles d))) (snapshotJson next) NoExports
 
--- The committed generation's lock plan, re-planned from the description its snapshot holds: checked under its own
+-- The committed generation's lock plan, re-planned from the description its snapshot holds (the author's, its flows
+-- expanded as the request's are, so den's write functions are among those still serving): checked under its own
 -- codebook and lowered again, so a new generation's write functions are checked against the ones still serving
 -- (Migrate.Draft.RunsBeside). A description this compiler no longer checks or lowers is refused at the snapshot.
 committedOf : (0 pg : Pg19Assumed) -> History Snapshot -> Outcome Committed
 committedOf _ Fresh = Done NothingCommitted
 committedOf pg (Installed s) =
-  case checkInstallation pg (Installed (snapshotCodebook s)) (unspanned (snapshotDesc s) (MkEmitMap [])) of
+  case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (unspanned e.description (MkEmitMap []))) of
     Done c => case lower c of
       Done lp => Done (CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
       Refused _ => unplanned

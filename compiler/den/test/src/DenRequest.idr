@@ -23,6 +23,8 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
 import Grizzle.Check.Installation
+import Grizzle.Lower.Program
+import Grizzle.Analysis.LockId
 
 import Den.Flow
 import Den.Lower.Programs
@@ -121,7 +123,8 @@ plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ re
 ||| A case's golden files, or the internal error that fails it outright (never a golden). Den's expansion refused:
 ||| `refusals.txt` alone. Expanded: the expanded description (`expanded.desc.json`, canonical), every node den inserted
 ||| with the author's node it stands for (`origin.txt`), and the check's verdict, its refusals (`refusals.txt`, each at
-||| the author's node, with the inserted node it was raised at) or the declarations it admitted (`checked.txt`).
+||| the author's node, with the inserted node it was raised at) or the declarations it admitted (`checked.txt`), and then
+||| the one lowering's verdict on them: its refusals (`lowering.txt`) or the installation's DDL (`installation.sql`).
 filesOf : (0 pg : Pg19Assumed) -> CompileInput -> Either String (List (String, String))
 filesOf pg i0 = case expandFlows i0.description of
   Refused rs => Right [("refusals.txt", unlines (map plainLine (neToList rs)))]
@@ -131,7 +134,12 @@ filesOf pg i0 = case expandFlows i0.description of
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
                  , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
     case (checkInstallation pg) Fresh ({ description := e.description } i0) of
-      Done _ => Right (("checked.txt", unlines (declared e.description)) :: common)
+      Done c => case lower c of
+        -- admitted and lowered: the installation's DDL, one statement per object in creation order, what a PG19
+        -- proof installs
+        Done lp => Right (("checked.txt", unlines (declared e.description)) :: ("installation.sql", unlines (installationDdl (loweredObjects lp))) :: common)
+        Refused rs => Right (("checked.txt", unlines (declared e.description)) :: ("lowering.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
+        Internal m => Left ("ICE in the lowering: " ++ (formatIce m))
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
       Internal m => Left ("ICE in the check: " ++ (renderDoc (iceDoc m)))
   where
