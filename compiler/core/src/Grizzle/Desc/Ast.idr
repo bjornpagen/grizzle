@@ -671,6 +671,10 @@ public export
 data WritingDesc : Type where
   WritingCaller : WritingDesc
   WritingTransactionTime : WritingDesc
+  ||| A scoped stamp: the call's instant of the column's clock scope (microseconds since the Unix epoch on the
+  ||| database's clock, one past the scope's head), at every write that leaves it out (Check.Schema.Stamp decides
+  ||| its scope and source).
+  WritingStamp : WritingDesc
   WritingComputed : (expr : ExprDesc) -> WritingDesc
   WritingPosition : (order : PositionOrderDesc) -> WritingDesc
 

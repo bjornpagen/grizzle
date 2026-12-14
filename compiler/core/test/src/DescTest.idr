@@ -539,7 +539,8 @@ relations =
             [ MkBaseAttribute (nm "b") (TypeScalar ScalarTimestamp) WritingTransactionTime
             , MkBaseAttribute (nm "c") (TypeScalar ScalarInt4) (WritingComputed pred)
             , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) (WritingPosition PositionUnordered)
-            , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) (WritingPosition (PositionBy (nm "a"))) ]))
+            , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) (WritingPosition (PositionBy (nm "a")))
+            , MkBaseAttribute (nm "f") (TypeScalar ScalarInt8) WritingStamp ]))
   , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase WriteInsertOnly (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
   , MkRelation (nm "D") (ne (nm "a") []) (DefinitionDerived heading body) ]
 

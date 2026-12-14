@@ -527,6 +527,7 @@ writing f h j = do
   case k of
     "caller" => Got WritingCaller
     "transactionTime" => Got WritingTransactionTime
+    "stamp" => Got WritingStamp
     "computed" => WritingComputed <$> field ms h "expr" (expr f)
     "position" => WritingPosition <$> field ms h "order" order
     _ => unknownKind h k

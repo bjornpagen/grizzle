@@ -1,0 +1,178 @@
+||| The one checked catalogue: the e2e fixture checked and read through its slots, edits of it refused at their nodes,
+||| and the negative controls, each a `failing` block the type checker must refuse.
+module CatalogueRun
+
+import Data.List
+import Data.String
+import Decidable.Equality
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Check.Catalogue
+
+%default total
+
+--------------------------------------------------------------------------------
+-- Negative controls: each must fail to elaborate
+--------------------------------------------------------------------------------
+
+-- A declaration built outside the checker: its constructor is the catalogue's own.
+failing "MkDecl"
+  forged : (s : CheckedSchema) -> Decl s DeclRelation
+  forged s = MkDecl s DeclRelation FZ
+
+-- A catalogue built outside the checker.
+failing "MkCheckedSchema"
+  forgedSchema : CheckedSchema
+  forgedSchema = MkCheckedSchema
+
+-- A column of another relation is another type.
+failing "Mismatch between: r1 and r2"
+  otherColumn : (r1, r2 : Decl s DeclRelation) -> Column s r1 -> Column s r2
+  otherColumn r1 r2 c = c
+
+-- A transaction time is a timestamp by construction: a bool one is ill-typed.
+failing "Mismatch between: TyTimestamp and TyBool"
+  boolTransactionTime : ColumnRole s r TyBool
+  boolTransactionTime = AtTransactionTime
+
+-- A slot of one catalogue is no slot of another.
+failing "Mismatch between: s1 and s2"
+  otherCatalogue : (s1, s2 : CheckedSchema) -> Decl s1 DeclRelation -> Decl s2 DeclRelation
+  otherCatalogue s1 s2 d = d
+
+||| The control of the controls: the same column, relation and catalogue elaborate.
+sameColumn : (r : Decl s DeclRelation) -> Column s r -> Column s r
+sameColumn _ c = c
+
+--------------------------------------------------------------------------------
+-- Cases
+--------------------------------------------------------------------------------
+
+replaceFirst : String -> String -> String -> String
+replaceFirst old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
+
+shownRefusals : NonEmpty Refusal -> String
+shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
+
+pathsOf : NonEmpty Refusal -> List (JsonPath, String)
+pathsOf rs = map (\r => case r of
+  MkRefusal (InDescription p) _ => (p, refusalCode r)
+  MkRefusal _ _ => ([], refusalCode r)) (neToList rs)
+
+checked : String -> Either String (s : CheckedSchema ** Admission s)
+checked text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Left "the description does not decode"
+  Decoded i => case checkSchema i of
+    Done sa => Right sa
+    Refused rs => Left ("refused: " ++ shownRefusals rs)
+    Internal (MkIce m) => Left ("internal: " ++ m)
+
+refusedAt : String -> Either String (List (JsonPath, String))
+refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Left "the description does not decode"
+  Decoded i => case checkSchema i of
+    Done _ => Left "admitted"
+    Refused rs => Right (pathsOf rs)
+    Internal (MkIce m) => Left ("internal: " ++ m)
+
+-- Every column of a relation resolves by its own name to itself (resolvesExactly, decided on the real catalogue).
+resolvesExactly : (r : Decl s DeclRelation) -> Bool
+resolvesExactly r = all (\c => case column r (columnName c) of
+                                  Found c' => c' == c
+                                  Missing => False) (neToList (columns r))
+
+roleText : ColumnRole s r t -> String
+roleText ByCaller = "caller"
+roleText AtTransactionTime = "transactionTime"
+roleText (ScopedStamp MicrosInt8) = "stamp int8"
+roleText (ScopedStamp (MicrosRefined _ _)) = "stamp refined"
+
+roleOfColumn : (r : Decl s DeclRelation) -> String -> String
+roleOfColumn r n = case column r n of
+  Found c => roleText (columnRole c)
+  Missing => "missing"
+
+-- The fixture read through its slots.
+fixtureChecks : (s : CheckedSchema) -> List (String, Bool)
+fixtureChecks s =
+  case (lookupDecl s DeclRelation "Item", lookupDecl s DeclRelation "Tag", lookupDecl s DeclConstraint "taggedItem") of
+    (Found item, Found tag, Found inc) =>
+      [ ("Tag's columns are its heading's, by name", map columnName (neToList (columns tag)) == ["item", "tag"])
+      , ("each column's position is its heading slot", map columnPos (neToList (columns tag)) == [0, 1])
+      , ("every column resolves by its name to itself", andB (resolvesExactly item) (resolvesExactly tag))
+      , ("Item's keys: its primary key (id) first, by the primary index",
+          case keys item of
+            MkNonEmpty k [] => andB (map columnName (neToList (keyColumns k)) == ["id"])
+                                    (case keyEnforcer k of { PrimaryIndex => True; _ => False })
+            _ => False)
+      , ("taggedItem is Tag's native inclusion onto Item's primary key, enforced by its index",
+          case constraintRole inc of
+            InclusionOf child (NativeInclusion i) =>
+              andB (declName child == declName tag)
+                   (andB (case nativeTarget i of { TargetPrimary => True; _ => False })
+                         (case nativeEnforcement i of { Immediate OnPrimaryIndex => True; _ => False }))
+            _ => False)
+      , ("Tag's inclusions out are taggedItem; Item's in are taggedItem",
+          andB (length (inclusionsOut tag) == 1) (length (inclusionsIn item) == 1))
+      , ("the emit map's eight exports each name a slot", length (exports s) == 8)
+      , ("a name of another kind is no relation", isMissing (lookupDecl s DeclRelation "itemsByTag"))
+      , ("Tag's columns are written by their callers", roleOfColumn tag "item" == "caller") ]
+    _ => [("the fixture's Item, Tag and taggedItem have slots", False)]
+
+-- Item's attributes as the description opens them, and the same with an attribute `at` of the given type and writing
+-- put first (`at` sorts before `id`).
+itemAttributes : String
+itemAttributes = "\"definition\":{\"attributes\":[{\"name\":\"id\""
+
+withAt : String -> String -> String
+withAt ty writing =
+  "\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"" ++ writing ++ "\"}},{\"name\":\"id\""
+
+atAttribute : JsonPath
+atAttribute = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "definition", AtKey "attributes", AtIndex 0]
+
+roleOfAt : String -> String
+roleOfAt text = case checked text of
+  Right (s ** _) => case lookupDecl s DeclRelation "Item" of
+    Found item => roleOfColumn item "at"
+    Missing => "no Item"
+  Left e => e
+
+refusedOnce : String -> JsonPath -> String -> Bool
+refusedOnce text p code = case refusedAt text of
+  Right [(q, c)] => andB (q == p) (c == code)
+  _ => False
+
+covering
+main : IO ()
+main = do
+  Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
+    | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
+  let fixture = case checked text of
+        Right (s ** _) => fixtureChecks s
+        Left e => [("the e2e fixture is admitted (" ++ e ++ ")", False)]
+      edits =
+        [ ("a bool written as the transaction time is refused GZ0216 at its attribute",
+            refusedOnce (replaceFirst itemAttributes (withAt "{\"kind\":\"bool\"}" "transactionTime") text) atAttribute "GZ0216")
+        , ("a timestamp written as the transaction time is its transaction time",
+            roleOfAt (replaceFirst itemAttributes (withAt "{\"kind\":\"timestamp\"}" "transactionTime") text) == "transactionTime")
+        , ("an int8 written as a stamp is a stamp of microseconds",
+            roleOfAt (replaceFirst itemAttributes (withAt "{\"kind\":\"int8\"}" "stamp") text) == "stamp int8")
+        , ("a text written as a stamp is refused GZ0217 at its attribute",
+            refusedOnce (replaceFirst itemAttributes (withAt "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}" "stamp") text) atAttribute "GZ0217") ]
+      results = fixture ++ edits
+  traverse_ (\(l, ok) => putStrLn ((if ok then "ok   " else "FAIL ") ++ l)) results
+  if all snd results then putStrLn (show (length results) ++ " catalogue checks hold") else exitFailure

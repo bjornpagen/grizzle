@@ -1,0 +1,789 @@
+{
+	"total_usd": 4.69,
+	"slices": {
+		"c-batch": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-batch--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-config-db": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-config-db--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-errors": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-errors--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-pool": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-pool--split-a": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-pool--split-b": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-pool--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [
+				["base", ["error", 0, 0.0]],
+				["retry-1", ["length", 0, 0.0]]
+			]
+		},
+		"c-pool--v3": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-session": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"c-session--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-admission-roles": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-admission-roles--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-apply": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-apply--v2": {
+			"state": "done",
+			"usd": 1.75,
+			"attempts": [
+				["base", ["length", 3997, 1.13]],
+				["cont-1", ["stop", 9388, 0.62]]
+			],
+			"answer": "/home/bjorn/.cache/grizzle/research/neon-cutover/mig-apply/v2/combined.md"
+		},
+		"mig-backfill": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-backfill--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-declared": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-declared--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-diff-1": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-diff-1--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-diff-2": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-diff-2--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-domains": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-domains--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-drift": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-drift--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-format": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-format--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-input-errors": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-input-errors--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-install": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-install--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-ledger": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-ledger--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-lock-demand": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-lock-demand--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-planned-graph": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-planned-graph--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-render": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-render--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-role-reach": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-role-reach--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-roles-ddl": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-roles-ddl--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-roles-ddl--v3": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-sign-in": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-sign-in--split-a": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-sign-in--split-b": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-sign-in--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-snapshot-build": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-snapshot-build--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-snapshot-read": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"mig-snapshot-read--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-advice": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-advice--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-1": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-1--split-a": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-1--split-b": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-1--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-2": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-2--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-3": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-3--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-4": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-bind-4--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-codec": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-codec--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-decode-order": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-decode-order--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-http-client": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-http-client--v2": {
+			"state": "done",
+			"usd": 1.07,
+			"attempts": [["base", ["stop", 7996, 1.07]]],
+			"answer": "/home/bjorn/.cache/grizzle/research/neon-cutover/r-http-client/v2/review.md"
+		},
+		"r-optimize": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-optimize--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-page-lower": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-page-lower--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-print": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-print--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-reader-page": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-reader-page--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-runtime-lower": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-runtime-lower--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-served-adapter": {
+			"state": "error",
+			"usd": 0.0,
+			"attempts": [
+				["base", ["error", 0, 0.0]],
+				["retry-1", ["error", 0, 0.0]]
+			]
+		},
+		"r-served-adapter--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"r-served-engine": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [
+				["base", ["error", 0, 0.0]],
+				["retry-1", ["length", 0, 0.0]]
+			]
+		},
+		"r-served-engine--v2": {
+			"state": "done",
+			"usd": 0.91,
+			"attempts": [["base", ["stop", 4861, 0.91]]],
+			"answer": "/home/bjorn/.cache/grizzle/research/neon-cutover/r-served-engine/v2/review.md"
+		},
+		"t-numeric": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"t-numeric--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"t-text-nfc": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"t-text-nfc--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"t-utf8": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"t-utf8--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"t-values-rest": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"t-values-rest--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-adapter-apply": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-adapter-apply--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-adapter-witness": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-adapter-witness--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-borrow": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-borrow--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-changeset-entry": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-changeset-entry--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-ddl-stored": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-ddl-stored--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-family-additions": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-family-additions--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-family-additions--v3": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-family-removals": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-family-removals--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-family-rest": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-family-rest--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-frontend-1": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-frontend-1--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-frontend-2": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-frontend-2--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-frontend-rest": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-frontend-rest--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-insert": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-insert--split-a": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-insert--split-b": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-insert--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [
+				["base", ["error", 0, 0.0]],
+				["retry-1", ["length", 0, 0.0]]
+			]
+		},
+		"w-isolation-borrows-1": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-isolation-borrows-1--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-isolation-borrows-2": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-isolation-borrows-2--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-isolation-extract-1": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-isolation-extract-1--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-isolation-extract-2": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-isolation-extract-2--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-laws-model-1": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-laws-model-1--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-laws-model-2": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-laws-model-2--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-program": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-program--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-put-delete": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-put-delete--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-rules-ddl-1": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-rules-ddl-1--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-rules-ddl-2": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-rules-ddl-2--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-runtime-bind": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-runtime-bind--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-runtime-fill": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-runtime-fill--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-runtime-flight": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-runtime-flight--v2": {
+			"state": "done",
+			"usd": 0.96,
+			"attempts": [["base", ["stop", 5038, 0.96]]],
+			"answer": "/home/bjorn/.cache/grizzle/research/neon-cutover/w-runtime-flight/v2/review.md"
+		},
+		"w-runtime-outcome": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-runtime-outcome--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-schedule": {
+			"state": "split",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		},
+		"w-schedule--v2": {
+			"state": "exhausted",
+			"usd": 0.0,
+			"attempts": [["base", ["length", 0, 0.0]]]
+		}
+	}
+}

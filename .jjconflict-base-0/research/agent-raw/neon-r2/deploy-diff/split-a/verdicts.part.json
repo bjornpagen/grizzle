@@ -1,0 +1,94 @@
+[
+	{
+		"n": 1,
+		"title": "pairedConstants renames a row function whose body calls a renamed roster constant but writes its text again only when it names a renamed type",
+		"location": "packages/engine/src/deploy/diff/declared.ts :: pairedConstants (namesARenamedType, replaced)",
+		"verdict": "PROVED",
+		"evidence": "At origin/main (declared.ts unchanged since 1ae9e2d0 but for login branding, f1354045) pairedConstants matches a held PL/pgSQL row function through `restate`, which rewrites both typeRef (renamed roster and bits domains) and functionRef (`found`: the renamed roster's names and live constants), but pushes replaceConstant only when namesARenamedType(create), a walk of typeRef alone. A reachable instance: physical/ddl/context.ts #readsData counts rosterConstant/rosterLive calls, so row-functions.ts hoists puts any CHECK or generation that calls one in a row function. lower/conservative/expr/index.ts zoneCall lowers a zone operation (zoneLibrary) as `(zone__names__<d>())[z + 1]::text` (sql/constants.ts nameOf). Take a zone code read from a closed relation, e.g. a generated `wall(at, Office.at(office).zone)`: closedRead types the payload by physicalBaseType, smallint for a code (ir/physical.ts baseTypeRef), and Office's constants are named by content (ir/cells.ts, identity.closedConstant), so the row function's params (timestamptz, Office's key type), its result and its body name no roster type. Under `--rename Zone=TimeZone` the restated body calls the prior names constant and its identity equals the held row function's, so `found` pairs them. namesARenamedType is false, so the migration emits ALTER FUNCTION ... RENAME for the row function and for the names constant but no CREATE OR REPLACE. The stored prosrc still calls zone__names__<d>, which the same migration renamed, so the next write that evaluates the generation fails with 42883, and `previous` records the target's object (recordedObject(target)), so the diff never repairs it. The other sub-claims fail. Keying `held`/`found` by unqualified name is sound: every constant is created in one schema (row-functions.ts RowScope.schema). The pass order against lawColumnRenames produces no wrong statement: an unequal definition re-expresses or redraws the column, which costs work but stays correct.",
+		"disposition": "Land",
+		"files": ["packages/engine/src/deploy/diff/declared.ts"],
+		"fix": "Decide the restatement once: `restate` reports whether it rewrote anything in the definition (a typeRef or a functionRef), and every row function whose restatement differs from its target text is written again with CREATE OR REPLACE. This deletes namesARenamedType and its second, type-only walk. With one predicate, a row function cannot be renamed while its source still names what the migration moved."
+	},
+	{
+		"n": 2,
+		"title": "Rename vacation ignores a removed derived relation's table, and misses bits-domain swaps and schema-wide index names",
+		"location": "packages/engine/src/deploy/diff/declared.ts :: renamedSnapshot (movers, takenNames, bitsMoving), pairedParts",
+		"verdict": "PROVED",
+		"evidence": "Part 1 is proved. renamedSnapshot discovers movers through heldIn(before, name), which returns undefined for kind 'derived'. A stored derived relation is installed as a table whose ident is the stored relation's own naming: physical/derived/objects.ts builds kind storedTable with ident b.qualifiedOf('table', name, b.names.relationNamed(name)), and created.ts makes createStoredTable a `table` ident. Reachable instance: the previous installation has stored Old and derived Summary in one level, and the target drops the derived Summary, declares a stored Summary and states `--rename Old=Summary`. applyDeclarations validates it (heldIn(before, Old) and heldIn(after, Summary) are both stored, and no drop of a derived relation needs declaring). The derived table is no mover, so the only statements are ALTER TABLE old RENAME TO <aside> and then <aside> RENAME TO summary. asidesOf (aside.ts) skips the derived holder because its ident table:s.summary is in the target (`kept.has(o.ident)`). diff.ts Differ.run emits input.asides, then input.renames in setup.drop, and only then dropViews, so the rename meets the stored table summary and fails with 42P07. Part 2 (bitsMoving skipping when domainsHeld.has(becomes), e.g. a swap of two same-width rosters) only declines the rename: the diff then converts the column type, which costs work but produces no wrong statement here. Part 3 (pairedParts' per-table `relation` names) has no reachable cross-table collision: index names are minted per relation, and a renamed or name-taken relation's parts are set aside whole first (relationAside).",
+		"disposition": "Land",
+		"files": [
+			"packages/engine/src/deploy/diff/declared.ts",
+			"packages/engine/src/deploy/diff/aside.ts"
+		],
+		"fix": "Plan rename vacation over the installed namespace, never over theory kinds: the movers and holders a rename's target name collides with are read from previous.manifest.objects by (schema, relname) in pg_class and (schema, typname) in pg_type, so a removed derived stored table (or any other holder) under the target name is set aside first. This deletes the heldIn-based discovery (takenNames over DeclaredRelation only)."
+	},
+	{
+		"n": 3,
+		"title": "GrantObject splits pg_type into DOMAIN and TYPE keys; keys unbranded",
+		"location": "packages/engine/src/deploy/diff/privileges.ts :: GrantObject, objectKey, HeldPrivilege",
+		"verdict": "DISPROVED",
+		"evidence": "No object can be keyed both ways. Every DOMAIN grant or revoke at origin/main is on a domain: physical/ddl/roles.ts:2254, deploy/ledger/ledger.ts:318, and diff.ts grantObjectsOf maps a `domain` object to DOMAIN. Every TYPE one is on a composite row type: physical/ddl/functions.ts:213, rules.ts:2265, variants.ts:218 and indexes/engine.ts:1389, each a createRowType of kind rowType, which grantObjectsOf maps to TYPE. pg_type names are unique per schema, so a domain and a row type never share a name, and the kind prefix cannot split one ACL. The unbranded string keys are used consistently in diff.ts grants/resetObjects/droppedObjects (h.key against heldKey sets, h.objectKey against objectKey sets). No misuse exists, and CONTRIBUTING's brand rule governs installed identifiers minted at the naming door, not every internal map key. The rest is taste.",
+		"disposition": "Drop",
+		"files": [
+			"packages/engine/src/deploy/diff/privileges.ts",
+			"packages/engine/src/deploy/diff/diff.ts"
+		]
+	},
+	{
+		"n": 4,
+		"title": "Column grants and revokes outside privileges.ts; order-sensitive grantColumns comparison",
+		"location": "packages/engine/src/deploy/diff/privileges.ts :: cutGrants, cut, namedAs; packages/engine/src/deploy/diff/declared.ts :: withColumns",
+		"verdict": "DISPROVED",
+		"evidence": "The concrete claim is false. A field rename keeps the field's position: withColumns maps grantColumns.columns in place, and the target orders them by the relation's declared fields (physical/ddl/roles.ts entryGrants), so a rename alone gives canonicalEquals the same list. diff.ts Differ.grants treats a column grant as one (grantee, privilege, table) unit whose value is its column list, revokes it by the table-level revoke and regrants it, as its doc states. Column privileges (pg_attribute.attacl) are a different PostgreSQL ACL from relation/object grants, so this is not a duplicated concept. Duplicate grants across statements are idempotent in PostgreSQL. The kind erasure inside `cut` is a refactor taste with no reachable wrong statement.",
+		"disposition": "Drop",
+		"files": [
+			"packages/engine/src/deploy/diff/privileges.ts",
+			"packages/engine/src/deploy/diff/declared.ts",
+			"packages/engine/src/deploy/diff/diff.ts"
+		]
+	},
+	{
+		"n": 5,
+		"title": "previousNames identifies a new stored relation with a previous derived relation or dropped roster of the same name",
+		"location": "packages/engine/src/deploy/diff/declared.ts :: previousNames",
+		"verdict": "DISPROVED",
+		"evidence": "The mechanism exists: previousNames.relation does not compare kinds, and field returns f when heldFields has no entry. But no reachable wrong statement was found through its consumers. restatedWritings pairs only previous records of kind 'relation' by the target table ident. lawColumnRenames reads held law columns from lawColumn manifest objects by table key, which a roster domain lacks. restatedLaws carries a record only where the previous theory states a law of the same restated id, and for a new stored table every native constraint is created with it. The one path left open would need a trigger-judged law over a derived relation replaced in place by a same-named stored relation with an equal check digest. It was not constructed, and that derived-to-stored same-ident transition is the subject of finding 2. The `after[t] === undefined` reading of a closed non-roster relation is the documented representation (snapshot/types.ts: such a relation has no record) and is taste.",
+		"disposition": "Drop",
+		"files": [
+			"packages/engine/src/deploy/diff/declared.ts",
+			"packages/engine/src/laws/model/restate.ts"
+		]
+	},
+	{
+		"n": 6,
+		"title": "declaredWrites calls declared() on an anonymous canonical relation's name and throws a defect",
+		"location": "packages/engine/src/deploy/diff/declared.ts :: declaredWrites",
+		"verdict": "PROVED",
+		"evidence": "declaredWrites runs Object.entries(target.theory.relations).find(([name]) => declaredAlike(declared(name), w.relation)). A snapshot records an anonymous canonical relation as `__canonical_<16 hex>` (analysis/derived/canonical.ts canonicalName, whose isCanonicalName doc says it is what a snapshot records an anonymous one under, beside the declared names). parseNameCharacters (core/identity.ts) refuses a leading underscore, so declared() reaches defect('the snapshot records ... under a declared name'). The same file's relationName/AlikeNames exist to skip exactly these names, and declaredWrites does not use them. Reachable whenever the target holds a canonical relation and `--writes` names a relation ordered after it, or one the target does not declare (find then visits every entry). The user gets an internal defect instead of the writesUndeclared refusal. Parts 2 and 3 fail: alike respellings are one installed object by conversion, a self-rename emits redundant asides rather than a wrong statement, and neither part produced a wrong statement.",
+		"disposition": "Land",
+		"files": ["packages/engine/src/deploy/diff/declared.ts"],
+		"fix": "Separate the representation: key the theory's declared relations by parsed DeclaredName in a map of their own, apart from the anonymous canonical relations, so no reader can call declared() on a canonical name. This deletes the scattered relationName/declared() re-parsing in declared.ts and the defect branch reached here."
+	},
+	{
+		"n": 7,
+		"title": "Applied.previous keeps pre-rename levels; AST rewriting split across walkers",
+		"location": "packages/engine/src/deploy/diff/declared.ts :: applyDeclarations, withColumns, withRoles, manifestUnderRoles, restatedWritings",
+		"verdict": "DISPROVED",
+		"evidence": "The only reader of levels[].laws in deploy is restatedWritings itself (declared.ts:826), which wants the previous names (PreviousFill restates the target's spelling to them). diff.ts reads previous.levels only for .schema (diff.ts:963), which renames do not change. The named misses are false: withColumns handles `exclude` elements (inlineIn) and createConstraintTrigger update columns. Column comments are re-set by Differ.comments for objects the migration renames, which is idempotent. Consolidating the walkers into sql/transform.ts is a refactor preference with no reachable defect.",
+		"disposition": "Drop",
+		"files": [
+			"packages/engine/src/deploy/diff/declared.ts",
+			"packages/engine/src/deploy/diff/diff.ts"
+		]
+	},
+	{
+		"n": 8,
+		"title": "lawColumnRenames pairs a target law column with a held column of the same name before consulting its restated identity",
+		"location": "packages/engine/src/deploy/diff/declared.ts :: lawColumnRenames (heldAs, holders)",
+		"verdict": "PROVED",
+		"evidence": "heldAs returns `column` whenever holds.has(column), before restatedLawColumn and before the generated-definition match. A law column is named by its statement (core/identity.ts lawColumn: a term by field and selection texts, next/index/predecessor/before/after by family and fold law ids, which identity.law mints from the statement's parts), so a name coincides across versions whenever declarations permute the names it digests, a swap the field renames explicitly support. Under such a swap (two symmetric families on one member, `--rename M.posA=M.posB --rename M.posB=M.posA --rename R.countA=R.countB --rename R.countB=R.countA`), the target's law over (posA, countA) restates (restatedLaw, used by restatedLaws) to the previous law over (posB, countB). Its drawn `next` column col(next, L1) is still found under its own name, so the shortcut keeps the values the old L1 drew while the law records are restated crosswise. Because drawn columns' records are equal, diff.ts marks it 'kept' (sameRecord), and the column holds the other family's successors. The code also contradicts itself: every held name in `taken` becomes `standing` through the shortcut (c.was === c.column), so `holders` (taken.has(h) && !standing.has(h)) is always empty. The documented case, 'A previous column that holds a target column's name but is not that column ... is first renamed aside', can never run.",
+		"disposition": "Land",
+		"files": ["packages/engine/src/deploy/diff/declared.ts"],
+		"fix": "Find every target law column by what it is: drawn ones by restatedLawColumn checked against `holds`, generated ones by definition equality (preferring an own-name match only when the definitions are equal, as pairBy does), each held column claimed once through `into`. This deletes the holds.has(column) shortcut and the !taken.has(c) filter. The aside of a reused name then runs from `holders`, its only path."
+	}
+]
