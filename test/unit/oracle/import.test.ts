@@ -383,6 +383,55 @@ export const aVariantsTagsAreItsRosterOrItsOwn = property.exhaust(
 	}
 )
 
+/** A derived relation whose head is a digest of its relation's text, by v1's `sha256` or `framedSha256`. */
+export const aDigestHeadIsSha256 = property.exhaust(
+	finite((source) =>
+		source.draw(int(0, 1)) === 0 ? ("sha256" as const) : ("framedSha256" as const)
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (fn) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"text","patterns":[]},"writing":{"kind":"caller"}}`
+				const head = `{"d":{"kind":"compute","fn":"${fn}","args":[{"kind":"var","var":"x"}]}}`
+				const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]},{"kind":"derived","name":"D","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"relation","name":"R"},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":${head},"interiors":[],"attach":[]}]}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const headings = Arr.flatMap(imported.input.description.schemas[0].relations, (r) =>
+					r.name === "D" && r.definition.kind === "derived" ? [r.definition.heading] : []
+				)
+				assert.deepEqual(
+					headings,
+					[[{ name: "d", type: { kind: "sha256" } }]],
+					"its head is a sha256"
+				)
+			}),
+		show: (fn) => fn,
+		oracle: {
+			kind: "specification",
+			name: "Desc's computeFns: sha256 and framedSha256 are sha256"
+		},
+		box: "a head of each digest function",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: '\t\t\t\tcase "framedSha256":\n\t\t\t\t\treturn { kind: "sha256" }',
+				replacement:
+					'\t\t\t\tcase "framedSha256":\n\t\t\t\t\treturn { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }',
+				why: "A digest head is typed as bytes, so LiveFacet and LiveOwner's digests key nothing their readers compare as sha256."
+			}
+		]
+	}
+)
+
 /** v1's gate over the login's context alone: AdminRole's role, a claim object's attribute, the literal "admin". */
 const adminGate = `{"source":{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"context","context":{"name":"AdminRole","fields":{"role":{"kind":"text","patterns":[]}},"source":{"kind":"token","at":{"kind":"claimObject","claim":"staff"}}}},"bindings":{"role":{"kind":"literal","value":"admin"}}}],"where":[],"head":{},"interiors":[],"attach":[]}]}},"bind":{}},"bindings":{}}`
 

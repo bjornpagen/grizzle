@@ -226,6 +226,9 @@ const termType = (
 				case "utf16Length":
 				case "cardinality":
 					return { kind: "int4" }
+				case "sha256":
+				case "framedSha256":
+					return { kind: "sha256" }
 				default:
 					gap(g, `a head term of the function ${textAt(term, "fn")}`)
 					return { kind: "bool" }
