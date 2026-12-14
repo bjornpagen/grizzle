@@ -14,6 +14,7 @@ import System.File
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
@@ -45,7 +46,7 @@ content : ContentKind -> String -> ContentName
 content k s = contentOf k (bytesFromUtf8 s)
 
 users : List UserName
-users = map user ["Item", "qti", "Q2", "a1", "Alignment", "x", "standard", "ZZ"]
+users = map user ["Item", "qti", "Q2", "a1", "Alignment", "x", "standard", "ZZ", "created_at", "a_b_c", "st", "r", "w"]
 
 edgeNumbers : List Bits32
 edgeNumbers = [0, 1, 9, 10, 4294967295]
@@ -66,14 +67,14 @@ generatedObjs =
   ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, DeltaOf DeltaMinus n,
                        DeltaOf DeltaPlus n]) edgeNumbers
   ++ [ Derived PrimaryKeyName (OnUser (user "Item") []), Derived UniqueName (OnUser (user "Item") [user "standard", user "x"])
-     , Derived ForeignKeyName (OnUser (user "Alignment") [user "Item"]), Derived CheckName (OnUser (user "Q2") [])
+     , Derived PrimaryKeyName (OnUser (user "Item_standard") []), Derived UniqueName (OnUser (user "Item") [user "standard_x"])
      , Derived IndexName (OnUser (user "Item") [user "standard"]), Derived ExclusionName (OnUser (user "a1") [user "ZZ"])
-     , Derived NotNullName (OnUser (user "Item") [user "standard"]), Derived NotNullName (OnUser (user "Q2") [user "x"])
-     , Derived CheckName (OnUser (user "Item") [user "standard", user "nfc"])
-     , Derived PolicyName (OnUser (user "Item") [user "author", user "select"])
-     , Derived PolicyName (OnUser (user "Alignment") [user "author", user "delete"])
-     , Derived PrimaryKeyName (OnContent StoredTableOf (content StoredTable "d") 0)
-     , Derived IndexName (OnContent StagingTableOf (content StagingTable "st") 99)
+     , TableConstraint (user "Alignment") (DeclaredConstraint (user "Item")), TableConstraint (user "Q2") (DeclaredConstraint (user "x"))
+     , TableConstraint (user "Item") (NotNullOf (user "standard")), TableConstraint (user "Q2") (NotNullOf (user "x"))
+     , TableConstraint (user "Item") (ColumnCheck (user "standard") (user "nfc")), TableConstraint (user "Item") (DomainCheck (user "nfc"))
+     , TableConstraint (user "Item") (NotNullOf (user "check")), TableConstraint (user "Item") (DeclaredConstraint (user "standard_nfc"))
+     , TableConstraint (user "Item") (PolicyOf (user "author") (user "select"))
+     , TableConstraint (user "Alignment") (PolicyOf (user "author") (user "delete"))
      , UserRelation (user "installation"), UserFunction (user "fence"), UserColumn (user "n")
      , ClaimAccessor ReaderClaims (user "Session") (user "sub"), ClaimAccessor WriterClaims (user "Session") (user "org") ]
 
@@ -90,10 +91,13 @@ nameChecks =
       case checkNames [Derived IndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))])] of
         NameTooLong _ => True
         _ => False)
-  , ("an underscore is no author's name", case userName "created_at" of { NotUserName _ _ => True; IsUserName _ => False })
-  , ("a content prefix is no author's name", case userName "st" of { NotUserName _ _ => True; IsUserName _ => False })
-  , ("a role prefix is no author's name", case userName "r" of { NotUserName _ _ => True; IsUserName _ => False })
-  , ("content names are 52 base32 characters", length (identText (spell (Content Statement (content Statement "x")))) == 54)
+  , ("single underscores make a name", case userName "created_at" of { IsUserName _ => True; NotUserName _ _ => False })
+  , ("a doubled underscore is no name", case userName "created__at" of { NotUserName _ NameUnderscoreMisplaced => True; _ => False })
+  , ("a trailing underscore is no name", case userName "created_" of { NotUserName _ NameUnderscoreMisplaced => True; _ => False })
+  , ("a leading underscore is no name", case userName "_at" of { NotUserName _ (NameNotLetterFirst _) => True; _ => False })
+  , ("64 bytes is no name PostgreSQL holds", case userName (pack (replicate 64 'a')) of { NotUserName _ (NameTooManyBytes 64) => True; _ => False })
+  , ("a query's name takes the rule without the byte bound", case nameRule (pack (replicate 80 'a')) of { FollowsNameRule => True; _ => False })
+  , ("content names are a prefix, __ and 52 base32 characters", length (identText (spell (Content Statement (content Statement "x")))) == 55)
   , ("a text holding U+0000 is no literal", case textLit "a\0b" of { TextHasNul => True; IsTextLit _ => False }) ]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -112,15 +116,15 @@ printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
       printExpr (scalarSql qtiNames (FnShard 4 (TyText ::: [TyInt4])) [ELit (LitText "a" Refl), ELit (LitInt 7)]),
-      "\"__grizzle_qti\".shard_of(4, pg_catalog.sha256(\"__grizzle_qti\".frame(E'a') || \"__grizzle_qti\".frame(7)))")
+      "\"__grizzle__qti\".shard_of(4, pg_catalog.sha256(\"__grizzle__qti\".frame(E'a') || \"__grizzle__qti\".frame(7)))")
   , ("pgvector's type and operator are qualified by their schema",
       printExpr (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
-      "$1::grizzle_extensions.vector(3) OPERATOR(grizzle_extensions.<=>) $2::grizzle_extensions.vector(3)")
+      "$1::grizzle__extensions.vector(3) OPERATOR(grizzle__extensions.<=>) $2::grizzle__extensions.vector(3)")
   , ("a text digest reads the UTF-8 bytes through the installed helper",
       printExpr (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr NotNull)) [ELit (LitText "a" Refl)])),
-      "pg_catalog.sha256(\"__grizzle_qti\".utf8_bytes(E'a'))")
-  , ("OR under AND", printExpr (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g_0.\"a1\" OR g_0.\"x\") AND g_0.\"ZZ\"")
-  , ("AND under OR", printExpr (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g_0.\"a1\" AND g_0.\"x\" OR g_0.\"ZZ\"")
+      "pg_catalog.sha256(\"__grizzle__qti\".utf8_bytes(E'a'))")
+  , ("OR under AND", printExpr (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g__0.\"a1\" OR g__0.\"x\") AND g__0.\"ZZ\"")
+  , ("AND under OR", printExpr (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g__0.\"a1\" AND g__0.\"x\" OR g__0.\"ZZ\"")
   , ("right subtraction", printExpr (EBinOp OpSub (p 0) (EBinOp OpSub (p 1) (p 2))), "$1 - ($2 - $3)")
   , ("left subtraction", printExpr (EBinOp OpSub (EBinOp OpSub (p 0) (p 1)) (p 2)), "$1 - $2 - $3")
   , ("comparison of comparisons", printExpr (EBinOp OpEq (EBinOp OpLt (p 0) (p 1)) (p 2)), "($1 < $2) = $3")
@@ -132,7 +136,7 @@ printerGoldens =
   , ("multiplication over addition", printExpr (EBinOp OpMul (EBinOp OpAdd (p 0) (p 1)) (p 2)), "($1 + $2) * $3")
   , ("text literal escaping", printExpr (ELit (LitText "it's a \\ test" Refl)), "E'it''s a \\\\ test'")
   , ("quoted identifier", printQual (spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))), "\"qti\".\"Item\"")
-  , ("internals schema", printIdent (spell (InternalsSchema (user "qti"))), "\"__grizzle_qti\"")
+  , ("internals schema", printIdent (spell (InternalsSchema (user "qti"))), "\"__grizzle__qti\"")
   , ("total CASE", printExpr (ECase ((p 0, p 1) ::: []) (p 2)), "CASE WHEN $1 THEN $2 ELSE $3 END")
   , ("empty array", printExpr (EArray (TyBuiltin TText) []), "'{}'::text[]")
   , ("coalesce of a missing-ok setting",
@@ -144,7 +148,7 @@ printerGoldens =
   , ("IS NFC NORMALIZED of a concatenation", printExpr (EIsNfc (EBinOp OpConcat (p 0) (p 1))), "$1 || $2 IS NFC NORMALIZED")
   , ("advice", printAdvice (MkAdvice [ IndexScanItem (MkAdviceTarget (spell (Alias 0)) Outermost) (spellIn (UserSchema (user "qti")) (Derived IndexName (OnUser (user "Item") [user "standard"])))
                                      , NoGatherItem (MkAdviceTarget (spell (Alias 0)) Outermost) ]),
-      "INDEX_SCAN(g_0 \"qti\".\"Item_standard_idx\") NO_GATHER(g_0)") ]
+      "INDEX_SCAN(g__0 \"qti\".\"Item__standard__idx\") NO_GATHER(g__0)") ]
 
 isolationText : List String
 isolationText = map printSql [StmtBegin ReadCommitted ReadOnly, StmtBegin ReadCommitted ReadWrite, StmtCommit, StmtRollback]
@@ -182,9 +186,9 @@ guardedBody =
 guardChecks : List (String, Bool)
 guardChecks =
   [ ("a relation parameter's arrays are checked one-dimensional",
-      isInfixOf "IF coalesce(array_ndims(p_1), 1) <> 1 THEN" guardedBody)
+      isInfixOf "IF coalesce(array_ndims(p__1), 1) <> 1 THEN" guardedBody)
   , ("a relation parameter's arrays are checked against the first's cardinality and for NULLs",
-      isInfixOf "IF cardinality(p_1) <> cardinality(p_0) OR array_position(p_1, NULL) IS NOT NULL THEN" guardedBody)
+      isInfixOf "IF cardinality(p__1) <> cardinality(p__0) OR array_position(p__1, NULL) IS NOT NULL THEN" guardedBody)
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
 
 congruenceChecks : List (String, Bool)
@@ -263,7 +267,7 @@ align =
     (MkRoleCall (user "author") (callOf (fnIn WriteFn "align") [ECast (p 0) (TyArray (TyNamed (fnIn CompositeType "alignRow")))]
        [TyArray (TyNamed (fnIn CompositeType "alignRow"))] [MkColumn "item" (domainType "ItemId"), MkColumn "standard" (domainType "StandardId")]) ::: [])
     [ MkRefusalEntry "23505" (spell (Derived PrimaryKeyName (OnUser (user "Alignment") []))) "Alignment.key" InDetail
-    , MkRefusalEntry "23503" (spell (Derived ForeignKeyName (OnUser (user "Alignment") [user "item"]))) "Alignment.item"
+    , MkRefusalEntry "23503" (spell (TableConstraint (user "Alignment") (DeclaredConstraint (user "item")))) "Alignment.item"
         (ReadAfter (mkStmt (select (item "item" ::: []) [FromTable (table "Alignment") g0]
                               (WhereExpr (EBinOp OpEq (itemCol "item") (ECast (p 0) (domainType "ItemId")))) [] NoLimit)
                       noAdvice [domainType "ItemId"] [MkColumn "item" (domainType "ItemId")])) ]
@@ -301,8 +305,8 @@ webLogin : Login
 webLogin =
   mkLogin qti
     (MkLoginDecl (user "web") "f_1" (sha256 (bytesFromUtf8 "web contract")) 2 1 2000 86400000 7368
-      [ MkDomainCheck (spell (Derived CheckName (OnUser (user "ItemId") []))) (spell (UserRelation (user "ItemId")))
-      , MkDomainCheck (spell (Derived CheckName (OnUser (user "StandardId") []))) (spell (UserRelation (user "StandardId"))) ]
+      [ MkDomainCheck (spell (TableConstraint (user "ItemId") (DomainCheck (user "pattern")))) (spell (UserRelation (user "ItemId")))
+      , MkDomainCheck (spell (TableConstraint (user "StandardId") (DomainCheck (user "pattern")))) (spell (UserRelation (user "StandardId"))) ]
       webCase [user "author"])
 
 webJson : String
