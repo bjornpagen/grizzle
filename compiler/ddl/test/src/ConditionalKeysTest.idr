@@ -62,7 +62,7 @@ holds pg left right = case andThen (mapOutcome fst ((checkSchema pg) (MkCompileI
   Done (MkSomeRef hd ref) =>
     let atoms = the (Atoms [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
     case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of
-      Done (MkRegions [MkRegionEntry _ _ (Consistent fs)]) =>
+      Done (MkRegions [MkRegionEntry _ _ (Consistent fs) _]) =>
         agrees hd fs "id" True && agrees hd fs "code" (globallyUnique left) && agrees hd fs "tag" (globallyUnique right)
       _ => False
   _ => False

@@ -507,10 +507,31 @@ allColumns atom = go (cast atom.arity) 0
 ||| filters after a keyed seek); an atom with none is refused UndigestedText at the read's node, whichever atom's row
 ||| binds the text. An outer atom binding no seek column beyond the atom's own asks no probe: the atom's own access
 ||| serves every order.
+|||
+||| The order the statement wants the region's rows in (`want`, Analysis.Closure's, its redundant keys dropped) is the
+||| order columns of the probe of a region's one atom when that probe binds a column, every key is an ascending column
+||| of the atom and none a text of no byte bound, so the index of its equality columns is planned with those columns
+||| after them and the atom's scan delivers the region's order: one descent, its rows read in order, no sort above them.
+||| The ordered probe reads exactly the rows the unordered one would (one equality prefix), so it dominates it. In a
+||| region of several atoms a scan delivering the order competes with join orders that seek fewer rows and sort them,
+||| which only the plan's cost can weigh, and a walk binding no column would add an index beside its keys' for a read
+||| of every row: neither asks an order.
 export
-demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Facts q at -> Outcome (List SeekDemand)
-demandsOfRegion deps origin node region f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
+demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Facts q at -> Outcome (List SeekDemand)
+demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
   where
+    -- the atom's columns in the wanted order, when its scan alone delivers it
+    orderOf : (Bits32 -> Bool) -> AtomAt q at -> List Bits32
+    orderOf isText a = case (want, atomsOf f) of
+      (Wants ks, [_]) =>
+        if all (\k => andB (k.atom == atomPosition a) (andB (isAsc k.dir) (not (isText k.column)))) ks
+          then map (.column) ks else []
+      _ => []
+      where
+        isAsc : Direction -> Bool
+        isAsc Asc = True
+        isAsc Desc = False
+
     atomDemands : AtomAt q at -> Outcome (List SeekDemand)
     atomDemands a =
       case (atomOf a).atomSource of
@@ -532,12 +553,17 @@ demandsOfRegion deps origin node region f = mapOutcome concat (gatherAll atomDem
                            :: concatMap (\(b, cs) => let seek = filter (not . isText) cs in
                                                      if seek == aloneSeek then [] else [probe (BoundByAtom b) cs]) byOthers
                   texts = filter isText (alone ++ concatMap snd byOthers)
+                  -- the wanted order, asked of the atom's own probe alone: a probe bound by another atom's row is a nested
+                  -- loop's inner side, whose order no plan delivers
+                  orderFor : ProbeOuter -> List Bits32
+                  orderFor BoundAlone = if isNil aloneSeek then [] else orderOf isText a
+                  orderFor (BoundByAtom _) = []
                in if not (isNil texts) && not (any (\(cs, _) => keyed cs) probes)
                     then andThen (gatherAll (columnName rd) (sortedSet texts)) (\names =>
                            case map (\n => MkRefusal (InDescription node) (UndigestedText rel n)) names of
                              [] => Done []
                              (r :: rs) => Refused (MkNonEmpty r rs))
-                    else Done (map (\(cs, p) => MkSeekDemand rel cs [] (ReadsColumns p (allColumns (atomOf a))) origin node) probes)
+                    else Done (map (\(cs, p) => MkSeekDemand rel cs (orderFor p.outer) (ReadsColumns p (allColumns (atomOf a))) origin node) probes)
         _ => Done []
 
 -- Each element with its position in the list.
@@ -566,7 +592,7 @@ demandsOfRel deps origin at r =
   where
     entryDemands : (Nat, RegionEntry (whole r)) -> Outcome (List SeekDemand)
     entryDemands (k, e) = case e.closure of
-      Consistent f => demandsOfRegion deps origin at k f
+      Consistent f => demandsOfRegion deps origin at k e.want f
       EmptyRegion e => Done (walks origin at k (emptyAtoms e))
 
 ||| A region's probes of one atom and their planned seeks, in the demands' order: each demand whose probe is the

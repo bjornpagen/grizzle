@@ -289,37 +289,6 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
                                     needs (visitsOf d.eqCols) order)
                 (traverseE (\c => map (\r => (r, SortAsc)) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
 
-data ProjectedKey = FixedKey | AtomKey Nat Nat
-
-||| A projection independent of every row is equal throughout the statement and never breaks a tie.
-||| Each remaining key must still be a plain projected column of an atom.
-export
-orderKeys : Nat -> List (DraftRel ip) -> Proj out fs -> OrderBy (hd :: cenv) -> Either PlanRefusal (List (DraftCol, SortDir))
-orderKeys n rels proj ob = map concat (traverseE keyOf (ob.firstKey :: ob.laterKeys))
-  where
-    projCol : Nat -> Proj ctx gs -> Lookup ProjectedKey
-    projCol _ ProjNil = Missing
-    projCol Z (ProjCons e _) = case plainCols e of
-      [(row, col)] => Found (AtomKey row col)
-      _ => if maskIsEmpty (exprMask e) then Found FixedKey else Missing
-    projCol (S k) (ProjCons _ rest) = projCol k rest
-
-    keyOf : OrderKey (hd :: cenv) -> Either PlanRefusal (List (DraftCol, SortDir))
-    keyOf (MkOrderKey e dir) = case plainCols e of
-      [(Z, k)] => case projCol k proj of
-        Found FixedKey => Right []
-        Found (AtomKey row col) =>
-          let atom = minus n (S row) in
-          case indexList atom rels of
-            Found rr => case indexList col rr.columns of
-              Found (occ, ident) => Right [(MkDraftCol atom occ ident, case dir of
-                                                                 Asc => SortAsc
-                                                                 Desc => SortDesc)]
-              Missing => Left (FormNotPlanned "an order key past its relation's columns")
-            Missing => Left (FormNotPlanned "an order key over a correlation row")
-        Missing => Left (FormNotPlanned "an order key that is not a projected column")
-      _ => Left (FormNotPlanned "an order key that is not an output column")
-
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by
 ||| Grizzle.Name's one rule for a column, the rule the catalogue spells its own attributes by (Logical.Build.baseRender),
 ||| never looked up in the catalogue. The checker admitted every such name; one it did not is the pipeline's error.
@@ -461,8 +430,8 @@ record Prepared (0 ip : IndexPlan) (h : Heading) where
 planRegionOf :
   {0 ip : IndexPlan} -> {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} ->
   PlanInputs ip -> Nat -> Facts q at -> (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
-  SetOrBag -> Lookup (OrderBy (hd :: cenv)) -> RowLimit -> List (RowsTest out) -> Either PlanRefusal (Prepared ip hd)
-planRegionOf inp base facts hd atoms sel proj sob order limit tests =
+  SetOrBag -> Want WantedKey -> RowLimit -> List (RowsTest out) -> Either PlanRefusal (Prepared ip hd)
+planRegionOf inp base facts hd atoms sel proj sob want limit tests =
   let reads = atomReads atoms
       n = length reads
    in     let occOf = \i => inp.firstFree + toB32 i
@@ -544,17 +513,25 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
     constantsOf : Nat -> (Expr out TyBool -> Spell) -> List (Nat, Expr out TyBool) -> List PredRef
     constantsOf n sp kcs = map (\kc => MkPredRef (fst kc) (sp (snd kc))) (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
 
-    wantOf : List (DraftRel ip) -> Either PlanRefusal (List (DraftCol, SortDir))
-    wantOf rels = case order of
-      Missing => Right []
-      Found ob => orderKeys (length rels) rels proj ob
-
     colRefAt : List (DraftRel ip) -> Nat -> Nat -> Lookup DraftCol
     colRefAt rels atom col = case indexList atom rels of
       Found rr => case indexList col rr.columns of
         Found (occ, ident) => Found (MkDraftCol atom occ ident)
         Missing => Missing
       Missing => Missing
+
+    -- The region's wanted order (Analysis.Closure's), each key its atom's column; an order key no plan delivers is
+    -- not planned.
+    wantOf : List (DraftRel ip) -> Either PlanRefusal (List (DraftCol, SortDir))
+    wantOf rels = case want of
+      WantUnplanned KeyNotOutputColumn => Left (FormNotPlanned "an order key that is not an output column")
+      WantUnplanned KeyNotProjectedColumn => Left (FormNotPlanned "an order key that is not a projected column")
+      WantUnplanned KeyOverCorrelationRow => Left (FormNotPlanned "an order key over a correlation row")
+      Wants ks => traverseE (\k => case colRefAt rels (toNat k.atom) (toNat k.column) of
+                                     Found c => Right (c, case k.dir of
+                                                           Asc => SortAsc
+                                                           Desc => SortDesc)
+                                     Missing => Left (FormNotPlanned "an order key past its relation's columns")) ks
 
     ||| A conjunct over two or more atoms as an inner edge: its last atom on the right, the others on the left; an
     ||| equality of one left and one right column its hashable and mergeable key (btree equality is both).
@@ -658,9 +635,9 @@ tested _ = Left (FormNotPlanned "existence tests over a term other than one matc
 planTested :
   {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} ->
   (PlanInputs ip) -> Nat -> Facts q at -> List CardBound -> Rel renv cenv b -> (hd : Heading) -> List (Expr (b :: cenv) TyBool)
-  -> Proj (b :: cenv) (attributes hd) -> SetOrBag -> Lookup (OrderBy (hd :: cenv)) -> RowLimit
+  -> Proj (b :: cenv) (attributes hd) -> SetOrBag -> Want WantedKey -> RowLimit
   -> Either PlanRefusal (Prepared ip hd)
-planTested inp base facts visits bound hd selB projB sob order limit = case tested bound of
+planTested inp base facts visits bound hd selB projB sob want limit = case tested bound of
   Left why => Left why
   Right (_, []) => Left (FormNotPlanned "a let binding")
   Right (MkBase _ atoms sel proj, raw) =>
@@ -668,34 +645,35 @@ planTested inp base facts visits bound hd selB projB sob order limit = case test
     else
       let s = throughHead atoms proj
           tests = zipWith (\t, v => MkRowsTest t.kind t.side t.inner (map (substExpr (SubstKeep s)) t.conj) v) raw visits in
-      planRegionOf inp base facts hd atoms (sel ++ map (substExpr s) selB) (substProj s projB) sob order limit tests
+      planRegionOf inp base facts hd atoms (sel ++ map (substExpr s) selB) (substProj s projB) sob want limit tests
 
 -- An ordered (and limited) term: one match region, or a rule with existence tests.
 planOrdered :
   {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs ip -> Nat -> Facts q at -> List CardBound -> Rel renv cenv h ->
-  Lookup (OrderBy (h :: cenv)) -> RowLimit -> Either PlanRefusal (Prepared ip h)
+  Want WantedKey -> RowLimit -> Either PlanRefusal (Prepared ip h)
 planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = planRegionOf inp base facts hd atoms sel proj sob o l []
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
 planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned "an order over a term other than one match region")
 
-||| One arm or standalone rule. The binding region and its tests share a base probe offset.
+||| One arm or standalone rule, its rows wanted in `want` (Analysis.Closure's wanted order of its first region, the one
+||| its demands asked an index for). The binding region and its tests share a base probe offset.
 planShape :
-  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs ip -> Nat -> Facts q at -> List CardBound -> Rel renv cenv h ->
-  Either PlanRefusal (Prepared ip h)
-planShape inp base facts _ (Join hd atoms sel proj sob _) = planRegionOf inp base facts hd atoms sel proj sob Missing AllRows []
-planShape inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
-  planTested inp base facts vs bound hd selB projB sob Missing AllRows
-planShape inp base facts vs (OrderLimit r (ExactOrder ob lim) _) =
+  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs ip -> Nat -> Facts q at -> List CardBound -> Want WantedKey ->
+  Rel renv cenv h -> Either PlanRefusal (Prepared ip h)
+planShape inp base facts _ want (Join hd atoms sel proj sob _) = planRegionOf inp base facts hd atoms sel proj sob want AllRows []
+planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
+  planTested inp base facts vs bound hd selB projB sob want AllRows
+planShape inp base facts vs want (OrderLimit r (ExactOrder _ lim) _) =
   case lim of
-    Unlimited => planOrdered inp base facts vs r (Found ob) AllRows
-    LimitTo e => planOrdered inp base facts vs r (Found ob) (FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e)))
-planShape _ _ _ _ (OrderLimit _ (NearestFirst _ _) _) = Left (FormNotPlanned "a nearest-first order")
-planShape _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
-planShape _ _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a nested union")
-planShape _ _ _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
-planShape _ _ _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
-planShape _ _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
+    Unlimited => planOrdered inp base facts vs r want AllRows
+    LimitTo e => planOrdered inp base facts vs r want (FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e)))
+planShape _ _ _ _ _ (OrderLimit _ (NearestFirst _ _) _) = Left (FormNotPlanned "a nearest-first order")
+planShape _ _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
+planShape _ _ _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a nested union")
+planShape _ _ _ _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
+planShape _ _ _ _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
+planShape _ _ _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
 
 ||| Closure enumerates every region of one arm before the next, including the body of a let.
 prepareRegion : PlanInputs ip -> Nat -> Rel renv cenv h -> Either PlanRefusal (Prepared ip h, Nat)
@@ -710,7 +688,7 @@ prepareRegion inp base q =
         EmptyRegion _ => Left RegionUnclosed
         Consistent facts => case traverseE visitsOf es of
           Left why => Left why
-          Right vs => map (\r => (r, base + length rs.regions)) (planShape inp base facts vs q)
+          Right vs => map (\r => (r, base + length rs.regions)) (planShape inp base facts vs e.want q)
       [] => Left (TermBroken (MkIce InPlanRel (WasEmpty (EmptyOf MRegion) WholeInstallation)))
   where
     -- An inner side proved empty is the optimizer's to remove (EmptyDependentJoin): one left is its error.

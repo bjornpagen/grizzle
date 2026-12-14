@@ -104,6 +104,10 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   shape : ReadShape
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List (Occurrence plan)
+  ||| The chosen plan itself, over the read's result heading: every problem's join plan, its sort and its bound, so a
+  ||| read's plan is held by what it is (a plan contract), never re-derived from its printed statement.
+  chosenHead : Heading
+  chosen : PlanEntry plan chosenHead
 
 -- A late lock would move a split read across its declared lock point.
 lockedAtEntry : RobustPlan cat -> ProgramIx cat dp -> AC.RelRef -> Bool
@@ -175,6 +179,16 @@ readShape = (.shape)
 export
 readOccurrences : PlannedRead v p -> List (Occurrence p)
 readOccurrences = (.occurrences)
+
+||| The read's result heading, as its chosen plan delivers it.
+export
+readHead : PlannedRead v p -> Heading
+readHead = (.chosenHead)
+
+||| The read's chosen plan.
+export
+readPlan : (r : PlannedRead v p) -> PlanEntry p (readHead r)
+readPlan r = r.chosen
 
 export
 readRef : PlannedRead v p -> ProgramRef
@@ -375,7 +389,7 @@ planReady names sp rd seeks =
                  sp.catalogue (nameAt names) 0 in
   andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved params s a Flat occs) (projected statement AsPlanned pr.entry)
+  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved params s a Flat occs rd.head pr.entry) (projected statement AsPlanned pr.entry)
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each
 -- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
