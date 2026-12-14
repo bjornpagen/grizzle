@@ -455,7 +455,7 @@ walks origin at = concatMap (\atom => case atom.atomSource of
 export
 demandsOfRel : Dependencies -> DeclPath -> JsonPath -> Rel renv cenv h -> Outcome (List SeekDemand)
 demandsOfRel deps origin at r =
-  andThen (decompose r) (\rs => mapOutcome concat (gatherAll entryDemands rs.regions))
+  andThen (decompose r) (\rs => mapOutcome concat (gatherAll entryDemands (regions rs)))
   where
     entryDemands : RegionEntry (whole r) -> Outcome (List SeekDemand)
     entryDemands e = case e.closure of

@@ -53,7 +53,6 @@ constText (Canonical k) = k
 constText (Syntactic k) = k
 
 ||| Column `slotCol` of the `slotAtom`-th atom of the region.
-public export
 record Slot where
   constructor MkSlot
   slotAtom : Bits32
@@ -63,7 +62,6 @@ record Slot where
 ||| claim, `TOuter row col` column `col` of the correlated outer row `row`: each fixed for one evaluation of the region.
 ||| `TOpaque key` is any other term (a function application, a term the analyses do not read), by its expression key: equal keys
 ||| are one term, and nothing binds it.
-public export
 data Term : Type where
   TSlot : Slot -> Term
   TConst : Constant -> Term
@@ -73,16 +71,13 @@ data Term : Type where
   TOpaque : (key : String) -> Term
 
 ||| An atom's position in its region.
-public export
 record AtomId where
   constructor MkAtomId
   atomIx : Bits32
 
-export
 Eq AtomId where
   MkAtomId a == MkAtomId b = a == b
 
-export
 Ord AtomId where
   compare (MkAtomId a) (MkAtomId b) = compare a b
 
@@ -138,15 +133,8 @@ record RegionAtom where
   distinctRows : Distinctness
   size : AtomSize
 
-||| How an atom is read: positively (a join or semijoin), or negated (an antijoin's inner side).
-public export
-data Polarity : Type where
-  Positive : Polarity
-  Negated : Polarity
-
 ||| A match region: its atoms, the equalities its selection states, and every other term its consumers ask about (its
 ||| output and order terms), interned so their classes exist.
-public export
 record Region where
   constructor MkRegion
   atoms : List RegionAtom
@@ -164,7 +152,6 @@ data Bound : Type where
   Claim : (claims : String) -> (field : String) -> Bound
   Outer : (row : Bits32) -> (col : Bits32) -> Bound
 
-public export
 isFree : Bound -> Bool
 isFree Free = True
 isFree _ = False
@@ -832,11 +819,6 @@ export
 data RegionTerm : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
   MkRegionTerm : Term -> (node : Bits32) -> RegionTerm q at
 
-||| The term itself.
-export
-termOf : RegionTerm q at -> Term
-termOf (MkRegionTerm t _) = t
-
 ||| The atom's columns, in column order.
 export
 atomColumns : AtomAt q at -> List (RegionTerm q at)
@@ -853,7 +835,7 @@ export
 atomsOf : Facts q at -> List (AtomAt q at)
 atomsOf (MkFacts _ _ as) = as
 
-||| A term of Logical.Rel's view of the region, if the region holds it: every slot of its atoms and every term its
+||| An expression of a Join's row context as the Join's region holds it: every slot of its atoms and every term its
 ||| selection's equalities or its head state are; a term composed over them (a grouping read through the head, say) is
 ||| not, and fixes nothing.
 public export
@@ -861,10 +843,12 @@ data ViewTermIn : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
   InRegion : RegionTerm q at -> ViewTermIn q at
   NotInRegion : ViewTermIn q at
 
+||| An expression over the Join at `at`'s own row context (its type pins it to that Join's atoms) as that region's term.
 export
-viewTermIn : Facts q at -> ViewTerm -> ViewTermIn q at
-viewTermIn (MkFacts f _ _) v =
-  let t = termOfView v in
+exprIn : (atoms : Atoms renv cenv out) -> (0 at : RegionAt q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m)))
+      -> Facts q at -> Expr out tp -> ViewTermIn q at
+exprIn atoms _ (MkFacts f _ _) e =
+  let t = termOfView (viewTerm (atomsCount atoms) e) in
   case nodeOfTerm f.nodeIndex t of
     Found n => InRegion (MkRegionTerm t n)
     Missing => NotInRegion
@@ -948,10 +932,14 @@ record RegionEntry (0 q : SomeRel) where
   closure : Closure q at
 
 ||| Every region of a term, each with its closure, in one pass.
-public export
-record Regions (0 q : SomeRel) where
-  constructor MkRegions
-  regions : List (RegionEntry q)
+export
+data Regions : (0 q : SomeRel) -> Type where
+  MkRegions : List (RegionEntry q) -> Regions q
+
+||| The regions, each once, in the term's order.
+export
+regions : Regions q -> List (RegionEntry q)
+regions (MkRegions rs) = rs
 
 -- The facts of a closed region, every head term and atom column with its node. The closure interned every one, so a
 -- head term it did not intern, or an atom without its column offsets, is an internal error.

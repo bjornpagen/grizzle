@@ -209,12 +209,11 @@ selfJoinCollapse _ = NoRedex
 --------------------------------------------------------------------------------------------------------------------
 -- KeyedAggregation
 
-||| The grouping terms of an aggregation, read over its input region's row context of `n` atoms, as the closure reads
-||| them.
-groupingViews : (n : Nat) -> Subst (l :: cenv) out -> Grouping (l :: cenv) fs -> List ViewTerm
-groupingViews _ _ GroupNil            = []
-groupingViews n s (GroupKey e rest)   = viewTerm n (substExpr s e) :: groupingViews n s rest
-groupingViews n s (GroupAgg _ _ rest) = groupingViews n s rest
+||| The grouping terms of an aggregation, read over its input region's row context.
+groupingExprs : {fs : List Attribute} -> Subst (l :: cenv) out -> Grouping (l :: cenv) fs -> List (AnyExpr out)
+groupingExprs _ GroupNil = []
+groupingExprs {fs = f :: _} s (GroupKey e rest) = MkAnyExpr (attributeTy f) (substExpr s e) :: groupingExprs s rest
+groupingExprs s (GroupAgg _ _ rest) = groupingExprs s rest
 
 ||| An argument read at its aggregate's attribute type, where the two agree.
 sameTyped : (tp : ScalarTy) -> AnyExpr out -> Lookup (Expr out tp)
@@ -245,6 +244,14 @@ groupHead (f :: fs) s (GroupAgg fn (MkAnyExpr t e) rest) =
     (Found v, Found vs) => Found (ProjCons v vs)
     _                   => Missing
 
+-- Every expression as the Join's region holds it; one it does not (a term composed over the region's) fixes nothing.
+termsIn : (atoms : Atoms renv cenv out) -> (0 at : RegionAt q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m)))
+       -> Facts q at -> List (AnyExpr out) -> Lookup (List (RegionTerm q at))
+termsIn _ _ _ [] = Found []
+termsIn atoms at f (MkAnyExpr _ e :: es) = case exprIn atoms at f e of
+  InRegion t => mapLookup (t ::) (termsIn atoms at f es)
+  NotInRegion => Missing
+
 ||| KeyedAggregation: an aggregation with a grouping term (without one it is one row even over no input, count 0, which
 ||| no region of its input's atoms can be), over a region whose grouping terms, read through the region's head, determine
 ||| every atom of the region (`Analysis.Closure.uniqueOutput`: their classes, by the closure's keys, determine a key of
@@ -255,11 +262,10 @@ export
 keyedAggregation : (q : Rel renv cenv h) -> Contract renv cenv h
 keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) =
   let s = throughHead atoms p
-      n = atomsCount atoms
-      views = groupingViews n s g
-  in if null views then NoRedex else
+      keys = groupingExprs s g
+  in if null keys then NoRedex else
     case closureAt l atoms sel p sb m AtRoot of
-      Done (Consistent f) => case regionTerms f views of
+      Done (Consistent f) => case termsIn atoms AtRoot f keys of
         Found terms => case uniqueOutput f terms of
           IsUnique _ => case groupHead (attributes hd) s g of
             Found head => Contractum (mkJoin hd atoms sel head SetHead)
@@ -269,11 +275,4 @@ keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) =
       Done (EmptyRegion _) => NoRedex
       Refused _ => Inconsistent "the closure refused a region Logical.Rel built"
       Internal (MkIce why) => Inconsistent why
-  where
-    -- every grouping term as the region holds it; one it does not (a term composed over the region's) fixes nothing
-    regionTerms : Facts q' at -> List ViewTerm -> Lookup (List (RegionTerm q' at))
-    regionTerms _ [] = Found []
-    regionTerms f (v :: vs) = case viewTermIn f v of
-      InRegion t => mapLookup (t ::) (regionTerms f vs)
-      NotInRegion => Missing
 keyedAggregation _ = NoRedex

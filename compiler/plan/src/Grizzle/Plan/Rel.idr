@@ -398,7 +398,7 @@ planRel inp q =
   case decompose q of
     Refused rs => Left (TermRefused rs)
     Internal ice => Left (TermBroken ice)
-    Done rs => case rs.regions of
+    Done rs => case regions rs of
       [e] => case e.closure of
         EmptyRegion _ => Left RegionUnclosed
         Consistent facts => planShape inp facts q
