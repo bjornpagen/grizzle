@@ -112,13 +112,9 @@ GRANT INSERT ("shelf") ON TABLE "__grizzle__Shelves"."fd__Shelves__Shelf" TO "w_
 GRANT INSERT (__xact) ON TABLE "__grizzle__Shelves"."fd__Shelves__Shelf" TO "w__Shelves__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "w__Shelves__clerk";
 ALTER TABLE "Shelves"."Stock" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Shelves" TO "r__Shelves__clerk";
 GRANT USAGE ON SCHEMA "Shelves" TO "w__Shelves__clerk";
-GRANT SELECT ("shelf") ON TABLE "Shelves"."Stock" TO "r__Shelves__clerk";
 GRANT SELECT ("shelf") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
-GRANT SELECT ("sku") ON TABLE "Shelves"."Stock" TO "r__Shelves__clerk";
 GRANT SELECT ("sku") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
-CREATE POLICY "clerk__select__policy" ON "Shelves"."Stock" AS PERMISSIVE FOR SELECT TO "r__Shelves__clerk" USING (true);
 CREATE POLICY "clerk__writer_select__policy" ON "Shelves"."Stock" AS PERMISSIVE FOR SELECT TO "w__Shelves__clerk" USING (true);
 GRANT INSERT ("shelf") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 GRANT INSERT ("sku") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";

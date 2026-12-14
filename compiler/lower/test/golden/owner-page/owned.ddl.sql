@@ -108,16 +108,9 @@ CREATE TABLE "Owned"."LiveOwner" ("identifier" text CONSTRAINT "identifier__not_
 CREATE INDEX "LiveOwner__kind__owner__ownerDigest__identifier__idx" ON "Owned"."LiveOwner" USING btree ("kind", "owner", "ownerDigest", "identifier");
 ALTER TABLE "Owned"."LiveOwner" ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA "Owned" TO "r__Owned__owned_reader_app_reader";
-GRANT USAGE ON SCHEMA "Owned" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("identifier") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_app_reader";
-GRANT SELECT ("identifier") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("kind") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_app_reader";
-GRANT SELECT ("kind") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("owner") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_app_reader";
-GRANT SELECT ("owner") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("ownerDigest") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_app_reader";
-GRANT SELECT ("ownerDigest") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("updatedAt") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_app_reader";
-GRANT SELECT ("updatedAt") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__select__policy" ON "Owned"."LiveOwner" AS PERMISSIVE FOR SELECT TO "r__Owned__owned_reader_app_reader" USING (true);
-CREATE POLICY "owned_reader_app_reader__writer_select__policy" ON "Owned"."LiveOwner" AS PERMISSIVE FOR SELECT TO "w__Owned__owned_reader_app_reader" USING (true);
