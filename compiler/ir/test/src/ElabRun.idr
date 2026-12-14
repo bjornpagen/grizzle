@@ -112,8 +112,8 @@ cases =
       (replaceFirst "\"attribute\":\"item\"" "\"attribute\":\"tag\"" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
                AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0], "a binding of two types"))
-  , MkCase "a binding to a compute is refused once, at the term (never also as a binding to a predicate)" binding
-      (replaceFirst "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}" "{\"args\":[{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}],\"fn\":\"lowerAscii\",\"kind\":\"compute\"}" binding)
+  , MkCase "a binding to a term outside the slice (a between) is refused once, at the term (never also as a binding to a predicate)" binding
+      (replaceFirst "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}" "{\"arg\":{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"},\"high\":{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"},\"kind\":\"between\",\"low\":{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}}" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
                AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0, AtKey "value"], "this expression"))
   , MkCase "a semijoin over the fixture's Item by its id is admitted" conjunct (semijoinOn "id") Missing
