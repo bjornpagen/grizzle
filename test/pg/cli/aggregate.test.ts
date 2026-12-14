@@ -181,7 +181,7 @@ const tallied = (rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
 		)
 	)
 
-/** The model's `amountsCounted`: each group's distinct amounts, `grp|amounts`, in group order. */
+/** The model's `amountsCounted`: each group's distinct amounts, `amounts|grp` (its heading's order), by group. */
 const amountsCounted = (rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
 	Arr.flatMap(groups, (g) =>
 		Arr.match(
@@ -191,11 +191,11 @@ const amountsCounted = (rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
 					(r) => r.amount
 				)
 			),
-			{ onEmpty: () => [], onNonEmpty: (amounts) => [`${g}|${amounts.length}`] }
+			{ onEmpty: () => [], onNonEmpty: (amounts) => [`${amounts.length}|${g}`] }
 		)
 	)
 
-/** The model's `groupsByRows`: each row count some group holds and how many groups hold it, `rows|groups`, by rows. */
+/** The model's `groupsByRows`: each row count some group holds and how many groups hold it, `groups|rows`, by rows. */
 const groupsByRows = (rs: ReadonlyArray<Row>): ReadonlyArray<string> => {
 	const sizes = Arr.filter(
 		Arr.map(groups, (g) => Arr.filter(rs, (r) => r.grp === g).length),
@@ -203,7 +203,7 @@ const groupsByRows = (rs: ReadonlyArray<Row>): ReadonlyArray<string> => {
 	)
 	return Arr.map(
 		Arr.sort(Arr.dedupe(sizes), Num.Order),
-		(n) => `${n}|${Arr.filter(sizes, (m) => m === n).length}`
+		(n) => `${Arr.filter(sizes, (m) => m === n).length}|${n}`
 	)
 }
 
@@ -268,9 +268,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				),
 				"a max with no group key: a row where one is, none elsewhere"
 			)
-			const amountsRead = yield* q(
-				`SELECT grp, amounts FROM (${statement("amountsCounted", 0)}) AS r ORDER BY grp`
-			)
+			// each grouped read leaves the database ordered by its result key, its grouping attributes (grp here, rows below),
+			// never by its whole heading in label order (amounts first, groups first)
+			const amountsRead = yield* q(statement("amountsCounted", 0))
 			assert.deepEqual(
 				amountsRead,
 				[...amountsCounted(d.rows)],
@@ -284,9 +284,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				const dedups = Arr.filter(Str.split(plan, "\n"), (line) => /(Aggregate|Unique)/.test(line)).length
 				assert.ok(dedups >= 2, `${name} groups a deduplicated set: ${plan}`)
 			}
-			const tiersRead = yield* q(
-				`SELECT rows, groups FROM (${statement("groupsByRows", 0)}) AS r ORDER BY rows`
-			)
+			const tiersRead = yield* q(statement("groupsByRows", 0))
 			assert.deepEqual(
 				tiersRead,
 				[...groupsByRows(d.rows)],
@@ -345,6 +343,13 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 				original: "      distinctOf DedupedRows = SelectDistinctAll\n",
 				replacement: "      distinctOf DedupedRows = SelectAll\n",
 				why: "The set a count reads keeps its duplicates: rows of one group and amount are counted apart (amountsCounted answers each group's rows, not its amounts)."
+			},
+			{
+				file: "compiler/ir/src/Grizzle/Check/Program.idr",
+				original:
+					"resultKeyOf h (GroupBy _ _ g _) = ascending (map fst (filter snd (zip (headingColumns h) (groupKeyFlags g))))\n",
+				replacement: "resultKeyOf h (GroupBy _ _ g _) = wholeHeadingKey h\n",
+				why: "A grouped read leaves the database ordered by its whole heading in label order (amounts before grp), not by its result key, its grouping attributes."
 			}
 		]
 	}

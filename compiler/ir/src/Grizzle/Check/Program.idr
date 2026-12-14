@@ -1630,10 +1630,6 @@ orderColsOf at q h (MkNonEmpty o os) = andThen (orderCols at q h 0 [o]) (\first 
   [c] => mapOutcome (MkNonEmpty c) (orderCols at q h 1 os)
   _ => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation))
 
--- Every attribute of a heading ascending: the canonical order of a result by its whole heading.
-allAscending : (h : (Heading r)) -> List (ColOrder {r} h)
-allAscending h = map (\(_ ** c) => MkColOrder c Asc) (headingColumns h)
-
 -- An order over a heading's columns, as order keys over the ordered row (row 0).
 orderByOf : (h : (Heading r)) -> NonEmpty (ColOrder {r} h) -> OrderBy (h :: cenv)
 orderByOf h (MkNonEmpty c cs) = MkOrderBy (key c) (map key cs)
@@ -1641,25 +1637,56 @@ orderByOf h (MkNonEmpty c cs) = MkOrderBy (key c) (map key cs)
     key : ColOrder {r} h -> OrderKey (h :: cenv)
     key (MkColOrder col d) = MkOrderKey (ECol (MkRowIx Z Refl) col) d
 
-||| The order a read's result leaves the database in, as an OrderBy over its heading: its declared columns, or (ByResultKey)
-||| every attribute ascending, the canonical result order. The one source of a result's ORDER BY: RelTake reads it, and
-||| the planner orders a ByResultKey root by it. A heading of no attribute has no order (one row at most).
+||| A result's key, by its head: a grouped head's grouping attributes (GROUP BY makes them a key, every aggregate a
+||| function of them), in its heading's order; any other head its whole heading (a set's every attribute). A head of no
+||| key (a grouping by no attribute, a heading of none) is at most one row.
+public export
+data ResultKey : (Heading r) -> Type where
+  KeyedBy : NonEmpty (ColOrder {r} h) -> ResultKey h
+  AtMostOneRow : ResultKey h
+
+||| Which attributes of a grouped head are its grouping terms, in its heading's order.
+groupKeyFlags : Grouping {r} ctx fs -> List Bool
+groupKeyFlags GroupNil = []
+groupKeyFlags (GroupKey _ rest) = True :: groupKeyFlags rest
+groupKeyFlags (GroupAgg _ _ _ rest) = False :: groupKeyFlags rest
+
+||| A set's key by its whole heading: its every attribute ascending, or none for a heading of no attribute.
 export
-resultOrderBy : (h : (Heading r)) -> ResultOrder {r} h -> Lookup (OrderBy (h :: cenv))
-resultOrderBy h (ByColumns cs) = Found (orderByOf h cs)
-resultOrderBy h ByResultKey = case allAscending h of
-  [] => Missing
-  (c :: cs) => Found (orderByOf h (MkNonEmpty c cs))
+wholeHeadingKey : (h : (Heading r)) -> ResultKey h
+wholeHeadingKey h = case headingColumns h of
+  [] => AtMostOneRow
+  ((_ ** c) :: cs) => KeyedBy (MkNonEmpty (MkColOrder c Asc) (map (\(_ ** k) => MkColOrder k Asc) cs))
+
+||| A term's result key, read off its head: through a let to its body, an order to its input.
+export
+resultKeyOf : (h : (Heading r)) -> Rel {r} renv cenv h -> ResultKey h
+resultKeyOf h (GroupBy _ _ g _) = ascending (map fst (filter snd (zip (headingColumns h) (groupKeyFlags g))))
+  where
+    ascending : List (tp : (ScalarTy r) ** ColIx {r} h tp) -> ResultKey h
+    ascending [] = AtMostOneRow
+    ascending ((_ ** c) :: cs) = KeyedBy (MkNonEmpty (MkColOrder c Asc) (map (\(_ ** k) => MkColOrder k Asc) cs))
+resultKeyOf h (Let _ body _) = resultKeyOf h body
+resultKeyOf h (OrderLimit input _ _) = resultKeyOf h input
+resultKeyOf h _ = wholeHeadingKey h
+
+||| The order a read's result leaves the database in, as an OrderBy over its heading: its declared columns, or
+||| (ByResultKey) its result key ascending (resultKeyOf), the canonical result order; none for a result of at most one
+||| row. The one source of a result's ORDER BY: RelTake reads it, and the planner orders a ByResultKey root by it.
+export
+resultOrderBy : (h : (Heading r)) -> ResultOrder {r} h -> Rel {r} renv cenv h -> ResultKey h
+resultOrderBy _ (ByColumns cs) _ = KeyedBy cs
+resultOrderBy h ByResultKey rel = resultKeyOf h rel
 
 ||| A read's root as it leaves the database: ordered by its result order (resultOrderBy), unless it already is one
-||| order and limit (an ordered, taken or nearest read). Every NestedPlan root a read or a read-back holds is built
-||| so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
+||| order and limit (an ordered, taken or nearest read) or holds at most one row. Every NestedPlan root a read or a
+||| read-back holds is built so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
 export
 orderedRoot : {h : (Heading r)} -> ResultOrder {r} h -> Rel [] [] h -> Outcome (Rel [] [] h)
 orderedRoot _ r@(OrderLimit _ _ _) = Done r
-orderedRoot o r = case resultOrderBy h o of
-  Found ob => Done (mkOrderLimit r (ExactOrder ob Unlimited))
-  Missing => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation)
+orderedRoot o r = case resultOrderBy h o r of
+  KeyedBy cs => Done (mkOrderLimit r (ExactOrder (orderByOf h cs) Unlimited))
+  AtMostOneRow => Done r
 
 -- A read's shape with its root ordered as it leaves the database.
 orderedShape : {0 r : Roster} -> Shaped {r} [] [] -> Outcome (Shaped {r} [] [])
@@ -1761,9 +1788,11 @@ mutual
   buildRelExpr env renv cenv target (RelTake input count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       andThen (countOf {cenv = cenv} env count) (\n =>
-        case resultOrderBy {cenv = cenv} (shHeading sh) (shOrder sh) of
-          Found o => Done ({ shRel := mkOrderLimit (shRel sh) (ExactOrder o (LimitTo n)) } sh)
-          Missing => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation)))
+        -- a take of a result of at most one row keeps its row in any order: its whole heading's, as a set's
+        case (resultOrderBy (shHeading sh) (shOrder sh) (shRel sh), wholeHeadingKey (shHeading sh)) of
+          (KeyedBy cs, _) => Done ({ shRel := mkOrderLimit (shRel sh) (ExactOrder (orderByOf (shHeading sh) cs) (LimitTo n)) } sh)
+          (AtMostOneRow, KeyedBy cs) => Done ({ shRel := mkOrderLimit (shRel sh) (ExactOrder (orderByOf (shHeading sh) cs) (LimitTo n)) } sh)
+          (AtMostOneRow, AtMostOneRow) => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation)))
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       case lookupNamed (shHeading sh) (nameText by) of
