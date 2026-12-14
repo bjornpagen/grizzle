@@ -21,6 +21,8 @@ import Grizzle.Program
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Catalogue
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Access.Program
@@ -45,14 +47,14 @@ ice : Fault -> Outcome a
 ice f = Internal (MkIce InEmitHttp f)
 
 -- A bound program's declaration.
-boundPath : BoundProgram s progs -> DeclPath
-boundPath (BoundQuery q) = declPath (queryDecl q)
-boundPath (BoundWrite w) = declPath (writeDecl w)
+boundPath : (s : CheckedSchema) -> BoundProgram s progs -> DeclPath
+boundPath s (BoundQuery q) = declPath (envOf s) (queryDecl q)
+boundPath s (BoundWrite w) = declPath (envOf s) (writeDecl w)
 
 -- A bound program's node.
-boundAt : BoundProgram s progs -> JsonPath
-boundAt (BoundQuery q) = declAt (queryDecl q)
-boundAt (BoundWrite w) = declAt (writeDecl w)
+boundAt : (s : CheckedSchema) -> BoundProgram s progs -> JsonPath
+boundAt s (BoundQuery q) = declAt (envOf s) (queryDecl q)
+boundAt s (BoundWrite w) = declAt (envOf s) (writeDecl w)
 
 -- The lowered program of a declaration.
 specOf : List ProgramSpec -> DeclPath -> Outcome ProgramSpec
@@ -104,10 +106,10 @@ segmentOf ps ms prog (PathBinds i _) = case memberFor ms (index' ps i) of
   Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
 
 -- One checked route as the route Emit.Http prints: its program's lowered spec, at its checked method and path.
-routeOf : List ProgramSpec -> CheckedRoute s pol progs -> Outcome Route
-routeOf specs r =
-  let prog = boundPath (bindingProgram (binding r))
-      at = InDescription (boundAt (bindingProgram (binding r))) in
+routeOf : (s : CheckedSchema) -> List ProgramSpec -> CheckedRoute s pol progs -> Outcome Route
+routeOf s specs r =
+  let prog = boundPath s (bindingProgram (binding r))
+      at = InDescription (boundAt s (bindingProgram (binding r))) in
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented "a load served by an HTTP route")))
     (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented "a page served by a GET route")))
@@ -117,9 +119,9 @@ routeOf specs r =
         (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
 
 -- An HTTP endpoint's routes under its proof: one route per proved program, in the proof's order.
-httpRoutesOf : List ProgramSpec -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)
-httpRoutesOf specs pe rs =
-  andThen (gatherAll (routeOf specs) rs) $ \routes =>
+httpRoutesOf : (s : CheckedSchema) -> List ProgramSpec -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)
+httpRoutesOf s specs pe rs =
+  andThen (gatherAll (routeOf s specs) rs) $ \routes =>
     if map (\r => programPath (program r)) routes /= map (.path) (provedEndpointPrograms pe)
       then ice (LengthsDiffer PairNames (SubjectDecl (provedEndpointPath pe)))
       else case decEq (length routes) (length (provedEndpointPrograms pe)) of
@@ -206,11 +208,11 @@ uiOf ep at tool vs (UiApp v vis) = case viewAt vs v of
 uiOf _ _ _ _ (UiViewless vis) = Done (Viewless (visibilityOf vis))
 
 -- One program tool: its route (the tool's POST, as the endpoint's principal), title, view and confirmation.
-toolOf : List ProgramSpec -> DeclPath -> JsonPath -> (vs : List AppResource)
+toolOf : (s : CheckedSchema) -> List ProgramSpec -> DeclPath -> JsonPath -> (vs : List AppResource)
       -> (Nat, ((Binding s pol progs, EndpointUse), ToolDesc)) -> Outcome (Tool (length vs))
-toolOf specs ep at vs (j, ((b, _), t)) =
+toolOf s specs ep at vs (j, ((b, _), t)) =
   let tat = at ++ [AtKey "tools", AtIndex j] in
-  andThen (specOf specs (boundPath (bindingProgram b))) $ \spec => case routable (shape spec) of
+  andThen (specOf specs (boundPath s (bindingProgram b))) $ \spec => case routable (shape spec) of
     IsLoad => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented "a load served by an MCP tool")))
     IsRoute ok =>
       andThen (uiOf ep tat t.program vs t.ui) $ \u =>
@@ -233,25 +235,26 @@ legalAll ep a (t :: ts) = andThen (legalOf ep a (ui t) (shape (program (route t)
 
 -- An SQL tool as the export states it: its login's name and role, its cursor function in the reader schema (Ddl.SqlTool),
 -- its budget, and its audit's route (a tool route of the endpoint's principal).
-sqlToolOf : RootName -> List ProgramSpec -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs) -> Outcome McpSqlTool
-sqlToolOf root specs ep at (j, q) =
-  let qat = at ++ [AtKey "sqlTools", AtIndex j, AtKey "audit"] in
-  andThen (case userName (declName q.login).name of
+sqlToolOf : (s : CheckedSchema) -> List ProgramSpec -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs) -> Outcome McpSqlTool
+sqlToolOf s specs ep at (j, q) =
+  let root = schemaRoot (envOf s)
+      qat = at ++ [AtKey "sqlTools", AtIndex j, AtKey "audit"] in
+  andThen (case userName (declName (envOf s) q.login).name of
              IsUserName u => Done u
-             NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath q.login))))) $ \u =>
-  andThen (specOf specs (boundPath (bindingProgram q.audit))) $ \spec => case routable (shape spec) of
+             NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) q.login))))) $ \u =>
+  andThen (specOf specs (boundPath s (bindingProgram q.audit))) $ \spec => case routable (shape spec) of
     IsLoad => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented "a load auditing an SQL tool")))
     IsRoute ok => case (isItSucc (integerToNat q.budget.value), spec.input) of
       (Yes pos, [RowsInput rows [(statement, _)]]) =>
         Done (MkMcpSqlTool u (spell (PsqlLoginRole root u)) (spellIn (ReaderSchema root) (SqlToolFn u))
                 (integerToNat q.budget.value) pos (MkRoute spec ok ToolRoute) rows statement)
       -- Check.Access proved the audit takes one relation of one text attribute, and the budget positive.
-      _ => ice (Disagreed AdmissionAccess (SubjectDecl (declPath q.login)))
+      _ => ice (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) q.login)))
 
 -- An MCP endpoint under its proof: its resources (texts and views, each name once), its tools in its proof's order.
-mcpOf : RootName -> List ProgramSpec -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
+mcpOf : (s : CheckedSchema) -> List ProgramSpec -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
      -> NonEmpty (Binding s pol progs, EndpointUse) -> List (CheckedSqlTool s pol progs) -> Outcome (McpEndpoint lg)
-mcpOf root specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms qs =
+mcpOf s specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms qs =
   let ep = provedEndpointPath pe in
   case provedEndpointApps pe of
     HttpRoutes => ice (Disagreed AdmissionAccess (SubjectDecl ep))
@@ -264,8 +267,8 @@ mcpOf root specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp m
           case distinctCols (map userNameText (map textName texts ++ map appName views)) of
             No _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl ep))
             Yes distinct =>
-              andThen (gatherAll (toolOf specs ep at views) (zip [0 .. length (neToList tools)] (zip (neToList ms) (neToList tools)))) $ \ts =>
-              andThen (gatherAll (sqlToolOf root specs ep at) (zip [0 .. length qs] qs)) $ \sqs =>
+              andThen (gatherAll (toolOf s specs ep at views) (zip [0 .. length (neToList tools)] (zip (neToList ms) (neToList tools)))) $ \ts =>
+              andThen (gatherAll (sqlToolOf s specs ep at) (zip [0 .. length qs] qs)) $ \sqs =>
                 if length ts /= length (neToList tools)
                    || map (\t => programPath (program (route t))) ts ++ map (\q => programPath (program q.audit)) sqs
                         /= map (.path) (provedEndpointPrograms pe)
@@ -277,13 +280,13 @@ mcpOf root specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp m
 mcpOf _ _ _ _ (EndpointHttp _ _ _ _) ItIsMcp _ _ impossible
 
 -- Whether an endpoint is a login's.
-mine : LoginSpec -> CheckedEndpoint s pol progs -> Bool
-mine l e = (declName (endpointLogin e)).name == userNameText l.login.declared
+mine : (s : CheckedSchema) -> LoginSpec -> CheckedEndpoint s pol progs -> Bool
+mine s l e = (declName (envOf s) (endpointLogin e)).name == userNameText l.login.declared
 
 -- An endpoint's proof.
-proofOf : AccessProofs -> CheckedEndpoint s pol progs -> Outcome ProvedEndpoint
-proofOf proofs e =
-  let path = declPath (endpointDecl e) in
+proofOf : (s : CheckedSchema) -> AccessProofs -> CheckedEndpoint s pol progs -> Outcome ProvedEndpoint
+proofOf s proofs e =
+  let path = declPath (envOf s) (endpointDecl e) in
   case findFirst (\pe => provedEndpointPath pe == path) (provedEndpoints proofs) of
     Missing => ice (Missed (LookupDecl path))
     Found pe => Done pe
@@ -295,12 +298,12 @@ loginEndpointsOf ls proofs specs logins = gatherAll forLogin logins
   where
     forLogin : LoginSpec -> Outcome LoginEndpoints
     forLogin l =
-      let es = filter (mine l) (endpoints (bindingsOf ls)) in
+      let es = filter (mine (schemaOf ls) l) (endpoints (bindingsOf ls)) in
       mapOutcome (\(hs, mcps) => MkLoginEndpoints l (concat hs) (concat mcps))
         (both (gatherAll (\e => case endpointBody e of
-                                  HttpBody rs => andThen (proofOf proofs e) (\pe => mapOutcome (\r => [r]) (httpRoutesOf specs pe (neToList rs)))
+                                  HttpBody rs => andThen (proofOf (schemaOf ls) proofs e) (\pe => mapOutcome (\r => [r]) (httpRoutesOf (schemaOf ls) specs pe (neToList rs)))
                                   McpBody _ _ _ _ => Done []) es)
               (gatherAll (\e => case endpointBody e of
                                   HttpBody _ => Done []
                                   McpBody node mcp ms qs =>
-                                    andThen (proofOf proofs e) (\pe => mapOutcome (\m => [m]) (mcpOf (schemaRoot (schemaOf ls)) specs pe (declAt (endpointDecl e)) node mcp ms qs))) es))
+                                    andThen (proofOf (schemaOf ls) proofs e) (\pe => mapOutcome (\m => [m]) (mcpOf (schemaOf ls) specs pe (declAt (envOf (schemaOf ls)) (endpointDecl e)) node mcp ms qs))) es))

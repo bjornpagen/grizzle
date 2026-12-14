@@ -20,6 +20,8 @@ import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Migrate.Admin
 import Grizzle.Check.Catalogue
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Outcomes
 import Data.List1
@@ -78,10 +80,11 @@ adminJson r own es = JObject
 export
 ownSchemas : CheckedSchema -> Outcome (List1 SqlIdent)
 ownSchemas s =
-  let r = schemaRoot s in
+  let e = envOf s
+      r = schemaRoot e in
   mapOutcome (\layers => spell (InternalsSchema r) ::: spell (ReaderSchema r) :: layers)
-    (traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name))
-               (declarations s DeclSchema))
+    (traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt e d ++ [AtKey "name"]) (declName e d).name))
+               (declarations e KLayer))
 
 ||| `admin/<root>.ts`: the runtime's import and `export const admin: R.Admin = R.frozen({...})`.
 export

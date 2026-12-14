@@ -22,6 +22,8 @@ import Data.List1
 import Grizzle.Name
 import Grizzle.Encoding.Sha256
 import Grizzle.Check.Catalogue
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Json
@@ -249,7 +251,7 @@ generatedOf (MkChecked i _ c _) =
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
-          (both (mapOutcome (\own => adminText (schemaRoot (installationSchema c)) own lw.extensions) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw)))))
+          (both (mapOutcome (\own => adminText (schemaRoot (envOf (installationSchema c))) own lw.extensions) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw)))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.
@@ -299,11 +301,12 @@ windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window witho
 -- at its first publication, or at its first imported relation, so nothing installs half a bundle.
 crossInstallation : CheckedBundle -> CheckedInstallation -> Outcome ()
 crossInstallation b c =
-  let root = schemaRoot (installationSchema c)
+  let e = envOf (installationSchema c)
+      root = schemaRoot e
       imports = filter (\k => contractConsumer k == root) (bundleContracts b) in
-  case (publications (installationSchema c), imports) of
+  case (declarations e KPublication, imports) of
     ([], []) => Done ()
-    (p :: _, _) => refuseNotYet (declAt p) construct
+    (p :: _, _) => refuseNotYet (declAt e p) construct
     ([], k :: _) => case installationDeclarationPath c DeclRelation (contractRelation k).name of
       Found path => refuseNotYet path construct
       Missing => Internal (MkIce InCompilePipeline (Missed (LookupKind DeclRelation)))
@@ -325,7 +328,7 @@ draftedOf pg auth b (MkChecked i prev c _) =
       RepeatedLogin n => refuseNotYet [] ("repeated login " ++ catalogText n)
       ContractIs bundle =>
         let retaining = others prev bundle
-            target = MkTarget (schemaRoot (installationSchema c)) i.input.description i.advice
+            target = MkTarget (schemaRoot (envOf (installationSchema c))) i.input.description i.advice
                       bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp) committed
                       (installationCodebook c) in
         case i.installer of

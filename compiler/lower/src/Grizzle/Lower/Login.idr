@@ -37,6 +37,8 @@ import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Check.Catalogue
+import Grizzle.Roster
+import Grizzle.Schema.Env
 import Grizzle.Check.Claims
 import Grizzle.Logical.Claim
 
@@ -100,48 +102,47 @@ claimOf wireOfClaim c =
     sourceOf FromAttested = Grizzle.Emit.Codecs.FromAttested
 
 ||| Every claim a principal holds (Check.Claims.principalSlice: none for an anonymous one), each under its member.
-principalClaimsOf : (ClaimSpec -> Outcome ScalarWire) -> Decl s DeclPrincipal -> Outcome (TotalMap PropKey Claim)
-principalClaimsOf wireOfClaim p = case principalSlice p of
+principalClaimsOf : (s : CheckedSchema) -> (ClaimSpec -> Outcome ScalarWire) -> Decl (envOf s) KPrincipal -> Outcome (TotalMap PropKey Claim)
+principalClaimsOf s wireOfClaim p = case principalSlice s p of
   Anonymous => Done emptyMap
   Authenticated hs => mapOutcome mapFromList (traverseO (claimOf wireOfClaim . heldSpec) (neToList hs))
+
+-- The seconds of a list of pairs, as long as its firsts.
+seconds : (xs : List (a, b)) -> Vect (length (map Builtin.fst xs)) b
+seconds [] = []
+seconds ((_, y) :: xs) = y :: seconds xs
 
 ||| Each declared login of an installation as the module states it: its Login (mkLogin, its contract id the content
 ||| address of what it serves), each role's claims (its principal's slice: the edge sets them per call in the prologue,
 ||| so only a login role, whose calls are compiled programs, carries claims; a psql login reads claim-bound rows through
-||| entries taking them as arguments, Ddl.Reader), and its verifier's cases (none yet). `wireOfClaim` is a claim's wire
-||| by its declared type (Lower.Program's wires).
+||| entries taking them as arguments, Ddl.Reader), and its verifier's cases (none yet). A role is its principal's, so
+||| each role's claims are its principal's, carried beside it in the login's role order (Program.alongRoles), never
+||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires).
 export
 loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec -> Outcome ScalarWire) -> List DomainObj -> List ProgramSpec
             -> Outcome (List LoginSpec)
-loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations cs DeclLoginRole)
+loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (envOf cs) KLogin)
   where
     root : RootName
-    root = schemaRoot cs
+    root = schemaRoot (envOf cs)
 
-    -- Each role's claims, in the login's role order: the claims of the principal the role is named for (mkLogin makes
-    -- one role per principal, by its name), so no role lacks its claims and no claims stand for a role it lacks.
-    roleClaimsOf : JsonPath -> List (Decl cs DeclPrincipal) -> (rs : List RoleBinding)
-                -> Outcome (Vect (length rs) (TotalMap PropKey Claim))
-    roleClaimsOf _ _ [] = Done []
-    roleClaimsOf at ps (r :: rs) =
-      case findFirst (\p => (declName p).name == userNameText r.role) ps of
-        Found p => andThen (principalClaimsOf wireOfClaim p) (\c => mapOutcome (c ::) (roleClaimsOf at ps rs))
-        Missing => ice (Missed (LookupMember MPrincipal (SubjectNode at)))
+    -- A principal's role (named for it) and its claims.
+    held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (UserName, TotalMap PropKey Claim)
+    held at p = andThen (author at (declName (envOf cs) p).name) (\r => mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p))
 
-    login : Decl cs DeclLoginRole -> Outcome LoginSpec
+    login : Decl (envOf cs) KLogin -> Outcome LoginSpec
     login l =
-      let at = declAt l
-          principals = neToList (loginPrincipals l)
-          names = map (\p => (declName p).name) principals
+      let at = declAt (envOf cs) l
+          principals = neToList (loginPrincipals cs l)
+          names = map (\p => (declName (envOf cs) p).name) principals
           programs' = programsOfPrincipals names programs in
       if any isLoad programs' then notYet at "a login serving a load, whose load connections its declaration does not state"
       else
-        andThen (author at (declName l).name) (\u =>
-        andThen (traverseO (author at) names) (\roles =>
+        andThen (author at (declName (envOf cs) l).name) (\u =>
+        andThen (traverseO (held at) principals) (\hs =>
         andThen (moduleValues programs' []) (\decls =>
-          let decl = MkLoginDecl u "" (sha256 emptyBytes) (loginConnections l) 0 (loginSlaMillis l)
-                       (verifierLockKeyOf root) (domainChecksOf domains) [] roles
-              cid = contractIdOf decls (mkLogin root decl)
-              final = mkLogin root ({ fingerprint := digestHex cid, contractId := cid } decl) in
-          mapOutcome (MkLoginSpec final) (roleClaimsOf at principals final.roles))))
-
+          let declOf = \fp, cid => MkLoginDecl u fp cid (loginConnections cs l) 0 (loginSlaMillis cs l)
+                                     (verifierLockKeyOf root) (domainChecksOf domains) [] (map fst hs)
+              cid = contractIdOf decls (mkLogin root (declOf "" (sha256 emptyBytes)))
+              final = declOf (digestHex cid) cid in
+          Done (MkLoginSpec (mkLogin root final) (alongRoles root final (seconds hs))))))

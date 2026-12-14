@@ -182,8 +182,8 @@ bytesOfFacts (SomeHandles _) = NoByteBound
 bytesOfFacts NoFacts = NoByteBound
 
 ||| A column's wire type, from the checked catalogue: its scalar type, its byte bound and its bytes' content.
-columnWireType : Column s r -> WireType
-columnWireType c = MkWireType (columnType c) (columnBytes c) (contentOfFacts (columnFacts c))
+columnWireType : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> WireType
+columnWireType s c = MkWireType (columnType s c) (columnBytes s c) (contentOfFacts (columnFacts s c))
 
 ||| What a declared type's wire reads beyond the type: the codebook's enumerated types, the catalogue's refinement
 ||| types by their declarations (each its base's wire type) and its sums (each arm's tag and fields' wire types).
@@ -198,14 +198,14 @@ record WireEnv where
 export
 wireEnvOf : Codebook -> CheckedSchema -> WireEnv
 wireEnvOf cb cs =
-  MkWireEnv cb (mapFromList (map one (declarations cs DeclRefinement)))
-    (mapFromList (map (\d => (declName d, neMap (\(h, fs) => (h, map (\(n, t) => (n, typedWire t)) fs)) (sumArmFields d))) (declarations cs DeclSum)))
+  MkWireEnv cb (mapFromList (map one (declarations (envOf cs) KRefinement)))
+    (mapFromList (map (\d => (declName (envOf cs) d, neMap (\(h, fs) => (h, map (\(n, t) => (n, typedWire t)) fs)) (sumArmFields cs d))) (declarations (envOf cs) KSum)))
   where
     typedWire : Typed -> WireType
     typedWire t = MkWireType t.ty t.bytes (contentOfFacts t.facts)
-    one : Decl cs DeclRefinement -> (QualName, WireType)
-    one d = let facts = refinementFacts d in
-            (declName d, MkWireType (refinementBaseTy d) (bytesOfFacts facts) (contentOfFacts facts))
+    one : Decl (envOf cs) KRefinement -> (QualName, WireType)
+    one d = let facts = refinementFacts cs d in
+            (declName (envOf cs) d, MkWireType (refinementBaseTy cs d) (bytesOfFacts facts) (contentOfFacts facts))
 
 ||| An enumeration's live handle as its wire states it: its code and its label, a member key.
 handleKey : (Nat, String) -> (Nat, PropKey)
@@ -310,7 +310,7 @@ statementSpelling root side =
 export
 spellingOf : CheckedSchema -> Codebook -> Outcome Spelling
 spellingOf cs cb =
-  let root = schemaRoot cs in
+  let root = schemaRoot (envOf cs) in
   mapOutcome (\render => MkSpelling render (statementSpelling root) (indexName cs) (constraintRefIdent cs) computedCheckIdent)
     (baseRender cs (sqlNamesOf root cb))
 
@@ -399,7 +399,7 @@ lowerRead cs admitted env root pr =
   let path = (readRef pr).path
       r = readIR pr
       ns = sqlNamesOf root env.codebook in
-  case (r.readTy, findFirst (\q => declAt (queryDecl q) == r.readAt) (admittedQueries admitted)) of
+  case (r.readTy, findFirst (\q => declAt (envOf cs) (queryDecl q) == r.readAt) (admittedQueries admitted)) of
       (OutNode h _, Found q) =>
         andThen (inputOf env r.readAt (queryParamWires q)) (\members =>
         andThen (headingWires env r.readAt (queryResultWires q)) (\outs =>
@@ -459,21 +459,21 @@ grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
 ||| grant to a login name one role.
 loginObjects : (cs : CheckedSchema) -> RootName -> DdlRoles -> Outcome (List (RoleRef LoginRole), List (DbObject ev))
 loginObjects cs root rs =
-  mapOutcome (\ls => (map fst ls, concatMap snd ls)) (traverseO login (declarations cs DeclLoginRole))
+  mapOutcome (\ls => (map fst ls, concatMap snd ls)) (traverseO login (declarations (envOf cs) KLogin))
   where
-    login : Decl cs DeclLoginRole -> Outcome (RoleRef LoginRole, List (DbObject ev))
-    login l = case author (declName l).name of
-      Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath l))))
+    login : Decl (envOf cs) KLogin -> Outcome (RoleRef LoginRole, List (DbObject ev))
+    login l = case author (declName (envOf cs) l).name of
+      Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf cs) l))))
       Found u =>
         let n = spell (LoginRole root u)
             ref = roleRef (MkRoleObj n LoginRole) in
         mapOutcome (\ms => (ref, DbRole (MkRoleObj n LoginRole) :: DbGrant LoginRole (GrantConnect ref) :: ms))
-          (traverseO (member ref) (neToList (loginPrincipals l)))
+          (traverseO (member ref) (neToList (loginPrincipals cs l)))
       where
-        member : RoleRef LoginRole -> Decl cs DeclPrincipal -> Outcome (DbObject ev)
-        member lr p = case rolesOf rs (declPath p) of
+        member : RoleRef LoginRole -> Decl (envOf cs) KPrincipal -> Outcome (DbObject ev)
+        member lr p = case rolesOf rs (declPath (envOf cs) p) of
           Found (r, _) => Done (DbMembership (MkMembershipObj r lr))
-          Missing => notYet (declAt l) ("the login " ++ (declName l).name ++ "'s principal " ++ (declName p).name ++ ", which serves no program")
+          Missing => notYet (declAt (envOf cs) l) ("the login " ++ (declName (envOf cs) l).name ++ "'s principal " ++ (declName (envOf cs) p).name ++ ", which serves no program")
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned write's program: one write function a principal, its statements the planner's
@@ -641,23 +641,23 @@ refusalsOf cs env sts probes =
   where
     Entry : Type
     Entry = (SqlState, String, String, List1 (PropKey, Wire))
-    column : Decl cs DeclRelation -> QualName -> SqlIdent -> Outcome (PropKey, Wire)
-    column r q l = case Grizzle.Check.Catalogue.column r (identText l) of
-      Found c => mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName c)), w)) (wireOf env [] (columnWireType c))
+    column : Decl (envOf cs) KRelation -> QualName -> SqlIdent -> Outcome (PropKey, Wire)
+    column r q l = case (case userName (identText l) of { IsUserName u => Grizzle.Check.Catalogue.column cs r u; NotUserName _ _ => Missing }) of
+      Found c => mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
     entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt p ar -> Outcome Entry
-    entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case lookupDecl cs DeclRelation v.owner.name of
+    entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case relationNamed cs v.owner of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
                    (traverseO (column r v.owner) ls)))
-    keyCol : {r : Decl cs DeclRelation} -> Column cs r -> Outcome (PropKey, Wire)
-    keyCol c = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName c)), w)) (wireOf env [] (columnWireType c))
+    keyCol : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
+    keyCol c = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
     -- key constraint, keyed by the relation's key columns.
     keyed : KeyedRefusals -> Outcome (List Entry)
-    keyed rs = case lookupDecl cs DeclRelation rs.missing.owner.name of
+    keyed rs = case relationNamed cs rs.missing.owner of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation rs.missing.owner)))
-      Found r => let MkNonEmpty k ks = primaryKey r in
+      Found r => let MkNonEmpty k ks = primaryKey cs r in
         andThen (keyCol k) (\c => andThen (traverseO keyCol ks) (\cs' =>
           Done [ (checkSqlstate (KeyRefused KeyUnheld), identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
                , (checkSqlstate (KeyRefused KeyTwice), identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
@@ -694,7 +694,7 @@ refusalsOf cs env sts probes =
 ||| lowered yet: a lock key reading one is an internal error at the lock statement, never a weaker lock.
 signatureOf : CheckedSchema -> SqlNames -> List StmtParam -> Outcome Signature
 signatureOf cs ns ps =
-  mapOutcome (\ins => MkSignature ins [] (\q => mapLookup refinementBaseTy (lookupDecl cs DeclRefinement q.name)) ns [])
+  mapOutcome (\ins => MkSignature ins [] (\q => mapLookup (refinementBaseTy cs) (refinementNamed cs q)) ns [])
     (andThen (runsOf ps) (go 1))
   where
     upTo : Nat -> List Nat
@@ -740,7 +740,7 @@ lowerWrite cs admitted env root rs rp w =
   -- a write whose changes read stored rows by split reads (Plan.Catalogue's splitReads) is refused until their
   -- lowering (their locals, filled before the lock statement where its lock point is late) is built
   andThen (case writeSplitReads w of { [] => Done (); (_ :: _) => notYet ir.at "a write's split read" }) $ \_ =>
-  case (findFirst (\u => declAt (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
+  case (findFirst (\u => declAt (envOf cs) (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
     -- Each statement the lowering cannot take yet is refused at the write first (Neon, shop-v1 finding 3): its
@@ -832,7 +832,7 @@ record Parts where
 -- Every planned read and write of an installation lowered, every refusal gathered.
 lowerParts : (ls : LogicalSet) -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome Parts
 lowerParts ls cb sp pc =
-  let root = schemaRoot (schemaOf ls)
+  let root = schemaRoot (envOf (schemaOf ls))
       env = wireEnvOf cb (schemaOf ls) in
       -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
       andThen (rolesOf' root) (\rs =>
@@ -846,7 +846,7 @@ lowerParts ls cb sp pc =
     -- Every declared principal is a grizzle role, whether or not a program runs as it: Ddl.Access grants each one its
     -- policies (a recipient of a publication holding only its import's view among them), so none is looked up and missed.
     principals : List DeclPath
-    principals = map declPath (declarations (schemaOf ls) DeclPrincipal)
+    principals = map (declPath (envOf (schemaOf ls))) (declarations (envOf (schemaOf ls)) KPrincipal)
     rolesOf' : RootName -> Outcome DdlRoles
     rolesOf' root = grizzleRolesOf root principals
     -- A write's callers reach its function in the internals schema: USAGE there to each read role that calls one.
@@ -871,7 +871,7 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
 ||| it (`authority`'s INSERT and UPDATE grants name them).
 helperObjects : CheckedSchema -> CatalogRender -> RootName -> (authority : List (DbObject ev)) -> List (DbObject ev)
 helperObjects cs render root authority =
-  let rels = map (\r => (computedFns r, writersOf (render.catTable (declName r)) authority)) (declarations cs DeclRelation)
+  let rels = map (\r => (computedFns cs r, writersOf (render.catTable (declName (envOf cs) r)) authority)) (declarations (envOf cs) KRelation)
       callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
                         (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels) in
   map (\d => DbFunction (mintHelper (spellIn (InternalsSchema root) (Fixed d.helper)) d (callers d.helper)))

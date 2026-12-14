@@ -351,6 +351,10 @@ record LoginDecl where
   cases : List VerifyCase
   roles : List UserName
 
+-- A declared role's binding: the role and its read role.
+roleBindingOf : RootName -> UserName -> RoleBinding
+roleBindingOf root r = MkRoleBinding r (spell (ReadRole root r))
+
 export
 mkLogin : RootName -> LoginDecl -> Login
 mkLogin root d =
@@ -358,4 +362,9 @@ mkLogin root d =
     (slaMillis d)
     (diagnoseStmt root) (domains d) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
     (cacheProbeBumpStmt root) (leaseStmt root) (verifierLockKey d) (recordVerdictStmt root)
-    (cases d) (map (\r => MkRoleBinding r (spell (ReadRole root r))) (roles d))
+    (cases d) (map (roleBindingOf root) (roles d))
+
+||| Per-role data of a login's declaration carried to the login mkLogin makes of it: one role a declared role, in order.
+export
+alongRoles : (root : RootName) -> (d : LoginDecl) -> Vect (length d.roles) c -> Vect (length (mkLogin root d).roles) c
+alongRoles root d v = rewrite lengthMap {f = roleBindingOf root} d.roles in v
