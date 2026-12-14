@@ -3,7 +3,7 @@
 ||| attribute's position at run time), minted by an elaboration macro that scans the heading once and refuses a miss
 ||| with grizzle's own message and the nearest name. A wrong column does not type-check.
 |||
-||| A heading is a named, `public export` constant (`ItemH : RelHeading; ItemH = MkRelHeading q (MkHeading ...)`), its qualified name the
+||| A heading is a named, `public export` constant (`ItemH : RelHeading; ItemH = MkRelHeading q [MkAttr "id" EText, ...] Refl`), its qualified name the
 ||| layer that lists the relation and the relation's name, so the macros can read its attributes while a module is
 ||| type-checked. A heading Idris has not solved when the macro runs (an argument it elaborates later) leaves the column
 ||| to the type checker's search for the same proof, once the heading is known (`colSearched`).
@@ -23,30 +23,88 @@ import Grizzle.Types
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
+-- A refusal is rendered in the caller's normaliser, which unfolds only what it sees: its Doc and the prose literals
+-- (Grizzle.Doc.Prose's fromString) are seen through this module, or a refused column fails as "Can't reify as String".
+import public Grizzle.Doc
+import public Grizzle.Doc.Prose
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Headings and columns
+-- Types and headings
 
-||| A relation's heading as the Idris API names it: the relation's qualified name beside the heading of what it holds
-||| (a core Heading names no relation), so two relations of one heading are two RelHeadings and never share a column.
+||| The type of a value the Idris API writes: what an expression, a column and a literal are indexed by. The EDSL
+||| builds descriptions, never checked types, so it names a declared type by its qualified name, as the description
+||| does; the checker resolves the name to its roster's slot. Two values compare only at one Ty.
+public export
+data Ty : Type where
+  EBool : Ty
+  EInt2 : Ty
+  EInt4 : Ty
+  EInt8 : Ty
+  ||| An `int8` of at least 0.
+  ENatural : Ty
+  EFloat4 : Ty
+  EFloat8 : Ty
+  EMoney : Ty
+  EDate : Ty
+  ||| A transaction-time timestamp: a `timestamptz` the database stamps.
+  ETimestamp : Ty
+  EUuid : Ty
+  EBytea : Ty
+  ||| A SHA-256 digest: exactly 32 bytes.
+  ESha256 : Ty
+  EInet : Ty
+  ECidr : Ty
+  ENumeric : NumericPrecision -> Ty
+  EText : Ty
+  ||| A range over a type PostgreSQL ranges.
+  ERange : RangeBase -> Ty
+  ||| A vector of its dimensions, within pgvector's bound (proved, erased).
+  EVector : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> Ty
+  ESearch : SearchConfig -> Ty
+  ||| A refinement type, by its declaration's name.
+  ERefinement : QualName -> Ty
+  ||| A sum type, by its declaration's name.
+  ESum : QualName -> Ty
+  ||| One handle of an enumerated type, by its declaration's name and whether its handles are ordered.
+  EEnum : QualName -> OrderState -> Ty
+  ||| A set of an enumerated type's handles.
+  ESet : QualName -> Ty
+
+||| An attribute of a heading the Idris API names: its name's text and its type.
+public export
+record Attr where
+  constructor MkAttr
+  attrName : String
+  attrTy : Ty
+
+||| Attribute names strictly ascending, as a core heading states its own.
+public export
+ascendingAttrs : List Attr -> Bool
+ascendingAttrs (a :: rest@(b :: _)) = if attrName a < attrName b then ascendingAttrs rest else False
+ascendingAttrs _ = True
+
+||| A relation's heading as the Idris API names it: the relation's qualified name beside its attributes, in their
+||| canonical order (proved where the heading is written, `Refl`), so two relations of one heading are two RelHeadings
+||| and never share a column.
 public export
 record RelHeading where
   constructor MkRelHeading
   relHeadingName : QualName
-  relHeadingOf : Heading
+  relHeadingAttributes : List Attr
+  0 ascending : ascendingAttrs relHeadingAttributes = True
 
 ||| A heading's relation and attributes (Desc.Ast's record types name members `relation` and `attributes` too).
 public export
 headingRelation : RelHeading -> QualName
-headingRelation (MkRelHeading q _) = q
+headingRelation (MkRelHeading q _ _) = q
 
 public export
-headingAttributes : RelHeading -> List Attribute
-headingAttributes (MkRelHeading _ (MkHeading as _)) = as
+headingAttributes : RelHeading -> List Attr
+headingAttributes (MkRelHeading _ as _) = as
 
 ||| The layer a heading's relation belongs to.
 public export
@@ -55,14 +113,14 @@ headingLayer h = schema (headingRelation h)
 
 ||| `as` holds attribute `n` of type `t`: an element of the list, by its position.
 public export
-data Has : List Attribute -> String -> ScalarTy -> Type where
-  Here : {auto 0 named : attrNameText n = s} -> Has (MkAttribute n t :: as) s t
+data Has : List Attr -> String -> Ty -> Type where
+  Here : Has (MkAttr n t :: as) n t
   There : Has as n t -> Has (a :: as) n t
 
 ||| A column of heading `h`: attribute `n`, of type `t`, with the proof that `h` holds it (its position, which finds
 ||| the attribute's field type in a list typed by the heading).
 public export
-data Col : (0 h : RelHeading) -> (0 n : String) -> (0 t : ScalarTy) -> Type where
+data Col : (0 h : RelHeading) -> (0 n : String) -> (0 t : Ty) -> Type where
   MkCol : (nm : Name) -> (has : Has (headingAttributes h) (text nm) t) -> Col h (text nm) t
 
 ||| The column's attribute name, as the description spells it.
@@ -105,18 +163,18 @@ Distinct names = So (distinctNames names)
 ||| Where an attribute stands in a heading: its position and type, or nowhere.
 public export
 data AttributeSearch : Type where
-  FoundAt : (pos : Nat) -> (ty : ScalarTy) -> AttributeSearch
+  FoundAt : (pos : Nat) -> (ty : Ty) -> AttributeSearch
   NotFound : AttributeSearch
 
 public export
-searchFrom : Nat -> String -> List Attribute -> AttributeSearch
+searchFrom : Nat -> String -> List Attr -> AttributeSearch
 searchFrom _ _ [] = NotFound
-searchFrom pos target (MkAttribute nm ty :: rest) =
-  if attrNameText nm == target then FoundAt pos ty else searchFrom (S pos) target rest
+searchFrom pos target (MkAttr nm ty :: rest) =
+  if nm == target then FoundAt pos ty else searchFrom (S pos) target rest
 
 ||| The one scan: the attribute of the list named `target` (a heading names each once).
 public export
-searchAttribute : String -> List Attribute -> AttributeSearch
+searchAttribute : String -> List Attr -> AttributeSearch
 searchAttribute = searchFrom Z
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -178,10 +236,6 @@ nearestName target (n :: ns) = nearestFrom target n (editDistance target n) ns
 -- ---------------------------------------------------------------------------------------------------------------
 -- Messages
 
-public export
-fieldNameOf : Attribute -> String
-fieldNameOf (MkAttribute nm _) = attrNameText nm
-
 -- A macro's refusal: the message alone, since Idris locates an elaboration failure at the macro's call.
 public export
 refuse : RefusalKind -> Elab a
@@ -189,8 +243,8 @@ refuse k = fail (renderDoc (refusalDoc k))
 
 public export
 unknownAttribute : RelHeading -> String -> Elab a
-unknownAttribute (MkRelHeading rel (MkHeading fs _)) name =
-  refuse (UnknownAttribute rel name (nearestName name (map fieldNameOf fs)))
+unknownAttribute (MkRelHeading rel fs _) name =
+  refuse (UnknownAttribute rel name (nearestName name (map attrName fs)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The macros
@@ -205,7 +259,7 @@ hasTerm (S k) = `(Grizzle.Edsl.Macro.There ~(hasTerm k))
 ||| nothing yet, the heading being one Idris has not solved when the macro runs (an argument it elaborates later).
 public export
 data Scan : Type where
-  ScanFound : (pos : Nat) -> (ty : ScalarTy) -> Scan
+  ScanFound : (pos : Nat) -> (ty : Ty) -> Scan
   ScanMissing : Scan
   ScanPending : Scan
 
@@ -221,13 +275,13 @@ scan h name =
 ||| `as` holds an attribute named `n`, of the type the proof carries: what the type checker searches for, the type
 ||| being its answer, not its question.
 public export
-data HasNamed : List Attribute -> String -> Type where
-  HereNamed : {t : ScalarTy} -> {auto 0 named : attrNameText n = s} -> HasNamed (MkAttribute n t :: as) s
+data HasNamed : List Attr -> String -> Type where
+  HereNamed : {t : Ty} -> HasNamed (MkAttr n t :: as) n
   ThereNamed : HasNamed as n -> HasNamed (a :: as) n
 
 ||| The type of the attribute the proof finds.
 public export
-namedType : HasNamed as n -> ScalarTy
+namedType : HasNamed as n -> Ty
 namedType (HereNamed {t}) = t
 namedType (ThereNamed p) = namedType p
 

@@ -48,7 +48,7 @@ outerLeaf _ c = MkExpr (fixed (Done (ExprOuter (colName c))) [])
 
 ||| `outer o "id"`: the parent's attribute `id`, in a nested relation's rule.
 export %macro
-outer : {h : RelHeading} -> {0 sc : Type} -> {0 ps : RelHeading} -> {0 t : ScalarTy} -> Outer h -> String ->
+outer : {h : RelHeading} -> {0 sc : Type} -> {0 ps : RelHeading} -> {0 t : Ty} -> Outer h -> String ->
         Elab (Expr (InRule sc ps) t)
 outer o n = do
   c <- colTerm h n
@@ -103,7 +103,7 @@ orderBy e terms =
 public export
 data TakeCount : (0 ps : RelHeading) -> Type where
   Tuples : Nat -> TakeCount ps
-  ByParam : Col ps n TyNatural -> TakeCount ps
+  ByParam : Col ps n ENatural -> TakeCount ps
 
 countDesc : DeclPath -> TakeCount ps -> Outcome CountDesc
 countDesc at (Tuples Z) = refuseAt at (NothingGiven TakeTuples)
@@ -138,7 +138,7 @@ params _ = MkParams
 ||| No parameters: a derived relation's body, a denial's violations.
 public export
 NoParams : RelHeading
-NoParams = MkRelHeading (MkQualName (MkSchemaName "") "") (MkHeading [] Refl)
+NoParams = MkRelHeading (MkQualName (MkSchemaName "") "") [] Refl
 
 public export
 noParams : Params' NoParams

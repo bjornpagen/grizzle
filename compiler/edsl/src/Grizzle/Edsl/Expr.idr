@@ -34,7 +34,7 @@ public export
 data Ctx : Type where
   InRule : (s : Type) -> (ps : RelHeading) -> Ctx
   InTuple : (h : RelHeading) -> Ctx
-  InValue : (ty : ScalarTy) -> Ctx
+  InValue : (ty : Ty) -> Ctx
   InGuard : (h : RelHeading) -> (ps : RelHeading) -> Ctx
   InPolicy : (h : RelHeading) -> Ctx
 
@@ -105,7 +105,7 @@ record Built where
 ||| A typed expression: a rule's variable, which knows its column's field type (a derived relation's heading takes
 ||| it), or any other term.
 public export
-data Expr : (0 ctx : Ctx) -> (0 ty : ScalarTy) -> Type where
+data Expr : (0 ctx : Ctx) -> (0 ty : Ty) -> Type where
   MkExpr : Built -> Expr ctx ty
   MkVariable : Built -> Outcome (FieldType ty) -> Expr ctx ty
 
@@ -155,7 +155,7 @@ overNE f as =
 ||| An expression of some type: an argument of a scalar function, which the engine types.
 public export
 data AnyExpr : (0 ctx : Ctx) -> Type where
-  MkAnyExpr : {0 ty : ScalarTy} -> Expr ctx ty -> AnyExpr ctx
+  MkAnyExpr : {0 ty : Ty} -> Expr ctx ty -> AnyExpr ctx
 
 export
 anyBuilt : AnyExpr ctx -> Built
@@ -186,12 +186,12 @@ rowLeaf PolicyRow c = MkExpr (fixed (Done (ExprField (colName c))) [])
 ||| `col r "title"`: the column `title` of the row's heading, its type read from the heading. A name the heading lacks
 ||| is refused here, naming the nearest attribute.
 export %macro
-col : {h : RelHeading} -> {0 ctx : Ctx} -> {0 t : ScalarTy} -> Row ctx h -> (n : String) -> Elab (Col h n t)
+col : {h : RelHeading} -> {0 ctx : Ctx} -> {0 t : Ty} -> Row ctx h -> (n : String) -> Elab (Col h n t)
 col _ n = colTerm h n >>= check
 
 ||| `field r "title"`: the value of the row's attribute `title`.
 export %macro
-field : {h : RelHeading} -> {0 ctx : Ctx} -> {0 t : ScalarTy} -> Row ctx h -> String -> Elab (Expr ctx t)
+field : {h : RelHeading} -> {0 ctx : Ctx} -> {0 t : Ty} -> Row ctx h -> String -> Elab (Expr ctx t)
 field r n = do
   c <- colTerm h n
   rT <- quote r
@@ -223,7 +223,7 @@ checked = MkExpr (fixed (Done ExprValue) [])
 ||| A literal value of type `ty`: one builder per type, so no type is inferred from a literal. A literal stands where
 ||| the description takes a value (`isIn`'s values, a constant relation's tuples) or, through `lit`, as an expression.
 public export
-data Literal : (0 ty : ScalarTy) -> Type where
+data Literal : (0 ty : Ty) -> Type where
   MkLiteral : (DeclPath -> Outcome ValueDesc) -> List TypeDecl -> Literal ty
 
 export
@@ -240,11 +240,11 @@ lit : Literal ty -> Expr ctx ty
 lit (MkLiteral v ts) = MkExpr (MkBuilt (\at, _ => mapOutcome ExprLiteral (v at)) (typesUsed ts) IsTerm)
 
 export
-textValue : String -> Literal TyText
+textValue : String -> Literal EText
 textValue s = MkLiteral (\_ => Done (ValueText s)) []
 
 export
-boolValue : Bool -> Literal TyBool
+boolValue : Bool -> Literal EBool
 boolValue b = MkLiteral (\_ => Done (ValueBoolean b)) []
 
 integerDesc : Integer -> Outcome ValueDesc
@@ -253,24 +253,24 @@ integerDesc n with (checkBool (isIntegerText (show n)))
   integerDesc n | IsFalse _ = Internal (MkIce InEdsl (Unadmitted (AdmittedDecimal WholeInstallation)))
 
 export
-int2Value : Integer -> Literal TyInt2
+int2Value : Integer -> Literal EInt2
 int2Value n = MkLiteral (\_ => integerDesc n) []
 
 export
-int4Value : Integer -> Literal TyInt4
+int4Value : Integer -> Literal EInt4
 int4Value n = MkLiteral (\_ => integerDesc n) []
 
 export
-int8Value : Integer -> Literal TyInt8
+int8Value : Integer -> Literal EInt8
 int8Value n = MkLiteral (\_ => integerDesc n) []
 
 export
-naturalValue : Nat -> Literal TyNatural
+naturalValue : Nat -> Literal ENatural
 naturalValue n = MkLiteral (\_ => integerDesc (natToInteger n)) []
 
 ||| `decimalValue "12.50"`: a numeric literal in the description's decimal spelling, refused otherwise.
 export
-decimalValue : String -> Literal (TyNumeric NumericAny)
+decimalValue : String -> Literal (ENumeric NumericAny)
 decimalValue d with (checkBool (isDecimalText d))
   decimalValue d | IsTrue ok = MkLiteral (\_ => Done (ValueDecimal (MkDecimalText d ok))) []
   decimalValue d | IsFalse _ = MkLiteral (\at => refuseAt at (InvalidLiteral LiteralNumeric (NotADecimal d))) []
@@ -283,29 +283,29 @@ typed t s = MkLiteral (\at => mapOutcome (\d => ValueTyped d s) (typeDesc at t))
 ||| A literal of a refinement type: a literal of its base, its text unchanged (the TypeScript API's `R.of(v)` for a
 ||| base that is not a text matching a pattern; `ofText` decides a text's membership).
 export
-refinedValue : Refinement q b -> Literal b -> Literal (TyRefinement q)
+refinedValue : Refinement q b -> Literal b -> Literal (ERefinement q)
 refinedValue _ (MkLiteral v ts) = MkLiteral v ts
 
 ||| The patterns and byte bound of a text refinement's base.
 public export
-basePatterns : Refinement q TyText -> List Pattern
+basePatterns : Refinement q EText -> List Pattern
 basePatterns r = case refinementBase r of
   FText ps _ => ps
 
 public export
-baseBytes : Refinement q TyText -> MaxBytes
+baseBytes : Refinement q EText -> MaxBytes
 baseBytes r = case refinementBase r of
   FText _ b => b
 
 export
-memberValue : (r : Refinement q TyText) -> MemberText (basePatterns r) (baseBytes r) -> Literal (TyRefinement q)
+memberValue : (r : Refinement q EText) -> MemberText (basePatterns r) (baseBytes r) -> Literal (ERefinement q)
 memberValue _ m = MkLiteral (\_ => Done (ValueText (memberText m))) []
 
 ||| `ofText UserId "user_1"`: a literal of a text refinement type, its membership in the type's patterns and byte
 ||| bound decided here with the engine's own automaton (the TypeScript API's `UserId.of("user_1")`, which arkregex's
 ||| inferred literal type checks). A literal outside the type is refused here, naming the type.
 export %macro
-ofText : {q : QualName} -> (r : Refinement q TyText) -> String -> Elab (Literal (TyRefinement q))
+ofText : {q : QualName} -> (r : Refinement q EText) -> String -> Elab (Literal (ERefinement q))
 ofText r s = do
   m <- memberTerm q (basePatterns r) (baseBytes r) s
   rT <- quote r
@@ -315,59 +315,59 @@ ofText r s = do
 -- ---------------------------------------------------------------------------------------------------------------
 -- Operators
 
-cmp : CompareOp -> Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
+cmp : CompareOp -> Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 cmp op l r = MkExpr (over2 (ExprCompare op) (built l) (built r))
 
 export
-eq : Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
+eq : Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 eq = cmp CompareEq
 
 export
-ne : Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
+ne : Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 ne = cmp CompareNe
 
 export
-lt : Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
+lt : Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 lt = cmp CompareLt
 
 export
-le : Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
+le : Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 le = cmp CompareLe
 
 export
-gt : Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
+gt : Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 gt = cmp CompareGt
 
 export
-ge : Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
+ge : Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 ge = cmp CompareGe
 
 ||| Conjunction (`g.and`), a set.
 export
-and : NonEmpty (Expr ctx TyBool) -> Expr ctx TyBool
+and : NonEmpty (Expr ctx EBool) -> Expr ctx EBool
 and args = MkExpr (overNE ExprAnd (neMap built args))
 
 ||| Disjunction (`g.or`), a set.
 export
-or : NonEmpty (Expr ctx TyBool) -> Expr ctx TyBool
+or : NonEmpty (Expr ctx EBool) -> Expr ctx EBool
 or args = MkExpr (overNE ExprOr (neMap built args))
 
 ||| Boolean negation (`g.not`); a relation's antijoin is the rule's `antijoin`.
 export
-not : Expr ctx TyBool -> Expr ctx TyBool
+not : Expr ctx EBool -> Expr ctx EBool
 not e = MkExpr (over1 ExprNot (built e))
 
 export
-cond : Expr ctx TyBool -> Expr ctx ty -> Expr ctx ty -> Expr ctx ty
+cond : Expr ctx EBool -> Expr ctx ty -> Expr ctx ty -> Expr ctx ty
 cond p t f = MkExpr (over3 ExprCond (built p) (built t) (built f))
 
 export
-between : Expr ctx ty -> Expr ctx ty -> Expr ctx ty -> Expr ctx TyBool
+between : Expr ctx ty -> Expr ctx ty -> Expr ctx ty -> Expr ctx EBool
 between a lo hi = MkExpr (over3 ExprBetween (built a) (built lo) (built hi))
 
 ||| Whether the argument is one of the values (a set).
 export
-isIn : Expr ctx ty -> NonEmpty (Literal ty) -> Expr ctx TyBool
+isIn : Expr ctx ty -> NonEmpty (Literal ty) -> Expr ctx EBool
 isIn e vs =
   let a = built e in
   MkExpr (MkBuilt (\at, s => lift2 ExprIn (build a at s) (gatherNE (literalDesc at) vs))
@@ -381,13 +381,13 @@ cast t e =
 
 ||| A sum-typed value's tag (`g.sumTag`): the name of its arm, typed by the engine.
 export
-sumTag : Expr ctx (TySum q) -> Expr ctx TyText
+sumTag : Expr ctx (ESum q) -> Expr ctx EText
 sumTag a = MkExpr (over1 ExprSumTag (built a))
 
 ||| A function of the scalar catalogue (`g.compute`), its arguments in order, its result type stated by the author and
 ||| checked by the engine against the catalogue's signature.
 export
-compute : (0 ty : ScalarTy) -> ComputeFn -> List (AnyExpr ctx) -> Expr ctx ty
+compute : (0 ty : Ty) -> ComputeFn -> List (AnyExpr ctx) -> Expr ctx ty
 compute _ fn args = MkExpr (overList (ExprCompute fn) (map anyBuilt args))
 
 ||| The field type of a heading's attribute, by the proof that the heading holds it.

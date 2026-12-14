@@ -115,14 +115,14 @@ principal _ cl reads updates releases hidden =
 public export
 data PolicyTuples : (0 h : RelHeading) -> Type where
   AllTuples : PolicyTuples h
-  TuplesWhere : (Row (InPolicy h) h -> Expr (InPolicy h) TyBool) -> PolicyTuples h
+  TuplesWhere : (Row (InPolicy h) h -> Expr (InPolicy h) EBool) -> PolicyTuples h
 
 export
 allTuples : PolicyTuples h
 allTuples = AllTuples
 
 export
-tuplesWhere : (Row (InPolicy h) h -> Expr (InPolicy h) TyBool) -> PolicyTuples h
+tuplesWhere : (Row (InPolicy h) h -> Expr (InPolicy h) EBool) -> PolicyTuples h
 tuplesWhere = TuplesWhere
 
 policyTuplesDesc : DeclPath -> PolicyTuples h -> Outcome PolicyTuplesDesc

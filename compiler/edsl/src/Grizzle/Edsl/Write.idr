@@ -90,7 +90,7 @@ data Step : (0 ps : RelHeading) -> Type where
 ||| A change's guards: over the written tuple, the program's parameters and the claims (`.where((row, j) => pred)`).
 public export
 Guards : RelHeading -> RelHeading -> Type
-Guards h ps = Row (InGuard h ps) h -> Params (InGuard h ps) ps -> List (Expr (InGuard h ps) TyBool)
+Guards h ps = Row (InGuard h ps) h -> Params (InGuard h ps) ps -> List (Expr (InGuard h ps) EBool)
 
 change : ChangeOp -> ChangeTuples a ps => Relation m h -> a -> Guards h ps -> Step ps
 change op r tuples guards =

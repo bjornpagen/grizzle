@@ -1,4 +1,4 @@
-||| The Idris API's attribute types and named types. `FieldType t` refines the `ScalarTy` (the type index) a heading
+||| The Idris API's attribute types and named types. `FieldType t` refines the `Ty` (the type index) a heading
 ||| states with what the description holds beside it (a text's patterns and byte bound, a numeric's typmod); a named
 ||| type's `FieldType` carries the type's declaration, so a description finds every refinement, enumerated and sum type
 ||| by reach from what uses it, as the TypeScript API does (no layer lists a type). `typeDesc` is a type's one
@@ -21,6 +21,7 @@ import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Regex.Ir
 import Grizzle.Edsl.Regex
+import Grizzle.Edsl.Macro
 
 %default total
 
@@ -137,49 +138,49 @@ data EnumOnly : Type where
   OnlyValues : NonEmpty String -> EnumOnly
 
 mutual
-  ||| An attribute's type: the `ScalarTy` its heading states, refined by what the description holds beside it.
+  ||| An attribute's type: the `Ty` its heading states, refined by what the description holds beside it.
   public export
-  data FieldType : ScalarTy -> Type where
-    FBool : FieldType TyBool
-    FInt2 : FieldType TyInt2
-    FInt4 : FieldType TyInt4
-    FInt8 : FieldType TyInt8
-    FNatural : FieldType TyNatural
-    FFloat4 : FieldType TyFloat4
-    FFloat8 : FieldType TyFloat8
-    FMoney : FieldType TyMoney
-    FDate : FieldType TyDate
-    FTimestamp : FieldType TyTimestamp
-    FUuid : FieldType TyUuid
+  data FieldType : Ty -> Type where
+    FBool : FieldType EBool
+    FInt2 : FieldType EInt2
+    FInt4 : FieldType EInt4
+    FInt8 : FieldType EInt8
+    FNatural : FieldType ENatural
+    FFloat4 : FieldType EFloat4
+    FFloat8 : FieldType EFloat8
+    FMoney : FieldType EMoney
+    FDate : FieldType EDate
+    FTimestamp : FieldType ETimestamp
+    FUuid : FieldType EUuid
     ||| A bytea within the byte bound, any bytes or a valid UTF-8 encoding, stored exactly as given.
-    FBytea : (bytes : MaxBytes) -> (content : ByteContent) -> FieldType TyBytea
-    FSha256 : FieldType TySha256
-    FInet : FieldType TyInet
-    FCidr : FieldType TyCidr
+    FBytea : (bytes : MaxBytes) -> (content : ByteContent) -> FieldType EBytea
+    FSha256 : FieldType ESha256
+    FInet : FieldType EInet
+    FCidr : FieldType ECidr
     ||| numeric with no typmod: every numeric value.
-    FNumeric : FieldType (TyNumeric NumericAny)
+    FNumeric : FieldType (ENumeric NumericAny)
     ||| A numeric holding only integers, of any size.
-    FIntegral : FieldType (TyNumeric NumericIntegral)
+    FIntegral : FieldType (ENumeric NumericIntegral)
     ||| numeric(precision, scale).
-    FNumericFixed : (p : Bits32) -> (s : Int32) -> {auto 0 ok : validTypmod p s = True} -> FieldType (TyNumeric (NumericFixed p s ok))
+    FNumericFixed : (p : Bits32) -> (s : Int32) -> {auto 0 ok : validTypmod p s = True} -> FieldType (ENumeric (NumericFixed p s ok))
     ||| Text matching every pattern (each a `regex`), within the byte bound; NFC always.
-    FText : (patterns : List Pattern) -> (bytes : MaxBytes) -> FieldType TyText
-    FRange : RangeEndpoint b -> FieldType (TyRange (OverBase b))
-    FVector : (dims : Bits32) -> {auto 0 ok : validDims dims = True} -> FieldType (TyVector dims ok)
-    FSearch : (config : SearchConfig) -> FieldType (TySearch config)
+    FText : (patterns : List Pattern) -> (bytes : MaxBytes) -> FieldType EText
+    FRange : RangeEndpoint b -> FieldType (ERange b)
+    FVector : (dims : Bits32) -> {auto 0 ok : validDims dims = True} -> FieldType (EVector dims ok)
+    FSearch : (config : SearchConfig) -> FieldType (ESearch config)
     ||| A refinement type, by its declaration.
-    FRefinement : {0 b : ScalarTy} -> Refinement q b -> FieldType (TyRefinement q)
+    FRefinement : {0 b : Ty} -> Refinement q b -> FieldType (ERefinement q)
     ||| A sum type, by its declaration.
-    FSum : SumType q -> FieldType (TySum q)
+    FSum : SumType q -> FieldType (ESum q)
     ||| An enumerated type's values (every one, or some), by its declaration.
-    FEnum : {0 vs : List String} -> Enumeration q st vs -> EnumOnly -> FieldType (TyEnum q st)
+    FEnum : {0 vs : List String} -> Enumeration q st vs -> EnumOnly -> FieldType (EEnum q st)
     ||| A set of an enumerated type's values.
-    FSet : {0 st : OrderState} -> {0 vs : List String} -> Enumeration q st vs -> FieldType (TySet q)
+    FSet : {0 st : OrderState} -> {0 vs : List String} -> Enumeration q st vs -> FieldType (ESet q)
 
   ||| A refinement type `{ x : base | check }`: its base type (the literals it takes are the base's), and its
   ||| declaration.
   public export
-  record Refinement (0 q : QualName) (0 b : ScalarTy) where
+  record Refinement (0 q : QualName) (0 b : Ty) where
     constructor MkRefinementDecl
     refinementBase : FieldType b
     refinementDecl : TypeDecl
@@ -196,7 +197,7 @@ mutual
     constructor MkSumTypeDecl
     sumDecl : TypeDecl
 
-||| An attribute type of some `ScalarTy`: an element of a list of attributes whose types differ.
+||| An attribute type of some `Ty`: an element of a list of attributes whose types differ.
 public export
 data AnyType : Type where
   MkAnyType : FieldType t -> AnyType
@@ -213,121 +214,121 @@ typeDecls _ = []
 -- The TypeScript API's scalar types, by its names.
 
 public export
-bool : FieldType TyBool
+bool : FieldType EBool
 bool = FBool
 
 public export
-int2 : FieldType TyInt2
+int2 : FieldType EInt2
 int2 = FInt2
 
 public export
-int4 : FieldType TyInt4
+int4 : FieldType EInt4
 int4 = FInt4
 
 public export
-int8 : FieldType TyInt8
+int8 : FieldType EInt8
 int8 = FInt8
 
 public export
-natural : FieldType TyNatural
+natural : FieldType ENatural
 natural = FNatural
 
 public export
-float4 : FieldType TyFloat4
+float4 : FieldType EFloat4
 float4 = FFloat4
 
 public export
-float8 : FieldType TyFloat8
+float8 : FieldType EFloat8
 float8 = FFloat8
 
 public export
-money : FieldType TyMoney
+money : FieldType EMoney
 money = FMoney
 
 public export
-date : FieldType TyDate
+date : FieldType EDate
 date = FDate
 
 public export
-timestamp : FieldType TyTimestamp
+timestamp : FieldType ETimestamp
 timestamp = FTimestamp
 
 public export
-uuid : FieldType TyUuid
+uuid : FieldType EUuid
 uuid = FUuid
 
 public export
-sha256 : FieldType TySha256
+sha256 : FieldType ESha256
 sha256 = FSha256
 
 public export
-inet : FieldType TyInet
+inet : FieldType EInet
 inet = FInet
 
 public export
-cidr : FieldType TyCidr
+cidr : FieldType ECidr
 cidr = FCidr
 
 ||| numeric with no typmod, which holds every numeric value.
 public export
-numeric : FieldType (TyNumeric NumericAny)
+numeric : FieldType (ENumeric NumericAny)
 numeric = FNumeric
 
 ||| numeric holding only integers, of any size.
 public export
-integral : FieldType (TyNumeric NumericIntegral)
+integral : FieldType (ENumeric NumericIntegral)
 integral = FIntegral
 
 ||| numeric(precision, scale), within PostgreSQL's typmod bounds by proof.
 public export
-numericOf : (p : Bits32) -> (s : Int32) -> {auto 0 ok : validTypmod p s = True} -> FieldType (TyNumeric (NumericFixed p s ok))
+numericOf : (p : Bits32) -> (s : Int32) -> {auto 0 ok : validTypmod p s = True} -> FieldType (ENumeric (NumericFixed p s ok))
 numericOf p s = FNumericFixed p s
 
 public export
-range : RangeEndpoint b -> FieldType (TyRange (OverBase b))
+range : RangeEndpoint b -> FieldType (ERange b)
 range = FRange
 
 ||| A vector of `dims` dimensions, within pgvector's bound by proof.
 public export
-vector : (dims : Bits32) -> {auto 0 ok : validDims dims = True} -> FieldType (TyVector dims ok)
+vector : (dims : Bits32) -> {auto 0 ok : validDims dims = True} -> FieldType (EVector dims ok)
 vector dims = FVector dims
 
 public export
-search : (config : SearchConfig) -> FieldType (TySearch config)
+search : (config : SearchConfig) -> FieldType (ESearch config)
 search = FSearch
 
 ||| Text types: any text, by byte bound, matching a pattern, or both. Every text is NFC.
 namespace Str
   public export
-  anyText : FieldType TyText
+  anyText : FieldType EText
   anyText = FText [] NoMaxBytes
 
   ||| `Str.bytes 200`: text of at most 200 UTF-8 bytes.
   public export
-  bytes : Nat -> FieldType TyText
+  bytes : Nat -> FieldType EText
   bytes n = FText [] (AtMostBytes n)
 
   ||| `Str.matching (regex "^i_[0-9a-z]{1,32}$")`.
   public export
-  matching : Pattern -> FieldType TyText
+  matching : Pattern -> FieldType EText
   matching p = FText [p] NoMaxBytes
 
   public export
-  matchingWithin : Pattern -> Nat -> FieldType TyText
+  matchingWithin : Pattern -> Nat -> FieldType EText
   matchingWithin p n = FText [p] (AtMostBytes n)
 
 ||| Byte strings: any bytes, any bytes within a byte bound, or a valid UTF-8 encoding within one.
 namespace Bytea
   public export
-  anyBytes : FieldType TyBytea
+  anyBytes : FieldType EBytea
   anyBytes = FBytea NoMaxBytes ContentOpaque
 
   public export
-  bytes : Nat -> FieldType TyBytea
+  bytes : Nat -> FieldType EBytea
   bytes n = FBytea (AtMostBytes n) ContentOpaque
 
   public export
-  utf8 : Nat -> FieldType TyBytea
+  utf8 : Nat -> FieldType EBytea
   utf8 n = FBytea (AtMostBytes n) ContentUtf8
 
 ||| The description's patterns: each pattern's source and flags.
@@ -395,26 +396,26 @@ attributeDesc at s t = lift2 MkAttribute (nameOf at BearsAttribute s) (typeDesc 
 
 ||| One `FieldType` per attribute of a heading, in its order: a parameter list, a claims record, a function's arguments
 ||| or tuples, a relation parameter's heading. Indexed by the heading's attributes, so a type can only refine the
-||| `ScalarTy` the heading states, and the names are the heading's, distinct by its proof. Written as a list:
+||| `Ty` the heading states, and the names are the heading's, distinct by its proof. Written as a list:
 ||| `[Str.bytes 200, int4]`.
 public export
-data TypeSpecs : List Attribute -> Type where
+data TypeSpecs : List Attr -> Type where
   Nil : TypeSpecs []
-  (::) : FieldType t -> TypeSpecs as -> TypeSpecs (MkAttribute nm t :: as)
+  (::) : FieldType t -> TypeSpecs as -> TypeSpecs (MkAttr nm t :: as)
 
 ||| The attributes, as the description states them, in the heading's order.
 export
-attributeDescs : DeclPath -> {as : List Attribute} -> TypeSpecs as -> Outcome (List AttributeDesc)
+attributeDescs : DeclPath -> {as : List Attr} -> TypeSpecs as -> Outcome (List AttributeDesc)
 attributeDescs _ [] = Done []
-attributeDescs at {as = MkAttribute nm _ :: _} (t :: rest) =
-  lift2 (::) (attributeDesc at (attrNameText nm) t) (attributeDescs at rest)
+attributeDescs at {as = MkAttr nm _ :: _} (t :: rest) =
+  lift2 (::) (attributeDesc at nm t) (attributeDescs at rest)
 
 ||| The same, for a non-empty heading.
 export
 attributeDescsNE :
-  DeclPath -> {a : Attribute} -> {as : List Attribute} -> TypeSpecs (a :: as) -> Outcome (NonEmpty AttributeDesc)
-attributeDescsNE at {a = MkAttribute nm _} (t :: rest) =
-  lift2 MkNonEmpty (attributeDesc at (attrNameText nm) t) (attributeDescs at rest)
+  DeclPath -> {a : Attr} -> {as : List Attr} -> TypeSpecs (a :: as) -> Outcome (NonEmpty AttributeDesc)
+attributeDescsNE at {a = MkAttr nm _} (t :: rest) =
+  lift2 MkNonEmpty (attributeDesc at nm t) (attributeDescs at rest)
 
 ||| The named types a heading's types reach.
 export

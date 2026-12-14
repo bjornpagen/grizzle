@@ -109,7 +109,7 @@ distinctBindings : DeclPath -> List (Name, Built) -> Outcome ()
 distinctBindings at bs = distinctAttributes at (map (\(n, _) => text n) bs)
 
 joined :
-  (SourceDesc -> List BindingDesc -> ExprDesc) -> Source ctx h -> List (Name, Built) -> Expr ctx TyBool
+  (SourceDesc -> List BindingDesc -> ExprDesc) -> Source ctx h -> List (Name, Built) -> Expr ctx EBool
 joined f src bs =
   MkExpr (MkBuilt
     (\at, sites => lift3 (\s, b, _ => f s b) (sourceDesc src at sites)
@@ -118,22 +118,22 @@ joined f src bs =
 
 ||| `semijoin Item (\i => [col i "id" .= field r "item"])`: some tuple of the relation holds the bindings (⋉).
 export
-semijoin : Relation m h -> (Row (InTuple h) h -> List (Binding ctx h)) -> Expr ctx TyBool
+semijoin : Relation m h -> (Row (InTuple h) h -> List (Binding ctx h)) -> Expr ctx EBool
 semijoin r bs = joined ExprSemijoin (relationSource r) (bindingsOf bs)
 
 ||| No tuple of the relation holds the bindings (▷, stratified negation).
 export
-antijoin : Relation m h -> (Row (InTuple h) h -> List (Binding ctx h)) -> Expr ctx TyBool
+antijoin : Relation m h -> (Row (InTuple h) h -> List (Binding ctx h)) -> Expr ctx EBool
 antijoin r bs = joined ExprAntijoin (relationSource r) (bindingsOf bs)
 
 ||| Some tuple of the source holds the bindings.
 export
-semijoinOf : Source ctx h -> (Row (InTuple h) h -> List (Binding ctx h)) -> Expr ctx TyBool
+semijoinOf : Source ctx h -> (Row (InTuple h) h -> List (Binding ctx h)) -> Expr ctx EBool
 semijoinOf s bs = joined ExprSemijoin s (bindingsOf bs)
 
 ||| No tuple of the source holds the bindings.
 export
-antijoinOf : Source ctx h -> (Row (InTuple h) h -> List (Binding ctx h)) -> Expr ctx TyBool
+antijoinOf : Source ctx h -> (Row (InTuple h) h -> List (Binding ctx h)) -> Expr ctx EBool
 antijoinOf s bs = joined ExprAntijoin s (bindingsOf bs)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -200,7 +200,7 @@ varLeaf (MkVars i typed) c =
 
 ||| `v a "item"`: the variable of `a`'s attribute `item` (`a.item`).
 export %macro
-v : {h : RelHeading} -> {0 sc : Type} -> {0 ps : RelHeading} -> {0 t : ScalarTy} -> Vars sc h -> String ->
+v : {h : RelHeading} -> {0 sc : Type} -> {0 ps : RelHeading} -> {0 t : Ty} -> Vars sc h -> String ->
     Elab (Expr (InRule sc ps) t)
 v x n = do
   c <- colTerm h n
@@ -237,7 +237,7 @@ atomOf = addAtom
 
 ||| A conjunct of the rule's selection (σ).
 export
-select : Expr (InRule sc ps) TyBool -> RuleM sc ps ()
+select : Expr (InRule sc ps) EBool -> RuleM sc ps ()
 select e = let b = built e in MkRuleM (\(MkRuleState as sel n) => (MkRuleState as (b :: sel) n, ()))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -246,14 +246,14 @@ select e = let b = built e in MkRuleM (\(MkRuleState as sel n) => (MkRuleState a
 ||| A projected attribute's value: a term (a grouping term where the rule aggregates), the count of its group, or an
 ||| aggregate of a term.
 public export
-data HeadValue : (0 sc : Type) -> (0 ps : RelHeading) -> (0 t : ScalarTy) -> Type where
+data HeadValue : (0 sc : Type) -> (0 ps : RelHeading) -> (0 t : Ty) -> Type where
   HeadOf : Expr (InRule sc ps) t -> HeadValue sc ps t
   CountOf : HeadValue sc ps t
   AggregateOf : AggregateFn -> Expr (InRule sc ps) argTy -> HeadValue sc ps t
 
 ||| A projected attribute: its name, which the output heading's attribute at its place must be, and its value.
 public export
-data Head : (0 sc : Type) -> (0 ps : RelHeading) -> String -> ScalarTy -> Type where
+data Head : (0 sc : Type) -> (0 ps : RelHeading) -> String -> Ty -> Type where
   MkHead : (nm : String) -> HeadValue sc ps t -> Head sc ps nm t
 
 export infix 6 ~>
@@ -276,9 +276,9 @@ aggregateAs nm fn e = MkHead nm (AggregateOf fn e)
 namespace Projection
   ||| A rule's projection onto an output heading's attributes, one per attribute, in the heading's order.
   public export
-  data Projection : (0 sc : Type) -> (0 ps : RelHeading) -> List Attribute -> Type where
+  data Projection : (0 sc : Type) -> (0 ps : RelHeading) -> List Attr -> Type where
     Nil : Projection sc ps []
-    (::) : Head sc ps (attrNameText nm) t -> Projection sc ps as -> Projection sc ps (MkAttribute nm t :: as)
+    (::) : Head sc ps nm t -> Projection sc ps as -> Projection sc ps (MkAttr nm t :: as)
 
 ||| A projected attribute's description pieces: its name, how its head is built, and what it uses.
 record Projected where

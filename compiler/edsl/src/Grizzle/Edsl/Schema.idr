@@ -78,7 +78,7 @@ refinement base =
 ||| A refinement whose values also meet `check`, a predicate over the value (`checked`).
 public export
 checkedRefinement :
-  {q : QualName} -> FieldType b -> Expr (InValue b) TyBool -> Refinement q b
+  {q : QualName} -> FieldType b -> Expr (InValue b) EBool -> Refinement q b
 checkedRefinement base check =
   let at = pathOf DeclRefinement q
       s = name q in
@@ -90,7 +90,7 @@ checkedRefinement base check =
 
 ||| The attribute type of a refinement type.
 public export
-refined : Refinement q b -> FieldType (TyRefinement q)
+refined : Refinement q b -> FieldType (ERefinement q)
 refined r = FRefinement r
 
 enumerationOf :
@@ -123,17 +123,17 @@ unorderedEnumeration vs = enumerationOf Unordered vs
 
 ||| One value of an enumerated type, as an attribute's type (`Kind.one`).
 public export
-one : Enumeration q st vs -> FieldType (TyEnum q st)
+one : Enumeration q st vs -> FieldType (EEnum q st)
 one e = FEnum e EveryValue
 
 ||| A set of its values, as an attribute's type (`Kind.set`).
 public export
-set : Enumeration q st vs -> FieldType (TySet q)
+set : Enumeration q st vs -> FieldType (ESet q)
 set e = FSet e
 
 ||| `value Kind "element"`: a value of the enumerated type, one of its values by proof (`Kind.value.element`).
 export
-value : Enumeration q st vs -> (v : String) -> {auto 0 _ : Elem v vs} -> Literal (TyEnum q st)
+value : Enumeration q st vs -> (v : String) -> {auto 0 _ : Elem v vs} -> Literal (EEnum q st)
 value _ v = MkLiteral (\_ => Done (ValueText v)) []
 
 ||| One arm of a sum type: its tag and its attributes (a set, possibly none).
@@ -169,7 +169,7 @@ sum tags arms =
 
 ||| The attribute type of a sum type.
 public export
-sumOf : SumType q -> FieldType (TySum q)
+sumOf : SumType q -> FieldType (ESum q)
 sumOf s = FSum s
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -178,32 +178,32 @@ sumOf s = FSum s
 ||| How the database writes an attribute of type `t` of heading `h`: given by the caller (a field type), the
 ||| transaction-time timestamp, computed from the tuple, or a position.
 public export
-data AttrSpec : (0 h : RelHeading) -> (0 t : ScalarTy) -> Type where
+data AttrSpec : (0 h : RelHeading) -> (0 t : Ty) -> Type where
   Given : FieldType t -> AttrSpec h t
   ||| The transaction-time timestamp: the commit time of the update program that writes the tuple.
-  TransactionTime : AttrSpec h TyTimestamp
+  TransactionTime : AttrSpec h ETimestamp
   ||| Computed from the tuple's own attributes (`field r "a"`).
   Computed : FieldType t -> (Row (InTuple h) h -> Expr (InTuple h) t) -> AttrSpec h t
   ||| A position: one past its group's greatest, stamped by the insert that adds the tuple; the dense sequence, sequence
   ||| or hierarchy written `PositionWritten order` owns it and states its order.
-  Positioned : AttrSpec h TyNatural
+  Positioned : AttrSpec h ENatural
 
 namespace AttrSpecs
   ||| The specs of a heading's attributes, one per attribute, in the heading's order: `[userId, Str.bytes 200]`.
   public export
-  data AttrSpecs : (0 h : RelHeading) -> List Attribute -> Type where
+  data AttrSpecs : (0 h : RelHeading) -> List Attr -> Type where
     Nil : AttrSpecs h []
-    SpecCons : AttrSpec h t -> AttrSpecs h as -> AttrSpecs h (MkAttribute nm t :: as)
+    SpecCons : AttrSpec h t -> AttrSpecs h as -> AttrSpecs h (MkAttr nm t :: as)
 
   ||| One attribute given by the caller, of a field type, before the rest.
   public export
-  (::) : FieldType t -> AttrSpecs h as -> AttrSpecs h (MkAttribute nm t :: as)
+  (::) : FieldType t -> AttrSpecs h as -> AttrSpecs h (MkAttr nm t :: as)
   x :: rest = SpecCons (Given x) rest
 
 namespace WrittenSpecs
   ||| One attribute the database writes (`TransactionTime`, `Computed`, a position), before the rest.
   public export
-  (::) : AttrSpec h t -> AttrSpecs h as -> AttrSpecs h (MkAttribute nm t :: as)
+  (::) : AttrSpec h t -> AttrSpecs h as -> AttrSpecs h (MkAttr nm t :: as)
   (::) = SpecCons
 
 specType : AttrSpec h t -> FieldType t
@@ -263,10 +263,10 @@ public export
 relationPath : RelHeading -> DeclPath
 relationPath h = MkDeclPath DeclRelation (headingRelation h)
 
-baseAttributes : DeclPath -> {as : List Attribute} -> AttrSpecs h as -> List (Outcome BaseAttributeDesc)
+baseAttributes : DeclPath -> {as : List Attr} -> AttrSpecs h as -> List (Outcome BaseAttributeDesc)
 baseAttributes _ [] = []
-baseAttributes at {as = MkAttribute nm _ :: _} (SpecCons s rest) =
-  lift3 MkBaseAttribute (nameOf at BearsAttribute (attrNameText nm)) (typeDesc at (specType s)) (writingDesc at s)
+baseAttributes at {as = MkAttr nm _ :: _} (SpecCons s rest) =
+  lift3 MkBaseAttribute (nameOf at BearsAttribute nm) (typeDesc at (specType s)) (writingDesc at s)
     :: baseAttributes at rest
 
 attrSpecsTypes : AttrSpecs h as -> List TypeDecl
@@ -329,9 +329,9 @@ mutable g h specs key = baseRelation h (mapOutcome WriteMutable (groupName g)) s
 namespace Tuple
   ||| One tuple of a constant relation: a literal per attribute of its heading, in the heading's order.
   public export
-  data Tuple : List Attribute -> Type where
+  data Tuple : List Attr -> Type where
     Nil : Tuple []
-    (::) : Literal t -> Tuple as -> Tuple (MkAttribute nm t :: as)
+    (::) : Literal t -> Tuple as -> Tuple (MkAttr nm t :: as)
 
 -- A tuple's values in its heading's order (Desc.Encode permutes them with the heading it sorts).
 tupleDesc : DeclPath -> Tuple fs -> Outcome (Vect (listLen fs) ValueDesc)
@@ -339,14 +339,14 @@ tupleDesc _ [] = Done []
 tupleDesc at (v :: rest) = lift2 (::) (literalDesc at v) (tupleDesc at rest)
 
 -- A heading's attributes as the description states them, one per attribute of the list.
-specsDescs : DeclPath -> {as : List Attribute} -> TypeSpecs as -> Outcome (Vect (listLen as) AttributeDesc)
+specsDescs : DeclPath -> {as : List Attr} -> TypeSpecs as -> Outcome (Vect (listLen as) AttributeDesc)
 specsDescs _ [] = Done []
-specsDescs at {as = MkAttribute nm _ :: _} (t :: rest) = lift2 (::) (attributeDesc at (attrNameText nm) t) (specsDescs at rest)
+specsDescs at {as = MkAttr nm _ :: _} (t :: rest) = lift2 (::) (attributeDesc at nm t) (specsDescs at rest)
 
 -- A constant relation's heading and its body: each row typed by the heading it is of (one length by construction), the
 -- heading put in its one order by relValues, which moves each row's values with it.
 valuesOf :
-  DeclPath -> {as : List Attribute} -> TypeSpecs as -> List (Tuple as) -> Outcome (NonEmpty AttributeDesc, RelationExprDesc)
+  DeclPath -> {as : List Attr} -> TypeSpecs as -> List (Tuple as) -> Outcome (NonEmpty AttributeDesc, RelationExprDesc)
 valuesOf at [] _ = refuseAt at (NothingGiven ConstantHeading)
 valuesOf at types@(_ :: _) tuples =
   andThen (lift2 headed (specsDescs at types) (gatherAll (tupleDesc at) tuples)) (\(hd ** rows) => case relValues hd rows of
@@ -427,7 +427,7 @@ disclosed = Disclosed
 
 ||| A heading's attributes as the description states them, at least one (`what` names the heading for the refusal).
 export
-headingDescs : DeclPath -> (what : EmptySubject) -> {as : List Attribute} -> TypeSpecs as -> Outcome (NonEmpty AttributeDesc)
+headingDescs : DeclPath -> (what : EmptySubject) -> {as : List Attr} -> TypeSpecs as -> Outcome (NonEmpty AttributeDesc)
 headingDescs at what types =
   andThen (attributeDescs at types) (\ds => case ds of
     [] => refuseAt at (NothingGiven what)
@@ -449,7 +449,7 @@ constant h types key tuples =
 
 ||| What a function returns, as its type states it: a scalar of one type, or tuples of a heading.
 public export
-data FnShape = OneOf ScalarTy | TuplesOf RelHeading
+data FnShape = OneOf Ty | TuplesOf RelHeading
 
 ||| The field types of what a function returns.
 public export
@@ -507,9 +507,9 @@ relationFn argsH args h ret rows lang vol body =
 namespace Args
   ||| A call's arguments: one term per parameter of the function, in its heading's order (`{ text: p.text }`).
   public export
-  data Args : (0 ctx : Ctx) -> List Attribute -> Type where
+  data Args : (0 ctx : Ctx) -> List Attr -> Type where
     Nil : Args ctx []
-    (::) : Expr ctx t -> Args ctx as -> Args ctx (MkAttribute nm t :: as)
+    (::) : Expr ctx t -> Args ctx as -> Args ctx (MkAttr nm t :: as)
 
 export
 argsBuilt : Args ctx as -> List Built

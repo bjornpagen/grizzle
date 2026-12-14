@@ -40,25 +40,25 @@ constraintOf d u rule =
 ||| A side's term: an attribute, a natural attribute's predecessor (`pred`), or a range attribute read for overlap
 ||| (`overlap`).
 public export
-data Term : (0 h : RelHeading) -> (0 t : ScalarTy) -> Type where
+data Term : (0 h : RelHeading) -> (0 t : Ty) -> Type where
   AttributeTerm : Col h n t -> Term h t
-  PredTerm : Col h n TyNatural -> Term h TyNatural
-  OverlapTerm : Col h n (TyRange t) -> Term h (TyRange t)
+  PredTerm : Col h n ENatural -> Term h ENatural
+  OverlapTerm : Col h n (ERange t) -> Term h (ERange t)
 
 ||| `pred (col r "at")`: a natural attribute's value less one, defined only above zero (`g.pred`).
 export
-pred : Col h n TyNatural -> Term h TyNatural
+pred : Col h n ENatural -> Term h ENatural
 pred = PredTerm
 
 ||| `overlap (col r "during")`: a range attribute, two tuples meeting where their ranges overlap (`g.overlap`).
 export
-overlap : Col h n (TyRange t) -> Term h (TyRange t)
+overlap : Col h n (ERange t) -> Term h (ERange t)
 overlap = OverlapTerm
 
 namespace Terms
   ||| A side's terms, at least one, typed term by term: `[col r "item", pred (col r "at")]`.
   public export
-  data Terms : (0 h : RelHeading) -> List ScalarTy -> Type where
+  data Terms : (0 h : RelHeading) -> List Ty -> Type where
     Nil : Terms h []
     TermCons : Term h t -> Terms h ts -> Terms h (t :: ts)
 
@@ -88,17 +88,17 @@ record Selected (0 h : RelHeading) where
   constructor MkSelected
   selectedName : Outcome Name
   selectedQual : QualName
-  selectedWhere : List (Expr (InTuple h) TyBool)
+  selectedWhere : List (Expr (InTuple h) EBool)
 
 ||| `selectOf Item (\r => eq (field r "kind") (lit (value Kind "award")))`.
 export
-selectOf : Relation m h -> (Row (InTuple h) h -> Expr (InTuple h) TyBool) -> Selected h
+selectOf : Relation m h -> (Row (InTuple h) h -> Expr (InTuple h) EBool) -> Selected h
 selectOf r p = MkSelected (relationName r) (relationQual r) [p TupleRow]
 
 ||| One side of a key, an inclusion dependency, a sequence or a hierarchy: a relation (or its selected tuples) of
 ||| heading `h` and its terms, whose types are `tys`.
 public export
-record Side (0 h : RelHeading) (0 tys : List ScalarTy) where
+record Side (0 h : RelHeading) (0 tys : List Ty) where
   constructor MkSide'
   sideDesc : DeclPath -> Outcome SideDesc
   sideUses : Uses
@@ -141,7 +141,7 @@ inclusion d f t =
 ||| A tuple constraint (`g.tupleConstraint`): every tuple of the relation meets the predicate over its own row.
 export
 tupleConstraint :
-  {q : QualName} -> Disclosure -> Relation m h -> (Row (InTuple h) h -> Expr (InTuple h) TyBool) ->
+  {q : QualName} -> Disclosure -> Relation m h -> (Row (InTuple h) h -> Expr (InTuple h) EBool) ->
   Constraint q
 tupleConstraint d r p =
   let e = p TupleRow in
@@ -185,7 +185,7 @@ sequenceWritingDesc (PositionWritten (OrderedBy by)) = SequencePosition (Positio
 export
 denseSequence :
   {q : QualName} -> Disclosure -> Relation m h -> {auto 0 _ : Written m} ->
-  (Row (InTuple h) h -> Col h n TyNatural) -> SequenceWriting h -> Constraint q
+  (Row (InTuple h) h -> Col h n ENatural) -> SequenceWriting h -> Constraint q
 denseSequence d r attr w =
   constraintOf d (MkUses [] [] [relationQual r])
     (\_ => mapOutcome (\rn => RuleDenseSequence rn (colName (attr TupleRow)) (sequenceWritingDesc w)) (relationName r))
@@ -199,7 +199,7 @@ record Slots where
 
 ||| `slots Node (\r => col r "children")` (`g.slots`).
 export
-slots : Relation m h -> (Row (InTuple h) h -> Col h n TyNatural) -> Slots
+slots : Relation m h -> (Row (InTuple h) h -> Col h n ENatural) -> Slots
 slots r count =
   MkSlots' (mapOutcome (\rn => MkSlots rn (colName (count TupleRow))) (relationName r)) (MkUses [] [] [relationQual r])
 
