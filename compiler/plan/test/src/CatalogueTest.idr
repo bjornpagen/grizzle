@@ -1002,6 +1002,84 @@ mixedChecks (MkPlannedReads rs names _) = case filter (\rg => isSuffixOf "recent
           ps => [rg.name ++ ": is " ++ show (length ps) ++ " problems"])
   _ => ["recentOwnerKeys is not planned once: " ++ show (map (.name) rs)]
 
+-- QTI's ownerMeets under an existence test (fixtures/owner-meets.desc: test/fixtures/bound-query/qti/FilterReads.schema.ts
+-- with its antijoin and semijoin readers, ownerUnmet and ownerMet, each over the owned live entries, LiveEntry by hasOwner).
+-- ownerMeets' inner side joins two atoms, the clauses parameter and DocumentOwner, and nests `semijoin(clauses, field :=
+-- "owner")`, which reads only the parameter's rows. The bound: each live entry one keyed probe of DocumentOwner (its key
+-- bound by the entry) under each clause, inside one EXISTS over the two-atom inner side (a semijoin or an antijoin edge
+-- whose right side is that join); the nested test hoisted out as a constant sublink PostgreSQL runs once (an InitPlan
+-- exists_<k> its advice names), never left inside the EXISTS: ownerMet is `c ∧ L ⋉ R`, one region; ownerUnmet is
+-- `σ¬c L ∪ σc (L ▷ R)`, two disjoint arms under UNION ALL.
+-- liveOwnerMet and liveOwnerUnmet read liveOwnerMeets, whose inner side nests `antijoin(LiveEntry, identifier := d.identifier,
+-- hasOwner := false)`, correlated with its DocumentOwner: a nested edge inside the outer one, one region, its NOT EXISTS
+-- printed inside the outer EXISTS (PostgreSQL pulls both up, so every item is advised at the statement's level), each
+-- live entry one keyed probe of DocumentOwner and under it one keyed probe of LiveEntry.
+ownerMeetsChecks : Planned -> List String
+ownerMeetsChecks (MkPlannedReads rs _ _) =
+  read "ownerMet" False 1 ++ read "ownerUnmet" True 2 ++ nestedRead "liveOwnerMet" False ++ nestedRead "liveOwnerUnmet" True
+  where
+    count : String -> String -> Nat
+    count needle hay = go (unpack hay) 0
+      where
+        go : List Char -> Nat -> Nat
+        go [] k = k
+        go cs@(_ :: rest) k = if isPrefixOf (unpack needle) cs then go rest (S k) else go rest k
+
+    -- the text after the first `needle`, up to the first `stop` after it
+    between : String -> String -> String -> String
+    between needle stop hay = pack (upTo (from (unpack hay)))
+      where
+        from : List Char -> List Char
+        from [] = []
+        from cs@(_ :: rest) = if isPrefixOf (unpack needle) cs then drop (length needle) cs else from rest
+        upTo : List Char -> List Char
+        upTo [] = []
+        upTo cs@(c :: rest) = if isPrefixOf (unpack stop) cs then [] else c :: upTo rest
+
+    probed : String -> ProblemFacts -> List String
+    probed name p = case filter (\s => s.relation == "DocumentOwner") p.scans of
+      [s] => (if s.bound then [] else [name ++ ": scans DocumentOwner whole, not under its live entry"])
+             ++ (if isConstantBound s.visits then [] else [name ++ ": DocumentOwner is not probed by its key (one row a probe)"])
+      ss => [name ++ ": scans DocumentOwner " ++ show (length ss) ++ " times, not once"]
+
+    read : String -> Bool -> Nat -> List String
+    read suffix anti arms = case filter (\rg => isSuffixOf suffix rg.name) rs of
+      [rg] =>
+        let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1, $2, $3) AS "
+            inner = between " JOIN \"FilterStored\".\"DocumentOwner\" AS " ") AND " rg.sql in
+        (if length rg.plan == arms then [] else [suffix ++ ": is " ++ show (length rg.plan) ++ " problems, not " ++ show arms])
+        ++ (if arms == 1 || isInfixOf " UNION ALL " rg.sql then [] else [suffix ++ ": its arms are not one UNION ALL: " ++ rg.sql])
+        ++ (case filter (\p => any (\s => s.relation == "DocumentOwner") p.scans) rg.plan of
+              [p] => probed suffix p ++ (if p.fences == 0 then [] else [suffix ++ ": fences its region"])
+              ps => [suffix ++ ": " ++ show (length ps) ++ " arms join the inner side, not one"])
+        -- one EXISTS over the join of the clauses and DocumentOwner, nothing nested in it
+        ++ (if isInfixOf test rg.sql && isInfixOf " JOIN \"FilterStored\".\"DocumentOwner\" AS " rg.sql then []
+            else [suffix ++ ": its inner side is not one " ++ test ++ "... JOIN DocumentOwner: " ++ rg.sql])
+        ++ (if isInfixOf "EXISTS" inner then [suffix ++ ": an EXISTS stands inside its inner side: " ++ rg.sql] else [])
+        -- the hoisted test: an EXISTS over the clauses alone in each arm, each a sublink its advice names
+        ++ (if count "unnest($1, $2, $3)" rg.sql == S arms then [] else [suffix ++ ": does not read the clauses once per arm beside its inner side: " ++ rg.sql])
+        ++ (if count "@exists_" rg.advice == arms then [] else [suffix ++ ": its advice does not name each arm's constant sublink: " ++ rg.advice])
+        ++ (if anti then [] else if isInfixOf "SEMIJOIN_NON_UNIQUE((" rg.advice then [] else [suffix ++ ": its semijoin over the inner side's join is not advised: " ++ rg.advice])
+      _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
+
+    nestedRead : String -> Bool -> List String
+    nestedRead suffix anti = case filter (\rg => isSuffixOf suffix rg.name) rs of
+      [rg] =>
+        let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1, $2, $3) AS "
+            inner = between " JOIN \"FilterStored\".\"DocumentOwner\" AS " " ORDER BY " rg.sql in
+        (case rg.plan of
+           [p] => probed suffix p
+                  ++ (if p.fences == 0 then [] else [suffix ++ ": fences its region"])
+                  ++ (case filter (\s => s.relation == "LiveEntry") p.scans of
+                        [_, s] => if andB s.bound (isConstantBound s.visits) then [] else [suffix ++ ": its nested test does not probe LiveEntry by its key under DocumentOwner"]
+                        ss => [suffix ++ ": scans LiveEntry " ++ show (length ss) ++ " times, not twice"])
+           ps => [suffix ++ ": is " ++ show (length ps) ++ " problems, not 1"])
+        ++ (if isInfixOf test rg.sql then [] else [suffix ++ ": its inner side is not one " ++ test ++ "...: " ++ rg.sql])
+        ++ (if isInfixOf "NOT EXISTS (SELECT 1 FROM \"FilterStored\".\"LiveEntry\" AS " inner then []
+            else [suffix ++ ": its nested test is not inside its inner side: " ++ rg.sql])
+        ++ (if isInfixOf "@exists_" rg.advice then [suffix ++ ": a sublink stays unpulled: " ++ rg.advice] else [])
+      _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
+
 -- QTI's firstVisible arm `Entry{kind=$k} ⋉ EntryOwner{identifier, owner=$o}`, by representation (fixtures/owned-kind.desc):
 -- EntryOwner carries its entry's kind and references Entry by (identifier, kind) (the inclusion ownedEntryOfItsKind),
 -- so an owner's entries of one kind are EntryOwner's rows of (kind, owner), each an Entry of that kind by the
@@ -1402,6 +1480,7 @@ catalogueFailures = do
   dor <- (fixtureFailures pg) "fixtures/drive-order.desc" driveChecks
   -- QTI's owner filter, a disjunction of existence tests: disjoint arms, each test a keyed probe under its outer row
   oe <- (fixtureFailures pg) "fixtures/or-exists.desc" orExistsChecks
+  om <- (fixtureFailures pg) "fixtures/owner-meets.desc" ownerMeetsChecks
   -- the owner read paged by keyset: each page one seek from its anchor, at most its rows, no sort
   zp <- (fixtureFailures pg) "fixtures/liveowner-page.desc" (pageChecks "pageOwnerIdentifierAsc" "g__0.\"identifier\"" "g__0.\"identifier\" > $5")
   -- descending: the same index read backward from its anchor, no sort
@@ -1435,4 +1514,4 @@ catalogueFailures = do
   -- QTI's firstVisible arm by representation: EntryOwner carries kind, so the owner's first k of a kind are one
   -- prefix seek of EntryOwner cut to k, every row read output
   ok <- (fixtureFailures pg) "fixtures/owned-kind.desc" ownedKindChecks
-  pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
+  pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
