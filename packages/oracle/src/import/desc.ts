@@ -36,6 +36,7 @@ import {
 	isRecord,
 	type Lifts,
 	noLifts,
+	boundArguments,
 	exprOf,
 	handlesOf,
 	type Named,
@@ -648,14 +649,7 @@ const ruleOf = (
 					? {
 							kind: "query" as const,
 							name: atomSource.source.name,
-							bind: Arr.flatMap(entriesAt(at(m, "source"), "bind"), ([name, term]) => {
-								if (kindOf(term) === "relationParam" || kindOf(term) === "rows") {
-									gap(g, `a query bound to a ${kindOf(term)} (${name})`)
-									return []
-								}
-								return [{ name, value: exprOf(g, leaves, term) }]
-							}),
-							rows: []
+							...boundArguments(g, leaves, entriesAt(at(m, "source"), "bind"))
 						}
 					: atomSource.source,
 			bindings: Arr.flatMap(

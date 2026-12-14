@@ -7,6 +7,7 @@ import type {
 	NonEmpty,
 	PatternFlag,
 	Refinement,
+	RowsArgument,
 	Source,
 	SumArm,
 	SumType,
@@ -362,6 +363,28 @@ const bindingsOf = (g: Gather, leaves: Leaves, node: Json, key: string): Readonl
 		value: exprOf(g, leaves, value)
 	}))
 
+/**
+ * A v1 query's `bind`, as v2's query source binds it: each scalar parameter to a term (`bind`), each relation parameter
+ * to one of the reader's own (`rows`, v1's `.bind({ clauses: p.clauses })`); a parameter bound to rows the reader
+ * writes out is a named gap.
+ */
+export const boundArguments = (
+	g: Gather,
+	leaves: Leaves,
+	bind: ReadonlyArray<readonly [string, Json]>
+): { readonly bind: ReadonlyArray<Argument>; readonly rows: ReadonlyArray<RowsArgument> } => ({
+	bind: Arr.flatMap(bind, ([name, term]): ReadonlyArray<Argument> => {
+		if (kindOf(term) === "rows") {
+			gap(g, `a query bound to rows written out (${name})`)
+			return []
+		}
+		return kindOf(term) === "relationParam" ? [] : [{ name, value: exprOf(g, leaves, term) }]
+	}),
+	rows: Arr.flatMap(bind, ([name, term]): ReadonlyArray<RowsArgument> =>
+		kindOf(term) === "relationParam" ? [{ name, param: textAt(term, "name") }] : []
+	)
+})
+
 /** A source a term reads (a semijoin's or an antijoin's): a relation or a relation parameter. */
 const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 	switch (kindOf(source)) {
@@ -376,18 +399,7 @@ const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 				return { kind: "self" }
 			}
 			return bound
-				? {
-						kind: "query",
-						name: name.value,
-						bind: Arr.flatMap(bind, ([param, term]) => {
-							if (kindOf(term) === "relationParam" || kindOf(term) === "rows") {
-								gap(g, `a query bound to a ${kindOf(term)} (${param})`)
-								return []
-							}
-							return [{ name: param, value: exprOf(g, leaves, term) }]
-						}),
-						rows: []
-					}
+				? { kind: "query", name: name.value, ...boundArguments(g, leaves, bind) }
 				: { kind: "relation", name: name.value }
 		}
 		case "relation":

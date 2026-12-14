@@ -22,6 +22,8 @@
  *   Oracle: N-NUMERIC's ruling.
  * - Property: a v1 gate over the login's context alone is its update program's gate, a named gap in a read.
  *   Oracle: N-GATES' mapping.
+ * - Property: a v1 query bound to the reader's relation parameter is a query source whose rows bind it.
+ *   Oracle: Desc's Source query rows.
  * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
  *   unknown refinement excludes the declaration.
  *
@@ -405,6 +407,66 @@ export const aClaimGateIsItsProgramsGate = property.exhaust(
 				original: "\t\t\t\t\t\tgates.push(conjunct)",
 				replacement: "\t\t\t\t\t\tequalities.push(conjunct)",
 				why: "A gate over claims is a selection of its change, so a refused caller writes nothing where v1 and v2 refuse the call (NotPermitted), and the engine refuses its claim leaves."
+			}
+		]
+	}
+)
+
+/** A relation parameter `clauses` of one int8 attribute, as v1 states it where a rule reads it. */
+const clausesParam = `{"kind":"param","name":"clauses","heading":{"a":{"kind":"pg","type":"int8"}}}`
+
+/**
+ * A v1 query bound to the reader's own relation parameter (`.bind({ clauses: p.clauses })`) is a query source whose
+ * `rows` binds the callee's parameter to the reader's, never a gap; one bound to a scalar term stays in `bind`.
+ */
+export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("same" as const) : ("renamed" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (naming) =>
+			Effect.sync(() => {
+				const callee = naming === "same" ? "clauses" : "filters"
+				const innerParam = Str.replace('"name":"clauses"', `"name":"${callee}"`)(clausesParam)
+				const inner = `{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":${innerParam},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}]}}`
+				const program = `{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"query","query":${inner},"bind":{"${callee}":{"kind":"relationParam","name":"clauses"}}},"bindings":{"a":{"kind":"var","var":"y"}}},{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}],"where":[],"head":{"a":{"kind":"var","var":"y"}},"interiors":[],"attach":[]}]}}}`
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":[],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const reader = defined(
+					Option.getOrUndefined(
+						Arr.findFirst(imported.input.description.schemas[0].queries, (q) => q.name === "p")
+					),
+					"the reader p is imported"
+				)
+				const atoms =
+					reader.body.kind === "rules" ? Arr.flatMap(reader.body.arms, (arm) => arm.atoms) : []
+				assert.deepEqual(
+					Arr.flatMap(atoms, (atom) => (atom.source.kind === "query" ? atom.source.rows : [])),
+					[{ name: callee, param: "clauses" }],
+					"the callee's relation parameter is bound to the reader's"
+				)
+			}),
+		show: (naming) => naming,
+		oracle: {
+			kind: "specification",
+			name: "packages/schema/src/desc.ts Source query rows: each callee relation param bound to one of the reader's"
+		},
+		box: "a query bound to the reader's relation parameter under its own name and under another",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: 'kindOf(term) === "relationParam" ? [{ name, param: textAt(term, "name") }] : []',
+				replacement: "[]",
+				why: "A query bound to the reader's relation parameter reads no rows of it, so QTI's filter drivers (2,438 bound queries) read nothing the caller passes."
 			}
 		]
 	}
