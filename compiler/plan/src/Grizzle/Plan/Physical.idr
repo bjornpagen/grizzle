@@ -7,6 +7,8 @@ module Grizzle.Plan.Physical
 
 import Data.List
 import Data.List1
+import Data.Fin
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Analysis.Index
@@ -39,7 +41,7 @@ data PhysNode : (0 ip : IndexPlan) -> Type where
   ||| A join, its outer and inner sides.
   JoinNode : ProblemOf -> JoinMethod -> JoinShape -> (preds : List Nat) -> (outer : NodeId) -> (inner : NodeId) -> PhysNode ip
   ||| A join problem: its region's chosen plan (valid for its region) and its join plan's root.
-  ProblemNode : ProblemOf -> RegionPlan ip -> (root : NodeId) -> PhysNode ip
+  ProblemNode : ProblemOf -> RegionPlan ip n -> (root : NodeId) -> PhysNode ip
   ||| The union's children, each arm's problem node.
   UnionNode : (arms : List NodeId) -> PhysNode ip
 
@@ -144,7 +146,7 @@ emptyBuilder = MkBuilder [] 0
 ||| nodes whose children it has appended): a child not yet a node, a malformed DAG, a fence not laid out, a relation
 ||| not in its region.
 public export
-data DagRefusal = ChildNotBuilt NodeId | DagMalformed NodeId | FenceNotLaidOut Nat | RelationNotInRegion Nat
+data DagRefusal = ChildNotBuilt NodeId | DagMalformed NodeId | FenceNotLaidOut Nat
 
 ||| Append a node whose children are already nodes; its id is the count before it.
 export
@@ -165,15 +167,13 @@ freeze b root =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Laying out a plan entry.
 
-layJoin : ProblemOf -> JoinRegion ip -> List NodeId -> JoinPlan -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
+layJoin : ProblemOf -> JoinRegion ip n -> List NodeId -> JoinPlan n -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layJoin po r fences (Scan rel k) b =
-  case indexList rel r.rels of
-    Missing => Left (RelationNotInRegion rel)
-    Found rr => case rr.source of
-      FencedRel f => case indexList f fences of
-        Found p => append (FenceScan po rel f p) b
-        Missing => Left (FenceNotLaidOut f)
-      _ => append (RelScan po rel k) b
+  case (index rel r.rels).source of
+    FencedRel f => case indexList f fences of
+      Found p => append (FenceScan po (finToNat rel) f p) b
+      Missing => Left (FenceNotLaidOut f)
+    _ => append (RelScan po (finToNat rel) k) b
 layJoin po r fences (Join m sh ps o i) b =
   case layJoin po r fences o b of
     Left why => Left why
@@ -181,7 +181,7 @@ layJoin po r fences (Join m sh ps o i) b =
       Left why => Left why
       Right (ii, b2) => append (JoinNode po m sh ps oi ii) b2
 
-layRegion : ProblemOf -> RegionPlan ip -> List NodeId -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
+layRegion : ProblemOf -> RegionPlan ip n -> List NodeId -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layRegion po rp fences b =
   case layJoin po rp.region fences rp.plan b of
     Left why => Left why

@@ -328,15 +328,15 @@ rowsAt ps n _ = case go 0 ps of
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
 -- occurrences are its chosen plan's. A seek's index is its scan's own element of the installation's index plan.
-occurrencesIn : (ixp : IndexPlan) -> List (FencePlan ixp) -> RegionSql -> (fuel : Nat) -> JoinRegion ixp -> JoinPlan
+occurrencesIn : {n : Nat} -> (ixp : IndexPlan) -> List (FencePlan ixp) -> RegionSql -> (fuel : Nat) -> JoinRegion ixp n -> JoinPlan n
              -> Outcome (List (Occurrence ixp))
 occurrencesIn ixp fps sql Z _ _ = Internal (MkIce InPlanCatalogue (FuelRanOut FuelFences))
 occurrencesIn ixp fps sql (S fuel) region (Join _ _ _ o i) =
   andThen (occurrencesIn ixp fps sql (S fuel) region o) $ \a =>
   mapOutcome (a ++) (occurrencesIn ixp fps sql (S fuel) region i)
-occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.rels of
-  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MRelation WholeInstallation))
-  Found rr => case indexList k (neToList rr.accesses) of
+occurrencesIn ixp fps sql (S fuel) region (Scan r k) =
+  let rr = relAt region r in
+  case indexList k (neToList rr.accesses) of
     Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MAccess WholeInstallation))
     Found acc => scanned rr.source acc
   where
@@ -346,7 +346,7 @@ occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.r
       Left _ => Internal (MkIce InPlanCatalogue (Rejected PredicateUnspelt WholeInstallation))
 
     -- A table is read by its own index seek, by its type.
-    scanned : (source : RelSource) -> Access ixp source -> Outcome (List (Occurrence ixp))
+    scanned : (source : RelSource) -> Access ixp n source -> Outcome (List (Occurrence ixp))
     scanned (FencedRel f) _ = case indexList f fps of
       Found fp => occurrencesIn ixp fps sql fuel fp.chosen.region fp.chosen.plan
       Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MFence WholeInstallation))

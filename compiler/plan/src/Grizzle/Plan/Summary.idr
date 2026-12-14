@@ -3,6 +3,7 @@ module Grizzle.Plan.Summary
 
 import Data.List
 import Data.List1
+import Data.Fin
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -64,10 +65,10 @@ scanText DeltaScan = "Function Scan on unnest"
 scanText FencedScan = "Subquery or CTE Scan"
 scanText ViewScan = "Subquery Scan on an export view"
 
-planLines : JoinRegion ip -> String -> JoinPlan -> List String
+planLines : JoinRegion ip n -> String -> JoinPlan n -> List String
 planLines r pad (Scan k ak) = case accessOf r k ak of
-  Found a => [pad ++ scanText a.access.scan ++ " (relation " ++ show k ++ ")"]
-  Missing => [pad ++ "(relation " ++ show k ++ ": access " ++ show ak ++ " not planned)"]
+  Found a => [pad ++ scanText a.access.scan ++ " (relation " ++ show (finToNat k) ++ ")"]
+  Missing => [pad ++ "(relation " ++ show (finToNat k) ++ ": access " ++ show ak ++ " not planned)"]
 planLines r pad (Join m sh _ o i) =
   (pad ++ methodText m ++ shapeText sh) :: (planLines r (pad ++ "  ") o ++ planLines r (pad ++ "  ") i)
 

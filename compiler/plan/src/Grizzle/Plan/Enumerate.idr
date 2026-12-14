@@ -10,6 +10,9 @@ module Grizzle.Plan.Enumerate
 
 import Data.Bits
 import Data.List
+import Data.List1
+import Data.Fin
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -32,33 +35,33 @@ joinProblemCap = 8
 
 ||| Every subset of the given members, each before its supersets.
 export
-subsetsOf : List Nat -> List RelSet
+subsetsOf : List (Fin n) -> List (RelSet n)
 subsetsOf [] = [noRels]
 subsetsOf (x :: xs) =
   let rest = subsetsOf xs
    in rest ++ map (union (single x)) rest
 
 export
-nonEmptySubsets : List Nat -> List RelSet
+nonEmptySubsets : List (Fin n) -> List (RelSet n)
 nonEmptySubsets ms = filter (\t => not (isNone t)) (subsetsOf ms)
 
 ||| {w | w <= v}.
-upTo : Nat -> RelSet
-upTo v = fromMembers (natsBelow (S v))
+upTo : Fin n -> RelSet n
+upTo v = union (before v) (single v)
 
 ||| A hyperedge stands between `a` and `b` when one of its sides lies in each.
 export
-crosses : Edge -> RelSet -> RelSet -> Bool
+crosses : Edge n -> RelSet n -> RelSet n -> Bool
 crosses e a b =
   orB (andB (subsetOf e.left a) (subsetOf e.right b))
       (andB (subsetOf e.left b) (subsetOf e.right a))
 
 export
-connectedTo : List Edge -> RelSet -> RelSet -> Bool
+connectedTo : List (Edge n) -> RelSet n -> RelSet n -> Bool
 connectedTo es a b = any (\e => crosses e a b) es
 
 ||| Edges with both sides present: a side-less edge connects nothing.
-properEdges : List Edge -> List Edge
+properEdges : List (Edge n) -> List (Edge n)
 properEdges = filter (\e => andB (not (isNone e.left)) (not (isNone e.right)))
 
 ||| A map's value at a key, or `d` where the key is absent.
@@ -68,65 +71,59 @@ findOr d k m = lookupOr d (lookupMap k m)
 -- ---------------------------------------------------------------------------------------------------------------
 -- The hypergraph and its connected subsets.
 
-record Hypergraph where
+record Hypergraph (n : Nat) where
   constructor MkHypergraph
-  width : Nat
-  edges : List Edge
+  edges : List (Edge n)
   connected : TotalMap Integer Bool
 
-isConnected : Hypergraph -> RelSet -> Bool
-isConnected g s = findOr False s.mask g.connected
+isConnected : Hypergraph n -> RelSet n -> Bool
+isConnected g s = findOr False (setKey s) g.connected
 
 ||| The connected subsets of 0 .. n - 1, decided for every subset, each after its subsets: a single relation is
 ||| connected, and a larger set is when it splits into two connected sets a hyperedge stands between.
-connectedTable : Nat -> List Edge -> TotalMap Integer Bool
-connectedTable n es = foldl decide emptyMap (subsetsOf (natsBelow n))
+connectedTable : {n : Nat} -> List (Edge n) -> TotalMap Integer Bool
+connectedTable es = foldl decide emptyMap (subsetsOf (everyRel n))
   where
-    known : TotalMap Integer Bool -> RelSet -> Bool
-    known m s = findOr False s.mask m
+    known : TotalMap Integer Bool -> RelSet n -> Bool
+    known m s = findOr False (setKey s) m
 
-    splits : TotalMap Integer Bool -> RelSet -> Bool
+    splits : TotalMap Integer Bool -> RelSet n -> Bool
     splits m s =
       any (\t => let u = without s t
                   in andB (not (isNone t)) (andB (not (isNone u))
                        (andB (known m t) (andB (known m u) (connectedTo es t u)))))
-          (subsetsOf (membersBelow n s))
+          (subsetsOf (members s))
 
-    decide : TotalMap Integer Bool -> RelSet -> TotalMap Integer Bool
+    decide : TotalMap Integer Bool -> RelSet n -> TotalMap Integer Bool
     decide m s = case setSize s of
-      Z => insertMap s.mask False m
-      S Z => insertMap s.mask True m
-      _ => insertMap s.mask (splits m s) m
+      Z => insertMap (setKey s) False m
+      S Z => insertMap (setKey s) True m
+      _ => insertMap (setKey s) (splits m s) m
 
-mkHypergraph : JoinRegion ip -> Hypergraph
+mkHypergraph : {n : Nat} -> JoinRegion ip n -> Hypergraph n
 mkHypergraph r =
   let es = properEdges r.edges
-   in MkHypergraph (regionWidth r) es (connectedTable (regionWidth r) es)
+   in MkHypergraph es (connectedTable es)
 
 ||| DPhyp's neighbourhood of `s` excluding `x`: for each hyperedge with one side in `s` and the other clear of
 ||| `s` and `x`, that side's least relation, which stands for the side.
-neighbours : Hypergraph -> RelSet -> RelSet -> RelSet
+neighbours : {n : Nat} -> Hypergraph n -> RelSet n -> RelSet n -> RelSet n
 neighbours g s x = foldl (\acc, e => union acc (sideOf e)) noRels g.edges
   where
-    least : RelSet -> RelSet
-    least t = case leastMember t of
-      Found i => single i
-      Missing => noRels
-
-    sideOf : Edge -> RelSet
+    sideOf : Edge n -> RelSet n
     sideOf e =
       let clear = union s x
-       in if andB (subsetOf e.left s) (disjoint e.right clear) then least e.right
-          else if andB (subsetOf e.right s) (disjoint e.left clear) then least e.left
+       in if andB (subsetOf e.left s) (disjoint e.right clear) then leastRel e.right
+          else if andB (subsetOf e.right s) (disjoint e.left clear) then leastRel e.left
           else noRels
 
 ||| EnumerateCmpRec: grow the complement `s2` of `s1` through its neighbours outside `x`. `x` grows by a non-empty
 ||| neighbourhood on every call, so `fuel` (the region's width) bounds the depth.
-enumerateCmp : Hypergraph -> (fuel : Nat) -> RelSet -> RelSet -> RelSet -> List (RelSet, RelSet)
+enumerateCmp : {n : Nat} -> Hypergraph n -> (fuel : Nat) -> RelSet n -> RelSet n -> RelSet n -> List (RelSet n, RelSet n)
 enumerateCmp _ Z _ _ _ = []
 enumerateCmp g (S fuel) s1 s2 x =
   let nb = neighbours g s2 x
-      grown = nonEmptySubsets (membersBelow g.width nb)
+      grown = nonEmptySubsets (members nb)
       here = concatMap (\t => let s2' = union s2 t
                                in if andB (isConnected g s2') (connectedTo g.edges s1 s2')
                                     then [(s1, s2')] else []) grown
@@ -134,24 +131,22 @@ enumerateCmp g (S fuel) s1 s2 x =
    in here ++ deeper
 
 ||| EmitCsg: every connected complement of the connected set `s1` whose least relation is above `s1`'s.
-emitCsg : Hypergraph -> RelSet -> List (RelSet, RelSet)
+emitCsg : {n : Nat} -> Hypergraph n -> RelSet n -> List (RelSet n, RelSet n)
 emitCsg g s1 =
-  let x = union s1 (case leastMember s1 of
-                      Found m => upTo m
-                      Missing => noRels)
+  let x = union s1 (throughLeast s1)
       nb = neighbours g s1 x
    in concatMap (\v => let s2 = single v
                            here = if connectedTo g.edges s1 s2 then [(s1, s2)] else []
-                        in here ++ enumerateCmp g (S g.width) s1 s2 (union x (inter (upTo v) nb)))
-                (reverse (membersBelow g.width nb))
+                        in here ++ enumerateCmp g (S n) s1 s2 (union x (inter (upTo v) nb)))
+                (reverse (members nb))
 
 ||| EnumerateCsgRec: grow the connected set `s1` through its neighbours outside `x`, emitting each connected set's
 ||| complements.
-enumerateCsg : Hypergraph -> (fuel : Nat) -> RelSet -> RelSet -> List (RelSet, RelSet)
+enumerateCsg : {n : Nat} -> Hypergraph n -> (fuel : Nat) -> RelSet n -> RelSet n -> List (RelSet n, RelSet n)
 enumerateCsg _ Z _ _ = []
 enumerateCsg g (S fuel) s1 x =
   let nb = neighbours g s1 x
-      grown = nonEmptySubsets (membersBelow g.width nb)
+      grown = nonEmptySubsets (members nb)
       here = concatMap (\t => let s = union s1 t
                                in if isConnected g s then emitCsg g s else []) grown
       deeper = concatMap (\t => enumerateCsg g fuel (union s1 t) (union x nb)) grown
@@ -159,11 +154,11 @@ enumerateCsg g (S fuel) s1 x =
 
 ||| Every connected-subgraph / connected-complement pair of the region, once each (unordered).
 export
-csgCmpPairs : JoinRegion ip -> List (RelSet, RelSet)
+csgCmpPairs : {n : Nat} -> JoinRegion ip n -> List (RelSet n, RelSet n)
 csgCmpPairs r =
   let g = mkHypergraph r
-   in concatMap (\v => emitCsg g (single v) ++ enumerateCsg g (S g.width) (single v) (upTo v))
-                (reverse (natsBelow g.width))
+   in concatMap (\v => emitCsg g (single v) ++ enumerateCsg g (S n) (single v) (upTo v))
+                (reverse (everyRel n))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Candidates.
@@ -172,14 +167,14 @@ csgCmpPairs r =
 ||| them on its outer side may run it); `consumed` are the inner sides of the semijoins and antijoins inside it, whose
 ||| rows it filters by and never outputs; `rows` bounds its rows per binding of `params`.
 public export
-record Cand where
+record Cand (n : Nat) where
   constructor MkCand
-  plan : JoinPlan
-  rels : RelSet
-  params : RelSet
-  consumed : RelSet
+  plan : JoinPlan n
+  rels : RelSet n
+  params : RelSet n
+  consumed : RelSet n
   rows : CardBound
-  ordering : List SortKey
+  ordering : List (SortKey n)
   cost : PlanCost
   ||| The alternative each fence its fenced scans read takes, by (fence, alternative): the fence's own plan is chosen
   ||| with the plan reading it, from the fence's frontier.
@@ -187,18 +182,18 @@ record Cand where
 
 ||| The rows of a candidate over `s`, given `p`, that consumed `c`: semijoins and antijoins only remove rows, so the
 ||| join of the relations it outputs bounds it.
-rowsOfCand : JoinRegion ip -> RelSet -> RelSet -> RelSet -> CardBound
+rowsOfCand : JoinRegion ip n -> RelSet n -> RelSet n -> RelSet n -> CardBound
 rowsOfCand r s p c = r.rowsOf (without s c) p
 
 ||| A fenced scan's cost under a fence alternative of cost `fc`: the fence's plan run once (materialized) or once per
 ||| probe (lateral), its worst rows at least the scan's, its code the scan's followed by the fence plan's (both
 ||| prefix-free, so two alternatives never tie).
-fencedCost : CardBound -> JoinPlan -> PlanCost -> PlanCost
+fencedCost : CardBound -> JoinPlan n -> PlanCost -> PlanCost
 fencedCost rows plan fc = { worstRows := largerBound fc.worstRows rows, tieBreak := planCode plan ++ fc.tieBreak } fc
 
 ||| The candidates scanning relation `i` by its access number `k`: one, or for a fenced scan one per alternative of
 ||| its fence's frontier (`fenceAlts` by fence index; a fence with none yields none).
-leafCand : JoinRegion ip -> List (List PlanCost) -> Nat -> Nat -> RelAccess ip -> List Cand
+leafCand : JoinRegion ip n -> List (List PlanCost) -> Fin n -> Nat -> RelAccess ip n -> List (Cand n)
 leafCand r fenceAlts i k ra =
   let a = ra.access
       rows = r.rowsOf (single i) a.needs
@@ -214,12 +209,11 @@ leafCand r fenceAlts i k ra =
                      (if fetchesHeap a then 1 else 0) 0 0 (planCode plan)) []]
 
 ||| The scan candidates of relation `i`: one per planned access and fence alternative.
-leafCands : JoinRegion ip -> List (List PlanCost) -> Nat -> List Cand
+leafCands : JoinRegion ip n -> List (List PlanCost) -> Fin n -> List (Cand n)
 leafCands r fenceAlts i =
-  case indexList i r.rels of
-    Missing => []
-    Found rr => concat (zipWith (\k, a => leafCand r fenceAlts i k (MkRelAccess rr a)) (natsBelow (length (neToList rr.accesses)))
-                                  (neToList rr.accesses))
+  let rr = index i r.rels
+   in concat (zipWith (\k, a => leafCand r fenceAlts i k (MkRelAccess rr a)) (natsBelow (length (neToList rr.accesses)))
+                      (neToList rr.accesses))
 
 ||| Whether a join's inner side is a parameterized probe of its outer side's rows.
 public export
@@ -250,7 +244,7 @@ joinGrowthOf m NotProbed UnboundedRows BoundedRows go gi =
   if orB (m == NestedLoopMaterialize) (growthRank gi <= growthRank OOutputSeek) then maxGrowth go gi else OSuperLinear
 joinGrowthOf _ NotProbed UnboundedRows UnboundedRows _ _ = OSuperLinear
 
-joinGrowth : JoinMethod -> ProbeMode -> Cand -> Cand -> Growth
+joinGrowth : JoinMethod -> ProbeMode -> Cand n -> Cand n -> Growth
 joinGrowth m probed o i = joinGrowthOf m probed (rowsClass o.rows) (rowsClass i.rows) o.cost.growth i.cost.growth
 
 materializes : JoinMethod -> Nat
@@ -260,7 +254,7 @@ materializes NestedLoopMemoize = 1
 materializes MergeJoinMaterialize = 1
 materializes _ = 0
 
-joinCost : JoinPlan -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand -> Cand -> PlanCost
+joinCost : JoinPlan n -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand n -> Cand n -> PlanCost
 joinCost plan m sh probed rows o i =
   MkPlanCost
     (joinGrowth m probed o i)
@@ -272,19 +266,19 @@ joinCost plan m sh probed rows o i =
     (o.cost.methodRank + i.cost.methodRank + methodCost m)
     (planCode plan)
 
-ascending : List ColRef -> List SortKey
+ascending : List (ColRef n) -> List (SortKey n)
 ascending = map (\c => MkSortKey c SortAsc)
 
 ||| A join shape the edges between `o` (outer) and `i` (inner) admit, with the predicates it applies and the relations
 ||| it consumes. A semijoin or antijoin runs only with its whole inner side as the join's inner side; a semijoin whose
 ||| predicate is exactly its keys may also run as an inner join over its inner side made unique, on either side.
-record Shaped where
+record Shaped (n : Nat) where
   constructor MkShaped
   shape : JoinShape
   preds : List Nat
-  consumes : RelSet
+  consumes : RelSet n
 
-shapes : JoinRegion ip -> RelSet -> RelSet -> List Shaped
+shapes : JoinRegion ip n -> RelSet n -> RelSet n -> List (Shaped n)
 shapes r so si =
   let s = union so si
       conn = filter (\e => crosses e so si) (properEdges r.edges)
@@ -310,7 +304,7 @@ shapes r so si =
         _ => []
 
 ||| The candidate joining `o` (outer) to `i` (inner) by method `m` in shape `sh`.
-joinWith : JoinRegion ip -> JoinMethod -> Shaped -> Cand -> Cand -> Cand
+joinWith : JoinRegion ip n -> JoinMethod -> Shaped n -> Cand n -> Cand n -> Cand n
 joinWith r m sh o i =
   let s = union o.rels i.rels
       probed = if disjoint i.params o.rels then NotProbed else Probed
@@ -322,31 +316,31 @@ joinWith r m sh o i =
         (o.fenceChoice ++ i.fenceChoice)
 
 ||| Every candidate joining `o` (outer) to `i` (inner).
-joinCands : JoinRegion ip -> Cand -> Cand -> List Cand
+joinCands : JoinRegion ip n -> Cand n -> Cand n -> List (Cand n)
 joinCands r o i =
   if not (disjoint o.params i.rels) then [] else concatMap byShape (shapes r o.rels i.rels)
   where
-    byShape : Shaped -> List Cand
+    byShape : Shaped n -> List (Cand n)
     byShape sh = map (\m => joinWith r m sh o i) (filter (\m => methodViable r m sh.shape o.plan i.plan) joinMethods)
 
 ||| The candidate of a given join plan under fence choice `choice`, computed afresh by the same rules the enumeration
 ||| used: Plan.Select takes a chosen plan's rows, order and cost from here, never from the enumeration's copy.
 export
-candOf : JoinRegion ip -> List (List PlanCost) -> List (Nat, Nat) -> JoinPlan -> Lookup Cand
+candOf : JoinRegion ip n -> List (List PlanCost) -> List (Nat, Nat) -> JoinPlan n -> Lookup (Cand n)
 candOf r fenceAlts choice (Scan i k) = case accessOf r i k of
   Found a => case filter chosen (leafCand r fenceAlts i k a) of
     [c] => Found c
     _ => Missing
   Missing => Missing
   where
-    chosen : Cand -> Bool
+    chosen : Cand n -> Bool
     chosen c = all (\fj => elem fj choice) c.fenceChoice
 candOf r fenceAlts choice (Join m sh ps o i) =
   case (candOf r fenceAlts choice o, candOf r fenceAlts choice i) of
     (Found co, Found ci) => Found (joinWith r m (MkShaped sh ps (consumesOf sh co ci)) co ci)
     _ => Missing
   where
-    consumesOf : JoinShape -> Cand -> Cand -> RelSet
+    consumesOf : JoinShape -> Cand n -> Cand n -> RelSet n
     consumesOf ShapeInner _ _ = noRels
     consumesOf ShapeSemiUniqueOuter co _ = co.rels
     consumesOf _ _ ci = ci.rels
@@ -356,17 +350,17 @@ candOf r fenceAlts choice (Join m sh ps o i) =
 
 ||| The orders worth keeping a costlier plan for: the statement's wanted order and each merge join key's order.
 export
-interestingOrders : JoinRegion ip -> List (List SortKey)
+interestingOrders : JoinRegion ip n -> List (List (SortKey n))
 interestingOrders r =
   (if isNil r.want then [] else [r.want])
   ++ concatMap (\e => if andB e.mergeable (not (isNil e.keys))
                         then [ascending (map fst e.keys), ascending (map snd e.keys)] else []) r.edges
 
 ||| The interesting orders a candidate delivers, by their positions.
-orderTag : List (List SortKey) -> Cand -> List Nat
+orderTag : List (List (SortKey n)) -> Cand n -> List Nat
 orderTag ints c = go 0 ints
   where
-    go : Nat -> List (List SortKey) -> List Nat
+    go : Nat -> List (List (SortKey n)) -> List Nat
     go _ [] = []
     go k (o :: os) = if isOrderPrefix o c.ordering then k :: go (S k) os else go (S k) os
 
@@ -375,7 +369,7 @@ orderTag ints c = go 0 ints
 ||| its rows and output relations follow from these and its relation set) are equal; it delivers every interesting order
 ||| `b` delivers (merge joins and the final sort read nothing else of an order); and it may be a plain merge join's inner
 ||| side wherever `b` may (a restorable scan).
-substitutes : JoinRegion ip -> List (List SortKey) -> Cand -> Cand -> Bool
+substitutes : JoinRegion ip n -> List (List (SortKey n)) -> Cand n -> Cand n -> Bool
 substitutes r ints a b =
   andB (a.params == b.params)
     (andB (a.consumed == b.consumed)
@@ -412,61 +406,75 @@ costDominates x y =
     tail : PlanCost -> List Nat
     tail c = [c.unboundedPasses, c.cappedWork, c.heapFetches, c.materializations, c.methodRank]
 
-dominates : Cand -> Cand -> Bool
+dominates : Cand n -> Cand n -> Bool
 dominates a b = costDominates a.cost b.cost
 
 ||| The exact nondominated frontier: a candidate is kept unless a candidate that substitutes for it dominates it, and
 ||| it removes those it substitutes for and dominates. Incomparable candidates are both kept.
-keepBest : JoinRegion ip -> List (List SortKey) -> List Cand -> Cand -> List Cand
+keepBest : JoinRegion ip n -> List (List (SortKey n)) -> List (Cand n) -> Cand n -> List (Cand n)
 keepBest r ints cs c =
   if any (\d => andB (substitutes r ints d c) (dominates d c)) cs
     then cs
     else c :: filter (\d => not (andB (substitutes r ints c d) (dominates c d))) cs
 
 ||| One csg-cmp pair: every join of its two sides' candidates, both ways round, into the table at their union.
-combinePair : JoinRegion ip -> List (List SortKey) -> TotalMap Integer (List Cand) -> (RelSet, RelSet) -> TotalMap Integer (List Cand)
+combinePair : JoinRegion ip n -> List (List (SortKey n)) -> TotalMap Integer (List (Cand n)) -> (RelSet n, RelSet n) -> TotalMap Integer (List (Cand n))
 combinePair r ints m (s1, s2) =
-  let c1 = findOr [] s1.mask m
-      c2 = findOr [] s2.mask m
+  let c1 = findOr [] (setKey s1) m
+      c2 = findOr [] (setKey s2) m
       made = concatMap (\a => concatMap (\b => joinCands r a b ++ joinCands r b a) c2) c1
-      key = (union s1 s2).mask
+      key = setKey (union s1 s2)
    in insertMap key (foldl (keepBest r ints) (findOr [] key m) made) m
 
-pairSize : (RelSet, RelSet) -> Nat
+pairSize : {n : Nat} -> (RelSet n, RelSet n) -> Nat
 pairSize p = setSize (union (fst p) (snd p))
 
 ||| DPhyp's table over one region of at most eight relations: each connected relation set's frontier, `fenceAlts`
 ||| holding each fence's frontier of plan costs by fence index.
 export
-dphypTable : (r : JoinRegion ip) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> TotalMap Integer (List Cand)
+dphypTable : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> TotalMap Integer (List (Cand n))
 dphypTable r _ fenceAlts =
-  let n = regionWidth r
-      ints = interestingOrders r
-      start = foldl (\m, i => insertMap (single i).mask (foldl (keepBest r ints) [] (leafCands r fenceAlts i)) m)
-                    emptyMap (natsBelow n)
+  let ints = interestingOrders r
+      start = foldl (\m, i => insertMap (setKey (single i)) (foldl (keepBest r ints) [] (leafCands r fenceAlts i)) m)
+                    emptyMap (everyRel n)
       pairs = sortBy (\a, b => compare (pairSize a) (pairSize b)) (csgCmpPairs r)
    in foldl (combinePair r ints) start pairs
 
 ||| DPhyp over one region: the frontier of all its relations. A candidate with parameters left is not a plan of the
 ||| region.
 export
-dphyp : (r : JoinRegion ip) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> List Cand
+dphyp : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> List (Cand n)
 dphyp r fits fenceAlts =
-  filter (\c => isNone c.params) (findOr [] (allRels (regionWidth r)).mask (dphypTable r fits fenceAlts))
+  filter (\c => isNone c.params) (findOr [] (setKey (allRels n)) (dphypTable r fits fenceAlts))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Fences.
 
+||| A cluster of a wide region's relations: one relation, kept in the parent as itself, or several, fenced together.
+||| A cluster's relations are the region's own by their type, so no cluster lies past its region.
+public export
+data Cluster : Nat -> Type where
+  Alone : Fin n -> Cluster n
+  Together : RelSet n -> Cluster n
+
+||| The relations of a cluster.
+export
+clusterSet : Cluster n -> RelSet n
+clusterSet (Alone i) = single i
+clusterSet (Together s) = s
+
 ||| Merge the clusters meeting `touch` into one when the result holds at most `cap` relations.
-mergeTouching : Nat -> RelSet -> List RelSet -> List RelSet
+mergeTouching : {n : Nat} -> Nat -> RelSet n -> List (Cluster n) -> List (Cluster n)
 mergeTouching cap touch cs =
-  let (hit, rest) = partition (\c => not (disjoint c touch)) cs
-      merged = foldl union noRels hit
-   in if setSize merged <= cap then merged :: rest else cs
+  let (hit, rest) = partition (\c => not (disjoint (clusterSet c) touch)) cs
+      merged = foldl (\a, b => union a (clusterSet b)) (the (RelSet n) noRels) hit
+   in case hit of
+        (_ :: _ :: _) => if setSize merged <= cap then Together merged :: rest else cs
+        _ => cs
 
 ||| An edge is a key edge when one side is one relation whose rows per row of the other are at most one: key and
 ||| inclusion-dependency chains are clustered first.
-isKeyEdge : JoinRegion ip -> Edge -> Bool
+isKeyEdge : {n : Nat} -> JoinRegion ip n -> Edge n -> Bool
 isKeyEdge r e =
   andB (e.kind == JoinInner)
     (orB (andB (setSize e.right == 1) (one (r.rowsOf e.right e.left)))
@@ -475,310 +483,346 @@ isKeyEdge r e =
     one : CardBound -> Bool
     one b = andB (isConstantBound b) (b.factor <= 1)
 
-||| The clusters of a wide region: each semijoin's and antijoin's inner side kept whole, then key edges, then the other
-||| inner edges, each merging the clusters it touches while they fit; if no edge merges (a disconnected region), the
-||| first `cap` relations are merged, so every round shrinks the region.
-clusters : Nat -> JoinRegion ip -> List RelSet
+||| The clusters of a wide region, ordered by their least relations: each semijoin's and antijoin's inner side kept
+||| whole, then key edges, then the other inner edges, each merging the clusters it touches while they fit; if no edge
+||| merges (a disconnected region), the first `cap` relations are merged, so every round shrinks the region.
+clusters : {n : Nat} -> Nat -> JoinRegion ip n -> List (Cluster n)
 clusters cap r =
-  let n = regionWidth r
-      es = properEdges r.edges
-      start = map single (natsBelow n)
+  let es = properEdges r.edges
+      start = map Alone (everyRel n)
       sides = foldl (\cs, e => if e.kind == JoinInner then cs else mergeTouching cap e.right cs) start es
       keyed = foldl (\cs, e => mergeTouching cap (union e.left e.right) cs) sides (filter (isKeyEdge r) es)
       joined = foldl (\cs, e => if e.kind == JoinInner then mergeTouching cap (union e.left e.right) cs else cs)
                      keyed es
-      ordered = sortBy (\a, b => compare (lookupOr 0 (leastMember a)) (lookupOr 0 (leastMember b))) joined
+      -- Disjoint clusters order by their least members exactly as by their member lists.
+      ordered = sortBy (\a, b => compare (members (clusterSet a)) (members (clusterSet b))) joined
    in if length ordered < n then ordered
-      else fromMembers (take cap (natsBelow n)) :: map single (drop cap (natsBelow n))
+      else Together (fromMembers (take cap (everyRel n))) :: map Alone (drop cap (everyRel n))
 
 ||| The position of the first element satisfying `p`.
-positionWhere : (a -> Bool) -> List a -> Lookup Nat
-positionWhere p = go 0
-  where
-    go : Nat -> List a -> Lookup Nat
-    go _ [] = Missing
-    go k (x :: xs) = if p x then Found k else go (S k) xs
-
-||| Where relation `i` of the old region lands in the new one: its cluster's position.
-landing : Nat -> List RelSet -> Nat -> Nat
-landing n cs i = lookupOr 0 (positionWhere (member i) cs)
-
-||| Map a set of old relations to the set of their landings.
-landSet : Nat -> List RelSet -> RelSet -> RelSet
-landSet n cs s = fromMembers (map (landing n cs) (membersBelow n s))
-
-||| The old relations a set of new relations stands for.
-expandSet : List RelSet -> RelSet -> RelSet
-expandSet cs s = foldl union noRels (map snd (filter (\kc => member (fst kc) s) (zip (natsBelow (length cs)) cs)))
-
-||| Position of old relation `i` among the members `ms` of a cluster.
-inside : List Nat -> Nat -> Nat
-inside ms i = lookupOr 0 (positionWhere (== i) ms)
-
-reCol : (Nat -> Nat) -> ColRef -> ColRef
-reCol f c = { rel := f c.rel } c
-
-reKey : (Nat -> Nat) -> SortKey -> SortKey
-reKey f k = { column := reCol f k.column } k
-
-reEdge : (Nat -> Nat) -> (RelSet -> RelSet) -> Edge -> Edge
-reEdge f fs e = { left := fs e.left, right := fs e.right, keys := map (\kv => (reCol f (fst kv), reCol f (snd kv))) e.keys } e
-
-reAccess : (Nat -> Nat) -> (RelSet -> RelSet) -> Access ip source -> Access ip source
-reAccess f fs a = { needs := fs a.needs, order := map (reKey f) a.order } a
+findFin : (a -> Bool) -> Vect m a -> Lookup (Fin m)
+findFin _ [] = Missing
+findFin p (x :: xs) = if p x then Found FZ else mapLookup FS (findFin p xs)
 
 ||| Why a region could not be fenced: a relation of a materialized fence whose every planned access reads a relation
 ||| outside the fence (it needs a lateral fence its boundary edges do not admit); two exposed columns of one name (an
-||| occurrence exposing one column twice).
+||| occurrence exposing one column twice); a relation no cluster holds, or a column read inside a fence of a relation
+||| outside it (each an internal error: the clusters partition the region, and a fence's edges, accesses and
+||| predicates read its own relations); rounds as many as the region's width that did not bring its top within the
+||| cap.
 public export
 data FenceRefusal : Type where
   NoAccessInsideFence : Nat -> FenceRefusal
   ExposedTwice : String -> FenceRefusal
-  ||| A cluster of one relation whose member is past the region's relations.
-  ClusterPastRegion : Nat -> FenceRefusal
-  ||| Rounds as many as the region's width did not bring its top within the cap: a round that shrank nothing.
+  UnclusteredRelation : Nat -> FenceRefusal
+  OutsideItsCluster : Nat -> FenceRefusal
   FencingStalled : Nat -> FenceRefusal
+
+||| Where each relation of the region lands in the parent: its cluster's position, one table built once.
+landingOf : {n : Nat} -> Vect m (Cluster n) -> Either FenceRefusal (Vect n (Fin m))
+landingOf cs =
+  traverse (\i => case findFin (\c => member i (clusterSet c)) cs of
+                    Found j => Right j
+                    Missing => Left (UnclusteredRelation (finToNat i)))
+           (Data.Vect.allFins n)
+
+||| The parent's relations a set of the region's meets.
+landSet : {m : Nat} -> Vect m (Cluster n) -> RelSet n -> RelSet m
+landSet cs s = fromMembers (filter (\j => not (disjoint (clusterSet (index j cs)) s)) (everyRel m))
+
+||| The region's relations a set of the parent's stands for.
+expandSet : {m : Nat} -> Vect m (Cluster n) -> RelSet m -> RelSet n
+expandSet cs s = foldl union noRels (map (\j => clusterSet (index j cs)) (members s))
+
+||| A renumbering of one region's relations into another's: total (a landing) or refused where a relation has no
+||| position (a fence's renumbering of a relation outside it).
+Renumber : Nat -> Nat -> Type
+Renumber n m = Fin n -> Either FenceRefusal (Fin m)
+
+reCol : Renumber n m -> ColRef n -> Either FenceRefusal (ColRef m)
+reCol f c = map (\r => MkColRef r c.occurrence c.col) (f c.rel)
+
+reKey : Renumber n m -> SortKey n -> Either FenceRefusal (SortKey m)
+reKey f k = map (\c => MkSortKey c k.dir) (reCol f k.column)
+
+reEdge : Renumber n m -> (RelSet n -> RelSet m) -> Edge n -> Either FenceRefusal (Edge m)
+reEdge f fs e =
+  map (\ks => MkEdge e.kind (fs e.left) (fs e.right) e.pred ks e.keysOnly e.hashable e.mergeable)
+      (traverse (\kv => [| MkPair (reCol f (fst kv)) (reCol f (snd kv)) |]) e.keys)
+
+reAccess : Renumber n m -> (RelSet n -> RelSet m) -> Access ip n source -> Either FenceRefusal (Access ip m source)
+reAccess f fs a = map (MkAccess a.scan (fs a.needs) a.visits) (traverse (reKey f) a.order)
+
+neTraverse : (a -> Either e b) -> NonEmpty a -> Either e (NonEmpty b)
+neTraverse f (MkNonEmpty x xs) = [| MkNonEmpty (f x) (traverse f xs) |]
+
+||| A relation of the region read in another (the parent, or a fence), its accesses renumbered.
+reRel : Renumber n m -> (RelSet n -> RelSet m) -> (rr : RegionRel ip n) -> NonEmpty (Access ip n rr.source)
+        -> Either FenceRefusal (RegionRel ip m)
+reRel f fs rr as = map (MkRegionRel rr.source rr.heading rr.columns) (neTraverse (reAccess f fs) as)
 
 ||| A region partitioned: its problem, whose top region has the region's rows kind and output heading (each round
 ||| builds the parent over the region's own), or the refusal.
 public export
-data FenceResult : JoinRegion ip -> Type where
-  Fenced : {0 r : JoinRegion ip} -> (p : Problem ip) -> (0 kind : p.top.rowsKind = r.rowsKind) -> (0 out : p.top.output = r.output) -> FenceResult r
+data FenceResult : JoinRegion ip n -> Type where
+  Fenced : {0 r : JoinRegion ip n} -> (p : Problem ip) -> (0 kind : p.top.rowsKind = r.rowsKind) -> (0 out : p.top.output = r.output) -> FenceResult r
   FenceRefused : FenceRefusal -> FenceResult r
 
-||| One round's parent region, with the region's rows kind and output heading, and the fences so far.
-record Round {0 ip : IndexPlan} (r : JoinRegion ip) where
+||| One round's parent region, of its own width, with the region's rows kind and output heading, and the fences so far.
+record Round {0 ip : IndexPlan} (r : JoinRegion ip n) where
   constructor MkRound
-  parent : JoinRegion ip
+  {width : Nat}
+  parent : JoinRegion ip width
   0 kind : parent.rowsKind = r.rowsKind
   0 out : parent.output = r.output
   fences : List (Fence ip)
 
 ||| A fence's output attributes: each exposed column named by its occurrence and column, typed by its relation's
 ||| heading (columns are in the heading's attribute order).
-exposedAttributes : RegionRel ip -> List Attribute
+exposedAttributes : RegionRel ip n -> List Attribute
 exposedAttributes rr =
   zipWith (\col, at => MkAttribute (show (fst col) ++ "_" ++ identText (snd col)) at.attributeTy)
           rr.columns rr.heading.attributes
 
-||| The occurrences and columns a fenced relation exposes.
-exposedOf : RegionRel ip -> List (Bits32, SqlIdent)
-exposedOf rr = rr.columns
-
-||| A cluster made a fence: the fence, its relation in the parent, and the boundary edges a lateral fence applies
-||| inside itself (they leave the parent).
-record Built (0 ip : IndexPlan) where
+||| A cluster made a fence: the fence, its relation in the parent, and the predicates of the boundary edges a lateral
+||| fence applies inside itself (they leave the parent).
+record Built (0 ip : IndexPlan) (m : Nat) where
   constructor MkBuilt
   fence : Fence ip
-  parentRel : RegionRel ip
-  inlined : List Edge
+  parentRel : RegionRel ip m
+  inlined : List Nat
 
-traverseEither : (a -> Either e b) -> List a -> Either e (List b)
-traverseEither _ [] = Right []
-traverseEither f (x :: xs) = case f x of
-  Left err => Left err
-  Right y => case traverseEither f xs of
-    Left err => Left err
-    Right ys => Right (y :: ys)
+||| A boundary edge read as a keyed probe from outside: the one relation inside it probes, and the relations outside
+||| whose columns bind the probe.
+record Probe (n : Nat) where
+  constructor MkProbe
+  inside : Fin n
+  outside : RelSet n
+  edge : Edge n
+
+||| How a cluster is fenced: lateral, every boundary edge a keyed probe from outside; or materialized.
+data FenceForm : Nat -> Type where
+  LateralForm : List1 (Probe n) -> FenceForm n
+  MaterializedForm : FenceForm n
 
 ||| A boundary edge's side inside the cluster `c` and its side outside.
-probeSide : RelSet -> Edge -> (RelSet, RelSet)
+probeSide : RelSet n -> Edge n -> (RelSet n, RelSet n)
 probeSide c e =
   if andB (subsetOf e.right c) (disjoint e.left c) then (e.right, e.left) else (e.left, e.right)
 
-||| A lateral fence needs every boundary edge to be an inner edge from outside relations to one relation inside whose
-||| rows per binding of the outside side are bounded (a keyed probe per outer row).
-lateralAdmits : JoinRegion ip -> List RelSet -> RelSet -> List Edge -> Bool
-lateralAdmits r cs c boundary =
-  andB (not (isNil boundary)) (all admits boundary)
+||| A boundary edge as a lateral fence's probe: an inner edge from outside relations to one relation inside whose rows
+||| per binding of the outside side are bounded (a keyed probe per outer row). A provider stays a relation of its own
+||| in the parent (never a fence), so no two fences can each be the other's provider.
+probeOf : {n : Nat} -> JoinRegion ip n -> List (Cluster n) -> RelSet n -> Edge n -> Lookup (Probe n)
+probeOf r cs c e =
+  let (ins, out) = probeSide c e
+   in if andB (e.kind == JoinInner)
+           (andB (disjoint out c) (andB (all aloneIn (members out)) (isBounded (r.rowsOf ins out))))
+        then mapLookup (\i => MkProbe i out e) (onlyMember ins)
+        else Missing
   where
-    ||| A provider stays a relation of its own in the parent (never a fence), so no two fences can each be the other's
-    ||| provider.
-    singletonCluster : Nat -> Bool
-    singletonCluster p = any (\cl => andB (member p cl) (setSize cl == 1)) cs
+    aloneIn : Fin n -> Bool
+    aloneIn p = any (\cl => case cl of
+                              Alone q => q == p
+                              Together _ => False) cs
 
-    admits : Edge -> Bool
-    admits e =
-      let sides = probeSide c e
-       in andB (e.kind == JoinInner)
-            (andB (setSize (fst sides) == 1)
-              (andB (disjoint (snd sides) c)
-                (andB (all singletonCluster (members (snd sides))) (isBounded (r.rowsOf (fst sides) (snd sides))))))
+probesOf : List (Lookup a) -> Lookup (List a)
+probesOf [] = Found []
+probesOf (Missing :: _) = Missing
+probesOf (Found x :: xs) = mapLookup (x ::) (probesOf xs)
 
-
-||| Fence cluster `c` (relations of `r`) as fence index `k` named `nm`: materialized when its rows are bounded alone
-||| (key-bound), lateral when every boundary edge is a keyed probe from outside, else materialized with its boundary
-||| edges joined in the parent. A lateral fence's providers are recorded in the parent's relations.
-buildFence : JoinRegion ip -> List RelSet -> Nat -> Bits32 -> RelSet -> Either FenceRefusal (Built ip)
-buildFence r cs k nm c =
-  case traverseEither innerRel ms of
+||| Fence the cluster of relations `ms` (ascending; `c` as a set) of `r` as fence index `k` named `nm`: materialized
+||| when its rows are bounded alone (key-bound), lateral when every boundary edge is a keyed probe from outside, else
+||| materialized with its boundary edges joined in the parent. A lateral fence's providers are recorded in the
+||| parent's relations.
+buildFence : {n, m, k : Nat} -> JoinRegion ip n -> List (Cluster n) -> Vect m (Cluster n) -> Nat -> Bits32 -> Vect k (Fin n)
+             -> Either FenceRefusal (Built ip m)
+buildFence r cl cs fk nm ms =
+  case traverse innerRel ms of
     Left why => Left why
-    Right rels => case mkHeading r.output.relation (concatMap exposedAttributes rels) of
+    Right rels => case mkHeading r.output.relation (concatMap exposedAttributes (toList rels)) of
      AttributeTwice name => Left (ExposedTwice name)
      HeadingOk heading =>
-      let region = MkJoinRegion
-                     heading
-                     (\s, p => r.rowsOf (lift s) (union (lift p) providers))
-                     rels
-                     (map (reEdge into intoSet) within)
-                     innerLocals [] [] AllRows BagRows
-          exposes = concatMap exposedOf rels
-          kind = if lateral then LateralOffsetZero else MaterializedCte
-          scan = MkAccess FencedScan (landSet n cs providers) (r.rowsOf c providers) []
-       in Right (MkBuilt (MkFence kind nm region exposes)
-                         (MkRegionRel (FencedRel k) region.output exposes (MkNonEmpty scan []))
-                         (if lateral then boundary else []))
+      case ( traverse (reEdge into (restrictTo ms)) within
+           , traverse (\l => map (MkLocalPred l.pred) (into l.rel)) (filter (\l => member l.rel c) r.locals)
+           , lateralLocals ) of
+        (Left why, _, _) => Left why
+        (_, Left why, _) => Left why
+        (_, _, Left why) => Left why
+        (Right inner, Right own, Right probing) =>
+          let region = MkJoinRegion
+                         heading
+                         (\s, p => r.rowsOf (mapSet (\j => index j ms) s) (union (mapSet (\j => index j ms) p) providers))
+                         rels inner (own ++ probing) [] [] AllRows BagRows
+              exposes = concatMap exposedOf (toList rels)
+              scan = MkAccess FencedScan (landSet cs providers) (r.rowsOf c providers) []
+           in Right (MkBuilt (MkFence kind nm region exposes)
+                             (MkRegionRel (FencedRel fk) region.output exposes (MkNonEmpty scan []))
+                             inlined)
   where
-    n : Nat
-    n = regionWidth r
+    c : RelSet n
+    c = fromMembers (toList ms)
 
-    ms : List Nat
-    ms = membersBelow n c
+    into : Renumber n k
+    into i = case findFin (== i) ms of
+      Found j => Right j
+      Missing => Left (OutsideItsCluster (finToNat i))
 
-    into : Nat -> Nat
-    into = inside ms
+    exposedOf : RegionRel ip k -> List (Bits32, SqlIdent)
+    exposedOf rr = rr.columns
 
-    intoSet : RelSet -> RelSet
-    intoSet s = fromMembers (map into (membersBelow n (inter s c)))
-
-    lift : RelSet -> RelSet
-    lift s = fromMembers (map (\j => lookupOr 0 (indexList j ms)) (members s))
-
-    edgesNow : List Edge
+    edgesNow : List (Edge n)
     edgesNow = properEdges r.edges
 
-    within : List Edge
+    within : List (Edge n)
     within = filter (\e => subsetOf (union e.left e.right) c) edgesNow
 
-    boundary : List Edge
+    boundary : List (Edge n)
     boundary = filter (\e => let es = union e.left e.right
                               in andB (not (disjoint es c)) (not (subsetOf es c))) edgesNow
 
-    lateral : Bool
-    lateral = andB (not (isBounded (r.rowsOf c noRels))) (lateralAdmits r cs c boundary)
+    form : FenceForm n
+    form = case boundary of
+      [] => MaterializedForm
+      (e :: es) => if isBounded (r.rowsOf c noRels) then MaterializedForm
+                   else case probesOf (map (probeOf r cl c) (e :: es)) of
+                          Found (p :: ps) => LateralForm (p ::: ps)
+                          _ => MaterializedForm
 
-    providers : RelSet
-    providers = if lateral then foldl (\acc, e => union acc (snd (probeSide c e))) noRels boundary else noRels
+    kind : FenceKind
+    kind = case form of
+      LateralForm _ => LateralOffsetZero
+      MaterializedForm => MaterializedCte
 
-    keepAccess : Access ip source -> Bool
+    providers : RelSet n
+    providers = case form of
+      LateralForm ps => foldl (\acc, p => union acc p.outside) noRels (forget ps)
+      MaterializedForm => noRels
+
+    inlined : List Nat
+    inlined = case form of
+      LateralForm ps => concatMap (\p => edgePreds p.edge.pred) (forget ps)
+      MaterializedForm => []
+
+    lateralLocals : Either FenceRefusal (List (LocalPred k))
+    lateralLocals = case form of
+      LateralForm ps =>
+        map concat (traverse (\p => map (\j => map (\q => MkLocalPred q j) (edgePreds p.edge.pred)) (into p.inside))
+                             (forget ps))
+      MaterializedForm => Right []
+
+    keepAccess : Access ip n source -> Bool
     keepAccess a = subsetOf a.needs (union c providers)
 
-    innerRel : Nat -> Either FenceRefusal (RegionRel ip)
-    innerRel i = case indexList i r.rels of
-      Found rr => case neFromList (filter keepAccess (neToList rr.accesses)) of
-        HasElements kept => Right ({ accesses := neMap (reAccess into intoSet) kept } rr)
-        EmptyList => Left (NoAccessInsideFence i)
-      Missing => Left (NoAccessInsideFence i)
-
-    lateralLocals : List LocalPred
-    lateralLocals =
-      if lateral
-        then concatMap (\e => map (\p => MkLocalPred p (into (lookupOr 0 (leastMember (fst (probeSide c e))))))
-                                  (edgePreds e.pred)) boundary
-        else []
-
-    innerLocals : List LocalPred
-    innerLocals = map (\l => { rel := into l.rel } l) (filter (\l => member l.rel c) r.locals) ++ lateralLocals
+    innerRel : Fin n -> Either FenceRefusal (RegionRel ip k)
+    innerRel i =
+      let rr = index i r.rels
+       in case neFromList (filter keepAccess (neToList rr.accesses)) of
+            HasElements kept => reRel into (restrictTo ms) rr kept
+            EmptyList => Left (NoAccessInsideFence (finToNat i))
 
 ||| A lateral fence's reference to its providers, as an edge applying no predicate, so the enumeration joins the
 ||| fence only below them.
-lateralEdge : Nat -> RegionRel ip -> FenceKind -> List Edge
+lateralEdge : {m : Nat} -> Fin m -> RegionRel ip m -> FenceKind -> List (Edge m)
 lateralEdge pos rr LateralOffsetZero =
   map (\p => MkEdge JoinInner (single p) (single pos) LateralReference [] False False False)
       (members rr.accesses.neHead.needs)
 lateralEdge _ _ MaterializedCte = []
 
-||| The parent's relations, fences, inlined boundary edges and lateral reference edges, laid out from the clusters: a
-||| singleton cluster keeps its relation, a larger one becomes a fence.
-public export
-record Laid (0 ip : IndexPlan) where
+||| The parent's relations from its clusters `j` onwards, the fences they became, the predicates lateral fences apply
+||| inside themselves, and the lateral reference edges.
+record Laid (0 ip : IndexPlan) (m : Nat) (j : Nat) where
   constructor MkLaid
   fences : List (Fence ip)
-  rels : List (RegionRel ip)
-  inlined : List Edge
-  lateral : List Edge
+  rels : Vect j (RegionRel ip m)
+  inlined : List Nat
+  lateral : List (Edge m)
 
-||| The region laid out from its clusters, in order; a cluster naming a relation the region lacks is refused, never
-||| skipped (skipping would leave its relation out of every join).
-export
-layClusters : Bits32 -> JoinRegion ip -> List RelSet -> Nat -> List RelSet -> Laid ip -> Either FenceRefusal (Laid ip)
-layClusters _ _ _ _ [] acc = Right acc
-layClusters firstName r cs fencesBefore (c :: rest) acc =
-  let n = regionWidth r
-      relOfCluster = case leastMember c of
-                       Found i => indexList i r.rels
-                       Missing => Missing
-   in if setSize c == 1
-        then case relOfCluster of
-               Found rr => layClusters firstName r cs fencesBefore rest
-                             ({ rels := acc.rels ++ [{ accesses := neMap (reAccess (landing n cs) (landSet n cs)) rr.accesses } rr] } acc)
-               Missing => Left (ClusterPastRegion (lookupOr 0 (leastMember c)))
-        else let k = fencesBefore + length acc.fences
-              in case buildFence r cs k (firstName + fromInteger (natToInteger k)) c of
-                   Left why => Left why
-                   Right b => layClusters firstName r cs fencesBefore rest
-                                (MkLaid (acc.fences ++ [b.fence]) (acc.rels ++ [b.parentRel]) (acc.inlined ++ b.inlined)
-                                        (acc.lateral ++ lateralEdge (length acc.rels) b.parentRel b.fence.kind))
-
-||| One round: the region over its clusters, a fence per cluster of two or more relations, the edges inside a
-||| cluster and those a lateral fence applies leaving the parent, each lateral fence joined to its providers.
-fenceRound : Bits32 -> (r : JoinRegion ip) -> List (Fence ip) -> Either FenceRefusal (Round r)
-fenceRound firstName r done =
-  case layClusters firstName r cs (length done) cs (MkLaid [] [] [] []) of
+||| The parent laid out from its clusters, in order: a cluster of one relation keeps it (its accesses landed), a larger
+||| one becomes fence `fk`, the next free fence index.
+layClusters : {n, m : Nat} -> Bits32 -> JoinRegion ip n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m)
+              -> (fk : Nat) -> Vect j (Fin m, Cluster n) -> Either FenceRefusal (Laid ip m j)
+layClusters _ _ _ _ _ _ [] = Right (MkLaid [] [] [] [])
+layClusters firstName r cl cs land fk ((_, Alone i) :: rest) =
+  let rr = index i r.rels in
+  case (reRel (\x => Right (index x land)) (landSet cs) rr rr.accesses, layClusters firstName r cl cs land fk rest) of
+    (Left why, _) => Left why
+    (_, Left why) => Left why
+    (Right kept, Right l) => Right (MkLaid l.fences (kept :: l.rels) l.inlined l.lateral)
+layClusters firstName r cl cs land fk ((pos, Together s) :: rest) =
+  case buildFence r cl cs fk (firstName + fromInteger (natToInteger fk)) (fromList (members s)) of
     Left why => Left why
-    Right laid =>
-      let inlinedPreds = concatMap (\e => edgePreds e.pred) laid.inlined
-          kept = filter (\e => andB (not (insideOne e)) (not (any (\p => elem p inlinedPreds) (edgePreds e.pred))))
-                        (properEdges r.edges)
-       in Right (MkRound (MkJoinRegion r.output
-                            (\s, p => r.rowsOf (expandSet cs s) (expandSet cs p))
-                            laid.rels
-                            (map (apart . reEdge (landing n cs) (landSet n cs)) kept ++ laid.lateral)
-                            (map (\l => { rel := landing n cs l.rel } l) (filter singletonLocal r.locals))
-                            r.constants
-                            (map (reKey (landing n cs)) r.want) r.limit r.rowsKind)
-                         Refl Refl (done ++ laid.fences))
+    Right b => case layClusters firstName r cl cs land (S fk) rest of
+      Left why => Left why
+      Right l => Right (MkLaid (b.fence :: l.fences) (b.parentRel :: l.rels) (b.inlined ++ l.inlined)
+                               (lateralEdge pos b.parentRel b.fence.kind ++ l.lateral))
+
+||| One round over the clusters `cs` of `r`: the region over its clusters, a fence per cluster of two or more
+||| relations, the edges inside a cluster and those a lateral fence applies leaving the parent, each lateral fence
+||| joined to its providers.
+roundOver : {n, m : Nat} -> Bits32 -> (r : JoinRegion ip n) -> List (Fence ip) -> List (Cluster n) -> Vect m (Cluster n)
+            -> Either FenceRefusal (Round r)
+roundOver firstName r done cl cs =
+  case landingOf cs of
+    Left why => Left why
+    Right land =>
+      case layClusters firstName r cl cs land (length done) (zip (Data.Vect.allFins m) cs) of
+        Left why => Left why
+        Right laid =>
+          let landF = \x => Right (index x land)
+              kept = filter (\e => andB (not (insideOne e)) (not (any (\p => elem p laid.inlined) (edgePreds e.pred))))
+                            (properEdges r.edges)
+           in case (traverse (reEdge landF (landSet cs)) kept, traverse (reKey landF) r.want) of
+                (Left why, _) => Left why
+                (_, Left why) => Left why
+                (Right landed, Right want) =>
+                  Right (MkRound (MkJoinRegion r.output
+                                   (\s, p => r.rowsOf (expandSet cs s) (expandSet cs p))
+                                   laid.rels
+                                   (map apart landed ++ laid.lateral)
+                                   (map (\l => MkLocalPred l.pred (index l.rel land)) (filter singletonLocal r.locals))
+                                   r.constants
+                                   want r.limit r.rowsKind)
+                                 Refl Refl (done ++ laid.fences))
   where
-    n : Nat
-    n = regionWidth r
-
-    cs : List RelSet
-    cs = clusters joinProblemCap r
-
     ||| An edge inside one cluster leaves the parent (its fence applies it).
-    insideOne : Edge -> Bool
-    insideOne e = any (\c => andB (setSize c > 1) (subsetOf (union e.left e.right) c)) cs
+    insideOne : Edge n -> Bool
+    insideOne e = any (\c => case c of
+                               Together s => subsetOf (union e.left e.right) s
+                               Alone _ => False) cl
 
     ||| A landed hyperedge whose sides meet in one fence keeps only the right side's relations on the right, so it still
     ||| connects (its predicate is applied where all its relations meet).
-    apart : Edge -> Edge
+    apart : Edge m -> Edge m
     apart e = { left := without e.left e.right } e
 
-    singletonLocal : LocalPred -> Bool
-    singletonLocal l = any (\c => andB (setSize c == 1) (member l.rel c)) cs
+    singletonLocal : LocalPred n -> Bool
+    singletonLocal l = any (\c => case c of
+                                    Alone i => i == l.rel
+                                    Together _ => False) cl
 
-||| Nothing laid yet.
-export
-noneLaid : Laid ip
-noneLaid = MkLaid [] [] [] []
+||| One round: the region's clusters fenced (roundOver).
+fenceRound : {n : Nat} -> Bits32 -> (r : JoinRegion ip n) -> List (Fence ip) -> Either FenceRefusal (Round r)
+fenceRound firstName r done =
+  let cl = clusters joinProblemCap r in roundOver firstName r done cl (fromList cl)
 
 ||| Split a region into join problems of at most eight relations. Each round fences clusters (key chains first) and
 ||| shrinks the region, so the region's width bounds the rounds; a top still too wide when they are spent is refused
 ||| (FencingStalled), never returned. `firstName` is the first plan name ordinal free in the statement.
 export
-partitionFences : (firstName : Bits32) -> (r : JoinRegion ip) -> FenceResult r
-partitionFences firstName r0 = rounds (S (regionWidth r0)) r0 []
+partitionFences : {n : Nat} -> (firstName : Bits32) -> (r : JoinRegion ip n) -> FenceResult r
+partitionFences firstName r0 = rounds (S n) r0 []
   where
-    carry : {0 r, r' : JoinRegion ip} -> (0 k : r'.rowsKind = r.rowsKind) -> (0 o : r'.output = r.output) -> FenceResult r' ->
-            FenceResult r
+    carry : {0 a, b : Nat} -> {0 r : JoinRegion ip a} -> {0 r' : JoinRegion ip b} -> (0 k : r'.rowsKind = r.rowsKind)
+            -> (0 o : r'.output = r.output) -> FenceResult r' -> FenceResult r
     carry k o (Fenced p pk po) = Fenced p (trans pk k) (trans po o)
     carry _ _ (FenceRefused why) = FenceRefused why
 
-    rounds : Nat -> (r : JoinRegion ip) -> List (Fence ip) -> FenceResult r
+    rounds : Nat -> {w : Nat} -> (r : JoinRegion ip w) -> List (Fence ip) -> FenceResult r
     rounds Z r fs =
-      if regionWidth r <= joinProblemCap then Fenced (MkProblem r fs) Refl Refl else FenceRefused (FencingStalled (regionWidth r))
+      if w <= joinProblemCap then Fenced (MkProblem r fs) Refl Refl else FenceRefused (FencingStalled w)
     rounds (S fuel) r fs =
-      if regionWidth r <= joinProblemCap
+      if w <= joinProblemCap
         then Fenced (MkProblem r fs) Refl Refl
         else case fenceRound firstName r fs of
                Left why => FenceRefused why
