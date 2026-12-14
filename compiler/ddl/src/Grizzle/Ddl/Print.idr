@@ -15,6 +15,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.Ddl.Role
+import Grizzle.Ddl.Key
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 
@@ -230,11 +231,19 @@ includeWords cs = " INCLUDE " ++ parens (identList cs)
 keysWords : NonEmpty IndexKey -> String
 keysWords ks = parens (commaSep (map indexKey (neToList ks)))
 
-||| An index's CREATE, or its CREATE ... CONCURRENTLY (outside a transaction, no write blocked).
+||| How an index is built: in the statement's transaction, or CONCURRENTLY (outside a transaction, no write blocked).
+public export
+data IndexBuild = BuildInTransaction | BuildConcurrently
+
+buildWord : IndexBuild -> String
+buildWord BuildInTransaction = ""
+buildWord BuildConcurrently  = "CONCURRENTLY "
+
+||| An index's CREATE, built as stated.
 export
-printIndexWith : (concurrently : Bool) -> IndexObj -> String
-printIndexWith conc i =
-  let on = (if conc then "CONCURRENTLY " else "") ++ printIdent i.name ++ " ON " ++ printQual i.table
+printIndexWith : IndexBuild -> IndexObj -> String
+printIndexWith build i =
+  let on = buildWord build ++ printIdent i.name ++ " ON " ++ printQual i.table
       rows = case i.rows of { AllRows => ""; Partial e => " WHERE " ++ printExpr e } in
   case i.spec of
     BtreeIndex u ks inc _ =>
@@ -244,11 +253,19 @@ printIndexWith conc i =
     GistIndex ks inc _ => "CREATE INDEX " ++ on ++ " USING gist " ++ keysWords ks ++ includeWords inc ++ rows
     GinIndex ks _ => "CREATE INDEX " ++ on ++ " USING gin " ++ keysWords ks ++ rows
 
-||| A view's CREATE, or its CREATE OR REPLACE.
+||| Whether a CREATE makes a new object or replaces the one of its name (CREATE OR REPLACE).
+public export
+data CreateMode = CreateNew | CreateOrReplace
+
+createWord : CreateMode -> String
+createWord CreateNew       = "CREATE "
+createWord CreateOrReplace = "CREATE OR REPLACE "
+
+||| A view's CREATE, new or replacing.
 export
-printViewWith : (replace : Bool) -> ViewObj -> String
-printViewWith rep v =
-  (if rep then "CREATE OR REPLACE VIEW " else "CREATE VIEW ") ++ printQual v.name ++ " WITH (security_invoker = true, security_barrier = true) AS " ++ printSelect v.query
+printViewWith : CreateMode -> ViewObj -> String
+printViewWith mode v =
+  createWord mode ++ "VIEW " ++ printQual v.name ++ " WITH (security_invoker = true, security_barrier = true) AS " ++ printSelect v.query
 
 -- Functions ---------------------------------------------------------------------------------------------------------
 
@@ -288,13 +305,16 @@ signatureOf n ps = printQual n ++ parens (commaSep (map (\p => printType p.type)
 -- CREATE, PUBLIC's EXECUTE revoked, EXECUTE to each caller, then the owner: one function, one parameter list. The
 -- owner comes last because the revoke and grants run as the creating role, whose ACL entries ALTER OWNER then
 -- rewrites to the new owner; revoked first by a role that no longer owns it, PUBLIC's grant would survive.
-functionStatements : (create : String) -> (sig : String) -> (owner : List SqlIdent) -> (callers : List SqlIdent)
-                  -> NonEmpty String
-functionStatements create sig owner callers =
+functionStatements : (create : String) -> (sig : String) -> FnSecurity -> (callers : List SqlIdent) -> NonEmpty String
+functionStatements create sig security callers =
   MkNonEmpty create
     (("REVOKE ALL ON FUNCTION " ++ sig ++ " FROM PUBLIC")
       :: map (\r => "GRANT EXECUTE ON FUNCTION " ++ sig ++ " TO " ++ printIdent r) callers
-      ++ map (\o => "ALTER FUNCTION " ++ sig ++ " OWNER TO " ++ printIdent o) owner)
+      ++ ownerStatement security)
+  where
+    ownerStatement : FnSecurity -> List String
+    ownerStatement (DefinerOwnedBy o) = ["ALTER FUNCTION " ++ sig ++ " OWNER TO " ++ printIdent o]
+    ownerStatement Invoker            = []
 
 sourceWords : FnSource -> (String, String)
 sourceWords (SqlSource b)                      = ("sql", printBody b)
@@ -302,21 +322,20 @@ sourceWords (RefusingSource r how)             = ("plpgsql", printRefusing r how
 sourceWords (DeclaredBody PlPgSqlLanguage t _) = ("plpgsql", t)
 sourceWords (DeclaredBody SqlLanguage t _)     = ("sql", t)
 
-securityWords : FnSecurity -> (String, List SqlIdent)
-securityWords (DefinerOwnedBy o) = (definerConfig, [o])
-securityWords Invoker            = ("SECURITY INVOKER", [])
+securityWords : FnSecurity -> String
+securityWords (DefinerOwnedBy _) = definerConfig
+securityWords Invoker            = "SECURITY INVOKER"
 
 ||| A function's statements, its CREATE or CREATE OR REPLACE first.
 export
-printFunctionWith : (replace : Bool) -> FunctionObj -> NonEmpty String
-printFunctionWith rep f =
+printFunctionWith : CreateMode -> FunctionObj -> NonEmpty String
+printFunctionWith mode f =
   let sig = signatureOf (fnName f) (fnParams f)
       (lang, text) = sourceWords (fnSource f)
-      (sec, owner) = securityWords (fnSecurity f)
       create = unwords
-        [ (if rep then "CREATE OR REPLACE FUNCTION " else "CREATE FUNCTION ") ++ printQual (fnName f) ++ parens (commaSep (map paramDef (fnParams f)))
-        , resultWords (fnResult f), "LANGUAGE", lang, volatilityWord (fnVolatility f), sec, "AS", printTextLiteral text ]
-   in functionStatements create sig owner (fnCallers f)
+        [ createWord mode ++ "FUNCTION " ++ printQual (fnName f) ++ parens (commaSep (map paramDef (fnParams f)))
+        , resultWords (fnResult f), "LANGUAGE", lang, volatilityWord (fnVolatility f), securityWords (fnSecurity f), "AS", printTextLiteral text ]
+   in functionStatements create sig (fnSecurity f) (fnCallers f)
 
 printWriteFunction : WriteFunctionObj lockEv -> NonEmpty String
 printWriteFunction w =
@@ -325,7 +344,7 @@ printWriteFunction w =
         [ "CREATE FUNCTION " ++ printQual sp.name ++ parens (commaSep (map paramDef sp.params))
         , returnsWords (fnReturns sp.body), "LANGUAGE plpgsql VOLATILE", definerConfig, "AS"
         , printTextLiteral (printFnBody sp.body) ]
-   in functionStatements create (signatureOf sp.name sp.params) [writeOwner w] [writeCaller w]
+   in functionStatements create (signatureOf sp.name sp.params) (DefinerOwnedBy (writeOwner w)) [writeCaller w]
 
 placeholders : Nat -> List FnParam -> List String
 placeholders _ []        = []
@@ -339,9 +358,9 @@ printCall w =
 
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 
-columnGrant : String -> QualIdent -> SqlIdent -> SqlIdent -> String
+columnGrant : ColumnPrivilege -> QualIdent -> SqlIdent -> SqlIdent -> String
 columnGrant priv t c r =
-  "GRANT " ++ priv ++ " " ++ parens (printIdent c) ++ " ON TABLE " ++ printQual t ++ " TO " ++ printIdent r
+  "GRANT " ++ privilegeText priv ++ " " ++ parens (printIdent c) ++ " ON TABLE " ++ printQual t ++ " TO " ++ printIdent r
 
 ||| CONNECT given to or taken from a login on the database the statement runs in. GRANT names its database, never an
 ||| expression, so a DO block formats current_database() into it inside the migration's transaction. Neither statement
@@ -374,10 +393,10 @@ printConnect change login =
 printGrant : GrantObj k -> String
 printGrant (GrantConnect r)                 = printConnect GiveConnect r
 printGrant (GrantUsage s r)                = "GRANT USAGE ON SCHEMA " ++ printIdent s ++ " TO " ++ printIdent (roleIdent r)
-printGrant (GrantSelect t c r)             = columnGrant "SELECT" t c (roleIdent r)
-printGrant (GrantStagingTableInsert t c r) = columnGrant "INSERT" t c (roleIdent r)
-printGrant (GrantInsert _ t c r)           = columnGrant "INSERT" t c (roleIdent r)
-printGrant (GrantUpdate _ t c r)           = columnGrant "UPDATE" t c (roleIdent r)
+printGrant (GrantSelect t c r)             = columnGrant PrivSelect t c (roleIdent r)
+printGrant (GrantStagingTableInsert t c r) = columnGrant PrivInsert t c (roleIdent r)
+printGrant (GrantInsert _ t c r)           = columnGrant PrivInsert t c (roleIdent r)
+printGrant (GrantUpdate _ t c r)           = columnGrant PrivUpdate t c (roleIdent r)
 printGrant (GrantDelete _ t r)             = "GRANT DELETE ON TABLE " ++ printQual t ++ " TO " ++ printIdent (roleIdent r)
 
 export
@@ -411,9 +430,9 @@ printDdl (DbDomain d)        = neSingleton (printDomain d)
 printDdl (DbComposite c)     = neSingleton (printComposite c)
 printDdl (DbTable t)         = neSingleton (printTable t)
 printDdl (DbForeignKey fk)   = neSingleton (printForeignKey fk)
-printDdl (DbIndex i)         = neSingleton (printIndexWith False i)
-printDdl (DbView v)          = neSingleton (printViewWith False v)
-printDdl (DbFunction f)      = printFunctionWith False f
+printDdl (DbIndex i)         = neSingleton (printIndexWith BuildInTransaction i)
+printDdl (DbView v)          = neSingleton (printViewWith CreateNew v)
+printDdl (DbFunction f)      = printFunctionWith CreateNew f
 printDdl (DbWriteFunction w) = printWriteFunction w
 printDdl (DbGrant _ g)       = neSingleton (printGrant g)
 printDdl (DbRlsEnable t)     = neSingleton ("ALTER TABLE " ++ printQual t ++ " ENABLE ROW LEVEL SECURITY")

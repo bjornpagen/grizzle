@@ -168,8 +168,8 @@ printChange (CreateKeyIndex t ix cs _)  =
 printChange (AddKeyUsingIndex t n k ix) =
   neSingleton (alterTable t ("ADD CONSTRAINT " ++ printIdent n
     ++ (case k of { PrimaryKeyKind => " PRIMARY KEY USING INDEX "; UniqueKeyKind => " UNIQUE USING INDEX " }) ++ printIdent ix))
-printChange (CreateIndexConcurrently i) = neSingleton (printIndexWith True i)
-printChange (CreateIndexPlain i)        = neSingleton (printIndexWith False i)
+printChange (CreateIndexConcurrently i) = neSingleton (printIndexWith BuildConcurrently i)
+printChange (CreateIndexPlain i)        = neSingleton (printIndexWith BuildInTransaction i)
 printChange (AddForeignKeyValid fk)     = neSingleton (printForeignKey fk)
 printChange (AddColumn t n ty nn d g)   =
   MkNonEmpty (alterTable t ("ADD COLUMN " ++ printColumnDef (StoredColumn n ty nn Supplied) ++ " DEFAULT " ++ printExpr (ELit d)))
@@ -180,8 +180,8 @@ printChange (RenameTable t to)          = neSingleton (alterTable t ("RENAME TO 
 printChange (RenameColumn t from to r g) =
   appendRest (appendLast (revokesOf r) (alterTable t ("RENAME COLUMN " ++ printIdent from ++ " TO " ++ printIdent to))) (grantsOf g)
 printChange (MoveToSchema t s)             = neSingleton (alterTable t ("SET SCHEMA " ++ printIdent s))
-printChange (ReplaceView v)             = neSingleton (printViewWith True v)
-printChange (ReplaceFunction f)         = printFunctionWith True f
+printChange (ReplaceView v)             = neSingleton (printViewWith CreateOrReplace v)
+printChange (ReplaceFunction f)         = printFunctionWith CreateOrReplace f
 printChange (RevokeExecute f r)         =
   neSingleton ("REVOKE EXECUTE ON FUNCTION " ++ signatureOf (fnName f) (fnParams f) ++ " FROM " ++ printIdent r)
 printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
