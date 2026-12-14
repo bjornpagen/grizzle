@@ -340,7 +340,7 @@ tupleDesc at (v :: rest) = lift2 (::) (literalDesc at v) (tupleDesc at rest)
 -- A heading's attributes as the description states them, one per attribute of the list.
 specsDescs : DeclPath -> {as : List Attribute} -> TypeSpecs as -> Outcome (Vect (listLen as) AttributeDesc)
 specsDescs _ [] = Done []
-specsDescs at {as = MkAttribute nm _ :: _} (t :: rest) = lift2 (::) (attributeDesc at nm t) (specsDescs at rest)
+specsDescs at {as = MkAttribute nm _ :: _} (t :: rest) = lift2 (::) (attributeDesc at (userNameText nm) t) (specsDescs at rest)
 
 -- A Vect's list is as long as the Vect.
 vectListLen : (v : Vect n a) -> listLen (vectList v) = n
