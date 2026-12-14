@@ -6,10 +6,14 @@ import { Order, Product, Shop } from "./shop.next.ts"
 /** A lock group: v1 states neither its first insert nor its retention. */
 export const rules = [g.unit("Product", { sku: Product.fields.sku }, "keyed"), g.mutable(Product)]
 
-/** An aggregate in a head. */
+/** An aggregate in a head; a guarded term, which Next writes as a conditional. */
 export const orderCounts = g.query(Shop).rule((r) => {
-	const { sku } = g.v(Order, "order")
-	return r.match(Order, { sku }).find({ sku, orders: r.count() })
+	const { sku, at } = g.v(Order, "order")
+	return r.match(Order, { sku, at }).find({
+		sku,
+		orders: r.count(),
+		next: g.Logic.when(g.Num.within(at, 0n, 9n), (a) => g.Type.cast(g.Num.add(a, 1n), g.natural), at)
+	})
 })
 
 /** An attachment of at most one: banned in Next. */

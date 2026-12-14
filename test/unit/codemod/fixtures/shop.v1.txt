@@ -54,11 +54,16 @@ export const inStock = g
 	)
 	.orderBy(["price", "asc"], ["sku", "desc"])
 
-/** Every product, read once. */
+/** Every product, read once, with its name's digest and the larger of its price and one. */
 export const products = g.answered(
 	g.query(Shop).rule((r) => {
-		const { sku, name } = g.v(Product, "product")
-		return r.match(Product, { sku, name }).find({ sku, name })
+		const { sku, name, price } = g.v(Product, "product")
+		return r.match(Product, { sku, name, price }).find({
+			sku,
+			name,
+			digest: g.Crypto.sha256(name),
+			atLeastOne: g.Logic.greatest(price, g.Type.literal(g.int8, 1))
+		})
 	})
 )
 

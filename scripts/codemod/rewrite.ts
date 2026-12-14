@@ -137,7 +137,7 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["changeSet.update.tuples", "change_tuples_form"],
 	["changeSet.delete.tuples", "change_tuples_form"],
 	["g.workload", "principal_reads_and_updates_by_name"],
-	["watch.freshness", "freshness_v1_states_none"],
+	["watch.freshness", "freshness_the_consumer_states"],
 	["g.role", "principal_and_policies"],
 	["g.login", "loginRole"],
 	["g.answered", "principal_reads_by_name"],
@@ -173,18 +173,15 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["g.wholeEntriesOf", "den_flow"],
 	["g.wholeWritesOf", "den_flow"],
 	["g.Logic.when", "guarded_term"],
-	["g.Logic.greatest", "variadic_greatest"],
-	["g.Logic.least", "variadic_least"],
-	["g.Num.isFinite", "catalogue_fn"],
+	["g.Num.isFinite", "isFinite_registry_fn"],
 	["g.Num.within", "catalogue_fn"],
 	["g.Num.nonzero", "guarded_term"],
 	["g.Sha256", "sha256_host_value"],
-	["g.Crypto.sha256", "sha256Of_text"],
 	["g.Numeric", "numeric_host_value"],
 	["g.Type.literal", "typed_literal"],
-	["g.Text.pattern", "regex_value"],
-	["g.Text.patternParam", "regex_param"],
-	["g.Text.patternColumn", "regex_column"],
+	["g.Text.pattern", "pattern_type"],
+	["g.Text.patternParam", "pattern_type"],
+	["g.Text.patternColumn", "pattern_type"],
 	["g.Text.lower", "catalogue_fn"],
 	["g.str.and", "text_type_conjunction"],
 	["g.str.matches", "regex_value"],
@@ -250,7 +247,31 @@ const LOGIC_SAME: ReadonlySet<string> = new Set([
 	"ge",
 	"not",
 	"cond",
-	"between"
+	"between",
+	"least",
+	"greatest"
+])
+
+/** v1's guards over a numeric subject, each Next's comparison against zero. */
+const GUARDS: ReadonlyMap<string, string> = new Map([
+	["nonzero", "ne"],
+	["positive", "gt"],
+	["nonnegative", "ge"]
+])
+
+/** Next's scalar types whose literals are bigints, and those whose literals are texts. */
+const INTEGER_TYPES: ReadonlySet<string> = new Set(["int2", "int4", "int8", "natural", "integral"])
+const TEXT_TYPES: ReadonlySet<string> = new Set([
+	"float4",
+	"float8",
+	"numeric",
+	"money",
+	"date",
+	"timestamp",
+	"uuid",
+	"sha256",
+	"inet",
+	"cidr"
 ])
 
 /** v1's catalogue namespaces whose members map to Next's function of the same name, where Next has one. */
@@ -1331,9 +1352,20 @@ export const rewrite = (
 	}
 
 	/** A side's terms as a callback over its row: `"a"` is `x.a`, `g.pred("b")` is `g.pred(x.b)`. */
-	const sideTerms = (terms: ReadonlyArray<AstNode>, row: string): string | undefined => {
+	/** A side's terms with each spread of a module constant (`...KEY`, `const KEY = ["a"] as const`) laid out. */
+	const expandTerms = (terms: ReadonlyArray<AstNode>): ReadonlyArray<AstNode> =>
+		terms.flatMap((t) => {
+			if (t.type !== "SpreadElement") {
+				return [t]
+			}
+			const id = identName(child(t, "argument"))
+			const list = id === undefined ? undefined : constants.get(id)
+			return list?.type === "ArrayExpression" ? childList(list, "elements") : [t]
+		})
+
+	const sideTerms = (written: ReadonlyArray<AstNode>, row: string): string | undefined => {
 		const out: Array<string> = []
-		for (const t of terms) {
+		for (const t of expandTerms(written)) {
 			const attribute = stringValue(t)
 			if (attribute !== undefined) {
 				out.push(`${row}.${attribute}`)
@@ -1358,7 +1390,8 @@ export const rewrite = (
 		if (side === undefined || side.type !== "CallExpression") {
 			return undefined
 		}
-		const [of, ...terms] = childList(side, "arguments")
+		const [of, ...written] = childList(side, "arguments")
+		const terms = expandTerms(written)
 		if (of === undefined) {
 			return undefined
 		}
@@ -1418,9 +1451,10 @@ export const rewrite = (
 				visit(value, scope)
 			}
 			if (kind === "read") {
-				const fresh = awaitsOf("watch.freshness")
-				gaps.push({ construct: "watch.freshness", awaits: fresh, line: lineOf(value.start) })
-				const watched = `${G}.watch(${JSON.stringify(entry)}, ${local ?? slice(value)}, ${gapName("watch.freshness", fresh)}())`
+				const construct = `watch.freshness.${entry}`
+				const fresh = awaitsOf(construct)
+				gaps.push({ construct, awaits: fresh, line: lineOf(value.start) })
+				const watched = `${G}.watch(${JSON.stringify(entry)}, ${local ?? slice(value)}, ${gapName(construct, fresh)}())`
 				ms.overwrite(p.start, p.end, `${keyText(entry)}: ${watched}`)
 			}
 		}
@@ -1626,7 +1660,7 @@ export const rewrite = (
 			)
 			return true
 		}
-		if (ns0 === "Logic" && ns1 !== undefined && path.length === 2) {
+		if (ns0 === "Logic" && ns1 !== undefined && ns1 !== "when" && path.length === 2) {
 			if (LOGIC_SAME.has(ns1)) {
 				renameCallee(ns1)
 				visitArgs()
@@ -1659,6 +1693,110 @@ export const rewrite = (
 				}
 			}
 			gap(call, `g.${key}`)
+			return true
+		}
+		if (key === "Crypto.sha256" && args.length === 1) {
+			renameCallee("sha256Of")
+			visitArgs()
+			return true
+		}
+		if (key === "Num.within" && args.length === 3) {
+			renameCallee("between")
+			visitArgs()
+			return true
+		}
+		if (
+			ns0 === "Num" &&
+			ns1 !== undefined &&
+			GUARDS.has(ns1) &&
+			args.length === 1 &&
+			args[0] !== undefined
+		) {
+			const arg = args[0]
+			visit(arg, scope)
+			ms.overwrite(call.start, call.end, `${G}.${GUARDS.get(ns1) ?? ""}(${slice(arg)}, 0n)`)
+			return true
+		}
+		if (key === "Logic.when" && args.length === 3) {
+			const [guard, branch, otherwise] = args
+			const subject =
+				guard?.type === "CallExpression" ? childList(guard, "arguments")[0] : undefined
+			const guardPath =
+				guard?.type === "CallExpression" ? gPath(child(guard, "callee"))?.join(".") : undefined
+			const param =
+				branch === undefined || !isFunction(branch) ? undefined : childList(branch, "params")[0]
+			const p0 = identName(param)
+			const body = branch === undefined ? undefined : child(branch, "body")
+			const known =
+				guardPath === "Num.within" ||
+				(guardPath?.startsWith("Num.") === true && GUARDS.has(guardPath.slice(4)))
+			if (
+				guard !== undefined &&
+				subject !== undefined &&
+				known &&
+				p0 !== undefined &&
+				body !== undefined &&
+				body.type !== "BlockStatement" &&
+				body.type !== "FunctionBody" &&
+				otherwise !== undefined &&
+				branch !== undefined &&
+				childList(branch, "params").length === 1
+			) {
+				visit(subject, scope)
+				const subjectText = slice(subject)
+				const bounds = childList(guard, "arguments").slice(1)
+				bounds.forEach((b) => visit(b, scope))
+				const guardText =
+					guardPath === "Num.within"
+						? `${G}.between(${subjectText}, ${bounds.map(slice).join(", ")})`
+						: `${G}.${GUARDS.get(guardPath?.slice(4) ?? "") ?? ""}(${subjectText}, 0n)`
+				const refsOf = (n: AstNode): void => {
+					if (identName(n) === p0 && isReference(n)) {
+						ms.overwrite(n.start, n.end, `(${subjectText})`)
+						return
+					}
+					childrenOf(n).forEach(refsOf)
+				}
+				refsOf(body)
+				visit(body, scope)
+				visit(otherwise, scope)
+				ms.overwrite(
+					call.start,
+					call.end,
+					`${G}.cond(${guardText}, ${slice(body)}, ${slice(otherwise)})`
+				)
+				return true
+			}
+			gap(call, "g.Logic.when")
+			return true
+		}
+		if (
+			key === "Type.literal" &&
+			args.length === 2 &&
+			args[0] !== undefined &&
+			args[1] !== undefined
+		) {
+			const [type, value] = args
+			const typePath = gPath(type)?.join(".") ?? ""
+			const raw = Reflect.get(value, "value")
+			if (
+				value.type === "Literal" &&
+				["range", "vector", "search"].every((k) => !typePath.startsWith(k)) &&
+				!typePath.startsWith("bytea")
+			) {
+				visit(type, scope)
+				const text =
+					typeof raw === "number" && INTEGER_TYPES.has(typePath) && Number.isInteger(raw)
+						? `${String(raw)}n`
+						: typeof raw === "number" && TEXT_TYPES.has(typePath)
+							? JSON.stringify(String(raw))
+							: original(value)
+				ms.overwrite(call.start, call.end, `${slice(type)}.of(${text})`)
+				return true
+			}
+		}
+		if (key === "mintOf" && args.length === 1) {
+			ms.overwrite(call.start, call.end, "(<V>(value: V): V => value)")
 			return true
 		}
 		if (ns0 === "Type" && ns1 === "base" && args.length === 1 && args[0] !== undefined) {

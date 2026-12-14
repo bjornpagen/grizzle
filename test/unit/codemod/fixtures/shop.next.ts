@@ -51,10 +51,15 @@ export const inStock = g
 	)
 	.orderBy((h) => [g.asc(h.price), g.desc(h.sku)])
 
-/** Every product, read once. */
+/** Every product, read once, with its name's digest and the larger of its price and one. */
 export const products = g.query("products", Shop).rule((r) => {
-		const { sku, name } = r.vars({ product: Product }).product
-		return r.atom(Product, { sku, name }).project({ sku, name })
+		const { sku, name, price } = r.vars({ product: Product }).product
+		return r.atom(Product, { sku, name, price }).project({
+			sku,
+			name,
+			digest: g.sha256Of(name),
+			atLeastOne: g.greatest(price, g.int8.of(1n))
+		})
 	})
 
 /** Places the caller's orders and restocks a product as another stands, answering with its stock. */
