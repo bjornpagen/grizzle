@@ -433,11 +433,13 @@ export const aDigestHeadIsSha256 = property.exhaust(
 )
 
 /**
- * A v1 change set of two strata is two v2 strata in v1's order, and a delta source its second stratum's rule reads
- * (the rows the first added) is a let of that stratum, its rule's atom reading it by name.
+ * A v1 change set of two strata is two v2 strata in v1's order, and a delta source is the atom source `added` wherever
+ * it is read: its second stratum's rule (the rows the first added), or its read-back (the rows the whole call added).
  */
-export const aDeltaSourceIsALetOfItsStratum = property.exhaust(
-	finite((source) => (source.draw(int(0, 1)) === 0 ? ("delta" as const) : ("relation" as const))),
+export const aDeltaSourceIsTheAddedSource = property.exhaust(
+	finite(
+		(source) => (["delta", "relation", "readBack"] as const)[source.draw(int(0, 2))] ?? "delta"
+	),
 	{
 		needs: {},
 		situations: [],
@@ -445,11 +447,14 @@ export const aDeltaSourceIsALetOfItsStratum = property.exhaust(
 			Effect.sync(() => {
 				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
 				const second =
-					read === "delta"
-						? `{"kind":"delta","side":"added","relation":"R"}`
-						: `{"kind":"relation","name":"R"}`
+					read === "relation"
+						? `{"kind":"relation","name":"R"}`
+						: `{"kind":"delta","side":"added","relation":"R"}`
 				const rule = `{"vars":[],"matches":[{"source":${second},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}`
-				const program = `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"array","slot":"s"}}]},{"members":[{"op":"insert","relation":"S","member":{"kind":"query","query":{"stage":{"kind":"rules","arms":[${rule}]}}}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
+				const program =
+					read === "readBack"
+						? `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"array","slot":"s"}}]}],"reads":[{"name":"added","query":{"stage":{"kind":"rules","arms":[${rule}]}}}],"bindings":[],"boundRows":{}}}`
+						: `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"array","slot":"s"}}]},{"members":[{"op":"insert","relation":"S","member":{"kind":"query","query":{"stage":{"kind":"rules","arms":[${rule}]}}}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
 				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]},{"kind":"relation","name":"S","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"},{"kind":"whole","name":"S"}],"insert":["R","S"],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
 				const imported = importDesc(
 					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
@@ -463,6 +468,19 @@ export const aDeltaSourceIsALetOfItsStratum = property.exhaust(
 					imported.input.description.schemas[0].updatePrograms[0],
 					"the program is imported"
 				)
+				const readBackSources = Arr.flatMap(program0.reads, (r) =>
+					r.body.kind === "rules"
+						? Arr.flatMap(r.body.arms, (arm) => Arr.map(arm.atoms, (a) => a.source))
+						: []
+				)
+				if (read === "readBack") {
+					assert.deepEqual(
+						readBackSources,
+						[{ kind: "added", relation: "R" }],
+						"the read-back reads the rows the call added"
+					)
+					return
+				}
 				assert.deepEqual(
 					Arr.map(program0.strata, (stratum) => [
 						Arr.map(stratum.changes, (c) => c.relation),
@@ -493,7 +511,7 @@ export const aDeltaSourceIsALetOfItsStratum = property.exhaust(
 			kind: "specification",
 			name: "Desc v25 strata and the added source (N-SURFACE): a delta read in stratum k reads the rows strata before k added"
 		},
-		box: "a second stratum reading the first's added rows, and reading the relation itself",
+		box: "a second stratum reading the first's added rows, reading the relation itself, and a read-back of the call's added rows",
 		kept: [],
 		kills: [
 			{
