@@ -66,9 +66,21 @@ export const gitReadIn = <A>(
 		stdout: Stream.Stream<Uint8Array, PlatformError.PlatformError>
 	) => Effect.Effect<A, PlatformError.PlatformError>
 ): Effect.Effect<A, DevtoolFailure, ChildProcessSpawner.ChildProcessSpawner> =>
+	commandReadIn("git", directory, args, subject, read)
+
+/** What `read` makes of what `<program> <args>` (git, or jj) prints in `directory`, as gitReadIn reads git's. */
+const commandReadIn = <A>(
+	program: "git" | "jj",
+	directory: string,
+	args: ReadonlyArray<string>,
+	subject: string,
+	read: (
+		stdout: Stream.Stream<Uint8Array, PlatformError.PlatformError>
+	) => Effect.Effect<A, PlatformError.PlatformError>
+): Effect.Effect<A, DevtoolFailure, ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-		const command = ChildProcess.make("git", args, { cwd: directory })
+		const command = ChildProcess.make(program, args, { cwd: directory })
 		const [output, exitCode] = yield* spawner.spawn(command).pipe(
 			Effect.flatMap((handle) =>
 				Effect.all([read(handle.stdout), handle.exitCode], { concurrency: "unbounded" })
@@ -78,15 +90,26 @@ export const gitReadIn = <A>(
 		)
 		if (exitCode !== 0) {
 			return yield* DevtoolFailure.make({
-				detail: `git ${Arr.join(args, " ")} exited with ${exitCode} in ${directory}`
+				detail: `${program} ${Arr.join(args, " ")} exited with ${exitCode} in ${directory}`
 			})
 		}
 		return output
 	})
 
+/** What `<program> <args>` prints to its standard output in `directory`, whole, as commandReadIn reads it. */
+const commandOutputIn = (
+	program: "git" | "jj",
+	directory: string,
+	args: ReadonlyArray<string>,
+	subject: string
+) =>
+	commandReadIn(program, directory, args, subject, (stdout) =>
+		stdout.pipe(Stream.decodeText, Stream.mkString)
+	)
+
 /** What `git <args>` prints to its standard output in `directory`, whole, as gitReadIn reads it. */
 const gitOutputIn = (directory: string, args: ReadonlyArray<string>, subject: string) =>
-	gitReadIn(directory, args, subject, (stdout) => stdout.pipe(Stream.decodeText, Stream.mkString))
+	commandOutputIn("git", directory, args, subject)
 
 /** The records `git <command> <options>` prints in `directory`, each ended by NUL (`-z`, which `options` pass), in its
  * order. */
@@ -130,6 +153,41 @@ const indexEntryOf = (record: string): Result.Result<IndexEntry, void> => {
 export const indexEntriesIn = (directory: string) =>
 	Effect.map(lsFilesIn(directory, ["--stage", "-z"]), Arr.filterMap(indexEntryOf))
 
+/** A tree entry as `git ls-tree -z` prints it: its mode, its type, its object's id, and its path. */
+const treeEntryOf = (record: string): Result.Result<IndexEntry, void> => {
+	const [head, ...path] = Str.split("\t")(record)
+	const [mode, , id] = Str.split(" ")(head)
+	return id !== undefined && Arr.isReadonlyArrayNonEmpty(path)
+		? Result.succeed({ mode, id, path: Arr.join(path, "\t") })
+		: Result.failVoid
+}
+
+/**
+ * The entries the root's next commit records: in a jj workspace, its working-copy commit's (`@`, as jj last recorded
+ * it, read without a snapshot: a gitlink changes only by a jj operation, never by an edit of a file), since git's
+ * index there is `@`'s parent's and lags a gitlink `@` itself changes; else the index's (indexEntriesIn), what `git
+ * submodule update` checks out and the next commit records. Paths are from the root, as git reads them there.
+ */
+const recordedEntriesIn = (root: string) =>
+	Effect.gen(function* () {
+		if (!(yield* markedAbove(root, ".jj"))) {
+			return yield* indexEntriesIn(root)
+		}
+		const commit = yield* commandOutputIn(
+			"jj",
+			root,
+			["log", "-r", "@", "--no-graph", "--ignore-working-copy", "-T", "commit_id"],
+			`The working-copy commit of the jj workspace holding ${root}`
+		)
+		const records = yield* commandOutputIn(
+			"git",
+			root,
+			["ls-tree", "-r", "-z", Str.trim(commit)],
+			`The tree of ${root}'s working-copy commit`
+		)
+		return Arr.filterMap(Arr.filter(Str.split("\0")(records), Str.isNonEmpty), treeEntryOf)
+	})
+
 /** A submodule's checkout, as its directory holds it: gone, holding no repository of its own, a repository whose git
  * checks out another directory (its core.worktree, as a second workspace's copy of the first's `.git` file makes it),
  * or checked out at a commit, with the files of its directory that differ from that commit (each a status record, its
@@ -164,7 +222,7 @@ const checkoutOf = (
 ): Effect.Effect<
 	Checkout,
 	DevtoolFailure,
-	FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -216,11 +274,12 @@ const submodulesOf = (
 ): Effect.Effect<
 	ReadonlyArray<Submodule>,
 	DevtoolFailure,
-	FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
 		const within = withinOf(path)
-		const entries = yield* indexEntriesIn(path === "" ? root : `${root}/${path}`)
+		const entries =
+			path === "" ? yield* recordedEntriesIn(root) : yield* indexEntriesIn(`${root}/${path}`)
 		return yield* Effect.forEach(
 			Arr.filter(entries, (entry) => entry.mode === GITLINK),
 			(entry) =>
@@ -360,21 +419,23 @@ export const ownPackagesUnder = Effect.fn("ownPackagesUnder")(function* (
 	return Arr.filter(packages, (root) => !inSubmodule(submodules)(root))
 })
 
-/** Whether git finds a repository from `directory`: it or a directory above it holds a `.git`. */
-const inRepository = (
-	directory: string
+/** Whether `directory` or a directory above it holds `name`: `.git`, where git finds a repository from it, or `.jj`,
+ * where it lies in a jj workspace. */
+const markedAbove = (
+	directory: string,
+	name: ".git" | ".jj"
 ): Effect.Effect<boolean, DevtoolFailure, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const marker = `${directory}/.git`
+		const marker = `${directory}/${name}`
 		if (
 			yield* fs.exists(marker).pipe(Effect.mapError(failureFrom(`${marker} could not be read`)))
 		) {
 			return true
 		}
 		const parent = path.dirname(directory)
-		return parent === directory ? false : yield* inRepository(parent)
+		return parent === directory ? false : yield* markedAbove(parent, name)
 	})
 
 /**
@@ -382,6 +443,6 @@ const inRepository = (
  * whose files are its own and no submodule's.
  */
 export const submodulesHeldUnder = (root: string) =>
-	Effect.flatMap(inRepository(root), (held) =>
+	Effect.flatMap(markedAbove(root, ".git"), (held) =>
 		held ? submodulesUnder(root) : Effect.succeed<ReadonlyArray<Submodule>>([])
 	)

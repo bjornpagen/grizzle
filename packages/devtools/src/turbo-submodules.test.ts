@@ -50,7 +50,7 @@ export const submoduleKeyHanded = property.exhaust(wrappedLayouts, {
 		},
 		{
 			file: "packages/devtools/src/shared/git.ts",
-			original: "\t\treturn parent === directory ? false : yield* inRepository(parent)\n",
+			original: "\t\treturn parent === directory ? false : yield* markedAbove(parent, name)\n",
 			replacement: "\t\treturn false\n",
 			why: "A workspace below its repository's root is read as in no repository, so its key is `{}` though it vendors a toolchain, and its tasks replay across every bump; the case of a workspace below its repository's root fails."
 		},

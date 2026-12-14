@@ -13,7 +13,7 @@
  * gitlink, a moved submodule its index records, a submodule behind its bumped gitlink, an uninitialized submodule, a
  * submodule whose directory is gone, a submodule's submodule at its gitlink, moved and uninitialized, an
  * uninitialized submodule's own submodules, a submodule whose files differ from its commit, and a submodule whose git
- * checks out another directory.
+ * checks out another directory, and a submodule behind a gitlink a jj working copy bumps.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { property } from "@bjornpagen/testing/property"
@@ -27,7 +27,7 @@ import {
 
 /** Find every submodule, at any depth, not checked out at the commit the index's gitlink records, and nothing else. */
 export const submoduleCheckouts = property.exhaust(checkoutTrees, {
-	box: "a root vendoring a toolchain at its gitlink, moved past it, moved and staged, behind a bumped gitlink, uninitialized, gone, changed, its git checking out another directory or not at all, beside a qti-pie alone, uninitialized vendoring grizzle, vendoring grizzle at its gitlink, moved or uninitialized, or none",
+	box: "a root vendoring a toolchain at its gitlink, moved past it, moved and staged, behind a bumped gitlink, uninitialized, gone, changed, its git checking out another directory, behind a jj working copy's bump or not at all, beside a qti-pie alone, uninitialized vendoring grizzle, vendoring grizzle at its gitlink, moved or uninitialized, or none",
 	needs: {},
 	situations: [
 		"a submodule at its gitlink",
@@ -41,7 +41,8 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 		"a submodule's submodule uninitialized",
 		"an uninitialized submodule's own submodules",
 		"a submodule whose files differ from its commit",
-		"a submodule whose git checks out another directory"
+		"a submodule whose git checks out another directory",
+		"a submodule behind a gitlink a jj working copy bumps"
 	],
 	check: (_resources, c) => (tree) =>
 		Effect.scoped(
@@ -54,6 +55,12 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 	oracle: { kind: "specification", name: "the submodule-checkout rule's stated contract" },
 	kept: [],
 	kills: [
+		{
+			file: "packages/devtools/src/shared/git.ts",
+			original: '\t\tif (!(yield* markedAbove(root, ".jj"))) {\n',
+			replacement: "\t\tif (true) {\n",
+			why: "A jj workspace's gitlinks are read from git's index, `@`'s parent's, so a toolchain left behind a bump its working copy holds passes, its gates run on the commit before; the tree whose jj working copy bumps the gitlink fails."
+		},
 		{
 			file: "packages/devtools/src/shared/git.ts",
 			original: "\t\tif (worktree !== own) {\n",
@@ -118,8 +125,9 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 		},
 		{
 			file: "packages/devtools/src/shared/git.ts",
-			original: `\t\tconst entries = yield* indexEntriesIn(path === "" ? root : \`\${root}/\${path}\`)\n`,
-			replacement: `\t\tconst listed = yield* gitOutputIn(path === "" ? root : \`\${root}/\${path}\`, ["ls-tree", "-r", "-z", "HEAD"], "HEAD's tree")\n\t\tconst entries = Arr.map(Arr.filter(Str.split("\\0")(listed), Str.isNonEmpty), (record) => {\n\t\t\tconst [meta = "", file = ""] = Str.split("\\t")(record)\n\t\t\tconst [mode = "", , id = ""] = Str.split(" ")(meta)\n\t\t\treturn { mode, id, path: file }\n\t\t})\n`,
+			original: "\t\t\treturn yield* indexEntriesIn(root)\n",
+			replacement:
+				'\t\t\treturn yield* Effect.map(gitOutputIn(root, ["ls-tree", "-r", "-z", "HEAD"], "HEAD\'s tree"), (listed) => Arr.filterMap(Arr.filter(Str.split("\\0")(listed), Str.isNonEmpty), treeEntryOf))\n',
 			why: "A gitlink is read from HEAD's tree, not the index, so a move staged with its checkout, as a bump is made, is found though the next commit records it; the trees whose toolchain's move is staged fail."
 		}
 	]

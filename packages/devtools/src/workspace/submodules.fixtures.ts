@@ -1,6 +1,6 @@
 import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
-import { git, repositoryAt, submoduleAdded } from "#shared/git.fixtures.ts"
+import { git, jj, repositoryAt, submoduleAdded } from "#shared/git.fixtures.ts"
 import { submodulesUnder } from "#shared/git.ts"
 import type { WorkspaceFinding } from "#workspace/rules.ts"
 import { submoduleFindings } from "#workspace/submodules.ts"
@@ -11,8 +11,9 @@ import { submoduleFindings } from "#workspace/submodules.ts"
  * vendoring a toolchain as a submodule, checked out at its gitlink, moved past it by a commit in its checkout, moved
  * with the move staged (`git add` of it in the root), left behind a gitlink the root then committed a bump of,
  * uninitialized, with its directory gone, with a file of it changed and another added, or with its git checking out
- * another directory (its core.worktree, as a second workspace's copy of the first's `.git` file makes it), or not
- * vendoring one; and a qti-pie vendored beside it, alone,
+ * another directory (its core.worktree, as a second workspace's copy of the first's `.git` file makes it), or, the root
+ * a jj workspace, left behind a gitlink its working-copy commit (`@`) bumps while git's index, `@`'s parent's, does not,
+ * or not vendoring one; and a qti-pie vendored beside it, alone,
  * uninitialized though it vendors grizzle, or vendoring grizzle checked out at its gitlink, moved past it, or left
  * uninitialized, or not vendored.
  */
@@ -27,6 +28,7 @@ type Tree = Readonly<{
 		| "removed"
 		| "its files changed"
 		| "its git checking out another directory"
+		| "behind a gitlink its jj working copy bumps"
 	qtiPie:
 		| "absent"
 		| "alone"
@@ -47,7 +49,8 @@ export const checkoutTrees = finite((source): Tree => ({
 			"uninitialized",
 			"removed",
 			"its files changed",
-			"its git checking out another directory"
+			"its git checking out another directory",
+			"behind a gitlink its jj working copy bumps"
 		] as const)
 	),
 	qtiPie: source.draw(
@@ -76,6 +79,7 @@ type TreeFeature =
 	| "an uninitialized submodule's own submodules"
 	| "a submodule whose files differ from its commit"
 	| "a submodule whose git checks out another directory"
+	| "a submodule behind a gitlink a jj working copy bumps"
 
 export const checkoutFeaturesOf = (tree: Tree): ReadonlyArray<TreeFeature> => {
 	const reached: ReadonlyArray<readonly [TreeFeature, boolean]> = [
@@ -100,6 +104,10 @@ export const checkoutFeaturesOf = (tree: Tree): ReadonlyArray<TreeFeature> => {
 		[
 			"a submodule whose git checks out another directory",
 			tree.toolchain === "its git checking out another directory"
+		],
+		[
+			"a submodule behind a gitlink a jj working copy bumps",
+			tree.toolchain === "behind a gitlink its jj working copy bumps"
 		]
 	]
 	return Arr.flatMap(reached, ([feature, holds]) => (holds ? [feature] : []))
@@ -169,6 +177,18 @@ const toolchainVendored = Effect.fn("toolchainVendored")(function* (
 			yield* fs.makeDirectory(`${scratch}/elsewhere`)
 			yield* git(checkout, ["config", "core.worktree", `${scratch}/elsewhere`])
 			return made
+		case "behind a gitlink its jj working copy bumps": {
+			const moved = yield* movedIn(checkout)
+			yield* git(checkout, ["checkout", "-q", recorded])
+			yield* git(root, ["update-index", "--cacheinfo", `160000,${moved},${TOOLCHAIN}`])
+			const tree = yield* git(root, ["write-tree"])
+			const bump = yield* git(root, ["commit-tree", tree, "-p", "HEAD", "-m", "bump the toolchain"])
+			yield* git(root, ["read-tree", "HEAD"])
+			yield* git(root, ["update-ref", "refs/heads/bump", bump])
+			yield* jj(root, ["git", "init", "--colocate"])
+			yield* jj(root, ["edit", "bump"])
+			return [...made, ["toolchain moved", moved]] as const
+		}
 	}
 })
 
@@ -318,7 +338,7 @@ const qtiPieExpectedOf = (root: string, state: Tree["qtiPie"]): ReadonlyArray<Se
 
 /** What the contract finds of the toolchain, as `state` vendors it: a checkout moved past its gitlink, naming the move
  * and then its gitlink's commit; one behind a bumped gitlink, naming its commit and then the bump's; one uninitialized
- * or gone, naming its gitlink's; one whose files changed, naming the commit it is at; one whose git checks out another
+ * or gone, naming its gitlink's; one behind a gitlink a jj working copy bumps, naming its commit and then the bump's; one whose files changed, naming the commit it is at; one whose git checks out another
  * directory, naming its gitlink's; and nothing of one at its gitlink, the index's (a staged move's) among them. */
 const toolchainExpectedOf = (root: string, state: Tree["toolchain"]): ReadonlyArray<Seen> => {
 	switch (state) {
@@ -329,6 +349,7 @@ const toolchainExpectedOf = (root: string, state: Tree["toolchain"]): ReadonlyAr
 		case "moved past its gitlink":
 			return [expectedAt(root, TOOLCHAIN, ["toolchain moved", "toolchain"], "check out")]
 		case "behind its bumped gitlink":
+		case "behind a gitlink its jj working copy bumps":
 			return [expectedAt(root, TOOLCHAIN, ["toolchain", "toolchain moved"], "check out")]
 		case "uninitialized":
 		case "removed":

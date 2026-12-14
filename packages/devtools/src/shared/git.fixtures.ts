@@ -414,6 +414,33 @@ export const git = Effect.fn("git")(function* (cwd: string, args: ReadonlyArray<
 	return Str.trim(output)
 })
 
+/** Every jj command of a case runs with an identity and no configuration of the machine's. */
+const JJ_ENV: Readonly<Record<string, string>> = Object.freeze({
+	JJ_USER: "files-named",
+	JJ_EMAIL: "files-named@localhost",
+	JJ_CONFIG: "/dev/null"
+})
+
+/** Runs jj in a directory, failing the case where it fails. */
+export const jj = Effect.fn("jj")(function* (cwd: string, args: ReadonlyArray<string>) {
+	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+	const status = yield* spawner.exitCode(
+		ChildProcess.make("jj", ["--quiet", ...args], {
+			cwd,
+			stdin: "ignore",
+			stdout: "ignore",
+			stderr: "ignore",
+			extendEnv: true,
+			env: { ...GIT_ENV, ...JJ_ENV }
+		})
+	)
+	if (status !== 0) {
+		return yield* DevtoolFailure.make({
+			detail: `jj ${Arr.join(args, " ")} exited ${String(status)} in ${cwd}`
+		})
+	}
+})
+
 /** A repository's files at `directory`: a workspace manifest at its root, one ignored under node_modules, a file whose
  * name only ends like one, and the files `extra` names. */
 const filesAt = Effect.fn("filesAt")(function* (directory: string, extra: ReadonlyArray<string>) {
