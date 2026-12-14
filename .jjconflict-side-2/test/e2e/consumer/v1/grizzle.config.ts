@@ -1,5 +1,0 @@
-/** The end-to-end consumer's configuration: its one schema module. */
-
-import type * as g from "@bjornpagen/grizzle"
-
-export default { modules: ["shop.schema.ts"] } satisfies g.Config
