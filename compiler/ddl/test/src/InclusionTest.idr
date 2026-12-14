@@ -211,6 +211,24 @@ utf8Unbounded = inputObjects "unbounded UTF-8" (pack (replaceUtf8 (unpack utf8In
         go nd [] = []
         go nd xs@(x :: rest) = if isPrefixOf nd xs then unpack "{\"kind\":\"unbounded\"}" ++ drop (length nd) xs else x :: go nd rest
 
+-- QTI's MediaFile (timeback's extension pattern and digest) with a natural: a pattern some text fails is its column's
+-- CHECK over the pattern's ARE, a natural an int8 with its floor.
+mediaFileInput : String
+mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"mediaDigest\"],\"name\":\"MediaFile\"}],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
+
+-- The check tags of each column, in order: extension (bytes, nfc, pattern), mediaDigest (sha256), n (natural).
+mediaFileChecks : Outcome SchemaObjects -> Bool
+mediaFileChecks (Done os) = case os.tables of
+  [t] => concatMap (\c => case c of
+                      ColumnCheck _ col _ (PredCheck (EBinOp OpRegexMatch EDomainValue _)) => [identText col ++ ":pattern"]
+                      ColumnCheck _ col _ (PredCheck (EBinOp OpGte EDomainValue _)) => [identText col ++ ":natural"]
+                      ColumnCheck _ col _ (ByteLengthCheck 32) => [identText col ++ ":sha256"]
+                      ColumnCheck _ col _ _ => [identText col]
+                      _ => []) t.constraints
+         == ["extension", "extension", "extension:pattern", "mediaDigest:sha256", "n:natural"]
+  _ => False
+mediaFileChecks _ = False
+
 export
 utf8Sql : Outcome (List String)
 utf8Sql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
@@ -234,6 +252,8 @@ inclusionChecks =
   [ ("a SHA-256 column is a bytea of exactly 32 bytes (CHECK octet_length = 32), never refused", digestIsExactBytea digestObjects)
   , ("a UTF-8 bytea is one validity CHECK, on its domain and on each column; an opaque bytea has none", utf8IsOneCheck utf8Objects)
   , ("a UTF-8 bytea of no byte bound is refused", case utf8Unbounded of { Refused _ => True; _ => False })
+  , ("a text pattern some text fails is its column's CHECK, and a natural is an int8 with its floor",
+      mediaFileChecks (inputObjects "media file" mediaFileInput))
   , ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey (objectsOf [Incl "itemModeDocument" ["package"]]))
   , ("two inclusions onto non-key targets are neither a native foreign key", noForeignKey twoNonKey)
   , ("an inclusion onto a key is one native foreign key, and needs no UNIQUE", case keyed of

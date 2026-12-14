@@ -3,9 +3,10 @@ module Grizzle.Ddl.Objects
 -- The schema's DDL objects: a schema per layer, a NOT NULL domain per refinement type (the type of write-function
 -- parameters and composite fields), a heap table per base relation with its primary key, keys, the CHECKs of its
 -- columns' types (named from the column and the check, so a column or a refinement changes online), a native foreign
--- key per inclusion dependency onto a key, and an index per planned index. What it does not build yet it refuses at
--- its node (NotImplemented), never a partial object: inclusions onto non-key targets, text patterns, fixed-precision
--- numerics, computed attributes, stored derived relations, sum, enumeration, range, vector, search types, functions.
+-- key per inclusion dependency onto a key, and an index per planned index. A sha256 is a bytea of exactly 32 bytes, a
+-- natural an int8 of at least 0, a text pattern some text fails its column's CHECK `VALUE ~ '<ARE>'`. What it does not
+-- build yet it refuses at its node (NotImplemented), never a partial object: inclusions onto non-key targets,
+-- fixed-precision numerics, stored derived relations, sum, enumeration, range, vector, search types, functions.
 
 import Data.List
 import Data.List1
@@ -21,6 +22,7 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
 import Grizzle.Regex.Are
 import Grizzle.Regex.Ir
+import Grizzle.Regex.Automata
 import Grizzle.Scalar.Interval
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Sql
@@ -71,13 +73,31 @@ record Resolved where
   checks : List (String, CheckPred)
   origin : CheckOrigin
 
--- A text's checks from its checked facts: NFC always, its byte bound when it has one; a pattern is not built yet.
-textChecks : JsonPath -> CheckedText -> Outcome (List (String, CheckPred))
-textChecks p t = case t.patterns of
-  (_ :: _) => notYet p "a text pattern"
-  [] => Done (case t.bytes of
-    AtMostBytes n => [("bytes", ByteBoundCheck n), ("nfc", NfcCheck)]
-    NoByteBound => [("nfc", NfcCheck)])
+-- A text's checks from its checked facts: its byte bound when it has one, NFC always, then each pattern some text
+-- fails, the CHECK `VALUE ~ '<ARE>'` (the pattern's own ARE, printed once by the checker: CheckedPattern), tagged
+-- by its declaration position, `pattern` for the first declared, `pattern2` for the second, ... (so a check keeps its name
+-- whatever the patterns before it state). A pattern every text matches (its language holds every
+-- text, Regex.Automata's includedIn from the empty pattern) states nothing and is no CHECK. The one source of a text's
+-- checks: a column's, a refinement domain's and a typed parameter domain's all read it.
+export
+textChecks : CheckedText -> List (String, CheckPred)
+textChecks t =
+  (case t.bytes of
+     AtMostBytes n => [("bytes", ByteBoundCheck n), ("nfc", NfcCheck)]
+     NoByteBound => [("nfc", NfcCheck)])
+  ++ concatMap pattern (indexed t.patterns)
+  where
+    tag : Nat -> String
+    tag Z = "pattern"
+    tag (S k) = "pattern" ++ show (S (S k))
+    pattern : (Nat, CheckedPattern) -> List (String, CheckPred)
+    pattern (j, pat) = case includedIn Eps (patternRegex pat) of
+      Included => []
+      _ => let (are ** noNul) = patternAre pat in [(tag j, PredCheck (EBinOp OpRegexMatch EDomainValue (ELit (LitText are noNul))))]
+
+-- A natural is an int8 of at least 0: VALUE >= 0.
+naturalFloor : CheckPred
+naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
 
 -- One UTF-8 scalar value per arm, over the lowercase hex of the bytes as they are: no NUL, no overlong form, no
 -- surrogate, nothing above U+10FFFF. The bytes are never normalized.
@@ -153,11 +173,12 @@ resolveBase p ty facts = case ty of
   TyInet => plain TInet
   TyCidr => plain TCidr
   TyText => case facts of
-    TextFacts t => mapOutcome (\cs => MkResolved (TyBuiltin TText) cs FromAttributeType) (textChecks p t)
+    TextFacts t => Done (MkResolved (TyBuiltin TText) (textChecks t) FromAttributeType)
     _ => ice "a checked text type without its text facts"
   TyBytea => case facts of
     ByteaFacts b => mapOutcome (\cs => MkResolved (TyBuiltin TBytea) cs FromAttributeType) (byteaChecks p b)
     _ => ice "a checked bytea type without its byte facts"
+  TyNatural => Done (MkResolved (TyBuiltin TInt8) [("natural", naturalFloor)] FromAttributeType)
   TySha256 => Done (MkResolved (TyBuiltin TBytea) [("sha256", ByteLengthCheck 32)] FromAttributeType)
   TyNumeric NumericAny => plain TNumeric
   TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
