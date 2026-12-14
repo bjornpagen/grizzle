@@ -71,7 +71,7 @@ export const placeOrders = g.updateProgram("placeOrders", Shop, g.call, g.transi
 			const { sku, count } = r.vars({ stock: Stock }).stock
 			return r.atom(Stock, { sku, count }).project({ sku, count })
 		})
-	)]), [])
+	)]), [], () => [])
 
 /** A read built by a factory, named where it is called. */
 const stockOf = (queryName: string) =>
@@ -133,7 +133,7 @@ const KnownRules = g
 export const Known = g.derivedRelation("Known", (r) => { const source = KnownRules.bind({}); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku }).project({ sku: row.sku }) })
 
 /** A load of the caller's rows of several relations. */
-export const loadOrders = g.updateProgram("loadOrders", Shop, g.call, g.transition(Shop).params({ order: g.tuplesOf(Order), discontinued: g.tuplesOf(Discontinued) }).changes((u, p) => [u.insert(Order, p.order), u.insert(Discontinued, p.discontinued)]), [])
+export const loadOrders = g.updateProgram("loadOrders", Shop, g.call, g.transition(Shop).params({ order: g.tuplesOf(Order), discontinued: g.tuplesOf(Discontinued) }).changes((u, p) => [u.insert(Order, p.order), u.insert(Discontinued, p.discontinued)]), [], () => [])
 
 /** A child read of the parent row and a constant, its parameter typed by the column it is compared to. */
 const ordersAt = g.query("ordersAt", Shop).params({ sku: Product.heading.sku, when: Order.heading.at }).rule((r, p) => {

@@ -13,11 +13,12 @@
  * qti-pie's ledger on a level is specialized (specialize.ts). After it, `--schema` splits the installation's schema modules
  * out of the entry modules and what they read (schema-split.ts) and writes the configuration's `grizzle.config.ts`.
  * A module after `--drop` is one a port displaces (a v1 den flow's, its generated files): read, never rewritten, then
- * deleted.
+ * deleted. `--grants <file>` writes the grant report (grants-report.ts) of the modules as the rewrite reads them.
  */
 
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { grantsReport } from "#scripts/codemod/grants-report.ts"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
 import { type Gap, rewrite, runtimeDigests } from "#scripts/codemod/rewrite.ts"
 import { type Substitute, splitSchema } from "#scripts/codemod/schema-split.ts"
@@ -73,7 +74,8 @@ const run = (
 	paths: ReadonlyArray<string>,
 	readOnly: ReadonlyArray<string>,
 	drop: ReadonlyArray<string>,
-	schema: SchemaSplit
+	schema: SchemaSplit,
+	report: ReadonlyArray<string>
 ): void => {
 	const dropped = new Set(drop.map((d) => resolve(d)))
 	const files = paths.flatMap((p) => modulesUnder(resolve(p))).filter((f) => !dropped.has(f))
@@ -128,6 +130,9 @@ const run = (
 		[...rewritten, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))
 	)
 	const project = projectOf(trees)
+	for (const out of report) {
+		writeFileSync(out, grantsReport(trees, project))
+	}
 	const outcomes = trees.flatMap(({ file, text, tree }): ReadonlyArray<Outcome> => {
 		if (!rewritten.has(file)) {
 			return []
@@ -263,5 +268,6 @@ run(
 				configDir: resolve(configDir),
 				entries: entries.map((e) => resolve(e)),
 				substitutes: substitutesOf(section("--substitute"))
-			}
+			},
+	section("--grants")
 )

@@ -60,6 +60,22 @@ export interface Project {
 		| undefined
 	/** Whether a module's top-level binding is a record of programs a v1 login serves as a workload, by its keys. */
 	readonly isWorkload: (file: string, binding: string) => boolean
+	/** Where a module's local name is declared: the declaring module and its binding there, through the imports. */
+	readonly declaredAt: (file: string, local: string) => RelationAt | undefined
+	/**
+	 * A v1 role's relation grants (`g.role(L, name, reads, { writes })`), each a stored relation and what the role may
+	 * do to it: Next's policies (an unnamed (principal, relation, operation) is no access). den's flow state (what a
+	 * module under `generated/` declares: a flow graph's relations, its writer, its request writes) is den's own and no
+	 * grant; an entry a role reads under a key of its own (a gated entry) is its program's gate, never a grant. What
+	 * names nothing known is listed, unresolved.
+	 */
+	readonly grantsOf: (file: string, local: string) => Grants | undefined
+	/**
+	 * Every top-level declaration a v1 workload's programs reach (each entry's value, a `g.clocked` or `g.answered`
+	 * wrapper's program among it, and what each declaration it names names in turn, through imports), by its module and
+	 * binding: the relations its programs read and write are among them, whatever local name they are read by.
+	 */
+	readonly workloadReaches: (file: string, local: string) => ReadonlyArray<RelationAt> | undefined
 	/**
 	 * The parameters of a module's program that every workload serving it binds to the database's clock (v1's
 	 * `g.clocked(P, spec)`), or a conflict where one serves it clocked and another not, or the spec says what Next
@@ -82,6 +98,24 @@ export interface Project {
 	readonly movedFrom: (file: string) => ReadonlyArray<GroupModule>
 	/** Each lock group module to write: its path, its export, and the v1 unit it is written from (as a module). */
 	readonly groupModules: ReadonlyArray<GroupModule>
+}
+
+/** A stored relation by its declaring module and binding. */
+export interface RelationAt {
+	readonly file: string
+	readonly binding: string
+}
+
+/** A grant: a stored relation, its attributes, and the grant's kind (`@bjornpagen/grizzle-oracle/grants`). */
+export interface Grant extends RelationAt {
+	readonly kind: "whole" | "insert" | "write"
+	readonly attributes: ReadonlyArray<string>
+}
+
+/** A role's grants, and the grant texts that name nothing known. */
+export interface Grants {
+	readonly grants: ReadonlyArray<Grant>
+	readonly unresolved: ReadonlyArray<string>
 }
 
 /**
@@ -170,6 +204,9 @@ export const noProject: Project = {
 	roleOf: () => undefined,
 	workloadOf: () => undefined,
 	isWorkload: () => false,
+	declaredAt: () => undefined,
+	grantsOf: () => undefined,
+	workloadReaches: () => undefined,
 	clockOf: () => ({ kind: "unclocked" }),
 	factoryOf: () => undefined,
 	factorySite: () => undefined,
@@ -414,6 +451,16 @@ const chainHead = (n: AstNode): AstNode => {
 }
 
 const NON_WORD = regex("[^\\w$]", "gu")
+const WHITESPACE_RUN = regex("\\s+", "gu")
+
+/** The v1 declarations a program names without reading what they hold: its role (every relation it grants), a layer, a workload, a login. */
+const OPAQUE: ReadonlySet<string> = new Set([
+	"role",
+	"schema",
+	"schema.extend",
+	"workload",
+	"login"
+])
 
 /** A clock binding as one comparable text. */
 const clockKey = (c: ClockOf): string =>
@@ -963,6 +1010,324 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 		}
 		walk(m.program)
 	}
+	const isGenerated = (file: string): boolean => file.includes("/generated/")
+	/** A stored relation a module's expression names, through its imports. */
+	const relationAt = (
+		file: string,
+		n: AstNode | undefined
+	): (RelationDecl & RelationAt) | undefined => {
+		const local = identName(bare(n))
+		const at = local === undefined ? undefined : declared(file, local, 0)
+		const r = at === undefined ? undefined : modules.get(at[0])?.relations.get(at[1])
+		return at === undefined || r === undefined ? undefined : { ...r, file: at[0], binding: at[1] }
+	}
+	/** The value a module's identifier is bound to, with the module it is in. */
+	const valueOf = (
+		file: string,
+		n: AstNode | undefined
+	): readonly [string, AstNode] | undefined => {
+		const local = identName(bare(n))
+		const at = local === undefined ? undefined : declared(file, local, 0)
+		const init = at === undefined ? undefined : modules.get(at[0])?.bindings.get(at[1])
+		return at === undefined || init === undefined ? undefined : [at[0], init]
+	}
+	/** The elements of a list a module states, spreads and named lists laid out, each with the module it is in. */
+	const elementsOf = (
+		file: string,
+		n: AstNode | undefined,
+		depth: number
+	): ReadonlyArray<readonly [string, AstNode]> => {
+		const at = bare(n)
+		if (at === undefined || depth > 8) {
+			return []
+		}
+		if (at.type === "ArrayExpression") {
+			return childList(at, "elements").flatMap((e) =>
+				e.type === "SpreadElement"
+					? elementsOf(file, child(e, "argument"), depth + 1)
+					: [[file, e] as const]
+			)
+		}
+		const v = at.type === "Identifier" ? valueOf(file, at) : undefined
+		return v === undefined ? [] : elementsOf(v[0], v[1], depth + 1)
+	}
+	/** Every stored relation of a v1 layer's tower (`g.schema(n, rs, ss)`, `g.schema.extend(bs, n, rs, ss)`), bases first. */
+	const towerOf = (
+		file: string,
+		n: AstNode | undefined,
+		depth: number
+	): ReadonlyArray<RelationDecl & RelationAt> => {
+		const v = valueOf(file, n)
+		const m = v === undefined ? undefined : modules.get(v[0])
+		const path =
+			v === undefined || m === undefined ? undefined : gPathOf(m.ns, child(v[1], "callee"))
+		if (v === undefined || depth > 16 || (path !== "schema" && path !== "schema.extend")) {
+			return []
+		}
+		const args = childList(v[1], "arguments")
+		const [bases, relations] = path === "schema" ? [undefined, args[1]] : [args[0], args[2]]
+		return [
+			...elementsOf(v[0], bases, 0).flatMap(([f, b]) => towerOf(f, b, depth + 1)),
+			...elementsOf(v[0], relations, 0).flatMap(([f, e]) => {
+				const r = relationAt(f, e)
+				return r === undefined ? [] : [r]
+			})
+		]
+	}
+	/** The relation name a stored relation is declared under (`g.relation("Name", ...)`). */
+	const relationName = (r: RelationAt): string | undefined => {
+		const init = bare(modules.get(r.file)?.bindings.get(r.binding))
+		const call =
+			init?.type === "CallExpression" && memberName(child(init, "callee")) === "law"
+				? childList(init, "arguments")[1]
+				: init
+		return stringValue(call === undefined ? undefined : childList(call, "arguments")[0])
+	}
+	/** Each declaration a module's expression names, and what those name, through imports, each once. */
+	const reachOf = (file: string, n: AstNode, out: Map<string, RelationAt>): void => {
+		const walk = (x: AstNode): void => {
+			if (x.type === "MemberExpression") {
+				const object = child(x, "object")
+				if (object !== undefined) {
+					walk(object)
+				}
+				if (Reflect.get(x, "computed") === true) {
+					childrenOf(x).forEach(walk)
+				}
+				return
+			}
+			if (x.type === "Property") {
+				const value = child(x, "value")
+				if (value !== undefined) {
+					walk(value)
+				}
+				if (Reflect.get(x, "computed") === true) {
+					const key = child(x, "key")
+					if (key !== undefined) {
+						walk(key)
+					}
+				}
+				return
+			}
+			const local = x.type === "Identifier" ? identName(x) : undefined
+			const at = local === undefined ? undefined : declared(file, local, 0)
+			if (at !== undefined) {
+				const key = `${at[0]}\u0000${at[1]}`
+				const init = modules.get(at[0])?.bindings.get(at[1])
+				if (!out.has(key)) {
+					out.set(key, { file: at[0], binding: at[1] })
+					const path =
+						init === undefined
+							? undefined
+							: gPathOf(modules.get(at[0])?.ns ?? new Set(), child(bare(init) ?? init, "callee"))
+					if (init !== undefined && (path === undefined || !OPAQUE.has(path))) {
+						reachOf(at[0], init, out)
+					}
+				}
+				return
+			}
+			childrenOf(x).forEach(walk)
+		}
+		walk(n)
+	}
+	const workloadReaches = (file: string, local: string): ReadonlyArray<RelationAt> | undefined => {
+		const at = declared(file, local, 0)
+		const m = at === undefined ? undefined : modules.get(at[0])
+		const init = at === undefined ? undefined : bare(m?.bindings.get(at[1]))
+		const record = init?.type === "CallExpression" ? childList(init, "arguments")[1] : undefined
+		if (at === undefined || m === undefined || record?.type !== "ObjectExpression") {
+			return undefined
+		}
+		const out = new Map<string, RelationAt>()
+		for (const p of childList(record, "properties")) {
+			const value = p.type === "Property" ? child(p, "value") : child(p, "argument")
+			if (value !== undefined) {
+				reachOf(at[0], value, out)
+			}
+		}
+		return [...out.values()]
+	}
+	const grantsOf = (file: string, local: string): Grants | undefined => {
+		const at0 = declared(file, local, 0)
+		const init0 = at0 === undefined ? undefined : modules.get(at0[0])?.bindings.get(at0[1])
+		const role = at0 === undefined || init0 === undefined ? undefined : ([at0[0], init0] as const)
+		const m = role === undefined ? undefined : modules.get(role[0])
+		const args = role === undefined ? [] : childList(role[1], "arguments")
+		if (
+			role === undefined ||
+			m === undefined ||
+			gPathOf(m.ns, child(role[1], "callee")) !== "role"
+		) {
+			return undefined
+		}
+		const [layer, , reads, options] = args
+		const tower = towerOf(role[0], layer, 0)
+		const reachable = new Map<string, RelationDecl & RelationAt>()
+		for (const r of tower) {
+			reachable.set(r.binding, r)
+			const name = relationName(r)
+			if (name !== undefined) {
+				reachable.set(name, r)
+			}
+		}
+		const grants: Array<Grant> = []
+		const unresolved: Array<string> = []
+		const gated = new Set<string>()
+		const grant = (r: RelationDecl & RelationAt, kind: Grant["kind"]): void => {
+			grants.push({
+				kind,
+				file: r.file,
+				binding: r.binding,
+				attributes: [...r.types.keys()]
+			})
+		}
+		const textOf = (f: string, n: AstNode): string =>
+			(modules.get(f)?.text ?? "").slice(n.start, n.end).replace(WHITESPACE_RUN, " ")
+		/** A role's read record, or what it spreads. */
+		const readsOf = (f: string, n: AstNode | undefined, depth: number): void => {
+			const at = bare(n)
+			const fm = modules.get(f)
+			if (at === undefined || fm === undefined || depth > 8) {
+				return
+			}
+			if (at.type === "ObjectExpression") {
+				for (const p of childList(at, "properties")) {
+					if (p.type === "SpreadElement") {
+						readsOf(f, child(p, "argument"), depth + 1)
+						continue
+					}
+					const key = identName(child(p, "key")) ?? stringValue(child(p, "key"))
+					const r = relationAt(f, child(p, "value"))
+					if (r !== undefined && !isGenerated(r.file)) {
+						grant(r, "whole")
+						if (key !== undefined) {
+							reachable.set(key, r)
+						}
+					} else if (r === undefined && key !== undefined) {
+						gated.add(key)
+					}
+				}
+				return
+			}
+			if (
+				at.type === "CallExpression" &&
+				gPathOf(fm.ns, child(at, "callee")) === "wholeEntriesOf"
+			) {
+				const whole = towerOf(f, childList(at, "arguments")[0], 0)
+				if (whole.length === 0) {
+					unresolved.push(textOf(f, at))
+				}
+				whole.forEach((r) => grant(r, "whole"))
+				return
+			}
+			if (at.type === "MemberExpression" || at.type === "Identifier") {
+				const r = relationAt(f, at)
+				const v = at.type === "Identifier" ? valueOf(f, at) : valueOf(f, child(at, "object"))
+				if (v !== undefined && isGenerated(v[0])) {
+					return
+				}
+				if (r !== undefined) {
+					grant(r, "whole")
+					return
+				}
+				if (at.type === "Identifier" && v !== undefined) {
+					readsOf(v[0], v[1], depth + 1)
+					return
+				}
+			}
+			unresolved.push(textOf(f, at))
+		}
+		/** A write of a name the role reaches, by its mode. */
+		const write = (name: string, mode: string): void => {
+			const r = reachable.get(name)
+			if (r !== undefined && (mode === "insert" || mode === "write")) {
+				grant(r, mode === "insert" ? "insert" : "write")
+			} else if (!gated.has(name)) {
+				unresolved.push(`${name}: ${mode}`)
+			}
+		}
+		/**
+		 * The relation names a `g.writesUnder` lists: strings, a relation's `.name`, a named list of either, or the keys of
+		 * a record (`Rec.keys(R)`, `Object.keys(R)`).
+		 */
+		const namesOf = (f: string, n: AstNode | undefined): ReadonlyArray<string | undefined> => {
+			const at = bare(n)
+			if (at?.type === "CallExpression" && memberName(child(at, "callee")) === "keys") {
+				const v = valueOf(f, childList(at, "arguments")[0])
+				const record = v === undefined ? undefined : bare(v[1])
+				return record?.type === "ObjectExpression"
+					? childList(record, "properties").map(
+							(p) => identName(child(p, "key")) ?? stringValue(child(p, "key"))
+						)
+					: [undefined]
+			}
+			return elementsOf(f, at, 0).map(([ef, e]) => {
+				const text = stringValue(e)
+				const r =
+					e.type === "MemberExpression" && memberName(e) === "name"
+						? relationAt(ef, child(e, "object"))
+						: undefined
+				return text ?? (r === undefined ? undefined : (relationName(r) ?? r.binding))
+			})
+		}
+		/** A role's write record, or what it spreads. */
+		const writesOf = (f: string, n: AstNode | undefined, depth: number): void => {
+			const at = bare(n)
+			const fm = modules.get(f)
+			if (at === undefined || fm === undefined || depth > 8) {
+				return
+			}
+			if (at.type === "ObjectExpression") {
+				for (const p of childList(at, "properties")) {
+					if (p.type === "SpreadElement") {
+						writesOf(f, child(p, "argument"), depth + 1)
+						continue
+					}
+					const key = identName(child(p, "key")) ?? stringValue(child(p, "key"))
+					const mode = stringValue(child(p, "value"))
+					if (key === undefined || mode === undefined) {
+						unresolved.push(textOf(f, p))
+					} else {
+						write(key, mode)
+					}
+				}
+				return
+			}
+			if (at.type === "CallExpression" && gPathOf(fm.ns, child(at, "callee")) === "writesUnder") {
+				const [mode, names] = childList(at, "arguments")
+				const listed = namesOf(f, names)
+				const m0 = stringValue(mode)
+				if (m0 === undefined || listed.some((x) => x === undefined)) {
+					unresolved.push(textOf(f, at))
+					return
+				}
+				listed.forEach((x) => write(x ?? "", m0))
+				return
+			}
+			const v = at.type === "Identifier" ? valueOf(f, at) : valueOf(f, child(at, "object"))
+			if (v !== undefined && isGenerated(v[0])) {
+				return
+			}
+			if (at.type === "Identifier" && v !== undefined) {
+				writesOf(v[0], v[1], depth + 1)
+				return
+			}
+			unresolved.push(textOf(f, at))
+		}
+		readsOf(role[0], reads, 0)
+		const writes = (
+			options === undefined ? [] : childList(bare(options) ?? options, "properties")
+		).find((p) => identName(child(p, "key")) === "writes")
+		writesOf(role[0], writes === undefined ? undefined : child(writes, "value"), 0)
+		const seen = new Set<string>()
+		return {
+			grants: grants.filter((g0) => {
+				const k = `${g0.kind}\u0000${g0.file}\u0000${g0.binding}`
+				return seen.has(k) ? false : (seen.add(k), true)
+			}),
+			unresolved
+		}
+	}
 	/** The factories every call of which is named, and either every call paged or none. */
 	const transformable = new Map<string, Factory>()
 	const siteAt = new Map<string, FactorySite>()
@@ -1091,6 +1456,12 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 			}
 		},
 		isWorkload: (file, binding) => workloads.has(`${file}\u0000${binding}`),
+		declaredAt: (file, local) => {
+			const at = declared(file, local, 0)
+			return at === undefined ? undefined : { file: at[0], binding: at[1] }
+		},
+		grantsOf,
+		workloadReaches,
 		clockOf: (file, binding) => clocks.get(`${file}\u0000${binding}`) ?? { kind: "unclocked" }
 	}
 }

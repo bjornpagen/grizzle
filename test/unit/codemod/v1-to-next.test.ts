@@ -8,7 +8,7 @@
  * Features: a read of variables, parameters, atoms, a selection, an antijoin, a nested relation and an order; a
  * layer's relations and statements (keys, inclusions with a predecessor and a selected side, a mutual inclusion, a
  * tuple constraint, an enumeration and its field type, a text pattern, a lock group and a mutable relation under it);
- * a write and a read answered once; a read a factory builds, named where it is called; a parameter a helper builds; a child read an attachment names, with a constant typed by the column it meets; a derived relation over a read, and over a union; a child on a read declared beside; several reads of one snapshot; a load of several relations; a sum type; catalogue terms; and gaps (a mutable relation another module declares,
+ * a write and a read answered once; a read a factory builds, named where it is called; a parameter a helper builds; a child read an attachment names, with a constant typed by the column it meets; a derived relation over a read, and over a union; a child on a read declared beside; several reads of one snapshot; a load of several relations; a sum type; catalogue terms; a login's principal, exported, with its role's whole read, insert and write as the importer's policies; and gaps (a mutable relation another module declares,
  * an attachment of at most one, a workload's watch freshness).
  *
  * Oracle: the ports, written from the two APIs and checked by the type checker where they hold no gap.
@@ -90,6 +90,12 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 				original: `if (delivery === "option") {`,
 				replacement: `if (delivery === "never") {`,
 				why: "An attachment of at most one rewritten as a nested relation of many: the banned maybe read as a list."
+			},
+			{
+				file: "scripts/codemod/rewrite.ts",
+				original: "\t\t\tif (policies.length > 0) {",
+				replacement: "\t\t\tif (policies.length < 0) {",
+				why: "A login ported without its role's grants: on Next an unnamed (principal, relation, operation) is no access, so every program it serves is refused."
 			}
 		]
 	}

@@ -33,6 +33,14 @@ const SCHEMA_IMPORTS: ReadonlySet<string> = new Set([
 	"@bjornpagen/den/flow"
 ])
 
+/** The schema API's policy declarations, which a login's module lists for the installation beside its principals. */
+const POLICIES: ReadonlySet<string> = new Set([
+	"readPolicy",
+	"insertPolicy",
+	"updatePolicy",
+	"deletePolicy"
+])
+
 /** The globals a schema module's values may read. */
 const GLOBALS: ReadonlySet<string> = new Set([
 	"Object",
@@ -683,6 +691,59 @@ export const splitSchema = (
 					cause: v
 				})
 			}
+		}
+	}
+
+	/**
+	 * A module that splits takes its policies with it: each exported const of `file` that lists the schema API's policies
+	 * moves too, though no entry reads it (a login's policies, which the installation reads by its module's exports
+	 * alone). Whether it took any.
+	 */
+	const takeExports = (file: string): boolean => {
+		const m = modules.get(file)
+		if (m === undefined || entries.includes(file)) {
+			return false
+		}
+		const g = [...m.imports].flatMap(([local, i]) =>
+			SCHEMA_IMPORTS.has(i.specifier) && i.kind === "namespace" ? [local] : []
+		)
+		let took = false
+		for (const declared of new Set(m.consts.values())) {
+			const init = declared.init
+			const policies =
+				init?.type === "ArrayExpression" &&
+				childList(init, "elements").every((e) => {
+					const callee = e.type === "CallExpression" ? child(e, "callee") : undefined
+					return (
+						g.includes(
+							identName(callee === undefined ? undefined : child(callee, "object")) ?? ""
+						) && POLICIES.has(memberName(callee) ?? "")
+					)
+				})
+			if (
+				!policies ||
+				declared.statement.type !== "ExportNamedDeclaration" ||
+				verdicts.has(declared)
+			) {
+				continue
+			}
+			const v = takeDeclared(m, declared)
+			took = true
+			if (v !== true) {
+				gaps.push({
+					file,
+					line: lineOf(m, declared.statement.start),
+					name: declared.names.join(", "),
+					cause: v
+				})
+			}
+		}
+		return took
+	}
+	for (let grew = true; grew;) {
+		grew = false
+		for (const file of moving.keys()) {
+			grew = takeExports(file) || grew
 		}
 	}
 

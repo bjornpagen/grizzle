@@ -36,6 +36,7 @@
  */
 
 import { dirname, relative } from "node:path"
+import { policiesOfGrants } from "@bjornpagen/grizzle-oracle/grants"
 import { regex } from "arkregex"
 import {
 	type AstNode,
@@ -49,13 +50,15 @@ import {
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
+import { policyText } from "#scripts/codemod/policies.ts"
 import {
 	type Clock,
 	clockSpec,
 	type Factory,
 	type FactorySite,
 	type GroupRef,
-	type Project
+	type Project,
+	type RelationAt
 } from "#scripts/codemod/project.ts"
 
 /** A construct the codemod left as a gap: what it is, the Next feature it waits on, and where it stood. */
@@ -78,10 +81,38 @@ const isFunction = (n: AstNode | undefined): n is AstNode =>
 	n !== undefined && (n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression")
 
 const IDENTIFIER = regex("^[A-Za-z_$][\\w$]*$", "u")
+
+/** A v1 role a login names: its name and its declaration. */
+interface RoleRef extends RelationAt {
+	readonly name: string
+}
+
+/** A login's principal: the v1 role it ports and its `g.principal` call. */
+interface PrincipalPort {
+	readonly role: RoleRef
+	readonly text: string
+}
+
+/**
+ * The v1 roles whose grants become no policy (the lead's ruling, 14 Dec, qti-pie's Design R): every read of a sitting
+ * runs on the grader, so the student's and the presence's sitting reads are their programs' alone.
+ */
+const NO_POLICIES: ReadonlySet<string> = new Set(["student", "presence"])
+
 const NON_IDENTIFIER = regex("[^\\w$]", "gu")
 const NON_WORD_RUN = regex("[^\\w]+", "gu")
 const EDGE_UNDERSCORES = regex("^_+|_+$", "gu")
 const FIRST_CHARACTER = regex("^.", "u")
+
+const NON_ALNUM_RUN = regex("[^A-Za-z0-9]+", "gu")
+
+/** A role's name as a camel-case identifier: `key_entry_grader` is `keyEntryGrader`. */
+const camelOf = (name: string): string =>
+	name
+		.split(NON_ALNUM_RUN)
+		.filter((w) => w.length > 0)
+		.map((w, i) => (i === 0 ? w : `${w[0]?.toUpperCase() ?? ""}${w.slice(1)}`))
+		.join("")
 const LEADING_COMMA = regex("^\\s*,\\s*", "u")
 
 /** A record key as written: bare where it is an identifier, quoted otherwise. */
@@ -2034,7 +2065,7 @@ export const rewrite = (
 			head.call.end,
 			`.changes((${u}${ctx.params.size > 0 ? `, ${paramsName}` : ""}) => [`
 		)
-		ms.appendLeft(prev.end, "]), [])")
+		ms.appendLeft(prev.end, "]), [], () => [])")
 	}
 
 	/** Replaces a wrapper call by a gap whose argument is its first argument rewritten, the rest kept as a comment. */
@@ -3177,11 +3208,47 @@ export const rewrite = (
 				gap(call, "g.login.principals")
 				return true
 			}
+			const declarator = parents.get(call)
+			const statement = declarator === undefined ? undefined : parents.get(declarator)
+			const exported = statement === undefined ? undefined : parents.get(statement)
+			const at = exported?.type === "ExportNamedDeclaration" ? exported : statement
+			const binding = identName(declarator === undefined ? undefined : child(declarator, "id"))
+			if (
+				declarator?.type !== "VariableDeclarator" ||
+				at === undefined ||
+				binding === undefined ||
+				parents.get(at) !== program
+			) {
+				ms.overwrite(
+					call.start,
+					call.end,
+					`${G}.loginRole(${slice(loginName)}, ${slice(loginLayer)}, [${principals.map((p) => p.text).join(", ")}], ${slice(connections)}, (${slice(sla)}).millis)`
+				)
+				return true
+			}
+			const named = principals.map((p) => ({ ...p, local: `${camelOf(p.role.name)}Principal` }))
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${G}.loginRole(${slice(loginName)}, ${slice(loginLayer)}, [${principals.join(", ")}], ${slice(connections)}, (${slice(sla)}).millis)`
+				`${G}.loginRole(${slice(loginName)}, ${slice(loginLayer)}, [${named.map((p) => p.local).join(", ")}], ${slice(connections)}, (${slice(sla)}).millis)`
 			)
+			const doc: unknown = Reflect.get(at, "docStart")
+			ms.appendLeft(
+				typeof doc === "number" ? doc : at.start,
+				named
+					.map(
+						(p) =>
+							`/** The principal ${p.role.name} of ${original(loginName)}: the queries it reads and the programs it updates. */\nexport const ${p.local} = ${p.text}\n\n`
+					)
+					.join("")
+			)
+			const policies = named.flatMap((p) => policiesOf(p.local, p.role, call))
+			if (policies.length > 0) {
+				ms.appendLeft(
+					at.end,
+					`\n\n/** ${original(loginName)}'s principals' policies, one per relation and operation each role granted: no other access. */\nexport const ${binding}Policies = [\n\t${policies.join(",\n\t")}\n]`
+				)
+			}
 			return true
 		}
 		if (key === "role" && args.length === 4 && args[0] !== undefined) {
@@ -3399,19 +3466,77 @@ export const rewrite = (
 	}
 
 	/**
+	 * A role's grants as its principal's policies (the lead's ruling, 14 Dec: on Next an unnamed (principal, relation,
+	 * operation) is no access), by the importer's own mapping (`@bjornpagen/grizzle-oracle/grants`), so the two never
+	 * disagree. Each relation a policy names is imported where the login's module does not already read it by its name. A
+	 * grant naming nothing known is a gap.
+	 */
+	const policiesOf = (principal: string, role: RoleRef, call: AstNode): ReadonlyArray<string> => {
+		const granted = project.grantsOf(role.file, role.binding)
+		if (granted === undefined) {
+			gaps.push({
+				construct: "g.role.grants",
+				awaits: awaitsOf("g.role.grants"),
+				line: lineOf(call.start)
+			})
+			return []
+		}
+		if (NO_POLICIES.has(role.name)) {
+			return []
+		}
+		granted.unresolved.forEach(() =>
+			gaps.push({
+				construct: "g.role.grant",
+				awaits: awaitsOf("g.role.grant"),
+				line: lineOf(call.start)
+			})
+		)
+		const grants = granted.grants.flatMap((gr) => {
+			const [first, ...rest] = gr.attributes
+			if (first === undefined) {
+				gaps.push({
+					construct: "g.role.grant",
+					awaits: awaitsOf("g.role.grant"),
+					line: lineOf(call.start)
+				})
+				return []
+			}
+			return [{ relation: relationLocal(gr), kind: gr.kind, attributes: [first, ...rest] as const }]
+		})
+		return policiesOfGrants(principal, grants).map((p) => policyText(G, p))
+	}
+
+	/** The name the module reads a relation by: its own, or an import of it this rewrite adds. */
+	const relationImports = new Map<string, Map<string, string>>()
+	const relationLocal = (r: RelationAt): string => {
+		const here = project.declaredAt(file, r.binding)
+		if (here !== undefined && here.file === r.file && here.binding === r.binding) {
+			return r.binding
+		}
+		const local = here === undefined ? r.binding : `${r.binding}Relation`
+		const path = relative(dirname(file), r.file)
+		const from = path.startsWith(".") ? path : `./${path}`
+		relationImports.set(
+			from,
+			(relationImports.get(from) ?? new Map<string, string>()).set(local, r.binding)
+		)
+		return local
+	}
+
+	/**
 	 * A login's principals (the lead's ruling on g.role, 14 Dec): each v1 role it names is `g.principal` of the role's
 	 * name over the login's layer, reading exactly the queries and updating exactly the programs the login's v1 workload
-	 * serves under that role; v1's relation grants are not ported (authorization is per program). Undefined where a
-	 * role, a workload or an entry's kind is not known.
+	 * serves under that role (its policies, from the role's grants, are `policiesOf`). Undefined where a role, a
+	 * workload or an entry's kind is not known.
 	 */
 	const principalsOf = (
 		layer: AstNode,
 		roles: AstNode,
 		workload: AstNode | undefined
-	): ReadonlyArray<string> | undefined => {
+	): ReadonlyArray<PrincipalPort> | undefined => {
 		const listed = roles.type === "ArrayExpression" ? childList(roles, "elements") : []
 		const loads = workload?.type === "ArrayExpression" ? childList(workload, "elements") : []
-		const out: Array<string> = []
+		const out: Array<PrincipalPort> = []
 		for (const r of listed) {
 			const local = identName(r)
 			const role = local === undefined ? undefined : project.roleOf(file, local)
@@ -3440,9 +3565,10 @@ export const rewrite = (
 					}
 				}
 			}
-			out.push(
-				`${G}.principal(${JSON.stringify(role.name)}, ${slice(layer)}, [], [${readable.join(", ")}], [${updates.join(", ")}], [], [])`
-			)
+			out.push({
+				role,
+				text: `${G}.principal(${JSON.stringify(role.name)}, ${slice(layer)}, [], [${readable.join(", ")}], [${updates.join(", ")}], [], [])`
+			})
 		}
 		return out
 	}
@@ -3964,6 +4090,16 @@ export const rewrite = (
 		if (namespace !== undefined && ns.has(namespace)) {
 			ms.overwrite(m.index, m.index + whole.length, declared ?? "unknown")
 		}
+	}
+	const lastImport = childList(program, "body")
+		.filter((x) => x.type === "ImportDeclaration")
+		.at(-1)
+	if (relationImports.size > 0) {
+		const lines = [...relationImports].map(
+			([from, names]) =>
+				`import { ${[...names].map(([local, b]) => (local === b ? b : `${b} as ${local}`)).join(", ")} } from ${JSON.stringify(from)}`
+		)
+		ms.appendLeft(lastImport?.end ?? 0, `\n${lines.join("\n")}`)
 	}
 	return { code: ms.toString(), gaps, changed: ms.hasChanged() }
 }

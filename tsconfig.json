@@ -244,6 +244,8 @@
 							"scripts/codemod/ast.ts",
 							"scripts/codemod/specialize.ts",
 							"scripts/codemod/schema-split.ts",
+							"scripts/codemod/grants-report.ts",
+							"scripts/codemod/policies.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
 						"options": {
