@@ -14,6 +14,7 @@ import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Logical.Rel
+import public Grizzle.Desc.Interface
 
 %default total
 
@@ -32,19 +33,6 @@ Eq Version where
 ||| A successor takes its root and position from the exact version it follows.
 public export
 data Predecessor = Initial RootName | Following Version
-
-||| A checked projection offered to one consumer principal. The digest identifies the definition and its policy.
-||| RelRef carries the qualified heading and all ordered keys, primary key first.
-public export
-data PublishedRelation : Type where
-  Publish : {0 h : Heading} -> (recipient : RootName) -> (principal : UserName) -> (definition : Digest)
-         -> RelRef h -> PublishedRelation
-
-public export
-record ReadDependency where
-  constructor Reads
-  publisher : RootName
-  required : PublishedRelation
 
 public export
 record Generation where

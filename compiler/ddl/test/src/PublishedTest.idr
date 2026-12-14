@@ -8,6 +8,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Logical.Rel
+import Grizzle.Desc.Interface
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object

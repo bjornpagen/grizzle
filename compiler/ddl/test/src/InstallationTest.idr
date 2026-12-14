@@ -9,6 +9,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Logical.Rel
+import Grizzle.Desc.Interface
 import Grizzle.Migrate.Installation
 
 %default total

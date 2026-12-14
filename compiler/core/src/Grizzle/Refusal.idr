@@ -287,6 +287,15 @@ data RefusalKind : Type where
   ||| A layer the installation lists that its root does not reach through bases.
   UnreachableLayer : (layer : String) -> RefusalKind
   ||| A declared name outside the one naming rule, refused at its declaration.
+  -- GZ09xx: reads across installations
+  ||| A read of another installation's relation it does not publish: no installation reads another's private relation.
+  PrivateAcrossInstallations : (reader : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
+  ||| A read of a published relation by a principal it is not published to.
+  NotARecipient : (reader : String) -> (principal : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
+  ||| A read of an attribute the publication does not hold at the domain the reader reads it at.
+  PublishedDomainChanged : (reader : String) -> (publisher : String) -> (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A read binding attributes that are no key of the publication.
+  PublishedKeyUnused : (reader : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
   NotAUserName : (name : String) -> (fault : NameFault) -> RefusalKind
   ||| A name grizzle derives from a declaration's (its parts joined by `__`) past PostgreSQL's 63 bytes, refused at the
   ||| declaration: never truncated.
@@ -450,6 +459,10 @@ refusalCodes =
   , (109, "LayerCycle")
   , (110, "UnreachableLayer")
   , (111, "NotAUserName")
+  , (901, "PrivateAcrossInstallations")
+  , (902, "NotARecipient")
+  , (903, "PublishedDomainChanged")
+  , (904, "PublishedKeyUnused")
   , (112, "DerivedNameTooLong")
   , (201, "DuplicateAttribute")
   , (202, "AttributeNotCallerWritten")
@@ -552,6 +565,10 @@ refusalCodeNumber (UnknownBaseLayer _) = coded 108 "UnknownBaseLayer" Refl Refl
 refusalCodeNumber (LayerCycle _) = coded 109 "LayerCycle" Refl Refl
 refusalCodeNumber (UnreachableLayer _) = coded 110 "UnreachableLayer" Refl Refl
 refusalCodeNumber (NotAUserName _ _) = coded 111 "NotAUserName" Refl Refl
+refusalCodeNumber (PrivateAcrossInstallations _ _ _) = coded 901 "PrivateAcrossInstallations" Refl Refl
+refusalCodeNumber (NotARecipient _ _ _ _) = coded 902 "NotARecipient" Refl Refl
+refusalCodeNumber (PublishedDomainChanged _ _ _ _) = coded 903 "PublishedDomainChanged" Refl Refl
+refusalCodeNumber (PublishedKeyUnused _ _ _) = coded 904 "PublishedKeyUnused" Refl Refl
 refusalCodeNumber (DerivedNameTooLong _ _) = coded 112 "DerivedNameTooLong" Refl Refl
 refusalCodeNumber (DuplicateAttribute _ _) = coded 201 "DuplicateAttribute" Refl Refl
 refusalCodeNumber (AttributeNotCallerWritten _ _) = coded 202 "AttributeNotCallerWritten" Refl Refl

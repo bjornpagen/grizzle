@@ -247,6 +247,18 @@ formatRefusalKind (ReservedName n SystemColumn) = quoted n ++ " is a PostgreSQL 
 formatRefusalKind (DeclaredTwice k n first) =
   declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
 formatRefusalKind (UnknownBaseLayer b) = "extends schema layer " ++ quoted b ++ ", which the description does not hold; declare it, or drop it from the bases"
+formatRefusalKind (PrivateAcrossInstallations r p rel) =
+  "the installation " ++ quoted r ++ " reads " ++ qual rel ++ " of the installation " ++ quoted p
+    ++ ", which publishes no such relation to it; read what " ++ quoted p ++ " publishes, or have it publish this"
+formatRefusalKind (NotARecipient r who p rel) =
+  "the installation " ++ quoted p ++ " publishes " ++ qual rel ++ ", but not to " ++ quoted r ++ "'s principal "
+    ++ quoted who ++ "; read it as a recipient, or have " ++ quoted p ++ " publish it to that principal"
+formatRefusalKind (PublishedDomainChanged r p rel a) =
+  "the installation " ++ quoted r ++ " reads " ++ quoted a ++ " of " ++ qual rel ++ " published by " ++ quoted p
+    ++ ", which the publication does not hold at that domain; repair the read, or the publication, in one plan"
+formatRefusalKind (PublishedKeyUnused r p rel) =
+  "the installation " ++ quoted r ++ " binds attributes of " ++ qual rel ++ " published by " ++ quoted p
+    ++ " that are no key of the publication; bind a key it publishes"
 formatRefusalKind (NotAUserName n f) =
   quoted n ++ " is not a name: " ++ fault f
     ++ "; a name is ASCII letters and digits, a letter first, in runs joined by single underscores, at most 63 bytes"
