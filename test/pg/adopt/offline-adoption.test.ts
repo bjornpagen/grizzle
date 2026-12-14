@@ -454,6 +454,19 @@ const imagesOf = (r: Run, images: ReadonlyArray<readonly [string, string]>) =>
 		)
 	)
 
+/**
+ * The seeded v1 rows as this test reads them (v1Images), dumped once before any crossing and stored with the test: phases
+ * 3, 7 and 12 hold the live rows to it, never to a re-read of v1.
+ */
+const frozenDump = `${repoRoot}test/pg/adopt/v1-media.frozen`
+
+const frozen = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	return yield* fs.readFileString(frozenDump).pipe(Effect.orDie)
+})
+
+const imageText = (images: ReadonlyArray<string>): string => `${Arr.join(images, "\n")}\n`
+
 /** Next's command line on the case's project. */
 /** The Next installer: a login of its own that owns only Next's installation (the owner fence, GZ0924, refuses a
  * superuser beside v1's, since a superuser is a member of every role), as production installs Next. */
@@ -547,6 +560,13 @@ const phases: ReadonlyArray<Phase> = [
 				if (Option.isSome(seeded)) {
 					return failed(seeded.value)
 				}
+				const seededImage = imageText(yield* imagesOf(r, v1Images(r.source.media)))
+				const dump = yield* frozen
+				if (seededImage !== dump) {
+					return failed(
+						`the seeded v1 rows are not the frozen dump (${frozenDump}):\n${seededImage}`
+					)
+				}
 				const drift = yield* r.source.drift(r)
 				r.v1Drift.value = drift.stdout
 				return drift.exit === 0 && (r.source.name !== "T1" || Str.includes(t1Head)(drift.stdout))
@@ -639,14 +659,12 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
-		name: "7. every Next media relation holds exactly v1's rows, both ways",
+		name: "7. every Next media relation holds exactly the frozen dump of v1's seeded rows, both ways",
 		run: (r) =>
 			Effect.gen(function* () {
-				const v1 = yield* imagesOf(r, v1Images(r.source.media))
-				const now = yield* imagesOf(r, nextImages)
-				return Arr.join(v1, "\n") === Arr.join(now, "\n")
-					? held
-					: failed(`v1:\n${Arr.join(v1, "\n")}\nNext:\n${Arr.join(now, "\n")}`)
+				const dump = yield* frozen
+				const now = imageText(yield* imagesOf(r, nextImages))
+				return now === dump ? held : failed(`frozen v1 dump:\n${dump}Next:\n${now}`)
 			})
 	},
 	{
@@ -768,14 +786,15 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
-		name: "12. v1's rows are untouched by the crossing and the next revision (its catalogue differs only by the REVOKEs its owner ran, which v1's drift reports)",
+		name: "12. v1's rows and Next's still equal the frozen dump after the crossing and the next revision (its catalogue differs only by the REVOKEs its owner ran, which v1's drift reports)",
 		run: (r) =>
 			Effect.gen(function* () {
-				const v1 = yield* imagesOf(r, v1Images(r.source.media))
-				const now = yield* imagesOf(r, nextImages)
-				return Arr.join(v1, "\n") === Arr.join(now, "\n")
+				const dump = yield* frozen
+				const v1 = imageText(yield* imagesOf(r, v1Images(r.source.media)))
+				const now = imageText(yield* imagesOf(r, nextImages))
+				return v1 === dump && now === dump
 					? held
-					: failed(`v1:\n${Arr.join(v1, "\n")}\nNext:\n${Arr.join(now, "\n")}`)
+					: failed(`frozen v1 dump:\n${dump}v1 now:\n${v1}Next now:\n${now}`)
 			})
 	}
 ]
