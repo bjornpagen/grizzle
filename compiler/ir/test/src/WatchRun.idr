@@ -41,7 +41,7 @@ import Grizzle.Desc.History
 
 -- A watch built outside the checker.
 failing "MkWatchProgram is private"
-  forged : Decl (envOf s) KWatch -> ReadIR -> Footprint s -> WatchProgram s
+  forged : Decl (envOf s) KWatch -> ReadIR (rosterOf (envOf s)) -> Footprint s -> WatchProgram s
   forged w r f = MkWatchProgram w r f
 
 replaceFirst : String -> String -> String -> String
@@ -66,13 +66,13 @@ withWatches = replaceFirst "\"watches\":[]" ("\"watches\":[" ++ watchOf "echoRea
 watchNamed : (s : CheckedSchema) -> String -> Lookup (Decl (envOf s) KWatch)
 watchNamed s q = findFirst (\d => (declName (envOf s) d).name == q ++ "Watch") (declarations (envOf s) KWatch)
 
-checkedWatch : (s : CheckedSchema) -> FunctionVolatility -> String -> ReadIR -> Outcome (WatchProgram s)
+checkedWatch : (s : CheckedSchema) -> FunctionVolatility -> String -> ReadIR (rosterOf (envOf s)) -> Outcome (WatchProgram s)
 checkedWatch s v q r = case watchNamed s q of
   Found w => checkWatch s v w r
   Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclWatch)))
 
 -- The read the installation built for a query.
-readNamed : String -> List LogicalProgram -> Lookup ReadIR
+readNamed : String -> List (LogicalProgram r) -> Lookup (ReadIR r)
 readNamed _ [] = Missing
 readNamed q (ReadLogical r :: rest) = if ((readPath r).declName).name == q then Found r else readNamed q rest
 readNamed q (WriteLogical _ :: rest) = readNamed q rest
@@ -84,7 +84,7 @@ literalText (LitDecimal d) = d
 literalText (LitBool b) = if b then "true" else "false"
 literalText (LitTyped s) = s
 
-bindingText : Binding -> String
+bindingText : Binding r -> String
 bindingText (ToParam p) = "param " ++ p
 bindingText (ToConst _ v) = "const " ++ literalText v
 bindingText (ToClaim c f) = "claim " ++ c ++ "." ++ f
@@ -119,9 +119,9 @@ watched pg q text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Done c => case readNamed q (logicalPrograms (installationLogical c)) of
       Missing => "no read " ++ q
-      Found r => case checkedWatch (installationSchema c) (volatilityOf i) q r of
-        Done w => footprintText (installationSchema c) (watchFootprint w) ++ " | watched: "
-                  ++ joinBy ", " (map (changeText (installationSchema c)) (watchedRelations [w]))
+      Found r => case checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) q r of
+        Done w => footprintText (schemaOf (installationLogical c)) (watchFootprint w) ++ " | watched: "
+                  ++ joinBy ", " (map (changeText (schemaOf (installationLogical c))) (watchedRelations [w]))
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
@@ -147,7 +147,7 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
 
     probe : SchemaDesc -> Name -> String
     probe layer n =
-      let schema = oneLayer (MkSchema layer.name [] layer.refinements [] [] (map (imported n) layer.relations)
+      let schema = oneLayer (MkSchema layer.name noNames layer.refinements [] [] (map (imported n) layer.relations)
                               [] [] [] [] [] layer.queries [] [] [] [] [] [] [] [] layer.watches)
           i = unspanned schema (MkEmitMap []) in
       case (checkInstallation pg) Fresh i of
@@ -155,20 +155,20 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
         Refused rs => joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))
         Done c => case readNamed "itemsByTag" (logicalPrograms (installationLogical c)) of
           Missing => "missing ordinary read"
-          Found read => case watchNamed (installationSchema c) "itemsByTag" of
+          Found read => case watchNamed (schemaOf (installationLogical c)) "itemsByTag" of
             Missing => "missing watch"
-            Found w => case checkWatch (installationSchema c) (volatilityOf i) w read of
+            Found w => case checkWatch (schemaOf (installationLogical c)) (volatilityOf i) w read of
               Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented ReadOfImported)) []) =>
-                if at == declAt (envOf (installationSchema c)) w then "refused at watch" else "refused elsewhere"
+                if at == declAt (envOf (schemaOf (installationLogical c))) w then "refused at watch" else "refused elsewhere"
               Refused rs => joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))
               Internal err => renderDoc (iceDoc err)
               Done _ => "admitted"
 
 -- A read of one row projecting the transaction time as `now`.
-nowHeading : Heading
+nowHeading : Heading r
 nowHeading = MkHeading [MkAttribute (Authored (userNameLit "now")) TyTimestamp] Refl
 
-nowRead : ReadIR
+nowRead : ReadIR r
 nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "nowRead")) [] One []
   (OutNode nowHeading []) (MkNestedPlan (mkJoin nowHeading AtomsNil [] (ProjCons ETransactionTime ProjNil) BagHead)
                                          ByResultKey NoChildren) Unpaged [] noScans
@@ -177,7 +177,7 @@ clockWatched : (0 pg : Pg19Assumed) -> String -> String
 clockWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkInstallation pg) Fresh i of
-    Done c => case checkedWatch (installationSchema c) (volatilityOf i) "nowRead" nowRead of
+    Done c => case checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "nowRead" nowRead of
       Done _ => "admitted"
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
       Internal m => "internal: " ++ (renderDoc (iceDoc m))
@@ -200,7 +200,7 @@ itemTag item tag = "\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":" ++ 
 
 -- A derived relation (item, tag) keyed by both, over the given atoms and projection.
 derived : String -> String -> String
-derived name rule = "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[" ++ rule ++ ",\"heading\":[{\"name\":\"item\",\"type\":"
+derived name rule = "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[" ++ rule ++ ",\"gates\":[],\"heading\":[{\"name\":\"item\",\"type\":"
   ++ "{\"kind\":\"refinement\",\"name\":\"ItemId\"}},{\"name\":\"tag\",\"type\":" ++ text32 ++ "}],"
   ++ "\"key\":{\"attributes\":[\"item\",\"tag\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"" ++ name ++ "\"}"
 
@@ -218,17 +218,17 @@ withCopies =
       copy2 = relationAtom "TagCopy" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
       rule = relationAtom "TagCopy2" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
       query = "{\"body\":{\"arms\":[{\"atoms\":[" ++ rule
-              ++ ",\"cardinality\":\"many\",\"gates\":[],\"name\":\"copies\",\"params\":[],\"scans\":[]}" in
+              ++ ",\"cardinality\":\"many\",\"gates\":[],\"name\":\"copies\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}" in
   replaceFirst "\"kind\":\"insertOnly\"}},\"name\":\"Tag\"}]"
     ("\"kind\":\"insertOnly\"}},\"name\":\"Tag\"}," ++ derived "TagCopy" copy ++ "," ++ derived "TagCopy2" copy2 ++ "]")
-  . replaceFirst "\"patterns\":[]}}}]}],\"refinements\"" ("\"patterns\":[]}}}]}," ++ query ++ "],\"refinements\"")
+  . replaceFirst "\"scans\":[]}],\"refinements\"" ("\"scans\":[]}," ++ query ++ "],\"refinements\"")
   . replaceFirst "\"watches\":[" "\"watches\":[{\"freshnessMillis\":1000,\"name\":\"copiesWatch\",\"query\":\"copies\"},"
 
 -- A read of the rows echo(t) returns for a parameter t, on the e2e fixture declaring echo at the given volatility.
-echo : Heading
+echo : Heading r
 echo = MkHeading [MkAttribute (Authored (userNameLit "t")) TyText] Refl
 
-echoRead : ReadIR
+echoRead : ReadIR r
 echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echoRead")) [] Many []
   (OutNode echo []) (MkNestedPlan (mkJoin echo (AtomsSnoc AtomsNil (AtomCall "echo" echo (NamedCons "t" TyText (EParam "t" TyText) NamedNil))) []
                                         (ProjCons (ECol (MkRowIx Z Refl) (MkColIx Z TyText Refl)) ProjNil) BagHead) ByResultKey NoChildren) Unpaged [] noScans
@@ -237,8 +237,8 @@ callWatched : (0 pg : Pg19Assumed) -> String -> String -> String
 callWatched pg vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkInstallation pg) Fresh i of
-    Done c => case checkedWatch (installationSchema c) (volatilityOf i) "echoRead" echoRead of
-      Done w => footprintText (installationSchema c) (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map (changeText (installationSchema c)) (watchedRelations [w]))
+    Done c => case checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "echoRead" echoRead of
+      Done w => footprintText (schemaOf (installationLogical c)) (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map (changeText (schemaOf (installationLogical c))) (watchedRelations [w]))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
       Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))
@@ -251,9 +251,9 @@ bothWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkInstallation pg) Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
-        (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
-                                    checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
-          (Done wa, Done wb) => joinBy ", " (map (changeText (installationSchema c)) (watchedRelations [wa, wb]))
+        (Found a, Found b) => case (checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "itemsByTag" a,
+                                    checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "copies" b) of
+          (Done wa, Done wb) => joinBy ", " (map (changeText (schemaOf (installationLogical c))) (watchedRelations [wa, wb]))
           _ => "a watch refused"
         _ => "a read missing"
     Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))
@@ -266,9 +266,9 @@ tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "W
   (Decoded i, IsUserName root) => case (checkInstallation pg) Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
-        (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
-                                    checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
-          (Done wa, Done wb) => case changeTablesOf (installationSchema c) root (watchedRelations [wa, wb]) of
+        (Found a, Found b) => case (checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "itemsByTag" a,
+                                    checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "copies" b) of
+          (Done wa, Done wb) => case changeTablesOf (schemaOf (installationLogical c)) root (watchedRelations [wa, wb]) of
             Done ts => joinBy "; " (map (\t => printQual t.table ++ "(" ++ joinBy ", " (printIdent t.xidColumn :: map (\c => printIdent c.name) t.route)
                                               ++ ") index " ++ printIdent t.xidIndex) ts)
             _ => "a change table unnamed"
@@ -285,9 +285,9 @@ hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web"
   (Decoded i, IsUserName root, IsUserName floorName) => case (checkInstallation pg) Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
-        (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
-                                    checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
-          (Done wa, Done wb) => case changeTablesOf (installationSchema c) root (watchedRelations [wa, wb]) of
+        (Found a, Found b) => case (checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "itemsByTag" a,
+                                    checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "copies" b) of
+          (Done wa, Done wb) => case changeTablesOf (schemaOf (installationLogical c)) root (watchedRelations [wa, wb]) of
             Done ts => case polledScans ts [wa, wb] of
               Found scans =>
                 let floor = MkFloor (spellIn (InternalsSchema root) (Fixed InstallationTable)) (spell (UserColumn floorName))
