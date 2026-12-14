@@ -92,7 +92,8 @@ export const align = g.updateProgram(
 				.insert(Alignment, p.tuples)
 				.where((t, j) => j.semijoin(Item, { id: t.item, author: Session.claim.sub }))
 		]),
-	[g.expected(alignedItem, "unknownItem")]
+	[g.expected(alignedItem, "unknownItem")],
+	() => []
 )
 
 export const author = g.principal(

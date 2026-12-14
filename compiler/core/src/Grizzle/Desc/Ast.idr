@@ -1143,6 +1143,13 @@ record ExpectedDesc where
   constraint : Name
   arm : Name
 
+||| One arm of an update program's outcome: its name, and its body, read in the call's final state, of at most one tuple.
+public export
+record OutcomeArmDesc where
+  constructor MkOutcomeArm
+  arm : Name
+  body : RelationExprDesc
+
 public export
 record UpdateProgramDesc where
   constructor MkUpdateProgram
@@ -1161,12 +1168,15 @@ record UpdateProgramDesc where
   gates : List ExprDesc
   ||| A set: the relations the program reads whole (QueryDesc.scans), in any of its terms or its laws.
   scans : List Name
+  ||| A sequence: the call's outcome, the first arm whose body yields a tuple in the call's final state, the last arm's
+  ||| body total; none for a program whose result is its commit and read-backs alone.
+  outcome : List OutcomeArmDesc
 
 ||| An update program of one stratum of `changes`, no let and no declared scan.
 public export
 oneStratumProgram : Name -> ProgramMode -> List ParamDesc -> NonEmpty ChangeDesc -> List ReadBackDesc -> List ExpectedDesc
                     -> List ExprDesc -> UpdateProgramDesc
-oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs []
+oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs [] []
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.8 Access
@@ -1925,7 +1935,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 28
+formatVersion = 29
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

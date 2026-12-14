@@ -273,7 +273,8 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 						.transition(L)
 						.params({ p: rows })
 						.changes((u, p) => [u.insert(R, p.p), u.insert(S, p.p)]),
-					[]
+					[],
+					() => []
 				)
 			}
 		case "another program's handle written by a change": {
@@ -300,7 +301,8 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 							Option.getOrElse(Arr.head(leaked), () => assert.fail("q1's parameter"))
 						)
 					]),
-					[]
+					[],
+					() => []
 				)
 			}
 		}

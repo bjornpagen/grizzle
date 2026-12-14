@@ -58,7 +58,8 @@ export const openTotals = g.updateProgram(
 		.transition(Documents)
 		.params({ totals: g.tuplesOf(DocumentTotal) })
 		.changes((u, p) => [u.insert(DocumentTotal, p.totals)]),
-	[]
+	[],
+	() => []
 )
 
 /** Publishes documents: a new key joins its kind's total, a republished one replaces its row. */
@@ -70,7 +71,8 @@ export const publish = g.updateProgram(
 		.transition(Documents)
 		.params({ documents: g.tuplesOf(CurrentDocument) })
 		.changes((u, p) => [u.put(CurrentDocument, p.documents)]),
-	[]
+	[],
+	() => []
 )
 
 /** Retires documents by their keys: each leaves its kind's total. */
@@ -82,7 +84,8 @@ export const retire = g.updateProgram(
 		.transition(Documents)
 		.params({ documents: g.keysOf(CurrentDocument) })
 		.changes((u, p) => [u.delete(CurrentDocument, p.documents)]),
-	[]
+	[],
+	() => []
 )
 
 export const librarian = g.principal(

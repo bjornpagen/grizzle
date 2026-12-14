@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 28
+export const descVersion = 29
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -1377,6 +1377,8 @@ export interface UpdateProgram {
 	readonly gates: ReadonlyArray<Expr>
 	readonly mode: ProgramMode
 	readonly name: string
+	/** A sequence: the call's outcome, the first arm whose body yields a tuple in the call's final state, the last arm's body total; none for a program whose result is its commit and read-backs alone. */
+	readonly outcome: ReadonlyArray<OutcomeArm>
 	readonly params: ReadonlyArray<Param>
 	readonly reads: ReadonlyArray<ReadBack>
 	/** A set: the relations the program reads whole, in any of its terms or its laws (Query.scans). */
@@ -1395,6 +1397,15 @@ export interface Expected {
 
 export const programModes = ["call", "load"] as const
 export type ProgramMode = (typeof programModes)[number]
+
+/**
+ * One arm of an update program's outcome: its name, and its body, read in the call's final state, of at most one
+ * tuple.
+ */
+export interface OutcomeArm {
+	readonly arm: string
+	readonly body: RelationExpr
+}
 
 export interface ReadBack {
 	readonly body: RelationExpr

@@ -12,7 +12,9 @@ const Item = g.relation("Item", { id: g.str.bytes(64), body: g.str.bytes(400) },
 const Secret = g.relation("Secret", { id: g.str.bytes(64), email: g.str.bytes(200) }, (s) => [s.id])
 const ReviewRead = g.relation("ReviewRead", { statement: g.str.bytes(2_000) }, (r) => [r.statement])
 /** A learner by its identity, which no reviewer reads. */
-const Learner = g.relation("Learner", { id: g.str.bytes(64), name: g.str.bytes(200) }, (l) => [l.id])
+const Learner = g.relation("Learner", { id: g.str.bytes(64), name: g.str.bytes(200) }, (l) => [
+	l.id
+])
 /** The installation's pseudonym key: a secret no login is granted, one space of pseudonyms for every reviewer. */
 const ReviewKey = g.relation("ReviewKey", { key: g.bytea.bytes(32) }, (k) => [k.key])
 /**
@@ -31,7 +33,11 @@ const ReviewLearner = g.derivedRelationKeyed(
 	(h) => [h.pseudonym]
 )
 
-export const Review = g.schema("Review", [Item, Secret, ReviewRead, Learner, ReviewKey, ReviewLearner], [])
+export const Review = g.schema(
+	"Review",
+	[Item, Secret, ReviewRead, Learner, ReviewKey, ReviewLearner],
+	[]
+)
 
 /** Every item, the door's one program tool. */
 export const items = g.query("items", Review).rule((r) => {
@@ -48,7 +54,8 @@ export const auditRead = g.updateProgram(
 		.transition(Review)
 		.params({ statements: g.relationParam({ statement: g.str.bytes(2_000) }) })
 		.changes((u, p) => [u.insert(ReviewRead, p.statements)]),
-	[]
+	[],
+	() => []
 )
 
 export const staff = g.principal("staff", Review, [], [items], [auditRead], [], [])

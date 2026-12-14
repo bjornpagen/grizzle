@@ -24,7 +24,8 @@ export const releaseRowsOf = g.updateProgram(
 		.transition(Jobs)
 		.params({ releaseLoadedRows: g.tuplesOf(ReleaseLoaded) })
 		.changes((u, p) => [u.insert(ReleaseLoaded, p.releaseLoadedRows)]),
-	[]
+	[],
+	() => []
 )
 
 export const StandardsLoader = g.principal("standardsLoader", Jobs, [], [], [releaseRowsOf], [], [])

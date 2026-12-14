@@ -2483,11 +2483,13 @@ orderChanges (MkInclusionOrder incl) cs =
 ||| parameters' wire facts recorded beside it.
 writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
             -> Outcome (w : (WriteIR (rosterOf (envOf c))) ** (ParamFacts w.params, List (List ((Attribute (rosterOf (envOf c))), WireFacts))))
-writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty _ (_ :: _)) _ _ _ _) =
+writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty _ (_ :: _)) _ _ _ _ _) =
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 1]) WriteStrata) [])
-writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty (MkStratumDesc (_ :: _) _) []) _ _ _ _) =
+writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty (MkStratumDesc (_ :: _) _) []) _ _ _ _ _) =
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 0, AtKey "lets", AtIndex 0]) WriteLet) [])
-writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (MkStratumDesc [] (MkNonEmpty ch chs)) []) reads expecteds gates scans) =
+writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ _ _ _ _ _ (_ :: _)) =
+  Refused (MkNonEmpty (notYetAt (at ++ [AtKey "outcome", AtIndex 0]) WriteOutcome) [])
+writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (MkStratumDesc [] (MkNonEmpty ch chs)) []) reads expecteds gates scans []) =
   andThen (scansAt c nt at scans) $ \scans' =>
   let layer = layerOf p
       changes = ch :: chs

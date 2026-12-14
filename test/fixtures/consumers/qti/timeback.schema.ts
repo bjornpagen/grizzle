@@ -82,7 +82,8 @@ export const loadModulePaths = g.updateProgram(
 		.transition(TimebackStored)
 		.params({ mediaFiles: g.tuplesOf(MediaFile), modulePaths: g.tuplesOf(ModulePath) })
 		.changes((u, p) => [u.insert(MediaFile, p.mediaFiles), u.insert(ModulePath, p.modulePaths)]),
-	[]
+	[],
+	() => []
 )
 
 /** The reader executes both lookups. Only the loader writes the two relations. */

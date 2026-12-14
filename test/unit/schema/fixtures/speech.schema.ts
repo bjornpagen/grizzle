@@ -56,7 +56,8 @@ export const spokenOf = g.updateProgram(
 		.transition(Spoken)
 		.params({ spoken: g.tuplesOf(SpokenText) })
 		.changes((u, p) => [u.insert(SpokenText, p.spoken)]),
-	[]
+	[],
+	() => []
 )
 
 export const SpeechVoicer = g.principal(

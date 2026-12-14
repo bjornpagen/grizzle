@@ -36,7 +36,8 @@ export const tagItems = g.updateProgram(
 		.transition(Web)
 		.params({ tags: g.tuplesOf(Tag) })
 		.changes((u, p) => [u.insert(Tag, p.tags)]),
-	[]
+	[],
+	() => []
 )
 
 export const visitor = g.principal("visitor", Web, [], [itemsByTag], [tagItems], [], [])

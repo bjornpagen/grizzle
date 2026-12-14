@@ -47,7 +47,8 @@ export const beat = g.updateProgram(
 				)
 				.where((b) => g.ge(b.atMillis, g.epochMillis(g.transactionTimestamp)))
 		]),
-	[]
+	[],
+	() => []
 )
 
 /** A tuple constraint holds of one tuple, under no transaction. */

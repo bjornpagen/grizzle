@@ -736,7 +736,8 @@ export const importLogins = (
 									reads: once(readBacks),
 									expected: [],
 									gates: Arr.dedupeWith(gates, (a, b) => canonicalText(a) === canonicalText(b)),
-									scans: []
+									scans: [],
+									outcome: []
 								},
 								reads: programReads
 							})

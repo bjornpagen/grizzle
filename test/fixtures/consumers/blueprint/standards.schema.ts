@@ -524,7 +524,8 @@ export const loadRelease = g.updateProgram(
 		.changes((u) => [
 			u.insert(LoadRequested, (r, p) => r.select(isAdmin).project({ release: p.release }))
 		]),
-	[]
+	[],
+	() => []
 )
 /** metis standards src (logins module) line 139: a loaded release made current at the transaction's timestamp, where the caller is an admin. */
 export const cutOver = g.updateProgram(
@@ -543,7 +544,8 @@ export const cutOver = g.updateProgram(
 					.project({ graph: l.graph, release: p.release, loaded: l.at })
 			})
 		]),
-	[g.expected(ActivationsMoveOn, "rollsBack")]
+	[g.expected(ActivationsMoveOn, "rollsBack")],
+	() => []
 )
 /** metis standards src (logins module) line 152: every loaded release with its load's timestamp. */
 export const releases = g.query("releases", LearningCommons).rule((r) => {
@@ -631,7 +633,8 @@ export const commitRelease = g.updateProgram(
 			u.insert(FrameworkStandard, p.frameworkStandards),
 			u.insert(ReleaseLoaded, p.loaded)
 		]),
-	[g.expected(loadedOnce, "loadedTwice")]
+	[g.expected(loadedOnce, "loadedTwice")],
+	() => []
 )
 /** The load's role: den's service, which states no claims. */
 export const standardsLoader = g.principal(

@@ -65,17 +65,18 @@ const visit = g.transition(Visits).changes((u) => [
 
 const programs: Readonly<Record<Case, () => unknown>> = {
 	"a stratum reading the tuples an earlier one added": () =>
-		g.updateProgram("enterAndVisit", Visits, g.call, g.sequential(enter, visit), []),
+		g.updateProgram("enterAndVisit", Visits, g.call, g.sequential(enter, visit), [], () => []),
 	"a sequential composition with a bind": () =>
 		g.updateProgram(
 			"startAndEnter",
 			Ledger,
 			g.call,
 			g.sequential(start, enter.bind({ sittings: ownSittings })),
-			[]
+			[],
+			() => []
 		),
 	"a parallel composition": () =>
-		g.updateProgram("enterBoth", Ledger, g.call, g.parallel(enter, extra), [])
+		g.updateProgram("enterBoth", Ledger, g.call, g.parallel(enter, extra), [], () => [])
 }
 
 /** A stratum with its spans dropped: its lets' names and its changes' operations, relations and branches' tuples. */

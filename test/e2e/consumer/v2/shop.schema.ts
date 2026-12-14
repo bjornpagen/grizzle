@@ -48,7 +48,8 @@ export const addProducts = g.updateProgram(
 		.transition(Shop)
 		.params({ products: g.tuplesOf(Product) })
 		.changes((u, p) => [u.insert(Product, p.products)]),
-	[]
+	[],
+	() => []
 )
 
 /** Adds reviews; a review of no product is refused by reviewedProduct. */
@@ -60,7 +61,8 @@ export const addReviews = g.updateProgram(
 		.transition(Shop)
 		.params({ reviews: g.tuplesOf(Review) })
 		.changes((u, p) => [u.insert(Review, p.reviews)]),
-	[]
+	[],
+	() => []
 )
 
 export const clerk = g.principal(

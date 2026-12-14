@@ -33,7 +33,8 @@ const rollupProgram = <const N extends string>(name: N) =>
 			.transition(AnalyticsRollup)
 			.params({ rows: g.tuplesOf(Rolled) })
 			.changes((u, p) => [u.insert(Rolled, p.rows)]),
-		[]
+		[],
+		() => []
 	)
 
 export const learnerReplaceOf = rollupProgram("learnerReplaceOf")

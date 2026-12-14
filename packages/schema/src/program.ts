@@ -867,7 +867,11 @@ const boundOf = (param: string, q: AnyQueryProgram & Bindable<never, object>): L
  * one-atom rule over it projecting its whole heading. A heading of no attribute binds nothing: its declaration is
  * refused (query.ts headingOf).
  */
-const wholeRows = (name: string, source: D.Source, heading: Heading): ReadonlyArray<D.RowsArgument> => {
+const wholeRows = (
+	name: string,
+	source: D.Source,
+	heading: Heading
+): ReadonlyArray<D.RowsArgument> => {
 	const attributes = nonEmptyOf(Object.keys(heading).toSorted())
 	const projected = (attribute: string): D.Projected => ({
 		name: attribute,
@@ -883,7 +887,10 @@ const wholeRows = (name: string, source: D.Source, heading: Heading): ReadonlyAr
 							{
 								atoms: [{ source, bindings: [] }],
 								selection: [],
-								projection: [projected(attributes.items[0]), ...attributes.items.slice(1).map(projected)]
+								projection: [
+									projected(attributes.items[0]),
+									...attributes.items.slice(1).map(projected)
+								]
 							}
 						]
 					}
@@ -1113,19 +1120,41 @@ const mergedChanges = (changes: D.NonEmpty<D.Change>): D.NonEmpty<D.Change> => {
 	return first === undefined ? changes : [first, ...rest]
 }
 
+/** One arm of an update program's outcome: its name and its body, a read of the call's final state of at most one tuple. */
+export interface OutcomeArm {
+	readonly arm: string
+	readonly body: RelExpr<object>
+	readonly span: SourceSpan
+}
+
+/** `g.outcomeArm("bound", q.rule(...))`. */
+export const outcomeArm = (arm: string, body: RelExpr<object>): OutcomeArm => ({
+	arm,
+	body,
+	span: here()
+})
+
 /**
- * `g.updateProgram("align", Qti, g.call, t, [])`: the transition `t`, served as the update program `name` over
- * `layer`, its parameters `t`'s; a transition over a layer `layer` does not reach does not type-check.
+ * `g.updateProgram("align", Qti, g.call, t, [], (q) => [g.outcomeArm("bound", q.rule(...)), ...])`: the transition
+ * `t`, served as the update program `name` over `layer`, its parameters `t`'s; a transition over a layer `layer` does
+ * not reach does not type-check. Its outcome is the first arm whose body yields a tuple in the call's final state, each
+ * read over the program's parameters, the last arm's total (the engine checks both); none (`() => []`) for a program
+ * whose result is its commit and read-backs alone.
  */
 export const updateProgram = <N extends string, P extends ParamSpecs>(
 	name: string,
 	layer: ReadLayer<N>,
 	mode: ProgramMode,
 	body: Transition<NoInfer<N>, P>,
-	expected: ReadonlyArray<ExpectedOutcome>
+	expected: ReadonlyArray<ExpectedOutcome>,
+	outcome: (read: Read<N, P>) => ReadonlyArray<OutcomeArm>
 ): Program<P> => {
 	const span = here()
 	const params = paramsOf(body.params, span)
+	const arms = outcome(readOf<N, P>(params.scope))
+	const armsLowered = arms.flatMap((a) =>
+		a.body.body.kind === "lowers" ? [{ arm: a.arm, span: a.span, lower: a.body.body.lower }] : []
+	)
 	const lowering = body.lowering
 	return {
 		name,
@@ -1139,6 +1168,15 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 			[
 				...body.refusals,
 				...params.refusals,
+				...arms.flatMap((a) => a.body.refusals),
+				...arms.flatMap((a, i) =>
+					refusedWhen(
+						arms.some((o, j) => j < i && o.arm === a.arm) || expected.some((e) => e.arm === a.arm),
+						"GZ0104",
+						a.span,
+						`update program ${name} names the outcome arm ${JSON.stringify(a.arm)} twice`
+					)
+				),
 				...expected.flatMap((e, i) =>
 					refusedWhen(
 						expected.some((o, j) => j < i && (o.arm === e.arm || o.constraint === e.constraint)),
@@ -1148,7 +1186,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 					)
 				)
 			],
-			lowering.kind === "lowers"
+			lowering.kind === "lowers" && armsLowered.length === arms.length
 				? lowers((l) => {
 						const lowered = lowering.lower(l)
 						const [first, ...rest] = lowered.strata
@@ -1167,6 +1205,9 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 									reads: lowered.reads,
 									expected: expected.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm })),
 									gates: [],
+									outcome: armsLowered.map((a) =>
+										l.spanned({ arm: a.arm, body: a.lower(l) }, a.span)
+									),
 									// a write declaring a scan is described, not yet written by this surface (N-SURFACE's transitions)
 									scans: []
 								},

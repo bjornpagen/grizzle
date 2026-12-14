@@ -32,7 +32,8 @@ const textProgram = <const N extends string>(name: N) =>
 			.transition(AnalyticsText)
 			.params({ rows: g.tuplesOf(TextRow) })
 			.changes((u, p) => [u.insert(TextRow, p.rows)]),
-		[]
+		[],
+		() => []
 	)
 
 export const studentNames = textProgram("studentNames")

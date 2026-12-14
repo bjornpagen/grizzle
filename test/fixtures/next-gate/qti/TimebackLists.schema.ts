@@ -43,7 +43,8 @@ export const mediaVerdictsWrite = g.updateProgram(
 			u.insert(MediaUrl, p.MediaUrl),
 			u.insert(ModulePath, p.ModulePath)
 		]),
-	[]
+	[],
+	() => []
 )
 
 /** logins.ts:1256 each module path stored under the given configuration digests. */

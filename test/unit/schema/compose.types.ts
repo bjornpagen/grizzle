@@ -37,7 +37,8 @@ export const startAndEnter = g.updateProgram(
 	Ledger,
 	g.call,
 	g.sequential(start, enter.bind({ sittings: ownSittings })),
-	[]
+	[],
+	() => []
 )
 
 /** Its parameters: the start's rows and the bound query's student, the bound relation parameter closed. */
@@ -71,7 +72,8 @@ export const refusedLayer = g.updateProgram(
 	g.call,
 	// @ts-expect-error Sitting is no relation of Elsewhere
 	start,
-	[]
+	[],
+	() => []
 )
 
 /** A second stratum entering each sitting the first started: it reads the tuples the first added to Sitting. */

@@ -22,7 +22,8 @@ export const addProducts = g.updateProgram(
 		.transition(Shop)
 		.params({ products: g.tuplesOf(Product) })
 		.changes((u, p) => [u.insert(Product, p.products)]),
-	[]
+	[],
+	() => []
 )
 
 export const clerk = g.principal("clerk", Shop, [], [products], [addProducts], [], [])

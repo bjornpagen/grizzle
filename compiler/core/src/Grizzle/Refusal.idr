@@ -766,6 +766,8 @@ data Unimplemented : Type where
   WriteLet : Unimplemented
   ChangeBranches : Unimplemented
   LetRead : Unimplemented
+  ||| An update program's outcome arms (UpdateProgram.outcome), N-WRITES's.
+  WriteOutcome : Unimplemented
   ||| A read of the tuples a call added to a relation (Source `added`).
   AddedRead : Unimplemented
   ||| A bound query's relation parameter bound to rows other than a relation parameter's own where no let binds them: at

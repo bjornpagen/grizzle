@@ -44,7 +44,8 @@ const programs: Readonly<Record<Case, () => unknown>> = {
 						.insert(Beat, p.beats)
 						.where((b) => g.le(b.atMillis, g.epochMillis(g.transactionTimestamp)))
 				]),
-			[]
+			[],
+			() => []
 		)
 }
 

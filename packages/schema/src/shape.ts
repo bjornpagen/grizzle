@@ -363,6 +363,8 @@ const sumTypeShape: Shape = rec({ arms: set1(sumArmShape), name: str, tags: str 
 
 const expectedShape: Shape = rec({ arm: str, constraint: str })
 
+const outcomeArmShape: Shape = rec({ arm: str, body: ref("relationExpr") })
+
 const readBackShape: Shape = rec({ body: ref("relationExpr"), name: str })
 
 const tuplesShape: Shape = sum({
@@ -379,7 +381,7 @@ const letShape: Shape = rec({ body: ref("relationExpr"), name: str })
 
 const stratumShape: Shape = rec({ changes: set1(changeShape), lets: seq(letShape) })
 
-const updateProgramShape: Shape = rec({ expected: set(expectedShape), gates: set(ref("expr")), mode: oneOf(programModes), name: str, params: set(paramShape), reads: set(readBackShape), scans: set(str), strata: seq1(stratumShape) })
+const updateProgramShape: Shape = rec({ expected: set(expectedShape), gates: set(ref("expr")), mode: oneOf(programModes), name: str, outcome: seq(outcomeArmShape), params: set(paramShape), reads: set(readBackShape), scans: set(str), strata: seq1(stratumShape) })
 
 const watchShape: Shape = rec({ freshnessMillis: int, name: str, query: str })
 

@@ -26,7 +26,8 @@ const stamp = g.updateProgram(
 		.transition(Shelves)
 		.params({ at: g.timestamp, code: Code, rows: g.tuplesOf(Shelf) })
 		.changes((u, p) => [u.insert(Shelf, p.rows)]),
-	[]
+	[],
+	() => []
 )
 
 const settled = {
@@ -356,7 +357,8 @@ const other = g.updateProgram(
 		.transition(Shelves)
 		.params({ when: g.timestamp, rows: g.tuplesOf(Shelf) })
 		.changes((u, p) => [u.insert(Shelf, p.rows)]),
-	[]
+	[],
+	() => []
 )
 /** A commit binding its own program's timestamp parameter: the control of the foreign clock case. */
 export const ownClock = den.commitsThrough(stamp, (p) => [den.millis(p.at)])
