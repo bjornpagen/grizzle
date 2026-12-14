@@ -2,10 +2,10 @@
 ||| node's path under `description`.
 |||
 ||| This is the first slice (the generate spine's). A query is a union of Datalog rules over base and derived relations and its
-||| relation parameters, its selection's conjuncts comparisons of attributes and parameters, its projection terms;
-||| an update program is a call whose changes insert a relation parameter's tuples, one change a relation. Everything
-||| else is refused NotImplemented at its node (an ordering, a nested relation, a recursive rule, a literal's typing,
-||| an aggregation, `one` cardinality, guards, read-backs, loads), so an admission claims only what it decided. Types
+||| relation parameters, its selection's conjuncts comparisons of attributes, parameters and literals, or semijoins and
+||| antijoins over such a source, its projection terms; an update program is a call whose changes insert a relation
+||| parameter's tuples, one change a relation. Everything else is refused NotImplemented at its node (an ordering, a
+||| nested relation, a recursive rule, a literal as a projection head, an aggregation, `one` cardinality, guards, read-backs, loads), so an admission claims only what it decided. Types
 ||| are not decided here: Logical.Build elaborates each admitted program, the one typing, and refuses a term's type at
 ||| its node.
 module Grizzle.Check.Program
@@ -44,12 +44,20 @@ indexed = go 0
 repeatedNames : List String -> List Nat
 repeatedNames xs = map fst (filter (\(j, x) => elem x (take j xs)) (indexed xs))
 
-||| An expression of the slice by its shape: a leaf term (an attribute or a parameter), a predicate (a comparison, a
-||| conjunction, a disjunction, a negation), or outside the slice (its refusals).
+||| An expression of the slice by its shape: a leaf term (an attribute or a parameter), a literal (typed by the term it
+||| meets, Logical.Build's comparedAt), a predicate (a comparison, a conjunction, a disjunction, a negation), or outside
+||| the slice (its refusals).
 data Shape : Type where
   LeafShape : Shape
+  LiteralShape : Shape
   PredicateShape : Shape
   Outside : List Refusal -> Shape
+
+-- A term a comparison or a binding reads: a leaf or a literal.
+isTerm : Shape -> Bool
+isTerm LeafShape = True
+isTerm LiteralShape = True
+isTerm _ = False
 
 refusalsOf : Shape -> List Refusal
 refusalsOf (Outside rs) = rs
@@ -59,9 +67,10 @@ mutual
   shapeOf : JsonPath -> ExprDesc -> Shape
   shapeOf _ (ExprAttribute _ _) = LeafShape
   shapeOf _ (ExprParam _) = LeafShape
+  shapeOf _ (ExprLiteral _) = LiteralShape
   shapeOf p (ExprCompare _ l r) = case (shapeOf (p ++ [AtKey "left"]) l, shapeOf (p ++ [AtKey "right"]) r) of
-    (LeafShape, LeafShape) => PredicateShape
-    (x, y) => Outside (refusalsOf x ++ refusalsOf y ++ (case (x, y) of
+    (x, y) => if isTerm x && isTerm y then PredicateShape
+              else Outside (refusalsOf x ++ refusalsOf y ++ (case (x, y) of
                 (Outside _, _) => []
                 (_, Outside _) => []
                 _ => notYet p "a comparison of predicates"))
@@ -70,7 +79,9 @@ mutual
   shapeOf p (ExprNot a) = case shapeOf (p ++ [AtKey "arg"]) a of
     PredicateShape => PredicateShape
     Outside rs => Outside rs
-    LeafShape => Outside (notYet p "a negation of a term")
+    _ => Outside (notYet p "a negation of a term")
+  shapeOf p (ExprSemijoin _ _) = Outside (notYet p "a semijoin inside a predicate (only a selection conjunct)")
+  shapeOf p (ExprAntijoin _ _) = Outside (notYet p "an antijoin inside a predicate (only a selection conjunct)")
   shapeOf p _ = Outside (notYet p "this expression")
 
   conjunction : JsonPath -> Nat -> ExprDesc -> List ExprDesc -> Shape
@@ -80,23 +91,28 @@ mutual
   conjunct : Shape -> JsonPath -> Shape -> Shape
   conjunct PredicateShape _ PredicateShape = PredicateShape
   conjunct LeafShape at r = Outside (notYet at "a term as a conjunct" ++ refusalsOf r)
+  conjunct LiteralShape at r = Outside (notYet at "a term as a conjunct" ++ refusalsOf r)
   conjunct x _ r = Outside (refusalsOf x ++ refusalsOf r)
 
 --------------------------------------------------------------------------------
 -- Rules and queries
 --------------------------------------------------------------------------------
 
-||| An atom of a rule: over a relation of the schema, or over one of the query's relation parameters (`rows`, their
-||| names), whose tuples it reads as a relation.
-atomRefusals : CheckedSchema -> List String -> JsonPath -> (Nat, AtomDesc) -> List Refusal
-atomRefusals c rows p (j, a) =
-  let at = p ++ [AtIndex j, AtKey "source"] in
-  case a.source of
+||| What a rule reads rows from (an atom, or a semijoin's or antijoin's inner side): a relation of the schema or one of
+||| the query's relation parameters.
+sourceRefusals : CheckedSchema -> List String -> JsonPath -> SourceDesc -> List Refusal
+sourceRefusals c rows at src =
+  case src of
     SourceRelation n => case relationNamed c n.text of
       Found _ => []
       Missing => [refuseAt at (UnknownDeclaration DeclRelation n.text NoNearest)]
     SourceRelationParam n => if elem n.text rows then [] else [refuseAt at (UnknownDeclaration DeclQuery n.text NoNearest)]
     _ => notYet at "an atom over a query, a pattern parameter, the rule itself or a function"
+
+||| An atom of a rule: over a relation of the schema, or over one of the query's relation parameters (`rows`, their
+||| names), whose tuples it reads as a relation.
+atomRefusals : CheckedSchema -> List String -> JsonPath -> (Nat, AtomDesc) -> List Refusal
+atomRefusals c rows p (j, a) = sourceRefusals c rows (p ++ [AtIndex j, AtKey "source"]) a.source
 
 bindingRefusals : JsonPath -> List BindingDesc -> List Refusal
 bindingRefusals p bs = concatMap check (indexed bs)
@@ -106,6 +122,7 @@ bindingRefusals p bs = concatMap check (indexed bs)
       let at = p ++ [AtIndex k] in
       case shapeOf (at ++ [AtKey "value"]) v of
         LeafShape => []
+        LiteralShape => []
         x => refusalsOf x ++ notYet at "a binding to a predicate"
 
 ruleRefusals : CheckedSchema -> List String -> JsonPath -> RuleDesc -> List Refusal
@@ -113,20 +130,31 @@ ruleRefusals c rows p r =
   let atomRs = concatMap (atomRefusals c rows (p ++ [AtKey "atoms"])) (indexed r.atoms) in
   if not (null atomRs) then atomRs
   else concatMap (\(i, a) => bindingRefusals (p ++ [AtKey "atoms", AtIndex i, AtKey "bindings"]) a.bindings) (indexed r.atoms)
-       ++ concatMap (\(j, e) => let at = p ++ [AtKey "selection", AtIndex j] in case shapeOf at e of
-                       PredicateShape => []
-                       LeafShape => notYet at "a term as a predicate"
-                       Outside rs => rs)
+       ++ concatMap (\(j, e) => let at = p ++ [AtKey "selection", AtIndex j] in case e of
+                       -- a semijoin or antijoin is a conjunct of the selection (Logical.Build lowers it to a
+                       -- dependent join): its inner side a source the rule may read, its bindings terms
+                       ExprSemijoin src bs => correlated at src bs
+                       ExprAntijoin src bs => correlated at src bs
+                       _ => case shapeOf at e of
+                         PredicateShape => []
+                         Outside rs => rs
+                         _ => notYet at "a term as a predicate")
                     (indexed r.selection)
        ++ map (\j => refuseAt (p ++ [AtKey "projection", AtIndex j]) (NotImplemented "a projection naming an attribute twice"))
               (repeatedNames (map (.name.text) (neToList r.projection)))
        ++ concatMap (\(j, h) => let at = p ++ [AtKey "projection", AtIndex j, AtKey "head"] in case h.head of
                        HeadTerm e => case shapeOf (at ++ [AtKey "value"]) e of
                          LeafShape => []
+                         LiteralShape => notYet at "a literal as a projection head"
                          PredicateShape => notYet at "a predicate as a term"
                          Outside rs => rs
                        _ => notYet at "an aggregation")
                     (indexed (neToList r.projection))
+  where
+    correlated : JsonPath -> SourceDesc -> List BindingDesc -> List Refusal
+    correlated at src bs = case sourceRefusals c rows (at ++ [AtKey "source"]) src of
+      [] => bindingRefusals (at ++ [AtKey "bindings"]) bs
+      rs => rs
 
 bodyRefusals : CheckedSchema -> List String -> JsonPath -> RelationExprDesc -> List Refusal
 bodyRefusals c rows p (RelRules (MkNonEmpty r [])) = ruleRefusals c rows (p ++ [AtKey "arms", AtIndex 0]) r

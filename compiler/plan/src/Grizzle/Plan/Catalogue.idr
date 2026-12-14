@@ -61,6 +61,9 @@ export
 record PlannedRead (0 views : PolicyViews) where
   constructor MkPlannedRead
   ref : ProgramRef
+  ||| The read as it runs (optimized): its parameters, result type, cardinality and node, which its lowering spells
+  ||| beside the statement, never re-derived from it.
+  ir : ReadIR
   proved : NonEmpty (ProvedProgram views)
   statement : SelectStmt
   advice : Advice
@@ -68,6 +71,10 @@ record PlannedRead (0 views : PolicyViews) where
 export
 readRef : PlannedRead v -> ProgramRef
 readRef = (.ref)
+
+export
+readIR : PlannedRead v -> ReadIR
+readIR = (.ir)
 
 export
 readProofs : PlannedRead v -> NonEmpty (ProvedProgram v)
@@ -86,12 +93,20 @@ export
 record PlannedCatalogue (ap : AccessProofs) where
   constructor MkPlannedCatalogue
   installationIndexes : IndexPlan
+  ||| Each index of the plan with its name, spelled once (Spelling.indexName): the names every read's advice holds, the
+  ||| ones the DDL creates.
+  indexNames : List (Index, QualIdent)
   reads : List (PlannedRead (proofViews ap))
 
 ||| The installation's index plan: the indexes the DDL creates, the ones every planned read seeks.
 export
 catalogueIndexes : PlannedCatalogue ap -> IndexPlan
 catalogueIndexes = installationIndexes
+
+||| Each index of the plan with the one name its advice and its DDL spell.
+export
+catalogueIndexNames : PlannedCatalogue ap -> List (Index, QualIdent)
+catalogueIndexNames = indexNames
 
 ||| Every planned read, in the catalogue's program order.
 export
@@ -144,11 +159,17 @@ projected e = case projectPlan e of
     fault (TermRefused _) = "a refused term"
     fault (TermInternal ice) = ice.iceMessage
 
--- The root a read's result leaves the database from: already ordered (a declared order or a take), or ordered by its
--- result order (Logical.Build.resultOrderBy), so every read's statement states its ORDER BY.
-ordered : {h : Heading} -> ResultOrder -> Rel [] [] h -> Outcome (Rel [] [] h)
-ordered _ r@(OrderLimit _ _ _ _ _) = Done r
-ordered o r = mapOutcome (\ob => mkOrderLimit ExactOrder r ob Unlimited) (resultOrderBy h o)
+-- The root a read's result leaves the database from: already ordered (a declared order or a take); proved to hold at
+-- most one row (Analysis.Bounds.outerCap), which every order leaves as it is; or ordered by its result order
+-- (Logical.Build.resultOrderBy), so every read of more than one row states its ORDER BY.
+ordered : {h : Heading} -> SizeEnv -> ResultOrder -> Rel [] [] h -> Outcome (Rel [] [] h)
+ordered _ _ r@(OrderLimit _ _ _ _ _) = Done r
+ordered sz o r = case outerCap sz NoBindings r of
+    ProvedCap n => if n <= 1 then Done r else byOrder
+    NoCap => byOrder
+  where
+    byOrder : Outcome (Rel [] [] h)
+    byOrder = mapOutcome (\ob => mkOrderLimit ExactOrder r ob Unlimited) (resultOrderBy h o)
 
 -- The atom sizes of a read's top-level term: no let binding encloses it.
 topSizes : SizeEnv -> AtomSizes
@@ -177,6 +198,7 @@ record Ready (0 views : PolicyViews) where
   constructor MkReady
   ref : ProgramRef
   proved : NonEmpty (ProvedProgram views)
+  ir : ReadIR
   at : JsonPath
   sizes : SizeEnv
   head : Heading
@@ -186,10 +208,8 @@ record Ready (0 views : PolicyViews) where
 -- One read made ready: optimized (Opt.Passes), a flat unpaged root ordered by its result order, its demands read off
 -- the term that runs (so the installation's index plan serves exactly what runs). Every proof must be of this very
 -- program (path and digest): a proof of another is the pipeline's error.
-ready : Dependencies -> CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> LogicalProgram ->
-        Outcome (List (Ready (proofViews ap)))
-ready _ _ _ _ (WriteLogical _) = Done []
-ready deps cs ls ap prog@(ReadLogical _) = case provedFor ap (programPath prog) of
+ready : Dependencies -> CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> ReadIR -> Outcome (Ready (proofViews ap))
+ready deps cs ls ap read = let prog = ReadLogical read in case provedFor ap (programPath prog) of
   NoSuchProgram => Internal (MkIce "Plan.Catalogue: a read the access proofs do not hold")
   ProvedFor [] => refuseAt (programAt prog) (NotImplemented "planning a read no principal serves")
   ProvedFor (p :: ps) =>
@@ -197,9 +217,9 @@ ready deps cs ls ap prog@(ReadLogical _) = case provedFor ap (programPath prog) 
       then Internal (MkIce "Plan.Catalogue: a read's proofs are of another program")
       else andThen (optimizeProgram (declaredCallBounds cs) (relationsIR ls) prog) $ \o =>
         case (optimizedProgram o, optimizedRelations o) of
-          (ReadLogical (MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged), r :: _) =>
-            andThen (ordered order root) $ \term =>
-            mapOutcome (\ds => [MkReady (refOf prog) (MkNonEmpty p ps) at (optimizedSizes r) h term ds])
+          (ReadLogical ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged), r :: _) =>
+            andThen (ordered (optimizedSizes r) order root) $ \term =>
+            mapOutcome (\ds => MkReady (refOf prog) (MkNonEmpty p ps) ir at (optimizedSizes r) h term ds)
               (demandsOfRel deps path at term)
           (ReadLogical (MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _), _) =>
             refuseAt at (NotImplemented "planning a nested read")
@@ -214,7 +234,7 @@ planReady ixp names sp rd =
       inputs = MkPlanInputs path rd.demands seeks (topSizes rd.sizes)
                  (MkSqlRender sp.catalogue (sp.statement path)) (nameIn names) (sp.rowsArrays path) 0 in
   andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
-  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.proved s a) (projected pr.entry)
+  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved s a) (projected pr.entry)
 
 ||| Every proved read of the catalogue planned, every refusal gathered: each read made ready (optimized, ordered), then
 ||| the installation's one index plan over the demands of exactly the terms that run (the reads' ready terms, the
@@ -223,10 +243,16 @@ export
 planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling -> Outcome (PlannedCatalogue ap)
 planCatalogue cs ls ap sp =
   andThen (dependenciesOf cs) $ \deps =>
-  andThen (mapOutcome concat (gatherAll (ready deps cs ls ap) (logicalPrograms ls))) $ \rds =>
+  andThen (gatherAll (ready deps cs ls ap) (reads (logicalPrograms ls))) $ \rds =>
   andThen (demandsOf deps ls) $ \all =>
   let readPaths = map (\rd => rd.ref.path) rds
       writes = filter (\d => not (elem d.origin readPaths)) all in
   andThen (planIndexes deps (concatMap (.demands) rds ++ writes)) $ \(MkPlanned ixp _) =>
   andThen (gatherAll (\ix => mapOutcome (\n => (ix, n)) (sp.indexName ix)) ixp.indexes) $ \names =>
-  mapOutcome (MkPlannedCatalogue ixp) (gatherAll (planReady ixp (MkIndexNames names) sp) rds)
+  mapOutcome (MkPlannedCatalogue ixp names) (gatherAll (planReady ixp (MkIndexNames names) sp) rds)
+  where
+    -- The catalogue's reads (a write is planned by its lowering, Plan.Dml).
+    reads : List LogicalProgram -> List ReadIR
+    reads [] = []
+    reads (ReadLogical r :: ps) = r :: reads ps
+    reads (WriteLogical _ :: ps) = reads ps
