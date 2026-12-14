@@ -265,6 +265,58 @@ export const aPredecessorTermIsANamedGap = property.exhaust(
 	}
 )
 
+/**
+ * A role's grant of a whole v1 relation of kind "closed" (an enumerated type in v2, whose labels every reader's client holds) is
+ * recorded and carried as nothing: no principal read and no policy; a grant of a relation is carried as before.
+ */
+export const anEnumeratedTypesGrantIsNoReadAndNoPolicy = property.exhaust(
+	finite((source) => source.draw(int(0, 1)) === 1),
+	{
+		needs: {},
+		situations: [],
+		check: () => (grantsEnumerated: boolean) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const enumerated = `{"kind":"closed","name":"K","handles":["a","b"],"order":"ordered"}`
+				const relation = `{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}`
+				const grants = grantsEnumerated
+					? `[{"kind":"whole","name":"K"},{"kind":"whole","name":"R"}]`
+					: `[{"kind":"whole","name":"R"}]`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[${enumerated},${relation}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":${grants},"insert":[],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const layer = imported.input.description.schemas[0]
+				const principal = defined(layer.principals[0], "the role is a principal")
+				assert.deepEqual(principal.reads, ["R"], "the principal reads the relation alone")
+				assert.deepEqual(
+					Arr.map(layer.policies, (p) => p.relation),
+					["R"],
+					"the relation's read policy alone"
+				)
+				assert.deepEqual(
+					Arr.map(imported.approximations, (a) => a.construct),
+					grantsEnumerated ? ["a grant of the enumerated type K: readable by construction"] : [],
+					"its grant is recorded"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "an enumerated type is readable by construction: no read, no policy"
+		},
+		box: "a role granting an enumerated type and a relation, and the relation alone",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: "\t\t\t\tif (schema.enumerated.has(relation)) {",
+				replacement: "\t\t\t\tif (schema.enumerated.size < 0) {",
+				why: "A grant of an enumerated type is carried as a principal read and a read policy over an enumeration, which the checker refuses (GZ0105)."
+			}
+		]
+	}
+)
+
 /** Importing a byte string may neither introduce a text restriction nor lose one. */
 export const byteRefinementsPreserveTheirBoundsAndContent = property.exhaust(
 	finite((source) => ({

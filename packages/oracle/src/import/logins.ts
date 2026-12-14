@@ -53,6 +53,8 @@ interface SchemaImport {
 	readonly top: Gather
 	readonly named: Named
 	readonly headings: Headings
+	/** The v1 relations of kind "closed", each an enumerated type in v2, whose labels every reader's client holds. */
+	readonly enumerated: ReadonlySet<string>
 	/** The headings key of a relation parameter. */
 	readonly paramKey: (name: string) => string
 	/**
@@ -345,6 +347,13 @@ export const importLogins = (
 				const relation = textAt(granted, "name")
 				if (kindOf(granted) !== "whole") {
 					gap(within(top, `policy ${principal} ${relation}`), `a ${kindOf(granted)} grant`)
+					continue
+				}
+				if (schema.enumerated.has(relation)) {
+					approximate(
+						within(top, `policy ${principal} read ${relation}`),
+						`a grant of the enumerated type ${relation}: readable by construction`
+					)
 					continue
 				}
 				relationsRead.push(relation)

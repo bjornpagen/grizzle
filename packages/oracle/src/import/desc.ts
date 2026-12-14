@@ -1137,6 +1137,11 @@ export const importDesc = (shared: Json): Imported => {
 			top,
 			named,
 			headings,
+			enumerated: new Set(
+				Arr.flatMap(Arr.fromIterable(enumerations.values()), (built) =>
+					Arr.map(built, (e) => e.value.name)
+				)
+			),
 			paramKey: paramHeadingKey,
 			body: (g, owner, local, clock, query) => {
 				const lift = liftsFor(owner, root, g)
