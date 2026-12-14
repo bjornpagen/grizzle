@@ -106,16 +106,18 @@ main = do
   let change = neToList (printChange {lockEv=Ev} (DropColumn rel col selected))
       alone = neToList (printChange {lockEv=Ev} (DropColumn rel col (grantsOnColumn rel col [column])))
   unless (change == alone && length change == 2) (die "a database grant is among column privilege changes")
-  Drafted _ _ s <- required (draft pg Fresh start noAuthorization) | _ => exitFailure
-  added@(Drafted _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure
+  Drafted _ _ _ s <- required (draft pg Fresh start noAuthorization) | _ => exitFailure
+  added@(Drafted _ _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure
   unless (length (draftFiles added) == 3) (die "expected login, grant and membership")
   let SnapshotIs installed = readSnapshot (snapshotJson m) | _ => die "could not roundtrip CONNECT in snapshot"
-  let premature : List (Transaction Ev) = [InOne (MkNonEmpty (DropStored user) [DropStored held])]
+  let premature : List (Transaction Ev) = case placement [DropStored user, DropStored held] of
+        AllInTransaction inTx => [InOne (MkNonEmpty (DropStored user) [DropStored held]) inTx]
+        SomeRunAlone _ => []
   let RolesFail (RoleStillUsed actual) = decideRoles [user, held] [] premature
     | _ => die "accepted a login drop ahead of the revoke"
   unless (actual == user.key && held.deps == [user.key] && opKindOf {lockEv=Ev} (DropStored held) == RevokeOnDatabase)
     (die "wrong database dependency")
-  removed@(Drafted _ _ back) <- required (draft pg (Installed installed) start noAuthorization) | _ => exitFailure
+  removed@(Drafted _ _ _ back) <- required (draft pg (Installed installed) start noAuthorization) | _ => exitFailure
   unless (length (draftFiles removed) == 3 && printJson (JArray (map storedJson (snapshotObjects back))) == printJson (JArray (map storedJson (snapshotObjects s)))
             && (snapshotGeneration back).ordinal == 2 && digestHex (snapshotGeneration back).contract == digestHex (snapshotGeneration s).contract)
     (die "wrong withdrawal result")

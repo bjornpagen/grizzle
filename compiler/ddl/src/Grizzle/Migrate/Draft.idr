@@ -22,6 +22,7 @@ module Grizzle.Migrate.Draft
 
 import Decidable.Equality
 import Data.List
+import Data.List.Quantifiers
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -169,7 +170,8 @@ data Draft : {0 lockEv : DeclPath -> List LockKey -> Type} -> History Snapshot -
   Unchanged : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> Draft prior goal
   Restamped : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> (next : Snapshot) -> Draft prior goal
   Drafted   : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> (plan : NonEmpty (DdlChange lockEv))
-           -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan])
+           -> (0 inTx : All RunsInTransaction (neToList plan))
+           -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan inTx])
            -> (next : Snapshot) -> Draft prior goal
 
 -- Printing a plan ---------------------------------------------------------------------------------------------------
@@ -189,7 +191,7 @@ fileOf width (i, c) = MkFolderFile (padded width i ++ ".sql") (concatMap (\s => 
 ||| draft that writes no folder. Only a verified plan prints.
 export
 draftFiles : Draft prior goal -> List FolderFile
-draftFiles (Drafted plan _ _) =
+draftFiles (Drafted plan _ _ _) =
   let width = max 3 (digitsOf (neLength plan))
       MkNonEmpty c cs = plan in
   fileOf width (1, c) :: map (fileOf width) (zip [2 .. S (length cs)] cs)
@@ -262,8 +264,7 @@ unsafetyText (PreconditionNotHeld k _)        = "op " ++ show (ddlOpNumber k) ++
 unsafetyText (SubjectNotNamed k _)            = "op " ++ show (ddlOpNumber k) ++ " names no table for a lock subject"
 unsafetyText (DomainHoldersUnknown k)         = "op " ++ show (ddlOpNumber k) ++ " locks the unknown holders of a domain"
 unsafetyText (DropsForeignKeyAsConstraint t)  = "a foreign key of " ++ keyText t ++ " dropped as a constraint"
-unsafetyText (WrongTxMode k)                  = "op " ++ show (ddlOpNumber k) ++ " in the wrong transaction mode"
-unsafetyText StopsTrafficWhileTouchingRows    = "a transaction stops traffic while it touches rows"
+unsafetyText (StopsTrafficWhileTouchingRows _ _) = "a transaction stops traffic while it touches rows"
 unsafetyText (ValidatesUnadded k)             = "op " ++ show (ddlOpNumber k) ++ " validates a constraint never added"
 unsafetyText (LeftNotValid k)                 = "op " ++ show (ddlOpNumber k) ++ " leaves a constraint NOT VALID"
 
@@ -351,13 +352,19 @@ refusedOr (r :: rs) _ = Refused (MkNonEmpty r rs)
 lockRefusal : Unsafety -> Refusal
 lockRefusal u = notYet (InDescription []) ("a migration statement outside one transaction (" ++ unsafetyText u ++ ")")
 
+-- A change PostgreSQL runs only outside a transaction block, which the folder's one transaction cannot hold.
+aloneRefusal : DdlChange lockEv -> Refusal
+aloneRefusal c =
+  notYet (InDescription []) ("a migration statement outside one transaction (op " ++ show (ddlOpNumber (opKindOf c))
+                             ++ " in the wrong transaction mode)")
+
 -- The plan verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
-verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target lockEv) -> NonEmpty (DdlChange lockEv) -> Snapshot
-        -> Outcome (Draft prior goal)
-verified pg prior goal plan next =
-  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan] of
-    MigrationPasses ok => Done (Drafted plan ok next)
+verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target lockEv) -> (plan : NonEmpty (DdlChange lockEv))
+        -> (0 inTx : All RunsInTransaction (neToList plan)) -> Snapshot -> Outcome (Draft prior goal)
+verified pg prior goal plan inTx next =
+  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan inTx] of
+    MigrationPasses ok => Done (Drafted plan inTx ok next)
     LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
     ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
     RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
@@ -403,4 +410,6 @@ draft pg previous target auth =
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
         case neFromList (changes (reverse dropOrder) createOrder) of
           EmptyList => Done (case decided of { SnapshotUnchanged _ => Unchanged; SnapshotAdvanced s => Restamped s })
-          HasElements plan => verified pg previous target plan next))))
+          HasElements plan => case placement (neToList plan) of
+            AllInTransaction inTx => verified pg previous target plan inTx next
+            SomeRunAlone (MkNonEmpty c cs) => Refused (MkNonEmpty (aloneRefusal c) (map aloneRefusal cs))))))

@@ -53,8 +53,10 @@ catalog f = [f.usage, f.member, f.login, f.reader, f.schema]
 
 transactions : Bool -> List Change -> List (Transaction Ev)
 transactions _ [] = []
-transactions True (c :: cs) = [InOne (MkNonEmpty c cs)]
-transactions False cs = map (\c => InOne (neSingleton c)) cs
+transactions True (c :: cs) = case placement (c :: cs) of
+  AllInTransaction inTx => [InOne (MkNonEmpty c cs) inTx]
+  SomeRunAlone _ => map ownTransaction (c :: cs)
+transactions False cs = map ownTransaction cs
 
 passes : List StoredObject -> List StoredObject -> List (Transaction Ev) -> Bool
 passes from to txs = case decideRoles from to txs of

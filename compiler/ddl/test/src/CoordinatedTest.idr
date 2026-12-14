@@ -109,7 +109,7 @@ fileCounts _ = []
 -- The snapshot a fresh installation of `t` commits.
 committedOf : (0 pg : Pg19Assumed) -> Target Ev -> History Snapshot
 committedOf pg t = case draft pg Fresh t noAuthorization of
-  Done (Drafted _ _ s) => Installed s
+  Done (Drafted _ _ _ s) => Installed s
   Done (Restamped s) => Installed s
   _ => Fresh
 

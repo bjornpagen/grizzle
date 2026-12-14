@@ -28,9 +28,9 @@ Ev _ _ = ()
 stored : DbObject Ev -> StoredObject
 stored = storedOf
 
--- Keep both endpoints fixed. Independently violate transaction placement and the identity of either object.
-route : (0 pg : Pg19Assumed) -> QualIdent -> QualIdent -> SqlIdent -> Bool -> Bool -> Bool -> Bool
-route pg a b r misplaced loseView loseRole =
+-- Keep both endpoints fixed. Independently violate the identity of either object (a transaction's placement is its type).
+route : (0 pg : Pg19Assumed) -> QualIdent -> QualIdent -> SqlIdent -> Bool -> Bool -> Bool
+route pg a b r loseView loseRole =
   let item = SelectExpr (ELit (LitBool True)) (Labelled (spell (Alias 0)))
       body = MkSelectCore SelectAll (item ::: []) [] NoWhere [] NoHaving
       view = \n => MkViewObj n (MkSelectStmt [] (BodySingle body) [] NoLimit NoOffset)
@@ -39,17 +39,16 @@ route pg a b r misplaced loseView loseRole =
       before = stored (DbView (view a))
       rs = if a == b then noRenames else MkRenames [MkRelationRename a b] []
       repl = ReplaceView {lockEv = Ev} (view a)
-      first = if misplaced then Alone repl else InOne (neSingleton repl)
+      first = ownTransaction repl
       more = (if loseView then [DropStored before, Create (DbView (view a)) Refl] else []) ++
              (if loseRole then [DropStored reader, Create (DbRole role) Refl] else []) ++
              (if a == b then [] else [RenameTable a b.name])
-      txs = first :: map (InOne . neSingleton) more in
+      txs = first :: map ownTransaction more in
   case decideMigration (axiomHolds pg AxDdlLockTable)
          [before, reader] [stored (DbView (view b)), reader] rs txs of
-    LocksRejected (MkNonEmpty (WrongTxMode _) []) => misplaced
     ViewsRejected (DroppedRetainedView k _) => loseView && k == before.key
     RolesRejected (RetainedRoleDrop k) => loseRole && k == reader.key
-    MigrationPasses _ => not (misplaced || loseView || loseRole)
+    MigrationPasses _ => not (loseView || loseRole)
     _ => False
 
 -- The planner may not hide a previous foreign key or a domain at either endpoint.
@@ -61,11 +60,11 @@ catalogs pg a b =
       domain = stored (DbDomain (MkDomainObj b (TyBuiltin TBool) []))
       add = AddColumn {lockEv = Ev} a col (TyNamed b) name (LitBool False) (grantsOnColumn a col []) in
   (case decideMigration {lockEv = Ev} (axiomHolds pg AxDdlLockTable) [fk] [] noRenames
-          [InOne (neSingleton (DropColumn a col (grantsOnColumn a col [])))] of
+          [ownTransaction (DropColumn a col (grantsOnColumn a col []))] of
      LocksRejected (MkNonEmpty (PreconditionNotHeld _ NoForeignKeyOnColumn) []) => True
      _ => False) &&
   all (\(old, new) => case decideMigration (axiomHolds pg AxDdlLockTable) old new noRenames
-                          [InOne (neSingleton add)] of
+                          [ownTransaction add] of
     LocksRejected (MkNonEmpty (PreconditionNotHeld _ ConstantDefaultOfUnconstrainedType) []) => True
     _ => False) [([domain], []), ([], [domain])]
 
@@ -79,7 +78,7 @@ checkVerified = do
           b = spellIn (UserSchema root) (UserRelation root)
           r = spell (Grizzle.Name.ReadRole root live)
           bits = [False, True] in
-      if not (all id [route pg a dst r x y z | dst <- [a, b], x <- bits, y <- bits, z <- bits])
+      if not (all id [route pg a dst r y z | dst <- [a, b], y <- bits, z <- bits])
         then die "FAILED: a migration decision missed a transaction, view or role change"
         else if not (catalogs pg a b)
           then die "FAILED: the lock proof omitted a stored foreign key or domain"

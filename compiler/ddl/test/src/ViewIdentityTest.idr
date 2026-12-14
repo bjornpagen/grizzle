@@ -41,8 +41,14 @@ hops a b =
   (if a == middle then [] else [(RenameTable a b.name, middle)]) ++
   (if b == middle then [] else [(MoveToSchema middle b.schema, b)])
 
+-- Changes as one transaction where each may share one, else each as its own.
+grouped : NonEmpty (DdlChange Ev) -> List (Transaction Ev)
+grouped cs = case placement (neToList cs) of
+  AllInTransaction inTx => [InOne cs inTx]
+  SomeRunAlone _ => map ownTransaction (neToList cs)
+
 groupings : NonEmpty (DdlChange Ev) -> List (List (Transaction Ev))
-groupings cs = [[InOne cs], map (InOne . neSingleton) (neToList cs)]
+groupings cs = [grouped cs, map ownTransaction (neToList cs)]
 
 binding : QualIdent -> QualIdent -> Renames
 binding a b = if a == b then noRenames else MkRenames [MkRelationRename a b] []
@@ -108,7 +114,7 @@ retirement content a b = if content a then contentCases else
 
   let original = stored a True
       other = stored b True
-      drop : List (Transaction Ev) = [InOne (neSingleton (DropStored original))]
+      drop : List (Transaction Ev) = [ownTransaction (DropStored original)]
       rename = MkRenames [MkRelationRename a b] [] in
   (case decideViews [original, other] [other] noRenames drop of
      ViewsPass [] _ => True
@@ -132,7 +138,7 @@ retirement content a b = if content a then contentCases else
     contentCases =
       let original = stored a True
           other = stored b True
-          drop : List (Transaction Ev) = [InOne (neSingleton (DropStored original))]
+          drop : List (Transaction Ev) = [ownTransaction (DropStored original)]
           rename = MkRenames [MkRelationRename a b] [] in
       recreated (decideViews [original, other] [other] noRenames drop)
         && recreated (decideViews {lockEv = Ev} [original] [] noRenames [])

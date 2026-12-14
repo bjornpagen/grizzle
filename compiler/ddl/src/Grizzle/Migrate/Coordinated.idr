@@ -13,6 +13,7 @@
 ||| keeps its own files and is recorded in its own history inside that transaction.
 module Grizzle.Migrate.Coordinated
 
+import Data.List.Quantifiers
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
@@ -29,6 +30,7 @@ import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Gate
+import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.ViewIdentity
 import Grizzle.Migrate.RoleCatalog
 import Grizzle.Migrate.Verified
@@ -60,7 +62,7 @@ record Part (0 lockEv : DeclPath -> List LockKey -> Type) where
 public export
 partChanges : Part lockEv -> List (DdlChange lockEv)
 partChanges p = case p.draft of
-  Drafted plan _ _ => neToList plan
+  Drafted plan _ _ _ => neToList plan
   _ => []
 
 ||| Every installation's previous objects, and their next ones, in the parts' order.
@@ -81,12 +83,6 @@ public export
 publishedParts : List (Part lockEv) -> List (Part lockEv)
 publishedParts = filter (\p => case p.draft of { Unchanged => False; _ => True })
 
-||| The one transaction of the parts' changes, or none when no part changes an installed object.
-public export
-transactionOf : List (DdlChange lockEv) -> List (Transaction lockEv)
-transactionOf [] = []
-transactionOf (x :: xs) = [InOne (MkNonEmpty x xs)]
-
 ||| Why a coordinated migration is refused: the installations do not form a valid transition (a reader's read no longer
 ||| resolves against its publisher's next publications, a root missing or repeated, a successor not adjacent), an
 ||| installation's own draft is refused, or the one transaction does not verify.
@@ -97,6 +93,8 @@ data CoordinationError : Type where
   ReadCycle     : NonEmpty RootName -> CoordinationError
   Drafts        : NonEmpty Refusal -> CoordinationError
   Locks         : NonEmpty Unsafety -> CoordinationError
+  ||| Changes PostgreSQL runs only outside a transaction block, which the one transaction cannot hold.
+  MustRunAlone : NonEmpty DdlOpKind -> CoordinationError
   Views         : ViewFailure -> CoordinationError
   Roles         : RoleFault -> CoordinationError
   ||| No installation writes a folder: nothing it installs or serves changes.
@@ -122,19 +120,20 @@ export
 data Coordinated : Inventory -> (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   MkCoordinated : (complete : Complete inv) -> (parts : List (Part lockEv))
                -> (0 publishes : NonEmpty (publishedParts parts))
-               -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (transactionOf (allChanges parts)))
+               -> (0 inTx : All RunsInTransaction (allChanges parts))
+               -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) inTx))
                -> Coordinated inv lockEv
 
 ||| The transition a coordinated migration carries.
 export
 transition : Coordinated inv lockEv -> Transition
-transition (MkCoordinated c _ _ _) = checkedTransition c
+transition (MkCoordinated c _ _ _ _) = checkedTransition c
 
 ||| Each folder the migration writes, publishers before readers, with its files: a restamp's has none, and an
 ||| installation that writes nothing has no folder.
 export
 folders : Coordinated inv lockEv -> List (RootName, List FolderFile)
-folders (MkCoordinated _ parts _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
+folders (MkCoordinated _ parts _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
 
 -- Publishers before readers: the order of the target candidate's read edges (publisher -> reader), least root first
 -- among the ready, or the cycle.
@@ -175,7 +174,7 @@ fits committed p =
       Installed s => if snapshotVersion s == v then Right () else Left (PredecessorMismatch root)
       Fresh => Left (PredecessorMismatch root)
     Restamped s => if follows then next s else Left (PredecessorMismatch root)
-    Drafted _ _ s => if follows then next s else Left (PredecessorMismatch root)
+    Drafted _ _ _ s => if follows then next s else Left (PredecessorMismatch root)
 
 -- One read dependency stated exactly as another: its publisher, and the publication's owner, principal, policy digest,
 -- relation, heading and keys.
@@ -223,9 +222,11 @@ partsOf pg rs = case gatherAll (drafted pg) rs of
 verifiedAll : (0 pg : Pg19Assumed) -> Complete inv -> (parts : List (Part lockEv)) -> Either CoordinationError (Coordinated inv lockEv)
 verifiedAll pg c parts with (publishedParts parts) proof written
   _ | [] = Left NothingToApply
-  _ | (_ :: _) =
-    case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (transactionOf (allChanges parts)) of
-      MigrationPasses ok => Right (MkCoordinated c parts (rewrite written in IsNonEmpty) ok)
+  _ | (_ :: _) = case placement (allChanges parts) of
+    SomeRunAlone cs => Left (MustRunAlone (neMap opKindOf cs))
+    AllInTransaction inTx =>
+     case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) inTx) of
+      MigrationPasses ok => Right (MkCoordinated c parts (rewrite written in IsNonEmpty) inTx ok)
       LocksRejected us => Left (Locks us)
       ViewsRejected v => Left (Views v)
       RolesRejected r => Left (Roles r)

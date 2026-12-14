@@ -61,7 +61,7 @@ covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)
 draftText pg prior goal =
   case draft pg prior goal noAuthorization of
-    Done d@(Drafted _ _ next) => Right (concatMap folderFileText (draftFiles d), Installed next)
+    Done d@(Drafted _ _ _ next) => Right (concatMap folderFileText (draftFiles d), Installed next)
     Done _ => Left "an empty draft"
     Internal err => Left (formatIce err)
     Refused errs => Left (joinBy "\n" (map formatRefusal (neToList errs)))

@@ -141,7 +141,7 @@ revokedAtOnce pg r base [a, b] =
   let both = targetOf r (shared base [a, b] ++ installed base a ++ installed base b)
       onlyB = targetOf r (shared base [a, b] ++ installed base b) in
   case draft pg Fresh both noAuthorization of
-    Done (Drafted _ _ s) =>
+    Done (Drafted _ _ _ s) =>
       let text = fastConcat (planText (draft pg (Installed s) onlyB noAuthorization))
           revokes = \g => isInfixOf ("REVOKE SELECT") text && isInfixOf (identText (roleIdent (readerRole g))) text in
       revokes a && not (isInfixOf (identText (roleIdent (readerRole b))) text)
@@ -158,10 +158,10 @@ columnDelta pg r base [a, b] =
           wide = targetOf r objects
           narrow = targetOf r (filter (\o => objKey o /= key) objects) in
       case draft pg Fresh wide noAuthorization of
-        Done (Drafted _ _ old) => case draft pg (Installed old) narrow noAuthorization of
-          Done (Drafted (MkNonEmpty (DropStored gone) []) _ next) =>
+        Done (Drafted _ _ _ old) => case draft pg (Installed old) narrow noAuthorization of
+          Done (Drafted (MkNonEmpty (DropStored gone) []) _ _ next) =>
             gone.key == key && case draft pg (Installed next) wide noAuthorization of
-              Done (Drafted (MkNonEmpty (Create added _) []) _ _) => objKey added == key
+              Done (Drafted (MkNonEmpty (Create added _) []) _ _ _) => objKey added == key
               _ => False
           _ => False
         _ => False
