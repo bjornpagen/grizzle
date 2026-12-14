@@ -15,6 +15,8 @@ import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
+import Grizzle.Ddl.Drop
+import Grizzle.Name
 
 %default total
 
@@ -86,13 +88,11 @@ readKey : List JsonSegment -> Json -> StoredRead ObjKey
 readKey rp v =
   bind (exactly rp ["class", "parts"] v) (\ms =>
   bind (field rp ms "class" (lookupText classOf "an object class")) (\c =>
-  bind (field rp ms "parts" (elements text)) (\ps => case c of
-    -- A grant's key is one of GrantKey's four shapes exactly: a grouped or table-wide SELECT, INSERT or UPDATE key
-    -- (whose REVOKE would cascade over the table's column grants) is none of them.
-    KeyGrant => case readGrantKey ps of
-      Found _ => StoredIs (MkObjKey c ps)
-      Missing => refuse (AtKey "parts" :: rp) "a grant key: CONNECT for a login, USAGE on a schema, DELETE on a table, or one privilege on one column"
-    _ => StoredIs (MkObjKey c ps))))
+  bind (field rp ms "parts" (elements text)) (\ps => case keyFromParts c ps of
+    Found k => StoredIs k
+    Missing => refuse (AtKey "parts" :: rp) (case c of
+      KeyGrant => "a grant key: CONNECT for a login, USAGE on a schema, DELETE on a table, one privilege on one column, or a revoke from PUBLIC"
+      _ => "the names of a " ++ classText c ++ " key"))))
 
 readPart : List JsonSegment -> Json -> StoredRead StoredPart
 readPart rp v =
@@ -170,17 +170,34 @@ readParts rp _ = refuse rp "an object"
 -- drop can revoke a privilege on the whole table (which would cascade over every column grant). A CONNECT grant's
 -- database is named only when it runs, so no prefix identifies it: the stored object must be exactly the one its login
 -- prints (its create, its revoke, its dependency on the login and its kind).
+-- A key of the kind's class, as proof (a foreign key keyed as a constraint, a grant as a grant, ...).
+ofClass : (c : ObjClass) -> (k : ObjKey) -> Lookup (objClass k = c)
+ofClass KeySchema (SchemaKey _) = Found Refl
+ofClass KeyRole (RoleKey _) = Found Refl
+ofClass KeyMembership (MembershipKey _ _) = Found Refl
+ofClass KeyTypeRel (TypeRelKey _) = Found Refl
+ofClass KeyIndex (IndexKey _) = Found Refl
+ofClass KeyConstraint (ConstraintKey _ _) = Found Refl
+ofClass KeyFunction (FunctionKey _) = Found Refl
+ofClass KeyGrant (GrantObjKey _) = Found Refl
+ofClass KeyRlsEnable (RlsEnableKey _) = Found Refl
+ofClass KeyPolicy (PolicyKey _ _) = Found Refl
+ofClass _ _ = Missing
+
 checkGrant : List JsonSegment -> StoredObject -> StoredRead StoredObject
 checkGrant rp o = case o.key of
-  MkObjKey KeyGrant ps => case readGrantKey ps of
-    Found (ConnectKey r) =>
-      let expected = storedOf {lockEv = \_, _ => ()} (DbGrant LoginRole (GrantConnect r)) in
+  GrantObjKey (ConnectKey l) => case parse RoleSpace (catalogText l) of
+    Found (Name.LoginRole root u) =>
+      let login = roleRef (MkRoleObj (spell (Name.LoginRole root u)) LoginRole)
+          expected = storedOf {lockEv = \_, _ => ()} (DbGrant LoginRole (GrantConnect login)) in
       if printJson (storedJson expected) == printJson (storedJson o) then StoredIs o
         else refuse rp "the database CONNECT grant and revoke for the named login"
-    Found (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
-    Found (DeleteKey _ _ _) => starts "REVOKE DELETE ON TABLE "
-    Found (ColumnKey _ p _ _ _) => starts ("REVOKE " ++ privilegeText p ++ " (")
-    Missing => refuse (AtKey "key" :: rp) "a grant key"
+    _ => refuse (AtKey "key" :: rp) "a login role's CONNECT grant"
+  GrantObjKey (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
+  GrantObjKey (DeleteKey _ _) => starts "REVOKE DELETE ON TABLE "
+  GrantObjKey (ColumnKey _ p _ _) => starts ("REVOKE " ++ privilegeText p ++ " (")
+  GrantObjKey (PublicRevokeKey r) =>
+    if o.drop == publicRevokeDrop r then StoredIs o else refuse (AtKey "drop" :: rp) ("the grant back " ++ publicRevokeDrop r)
   _ => StoredIs o
   where
     starts : String -> StoredRead StoredObject
@@ -200,4 +217,6 @@ readStored p v =
   bind (field rp ms "owner" readOwner) (\ow =>
   bind (field rp ms "parts" readParts) (\ps =>
   bind (field rp ms "statements" (elements text)) (\ss =>
-  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => checkGrant rp (MkStoredObject k kd ds ss1 dr ps ow nm)))))))))))
+  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => case ofClass (kindClass kd) k of
+    { Found prf => checkGrant rp (MkStoredObject k kd ds ss1 dr ps ow nm prf)
+    ; Missing => refuse (AtKey "key" :: rp) ("a " ++ classText (kindClass kd) ++ " key, the class of a " ++ kindText kd) }))))))))))

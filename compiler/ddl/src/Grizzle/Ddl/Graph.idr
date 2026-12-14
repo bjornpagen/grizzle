@@ -16,25 +16,23 @@ import Grizzle.Ddl.Key
 
 %default total
 
--- A grant's typed key (Ddl.Key.GrantKey): a column privilege is keyed independently of every other column on its table.
+-- A grant's key (Ddl.Key.GrantKey): a column privilege is keyed independently of every other column on its table.
 grantKeyOf : GrantObj k -> GrantKey
-grantKeyOf (GrantConnect r)                = ConnectKey r
-grantKeyOf (GrantUsage s r)                = UsageKey (identText (roleIdent r)) (identText s)
-grantKeyOf (GrantSelect t c r)             = ColumnKey (identText (roleIdent r)) PrivSelect (identText t.schema) (identText t.name) (identText c)
-grantKeyOf (GrantStagingTableInsert t c r) = ColumnKey (identText (roleIdent r)) PrivInsert (identText t.schema) (identText t.name) (identText c)
-grantKeyOf (GrantInsert _ t c r)           = ColumnKey (identText (roleIdent r)) PrivInsert (identText t.schema) (identText t.name) (identText c)
-grantKeyOf (GrantUpdate _ t c r)           = ColumnKey (identText (roleIdent r)) PrivUpdate (identText t.schema) (identText t.name) (identText c)
-grantKeyOf (GrantDelete _ t r)             = DeleteKey (identText (roleIdent r)) (identText t.schema) (identText t.name)
+grantKeyOf (GrantConnect r)                = ConnectKey (catalogName (roleIdent r))
+grantKeyOf (GrantUsage s r)                = UsageKey (catalogName (roleIdent r)) (catalogName s)
+grantKeyOf (GrantSelect t c r)             = ColumnKey (catalogName (roleIdent r)) PrivSelect (catalogQual t) (catalogName c)
+grantKeyOf (GrantStagingTableInsert t c r) = ColumnKey (catalogName (roleIdent r)) PrivInsert (catalogQual t) (catalogName c)
+grantKeyOf (GrantInsert _ t c r)           = ColumnKey (catalogName (roleIdent r)) PrivInsert (catalogQual t) (catalogName c)
+grantKeyOf (GrantUpdate _ t c r)           = ColumnKey (catalogName (roleIdent r)) PrivUpdate (catalogQual t) (catalogName c)
+grantKeyOf (GrantDelete _ t r)             = DeleteKey (catalogName (roleIdent r)) (catalogQual t)
 
 -- The current database is already present. Only the login must precede its CONNECT.
 grantDeps : GrantKey -> List ObjKey
-grantDeps (ConnectKey r) = [roleKey (roleIdent r)]
-grantDeps (UsageKey r s) = [MkObjKey KeySchema [s], MkObjKey KeyRole [r]]
-grantDeps (ColumnKey r _ s t _) = [MkObjKey KeyTypeRel [s,t], MkObjKey KeyRole [r]]
-grantDeps (DeleteKey r s t) = [MkObjKey KeyTypeRel [s,t], MkObjKey KeyRole [r]]
-
-grantKey : GrantObj k -> ObjKey
-grantKey g = MkObjKey KeyGrant (grantKeyParts (grantKeyOf g))
+grantDeps (ConnectKey r) = [RoleKey r]
+grantDeps (UsageKey r s) = [SchemaKey s, RoleKey r]
+grantDeps (ColumnKey r _ t _) = [TypeRelKey t, RoleKey r]
+grantDeps (DeleteKey r t) = [TypeRelKey t, RoleKey r]
+grantDeps (PublicRevokeKey _) = []
 
 clausesRefs : RlsClauses c -> Acc
 clausesRefs (SelectUsing u)        acc = exprRefs u acc
@@ -42,28 +40,24 @@ clausesRefs (InsertCheck k)        acc = exprRefs k acc
 clausesRefs (UpdateUsingCheck u k) acc = exprRefs u (exprRefs k acc)
 clausesRefs (DeleteUsing u)        acc = exprRefs u acc
 
-policyTable : RlsPolicyObj -> QualIdent
-policyTable (MkRlsPolicyObj _ t _ _ _ _ _) = t
-
 ||| An object's identity within PostgreSQL's namespaces.
-export
+public export
 objKey : DbObject lockEv -> ObjKey
 objKey (DbSchema s)        = schemaKey s
 objKey (DbRole r)          = roleKey r.name
-objKey (DbMembership m)    = MkObjKey KeyMembership [identText (roleIdent m.readRole), identText (roleIdent m.login)]
+objKey (DbMembership m)    = MembershipKey (catalogName (roleIdent m.readRole)) (catalogName (roleIdent m.login))
 objKey (DbDomain d)        = typeRelKey d.name
 objKey (DbComposite c)     = typeRelKey c.name
 objKey (DbTable t)         = typeRelKey t.name
-objKey (DbForeignKey fk)   = MkObjKey KeyConstraint (qualParts fk.table ++ [identText fk.name])
-objKey (DbIndex i)         = MkObjKey KeyIndex [identText i.table.schema, identText i.name]
+objKey (DbForeignKey fk)   = ConstraintKey (catalogQual fk.table) (catalogName fk.name)
+objKey (DbIndex i)         = IndexKey (MkQualCatalog (catalogName i.table.schema) (catalogName i.name))
 objKey (DbView v)          = typeRelKey v.name
 objKey (DbFunction f)      = fnKey (fnName f)
 objKey (DbWriteFunction w) = fnKey (writeSpec w).name
-objKey (DbGrant _ g)       = grantKey g
-objKey (DbRlsEnable t)     = MkObjKey KeyRlsEnable (qualParts t)
-objKey (DbRlsPolicy p@(MkRlsPolicyObj n t _ _ _ _ _)) = MkObjKey KeyPolicy (qualParts t ++ [identText n])
--- A revoke from PUBLIC: in the grant class, under PUBLIC (no grizzle role is spelled so) and the revoke's name.
-objKey (DbPublicRevoke _ LargeObjectWrites) = MkObjKey KeyGrant ["PUBLIC", "REVOKE EXECUTE", "largeObjectWrites"]
+objKey (DbGrant _ g)       = GrantObjKey (grantKeyOf g)
+objKey (DbRlsEnable t)     = RlsEnableKey (catalogQual t)
+objKey (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) = PolicyKey (catalogQual t) (catalogName n)
+objKey (DbPublicRevoke _ r) = GrantObjKey (PublicRevokeKey r)
 
 -- What each object's CREATE resolves ---------------------------------------------------------------------------------
 

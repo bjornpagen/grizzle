@@ -43,18 +43,6 @@ import Grizzle.Migrate.Axioms
 -- What a change is
 
 public export
-isSchema : ObjKey -> Bool
-isSchema k = case k.objClass of
-  KeySchema => True
-  _         => False
-
-public export
-isRelation : ObjKey -> Bool
-isRelation k = case k.objClass of
-  KeyTypeRel => True
-  _          => False
-
-public export
 addKind : NotValidAdd -> DdlOpKind
 addKind (CheckAdd _ _ _)   = AddCheck NotValid
 addKind (ForeignKeyAdd _)  = AddForeignKey NotValid
@@ -65,6 +53,33 @@ validateKind : NotValidAdd -> DdlOpKind
 validateKind (CheckAdd _ _ _)   = ValidateCheck
 validateKind (ForeignKeyAdd _)  = ValidateForeignKey
 validateKind (NotNullAdd _ _ _) = ValidateNotNull
+
+||| Undoing a grant: revoking it, or granting back what a revoke from PUBLIC took.
+public export
+undoGrantKind : GrantKey -> DdlOpKind
+undoGrantKind (ConnectKey _)        = RevokeOnDatabase
+undoGrantKind (UsageKey _ _)        = RevokeOnSchema
+undoGrantKind (DeleteKey _ _)       = RevokeOnTable
+undoGrantKind (ColumnKey _ _ _ _)   = RevokeOnTable
+undoGrantKind (PublicRevokeKey _)   = GrantOnFunction
+
+||| A stored object's drop's row of the lock and rewrite table, by its kind (a grant's by its key).
+public export
+dropKind : StoredObject -> DdlOpKind
+dropKind (MkStoredObject _ KSchema _ _ _ _ _ _ _)        = DropSchema
+dropKind (MkStoredObject _ KRole _ _ _ _ _ _ _)          = DropRole
+dropKind (MkStoredObject _ KMembership _ _ _ _ _ _ _)    = RevokeMembership
+dropKind (MkStoredObject _ KDomain _ _ _ _ _ _ _)        = DropDomain
+dropKind (MkStoredObject _ KComposite _ _ _ _ _ _ _)     = DropCompositeType
+dropKind (MkStoredObject _ KTable _ _ _ _ _ _ _)         = DropTable
+dropKind (MkStoredObject _ KForeignKey _ _ _ _ _ _ _)    = DropForeignKey
+dropKind (MkStoredObject _ KIndex _ _ _ _ _ _ _)         = DropIndexConcurrently
+dropKind (MkStoredObject _ KView _ _ _ _ _ _ _)          = DropView
+dropKind (MkStoredObject _ KFunction _ _ _ _ _ _ _)      = DropFunction
+dropKind (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _) = DropFunction
+dropKind (MkStoredObject k KGrant _ _ _ _ _ _ prf)       = undoGrantKind (grantOf k prf)
+dropKind (MkStoredObject _ KRlsEnable _ _ _ _ _ _ _)     = DisableRowSecurity
+dropKind (MkStoredObject _ KPolicy _ _ _ _ _ _ _)        = DropPolicy
 
 ||| A change's row of the lock and rewrite table.
 public export
@@ -86,24 +101,7 @@ opKindOf (Create (DbGrant _ _) _)       = GrantOnTable
 opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
 opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
 opKindOf (Create (DbPublicRevoke _ _) _) = GrantOnFunction
-opKindOf (DropStored s) = case s.kind of
-  KSchema        => DropSchema
-  KRole          => DropRole
-  KMembership    => RevokeMembership
-  KDomain        => DropDomain
-  KComposite     => DropCompositeType
-  KTable         => DropTable
-  KForeignKey    => DropForeignKey
-  KIndex         => DropIndexConcurrently
-  KView          => DropView
-  KFunction      => DropFunction
-  KWriteFunction => DropFunction
-  KGrant         => case readGrantKey s.key.parts of
-    Found (UsageKey _ _) => RevokeOnSchema
-    Found (ConnectKey _) => RevokeOnDatabase
-    _ => RevokeOnTable
-  KRlsEnable     => DisableRowSecurity
-  KPolicy        => DropPolicy
+opKindOf (DropStored s) = dropKind s
 opKindOf (AddNotValid a)               = addKind a
 opKindOf (ValidateConstraint a)        = validateKind a
 opKindOf (DropConstraint _ _)           = DropConstraint
@@ -151,25 +149,26 @@ record LiveFk where
   target     : ObjKey
   targetCols : FkColumns
 
-||| A stored foreign key's live form. Its table is its key's own (`qualParts table ++ [name]`); its referenced table the
+||| A stored foreign key's live form (none for an object of another kind). Its table is its key's own; its referenced table the
 ||| other relation it depends on, whatever order its dependencies are stored in, itself when it references its own
 ||| table; more than one candidate gives one live form each (fail closed).
 public export
 storedFk : StoredObject -> List LiveFk
-storedFk s =
-  let own = MkObjKey KeyTypeRel (take 2 s.key.parts)
+storedFk s@(MkStoredObject k KForeignKey _ _ _ _ _ _ prf) =
+  let own = TypeRelKey (constraintTable k prf)
       (cs, ts) = case s.parts of
                    ForeignKeyParts cs ts => (These cs, These ts)
                    _                     => (AnyColumn, AnyColumn)
-      targets = case filter (\k => isRelation k && k /= own) s.deps of
+      targets = case filter (\d => isRelation d && d /= own) s.deps of
                   [] => [own]
-                  ks => ks in
-  map (\t => MkLiveFk s.key own cs t ts) targets
+                  ds => ds in
+  map (\t => MkLiveFk k own cs t ts) targets
+storedFk _ = []
 
 public export
 addedFk : ForeignKeyObj -> LiveFk
 addedFk fk =
-  MkLiveFk (MkObjKey KeyConstraint (qualParts fk.table ++ [identText fk.name])) (typeRelKey fk.table)
+  MkLiveFk (ConstraintKey (catalogQual fk.table) (catalogName fk.name)) (typeRelKey fk.table)
     (These (map (identText . fst) (refPairs fk.shape))) (typeRelKey fk.target)
     (These (map (identText . snd) (refPairs fk.shape)))
 
@@ -190,6 +189,26 @@ constraintSubjects (ForeignKeyAdd fk) = [(Target, typeRelKey fk.table), (Referen
 constraintSubjects (CheckAdd t _ _)   = on t
 constraintSubjects (NotNullAdd t _ _) = on t
 
+||| The tables a stored object's drop locks: a table or view itself, an index's or grant's relations, a foreign key's table
+||| and referenced table, a policy's or row security's table (read off its key, which its kind fixes).
+public export
+droppedSubjects : StoredObject -> List (LockSubject, ObjKey)
+droppedSubjects (MkStoredObject k KTable _ _ _ _ _ _ _)          = [(Target, k)]
+droppedSubjects (MkStoredObject k KView _ _ _ _ _ _ _)           = [(Target, k)]
+droppedSubjects (MkStoredObject _ KIndex ds _ _ _ _ _ _)         = map (\d => (Target, d)) (filter isRelation ds)
+droppedSubjects s@(MkStoredObject _ KForeignKey _ _ _ _ _ _ _)     =
+  concatMap (\fk => [(Target, fk.own), (Referenced, fk.target)]) (storedFk s)
+droppedSubjects (MkStoredObject k KPolicy _ _ _ _ _ _ prf)       = [(Target, TypeRelKey (policyTable k prf))]
+droppedSubjects (MkStoredObject k KRlsEnable _ _ _ _ _ _ prf)    = [(Target, TypeRelKey (rlsTable k prf))]
+droppedSubjects (MkStoredObject _ KGrant ds _ _ _ _ _ _)         = map (\d => (Target, d)) (filter isRelation ds)
+droppedSubjects (MkStoredObject _ KSchema _ _ _ _ _ _ _)           = []
+droppedSubjects (MkStoredObject _ KRole _ _ _ _ _ _ _)             = []
+droppedSubjects (MkStoredObject _ KMembership _ _ _ _ _ _ _)       = []
+droppedSubjects (MkStoredObject _ KDomain _ _ _ _ _ _ _)           = []
+droppedSubjects (MkStoredObject _ KComposite _ _ _ _ _ _ _)        = []
+droppedSubjects (MkStoredObject _ KFunction _ _ _ _ _ _ _)         = []
+droppedSubjects (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _)    = []
+
 ||| The tables a change's locks fall on, by subject, read off the change.
 public export
 subjectsOf : DdlChange lockEv -> List (LockSubject, ObjKey)
@@ -204,15 +223,7 @@ subjectsOf (Create o@(DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) _) =
   (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) o)
 subjectsOf (Create o@(DbGrant _ _) _)   = map (\k => (Target, k)) (filter isRelation (objDeps o))
 subjectsOf (Create _ _)                 = []
-subjectsOf (DropStored s) = case s.kind of
-  KTable      => [(Target, s.key)]
-  KView       => [(Target, s.key)]
-  KIndex      => map (\k => (Target, k)) (filter isRelation s.deps)
-  KForeignKey => concatMap (\fk => [(Target, fk.own), (Referenced, fk.target)]) (storedFk s)
-  KPolicy     => [(Target, MkObjKey KeyTypeRel (take 2 s.key.parts))]
-  KRlsEnable  => [(Target, MkObjKey KeyTypeRel s.key.parts)]
-  KGrant      => map (\k => (Target, k)) (filter isRelation s.deps)
-  _           => []
+subjectsOf (DropStored s) = droppedSubjects s
 subjectsOf (AddNotValid a)              = constraintSubjects a
 subjectsOf (ValidateConstraint a)       = constraintSubjects a
 subjectsOf (DropConstraint t _)         = on t
@@ -262,11 +273,11 @@ record Prefix where
 
 public export
 renamedKey : QualIdent -> SqlIdent -> ObjKey
-renamedKey t to = MkObjKey KeyTypeRel [identText t.schema, identText to]
+renamedKey t to = typeRelKey (MkQualIdent t.schema to)
 
 public export
 movedKey : QualIdent -> SqlIdent -> ObjKey
-movedKey t s = MkObjKey KeyTypeRel [identText s, identText t.name]
+movedKey t s = typeRelKey (MkQualIdent s t.name)
 
 public export
 notNullKey : QualIdent -> SqlIdent -> (ObjKey, String)
@@ -386,7 +397,7 @@ allSubjects p c = subjectsOf c ++ stateSubjects p c
 public export
 dropsLiveFk : Prefix -> DdlChange lockEv -> List Unsafety
 dropsLiveFk p (DropConstraint t n) =
-  let k = MkObjKey KeyConstraint (qualParts t ++ [identText n]) in
+  let k = ConstraintKey (catalogQual t) (catalogName n) in
   if any (\fk => fk.key == k) p.liveFks then [DropsForeignKeyAsConstraint (typeRelKey t)] else []
 dropsLiveFk _ _ = []
 

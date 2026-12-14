@@ -204,11 +204,11 @@ notYet : RefusalAt -> String -> Refusal
 notYet at construct = MkRefusal at (NotImplemented construct)
 
 keyText : ObjKey -> String
-keyText k = joinBy "." k.parts
+keyText k = joinBy "." (keyParts k)
 
 -- A stored table's relation, by its key's schema and name.
 relationOfKey : ObjKey -> Lookup QualName
-relationOfKey (MkObjKey KeyTypeRel [s, n]) = Found (MkQualName (MkSchemaName s) n)
+relationOfKey (TypeRelKey q) = Found (MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name))
 relationOfKey _ = Missing
 
 sameRelation : QualName -> QualName -> Bool
@@ -307,8 +307,8 @@ createChange o@(DbPublicRevoke _ _) = Create o Refl
 -- Whether an object belongs to a dropped table: an index or a foreign key of it, which its DROP TABLE removes.
 ofDroppedTable : TotalMap ObjKey () -> StoredObject -> Bool
 ofDroppedTable gone o = case o.kind of
-  KIndex      => any (\d => memberMap d gone) (ownedBy o)
-  KForeignKey => any (\d => memberMap d gone) (ownedBy o)
+  KIndex      => ownerIn gone o
+  KForeignKey => ownerIn gone o
   _           => False
 
 -- The transaction's changes: every creation in install order, then every drop, dependents first.

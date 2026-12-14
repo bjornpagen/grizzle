@@ -84,9 +84,7 @@ grantsOnColumn t c os = MkColumnGrants (filter onColumn os)
   where
     onColumn : StoredObject -> Bool
     onColumn o = case o.key of
-      MkObjKey KeyGrant ps => case readGrantKey ps of
-        Found (ColumnKey _ _ s r col) => s == identText t.schema && r == identText t.name && col == identText c
-        _ => False
+      GrantObjKey (ColumnKey _ _ q col) => q == catalogQual t && col == catalogName c
       _ => False
 
 revokesOf : ColumnGrants t c -> List String

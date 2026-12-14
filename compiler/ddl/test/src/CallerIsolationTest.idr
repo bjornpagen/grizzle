@@ -18,6 +18,7 @@ import Data.String
 import Data.List1
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Key
+import Grizzle.Json
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.CodecRead
@@ -169,8 +170,10 @@ columnDelta _ _ _ _ = False
 rejectsGrouped : List Binding -> Bool
 rejectsGrouped (a :: _) =
   let one = storedOf {lockEv = Ev} (DbGrant ReadRole (neHead (sourceGrants a)))
-      grouped = {key := MkObjKey KeyGrant (one.key.parts ++ ["label"])} one in
-  case readStored [] (storedJson grouped) of
+      grouped = case storedJson one of
+        JObject ms => JObject (map (\m => if fst m == "key" then ("key", JObject [("class", JString "grant"), ("parts", JArray (map JString (keyParts one.key ++ ["label"])))]) else m) ms)
+        j => j in
+  case readStored [] grouped of
     StoredUnreadable _ _ => True
     StoredIs _ => False
 rejectsGrouped _ = False

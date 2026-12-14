@@ -99,54 +99,35 @@ contentIn sp n =
 ||| content name in that kind's space.
 ownContent : StoredObject -> Bool
 ownContent o =
-  case o.key.parts of
-    [s, n] => isInternalsSchema s
-                && (case o.kind of
-                      KTable         => contentIn InternalRelationSpace n
-                      KView          => contentIn InternalRelationSpace n
-                      KComposite     => contentIn InternalRelationSpace n
-                      KFunction      => contentIn InternalFunctionSpace n
-                      KWriteFunction => contentIn InternalFunctionSpace n
-                      _              => False)
+  case (o.kind, o.key) of
+    (KTable, TypeRelKey q)          => named InternalRelationSpace q
+    (KView, TypeRelKey q)           => named InternalRelationSpace q
+    (KComposite, TypeRelKey q)      => named InternalRelationSpace q
+    (KFunction, FunctionKey q)      => named InternalFunctionSpace q
+    (KWriteFunction, FunctionKey q) => named InternalFunctionSpace q
     _ => False
+  where
+    named : Space -> QualCatalog -> Bool
+    named sp q = isInternalsSchema (catalogText q.schema) && contentIn sp (catalogText q.name)
 
 ||| The keys of the objects named by content, in one snapshot.
 contentKeys : List StoredObject -> TotalMap ObjKey ()
 contentKeys os = mapFromList (map (\o => (o.key, ())) (filter ownContent os))
 
-take2 : List String -> List String
-take2 (a :: b :: _) = [a, b]
-take2 xs = xs
+||| Whether an object is attached to one of these (its stored owner: a foreign key's, index's, policy's or row
+||| security's table, a grant's target); an object that is its own is attached to none.
+export
+ownerIn : TotalMap ObjKey () -> StoredObject -> Bool
+ownerIn m o = case o.owner of
+  OwnedBy k => memberMap k m
+  OwnObject => False
 
-isRole : ObjKey -> Bool
-isRole k = case k.objClass of
-  KeyRole => True
-  _       => False
-
-||| The object an attached object lives and goes with: a foreign key's, a policy's or row security's table (the first
-||| two parts of its key), a grant's target (its dependency that is not its grantee role), an index's table (a
-||| relation it depends on). Every other object is its own.
-ownerOf : StoredObject -> Lookup ObjKey
-ownerOf o = case o.kind of
-  KForeignKey => Found (MkObjKey KeyTypeRel (take2 o.key.parts))
-  KPolicy     => Found (MkObjKey KeyTypeRel (take2 o.key.parts))
-  KRlsEnable  => Found (MkObjKey KeyTypeRel o.key.parts)
-  KGrant      => case filter (not . isRole) o.deps of
-                   (k :: _) => Found k
-                   []       => Missing
-  KIndex      => case filter (\k => case k.objClass of { KeyTypeRel => True; _ => False }) o.deps of
-                   (k :: _) => Found k
-                   []       => Missing
-  _ => Missing
-
-||| Content-addressed when named by content, or attached to an object that is (its owner, `ownerOf`): it lives and goes
+||| Content-addressed when named by content, or attached to an object that is (its owner, `ownerIn`): it lives and goes
 ||| with that object. A view, policy or publication that merely reads a content table stays nominal.
 addressingIn : TotalMap ObjKey () -> StoredObject -> Addressing
 addressingIn cs o =
   if ownContent o then ContentAddressed
-  else case ownerOf o of
-         Found k => if memberMap k cs then ContentAddressed else Nominal
-         Missing => Nominal
+  else if ownerIn cs o then ContentAddressed else Nominal
 
 export
 addressingOf : List StoredObject -> StoredObject -> Addressing
@@ -158,13 +139,6 @@ contentObjects : List StoredObject -> List StoredObject
 contentObjects os =
   let cs = contentKeys os in
   filter (\o => case addressingIn cs o of { ContentAddressed => True; Nominal => False }) os
-
-||| The object an attached object lives and goes with (`ownerOf`), or none for an object that is its own.
-export
-ownedBy : StoredObject -> List ObjKey
-ownedBy o = case ownerOf o of
-  Found k => [k]
-  Missing => []
 
 -- The diff
 

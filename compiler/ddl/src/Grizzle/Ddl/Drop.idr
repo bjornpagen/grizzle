@@ -16,21 +16,27 @@ import Grizzle.Ddl.Role
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
+import Grizzle.Ddl.Key
 
 %default total
 
-revokeColumn : String -> QualIdent -> SqlIdent -> SqlIdent -> String
+revokeColumn : ColumnPrivilege -> QualIdent -> SqlIdent -> SqlIdent -> String
 revokeColumn priv t c r =
-  "REVOKE " ++ priv ++ " (" ++ printIdent c ++ ") ON TABLE " ++ printQual t ++ " FROM " ++ printIdent r
+  "REVOKE " ++ privilegeText priv ++ " (" ++ printIdent c ++ ") ON TABLE " ++ printQual t ++ " FROM " ++ printIdent r
 
 revokeGrant : GrantObj k -> String
 revokeGrant (GrantConnect r)                = printConnect TakeConnect r
 revokeGrant (GrantUsage s r)                = "REVOKE USAGE ON SCHEMA " ++ printIdent s ++ " FROM " ++ printIdent (roleIdent r)
-revokeGrant (GrantSelect t c r)             = revokeColumn "SELECT" t c (roleIdent r)
-revokeGrant (GrantStagingTableInsert t c r) = revokeColumn "INSERT" t c (roleIdent r)
-revokeGrant (GrantInsert _ t c r)           = revokeColumn "INSERT" t c (roleIdent r)
-revokeGrant (GrantUpdate _ t c r)           = revokeColumn "UPDATE" t c (roleIdent r)
+revokeGrant (GrantSelect t c r)             = revokeColumn PrivSelect t c (roleIdent r)
+revokeGrant (GrantStagingTableInsert t c r) = revokeColumn PrivInsert t c (roleIdent r)
+revokeGrant (GrantInsert _ t c r)           = revokeColumn PrivInsert t c (roleIdent r)
+revokeGrant (GrantUpdate _ t c r)           = revokeColumn PrivUpdate t c (roleIdent r)
 revokeGrant (GrantDelete _ t r)             = "REVOKE DELETE ON TABLE " ++ printQual t ++ " FROM " ++ printIdent (roleIdent r)
+
+||| The undoing of a revoke from PUBLIC: the grant back. Its text alone names it (no installer appears in it).
+export
+publicRevokeDrop : PublicRevoke -> String
+publicRevokeDrop r = "GRANT EXECUTE ON FUNCTION " ++ joinBy ", " (neToList (revokedFunctions r)) ++ " TO PUBLIC"
 
 ||| The one statement dropping an object (no CASCADE).
 export
@@ -49,5 +55,4 @@ printDrop (DbWriteFunction w) = "DROP FUNCTION " ++ signatureOf (writeSpec w).na
 printDrop (DbGrant _ g)       = revokeGrant g
 printDrop (DbRlsEnable t)     = "ALTER TABLE " ++ printQual t ++ " DISABLE ROW LEVEL SECURITY"
 printDrop (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) = "DROP POLICY " ++ printIdent n ++ " ON " ++ printQual t
-printDrop (DbPublicRevoke _ r) =
-  "GRANT EXECUTE ON FUNCTION " ++ joinBy ", " (neToList (revokedFunctions r)) ++ " TO PUBLIC"
+printDrop (DbPublicRevoke _ r) = publicRevokeDrop r

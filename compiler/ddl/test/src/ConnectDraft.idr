@@ -49,6 +49,26 @@ required (Done x) = pure x
 required (Internal i) = die (formatIce i)
 required (Refused rs) = die (unlines (map formatRefusal (neToList rs)))
 
+-- An object's stored JSON with its key's parts replaced (a key no typed object can state).
+keyed : List String -> StoredObject -> Json
+keyed ps o = case storedJson o of
+  JObject ms => JObject (map (\m => if fst m == "key" then ("key", grantKey) else m) ms)
+  j => j
+  where
+    grantKey : Json
+    grantKey = JObject [("class", JString "grant"), ("parts", JArray (map JString ps))]
+
+-- An object's stored JSON under another kind (whose class its key is not of).
+asKind : String -> StoredObject -> Json
+asKind k o = case storedJson o of
+  JObject ms => JObject (map (\m => if fst m == "kind" then ("kind", JString k) else m) ms)
+  j => j
+
+readable : Json -> Bool
+readable j = case readStored [] j of
+  StoredIs _ => True
+  _ => False
+
 roundTrips : StoredObject -> Bool
 roundTrips o = case readStored [] (storedJson o) of
   StoredIs actual => printJson (storedJson actual) == printJson (storedJson o)
@@ -74,12 +94,11 @@ main = do
       col = spell (UserColumn who)
       rel = spellIn (UserSchema q) (UserRelation who)
       column = storedOf {lockEv=Ev} (DbGrant Role.ReadRole (GrantSelect rel col reader))
-      wrong = [ { key := MkObjKey KeyGrant [readName, "CONNECT"] } held
-              , { key := MkObjKey KeyGrant [roleName, "CONNECT", "0"] } held
-              , { deps := [] } held, { drop := held.drop ++ " " } held
+      wrong = [ { deps := [] } held, { drop := held.drop ++ " " } held
               , { statements := column.statements } held
-              , { kind := KMembership } held ]
-  unless (roundTrips held && roundTrips column && all (not . roundTrips) wrong)
+              ]
+  unless (roundTrips held && roundTrips column && all (not . roundTrips) wrong
+          && not (readable (asKind "membership" held)) && not (readable (keyed [readName, "CONNECT"] held)) && not (readable (keyed [roleName, "CONNECT", "0"] held)))
     (die "accepted an inconsistent database grant or refused a valid grant")
   let selected = grantsOnColumn rel col [held, column]
   let change = neToList (printChange {lockEv=Ev} (DropColumn rel col selected))

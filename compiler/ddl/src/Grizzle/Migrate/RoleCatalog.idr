@@ -26,7 +26,6 @@ data RoleFault
   | RetainedRoleDrop ObjKey
   | UnexpectedRole ObjKey
   | DifferentRole ObjKey
-  | InvalidRoleKey ObjKey
   | RoleStillUsed ObjKey
   | RoleEdgesDiffer
 
@@ -35,12 +34,10 @@ Roles : Type
 Roles = TotalMap ObjKey (List String)
 
 declare : Roles -> StoredObject -> Either RoleFault Roles
-declare rs obj = case (obj.kind, obj.key.objClass, obj.key.parts) of
-  (KRole, KeyRole, [_]) =>
+declare rs obj = case obj.kind of
+  KRole =>
     if memberMap obj.key rs then Left (DuplicateRole obj.key)
     else Right (insertMap obj.key (neToList obj.statements) rs)
-  (KRole, _, _) => Left (InvalidRoleKey obj.key)
-  (_, KeyRole, _) => Left (InvalidRoleKey obj.key)
   _ => Right rs
 
 -- Store both directions. Removing an object discharges only its own uses. Removing
@@ -53,11 +50,6 @@ record RoleTable where
 
 roleDeps : List ObjKey -> List ObjKey
 roleDeps ks = sort (nub (filter isRole ks))
-  where
-    isRole : ObjKey -> Bool
-    isRole k = case k.objClass of
-      KeyRole => True
-      _ => False
 
 forget : ObjKey -> RoleTable -> RoleTable
 forget owner sc = case lookupMap owner sc.outgoing of

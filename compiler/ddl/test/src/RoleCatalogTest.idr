@@ -13,6 +13,8 @@ import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
+import Grizzle.Ddl.CodecRead
+import Grizzle.Json
 import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.RoleCatalog
@@ -65,7 +67,6 @@ same (DuplicateRole a) (DuplicateRole b) = a == b
 same (RetainedRoleDrop a) (RetainedRoleDrop b) = a == b
 same (UnexpectedRole a) (UnexpectedRole b) = a == b
 same (DifferentRole a) (DifferentRole b) = a == b
-same (InvalidRoleKey a) (InvalidRoleKey b) = a == b
 same (RoleStillUsed a) (RoleStillUsed b) = a == b
 same RoleEdgesDiffer RoleEdgesDiffer = True
 same _ _ = False
@@ -110,6 +111,17 @@ dependents f other =
        in if length revoked == 3 then passes prior kept (transactions True changes)
           else refuses (RoleStillUsed f.reader.key) prior kept changes)
      | existing <- [True,False], revoked <- subsets edges ]
+
+-- An object's stored JSON under another object's key (a key of another kind's class, which no StoredObject holds).
+keyedAs : StoredObject -> StoredObject -> Json
+keyedAs k o = case (storedJson k, storedJson o) of
+  (JObject ks, JObject ms) => JObject (map (\m => if fst m == "key" then lookupElim m (\v => ("key", v)) (member "key" ks) else m) ms)
+  (_, j) => j
+
+readable : Json -> Bool
+readable j = case readStored [] j of
+  StoredIs _ => True
+  StoredUnreadable _ _ => False
 
 specific : Fixture -> List (String, Bool)
 specific f =
@@ -166,8 +178,8 @@ specific f =
      , ("unexpected role at end", refuses (UnexpectedRole r.key) [r] [] [])
      , ("missing role at end", missing [] [r] [])
      , ("same key but altered definition", refuses (DifferentRole r.key) [r] [f.altered] [])
-     , ("nonrole using a role key", refuses (InvalidRoleKey r.key) [{key := r.key} s] [] [])
-     , ("role using a schema key", refuses (InvalidRoleKey s.key) [] [{key := s.key} r] [])
+     , ("nonrole using a role key is unreadable", not (readable (keyedAs r s)))
+     , ("role using a schema key is unreadable", not (readable (keyedAs s r)))
      ]
 
 assert : String -> Bool -> IO ()

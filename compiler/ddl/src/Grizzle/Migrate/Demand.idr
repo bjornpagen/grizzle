@@ -30,6 +30,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Sql.Ast
 import Grizzle.Name
 import Grizzle.Ddl.Key
+import Grizzle.Ddl.Codec
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Axioms
@@ -101,7 +102,7 @@ objectKey (TransientOf q) = "transient" :: qualKey q
 objectKey (TransientToastOf q) = "transienttoast" :: qualKey q
 objectKey (TransientToastIndexOf q) = "transienttoastindex" :: qualKey q
 objectKey (TransientRowTypeOf q) = "transientrowtype" :: qualKey q
-objectKey (Dependency k) = "dependency" :: show (objClassTag k.objClass) :: k.parts
+objectKey (Dependency k) = "dependency" :: show (objClassTag (objClass k)) :: keyParts k
 objectKey (CatalogToast c) = ["catalogtoast", show (catalogNumber c)]
 objectKey (CatalogToastIndex c) = ["catalogtoastindex", show (catalogNumber c)]
 

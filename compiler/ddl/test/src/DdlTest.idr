@@ -12,6 +12,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
+import Grizzle.Ddl.CodecRead
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
@@ -40,7 +41,7 @@ import Grizzle.Ddl.Print
 schemaObject : UserName -> StoredObject
 schemaObject u =
   let i = spell (UserSchema u) in
-  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) NoParts OwnObject AuthorNamed
+  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) NoParts OwnObject AuthorNamed Refl
 
 contract : String -> Digest
 contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
@@ -148,9 +149,33 @@ loginChecks = case userName "probe" of
         [ReadRole, WriterRole, MaintainerRole, PolicyReaderRole, InternalsRole]) ]
   _ => [("the probe login's name is an author name", False)]
 
+-- Every key over a few names chosen to tie on prefixes and on PUBLIC, in every shape: the typed order (Ord ObjKey) is
+-- the order the snapshot has always sorted keys by, the class tag and then the stored parts as texts.
+keyOrderChecks : List (String, Bool)
+keyOrderChecks =
+  let ns = foldr (\t, acc => lookupElim acc (:: acc) (readCatalogName t)) [] ["a", "ab", "PUBLIC", "PUBLICA"]
+      qs = [MkQualCatalog s n | s <- ns, n <- ns]
+      grants = map ConnectKey ns ++ [UsageKey r s | r <- ns, s <- ns] ++ [DeleteKey r t | r <- ns, t <- qs]
+               ++ [ColumnKey r p t c | r <- ns, p <- [PrivSelect, PrivInsert, PrivUpdate], t <- qs, c <- ns]
+               ++ [PublicRevokeKey LargeObjectWrites]
+      keys = map SchemaKey ns ++ map RoleKey ns ++ [MembershipKey r l | r <- ns, l <- ns] ++ map TypeRelKey qs
+             ++ map IndexKey qs ++ [ConstraintKey t n | t <- qs, n <- ns] ++ map FunctionKey qs ++ map GrantObjKey grants
+             ++ map RlsEnableKey qs ++ [PolicyKey t n | t <- qs, n <- ns]
+      stored = \k => (objClassTag (objClass k), keyParts k) in
+  [ ("the test's names read as catalog names", length ns == 4)
+  , ("keys order as their stored class tag and parts", all (\a => all (\b => compare a b == compare (stored a) (stored b)) keys) keys)
+  , ("a revoke from PUBLIC reads back as itself", case catalogReach BootstrapSuperuser of
+      CatalogRevocable a =>
+        let o = storedOf {lockEv = \_, _ => ()} (DbPublicRevoke a LargeObjectWrites) in
+        case readStored [] (storedJson o) of
+          StoredIs back => back == o
+          StoredUnreadable _ _ => False
+      CatalogOutOfReach => False)
+  , ("keys are equal exactly when their stored class tag and parts are", all (\a => all (\b => (a == b) == (stored a == stored b)) keys) keys) ]
+
 runChecks : IO ()
 runChecks = do
-  let all = checks ++ inclusionChecks ++ loginChecks
+  let all = checks ++ inclusionChecks ++ loginChecks ++ keyOrderChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do
