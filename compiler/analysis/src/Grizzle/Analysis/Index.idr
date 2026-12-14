@@ -27,7 +27,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
-import Grizzle.Check.Schema.Keys
+import Grizzle.Check.Schema
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
@@ -78,8 +78,7 @@ record SeekDemand where
   origin : DeclPath
   originAt : JsonPath
 
-||| Why an index exists: a key's constraint (the primary key's or a declared key's UNIQUE, the key its columns state),
-||| or the demands it serves.
+||| Why an index exists: a key's constraint (the primary key's or a UNIQUE's), or the demands it serves.
 public export
 data IndexKind : Type where
   KeyIndex : IndexKind
@@ -347,12 +346,20 @@ chains shapes =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Planning
 
--- The index of each key PostgreSQL builds one for (Check.Schema.Keys.indexedKeys: the primary key's, and each
--- declared key's that holds no other key's columns), never one for an implied key: a seek planned on an index the
--- DDL does not create would be a plan no catalogue serves.
-keyIndexes : Dependencies -> List Index
-keyIndexes deps =
-  concatMap (\(rel, rd) => map (\k => MkIndex rel k KeyIndex) (neToList (indexedKeys rd.relKeys))) (mapToList deps.relations)
+||| Every unique index the checked catalogue's DDL creates: each relation's primary key's, and each UNIQUE beside it
+||| (Keys.uniquesOf: an indexed declared key's, or a native reference's target), as the catalogue holds them, in heading
+||| positions. A key the catalogue enforces by another key's index has none of its own, so no seek is planned on one.
+export
+keyIndexesOf : (s : CheckedSchema) -> List Index
+keyIndexesOf s = concatMap relationIndexes (declarations s DeclRelation)
+  where
+    positions : NonEmpty (Column s r) -> NonEmpty Bits32
+    positions = neMap (\c => cast (columnPos c))
+
+    relationIndexes : Decl s DeclRelation -> List Index
+    relationIndexes r =
+      MkIndex (declName r) (positions (primaryKey r)) KeyIndex
+        :: map (\u => MkIndex (declName r) (positions u.columns) KeyIndex) (relationUniques r)
 
 ||| Sorted so a chain only ever runs from an earlier shape to a later one: fewer equality columns first, then a
 ||| shorter order.
@@ -416,14 +423,13 @@ undigested deps d =
                      [] => Done ()
                      (r :: rs) => Refused (MkNonEmpty r rs))
 
-||| Plans the indexes of an installation: every key's, then the fewest serving every other demand; returns each
-||| demand's seek. A demand binding an undigested text (see `undigested`) is refused at its node.
+||| Plans the indexes of an installation: its unique indexes (`keys`, keyIndexesOf of its checked catalogue), then
+||| the fewest serving every other demand; returns each demand's seek. A demand binding an undigested text (see `undigested`) is refused at its node.
 export
-planIndexes : Dependencies -> (ds : List SeekDemand) -> Outcome (Planned ds)
-planIndexes deps ds =
+planIndexes : (keys : List Index) -> Dependencies -> (ds : List SeekDemand) -> Outcome (Planned ds)
+planIndexes keys deps ds =
   andThen (gatherAll (undigested deps) ds) (\_ =>
-      let keys = keyIndexes deps
-          chosen = keys ++ plannedFor ds keys
+      let chosen = keys ++ plannedFor ds keys
           missed = filter (\d => isMissing (indexServing chosen (shapeOf d))) ds
           plan = MkIndexPlan (chosen ++ map ownIndex missed)
        in mapOutcome (MkPlanned plan) (seeksFor plan ds))

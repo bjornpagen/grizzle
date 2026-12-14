@@ -14,7 +14,6 @@ import Grizzle.Desc.Ast
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
-import Grizzle.Check.Schema.SetWise
 
 %default total
 
@@ -66,81 +65,42 @@ export
 computedCheckIdent : QualName -> String -> Outcome SqlIdent
 computedCheckIdent t c = andThen (user t.name) (\tn => andThen (user c) (\cn => mapOutcome (columnCheckIdent tn cn) (user "derived")))
 
-indexed : List a -> List (Nat, a)
-indexed = go 0
-  where
-    go : Nat -> List a -> List (Nat, a)
-    go _ []        = []
-    go i (x :: xs) = (i, x) :: go (S i) xs
-
-||| A constraint's node in the description, where its refusal stands.
+||| A relation's primary key constraint's name.
 export
-constraintPath : CheckedSchema -> DeclPath -> Outcome JsonPath
-constraintPath cs k = case firstFound at (indexed (neToList (checkedDesc cs).schemas)) of
-    Found p => Done p
-    Missing => Internal (MkIce ("a checked constraint not declared: " ++ k.declName.name))
-  where
-    at : (Nat, SchemaDesc) -> Lookup JsonPath
-    at (i, s) = case findFirst (\(_, c) => s.name.text == k.declName.schema.schemaText && c.name.text == k.declName.name) (indexed s.constraints) of
-      Found (j, _) => Found ([AtKey "schemas", AtIndex i, AtKey "constraints", AtIndex j])
-      Missing      => Missing
+primaryKeyOf : {0 s : CheckedSchema} -> Decl s DeclRelation -> Outcome SqlIdent
+primaryKeyOf r = mapOutcome primaryKeyIdent (user (declName r).name)
 
--- A UNIQUE constraint's declaration name: its first source's.
-uniqueSourceName : UniqueSet -> String
-uniqueSourceName u = case u.uniqueSources.neHead of
-  DeclaredUnique k => k.declName.name
-  ReferencedUnique k => k.declName.name
-
-||| A UNIQUE constraint's name.
+||| A relation's UNIQUE constraint's name: its first source's declaration (Keys.uniqueName), on the relation's table.
 export
-uniqueSetIdent : UniqueSet -> Outcome SqlIdent
-uniqueSetIdent u = andThen (user u.uniqueRelation.name) (\t => mapOutcome (uniqueIdent t) (user (uniqueSourceName u)))
+uniqueOf : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> UniqueEntry (Column s r) (Decl s DeclConstraint) -> Outcome SqlIdent
+uniqueOf r u = andThen (user (declName r).name) (\t => mapOutcome (uniqueIdent t) (user (declName (uniqueName u)).name))
 
--- Whether a unique set stands for the declared key.
-standsFor : DeclPath -> UniqueSet -> Bool
-standsFor k u = any (\src => case src of { DeclaredUnique d => d == k; ReferencedUnique _ => False }) (neToList u.uniqueSources)
-
--- The constraint PostgreSQL raises when a write breaks an unconditional key: its own UNIQUE where it has one, else
--- (an implied key, Check.Schema.Keys.indexedKeys) the first key of its relation inside its columns, whose index was
--- created first and so is the one a duplicate meets first.
-keyIdent : CheckedSchema -> ResolvedKey -> Outcome SqlIdent
-keyIdent cs k = case findFirst (standsFor k.keyPath) uniques of
-    Found u => uniqueSetIdent u
-    Missing => case resolvedKeys cs k.keyRelation of
-      Missing => Internal (MkIce ("a key of no relation: " ++ k.keyRelation.name))
-      Found ks@(MkNonEmpty pk _) =>
-        let indexed = neToList (indexedKeys (neMap (.keyColumns) ks)) in
-        case findFirst (\o => andB (holdsKeyOf [o.keyColumns] k.keyColumns) (any (sameColumns o.keyColumns) indexed)) (neToList ks) of
-          Found o => if o.keyPath == pk.keyPath then mapOutcome primaryKeyIdent (user pk.keyRelation.name)
-                     else case findFirst (standsFor o.keyPath) uniques of
-                       Found u => uniqueSetIdent u
-                       Missing => Internal (MkIce ("an indexed key with no UNIQUE constraint: " ++ o.keyPath.declName.name))
-          Missing => Internal (MkIce ("a key no index enforces: " ++ k.keyPath.declName.name))
+-- The UNIQUE of the relation a declared key's index is: the one whose sources hold the key's declaration.
+uniqueHolding : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> Decl s DeclConstraint -> Lookup (UniqueEntry (Column s r) (Decl s DeclConstraint))
+uniqueHolding r d = findFirst (\u => any holds (neToList u.sources)) (relationUniques r)
   where
-    uniques : List UniqueSet
-    uniques = uniqueConstraints cs k.keyRelation
+    holds : UniqueSource (Decl s DeclConstraint) -> Bool
+    holds (DeclaredUnique k) = case decEqDecl k d of { Yes _ => True; No _ => False }
+    holds (ReferencedUnique _) = False
 
-||| The name a write's refusal carries when it breaks the constraint: a relation's path names its primary key (the
-||| CONSTRAINT_NAME PostgreSQL reports); an inclusion onto a key or a superkey, its foreign key; a declared key, the
-||| UNIQUE constraint that enforces it (its own, or its implying key's); an inclusion checked at commit (onto a non-key
-||| target, or set-wise), its commit check: the name the write function's probe raises 23514 under, in the child
-||| table's own constraint namespace as a foreign key's.
+||| The name PostgreSQL reports (CONSTRAINT_NAME) when a write breaks the constraint, read off the role the catalogue
+||| minted it with, never found again by path: a declared key, the constraint its enforcer names (its own UNIQUE; for
+||| an implied key, the primary key or the indexed key inside it, whose index a duplicate meets first); an inclusion
+||| dependency, its foreign key (23503) or its commit check (the name the write function's probe raises 23514 under), both
+||| named by the declaration on the child's table; a tuple constraint, its CHECK (23514), named by the declaration on its
+||| relation's table.
 export
-constraintIdent : CheckedSchema -> DeclPath -> Outcome SqlIdent
-constraintIdent cs k = case k.declKind of
-  DeclRelation => mapOutcome primaryKeyIdent (user k.declName.name)
-  DeclConstraint => case findFirst (\i => i.path == k) (resolvedInclusions cs) of
-    Found i => case i.enforcement of
-      Immediate => andThen (user i.child.name) (\t => mapOutcome (foreignKeyIdent t) (user k.declName.name))
-      AtCommit  => commitCheckOf i.child
-    Missing => case declaredKeyAt cs k of
-      Found dk => case everywhereKey dk of
-        Found rk => keyIdent cs rk
-        Missing => Internal (MkIce ("a key over selected rows or overlap terms reached DDL (Keys declines it): " ++ k.declName.name))
-      Missing => case findFirst (\s => s.path == k) (setWiseInclusions cs) of
-        Found s => commitCheckOf s.child
-        Missing => Internal (MkIce ("a constraint no PostgreSQL constraint or commit check enforces: " ++ k.declName.name))
-  _ => Internal (MkIce ("not a constraint: " ++ k.declName.name))
+constraintIdent : {0 s : CheckedSchema} -> (d : Decl s DeclConstraint) -> Outcome SqlIdent
+constraintIdent d = case constraintRole d of
+    KeyOf r k => case keyEnforcer k of
+      PrimaryIndex => primaryKeyOf r
+      ImpliedByPrimary => primaryKeyOf r
+      OwnUnique => enforcedBy r d
+      ImpliedBy o => enforcedBy r o
+    InclusionOf child _ => andThen (user (declName child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName d).name))
+    TupleOf r _ => andThen (user (declName r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName d).name))
   where
-    commitCheckOf : QualName -> Outcome SqlIdent
-    commitCheckOf child = andThen (user child.name) (\t => mapOutcome (foreignKeyIdent t) (user k.declName.name))
+    enforcedBy : (r : Decl s DeclRelation) -> Decl s DeclConstraint -> Outcome SqlIdent
+    enforcedBy r k = case uniqueHolding r k of
+      Found u => uniqueOf r u
+      Missing => Internal (MkIce ("Keys gave a key its own index, but the catalogue holds no UNIQUE of it: " ++ (declName k).name))

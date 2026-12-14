@@ -44,7 +44,7 @@ probeOf : Nat -> RelSet -> List Access
 probeOf i needs =
   let d = MkSeekDemand (qn i) [] [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) []
       deps = MkDependencies (mapFromList [(qn i, MkRelDeps ["a"] (MkNonEmpty (MkNonEmpty 0 []) []) [])]) []
-   in case planIndexes deps [d] of
+   in case planIndexes [MkIndex (qn i) (MkNonEmpty 0 []) KeyIndex] deps [d] of
         Done (MkPlanned ip (s :: [])) =>
           [MkAccess (IndexScan (seekIndex s) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger i)))))
                       SortAsc)
