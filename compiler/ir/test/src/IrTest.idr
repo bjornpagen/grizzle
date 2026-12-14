@@ -204,6 +204,13 @@ printerGoldens =
            (FnColsOrdinal (spell (UserColumn (user "item")) ::: [spell (UserColumn (user "rank"))]) (spell (UserColumn (user "ord"))))]
         NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock)),
       "SELECT * FROM unnest($1, $2) WITH ORDINALITY AS g__0(\"item\", \"rank\", \"ord\")")
+  , ("a snapshot's in-progress ids are a FROM item, its xmax a catalog call",
+      printSql (StmtSelect (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll
+        (SelectExpr (EFnCall (Catalog FnPgSnapshotXmax) [EFnCall (Catalog FnPgCurrentSnapshot) []]) DerivedLabel ::: [])
+        [FromFn False SrfPgSnapshotXip [EFnCall (Catalog FnPgCurrentSnapshot) []] (spell (Alias 0))
+           (FnCols [spell (UserColumn (user "xid"))])]
+        NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock)),
+      "SELECT pg_catalog.pg_snapshot_xmax(pg_catalog.pg_current_snapshot()) FROM pg_catalog.pg_snapshot_xip(pg_catalog.pg_current_snapshot()) AS g__0(\"xid\")")
   , ("advice", printAdvice (MkAdvice [ IndexScanItem (MkAdviceTarget (spell (Alias 0)) Outermost) (spellIn (UserSchema (user "qti")) (Derived IndexName (OnUser (user "Item") [user "standard"])))
                                      , NoGatherItem (MkAdviceTarget (spell (Alias 0)) Outermost) ]),
       "INDEX_SCAN(g__0 \"qti\".\"Item__standard__idx\") NO_GATHER(g__0)") ]

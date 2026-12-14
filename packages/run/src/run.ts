@@ -507,10 +507,27 @@ const protocolViolation = (message: string): Failure => ({
  * then waits up to the login's SLA for the server's answer. A `BEGIN` that did not answer `BEGIN` is a failure before
  * anything else is read; the statements after it could not have run, as the login holds no grant of its own.
  */
+/**
+ * A call's transaction: a write (READ COMMITTED), a read (READ COMMITTED, read only), or a read at its snapshot
+ * (REPEATABLE READ, read only), whose pipeline reads `pg_current_snapshot()` after the statement and before COMMIT,
+ * so the rows and the snapshot come from one snapshot and no transaction commits between them.
+ */
+type TxForm = "write" | "read" | "snapshot"
+
+/** Each form's BEGIN. */
+const beginOf: { readonly [F in TxForm]: string } = {
+	write: "BEGIN",
+	read: "BEGIN READ ONLY",
+	snapshot: "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+}
+
+/** The snapshot's text, read in a snapshot read's transaction after its statement. */
+const currentSnapshot = "SELECT pg_catalog.pg_current_snapshot()::text"
+
 const transact = (
 	session: Session,
 	who: Principal<string>,
-	begin: "BEGIN" | "BEGIN READ ONLY",
+	form: TxForm,
 	statement: Statement,
 	params: ReadonlyArray<Param>
 ): Effect.Effect<Ran, Stale | Unavailable, Deadline> =>
@@ -521,16 +538,18 @@ const transact = (
 				const c = lease.connection
 				const p = session.login.prologue
 				const messages = [
-					c.utility(begin),
+					c.utility(beginOf[form]),
 					c.statement(p.name, p.text, prologue),
 					c.statement(statement.name, statement.text, params),
+					...(form === "snapshot" ? [c.utility(currentSnapshot)] : []),
 					c.utility("COMMIT")
 				]
 				const checked = (ran: Ran): Ran => {
 					if (ran.tag !== "Answered") {
 						return ran
 					}
-					const [b, , , commit] = ran.answers
+					const b = ran.answers[0]
+					const commit = ran.answers[messages.length - 1]
 					const ended =
 						b?.command !== "BEGIN"
 							? `BEGIN answered ${b?.command ?? "nothing"}`
@@ -559,6 +578,27 @@ const transact = (
 		Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
 	)
 
+/** A read transaction's answers, or the read's error: a failure no refusal claims, or silence past the deadline. */
+const readAnswers = (
+	session: Session,
+	who: Principal<string>,
+	form: "read" | "snapshot",
+	statement: Statement,
+	params: ReadonlyArray<Param>
+): Effect.Effect<ReadonlyArray<Answer>, DomainRefused | Stale | Unavailable, Deadline> =>
+	Effect.flatMap(transact(session, who, form, statement, params), (ran) => {
+		switch (ran.tag) {
+			case "Answered":
+				return Effect.succeed(ran.answers)
+			case "Failed":
+				return unclaimed(session, ran.failure)
+			case "Silent":
+				return Effect.fail(
+					unavailable("deadline", `${statement.name} did not answer by the deadline`)
+				)
+		}
+	})
+
 /** The statement's rows of a read's transaction, or the read's error. */
 const readRows = (
 	session: Session,
@@ -570,17 +610,27 @@ const readRows = (
 	DomainRefused | Stale | Unavailable,
 	Deadline
 > =>
-	Effect.flatMap(transact(session, who, "BEGIN READ ONLY", statement, params), (ran) => {
-		switch (ran.tag) {
-			case "Answered":
-				return Effect.succeed(ran.answers[2]?.rows ?? [])
-			case "Failed":
-				return unclaimed(session, ran.failure)
-			case "Silent":
-				return Effect.fail(
-					unavailable("deadline", `${statement.name} did not answer by the deadline`)
-				)
-		}
+	Effect.map(
+		readAnswers(session, who, "read", statement, params),
+		(answers) => answers[2]?.rows ?? []
+	)
+
+/** A read at its snapshot: the statement's rows and the snapshot's text (`pg_snapshot`), or the read's error. */
+const snapshotRows = (
+	session: Session,
+	who: Principal<string>,
+	statement: Statement,
+	params: ReadonlyArray<Param>
+): Effect.Effect<
+	{ readonly rows: ReadonlyArray<ReadonlyArray<string>>; readonly snapshot: string },
+	DomainRefused | Stale | Unavailable,
+	Deadline
+> =>
+	Effect.flatMap(readAnswers(session, who, "snapshot", statement, params), (answers) => {
+		const cell = answers[3]?.rows[0]?.[0]
+		return cell === undefined
+			? Effect.die(wire.unreadable("pg_current_snapshot() answers one row"))
+			: Effect.succeed({ rows: answers[2]?.rows ?? [], snapshot: wire.text(cell) })
 	})
 
 /** A generated codec threw: the module or the server broke the contract. A defect, never a caller's error. */
@@ -607,6 +657,24 @@ export const read = <I, O, R extends string>(
 		const rows = yield* readRows(session, who, program.prepared.statement, params)
 		const out = yield* decoded(() => program.decode(rows))
 		return out
+	})
+
+/**
+ * Runs a read as `who` at its snapshot (REPEATABLE READ, read only): its output and the snapshot it was read at
+ * (`pg_current_snapshot()`'s text, read in the same transaction after the read), so no transaction commits between
+ * the rows and the snapshot. A watch's token is that snapshot.
+ */
+export const readAtSnapshot = <I, O, R extends string>(
+	program: Read<I, O, R>,
+	input: I,
+	who: Principal<NoInfer<R>>
+): Effect.Effect<{ readonly out: O; readonly snapshot: string }, ReadError, QueryDb | Deadline> =>
+	Effect.gen(function* () {
+		const session = yield* QueryDb
+		const params = yield* encoded(program.prepared.encode(input))
+		const atSnapshot = yield* snapshotRows(session, who, program.prepared.statement, params)
+		const out = yield* decoded(() => program.decode(atSnapshot.rows))
+		return { out, snapshot: atSnapshot.snapshot }
 	})
 
 /** The edge at the first or last row of a page: the cursor of that row, or `End` for a page of none. */
@@ -745,7 +813,7 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 		const session = yield* QueryDb
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
-		const ran = yield* transact(session, who, "BEGIN", call.statement, params)
+		const ran = yield* transact(session, who, "write", call.statement, params)
 		switch (ran.tag) {
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []

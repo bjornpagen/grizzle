@@ -401,6 +401,16 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/roles.fixtures.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/roles.test.ts", phrase: "unit", why: unitWord },
+	{
+		file: "packages/run/src/run.ts",
+		phrase: "level",
+		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, quoted as the statement it sends, never a schema layer"
+	},
+	{
+		file: "test/unit/run/protocol.test.ts",
+		phrase: "level",
+		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, quoted as the statement it sends, never a schema layer"
+	},
 	{ file: "test/pg/admin/module.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/admin/module.test.ts", phrase: "unit", why: unitWord },
 	{ file: "packages/run/src/calendar.ts", phrase: "scope", why: scopeWord },

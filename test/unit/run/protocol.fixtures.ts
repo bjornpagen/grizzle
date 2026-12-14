@@ -1,4 +1,12 @@
-import { Deadline, json, QueryDb, principal, read, write } from "@bjornpagen/grizzle-run"
+import {
+	Deadline,
+	json,
+	QueryDb,
+	principal,
+	read,
+	readAtSnapshot,
+	write
+} from "@bjornpagen/grizzle-run"
 import type {
 	Encoded,
 	Login,
@@ -391,6 +399,42 @@ export const runShared = (leaderMillis: number, followerMillis: number): Effect.
 			followerSent
 		}
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+/** A read at its snapshot's run: its outcome, the snapshot it answered, and every message it sent. */
+interface SnapshotRun {
+	readonly outcome: Outcome
+	readonly snapshot: string
+	readonly sent: ReadonlyArray<Sent>
+}
+
+/** The snapshot text the scripted server answers `pg_current_snapshot()` with. */
+export const scriptedSnapshot = "1000:1004:1001,1003"
+
+/**
+ * Runs `titles` at its snapshot on a warm session against the ordinary server, which answers the snapshot's read with
+ * `scriptedSnapshot`.
+ */
+export const runSnapshotRead: Effect.Effect<SnapshotRun> = Effect.gen(function* () {
+	const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+	const session = scripted(
+		(sent) =>
+			sent.name === "" && Str.startsWith("SELECT pg_catalog.pg_current_snapshot()")(sent.text)
+				? { tag: "Ok", command: "SELECT", rows: [[scriptedSnapshot]] }
+				: ordinary(sent),
+		record
+	)
+	const who = principal(author, { sub: "user_1" })
+	const exit = yield* readAtSnapshot(titles, { standard: "S.1" }, who).pipe(
+		Deadline.within(Duration.millis(deadlineMillis)),
+		Effect.provideService(QueryDb, session),
+		Effect.exit
+	)
+	return {
+		outcome: outcomeOfExit(exit.pipe(Exit.map((r) => r.out))),
+		snapshot: Exit.match(exit, { onSuccess: (r) => r.snapshot, onFailure: () => "" }),
+		sent: record.sent
+	}
+}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
 
 const violatingText = (violating: ViolatingRows<{ readonly item: string }>): string =>
 	violating.tag === "Confirmed"

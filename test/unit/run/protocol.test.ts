@@ -20,6 +20,8 @@ import { Array as Arr, Effect } from "effect"
 import {
 	deadlineMillis,
 	runShared,
+	runSnapshotRead,
+	scriptedSnapshot,
 	drawingGen,
 	modelOf,
 	ordinary,
@@ -199,6 +201,53 @@ export const aFollowerWaitingOnAnotherCallsHandshakeEndsAtItsOwnDeadline = prope
 					'\t\t\t\treturn waitWithin(\n\t\t\t\t\tDeferred.await(learned.answer),\n\t\t\t\t\t"the handshake did not finish by the deadline"\n\t\t\t\t)',
 				replacement: "\t\t\t\treturn Deferred.await(learned.answer)",
 				why: "A follower waits on another call's handshake past its own deadline, until the leader's ends."
+			}
+		]
+	}
+)
+
+/**
+ * A read at its snapshot runs in one REPEATABLE READ READ ONLY transaction whose pipeline reads the snapshot after the
+ * statement and before COMMIT, and answers the rows with that snapshot's text.
+ */
+export const aReadAtItsSnapshotReadsTheSnapshotInItsOwnTransaction = property.exhaust(
+	finite((source) => source.draw(element(["warm"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => () =>
+			Effect.gen(function* () {
+				const run = yield* runSnapshotRead
+				assert.deepEqual(run.outcome, { tag: "Value", value: ["a", "b"] }, "the read's rows")
+				assert.equal(run.snapshot, scriptedSnapshot, "the snapshot it was read at")
+				const pipeline = Arr.map(
+					Arr.filter(run.sent, (s) => s.name !== "s_handshake" && s.name !== "s_lease"),
+					(s) => (s.name === "" ? s.text : s.name)
+				)
+				assert.deepEqual(
+					pipeline,
+					[
+						"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+						"s_prologue",
+						"s_titles",
+						"SELECT pg_catalog.pg_current_snapshot()::text",
+						"COMMIT"
+					],
+					"one pipeline, the snapshot read after the statement and before COMMIT"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "packages/run's readAtSnapshot: one REPEATABLE READ transaction, its snapshot read before COMMIT"
+		},
+		box: "the titles read at its snapshot on a cold session of the ordinary scripted server",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original: '	snapshot: "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"',
+				replacement: '	snapshot: "BEGIN READ ONLY"',
+				why: "A read at its snapshot runs under READ COMMITTED, so a transaction may commit between its rows and its snapshot."
 			}
 		]
 	}

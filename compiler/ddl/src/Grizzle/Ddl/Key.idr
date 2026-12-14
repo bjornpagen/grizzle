@@ -152,6 +152,7 @@ fnRefKeys (Installed q) acc = fnKey q :: acc
 
 rowFnKeys : RowFn -> Acc
 rowFnKeys SrfUnnest         acc = acc
+rowFnKeys SrfPgSnapshotXip  acc = acc
 rowFnKeys (InstalledRows q) acc = fnKey q :: acc
 
 -- The relations, functions and types a statement names; CTE names are local and name nothing. Every recursion is

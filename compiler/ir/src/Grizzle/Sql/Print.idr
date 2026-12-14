@@ -176,6 +176,7 @@ fnRefText (Installed q) = printQual q
 
 rowFnText : RowFn -> String
 rowFnText SrfUnnest = "unnest"
+rowFnText SrfPgSnapshotXip = "pg_catalog.pg_snapshot_xip"
 rowFnText (InstalledRows q) = printQual q
 
 windowFnText : WindowFn -> String

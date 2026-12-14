@@ -17,7 +17,15 @@ export {
 	type VercelOptions
 } from "#run/layers.ts"
 export { type Connection, type Failure, failureOf } from "#run/pg.ts"
-export { load, page, principal, probeCacheOf as probeCache, read, write } from "#run/run.ts"
+export {
+	load,
+	page,
+	principal,
+	probeCacheOf as probeCache,
+	read,
+	readAtSnapshot,
+	write
+} from "#run/run.ts"
 export * as kit from "#run/kit.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
 export type { Admin, AdminHistory, UtilityStatement } from "#run/admin.ts"

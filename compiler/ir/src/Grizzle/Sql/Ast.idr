@@ -207,7 +207,7 @@ data CatalogFn
   | FnTranslate | FnReplace | FnBtrim | FnSubstr | FnSha256 | FnConvertFrom | FnDecode | FnEncode
   | FnFloat8Send | FnToTsvector | FnWebsearchToTsquery | FnPlainToTsquery | FnTsRank | FnTsRankCd | FnCardinality
   | FnArrayToString | FnLowerBound | FnUpperBound | FnRangeMerge | FnIsNormalized
-  | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnNow | FnRight
+  | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnPgCurrentSnapshot | FnPgSnapshotXmax | FnNow | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
@@ -263,6 +263,8 @@ catalogFnName FnRangeMerge = "range_merge"
 catalogFnName FnIsNormalized = "is_normalized"
 catalogFnName FnPgSnapshotXmin = "pg_snapshot_xmin"
 catalogFnName FnPgVisibleInSnapshot = "pg_visible_in_snapshot"
+catalogFnName FnPgCurrentSnapshot = "pg_current_snapshot"
+catalogFnName FnPgSnapshotXmax = "pg_snapshot_xmax"
 catalogFnName FnNow = "now"
 catalogFnName FnRight = "right"
 catalogFnName FnConvertTo = "convert_to"
@@ -291,11 +293,12 @@ data FnRef : Type where
   Catalog : CatalogFn -> FnRef
   Installed : QualIdent -> FnRef
 
-||| A set-returning function, which stands only in FROM: pg_catalog's unnest, or an installed
-||| function returning rows.
+||| A set-returning function, which stands only in FROM: pg_catalog's unnest, pg_snapshot_xip (a snapshot's
+||| in-progress transaction ids, one xid8 row each), or an installed function returning rows.
 public export
 data RowFn : Type where
   SrfUnnest : RowFn
+  SrfPgSnapshotXip : RowFn
   InstalledRows : QualIdent -> RowFn
 
 ||| A FROM function's column aliases: its columns' names (none: no alias list), or its columns' names and then its
