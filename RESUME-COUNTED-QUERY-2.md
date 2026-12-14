@@ -1,0 +1,3 @@
+State: landed 77f0b631 (A) and 6b4b41f1 (N+P); D (query insert through an entry) is jj change usnqowuo, commit 880b3b16 on hub main e4ce2195, gated green (pnpm check aside from main's examples ICE, unit/write + pg entry-owner-append, counted-query, folded-owners; kills 6/6; consumer leg byte-identical), NOT pushed (land-push stopped by the pause). E parked as vknyqvxq (workspace COUNTED-QUERY-B), held for the consumer-API hold.
+Next: fetch, rebase usnqowuo onto main, conflict check, scripts/land-push.sh its commit; tell main and metis (tell --cwd /Users/bjorn/Documents/metis) the sha; then F per research/COUNTED-QUERY-2/HANDOFF-piece3.md.
+Held: 880b3b16c4cf89afb7be659c0e419a01db05cd06 (D, unpushed).
