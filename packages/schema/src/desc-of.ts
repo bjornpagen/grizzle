@@ -85,6 +85,12 @@ const reachSchemas = (
 }
 
 /**
+ * The declaration kinds no module names in the generated module: an array export may hold them (each is collected), and
+ * no other declaration, which is refused (GZ0105) rather than dropped.
+ */
+const unnamed: ReadonlySet<string> = new Set(["constraint", "policy", "gate"])
+
+/**
  * The compile input of every installation the exports declare, one per schema layer that is no exported layer's base,
  * its spans' files paths from `root` (the directory of grizzle.config.ts); or every refusal met.
  */
@@ -92,7 +98,35 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 	const refusals: Array<Refusal> = []
 	const exported = new Map<DeclInfo, ModuleExport>()
 	const byName = new Map<string, DeclInfo>()
-	for (const e of exports) {
+	const listed = exports.flatMap((e): ReadonlyArray<ModuleExport> =>
+		Array.isArray(e.value)
+			? e.value.flatMap((item: unknown, i) =>
+					isDecl(item) ? [{ ...e, value: item, export: `${e.export}[${i}]` }] : []
+				)
+			: []
+	)
+	for (const e of listed) {
+		if (!isDecl(e.value)) {
+			continue
+		}
+		const info = e.value.decl
+		appendAll(
+			refusals,
+			unnamed.has(info.kind)
+				? []
+				: [
+						{
+							code: "GZ0105",
+							span: info.span,
+							message: `${info.kind} ${info.name} is exported only inside the array ${e.export.slice(0, e.export.lastIndexOf("["))}: export it by name, so the generated module can name it`
+						}
+					]
+		)
+	}
+	for (const e of [
+		...exports,
+		...listed.filter((l) => isDecl(l.value) && unnamed.has(l.value.decl.kind))
+	]) {
 		if (!isDecl(e.value) || exported.has(e.value.decl)) {
 			continue
 		}

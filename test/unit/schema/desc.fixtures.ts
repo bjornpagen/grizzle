@@ -144,6 +144,8 @@ export type SpanCase =
 	| "a key naming no field"
 	| "a binding naming no field"
 	| "a call missing an argument"
+	| "a constraint exported in an array"
+	| "a relation exported only in an array"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -152,7 +154,9 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"a query's atom",
 			"a key naming no field",
 			"a binding naming no field",
-			"a call missing an argument"
+			"a call missing an argument",
+			"a constraint exported in an array",
+			"a relation exported only in an array"
 		] as const)
 	)
 
@@ -175,6 +179,8 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 			q.atomOn(Wide, (m) => m.on("nope", g.integer(1n)))
 			return { one: g.integer(1n) }
 		}),
+	"a constraint exported in an array": () => [S.key("thingKey", "hidden", g.cols(Thing, "id"))],
+	"a relation exported only in an array": () => [S.relation("Hidden", { id: g.int8 }, ["id"])],
 	"a call missing an argument": () =>
 		S.query("bad", (q) => {
 			const t = q.callAtom(spread, {})
@@ -188,7 +194,9 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"a query's atom": "q.atom(Thing)",
 	"a key naming no field": 'S.relation("Bad"',
 	"a binding naming no field": 'm.on("nope"',
-	"a call missing an argument": "q.callAtom(spread"
+	"a call missing an argument": "q.callAtom(spread",
+	"a constraint exported in an array": 'S.key("thingKey"',
+	"a relation exported only in an array": 'S.relation("Hidden"'
 }
 
 const probes: ReadonlyArray<ModuleExport> = [
@@ -207,7 +215,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 		const built = builds[kind]()
 		switch (kind) {
 			case "a relation":
-			case "a query's atom": {
+			case "a query's atom":
+			case "a constraint exported in an array": {
 				const input = inputOf(Arr.append(probes, { module: here, export: "probe", value: built }))
 				const spans = input.spans.spans
 				assert.equal(
@@ -231,7 +240,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 			}
 			case "a key naming no field":
 			case "a binding naming no field":
-			case "a call missing an argument": {
+			case "a call missing an argument":
+			case "a relation exported only in an array": {
 				const described = descOf(
 					repoRoot,
 					Arr.append(probes, { module: here, export: "bad", value: built })
@@ -244,8 +254,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 							Option.map((r) => r.code),
 							Option.getOrElse(() => "none")
 						),
-						"GZ0103",
-						"a name of no field"
+						kind === "a relation exported only in an array" ? "GZ0105" : "GZ0103",
+						"its code"
 					)
 					assert.equal(
 						refusal.pipe(
