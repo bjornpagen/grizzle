@@ -132,10 +132,32 @@ export
 revokedOf : Previous -> List StoredObject -> List StoredObject
 revokedOf prior next = filter confersAuthority (unnamed prior next)
 
+||| The target's objects, each key once: equal objects two producers state (one reader's grant of a column two of its
+||| bindings read, a column a policy lists twice) are one object, the first. Two different objects under one key are
+||| no target (`conflictingKeys`, refused before anything is drafted).
+export
+targetObjects : Target lockEv -> List (DbObject lockEv)
+targetObjects goal = go (sortBy (\a, b => compare (objKey a) (objKey b)) goal.objects)
+  where
+    go : List (DbObject lockEv) -> List (DbObject lockEv)
+    go (a :: b :: rest) = if objKey a == objKey b then go (a :: rest) else a :: go (b :: rest)
+    go xs = xs
+
+||| The keys under which the target states two objects that are not the same object (their stored statements differ).
+export
+conflictingKeys : Target lockEv -> List ObjKey
+conflictingKeys goal = go (sortBy (\a, b => compare a.key b.key) (map storedOf goal.objects))
+  where
+    go : List StoredObject -> List ObjKey
+    go (a :: b :: rest) =
+      if a.key == b.key then (if neToList a.statements == neToList b.statements then go (a :: rest) else a.key :: go (b :: rest))
+      else go (b :: rest)
+    go _ = []
+
 ||| The objects the installation holds after the migration: the target's, and the retained ones.
 export
 nextObjects : Previous -> Target lockEv -> List StoredObject
-nextObjects prior goal = let next = map storedOf goal.objects in next ++ retainedOf prior next
+nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++ retainedOf prior next
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
@@ -336,6 +358,9 @@ draft : (0 pg : Pg19Assumed) -> (previous : Previous) -> (target : Target lockEv
      -> Outcome (Draft previous target)
 draft pg previous target auth =
   if not (sameRoot previous target) then Internal (MkIce "Migrate.Draft: the committed snapshot is another installation's") else
+  if not (null (conflictingKeys target))
+    then Internal (MkIce ("Migrate.Draft: the target states two different objects under " ++ joinBy ", " (map keyText (conflictingKeys target))))
+    else
   andThen (nextSnapshot previous target) (\next =>
   let olds = previousObjects previous
       news = snapshotObjects next in
@@ -345,7 +370,7 @@ draft pg previous target auth =
       let createdKeys = mapFromList (map (\k => (k, ())) (concatMap (\c => case c of { Created n => [n.key]; _ => [] }) nominal))
           droppedAll = concatMap (\c => case c of { Dropped o => [o]; _ => [] }) nominal
           replaced = filter (\o => memberMap o.key createdKeys) droppedAll
-          revoked = revokedOf previous (map storedOf target.objects)
+          revoked = revokedOf previous (map storedOf (targetObjects target))
           dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
           retained = contentObjects olds
@@ -357,7 +382,7 @@ draft pg previous target auth =
                        ++ authorizationRefusals auth dropped in
       refusedOr refusals (
         andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
-        andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) target.objects)) (\createOrder =>
+        andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
         case neFromList (changes (reverse dropOrder) createOrder) of
           EmptyList => Done (if sameSnapshot previous next then Unchanged else Restamped next)
           HasElements plan => verified pg previous target plan next))))

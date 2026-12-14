@@ -32,7 +32,7 @@ import Data.String
 0 NoLocks : DeclPath -> List LockKey -> Type
 NoLocks _ _ = ()
 
-data Projection = IdOnly | IdAndTitle
+data Projection = IdOnly | IdAndTitle | IdAndTitleTwice
 
 target : RootName -> UserName -> UserName -> UserName -> UserName -> Projection -> Target NoLocks
 target root rel user key title projection =
@@ -45,9 +45,9 @@ target root rel user key title projection =
       fields = MkNonEmpty (field key TInt4) [field title TText]
       pk = (spell (Derived PrimaryKeyName (OnUser rel [])), PlainKey (MkNonEmpty (col key) []) Refl)
       tableObj = MkTableObj table Logged fields pk []
-      selection = MkNonEmpty (col key) (case projection of IdOnly => []; IdAndTitle => [col title])
+      selection = MkNonEmpty (col key) (case projection of IdOnly => []; IdAndTitle => [col title]; IdAndTitleTwice => [col title, col key, col title])
       cat = MkCatalogue [] []
-      summary = case projection of IdOnly => "id"; IdAndTitle => "id,title"
+      summary = case projection of IdOnly => "id"; IdAndTitle => "id,title"; IdAndTitleTwice => "id,title"
   in MkTarget root (sha256Utf8 summary) AdviceOff []
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole),
         DbGrant ReadRole (GrantUsage schema ref)] ++
@@ -75,6 +75,11 @@ cases pg mk = do
   w <- run "widen: expected t|f then t|t" IdOnly IdAndTitle
   pure [n, w]
 
+-- A target stating each column's grant twice (two producers of one reader's grant): its fresh draft's text.
+covering
+twice : (0 pg : Pg19Assumed) -> (Projection -> Target NoLocks) -> Either String String
+twice pg mk = map fst (draftText pg FreshInstallation (mk IdAndTitleTwice))
+
 state : String
 state = "SELECT has_column_privilege('r__aclproof__reader', 'aclproof.item', 'id', 'SELECT') AS can_id, has_column_privilege('r__aclproof__reader', 'aclproof.item', 'title', 'SELECT') AS can_title;"
 
@@ -93,8 +98,15 @@ reads j = case readStored [] j of
 columnDrop : String
 columnDrop = "REVOKE SELECT (\"title\") ON TABLE \"aclproof\".\"item\" FROM \"r__aclproof__reader\""
 
-checks : List (String, String, String) -> List (String, Bool)
-checks [(_, _, narrow), (_, _, widen)] =
+count : String -> String -> Nat
+count needle hay = length (filter (isPrefixOf needle) (tails (unpack hay) >>= \cs => [pack cs]))
+
+checks : Either String String -> List (String, String, String) -> List (String, Bool)
+checks dup [(_, _, narrow), (_, _, widen)] =
+  [ ("a grant two producers state is one object: drafted, each column granted once",
+      case dup of
+        Right t => count "GRANT SELECT (\"id\")" t == 1 && count "GRANT SELECT (\"title\")" t == 1
+        Left _ => False) ] ++
   [ ("narrowing revokes title alone and leaves id", isInfixOf "REVOKE SELECT (\"title\")" narrow && not (isInfixOf "(\"id\")" narrow))
   , ("widening grants title alone and leaves id", isInfixOf "GRANT SELECT (\"title\")" widen && not (isInfixOf "(\"id\")" widen))
   , ("a stored column grant reads back", reads (storedGrant ["r__aclproof__reader", "SELECT", "3", "aclproof", "item", "title"] columnDrop))
@@ -104,7 +116,7 @@ checks [(_, _, narrow), (_, _, widen)] =
       not (reads (storedGrant ["r__aclproof__reader", "SELECT", "3", "aclproof", "item", "title"] "REVOKE SELECT ON TABLE \"aclproof\".\"item\" FROM \"r__aclproof__reader\"")))
   , ("a stored grouped grant is refused", not (reads (storedGrant ["r__aclproof__reader", "SELECT", "3", "aclproof", "item", "id", "title"] "REVOKE SELECT (\"id\", \"title\") ON TABLE x FROM y")))
   , ("a stored USAGE grant on a table class is refused", not (reads (storedGrant ["r__aclproof__reader", "USAGE", "3", "aclproof"] "REVOKE USAGE ON SCHEMA \"aclproof\" FROM y"))) ]
-checks _ = [("two cases", False)]
+checks _ _ = [("two cases", False)]
 
 covering
 main : IO ()
@@ -119,8 +131,8 @@ main = do
           ["sql"] => traverse_ (\(label, t1, t2) => do
                         putStrLn ("-- " ++ label); putStrLn "BEGIN;"; putStr t1; putStrLn state; putStr t2; putStrLn state
                         putStrLn "ROLLBACK;") cs
-          [] => case filter (not . snd) (checks cs) of
-            [] => putStrLn ("grizzle-ddl-acl: every check holds (" ++ show (length (checks cs)) ++ ")")
+          [] => let dup = twice pg (target root rel reader key title) in case filter (not . snd) (checks dup cs) of
+            [] => putStrLn ("grizzle-ddl-acl: every check holds (" ++ show (length (checks dup cs)) ++ ")")
             fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
           _ => exitFailure
     _ => exitFailure
