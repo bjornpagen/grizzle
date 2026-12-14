@@ -265,12 +265,13 @@ impliedByBase ls p grants q at = case findFirst (\r => relationName r == q) (der
   Missing => Internal (MkIce InAccessEndpoint (Missed (LookupDecl (MkDeclPath DeclRelation q))))
 
 ||| The access proofs of a whole catalogue: the views, then every program for every principal serving it, then every
-||| endpoint from those proofs, every refusal gathered. A maintenance write of a stored relation is a write no
-||| principal's grant covers and this cut does not prove: refused, so none runs unproved.
+||| endpoint from those proofs, every refusal gathered. A stored relation's maintenance is no program of its own: its
+||| statements run inside the write function whose changes they follow, as its writer role, and return nothing to the
+||| caller (Plan.Statement.MaintainStmt), so they disclose no row a proof would have to cover.
 export
 proveAccess : ConstraintPlans -> StoragePlan -> (ls : LogicalSet) -> Outcome (AccessProofs (SetRoster ls))
-proveAccess _ sp ls =
-  andThen (both (buildViews ls (impliedByBase ls)) (noMaintenance sp.maintenance)) $ \(views, _) =>
+proveAccess _ _ ls =
+  andThen (buildViews ls (impliedByBase ls)) $ \views =>
   andThen (gatherAll (proveProgram (schemaOf ls) views) (servedPrograms ls)) $ \all =>
   andThen (derivePrivileges ls (concatMap touchesOf all)) $ \privileges =>
   andThen (deadPolicies ls privileges) $ \() =>
@@ -291,7 +292,3 @@ proveAccess _ sp ls =
     writesOf [] = []
     writesOf (ProvedWriteOf w :: rest) = w :: writesOf rest
     writesOf (ProvedReadOf _ :: rest) = writesOf rest
-    noMaintenance : List (DeclPath, m) -> Outcome ()
-    noMaintenance [] = Done ()
-    noMaintenance (_ :: _) =
-      Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented StoredMaintenanceWriteAccess)) [])

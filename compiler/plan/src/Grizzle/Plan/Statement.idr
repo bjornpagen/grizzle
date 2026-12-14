@@ -208,6 +208,10 @@ data PlannedStmt : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat
   ||| A check of a change appending to a family, run before the change under its owners' locks, every row it answers
   ||| a counterexample refusing the call: each owner whose new members' positions are not its count, count + 1, ….
   AppendCheck : (change : Nat) -> Violation -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
+  ||| A call of a stored derived relation's maintenance (Plan.Catalogue's PlannedMaintenance), run for its effect after
+  ||| every change of the write and before its commit-time probes, over the keys one of its changes reaches: the stored
+  ||| table's rows at those keys set equal to its definition's there.
+  MaintainCall : (relation : QualName) -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
 
 ||| A split read: the stored rows a change writes from, read by their own statement (Analysis.Catalogue's SplitRead,
 ||| numbered in change order), before the write's lock statement where its lock point is late and right after it

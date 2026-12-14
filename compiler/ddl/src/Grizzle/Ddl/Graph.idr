@@ -130,6 +130,7 @@ sourceRefs (RefusingSource _ (WriteFenced i q)) acc = insertRefs i (selectRefs q
 sourceRefs (RefusingSource _ (Moved u)) acc = updateRefs u acc
 sourceRefs (DeclaredBody _ _ _) acc = acc
 sourceRefs (CursorSource _ _) acc = acc
+sourceRefs (MaintainSource stmts) acc = foldr (\(b, _) => sqlBodyRefs b) acc (forget stmts)
 
 securityRefs : FnSecurity -> Acc
 securityRefs (DefinerOwnedBy o _) acc = OnObject (roleKey o) :: acc

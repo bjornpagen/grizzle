@@ -237,6 +237,8 @@ data PolicyGrantee : PolicyCommand -> RoleKind -> Type where
   ReadsAsReaderOwner  : PolicyGrantee ForSelect ReaderOwnerRole
   WriterCommand       : PolicyGrantee c WriterRole
   MaintainerCommand   : PolicyGrantee c MaintainerRole
+  ||| The internals role reads and writes what a stored relation's maintenance does (Lower.Program), every row.
+  InternalsCommand    : PolicyGrantee c InternalsRole
 
 -- Per command, UPDATE stating both USING and WITH CHECK.
 public export

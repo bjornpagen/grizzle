@@ -11,6 +11,7 @@ import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Advice
 import Grizzle.Name
 import Grizzle.Ddl.Role
 import Grizzle.Scalar.Helpers
@@ -56,6 +57,9 @@ data FnSource : (arity : Nat) -> Type where
   ||| An MCP endpoint's SQL tool's cursor body (Sql.Print.cursorSql), of one parameter, its statements: PL/pgSQL whose
   ||| one variable is its answer's budget in characters.
   CursorSource : (budget : Nat) -> (0 positive : IsSucc budget) -> FnSource 1
+  ||| A stored relation's maintenance (Sql.Print.maintainSql): PL/pgSQL running each statement for its effect under its
+  ||| plan's advice, binding the function's own parameters, an error of any raised again with its SQLSTATE alone.
+  MaintainSource : List1 (SqlBody arity, Advice) -> FnSource arity
 
 ||| The plan-advice mode an installation's plans were made under: pg_plan_advice off (plans as PostgreSQL makes
 ||| them, the verifier checking each; the server loads no pg_plan_advice, as PlanetScale's does not yet) or on (each
@@ -256,3 +260,15 @@ mintCursor n b positive login =
                    , MkCompositeField (spell (Variable 2)) (TyBuiltin TJson)
                    , MkCompositeField (spell (Variable 3)) (TyBuiltin TInt8) ]))
     Refl Stable Invoker (CursorSource b positive) [roleIdent login]
+
+||| A stored relation's maintenance function (Plan.Catalogue's PlannedMaintenance): VOLATILE PL/pgSQL of its reached
+||| keys' arrays, SECURITY DEFINER owned by the internals role (a stored relation is a fact of the installation, so its
+||| maintenance reads every row of what its definition reads, whatever views its caller holds), returning nothing,
+||| callable by exactly `writers`, the writer roles whose write functions call it. Whatever keys it is called with it
+||| sets the table's rows at them to its definition's there, so no call of it can make the table state another fact.
+export
+mintMaintenance : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
+               -> RoleRef InternalsRole -> List1 (SqlBody (length ps), Advice) -> (writers : List (RoleRef WriterRole))
+               -> AdviceMode -> FunctionObj
+mintMaintenance n ps fits owner stmts ws advice =
+  MkFunctionObj n ps ResultVoid fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (MaintainSource stmts) (map roleIdent ws)

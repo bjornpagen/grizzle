@@ -63,6 +63,9 @@ import Grizzle.Check.Access
 import Grizzle.Check.Installation
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
+import Grizzle.Analysis.Delta.Shape
+import Grizzle.Analysis.Delta.Term
 import Grizzle.Access.Endpoint
 import Grizzle.Access.Program
 import Grizzle.Access.Views
@@ -288,6 +291,7 @@ stmtText names (ChangeStmt _ access st checks) =
 stmtText _ (ReadBackStmt st) = "readback " ++ printBody st.sql
 stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
 stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
+stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name ++ " " ++ printBody st.sql
 -- A commit-time probe as text: its violation, its SQL and its occurrences.
 probeText : List IndexFacts -> PlannedProbe {r} p ar -> String
 probeText names pr =
@@ -1187,6 +1191,71 @@ fixtureFailures pg file checksOf = do
       Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
       Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
 
+-- The stored Listed's maintenance (stored-derived.desc: Listed = the Product rows not named 'hidden', keyed by sku,
+-- decided Stored): each write changing Product (addProducts, renameProducts, dropProducts) calls Listed's function
+-- once, over the skus its own rows reach (read off its parameters alone); addReviews, changing nothing Listed reads,
+-- calls none; the function deletes the reached keys the definition no longer holds, updates those whose row differs
+-- (record_image_ne), and inserts those Listed lacks, every table sought by its primary key, none scanned.
+maintainedChecks : List (String, List String) -> List String
+maintainedChecks ws =
+  concatMap (\w => expect (w ++ " calls Listed's maintenance over its own rows") calls w) ["addProducts", "renameProducts", "dropProducts"]
+    ++ expect "addReviews calls no maintenance" (\ss => not (any (isPrefixOf "maintain") ss)) "addReviews"
+    ++ expect "Listed's function deletes, updates and inserts by key, each table sought by its primary key" function "function Listed"
+  where
+    expect : String -> (List String -> Bool) -> String -> List String
+    expect what ok name = case lookupAssoc name ws of
+      Found ss => if ok ss then [] else [what ++ ": " ++ show ss]
+      Missing => [what ++ ": no " ++ name ++ " among " ++ show (map fst ws)]
+    calls : List String -> Bool
+    calls ss = case filter (isPrefixOf "maintain") ss of
+      [c] => andB (isPrefixOf "maintain Listed WITH" c) (andB (isInfixOf "FROM unnest($1" c) (not (isInfixOf "\"Shop\"." c)))
+      _ => False
+    sought : String -> Bool
+    sought s = all (\t => isInfixOf t s) ["\"Shop\".\"Product__pkey\")", "\"Shop\".\"Listed__pkey\")"] && not (isInfixOf "SEQ_SCAN" s)
+    function : List String -> Bool
+    function [d, u, i] =
+      isPrefixOf "DELETE FROM \"Shop\".\"Listed\"" d && isPrefixOf "UPDATE \"Shop\".\"Listed\"" u && isInfixOf "record_image_ne" u
+        && isPrefixOf "INSERT INTO \"Shop\".\"Listed\"" i && all sought [d, u, i]
+    function _ = False
+
+-- A fixture planned as the pipeline plans it, its storage decided once (Check.Installation): each write's statements as
+-- text, and each stored relation's maintenance function's statements with their advice.
+maintainedOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List (String, List String))
+maintainedOf pg d =
+  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  let ls = installationLogical ci in
+  andThen (entailConstraints (schemaOf ls) ls) $ \cpl =>
+  andThen (proveAccess cpl (storagePlanOf ls) ls) $ \proofs =>
+  andThen (renderOf (schemaOf ls)) $ \cat =>
+  mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
+                     ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
+    (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))
+
+-- stored-derived.desc with listedPage declaring Listed among its scans: its keyset page's walk of the stored Listed is
+-- the read side's to plan (B1's Half A), so this test reads its writes' maintenance alone.
+listedScanned : SemanticDesc -> SemanticDesc
+listedScanned d = either (const d) id (stackLayers (neMap schema (layerList d)))
+  where
+    query : QueryDesc -> QueryDesc
+    query q = case (q.name.text == "listedPage", mkName "Listed") of
+      (True, IsName n) => { scans := [n] } q
+      _ => q
+    schema : SchemaDesc -> SchemaDesc
+    schema s = { queries := map query s.queries } s
+
+-- The fixture's maintained writes under checks of their statements.
+covering
+maintainedFailures : (0 pg : Pg19Assumed) -> String -> (List (String, List String) -> List String) -> IO (List String)
+maintainedFailures pg file checksOf = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case maintainedOf pg (listedScanned i.description) of
+      Done ws => checksOf ws
+      Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
+
 -- The written-order case (probe.desc with every base relation's attributes reversed after decoding, as a description
 -- built in memory may list them, den's lowering's: Product (sku, name), Review (sku, productName, body, author)): every probe seeks its relation's key by the key's own index, and the plan
 -- builds no index beyond the keys' (one position space: the heading's, Analysis.Cover's and the checker's alike).
@@ -1620,4 +1689,6 @@ catalogueFailures = do
           (\p => ownedKindChecks "firstOwnedOfKind" p ++ ownedKindChecks "firstVisible" p ++ sameStatementChecks p
                   ++ flaggedChecks p ++ readBackChecks "claimThenFirstVisible" True p
                   ++ readBackChecks "noteThenFirstVisible" False p)
-  pure (sw ++ lt ++ ds ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  -- a stored derived relation maintained by the writes that change it (lane B1)
+  mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
+  pure (mt ++ sw ++ lt ++ ds ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

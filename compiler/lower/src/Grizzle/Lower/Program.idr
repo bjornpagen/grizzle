@@ -52,6 +52,7 @@ import Grizzle.Logical.Write
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
 import Grizzle.Access.Views
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
@@ -832,6 +833,8 @@ plStmtOf at (ReadBackStmt _) = notYet at WriteReadBack
 plStmtOf _ (AppendRun _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
 plStmtOf _ (AppendCheck _ v st) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys "a family's positions' check" st)
+-- a call of a stored relation's maintenance: run for its effect, after every change, under its plan's advice
+plStmtOf _ (MaintainCall _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
 
 ||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
 ||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
@@ -856,6 +859,7 @@ stmtOfPlanned (ChangeStmt _ _ s _) = s
 stmtOfPlanned (ReadBackStmt s) = s
 stmtOfPlanned (AppendRun _ s) = s
 stmtOfPlanned (AppendCheck _ _ s) = s
+stmtOfPlanned (MaintainCall _ s) = s
 
 ||| A relation input's guard: its field arrays, each the function's parameter `p_k` of its `$k`, checked before any
 ||| statement (one-dimensional, of one cardinality, holding no NULL).
@@ -1196,6 +1200,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
     changeOf (AppendCheck i _ _) = [i]
     changeOf (GuardBeforeEffects _ _) = []
     changeOf (ReadBackStmt _) = []
+    changeOf (MaintainCall _ _) = []
 
     -- The body: each statement's parts in order, each later stratum's fills placed right before the first statement of
     -- a change of that stratum (or one after it), so that stratum's changes read what the strata before it wrote. A
@@ -1257,6 +1262,127 @@ lowerWrite cs admitted env root cr rs advice rp w =
     rolesMap xs = Done (mapFromList xs)
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- Stored relations' maintenance
+
+||| A stored relation's maintenance function as the installation's objects need it: the function, each relation its
+||| statements read (its table), and the stored relation it writes.
+record MaintainedFn where
+  constructor MkMaintainedFn
+  function : FunctionObj
+  reads : List QualName
+  stored : QualName
+
+-- A maintenance function's parameters, `p_<i>` from `i`, each of its type.
+keyParams : Bits32 -> List SqlType -> List FnParam
+keyParams _ [] = []
+keyParams i (t :: ts) = MkFnParam (spell (ParamName i)) t :: keyParams (i + 1) ts
+
+keyParamsLength : (i : Bits32) -> (ts : List SqlType) -> length (keyParams i ts) = length ts
+keyParamsLength _ [] = Refl
+keyParamsLength i (_ :: ts) = cong S (keyParamsLength (i + 1) ts)
+
+-- The reached keys' arrays' types, one a key attribute.
+keyTypes : CatalogRender r -> Heading r -> List SqlType
+keyTypes cr h = map (\a => TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attributeTy)) (attributes h)
+
+keyTypesLength : (cr : CatalogRender r) -> (h : Heading r) -> length (keyTypes cr h) = length (attributes h)
+keyTypesLength cr h = lengthMap {f = \a => TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attributeTy)} (attributes h)
+
+-- Whether a write's statement calls the maintenance of `rel`.
+callsMaintenanceOf : QualName -> PlannedStmt {r} p ar -> Bool
+callsMaintenanceOf rel (MaintainCall q _) = q == rel
+callsMaintenanceOf _ _ = False
+
+||| A stored relation's planned maintenance lowered: its function (Ddl.Function.mintMaintenance) in the internals schema,
+||| its parameters the reached keys' arrays of the key attributes' types, its statements each under its plan's advice,
+||| callable by the writer roles of the writes whose statements call it; and the relations its statements read.
+lowerMaintenance : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {0 ip : IndexPlan cs} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat}
+                -> RootName -> CatalogRender (rosterOf (envOf cs)) -> DdlRoles -> AdviceMode
+                -> List (PlannedWrite {r = rosterOf (envOf cs)} v ip cat rp) -> PlannedMaintenance {r = rosterOf (envOf cs)} ip
+                -> Outcome MaintainedFn
+lowerMaintenance cs root cr rs advice writes m =
+  let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ()))
+      callers = nubBy (\a, b => roleIdent a == roleIdent b)
+                  (concatMap (\w => if any (callsMaintenanceOf m.relation) (writeStatements w)
+                                      then concatMap (\wp => case rolesOf rs (writePrincipal wp) of
+                                                               Found (_, writer) => [writer]
+                                                               Missing => []) (neToList (writeProofs w))
+                                      else []) writes)
+      reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements) in
+  let bodies = map (\(_, st) => (st.sql, st.advice)) m.statements in
+  -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements
+  case decEq (length (keyParams 0 (keyTypes cr m.keys)) + 0 <= 100) True of
+    No _ => notYet [] WriteOverParameterLimit
+    Yes fits =>
+      let stmts = replace {p = \n => List1 (SqlBody n, Advice)} (sym (trans (keyParamsLength 0 (keyTypes cr m.keys)) (keyTypesLength cr m.keys)))
+                    ((BodySelect m.lock, noAdvice) ::: bodies) in
+      Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) (keyParams 0 (keyTypes cr m.keys)) fits owner stmts callers advice)
+              reads m.relation)
+  where
+    ownRelation : Occurrence {r = rosterOf (envOf cs)} ip -> List QualName
+    ownRelation o = case o.owner of
+      OwnRelation q _ => [q]
+      _ => []
+
+||| Each maintenance function's objects: the function, then the internals role's privileges it runs with (USAGE on each
+||| schema it reads or writes, SELECT on every column of each relation it reads and of the stored relation, INSERT of
+||| every column, UPDATE of each column outside its key and DELETE on the stored relation), and, on each of those
+||| tables row security governs (`authority`'s), a policy for the internals role alone over every row
+||| (`<relation>__internals__maintain_<command>__policy`), so no caller's view hides a row of the definition from its
+||| maintenance. Each privilege and policy once, however many functions need it.
+maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> (authority : List (DbObject ev))
+                  -> List MaintainedFn -> Outcome (List (DbObject ev))
+maintenanceObjects cs root cr authority fns =
+  andThen (traverseO objectsOf fns) $ \per =>
+  Done (map (DbFunction . (.function)) fns ++ once [] (concat per))
+  where
+    owner : RoleRef InternalsRole
+    owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
+    yes : SqlExpr 0 NotNull
+    yes = ELit (LitBool True)
+    governed : QualIdent -> Bool
+    governed t = any (\o => case o of { DbRlsEnable u => u == t; _ => False }) authority
+    columnsOf : QualName -> Outcome (Decl (envOf cs) KRelation, List SqlIdent)
+    columnsOf q = case relationNamed cs q of
+      Found d => Done (d, map (\a => cr.catAttribute a.attributeName) (attributes (heading (envOf cs) d)))
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+    policyName : QualName -> String -> Outcome SqlIdent
+    policyName q op = case (userName q.name, userName "internals", userName ("maintain_" ++ op)) of
+      (IsUserName t, IsUserName p, IsUserName o) => Done (spell (TableConstraint t (PolicyOf p o)))
+      _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
+    reading : QualName -> Outcome (List (DbObject ev))
+    reading q =
+      let t = cr.catTable q in
+      andThen (columnsOf q) $ \(_, cols) =>
+      andThen (policyName q "select") $ \n =>
+      Done (DbGrant InternalsRole (GrantUsage t.schema owner) :: map (\c => DbGrant InternalsRole (GrantSelect t c owner)) cols
+            ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect InternalsRole InternalsCommand owner (SelectUsing yes))] else []))
+    writing : QualName -> Outcome (List (DbObject ev))
+    writing q =
+      let t = cr.catTable q in
+      andThen (columnsOf q) $ \(d, cols) =>
+      let keyCols = map (\c => cr.catAttribute (Authored (columnName cs c))) (neToList (primaryKey cs d)) in
+      andThen (policyName q "insert") $ \ni =>
+      andThen (policyName q "update") $ \nu =>
+      andThen (policyName q "delete") $ \nd =>
+      Done (map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites t c owner)) cols
+            ++ map (\c => DbGrant InternalsRole (GrantUpdate InternalsWrites t c owner)) (filter (\c => not (elem c keyCols)) cols)
+            ++ [DbGrant InternalsRole (GrantDelete InternalsWrites t owner)]
+            ++ (if governed t
+                  then [ DbRlsPolicy (MkRlsPolicyObj ni t ForInsert InternalsRole InternalsCommand owner (InsertCheck yes))
+                       , DbRlsPolicy (MkRlsPolicyObj nu t ForUpdate InternalsRole InternalsCommand owner (UpdateUsingCheck yes yes))
+                       , DbRlsPolicy (MkRlsPolicyObj nd t ForDelete InternalsRole InternalsCommand owner (DeleteUsing yes)) ]
+                  else []))
+    objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
+    objectsOf f = andThen (traverseO reading (nub (f.stored :: f.reads))) (\rs => mapOutcome (\ws => concat rs ++ ws) (writing f.stored))
+    -- each object once, by its statements
+    once : List (List String) -> List (DbObject ev) -> List (DbObject ev)
+    once _ [] = []
+    once seen (o :: os) =
+      let k = map render (neToList (ddlSql o)) in
+      if elem k seen then once seen os else o :: once (k :: seen) os
+
+-- ---------------------------------------------------------------------------------------------------------------
 -- An installation
 
 -- What lowering the programs builds before the installation's objects: the programs, the catalogue and its robust lock
@@ -1271,6 +1397,8 @@ record Parts where
   logins : List (RoleRef LoginRole)
   functions : List (DbObject (installationEvidence robust))
   root : RootName
+  ||| Each stored relation's maintenance function.
+  maintained : List MaintainedFn
 
 -- Every planned read and write of an installation lowered, every refusal gathered.
 lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> AdviceMode -> {0 ap : AccessProofs (SetRoster ls)} -> PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap -> Outcome Parts
@@ -1283,9 +1411,10 @@ lowerParts ls cb sp advice pc =
               (both (gatherAll (lowerSnapshot {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue (plannedReads pc)) (admittedSnapshots (admittedOf ls)))
                     (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue rs advice (plannedRobust pc)) (plannedWrites pc)))) (\(reads, (snapshots, writes)) =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
+      andThen (gatherAll (lowerMaintenance (schemaOf ls) root sp.catalogue rs advice (plannedWrites pc)) (plannedMaintenance pc)) (\maintained =>
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map fst writes) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
-                (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap snd writes) root))))
+                (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap snd writes) root maintained)))))
   where
     -- A snapshot's body is a read of the snapshot's path: lowered with its snapshot's other bodies (lowerSnapshot),
     -- never as a program of its own.
@@ -1361,6 +1490,9 @@ record InstallationObjects (0 ev : Evidence) where
   ||| after the types they cast to and before the policies and write functions that call them.
   claims : List (DbObject ev)
   authority : List (DbObject ev)
+  ||| Each stored relation's maintenance function and the internals role's privileges and policies it runs with
+  ||| (maintenanceObjects), after the authority whose row security its policies join.
+  maintenance : List (DbObject ev)
   ||| The installation's read-only psql surface (Ddl.Reader: the reader schema and owner, each declared psql login with
   ||| its CONNECTION LIMIT, the owner's column grants and policies, each policy-granted and each released entry), then each
   ||| MCP endpoint's SQL tool's cursor function (Ddl.SqlTool); none for an installation that declares no psql login.
@@ -1373,7 +1505,7 @@ inCreationOrder : InstallationObjects ev -> List (DbObject ev)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
     ++ map sumDbObject o.schema.sums ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
-    ++ o.clocks ++ o.claims ++ o.authority ++ o.reader ++ o.functions
+    ++ o.clocks ++ o.claims ++ o.authority ++ o.maintenance ++ o.reader ++ o.functions
 
 -- Whether any read of the installation states a gate (its call runs the gate function).
 readGatesOf : LogicalSet -> ReadGates
@@ -1394,10 +1526,11 @@ objectsOf ls views privileges sp render ip cb installer advice released ps =
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
+  andThen (maintenanceObjects (schemaOf ls) ps.root render authority ps.maintained) (\maintenance =>
   mapOutcome (\os =>
       MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface)
-        os clocks claims authority (surface ++ tools) ps.functions)
-    (schemaObjects (schemaOf ls) cb render ip sp)))))))
+        os clocks claims authority maintenance (surface ++ tools) ps.functions)
+    (schemaObjects (schemaOf ls) cb render ip sp))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation

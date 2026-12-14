@@ -683,7 +683,6 @@ data Unimplemented : Type where
   -- access proofs and endpoints
   ReadNoPrincipalServes : Unimplemented
   WriteNoPrincipalServes : Unimplemented
-  StoredMaintenanceWriteAccess : Unimplemented
   CallWhereAccessProofReads : Unimplemented
   RaisingTermOverHiddenRow : Unimplemented
   UndecidedOrderOverHiddenRow : Unimplemented
@@ -873,6 +872,16 @@ data Unimplemented : Type where
   ||| A derived relation's key probed at commit whose arrivals, or an arm of whose definition, no one match region under
   ||| existence tests of one table each holds, or two of whose rows compare by a column of no equality.
   ProbeDerivedKeyArm : Unimplemented
+  ||| A stored derived relation whose groups or rows carry a count (GroupCount, Multiplicity): its counted kernel.
+  MaintainCountedRelation : Unimplemented
+  ||| A checked denial constraint's delta check in a write (the denial lane's).
+  MaintainDenialCheck : Unimplemented
+  ||| A stored derived relation one of whose arms is no match region under existence tests of one table each.
+  MaintainArmShape : Unimplemented
+  ||| A change of a relation a stored derived relation reads whose rows do not name each of its key columns: read
+  ||| through another derived relation, by a column the definition does not equate to the key, or by a column the
+  ||| change itself sets, so the keys whose rows it changes are not its rows' own.
+  MaintainKeyUnread : Unimplemented
   SequenceOverDerivedOrImported : Unimplemented
   FoldOverDerivedOrImported : Unimplemented
   ||| A fold's running (before, after) pair on a member its program appends.

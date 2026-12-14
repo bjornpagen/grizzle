@@ -76,6 +76,12 @@ import Grizzle.Logical.DerivedCheck
 import Grizzle.Desc.Ast
 import Grizzle.Analysis.Catalogue as AC
 import Grizzle.Analysis.Delta
+import Grizzle.Analysis.Delta.Term
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
+import Grizzle.Base.Bytes
+import Grizzle.Scalar.Sql
+import Grizzle.Sql.Print
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Scalar.Registry
@@ -416,6 +422,48 @@ export
 readPrinted : (rg : PlannedRead {r} v p) -> PrintedSelect (length (readParams rg))
 readPrinted rg = MkPrintedSelect rg.statement rg.advice rg.advised
 
+-- 0, 1, …, n - 1, as positions of n.
+finsOf : (n : Nat) -> List (Fin n)
+finsOf Z = []
+finsOf (S k) = FZ :: map FS (finsOf k)
+
+||| A maintenance function's first statement: one exclusive transaction-scoped advisory lock per reached key, taken in
+||| lock id order, so two writes reaching one key recompute it one after the other (each statement after it reads what
+||| the other committed: READ COMMITTED takes a new snapshot per statement), and two writes never wait on each other
+||| both ways. A key's id is hashtextextended of the relation's qualified name and the key's row text: two keys sharing
+||| an id only wait on each other, never miss each other.
+||| `SELECT pg_advisory_xact_lock(d.id) FROM (SELECT DISTINCT hashtextextended('<rel>' || ROW(r.k1, …)::text, 0) AS id
+|||  FROM unnest($1, …) AS r(k1, …)) AS d ORDER BY d.id` (PostgreSQL evaluates a volatile select-list call after the sort).
+maintenanceLock : QualName -> {n : Nat} -> Vect n SqlIdent -> Lookup (SelectStmt n)
+maintenanceLock rel {n} keys = case (textLit (rel.schema.schemaText ++ "." ++ rel.name), keys, finsOf n) of
+    (IsTextLit tag, k :: ks, f :: fs) =>
+      let r = aliasIdent (MkOccId 0)
+          d = aliasIdent (MkOccId 1)
+          ident = spell (FenceColumn 0)
+          keyRow = ECast (ERow (map (ECol r) (k ::: toList ks))) (TyBuiltin TText)
+          hashed = EFnCall (Catalog FnHashTextExtended) [EBinOp OpConcat (ELit tag) keyRow, ELit (LitInt 0)]
+          ids = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll (SelectExpr hashed (Labelled ident) ::: [])
+                  [FromUnnest (map EParam (f ::: fs)) r (FnCols (k :: toList ks))] NoWhere [] NoHaving)) [] NoLimit NoOffset in
+      Found (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
+               (SelectExpr (EFnCall (Catalog FnAdvisoryXactLock) [ECol d ident]) DerivedLabel ::: [])
+               [FromSubquery NonLateral ids d] NoWhere [] NoHaving))
+             [MkOrderItem (ECol d ident) SortAsc] NoLimit NoOffset)
+    _ => Missing
+
+||| A stored relation's maintenance function planned: its relation, its reached keys' heading (its parameters are the
+||| reached keys' arrays, one a key attribute in heading order, $1 … $k), its kernel's statements in order, each with its plan's advice,
+||| and its name in the installation's internals, the digest of exactly what it runs (a changed body is another
+||| function, as a write's is).
+public export
+record PlannedMaintenance {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) where
+  constructor MkPlannedMaintenance
+  relation : QualName
+  keys : Heading r
+  ||| Its first statement: the reached keys' locks (maintenanceLock).
+  lock : SelectStmt (length (attributes keys))
+  statements : List (KernelStatement, Stmt {r} plan (length (attributes keys)))
+  name : Obj
+
 ||| Every proved read of an installation planned against its one index plan. Built by `planCatalogue` alone.
 export
 record PlannedCatalogue {0 r : Roster} (0 s : CheckedSchema) (ap : (AccessProofs r)) where
@@ -435,6 +483,8 @@ record PlannedCatalogue {0 r : Roster} (0 s : CheckedSchema) (ap : (AccessProofs
   ||| once here: every lowering reads them, none derives them again.
   catalogue : AC.Catalogue
   robust : RobustPlan catalogue
+  ||| Each stored relation's maintenance function, every write that changes it calling it.
+  maintenance : List (PlannedMaintenance {r} installationIndexes)
   writes : List (PlannedWrite {r} (proofViews ap) installationIndexes catalogue robust)
 
 ||| The installation's index plan: the indexes the DDL creates, the ones every planned read seeks.
@@ -482,6 +532,11 @@ export
 plannedWrites : (pc : (PlannedCatalogue {r} cs) ap) ->
   List (PlannedWrite {r} (proofViews ap) (catalogueIndexes pc) (plannedCatalogueOf pc) (plannedRobust pc))
 plannedWrites pc = pc.writes
+
+||| Each stored relation's maintenance function the catalogue plans.
+export
+plannedMaintenance : (pc : (PlannedCatalogue {r} cs) ap) -> List (PlannedMaintenance {r} (catalogueIndexes pc))
+plannedMaintenance pc = pc.maintenance
 
 refuseAt : JsonPath -> RefusalKind -> Outcome a
 refuseAt p k = Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])
@@ -1905,6 +1960,12 @@ testedOf (DJoin DAnti l (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ th 
   mapLookup (\t => { tests := t.tests ++ [MkSideTest True th ref conj sb] } t) (testedOf l)
 testedOf _ = Missing
 
+-- An existence test of one table on a term's rows, correlated by the term's row: NOT EXISTS (anti) or EXISTS.
+testOn : (h : Heading r) -> Rel {r} [] [] h -> SideTest {r} h -> Rel [] [] h
+testOn h l t =
+  let inner = mkJoin t.th (AtomsSnoc AtomsNil (AtomRel t.rel)) t.conj (identityProj {ctx = [h]} t.th) t.rows in
+  if t.anti then mkDJoin DAnti l inner AntiOut else mkDJoin DSemi l inner SemiOut
+
 -- A heading's column positions, in order.
 positionsOf : Heading r -> List Nat
 positionsOf h = map fst (indexed (attributes h))
@@ -1989,11 +2050,6 @@ pairProbe h key others a b = case graft b.atoms a.atoms of
     -- a test over a row of `h`, read over the pair row through the side it tested
     moved : Proj {r} [hc] (attributes h) -> SideTest {r} h -> SideTest {r} hc
     moved side t = MkSideTest t.anti t.th t.rel (map (substExpr (SubstKeep (SubstRow side (SubstThin (Drop ThinId))))) t.conj) t.rows
-    testOn : (hc : Heading r) -> Rel {r} [] [] hc -> SideTest {r} hc -> Rel [] [] hc
-    testOn hc l t =
-      let inner = mkJoin t.th (AtomsSnoc AtomsNil (AtomRel t.rel)) t.conj (identityProj {ctx = [hc]} t.th) t.rows in
-      if t.anti then mkDJoin DAnti l inner AntiOut else mkDJoin DSemi l inner SemiOut
-
 ||| The probe of a derived relation's key its body does not prove (Logical.DerivedCheck) for a write's inserts: for each
 ||| insert into a relation the definition reads positively, each term of the relation's arrivals (definedArrivalsOf) and
 ||| each arm of its definition, the arriving rows some row of the arm agrees with on the key and differs from elsewhere
@@ -2113,6 +2169,380 @@ probeReady _ _ w _ (DerivedTupleProbe _ RowsGainedOtherwise _) = refuseAt w.at (
 probeReady deps ls w irs (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls w irs c
 probeReady _ _ w _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
 
+------------------------------------------------------------------------------------------------------------------------
+-- Stored derived relations: each write's maintenance (Analysis.Storage's StoragePlan)
+--
+-- A keyed stored relation D (Analysis.Storage.Decide's `Keyed`) holds, after every write, exactly its definition's
+-- rows. A write's changes reach D's rows only at the keys their own rows name (each change's rows read through the
+-- definition's column equalities to D's key: KeyRead), so D is kept by setting its rows at those keys equal to the
+-- definition's rows there, the three statements of kernelOf Keyed: DeleteRemoved (each reached key the definition no
+-- longer holds, by D's primary key), UpdateChanged (each definition row at a reached key that differs from D's row of
+-- that key, set over it by D's primary key) and InsertAdded (each definition row at a reached key D does not hold).
+-- That is the consolidated delta applied by key: a reached key whose rows did not change cancels (no statement writes
+-- it). Every read is bound by the reached keys, so a write of k rows costs O(k log n), never a scan of D or of a
+-- relation its definition reads.
+
+-- A column at a position of a heading, by its name.
+attrAt : Heading r -> Nat -> Lookup AttrName
+attrAt hd c = mapLookup (.attributeName) (indexList c (attributes hd))
+
+-- The found ones.
+foundOnly : (a -> Lookup b) -> List a -> List b
+foundOnly _ [] = []
+foundOnly f (x :: xs) = case f x of
+  Found y => y :: foundOnly f xs
+  Missing => foundOnly f xs
+
+-- The plain columns a selection's column equalities make equal to a cell (row, column), the cell among them: closed by
+-- as many rounds as there are equalities, each round adding every cell one equality joins to the class.
+equalClass : List ((Nat, Nat), (Nat, Nat)) -> (Nat, Nat) -> List (Nat, Nat)
+equalClass eqs start = go (S (length eqs)) [start]
+  where
+    step : List (Nat, Nat) -> List (Nat, Nat)
+    step cls = nub (cls ++ concatMap (\(a, b) => if elem a cls then [b] else if elem b cls then [a] else []) eqs)
+    go : Nat -> List (Nat, Nat) -> List (Nat, Nat)
+    go Z cls = cls
+    go (S f) cls = let next = step cls in if length next == length cls then cls else go f next
+
+||| How one key column of a stored relation's arm is read off a changed relation's row: an attribute of that row, or a
+||| literal the arm projects (every row of the arm holds it, as each rule of a union states its own constant).
+data KeyCell : (0 r : Roster) -> Type where
+  FromColumn : AttrName -> KeyCell r
+  FromLiteral : ScalarTy r -> Literal -> KeyCell r
+
+Eq (KeyCell r) where
+  FromColumn a == FromColumn b = a == b
+  FromLiteral t a == FromLiteral u b = andB (t == u) (a == b)
+  _ == _ = False
+
+||| Where an arm of a stored relation's definition reads a relation, whether that read names the stored relation's key:
+||| each key column of the arm's output read off the read relation's row (in key order), or not.
+data KeyRead : (0 r : Roster) -> Type where
+  KeyedBy : List (KeyCell r) -> KeyRead r
+  NotKeyed : KeyRead r
+
+Eq (KeyRead r) where
+  KeyedBy a == KeyedBy b = a == b
+  NotKeyed == NotKeyed = True
+  _ == _ = False
+
+-- Each place a tested arm (output heading `h`, key columns `keys`) reads the relation `q`: an atom of its region, each
+-- key column's projection equal under the region's selection to a column of that atom's row; or an existence test of
+-- it, each key column of the tested output row equated with a column of the tested row by the test's conjuncts. A key
+-- column the arm projects as a literal is that literal at either.
+armKeyReads : (h : Heading r) -> QualName -> List Nat -> Tested {r} h -> List (KeyRead r)
+armKeyReads h q keys t =
+  let reads = atomReads t.atoms
+      eqs = foundOnly columnEquality t.sel in
+  concatMap (atomKey (length reads) eqs) (indexed reads) ++ concatMap testKey t.tests
+  where
+    keyExpr : Nat -> Lookup (AnyExpr {r} t.out)
+    keyExpr k = case lookupColAt h k of
+      ColFound tp (MkColIx pos _ prf) => Found (MkAnyExpr tp (projAt t.proj pos prf))
+      ColMissing => Missing
+    keyCell : Nat -> Lookup (Nat, Nat)
+    keyCell k = case keyExpr k of
+      Found (MkAnyExpr _ e) => case plainCols e of
+        [cell] => Found cell
+        _ => Missing
+      Missing => Missing
+    keyLiteral : Nat -> Lookup (KeyCell r)
+    keyLiteral k = case keyExpr k of
+      Found (MkAnyExpr _ (ELit tp l)) => Found (FromLiteral tp l)
+      _ => Missing
+    orLiteral : Nat -> Lookup (KeyCell r) -> Lookup (KeyCell r)
+    orLiteral _ (Found c) = Found c
+    orLiteral k Missing = keyLiteral k
+    keyed : Lookup (List (KeyCell r)) -> KeyRead r
+    keyed (Found cells) = KeyedBy cells
+    keyed Missing = NotKeyed
+    -- atom i (rule order) is row n - 1 - i of the region's row context
+    atomKey : Nat -> List ((Nat, Nat), (Nat, Nat)) -> (Nat, AtomRead r) -> List (KeyRead r)
+    atomKey n eqs (i, TableRead (MkRelRef q' hd _ _)) =
+      if q' == q
+        then let row = minus n (S i) in
+             [keyed (everyFound (\k => orLiteral k (case keyCell k of
+                      Found cell => case findFirst (\(rw, _) => rw == row) (equalClass eqs cell) of
+                        Found (_, c) => mapLookup FromColumn (attrAt hd c)
+                        Missing => Missing
+                      Missing => Missing)) keys)]
+        else []
+    atomKey _ _ _ = []
+    -- a test's conjuncts are over [tested row, output row]
+    testKey : SideTest {r} h -> List (KeyRead r)
+    testKey st =
+      if relRefName st.rel == q
+        then let eqs = foundOnly columnEquality st.conj in
+             [keyed (everyFound (\k => orLiteral k (firstFound (\((r1, c1), (r2, c2)) =>
+                      if andB (r1 == 0) (andB (r2 == 1) (c2 == k)) then mapLookup FromColumn (attrAt st.th c1)
+                      else if andB (r2 == 0) (andB (r1 == 1) (c1 == k)) then mapLookup FromColumn (attrAt st.th c2)
+                      else Missing) eqs)) keys)]
+        else []
+
+||| A change's rows as the maintenance reads them: the relation it changes, its rows (an insert's arrivals, an update's
+||| or delete's submitted keyed rows, their locking order dropped: the keys are a set), and the attributes it sets,
+||| whose rows hold only new values (so a key read through one is not its rows').
+record ChangedRows (0 r : Roster) where
+  constructor MkChangedRows
+  target : QualName
+  head : Heading r
+  rows : Rel {r} [] [] head
+  sets : List AttrName
+
+changedRows : ChangeReady {r} cs -> ChangedRows r
+changedRows (InsertChange ir) = MkChangedRows ir.target ir.head ir.arrivals []
+changedRows (KeyedChange kr) =
+  MkChangedRows kr.target kr.input (unordered kr.term) (case kr.kind of { SetColumns ss => forget ss; _ => [] })
+  where
+    unordered : Rel {r} [] [] h -> Rel {r} [] [] h
+    unordered (OrderLimit input _ _) = input
+    unordered t = t
+
+||| The rows of one arm of a stored relation's definition (heading `hd`) at the reached keys (heading `kh`, D's key
+||| attributes): one match region of the reached keys' atoms and the arm's, each key attribute of the arm's output
+||| equal to the reached key's, under the arm's existence tests. The arm's relations are sought by the reached keys.
+atKeys : (hd : Heading r) -> (kh : Heading r) -> Tested {r} kh -> Tested {r} hd -> Lookup (Rel {r} [] [] hd)
+atKeys hd kh a b = case a.tests of
+  (_ :: _) => Missing
+  [] => case graft b.atoms a.atoms of
+    MkGraft _ atoms fromB fromA =>
+      let pa = substProj (SubstThin fromA) a.proj
+          pb = substProj (SubstThin fromB) b.proj
+          sel = map (substExpr (SubstThin fromA)) a.sel ++ map (substExpr (SubstThin fromB)) b.sel in
+      mapLookup (\eqs => foldl (testOn hd) (mkJoin hd atoms (sel ++ eqs) pb BagHead) b.tests)
+        (everyFound (sameColumn pa pb) (map attributeName (attributes kh)))
+  where
+    sameColumn : Proj {r} ctx (attributes kh) -> Proj {r} ctx (attributes hd) -> AttrName -> Lookup (Expr {r} ctx TyBool)
+    sameColumn pa pb u = case (lookupColNamed kh u, lookupColNamed hd u) of
+      (ColFound t (MkColIx p _ prf), ColFound t' (MkColIx p' _ prf')) =>
+        case applyFn (FnCompare CmpEq t) [MkAnyExpr t (projAt pa p prf), MkAnyExpr t' (projAt pb p' prf')] of
+          Found e => case asTyped TyBool e of
+            IsTyped x => Found x
+            NotTyped _ => Missing
+          Missing => Missing
+      _ => Missing
+
+||| The stored relation's row a maintenance UPDATE or DELETE reaches, by its whole primary key: the seek its plan
+||| demands of the index plan, so the statement's target seek is a planned seek of the primary key (its SeekProof).
+public export
+record KeyTarget (0 s : CheckedSchema) where
+  constructor MkKeyTarget
+  rel : Decl (envOf s) KRelation
+  k : Column s rel
+  ks : List (Column s rel)
+  origin : DeclPath
+  at : JsonPath
+
+keyDemand : KeyTarget s -> SeekDemand s
+keyDemand t = MkSeekDemand t.rel (t.k :: t.ks) NoRange [] TargetRow t.origin t.at
+
+||| One statement of a stored relation's keyed kernel made ready: its rows' term and the demands its plan reads (a
+||| keyed one's target seek first).
+public export
+data KernelReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
+  ||| DeleteRemoved: the reached keys the definition no longer holds (`kh`, D's key attributes `key`).
+  RemovedReady : QualName -> KeyTarget s -> (kh : Heading r) -> (key : List1 AttrName) -> Rel {r} [] [] kh
+              -> List (SeekDemand s) -> KernelReady {r} s
+  ||| UpdateChanged: the definition's rows at the reached keys, each setting D's other attributes `others` over its
+  ||| key's stored row where they differ.
+  ChangedReady : QualName -> KeyTarget s -> (hd : Heading r) -> (key : List1 AttrName) -> (others : List1 AttrName)
+              -> Rel {r} [] [] hd -> List (SeekDemand s) -> KernelReady {r} s
+  ||| InsertAdded: the definition's rows at the reached keys whose key D does not hold.
+  AddedReady : QualName -> (hd : Heading r) -> Rel {r} [] [] hd -> List (SeekDemand s) -> KernelReady {r} s
+
+kernelDemands : KernelReady {r} s -> List (SeekDemand s)
+kernelDemands (RemovedReady _ t _ _ _ ds) = keyDemand t :: ds
+kernelDemands (ChangedReady _ t _ _ _ _ ds) = keyDemand t :: ds
+kernelDemands (AddedReady _ _ _ ds) = ds
+
+maintainDemands : List (KernelReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+maintainDemands [] ws = ws
+maintainDemands (k :: ks) ws = kernelDemands k ++ maintainDemands ks ws
+
+-- The lists, one after another.
+flatten : List (List a) -> List a
+flatten [] = []
+flatten (xs :: xss) = xs ++ flatten xss
+
+-- A list's head and tail as a List1, or Missing.
+list1 : List a -> Lookup (List1 a)
+list1 [] = Missing
+list1 (x :: xs) = Found (x ::: xs)
+
+||| A keyed stored relation as its maintenance reads it: its declaration and table (Half A's: the relation's own name, its
+||| heading in heading order, its primary key its declared key), the reached keys' heading `kh` (its key's attributes),
+||| its key's and its other attributes, its definition and the definition's arms, each one match region under
+||| existence tests of one table each.
+record StoredRel (ls : LogicalSet) where
+  constructor MkStoredRel
+  rel : QualName
+  at : JsonPath
+  decl : Decl (envOf (schemaOf ls)) KRelation
+  hd : Heading (SetRoster ls)
+  table : RelRef {r = SetRoster ls} hd
+  keys : List Nat
+  keyAttrs : List (Attribute (SetRoster ls))
+  kh : Heading (SetRoster ls)
+  key : List1 AttrName
+  others : Lookup (List1 AttrName)
+  body : Rel {r = SetRoster ls} [] [] hd
+  arms : List (Tested {r = SetRoster ls} hd)
+
+-- A keyed stored relation read off the logical set, at its node.
+storedRel : (ls : LogicalSet) -> QualName -> JsonPath -> Outcome (StoredRel ls)
+storedRel ls rel at = case relationNamed (schemaOf ls) rel of
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+    Found dr => withHeading dr (heading (envOf (schemaOf ls)) dr) (relRef (schemaOf ls) dr)
+  where
+    withHeading : (dr : Decl (envOf (schemaOf ls)) KRelation) -> (hd : Heading (SetRoster ls)) -> RelRef {r = SetRoster ls} hd
+               -> Outcome (StoredRel ls)
+    withHeading dr hd table =
+      let MkNonEmpty k ks = primaryKey (schemaOf ls) dr
+          keys = map columnPos (k :: ks) in
+      andThen (definitionAt (definitionsOf ls) rel hd) $ \body =>
+      andThen (gatherAll (\arm => case testedOf arm of
+                            Found t => Done t
+                            Missing => refuseAt at (NotImplemented MaintainArmShape)) (armsOf body)) $ \arms =>
+      case (keyHeadOf hd keys, everyFound (\p => indexList p (attributes hd)) keys) of
+        (Found (kh ** _), Found keyAttrs) => case list1 (map attributeName keyAttrs) of
+          Found key =>
+            let others = list1 (filter (\n => not (elem n (map attributeName keyAttrs))) (map attributeName (attributes hd))) in
+            Done (MkStoredRel rel at dr hd table keys keyAttrs kh key others body arms)
+          Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation rel)))
+        _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation rel)))
+
+||| The keys of a stored relation a change reaches, as terms of its reached keys' heading: one per distinct way the
+||| definition reads the changed relation at the key (KeyRead), each the change's own rows projected to the key (a
+||| column of its row, or an arm's literal); none where the definition does not read the changed relation. A read
+||| through another derived relation, one by a column the definition does not equate to the key, and one by a column
+||| the change itself sets (its rows hold only its new value) are refused at the relation's node.
+reachedKeys : (ls : LogicalSet) -> (st : StoredRel ls) -> ChangeReady {r = SetRoster ls} (schemaOf ls) -> Outcome (List (Rel {r = SetRoster ls} [] [] st.kh))
+reachedKeys ls st c =
+    let ch = changedRows c in
+    if not (any (\(q, _) => q == ch.target) (sideReadsOf (definitionsOf ls) st.rel)) then Done []
+    else case nub (concatMap (armKeyReads st.hd ch.target st.keys) st.arms) of
+      [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
+      reads => gatherAll (byKey ch) reads
+  where
+    byKey : ChangedRows (SetRoster ls) -> KeyRead (SetRoster ls) -> Outcome (Rel {r = SetRoster ls} [] [] st.kh)
+    byKey _ NotKeyed = refuseAt st.at (NotImplemented MaintainKeyUnread)
+    byKey ch (KeyedBy cells) =
+      let assoc = zip (map attributeName st.keyAttrs) cells in
+      if any (\c => case c of { FromColumn n => elem n ch.sets; FromLiteral _ _ => False }) cells
+        then refuseAt st.at (NotImplemented MaintainKeyUnread)
+      else case projNamed (attributes st.kh) (\u => case lookupAssoc u assoc of
+               Found (FromColumn rn) => case lookupColNamed ch.head rn of
+                 ColFound t ix => Found (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix))
+                 ColMissing => Missing
+               Found (FromLiteral t l) => Found (MkAnyExpr t (ELit t l))
+               Missing => Missing) of
+        Missing => refuseAt st.at (NotImplemented MaintainKeyUnread)
+        Found proj => Done (probeOn ch.rows (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) [] proj SetHead))
+
+||| The name of a stored relation's maintenance function's keys parameter: the reached keys, one array per key attribute.
+export
+reachedParam : String
+reachedParam = "reached"
+
+-- A term read as the rows of a statement: an existence test at its top laid under a let its one region reads, as every
+-- probe's is, so the planner plans its region and its tests as one.
+asRows : (h : Heading r) -> Rel {r} [] [] h -> Rel {r} [] [] h
+asRows h t@(DJoin _ _ _ _ _) = mkLet t (mkJoin h (AtomsSnoc AtomsNil (AtomLet h (MkLetIx 0 Refl))) [] (identityProj {ctx = []} h) BagHead)
+asRows _ t = t
+
+||| A stored relation's maintenance made ready, its function's: the relation, its reached keys' heading (its parameter
+||| `reached`, one array a key attribute), and its kernel's statements over the reached keys, in kernelOf's order.
+public export
+record MaintenanceReady {0 r : Roster} (0 s : CheckedSchema) where
+  constructor MkMaintenanceReady
+  relation : QualName
+  at : JsonPath
+  keys : Heading r
+  kernels : List (KernelReady {r} s)
+
+||| A stored relation's maintenance (Analysis.Storage.Decide's keyed kernel) over any reached keys, the rows of its
+||| parameter `reached`: DeleteRemoved (the reached keys whose definition rows are none: the reached keys antijoined
+||| with the definition bound by each, Logical.Definitions.restrictTo pushing the key's equality into every region
+||| projecting it), UpdateChanged (each arm's rows at the reached keys over the stored row of their key, where they
+||| differ; none where the key is the whole heading) and InsertAdded (each arm's rows at the reached keys whose key the
+||| table does not hold). Whatever keys it is given it sets the table's rows at them to the definition's there, so it is
+||| idempotent: a direct caller can make it write nothing the definition does not say.
+maintenanceReady : Dependencies -> (ls : LogicalSet) -> StoredRel ls -> Outcome (MaintenanceReady {r = SetRoster ls} (schemaOf ls))
+maintenanceReady deps ls st =
+  let path = MkDeclPath DeclRelation st.rel
+      MkNonEmpty k ks = primaryKey (schemaOf ls) st.decl
+      target = MkKeyTarget st.decl k ks path st.at
+      reached = mkJoin st.kh (AtomsSnoc AtomsNil (AtomRows (RowsOfParam reachedParam) st.kh)) [] (identityProj {ctx = []} st.kh) BagHead in
+  case (testedOf reached, pairs, pairedWith CmpEq st.hd st.hd (map (\c => (c, c)) st.keys)) of
+    (Found a, Found ps, Found held) =>
+      andThen (case restrictTo st.kh (MkRowIx 0 Refl) ps (thinRel (Drop ThinId) st.body) of
+                 Found bound => let t = asRows st.kh (mkDJoin DAnti reached bound AntiOut) in
+                                mapOutcome (\ds => [RemovedReady st.rel target st.kh st.key t ds]) (demands path t)
+                 Missing => refuseAt st.at (NotImplemented MaintainArmShape)) $ \removes =>
+      andThen (gatherAll (\arm => case atKeys st.hd st.kh a arm of
+                                    Found n => Done n
+                                    Missing => refuseAt st.at (NotImplemented MaintainArmShape)) st.arms) $ \rows =>
+      andThen (case st.others of
+                 Found os => gatherAll (\n => let t = asRows st.hd n in mapOutcome (ChangedReady st.rel target st.hd st.key os t) (demands path t)) rows
+                 Missing => Done []) $ \changes =>
+      andThen (gatherAll (\n => let t = asRows st.hd (testOn st.hd n (MkSideTest True st.hd st.table held BagHead)) in
+                                mapOutcome (AddedReady st.rel st.hd t) (demands path t)) rows) $ \adds =>
+      Done (MkMaintenanceReady st.rel st.at st.kh (removes ++ changes ++ adds))
+    _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation st.rel)))
+  where
+    -- each key attribute's (heading position, reached position)
+    pairs : Lookup (List (Nat, Nat))
+    pairs = everyFound (\u => case (indexWhere (\x => attributeName x == u) (attributes st.hd), indexWhere (\x => attributeName x == u) (attributes st.kh)) of
+                                (Found i, Found j) => Found (i, j)
+                                _ => Missing) (forget st.key)
+    demands : DeclPath -> Rel {r = SetRoster ls} [] [] h -> Outcome (List (SeekDemand (schemaOf ls)))
+    demands path t = demandsOfRel (schemaOf ls) deps noScans path st.at t
+
+||| The keyed stored relations some write maintains (Analysis.Storage.StoragePlan's maintenance), each once, at its node.
+maintainedRelations : StoragePlan -> List (QualName, JsonPath)
+maintainedRelations sp = nubBy (\a, b => fst a == fst b) (concatMap (\(_, plan) => concatMap keyed plan) sp.maintenance)
+  where
+    keyed : MaintenanceAction -> List (QualName, JsonPath)
+    keyed (Maintain rel at Keyed _) = [(rel, at)]
+    keyed _ = []
+
+||| A write's call of a stored relation's maintenance made ready: the keys one of its changes reaches, and its demands.
+public export
+record CallReady {0 r : Roster} (0 s : CheckedSchema) where
+  constructor MkCallReady
+  relation : QualName
+  keys : Heading r
+  reached : Rel {r} [] [] keys
+  demands : List (SeekDemand s)
+
+callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+callDemands [] ws = ws
+callDemands (c :: cs') ws = c.demands ++ callDemands cs' ws
+
+||| A write's maintenance made ready (Analysis.Storage.maintenanceOf, in its order, dependencies first): for each keyed
+||| stored relation it changes, a call of the relation's maintenance with the keys each of its changes reaches. A counted
+||| relation's kernel and a denial constraint's delta check are refused at their node.
+callsReady : Dependencies -> (ls : LogicalSet) -> StoragePlan -> (WriteIR (SetRoster ls))
+          -> List (ChangeReady {r = SetRoster ls} (schemaOf ls)) -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+callsReady deps ls sp w changes = mapOutcome flatten (gatherAll action (maintenanceOf sp w.path))
+  where
+    calls : StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+    -- one call a relation, over every key its changes reach, each once (its locks then taken in one order)
+    calls st =
+      andThen (mapOutcome flatten (gatherAll (reachedKeys ls st) changes)) $ \reached =>
+      case reached of
+        [] => Done []
+        [t] => one t
+        (a :: b :: rest) => one (mkLet (mkFacetUnion a b rest) (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet st.kh (MkLetIx 0 Refl))) [] (identityProj {ctx = []} st.kh) SetHead))
+      where
+        one : Rel {r = SetRoster ls} [] [] st.kh -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+        one t = mapOutcome (\ds => [MkCallReady st.rel st.kh t ds]) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at t)
+    action : MaintenanceAction -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+    action (Maintain rel at Keyed _) = andThen (storedRel ls rel at) calls
+    action (Maintain _ at GroupCount _) = refuseAt at (NotImplemented MaintainCountedRelation)
+    action (Maintain _ at Multiplicity _) = refuseAt at (NotImplemented MaintainCountedRelation)
+    action (CheckDenial _ at _ _) = refuseAt at (NotImplemented MaintainDenialCheck)
+
 -- A semijoin required of every submitted row holds exactly when its antijoin is empty.
 -- Substitute away the predicate's one-row term, retaining every typed equality.
 data GuardReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
@@ -2201,6 +2631,8 @@ record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r
   admission : (GuardReady {r} s)
   splits : List (SplitReady {r} s)
   changes : List (ChangeReady {r} s)
+  ||| Its calls of its stored relations' maintenance, run after its changes and before its probes.
+  maintenance : List (CallReady {r} s)
   probes : List (ProbeReady {r} s)
   readBacks : List (ReadBackReady {r} s)
 
@@ -2218,8 +2650,9 @@ writeReady deps ls inst cat checks pw =
           andThen (decided st.splitChanges (writeChanges w)) $ \(admission, splits, changes) =>
           andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
+          andThen (callsReady deps ls (storagePlanOf ls) w irs) $ \calls =>
           andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks w))) $ \prs =>
-          mapOutcome (MkWriteReady pw admission splits irs prs)
+          mapOutcome (MkWriteReady pw admission splits irs calls prs)
             (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) w.readBacks)
   where
     -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
@@ -2273,8 +2706,8 @@ guardSources (MatchRequired src _ _) = [src]
 writesDemands : List ((WriteReady {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
 writesDemands [] ws = ws
 writesDemands (wr :: wrs) ws =
-  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (probeDemands wr.probes
-    (readBackDemands wr.readBacks (writesDemands wrs ws)))))
+  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands wr.maintenance (probeDemands wr.probes
+    (readBackDemands wr.readBacks (writesDemands wrs ws))))))
 
 -- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : (cs : CheckedSchema) -> QualName -> (xs : List (Index cs)) -> Lookup (y ** Elem y xs)
@@ -2580,6 +3013,131 @@ planReadBacks names sp w (rb :: rbs) ss =
   andThen (planReadBack names sp w rb mine) $ \b =>
   mapOutcome (\(bs, left) => (b :: bs, left)) (planReadBacks names sp w rbs rest)
 
+||| Where a statement is planned: the program or relation asking (its demands' origin), the relations it declares read
+||| whole, and its node.
+record PlanSite where
+  constructor MkPlanSite
+  path : DeclPath
+  scans : DeclaredScans
+  at : JsonPath
+
+-- A statement's rows planned with its own seeks, and their occurrences.
+rowsPlanned : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 h : Heading (rosterOf (envOf cs))} -> IndexNames ixp.indexes -> Spelling (rosterOf (envOf cs)) -> SizeEnv -> PlanSite
+           -> (ds : List (SeekDemand cs)) -> Seeks ixp ds -> Rel {r = rosterOf (envOf cs)} [] [] h
+           -> Outcome (PlannedRel {r = rosterOf (envOf cs)} ixp h, List (Occurrence {r = rosterOf (envOf cs)} ixp))
+rowsPlanned names sp sz site ds seeks rows =
+  let inputs = MkPlanInputs (Val cs) site.path site.scans ds seeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 in
+  andThen (planned site.at (planRel inputs rows)) $ \pr =>
+  mapOutcome (\occs => (pr, occs)) (occurrencesOf ixp pr.entry)
+
+-- The data-changing statement a statement's rows' plan feeds, with that plan's advice.
+dmlStmt : {0 cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 ar : Nat} -> {0 h : Heading (rosterOf (envOf cs))} -> DeclPath -> StatementSpelling (rosterOf (envOf cs)) ar
+       -> List (Occurrence {r = rosterOf (envOf cs)} ixp) -> PlanEntry {r = rosterOf (envOf cs)} ixp h -> DmlShape ixp ar
+       -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp ar)
+dmlStmt path statement occs entry shape = case projectDml statement shape entry of
+  DmlProjected stmt advice adv => Done (MkStmt stmt advice adv occs [])
+  DmlFailed (TermRefused rs) => Refused rs
+  DmlFailed (TermInternal ice) => Internal ice
+  DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl path)))
+
+-- One statement of a stored relation's kernel planned against the installation's index plan with its own seeks: its
+-- rows' query planned as any probe's, fed to the DELETE, UPDATE or INSERT of the stored table (Plan.Dml), the UPDATE's
+-- and DELETE's target reached by the planned seek of its primary key (their SeekProof), an UPDATE setting only a row
+-- that differs (record_image_ne, as a put's).
+planKernel : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> PlanSite
+          -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (k : KernelReady {r = rosterOf (envOf cs)} cs) -> {ws : List (SeekDemand cs)}
+          -> Seeks ixp (kernelDemands k ++ ws) -> Outcome ((KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planKernel names sp sz site params (RemovedReady rel t kh key rows ds) (sk :: ss) =
+  let (mine, rest) = splitSeeks {xs = ds} ss in
+  andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
+  let occ = MkOccId pr.nextFree
+      cols = map (catAttribute sp.catalogue) key in
+  mapOutcome (\st => ((DeleteRemoved, st), rest))
+    (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
+       (DmlDelete (catTable sp.catalogue rel) occ (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
+          (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) [] (MkPlanName (occ.occNumber + 1)) NoRowsReturned))
+planKernel names sp sz site params (ChangedReady rel t hd key others rows ds) (sk :: ss) =
+  let (mine, rest) = splitSeeks {xs = ds} ss in
+  andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
+  let occ = MkOccId pr.nextFree
+      src = MkPlanName (occ.occNumber + 1)
+      g = aliasIdent occ
+      q = fenceIdent src
+      cols = map (catAttribute sp.catalogue) key
+      sets = map (catAttribute sp.catalogue) others
+      differs = EFnCall (Catalog FnRecordImageNe) [ERow (map (ECol g) sets), ERow (map (ECol q) sets)] in
+  mapOutcome (\st => ((UpdateChanged, st), rest))
+    (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
+       (DmlUpdate (catTable sp.catalogue rel) occ (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
+          (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) (map (\c => MkSetAssign c (ECol q c)) sets)
+          [differs] src NoReturning))
+planKernel names sp sz site params (AddedReady rel hd rows ds) ss =
+  let (mine, rest) = splitSeeks {xs = ds} ss in
+  andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
+  case map (\a => catAttribute sp.catalogue a.attributeName) (attributes hd) of
+    [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation rel)))
+    (c :: more) =>
+      mapOutcome (\st => ((InsertAdded, st), rest))
+        (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
+           (DmlInsert (catTable sp.catalogue rel) (MkOccId pr.nextFree) (c ::: more) RefuseConflict NoRowsReturned AsPlanned))
+
+planKernels : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> PlanSite
+           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ks : List (KernelReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
+           -> Seeks ixp (maintainDemands ks ws) -> Outcome (List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planKernels _ _ _ _ _ [] ss = Done ([], ss)
+planKernels names sp sz site params (k :: ks) ss =
+  andThen (planKernel names sp sz site params k ss) $ \(st, rest) =>
+  mapOutcome (\(sts, left) => (st :: sts, left)) (planKernels names sp sz site params ks rest)
+
+
+kernelText : KernelStatement -> String
+kernelText DeleteRemoved = "delete-removed"
+kernelText UpdateChanged = "update-changed"
+kernelText InsertAdded = "insert-added"
+kernelText AddWeights = "add-weights"
+kernelText DropZeros = "drop-zeros"
+kernelText InsertNew = "insert-new"
+
+maintenancesDemands : List (MaintenanceReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+maintenancesDemands [] ws = ws
+maintenancesDemands (m :: ms) ws = maintainDemands m.kernels (maintenancesDemands ms ws)
+
+planMaintenances : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv
+                -> (ms : List (MaintenanceReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
+                -> Seeks ixp (maintenancesDemands ms ws) -> Outcome (List (PlannedMaintenance {r = rosterOf (envOf cs)} ixp), Seeks ixp ws)
+planMaintenances _ _ _ [] ss = Done ([], ss)
+planMaintenances names sp sz (m :: ms) ss =
+  let site = MkPlanSite (MkDeclPath DeclRelation m.relation) noScans m.at in
+  andThen (planKernels names sp sz site (map (RowsField reachedParam) (attributes m.keys)) m.kernels ss) $ \(sts, rest) =>
+  case maintenanceLock m.relation (fromList (map (\a => catAttribute sp.catalogue a.attributeName) (attributes m.keys))) of
+   Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
+   Found lockStmt =>
+    let lock = replace {p = SelectStmt} (lengthMap {f = \a => catAttribute sp.catalogue a.attributeName} (attributes m.keys)) lockStmt
+        text = "maintain " ++ m.relation.schema.schemaText ++ "." ++ m.relation.name ++ "\n" ++ printSql (StmtSelect lock) ++ "\n"
+               ++ concatMap (\(k, st) => kernelText k ++ "\n" ++ printAdvice st.advice ++ "\n" ++ printBody st.sql ++ "\n") sts
+        planned = MkPlannedMaintenance m.relation m.keys lock (replace {p = \n => List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp n)} (lengthMap {f = RowsField reachedParam} (attributes m.keys)) sts) (Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))) in
+    mapOutcome (\(ps, left) => (planned :: ps, left)) (planMaintenances names sp sz ms rest)
+
+-- A write's call of a stored relation's maintenance planned: its reached keys' query planned with its own seeks, the
+-- function (the relation's planned maintenance) called once over them.
+planCalls : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+         -> (params : List (StmtParam (rosterOf (envOf cs)))) -> List (QualName, Obj) -> (calls : List (CallReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
+         -> Seeks ixp (callDemands calls ws) -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planCalls _ _ _ _ _ _ [] ss = Done ([], ss)
+planCalls names sp sz w params fns (c :: more) ss =
+  let (mine, rest) = splitSeeks {xs = c.demands} ss in
+  andThen (rowsPlanned names sp sz (MkPlanSite w.path w.scans w.at) c.demands mine c.reached) $ \(pr, occs) =>
+  andThen (case (lookupAssoc c.relation fns, map typed (attributes c.keys)) of
+             (Found fn, k :: ks) =>
+               dmlStmt w.path (paramSpelling sp WriterClaims params) occs pr.entry
+                 (DmlMaintainCall (Internals sp.catalogue.sqlNames.root fn) (MkOccId pr.nextFree) (k ::: ks))
+             (Missing, _) => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation c.relation))))
+             (_, []) => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation c.relation)))) $ \st =>
+  mapOutcome (\(sts, left) => (MaintainCall c.relation st :: sts, left)) (planCalls names sp sz w params fns more rest)
+  where
+    typed : Attribute (rosterOf (envOf cs)) -> (SqlIdent, SqlType)
+    typed a = (catAttribute sp.catalogue a.attributeName, sqlTypeOf sp.catalogue.catSpell sp.catalogue.sqlNames a.attributeTy)
+
 planGuard : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> (ix : ProgramIx cat dp)
          -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
          -> (g : (GuardReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (guardDemands g ws)
@@ -2592,10 +3150,10 @@ planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEn
     mapOutcome (\st => (Require src ok v st, rest)) (planProbeStmt names sp sz w params AsPlanned p mine)
 
 planWrites : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
-          -> SizeEnv -> (wrs : List ((WriteReady {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
+          -> SizeEnv -> List (QualName, Obj) -> (wrs : List ((WriteReady {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
           -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp))
-planWrites _ _ _ _ [] _ = Done []
-planWrites rp names sp sz (wr :: wrs) ss =
+planWrites _ _ _ _ _ [] _ = Done []
+planWrites rp names sp sz fns (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params
                  ++ concatMap (\(n, s) => map (SplitColumn n) s.read.head.attributes) (zip [0 .. length wr.splits] wr.splits) in
@@ -2605,10 +3163,11 @@ planWrites rp names sp sz (wr :: wrs) ss =
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
       andThen (planSplits names sp sz w params wr.splits afterDecision) $ \(splits, afterSplits) =>
       andThen (planInserts names sp sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
-      andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, afterProbes) =>
+      andThen (planCalls names sp sz w params fns wr.maintenance afterInserts) $ \(maintained, afterMaintenance) =>
+      andThen (planProbes names sp sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
       andThen (planReadBacks names sp w wr.readBacks afterProbes) $ \(backs, rest) =>
-      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits sts probes backs ::)
-        (planWrites rp names sp sz wrs rest)
+      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs ::)
+        (planWrites rp names sp sz fns wrs rest)
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),
 -- optimized as any read is, its demands read off the term that runs, every relation the body reads declared scanned
@@ -2763,12 +3322,15 @@ planPubKeys names sp (x :: xs) ss =
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
 ||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
+||| Each stored relation some write maintains (the logical set's storage plan, storagePlanOf) has its maintenance function
+||| planned beside them, each write calling it over the keys its changes reach.
 export
 planCatalogue : (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
              -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews
              -> Outcome (PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap)
 planCatalogue ls ap sp indexName iv =
-  let sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls)) in
+  let storage = storagePlanOf ls
+      sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls)) in
   andThen (dependenciesOf (schemaOf ls)) $ \deps =>
   andThen (orderedChecks (schemaOf ls)) $ \checks =>
   andThen (catalogueOf ls checks) $ \cat =>
@@ -2782,15 +3344,18 @@ planCatalogue ls ap sp indexName iv =
   andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
   andThen (gatherAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
   andThen (gatherAll (pubKeyReady deps ls anyTx) derivedPublications) $ \keyeds =>
+  andThen (gatherAll (\(rel, at) => andThen (storedRel ls rel at) (maintenanceReady deps ls)) (maintainedRelations storage)) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
-  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (pubKeyDemands keyeds (writesDemands wrs ws)))))) $ \(MkPlanned ixp seeks) =>
+  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs ws))))))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf indexName ixp.indexes) $ \names =>
   andThen (planAll names sp iv rds seeks) $ \(reads, afterReads) =>
   andThen (planReleases names sp rels afterReads) $ \(released, afterReleases) =>
   andThen (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
-  andThen (planPubKeys names sp keyeds afterPublished) $ \(keyedAdvice, rest) =>
-  mapOutcome (MkPlannedCatalogue ixp names reads released published keyedAdvice cat rp) (planWrites rp names sp sz wrs rest)
+  andThen (planPubKeys names sp keyeds afterPublished) $ \(keyedAdvice, afterKeyed) =>
+  andThen (planMaintenances names sp sz mrs afterKeyed) $ \(maintained, rest) =>
+  mapOutcome (MkPlannedCatalogue ixp names reads released published keyedAdvice cat rp maintained)
+    (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest)
   where
     -- each publication of a derived relation, by its name and its relation's: its source view reads the relation's every
     -- row as the publisher

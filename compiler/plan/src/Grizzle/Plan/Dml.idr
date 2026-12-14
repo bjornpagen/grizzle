@@ -89,6 +89,11 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
     (owner : QualIdent) -> (ownerOccurrence : OccId) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (position : SqlIdent) ->
     (count : SqlIdent) -> DmlShape ip ar
+  ||| A stored relation's maintenance called over the keys a write's change reaches (Plan.Catalogue's CallReady): the
+  ||| planned keys as the materialized CTE q_s, gathered into one array a key attribute, each in the key's order (so
+  ||| the arrays' k-th elements are one key), the function called once over them (the empty arrays where none):
+  |||   WITH q_s AS MATERIALIZED (<reached keys>) SELECT fn(coalesce(array_agg(r.k1 ORDER BY r.k1, …), '{}'), …) FROM q_s AS r
+  DmlMaintainCall : (fn : ObjRef) -> (callOccurrence : OccId) -> (keys : List1 (SqlIdent, SqlType)) -> DmlShape ip ar
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Data-changing statements.
@@ -374,3 +379,23 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
           rT = MkAdviceTarget rg Outermost in
       [ JoinOrder (OrderRel dT ::: [OrderRel rT, OrderRel gT]), JoinMethodItem NestedLoopPlainTag (InnerRel gT)
       , IndexScanItem gT keyIdent, NoGatherItem dT, NoGatherItem gT, NoGatherItem rT ]
+projectDml st (DmlMaintainCall fn occ keys) e =
+  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+    (Right src, Right srcAdvice) =>
+      DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
+                     (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall (Installed fn) (map gathered (forget keys))) DerivedLabel ::: [])
+                                   [FromCte qs rg] NoWhere [] NoHaving))
+                     [] NoLimit NoOffset))
+                   (MkAdvice (srcAdvice ++ [NoGatherItem (MkAdviceTarget rg Outermost)])) FromItsPlan
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
+  where
+    qs : SqlIdent
+    qs = fenceIdent (MkPlanName (occ.occNumber + 1))
+    rg : SqlIdent
+    rg = aliasIdent occ
+    keyOrder : List (OrderItem ar)
+    keyOrder = map (\(k, _) => MkOrderItem (ECol rg k) SortAsc) (forget keys)
+    -- one key attribute's values, in the key's order; the empty array of its type where no key is reached
+    gathered : (SqlIdent, SqlType) -> SqlExpr ar NotNull
+    gathered (k, t) = ECoalesce (EAggNullable (AggUnary AggArray AggAll (ECol rg k) keyOrder)) (ELit (LitEmptyArray t))

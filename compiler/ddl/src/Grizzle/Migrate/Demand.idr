@@ -330,6 +330,7 @@ isPlPgSql (RefusingSource _ _) = True
 isPlPgSql (DeclaredBody PlPgSqlLanguage _ _) = True
 isPlPgSql (DeclaredBody SqlLanguage _ _) = False
 isPlPgSql (CursorSource _ _) = True
+isPlPgSql (MaintainSource _) = True
 
 functionHeld : (name : QualIdent) -> (types : List SqlType) -> (plpgsql : Bool) -> (definition : Nat) -> List LockTag
 functionHeld name types plpgsql len =

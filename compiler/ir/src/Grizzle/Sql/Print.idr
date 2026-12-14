@@ -58,6 +58,8 @@ data Kw
   | KPermissive | KEnable | KHeap | KDatabase | KConnect | KConnection | KOption | KInsufficientPrivilege | KFormatFn
   | KAclexplode | KPgDatabase | KPgRoles | KDatacl | KDatname | KGrantee | KOid | KRolname | KPrivilegeType
   | KFormatIdent | KAdd
+  -- PL/pgSQL's condition of every error, and the raised one's SQLSTATE in an EXCEPTION handler
+  | KOthers | KSqlstateVar
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
   | KAliasD | KAliasA | KAliasR
   | KLoCreate | KLoCreat | KLoFromBytea | KLowrite | KLoPut | KLoTruncate | KLoTruncate64 | KLoUnlink | KLoImport
@@ -82,7 +84,7 @@ data Punct
 public export
 data Message
   = ArraysNotOneRow | WritesReadCommitted | GateNotMet | ConnectNotGranted | ConnectStillHeld | ConnectGrantOptionRequired
-  | LockShareExceeded
+  | LockShareExceeded | MaintenanceFailed
 
 ||| A standard string constant, `'…'` (its `'` doubled), of a fixed text: a SQLSTATE, a setting's name, a fixed message,
 ||| a setting's value, a privilege, the empty array.
@@ -291,6 +293,8 @@ kwText KGrant = "GRANT"
 kwText KTo = "TO"
 kwText KInherit = "INHERIT"
 kwText KTrueWord = "TRUE"
+kwText KOthers = "OTHERS"
+kwText KSqlstateVar = "SQLSTATE"
 kwText KFalseWord = "FALSE"
 kwText KDomain = "DOMAIN"
 kwText KType = "TYPE"
@@ -580,6 +584,7 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainMessage ConnectStillHeld => "the login still holds CONNECT on the database"
   PlainMessage ConnectGrantOptionRequired => "database CONNECT grant option required"
   PlainMessage LockShareExceeded => "grizzle: the call's locks pass its transaction's share of the lock table"
+  PlainMessage MaintenanceFailed => "grizzle: a stored relation's maintenance failed"
   PlainUtc => "UTC"
   PlainIsoYmd => "ISO, YMD"
   PlainPostgres => "postgres"
@@ -1894,6 +1899,21 @@ refusingSql r how = kw KBegin <+> nl <+> block (body how ++ line (kws [KReturn, 
 export
 printRefusing : InternalRaise -> Refusing -> String
 printRefusing r how = render (refusingSql r how)
+
+||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `BEGIN … EXCEPTION … END`: each statement run
+||| for its effect under its own advice, its parameters the function's own (`$1` …); any error it raises is raised again
+||| under its own SQLSTATE (a serialization failure stays one, so its caller retries) with a fixed message, so no error
+||| of it carries a row its caller could not read.
+export
+maintainSql : List1 (SqlBody p, Advice) -> Sql
+maintainSql stmts =
+  kw KDeclare <+> nl
+    <+> block (line (local LocalDiscard <~> kw KBigint <+> semi))
+    <+> kw KBegin <+> nl
+    <+> block (concatMap (\(b, a) => adviceLine a ++ runLines bare b NoCapture) (forget stmts))
+    <+> kws [KException, KWhen, KOthers, KThen] <+> nl
+    <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
+    <+> kw KEnd
 
 ||| An MCP endpoint's SQL tool's body (Ddl.Function's CursorSource), `DECLARE … BEGIN … END`, its one variable its answer's
 ||| budget in characters. It makes its transaction READ ONLY first (no later statement can take that back: PostgreSQL

@@ -612,7 +612,6 @@ public export
 unimplementedDoc : Unimplemented -> Doc
 unimplementedDoc ReadNoPrincipalServes = "a read no principal serves"
 unimplementedDoc WriteNoPrincipalServes = "a write no principal serves"
-unimplementedDoc StoredMaintenanceWriteAccess = "a stored relation's maintenance write (its access proof)"
 unimplementedDoc CallWhereAccessProofReads =
   "a function call where an access proof reads (its body's reads are not yet known to the access proofs)"
 unimplementedDoc RaisingTermOverHiddenRow =
@@ -773,6 +772,10 @@ unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a d
 unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert"
 unimplementedDoc ProbeDerivedGainsOtherwise = "planning a probe of the rows a derived relation gains otherwise than by an insert"
 unimplementedDoc ProbeDerivedKeyArm = "planning a commit-time probe of a derived relation's key over an arm no one match region holds"
+unimplementedDoc MaintainCountedRelation = "maintaining a stored derived relation whose rows carry a count"
+unimplementedDoc MaintainDenialCheck = "checking a denial constraint by its delta in a write"
+unimplementedDoc MaintainArmShape = "maintaining a stored derived relation an arm of whose definition no one match region under existence tests of one table each holds"
+unimplementedDoc MaintainKeyUnread = "maintaining a stored derived relation through a change whose rows do not name its key"
 unimplementedDoc SequenceOverDerivedOrImported = "a sequence over a derived or imported relation"
 unimplementedDoc FoldOverDerivedOrImported = "a fold over a derived or imported relation"
 unimplementedDoc FoldRunningPairAppended = "a fold's running (before, after) pair on an appended member"
