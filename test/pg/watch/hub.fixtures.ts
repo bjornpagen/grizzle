@@ -7,8 +7,12 @@
  * `"__grizzle__Web".installation("watchFloor")`.
  */
 
+import { assert } from "@bjornpagen/testing/assert"
+import { Array as Arr, Effect, Stream, String as Str } from "effect"
+import { ChildProcess } from "effect/process"
+
 /** One printed hub function: its parameters, its OUT columns (none for a void one) and its body. */
-export interface PrintedFunction {
+interface PrintedFunction {
 	readonly params: string
 	readonly out: string
 	readonly body: string
@@ -60,3 +64,29 @@ export const hubTeardown = (database: string): ReadonlyArray<string> => [
 
 /** The hub's login of the installation in `database`. */
 export const hubLogin = (database: string): string => `${database}_hub`
+
+const watchTest = new URL(
+	"../../../compiler/ir/test/build/exec/grizzle-watch-test",
+	import.meta.url
+).pathname
+const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
+
+/** The hub's two functions as the watch test prints them. */
+export const printedHub = Effect.scoped(
+	Effect.gen(function* () {
+		const handle = yield* ChildProcess.make(watchTest, ["print-hub"], { cwd: watchTestDirectory })
+		const text = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
+		const exit = yield* handle.exitCode
+		assert.equal(Number(exit), 0, `the watch test printed no hub: ${text}`)
+		const lines = Arr.filter(Str.split(text, "\n"), Str.isNonEmpty)
+		const fnOf = (name: string): PrintedFunction => {
+			const line = Arr.findFirst(lines, Str.startsWith(`${name}\t`))
+			if (line._tag === "None") {
+				return assert.fail(`no printed ${name}`)
+			}
+			const [, params, out, body] = Str.split(line.value, "\t")
+			return { params: params ?? "", out: out ?? "", body: body ?? "" }
+		}
+		return { poll: fnOf("poll"), gc: fnOf("gc") }
+	})
+).pipe(Effect.orDie)

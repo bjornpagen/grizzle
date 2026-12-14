@@ -18,41 +18,9 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, Stream, String as Str } from "effect"
-import { ChildProcess } from "effect/process"
+import { Array as Arr, Effect, String as Str } from "effect"
 import * as Pg from "pg"
-import {
-	hubLogin,
-	hubSetup,
-	hubTeardown,
-	type PrintedFunction
-} from "#test/pg/watch/hub.fixtures.ts"
-
-const watchTest = new URL(
-	"../../../compiler/ir/test/build/exec/grizzle-watch-test",
-	import.meta.url
-).pathname
-const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
-
-/** The hub's two functions as the watch test prints them. */
-const printedHub = Effect.scoped(
-	Effect.gen(function* () {
-		const handle = yield* ChildProcess.make(watchTest, ["print-hub"], { cwd: watchTestDirectory })
-		const text = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
-		const exit = yield* handle.exitCode
-		assert.equal(Number(exit), 0, `the watch test printed no hub: ${text}`)
-		const lines = Arr.filter(Str.split(text, "\n"), Str.isNonEmpty)
-		const fnOf = (name: string): PrintedFunction => {
-			const line = Arr.findFirst(lines, Str.startsWith(`${name}\t`))
-			if (line._tag === "None") {
-				return assert.fail(`no printed ${name}`)
-			}
-			const [, params, out, body] = Str.split(line.value, "\t")
-			return { params: params ?? "", out: out ?? "", body: body ?? "" }
-		}
-		return { poll: fnOf("poll"), gc: fnOf("gc") }
-	})
-).pipe(Effect.orDie)
+import { hubLogin, hubSetup, hubTeardown, printedHub } from "#test/pg/watch/hub.fixtures.ts"
 
 const templateBudgetMillis = 30_000
 

@@ -28,7 +28,13 @@ import {
 	type ViolatingRows,
 	type WriteError
 } from "#run/errors.ts"
-import { type Answer, type Failure, failureOf, type StatementFailed } from "#run/pg.ts"
+import {
+	type Answer,
+	type Connection,
+	type Failure,
+	failureOf,
+	type StatementFailed
+} from "#run/pg.ts"
 import type {
 	Edge,
 	Encoded,
@@ -58,7 +64,8 @@ import {
 	type Lease,
 	QueryDb,
 	type ServerFacts,
-	type Session
+	type Session,
+	type Transport
 } from "#run/session.ts"
 import * as wire from "#run/wire.ts"
 
@@ -73,13 +80,13 @@ export const principal = <Name extends string, C>(
 })
 
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
-type Ran =
+export type Ran =
 	| { readonly tag: "Answered"; readonly answers: ReadonlyArray<Answer> }
 	| { readonly tag: "Failed"; readonly failure: Failure; readonly at: number }
 	| { readonly tag: "Silent" }
 
 /** A statement that did not answer: failed inside its lease, so the client is destroyed before its failure is read. */
-class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
+export class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
 
 /** One message's settlement, as `Promise.allSettled` reports it. */
 const settledOf = (message: Promise<Answer>): Promise<PromiseSettledResult<Answer>> =>
@@ -128,8 +135,8 @@ const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 	e.tag === "Encoded" ? Effect.succeed(e.value) : Effect.fail(new InputRefused({ fault: e.fault }))
 
 /** Runs `use` on a leased connection, returned clean only when `use` succeeded, destroyed otherwise. */
-const leased = <A, E, R>(
-	session: Session,
+export const leased = <A, E, R>(
+	session: { readonly transport: Transport },
 	use: (lease: Lease) => Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | Unavailable, R | Deadline> =>
 	Effect.acquireUseRelease(
@@ -154,7 +161,7 @@ const waitWithin = <A, E>(
 const checkViolation = "23514"
 
 /** SQLSTATEs that mean the catalog changed under the client (docs/generated-module.md section 5.5). */
-const driftCodes: ReadonlySet<string> = new Set([
+export const driftCodes: ReadonlySet<string> = new Set([
 	"0A000",
 	"26000",
 	"42P05",
@@ -172,7 +179,7 @@ const fenced = (session: Session, failure: Failure): boolean =>
 		driftCodes.has(failure.code))
 
 /** SQLSTATEs of a deadline the server enforced: statement_timeout or lock_timeout (57014, 55P03), transaction_timeout (25P04). */
-const timeoutCodes: ReadonlySet<string> = new Set(["57014", "55P03", "25P04"])
+export const timeoutCodes: ReadonlySet<string> = new Set(["57014", "55P03", "25P04"])
 
 const staleReasonOf = (text: string): Option.Option<StaleReason> =>
 	text === "Behind" || text === "Migrating" || text === "Migrated" || text === "NotInstalled"
@@ -490,7 +497,7 @@ const commitAt = 3
  * A server that answered BEGIN or COMMIT with another command: a rollback by construction (the login holds no grant,
  * so nothing after a BEGIN that did not open a transaction could write), read as a protocol violation (08P01).
  */
-const protocolViolation = (message: string): Failure => ({
+export const protocolViolation = (message: string): Failure => ({
 	tag: "Server",
 	code: "08P01",
 	schema: "",
@@ -515,14 +522,43 @@ const protocolViolation = (message: string): Failure => ({
 type TxForm = "write" | "read" | "snapshot"
 
 /** Each form's BEGIN. */
-const beginOf: { readonly [F in TxForm]: string } = {
+export const beginOf: { readonly [F in TxForm]: string } = {
 	write: "BEGIN",
 	read: "BEGIN READ ONLY",
 	snapshot: "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
 }
 
-/** The snapshot's text, read in a snapshot read's transaction after its statement. */
-const currentSnapshot = "SELECT pg_catalog.pg_current_snapshot()::text"
+/** The snapshot's text, read in a snapshot read's transaction after its statement (and in a watch hub's round, first). */
+export const currentSnapshot = "SELECT pg_catalog.pg_current_snapshot()::text"
+
+/**
+ * Waits for `messages`, queued on `connection` in one pipeline, by the deadline. Past it, a direct connection asks the
+ * server to cancel, and the runtime waits up to the login's SLA for the server's answer. A call's transaction and a
+ * watch hub's round trips wait alike.
+ */
+export const exchanged = (
+	session: { readonly transport: Transport; readonly login: { readonly slaMillis: number } },
+	connection: Connection,
+	messages: ReadonlyArray<Promise<Answer>>
+): Effect.Effect<Ran, never, Deadline> =>
+	waitAll(messages, Duration.zero).pipe(
+		Effect.filterOrElse(
+			(first) => first.tag !== "Silent",
+			() =>
+				Effect.andThen(
+					session.transport.mode.tag === "Direct"
+						? session.transport.mode.cancel(connection.backend)
+						: Effect.void,
+					waitAll(messages, Duration.millis(session.login.slaMillis))
+				)
+		)
+	)
+
+/** A Ran that answered, or NotAnswered carrying it, so the lease it ran on is destroyed before it is read. */
+export const answered = (
+	ran: Ran
+): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered> =>
+	ran.tag === "Answered" ? Effect.succeed(ran) : Effect.fail(new NotAnswered({ ran }))
 
 const transact = (
 	session: Session,
@@ -558,21 +594,7 @@ const transact = (
 								: ""
 					return ended === "" ? ran : { tag: "Failed", failure: protocolViolation(ended), at: 0 }
 				}
-				return Effect.flatMap(waitAll(messages, Duration.zero), (first) =>
-					first.tag !== "Silent"
-						? Effect.succeed(checked(first))
-						: Effect.andThen(
-								session.transport.mode.tag === "Direct"
-									? session.transport.mode.cancel(c.backend)
-									: Effect.void,
-								Effect.map(waitAll(messages, Duration.millis(session.login.slaMillis)), checked)
-							)
-				).pipe(
-					Effect.filterOrFail(
-						(ran): ran is Ran & { readonly tag: "Answered" } => ran.tag === "Answered",
-						(ran) => new NotAnswered({ ran })
-					)
-				)
+				return exchanged(session, c, messages).pipe(Effect.map(checked), Effect.flatMap(answered))
 			})
 		),
 		Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))

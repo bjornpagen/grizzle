@@ -27,6 +27,8 @@ import {
 import type { Login } from "#run/program.ts"
 import {
 	CopyDb,
+	HubDb,
+	type HubLogin,
 	type Lease,
 	QueryDb,
 	type Session,
@@ -179,13 +181,45 @@ const poolsLayer = (
 		})
 	)
 
-/** A long-lived Node process's layer: QueryDb and CopyDb over its own pools; background work as detached fibers. */
+/** What a watch hub's deployment passes: the hub's login, how to reach the server, and the deployment's id. */
+export interface HubPoolOptions {
+	readonly login: HubLogin
+	/** pg's connection settings, without the pool's size, pipeline mode or type parsers, which the runtime sets. */
+	readonly connection: Pg.ClientConfig
+	readonly deploymentId: string
+}
+
+/** Background work of a long-lived process: a detached fiber. */
+const detached = (work: Effect.Effect<void>): Effect.Effect<void> =>
+	work.pipe(Effect.forkDetach, Effect.asVoid)
+
+/** A long-lived Node process's layers: QueryDb and CopyDb over its own pools; background work as detached fibers. */
 export const NodeDb = Object.freeze({
 	layer: (options: PoolOptions): Layer.Layer<QueryDb | CopyDb> =>
-		poolsLayer(
-			options,
-			() => undefined,
-			(work) => work.pipe(Effect.forkDetach, Effect.asVoid)
+		poolsLayer(options, () => undefined, detached),
+	/**
+	 * A watch hub's layer: HubDb over a pipelined pool of one connection, as a hub's rounds and collections run one
+	 * after another.
+	 */
+	hub: (options: HubPoolOptions): Layer.Layer<HubDb> =>
+		Layer.effect(
+			HubDb,
+			Effect.acquireRelease(
+				Effect.sync(
+					() => new Pg.Pool({ ...options.connection, max: 1, pipeline: true, types: rawTypes })
+				),
+				(pool) => Effect.promise(() => pool.end())
+			).pipe(
+				Effect.map((pool) => ({
+					login: options.login,
+					transport: {
+						mode: { tag: "Direct", cancel: cancelFrom(options.connection) },
+						acquire: pooledLease(pool),
+						background: detached,
+						deploymentId: options.deploymentId
+					}
+				}))
+			)
 		)
 })
 

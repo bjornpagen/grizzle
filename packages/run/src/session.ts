@@ -71,6 +71,33 @@ export class CopyDb extends Context.Service<CopyDb, Session>()(
 	"@bjornpagen/grizzle-run/session/CopyDb"
 ) {}
 
+/**
+ * A watch hub's login: the role holding EXECUTE on its installation's two hub functions (watch_poll, watch_gc) and
+ * nothing else, and the SLA its rounds are held to (each round's deadline, and the grace a direct connection waits
+ * after asking the server to cancel).
+ */
+export interface HubLogin {
+	readonly name: string
+	readonly slaMillis: number
+}
+
+/**
+ * The watch hub's session: its login over a transport. It is a session of its own kind, not a Session without a
+ * fence: it validates nothing. The hub's login runs no prologue (it takes no role, claims or deadline setting, and
+ * carries no member a fence could check), learns no handshake facts (its two statements call SECURITY DEFINER
+ * functions, whose plans no advice reaches), and reads no relation; an installation whose hub functions changed or
+ * are gone answers the call's own SQLSTATE, which the hub reads as Stale.
+ */
+export interface HubSession {
+	readonly login: HubLogin
+	readonly transport: Transport
+}
+
+/** The session of a watch hub's rounds and collections. */
+export class HubDb extends Context.Service<HubDb, HubSession>()(
+	"@bjornpagen/grizzle-run/session/HubDb"
+) {}
+
 const modeOf = (text: string): PlanAdviceMode => {
 	if (text === "On" || text === "Off") {
 		return text

@@ -5,12 +5,13 @@ export type * from "#run/program.ts"
 export * from "#run/errors.ts"
 export * as wire from "#run/wire.ts"
 export { Deadline } from "#run/deadline.ts"
-export { CopyDb, QueryDb } from "#run/session.ts"
+export { CopyDb, HubDb, type HubLogin, QueryDb } from "#run/session.ts"
 export {
 	adminConnection,
 	CloudflareDb,
 	type CloudflareIsolate,
 	type CloudflareRequest,
+	type HubPoolOptions,
 	NodeDb,
 	type PoolOptions,
 	VercelDb,
@@ -27,6 +28,15 @@ export {
 	write
 } from "#run/run.ts"
 export { watch, type WatchEvent, type WatchPosition, type WatchToken } from "#run/watch.ts"
+export {
+	type Hub,
+	type HubError,
+	type HubHandle,
+	type PolledScan,
+	type Route,
+	serve as serveHub,
+	watched
+} from "#run/hub.ts"
 export * as kit from "#run/kit.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
 export type { Admin, AdminHistory, UtilityStatement } from "#run/admin.ts"
