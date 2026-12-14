@@ -101,6 +101,8 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   params : List StmtParam
   statement : SelectStmt (length params)
   advice : Advice
+  ||| That its advice is its plan's (Plan.Dml.projectSelect printed both; B10).
+  0 advised : PlanAdvised (StmtSelect statement) advice
   shape : ReadShape
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List (Occurrence plan)
@@ -278,12 +280,12 @@ planned at (Left RegionUnclosed) = refuseAt at (NotImplemented "planning a read 
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 
 -- A term Logical.Sql refuses to spell is the author's (its refusals); every other fault is the planner's own error.
-projected : {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> PlanEntry ip h -> Outcome (SelectStmt ar, Advice)
-projected st shape e = case projectPlan st shape e of
-  Projected s a => Done (s, a)
-  ProjectionFailed (TermRefused rs) => Refused rs
-  ProjectionFailed (TermInternal ice) => Internal ice
-  ProjectionFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting WholeInstallation))
+projected : {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> PlanEntry ip h -> Outcome (PrintedSelect ar)
+projected st shape e = case projectSelect st shape e of
+  Right p => Done p
+  Left (TermRefused rs) => Refused rs
+  Left (TermInternal ice) => Internal ice
+  Left _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting WholeInstallation))
 
 -- The atom sizes of a read's outermost term: no let binding encloses it.
 topSizes : SizeEnv -> AtomSizes
@@ -411,7 +413,7 @@ planReady names sp rd seeks =
                  sp.catalogue (nameAt names) 0 in
   andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved params s a Flat occs rd.head pr.entry) (projected statement AsPlanned pr.entry)
+  mapOutcome (\p => MkPlannedRead rd.ref rd.ir rd.proved params p.statement p.advice p.advised Flat occs rd.head pr.entry) (projected statement AsPlanned pr.entry)
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each-- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
 allDemands : List (Ready v) -> List SeekDemand -> List SeekDemand
@@ -1149,7 +1151,7 @@ planProbeStmt names sp sz w params shape p seeks =
                  sp.catalogue (nameAt names) 0 in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\(st, adv) => MkStmt (StmtSelect st) adv occs []) (projected statement shape pr.entry)
+  mapOutcome (\p => MkStmt (StmtSelect p.statement) p.advice p.advised occs []) (projected statement shape pr.entry)
 
 -- A native foreign key's facts: its violation (its DDL name, its relation, its disclosure), the parent's key seek
 -- PostgreSQL's ri_FastPathCheck makes, FOR KEY SHARE, and its probe.
@@ -1240,9 +1242,9 @@ planInsert names sp sz w params ir ss =
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
-    DmlProjected stmt advice =>
+    DmlProjected stmt advice adv =>
       Done (ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
-              (MkStmt stmt advice occs ir.fact.binds) checks, rest)
+              (MkStmt stmt advice adv occs ir.fact.binds) checks, rest)
   where
     keyIdents : Heading -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
@@ -1288,16 +1290,10 @@ planInsert names sp sz w params ir ss =
     columnsOf [] = Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation ir.target)))
     columnsOf (a :: as) = Done (catAttribute sp.catalogue a.attributeName ::: map (\b => catAttribute sp.catalogue b.attributeName) as)
 
--- An update or delete by key planned as ONE statement, one snapshot (the write-breadth design's review): its input rows
--- materialized once in their key's order, the change reaching each stored row by the relation's key index and
--- returning the keys it touched, and the submitted keys no stored row held, the statement's rows (the lowering refuses
--- the call on any):
---   WITH q_s AS MATERIALIZED (<input ORDER BY key>),
---        q_t AS (UPDATE <target> AS g SET c = q_s.c ... FROM q_s AS q_s WHERE g.k = q_s.k RETURNING g.k)
---                | DELETE FROM <target> AS g USING q_s AS q_s WHERE g.k = q_s.k RETURNING g.k)
---   SELECT q_s.k FROM q_s AS q_s WHERE NOT EXISTS (SELECT 1 FROM q_t AS q_t WHERE q_t.k = q_s.k) ORDER BY q_s.k
--- Its advice: the input's under q_s, and the change's under q_t (q_s drives, the target the plain nested loop's
--- inner side by its key index). Names: the target's alias the statement's next free number, q_s and q_t the two after.
+-- An update or delete by key planned as ONE statement, one snapshot (Plan.Dml's DmlKeyed prints it and its advice):
+-- its input rows in their key's order, the change reaching each stored row by the relation's key index, and the
+-- submitted keys no stored row held or submitted twice, its rows (the lowering refuses the call on any). The target's
+-- alias is the statement's next free number.
 planKeyed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
          -> (kr : KeyedReady) -> {ws : List SeekDemand} -> Seeks ixp (kr.demands ++ ws)
          -> Outcome (PlannedStmt ixp (length params), Seeks ixp ws)
@@ -1311,59 +1307,24 @@ planKeyed names sp sz w params kr ss =
   case keyIndexIn kr.target ixp.indexes of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation kr.target))))
     Found (ix ** member) =>
-      let target = catTable sp.catalogue kr.target
-          g = aliasIdent pr.nextFree
-          qs = fenceIdent (pr.nextFree + 1)
-          qt = fenceIdent (pr.nextFree + 2)
-          -- the input's rows as the change reads them, an alias of their own (one alias per scan, as advice targets them)
-          qsIn = aliasIdent (pr.nextFree + 3)
-          col = \n => catAttribute sp.catalogue n
-          keyEq : SqlIdent -> SqlIdent -> SqlExpr (length params) NotNull
-          keyEq a b = conjAll1 (map (\k => EBinOp OpEq (ECol a (col k)) (ECol b (col k))) kr.key)
-          returning : List1 (SelectItem (length params))
-          returning = map (\k => SelectExpr (ECol g (col k)) (Labelled (col k))) kr.key
-          touched = case kr.kind of
-            SetColumns sets => BodyUpdate (MkUpdateStmt [] target g (map (\c => MkSetAssign (col c) (ECol qsIn (col c))) sets)
-                                 [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningItems DefaultReturningAliases returning))
-            DeleteRows => BodyDelete (MkDeleteStmt [] target g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
-          srcT = MkAdviceTarget qsIn (Subplan qt)
-          tgtT = MkAdviceTarget g (Subplan qt)
-          changeAdvice : List AdviceItem
-          changeAdvice = [ JoinOrder (OrderRel srcT ::: [OrderRel tgtT]), JoinMethodItem NestedLoopPlainTag (InnerRel tgtT)
-                         , IndexScanItem tgtT (nameAt names ix member), NoGatherItem tgtT ]
-          -- the statement's rows: each submitted key no stored row held (KeyUnheld) or submitted twice (KeyTwice), beside
-          -- its reason's code (PlPgSql.keyedFailureCode, the code the call's FILTER gathers each reason's keys by)
-          keyItems : List1 (SelectItem (length params))
-          keyItems = map (\k => SelectExpr (ECol qs (col k)) (Labelled (col k))) kr.key
-          reasonLabel = spell (FenceColumn 0)
-          reason : KeyedFailure -> SelectItem (length params)
-          reason f = SelectExpr (ELit (LitInt (natToInteger (keyedFailureCode f)))) (Labelled reasonLabel)
-          unheld = MkSelectCore SelectAll (appendList1 keyItems [reason KeyUnheld]) [FromCte qs qs]
-                     (WhereExpr (ENotExists (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-                        [FromCte qt qt] (WhereExpr (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset))) [] NoHaving
-          twice = MkSelectCore SelectAll (appendList1 keyItems [reason KeyTwice]) [FromCte qs qs] NoWhere
-                    (map (\k => ECol qs (col k)) (forget kr.key)) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
-          missing = \withs => MkSelectStmt withs (BodyUnion UnionAll unheld (twice ::: []))
-                      (MkOrderItem (EUnqualCol reasonLabel) SortAsc :: map (\k => MkOrderItem (EUnqualCol (col k)) SortAsc) (forget kr.key))
-                      NoLimit NoOffset in
-      let keyRef = PrimaryKeyOf kr.target in
+      let col = \n => catAttribute sp.catalogue n
+          change = case kr.kind of
+            SetColumns sets => SetKeyed (map col sets)
+            DeleteRows => DeleteKeyed
+          keyRef = PrimaryKeyOf kr.target in
       andThen (sp.constraintIdent keyRef) $ \keyName =>
       let violation = MkViolation (ViolatesConstraint keyRef) keyName kr.target
-          refusals = MkKeyedRefusals violation violation in
-      case (statementOf statement AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
-        (Right src, Right srcAdvice) =>
-          let stmt = StmtSelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched])
-              arity = if kr.fact.oneRow then OneRowWritten else InKeyOrder (map col kr.key)
-              access = case kr.kind of
-                SetColumns _ => UpdateByKey arity NonKeyColumns refusals
-                DeleteRows => DeleteByKey arity refusals in
-          Done (ChangeStmt kr.change access (MkStmt stmt (MkAdvice (srcAdvice ++ changeAdvice)) occs kr.fact.binds) [], rest)
-        _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
-  where
-    appendList1 : List1 a -> List a -> List1 a
-    appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
-    conjAll1 : List1 (SqlExpr ar NotNull) -> SqlExpr ar NotNull
-    conjAll1 (e ::: es) = foldl (EBinOp OpAnd) e es
+          refusals = MkKeyedRefusals violation violation
+          arity = if kr.fact.oneRow then OneRowWritten else InKeyOrder (map col kr.key)
+          access = case kr.kind of
+            SetColumns _ => UpdateByKey arity NonKeyColumns refusals
+            DeleteRows => DeleteByKey arity refusals in
+      case projectDml statement (DmlKeyed (catTable sp.catalogue kr.target) pr.nextFree ix (nameAt names ix member)
+                                          member (map col kr.key) change) pr.entry of
+        DmlProjected stmt advice adv => Done (ChangeStmt kr.change access (MkStmt stmt advice adv occs kr.fact.binds) [], rest)
+        DmlFailed (TermRefused rs) => Refused rs
+        DmlFailed (TermInternal ice) => Internal ice
+        DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
 
 planInserts : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
            -> (params : List StmtParam) -> (irs : List ChangeReady) -> {ws : List SeekDemand}

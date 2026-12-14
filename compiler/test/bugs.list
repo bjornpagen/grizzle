@@ -11,7 +11,7 @@ B06 designed FALLBACK
 B07 designed MAYBE
 B08 designed SCOPE
 B09 designed UNCOVERED-READ
-B10 designed PLAN-FREEDOM
+B10 typed PLAN-FREEDOM
 B11 designed UNSOUND-REWRITE
 B12 designed FACT-LOST
 B13 designed ORDER

@@ -3,6 +3,7 @@ module Grizzle.Plan.Dml
 
 import Data.List
 import Data.List1
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -13,12 +14,18 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Project
 import Grizzle.Logical.Sql
+import Grizzle.Sql.PlPgSql
 
 %default total
 
 ||| The primary index arbitrates skips and replacements. Only a replacement carries a nonempty assignment.
 public export
 data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent) | ReplaceConflict (List1 SqlIdent) (List1 SqlIdent)
+
+||| What an update or delete by key does to the stored rows of its submitted keys: sets these columns from the
+||| submitted rows, or deletes them.
+public export
+data KeyedChange = SetKeyed (List1 SqlIdent) | DeleteKeyed
 
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
 ||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
@@ -40,14 +47,39 @@ data DmlShape : (0 ip : IndexPlan) -> (ar : Nat) -> Type where
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
     (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) ->
     (guard : List (SqlExpr ar NotNull)) -> (sourceName : Bits32) -> (returning : (RowsReturning ar)) -> DmlShape ip ar
+  DmlKeyed :
+    (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (0 member : Elem keyIndex ip.indexes) -> (key : List1 SqlIdent) -> (change : KeyedChange) -> DmlShape ip ar
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Data-changing statements.
 
+||| That a statement's advice is the advice of the plan it was printed from: minted only by this module's projections
+||| (projectSelect, projectDml), which print the statement and its advice from one plan, so no module pairs a statement
+||| with advice of its own making, or with none (bug class B10). Erased wherever it is held.
+export
+data PlanAdvised : SqlStmt ar -> Advice -> Type where
+  FromItsPlan : PlanAdvised s a
+
 public export
 data DmlProjection : (ar : Nat) -> Type where
-  DmlProjected : SqlStmt ar -> Advice -> DmlProjection ar
+  DmlProjected : (s : SqlStmt ar) -> (a : Advice) -> (0 advised : PlanAdvised s a) -> DmlProjection ar
   DmlFailed : ProjectionFault -> DmlProjection ar
+
+||| A read's or a probe's SELECT printed from its plan, with that plan's advice and the witness that it is.
+public export
+record PrintedSelect (ar : Nat) where
+  constructor MkPrintedSelect
+  statement : SelectStmt ar
+  advice : Advice
+  0 advised : PlanAdvised (StmtSelect statement) advice
+
+||| A planned query's SELECT and its complete advice (Project.projectPlan), with the witness that the advice is its plan's.
+export
+projectSelect : StatementSpelling ar -> SelectShape ar -> PlanEntry ip h -> Either ProjectionFault (PrintedSelect ar)
+projectSelect st shape e = case projectPlan st shape e of
+  Projected s a => Right (MkPrintedSelect s a FromItsPlan)
+  ProjectionFailed why => Left why
 
 ||| The target and fenced source of an UPDATE or DELETE, joined on the key: the WHERE (key equalities, then the
 ||| lowering's guard) and the outermost problem's advice (the source drives, the target is the plain nested loop's inner
@@ -76,7 +108,7 @@ projectDml st (DmlInsert target occ cols conflict returning order) e =
   case (statementOf st order NoOffset e, adviceUnder Outermost e) of
     (Right q, Right items) =>
       DmlProjected (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
-                   (MkAdvice items)
+                   (MkAdvice items) FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
   where
@@ -96,7 +128,7 @@ projectDml st (DmlUpdate target occ _ keyIdent _ key sets guard srcName returnin
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
        in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
                                      [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
-                       (MkAdvice (items ++ outer))
+                       (MkAdvice (items ++ outer)) FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
 projectDml st (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
@@ -105,6 +137,70 @@ projectDml st (DmlDelete target occ _ keyIdent _ key guard srcName returning) e 
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
        in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
                                      [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
-                       (MkAdvice (items ++ outer))
+                       (MkAdvice (items ++ outer)) FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
+-- An update or delete by key as ONE statement, one snapshot (the write-breadth design's review): its input rows
+-- materialized once in their key's order, the change reaching each stored row by the relation's key index and
+-- returning the keys it touched, and the submitted keys no stored row held or submitted twice, the statement's rows,
+-- each beside its reason's code (PlPgSql.keyedFailureCode; the lowering refuses the call on any):
+--   WITH q_s AS MATERIALIZED (<input ORDER BY key>),
+--        q_t AS (UPDATE <target> AS g SET c = q_s.c ... FROM q_s AS q_s WHERE g.k = q_s.k RETURNING g.k)
+--                | DELETE FROM <target> AS g USING q_s AS q_s WHERE g.k = q_s.k RETURNING g.k)
+--   SELECT q_s.k, 1 FROM q_s AS q_s WHERE NOT EXISTS (SELECT 1 FROM q_t AS q_t WHERE q_t.k = q_s.k)
+--   UNION ALL SELECT q_s.k, 2 FROM q_s AS q_s GROUP BY q_s.k HAVING count(*) > 1 ORDER BY reason, k
+-- Its advice: the input's under q_s, and the change's under q_t (q_s drives, the target the plain nested loop's
+-- inner side by its key index). Names: the target's alias its occurrence, q_s and q_t the two after.
+projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
+  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+    (Right src, Right srcAdvice) =>
+      DmlProjected (StmtSelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched]))
+                   (MkAdvice (srcAdvice ++ changeAdvice)) FromItsPlan
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
+  where
+    g : SqlIdent
+    g = aliasIdent occ
+    qs : SqlIdent
+    qs = fenceIdent (occ + 1)
+    qt : SqlIdent
+    qt = fenceIdent (occ + 2)
+    -- the input's rows as the change reads them, an alias of their own (one alias per scan, as advice targets them)
+    qsIn : SqlIdent
+    qsIn = aliasIdent (occ + 3)
+    conjAll1 : List1 (SqlExpr ar NotNull) -> SqlExpr ar NotNull
+    conjAll1 (x ::: xs) = foldl (EBinOp OpAnd) x xs
+    keyEq : SqlIdent -> SqlIdent -> SqlExpr ar NotNull
+    keyEq a b = conjAll1 (map (\k => EBinOp OpEq (ECol a k) (ECol b k)) key)
+    returning : List1 (SelectItem ar)
+    returning = map (\k => SelectExpr (ECol g k) (Labelled k)) key
+    touched : SqlBody ar
+    touched = case change of
+      SetKeyed sets => BodyUpdate (MkUpdateStmt [] target g (map (\c => MkSetAssign c (ECol qsIn c)) sets)
+                         [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningItems DefaultReturningAliases returning))
+      DeleteKeyed => BodyDelete (MkDeleteStmt [] target g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
+    changeAdvice : List AdviceItem
+    changeAdvice =
+      let srcT = MkAdviceTarget qsIn (Subplan qt)
+          tgtT = MkAdviceTarget g (Subplan qt) in
+      [ JoinOrder (OrderRel srcT ::: [OrderRel tgtT]), JoinMethodItem NestedLoopPlainTag (InnerRel tgtT)
+      , IndexScanItem tgtT keyIdent, NoGatherItem tgtT ]
+    keyItems : List1 (SelectItem ar)
+    keyItems = map (\k => SelectExpr (ECol qs k) (Labelled k)) key
+    reasonLabel : SqlIdent
+    reasonLabel = spell (FenceColumn 0)
+    reason : KeyedFailure -> SelectItem ar
+    reason f = SelectExpr (ELit (LitInt (natToInteger (keyedFailureCode f)))) (Labelled reasonLabel)
+    appendList1 : List1 a -> List a -> List1 a
+    appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
+    unheld : SelectCore ar
+    unheld = MkSelectCore SelectAll (appendList1 keyItems [reason KeyUnheld]) [FromCte qs qs]
+               (WhereExpr (ENotExists (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                  [FromCte qt qt] (WhereExpr (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset))) [] NoHaving
+    twice : SelectCore ar
+    twice = MkSelectCore SelectAll (appendList1 keyItems [reason KeyTwice]) [FromCte qs qs] NoWhere
+              (map (\k => ECol qs k) (forget key)) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
+    missing : List (Cte ar) -> SelectStmt ar
+    missing withs = MkSelectStmt withs (BodyUnion UnionAll unheld (twice ::: []))
+                      (MkOrderItem (EUnqualCol reasonLabel) SortAsc :: map (\k => MkOrderItem (EUnqualCol k) SortAsc) (forget key))
+                      NoLimit NoOffset

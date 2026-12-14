@@ -17,6 +17,7 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Logical.Write
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
+import Grizzle.Plan.Dml
 import Grizzle.Desc.Ast
 import Grizzle.Analysis.Catalogue
 
@@ -124,6 +125,9 @@ record Stmt (plan : IndexPlan) (ar : Nat) where
   constructor MkStmt
   sql : SqlStmt ar
   advice : Advice
+  ||| That its advice is its plan's, as Plan.Dml's projections printed both (B10): no statement leaves the planner
+  ||| with advice of anyone's making, or with none.
+  0 advised : PlanAdvised sql advice
   occurrences : List (Occurrence plan)
   binds : List GroupBinding
 

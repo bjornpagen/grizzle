@@ -14,6 +14,10 @@ import Grizzle.Sql.Ast
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
+import Grizzle.Plan.Dml
+import Grizzle.Plan.Statement
+import Grizzle.Sql.Advice
+import Grizzle.Analysis.Catalogue
 
 %default total
 
@@ -55,3 +59,15 @@ unsortedUnwanted = Unsorted Refl
 failing "Mismatch between: True and False."
   unsortedUndelivered : TopSort (Wanting [ByColumn]) (Scan FZ FirstAccess)
   unsortedUndelivered = Unsorted Refl
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A statement leaves the planner only with the advice of the plan it was printed from.
+
+||| A probe's statement from a SELECT its plan printed (Plan.Dml.projectSelect): its advice is that plan's.
+advisedProbe : PrintedSelect ar -> Stmt NoIndexes ar
+advisedProbe p = MkStmt (StmtSelect p.statement) p.advice p.advised [] []
+
+-- bug B10 (control advisedProbe): a statement prepared without the advice of its plan (here none at all), so PostgreSQL plans it freely
+failing "Name Grizzle.Plan.Dml.FromItsPlan is private."
+  unadvisedProbe : SelectStmt ar -> Stmt NoIndexes ar
+  unadvisedProbe s = MkStmt (StmtSelect s) (MkAdvice []) FromItsPlan [] []
