@@ -1,0 +1,26 @@
+/** What the codemod leaves as gaps: constructs whose Next counterpart a fact the source does not state decides. */
+
+import * as g from "@bjornpagen/grizzle"
+import { Order, Product, Shop } from "./shop.next.ts"
+
+/** A lock group: v1 states neither its first insert nor its retention. */
+export const rules = [g.unit("Product", { sku: Product.fields.sku }, "keyed"), g.mutable(Product)]
+
+/** An aggregate in a head. */
+export const orderCounts = g.query(Shop).rule((r) => {
+	const { sku } = g.v(Order, "order")
+	return r.match(Order, { sku }).find({ sku, orders: r.count() })
+})
+
+/** An attachment of at most one: banned in Next. */
+export const latest = g
+	.query(Shop)
+	.rule((r) => {
+		const { sku } = g.v(Product, "product")
+		return r.match(Product, { sku }).find({ sku })
+	})
+	.attach("order", (p) => g.query(Shop).rule((r) => r.match(Order, { sku: p.sku }).find({ sku: p.sku })), "option")
+
+/** A parameter outside a rule, and a write. */
+const skuParam = () => g.param("sku", Product.fields.sku)
+export const remove = g.ChangeSet.empty(Shop).delete(Order, g.query(Shop).rule((r) => r.match(Order, { sku: skuParam() }).find({ sku: skuParam() })))

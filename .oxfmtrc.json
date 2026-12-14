@@ -27,6 +27,7 @@
 		"test/fixtures/e2e-v1/refused.json",
 		"test/fixtures/consumers/blueprint/release.request.json",
 		"compiler/test/edsl/counterparts/*.desc.json",
-		"test/fixtures/apply/*/snapshot.json"
+		"test/fixtures/apply/*/snapshot.json",
+		"test/unit/codemod/fixtures/**"
 	]
 }

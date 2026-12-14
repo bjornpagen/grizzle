@@ -1,0 +1,26 @@
+/** What the codemod leaves as gaps: constructs whose Next counterpart a fact the source does not state decides. */
+
+import * as g from "@bjornpagen/grizzle-schema"
+import { Order, Product, Shop } from "./shop.next.ts"
+
+/** A lock group: v1 states neither its first insert nor its retention. */
+export const rules = [__v1_g_unit__awaits_lockGroup_firstInsert_and_retention(/* v1: g.unit("Product", { sku: Product.fields.sku }, "keyed") */), __v1_g_mutable__awaits_mutable_relation_under_its_lockGroup(/* v1: g.mutable(Product) */)]
+
+/** An aggregate in a head. */
+export const orderCounts = g.query("orderCounts", Shop).rule((r) => {
+	const { sku } = r.vars({ order: Order }).order
+	return r.atom(Order, { sku }).project({ sku, orders: __v1_rule_count__awaits_aggregate_head(/* v1: r.count() */) })
+})
+
+/** An attachment of at most one: banned in Next. */
+export const latest = __v1_query_attach_option__awaits_variant_or_fact_relation_no_optional(/* v1: g
+	.query(Shop)
+	.rule((r) => {
+		const { sku } = g.v(Product, "product")
+		return r.match(Product, { sku }).find({ sku })
+	})
+	.attach("order", (p) => g.query(Shop).rule((r) => r.match(Order, { sku: p.sku }).find({ sku: p.sku })), "option") */)
+
+/** A parameter outside a rule, and a write. */
+const skuParam = () => __v1_g_param__awaits_query_params_in_scope(/* v1: g.param("sku", Product.fields.sku) */)
+export const remove = __v1_g_ChangeSet_empty__awaits_updateProgram_from_changeSet(/* v1: g.ChangeSet.empty(Shop) */).delete(Order, g.query(__v1_query_name__awaits_query_name(), Shop).rule((r) => r.atom(Order, { sku: skuParam() }).project({ sku: skuParam() })))

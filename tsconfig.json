@@ -233,6 +233,9 @@
 						"include": [
 							"scripts/pack.ts",
 							"scripts/boundary.ts",
+							"scripts/codemod/v1-to-next.ts",
+							"scripts/codemod/rewrite.ts",
+							"scripts/codemod/surface.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
 						"options": {
@@ -261,6 +264,7 @@
 		"packages/cli/src/schemas-module.d.ts",
 		"scripts/gen",
 		"scripts/dev",
+		"scripts/codemod",
 		"scripts/pack.ts",
 		"scripts/boundary.ts",
 		"compiler/lower/test/golden",

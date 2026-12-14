@@ -37,9 +37,12 @@ catalog:
   eslint-plugin-better-tailwindcss: ">=4.11.0"
   fallow: ">=3.54.0"
   jsonc-parser: ">=3.3.1"
+  # The v1-to-Next codemod (scripts/codemod): the parser of the modules it rewrites, and the edits it makes in place.
+  magic-string: ">=1.4.5"
   oxfmt: ">=0.82.0"
   # Held as the toolchain holds it: 1.97.0 crashes in its range-index traverse.
   oxlint: 1.96.0
+  oxc-parser: ">=0.162.0"
   pg: ">=8.23.1"
   pg-copy-streams: ">=7.0.0"
   # Held as the toolchain holds it: @effect/tsgo 0.76.2 ships tsrs4, tsrs7 and rc.2 alone, and a range takes each tsrs

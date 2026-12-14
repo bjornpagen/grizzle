@@ -1,0 +1,50 @@
+/** A shop: products, their stock and the orders placed for them. */
+
+import * as g from "@bjornpagen/grizzle"
+
+const Sku = g.str.regex("^[A-Z0-9]{3,12}$", "u")
+const Kind = g.closed.unordered("Kind", ["book", "toy"])
+
+export const Product = g.relation(
+	"Product",
+	{ sku: Sku, name: g.str.bytes(120), kind: g.closedId(Kind), price: g.int8 },
+	["sku"]
+)
+export const Stock = g.relation("Stock", { sku: Sku, count: g.natural }, ["sku"])
+export const Order = g.relation("Order", { sku: Sku, at: g.natural }, ["sku", "at"])
+export const Discontinued = g.relation("Discontinued", { sku: Sku }, ["sku"])
+
+export const Shop = g.schema(
+	"Shop",
+	[Product, Stock, Order, Discontinued],
+	[
+		g.contained(g.on(Stock, "sku"), g.on(Product, "sku")),
+		g.contained(g.on(Order, "sku", g.pred("at")), g.on(Order, "sku", "at")),
+		g.key(g.on(Product, "name")),
+		g.check("PricePositive", Product, (p) => g.Logic.gt(p.price, 0n)),
+		g.mirrors(g.on(Discontinued, "sku"), g.on(g.select(Stock, (s) => g.Logic.eq(s.count, 0n)), "sku"))
+	]
+)
+
+/** Each product in stock of a kind, cheapest first, with its orders. */
+export const inStock = g
+	.query(Shop)
+	.rule((r) => {
+		const { sku, name, price } = g.v(Product, "product")
+		const { count } = g.v(Stock, "stock")
+		return r
+			.match(Product, { sku, name, kind: g.param("kind", g.closedId(Kind)), price })
+			.match(Stock, { sku, count })
+			.where(g.Logic.and([g.Logic.gt(count, 0n), r.not(Discontinued, { sku })]))
+			.find({ sku, name, price })
+	})
+	.attach(
+		"orders",
+		(product) =>
+			g.query(Shop).rule((r) => {
+				const { at } = g.v(Order, "order")
+				return r.match(Order, { sku: product.sku, at }).find({ at })
+			}),
+		"array"
+	)
+	.orderBy(["price", "asc"], ["sku", "desc"])
