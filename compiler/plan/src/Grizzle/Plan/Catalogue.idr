@@ -206,7 +206,7 @@ ready deps cs ls pr =
         (demandsOfRel deps path at root)
     (ReadLogical (MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _), _) =>
       refuseAt at (NotImplemented "planning a nested read")
-    (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _ _)), _) => refuseAt at (NotImplemented "planning a paged read")
+    (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _)), _) => refuseAt at (NotImplemented "planning a paged read")
     _ => Internal (MkIce "Plan.Catalogue: the optimizer changed a read's kind or dropped its relation")
 
 -- One ready read planned against the installation's index plan with its own seeks there, its statement and advice
