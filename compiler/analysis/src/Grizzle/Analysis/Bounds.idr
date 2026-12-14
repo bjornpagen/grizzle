@@ -251,7 +251,6 @@ data Basis : Type where
   ||| A rows parameter is a set: its rows agreeing on every column are one.
   SetParam : (param : String) -> Basis
   LimitRows : Nat -> Basis
-  CheckedCallRows : (fn : String) -> (rows : Nat) -> Basis
   OneGroup : Basis
   DistinctConstants : Basis
 
@@ -309,17 +308,15 @@ export
 noRows : Size
 noRows = Proved (MkCertified (atMost 0) [DistinctConstants])
 
-||| The size of a call to `fn` from its row bound: proved when the emitted SQL checks it as the call runs, an estimate
-||| when it is only declared, ranked as a table when it declares none (Check refuses such a call). Who constructs `Checked` is a trust boundary: the producer of the call's run-time check.
+||| The size of a call to `fn` from its row bound: an estimate when the function declares one (nothing checks it as
+||| the call runs yet), ranked as a table when it declares none (Check refuses such a call).
 public export
 data CallRows : Type where
-  Checked : Nat -> CallRows
   Declared : Nat -> CallRows
   NoRowBound : CallRows
 
 export
 callSize : (fn : String) -> CallRows -> Size
-callSize fn (Checked n) = Proved (MkCertified (atMost n) [CheckedCallRows fn n])
 callSize fn (Declared n) = Estimated (atMost n) (MkNonEmpty (PromisedCallRows fn n) [])
 callSize fn NoRowBound = Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedCall fn) [])
 

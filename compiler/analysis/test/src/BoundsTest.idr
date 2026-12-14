@@ -306,7 +306,7 @@ withConstants =
 -- The arms that must not be proved, and the tight triangle
 
 namedCalls : SizeEnv
-namedCalls = MkSizeEnv (\fn => if fn == "checked" then Checked 2 else if fn == "declared" then Declared 2 else NoRowBound)
+namedCalls = MkSizeEnv (\fn => if fn == "declared" then Declared 2 else NoRowBound)
                        (\_ => BaseRows)
 
 ||| A one-atom region over the atom, its head the atom's two columns.
@@ -328,7 +328,6 @@ arms =
   -- three literal rows: proved by their count (ranked as a table they claimed 1 row over empty tables, N = 1)
   expectProvedConstant "VALUES of three rows" (relSize noCalls NoBindings (single (AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]))) 3
   ++ expectEstimated "call with a declared row bound" (relSize namedCalls NoBindings (single (AtomCall "declared" H NamedNil)))
-  ++ expectProvedConstant "call with a checked row bound" (relSize namedCalls NoBindings (single (AtomCall "checked" H NamedNil))) 2
   ++ expectEstimated "call with no row bound" (relSize namedCalls NoBindings (single (AtomCall "none" H NamedNil)))
   ++ expectEstimated "let of unknown size"
        (relSize noCalls (Binds (Unknown NotComputed) NoBindings) (single (AtomLet H (MkLetIx 0 Refl))))
