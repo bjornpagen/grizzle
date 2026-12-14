@@ -19,3 +19,4 @@ modules = DdlTest
         , VerifiedTest
         , CoordinatedTest
         , CallerIsolationTest
+        , ConditionalKeysTest

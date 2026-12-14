@@ -26,6 +26,7 @@ import ViewIdentityTest
 import VerifiedTest
 import CoordinatedTest
 import CallerIsolationTest
+import ConditionalKeysTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Types
@@ -149,6 +150,7 @@ main = do
         putStrLn "FAILED: the keyed install does not build"
         exitFailure
     _ => do
+      checkConditionalKeys
       runChecks
       checkInstallations
       checkPublished
