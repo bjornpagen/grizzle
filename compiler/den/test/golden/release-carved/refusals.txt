@@ -3,14 +3,11 @@ GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[1].params[0]
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[1].params[1]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[1].params[2]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[1].params[3]) this engine does not implement a scalar or pattern parameter of an update program yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[1].changes[0].tuples) this engine does not implement an insert of a relation expression yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2].params[0]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2].params[1]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2].params[2]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2].params[3]) this engine does not implement a scalar or pattern parameter of an update program yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2].changes[1].tuples) this engine does not implement an insert of a relation expression yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].params[0]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].params[1]) this engine does not implement a scalar or pattern parameter of an update program yet
@@ -18,21 +15,15 @@ GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].params[2]
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].params[3]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].params[4]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].params[5]) this engine does not implement a scalar or pattern parameter of an update program yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].changes[1].tuples) this engine does not implement an insert of a relation expression yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[4].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[4].params[0]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[4].params[1]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[4].params[2]) this engine does not implement a scalar or pattern parameter of an update program yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[4].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[4].changes[1].tuples) this engine does not implement an insert of a relation expression yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5].params[0]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5].params[1]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5].params[2]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5].params[3]) this engine does not implement a scalar or pattern parameter of an update program yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5].changes[1].tuples) this engine does not implement an insert of a relation expression yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].params[0]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].params[1]) this engine does not implement a scalar or pattern parameter of an update program yet
@@ -43,11 +34,6 @@ GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].params[5]
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].params[6]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].params[7]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].params[8]) this engine does not implement a parameter no change reads yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].changes[1].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].changes[2].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].changes[3].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6].changes[4].tuples) this engine does not implement an insert of a relation expression yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].params[0]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].params[1]) this engine does not implement a scalar or pattern parameter of an update program yet
@@ -55,24 +41,16 @@ GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].params[2]
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].params[3]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].params[4]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].params[5]) this engine does not implement a parameter no change reads yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].changes[1].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].changes[2].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].changes[3].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7].changes[4].tuples) this engine does not implement an insert of a relation expression yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[8].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[8].params[0]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[8].params[1]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[8].params[2]) this engine does not implement a scalar or pattern parameter of an update program yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[8].params[3]) this engine does not implement a scalar or pattern parameter of an update program yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[8].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[8].changes[1].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[9].changes[0].tuples) this engine does not implement an insert of a relation expression yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[9].changes[0].tuples) this engine does not implement an insert other than rows optionally extended by transaction time yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[10].params[0]) this engine does not implement a parameter no change reads yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[10].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[0].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[1].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[2].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[3].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[4].tuples) this engine does not implement an insert of a relation expression yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[5].tuples) this engine does not implement an insert of a relation expression yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[0].tuples) this engine does not implement an insert other than rows optionally extended by transaction time yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[1].tuples) this engine does not implement an insert other than rows optionally extended by transaction time yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[2].tuples) this engine does not implement an insert other than rows optionally extended by transaction time yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[3].tuples) this engine does not implement an insert other than rows optionally extended by transaction time yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[4].tuples) this engine does not implement an insert other than rows optionally extended by transaction time yet
+GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11].changes[5].tuples) this engine does not implement an insert other than rows optionally extended by transaction time yet
