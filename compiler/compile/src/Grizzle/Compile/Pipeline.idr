@@ -426,21 +426,38 @@ checkedAll pg is = case decideAll id (checkedOf pg) is of
       BundleIce ice => Left ice
       BundleRefused rs => map Left (bundleLocated ks rs)
 
--- Every installation's outputs, merged into the run's: each schema module, document and report once across the run; a
--- second installation emitting one is an internal error.
-outputsOf : NonEmpty (Installation, Emitted) -> Either Ice Outputs
-outputsOf es = foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap) (neToList es)
+-- Every installation's outputs, merged into the run's. A schema module two installations export is refused at the
+-- second's description (SchemaModuleShared, GZ1015): a generated module is one installation's. Every other output is
+-- keyed by its installation's root, so it is the run's once by construction; one met twice is an internal error.
+outputsOf : NonEmpty (Installation, Emitted) -> Either Ice (Either (NonEmpty Located) Outputs)
+outputsOf es = case shared (neToList es) emptyMap of
+  x :: more => map Left (locatedAll x more)
+  [] => map Right (foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap) (neToList es))
   where
-    once : Ord k => String -> TotalMap k v -> List (k, v) -> Either Ice (TotalMap k v)
-    once what m kvs = foldlM (\acc, (k, v) => if memberMap k acc
-                                                 then Left (MkIce InCompilePipeline (TwoWhereOne TwiceArtifact WholeInstallation))
-                                                 else Right (insertMap k v acc)) m kvs
+    -- Each schema module an installation exports that an earlier one exported, with the earlier's root.
+    shared : List (Installation, Emitted) -> TotalMap ProjectPath String -> List (Installation, Refusal)
+    shared [] _ = []
+    shared ((i, e) :: rest) owners =
+      let mine = map fst (mapToList e.modules)
+          clashes = concatMap (\m => case lookupMap m owners of
+                      Found first => [(i, MkRefusal (InDescription []) (SchemaModuleShared m first (installationRoot i)))]
+                      Missing => []) mine
+      in clashes ++ shared rest (foldl (\o, m => insertMap m (installationRoot i) o) owners mine)
+    locatedAll : (Installation, Refusal) -> List (Installation, Refusal) -> Either Ice (NonEmpty Located)
+    locatedAll (i, r) more = do
+      MkNonEmpty l ls <- locatedIn i (MkNonEmpty r [])
+      rest <- traverse (\(j, x) => locatedIn j (MkNonEmpty x [])) more
+      Right (MkNonEmpty l (ls ++ concatMap neToList rest))
+    once : Ord k => TotalMap k v -> List (k, v) -> Either Ice (TotalMap k v)
+    once m kvs = foldlM (\acc, (k, v) => if memberMap k acc
+                                             then Left (MkIce InCompilePipeline (TwoWhereOne TwiceArtifact WholeInstallation))
+                                             else Right (insertMap k v acc)) m kvs
     add : Outputs -> (Installation, Emitted) -> Either Ice Outputs
     add o (i, e) = do
-      ms <- once "schema module" o.modules (mapToList e.modules)
-      ds <- once "document" o.documents (mapToList e.documents)
-      as <- once "admin module" o.admin [(installationRoot i, e.admin)]
-      rs <- once "report" o.reports (map (\(n, t) => ((installationRoot i, n), t)) (mapToList e.reports))
+      ms <- once o.modules (mapToList e.modules)
+      ds <- once o.documents (mapToList e.documents)
+      as <- once o.admin [(installationRoot i, e.admin)]
+      rs <- once o.reports (map (\(n, t) => ((installationRoot i, n), t)) (mapToList e.reports))
       Right (MkOutputs ms ds as rs)
 
 -- A request that computes nothing yet after the check: every installation's refusals.
@@ -486,7 +503,10 @@ answer pg (Generate is) = case checkedAll pg is of
   Right (Right (ks, _)) => case decideAll (.installation) generatedOf ks of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
-    Right (Right es) => either AnswerIce AnswerGenerated (outputsOf es)
+    Right (Right es) => case outputsOf es of
+      Left ice => AnswerIce ice
+      Right (Left rs) => AnswerRefused rs
+      Right (Right o) => AnswerGenerated o
 answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
   Internal ice => AnswerIce ice
   Refused rs   => case traverse (\x => case x.at of

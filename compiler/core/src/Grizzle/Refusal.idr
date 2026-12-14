@@ -835,6 +835,10 @@ data RefusalKind : Type where
   ||| A rename between names of different classes (a relation to an attribute, or back).
   RenameAcrossClasses : {c1, c2 : TargetClass} -> (from : MigrationTarget c1) -> (to : MigrationTarget c2)
                      -> (0 differ : Not (c1 = c2)) -> RefusalKind
+  ||| A schema module whose declarations two installations of one request export: its generated module is each
+  ||| installation's (its codecs hold that installation's codes, its programs that installation's names), so no one
+  ||| generated module serves both. `first` is the installation that exports it first in the request's order.
+  SchemaModuleShared : (schemaModule : ProjectPath) -> (first : String) -> (second : String) -> RefusalKind
   ||| A rename of an attribute to an attribute of another relation.
   RenameAcrossRelations : (from : QualName) -> (fromAttribute : String) -> (to : QualName) -> (toAttribute : String)
                        -> (0 differ : Not (from = to)) -> RefusalKind
@@ -985,6 +989,7 @@ data RefusalTag : Type where
   TagFillUnused : RefusalTag
   TagRenameAcrossClasses : RefusalTag
   TagRenameAcrossRelations : RefusalTag
+  TagSchemaModuleShared : RefusalTag
   TagFillNotScalar : RefusalTag
   TagAuthorizationNameTwice : RefusalTag
   TagAuthorizationConflict : RefusalTag
@@ -1105,6 +1110,7 @@ tagCode TagDropUnused = MkBelow32 1003 Refl
 tagCode TagFillUnused = MkBelow32 1004 Refl
 tagCode TagRenameAcrossClasses = MkBelow32 1006 Refl
 tagCode TagRenameAcrossRelations = MkBelow32 1014 Refl
+tagCode TagSchemaModuleShared = MkBelow32 1015 Refl
 tagCode TagFillNotScalar = MkBelow32 1008 Refl
 tagCode TagAuthorizationNameTwice = MkBelow32 1009 Refl
 tagCode TagAuthorizationConflict = MkBelow32 1010 Refl
@@ -1237,6 +1243,7 @@ codeOwner 1011 = OwnedBy TagRenameToItself
 codeOwner 1012 = OwnedBy TagAuthorizationMalformed
 codeOwner 1013 = OwnedBy TagSnapshotUnreadable
 codeOwner 1014 = OwnedBy TagRenameAcrossRelations
+codeOwner 1015 = OwnedBy TagSchemaModuleShared
 codeOwner 1201 = OwnedBy TagCrossSourceUndeclared
 codeOwner 1202 = OwnedBy TagCrossRenameUnheld
 codeOwner 1203 = OwnedBy TagCrossSourceTwice
@@ -1351,6 +1358,7 @@ codesDistinct TagDropUnused = Refl
 codesDistinct TagFillUnused = Refl
 codesDistinct TagRenameAcrossClasses = Refl
 codesDistinct TagRenameAcrossRelations = Refl
+codesDistinct TagSchemaModuleShared = Refl
 codesDistinct TagFillNotScalar = Refl
 codesDistinct TagAuthorizationNameTwice = Refl
 codesDistinct TagAuthorizationConflict = Refl
@@ -1475,6 +1483,7 @@ outsideCliBand TagDropUnused = Refl
 outsideCliBand TagFillUnused = Refl
 outsideCliBand TagRenameAcrossClasses = Refl
 outsideCliBand TagRenameAcrossRelations = Refl
+outsideCliBand TagSchemaModuleShared = Refl
 outsideCliBand TagFillNotScalar = Refl
 outsideCliBand TagAuthorizationNameTwice = Refl
 outsideCliBand TagAuthorizationConflict = Refl
@@ -1595,6 +1604,7 @@ refusalTag (DropUnused _) = TagDropUnused
 refusalTag (FillUnused _) = TagFillUnused
 refusalTag (RenameAcrossClasses _ _ _) = TagRenameAcrossClasses
 refusalTag (RenameAcrossRelations _ _ _ _ _) = TagRenameAcrossRelations
+refusalTag (SchemaModuleShared _ _ _) = TagSchemaModuleShared
 refusalTag (FillNotScalar _) = TagFillNotScalar
 refusalTag (AuthorizationNameTwice _ _) = TagAuthorizationNameTwice
 refusalTag (AuthorizationConflict _) = TagAuthorizationConflict

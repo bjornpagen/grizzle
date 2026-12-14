@@ -7,6 +7,8 @@
  * - generate of the consumer alone is refused GZ1109 at Web (its publisher is not in the request);
  * - generate of both is generated;
  * - a consumer pinned to another definition than the publisher's is refused GZ1110 at Web;
+ * - the two written by the TypeScript API from one schema module are refused GZ1015 at Web, the second to export it
+ *   (a generated module is one installation's), never an internal error;
  * - migrateNew of both is refused GZ0090 (not implemented: a publication's offers and an import's bindings install
  *   only in the bundle's one coordinated transaction, not landed yet), so no folder installs half a bundle.
  *
@@ -34,12 +36,15 @@ import {
 const consumerOf = (e2e: string, definition: string): string =>
 	Str.replace('"name":"Tag"}],"sums":', `"name":"Tag"},${zoneText(definition)}],"sums":`)(e2e)
 
-/** The compile input descOf writes for the installation `name` of publish.fixtures.ts's two, as its text, each installation exported by its own schema module. */
-const writtenInput = (root: string, name: string): string => {
+/**
+ * The compile input descOf writes for the installation `name` of publish.fixtures.ts's two, as its text, each
+ * installation exported by the schema module `moduleOf` names for its export.
+ */
+const writtenInput = (root: string, name: string, moduleOf: (e: string) => string): string => {
 	const described = descOf(
 		root,
 		Arr.map(Rec.toEntries(bundleExports()), ([e, value]) => ({
-			module: e === "Qti" ? "qti.schema.ts" : "web.schema.ts",
+			module: moduleOf(e),
 			export: e,
 			value
 		}))
@@ -65,7 +70,8 @@ const cases = [
 	"both",
 	"stale pin",
 	"migrate both",
-	"written by the TypeScript API"
+	"written by the TypeScript API",
+	"one schema module"
 ] as const
 type BundleCase = (typeof cases)[number]
 
@@ -142,8 +148,9 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 							break
 						}
 						case "written by the TypeScript API": {
-							const qti = writtenInput(root, "Qti")
-							const web = writtenInput(root, "Web")
+							const own = (e: string) => (e === "Qti" ? "qti.schema.ts" : "web.schema.ts")
+							const qti = writtenInput(root, "Qti", own)
+							const web = writtenInput(root, "Web", own)
 							const a = yield* ask(
 								requestLine({ kind: "generate", installations: [installed(qti), installed(web)] })
 							)
@@ -151,6 +158,24 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								a.kind,
 								"generated",
 								`g.publish and g.import, described, generate: ${Arr.join(refusedAt(a), "; ")}`
+							)
+							break
+						}
+						case "one schema module": {
+							const one = () => "bundle.schema.ts"
+							const a = yield* ask(
+								requestLine({
+									kind: "generate",
+									installations: [
+										installed(writtenInput(root, "Qti", one)),
+										installed(writtenInput(root, "Web", one))
+									]
+								})
+							)
+							assert.deepEqual(
+								refusedAt(a),
+								["GZ1015 Web"],
+								"a schema module two installations export is refused at the second, never an internal error"
 							)
 							break
 						}

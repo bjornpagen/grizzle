@@ -669,6 +669,9 @@ formatRefusalKind (CrossRefused (CrossNotCarried r ReferenceCycle)) = qual r ++ 
 formatRefusalKind (CrossRefused (CrossLoginUnheld l)) = "the crossing names " ++ quoted l.text ++ " as a login that replaces a v1 login, and the installation's contract holds no login of that name"
 formatRefusalKind (RenameAcrossClasses from to _) =
   "--rename " ++ qual (targetName from) ++ "=" ++ qual (targetName to) ++ " renames across classes (a relation and an attribute); rename within one class"
+formatRefusalKind (SchemaModuleShared m a b) =
+  "the schema module " ++ m.text ++ " exports declarations of both installations " ++ a ++ " and " ++ b
+    ++ "; its generated module is one installation's: give each installation its own schema module"
 formatRefusalKind (RenameAcrossRelations r a s b _) =
   "--rename " ++ qual (targetName (AttrTarget r a)) ++ "=" ++ qual (targetName (AttrTarget s b))
     ++ " renames an attribute into another relation; rename it within its relation"
