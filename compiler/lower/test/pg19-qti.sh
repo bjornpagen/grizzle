@@ -467,6 +467,20 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: reviewers answers Reviewer's rows, read off Review:"; echo "$plan"
 	echo "pg19-qti: a derived relation is read through its definition, and its tuple constraint and key are probed at commit, valid writes accepted, violating ones refused"
 fi
+# A derived relation of two rules (fixture derived-union.desc, QTI-service's A2): Named is Product's names and Review's
+# product names; namesOf(sku) reads it as the union of its two rules, each a seek of its relation by sku.
+g="$here/golden/derived-union"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install derived_union "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1'), ('Cake', 's2')" \
+		-c "INSERT INTO \"Shop\".\"Review\" (\"at\", \"author\", \"body\", \"productName\", \"sku\") VALUES (now(), 'ann', 'good', 'Green tea', 's1'), (now(), 'bob', 'ok', 'Tea', 's1'), (now(), 'cat', 'meh', 'Sponge', 's2')" >/dev/null
+	names=$(grep '"Shop"."Product" AS g__0 WHERE g__0."sku"' "$g/shop.statements.sql" | grep UNION | head -1)
+	expect derived-union-namesOf "$d" "$names" "'s1'" "$(printf '%s\n' 'Green tea' 'Tea')" Product__pkey
+	nplan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$names" -c "EXPLAIN (COSTS OFF) EXECUTE $(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$names")('s1')")
+	grep -q "Index.*Scan using \"\{0,1\}Review__pkey" <<<"$nplan" || { printf 'pg19-qti: namesOf does not seek Review:\n%s\n' "$nplan" >&2; exit 1; }
+	echo "pg19-qti: a derived relation of two rules reads as their union, each rule a seek by its key"
+fi
 
 # Sums (fixtures/sums.desc, N-SUMS, N-SUMS2): Person holds an ExtendedTime (fixedMinutes {minutes: Minutes}, none,
 # multiplier {factor}, unlimited) and a Validity (invalid {change, note} checked change < 100, valid), each one typed
