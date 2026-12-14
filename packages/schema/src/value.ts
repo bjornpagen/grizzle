@@ -160,9 +160,10 @@ export type Lowered =
 	| { readonly kind: "loginRole"; readonly node: D.LoginRole }
 	| { readonly kind: "endpoint"; readonly node: D.Endpoint }
 	| { readonly kind: "flow"; readonly node: D.Flow }
+	| { readonly kind: "watch"; readonly node: D.Watch }
 
-/** A declaration's kind: a kind of the emit map, or a constraint or a policy, which no module exports by name. */
-export type DeclKindOf = D.DeclKind | "constraint" | "policy"
+/** A declaration's kind: a kind of the emit map, or a constraint, a policy or a watch, which no module exports by name. */
+export type DeclKindOf = D.DeclKind | "constraint" | "policy" | "watch"
 
 /**
  * What every declaration value holds under `decl`: its kind, its schema layer, its name, where it was built, its

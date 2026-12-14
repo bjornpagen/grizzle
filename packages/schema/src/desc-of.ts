@@ -85,10 +85,14 @@ const reachSchemas = (
 }
 
 /**
- * The declaration kinds the generated module names none of (constraints and policies): an array export may hold them,
- * and each is collected like one exported by name.
+ * The declaration kinds the generated module names none of (constraints, policies and watches): an array export may
+ * hold them, and each is collected like one exported by name.
  */
-const unnamed: ReadonlySet<DeclInfo["kind"]> = new Set<DeclInfo["kind"]>(["constraint", "policy"])
+const unnamed: ReadonlySet<DeclInfo["kind"]> = new Set<DeclInfo["kind"]>([
+	"constraint",
+	"policy",
+	"watch"
+])
 
 /** A declaration an exported array holds: the export naming it there (`<array>[i]`), its declaration and the array. */
 interface Listed {
@@ -219,6 +223,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 	const loginRoles: Array<D.LoginRole> = []
 	const endpoints: Array<D.Endpoint> = []
 	const flows: Array<D.Flow> = []
+	const watches: Array<D.Watch> = []
 	for (const x of lowered) {
 		switch (x.kind) {
 			case "refinement":
@@ -265,6 +270,9 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 				break
 			case "flow":
 				flows.push(x.node)
+				break
+			case "watch":
+				watches.push(x.node)
 		}
 	}
 	return {
@@ -286,7 +294,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 		psqlLogins: [],
 		endpoints,
 		flows,
-		watches: []
+		watches
 	}
 }
 
@@ -402,7 +410,7 @@ const spanTable = (
 	}
 }
 
-const isDeclKind = (k: DeclInfo["kind"]): k is D.DeclKind => k !== "constraint" && k !== "policy"
+const isDeclKind = (k: DeclInfo["kind"]): k is D.DeclKind => !unnamed.has(k)
 
 const emitMap = (
 	exported: ReadonlyMap<DeclInfo, ModuleExport>,

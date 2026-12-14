@@ -55,5 +55,7 @@ export const myOrders = Shop.query("myOrders", (q) => {
 	const o = q.atomOn(Order, (m) => m.on("buyer", q.claim(BuyerSession, "sub")))
 	return { id: o.id }
 })
+/** A watch over myOrders: its readers re-read it at most every half second. */
+export const myOrdersWatch = Shop.watch("myOrdersWatch", myOrders, 500)
 export const Buyer = Shop.principal("buyer", [BuyerSession], [myOrders], [], [], [])
 export const buyerReadsOrders = Shop.readPolicy(Buyer, Order, ["id", "buyer"], g.allTuples)

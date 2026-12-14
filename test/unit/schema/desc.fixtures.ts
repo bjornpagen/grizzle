@@ -120,6 +120,11 @@ export const roundTrips = (m: Modules, c: Case<RoundTripSituation>) =>
 				{ kind: "insertOnly", clock: { kind: "group", lockGroup: "BuyerGroup" } },
 				"an insert-only relation under a lock group states the group's clock"
 			)
+			assert.deepEqual(
+				Arr.flatMap(inputOf(listed(m)).description.schemas, (s) => s.watches),
+				[{ name: "myOrdersWatch", query: "myOrders", freshnessMillis: 500 }],
+				"a layer states its watch: the query it re-reads and its freshness"
+			)
 		}
 		const input = inputOf(listed(m))
 		const text = textOf(input)

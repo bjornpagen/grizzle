@@ -154,6 +154,11 @@ export interface LoginRole<S extends string> extends Decl {
 	readonly schema: S
 }
 
+export interface Watch<S extends string> extends Decl {
+	readonly name: string
+	readonly schema: S
+}
+
 export interface Constraint<S extends string> extends Decl {
 	readonly schema: S
 }
@@ -404,6 +409,12 @@ export interface SchemaToken<S extends string, R extends string> extends Decl {
 		connections: number,
 		slaMillis: number
 	) => LoginRole<S>
+
+	/**
+	 * A watch: `query`, a query of this layer, whose readers re-read it at most every `freshnessMillis` milliseconds (a
+	 * positive safe integer).
+	 */
+	readonly watch: (name: string, query: Program<R>, freshnessMillis: number) => Watch<S>
 
 	readonly mcp: (
 		name: string,
@@ -1145,6 +1156,29 @@ const builtSchema = <S extends R, R extends string>(
 								}
 							})
 						: refusedLowering
+				)
+			}
+		},
+		watch: (n, query, freshnessMillis) => {
+			const span = here()
+			return {
+				name: n,
+				schema: name,
+				decl: declInfo(
+					"watch",
+					info,
+					n,
+					span,
+					refusedWhen(
+						!Number.isSafeInteger(freshnessMillis) || freshnessMillis < 1,
+						"GZ0230",
+						span,
+						`watch ${n}'s freshness is a positive count of milliseconds`
+					),
+					lowers((l) => ({
+						kind: "watch",
+						node: l.spanned({ name: n, query: l.ref(query), freshnessMillis }, span)
+					}))
 				)
 			}
 		},
