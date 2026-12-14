@@ -521,6 +521,40 @@ interface HeldTable {
  * worker's among them, which reads as empty; so the runner probes a table by the mode it is held in, never by who
  * holds it (underLockWait).
  */
+/**
+ * The roles that may take the ledger's fence, the ledger $1.$2's readers that can log in and are no superuser: every
+ * login of the installation (physical/ddl/roles.ts, SELECT on the ledger and its head, the fence every Db transaction
+ * takes), and the migration identity, which owns it. What bounds the queued ledger lock (underLockWait): each such
+ * login's stored transaction_timeout, its SLA's (physical/ddl/startup.ts slaSettings), ends every Db transaction that
+ * holds the fence within it.
+ */
+const fenceRolesRead: CatalogQuery<string> = (() => {
+	const r = C.from("pg_roles", "r")
+	const c = C.from("pg_class", "c")
+	const n = C.from("pg_namespace", "n")
+	return {
+		sql: emitCatalog(
+			C.query(
+				[C.asText(r.col("rolname"))],
+				[r.item, c.item, n.item],
+				[
+					C.eq(c.col("relnamespace"), n.col("oid")),
+					C.eq(n.col("nspname"), C.param(1, "text")),
+					C.eq(c.col("relname"), C.param(2, "text")),
+					C.eq(r.col("rolcanlogin"), C.bool(true)),
+					C.eq(r.col("rolsuper"), C.bool(false)),
+					C.eq(
+						C.catalogCall("has_table_privilege", [r.col("oid"), c.col("oid"), C.text("SELECT")]),
+						C.bool(true)
+					)
+				]
+			)
+		),
+		what: "a role that may take the installation's ledger fence",
+		row: ([role]) => role
+	}
+})()
+
 const lockHoldersRead: CatalogQuery<HeldTable> = (() => {
 	const l = C.from("pg_locks", "l")
 	const c = C.from("pg_class", "c")
@@ -610,13 +644,18 @@ const autovacuumMode = "ShareUpdateExclusiveLock"
  * holder (one preventing wraparound, a VACUUM a person runs) outlasts the probe, which ends refused holding nothing,
  * and the tries go on, the holder named where the wait ends.
  *
- * NOWAIT tries alone can starve: served transactions that overlap without a gap hold the ledger at every try. So after
- * a refusal whose ledger (`ledger`) every holder holds for a transaction the server itself ends within a bound, its
- * role's stored transaction_timeout (every login's, its SLA's, physical/ddl/startup.ts slaSettings), the attempt is
- * made once in the ledger's queue (LedgerLock `queued`), under a lock_timeout of the longest such timeout, the lock
- * wait's remainder at most: the holders' transactions end by then, and every Db transaction's fence behind the queued
- * lock is refused at once, as Migrating, which a caller retrying typed staleness waits out. A holder of no such bound (a
- * person's session, a VACUUM) is never queued behind. Refused again, the NOWAIT tries go on.
+ * The first attempt is queued, never NOWAIT: NOWAIT tries alone starve where served transactions overlap without a gap,
+ * each holding the ledger's fence at every try. So the attempt is made first in the ledger's queue (LedgerLock
+ * `queued`), under a lock_timeout of B, the longest stored transaction_timeout of the roles that may take the fence
+ * (fenceRolesRead: the installation's logins, each bounded by its SLA, physical/ddl/startup.ts slaSettings), the lock
+ * wait at most; the lock wait where no such role stores one. PostgreSQL 19 grants no later request that conflicts with
+ * a waiter's mode ahead of it (lock.c LockAcquireExtended: a request whose mode conflicts with lock->waitMask waits, or
+ * is refused NOWAIT), so every Db transaction's fence (ACCESS SHARE NOWAIT) arriving after the queued lock is refused at
+ * once, 55P03, as Migrating, which a caller retrying typed staleness waits out; and the queued lock is granted once the
+ * fences held before it end, every one within B. So the exclusive wait is at most B and the lock wait, and a reader is
+ * refused for at most that and the crossing's span after it. A holder of no such bound (a person's session, a VACUUM)
+ * outlasts it: the queued attempt is then refused 55P03 at its lock_timeout, holding nothing, and the NOWAIT tries and
+ * the autovacuum probes above go on until the lock wait ends.
  */
 const underLockWait = <E>(
 	session: MigrationSession,
@@ -669,38 +708,42 @@ const underLockWait = <E>(
 			{ discard: true }
 		)
 	/**
-	 * The longest transaction_timeout, in milliseconds, of the roles of the sessions holding the ledger among `tables`;
-	 * none where none holds it, or where one's role stores no positive transaction_timeout (ledgerBound).
+	 * B, the longest positive transaction_timeout, in milliseconds, any role that may take the ledger's fence stores
+	 * (fenceRolesRead, settingsQuery): none where none stores one.
 	 */
-	const ledgerBound = (tables: ReadonlyArray<HeldTable>) => {
-		const users = Arr.dedupe(
-			Arr.map(
-				Arr.filter(tables, (t) => t.table.schema === ledger.schema && t.table.name === ledger.name),
-				(t) => t.holder.user
+	const fenceBound = session
+		.apart([oneShotStatement(fenceRolesRead.sql, [textParam(ledger.schema), textParam(ledger.name)])])
+		.pipe(
+			Effect.flatMap((answers) => Effect.fromResult(apartRows(fenceRolesRead, sentAnswer(answers, 0)))),
+			Effect.mapError(unread),
+			Effect.flatMap((roles) =>
+				Arr.isReadonlyArrayNonEmpty(roles)
+					? session
+							.apart(Arr.map(roles, (role) => oneShotStatement(settingsQuery.sql, [textParam(role)])))
+							.pipe(
+								Effect.flatMap((answers) =>
+									Effect.forEach(roles, (_, i) =>
+										Effect.fromResult(apartRows(settingsQuery, sentAnswer(answers, i)))
+									)
+								),
+								Effect.mapBoth({
+									onSuccess: (settings) => {
+										const bounds = Arr.getSomes(Arr.map(settings, (one) => boundOfSettings([one])))
+										return Arr.isReadonlyArrayNonEmpty(bounds)
+											? Option.some(Arr.max(bounds, Num.Order))
+											: Option.none<number>()
+									},
+									onFailure: unread
+								})
+							)
+					: Effect.succeed(Option.none<number>())
 			)
 		)
-		return Arr.isReadonlyArrayNonEmpty(users)
-			? session
-					.apart(Arr.map(users, (user) => oneShotStatement(settingsQuery.sql, [textParam(user)])))
-					.pipe(
-						Effect.flatMap((answers) =>
-							Effect.forEach(users, (_, i) =>
-								Effect.fromResult(apartRows(settingsQuery, sentAnswer(answers, i)))
-							)
-						),
-						Effect.mapBoth({ onSuccess: boundOfSettings, onFailure: unread })
-					)
-			: Effect.succeed(Option.none<number>())
-	}
 	/**
-	 * The attempt under `lock`, tried since `started` (the clock's milliseconds), waited the time since then, its one
-	 * queued attempt made once `queued` is true.
+	 * The attempt under `lock`, tried since `started` (the clock's milliseconds), waited the time since then: the queued
+	 * attempt first, then NOWAIT tries (see above).
 	 */
-	const tried = (
-		started: number,
-		lock: LedgerLock,
-		queued: boolean
-	): Effect.Effect<void, MigrateError<ApplyReason>> =>
+	const tried = (started: number, lock: LedgerLock): Effect.Effect<void, MigrateError<ApplyReason>> =>
 		Effect.catch(attempt(lock), (failure: E) =>
 			lockRefused(failure)
 				? Effect.flatMap(
@@ -721,28 +764,21 @@ const underLockWait = <E>(
 										)
 									}).pipe(stopped, Effect.fail)
 								: Arr.isReadonlyArrayNonEmpty(workers)
-									? probe(workers, step).pipe(Effect.andThen(tried(started, nowait, queued)))
-									: queued
-										? Effect.sleep(step).pipe(Effect.andThen(tried(started, nowait, queued)))
-										: Effect.flatMap(ledgerBound(tables), (bound) =>
-												Option.isSome(bound)
-													? tried(
-															started,
-															{
-																kind: "queued",
-																millis: Math.min(bound.value, hold),
-																hold
-															},
-															true
-														)
-													: Effect.sleep(step).pipe(Effect.andThen(tried(started, nowait, queued)))
-											)
+									? probe(workers, step).pipe(Effect.andThen(tried(started, nowait)))
+									: Effect.sleep(step).pipe(Effect.andThen(tried(started, nowait)))
 						}
 					)
 				: failed(failure)
 		)
-	return Effect.flatMap(Clock.currentTimeMillis, (started) =>
-		tried(started, { kind: "nowait", hold: lockWait.millis }, false)
+	return Effect.flatMap(Effect.all([fenceBound, Clock.currentTimeMillis]), ([bound, started]) =>
+		tried(
+			started,
+			{
+				kind: "queued",
+				millis: Math.min(Option.getOrElse(bound, () => lockWait.millis), lockWait.millis),
+				hold: lockWait.millis
+			}
+		)
 	)
 }
 
