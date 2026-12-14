@@ -1013,10 +1013,6 @@ export
 declaredRef : Decl s DeclConstraint -> ConstraintRef
 declaredRef d = ConstraintDecl (declName d)
 
--- A relation's heading in the logical set.
-headingIn : List (RelationIR sch) -> QualName -> Lookup (RelationIR sch)
-headingIn rels q = findFirst (\r => relationName r == q) rels
-
 -- Whether the positions hold some key of the relation.
 holdsKey : NonEmpty (NonEmpty Nat) -> List Nat -> Bool
 holdsKey keys ps = any (\k => all (\c => elem c ps) (neToList k)) (neToList keys)
@@ -1101,8 +1097,13 @@ constraintsOfSchema s rels checks =
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
--- What a term is, as a lock key reads it: a parameter, a claim, a column of a row (its row and position), or other.
-data TermSource = SourceParam String | SourceClaim ClaimSpec | SourceCol Nat Nat | SourceOther
+-- What a term is, as a lock key reads it: a parameter, a claim, a column of a row of its context (that row and that
+-- column, as the term holds them), or other.
+data TermSource : List Heading -> Type where
+  SourceParam : String -> TermSource ctx
+  SourceClaim : ClaimSpec -> TermSource ctx
+  SourceCol : RowIx ctx h -> ColIx h tp -> TermSource ctx
+  SourceOther : TermSource ctx
 
 ||| A claim's lock key term: keyed by its member (`<claims>__<field>`, one per claim), so two claims that share a field
 ||| name (Org.id, Team.id) are two keys, never one.
@@ -1110,57 +1111,76 @@ export
 claimKey : ClaimSpec -> KeyTerm
 claimKey c = KeyClaim (claimMember c)
 
-sourceOf : Expr ctx tp -> TermSource
+sourceOf : Expr ctx tp -> TermSource ctx
 sourceOf (EParam p _) = SourceParam p
 sourceOf (EClaim c) = SourceClaim c
-sourceOf (ECol r c) = SourceCol (rowPos r) (colPos c)
+sourceOf (ECol r c) = SourceCol r c
 sourceOf _ = SourceOther
 
--- The term a projection gives the field at a position.
-projTerm : Proj ctx fs -> Nat -> TermSource
-projTerm ProjNil _ = SourceOther
-projTerm (ProjCons e _) Z = sourceOf e
-projTerm (ProjCons _ rest) (S n) = projTerm rest n
+-- The attribute at a position its field type is found at.
+attributeAt : (fs : List Attribute) -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> Attribute
+attributeAt [] _ Refl impossible
+attributeAt (f :: _) Z _ = f
+attributeAt (_ :: fs) (S n) prf = attributeAt fs n prf
+
+-- The attribute a column of a heading is.
+colAttribute : (h : Heading) -> ColIx h tp -> Attribute
+colAttribute h (MkColIx pos _ prf) = attributeAt (attributes h) pos prf
+
+-- The atom a row of a region's context is, the region read with no correlation row (a write's input): every row of
+-- its context is one of its atoms.
+atomAtRow : Atoms renv [] out -> RowIx out h -> Atom renv [] h
+atomAtRow AtomsNil (MkRowIx _ Refl) impossible
+atomAtRow (AtomsSnoc _ a) (MkRowIx Z Refl) = a
+atomAtRow (AtomsSnoc rest _) (MkRowIx (S n) prf) = atomAtRow rest (MkRowIx n prf)
+
+-- A column of the one row of a one-row context (a change's assignment reads its input row alone).
+onlyRowCol : RowIx [h] h' -> ColIx h' tp -> ColIx h tp
+onlyRowCol (MkRowIx Z Refl) c = c
+onlyRowCol (MkRowIx (S _) Refl) _ impossible
 
 -- The lock key term of an input column: what feeds it, where the input states it as a parameter, a claim or a rows
 -- parameter's field (a key read by a split read is that read's column).
-inputTerm : (input : Rel [] [] h) -> (col : Nat) -> Lookup KeyTerm
-inputTerm (Join _ atoms _ proj _ _) col = case projTerm proj col of
+inputTerm : (input : Rel [] [] h) -> ColIx h tp -> Lookup KeyTerm
+inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt proj pos prf) of
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
-  SourceCol r c => case indexList r (atomRows atoms) of
-    Found (FromRows p hd) => mapLookup (KeyBatchField p . attributeName) (indexList c (attributes hd))
-    _ => Missing
+  SourceCol r c => case atomAtRow atoms r of
+    AtomRows p hd => Found (KeyBatchField p (attributeName (colAttribute hd c)))
+    AtomRel _ => Missing
+    AtomLet _ _ => Missing
+    AtomValues _ _ => Missing
+    AtomCall _ _ _ => Missing
   SourceOther => Missing
 inputTerm _ _ = Missing
 
 -- The assignment's term at a target position.
-assignedAt : Assignment ctx fs -> Nat -> TermSource
-assignedAt AssignNil _ = SourceOther
-assignedAt (AssignFrom e _) Z = sourceOf e
-assignedAt (AssignFilled _) Z = SourceOther
-assignedAt (AssignStamped _ _) Z = SourceOther
-assignedAt (AssignChecked _ _) Z = SourceOther
-assignedAt (AssignNow _ _) Z = SourceOther
-assignedAt (AssignKept _) Z = SourceOther
-assignedAt (AssignFrom _ rest) (S n) = assignedAt rest n
-assignedAt (AssignFilled rest) (S n) = assignedAt rest n
-assignedAt (AssignStamped _ rest) (S n) = assignedAt rest n
-assignedAt (AssignChecked _ rest) (S n) = assignedAt rest n
-assignedAt (AssignNow _ rest) (S n) = assignedAt rest n
-assignedAt (AssignKept rest) (S n) = assignedAt rest n
+assignedAt : Assignment ctx fs -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> TermSource ctx
+assignedAt AssignNil _ Refl impossible
+assignedAt (AssignFrom e _) Z _ = sourceOf e
+assignedAt (AssignFilled _) Z _ = SourceOther
+assignedAt (AssignStamped _ _) Z _ = SourceOther
+assignedAt (AssignChecked _ _) Z _ = SourceOther
+assignedAt (AssignNow _ _) Z _ = SourceOther
+assignedAt (AssignKept _) Z _ = SourceOther
+assignedAt (AssignFrom _ rest) (S n) prf = assignedAt rest n prf
+assignedAt (AssignFilled rest) (S n) prf = assignedAt rest n prf
+assignedAt (AssignStamped _ rest) (S n) prf = assignedAt rest n prf
+assignedAt (AssignChecked _ rest) (S n) prf = assignedAt rest n prf
+assignedAt (AssignNow _ rest) (S n) prf = assignedAt rest n prf
+assignedAt (AssignKept rest) (S n) prf = assignedAt rest n prf
 
 -- How a change finds the input row a key term reads: by the input itself, or by its split read.
 data InputRows = ByInput | BySplitRead Nat
 
--- The key term a target position is written from.
-keyTermAt : InputRows -> Write.Change -> Nat -> Lookup KeyTerm
-keyTermAt rows c pos = case assignedAt c.assignment pos of
+-- The key term a target column is written from.
+keyTermAt : InputRows -> (c : Write.Change) -> ColIx c.targetHeading tp -> Lookup KeyTerm
+keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
   SourceParam p => Found (KeyParam p)
-  SourceClaim c => Found (claimKey c)
-  SourceCol _ col => case rows of
-    BySplitRead n => mapLookup (KeyFromRead n . attributeName) (indexList col (attributes c.inputHeading))
-    ByInput => inputTerm c.input col
+  SourceClaim cl => Found (claimKey cl)
+  SourceCol r col => case rows of
+    BySplitRead n => Found (KeyFromRead n (attributeName (colAttribute c.inputHeading (onlyRowCol r col))))
+    ByInput => inputTerm c.input (onlyRowCol r col)
   SourceOther => Missing
 
 -- Every element found, or Missing.
@@ -1169,26 +1189,24 @@ allFound [] = Found []
 allFound (Found x :: rest) = mapLookup (x ::) (allFound rest)
 allFound (Missing :: _) = Missing
 
--- The lock group a mutable relation's rows lie in and its key's width: the relation's checked definition, its group
--- and the key columns that lead with the group's key.
-lockGroupOf : CheckedSchema -> QualName -> Lookup (QualName, Nat)
-lockGroupOf s q = case relationEntry s q of
-  Found r => case definition r of
-    BaseMutable g lead => Found (declName g, length (neToList lead))
-    BaseInsertOnly _ => Missing
-    DerivedBody _ => Missing
-  Missing => Missing
-
--- The lock group a change's rows lie in, bound at the terms its key's leading columns are written from: every row it
--- touches lies in the group's instance at that key. A change no term binds wholly binds nothing.
-bindingOf : CheckedSchema -> InputRows -> Write.Change -> List GroupBinding
-bindingOf cs rows c = case lockGroupOf cs (relRefName c.target) of
-  Found (g, n) =>
-    let MkNonEmpty pk _ = relRefKeys c.target in
-    case allFound (map (keyTermAt rows c) (take n (neToList pk))) of
-      Found (t :: ts) => [MkGroupBinding (Declared g) (MkNonEmpty t ts)]
+-- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
+-- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
+-- instance at that key. A change no term binds wholly binds nothing.
+bindingOf : InputRows -> (c : Write.Change) -> (r : Decl s DeclRelation) -> Outcome (List GroupBinding)
+bindingOf rows c r = case definition r of
+  BaseMutable g lead => mapOutcome (bound g) (gatherAll leadCol (neToList lead))
+  BaseInsertOnly _ => Done []
+  DerivedBody _ => Done []
+  where
+    -- a lead column of the relation as a column of the change's target, its heading
+    leadCol : Column s r -> Outcome (tp ** ColIx c.targetHeading tp)
+    leadCol col = case lookupColAt c.targetHeading (columnPos col) of
+      ColFound t i => Done (t ** i)
+      ColMissing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+    bound : Decl s DeclLockGroup -> List (tp ** ColIx c.targetHeading tp) -> List GroupBinding
+    bound g cols = case allFound (map (\(_ ** i) => keyTermAt rows c i) cols) of
+      Found (t :: ts) => [MkGroupBinding (Declared (declName g)) (MkNonEmpty t ts)]
       _ => []
-  Missing => []
 
 -- Whether a change's input is one row: a region of no atom (its parameters).
 oneRow : Rel [] [] h -> Bool
@@ -1210,23 +1228,33 @@ setPositions c = go Z c.assignment
     go i (AssignNow _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
     go i (AssignKept rest) = go (S i) rest
 
--- The positions of a relation a unique index or a reference reads: its keys', and those an inclusion lands on.
-keyColumns : List (RelationIR sch) -> List (QualName, List Nat) -> QualName -> List Nat
-keyColumns rels referenced q = case headingIn rels q of
-  Found r => concatMap neToList (neToList (relationKeys r)) ++ concatMap snd (filter (\(p, _) => p == q) referenced)
-  Missing => []
+-- The positions of a relation a unique index or a reference reads: its keys', and those an inclusion lands on (each
+-- native inclusion into it, and each set-wise check whose parent it is).
+keyColumns : List (SetWiseCheck s) -> (r : Decl s DeclRelation) -> List Nat
+keyColumns checks r =
+  concatMap neToList (neToList (keyPositions r)) ++ concatMap native (inclusionsIn r) ++ concatMap probed checks
+  where
+    native : CheckedInclusion s -> List Nat
+    native (NativeInclusion i) = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
+    native (SetWise _) = []
+    probed : SetWiseCheck s -> List Nat
+    probed k = case decEqDecl (checkParent k) r of
+      Yes _ => map snd (neToList (pairedPositions k))
+      No _ => []
 
 -- An upsert is an insert and a key update in one statement; a first-writer-wins insert reads the stored row back.
-targetAccesses : List (RelationIR sch) -> List (QualName, List Nat) -> List QualName -> List GroupBinding -> Write.Change
+-- Its relation's declared keys beside its primary key are unique indexes an insert also takes a slot in.
+targetAccesses : List (SetWiseCheck s) -> (r : Decl s DeclRelation) -> List GroupBinding -> Write.Change
               -> NonEmpty Access
-targetAccesses rels referenced secondary bs c =
+targetAccesses checks r bs c =
   let q = MkRelRef (relRefName c.target)
       rows = if oneRow c.input then OneRow else KeyOrder
       MkNonEmpty pk _ = relRefKeys c.target
       set = setPositions c
-      reach = if any (\p => elem p (keyColumns rels referenced (relRefName c.target))) set
-                then KeyColumns else NonKeyColumns
-      slots = if elem (relRefName c.target) secondary then WithSecondaryUnique else KeySlotOnly
+      reach = if any (\p => elem p (keyColumns checks r)) set then KeyColumns else NonKeyColumns
+      slots = case keys r of
+        MkNonEmpty _ [] => KeySlotOnly
+        MkNonEmpty _ (_ :: _) => WithSecondaryUnique
       one = \op => MkAccess q op bs ProgramAccess
   in case c.op of
        InsertOp RefuseConflict => MkNonEmpty (one (Ins rows slots)) []
@@ -1300,11 +1328,9 @@ probeStatement (MkCommitProbe k SeekChildrenOfLeavers) =
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.
-foreignKeyChecks : (s : CheckedSchema) -> Write.Change -> List Access
-foreignKeyChecks s c = concatMap check (declarations s DeclConstraint)
+foreignKeyChecks : (r : Decl s DeclRelation) -> Write.Change -> List Access
+foreignKeyChecks r c = concatMap check (inclusionsOut r)
   where
-    q : QualName
-    q = relRefName c.target
     writesPaired : List Nat -> Bool
     writesPaired ps = case c.op of
       InsertOp _ => True
@@ -1316,45 +1342,15 @@ foreignKeyChecks s c = concatMap check (declarations s DeclConstraint)
       let cps = map (\pr => columnPos pr.childColumn) (neToList (nativePairs i))
           pps = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
           rows = if oneRow c.input then OneRow else KeyOrder
-      in if andB (declName (nativeChild i) == q) (writesPaired cps)
+      in if writesPaired cps
            then [MkAccess (sideRel (nativeParent i)) (KeyLock rows ForKeyShare (attrsOf pps)) []
                           (CheckAccess (declaredRef (nativePath i)) ParentProbe)]
            else []
-    check : Decl s DeclConstraint -> List Access
-    check k = case constraintRole k of
-      InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
-        Immediate _ => native i
-        AtCommit => []
-      InclusionOf _ (SetWise _) => []
-      KeyOf _ _ => []
-      OverlapKeyOf _ _ => []
-      TupleOf _ _ => []
-
--- The parent positions every native inclusion dependency lands on, by its parent (a unique index or a reference reads
--- them).
-nativeReferences : (s : CheckedSchema) -> List (QualName, List Nat)
-nativeReferences s = concatMap one (declarations s DeclConstraint)
-  where
-    one : Decl s DeclConstraint -> List (QualName, List Nat)
-    one k = case constraintRole k of
-      InclusionOf _ (NativeInclusion i) =>
-        [(declName (nativeParent i), map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i)))]
-      InclusionOf _ (SetWise _) => []
-      KeyOf _ _ => []
-      OverlapKeyOf _ _ => []
-      TupleOf _ _ => []
-
--- The relations whose declared keys hold unique indexes beside their primary key's.
-secondaryKeyed : (s : CheckedSchema) -> List QualName
-secondaryKeyed s = concatMap one (declarations s DeclConstraint)
-  where
-    one : Decl s DeclConstraint -> List QualName
-    one k = case constraintRole k of
-      KeyOf r _ => [declName r]
-      -- an exclusion's GiST index is no unique index beside the primary key's
-      OverlapKeyOf _ _ => []
-      InclusionOf _ _ => []
-      TupleOf _ _ => []
+    check : CheckedInclusion s -> List Access
+    check (NativeInclusion i) = case nativeEnforcement i of
+      Immediate _ => native i
+      AtCommit => []
+    check (SetWise _) = []
 
 -- A write's read-backs as the catalogue sees them: one statement of their reads, or none where they read nothing of the
 -- catalogue (a write with no read-back reads none).
@@ -1370,21 +1366,18 @@ statementsOf changes ReadsNoCatalogue probes = changes ++ probes
 -- A write function's facts: its split reads (each change whose input or guards read the catalogue, in change order),
 -- then one statement per change in strata order (its relation's access, then its native checks), its read-backs'
 -- one statement, then the commit-time probes of every set-wise check its writes can break.
-writeFacts : (s : CheckedSchema) -> List (RelationIR sch) -> List (SetWiseCheck s) -> WriteIR -> Outcome ProgramFacts
-writeFacts s rels checks w =
-  let changes = writeChanges w
-      referenced = nativeReferences s
-                   ++ map (\k => (declName (checkParent k), map snd (neToList (pairedPositions k)))) checks
-      secondary = secondaryKeyed s
-  in andThen (gatherAll changeReads changes) (\readsPer =>
+writeFacts : (s : CheckedSchema) -> List (SetWiseCheck s) -> WriteIR -> Outcome ProgramFacts
+writeFacts s checks w =
+  let changes = writeChanges w in
+  andThen (gatherAll changeReads changes) (\readsPer =>
      let splits = splitReadsOf 0 0 readsPer
-         changeStmts = map (\(i, c) => changeStatement referenced secondary (rowsOf i splits) c)
-                           (zip [0 .. length changes] changes)
          probes = map probeStatement (probesFor (effectsOf changes) checks)
-     in andThen (readBackStatement) (\rb =>
+     in andThen (gatherAll (\(i, c) => changeStatement (rowsOf i splits) c)
+                           (zip [0 .. length changes] changes)) (\changeStmts =>
+        andThen (readBackStatement) (\rb =>
         case statementsOf changeStmts rb probes of
           (st :: sts) => Done (MkProgramFacts w.path (WriteBody (map snd splits) (MkNonEmpty st sts)))
-          [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))
+          [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))
   where
     changeReads : Write.Change -> Outcome (List ReadAccess)
     changeReads c = readAccesses w.at (termsReads (MkSomeRel [] [] c.inputHeading c.input
@@ -1401,10 +1394,14 @@ writeFacts s rels checks w =
       Found (n, _) => BySplitRead n
       Missing => ByInput
 
-    changeStatement : List (QualName, List Nat) -> List QualName -> InputRows -> Write.Change -> Statement
-    changeStatement referenced secondary rows c =
-      let MkNonEmpty a as = targetAccesses rels referenced secondary (bindingOf s rows c) c in
-      MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s c))
+    -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's
+    -- checked declaration (found once by the change's target)
+    changeStatement : InputRows -> Write.Change -> Outcome Statement
+    changeStatement rows c =
+      andThen (relationDecl s (relRefName c.target).name) $ \r =>
+      mapOutcome (\bs => let MkNonEmpty a as = targetAccesses checks r bs c in
+                         MkStatement (MkNonEmpty a (as ++ foreignKeyChecks r c)))
+                 (bindingOf rows c r)
 
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts
@@ -1451,4 +1448,4 @@ catalogueOf s ls =
   where
     program : List (SetWiseCheck s) -> LogicalProgram -> Outcome ProgramNode
     program _ p@(ReadLogical r) = readNode (programPath p) (programAt p) (programTerms p)
-    program checks (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts s (relationsIR ls) checks w)
+    program checks (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts s checks w)
