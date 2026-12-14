@@ -155,6 +155,15 @@ shardNothing = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"
 computeAtTypes : String
 computeAtTypes = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"plusMillis\",\"kind\":\"compute\"}},\"name\":\"shard\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}],\"key\":{\"attributes\":[\"id\",\"shard\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Sharded\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":10}"
 
+-- computeAtTypes's derived relation projecting add(id, x) for a typed literal x, its `shard` attribute int8.
+addOf : String -> String
+addOf x = replaceFirst "\"fn\":\"plusMillis\"" "\"fn\":\"add\""
+  (replaceFirst "{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\"" (x ++ "],\"fn\"")
+    (replaceFirst "{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}" "{\"name\":\"shard\",\"type\":{\"kind\":\"int8\"}}" computeAtTypes))
+
+typedLit : String -> String
+typedLit k = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"5\",\"type\":{\"kind\":\"" ++ k ++ "\"}}}"
+
 shardHead : JsonPath
 shardHead = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"]
@@ -182,6 +191,10 @@ wholeCases =
   , ("a compute at argument types no function of its name takes is refused at its node, never an ICE", computeAtTypes,
       Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
               AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "no plusMillis takes (int4, int4)"))
+  , ("add of an int4 and an int8 is int8's, the int4 widened (PostgreSQL's int48pl)", addOf (typedLit "int8"), Missing)
+  , ("add of an int4 and a money is refused: no total widening joins them", addOf (typedLit "money"),
+      Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
+              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "no add takes (int4, money)"))
   , ("a principal reading an enumeration is refused at that read", principalReadsEnum,
       Found ([AtKey "schemas", AtIndex 0, AtKey "principals", AtIndex 0, AtKey "reads", AtIndex 1], "no query is named `Mode`"))
   , ("a text function over a refinement over text applies at the refinement's base", refinedTextFn, Missing)

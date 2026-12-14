@@ -45,10 +45,9 @@ argFactAt [] _ = Missing
 argFactAt (x :: _) Z = Found x
 argFactAt (_ :: xs) (S n) = argFactAt xs n
 
--- Whether a cast is total by its types alone: to itself, an integral to a wider exact or float type, or to text.
+-- Whether a cast is total by its types alone: to itself, a widening (Scalar.Registry.Widens), or an integer to text.
 castTotalByType : ScalarTy -> ScalarTy -> Bool
-castTotalByType from to =
-  from == to || (integral from && (to == TyNumeric NumericAny || to == TyFloat8 || to == TyText))
+castTotalByType from to = from == to || isFound (widens from to) || (integral from && to == TyText)
 
 -- Whether a precondition holds of the arguments' facts and the result's unbounded interval.
 proved : List ArgFact -> Interval -> Precondition -> Bool

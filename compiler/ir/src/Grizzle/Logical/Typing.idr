@@ -807,17 +807,33 @@ mutual
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
   -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. No arithmetic or ordering is
   -- defined at a refinement itself (fnDefined), so add or greatest of two Moments is its base's, an int8; a range's
-  -- bound keeps the refinement (upper of a range of Moments is a Moment).
+  -- bound keeps the refinement (upper of a range of Moments is a Moment). Failing both, a binary arithmetic of two
+  -- numeric types resolves at their join (Scalar.Registry.joinOf), each argument widened to it, as PostgreSQL's
+  -- operator resolution over its implicit casts does: add of a natural and an int8 is int8's.
   inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
     case resolveCompute fn (argTypes (env.resolver) ts) of
       Found f => applied f ts
       Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs =>
         case resolveCompute fn (argTypes (env.resolver) bs) of
           Found f => applied f bs
-          Missing => refuse env (ComputeAtTypes (computeFnText fn) (map spellTy (argTypes (env.resolver) ts)))))
+          Missing => case joined bs of
+            Found (f, oxs) => andThen oxs (applied f)
+            Missing => refuse env (ComputeAtTypes (computeFnText fn) (map spellTy (argTypes (env.resolver) ts)))))
     where
       applied : ScalarFn -> List (Term ctx) -> Outcome (Term ctx)
       applied f xs = mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) xs)
+
+      widened : (a, t : ScalarTy) -> Promote a t -> Expr ctx a -> Outcome (Term ctx)
+      widened a _ AtOwn e = Done (Typed (MkAnyExpr a e))
+      widened a t (Widened _) e = applied (FnCast a t) [Typed (MkAnyExpr a e)]
+
+      joined : List (Term ctx) -> Lookup (ScalarFn, Outcome (List (Term ctx)))
+      joined [Typed (MkAnyExpr ta ea), Typed (MkAnyExpr tb eb)] = case joinOf ta tb of
+        Found (JoinAt t pa pb) => case resolveCompute fn [t, t] of
+          Found f@(FnArith _ _) => Found (f, mapOutcome (\(x, y) => [x, y]) (both (widened ta t pa ea) (widened tb t pb eb)))
+          _ => Missing
+        Missing => Missing
+      joined _ = Missing
   inferRaw env ctx (ExprCompare op l r) =
     andThen (both (inferRaw (under env [AtKey "left"]) ctx l) (inferRaw (under env [AtKey "right"]) ctx r)) (\(l', r') =>
       andThen (comparedAt env (cmpOf op) l' r') (\t => mapOutcome (Typed . MkAnyExpr TyBool) (compareAtTy (cmpOf op) t l' r')))

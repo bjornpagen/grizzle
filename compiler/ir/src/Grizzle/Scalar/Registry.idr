@@ -3,6 +3,7 @@ module Grizzle.Scalar.Registry
 import Data.Vect
 import Data.List1
 import Data.String
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.TypeSpelling
@@ -238,6 +239,85 @@ fnDefined (FnRange Width o) = rangeBaseOf o /= RangeTimestamp
 fnDefined (FnCosineDistance _ _) = True
 -- an int4 count of at least 1
 fnDefined _ = True
+
+------------------------------------------------------------------------------------------------------------------------
+-- Widening: PostgreSQL's implicit numeric casts that never raise
+
+||| An integer type: int2, int4, int8, or a natural (an int8 of at least 0).
+public export
+data IntegerTy : ScalarTy -> Type where
+  IsInt2 : IntegerTy TyInt2
+  IsInt4 : IntegerTy TyInt4
+  IsInt8 : IntegerTy TyInt8
+  IsNatural : IntegerTy TyNatural
+
+export
+integerTy : (a : ScalarTy) -> Lookup (IntegerTy a)
+integerTy TyInt2 = Found IsInt2
+integerTy TyInt4 = Found IsInt4
+integerTy TyInt8 = Found IsInt8
+integerTy TyNatural = Found IsNatural
+integerTy _ = Missing
+
+||| A cast PostgreSQL 19 applies implicitly (pg_cast castcontext 'i') from `a` to `t` that never raises: an integer to
+||| a wider integer (a natural is an int8), any integer to numeric or to float8, float4 to float8, and a numeric of a
+||| precision to numeric of any. The one table of total widenings: operator resolution reads it (`joinOf`) and so does a
+||| cast's totality (Logical.Computed). numeric to float8 is implicit in PostgreSQL but raises past float8's range, so it
+||| is no widening, and int4 to a natural can be negative.
+public export
+data Widens : ScalarTy -> ScalarTy -> Type where
+  Int2Int4 : Widens TyInt2 TyInt4
+  Int2Int8 : Widens TyInt2 TyInt8
+  Int4Int8 : Widens TyInt4 TyInt8
+  NaturalInt8 : Widens TyNatural TyInt8
+  IntegerNumeric : (0 isInt : IntegerTy a) -> Widens a (TyNumeric NumericAny)
+  IntegerFloat8 : (0 isInt : IntegerTy a) -> Widens a TyFloat8
+  Float4Float8 : Widens TyFloat4 TyFloat8
+  NumericAnyPrecision : Widens (TyNumeric p) (TyNumeric NumericAny)
+
+||| Whether `a` widens to `t`, with the widening.
+export
+widens : (a, t : ScalarTy) -> Lookup (Widens a t)
+widens TyInt2 TyInt4 = Found Int2Int4
+widens TyInt2 TyInt8 = Found Int2Int8
+widens TyInt4 TyInt8 = Found Int4Int8
+widens TyNatural TyInt8 = Found NaturalInt8
+widens TyFloat4 TyFloat8 = Found Float4Float8
+widens (TyNumeric _) (TyNumeric NumericAny) = Found NumericAnyPrecision
+widens a (TyNumeric NumericAny) = mapLookup (\i => IntegerNumeric i) (integerTy a)
+widens a TyFloat8 = mapLookup (\i => IntegerFloat8 i) (integerTy a)
+widens _ _ = Missing
+
+||| How an argument reaches the type an operator resolves at: it is of that type, or it widens to it.
+public export
+data Promote : ScalarTy -> ScalarTy -> Type where
+  AtOwn : Promote t t
+  Widened : (0 w : Widens a t) -> Promote a t
+
+||| The least type two types both reach by `Widens`, with how each reaches it: PostgreSQL's resolution of a binary
+||| arithmetic operator over two numeric types (its cross-type integer operators answer at the wider integer, an
+||| integer beside numeric at numeric, an integer or float4 beside a float at float8). Two types of no such type
+||| (numeric beside a float, anything beside a text) have no join, so no arithmetic of them is written.
+public export
+data Join : ScalarTy -> ScalarTy -> Type where
+  JoinAt : (t : ScalarTy) -> Promote a t -> Promote b t -> Join a b
+
+-- `a` at `t`: of it, or widened to it.
+promoteTo : (a, t : ScalarTy) -> Lookup (Promote a t)
+promoteTo a t = case decEq a t of
+  Yes Refl => Found AtOwn
+  No _ => mapLookup (\w => Widened w) (widens a t)
+
+||| The join of two types, the first of `b`, `a`, int8, numeric and float8 that both reach (in that order the least).
+export
+joinOf : (a, b : ScalarTy) -> Lookup (Join a b)
+joinOf a b = firstJoin [b, a, TyInt8, TyNumeric NumericAny, TyFloat8]
+  where
+    firstJoin : List ScalarTy -> Lookup (Join a b)
+    firstJoin [] = Missing
+    firstJoin (t :: ts) = case (promoteTo a t, promoteTo b t) of
+      (Found pa, Found pb) => Found (JoinAt t pa pb)
+      _ => firstJoin ts
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Signatures
