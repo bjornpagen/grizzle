@@ -230,8 +230,6 @@ public export
 data IceVerdict : Type where
   ||| A pass changed its term without lowering its measure.
   MeasureNotLowered : IceVerdict
-  ||| A rule's contractum read a set as a bag, or a bag as a set.
-  RowsChanged : IceVerdict
   ||| The closure refused a region Logical.Rel built.
   RegionRefused : IceVerdict
   CallWithoutRowBound : IceVerdict
@@ -512,7 +510,6 @@ mistypedText (ReturnKindDiffers s) = "a function of " ++ subjectText s ++ " read
 
 verdictText : IceVerdict -> String
 verdictText MeasureNotLowered = "a rule's contractum did not lower its redex's cost under its pass"
-verdictText RowsChanged = "a rule's contractum changed its redex's rows between a set and a bag"
 verdictText RegionRefused = "the closure refused a region Logical.Rel built"
 verdictText CallWithoutRowBound = "a call to a function that declares no row bound"
 verdictText (EliminationRefused m) = "an elimination of a " ++ memberText m ++ " the check refuses"

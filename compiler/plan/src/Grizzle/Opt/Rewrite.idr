@@ -479,13 +479,6 @@ emptyOf hd = mkJoin hd (AtomsSnoc AtomsNil (AtomValues hd [])) [] (identityProj 
 --------------------------------------------------------------------------------------------------------------------
 -- What a contraction may not change: a set's rows
 
-public export
-decRows : (a, b : SetOrBag) -> Dec (a = b)
-decRows SetHead SetHead = Yes Refl
-decRows BagHead BagHead = Yes Refl
-decRows SetHead BagHead = No (\eq => case eq of Refl impossible)
-decRows BagHead SetHead = No (\eq => case eq of Refl impossible)
-
 ||| Whether a projection reads column `c` of row 0 (the region's one atom) as one of its terms.
 public export
 projReadsCol : Nat -> Proj ctx fs -> Bool
@@ -529,11 +522,3 @@ export
                      -> {0 u : RowsKept q a} -> {0 v : RowsKept q b}
                      -> Contractum {r} {q} a s u = Contractum {r} {q} b t v -> a = b
 contractumInjective Refl = Refl
-
-||| A contractum of the redex's own rows, decided where the rule's result is not the empty form: a result whose form
-||| changed a set into a bag, or a bag into a set, broke its rule (an internal compiler error, never a silent decline).
-export
-keepingRows : {q : Rel renv cenv h} -> (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> Contract r q
-keepingRows q' safe = case decRows (rowsOf q') (rowsOf q) of
-  Yes same => Contractum q' safe (SameRows same)
-  No _     => Inconsistent (MkIce InOptPasses (Rejected RowsChanged WholeInstallation))

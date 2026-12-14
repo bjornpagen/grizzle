@@ -285,7 +285,7 @@ emptyBinding : (q : Rel renv cenv h) -> Contract EmptyBinding q
 emptyBinding (Let (Join l atoms sel p sb m) body _) =
   if not (isEmpty (Join l atoms sel p sb m)) then NoRedex
   else case graded (relGrade (Join l atoms sel p sb m)) of
-    IsTotal isTot => keepingRows (replaceLetAtom body (ClosedValues l [])) (EmptyBoundTotal isTot)
+    IsTotal isTot => Contractum (replaceLetAtom body (ClosedValues l [])) (EmptyBoundTotal isTot) (SameRows replaceLetAtomRows)
     MayRaises     => NoRedex
 emptyBinding _ = NoRedex
 
@@ -296,9 +296,12 @@ emptyBinding _ = NoRedex
 ||| binding's environment). Measure: the let and its bound term go.
 export
 letDead : (q : Rel renv cenv h) -> Contract LetDead q
-letDead (Let bound body _) = case graded (relGrade bound) of
-  MayRaises => NoRedex
-  IsTotal isTot => case dropLet body of
-    Dropped b => keepingRows b (DeadBoundTotal isTot)
-    ReadsLet  => NoRedex
+letDead (Let bound body m) = case graded (relGrade bound) of
+    MayRaises => NoRedex
+    IsTotal isTot => dropped isTot (dropLet body) Refl
+  where
+    dropped : (0 isTot : relGrade bound = Total) -> (d : DropLetR renv cenv h) -> (0 _ : dropLet body = d)
+           -> Contract LetDead (Let bound body m)
+    dropped isTot (Dropped b) eq = Contractum b (DeadBoundTotal isTot) (SameRows (dropLetRows eq))
+    dropped _     ReadsLet    _  = NoRedex
 letDead _ = NoRedex
