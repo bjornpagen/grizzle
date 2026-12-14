@@ -24,6 +24,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Name
 import Grizzle.Scalar.Sql
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Check.Installation
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
@@ -74,7 +75,7 @@ ddl pg installer i =
   andThen ((checkInstallation pg) Fresh i) (\c =>
   let s = installationSchema c
       ls = installationLogical c
-      r = schemaRoot s in
+      r = schemaRoot (envOf s) in
       andThen (nextCodebook emptyCodebook s) (\book =>
       andThen (baseRender s (names r book)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
@@ -88,7 +89,7 @@ ddl pg installer i =
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)
           ++ concatMap statements reader ++ concatMap statements tools)
-        (sqlToolObjects r entries (endpoints (bindingsOf ls)))))))))))))
+        (sqlToolObjects s entries (endpoints (bindingsOf ls)))))))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

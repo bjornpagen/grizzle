@@ -35,7 +35,7 @@ import Grizzle.Check.Installation
 
 -- An int8 column its author did not declare a stamp: no proof that its role is a stamp exists to hand a Stamped.
 failing "Can't solve constraint between: ClockStamp d and columnRole c"
-  forgeDeclared : (c : Column s r) -> (d : StampDomain s (columnType c)) -> columnRole c = ClockStamp d
+  forgeDeclared : (c : Column s r) -> (d : StampDomain s (columnType s c)) -> columnRole s c = ClockStamp d
   forgeDeclared c d = Refl
 
 -- Two same-typed child columns a and b: an inclusion carrying a is no source of b.
@@ -70,8 +70,8 @@ failing "MkClockHead is private"
 
 -- No Stamped is built outside checkStamps.
 failing "MkStamped is private"
-  freeStamped : (r : Decl s DeclRelation) -> (c : Column s r) -> (d : StampDomain s (columnType c))
-             -> (0 eq : columnRole c = ClockStamp d) -> (sc : Clock s) -> (k : NonEmpty (Column s r))
+  freeStamped : (r : Decl (envOf s) KRelation) -> (c : Column s r) -> (d : StampDomain s (columnType s c))
+             -> (0 eq : columnRole s c = ClockStamp d) -> (sc : Clock s) -> (k : NonEmpty (Column s r))
              -> StampSource s r c sc k -> Stamped s
   freeStamped r c d eq sc k src = MkStamped r c d eq sc k src
 
@@ -150,22 +150,22 @@ carriesAt =
 shownRefusals : NonEmpty Refusal -> String
 shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (refusalMessage r)) (neToList rs))
 
-clockText : Clock s -> String
-clockText (GroupClock g) = "group " ++ (declName g).name
-clockText (ChildClock r c) = "child " ++ (declName r).name ++ "." ++ userNameText (columnName c)
+clockText : (s : CheckedSchema) -> Clock s -> String
+clockText s (GroupClock g) = "group " ++ (declName (envOf s) g).name
+clockText s (ChildClock r c) = "child " ++ (declName (envOf s) r).name ++ "." ++ userNameText (columnName s c)
 
-sourceText : StampSource s r c sc k -> String
-sourceText (OwnClock _) = "clock"
-sourceText (Reference k pc src _) = "reference to " ++ (declName (incParent k)).name ++ "." ++ userNameText (columnName pc)
-                                    ++ " (" ++ sourceText src ++ ")"
+sourceText : (s : CheckedSchema) -> StampSource s r c sc k -> String
+sourceText _ (OwnClock _) = "clock"
+sourceText s (Reference k pc src _) = "reference to " ++ (declName (envOf s) (incParent k)).name ++ "." ++ userNameText (columnName s pc)
+                                    ++ " (" ++ sourceText s src ++ ")"
 
-stampText : Stamped s -> String
-stampText st = (declName (stampRelation st)).name ++ "." ++ userNameText (columnName (stampColumn st)) ++ ": "
-               ++ sourceText (stampSource st) ++ " in " ++ clockText (stampClock st)
-               ++ " at " ++ show (map (userNameText . columnName) (neToList (stampKey st)))
+stampText : (s : CheckedSchema) -> Stamped s -> String
+stampText s st = (declName (envOf s) (stampRelation st)).name ++ "." ++ userNameText (columnName s (stampColumn st)) ++ ": "
+               ++ sourceText s (stampSource st) ++ " in " ++ clockText s (stampClock st)
+               ++ " at " ++ show (map (userNameText . columnName s) (neToList (stampKey st)))
 
-headText : (sc : Clock s ** ClockHead s sc) -> String
-headText (sc ** h) = clockText sc ++ " keyed " ++ show (map (\k => spellingText (spellTy k)) (neToList (headKeyTypes h)))
+headText : (s : CheckedSchema) -> (sc : Clock s ** ClockHead s sc) -> String
+headText s (sc ** h) = clockText s sc ++ " keyed " ++ show (map (\k => spellingText (spellTy k)) (neToList (headKeyTypes h)))
                      ++ " of " ++ spellingText (spellTy (headDomainTy h))
 
 -- What checkStamps answers on the edited fixture: its stamps and heads, or its refusals' codes.
@@ -176,7 +176,7 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Done (s ** _) => case checkStamps s of
-      Done cs => joinBy "; " (map stampText (stampedColumns cs)) ++ " | heads: " ++ joinBy "; " (map headText (clockHeads cs))
+      Done cs => joinBy "; " (map (stampText s) (stampedColumns cs)) ++ " | heads: " ++ joinBy "; " (map (headText s) (clockHeads cs))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
       Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
@@ -185,7 +185,7 @@ installed : (0 pg : Pg19Assumed) -> String -> String
 installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkInstallation pg) Fresh i of
-    Done c => joinBy "; " (map headText (installationClockHeads c))
+    Done c => joinBy "; " (map (headText (installationSchema c)) (installationClockHeads c))
     Refused rs => "refused " ++ shownRefusals rs
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
@@ -215,7 +215,7 @@ stampsOf : (0 pg : Pg19Assumed) -> String -> String
 stampsOf pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkInstallation pg) Fresh i of
-    Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map (userNameText . columnName) (neToList (stampKey st))))
+    Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map (userNameText . columnName (installationSchema c)) (neToList (stampKey st))))
                                  (installationStamps c))
     Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
     Internal m => "internal: " ++ (renderDoc (iceDoc m))

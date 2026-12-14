@@ -25,6 +25,8 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
+import Grizzle.Check.Resolve
 import Grizzle.Logical.Build
 import Grizzle.Logical.Sql
 import Grizzle.Scalar.Sql
@@ -65,15 +67,15 @@ side r cs = "{\"relation\":\"" ++ r ++ "\",\"terms\":[" ++ joinBy "," (map (\c =
 
 -- A constraint of the case: an inclusion from ItemMode's columns into Document's same-named columns, or a key
 -- declared on Document.
-data Decl = Incl String (List String) | Key String (List String)
+data Declared = Incl String (List String) | Key String (List String)
 
-constraint : Decl -> String
+constraint : Declared -> String
 constraint (Incl n cs) = "{\"disclosure\":\"hidden\",\"name\":\"" ++ n ++ "\",\"rule\":{\"from\":" ++ side "ItemMode" cs
   ++ ",\"kind\":\"inclusion\",\"to\":" ++ side "Document" cs ++ "}}"
 constraint (Key n cs) = "{\"disclosure\":\"hidden\",\"name\":\"" ++ n ++ "\",\"rule\":{\"kind\":\"key\",\"side\":" ++ side "Document" cs ++ "}}"
 
 -- The canonical compile input of the two relations and the constraints (each set in its members' text order).
-desc : List Decl -> String
+desc : List Declared -> String
 desc ks =
   "{\"description\":{\"root\":\"Metis\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[" ++ joinBy "," (map constraint ks)
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
@@ -81,10 +83,10 @@ desc ks =
     ++ relation "Document" ["package", "path", "root", "slug"] ["package", "path"]
     ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":15}"
 
-checkedOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome CheckedSchema
+checkedOf : (0 pg : Pg19Assumed) -> List Declared -> Outcome (s : CheckedSchema ** Admission s)
 checkedOf pg ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
   NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
-  Decoded i => mapOutcome fst ((checkSchema pg) i)
+  Decoded i => (checkSchema pg) i
 
 -- The installation's names under its root.
 names : RootName -> Codebook -> SqlNames
@@ -95,20 +97,20 @@ inputObjects : (0 pg : Pg19Assumed) -> String -> String -> Outcome SchemaObjects
 inputObjects pg what input = case decodeInputBytes (bytesFromUtf8 input) of
   NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
   Decoded i => andThen (mapOutcome fst ((checkSchema pg) i)) (\s =>
-    andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot s) book)) (\render =>
+    andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot (envOf s)) book)) (\render =>
       schemaObjects s book render emptyMap (MkIndexPlan []) (MkStoragePlan [] []))))
 
-objectsOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome SchemaObjects
+objectsOf : (0 pg : Pg19Assumed) -> List Declared -> Outcome SchemaObjects
 objectsOf pg ks = (inputObjects pg) "inclusion" (desc ks)
 
 -- The name constraintIdent gives a declaration and the name its built object carries, side by side.
-identOf : (0 pg : Pg19Assumed) -> List Decl -> DeclKind -> String -> Outcome SqlIdent
-identOf pg ks k n = andThen ((checkedOf pg) ks) (\s => case k of
-  DeclRelation => case lookupDecl s DeclRelation n of
-    Found r => primaryKeyOf r
+identOf : (0 pg : Pg19Assumed) -> List Declared -> SlotKind -> String -> Outcome SqlIdent
+identOf pg ks k n = andThen ((checkedOf pg) ks) (\(s ** a) => case k of
+  KRelation => case lookupName (admissionNames a) KRelation n of
+    Found r => primaryKeyOf s r
     Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclRelation)))
-  _ => case lookupDecl s DeclConstraint n of
-    Found d => constraintIdent d
+  _ => case lookupName (admissionNames a) KConstraint n of
+    Found d => constraintIdent s d
     Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclConstraint))))
 
 sameIdent : Outcome SqlIdent -> Outcome SqlIdent -> Bool
@@ -130,7 +132,7 @@ builtPk _ _ = False
 keyed : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
 keyed pg = (objectsOf pg) [Incl "itemModeDocument" ["package", "path"]]
 
-superkey : List Decl
+superkey : List Declared
 superkey = [Key "documentSlug" ["slug"], Incl "itemModeDocument" ["package", "path", "root"]]
 
 superkeyed : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
@@ -291,12 +293,12 @@ parameterDomainHolds : (0 pg : Pg19Assumed) -> Bool
 parameterDomainHolds pg = case decodeInputBytes (bytesFromUtf8 mediaFileInput) of
   NotDecoded _ => False
   Decoded i => case (checkSchema pg) i of
-    Done (s ** _) => case lookupDecl s DeclRelation "MediaFile" of
-      Found r => case filter (\c => userNameText (columnName c) == "extension") (neToList (columns r)) of
-        [c] => case columnFacts c of
+    Done (s ** a) => case lookupName (admissionNames a) KRelation "MediaFile" of
+      Found r => case filter (\c => userNameText (columnName s c) == "extension") (neToList (columns s r)) of
+        [c] => case columnFacts s c of
           TextFacts t =>
-            let d1 = parameterDomain (schemaRoot s) t
-                d2 = parameterDomain (schemaRoot s) t
+            let d1 = parameterDomain (schemaRoot (envOf s)) t
+                d2 = parameterDomain (schemaRoot (envOf s)) t
                 names = map (identText . (.name)) d1.checks in
             identText d1.name.name == identText d2.name.name
               && length d1.checks == length (textChecks t)
@@ -342,31 +344,31 @@ inclusionChecks pg =
       Done os => andB (length os.foreignKeys == 1) (hasUniques (keyed pg) [])
       _ => False)
   , ("constraintIdent names an inclusion onto a key as its built foreign key is named",
-      sameIdent ((identOf pg) [Incl "itemModeDocument" ["package", "path"]] DeclConstraint "itemModeDocument") (builtFk (keyed pg)))
+      sameIdent ((identOf pg) [Incl "itemModeDocument" ["package", "path"]] KConstraint "itemModeDocument") (builtFk (keyed pg)))
   , ("an inclusion onto a superkey is one native foreign key onto a UNIQUE on exactly its columns, beside the declared key's",
       case (superkeyed pg) of
         Done os => andB (length os.foreignKeys == 1) (hasUniques (superkeyed pg) ["documentSlug", "itemModeDocument"])
         _ => False)
   , ("constraintIdent names an inclusion onto a superkey as its built foreign key is named",
-      sameIdent ((identOf pg) superkey DeclConstraint "itemModeDocument") (builtFk (superkeyed pg)))
+      sameIdent ((identOf pg) superkey KConstraint "itemModeDocument") (builtFk (superkeyed pg)))
   , ("constraintIdent names a declared key as its built UNIQUE is named",
-      namedAs ((identOf pg) superkey DeclConstraint "documentSlug") "documentSlug")
+      namedAs ((identOf pg) superkey KConstraint "documentSlug") "documentSlug")
   , ("a declared key holding the primary key's columns emits no UNIQUE, and constraintIdent names it the primary key",
       let ks = [Key "documentRoot" ["root", "path", "package"]] in
-      andB (hasUniques ((objectsOf pg) ks) []) (sameIdent ((identOf pg) ks DeclConstraint "documentRoot") ((identOf pg) ks DeclRelation "Document")))
+      andB (hasUniques ((objectsOf pg) ks) []) (sameIdent ((identOf pg) ks KConstraint "documentRoot") ((identOf pg) ks KRelation "Document")))
   , ("a referenced implied key is one UNIQUE, named by its reference; constraintIdent still names the primary key",
       let ks = [Key "documentRoot" ["package", "path", "root"], Incl "itemModeDocument" ["root", "path", "package"]] in
       andB (hasUniques ((objectsOf pg) ks) ["itemModeDocument"])
-           (sameIdent ((identOf pg) ks DeclConstraint "documentRoot") ((identOf pg) ks DeclRelation "Document")))
+           (sameIdent ((identOf pg) ks KConstraint "documentRoot") ((identOf pg) ks KRelation "Document")))
   , ("constraintIdent names a relation's primary key as its built table's is named",
-      builtPk ((identOf pg) [Incl "itemModeDocument" ["package", "path"]] DeclRelation "Document") (keyed pg)) ]
+      builtPk ((identOf pg) [Incl "itemModeDocument" ["package", "path"]] KRelation "Document") (keyed pg)) ]
 
 -- The superkey case's install: schemas, tables (their UNIQUE constraints inline), then the foreign key; after a
 -- `-- names` line, the declared key's constraint name (constraintIdent's) and the superkey UNIQUE's.
 export
 installSql : (0 pg : Pg19Assumed) -> Outcome (List String)
 installSql pg = andThen (superkeyed pg) (\os =>
-  andThen ((identOf pg) superkey DeclConstraint "documentSlug") (\slug =>
+  andThen ((identOf pg) superkey KConstraint "documentSlug") (\slug =>
   case (userName "Document", userName "itemModeDocument") of
     (IsUserName t, IsUserName i) =>
       Done (concatMap (neToList . printDdl {ev = NoBodies})

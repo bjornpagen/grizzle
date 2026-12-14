@@ -22,6 +22,7 @@ import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Reader
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Check.Access
 import Grizzle.Check.Program
 import Grizzle.Sql.PlPgSql
@@ -56,27 +57,28 @@ claimBound ep tool principals = concatMap one
 
 ||| One SQL tool's cursor function, or its refusals: callable by its psql login alone, its budget the tool's.
 export
-sqlToolFunction : RootName -> List (ReaderEntry sch) -> DeclPath -> CheckedSqlTool s pol progs -> Outcome FunctionObj
-sqlToolFunction root entries ep t =
-  let login = declName t.login in
+sqlToolFunction : (s : CheckedSchema) -> List (ReaderEntry sch) -> DeclPath -> CheckedSqlTool s pol progs -> Outcome FunctionObj
+sqlToolFunction s entries ep t =
+  let root = schemaRoot (envOf s)
+      login = declName (envOf s) t.login in
   andThen (loginUser login) (\u =>
   andThen (toolName login) (\tool =>
-  case claimBound ep tool (map declPath (neToList (psqlLoginPrincipals t.login))) entries of
+  case claimBound ep tool (map (declPath (envOf s)) (neToList (psqlLoginPrincipals s t.login))) entries of
     [] => case isItSucc (integerToNat t.budget.value) of
       Yes positive => Done (mintCursor (spellIn (ReaderSchema root) (SqlToolFn u)) (integerToNat t.budget.value) positive (loginRole root u))
-      No _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath t.login))))
+      No _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) t.login))))
     (r :: rs) => Refused (MkNonEmpty r rs)))
   where
     -- The tool's name, its login's (a declared name, never empty).
     toolName : QualName -> Outcome Name
     toolName q = case mkName q.name of
       IsName n => Done n
-      EmptyName => ice (Unadmitted (AdmittedName (SubjectDecl (declPath t.login))))
+      EmptyName => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) t.login))))
 
 ||| Every SQL tool's cursor function of the checked endpoints, every refusal gathered.
 export
-sqlToolObjects : RootName -> List (ReaderEntry sch) -> List (CheckedEndpoint s pol progs) -> Outcome (List (DbObject ev))
-sqlToolObjects root entries eps = mapOutcome (map DbFunction . concat) (gatherAll one eps)
+sqlToolObjects : (s : CheckedSchema) -> List (ReaderEntry sch) -> List (CheckedEndpoint s pol progs) -> Outcome (List (DbObject ev))
+sqlToolObjects s entries eps = mapOutcome (map DbFunction . concat) (gatherAll one eps)
   where
     one : CheckedEndpoint s pol progs -> Outcome (List FunctionObj)
-    one e = gatherAll (sqlToolFunction root entries (declPath (endpointDecl e))) (endpointSqlTools e)
+    one e = gatherAll (sqlToolFunction s entries (declPath (envOf s) (endpointDecl e))) (endpointSqlTools e)

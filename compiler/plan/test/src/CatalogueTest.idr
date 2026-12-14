@@ -67,6 +67,8 @@ import Grizzle.Access.ErrorChannel
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Catalogue
+import Grizzle.Schema.Env
+import Grizzle.Check.Resolve
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Plan.Statement
@@ -584,21 +586,12 @@ mediaChecks (MkPlannedReads _ _ ws) = case ws of
                 ParentSide => if filtered post && not (filtered pre) then [] else ["probe" ++ suffix ++ ": the parent's selection is not inside its antijoin alone: " ++ st]
       _ => ["no one commit probe of the inclusion" ++ suffix ++ ": " ++ show sts]
 
--- The planner's lookups over probe.desc's checked schema answer evidence or an internal error, never a default: the
--- foreign keys out of a relation the catalogue lacks are an ICE (never "none", which would drop their checks), and a
+-- The planner's lookups over probe.desc's checked schema answer evidence or an internal error, never a default: a
 -- parameter a statement does not bind is an ICE (never a name PostgreSQL is left to refuse); a bound one is its $n.
 lookupChecks : (0 pg : Pg19Assumed) -> SemanticDesc -> List String
 lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
-  Done (cs ** _) =>
-    let shop = MkSchemaName "Shop" in
-    (case nativeFksOf cs (MkQualName shop "Absent") of
-       Internal _ => []
-       Done fks => ["the foreign keys out of an absent relation answer " ++ show (length fks) ++ ", not an internal error"]
-       Refused _ => ["the foreign keys out of an absent relation are refused, not an internal error"])
-    ++ (case nativeFksOf cs (MkQualName shop "Review") of
-          Done [_] => []
-          _ => ["Review's one native foreign key is not found"])
-    ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt4), ScalarArg "n" TyInt4] "absent" (ParamScalar TyInt4) of
+  Done (cs ** adm) =>
+    (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt4), ScalarArg "n" TyInt4] "absent" (ParamScalar TyInt4) of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
@@ -608,16 +601,19 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
     ++ (case paramAt [ScalarArg "n" TyInt4] "n" (ParamScalar TyText) of
           Internal _ => []
           _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
-    ++ (case lookupDecl cs DeclRelation "Review" of
-          Found r => (case paramAt [ScalarArg "n" TyInt4] "absent" (ParamRows (heading r)) of
+    ++ (case lookupName (admissionNames adm) KRelation "Review" of
+          Found r => (case nativeFksOf cs r of
+              [_] => []
+              _ => ["Review's one native foreign key is not found"])
+            ++ (case paramAt [ScalarArg "n" TyInt4] "absent" (ParamRows (heading (envOf cs) r)) of
               Internal _ => []
               Done es => ["an unbound relation parameter spells " ++ show (map printExpr (forget es)) ++ ", not an internal error"]
               Refused _ => ["an unbound relation parameter is refused, not an internal error"])
-            ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt8)] "rows" (ParamRows (heading r)) of
+            ++ (case paramAt [RowsField "rows" (MkAttribute (userNameLit "sku") TyInt8)] "rows" (ParamRows (heading (envOf cs) r)) of
               Internal _ => []
               _ => ["a relation parameter read at another heading than its fields' is spelled, not an internal error"])
-            ++ (case paramAt (map (RowsField "rows") (heading r).attributes) "rows" (ParamRows (heading r)) of
-              Done es => if length (forget es) == length (heading r).attributes then [] else ["the relation parameter rows spells " ++ show (length (forget es)) ++ " arrays, not one per field"]
+            ++ (case paramAt (map (RowsField "rows") (heading (envOf cs) r).attributes) "rows" (ParamRows (heading (envOf cs) r)) of
+              Done es => if length (forget es) == length (heading (envOf cs) r).attributes then [] else ["the relation parameter rows spells " ++ show (length (forget es)) ++ " arrays, not one per field"]
               _ => ["the bound relation parameter rows is not spelled"])
           Missing => ["probe.desc declares no Review"])
   Refused (MkNonEmpty r rs) => map (renderDoc . refusalMessage) (r :: rs)
