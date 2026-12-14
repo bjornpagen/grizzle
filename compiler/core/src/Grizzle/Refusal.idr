@@ -1029,6 +1029,9 @@ data FlowRefusal : Type where
   ||| A read binding a relation parameter to the rows of `sequence`, which is no sequence field of the task's input.
   RowsOfNoSequence : (task : Name) -> (read : Name) -> (sequence : Name) -> FlowRefusal
   StemsMeet : (flow : Name) -> (other : Name) -> FlowRefusal
+  ||| A root kind this flow declares that `other`, a flow of the same layer, declares too: a principal of the layer naming
+  ||| it among its requests could not tell which flow it means.
+  RootsMeet : (root : Name) -> (other : Name) -> FlowRefusal
   BadPrecondition : (root : Name) -> (fault : PreconditionFault) -> FlowRefusal
 
 ||| PostgreSQL 19's system columns: names every table holds, which no attribute of a stored relation may take.
@@ -1388,6 +1391,8 @@ data RefusalKind : Type where
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
   FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind
+  ||| A principal requesting a root kind no flow of its layer declares: its `requests` entry names no root.
+  RequestOfNoRoot : (principal : Name) -> (root : Name) -> RefusalKind
   ||| A principal's release of a relation that cannot be granted as declared.
   ReleaseRefused : (principal : DeclPath) -> (relation : QualName) -> (fault : ReleaseFault) -> RefusalKind
   ||| A psql login's principal whose read of a relation is bound to a claim (`attribute = claims.field`). A psql caller's
@@ -1588,6 +1593,7 @@ data RefusalTag : Type where
   TagMcpRefused : RefusalTag
   TagSqlToolRefused : RefusalTag
   TagFlowRefused : RefusalTag
+  TagRequestOfNoRoot : RefusalTag
   TagReleaseRefused : RefusalTag
   TagPsqlReadClaimBound : RefusalTag
   TagClaimArmRefused : RefusalTag
@@ -1728,6 +1734,7 @@ tagCode TagRoutePath = MkBelow32 804 Refl
 tagCode TagMcpRefused = MkBelow32 806 Refl
 tagCode TagSqlToolRefused = MkBelow32 805 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
+tagCode TagRequestOfNoRoot = MkBelow32 811 Refl
 tagCode TagReleaseRefused = MkBelow32 714 Refl
 tagCode TagPsqlReadClaimBound = MkBelow32 715 Refl
 tagCode TagClaimArmRefused = MkBelow32 716 Refl
@@ -1879,6 +1886,7 @@ codeOwner 804 = OwnedBy TagRoutePath
 codeOwner 805 = OwnedBy TagSqlToolRefused
 codeOwner 806 = OwnedBy TagMcpRefused
 codeOwner 810 = OwnedBy TagFlowRefused
+codeOwner 811 = OwnedBy TagRequestOfNoRoot
 codeOwner 1001 = OwnedBy TagDropNotAuthorized
 codeOwner 1003 = OwnedBy TagDropUnused
 codeOwner 1004 = OwnedBy TagFillUnused
@@ -2014,6 +2022,7 @@ codesDistinct TagRoutePath = Refl
 codesDistinct TagMcpRefused = Refl
 codesDistinct TagSqlToolRefused = Refl
 codesDistinct TagFlowRefused = Refl
+codesDistinct TagRequestOfNoRoot = Refl
 codesDistinct TagReleaseRefused = Refl
 codesDistinct TagPsqlReadClaimBound = Refl
 codesDistinct TagClaimArmRefused = Refl
@@ -2158,6 +2167,7 @@ outsideCliBand TagRoutePath = Refl
 outsideCliBand TagMcpRefused = Refl
 outsideCliBand TagSqlToolRefused = Refl
 outsideCliBand TagFlowRefused = Refl
+outsideCliBand TagRequestOfNoRoot = Refl
 outsideCliBand TagReleaseRefused = Refl
 outsideCliBand TagPsqlReadClaimBound = Refl
 outsideCliBand TagClaimArmRefused = Refl
@@ -2299,6 +2309,7 @@ refusalTag (RoutePath _ _ _) = TagRoutePath
 refusalTag (McpRefused _ _) = TagMcpRefused
 refusalTag (SqlToolRefused _ _ _) = TagSqlToolRefused
 refusalTag (FlowRefused _ _) = TagFlowRefused
+refusalTag (RequestOfNoRoot _ _) = TagRequestOfNoRoot
 refusalTag (ReleaseRefused _ _ _) = TagReleaseRefused
 refusalTag (PsqlReadClaimBound _ _ _ _) = TagPsqlReadClaimBound
 refusalTag (ClaimArmRefused _ _) = TagClaimArmRefused

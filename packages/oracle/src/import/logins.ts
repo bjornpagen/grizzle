@@ -762,6 +762,7 @@ export const importLogins = (
 					reads,
 					updates,
 					releases: [],
+					requests: [],
 					hiddenReads: []
 				},
 				reads: []

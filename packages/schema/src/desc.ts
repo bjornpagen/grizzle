@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 34
+export const descVersion = 35
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -554,6 +554,9 @@ export interface Binding {
  *
  * `added`: The tuples of `relation` now that were not in it before the call: in a stratum's changes and lets, now is the
  * state the strata before it left; in a read-back, the state after the last.
+ *
+ * `sumArm`: One arm of a sum cell read as rows: the arm's fields, one row where `cell` (a term over the atoms before it) is in
+ * the arm `tag`, none where it is in another.
  */
 export type Source =
 	| { readonly kind: "relation"; readonly name: string }
@@ -569,7 +572,6 @@ export type Source =
 	| { readonly kind: "call"; readonly args: ReadonlyArray<Argument>; readonly function: string }
 	| BuiltinSource
 	| { readonly kind: "added"; readonly relation: string }
-	/** One arm of a sum cell read as rows: the arm's fields, one row where `cell` is in the arm `tag`, none otherwise. */
 	| { readonly kind: "sumArm"; readonly cell: Expr; readonly tag: string }
 
 /** A named argument of a call, or an attribute of a made value. A set, by name. */
@@ -1193,6 +1195,8 @@ export interface Principal {
 	readonly reads: ReadonlyArray<string>
 	/** The derived relations it may read beyond its policies' views, each released guarded or interactive. */
 	readonly releases: ReadonlyArray<Release>
+	/** The root kinds whose request it may write, by name; den resolves each to the one flow of the principal's layer declaring that root and grants the principal its request program and relation. */
+	readonly requests: ReadonlyArray<string>
 	readonly updates: ReadonlyArray<string>
 }
 

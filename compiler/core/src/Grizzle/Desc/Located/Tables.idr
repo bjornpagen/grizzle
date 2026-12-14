@@ -795,12 +795,13 @@ outerSteps OPolicy FZ (FS FZ) = \[p0, r, u] => policyRelation {p = MkPolicy p0 r
 outerSteps OPolicy FZ (FS (FS FZ)) = \[p0, r, u] => policyRuleAt {p = MkPolicy p0 r u}
 outerSteps ORelease FZ FZ = \[r0] => releaseRelation {r = MkRelease r0 ReleaseGuarded}
 outerSteps ORelease (FS FZ) FZ = \[r0] => releaseRelation {r = MkRelease r0 ReleaseInteractive}
-outerSteps OPrincipal FZ FZ = \[c, h, n, r, l, u] => principalClaims {p = MkPrincipal n c r u l h}
-outerSteps OPrincipal FZ (FS FZ) = \[c, h, n, r, l, u] => principalHiddenReads {p = MkPrincipal n c r u l h}
-outerSteps OPrincipal FZ (FS (FS FZ)) = \[c, h, n, r, l, u] => principalName {p = MkPrincipal n c r u l h}
-outerSteps OPrincipal FZ (FS (FS (FS FZ))) = \[c, h, n, r, l, u] => principalReads {p = MkPrincipal n c r u l h}
-outerSteps OPrincipal FZ (FS (FS (FS (FS FZ)))) = \[c, h, n, r, l, u] => principalReleases {p = MkPrincipal n c r u l h}
-outerSteps OPrincipal FZ (FS (FS (FS (FS (FS FZ))))) = \[c, h, n, r, l, u] => principalUpdates {p = MkPrincipal n c r u l h}
+outerSteps OPrincipal FZ FZ = \[c, h, n, r, l, q, u] => principalClaims {p = MkPrincipal n c r u l h q}
+outerSteps OPrincipal FZ (FS FZ) = \[c, h, n, r, l, q, u] => principalHiddenReads {p = MkPrincipal n c r u l h q}
+outerSteps OPrincipal FZ (FS (FS FZ)) = \[c, h, n, r, l, q, u] => principalName {p = MkPrincipal n c r u l h q}
+outerSteps OPrincipal FZ (FS (FS (FS FZ))) = \[c, h, n, r, l, q, u] => principalReads {p = MkPrincipal n c r u l h q}
+outerSteps OPrincipal FZ (FS (FS (FS (FS FZ)))) = \[c, h, n, r, l, q, u] => principalReleases {p = MkPrincipal n c r u l h q}
+outerSteps OPrincipal FZ (FS (FS (FS (FS (FS FZ))))) = \[c, h, n, r, l, q, u] => principalRequests {p = MkPrincipal n c r u l h q}
+outerSteps OPrincipal FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[c, h, n, r, l, q, u] => principalUpdates {p = MkPrincipal n c r u l h q}
 outerSteps OLoginRole FZ FZ = \[c, n, p, s] => loginRoleConnections {l = MkLoginRole n p c s}
 outerSteps OLoginRole FZ (FS FZ) = \[c, n, p, s] => loginRoleName {l = MkLoginRole n p c s}
 outerSteps OLoginRole FZ (FS (FS FZ)) = \[c, n, p, s] => loginRolePrincipals {l = MkLoginRole n p c s}
@@ -1109,7 +1110,7 @@ outerReach OPolicyTuples = ((), ((), ()))
 outerReach OPolicyRule = (((), ((OPolicyTuples ** Refl), ())), (((OPolicyTuples ** Refl), ()), (((), ((OPolicyTuples ** Refl), ((OPolicyTuples ** Refl), ()))), ((OPolicyTuples ** Refl), ()))))
 outerReach OPolicy = ((), ((), ((OPolicyRule ** Refl), ())))
 outerReach ORelease = (((), ()), ((), ()))
-outerReach OPrincipal = ((), ((), ((), ((), ((ORelease ** Refl), ((), ()))))))
+outerReach OPrincipal = ((), ((), ((), ((), ((ORelease ** Refl), ((), ((), ())))))))
 outerReach OLoginRole = ((), ((), ((), ((), ()))))
 outerReach OPsqlLogin = ((), ((), ((), ())))
 outerReach ORecipient = ((), ((), ()))

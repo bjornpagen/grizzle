@@ -1265,6 +1265,9 @@ record PrincipalDesc where
   releases : List ReleaseDesc
   ||| The relations its policies read outside its own read policies (a set).
   hiddenReads : List Name
+  ||| The root kinds whose request it may write, each by name (a set): den resolves each to the one flow of its layer
+  ||| declaring that root and grants the principal that root's request program and relation.
+  requests : List Name
 
 public export
 record LoginRoleDesc where
@@ -1975,7 +1978,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 34
+formatVersion = 35
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

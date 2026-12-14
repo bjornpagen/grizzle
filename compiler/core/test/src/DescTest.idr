@@ -279,7 +279,7 @@ rSchema s =
     (reverse (map (\q => MkQuery q.name q.cardinality (reverse (map rParam q.params)) (rRel q.body) (reverse q.gates) (reverse q.scans) q.premise) s.queries))
     (reverse (map (\q => MkSnapshot q.name (reverse (map rParam q.params)) (revNE (mapNE (\b => MkSnapshotBody b.name b.cardinality (rRel b.body)) q.bodies))) s.snapshots))
     (reverse (map rUpdate s.updatePrograms))
-    (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
+    (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads) (reverse p.requests)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
     (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals) l.connections) s.psqlLogins))
     (reverse (map (\p => MkPublication p.name p.relation (revNE p.attributes) (revNE p.recipients)) s.publications))
@@ -849,8 +849,8 @@ schema n bases =
         [MkOutcomeArm (nm "bound") body, MkOutcomeArm (nm "unknown") body]
     , oneStratumProgram (nm "L") ModeLoad [] (ne (oneBranch ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
-                  [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
-    , MkPrincipal (nm "A") [] [] [] [] [] ]
+                  [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"] [nm "R3", nm "R2"]
+    , MkPrincipal (nm "A") [] [] [] [] [] [] ]
     [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (pos 20) (pos 5000)]
     [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]) (pos 4), MkPsqlLogin (nm "audit") (ne (nm "A") []) (pos 1)]
     [ MkPublication (nm "pubB") (nm "B") (ne (nm "b") [nm "a"])

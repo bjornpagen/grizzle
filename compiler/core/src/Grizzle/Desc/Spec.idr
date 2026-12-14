@@ -2823,9 +2823,10 @@ principalObj =
   recordObj principalTs (memberDoc "claims" ["The Claims declarations it reads, by name; none for an anonymous principal. A Claims whose source a request lacks holds no tuple."] (setOf nameS) $ memberDoc "hiddenReads" ["The relations its policies read outside its own read policies (through the policy reader's lookups)."] (setOf nameS) $ member "name" nameS $
              member "reads" (setOf nameS) $
              memberDoc "releases" ["The derived relations it may read beyond its policies' views, each released guarded or interactive."] (setOf (obj (sumObj releaseTs releaseArms releaseFrom releaseInj releaseCovers Refl))) $
+             memberDoc "requests" ["The root kinds whose request it may write, by name; den resolves each to the one flow of the principal's layer declaring that root and grants the principal its request program and relation."] (setOf nameS) $
              member "updates" (setOf nameS) none)
-    (\[c, h, n, r, l, u] => MkPrincipal n c r u l h) (\(MkPrincipal n c r u l h) => [c, h, n, r, l, u])
-    (\[_, _, _, _, _, _] => Refl) (\(MkPrincipal _ _ _ _ _ _) => Refl) Refl
+    (\[c, h, n, r, l, q, u] => MkPrincipal n c r u l h q) (\(MkPrincipal n c r u l h q) => [c, h, n, r, l, q, u])
+    (\[_, _, _, _, _, _, _] => Refl) (\(MkPrincipal _ _ _ _ _ _ _) => Refl) Refl
 
 public export
 loginRoleObj : Obj LoginRoleDesc

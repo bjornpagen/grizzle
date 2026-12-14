@@ -2430,37 +2430,43 @@ releaseRelation {r = MkRelease r0 ReleaseInteractive} = shapeStep (Sum releaseAr
 
 export
 principalClaims : {p : PrincipalDesc} -> At p -> At p.claims
-principalClaims {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape (Here [c, h, n, r, l, u]) (InRecord MHere)
+principalClaims {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape (Here [c, h, n, r, l, q, u]) (InRecord MHere)
 
 export
 principalHiddenReads : {p : PrincipalDesc} -> At p -> At p.hiddenReads
-principalHiddenReads {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, u])
+principalHiddenReads {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, q, u])
   (InRecord $ MThere MHere)
 
 export
 principalName : {p : PrincipalDesc} -> At p -> At p.name
-principalName {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, u])
+principalName {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, q, u])
   (InRecord $ MThere $ MThere MHere)
 
 export
 principalReads : {p : PrincipalDesc} -> At p -> At p.reads
-principalReads {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, u])
+principalReads {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, q, u])
   (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 principalReleases : {p : PrincipalDesc} -> At p -> At p.releases
-principalReleases {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, u])
+principalReleases {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, q, u])
   (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
-principalUpdates : {p : PrincipalDesc} -> At p -> At p.updates
-principalUpdates {p = MkPrincipal n c r u l h} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, u])
+principalRequests : {p : PrincipalDesc} -> At p -> At p.requests
+principalRequests {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, q, u])
   (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+principalUpdates : {p : PrincipalDesc} -> At p -> At p.updates
+principalUpdates {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
+  (Here [c, h, n, r, l, q, u])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 loginRoleConnections : {l : LoginRoleDesc} -> At l -> At l.connections

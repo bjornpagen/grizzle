@@ -762,7 +762,7 @@ renumbered (MkOrigin _ ins) p = renumber ins p
 
 ||| The sets of a schema layer den appends to, each by its key in the description's path.
 data Section = SecEnumerations | SecRelations | SecConstraints | SecUpdatePrograms | SecQueries | SecSnapshots | SecPolicies
-             | SecLockGroups | SecFlows
+             | SecLockGroups | SecFlows | SecPrincipals
 
 sectionSegment : Section -> JsonSegment
 sectionSegment SecEnumerations = AtKey "enumerations"
@@ -774,6 +774,7 @@ sectionSegment SecSnapshots = AtKey "snapshots"
 sectionSegment SecPolicies = AtKey "policies"
 sectionSegment SecLockGroups = AtKey "lockGroups"
 sectionSegment SecFlows = AtKey "flows"
+sectionSegment SecPrincipals = AtKey "principals"
 
 ||| The path of a node of layer `i`'s set `sec`, at position `j`.
 sectionPath : Nat -> Section -> Nat -> JsonPath
@@ -810,6 +811,9 @@ record FlowDecls where
   ||| Each request relation (a root kind's and its sequences'): a principal holding a program that writes one is its
   ||| requester, granted inserting and reading it (requesterPolicies).
   requestRelations : List RelationDesc
+  ||| Each root kind of the flow with its request program: a principal of the layer naming the root among its
+  ||| `requests` is granted that program (resolvedPrincipals).
+  rootRequests : List (Name, Name)
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
 ||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
@@ -861,7 +865,8 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
                                 ++ map (\s => (DeclSnapshot, s.name)) snapshotReads)
   `andThen` \manifest =>
   Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads snapshotReads
-    (concatMap (grantsOf f.writer) relations) ({ endings := endingsReads, standings := standingReads } manifest) (concatMap (\q => q.relation :: map (.declared) q.sequences) rs))
+    (concatMap (grantsOf f.writer) relations) ({ endings := endingsReads, standings := standingReads } manifest) (concatMap (\q => q.relation :: map (.declared) q.sequences) rs)
+    (map (\q => (q.rootKind.name, q.program.name)) rs))
   where
     -- every form of the flow the lowering does not lower yet, refused by name at the flow (Den.Lower.Forms), never dropped
     unlowerable : Outcome ()
@@ -936,8 +941,43 @@ insertionsOf d e perLayer =
         ++ appendedIn (length s.constraints) (withPlaces _ (places (schemaConstraints xa))) (counts (\f => length f.constraints))
         ++ appendedIn (length s.updatePrograms) (withPlaces _ (places (schemaUpdatePrograms xa))) (counts (\f => length f.programs))
         ++ appendedIn (length s.queries) (withPlaces _ (places (schemaQueries xa))) (counts (\f => length f.queries))
+        ++ appendedIn (length s.snapshots) (withPlaces _ (places (schemaSnapshots xa))) (counts (\f => length f.snapshots))
         ++ appendedIn (length s.policies) (withPlaces _ (places (schemaPolicies xa))) (counts (\f => length f.policies))
         ++ appendedIn (length s.lockGroups) (withPlaces _ (places (schemaLockGroups xa))) lockCounts
+
+||| Two flows of one layer declaring a root kind of one name, refused at the later flow: a principal's `requests` entry
+||| names a root kind alone, so within a layer each name is one flow's.
+rootsMeet : List FlowDecls -> Outcome ()
+rootsMeet fds = go [] fds
+  where
+    -- each root kind seen so far, with the stem of the flow declaring it
+    go : List (Name, Name) -> List FlowDecls -> Outcome ()
+    go _ [] = Done ()
+    go seen (d :: rest) = case met seen d.rootRequests of
+        Found (r, other) => Refused (one (denRefusal d.at d.stem (RootsMeet r other)))
+        Missing => go (map (\(x, _) => (x, d.stem)) d.rootRequests ++ seen) rest
+      where
+        -- the first of `rs` some flow seen already declares, with that flow
+        met : List (Name, Name) -> List (Name, Name) -> Lookup (Name, Name)
+        met _ [] = Missing
+        met seen' ((r, _) :: rs) = case findFirst (\(s, _) => s == r) seen' of
+          Found (_, other) => Found (r, other)
+          Missing => met seen' rs
+
+||| Each principal of layer `i` with the request program of every root kind it names among its `requests` added to its
+||| updates: the root resolved to the one flow of the layer declaring it (rootsMeet), refused as RequestOfNoRoot at the
+||| entry when no flow of the layer declares it. The principal's `requests` stand as written.
+resolvedPrincipals : Nat -> List PrincipalDesc -> List (Name, Name) -> Outcome (List PrincipalDesc)
+resolvedPrincipals i prs roots = gatherAll principal (zip (rangeFrom 0 (length prs)) prs)
+  where
+    program : Nat -> PrincipalDesc -> (Nat, Name) -> Outcome Name
+    program j p (k, r) = case findFirst (\(n, _) => n == r) roots of
+      Found (_, prog) => Done prog
+      Missing => Refused (one (MkRefusal (InDescription (sectionPath i SecPrincipals j ++ [AtKey "requests", AtIndex k]))
+                                         (RequestOfNoRoot p.name r)))
+    principal : (Nat, PrincipalDesc) -> Outcome PrincipalDesc
+    principal (j, p) = gatherAll (program j p) (zip (rangeFrom 0 (length p.requests)) p.requests) `andThen` \progs =>
+      Done ({ updates := p.updates ++ filter (\g => not (elem g p.updates)) progs } p)
 
 ||| A flow's requesters: every principal of the layer (but its writer, granted every den relation) whose updates hold a
 ||| program writing one of the flow's request relations (den's request program, or an app program writing the relation),
@@ -958,7 +998,9 @@ requesterPolicies prs progs d =
 export
 expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
-  [] => Done (MkExpanded d (MkOrigin [] []) [])
+  -- no flow declares a root, so a principal requesting one is refused at its entry
+  [] => gatherAll (\(i, s) => resolvedPrincipals i s.principals []) (neToList (indexedLayers d)) `andThen` \_ =>
+    Done (MkExpanded d (MkOrigin [] []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
     let MkNonEmpty l ls = indexedLayers d in
     layer l cs.flows `andThen` \(((s0, o0), f0), remaining) =>
@@ -976,9 +1018,12 @@ expandFlows d = case flowPaths d of
       let own = layerFlows i s in
       gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries s.snapshots at c) (zip own (take (length own) checked))
       `andThen` \fds0 =>
+      rootsMeet fds0 `andThen` \() =>
+      resolvedPrincipals i s.principals (concatMap (.rootRequests) fds0) `andThen` \prs =>
       let progs = s.updatePrograms ++ concatMap (.programs) fds0
-          fds = map (\d => { policies $= (++ requesterPolicies s.principals progs d) } d) fds0 in
-      expandLayer i s fds `andThen` \x => Done ((x, fds), drop (length own) checked)
+          s' = { principals := prs } s
+          fds = map (\d => { policies $= (++ requesterPolicies prs progs d) } d) fds0 in
+      expandLayer i s' fds `andThen` \x => Done ((x, fds), drop (length own) checked)
 
     layers : List (Nat, SchemaDesc) -> List CheckedFlow
           -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List (List FlowDecls))

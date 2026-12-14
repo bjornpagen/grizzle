@@ -296,7 +296,7 @@ const releaseShape: Shape = sum({
 	interactive: { relation: str }
 })
 
-const principalShape: Shape = rec({ claims: set(str), hiddenReads: set(str), name: str, reads: set(str), releases: set(releaseShape), updates: set(str) })
+const principalShape: Shape = rec({ claims: set(str), hiddenReads: set(str), name: str, reads: set(str), releases: set(releaseShape), requests: set(str), updates: set(str) })
 
 const psqlLoginShape: Shape = rec({ connections: int, name: str, principals: set1(str) })
 

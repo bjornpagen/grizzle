@@ -1413,13 +1413,24 @@ export interface Release {
 export const guarded = (relation: AnyRelation): Release => ({ relation, kind: "guarded" })
 export const interactive = (relation: AnyRelation): Release => ({ relation, kind: "interactive" })
 
+/**
+ * A root's request: the root itself, whose one declaring flow's generated request program a principal listing it among
+ * its updates may call. The checked schema resolves the root to its flow; nothing here names the program.
+ */
+export interface RequestOf {
+	readonly request: true
+	readonly root: { readonly name: string }
+}
+
+const isRequest = (u: AnyProgram | RequestOf): u is RequestOf => "request" in u
+
 /** `g.principal("author", Qti, [Session], [itemsByStandard], [align], [], [])`. */
 export const principal = (
 	name: string,
 	layer: ReadLayer<string>,
 	claims: ReadonlyArray<Claims<Heading>>,
 	readable: ReadonlyArray<AnyProgram | AnyRelation>,
-	updates: ReadonlyArray<AnyProgram>,
+	updates: ReadonlyArray<AnyProgram | RequestOf>,
 	releases: ReadonlyArray<Release>,
 	hiddenReads: ReadonlyArray<AnyRelation>
 ): Principal => {
@@ -1440,7 +1451,10 @@ export const principal = (
 						name,
 						claims: claims.map((c) => l.ref(c)),
 						reads: readable.map((r) => l.ref(r)),
-						updates: updates.map((u) => l.ref(u)),
+						updates: updates.flatMap((u) => (isRequest(u) ? [] : [l.ref(u)])),
+						requests: [
+							...new Set(updates.flatMap((u) => (isRequest(u) ? [u.root.name] : [])))
+						].toSorted(),
 						releases: releases.map((r) => ({ relation: l.ref(r.relation), kind: r.kind })),
 						hiddenReads: hiddenReads.map((r) => l.ref(r))
 					},

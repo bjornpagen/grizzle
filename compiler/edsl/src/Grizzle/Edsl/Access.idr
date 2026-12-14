@@ -105,7 +105,7 @@ principal _ cl reads updates releases hidden =
       n = nameOf at BearsPrincipal (name q) in
   MkPrincipalDecl n
     (MkDecl at
-      (Done (\nm, c, rs, us, rel, hid => NodePrincipal (MkPrincipal nm c rs us rel hid))
+      (Done (\nm, c, rs, us, rel, hid => NodePrincipal (MkPrincipal nm c rs us rel hid []))
         <**> n <**> gatherAll id (namesOf cl) <**> gatherAll id (namesOf reads) <**> gatherAll id (namesOf updates)
         <**> gatherAll releaseDesc releases <**> gatherAll id (namesOf hidden))
       (namesUses reads <+> namesUses hidden))

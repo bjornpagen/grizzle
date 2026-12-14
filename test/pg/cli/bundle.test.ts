@@ -131,7 +131,7 @@ const served = (...extra: ReadonlyArray<Relation>): string =>
 		relations: [...layer.relations, ...extra],
 		loginRoles: [{ connections: 4, name: "editor_app", principals: ["editor"], slaMillis: 10000 }],
 		principals: [
-			{ claims: [], hiddenReads: [], name: "editor", reads: [], releases: [], updates: [] }
+			{ claims: [], hiddenReads: [], name: "editor", reads: [], releases: [], requests: [], updates: [] }
 		]
 	}))
 

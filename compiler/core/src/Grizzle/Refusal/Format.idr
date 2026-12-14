@@ -298,6 +298,7 @@ flowDoc (BadKeyedRow t u rel) = named t <+> keyedUseDoc u <+> named rel <+> " by
 flowDoc (RowsOfNoSequence t r sq) =
   "the read " <+> named r <+> " of " <+> named t <+> " binds rows of " <+> unresolved sq <+> ", no sequence field of its input"
 flowDoc (StemsMeet a b) = "the flows " <+> named a <+> " and " <+> named b <+> " would name one relation alike"
+flowDoc (RootsMeet r other) = "the root " <+> named r <+> " is declared by the flow " <+> named other <+> " of the same layer too"
 flowDoc (BadPrecondition r p) = "the precondition of " <+> named r <+> " " <+> flowPreconditionDoc p
 
 ||| A stable builtin, as PostgreSQL spells the cast it is.
@@ -1244,6 +1245,8 @@ refusalDoc (ReleaseRefused p r (GatedUnderPsql cs)) =
     gatedBy [] = " under a gate"
     gatedBy (c :: cs') = " under a gate reading the claims " <+> foldl (\d, q => d <+> ", " <+> qual q) (qual c) cs'
 refusalDoc (FlowRefused flow r) = "the flow " <+> quoted flow.text <+> ": " <+> flowDoc r
+refusalDoc (RequestOfNoRoot p r) =
+  "the principal " <+> quoted p.text <+> " requests the root " <+> quoted r.text <+> ", which no flow of its layer declares"
 refusalDoc (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " <+> qual r <+> "; name it with --drop to drop it"
 refusalDoc (DropNotAuthorized (MkTarget (AttrTarget r a))) =

@@ -19,6 +19,7 @@ import type {
 	Principal,
 	Program,
 	QueryProgram,
+	RequestOf,
 	SnapshotBodies,
 	SnapshotProgram
 } from "#schema/program.ts"
@@ -1153,6 +1154,11 @@ export interface RootDeclaration<I extends Specs, K extends Given | Attributes, 
 
 export interface RootKind<N extends string> extends Part<D.Root> {
 	readonly name: N
+	/**
+	 * Its request, which a principal lists among its updates to call den's generated request program of the one flow
+	 * declaring this root: the root itself, resolved to that flow by the checked schema.
+	 */
+	readonly request: RequestOf & { readonly root: RootKind<N> }
 }
 
 export const root = <
@@ -1178,8 +1184,14 @@ export const root = <
 					own
 				)
 	const exclusive = r.exclusive(keyHandles as KeyOf<K, I>)
-	return {
+	const self: RootKind<N> = {
 		name,
+		request: {
+			request: true,
+			get root(): RootKind<N> {
+				return self
+			}
+		},
 		...part(
 			[
 				...r.entry.source.refusals,
@@ -1207,6 +1219,7 @@ export const root = <
 				)
 		)
 	}
+	return self
 }
 
 // ---------------------------------------------------------------------------------------------------------------

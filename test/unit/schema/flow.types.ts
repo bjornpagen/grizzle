@@ -505,3 +505,12 @@ export const rowsOfFlat = den.task("FlowReadRows", {
 	due: () => den.dueWhenSpawned,
 	...settled
 })
+
+/** A principal requesting a root through den's generated request program: it lists the root's request among its updates. */
+export const requester = g.principal("flowRequester", Shelves, [], [], [Start.request], [], [])
+
+/** A root's request is the root itself. */
+export const requestedRoot: typeof Start = Start.request.root
+
+// @ts-expect-error bug B38 (control requester): den.by is deleted; a root's requesters are derived from who writes its request
+export const byDeleted = den.by
