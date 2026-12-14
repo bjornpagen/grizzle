@@ -8,7 +8,7 @@
  */
 import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { directoryEntries, repoRoot } from "#test/support/files.ts"
+import { directoryEntries, fileText, repoRoot } from "#test/support/files.ts"
 
 /** A description fixture: a `.desc` file of compiler/ or test/, outside a build directory. */
 const isDescFixture = (file: string): boolean =>
@@ -34,3 +34,38 @@ export const refusedFixtures: ReadonlyMap<string, string> = new Map([
 		"StampRun: a v5 insert-only relation that states no clock does not decode (has no member clock)"
 	]
 ])
+
+/** An Idris source of the compiler, outside a build directory. */
+const isIdrisSource = (file: string): boolean =>
+	regex("\\.idr$").test(file) && !regex("(^|/)(build|node_modules)/").test(file)
+
+/**
+ * Every Idris source of compiler/ that states a description inline (a test's compile input written as an Idris string,
+ * `\"format\":\"grizzle.desc\"` escaped in it), by its path from the repository's root, sorted. A Desc bump crosses
+ * these with the .desc fixtures; one it leaves behind no longer decodes, and its test fails as an unrelated red.
+ */
+export const inlineDescItems: ReadonlyArray<string> = await Effect.flatMap(
+	directoryEntries(`${repoRoot}compiler`),
+	(entries) =>
+		Effect.filter(
+			Arr.sort(
+				Arr.filter(
+					Arr.map(entries, (e) => `compiler/${e}`),
+					isIdrisSource
+				),
+				Str.Order
+			),
+			(file) =>
+				Effect.map(fileText(`${repoRoot}${file}`), Str.includes('\\"format\\":\\"grizzle.desc\\"'))
+		)
+).pipe(Effect.runPromise)
+
+/** The format version the compiler reads (Grizzle.Desc.Ast's formatVersion). */
+export const formatVersion: number = await Effect.map(
+	fileText(`${repoRoot}compiler/core/src/Grizzle/Desc/Ast.idr`),
+	(text) => Number(regex("\\nformatVersion = (\\d+)\\n").exec(text)?.[1] ?? Number.NaN)
+).pipe(Effect.runPromise)
+
+/** Each version an inline description of an Idris source states: its `\"version\":N}`, the compile input's last member. */
+export const inlineVersions = (text: string): ReadonlyArray<number> =>
+	Arr.map(Array.from(text.matchAll(/\\"version\\":(\d+)\}/g)), (m) => Number(m[1]))

@@ -12,8 +12,12 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { fileText, joinPath } from "#test/support/files.ts"
-import { descFixtures } from "#test/unit/dev/desc-canonical.dictionary.ts"
-import { refusedFixtures } from "#test/unit/dev/desc-canonical.fixtures.ts"
+import { descFixtures, inlineDescSources } from "#test/unit/dev/desc-canonical.dictionary.ts"
+import {
+	formatVersion,
+	inlineVersions,
+	refusedFixtures
+} from "#test/unit/dev/desc-canonical.fixtures.ts"
 
 export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures, {
 	box: "every .desc fixture under compiler/ and test/, each read whole",
@@ -26,7 +30,10 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 			const decoded = decodeInput(text)
 			const refusedFor = refusedFixtures.get(file)
 			if (refusedFor !== undefined) {
-				assert.ok(decoded.kind === "refused", `${file} decodes, but its test reads it as refused: ${refusedFor}`)
+				assert.ok(
+					decoded.kind === "refused",
+					`${file} decodes, but its test reads it as refused: ${refusedFor}`
+				)
 				return
 			}
 			assert.ok(
@@ -40,7 +47,10 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 				`${file} decodes but is not its own canonical text: write it as encodeInput writes it`
 			)
 		}),
-	oracle: { kind: "specification", name: "the wire's one form: decode, then encode, is the identity on a fixture" },
+	oracle: {
+		kind: "specification",
+		name: "the wire's one form: decode, then encode, is the identity on a fixture"
+	},
 	show: (file) => file,
 	kept: [],
 	kills: [
@@ -53,3 +63,37 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 	]
 })
 
+/**
+ * Every description an Idris test states inline names the format version the compiler reads: a Desc bump that crosses
+ * the .desc fixtures and leaves an inline one behind fails here, by its file and version, not as a decode error inside
+ * the test that reads it (IndexTest's stood at v29 under v30 until 38599a11 crossed it by hand).
+ */
+export const everyInlineDescStatesTheCurrentVersion = property.exhaust(inlineDescSources, {
+	box: "every Idris source of compiler/ that states a description inline, each read whole",
+	needs: { checkout: Checkout.dir },
+	situations: [],
+	check: (resources) => (file) =>
+		Effect.gen(function* () {
+			const checkout = yield* resources.checkout
+			const versions = inlineVersions(yield* fileText(joinPath(checkout, file)))
+			const stale = versions.filter((v) => v !== formatVersion)
+			assert.ok(
+				stale.length === 0,
+				`${file} states descriptions at version ${stale.join(", ")}, not ${formatVersion}: cross it with the fixtures`
+			)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "Grizzle.Desc.Ast's formatVersion, the one version a compile input states"
+	},
+	show: (file) => file,
+	kept: [],
+	kills: [
+		{
+			file: "compiler/analysis/test/src/IndexTest.idr",
+			original: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":',
+			replacement: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":1',
+			why: "An inline description a Desc bump left behind, at a version no reader takes."
+		}
+	]
+})
