@@ -201,11 +201,40 @@ written relation column text = case decodeInputBytes (bytesFromUtf8 text) of
     clockName (GroupClockName g) = "group " ++ g.schema.schemaText ++ "." ++ g.name
     clockName (ChildClockName r c) = "child " ++ r.schema.schemaText ++ "." ++ r.name ++ "." ++ c
 
+-- The installation's stamps, each as its clock and the columns holding its key, or the refusals' codes.
+stampsOf : String -> String
+stampsOf text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case checkInstallation i of
+    Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map columnName (neToList (stampKey st))))
+                                 (installationStamps c))
+    Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
+    Internal (MkIce m) => "internal: " ++ m
+  where
+    clockShown : ClockName -> String
+    clockShown (GroupClockName q) = "group " ++ q.name
+    clockShown (ChildClockName q c) = "child " ++ q.name ++ "." ++ c
+
+-- QTI's DocumentChange.at under each lock key (fixtures in compiler/ir/test/stamp, from the 07:27 corrections): a lock group's key
+-- leads a relation's key only where each of its columns is the relation's, of the same type, and no stamp.
+fixtureCases : List (String, String, String)
+fixtureCases =
+  [ ("qti-stamp", "QTI's stamp of an int8 refinement with a predicate (enforced since next types refinement predicates) is a clock of its own child", "child DocumentChange.at by [\"identifier\", \"kind\"]")
+  , ("raw-int8", "an int8 stamp of an insert-only relation is a clock of its own child", "child DocumentChange.at by [\"identifier\", \"kind\"]")
+  , ("group-int8", "a lock group whose key the relation leads with at the same types is the stamp's clock", "group TimebackKey by [\"identifier\", \"kind\"]")
+  , ("group-bool", "a lock group whose key column is bool where the relation's is an enumeration is refused GZ0403", "refused GZ0403")
+  , ("group-scalar", "a lock group whose key column's text type differs from the relation's is refused GZ0403", "refused GZ0403")
+  , ("self-key", "a lock group whose key holds the stamp itself (taken before the key it is locked by) is refused GZ0403", "refused GZ0403") ]
+
 covering
 main : IO ()
 main = do
   Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
+  fixtures <- traverse (\(f, l, want) => do
+                  Right t <- readFile ("stamp/" ++ f ++ ".desc")
+                    | Left e => pure (l, "unreadable: " ++ show e, want)
+                  pure (l, stampsOf t, want)) fixtureCases
   let cases =
         [ ("no stamp declared: no stamp, no head", answer (edits [] text), " | heads: ")
         , ("a stamp after the key's columns is a clock ordering its own child",
@@ -233,7 +262,7 @@ main = do
             written "Tag" "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
             "stamped at child Web.Item.at by [\"item\"]")
         , ("the builder refuses a stamp the stamp check refuses, as it refuses it",
-            written "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219") ]
+            written "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219") ] ++ fixtures
   results <- traverse (\(l, t, want) => do
                let got = t
                let ok = got == want

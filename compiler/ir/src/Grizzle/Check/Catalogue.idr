@@ -1753,14 +1753,31 @@ attributeRefusals rel p attrs =
                then [refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (DuplicateAttribute rel a.name.text)]
                else []) (indexed attrs)
 
-lockGroupRefusals : List (Layered LockGroupDesc) -> QualName -> JsonPath -> (named : JsonPath) -> NonEmpty Name -> Name -> List Refusal
-lockGroupRefusals groups rel p named key g =
+-- The locking prefix must be known before the stamp is taken. Matching names
+-- alone cannot establish that the group's key and the row have the same type.
+lockGroupRefusals : List (Layered LockGroupDesc) -> QualName -> JsonPath -> (named : JsonPath) -> List BaseAttributeDesc
+                 -> NonEmpty Name -> Name -> List Refusal
+lockGroupRefusals groups rel p named attrs key g =
   case findFirst (\l => l.lDesc.name.text == g.text) groups of
     Missing => [refuseAt named (UnknownDeclaration DeclLockGroup g.text NoNearest)]
-    Found l =>
-      let lead = map (.name.text) (neToList l.lDesc.key)
-          keyed = map (.text) (neToList key)
-      in if isPrefixOf lead keyed then [] else [refuseAt (p ++ [AtKey "key"]) (KeyOutsideLockGroup rel g.text)]
+    Found l => if leads (neToList l.lDesc.key) (neToList key) then []
+               else [refuseAt (p ++ [AtKey "key"]) (KeyOutsideLockGroup rel g.text)]
+  where
+    -- A lock key column is known before the lock is taken: the caller's, or computed from the row's own values. The
+    -- server's (a stamp, a position, the transaction's time) is taken under the lock it would key.
+    beforeLock : WritingDesc -> Bool
+    beforeLock WritingCaller = True
+    beforeLock (WritingComputed _) = True
+    beforeLock WritingTransactionTime = False
+    beforeLock WritingStamp = False
+    beforeLock (WritingPosition _) = False
+
+    leads : List AttributeDesc -> List Name -> Bool
+    leads [] _ = True
+    leads (_ :: _) [] = False
+    leads (a :: as) (n :: ns) = a.name == n && case findFirst (\b => b.name == n) attrs of
+      Missing => False
+      Found b => beforeLock b.writing && typeEq b.type a.type && leads as ns
 
 -- A stamp's type: int8, or a refinement whose base is int8.
 stampDomainDesc : List RefinementDesc -> TypeDesc -> Bool
@@ -1915,9 +1932,9 @@ checkRelation h cx (MkLayered layer p r) =
           groupRefusals = case mode of
                             WriteInsertOnly ClockOwnRows => []
                             WriteInsertOnly (ClockUnderGroup g) =>
-                              lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) r.key g
+                              lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) as r.key g
                             WriteMutable g =>
-                              lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) r.key g
+                              lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) as r.key g
       in if not (isClear first) then closeWith (first <+> refusing (key.refusals ++ writings ++ groupRefusals)) (ice "a relation refused with no refusal")
          else andThen (outcomes typed) (\tys =>
              let pairs = zip (indexed as) tys in
