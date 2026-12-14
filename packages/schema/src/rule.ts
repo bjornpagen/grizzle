@@ -17,7 +17,7 @@
  */
 
 import { aggregateAs, readingAs, recordAs } from "#schema/claim.ts"
-import type * as D from "#schema/desc.ts"
+import * as D from "#schema/desc.ts"
 import type {
 	Additive,
 	Arg,
@@ -196,9 +196,15 @@ export type ProjectedHeading<Tags> = {
 	readonly [K in keyof Tags]: FieldType<Tags[K] extends Ty ? Tags[K] : never>
 }
 
+/** Whether a primitive is one the description spells by its kind alone (no bound, pattern, precision or argument). */
+const isScalarKind = (kind: string): kind is D.ScalarKind => D.scalarKinds.some((k) => k === kind)
+
 /**
  * Each attribute of a projection as a field type: a variable's, its column's type; a computed term's or an
- * aggregation's, refused until the description holds a heading the engine infers.
+ * aggregation's, its type where that is a primitive the description spells by its kind alone (a SHA-256 digest, an
+ * integer, a date, ...); any other computed type (a text's bound and patterns, a numeric's precision, a byte string,
+ * a range, a vector, a refinement, an enumeration or a sum) is refused until the description holds a heading the
+ * engine infers.
  */
 export const projectionHeading = <Tags>(
 	projected: Projected<Tags>,
@@ -210,6 +216,11 @@ export const projectionHeading = <Tags>(
 		Object.entries(projected.head).map(([attribute, v]): readonly [string, FieldType<Ty>] => {
 			if (isVar(v)) {
 				return [attribute, v.type]
+			}
+			const ty: Ty = v.ty
+			if (ty[0] === "prim" && isScalarKind(ty[1])) {
+				const kind = ty[1]
+				return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind }) }]
 			}
 			refusals.push({
 				code: "GZ0108",
