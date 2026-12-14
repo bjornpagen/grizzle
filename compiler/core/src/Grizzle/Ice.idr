@@ -55,6 +55,7 @@ data Pass : Type where
   InDdlObjects : Pass
   InDdlAccess : Pass
   InDdlReader : Pass
+  InDdlPublished : Pass
   InDdlClaims : Pass
   InDdlEnumCodes : Pass
   InDdlConstraintName : Pass
@@ -367,6 +368,7 @@ passText InLowerProgram = "Lower.Program"
 passText InDdlObjects = "Ddl.Objects"
 passText InDdlAccess = "Ddl.Access"
 passText InDdlReader = "Ddl.Reader"
+passText InDdlPublished = "Ddl.Published"
 passText InDdlClaims = "Ddl.Claims"
 passText InDdlEnumCodes = "Ddl.EnumCodes"
 passText InDdlConstraintName = "Ddl.ConstraintName"

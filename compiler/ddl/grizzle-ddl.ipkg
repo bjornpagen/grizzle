@@ -34,12 +34,11 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Snapshot
         , Grizzle.Ddl.Access
         , Grizzle.Ddl.Reader
+        , Grizzle.Ddl.Published
         , Grizzle.Migrate.Installation
-        , Grizzle.Migrate.Published
         , Grizzle.Migrate.RoleCatalog
         , Grizzle.Migrate.ViewIdentity
         , Grizzle.Migrate.Verified
-        , Grizzle.Migrate.Retention
         , Grizzle.Migrate.Draft
         , Grizzle.Migrate.Coordinated
         , Grizzle.Migrate.Admin

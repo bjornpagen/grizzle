@@ -56,6 +56,15 @@ export
 importRoleObj : RootName -> RoleObj
 importRoleObj root = MkRoleObj (spell (Grizzle.Name.ImportRole root)) ImportRole
 
+||| An installation's publisher and import roles where their kind matters, spelled as their objects create them.
+export
+publisherRole : RootName -> RoleRef PublisherRole
+publisherRole root = MkRoleRef (spell (Grizzle.Name.PublisherRole root))
+
+export
+importRole : RootName -> RoleRef ImportRole
+importRole root = MkRoleRef (spell (Grizzle.Name.ImportRole root))
+
 ||| A principal's role of kind k in installation `root` (Neon barrier-1 verdict Q1.1): minted only from the root and the
 ||| principal's name by the spelling the install creates that role under, so a grant or a barrier view naming it names
 ||| that principal's role of that installation, never another's.

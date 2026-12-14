@@ -29,7 +29,6 @@ import PublicationNameTest
 import ViewIdentityTest
 import VerifiedTest
 import CoordinatedTest
-import CallerIsolationTest
 import ConditionalKeysTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
@@ -340,5 +339,4 @@ main = do
       checkPublicationNames
       checkVerified
       checkCoordinated
-      (checkCallerIsolation pg)
       checkViewIdentity

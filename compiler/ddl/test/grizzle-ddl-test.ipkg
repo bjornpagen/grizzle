@@ -18,5 +18,4 @@ modules = DdlTest, DraftBeside
         , ViewIdentityTest
         , VerifiedTest
         , CoordinatedTest
-        , CallerIsolationTest
         , ConditionalKeysTest

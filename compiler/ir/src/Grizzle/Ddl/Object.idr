@@ -164,12 +164,6 @@ record IndexObj where
   spec  : IndexSpec
   rows  : IndexRows
 
--- A computed derived relation; the printer always prints security_invoker and security_barrier.
-public export
-record ViewObj where
-  constructor MkViewObj
-  name  : QualIdent
-  query : SelectStmt 0
 
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 
@@ -195,6 +189,31 @@ data GrantObj : RoleKind -> Type where
   ||| CONNECT on the installation's database (the one the statement runs in), to a login and to nothing else: a
   ||| database whose PUBLIC lost CONNECT (an earlier installation's least privilege) admits exactly the declared logins.
   GrantConnect            : RoleRef LoginRole -> GrantObj LoginRole
+
+||| A view's security (Neon barrier-1 verdict Q1.3): an invoker view reads as its caller (security_invoker, and
+||| security_barrier so no caller's leaky qual runs before its own); a barrier view reads as its owner (security_barrier
+||| alone), its owner the one role holding SELECT on what it reads: a publisher's source view over its own relation,
+||| or a consumer's barrier view over a publisher's source view.
+public export
+data ViewSecurity = InvokerView | SourceBarrierView | ConsumerBarrierView
+
+||| Who owns a view of each security: an invoker view is the installer's (its reads are its caller's); a source view
+||| its installation's publisher role; a consumer barrier view its installation's import role. A barrier view is
+||| created as its owner (Ddl.Print), so PostgreSQL checks the owner's reach when it is made; `reach` is the grants
+||| that creation relies on (its USAGE and SELECT on what it reads), so the view is ordered after them (Ddl.Graph).
+public export
+data ViewOwner : ViewSecurity -> Type where
+  InstallerOwns : ViewOwner InvokerView
+  PublisherOwns : RoleRef PublisherRole -> (reach : List (GrantObj PublisherRole)) -> ViewOwner SourceBarrierView
+  ImporterOwns  : RoleRef ImportRole -> (reach : List (GrantObj ImportRole)) -> ViewOwner ConsumerBarrierView
+
+public export
+record ViewObj where
+  constructor MkViewObj
+  name     : QualIdent
+  security : ViewSecurity
+  owner    : ViewOwner security
+  query    : SelectStmt 0
 
 public export
 data PolicyCommand = ForSelect | ForInsert | ForUpdate | ForDelete

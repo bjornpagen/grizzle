@@ -63,7 +63,7 @@ data Kw
   -- the owner fence's catalogue reads
   | KPgNamespace | KPgClass | KPgProc | KPgType | KPgDepend | KNspname | KNspowner | KRelnamespace | KRelowner
   | KRelkind | KPronamespace | KProowner | KTypnamespace | KTypowner | KTyprelid | KTypelem | KObjid | KDeptype
-  | KPgHasRole | KCurrentUser | KClassid | KPgExtension | KExtnamespace
+  | KPgHasRole | KCurrentUser | KClassid | KPgExtension | KExtnamespace | KReset
 
 ||| Punctuation.
 public export
@@ -354,6 +354,7 @@ kwText KCurrentUser = "CURRENT_USER"
 kwText KClassid = "classid"
 kwText KPgExtension = "pg_extension"
 kwText KExtnamespace = "extnamespace"
+kwText KReset = "RESET"
 kwText KPgDatabase = "pg_database"
 kwText KPgRoles = "pg_roles"
 kwText KDatacl = "datacl"

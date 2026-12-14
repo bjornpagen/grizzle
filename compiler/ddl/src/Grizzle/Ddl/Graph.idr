@@ -125,6 +125,12 @@ securityRefs : FnSecurity -> Acc
 securityRefs (DefinerOwnedBy o) acc = OnObject (roleKey o) :: acc
 securityRefs Invoker            acc = acc
 
+-- A barrier view's owner role, which creates it, and the grants its creation relies on.
+ownerRefs : ViewOwner s -> List Ref -> List Ref
+ownerRefs InstallerOwns acc = acc
+ownerRefs (PublisherOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
+ownerRefs (ImporterOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
+
 -- What an object's CREATE resolves, objects and extensions: every type it names is walked once, by typeRefs.
 objRefs : DbObject lockEv -> List Ref
 objRefs (DbSchema _)        = []
@@ -136,7 +142,7 @@ objRefs (DbTable t)         =
   OnObject (schemaKey t.name.schema) :: columnsRefs (neToList t.columns) (constraintsRefs t.constraints [])
 objRefs (DbForeignKey fk)   = [OnObject (typeRelKey fk.table), OnObject (typeRelKey fk.target)]
 objRefs (DbIndex i)         = OnObject (typeRelKey i.table) :: indexKeysRefs (specKeys i.spec) (rowsRefs' i.rows [])
-objRefs (DbView v)          = OnObject (schemaKey v.name.schema) :: selectRefs v.query []
+objRefs (DbView v)          = OnObject (schemaKey v.name.schema) :: ownerRefs v.owner (selectRefs v.query [])
 objRefs (DbFunction f)      =
   OnObject (schemaKey (fnName f).schema) :: paramsRefs (fnParams f) (resultRefs (fnResult f) (sourceRefs (fnSource f)
     (securityRefs (fnSecurity f) (map (OnObject . roleKey) (fnCallers f)))))

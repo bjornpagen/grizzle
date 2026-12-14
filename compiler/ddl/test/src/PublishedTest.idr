@@ -1,119 +1,193 @@
+||| Ddl.Published over a checked two-installation bundle: QTI publishing Qti.items (Item's id and title) to Wbr's
+||| principal visitor, and the e2e fixture (rooted at Wbr, so its roles are no other test's on the shared cluster) importing it as Zone. The objects are read back by phase. The publisher
+||| role reads only its own relation, and each recipient's import role only the source view offered to it. The
+||| visitor's read role reads only its own barrier view, never the source or the relation. Two consumers sharing one
+||| projection each hold only their own grants. The phases' statements are written to golden/published.Qti-Wbr.sql,
+||| which test/pg/admin/published.test.ts installs on PostgreSQL 19.
 module PublishedTest
 
-import Grizzle.PgAxiom
 import Data.List
 import Data.List1
+import Data.String
 import System
+import System.File
 import Grizzle.Base.Prelude
-import Grizzle.Encoding.Sha256
+import Grizzle.Base.Bytes
+import Grizzle.PgAxiom
 import Grizzle.Types
+import Grizzle.Refusal
 import Grizzle.Name
-import Grizzle.Logical.Rel
-import Grizzle.Desc.Interface
-import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
 import Grizzle.Sql.PlPgSql
-import Grizzle.Ddl.Object
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Desc.History
+import Grizzle.Json
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Installation
+import Grizzle.Check.Published
 import Grizzle.Ddl.Role
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Print
+import Grizzle.Ddl.Published
+import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Key
-import Grizzle.Ddl.Codec
-import Grizzle.Migrate.Installation
-import Grizzle.Migrate.Published
 
 %default total
 
--- All projections retaining the primary key. Dropping an earlier column changes its position.
-projections : List (List Attribute, Nat)
-projections = [(a ++ [MkAttribute "id" TyInt4] ++ b, length a)
-              | a <- [[], [MkAttribute "extra" TyDate]], b <- [[], [MkAttribute "label" TyText]]]
+data Ev : DeclPath -> List LockKey -> Type where
 
--- Every demand occurs twice, as in a self-join. Distinct projections must survive coalescing.
-world : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> Digest -> Predecessor -> Predecessor -> Either String (List Binding)
-world pg publisher consumer who policy source reader =
-  let q = MkQualName (MkSchemaName "qti") "Item"
-      offered = MkHeading q [MkAttribute "extra" TyDate, MkAttribute "id" TyInt4, MkAttribute "label" TyText] Refl
-      project = \h, i => Publish consumer who policy (MkRelRef q h (neSingleton (neSingleton i)))
-      demand = \(cols, i) => case mkHeading q cols of
-        AttributeTwice n => Left ("repeated test attribute " ++ n)
-        HeadingOk h => Right (Reads publisher (project h i)) in do
-  reqs <- traverse demand projections
-  let contract = case reader of
-        Initial _ => sha256Utf8 "reader"
-        Following _ => sha256Utf8 "new reader"
-      p = MkGeneration source (sha256Utf8 "export") [project offered 1] []
-      c = MkGeneration reader contract [] (reqs ++ reverse reqs)
-  case admit [p, c] of
-    Left _ => Left "projection refused"
-    Right candidate => case (bindings (axiomHolds pg AxNameDataLen)) candidate of
-      Left _ => Left "binding refused"
-      Right bs => Right bs
-
--- The query must name the selected columns. A star would silently widen the import.
-named : {0 ar : Nat} -> SqlIdent -> SqlIdent -> SelectItem ar -> Bool
-named a col (SelectExpr (ECol b x) label) =
-  a == b && x == col && case label of
-    DerivedLabel => True
-    Labelled n => n == col
-named _ _ _ = False
-
-projects : {0 ar : Nat} -> QualIdent -> List SqlIdent -> SelectStmt ar -> Bool
-projects source cols (MkSelectStmt [] (BodySingle
-    (MkSelectCore SelectAll items [FromTable t a] NoWhere [] NoHaving)) [] NoLimit _) =
-  t == source && length cols == length (forget items) && all id (zipWith (named a) cols (forget items))
-projects _ _ _ = False
-
-selects : SqlIdent -> QualIdent -> List SqlIdent -> NonEmpty (GrantObj ReadRole) -> Bool
-selects reader target cols grants = map selection (neToList grants) == map (\c => [(reader, target, c)]) cols
+-- The text with its first occurrence of `old` replaced.
+replaceFirst : String -> String -> String -> String
+replaceFirst old new s = pack (go (unpack s))
   where
-    selection : GrantObj ReadRole -> List (SqlIdent, QualIdent, SqlIdent)
-    selection (GrantSelect t c r) = [(roleIdent r, t, c)]
-    selection _ = []
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
 
-correct : RootName -> RootName -> UserName -> Binding -> Bool
-correct publisher consumer who b =
-  let src = sourceName b
-      dest = importName b
-      reader = spell (Grizzle.Name.ReadRole consumer who)
-      cols = neToList (readColumns b)
-      view = importView b
-      stored = storedOf {lockEv = \_, _ => ()} (DbView view) in
-  src.schema == spell (InternalsSchema publisher) && dest.schema == spell (InternalsSchema consumer) &&
-  src.name == dest.name && roleIdent (readerRole b) == reader &&
-  selects reader src cols (sourceGrants b) && selects reader dest cols (importGrants b) &&
-  view.name == dest && projects src cols view.query &&
-  stored.key == typeRelKey dest && sort stored.deps == sort [schemaKey dest.schema, typeRelKey src]
+-- The text with every occurrence of `old` replaced.
+replaceAll : String -> String -> String -> String
+replaceAll old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ go (assert_smaller cs (drop (length pre) cs)) else c :: go rest
 
--- The same read survives a consumer redeploy. A new recipient, principal, policy or projection must produce another
--- physical name, leaving the old one intact.
-names : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> Digest -> Predecessor -> Either String (List SqlIdent)
-names pg publisher consumer who policy source = do
-  let install = (world pg) publisher consumer who policy source
-  old <- install (Initial consumer)
-  new <- install (Following (MkVersion consumer 0 (sha256Utf8 "reader")))
-  let expected = sort (map (map attributeName . fst) projections)
-      actual = \b => map identText (neToList (readColumns b))
-      pairs = \bs => sort (map (\b => (actual b, (importName b).name)) bs)
-  if sort (map actual old) /= expected then Left "missing, widened or repeated projection" else
-    if not (all (correct publisher consumer who) (old ++ new)) then Left "incorrect projection, dependency or grant" else
-      if pairs old /= pairs new then Left "consumer redeploy changed a view name" else Right (map snd (pairs old))
+-- QTI's publisher: Item(id int4, title int4) keyed by id, its publication `items` of both to each recipient's visitor.
+publisher : List String -> String
+publisher recipients =
+  "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],"
+  ++ "\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],"
+  ++ "\"principals\":[],\"psqlLogins\":[],\"publications\":[{\"attributes\":[\"id\",\"title\"],\"name\":\"items\","
+  ++ "\"recipients\":[" ++ joinBy "," (map (\r => "{\"installation\":\"" ++ r ++ "\",\"principal\":\"visitor\"}") recipients)
+  ++ "],\"relation\":\"Item\"}],"
+  ++ "\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},"
+  ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
+  ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
+  ++ "\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":10}"
 
--- A publisher redeploy that changes no projection keeps every name (ruling 1: the name is the projection alone).
-stable : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> Digest -> Either String (List SqlIdent)
-stable pg publisher consumer who policy = do
-  first <- (names pg) publisher consumer who policy (Initial publisher)
-  later <- (names pg) publisher consumer who policy (Following (MkVersion publisher 0 (sha256Utf8 "export")))
-  if first == later then Right first else Left "a publisher redeploy renamed a publication"
+-- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
+consumer : String -> String -> String
+consumer root =
+  replaceAll "\"Web\"" ("\"" ++ root ++ "\"")
+  . replaceFirst "\"name\":\"Tag\"}],\"sums\":"
+      ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"key\":[\"id\"],\"kind\":\"imported\","
+        ++ "\"source\":{\"definition\":\"62bf8397d69e5277b89dc54e976d0819aca1ee7695197733088bc1b651e1c26b\",\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
+        ++ "\"name\":\"Zone\"}],\"sums\":")
 
-search : (0 pg : Pg19Assumed) -> Either String (List SqlIdent)
-search pg = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
-  (IsUserName p, IsUserName c, IsUserName other, IsUserName r, IsUserName audit) =>
-    map concat (sequence [(stable pg) p consumer who (sha256Utf8 policy)
-       | consumer <- [c, other], who <- [r, audit], policy <- ["first", "second"]])
-  _ => Left "invalid test names"
+installation : (0 pg : Pg19Assumed) -> String -> Either String CheckedInstallation
+installation pg text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded (MkUnreadable _ _ m) => Left ("does not decode: " ++ m)
+  Decoded i => case (checkInstallation pg) Fresh i of
+    Done c => Right c
+    Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
+    Internal ice => Left (formatIce ice)
 
-export
+-- Each installation's objects of a checked bundle, by root.
+objectsOf : (0 pg : Pg19Assumed) -> List String -> Either String (List (String, PublishedObjects Ev))
+objectsOf pg texts = case traverse (installation pg) texts of
+  Left e => Left e
+  Right [] => Left "no installation"
+  Right (c :: cs) => case checkBundle (MkNonEmpty c cs) of
+    Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) (bundleContracts b) of
+                            Done o => Right (userNameText root, o)
+                            Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
+                            Internal ice => Left (formatIce ice)) (bundleMembers b)
+    BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))
+    BundleIce ice => Left (formatIce ice)
+
+-- Every statement of a list of objects, as text.
+statements : List (DbObject Ev) -> List String
+statements os = concatMap (\o => map render (neToList (ddlSql o))) os
+
+-- A grant's text: the grantee and what it reads, `role SELECT schema.relation.column` or `role USAGE schema`.
+grantText : DbObject Ev -> List String
+grantText (DbGrant _ (GrantSelect q c r)) =
+  [identText (roleIdent r) ++ " SELECT " ++ identText q.schema ++ "." ++ identText q.name ++ "." ++ identText c]
+grantText (DbGrant _ (GrantUsage s r)) = [identText (roleIdent r) ++ " USAGE " ++ identText s]
+grantText _ = []
+
+grantsOf : PublishedObjects Ev -> List String
+grantsOf o = concatMap grantText (o.local ++ o.offers ++ o.bindings)
+
+-- The roles holding any SELECT on a relation of a schema.
+selectorsOn : String -> List (String, PublishedObjects Ev) -> List String
+selectorsOn schema os = nub (concatMap (\(_, o) => concatMap selector (o.local ++ o.offers ++ o.bindings)) os)
+  where
+    selector : DbObject Ev -> List String
+    selector (DbGrant _ (GrantSelect q _ r)) = if identText q.schema == schema then [identText (roleIdent r)] else []
+    selector _ = []
+
+
+-- Whether every view of the bundle is ordered after what its creation reads through (Ddl.Graph.objDeps): its owner's
+-- USAGE on the schema it reads, and only grants the bundle holds (each a SELECT on a column it projects), so one
+-- schedule over the dependency graph orders locals, then offers, then bindings.
+ordered : List (String, PublishedObjects Ev) -> Bool
+ordered os =
+  let objects = concatMap (\(_, o) => o.local ++ o.offers ++ o.bindings) os
+      keys = map objKey objects
+      views = filter isView objects in
+  not (isNil views) && all (\v => readsThrough objects v && all (\d => not (isGrantKey d) || elem d keys) (objDeps v)) views
+  where
+    isView : DbObject Ev -> Bool
+    isView (DbView _) = True
+    isView _ = False
+    isGrantKey : ObjKey -> Bool
+    isGrantKey (GrantObjKey _) = True
+    isGrantKey _ = False
+    ownerIs : ViewOwner s -> SqlIdent -> Bool
+    ownerIs InstallerOwns _ = False
+    ownerIs (PublisherOwns r _) n = roleIdent r == n
+    ownerIs (ImporterOwns r _) n = roleIdent r == n
+    -- the view depends on a USAGE grant to its owner
+    readsThrough : List (DbObject Ev) -> DbObject Ev -> Bool
+    readsThrough objects v@(DbView (MkViewObj _ _ o _)) =
+      any (\g => case g of
+                   DbGrant _ (GrantUsage _ r) => ownerIs o (roleIdent r) && elem (objKey g) (objDeps v)
+                   _ => False) objects
+    readsThrough _ _ = False
+
+
+golden : List (String, PublishedObjects Ev) -> String
+golden os =
+  concatMap (\(phase, pick) => concatMap (\(root, o) => "-- " ++ phase ++ " " ++ root ++ "\n"
+                                           ++ concatMap (++ ";\n") (statements (pick o))) os)
+    [("local", (.local)), ("offers", (.offers)), ("bindings", (.bindings))]
+
+export covering
 checkPublished : (0 pg : Pg19Assumed) -> IO ()
-checkPublished pg = case (search pg) of
-  Left err => die ("FAILED: " ++ err)
-  Right ns => if length (nub ns) == length ns
-    then putStrLn ("grizzle-ddl: " ++ show (length ns) ++ " distinct projected reads survive consumer redeploy")
-    else die "FAILED: different publications shared a name"
+checkPublished pg = do
+  Right e2e <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
+    | Left e => do putStrLn ("FAILED: the e2e fixture is unreadable: " ++ show e); exitFailure
+  let one = objectsOf pg [publisher ["Wbr"], consumer "Wbr" e2e]
+      two = objectsOf pg [publisher ["Web", "Wex"], consumer "Web" e2e, consumer "Wex" e2e]
+  case (one, two) of
+    (Right os, Right ts) => do
+      let checks =
+            [ ("the publisher role alone reads the publisher's relation",
+                selectorsOn "Qti" os == ["Qti__publisher"])
+            , ("the consumer's import role alone reads the source view offered to it",
+                selectorsOn "Qti__published" os == ["Wbr__importer"])
+            , ("the visitor's read role alone reads its barrier view, never the source or the relation",
+                selectorsOn "Wbr__imports" os == ["r__Wbr__visitor"])
+            , ("two consumers sharing one projection each hold only their own import role's grants",
+                selectorsOn "Qti__published" ts == ["Web__importer", "Wex__importer"]
+                && selectorsOn "Web__imports" ts == ["r__Web__visitor"]
+                && selectorsOn "Wex__imports" ts == ["r__Wex__visitor"])
+            , ("a USAGE grant is given once per schema and role",
+                all (\(_, o) => let us = filter (isInfixOf " USAGE ") (grantsOf o) in length (nub us) == length us) ts)
+            , ("each view is ordered after its owner and the grants its creation reads through: a source view after the publisher's grants, a barrier view after the offers to its import role",
+                ordered os) ]
+      case filter (not . snd) checks of
+        [] => do
+          Right () <- writeFile "golden/published.Qti-Wbr.sql" (golden os)
+            | Left e => do putStrLn ("FAILED: writing the golden: " ++ show e); exitFailure
+          putStrLn ("grizzle-ddl: published objects (" ++ show (length checks) ++ " checks; golden written)")
+        fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
+    (Left e, _) => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
+    (_, Left e) => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure

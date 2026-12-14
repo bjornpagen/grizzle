@@ -1,0 +1,153 @@
+/**
+ * A two-installation install of the barrier on stock PostgreSQL 19: compiler/ddl's PublishedTest writes, for a checked
+ * bundle of QTI (publishing Qti.items, Item's id and title, to Wbr's visitor) and the e2e fixture (importing it as
+ * Zone), every installation's barrier objects by phase (compiler/ddl/test/golden/published.Qti-Wbr.sql: each
+ * installation's local objects, then the publisher's offers, then the consumer's bindings). Over QTI's relation and
+ * Wbr's read roles, which the installations' own objects make, the phases install in one transaction, each barrier
+ * view created as its owner. Then the visitor reads its barrier view; it is refused the source view and the relation
+ * (42501), and Wbr's other principal is refused the visitor's view (42501); and the publisher dropping a column the
+ * offered source view reads is refused (2BP01), so no consumer loses a column it reads.
+ *
+ * Oracle: the specification, Ddl.Published's header and Neon barrier-1 verdicts Q1-Q3.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
+import { property } from "@bjornpagen/testing/property"
+import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import * as Pg from "pg"
+
+/**
+ * The CPU a worker may spend building the template: an empty database.
+ *
+ * @limitKind provisional
+ * @owner the barrier's PostgreSQL test (test/pg/admin)
+ * @unit milliseconds of CPU
+ * @scope one template build of an empty database on one member
+ * @guards a build that hangs holds a worker without bound
+ */
+const templateBudgetMillis = 10_000
+
+const goldenFile = new URL(
+	"../../../compiler/ddl/test/golden/published.Qti-Wbr.sql",
+	import.meta.url
+).pathname
+
+const empty = Template.database({
+	declaredIn: import.meta,
+	name: "published",
+	content: "an empty database",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: () => Effect.void
+})
+
+const superuser = (member: PgMember, database: string) =>
+	Effect.acquireRelease(
+		Effect.promise(() => {
+			const client = new Pg.Client({
+				host: member.socket,
+				port: member.port,
+				user: bootstrapSuperuser(),
+				database
+			})
+			return client.connect().then(() => client)
+		}),
+		(client) => Effect.promise(() => client.end())
+	)
+
+/** The cluster's roles the install makes and the test's own, each dropped after the case. */
+const roles = [
+	"Qti__publisher",
+	"Wbr__importer",
+	"r__Wbr__visitor",
+	"r__Wbr__other"
+] as const
+
+/** A statement's SQLSTATE, or "ok". */
+const stateOf = (client: Pg.Client, sql: string) =>
+	Effect.promise(() =>
+		client.query(sql).then(
+			() => "ok",
+			(e: unknown) => (e instanceof Pg.DatabaseError ? String(e.code) : "no server error")
+		)
+	)
+
+export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhaust(
+	finite((source) => source.draw(element(["Qti publishing to Wbr"]))),
+	{
+		needs: { db: Database.fresh(empty) },
+		situations: [],
+		check:
+			({ db }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const fs = yield* FileSystem.FileSystem
+						const golden = yield* Effect.orDie(fs.readFileString(goldenFile))
+						const clone = yield* db
+						const client = yield* superuser(clone.member, clone.name)
+						const q = (sql: string) => Effect.promise(() => client.query(sql))
+						yield* Effect.acquireRelease(
+							q(
+								`CREATE ROLE "r__Wbr__visitor" NOLOGIN; CREATE ROLE "r__Wbr__other" NOLOGIN; CREATE SCHEMA "Qti"; CREATE TABLE "Qti"."Item" (id int4 PRIMARY KEY, title int4 NOT NULL); INSERT INTO "Qti"."Item" VALUES (1, 10), (2, 20)`
+							),
+							() =>
+								Effect.promise(() =>
+									client.query(
+										`RESET ROLE; DROP SCHEMA IF EXISTS "Wbr__imports", "Qti__published", "Qti" CASCADE; ${Arr.join(
+											Arr.map(roles, (r) => `DROP OWNED BY "${r}"; DROP ROLE IF EXISTS "${r}"`),
+											"; "
+										)}`
+									)
+								)
+						)
+						const uncommented = Arr.join(
+							Arr.filter(Str.split(golden, "\n"), (l) => !Str.startsWith("--")(l)),
+							"\n"
+						)
+						const body = Arr.filter(Arr.map(Str.split(uncommented, ";\n"), Str.trim), Str.isNonEmpty)
+						yield* q(`BEGIN; ${Arr.join(body, "; ")}; COMMIT`)
+						yield* q(`SET ROLE "r__Wbr__visitor"`)
+						const read = yield* Effect.promise(() =>
+							client.query<{ id: number }>(`SELECT id FROM "Wbr__imports"."visitor__Zone" ORDER BY id`)
+						)
+						assert.deepEqual(
+							Arr.map(read.rows, (r) => r.id),
+							[1, 2],
+							"the visitor reads the publisher's rows through its barrier view"
+						)
+						const sourceRead = yield* stateOf(client, `SELECT id FROM "Qti__published"."items"`)
+						assert.equal(sourceRead, "42501", "the visitor is refused the source view")
+						const relationRead = yield* stateOf(client, `SELECT id FROM "Qti"."Item"`)
+						assert.equal(relationRead, "42501", "the visitor is refused the publisher's relation")
+						yield* q(`RESET ROLE; SET ROLE "r__Wbr__other"`)
+						const otherRead = yield* stateOf(client, `SELECT id FROM "Wbr__imports"."visitor__Zone"`)
+						assert.equal(
+							otherRead,
+							"42501",
+							"a principal the publication is not offered to is refused the visitor's view"
+						)
+						yield* q(`RESET ROLE`)
+						const dropped = yield* stateOf(client, `ALTER TABLE "Qti"."Item" DROP COLUMN title`)
+						assert.equal(dropped, "2BP01", "the publisher dropping a column the offered source reads is refused")
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "Ddl.Published's header and Neon barrier-1 verdicts Q1-Q3"
+		},
+		box: "QTI publishing Item's id and title to Wbr's visitor, installed by phase on one database",
+		kept: [],
+		kills: [
+			{
+				file: "compiler/ddl/test/golden/published.Qti-Wbr.sql",
+				original: 'GRANT SELECT ("id") ON TABLE "Wbr__imports"."visitor__Zone" TO "r__Wbr__visitor"',
+				replacement: 'GRANT SELECT ("id") ON TABLE "Qti__published"."items" TO "r__Wbr__visitor"',
+				why: "A principal granted the source view directly reads past its barrier view."
+			}
+		]
+	}
+)

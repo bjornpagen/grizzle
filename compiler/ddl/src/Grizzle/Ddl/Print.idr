@@ -252,12 +252,30 @@ createWords : CreateMode -> Kw -> Sql
 createWords CreateNew k       = kws [KCreate, k]
 createWords CreateOrReplace k = kws [KCreate, KOr, KReplace, k]
 
+||| A view's statements. An invoker view is one statement. A barrier view is created as its owner (Neon barrier-1
+||| verdict Q2): the installer takes the owner's role for SET alone (no inheritance), gives the owner CREATE on the
+||| view's schema, creates the view under SET LOCAL ROLE so PostgreSQL checks the owner's reach as it makes it, and
+||| takes back the role, the schema's CREATE and its membership. It runs inside the folder's transaction.
 export
-viewSql : CreateMode -> ViewObj -> Sql
-viewSql mode v =
-  createWords mode KView <~> qual v.name <~> kw KWith
-    <~> parens (commaSep [assign (kw KSecurityInvoker) (kw KTrue), assign (kw KSecurityBarrier) (kw KTrue)])
-    <~> kw KAs <~> selectSql v.query
+viewSql : CreateMode -> ViewObj -> NonEmpty Sql
+viewSql mode (MkViewObj name _ owner query) = case owner of
+  InstallerOwns => neSingleton (create (commaSep [assign (kw KSecurityInvoker) (kw KTrue), barrier]))
+  PublisherOwns r _ => asOwner (roleIdent r)
+  ImporterOwns r _ => asOwner (roleIdent r)
+  where
+    barrier : Sql
+    barrier = assign (kw KSecurityBarrier) (kw KTrue)
+    create : Sql -> Sql
+    create opts = createWords mode KView <~> qual name <~> kw KWith <~> parens opts <~> kw KAs <~> selectSql query
+    asOwner : SqlIdent -> NonEmpty Sql
+    asOwner o =
+      MkNonEmpty (kw KGrant <~> ident o <~> kws [KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KFalseWord], kws [KSet, KTrueWord]])
+        [ kws [KGrant, KCreate, KOn, KSchema] <~> ident name.schema <~> kw KTo <~> ident o
+        , kws [KSet, KLocal, KRole] <~> ident o
+        , create barrier
+        , kws [KReset, KRole]
+        , kws [KRevoke, KCreate, KOn, KSchema] <~> ident name.schema <~> kw KFrom <~> ident o
+        , kw KRevoke <~> ident o <~> kws [KFrom, KCurrentUser] ]
 
 -- Functions ---------------------------------------------------------------------------------------------------------
 
@@ -444,7 +462,7 @@ ddlSql (DbComposite c)      = neSingleton (compositeSql c)
 ddlSql (DbTable t)          = neSingleton (tableSql t)
 ddlSql (DbForeignKey fk)    = neSingleton (foreignKey fk)
 ddlSql (DbIndex i)          = neSingleton (indexSql BuildInTransaction i)
-ddlSql (DbView v)           = neSingleton (viewSql CreateNew v)
+ddlSql (DbView v)           = viewSql CreateNew v
 ddlSql (DbFunction f)       = functionSql CreateNew f
 ddlSql (DbWriteFunction w)  = writeFunctionSql w
 ddlSql (DbGrant _ g)        = neSingleton (grantSql g)

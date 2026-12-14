@@ -189,7 +189,7 @@ printChange (RenameTable t to)          = one (alterTable t (kws [KRename, KTo] 
 printChange (RenameColumn t from to r g) =
   appendRest (appendLast (revokesOf r) (alterTable t (kws [KRename, KColumn] <~> ident from <~> kw KTo <~> ident to))) (grantsOf g)
 printChange (MoveToSchema t s)          = one (alterTable t (kws [KSet, KSchema] <~> ident s))
-printChange (ReplaceView v)             = one (viewSql CreateOrReplace v)
+printChange (ReplaceView v)             = neMap render (viewSql CreateOrReplace v)
 printChange (ReplaceFunction f)         = neMap render (functionSql CreateOrReplace f)
 printChange (RevokeExecute f r)         =
   one (kws [KRevoke, KExecute, KOn, KFunction] <~> signature (fnName f) (fnParams f) <~> kw KFrom <~> ident r)
