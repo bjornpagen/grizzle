@@ -236,9 +236,9 @@ paramText : (StmtParam r) -> String
 paramText (ScalarArg n _) = n
 paramText (RowsField n a) = n ++ "." ++ attrNameText a.attributeName
 paramText (SplitColumn k a) = show k ++ "." ++ attrNameText a.attributeName
+paramText (ParentField a) = "parent." ++ attrNameText a.attributeName
 paramText (PageArg PageRows) = "page.rows"
 paramText (PageArg (AnchorPart i _)) = "page.anchor." ++ show i
-paramText (ParentField a) = "parent." ++ attrNameText a.attributeName
 
 childrenFacts : List IndexFacts -> List (PlannedChild {r} p) -> List ChildFacts
 childrenFacts _ [] = []
@@ -363,6 +363,38 @@ doorsOf pg d =
                                       ++ joinBy ", " (map (\rg => constraintName rg.path) (provedEndpointPrograms pe)))
                              (provedEndpoints proofs))
     (proveAccess cpl sp ls)
+
+-- Each planned release: its principal, its derived relation, and each relation its statement reads with the columns.
+releasesOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
+releasesOf pg d =
+  andThen ((checkSchema pg) (unspanned d (MkEmitMap []))) $ \(cs ** adm) =>
+  andThen (checkPolicies cs adm) $ \cp =>
+  andThen (admitPrograms cs adm) $ \ap =>
+  andThen (checkBindings adm cp ap) $ \cb =>
+  andThen (buildLogical cs adm cp ap cb) $ \ls =>
+  andThen (entailConstraints cs ls) $ \cpl =>
+  andThen (decideStorage cs cpl ls) $ \sp =>
+  andThen (proveAccess cpl sp ls) $ \proofs =>
+  andThen (renderOf (schemaOf ls)) $ \cat =>
+  mapOutcome (\pc => map one (plannedDerivedReads pc)) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))
+  where
+    one : PlannedDerivedRead {r} v p -> String
+    one d = let rel = derivedReadReleased d in
+      constraintName (releasedPrincipal rel) ++ " releases " ++ (releasedRelation rel).name ++ " reading "
+        ++ joinBy "; " (map (\(q, as) => q.name ++ "(" ++ joinBy ", " (map (attrNameText . attributeName) as) ++ ")") (derivedReadColumns d))
+
+-- The fixture's planned releases are exactly `expected`, in order.
+covering
+releaseFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
+releaseFailures pg file expected = do
+  Right text <- readFile file
+    | Left e => pure [file ++ ": " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ ": not decoded: " ++ u.message]
+    Decoded i => case (releasesOf pg) i.description of
+      Done rs => if rs == expected then [] else [file ++ ": the releases are " ++ show rs ++ ", expected " ++ show expected]
+      Refused (MkNonEmpty r rs) => [file ++ " refused: " ++ show (map (renderDoc . refusalMessage) (r :: rs))]
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
 
 -- The fixture's endpoint parts are exactly `expected`, in order.
 covering
@@ -1235,6 +1267,22 @@ catalogueFailures = do
   -- body reads, so the clerk's reviewers query plans; without author in the Review grant the derived grant is refused,
   -- naming the column its body reads outside the base view
   dr <- (fixtureFailures pg) "fixtures/derived-read.desc" (\_ => [])
+  -- a release of Reviewer plans the reader owner's entry, reading as the owner the columns of Review its body reads;
+  -- a query of the clerk's reading the released relation is refused: it runs as the clerk's role
+  rl <- (releaseFailures pg) "fixtures/released.desc" ["clerk releases Reviewer reading Review(author, sku)"]
+  rq <- (refusalFailures pg) "fixtures/released-query.desc" ["query `Shop.reviewers` of principal `Shop.clerk` reads `Shop.Reviewer`, which no policy of the role lets it read"]
+  -- a released relation keeps its gates: the reader entry is built only with them, and a principal lacking a gate's
+  -- claim (the clerk, no Org) is refused at its release (GZ0713), before any entry exists
+  rgd <- (refusalFailures pg) "fixtures/released-gated.desc" ["principal `Shop.clerk` reads the claims `Shop.Org`, which it does not hold"]
+  -- the same read of Reviewer with no Read policy declared on it: the clerk's Review grant reads all its body reads, so the
+  -- read is proved as the declared one is (QTI's itemTraitsOf over ItemTrait, CheckPulls' lifted subqueries); without
+  -- author in the Review grant it is no grant, and the query reading it is refused. The read is held at its proofs: the
+  -- planner refuses every derived relation read by its name (derived-read.desc above alike)
+  du <- (channelFailures pg) "fixtures/derived-undeclared.desc" []
+  dv <- (refusalFailures pg) "fixtures/derived-undeclared-hidden.desc" ["reads `Shop.Reviewer`, which no policy of the role lets it read"]
+  -- read through its body, a derived relation still holds its own gates: Reviewer gated on the Org claim, which the clerk
+  -- does not hold, so the clerk's query reading it is refused before any statement (GZ0713)
+  dg <- (refusalFailures pg) "fixtures/derived-undeclared-gated.desc" ["principal `Shop.clerk` reads the claims `Shop.Org`, which it does not hold"]
   dh <- (refusalFailures pg) "fixtures/derived-read-hidden.desc" ["relation `Shop.Reviewer` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
   -- metis analytics (v1 refused it OutsideRole): refreshWriter, granted inserts into CourseBalance and CourseCohortMember
   -- alone, inserts both; CourseCohort, the count and first and last entry of a course cohort's members, is derived from
@@ -1283,4 +1331,4 @@ catalogueFailures = do
           , "`Cardinality.heldOther` claims exactly one row but no chain of inclusions from the row its call holds reaches `Cardinality.CardOther`"
           , "`Cardinality.heldOtherSome` claims at least one row but no chain of inclusions" ]
           ["`Cardinality.heldClaim`", "`Cardinality.heldSome`"]
-  pure (cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
+  pure (cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')

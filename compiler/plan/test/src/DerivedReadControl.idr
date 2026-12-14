@@ -8,6 +8,7 @@ module DerivedReadControl
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Roster
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Plan.Rel
