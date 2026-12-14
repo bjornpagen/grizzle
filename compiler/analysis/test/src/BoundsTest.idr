@@ -357,7 +357,7 @@ keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") 1 True
            ++ check "rows parameter given a and b" (MkQAtom Param "p0") 2 True
            ++ check "VALUES given a and b" (MkQAtom Lit "v0") 2 False
   where
-    isOne : OneRowDecision q at atoms -> Bool
+    isOne : OneRowDecision q at atoms given -> Bool
     isOne (IsOneRowPer _) = True
     isOne (NotOneRowPer _) = False
 

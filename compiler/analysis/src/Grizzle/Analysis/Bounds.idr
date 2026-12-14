@@ -674,24 +674,27 @@ regionSizeOf = boundFrom WithBound
 ||| A proof that the join of some atoms holds at most one row for each value of the given classes: a certified bound
 ||| of a constant at most 1, resting on the keys' unique indexes (or literals) its basis names. Minted only here.
 export
-data OneRowPer : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> (0 atoms : List (AtomAt q at)) -> Type where
-  MkOneRowPer : Certified -> OneRowPer q at atoms
+data OneRowPer : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> (0 atoms : List (AtomAt q at))
+             -> (0 given : ClassesAt q at) -> Type where
+  MkOneRowPer : Certified -> OneRowPer q at atoms given
 
 ||| What an `OneRowPer` rests on.
 export
-oneRowBasis : OneRowPer q at atoms -> List Basis
+oneRowBasis : OneRowPer q at atoms given -> List Basis
 oneRowBasis (MkOneRowPer c) = certifiedBasis c
 
 ||| Whether the join of `atoms` holds at most one row per value of `given` (and the region's bound classes), decided from
 ||| the region's certified size, never from an estimate: the proof, or the size that does not give it. A planner's key
 ||| edge.
 public export
-data OneRowDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> (0 atoms : List (AtomAt q at)) -> Type where
-  IsOneRowPer : OneRowPer q at atoms -> OneRowDecision q at atoms
-  NotOneRowPer : Size -> OneRowDecision q at atoms
+data OneRowDecision : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> (0 atoms : List (AtomAt q at))
+                  -> (0 given : ClassesAt q at) -> Type where
+  IsOneRowPer : OneRowPer q at atoms given -> OneRowDecision q at atoms given
+  NotOneRowPer : Size -> OneRowDecision q at atoms given
 
 export
-oneRowPer : AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at) -> OneRowDecision q at atoms
+oneRowPer : AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at)
+         -> OneRowDecision q at atoms given
 oneRowPer sizes f atoms given = case regionSizeOf sizes f atoms given of
   Proved c => case constantCap (certifiedValue c) of
                 Found k => if k <= 1 then IsOneRowPer (MkOneRowPer c) else NotOneRowPer (Proved c)
