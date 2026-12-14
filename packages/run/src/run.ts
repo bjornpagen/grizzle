@@ -145,7 +145,7 @@ export type CallClass = "Fence" | "Drift" | "Integrity" | "Timeout" | "Server"
 
 export const callClassOf = (code: SqlState): CallClass => {
 	switch (code.tag) {
-		case SqlStateCode.FenceViolation:
+		case SqlStateCode.FenceRefused:
 			return "Fence"
 		case SqlStateCode.FeatureNotSupported:
 		case SqlStateCode.InvalidSqlStatementName:
@@ -168,6 +168,9 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.TransactionTimeout:
 			return "Timeout"
 		case SqlStateCode.ProtocolViolation:
+		case SqlStateCode.InvalidParameterValue:
+		case SqlStateCode.ReadCommittedRequired:
+		case SqlStateCode.TransitionRefused:
 		case SqlStateCode.InFailedSqlTransaction:
 		case SqlStateCode.InvalidAuthorizationSpecification:
 		case SqlStateCode.InvalidPassword:

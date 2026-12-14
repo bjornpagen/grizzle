@@ -258,7 +258,7 @@ export interface Load<I, O, Ks extends RefusalKeys, R extends string> {
  * `diagnose($1 contract)` once on a fresh one, whose one `text` column names the StaleReason.
  */
 export interface Fence {
-	readonly sqlstate: typeof SqlStateCode.FenceViolation
+	readonly sqlstate: typeof SqlStateCode.FenceRefused
 	readonly constraint: "grizzle__fence"
 	readonly diagnose: Statement
 }

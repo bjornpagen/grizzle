@@ -8,9 +8,13 @@
 
 import { Array as Arr, Record as Rec } from "effect"
 
-/** Every SQLSTATE grizzle names, by PostgreSQL 19's condition name (Appendix A), and grizzle's own fence. */
+/**
+ * Every SQLSTATE grizzle names, by PostgreSQL 19's condition name (Appendix A) and grizzle's own (25Z01, GZ001, GZ002),
+ * a superset of the codes grizzle's SQL raises (compiler/ir/test/golden/sqlstates.tsv, held by test/unit/run/sqlstates.test.ts).
+ */
 export const SqlStateCode = {
 	ProtocolViolation: "08P01",
+	InvalidParameterValue: "22023",
 	FeatureNotSupported: "0A000",
 	IntegrityConstraintViolation: "23000",
 	RestrictViolation: "23001",
@@ -21,6 +25,7 @@ export const SqlStateCode = {
 	ExclusionViolation: "23P01",
 	InFailedSqlTransaction: "25P02",
 	TransactionTimeout: "25P04",
+	ReadCommittedRequired: "25Z01",
 	InvalidSqlStatementName: "26000",
 	InvalidAuthorizationSpecification: "28000",
 	InvalidPassword: "28P01",
@@ -31,7 +36,8 @@ export const SqlStateCode = {
 	DuplicatePreparedStatement: "42P05",
 	LockNotAvailable: "55P03",
 	QueryCanceled: "57014",
-	FenceViolation: "GZ001",
+	FenceRefused: "GZ001",
+	TransitionRefused: "GZ002",
 	InternalError: "XX000"
 } as const
 
@@ -44,11 +50,15 @@ export type SqlState =
 	| { readonly tag: "Other"; readonly raw: string }
 
 /** The SQLSTATEs a generated program's refusal can name: the integrity violations a write's constraints raise. */
-export type RefusalSqlState =
-	| typeof SqlStateCode.ForeignKeyViolation
-	| typeof SqlStateCode.UniqueViolation
-	| typeof SqlStateCode.CheckViolation
-	| typeof SqlStateCode.ExclusionViolation
+export const refusalSqlStates = [
+	SqlStateCode.ForeignKeyViolation,
+	SqlStateCode.UniqueViolation,
+	SqlStateCode.CheckViolation,
+	SqlStateCode.ExclusionViolation
+] as const
+
+/** A SQLSTATE a generated program's refusal can name. */
+export type RefusalSqlState = (typeof refusalSqlStates)[number]
 
 const known: ReadonlyMap<string, SqlState> = new Map(
 	Arr.map(Rec.values(SqlStateCode), (tag): readonly [string, SqlState] => [tag, { tag }])
