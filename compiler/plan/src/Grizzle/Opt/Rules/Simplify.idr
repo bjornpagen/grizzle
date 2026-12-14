@@ -3,9 +3,9 @@
 ||| equality pass merged, lower/optimize/simplify at 79640e5b). Each rule is a total function from a term to its
 ||| `Contract`, the one authority for its result (`Opt.Rules.Contraction`).
 |||
-||| Discarding: a rule that drops a subterm's evaluation requires that it may not raise (`mayRaise`): a declared call,
+||| Discarding: a rule that drops a subterm's evaluation holds the proof that it is total (`Opt.Rewrite.RaiseSafe`): a declared call,
 ||| a let a term reads, or a limit that may be negative may raise, and dropping its evaluation would drop the error (the
-||| header of `Opt.Rewrite`). Such a rule declines.
+||| header of `Opt.Rewrite`). Such a rule declines where the grade is `MayRaise`.
 |||
 ||| The empty relation of a heading has one form, `emptyOf`: a region over one constant atom of no row, no
 ||| selection, the identity head. Every rule that yields emptiness yields that form, and `isEmpty` recognises any
@@ -27,110 +27,6 @@ import Grizzle.Logical.Rel
 import Grizzle.Opt.Rewrite
 
 %default total
-
---------------------------------------------------------------------------------------------------------------------
--- What may raise
-
-||| Whether an atom may raise when evaluated: a declared call (its totality is the function's, which the registry does
-||| not state), or a let-bound relation (its binding is not in view here, so it counts as one that may).
-atomMayRaise : Atom renv cenv h -> Bool
-atomMayRaise (AtomRel _)      = False
-atomMayRaise (AtomLet _ _)    = True
-atomMayRaise (AtomRows _ _)   = False
-atomMayRaise (AtomValues _ _) = False
-atomMayRaise (AtomCall _ _ _) = True
-
-atomsMayRaise : Atoms renv cenv out -> Bool
-atomsMayRaise AtomsNil           = False
-atomsMayRaise (AtomsSnoc rest a) = atomMayRaise a || atomsMayRaise rest
-
-mutual
-  ||| Whether a scalar term calls a declared function (`ECall`), whose totality the registry does not state. The
-  ||| registry's own functions are assumed total (the header of `Opt.Rewrite`).
-  export
-  exprMayCall : Expr ctx tp -> Bool
-  exprMayCall (ECol _ _)           = False
-  exprMayCall (EParam _ _)         = False
-  exprMayCall (EClaim _)           = False
-  exprMayCall (ELit _ _)           = False
-  exprMayCall ETransactionTime     = False
-  exprMayCall (EApply _ as)        = argsMayCall as
-  exprMayCall (ECall _ _ _)        = True
-  exprMayCall (EAnd x y ys)        = exprMayCall x || exprMayCall y || exprsMayCall ys
-  exprMayCall (EOr x y ys)         = exprMayCall x || exprMayCall y || exprsMayCall ys
-  exprMayCall (ENot x)             = exprMayCall x
-  exprMayCall (ECond c a b)        = exprMayCall c || exprMayCall a || exprMayCall b
-  exprMayCall (EIn x _ _)          = exprMayCall x
-  exprMayCall (ESumTag _ x)        = exprMayCall x
-  exprMayCall (ESumField x _ _ _)  = exprMayCall x
-  exprMayCall (ESumMake _ _ as)    = namedMayCall as
-  exprMayCall (ECases x a as)      = exprMayCall x || caseMayCall a || casesMayCall as
-
-  argsMayCall : Args ctx ts -> Bool
-  argsMayCall ArgNil         = False
-  argsMayCall (ArgCons x xs) = exprMayCall x || argsMayCall xs
-
-  namedMayCall : NamedArgs ctx -> Bool
-  namedMayCall NamedNil              = False
-  namedMayCall (NamedCons _ _ x xs)  = exprMayCall x || namedMayCall xs
-
-  exprsMayCall : List (Expr ctx tp) -> Bool
-  exprsMayCall []        = False
-  exprsMayCall (x :: xs) = exprMayCall x || exprsMayCall xs
-
-  caseMayCall : CaseArm ctx tp -> Bool
-  caseMayCall (MkCaseArm _ x) = exprMayCall x
-
-  casesMayCall : List (CaseArm ctx tp) -> Bool
-  casesMayCall []        = False
-  casesMayCall (a :: as) = caseMayCall a || casesMayCall as
-
-export
-projMayCall : Proj ctx fs -> Bool
-projMayCall ProjNil         = False
-projMayCall (ProjCons x xs) = exprMayCall x || projMayCall xs
-
-groupingMayCall : Grouping ctx fs -> Bool
-groupingMayCall GroupNil                         = False
-groupingMayCall (GroupKey x rest)                = exprMayCall x || groupingMayCall rest
-groupingMayCall (GroupAgg _ x _ rest) = exprMayCall x || groupingMayCall rest
-
-export
-orderMayCall : OrderBy ctx -> Bool
-orderMayCall (MkOrderBy k ks) = any keyMayCall (k :: ks)
-  where
-    keyMayCall : OrderKey ctx -> Bool
-    keyMayCall (MkOrderKey x _) = exprMayCall x
-
-||| Whether a limit may raise: PostgreSQL refuses a negative one (2201W) before it reads a row of its input, so a limit
-||| that is not a literal at least zero (a parameter, an outer row's term, a negative literal) may.
-limitMayRaise : Limit cenv -> Bool
-limitMayRaise Unlimited                          = False
-limitMayRaise (LimitTo (ELit _ (LitInteger n)))  = n < 0
-limitMayRaise (LimitTo _)                        = True
-
-doutMayCall : DOut k cenv l r h -> Bool
-doutMayCall SemiOut        = False
-doutMayCall AntiOut        = False
-doutMayCall (InnerOut _ p) = projMayCall p
-
-mutual
-  ||| Whether evaluating a term may raise an error other than a registry scalar's (assumed total): a declared call, as
-  ||| an atom or in a scalar term, a let read, or a limit that may be negative. A rule may drop, add or repeat the
-  ||| evaluation of a term only where this is False.
-  export
-  mayRaise : Rel renv cenv h -> Bool
-  mayRaise (Join _ atoms sel p _ _)       = atomsMayRaise atoms || exprsMayCall sel || projMayCall p
-  mayRaise (GroupBy _ input g _)          = mayRaise input || groupingMayCall g
-  mayRaise (OrderLimit input spec _)   = mayRaise input || orderMayCall (specOrder spec) || limitMayRaise (specLimit spec)
-  mayRaise (FacetUnion a b rest _)        = mayRaise a || mayRaise b || armsMayRaise rest
-  mayRaise (Fix base arm _)               = mayRaise base || mayRaise arm
-  mayRaise (Let bound body _)             = mayRaise bound || mayRaise body
-  mayRaise (DJoin _ left right out _)     = mayRaise left || mayRaise right || doutMayCall out
-
-  armsMayRaise : List (Rel renv cenv h) -> Bool
-  armsMayRaise []        = False
-  armsMayRaise (a :: as) = mayRaise a || armsMayRaise as
 
 --------------------------------------------------------------------------------------------------------------------
 -- The empty relation
@@ -165,10 +61,12 @@ isEmptyForm : Rel renv cenv h -> Bool
 isEmptyForm (Join _ (AtomsSnoc AtomsNil (AtomValues _ [])) [] _ _ m) = maskIsEmpty m.mask
 isEmptyForm _                                                       = False
 
-||| The term replaced by the empty relation of its heading, where it may not raise (whose error emptying it would drop).
-toEmpty : {0 renv, cenv : List Heading} -> (q : Rel renv cenv h) -> Contract renv cenv h
-toEmpty q = if mayRaise q then NoRedex else case headingOfRel q of
-  MkHeadingOf hd => Contractum (emptyOf {renv} {cenv} hd)
+||| The term replaced by the empty relation of its heading, where it is total (an error emptying it would drop).
+toEmpty : {0 renv, cenv : List Heading} -> {0 r : RuleOf p} -> (q : Rel renv cenv h) -> Contract r q
+toEmpty q = case graded (relGrade q) of
+  IsTotal isTot => case headingOfRel q of
+    MkHeadingOf hd => Contractum (emptyOf {renv} {cenv} hd) (RedexTotal isTot)
+  MayRaises => NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- Proof-carrying filters
@@ -210,17 +108,17 @@ isConst b e = case exprConst e of
 ||| SelectTrue: a region's selection without its conjuncts that are the literal true. Measure: one conjunct fewer at
 ||| least.
 export
-selectTrue : (q : Rel renv cenv h) -> Contract renv cenv h
+selectTrue : (q : Rel renv cenv h) -> Contract SelectTrue q
 selectTrue (Join hd atoms sel p sb _) = case filterKept (not . isConst True) sel of
   NoneDropped   => NoRedex
-  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb)
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsLiteralTrue
 selectTrue _ = NoRedex
 
 ||| SelectFalse: a region one of whose conjuncts is the literal false holds no row. It drops the region's other
 ||| evaluations: its scalars are total (assumed), and it declines where an atom may call (`toEmpty`). Measure: the
 ||| region's atoms and conjuncts become the empty form's one atom and none.
 export
-selectFalse : (q : Rel renv cenv h) -> Contract renv cenv h
+selectFalse : (q : Rel renv cenv h) -> Contract SelectFalse q
 selectFalse (Join hd atoms sel p sb m) =
   if any (isConst False) sel then toEmpty (Join hd atoms sel p sb m) else NoRedex
 selectFalse _ = NoRedex
@@ -238,10 +136,10 @@ dedupe = go emptyValues emptyMap
 
 ||| SelectDuplicate: a region's selection with each conjunct once. Measure: one conjunct fewer at least.
 export
-selectDuplicate : (q : Rel renv cenv h) -> Contract renv cenv h
+selectDuplicate : (q : Rel renv cenv h) -> Contract SelectDuplicate q
 selectDuplicate (Join hd atoms sel p sb _) = case dedupe sel of
   NoneDropped   => NoRedex
-  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb)
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsDuplicate
 selectDuplicate _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -250,7 +148,7 @@ selectDuplicate _ = NoRedex
 ||| EmptyRegion: a region with an atom of no row, not yet in the empty form, is the empty form, where no other atom may
 ||| call. Measure: at least one atom or conjunct fewer (a region in the empty form is left alone).
 export
-emptyRegion : (q : Rel renv cenv h) -> Contract renv cenv h
+emptyRegion : (q : Rel renv cenv h) -> Contract EmptyRegion q
 emptyRegion q =
   if isEmpty q && not (isEmptyForm q) then toEmpty q else NoRedex
 
@@ -280,10 +178,10 @@ detachConstants (AtomsSnoc rest a) = case a of
 ||| without the atom, reading its columns as the row's literals, has the same bindings one for one (bags kept). Measure:
 ||| at least one atom fewer.
 export
-constantRow : (q : Rel renv cenv h) -> Contract renv cenv h
+constantRow : (q : Rel renv cenv h) -> Contract ConstantRow q
 constantRow (Join hd atoms sel p sb _) = case detachConstants atoms of
   NoConstantRow             => NoRedex
-  DetachedSome _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
+  DetachedSome _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb) ReadsConstantRow
 constantRow _ = NoRedex
 
 ||| Whether a term is a set by its form: a set-headed region, an aggregation, a union, a recursion, and an order and
@@ -311,17 +209,40 @@ asSet : Rel renv cenv h -> SetForm renv cenv h
 asSet (Join hd atoms sel p BagHead _) = AsSet (mkJoin hd atoms sel p SetHead)
 asSet r = if isSetValued r then AsSet r else RemainsBag
 
-||| EmptyArm: a union's empty arms that may not raise are dropped; one arm left is that arm read as a set (the
-||| union is a set union); none left is the empty form. Measure: at least one arm, a node, fewer.
+||| A union's arms with every empty, total arm dropped: none dropped, or the arms kept with the proof that each dropped
+||| one is total.
+data ArmsDrop : List (Rel renv cenv h) -> Type where
+  NoArmDropped : ArmsDrop xs
+  ArmsDropped  : (kept : List (Rel renv cenv h)) -> (0 dropped : DroppedTotal xs kept) -> ArmsDrop xs
+
+0 allKept : (xs : List (Rel renv cenv h)) -> DroppedTotal xs xs
+allKept []        = NoneLeft
+allKept (x :: xs) = KeptArm (allKept xs)
+
+dropEmptyArms : (xs : List (Rel renv cenv h)) -> ArmsDrop xs
+dropEmptyArms [] = NoArmDropped
+dropEmptyArms (x :: xs) =
+  let kept = \rest : ArmsDrop xs => case rest of
+               NoArmDropped     => NoArmDropped
+               ArmsDropped ks d => ArmsDropped (x :: ks) (KeptArm d) in
+  if not (isEmpty x) then kept (dropEmptyArms xs)
+  else case graded (relGrade x) of
+    MayRaises     => kept (dropEmptyArms xs)
+    IsTotal isTot => case dropEmptyArms xs of
+      NoArmDropped     => ArmsDropped xs (DroppedArm isTot (allKept xs))
+      ArmsDropped ks d => ArmsDropped ks (DroppedArm isTot d)
+
+||| EmptyArm: a union's empty arms that are total are dropped; one arm left is that arm read as a set (the union is a
+||| set union); none left is the empty form. Measure: at least one arm, a node, fewer.
 export
-emptyArm : (q : Rel renv cenv h) -> Contract renv cenv h
-emptyArm (FacetUnion a b rest m) = case filterKept (\x => not (isEmpty x && not (mayRaise x))) (a :: b :: rest) of
-  NoneDropped => NoRedex
-  SomeDropped [] _ => toEmpty (FacetUnion a b rest m)
-  SomeDropped [x] _ => case asSet x of
-    AsSet x'   => Contractum x'
+emptyArm : (q : Rel renv cenv h) -> Contract EmptyArm q
+emptyArm (FacetUnion a b rest m) = case dropEmptyArms (a :: b :: rest) of
+  NoArmDropped              => NoRedex
+  ArmsDropped [] _          => toEmpty (FacetUnion a b rest m)
+  ArmsDropped [x] d         => case asSet x of
+    AsSet x'   => Contractum x' (DropsTotalArms d)
     RemainsBag => NoRedex
-  SomeDropped (x :: y :: z) _ => Contractum (mkFacetUnion x y z)
+  ArmsDropped (x :: y :: z) d => Contractum (mkFacetUnion x y z) (DropsTotalArms d)
 emptyArm _ = NoRedex
 
 ||| EmptyDependentJoin: over an empty left side every dependent join is empty; over an empty right side an inner join,
@@ -329,14 +250,16 @@ emptyArm _ = NoRedex
 ||| goes may not raise (`toEmpty` for an emptied join; the right side for an antijoin). Measure: the join and a side
 ||| go.
 export
-emptyDependentJoin : (q : Rel renv cenv h) -> Contract renv cenv h
+emptyDependentJoin : (q : Rel renv cenv h) -> Contract EmptyDependentJoin q
 emptyDependentJoin (DJoin k left right out m) =
   if isEmpty left then toEmpty (DJoin k left right out m)
   else if not (isEmpty right) then NoRedex
   else case out of
     SemiOut      => toEmpty (DJoin k left right out m)
     InnerOut _ _ => toEmpty (DJoin k left right out m)
-    AntiOut      => if mayRaise right then NoRedex else Contractum left
+    AntiOut      => case graded (relGrade right) of
+      IsTotal isTot => Contractum left (AntiRightTotal isTot)
+      MayRaises     => NoRedex
 emptyDependentJoin _ = NoRedex
 
 ||| A grouping term, its type erased (what reads it needs none).
@@ -363,32 +286,35 @@ groupingKeys (GroupAgg _ _ _ rest) = groupingKeys rest
 ||| EmptyInput: an aggregation with a grouping term over an empty input has no group, and an order and limit over an
 ||| empty input keeps no row. Measure: the node and its input become the empty form.
 export
-emptyInput : (q : Rel renv cenv h) -> Contract renv cenv h
+emptyInput : (q : Rel renv cenv h) -> Contract EmptyInput q
 emptyInput (GroupBy hd input g m) = case groupingKeys g of
   NoGroupKeys    => NoRedex
   HasGroupKeys _ => if isEmpty input then toEmpty (GroupBy hd input g m) else NoRedex
-emptyInput q@(OrderLimit input _ _) =
-  if isEmpty input then toEmpty q else NoRedex
+emptyInput (OrderLimit input spec om) =
+  if isEmpty input then toEmpty (OrderLimit input spec om) else NoRedex
 emptyInput _ = NoRedex
 
 ||| EmptyBinding: a let bound to the empty relation, which may not raise: every read of it is an atom of no row
 ||| (`replaceLetAtom`), which `EmptyRegion` then empties. Measure: the let and its bound term go.
 export
-emptyBinding : (q : Rel renv cenv h) -> Contract renv cenv h
+emptyBinding : (q : Rel renv cenv h) -> Contract EmptyBinding q
 emptyBinding (Let (Join l atoms sel p sb m) body _) =
-  if isEmpty (Join l atoms sel p sb m) && not (mayRaise (Join l atoms sel p sb m))
-    then Contractum (replaceLetAtom body (ClosedValues l []))
-    else NoRedex
+  if not (isEmpty (Join l atoms sel p sb m)) then NoRedex
+  else case graded (relGrade (Join l atoms sel p sb m)) of
+    IsTotal isTot => Contractum (replaceLetAtom body (ClosedValues l [])) (EmptyBoundTotal isTot)
+    MayRaises     => NoRedex
 emptyBinding _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- Lets
 
-||| LetDead: a let its body never reads, whose bound term may not raise, is its body (`dropLet` moves the body out
-||| of the binding's environment). Measure: the let and its bound term go.
+||| LetDead: a let its body never reads, whose bound term is total, is its body (`dropLet` moves the body out of the
+||| binding's environment). Measure: the let and its bound term go.
 export
-letDead : (q : Rel renv cenv h) -> Contract renv cenv h
-letDead (Let bound body _) = if mayRaise bound then NoRedex else case dropLet body of
-  Dropped b => Contractum b
-  ReadsLet  => NoRedex
+letDead : (q : Rel renv cenv h) -> Contract LetDead q
+letDead (Let bound body _) = case graded (relGrade bound) of
+  MayRaises => NoRedex
+  IsTotal isTot => case dropLet body of
+    Dropped b => Contractum b (DeadBoundTotal isTot)
+    ReadsLet  => NoRedex
 letDead _ = NoRedex

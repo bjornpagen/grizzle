@@ -46,23 +46,20 @@ independentPair hd left right p = case (headingOfRel left, headingOfRel right) o
       (mkJoin hd (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 1 Refl))) (AtomLet r (MkLetIx 0 Refl))) [] p
               BagHead))
 
-||| The independent pair, where `strengthenRel` moves the right side out of the left row's context: it re-reads every
-||| term, so it alone decides (the stored mask is not asked a second time).
-pairIfIndependent : (hd : Heading) -> Rel renv cenv l -> Rel renv (l :: cenv) r
-                 -> Proj (r :: l :: cenv) (attributes hd) -> Contract renv cenv hd
-pairIfIndependent hd left right p = case strengthenRel (Drop ThinId) right of
-  StrongRel right' => if mayRaise left || mayRaise right' then NoRedex else Contractum (independentPair hd left right' p)
-  RelReadsDropped  => NoRedex
-
-||| DecorrelateIndependent: an inner dependent join whose right side reads no left row is the projected
-||| product of the two (`strengthenRel` moves the right side out of the left row's context), where neither side may
-||| raise: over an empty left side the join evaluated the right side at no row, the product may evaluate it once; and
-||| the product may skip the left side where the right one is empty, where the join evaluated it whole. A
-||| dependent semijoin or antijoin over an independent right side is left: the lowering prints it as an uncorrelated
-||| EXISTS, which PostgreSQL evaluates once, as a one-time filter (an InitPlan).
+||| DecorrelateIndependent: an inner dependent join whose right side reads no left row (`strengthenRel` moves the right
+||| side out of the left row's context; it re-reads every term, so it alone decides) is the projected product of the
+||| two, where both sides are total (`IndependentSidesTotal`): over an empty left side the join evaluated the right side
+||| at no row, the product may evaluate it once; and the product may skip the left side where the right one is empty,
+||| where the join evaluated it whole. A dependent semijoin or antijoin over an independent right side is left: the
+||| lowering prints it as an uncorrelated EXISTS, which PostgreSQL evaluates once, as a one-time filter (an InitPlan).
 export
-decorrelateIndependent : (q : Rel renv cenv h) -> Contract renv cenv h
-decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) = pairIfIndependent hd left right p
+decorrelateIndependent : (q : Rel renv cenv h) -> Contract DecorrelateIndependent q
+decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) =
+  case (graded (relGrade left), graded (relGrade right)) of
+    (IsTotal l, IsTotal r) => case strengthenRel (Drop ThinId) right of
+      StrongRel right' => Contractum (independentPair hd left right' p) (IndependentSidesTotal l r)
+      RelReadsDropped  => NoRedex
+    _ => NoRedex
 decorrelateIndependent _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -115,28 +112,24 @@ oneRowPerBinding hd atoms sel p SetHead m =
 ||| Lateral region fusion: left djoin R(left) = one region over the left side and R's atoms, R's selection, and the
 ||| dependent join's projection read through R's head. For each left row the region's bindings with that row are R's
 ||| bindings under it, so the bag of projected rows is the same, given R has one row per binding (`oneRowPerBinding`; a
-||| set-headed R that could merge two bindings is left) and neither side may raise (over an empty left side the
-||| dependent join evaluated R at no row, the region may evaluate its atoms; and the region may skip the left side where
-||| R's atoms are empty).
-lateralRegion : (hd : Heading) -> Rel renv cenv l -> Rel renv (l :: cenv) r
-             -> Proj (r :: l :: cenv) (attributes hd) -> Contract renv cenv hd
-lateralRegion hd left (Join r atoms sel rhead sb m) p =
-  if mayRaise left || mayRaise (Join r atoms sel rhead sb m) then NoRedex
-  else case oneRowPerBinding r atoms sel rhead sb m of
-    MayRepeat => NoRedex
-    Broken i => Inconsistent i
-    OneRowPerBinding => case liftAtoms (headingOfRel left) atoms of
-      LiftedTo atoms' =>
-        Contractum (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead))
-      CallReadsLeft => NoRedex
-lateralRegion _ _ _ _ = NoRedex
-
-||| DecorrelateLateral: an inner dependent join over a left side with no proved cap, whose right side is a
-||| region, is unnested (`lateralRegion`). Under a proved cap it is left correlated, a constant number of probes.
+||| set-headed R that could merge two bindings is left) and both sides are total (`LateralSidesTotal`: over an empty
+||| left side the dependent join evaluated R at no row, the region may evaluate its atoms; and the region may skip the
+||| left side where R's atoms are empty).
 export
 decorrelateLateral : (sizes : SizeEnv) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
-                 -> Contract renv cenv h
-decorrelateLateral sizes lets (DJoin DInner left right (InnerOut hd p) _) = case outerCap sizes lets left of
-  ProvedCap _ => NoRedex
-  NoCap => lateralRegion hd left right p
+                  -> Contract DecorrelateLateral q
+decorrelateLateral sizes lets (DJoin DInner left (Join r atoms sel rhead sb m) (InnerOut hd p) _) =
+  case outerCap sizes lets left of
+    ProvedCap _ => NoRedex
+    NoCap => case (graded (relGrade left), graded (relGrade (Join r atoms sel rhead sb m))) of
+      (IsTotal lt, IsTotal rt) => case oneRowPerBinding r atoms sel rhead sb m of
+        MayRepeat => NoRedex
+        Broken i => Inconsistent i
+        OneRowPerBinding => case liftAtoms (headingOfRel left) atoms of
+          LiftedTo atoms' =>
+            Contractum (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p)
+                                           BagHead))
+                       (LateralSidesTotal lt rt)
+          CallReadsLeft => NoRedex
+      _ => NoRedex
 decorrelateLateral _ _ _ = NoRedex

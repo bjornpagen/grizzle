@@ -17,7 +17,8 @@
 ||| - no NULL: the IR holds none, so every predicate is two-valued (printed under `AxBuiltinNullity`);
 ||| - calls observable: a declared set-returning call (`AtomCall`), and a let-bound relation read by `AtomLet`, may raise,
 |||   so no rule drops, adds or repeats one's evaluation: each rule that discards a subterm, or evaluates one where the
-|||   original did not, requires it call-free (`Opt.Rules.Simplify.mayRaise`), and declines otherwise.
+|||   original did not, holds the erased proof that it is total (`relGrade`, `RaiseSafe`, a contractum's obligation by
+|||   its rule), and declines otherwise.
 |||
 ||| Expression equality: the optimizer compares scalar terms only by `Logical.Expr.exprEq`, the one equality.
 module Grizzle.Opt.Rewrite
@@ -27,6 +28,7 @@ import Data.List.Elem
 import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Ice
+import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 
@@ -258,18 +260,229 @@ ruleAxioms (MkRuleId DecorrelateLateral)     = [AxUniqueKey]
 ruleAxioms (MkRuleId OrderOfOneRow)          = [AxUniqueKey]
 
 --------------------------------------------------------------------------------------------------------------------
+-- What may raise
+
+||| Whether evaluating a term may raise an error other than a registry scalar's (assumed total, the header): `MayRaise`
+||| for a declared call, as an atom or in a scalar term, a let read (its binding is not in view), or a limit that may be
+||| negative; `Total` otherwise. Every grade below is public, so a grade of a closed term reduces where a contraction's
+||| obligation (`RaiseSafe`) states it.
+public export
+data RaiseGrade = Total | MayRaise
+
+||| Two evaluations' grade: total exactly when both are.
+public export
+alsoRaise : RaiseGrade -> RaiseGrade -> RaiseGrade
+alsoRaise Total    g = g
+alsoRaise MayRaise _ = MayRaise
+
+public export
+atomGrade : Atom renv cenv h -> RaiseGrade
+atomGrade (AtomRel _)      = Total
+atomGrade (AtomLet _ _)    = MayRaise
+atomGrade (AtomRows _ _)   = Total
+atomGrade (AtomValues _ _) = Total
+atomGrade (AtomCall _ _ _) = MayRaise
+
+public export
+atomsGrade : Atoms renv cenv out -> RaiseGrade
+atomsGrade AtomsNil           = Total
+atomsGrade (AtomsSnoc rest a) = alsoRaise (atomGrade a) (atomsGrade rest)
+
+mutual
+  ||| A scalar term's grade: it may raise where it calls a declared function (`ECall`), whose totality the registry does
+  ||| not state.
+  public export
+  exprGrade : Expr ctx tp -> RaiseGrade
+  exprGrade (ECol _ _)          = Total
+  exprGrade (EParam _ _)        = Total
+  exprGrade (EClaim _)          = Total
+  exprGrade (ELit _ _)          = Total
+  exprGrade ETransactionTime    = Total
+  exprGrade (EApply _ as)       = argsGrade as
+  exprGrade (ECall _ _ _)       = MayRaise
+  exprGrade (EAnd x y ys)       = alsoRaise (exprGrade x) (alsoRaise (exprGrade y) (exprsGrade ys))
+  exprGrade (EOr x y ys)        = alsoRaise (exprGrade x) (alsoRaise (exprGrade y) (exprsGrade ys))
+  exprGrade (ENot x)            = exprGrade x
+  exprGrade (ECond c a b)       = alsoRaise (exprGrade c) (alsoRaise (exprGrade a) (exprGrade b))
+  exprGrade (EIn x _ _)         = exprGrade x
+  exprGrade (ESumTag _ x)       = exprGrade x
+  exprGrade (ESumField x _ _ _) = exprGrade x
+  exprGrade (ESumMake _ _ as)   = namedGrade as
+  exprGrade (ECases x a as)     = alsoRaise (exprGrade x) (alsoRaise (caseGrade a) (casesGrade as))
+
+  public export
+  argsGrade : Args ctx ts -> RaiseGrade
+  argsGrade ArgNil         = Total
+  argsGrade (ArgCons x xs) = alsoRaise (exprGrade x) (argsGrade xs)
+
+  public export
+  namedGrade : NamedArgs ctx -> RaiseGrade
+  namedGrade NamedNil             = Total
+  namedGrade (NamedCons _ _ x xs) = alsoRaise (exprGrade x) (namedGrade xs)
+
+  public export
+  exprsGrade : List (Expr ctx tp) -> RaiseGrade
+  exprsGrade []        = Total
+  exprsGrade (x :: xs) = alsoRaise (exprGrade x) (exprsGrade xs)
+
+  public export
+  caseGrade : CaseArm ctx tp -> RaiseGrade
+  caseGrade (MkCaseArm _ x) = exprGrade x
+
+  public export
+  casesGrade : List (CaseArm ctx tp) -> RaiseGrade
+  casesGrade []        = Total
+  casesGrade (a :: as) = alsoRaise (caseGrade a) (casesGrade as)
+
+public export
+projGrade : Proj ctx fs -> RaiseGrade
+projGrade ProjNil         = Total
+projGrade (ProjCons x xs) = alsoRaise (exprGrade x) (projGrade xs)
+
+public export
+groupingGrade : Grouping ctx fs -> RaiseGrade
+groupingGrade GroupNil               = Total
+groupingGrade (GroupKey x rest)      = alsoRaise (exprGrade x) (groupingGrade rest)
+groupingGrade (GroupAgg _ x _ rest)  = alsoRaise (exprGrade x) (groupingGrade rest)
+
+||| The grade of a grouping's count arguments alone: a count of one row is 1 whatever its argument, so reading it as a
+||| region drops exactly these evaluations.
+public export
+countArgsGrade : Grouping ctx fs -> RaiseGrade
+countArgsGrade GroupNil                     = Total
+countArgsGrade (GroupKey _ rest)            = countArgsGrade rest
+countArgsGrade (GroupAgg AggCount x _ rest) = alsoRaise (exprGrade x) (countArgsGrade rest)
+countArgsGrade (GroupAgg _ _ _ rest)        = countArgsGrade rest
+
+public export
+orderGrade : OrderBy ctx -> RaiseGrade
+orderGrade (MkOrderBy k ks) = alsoRaise (keyGrade k) (keysGrade ks)
+  where
+    keyGrade : OrderKey ctx -> RaiseGrade
+    keyGrade (MkOrderKey x _) = exprGrade x
+    keysGrade : List (OrderKey ctx) -> RaiseGrade
+    keysGrade []        = Total
+    keysGrade (k :: ks) = alsoRaise (keyGrade k) (keysGrade ks)
+
+||| A limit's grade: PostgreSQL refuses a negative one (2201W) before it reads a row of its input, so a limit that is
+||| not a literal at least zero (a parameter, an outer row's term, a negative literal) may raise.
+public export
+limitGrade : Limit cenv -> RaiseGrade
+limitGrade Unlimited                         = Total
+limitGrade (LimitTo (ELit _ (LitInteger n))) = if n < 0 then MayRaise else Total
+limitGrade (LimitTo _)                       = MayRaise
+
+public export
+doutGrade : DOut k cenv l r h -> RaiseGrade
+doutGrade SemiOut        = Total
+doutGrade AntiOut        = Total
+doutGrade (InnerOut _ p) = projGrade p
+
+mutual
+  ||| A term's grade: every evaluation it makes.
+  public export
+  relGrade : Rel renv cenv h -> RaiseGrade
+  relGrade (Join _ atoms sel p _ _)   = alsoRaise (atomsGrade atoms) (alsoRaise (exprsGrade sel) (projGrade p))
+  relGrade (GroupBy _ input g _)      = alsoRaise (relGrade input) (groupingGrade g)
+  relGrade (OrderLimit input spec _)  =
+    alsoRaise (relGrade input) (alsoRaise (orderGrade (specOrder spec)) (limitGrade (specLimit spec)))
+  relGrade (FacetUnion a b rest _)    = alsoRaise (relGrade a) (alsoRaise (relGrade b) (armsGrade rest))
+  relGrade (Fix base arm _)           = alsoRaise (relGrade base) (relGrade arm)
+  relGrade (Let bound body _)         = alsoRaise (relGrade bound) (relGrade body)
+  relGrade (DJoin _ left right out _) = alsoRaise (relGrade left) (alsoRaise (relGrade right) (doutGrade out))
+
+  public export
+  armsGrade : List (Rel renv cenv h) -> RaiseGrade
+  armsGrade []        = Total
+  armsGrade (a :: as) = alsoRaise (relGrade a) (armsGrade as)
+
+||| The grade of an existence test's arms read as predicates: a region of no atom's selection; any other arm stands as
+||| its own test, which no rule reads as a predicate.
+public export
+armPredicateGrade : Rel renv cenv h -> RaiseGrade
+armPredicateGrade (Join _ AtomsNil sel _ _ _) = exprsGrade sel
+armPredicateGrade _                           = MayRaise
+
+public export
+armsPredicateGrade : List (Rel renv cenv h) -> RaiseGrade
+armsPredicateGrade []        = Total
+armsPredicateGrade (a :: as) = alsoRaise (armPredicateGrade a) (armsPredicateGrade as)
+
+||| A grade decided, with the equation a contraction's obligation takes.
+public export
+data Graded : RaiseGrade -> Type where
+  IsTotal   : (0 isTot : g = Total) -> Graded g
+  MayRaises : Graded g
+
+public export
+graded : (g : RaiseGrade) -> Graded g
+graded Total    = IsTotal Refl
+graded MayRaise = MayRaises
+
+--------------------------------------------------------------------------------------------------------------------
+-- What a contraction may not drop
+
+||| A union's arms after a rule dropped some: each arm is kept, or dropped where it is total.
+public export
+data DroppedTotal : List (Rel renv cenv h) -> List (Rel renv cenv h) -> Type where
+  NoneLeft   : DroppedTotal [] []
+  KeptArm    : DroppedTotal xs ks -> DroppedTotal (x :: xs) (x :: ks)
+  DroppedArm : (0 isTot : relGrade x = Total) -> DroppedTotal xs ks -> DroppedTotal (x :: xs) ks
+
+||| What an existence rule did with the test's left side: selected it (each left row still evaluated, by the
+||| selection), or emptied it, where it is total.
+public export
+data LeftFate : Rel renv cenv l -> Type where
+  LeftSelected : {0 renv, cenv : List Heading} -> {0 l : Heading} -> {0 left : Rel renv cenv l} -> LeftFate left
+  LeftEmptied  : {0 renv, cenv : List Heading} -> {0 l : Heading} -> {0 left : Rel renv cenv l}
+              -> (0 isTot : relGrade left = Total) -> LeftFate left
+
+||| A contraction's obligation, by its rule: each evaluation the rule drops, moves or repeats is total. Every
+||| constructor names the one subterm its rule touches, so a contractum dropping a subterm that may raise is no term
+||| (OptTest's dropRaisingBad); a rule that touches no such evaluation (a literal true, a duplicate conjunct, a constant
+||| row, one of two reads of one row) says so by its own constructor, which no other rule can take.
+public export
+data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel renv cenv h -> Rel renv cenv h -> Type where
+  ||| The whole redex is total: nothing it evaluates may raise.
+  RedexTotal       : (0 isTot : relGrade q = Total) -> RaiseSafe r q q'
+  DropsLiteralTrue : RaiseSafe SelectTrue q q'
+  DropsDuplicate   : RaiseSafe SelectDuplicate q q'
+  ReadsConstantRow : RaiseSafe ConstantRow q q'
+  CollapsesOneRow  : RaiseSafe SelfJoinCollapse q q'
+  DropsTotalArms   : {0 kept : List (Rel renv cenv h)} -> (0 dropped : DroppedTotal (a :: b :: rest) kept)
+                  -> RaiseSafe EmptyArm (FacetUnion a b rest m) q'
+  AntiRightTotal   : (0 isTot : relGrade right = Total) -> RaiseSafe EmptyDependentJoin (DJoin DAnti left right AntiOut m) q'
+  EmptyBoundTotal  : (0 isTot : relGrade bound = Total) -> RaiseSafe EmptyBinding (Let bound body m) q'
+  DeadBoundTotal   : (0 isTot : relGrade bound = Total) -> RaiseSafe LetDead (Let bound body m) q'
+  FusedHeadTotal   : (0 isTot : projGrade bhead = Total)
+                  -> RaiseSafe RegionFusion (Let (Join l batoms bsel bhead bsb bm) body m) q'
+  OrderKeysTotal   : (0 isTot : orderGrade (specOrder spec) = Total) -> RaiseSafe OrderOfOneRow (OrderLimit input spec m) q'
+  CountArgsTotal   : (0 isTot : countArgsGrade g = Total) -> RaiseSafe KeyedAggregation (GroupBy hd input g m) q'
+  ArmPredicateTotal : (0 isTot : exprsGrade sel = Total) -> (0 fate : LeftFate left)
+                   -> RaiseSafe SemijoinOneRow (DJoin k left (Join r AtomsNil sel p sb rm) out m) q'
+  ArmsPredicateTotal : (0 isTot : armsPredicateGrade (a :: b :: rest) = Total) -> (0 fate : LeftFate left)
+                    -> RaiseSafe SemijoinOverArms (DJoin k left (FacetUnion a b rest um) out m) q'
+  GateRegionTotal  : (0 isTot : relGrade right = Total) -> (0 fate : LeftFate left)
+                  -> RaiseSafe SemijoinGate (DJoin k left right out m) q'
+  IndependentSidesTotal : (0 l : relGrade left = Total) -> (0 r : relGrade right = Total)
+                       -> RaiseSafe DecorrelateIndependent (DJoin DInner left right out m) q'
+  LateralSidesTotal : (0 l : relGrade left = Total) -> (0 r : relGrade right = Total)
+                   -> RaiseSafe DecorrelateLateral (DJoin DInner left right out m) q'
+
+--------------------------------------------------------------------------------------------------------------------
 -- What a rule body finds
 
-||| A rule body's answer at a term: no redex here; the contractum, which the body computed; or a state the builder's
-||| normal form excludes (a stale mask, a constant row of the wrong arity), an internal compiler error, never a rule
-||| that silently does not apply.
+||| A rule body's answer at a term: no redex here; the contractum, which the body computed, with the proof (erased) of
+||| its rule's obligation at the redex; or a state the builder's normal form excludes, an internal compiler error, never
+||| a rule that silently does not apply.
 public export
-data Contract : List Heading -> List Heading -> Heading -> Type where
-  NoRedex      : Contract renv cenv h
-  Contractum   : (q' : Rel renv cenv h) -> Contract renv cenv h
-  Inconsistent : (why : Ice) -> Contract renv cenv h
+data Contract : {0 p : PassId} -> RuleOf p -> Rel renv cenv h -> Type where
+  NoRedex      : Contract r q
+  Contractum   : (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> Contract r q
+  Inconsistent : (why : Ice) -> Contract r q
 
 ||| `Contractum` is injective: one body's answer names one result.
 export
-0 contractumInjective : {0 a, b : Rel renv cenv h} -> Contractum a = Contractum b -> a = b
+0 contractumInjective : {0 a, b : Rel renv cenv h} -> {0 s : RaiseSafe r q a} -> {0 t : RaiseSafe r q b}
+                     -> Contractum {r} {q} a s = Contractum {r} {q} b t -> a = b
 contractumInjective Refl = Refl

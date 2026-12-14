@@ -82,64 +82,72 @@ unionView a b rest = case (armPredicate a, armPredicate b, restReduce rest) of
 --------------------------------------------------------------------------------------------------------------------
 -- Selections of the left side
 
-||| What a test's left side becomes under a predicate of its row, or that the test stands.
+||| What a test's left side becomes under a predicate of its row, with what the rule did to the left's evaluations
+||| (selected them, or emptied a total left side); or that the test stands.
 public export
-data Restriction : List Heading -> List Heading -> Heading -> Type where
-  Restricted : Rel renv cenv l -> Restriction renv cenv l
-  TestStands : Restriction renv cenv l
+data Restriction : Rel renv cenv l -> Type where
+  Restricted : {0 renv, cenv : List Heading} -> {0 l : Heading} -> {0 left : Rel renv cenv l} -> Rel renv cenv l
+            -> (0 fate : LeftFate left) -> Restriction left
+  TestStands : {0 renv, cenv : List Heading} -> {0 l : Heading} -> {0 left : Rel renv cenv l} -> Restriction left
 
 ||| What a test's left side becomes under a predicate of its row: itself where the predicate is the literal true; the
-||| empty relation where it is the literal false and the left side may read no call (whose error emptying it would
-||| drop); a region with one more conjunct, read through its head (a selection of a projection is the projection of
-||| the selection, for sets and bags alike). A left side of another form, or one reading a call under false, keeps its
-||| test.
+||| empty relation where it is the literal false and the left side is total (an error emptying it would drop); a region
+||| with one more conjunct, read through its head (a selection of a projection is the projection of the selection, for
+||| sets and bags alike). A left side of another form, or one that may raise under false, keeps its test.
 export
-restrict : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Restriction renv cenv l
+restrict : (left : Rel renv cenv l) -> Expr (l :: cenv) TyBool -> Restriction left
 restrict left pr = case exprConst pr of
-  Found True  => Restricted left
-  Found False => if mayRaise left then TestStands else case headingOfRel left of
-    MkHeadingOf l => Restricted (emptyOf l)
+  Found True  => Restricted left LeftSelected
+  Found False => case graded (relGrade left) of
+    IsTotal isTot => case headingOfRel left of
+      MkHeadingOf l => Restricted (emptyOf l) (LeftEmptied isTot)
+    MayRaises => TestStands
   Missing => case left of
-    Join hd atoms sel p sb _ => Restricted (mkJoin hd atoms (substExpr (throughHead atoms p) pr :: sel) p sb)
-    _                        => TestStands
+    Join hd atoms sel p sb _ =>
+      Restricted (mkJoin hd atoms (substExpr (throughHead atoms p) pr :: sel) p sb) LeftSelected
+    _ => TestStands
 
-proposeRestrict : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Contract renv cenv l
-proposeRestrict left pr = case restrict left pr of
-  Restricted q' => Contractum q'
-  TestStands    => NoRedex
-
-||| A test's predicate moved into its left side's selection: only one that may not call, since a conjunct of the left's
-||| selection is evaluated on rows the test never saw (PostgreSQL orders a region's conjuncts as it likes), and a
-||| literal true or false would drop it.
-proposeMoved : Rel renv cenv l -> Expr (l :: cenv) TyBool -> Contract renv cenv l
-proposeMoved left pr = if exprMayCall pr then NoRedex else proposeRestrict left pr
-
-||| SemijoinOneRow: left semijoin R, R holding a row exactly where p holds of the left row, is the selection of the left
-||| side by p; the antijoin, by not p. Each left row is kept by the selection exactly where the test kept it. A p that
-||| may call stands as its test.
+||| SemijoinOneRow: left semijoin R, R a region of no atom (a row exactly where its selection p holds of the left row),
+||| is the selection of the left side by p; the antijoin, by not p. Each left row is kept by the selection exactly
+||| where the test kept it. The predicate moves into the left's selection, where it is evaluated on rows the test
+||| never saw (PostgreSQL orders a region's conjuncts as it likes), so only a total one moves (`ArmPredicateTotal`).
 export
-semijoinOneRow : (q : Rel renv cenv h) -> Contract renv cenv h
-semijoinOneRow (DJoin DSemi left right SemiOut _) = case armPredicate right of
-  Reduces p => proposeMoved left p
-  Stands    => NoRedex
-semijoinOneRow (DJoin DAnti left right AntiOut _) = case armPredicate right of
-  Reduces p => proposeMoved left (exprNot p)
-  Stands    => NoRedex
+semijoinOneRow : (q : Rel renv cenv h) -> Contract SemijoinOneRow q
+semijoinOneRow (DJoin DSemi left (Join _ AtomsNil sel _ _ _) SemiOut _) = case graded (exprsGrade sel) of
+  MayRaises     => NoRedex
+  IsTotal isTot => case restrict left (conjoin sel) of
+    Restricted q' fate => Contractum q' (ArmPredicateTotal isTot fate)
+    TestStands         => NoRedex
+semijoinOneRow (DJoin DAnti left (Join _ AtomsNil sel _ _ _) AntiOut _) = case graded (exprsGrade sel) of
+  MayRaises     => NoRedex
+  IsTotal isTot => case restrict left (exprNot (conjoin sel)) of
+    Restricted q' fate => Contractum q' (ArmPredicateTotal isTot fate)
+    TestStands         => NoRedex
 semijoinOneRow _ = NoRedex
 
 ||| SemijoinOverArms: left semijoin (A union B ...) keeps a left row exactly where some arm holds a row for it, so where
 ||| every arm reduces it is the selection by the disjunction of their predicates; the antijoin, by its negation. A union
 ||| with an arm that stands is left: the lowering prints a reduced arm as its predicate beside the standing arms' tests,
-||| so no set operation is sent under the test either way. Arms whose predicates may call stand: their disjunction
-||| would move each call into the left's selection, and `anyOf` drops every arm beside one that is literally true.
+||| so no set operation is sent under the test either way. The arms' predicates move into the left's selection, and
+||| `anyOf` drops every arm beside one that is literally true, so only total ones do (`ArmsPredicateTotal`).
 export
-semijoinOverArms : (q : Rel renv cenv h) -> Contract renv cenv h
-semijoinOverArms (DJoin DSemi left (FacetUnion a b rest _) SemiOut _) = case unionView a b rest of
-  AllReduce p p' ps => if any exprMayCall (p :: p' :: ps) then NoRedex else proposeRestrict left (anyOf (MkNonEmpty p (p' :: ps)))
-  SomeArmStands     => NoRedex
-semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) = case unionView a b rest of
-  AllReduce p p' ps => if any exprMayCall (p :: p' :: ps) then NoRedex else proposeRestrict left (exprNot (anyOf (MkNonEmpty p (p' :: ps))))
-  SomeArmStands     => NoRedex
+semijoinOverArms : (q : Rel renv cenv h) -> Contract SemijoinOverArms q
+semijoinOverArms (DJoin DSemi left (FacetUnion a b rest _) SemiOut _) =
+  case graded (armsPredicateGrade (a :: b :: rest)) of
+    MayRaises     => NoRedex
+    IsTotal isTot => case unionView a b rest of
+      AllReduce p p' ps => case restrict left (anyOf (MkNonEmpty p (p' :: ps))) of
+        Restricted q' fate => Contractum q' (ArmsPredicateTotal isTot fate)
+        TestStands         => NoRedex
+      SomeArmStands => NoRedex
+semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) =
+  case graded (armsPredicateGrade (a :: b :: rest)) of
+    MayRaises     => NoRedex
+    IsTotal isTot => case unionView a b rest of
+      AllReduce p p' ps => case restrict left (exprNot (anyOf (MkNonEmpty p (p' :: ps)))) of
+        Restricted q' fate => Contractum q' (ArmsPredicateTotal isTot fate)
+        TestStands         => NoRedex
+      SomeArmStands => NoRedex
 semijoinOverArms _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -169,17 +177,17 @@ partitionGates t (e :: es) = case (strengthenExpr t e, partitionGates t es) of
 ||| them holds one, so they are a selection of the left side (main's gated tests: a sub-plan is never started at a row
 ||| its own one-time condition already rejects). A semijoin keeps or drops each left row, so bags are kept. An antijoin's
 ||| gates are a disjunction with its test, not a selection, and stay. Applies where the region has an atom (with none,
-||| `SemijoinOneRow` takes the whole test) and a gate, and may not raise (`mayRaise`: a gate would then
+||| `SemijoinOneRow` takes the whole test) and a gate, and is total (`GateRegionTotal`: a gate would then
 ||| skip its evaluation at rows it rejects, or evaluate a gate where the region's atoms held no row).
 export
-semijoinGate : (q : Rel renv cenv h) -> Contract renv cenv h
+semijoinGate : (q : Rel renv cenv h) -> Contract SemijoinGate q
 semijoinGate (DJoin DSemi left (Join r AtomsNil sel p sb _) SemiOut _) = NoRedex
-semijoinGate (DJoin DSemi left (Join r atoms sel p sb m) SemiOut _) =
-  if mayRaise (Join r atoms sel p sb m) then NoRedex
-  else case partitionGates (atomsThin atoms) sel of
-    NoGates               => NoRedex
-    HasGates g gs kept _  => case restrict left (conjoin (g :: gs)) of
-      Restricted left' =>
-        Contractum (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut)
+semijoinGate (DJoin DSemi left (Join r atoms sel p sb m) SemiOut _) = case graded (relGrade (Join r atoms sel p sb m)) of
+  MayRaises     => NoRedex
+  IsTotal isTot => case partitionGates (atomsThin atoms) sel of
+    NoGates              => NoRedex
+    HasGates g gs kept _ => case restrict left (conjoin (g :: gs)) of
+      Restricted left' fate =>
+        Contractum (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut) (GateRegionTotal isTot fate)
       TestStands => NoRedex
 semijoinGate _ = NoRedex

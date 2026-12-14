@@ -938,7 +938,7 @@ probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkO
         andThen (case childSel of
                    [] => Done ir.arrivals
                    (c :: more) => case restrict ir.arrivals (conjoin (c :: more)) of
-                     Restricted r => Done r
+                     Restricted r _ => Done r
                      TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))) $ \arrivals =>
         case probeTerm NoParentHolds ir.head arrivals (heading (checkParent k)) (relRef (checkParent k)) (neToList (pairedPositions k))
                        (map underArrival parentSel) (neToList key) of

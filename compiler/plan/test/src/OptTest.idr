@@ -58,16 +58,20 @@ RefT : RelRef HeadT
 RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) [])
 
 ||| The key column of t at row 0.
+public export
 key0 : Expr (HeadT :: ctx) TyInt8
 key0 = ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)
 
 ||| The flag column of t at row 0, and of the left row (row 0) under a dependent join's right side of no atom.
+public export
 flag0 : Expr (HeadT :: ctx) TyBool
 flag0 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyBool Refl)
 
+public export
 idT : Proj (HeadT :: ctx) (attributes HeadT)
 idT = ProjCons flag0 (ProjCons key0 ProjNil)
 
+public export
 lit : Bool -> Expr ctx TyBool
 lit b = ELit TyBool (LitBool b)
 
@@ -421,6 +425,28 @@ simplifyRuleHere = Contraction OptTest.env0 SelectTrue (regionT {renv = []} {cen
 failing "Mismatch between: Decorrelation and Simplify"
   crossPass : Type
   crossPass = Contraction OptTest.env0 DecorrelateLateral (regionT {renv = []} {cenv = []} [lit True] BagHead) (regionT [] BagHead)
+
+
+-- A contraction cannot drop an evaluation that may raise: SelectFalse empties its region only with the proof that
+-- the region is total (`RedexTotal`), and a region over a declared call f() is not.
+||| A region of t's heading under the literal false, over t (total), and over a call f() (which may raise).
+public export
+falseOverT : Rel [] [] HeadT
+falseOverT = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [lit False] idT BagHead
+
+public export
+falseOverCall : Rel [] [] HeadT
+falseOverCall = mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) [lit False] idT BagHead
+
+||| The control: emptying the total region is a contractum of SelectFalse.
+public export
+dropTotalOk : Contract SelectFalse OptTest.falseOverT
+dropTotalOk = Contractum (emptyOf HeadT) (RedexTotal Refl)
+
+-- bug B11 (control dropTotalOk): a rewrite dropping a call's evaluation, and the error it may raise (s15-opt#1).
+failing "Mismatch between: Total and MayRaise"
+  dropRaisingBad : Contract SelectFalse OptTest.falseOverCall
+  dropRaisingBad = Contractum (emptyOf HeadT) (RedexTotal Refl)
 
 
 allChecks : List Failure

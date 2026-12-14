@@ -73,16 +73,17 @@ underFix KeysEnv                       = KeysEnv
 ||| OrderOfOneRow: `OrderLimit ExactOrder r ob Unlimited` where Analysis.Bounds.outerCap proves r holds at most one row
 ||| (under the pass's sizes and enclosing lets) is r: an order of at most one row keeps it as it is, and no limit drops
 ||| any. Measure (pass `Simplify`): the order node's share goes.
-orderOfOneRow : SizeEnv -> Bindings renv -> (q : Rel renv cenv h) -> Contract renv cenv h
-orderOfOneRow sizes lets (OrderLimit input (ExactOrder o Unlimited) _) =
-  if orderMayCall o then NoRedex else case outerCap sizes lets input of
-    ProvedCap n => if n <= 1 then Contractum input else NoRedex
+orderOfOneRow : SizeEnv -> Bindings renv -> (q : Rel renv cenv h) -> Contract OrderOfOneRow q
+orderOfOneRow sizes lets (OrderLimit input (ExactOrder o Unlimited) _) = case graded (orderGrade o) of
+  MayRaises => NoRedex
+  IsTotal isTot => case outerCap sizes lets input of
+    ProvedCap n => if n <= 1 then Contractum input (OrderKeysTotal isTot) else NoRedex
     NoCap => NoRedex
 orderOfOneRow _ _ _ = NoRedex
 
 ||| The body of every rule, under its own pass's environment: the one authority for each rule's result.
 export
-ruleBody : PassEnv p renv -> RuleOf p -> (q : Rel renv cenv h) -> Contract renv cenv h
+ruleBody : PassEnv p renv -> (r : RuleOf p) -> (q : Rel renv cenv h) -> Contract r q
 ruleBody _   SelectTrue             q = selectTrue q
 ruleBody _   SelectFalse            q = selectFalse q
 ruleBody _   SelectDuplicate        q = selectDuplicate q
@@ -109,7 +110,7 @@ ruleBody _   KeyedAggregation       q = keyedAggregation q
 ||| One instance of rule `r` at `q` under its pass's environment `env`: `q'` is the contractum its body computes.
 public export
 data Contraction : PassEnv p renv -> RuleOf p -> Rel renv cenv h -> Rel renv cenv h -> Type where
-  ByBody : (0 computed : ruleBody env r q = Contractum q') -> Contraction env r q q'
+  ByBody : {0 safe : RaiseSafe r q q'} -> (0 computed : ruleBody env r q = Contractum q' safe) -> Contraction env r q q'
 
 ||| One rule at one term under one environment has one result.
 export
@@ -171,15 +172,22 @@ export
 rulesFired : Derivation env q q' -> List RuleId
 rulesFired d = rulesFiredOnto d []
 
-||| The equation a contraction holds.
-0 computedOf : Contraction env r q q' -> ruleBody env r q = Contractum q'
-computedOf (ByBody e) = e
+||| A contraction names the result its body answers.
+0 contractumOf : Contraction env r q q' -> ruleBody env r q = Contractum x s -> x = q'
+contractumOf (ByBody e) eq = contractumInjective (trans (sym eq) e)
 
-0 noRedexIsNoContractum : {0 x : Rel renv cenv h} -> NoRedex = Contractum x -> Void
+0 noRedexIsNoContractum : {0 x : Rel renv cenv h} -> {0 s : RaiseSafe r q x} -> NoRedex {r} {q} = Contractum x s -> Void
 noRedexIsNoContractum Refl impossible
 
-0 inconsistentIsNoContractum : {0 x : Rel renv cenv h} -> Inconsistent w = Contractum x -> Void
+0 inconsistentIsNoContractum : {0 x : Rel renv cenv h} -> {0 s : RaiseSafe r q x} -> Inconsistent {r} {q} w = Contractum x s
+                            -> Void
 inconsistentIsNoContractum Refl impossible
+
+0 noRedexNot : Contraction env r q q' -> ruleBody env r q = NoRedex -> Void
+noRedexNot (ByBody e) eq = noRedexIsNoContractum (trans (sym eq) e)
+
+0 inconsistentNot : Contraction env r q q' -> ruleBody env r q = Inconsistent w -> Void
+inconsistentNot (ByBody e) eq = inconsistentIsNoContractum (trans (sym eq) e)
 
 ||| One contraction a replay met: its rule, the subterm before and after it (under the bindings and rows enclosing its
 ||| position), and the contraction itself (erased): an instance names only a result its rule's body computed.
@@ -213,12 +221,12 @@ mutual
   replayAt _ Refl q Refl Same acc = (Element q Refl, acc)
   replayAt env Refl q Refl (Here r c) acc = here (ruleBody env r q) Refl
     where
-      here : (k : Contract renv cenv h) -> (0 _ : ruleBody env r q = k)
+      here : (k : Contract r q) -> (0 _ : ruleBody env r q = k)
           -> (Subset (Rel renv cenv h) (\x => x = q'), List Instance)
-      here (Contractum x)   eq =
-        (Element x (contractumInjective (trans (sym eq) (computedOf c))), MkInstance r q x (ByBody eq) :: acc)
-      here NoRedex          eq = void (noRedexIsNoContractum (trans (sym eq) (computedOf c)))
-      here (Inconsistent w) eq = void (inconsistentIsNoContractum (trans (sym eq) (computedOf c)))
+      here (Contractum x s) eq =
+        (Element x (contractumOf c eq), MkInstance r q x (ByBody eq) :: acc)
+      here NoRedex          eq = void (noRedexNot c eq)
+      here (Inconsistent w) eq = void (inconsistentNot c eq)
   replayAt env Refl q Refl (Chain d e) acc = case replayAt env Refl q Refl d acc of
     (Element x prf, acc') => replayAt env Refl x prf e acc'
   replayAt env Refl (GroupBy hd i g _) Refl (InGroupBy d) acc = case replayAt env Refl i Refl d acc of
@@ -264,9 +272,9 @@ export
 fire : (env : PassEnv p renv) -> (r : RuleOf p) -> (q : Rel renv cenv h) -> Fired env q
 fire env r q = answer (ruleBody env r q) Refl
   where
-    answer : (c : Contract renv cenv h) -> (0 computed : ruleBody env r q = c) -> Fired env q
+    answer : (c : Contract r q) -> (0 computed : ruleBody env r q = c) -> Fired env q
     answer NoRedex          _        = Declined
-    answer (Contractum q')  computed = Rewrote r q' (ByBody computed)
+    answer (Contractum q' _) computed = Rewrote r q' (ByBody computed)
     answer (Inconsistent w) _        = Broke r w
 
 ||| The first rule of `rules`, in the order given, that changes `q`.

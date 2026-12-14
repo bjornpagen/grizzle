@@ -109,15 +109,17 @@ keepsOf BagHead SetHead = WouldRepeat
 ||| the reader reads x once is the fusion's own answer (`fuseAtoms`). Measure: the let, the bound region's node and
 ||| one atom go.
 export
-regionFusion : (q : Rel renv cenv h) -> Contract renv cenv h
+regionFusion : (q : Rel renv cenv h) -> Contract RegionFusion q
 regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rsb rm) _) =
-  if projMayCall bhead then NoRedex else
-  case keepsOf rsb bsb of
-    WouldRepeat => NoRedex
-    _           => case fuseAtoms batoms bhead ratoms of
-      NotSingleUse => NoRedex
-      FusedOnce (MkFused _ atoms s tb) =>
-        Contractum (mkJoin hd atoms (thinList tb bsel ++ substList s rsel) (substProj s rhead) rsb)
+  case graded (projGrade bhead) of
+    MayRaises => NoRedex
+    IsTotal isTot => case keepsOf rsb bsb of
+      WouldRepeat => NoRedex
+      _           => case fuseAtoms batoms bhead ratoms of
+        NotSingleUse => NoRedex
+        FusedOnce (MkFused _ atoms s tb) =>
+          Contractum (mkJoin hd atoms (thinList tb bsel ++ substList s rsel) (substProj s rhead) rsb)
+                     (FusedHeadTotal isTot)
 regionFusion _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -239,13 +241,13 @@ firstSameRow f atoms table =
 ||| with it, one for one: bags are kept. The second atom's columns are read as the first's. PostgreSQL's own self-join
 ||| elimination then has nothing left to remove, so no advised alias vanishes. Measure: one atom fewer.
 export
-selfJoinCollapse : (q : Rel renv cenv h) -> Contract renv cenv h
+selfJoinCollapse : (q : Rel renv cenv h) -> Contract SelfJoinCollapse q
 selfJoinCollapse (Join hd atoms sel p sb m) =
   case closureAt hd atoms sel p sb m AtRoot of
     Done (Consistent f) => case firstSameRow f atoms (atomsAt atoms) of
       NoPair   => NoRedex
       Paired pr => case mergeAtoms atoms pr of
-        MkMerged _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
+        MkMerged _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb) CollapsesOneRow
     Done (EmptyRegion _) => NoRedex
     Refused _ => Inconsistent (MkIce InOptRegion (Rejected RegionRefused WholeInstallation))
     Internal i => Inconsistent i
@@ -267,7 +269,7 @@ maxKeeps (MaxOf _) = Refl
 maxKeeps (RefinedMax _) = Refl
 
 ||| An aggregate over a group of exactly one row: the expression of its value there, or an aggregate the one row does
-||| not read as an expression of its argument (a mean, a sum needing a cast, a count whose dropped argument may call).
+||| not read as an expression of its argument (a mean, a sum needing a cast).
 data OneRowAgg : List Heading -> ScalarTy -> Type where
   SingleRowExpr  : Expr out tp -> OneRowAgg out tp
   StaysAggregate : OneRowAgg out tp
@@ -276,13 +278,12 @@ data OneRowAgg : List Heading -> ScalarTy -> Type where
 ||| their argument (their typing keeps its type), and sum its argument where its type is the attribute's (sum of int4
 ||| is int8 and of int8 numeric, so those, needing a cast, are not read this way). Mean is never read this way: PG19's
 ||| numeric avg sets its result's scale (select_div_scale), so the argument's text differs from the mean's. Count's
-||| argument is dropped, so a count of an argument that may call is not read this way (dropping it would drop the
-||| call's error).
+||| argument is dropped: KeyedAggregation reads a grouping this way only where its count arguments are total
+||| (`CountArgsTotal`).
 oneRowValue : (tp : ScalarTy) -> (fn : AggFn) -> {a : ScalarTy} -> Expr out a -> (0 typing : AggTyping fn a tp)
            -> OneRowAgg out tp
 oneRowValue _ AggCount arg typing =
-  if exprMayCall arg then StaysAggregate
-  else SingleRowExpr (replace {p = Expr out} (sym (countIsInt8 typing)) (ELit TyInt8 (LitInteger 1)))
+  SingleRowExpr (replace {p = Expr out} (sym (countIsInt8 typing)) (ELit TyInt8 (LitInteger 1)))
 oneRowValue _ AggMean _ _ = StaysAggregate
 oneRowValue _ AggMin arg typing = SingleRowExpr (replace {p = Expr out} (minKeeps typing) arg)
 oneRowValue _ AggMax arg typing = SingleRowExpr (replace {p = Expr out} (maxKeeps typing) arg)
@@ -328,10 +329,11 @@ regionTerms f (v :: vs) = case viewTermIn f v of
 ||| that reads each grouping term and each aggregate at its one row. Distinct groups are distinct grouping values,
 ||| which the set head keeps distinct. Measure: the aggregation node goes.
 export
-keyedAggregation : (q : Rel renv cenv h) -> Contract renv cenv h
-keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case groupingKeys g of
-  NoGroupKeys => NoRedex
-  HasGroupKeys keys =>
+keyedAggregation : (q : Rel renv cenv h) -> Contract KeyedAggregation q
+keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case (graded (countArgsGrade g), groupingKeys g) of
+  (MayRaises, _) => NoRedex
+  (_, NoGroupKeys) => NoRedex
+  (IsTotal isTot, HasGroupKeys keys) =>
     let s = throughHead atoms p
         n = atomsCount atoms
         views = map (\(MkGroupKeyTerm e) => viewTerm n (substExpr s e)) (neToList keys)
@@ -339,7 +341,7 @@ keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case groupingKeys 
       Done (Consistent f) => case regionTerms f views of
         AllInRegion terms => case uniqueOutput f terms of
           IsUnique _ => case groupHead (attributes hd) s g of
-            GroupAsProj head => Contractum (mkJoin hd atoms sel head SetHead)
+            GroupAsProj head => Contractum (mkJoin hd atoms sel head SetHead) (CountArgsTotal isTot)
             KeepsAggregation => NoRedex
           NotUnique _ => NoRedex
         HasComposedTerm => NoRedex
