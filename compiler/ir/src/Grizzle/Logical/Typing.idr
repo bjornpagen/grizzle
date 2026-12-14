@@ -15,6 +15,8 @@ import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
+import Grizzle.Logical.Computed
+import Grizzle.Scalar.Interval
 
 %default total
 
@@ -693,10 +695,15 @@ mutual
     let at = under env [AtKey "args"] in
     mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (EOr x' xs'))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
   inferRaw env ctx (ExprNot x) = mapOutcome (\x' => Typed (MkAnyExpr TyBool (ENot x'))) (boolTerm (under env [AtKey "arg"]) ctx x)
+  -- Each arm is read where its guard holds (the condition where it is taken, Computed.guardsOf): an integer arm whose
+  -- values there all lie within the other's integer type is narrowed to it (`position - 1` where `position` is not 0 is
+  -- a natural); an arm of any other type is refused at its node.
   inferRaw env ctx (ExprCond p a b) =
     andThen (both (boolTerm (under env [AtKey "pred"]) ctx p) (both (inferRaw (under env [AtKey "whenTrue"]) ctx a) (inferRaw (under env [AtKey "whenFalse"]) ctx b))) (\(p', a', b') =>
-      let t = unifyTy (env.resolver) [a', b'] in
-      andThen (termAt t a') (\x => mapOutcome (\y => Typed (MkAnyExpr t (ECond p' x y))) (termAt t b')))
+      let (holds, fails) = guardsOf p'
+          t = condTy (env.resolver) holds fails a' b' in
+      andThen (armAt (under env [AtKey "whenTrue"]) holds t a') (\x =>
+        mapOutcome (\y => Typed (MkAnyExpr t (ECond p' x y))) (armAt (under env [AtKey "whenFalse"]) fails t b')))
   inferRaw env ctx (ExprBetween x lo hi) =
     andThen (both (inferRaw (under env [AtKey "arg"]) ctx x)
                   (both (inferRaw (under env [AtKey "low"]) ctx lo) (inferRaw (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
@@ -786,6 +793,30 @@ mutual
   inferList _ _ _ [] = Done []
   inferList env i ctx (x :: xs) =
     mapOutcome (\(x', xs') => x' :: xs') (both (inferRaw (under env [AtIndex i]) ctx x) (inferList env (S i) ctx xs))
+
+  -- A cond's type: of two integer arms, the narrower arm's type where the other's values under its guard all lie
+  -- within it (so cond(0 < position, position - 1, 0) is a natural), else the arms' unified type.
+  condTy : TypeResolver -> Guards -> Guards -> Term ctx -> Term ctx -> ScalarTy
+  condTy r holds fails a@(Typed (MkAnyExpr ta ea)) b@(Typed (MkAnyExpr tb eb)) =
+    if ta /= tb && integral ta && integral tb
+      then if within (tyInterval ta) (tyInterval tb) then (if fits fails eb ta then ta else tb)
+           else if within (tyInterval tb) (tyInterval ta) then (if fits holds ea tb then tb else ta)
+           else unifyTy r [a, b]
+      else unifyTy r [a, b]
+    where
+      fits : Guards -> Expr ctx u -> ScalarTy -> Bool
+      fits g e t = within (intervalUnder g e) (tyInterval t)
+  condTy r _ _ a b = unifyTy r [a, b]
+
+  -- A cond's arm at the cond's type, read under its guards.
+  armAt : TermEnv -> Guards -> (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
+  armAt env g t x@(Typed (MkAnyExpr ty e)) =
+    if ty == t then termAt t x
+    else if integral ty && integral t && within (intervalUnder g e) (tyInterval t)
+      then let f = FnCast ty t in
+           andThen (argsAt (paramList (scalarSig f)) [x]) (\as => termAt t (Typed (MkAnyExpr _ (EApply f as))))
+      else refuse env (TypeMismatch t ty)
+  armAt env _ t x@(Untyped v) = if litFits v t then termAt t x else refuse env (TypeMismatch t (termTy env.resolver x))
 
   export
   boolTerm : TermEnv -> (ctx : List Heading) -> ExprDesc -> Outcome (Expr ctx TyBool)

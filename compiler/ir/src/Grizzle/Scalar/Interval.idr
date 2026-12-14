@@ -87,6 +87,30 @@ export
 maxVarlenaBytes : Integer
 maxVarlenaBytes = 1073741823
 
+||| An interval narrowed to its values of at least k.
+export
+narrowAtLeast : Integer -> Interval -> Interval
+narrowAtLeast k (Between a b) = Between (if k > a then k else a) b
+narrowAtLeast k Unbounded = Unbounded
+
+||| An interval narrowed to its values of at most k.
+export
+narrowAtMost : Integer -> Interval -> Interval
+narrowAtMost k (Between a b) = Between a (if k < b then k else b)
+narrowAtMost k Unbounded = Unbounded
+
+||| An interval narrowed to k, where it holds k.
+export
+narrowExactly : Integer -> Interval -> Interval
+narrowExactly k (Between a b) = if a <= k && k <= b then Between k k else Between a b
+narrowExactly k Unbounded = Between k k
+
+||| An interval without k: narrowed only where k is one of its ends.
+export
+narrowExcept : Integer -> Interval -> Interval
+narrowExcept k (Between a b) = if a == k then Between (a + 1) b else if b == k then Between a (b - 1) else Between a b
+narrowExcept _ Unbounded = Unbounded
+
 ||| The exact interval of a function's result, before its result type holds it, from its arguments' intervals in
 ||| order: interval arithmetic for integer addition, subtraction, negation, multiplication and absolute value, an
 ||| integral cast's argument's own, and a text length's bound. Unbounded for every other function, so its overflow is
