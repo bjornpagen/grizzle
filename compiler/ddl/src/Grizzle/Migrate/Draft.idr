@@ -277,7 +277,6 @@ createChange o@(DbWriteFunction _) = Create o Refl
 createChange o@(DbGrant _ _)       = Create o Refl
 createChange o@(DbRlsEnable _)     = Create o Refl
 createChange o@(DbRlsPolicy _)     = Create o Refl
-createChange o@(DbPublication _)   = Create o Refl
 
 -- Whether an object belongs to a dropped table: an index or a foreign key of it, which its DROP TABLE removes.
 ofDroppedTable : TotalMap ObjKey () -> StoredObject -> Bool

@@ -132,7 +132,7 @@ planText (Done d) = map folderFileText (draftFiles d)
 planText _ = []
 
 -- Revoking the first of two callers drops its grants IN the migration's one transaction (REVOKE in the plan, no gc
--- step), and touches nothing of the second's.
+-- pass), and touches nothing of the second's.
 revokedAtOnce : (0 pg : Pg19Assumed) -> RootName -> QualIdent -> List Binding -> Bool
 revokedAtOnce pg r base [a, b] =
   let both = targetOf r (shared base [a, b] ++ installed base a ++ installed base b)

@@ -124,7 +124,6 @@ advanceView live (RenameColumn _ _ _) = Right live
 advanceView live (ReplaceFunction _) = Right live
 advanceView live (RevokeExecute _ _) = Right live
 advanceView live (AlterPolicy _) = Right live
-advanceView live (PublicationTables _ _) = Right live
 advanceView live (AlterDomainAddNotValid _ _) = Right live
 advanceView live (AlterDomainValidate _ _) = Right live
 advanceView live (AlterDomainDropCheck _ _) = Right live

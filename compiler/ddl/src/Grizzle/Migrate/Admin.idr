@@ -5,7 +5,7 @@
 |||
 ||| `grizzle migrate` applies one committed folder as ONE transaction (Migrate.Draft): it takes the history lock
 ||| (`lock`, NOWAIT; the CLI retries a 55P03 in a fresh transaction until its bounded wait ends, then refuses typed), reads
-||| the applied receipts (`applied`) and the live leases (`live`) under it, runs the folder's files, records one receipt
+||| the applied receipts (`applied`) and the live leases (`live`) under it, runs the folder's files, writes one receipt
 ||| per file (`record`: folder, file, SHA-256 of the text), and sets the binding it serves (`serve`), all before COMMIT.
 ||| The live leases are what the engine's admission re-checks against the next publications before any file runs.
 module Grizzle.Migrate.Admin
@@ -37,7 +37,7 @@ record AdminHistory where
   autovacuumProbe : AdminStmt
   ||| Every applied file: folder, file, digest, in application order.
   applied         : AdminStmt
-  ||| Records one file (folder, file, digest) as applied, in the transaction that applied it (admin.ts `record`; a
+  ||| Writes one receipt per file (folder, file, digest) as applied, in the transaction that applied it (admin.ts `record`; a
   ||| keyword here).
   receipt         : AdminStmt
   ||| Sets the installation migrating, in a transaction of its own before a breaking migration's first change.

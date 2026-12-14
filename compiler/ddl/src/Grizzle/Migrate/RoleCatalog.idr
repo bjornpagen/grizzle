@@ -129,7 +129,6 @@ advanceRoles _ rs (RenameTable _ _) = Right rs
 advanceRoles _ rs (RenameColumn _ _ _) = Right rs
 advanceRoles _ rs (MoveToSchema _ _) = Right rs
 advanceRoles _ rs (ReplaceView _) = Right rs
-advanceRoles _ rs (PublicationTables _ _) = Right rs
 advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidate _ _) = Right rs
 advanceRoles _ rs (AlterDomainDropCheck _ _) = Right rs
