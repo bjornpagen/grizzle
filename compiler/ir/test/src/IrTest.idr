@@ -97,7 +97,9 @@ generatedObjs =
      , ChangeTable (user "Ops") (user "Item"), ChangeTableIndex (user "Ops") (user "Item")
      , ChangeTable (user "Qti") (user "a_b_c"), ChangeTableIndex (user "Qti") (user "ZZ")
      , ChangeTable (user "Qti") (user "installation"), ChangeTable (user "cd") (user "Session")
-     , ClaimDomain (user "Session") (user "changed") ]
+     , ClaimDomain (user "Session") (user "changed")
+     , ReadRole (user "qti") (user "reader"), ReaderOwnerRole (user "reader"), MaintainerRole (user "reader")
+     , PsqlLoginRole (user "qti") (user "maintainer"), UserSchema (user "read"), ReaderSchema (user "grizzle") ]
 
 roundTrips : Obj -> Bool
 roundTrips o = case leftInverse o of

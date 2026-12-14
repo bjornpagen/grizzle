@@ -1064,16 +1064,180 @@ tagLed StatementSpace = True
 tagLed PreparedSpace = True
 tagLed _ = False
 
-||| How a name begins, in its namespace: by a listed tag, by a fixed word, or (only where no tag leads) by anything
+||| One part of a shaped name's spelling: a fixed word, or an author's name (any name that follows the name rule).
+public export
+data Part = Word String | AuthorPart
+
+||| Whether a word could be an author's name.
+public export
+authorWord : String -> Bool
+authorWord w = case nameRule w of
+  FollowsNameRule => True
+  BreaksNameRule _ => False
+
+||| Whether two parts can spell one segment: two words when equal; a word and an author's name when the word could be
+||| an author's name (a principal may be called `reader`); two authors' names always.
+public export
+partsMeet : Part -> Part -> Bool
+partsMeet (Word a) (Word b) = a == b
+partsMeet (Word a) AuthorPart = authorWord a
+partsMeet AuthorPart (Word b) = authorWord b
+partsMeet AuthorPart AuthorPart = True
+
+||| Whether two shapes can spell one name: as many parts, each pair able to meet.
+public export
+shapesMeet : List Part -> List Part -> Bool
+shapesMeet [] [] = True
+shapesMeet (a :: as) (b :: bs) = andB (partsMeet a b) (shapesMeet as bs)
+shapesMeet _ _ = False
+
+public export
+shapeApart : List Part -> List (String, List Part) -> Bool
+shapeApart _ [] = True
+shapeApart x ((_, y) :: rest) = andB (not (shapesMeet x y)) (shapeApart x rest)
+
+public export
+shapesDisjoint : List (String, List Part) -> Bool
+shapesDisjoint [] = True
+shapesDisjoint ((_, x) :: rest) = andB (shapeApart x rest) (shapesDisjoint rest)
+
+public export
+shapeListed : String -> List (String, List Part) -> Bool
+shapeListed _ [] = False
+shapeListed c ((d, _) :: rest) = if c == d then True else shapeListed c rest
+
+||| Every class of name in the cluster's role namespace, by its shape (roles are the cluster's, so two installations'
+||| roles share it): the tag-led login, reader, writer and psql login roles, and the root-led roles by their words.
+public export
+roleShapes : List (String, List Part)
+roleShapes =
+  [ ("LoginRole", [Word "l", AuthorPart, AuthorPart]), ("ReadRole", [Word "r", AuthorPart, AuthorPart])
+  , ("WriterRole", [Word "w", AuthorPart, AuthorPart]), ("PsqlLoginRole", [Word "p", AuthorPart, AuthorPart])
+  , ("MaintainerRole", [AuthorPart, Word "maintainer"]), ("PolicyReaderRole", [AuthorPart, Word "policy_reader"])
+  , ("InternalsRole", [AuthorPart, Word "internals"]), ("ReaderOwnerRole", [AuthorPart, Word "reader"]) ]
+
+||| Every class of name in the database's schema namespace, by its shape.
+public export
+schemaShapes : List (String, List Part)
+schemaShapes =
+  [ ("UserSchema", [AuthorPart]), ("InternalsSchema", [Word "", Word "grizzle", AuthorPart])
+  , ("ReaderSchema", [AuthorPart, Word "read"]), ("ExtensionsSchema", [Word "grizzle", Word "extensions"]) ]
+
+||| Whether a shape's words join unambiguously by `__`: each word is empty, or holds no `__` and neither begins nor ends
+||| with `_` (an author's name never does either, by the name rule), so every `__` of a spelling is a joint.
+public export
+cleanWord : String -> Bool
+cleanWord w = case unpack w of
+  [] => True
+  cs => andB (not (Data.List.isPrefixOf ['_'] cs)) (andB (not (Data.List.isSuffixOf ['_'] cs)) (not (Data.List.isInfixOf ['_', '_'] cs)))
+
+public export
+cleanShapes : List (String, List Part) -> Bool
+cleanShapes = all (\(_, ps) => all (\p => case p of { Word w => cleanWord w; AuthorPart => True }) ps)
+
+0 shapesClean : andB (cleanShapes Grizzle.Name.roleShapes) (cleanShapes Grizzle.Name.schemaShapes) = True
+shapesClean = Refl
+
+0 roleShapesDisjoint : shapesDisjoint Grizzle.Name.roleShapes = True
+roleShapesDisjoint = Refl
+
+0 schemaShapesDisjoint : shapesDisjoint Grizzle.Name.schemaShapes = True
+schemaShapesDisjoint = Refl
+
+||| A namespace's classes by shape, where its names are shaped by authors' names in more than their first part.
+public export
+shapesOf : Space -> List (String, List Part)
+shapesOf RoleSpace = roleShapes
+shapesOf SchemaSpace = schemaShapes
+shapesOf _ = []
+
+||| Whether a namespace's names are led by neither a tag nor a shape.
+public export
+freeSpace : Space -> Bool
+freeSpace sp = andB (not (tagLed sp)) (isNil (shapesOf sp))
+
+||| How a name begins, in its namespace: by a listed tag, by a fixed word, by its class's listed shape (in the role and
+||| schema namespaces, whose shapes are proved disjoint), or (only where neither tags nor shapes lead) by anything
 ||| else, an author's name, a derived suffix's stem, a number's letter. The tags are distinct from one another and from
 ||| every fixed word (`tagsDistinct`, `tagsNotFixed`), and `Untagged` needs its namespace's proof that no tag leads
 ||| there, so no author-led or suffix-shaped class (the first change table spelling, `<relation>__changed`) can be
 ||| put in a namespace a tag leads: `leadOf` would not compile.
 public export
 data Lead : Space -> Type where
-  ByTag : NameTag -> Lead sp
-  ByFixed : FixedObj -> Lead sp
-  Untagged : (0 _ : tagLed sp = False) -> Lead sp
+  ByTag : NameTag -> (0 _ : isNil (shapesOf sp) = True) -> Lead sp
+  ByFixed : FixedObj -> (0 _ : isNil (shapesOf sp) = True) -> Lead sp
+  ByShape : (cls : String) -> (0 _ : shapeListed cls (shapesOf sp) = True) -> Lead sp
+  Untagged : (0 _ : freeSpace sp = True) -> Lead sp
+
+contentLead : (k : ContentKind) -> Lead (contentSpace k)
+contentLead WriteFn = ByTag (contentNameTag WriteFn) Refl
+contentLead ApplyFn = ByTag (contentNameTag ApplyFn) Refl
+contentLead CompositeType = ByTag (contentNameTag CompositeType) Refl
+contentLead StagingTable = ByTag (contentNameTag StagingTable) Refl
+contentLead StoredTable = ByTag (contentNameTag StoredTable) Refl
+contentLead Statement = ByTag (contentNameTag Statement) Refl
+contentLead VerifyPrepared = ByTag (contentNameTag VerifyPrepared) Refl
+contentLead ParameterDomain = ByTag (contentNameTag ParameterDomain) Refl
+contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
+
+fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
+fixedLead FenceFn = ByFixed FenceFn Refl
+fixedLead DiagnoseFn = ByFixed DiagnoseFn Refl
+fixedLead HandshakeFn = ByFixed HandshakeFn Refl
+fixedLead CacheProbeBumpFn = ByFixed CacheProbeBumpFn Refl
+fixedLead LeaseBindingFn = ByFixed LeaseBindingFn Refl
+fixedLead RecordPlanVerdictFn = ByFixed RecordPlanVerdictFn Refl
+fixedLead TransitionFn = ByFixed TransitionFn Refl
+fixedLead InstallationTable = ByFixed InstallationTable Refl
+fixedLead CacheProbeTable = ByFixed CacheProbeTable Refl
+fixedLead BindingLeaseTable = ByFixed BindingLeaseTable Refl
+fixedLead PlanVerdictTable = ByFixed PlanVerdictTable Refl
+fixedLead BindingManifestTable = ByFixed BindingManifestTable Refl
+fixedLead MigrationHistoryTable = ByFixed MigrationHistoryTable Refl
+fixedLead GenerationTable = ByFixed GenerationTable Refl
+fixedLead AcceptedContractTable = ByFixed AcceptedContractTable Refl
+fixedLead ContractTable = ByFixed ContractTable Refl
+fixedLead ContractMemberTable = ByFixed ContractMemberTable Refl
+fixedLead FenceConstraint = ByFixed FenceConstraint Refl
+fixedLead TransitionConstraint = ByFixed TransitionConstraint Refl
+fixedLead GuardConstraint = ByFixed GuardConstraint Refl
+fixedLead XactColumn = ByFixed XactColumn Refl
+fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
+fixedLead WeightColumn = ByFixed WeightColumn Refl
+fixedLead CacheProbeCount = ByFixed CacheProbeCount Refl
+fixedLead HelperCollapse = ByFixed HelperCollapse Refl
+fixedLead HelperResolveReference = ByFixed HelperResolveReference Refl
+fixedLead HelperIsXsdPattern = ByFixed HelperIsXsdPattern Refl
+fixedLead HelperUtf16Length = ByFixed HelperUtf16Length Refl
+fixedLead HelperCutBefore = ByFixed HelperCutBefore Refl
+fixedLead HelperCutFrom = ByFixed HelperCutFrom Refl
+fixedLead HelperAllen = ByFixed HelperAllen Refl
+fixedLead HelperWall = ByFixed HelperWall Refl
+fixedLead HelperSetUnion = ByFixed HelperSetUnion Refl
+fixedLead HelperSetIntersection = ByFixed HelperSetIntersection Refl
+fixedLead HelperSetDifference = ByFixed HelperSetDifference Refl
+fixedLead HelperUtf8Bytes = ByFixed HelperUtf8Bytes Refl
+fixedLead HelperUtf8Text = ByFixed HelperUtf8Text Refl
+fixedLead HelperFrame = ByFixed HelperFrame Refl
+fixedLead HelperShardOf = ByFixed HelperShardOf Refl
+fixedLead HelperPlusMillis = ByFixed HelperPlusMillis Refl
+fixedLead HelperUtcHour = ByFixed HelperUtcHour Refl
+fixedLead ExtensionsSchema = ByShape "ExtensionsSchema" Refl
+fixedLead HistoryOrdinal = ByFixed HistoryOrdinal Refl
+fixedLead HistoryFolder = ByFixed HistoryFolder Refl
+fixedLead HistoryFile = ByFixed HistoryFile Refl
+fixedLead HistoryDigest = ByFixed HistoryDigest Refl
+fixedLead HistoryContract = ByFixed HistoryContract Refl
+fixedLead InstallationId = ByFixed InstallationId Refl
+fixedLead InstallationState = ByFixed InstallationState Refl
+fixedLead InstallationAdviceMode = ByFixed InstallationAdviceMode Refl
+fixedLead LeaseDeployment = ByFixed LeaseDeployment Refl
+fixedLead MemberColumn = ByFixed MemberColumn Refl
+fixedLead LoginColumn = ByFixed LoginColumn Refl
+fixedLead VerdictMode = ByFixed VerdictMode Refl
+fixedLead VerdictStatement = ByFixed VerdictStatement Refl
+fixedLead VerdictVerdict = ByFixed VerdictVerdict Refl
+fixedLead VerdictNotes = ByFixed VerdictNotes Refl
 
 derivedLead : (k : DerivedKind) -> Lead (derivedSpace k)
 derivedLead PrimaryKeyName = Untagged Refl
@@ -1084,27 +1248,27 @@ derivedLead ExclusionName = Untagged Refl
 ||| Every object's lead, in its own namespace.
 export
 leadOf : (o : Obj) -> Lead (spaceOf o)
-leadOf (UserSchema _) = Untagged Refl
-leadOf (InternalsSchema _) = Untagged Refl
+leadOf (UserSchema _) = ByShape "UserSchema" Refl
+leadOf (InternalsSchema _) = ByShape "InternalsSchema" Refl
 leadOf (UserRelation _) = Untagged Refl
 leadOf (UserColumn _) = Untagged Refl
 leadOf (UserFunction _) = Untagged Refl
-leadOf (LoginRole _ _) = Untagged Refl
-leadOf (ReadRole _ _) = Untagged Refl
-leadOf (WriterRole _ _) = Untagged Refl
-leadOf (MaintainerRole _) = Untagged Refl
-leadOf (PolicyReaderRole _) = Untagged Refl
-leadOf (InternalsRole _) = Untagged Refl
-leadOf (PsqlLoginRole _ _) = Untagged Refl
-leadOf (ReaderOwnerRole _) = Untagged Refl
-leadOf (ReaderSchema _) = Untagged Refl
+leadOf (LoginRole _ _) = ByShape "LoginRole" Refl
+leadOf (ReadRole _ _) = ByShape "ReadRole" Refl
+leadOf (WriterRole _ _) = ByShape "WriterRole" Refl
+leadOf (MaintainerRole _) = ByShape "MaintainerRole" Refl
+leadOf (PolicyReaderRole _) = ByShape "PolicyReaderRole" Refl
+leadOf (InternalsRole _) = ByShape "InternalsRole" Refl
+leadOf (PsqlLoginRole _ _) = ByShape "PsqlLoginRole" Refl
+leadOf (ReaderOwnerRole _) = ByShape "ReaderOwnerRole" Refl
+leadOf (ReaderSchema _) = ByShape "ReaderSchema" Refl
 leadOf (ReaderEntry _ _) = Untagged Refl
-leadOf (Fixed f) = ByFixed f
-leadOf (Content k _) = ByTag (contentNameTag k)
+leadOf (Fixed f) = fixedLead f
+leadOf (Content k _) = contentLead k
 leadOf (Derived k _) = derivedLead k
 leadOf (TableConstraint _ _) = Untagged Refl
-leadOf (InternalConstraint t InternalPrimaryKey) = ByFixed (internalTable t)
-leadOf (InternalConstraint t (InternalUnique _)) = ByFixed (internalTable t)
+leadOf (InternalConstraint t InternalPrimaryKey) = ByFixed (internalTable t) Refl
+leadOf (InternalConstraint t (InternalUnique _)) = ByFixed (internalTable t) Refl
 leadOf (InternalConstraint _ (InternalNotNull _)) = Untagged Refl
 leadOf (InternalConstraint _ (InternalCheck _)) = Untagged Refl
 leadOf (InternalConstraint _ (InternalForeignKey _)) = Untagged Refl
@@ -1115,11 +1279,11 @@ leadOf (Variable _) = Untagged Refl
 leadOf (ParamName _) = Untagged Refl
 leadOf (FenceColumn _) = Untagged Refl
 leadOf (LowerAlias _) = Untagged Refl
-leadOf (ClaimAccessor ReaderClaims _ _) = ByTag claimReaderTag
-leadOf (ClaimAccessor WriterClaims _ _) = ByTag claimWriterTag
-leadOf (ClaimDomain _ _) = ByTag claimDomainTag
-leadOf (ChangeTable _ _) = ByTag changeTableTag
-leadOf (ChangeTableIndex _ _) = ByTag changeTableTag
+leadOf (ClaimAccessor ReaderClaims _ _) = ByTag claimReaderTag Refl
+leadOf (ClaimAccessor WriterClaims _ _) = ByTag claimWriterTag Refl
+leadOf (ClaimDomain _ _) = ByTag claimDomainTag Refl
+leadOf (ChangeTable _ _) = ByTag changeTableTag Refl
+leadOf (ChangeTableIndex _ _) = ByTag changeTableTag Refl
 leadOf (DeltaOf _ _) = Untagged Refl
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1236,10 +1400,19 @@ segments s = go [] [] (unpack s)
 export
 leadHolds : Obj -> Bool
 leadHolds o = case leadOf o of
-    ByTag t => first (snd (spelling o)) == [t.word]
-    ByFixed f => first (snd (spelling o)) == first (fixedText f)
+    ByTag t _ => first (snd (spelling o)) == [t.word]
+    ByFixed f _ => first (snd (spelling o)) == first (fixedText f)
+    ByShape c _ => case lookup c (shapesOf (spaceOf o)) of
+      Just shape => fits shape (segments (snd (spelling o)))
+      Nothing => False
     Untagged _ => True
   where
+    fits : List Part -> List String -> Bool
+    fits [] [] = True
+    fits (Word w :: ps) (x :: xs) = andB (w == x) (fits ps xs)
+    fits (AuthorPart :: ps) (x :: xs) = andB (authorWord x) (fits ps xs)
+    fits _ _ = False
+
     first : String -> List String
     first t = take 1 (segments t)
 
