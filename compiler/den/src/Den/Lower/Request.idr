@@ -27,6 +27,7 @@ import Den.Flow
 import Den.Check
 import Den.Lower.Names
 import Den.Lower.Schema
+import Den.Lower.Payload
 
 %default total
 
@@ -36,13 +37,13 @@ import Den.Lower.Schema
 ||| nothing (its input is its query's).
 public export
 data RequestHeading : Type where
-  GivenHeading : (carried : List AttributeDesc) -> RequestHeading
+  GivenHeading : (carried : List AttributeDesc) -> (sequences : List (Name, NonEmpty AttributeDesc)) -> RequestHeading
   DerivedHeading : (identity : NonEmpty AttributeDesc) -> RequestHeading
 
 ||| The shape of a request relation of a heading.
 public export
 requestShape : RequestHeading -> ComposedShape
-requestShape (GivenHeading _) = SGivenRequest
+requestShape (GivenHeading _ _) = SGivenRequest
 requestShape (DerivedHeading _) = SDerivedRequest
 
 ||| Whether a request holds a seat: its root kind is shared, or exclusive, its relation then holding the seat its input
@@ -59,6 +60,18 @@ seatDecls : RequestSeat -> List RelationDesc
 seatDecls SharedRoot = []
 seatDecls (SeatedRoot c _) = [c]
 
+||| A given root's input sequence field: `<stem><Root>Request<Field>(root, position, prior, e1..en)` keyed (root,
+||| position), within its request (Of), dense from 0 (Dense), prior the position before (Prior); its rows written by the
+||| request program from its relation parameter of the field's name, each row naming its request by `key`.
+public export
+record RequestSeq where
+  constructor MkRequestSeq
+  field       : Name
+  relation    : Name
+  elements    : NonEmpty AttributeDesc
+  declared    : RelationDesc
+  constraints : List ConstraintDesc
+
 ||| One commanded root kind's request: its heading, its relation, its program (its writer's grants are the flow's,
 ||| Programs) and its seat.
 public export
@@ -70,6 +83,7 @@ record Request (0 s : FlowSigs) where
   relation : RelationDesc
   program  : UpdateProgramDesc
   seat     : RequestSeat
+  sequences : List RequestSeq
 
 ||| The request row's root, its atom's `root` (the rule's atom 0).
 export
@@ -77,7 +91,7 @@ requestRoot : Request s -> ExprDesc
 requestRoot q = root q.heading
   where
     root : (h : RequestHeading) -> ExprDesc
-    root (GivenHeading _) = attrOf (Composed SGivenRequest) (safeNat 0) ColRoot
+    root (GivenHeading _ _) = attrOf (Composed SGivenRequest) (safeNat 0) ColRoot
     root (DerivedHeading _) = attrOf (Composed SDerivedRequest) (safeNat 0) ColRoot
 
 refuse : JsonPath -> Unimplemented -> Outcome a
@@ -91,14 +105,18 @@ fieldOf at r (MkFlowAttr n (Typed t)) = Done (MkAttribute n t)
 fieldOf at r (MkFlowAttr n (Handles _)) =
   refuse at (DenRequestLiteralField r.name n)
 
-payloadField : JsonPath -> RootKind -> Payload -> Outcome AttributeDesc
-payloadField at r (Flat a) = fieldOf at r a
-payloadField at r (Sequence n _) = refuse at (DenGivenSequenceField r.name n)
-payloadField at r (Tagged n _) = refuse at (DenGivenTaggedField r.name n)
+||| A given root's input: its flat fields, carried in the request row, and its sequence fields, each in a relation of
+||| its own beside it (one row an element).
+givenParts : JsonPath -> RootKind -> List Payload -> Outcome (List AttributeDesc, List (Name, NonEmpty AttributeDesc))
+givenParts _ _ [] = Done ([], [])
+givenParts at r (Flat a :: rest) = both (fieldOf at r a) (givenParts at r rest) `andThen` \(x, (xs, qs)) => Done (x :: xs, qs)
+givenParts at r (Sequence n e :: rest) =
+  both (elementFields at r.name e) (givenParts at r rest) `andThen` \(es, (xs, qs)) => Done (xs, (n, es) :: qs)
+givenParts at r (Tagged n _ :: _) = refuse at (DenGivenTaggedField r.name n)
 
 ||| A commanded root's request heading, by its source.
 headingOf : JsonPath -> RootKind -> Source -> Outcome RequestHeading
-headingOf at r Given = mapOutcome GivenHeading (gatherAll (payloadField at r) r.input.fields)
+headingOf at r Given = mapOutcome (\(cs, qs) => GivenHeading cs qs) (givenParts at r r.input.fields)
 headingOf at r (Derived (MkNonEmpty k ks) _) =
   both (fieldOf at r k) (gatherAll (fieldOf at r) ks) `andThen` \(x, xs) => Done (DerivedHeading (MkNonEmpty x xs))
 
@@ -111,7 +129,7 @@ kindType : FlowNames -> RootKind -> TypeDesc
 kindType ns r = TypeEnum (ns.enumeration ERootKind) (SubsetSome (MkNonEmpty r.name []))
 
 requestRelation : FlowNames -> Name -> RootKind -> RequestHeading -> List BaseAttributeDesc -> RelationDesc
-requestRelation ns n r (GivenHeading carried) seat =
+requestRelation ns n r (GivenHeading carried _) seat =
   composed SGivenRequest n rootKey (WriteInsertOnly ClockOwnRows)
     (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) [MkCol ColKey]) []) (Caller (kindType ns r) :+ Caller keyType :+ HNil))
     (map field carried ++ seat)
@@ -144,19 +162,60 @@ contenderRelation ns n rel =
 
 ||| den's request program, `<stem>Request<Root>`: the rows of its relation parameter `requests` (the identity's heading,
 ||| then the carried fields), each with its kind stated by den.
-requestProgram : FlowNames -> (program : Name) -> (relation : Name) -> RootKind -> RequestHeading -> UpdateProgramDesc
-requestProgram ns p rel r h =
-  let kind = MkProjected (colName ColKind) (HeadTerm (ExprLiteral (ValueTyped (kindType ns r) r.name.text)))
+requestProgram : FlowNames -> (program : Name) -> (relation : Name) -> RootKind -> RequestHeading -> List RequestSeq -> UpdateProgramDesc
+requestProgram ns p rel r h seqs =
+  let kindLit = ExprLiteral (ValueTyped (kindType ns r) r.name.text)
+      kind = MkProjected (colName ColKind) (HeadTerm (ExprLiteral (ValueTyped (kindType ns r) r.name.text)))
       own : AttributeDesc -> ProjectedDesc
       own f = MkProjected f.name (HeadTerm (ExprAttribute (safeNat 0) f.name))
       change : RuleDesc -> ChangeDesc
       change rule = MkChange ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty rule []))) []
       fs = case h of
-        GivenHeading carried => MkNonEmpty (MkAttribute (colName ColKey) keyType) carried
+        GivenHeading carried _ => MkNonEmpty (MkAttribute (colName ColKey) keyType) carried
         DerivedHeading identity => identity in
-  MkUpdateProgram p ModeCall [MkParam (paramName PRequests) (ParamRelation fs)]
-    (MkNonEmpty (change (MkRule [MkAtom (SourceRelationParam (paramName PRequests)) []] [] (MkNonEmpty kind (map own (neToList fs))))) [])
+  MkUpdateProgram p ModeCall (MkParam (paramName PRequests) (ParamRelation fs) :: map seqParam seqs)
+    (MkNonEmpty (change (MkRule [MkAtom (SourceRelationParam (paramName PRequests)) []] [] (MkNonEmpty kind (map own (neToList fs))))) (map (seqChange kindLit) seqs))
     [] [] []
+  where
+    -- a sequence's rows, each naming its request by `key`, then its position, its prior and its element
+    seqParam : RequestSeq -> ParamDesc
+    seqParam q = MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColKey) keyType)
+                   (MkAttribute (colName ColPosition) natural :: MkAttribute (colName ColPrior) natural :: neToList q.elements)))
+    -- each row at its request's root, framedSha256(kind, key), as the request row computes it
+    seqChange : ExprDesc -> RequestSeq -> ChangeDesc
+    seqChange kindLit q =
+      let at0 = \n => ExprAttribute (safeNat 0) n in
+      MkChange ChangeInsert q.relation (TuplesExpr (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelationParam q.field) []] []
+        (MkNonEmpty (MkProjected (colName ColRoot) (HeadTerm (ExprCompute FnFramedSha256 [kindLit, at0 (colName ColKey)])))
+          ([ MkProjected (colName ColPosition) (HeadTerm (at0 (colName ColPosition)))
+           , MkProjected (colName ColPrior) (HeadTerm (at0 (colName ColPrior))) ]
+           ++ map (\a => MkProjected a.name (HeadTerm (at0 a.name))) (neToList q.elements)))) []))) []
+
+||| A given root's sequence field's relation and constraints, within the request relation `rel` (by its root).
+requestSeqOf : JsonPath -> Name -> (s : FlowSigs) -> Fin (S s.nExtraRoots) -> (rel : Name) -> (Name, NonEmpty AttributeDesc)
+            -> Outcome RequestSeq
+requestSeqOf at stem s i rel (fld, es) =
+  case findFirst (\x => any (\a => caseless a.name.text == caseless x.text) (neToList es))
+                 (map colName (neToList (composedCols SRootSeq)) ++ [colName ColKey]) of
+    Found x => Refused (MkNonEmpty (denRefusal at stem (Twice ItemInputAttribute x)) [])
+    Missing =>
+      both (both (mintComposed at stem s (RequestSeqDecl i fld SeqRelation)) (mintComposed at stem s (RequestSeqDecl i fld SeqOf)))
+           (both (mintComposed at stem s (RequestSeqDecl i fld SeqDense)) (mintComposed at stem s (RequestSeqDecl i fld SeqPrior)))
+      `andThen` \((n, ofC), (denseC, priorC)) =>
+        let zero = literalNatural 0
+            successive : Row (Composed SRootSeq) -> ExprDesc
+            successive r = ExprOr (MkNonEmpty
+              (ExprAnd (MkNonEmpty (ExprCompare CompareEq (cell r ColPosition) zero) [ExprCompare CompareEq (cell r ColPrior) zero]))
+              [ExprCompare CompareEq (ExprCompute FnSub [cell r ColPosition, cell r ColPrior]) (literalInt8 1)])
+            relation = composed SRootSeq n (MkNonEmpty (MkCol ColRoot) [MkCol ColPosition]) (WriteInsertOnly ClockOwnRows)
+              (MkHeading (Caller sha256) (Caller natural :+ Caller natural :+ HNil)) (map field (neToList es))
+            cs = [ MkConstraint ofC Hidden (RuleInclusion (sideOf (Composed SRootSeq) n (MkNonEmpty (MkCol ColRoot) []) whole)
+                     (sideOf (Composed SGivenRequest) rel (MkNonEmpty (MkCol ColRoot) []) whole))
+                 , MkConstraint denseC Hidden (RuleInclusion
+                     (sideOf (Composed SRootSeq) n (MkNonEmpty (MkCol ColRoot) [MkCol ColPrior]) (\r => [ExprCompare CompareGt (cell r ColPosition) zero]))
+                     (sideOf (Composed SRootSeq) n (MkNonEmpty (MkCol ColRoot) [MkCol ColPosition]) whole))
+                 , MkConstraint priorC Hidden (tupleOn (Composed SRootSeq) n successive) ] in
+        Done (MkRequestSeq fld n es relation cs)
 
 ||| Each commanded root kind's request. A field named as one of the relation's own columns (`root`, `kind`, and a
 ||| given root's `key`, case aside) is refused at the flow; two composed names that meet are refused by the flow's one
@@ -177,8 +236,16 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
       NotExclusive => []
       ExclusiveBy _ _ => [ColSeat]
 
+    headingSeqs : RequestHeading -> List (Name, NonEmpty AttributeDesc)
+    headingSeqs (GivenHeading _ qs) = qs
+    headingSeqs (DerivedHeading _) = []
+
+    flatOf : RequestHeading -> List AttributeDesc
+    flatOf (GivenHeading carried _) = carried
+    flatOf (DerivedHeading identity) = neToList identity
+
     authors : RequestHeading -> List Name
-    authors (GivenHeading carried) = map (.name) carried
+    authors (GivenHeading carried qs) = map (.name) carried ++ map fst qs
     authors (DerivedHeading identity) = map (.name) (neToList identity)
 
     one : (Fin (S f.sigs.nExtraRoots), RootKind, Source) -> Outcome (Request f.sigs)
@@ -187,10 +254,11 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
                      (map colName (neToList (composedCols (requestShape h)) ++ seatCols r)) of
         Found x => Refused (MkNonEmpty (denRefusal at f.stem (Twice ItemRequestAttribute x)) [])
         Missing => both (mintComposed at f.stem f.sigs (RequestRelation i)) (mintComposed at f.stem f.sigs (RequestProgram i)) `andThen` \(rel, p) =>
+          gatherAll (requestSeqOf at f.stem f.sigs i rel) (headingSeqs h) `andThen` \seqs =>
           case r.exclusive of
-            NotExclusive => Done (MkRequest i r h (requestRelation ns rel r h []) (requestProgram ns p rel r h) SharedRoot)
+            NotExclusive => Done (MkRequest i r h (requestRelation ns rel r h []) (requestProgram ns p rel r h seqs) SharedRoot seqs)
             ExclusiveBy key contended =>
-              both (seatOf at r (authors h) key) (mintComposed at f.stem f.sigs (SeatContender i)) `andThen` \(seat, cn) =>
+              both (seatOf at r (map (.name) (flatOf h)) key) (mintComposed at f.stem f.sigs (SeatContender i)) `andThen` \(seat, cn) =>
                 Done (MkRequest i r h (requestRelation ns rel r h [MkBaseAttribute (colName ColSeat) sha256 (WritingComputed seat)])
-                  (requestProgram ns p rel r h) (SeatedRoot (contenderRelation ns cn rel) contended))
+                  (requestProgram ns p rel r h seqs) (SeatedRoot (contenderRelation ns cn rel) contended) seqs)
 

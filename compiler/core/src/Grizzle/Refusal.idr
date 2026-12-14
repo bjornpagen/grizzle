@@ -875,7 +875,6 @@ data Unimplemented : Type where
   DenSpawnByArmUntagged : (edge : Name) -> Unimplemented
   DenSpawnByArmOfOther : (edge : Name) -> (field : Name) -> Unimplemented
   DenRequestLiteralField : (root : Name) -> (field : Name) -> Unimplemented
-  DenGivenSequenceField : (root : Name) -> (field : Name) -> Unimplemented
   DenGivenTaggedField : (root : Name) -> (field : Name) -> Unimplemented
   DenLiteralValuesField : (kind : Name) -> (at : DenField) -> (field : Name) -> Unimplemented
   DenSequenceBinding : (kind : Name) -> (field : Name) -> Unimplemented

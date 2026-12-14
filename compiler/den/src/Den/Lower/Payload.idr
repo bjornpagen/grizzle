@@ -166,6 +166,7 @@ flatField at k what (MkFlowAttr n (Handles _)) =
 
 ||| A sequence field's element as the attributes of its relation: a value is den's one column `value`; a tuple its
 ||| attributes (flat).
+export
 elementFields : JsonPath -> Name -> Element -> Outcome (NonEmpty AttributeDesc)
 elementFields at k (SeqValue t) =
   flatField at k DenSequenceElement (MkFlowAttr (colName ColValue) t) `andThen` \a => Done (MkNonEmpty a [])

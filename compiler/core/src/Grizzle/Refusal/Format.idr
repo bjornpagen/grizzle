@@ -860,8 +860,6 @@ unimplementedDoc (DenSpawnByArmOfOther e f) =
   "den edge " <+> Quote (QName e.text) <+> "'s spawn by arm of " <+> Quote (QName f.text) <+> ", not the output's tagged field"
 unimplementedDoc (DenRequestLiteralField r f) =
   "den root " <+> Quote (QName r.text) <+> "'s request field " <+> Quote (QName f.text) <+> " of literal values"
-unimplementedDoc (DenGivenSequenceField r f) =
-  "den root " <+> Quote (QName r.text) <+> "'s given sequence field " <+> Quote (QName f.text)
 unimplementedDoc (DenGivenTaggedField r f) =
   "den root " <+> Quote (QName r.text) <+> "'s given tagged field " <+> Quote (QName f.text)
 unimplementedDoc (DenLiteralValuesField k DenInputField f) =

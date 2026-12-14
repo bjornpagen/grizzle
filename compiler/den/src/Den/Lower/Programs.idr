@@ -697,10 +697,10 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   `andThen` \(admit, (commits, manifest)) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
-      relations = moduleRelations m ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
+      relations = moduleRelations m ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
       programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
-      constraints = moduleConstraints m ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
+      constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (expiredQuery at ns f))
   `andThen` \(taskReads, (dues, expired)) =>
   let reads = taskReads ++ dues ++ [expired] in
