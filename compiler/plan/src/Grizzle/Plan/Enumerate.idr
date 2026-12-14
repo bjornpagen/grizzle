@@ -532,7 +532,7 @@ public export
 data FenceRefusal : Type where
   NoAccessInsideFence : Nat -> FenceRefusal
   ExposedTwice : AttrName -> FenceRefusal
-  ExposedUnnamed : Bits32 -> AttrName -> FenceRefusal
+  PositionalNameRefused : Bits32 -> Nat -> FenceRefusal
   UnclusteredRelation : Nat -> FenceRefusal
   OutsideItsCluster : Nat -> FenceRefusal
   FencingStalled : Nat -> FenceRefusal
@@ -614,16 +614,19 @@ record Round {0 ip : IndexPlan} (r : JoinRegion ip fv n) where
   0 out : parent.output = r.output
   fences : Tele (Fence ip) laid
 
-||| A fence's output attributes: each exposed column named by its occurrence and attribute, `o<occurrence>_<attribute>`,
-||| typed by its relation's heading (columns are in the heading's attribute order). A name past PostgreSQL's 63
-||| bytes refuses the fence.
+||| A fence's output attributes: each exposed column named by its occurrence and its position in the occurrence's
+||| heading, `o<occurrence>_<position>` (as Logical.Typing's binding names, a<atom>_<position>), never by the author's
+||| attribute name, so no attribute of any length can push a fence column past PostgreSQL's 63 bytes: a positional name
+||| is at most 32 bytes (a 10-digit occurrence, a 20-digit position). Typed by its relation's heading (columns are in the
+||| heading's attribute order). A positional name the name rule refuses is an internal error.
 exposedAttributes : RegionRel ip fv n -> Either FenceRefusal (List Attribute)
-exposedAttributes rr = traverse (\(col, at) => named (fst col).occNumber at) (zip rr.columns rr.heading.attributes)
+exposedAttributes rr =
+  traverse (\(j, (col, at)) => named (fst col).occNumber j at) (zip (natsBelow (length rr.columns)) (zip rr.columns rr.heading.attributes))
   where
-    named : Bits32 -> Attribute -> Either FenceRefusal Attribute
-    named occ at = case userName ("o" ++ show occ ++ "_" ++ attrNameText at.attributeName) of
+    named : Bits32 -> Nat -> Attribute -> Either FenceRefusal Attribute
+    named occ j at = case userName ("o" ++ show occ ++ "_" ++ show j) of
       IsUserName u => Right (MkAttribute (Authored u) at.attributeTy)
-      NotUserName _ _ => Left (ExposedUnnamed occ at.attributeName)
+      NotUserName _ _ => Left (PositionalNameRefused occ j)
 
 ||| A cluster made a fence: the fence, its relation in the parent, and the predicates of the boundary edges a lateral
 ||| fence applies inside itself (they leave the parent).
