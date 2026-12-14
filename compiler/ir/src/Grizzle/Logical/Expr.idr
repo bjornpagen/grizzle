@@ -1058,6 +1058,205 @@ substProj : Subst xs ys -> Proj xs fs -> Proj ys fs
 substProj _ ProjNil = ProjNil
 substProj s (ProjCons e rest) = ProjCons (substExpr s e) (substProj s rest)
 
+------------------------------------------------------------------------------------------------------------------------
+-- Instantiation: rows through a substitution, parameters through a parameter map, in one pass
+------------------------------------------------------------------------------------------------------------------------
+
+||| Parameter leaves replaced by typed terms of the target, by name and type: the callee's EParam n t becomes the
+||| reader's argument typed at t. A name the map does not hold stays EParam (a parameter both scopes read).
+public export
+record ParamSub {0 r : Roster} (ys : List (Heading r)) where
+  constructor MkParamSub
+  argOf : (n : String) -> (t : ScalarTy r) -> Lookup (Expr ys t)
+
+||| The map that holds no parameter: every EParam stays.
+public export
+NoParams : {0 ys : List (Heading r)} -> ParamSub ys
+NoParams = MkParamSub (\_, _ => Missing)
+
+||| A parameter map moved under rows / along a thinning, so it can follow a binder.
+export
+thinParamSub : Thin ys zs -> ParamSub ys -> ParamSub zs
+thinParamSub t ps = MkParamSub (\n, ty => case argOf ps n ty of
+  Found e => Found (thinExpr t e)
+  Missing => Missing)
+
+-- A parameter read through a map over `pc`, its term moved into the target by `pt` (the binders crossed since the map
+-- was given, composed once, so a found term is moved once whatever the depth).
+paramAt : ParamSub pc -> Thin pc ys -> (n : String) -> (t : ScalarTy r) -> Expr {r} ys t
+paramAt ps pt n t = case argOf ps n t of
+  Found e => thinExpr pt e
+  Missing => EParam n t
+
+mutual
+  -- One pass over a term: rows through the Subst, parameters through the map at `pt`.
+  instExprAt : Subst xs ys -> ParamSub pc -> Thin pc ys -> Expr xs tp -> Expr ys tp
+  instExprAt s _ _ (ECol r c) = substRow s r c
+  instExprAt _ ps pt (EParam n t) = paramAt ps pt n t
+  instExprAt _ _ _ (EClaim c) = EClaim c
+  instExprAt _ _ _ (ELit t v) = ELit t v
+  instExprAt _ _ _ ETransactionTime = ETransactionTime
+  instExprAt s ps pt (EStamp k t as) = EStamp k t (instArgsAt s ps pt as)
+  instExprAt s ps pt (EApply f as) = EApply f (instArgsAt s ps pt as)
+  instExprAt s ps pt (ECall n t as) = ECall n t (instNamedAt s ps pt as)
+  instExprAt s ps pt (EAnd x y ys) = EAnd (instExprAt s ps pt x) (instExprAt s ps pt y) (instListAt s ps pt ys)
+  instExprAt s ps pt (EOr x y ys) = EOr (instExprAt s ps pt x) (instExprAt s ps pt y) (instListAt s ps pt ys)
+  instExprAt s ps pt (ENot x) = ENot (instExprAt s ps pt x)
+  instExprAt s ps pt (ECond c a b) = ECond (instExprAt s ps pt c) (instExprAt s ps pt a) (instExprAt s ps pt b)
+  instExprAt s ps pt (EIn x v vs) = EIn (instExprAt s ps pt x) v vs
+  instExprAt s ps pt (ESumTag t x) = ESumTag t (instExprAt s ps pt x)
+  instExprAt s ps pt (ESumField x h f t) = ESumField (instExprAt s ps pt x) h f t
+  instExprAt s ps pt (ESumMake t h as) = ESumMake t h (instNamedAt s ps pt as)
+  instExprAt s ps pt (ECases x a as) = ECases (instExprAt s ps pt x) (instArmAt s ps pt a) (instArmsAt s ps pt as)
+
+  instArgsAt : Subst xs ys -> ParamSub pc -> Thin pc ys -> Args xs ts -> Args ys ts
+  instArgsAt _ _ _ ArgNil = ArgNil
+  instArgsAt s ps pt (ArgCons x xs) = ArgCons (instExprAt s ps pt x) (instArgsAt s ps pt xs)
+
+  instNamedAt : Subst xs ys -> ParamSub pc -> Thin pc ys -> NamedArgs xs -> NamedArgs ys
+  instNamedAt _ _ _ NamedNil = NamedNil
+  instNamedAt s ps pt (NamedCons n t x xs) = NamedCons n t (instExprAt s ps pt x) (instNamedAt s ps pt xs)
+
+  instListAt : Subst xs ys -> ParamSub pc -> Thin pc ys -> List (Expr xs tp) -> List (Expr ys tp)
+  instListAt _ _ _ [] = []
+  instListAt s ps pt (x :: xs) = instExprAt s ps pt x :: instListAt s ps pt xs
+
+  instArmAt : Subst xs ys -> ParamSub pc -> Thin pc ys -> CaseArm xs tp -> CaseArm ys tp
+  instArmAt s ps pt (MkCaseArm h x) = MkCaseArm h (instExprAt s ps pt x)
+
+  instArmsAt : Subst xs ys -> ParamSub pc -> Thin pc ys -> List (CaseArm xs tp) -> List (CaseArm ys tp)
+  instArmsAt _ _ _ [] = []
+  instArmsAt s ps pt (a :: as) = instArmAt s ps pt a :: instArmsAt s ps pt as
+
+instProjAt : Subst xs ys -> ParamSub pc -> Thin pc ys -> Proj xs fs -> Proj ys fs
+instProjAt _ _ _ ProjNil = ProjNil
+instProjAt s ps pt (ProjCons e rest) = ProjCons (instExprAt s ps pt e) (instProjAt s ps pt rest)
+
+||| One pass over a term: rows through the Subst (as substExpr does), parameters through the ParamSub.
+||| Laws: instExpr s NoParams e = substExpr s e (instNoParams, proved); instExpr (SubstThin t) NoParams e = thinExpr t e
+||| (grizzle-logical-test).
+export
+instExpr : Subst xs ys -> ParamSub ys -> Expr xs tp -> Expr ys tp
+instExpr s ps = instExprAt s ps ThinId
+
+export
+instList : Subst xs ys -> ParamSub ys -> List (Expr xs tp) -> List (Expr ys tp)
+instList s ps = instListAt s ps ThinId
+
+export
+instProj : Subst xs ys -> ParamSub ys -> Proj xs fs -> Proj ys fs
+instProj s ps = instProjAt s ps ThinId
+
+export
+instNamed : Subst xs ys -> ParamSub ys -> NamedArgs xs -> NamedArgs ys
+instNamed s ps = instNamedAt s ps ThinId
+
+-- Instantiation over a map moved along `pt`, for Logical.Rel's walk under binders (the map's thinnings composed once).
+export
+instExprUnder : Subst xs ys -> ParamSub pc -> Thin pc ys -> Expr xs tp -> Expr ys tp
+instExprUnder = instExprAt
+
+export
+instListUnder : Subst xs ys -> ParamSub pc -> Thin pc ys -> List (Expr xs tp) -> List (Expr ys tp)
+instListUnder = instListAt
+
+export
+instProjUnder : Subst xs ys -> ParamSub pc -> Thin pc ys -> Proj xs fs -> Proj ys fs
+instProjUnder = instProjAt
+
+export
+instNamedUnder : Subst xs ys -> ParamSub pc -> Thin pc ys -> NamedArgs xs -> NamedArgs ys
+instNamedUnder = instNamedAt
+
+mutual
+  -- Instantiation with no parameter map is substitution, under any move of the (empty) map.
+  0 instNoParams : (s : Subst xs ys) -> (pt : Thin pc ys) -> (e : Expr xs tp)
+                -> instExprAt s NoParams pt e = substExpr s e
+  instNoParams s pt (ECol r c) = Refl
+  instNoParams s pt (EParam n t) = Refl
+  instNoParams s pt (EClaim c) = Refl
+  instNoParams s pt (ELit t v) = Refl
+  instNoParams s pt ETransactionTime = Refl
+  instNoParams s pt (EStamp k t as) = cong (EStamp k t) (argsNoParams s pt as)
+  instNoParams s pt (EApply f as) = cong (EApply f) (argsNoParams s pt as)
+  instNoParams s pt (ECall n t as) = cong (ECall n t) (namedNoParams s pt as)
+  instNoParams s pt (EAnd x y ys) =
+    rewrite instNoParams s pt x in rewrite instNoParams s pt y in rewrite listNoParams s pt ys in Refl
+  instNoParams s pt (EOr x y ys) =
+    rewrite instNoParams s pt x in rewrite instNoParams s pt y in rewrite listNoParams s pt ys in Refl
+  instNoParams s pt (ENot x) = cong ENot (instNoParams s pt x)
+  instNoParams s pt (ECond c a b) =
+    rewrite instNoParams s pt c in rewrite instNoParams s pt a in rewrite instNoParams s pt b in Refl
+  instNoParams s pt (EIn x v vs) = rewrite instNoParams s pt x in Refl
+  instNoParams s pt (ESumTag t x) = cong (ESumTag t) (instNoParams s pt x)
+  instNoParams s pt (ESumField x h f t) = rewrite instNoParams s pt x in Refl
+  instNoParams s pt (ESumMake t h as) = cong (ESumMake t h) (namedNoParams s pt as)
+  instNoParams s pt (ECases x a as) =
+    rewrite instNoParams s pt x in rewrite armNoParams s pt a in rewrite armsNoParams s pt as in Refl
+
+  0 argsNoParams : (s : Subst xs ys) -> (pt : Thin pc ys) -> (as : Args xs ts)
+                -> instArgsAt s NoParams pt as = substArgs s as
+  argsNoParams s pt ArgNil = Refl
+  argsNoParams s pt (ArgCons x xs) = rewrite instNoParams s pt x in rewrite argsNoParams s pt xs in Refl
+
+  0 namedNoParams : (s : Subst xs ys) -> (pt : Thin pc ys) -> (as : NamedArgs xs)
+                 -> instNamedAt s NoParams pt as = substNamed s as
+  namedNoParams s pt NamedNil = Refl
+  namedNoParams s pt (NamedCons n t x xs) = rewrite instNoParams s pt x in rewrite namedNoParams s pt xs in Refl
+
+  0 listNoParams : (s : Subst xs ys) -> (pt : Thin pc ys) -> (es : List (Expr xs tp))
+                -> instListAt s NoParams pt es = substList s es
+  listNoParams s pt [] = Refl
+  listNoParams s pt (x :: xs) = rewrite instNoParams s pt x in rewrite listNoParams s pt xs in Refl
+
+  0 armNoParams : (s : Subst xs ys) -> (pt : Thin pc ys) -> (a : CaseArm xs tp)
+               -> instArmAt s NoParams pt a = substArm s a
+  armNoParams s pt (MkCaseArm h x) = cong (MkCaseArm h) (instNoParams s pt x)
+
+  0 armsNoParams : (s : Subst xs ys) -> (pt : Thin pc ys) -> (as : List (CaseArm xs tp))
+                -> instArmsAt s NoParams pt as = substArms s as
+  armsNoParams s pt [] = Refl
+  armsNoParams s pt (a :: as) = rewrite armNoParams s pt a in rewrite armsNoParams s pt as in Refl
+
+||| The public form of the law: instExpr s NoParams e = substExpr s e.
+export
+0 instExprNoParams : (s : Subst xs ys) -> (e : Expr xs tp) -> instExpr s NoParams e = substExpr s e
+instExprNoParams s e = instNoParams s ThinId e
+
+||| A parameter the map holds at its type is its term; one it does not hold stays EParam.
+export
+0 instParam : (s : Subst xs ys) -> (ps : ParamSub ys) -> (n : String) -> (t : ScalarTy r)
+           -> instExpr s ps (EParam n t) = (case argOf ps n t of { Found e => e; Missing => EParam n t })
+instParam s ps n t with (argOf ps n t)
+  _ | Found e = Refl
+  _ | Missing = Refl
+
+------------------------------------------------------------------------------------------------------------------------
+-- Renaming a row by attribute name
+------------------------------------------------------------------------------------------------------------------------
+
+||| A row renamed column-wise through a name map: every column of `from` as the column of `to` its mapped name names
+||| (lookupColNamed), at the same type. Missing when `to` lacks a mapped name or a type differs. The caller states the
+||| map: a binding row's Positional i j names shift to Positional (i + m - 1) j when m atoms are spliced in.
+export
+renameRowBy : (AttrName -> AttrName) -> (from : Heading r) -> (to : Heading r)
+           -> Lookup (Proj {r} (to :: ctx) (attributes from))
+renameRowBy f from to = go (attributes from)
+  where
+    go : (fs : List (Attribute r)) -> Lookup (Proj (to :: ctx) fs)
+    go [] = Found ProjNil
+    go (a :: as) = case lookupColNamed to (f (attributeName a)) of
+      ColMissing => Missing
+      ColFound tp c => case (decEq tp (attributeTy a), go as) of
+        (Yes Refl, Found rest) => Found (ProjCons (ECol (MkRowIx Z Refl) c) rest)
+        _ => Missing
+
+||| A row renamed column-wise by attribute name (renameRowBy id). Renaming a heading to itself is its identity
+||| projection (grizzle-logical-test).
+export
+renameRow : (from : Heading r) -> (to : Heading r) -> Lookup (Proj {r} (to :: ctx) (attributes from))
+renameRow = renameRowBy id
+
 ||| A constant row: one literal per attribute of a field list, so its arity is the heading's by construction; each
 ||| literal stands at its attribute's type.
 public export

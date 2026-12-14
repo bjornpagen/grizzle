@@ -9,6 +9,11 @@
 ||| - The one equality: over every pair of a term set (columns, parameters and literals of two types, conjunctions,
 |||   applications), exprEq is structural equality and the interner gives equal tokens exactly to exprEq terms.
 ||| - Renaming: strengthening a weakened term gives the term back; substituting by the identity changes nothing.
+||| - Instantiation (instExpr, instRel): over every term above and a call, a series builtin, a let reading a relation
+|||   parameter, a fixpoint, a grouping and an inner dependent join, the identity instantiation renders as the term,
+|||   one by a thinning as thinRel, one along the relation environment as thinLets; row 0 replaced by a projection
+|||   reads its terms there; a parameter map's terms and a rows map's atoms are moved under the binders they land
+|||   below; renameRow of a heading to itself is its identity projection, renameRowBy follows a positional shift.
 ||| - Digest lineage: a head carries a declared digest link exactly while it copies the digest and its source from one
 |||   row of a relation that declares it, and a union carries what every arm carries.
 ||| Any failure exits 1.
@@ -218,7 +223,7 @@ checkTerm cenv i r =
       label = "context depth " ++ show w ++ ", term " ++ show i in
   failIf (not (sameRows (maskRows w r) (readRows r))) "mask = rows read" label
   ++ (let wide = thinRel {c' = hQ :: cenv} (Drop ThinId) r in
-      (case strengthenRel (Drop ThinId) wide of
+      (case strengthenRel (Thinned (Drop ThinId)) wide of
             StrongRel back => failIf (not (relMask back == relMask r)) "strengthenRel undoes thinRel" label
             RelReadsDropped => [MkFailure "strengthenRel undoes thinRel" label]))
 
@@ -268,7 +273,7 @@ equalityFailures =
 
 renameFailures : List Failure
 renameFailures = concatMap (\(i, MkAnyExpr _ e) =>
-    (case strengthenExpr (Drop ThinId) (thinExpr {ys = hT :: ctxPQ} (Drop ThinId) e) of
+    (case strengthenExpr (Thinned (Drop ThinId)) (thinExpr {ys = hT :: ctxPQ} (Drop ThinId) e) of
        Strong e' => failIf (not (exprEq e e')) "strengthen undoes weaken" (show i)
        ReadsDropped => [MkFailure "strengthen undoes weaken" (show i)])
     ++ failIf (not (exprEq e (substExpr (SubstThin ThinId) e))) "identity substitution" (show i))
@@ -518,9 +523,274 @@ lineageFailures =
     bools : List Bool
     bools = [False, True]
 
+------------------------------------------------------------------------------------------------------------------------
+-- Instantiation (instExpr, instRel): the identity, thinning, row replacement, parameters, relation parameters, renaming
+------------------------------------------------------------------------------------------------------------------------
+
+-- A relation's rendering: every atom, builtin, term and output by its spelling, each node by its tag.
+es : Expr {r = R} ctx t -> String
+es e = "<" ++ exprSpelling spellR e ++ ">"
+
+builtinSig : Builtin {r = R} ctx f -> String
+builtinSig (BRest a b) = "Br" ++ es a ++ es b
+builtinSig (BSplit a s) = "Bs" ++ es a ++ s.text
+builtinSig (BSplitLast a s) = "Bl" ++ es a ++ s.text
+builtinSig (BTokens a) = "Bt" ++ es a
+builtinSig (BSeries a b) = "Bn" ++ es a ++ es b
+
+atomSig : Atom {r = R} renv cenv h -> String
+atomSig (AtomRel ref) = "R" ++ (relRefName ref).name
+atomSig (AtomDerived ref) = "D" ++ (derivedRefName ref).name
+atomSig (AtomLet _ ix) = "L" ++ show (letPos ix)
+atomSig (AtomRows (RowsOfParam p) _) = "W" ++ p
+atomSig (AtomRows RowsOfParent _) = "P"
+atomSig (AtomValues _ rows) = "V" ++ show (length rows)
+atomSig (AtomCall fn _ args) = "C" ++ fn ++ namedSpelling spellR args
+
+atomsSig : Atoms {r = R} renv cenv out -> List String
+atomsSig AtomsNil = []
+atomsSig (AtomsSnoc rest a) = atomsSig rest ++ [atomSig a]
+atomsSig (AtomsBuiltin rest b _) = atomsSig rest ++ [builtinSig b]
+
+groupingSig : Grouping {r = R} ctx fs -> String
+groupingSig GroupNil = "."
+groupingSig (GroupKey e rest) = "k" ++ es e ++ groupingSig rest
+groupingSig (GroupAgg _ e _ rest) = "a" ++ es e ++ groupingSig rest
+
+specSig : OrderSpec {r = R} cenv h -> String
+specSig spec = orderSig (specOrder spec) ++ limitSig (specLimit spec)
+  where
+    keySig : OrderKey {r = R} ctx -> String
+    keySig (MkOrderKey e Asc) = es e ++ "+"
+    keySig (MkOrderKey e Desc) = es e ++ "-"
+    orderSig : OrderBy {r = R} ctx -> String
+    orderSig (MkOrderBy k ks) = concatMap keySig (k :: ks)
+    limitSig : Limit {r = R} c -> String
+    limitSig Unlimited = "u"
+    limitSig (LimitTo e) = "t" ++ es e
+
+mutual
+  relSig : Rel {r = R} renv cenv h -> String
+  relSig (Join _ atoms sel p sb _) =
+    "J(" ++ joinBy "," (atomsSig atoms) ++ "|" ++ concatMap es sel ++ "|" ++ projSpelling spellR p
+    ++ (case sb of { SetHead => "s"; BagHead => "b" }) ++ ")"
+  relSig (GroupBy _ input g _) = "G(" ++ relSig input ++ "|" ++ groupingSig g ++ ")"
+  relSig (OrderLimit input spec _) = "O(" ++ relSig input ++ "|" ++ specSig spec ++ ")"
+  relSig (FacetUnion a b rest _) = "U(" ++ relSig a ++ relSig b ++ relsSig rest ++ ")"
+  relSig (Fix base arm _) = "F(" ++ relSig base ++ relSig arm ++ ")"
+  relSig (Let bound body _) = "T(" ++ relSig bound ++ relSig body ++ ")"
+  relSig (DJoin k left right out _) =
+    "D" ++ (case k of { DInner => "i"; DSemi => "s"; DAnti => "a" }) ++ "(" ++ relSig left ++ relSig right
+    ++ (case out of { InnerOut _ p => projSpelling spellR p; _ => "" }) ++ ")"
+
+  relsSig : List (Rel {r = R} renv cenv h) -> String
+  relsSig [] = ""
+  relsSig (q :: qs) = relSig q ++ relsSig qs
+
+-- Two relations render alike and store one mask.
+sameRel : Rel {r = R} renv cenv h -> Rel {r = R} renv2 cenv2 h2 -> Bool
+sameRel a b = relSig a == relSig b && relMask a == relMask b
+
+data AnyRel : List (Heading R) -> Type where
+  MkAnyRel : {h : Heading R} -> Rel [] cenv h -> AnyRel cenv
+
+colA, colB : ColIx LogicalTest.hP TyInt8
+colA = MkColIx 0 TyInt8 Refl
+colB = MkColIx 1 TyInt8 Refl
+
+pOf : Rel [] cenv LogicalTest.hP
+pOf = mkJoin hP (AtomsSnoc AtomsNil (AtomRel refP)) [] (identityProj hP) SetHead
+
+emptyT : Rel renv cenv LogicalTest.hT
+emptyT = mkJoin hT AtomsNil [] ProjNil SetHead
+
+-- A call atom of a parameter, ordered by a parameter and limited by one.
+callOrdered : Expr (LogicalTest.hP :: cenv) TyInt8 -> Rel [] cenv LogicalTest.hP
+callOrdered key =
+  mkOrderLimit (mkJoin hP (AtomsSnoc AtomsNil (AtomCall "f" hP (NamedCons "x" TyInt8 (EParam "x" TyInt8) NamedNil)))
+                       [] (identityProj hP) BagHead)
+               (ExactOrder (MkOrderBy (MkOrderKey key Asc) []) (LimitTo (EParam "n" TyInt8)))
+
+-- A series builtin after an atom over P, from a parameter (or a term) to P's column a.
+seriesOf : Expr (LogicalTest.hP :: cenv) TyInt8 -> Rel [] cenv LogicalTest.hT
+seriesOf low =
+  mkJoin hT (AtomsBuiltin (AtomsSnoc AtomsNil (AtomRel refP)) (BSeries low (ECol (MkRowIx 0 Refl) colA)) Refl) [] ProjNil BagHead
+
+-- A let whose body reads its binding and the relation parameter rs.
+letRows : Rel [] cenv LogicalTest.hT
+letRows = mkLet emptyT (mkJoin hT (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet hT (MkLetIx 0 Refl))) (AtomRows (RowsOfParam "rs") hQ))
+                                [] ProjNil SetHead)
+
+-- A region over Q under P's row, its selection reading Q's c and P's b.
+regionUnderP : Rel [] (LogicalTest.hP :: cenv) LogicalTest.hT
+regionUnderP = mkJoin hT (AtomsSnoc AtomsNil (AtomRel refQ)) [eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) colB)]
+                      ProjNil SetHead
+
+extras : (cenv : List (Heading R)) -> List (AnyRel cenv)
+extras cenv =
+  [ MkAnyRel (callOrdered {cenv} (EParam "k" TyInt8))
+  , MkAnyRel (seriesOf {cenv} (EParam "lo" TyInt8))
+  , MkAnyRel (letRows {cenv})
+  , MkAnyRel (mkFix (emptyT {cenv}) (mkJoin hT (AtomsSnoc AtomsNil (AtomLet hT (MkLetIx 0 Refl))) [] ProjNil SetHead))
+  , MkAnyRel (mkGroupBy hQ (pOf {cenv}) (GroupKey (ECol (MkRowIx 0 Refl) colB) GroupNil))
+  , MkAnyRel (mkDJoin DInner (pOf {cenv}) (regionUnderP {cenv})
+                      (InnerOut hQ (ProjCons (ECol (MkRowIx 1 Refl) colA) ProjNil))) ]
+
+instTerms : (cenv : List (Heading R)) -> List (AnyRel cenv)
+instTerms cenv = map MkAnyRel (regions cenv ++ composites cenv) ++ extras cenv
+
+-- Identity, thin agreement on the correlation context (a row dropped below, and kept above a dropped one), and on the
+-- relation environment.
+instLawsAt : (cenv : List (Heading R)) -> Nat -> AnyRel cenv -> List Failure
+instLawsAt cenv i (MkAnyRel q) =
+  let label = "context depth " ++ show (length cenv) ++ ", term " ++ show i in
+  failIf (not (sameRel (instRel ThinId (SubstThin ThinId) NoParams NoRows q) q)) "instRel identity" label
+  ++ failIf (not (sameRel (instRel ThinId (SubstThin (Drop {y = hQ} ThinId)) NoParams NoRows q) (thinRel {c' = hQ :: cenv} (Drop ThinId) q)))
+       "instRel (SubstThin t) = thinRel t" label
+  ++ failIf (not (sameRel (instRel (Drop {y = hQ} ThinId) (SubstThin ThinId) NoParams NoRows q) (thinLets {r' = [hQ]} (Drop ThinId) q)))
+       "instRel lt = thinLets lt" label
+  ++ keepAbove cenv q label
+  where
+    keepAbove : (c : List (Heading R)) -> Rel [] c h -> String -> List Failure
+    keepAbove [] _ _ = []
+    keepAbove (x :: rest) q' l =
+      let t = Keep {x} (Drop {y = hT} (ThinId {xs = rest})) in
+      failIf (not (sameRel (instRel ThinId (SubstThin t) NoParams NoRows q') (thinRel t q'))) "instRel (SubstThin (Keep (Drop id))) = thinRel" l
+
+-- The columns of a context, those of row `pos` read as the parameters a0, a1 when `params` (the reference a row
+-- replacement by those parameters must render as).
+colsBy : Bool -> Nat -> (ctx : List (Heading R)) -> List (Expr ctx TyInt8)
+colsBy params pos ctx = concatMap rowCols (positions (length ctx))
+  where
+    positions : Nat -> List Nat
+    positions Z = []
+    positions (S n) = positions n ++ [n]
+    rowCols : Nat -> List (Expr ctx TyInt8)
+    rowCols p = case lookupRow ctx p of
+      RowMissing => []
+      RowFound h r => concatMap (\i => case lookupColAt h i of
+        ColFound t c => case decEq t TyInt8 of
+          Yes Refl => [if params && p == pos then EParam ("a" ++ show i) TyInt8 else ECol r c]
+          No _ => []
+        ColMissing => []) (positions (length (attributes h)))
+
+selectionsBy : Bool -> Nat -> (ctx : List (Heading R)) -> List (List (Expr ctx TyBool))
+selectionsBy params pos ctx = [] :: [[eqInt8 x y] | x <- colsBy params pos ctx, y <- colsBy params pos ctx]
+
+-- Regions (zero, one or two atoms) whose selections read the context row at `k` (below the region's own atoms).
+regionsBy : Bool -> Nat -> (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
+regionsBy f k cenv =
+  [mkJoin hT AtomsNil s ProjNil SetHead | s <- selectionsBy f k cenv]
+  ++ [mkJoin hT (AtomsSnoc AtomsNil (AtomRel refP)) s ProjNil BagHead | s <- selectionsBy f (S k) (hP :: cenv)]
+  ++ [mkJoin hT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel refP)) (AtomRel refQ)) s ProjNil SetHead
+     | s <- selectionsBy f (2 + k) (hQ :: hP :: cenv)]
+
+replacedBy : Bool -> (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
+replacedBy f cenv = regionsBy f 0 cenv ++ [mkDJoin DSemi l r SemiOut | l <- take 3 (regionsBy f 0 cenv), r <- regionsBy f 1 (hT :: cenv)]
+
+-- Row 0 (P) replaced by the parameters a0, a1: each term reads them where it read P's columns, every other row moved
+-- down one: as the same term built reading the parameters, strengthened past row 0.
+rowReplaceFailures : (rest : List (Heading R)) -> List Failure
+rowReplaceFailures rest =
+  let p = the (Proj rest (attributes LogicalTest.hP)) (ProjCons (EParam "a0" TyInt8) (ProjCons (EParam "a1" TyInt8) ProjNil)) in
+  concatMap (\(i, qc, qp) =>
+    let label = "rest depth " ++ show (length rest) ++ ", term " ++ show i in
+    case strengthenRel (Thinned (Drop ThinId)) qp of
+      StrongRel want => failIf (not (sameRel (instRel ThinId (SubstRow p (SubstThin ThinId)) NoParams NoRows qc) want))
+                          "instRel (SubstRow p id) reads p for row 0" label
+      RelReadsDropped => [MkFailure "row replacement reference reads row 0" label])
+    (zip3 [0 .. 100000] (replacedBy False (hP :: rest)) (replacedBy True (hP :: rest)))
+
+-- k maps to P's column a of the reader's row 0, x int8 to 5: under the order's own row and the builtin's atom the
+-- placed term reads that row one further out.
+paramsAt1 : ParamSub [LogicalTest.hP]
+paramsAt1 = MkParamSub (\n, t => case decEq t TyInt8 of
+  Yes Refl => if n == "k" || n == "lo" then Found (ECol (MkRowIx 0 Refl) colA) else if n == "x" then Found (ELit TyInt8 (LitInteger 5)) else Missing
+  No _ => Missing)
+
+paramFailures : List Failure
+paramFailures =
+  failIf (not (exprEq (instExpr (SubstThin ThinId) paramsAt1 (EParam "x" TyInt8)) (ELit {ctx = [hP]} TyInt8 (LitInteger 5))))
+    "instExpr reads a held parameter" "x int8"
+  ++ failIf (not (exprEq (instExpr (SubstThin ThinId) paramsAt1 (EParam "x" TyInt4)) (EParam {ctx = [hP]} "x" TyInt4)))
+       "instExpr keeps a parameter held at another type" "x int4"
+  ++ failIf (not (exprEq (instExpr (SubstThin ThinId) paramsAt1 (EParam "y" TyInt8)) (EParam {ctx = [hP]} "y" TyInt8)))
+       "instExpr keeps an unheld parameter" "y"
+  ++ failIf (not (sameRel (instRel ThinId (SubstThin ThinId) paramsAt1 NoRows (callOrdered {cenv = [hP]} (EParam "k" TyInt8)))
+                          (callOrderedWant (ECol (MkRowIx 1 Refl) colA))))
+       "instRel moves a parameter's term under the order's row" "k"
+  ++ failIf (not (sameRel (instRel ThinId (SubstThin ThinId) paramsAt1 NoRows (seriesOf {cenv = [hP]} (EParam "lo" TyInt8)))
+                          (seriesOf {cenv = [hP]} (ECol (MkRowIx 1 Refl) colA))))
+       "instRel moves a parameter's term past the atoms before a builtin" "lo"
+  where
+    callOrderedWant : Expr [LogicalTest.hP, LogicalTest.hP] TyInt8 -> Rel [] [LogicalTest.hP] LogicalTest.hP
+    callOrderedWant key =
+      mkOrderLimit (mkJoin hP (AtomsSnoc AtomsNil (AtomCall "f" hP (NamedCons "x" TyInt8 (ELit TyInt8 (LitInteger 5)) NamedNil)))
+                           [] (identityProj hP) BagHead)
+                   (ExactOrder (MkOrderBy (MkOrderKey key Asc) []) (LimitTo (EParam "n" TyInt8)))
+
+-- The callee's let body after placement: its binding as let 0, the reader's Q as let 1.
+letRowsPlaced : Rel [LogicalTest.hT, LogicalTest.hQ] [] LogicalTest.hT
+letRowsPlaced = mkJoin hT (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet hT (MkLetIx 0 Refl))) (AtomLet hQ (MkLetIx 1 Refl))) [] ProjNil SetHead
+
+readQ : (hd : Heading R) -> Lookup (Atom [LogicalTest.hQ] [] hd)
+readQ hd with (decEq hQ hd)
+  readQ _ | Yes Refl = Found (AtomLet hQ (MkLetIx 0 Refl))
+  readQ _ | No _ = Missing
+
+readersQ : RowsSub [LogicalTest.hQ] []
+readersQ = MkRowsSub (\p, hd => if p == "rs" then readQ hd else Missing)
+
+-- rs maps to the reader's let 0 (of Q): under the callee's own let it is the reader's let 1.
+rowsFailures : List Failure
+rowsFailures =
+  failIf (not (sameRel (instRel (Drop ThinId) (SubstThin ThinId) NoParams readersQ (letRows {cenv = []})) (mkLet emptyT letRowsPlaced)))
+    "instRel places a relation parameter's atom under the callee's let" "rs"
+  ++ failIf (not (sameRel (instRel (Drop ThinId) (SubstThin ThinId) NoParams (NoRows {renv' = [hQ]}) (letRows {cenv = []}))
+                          (thinLets {r' = [hQ]} (Drop ThinId) (letRows {cenv = []}))))
+       "instRel keeps an unheld relation parameter" "rs"
+
+-- Positional names of an atom, as the binding row names them.
+hPos1 : Heading R
+hPos1 = MkHeading [MkAttribute (Positional 1 0) TyInt8, MkAttribute (Positional 1 1) TyText] Refl
+
+hPos2 : Heading R
+hPos2 = MkHeading [MkAttribute (Positional 2 0) TyInt8, MkAttribute (Positional 2 1) TyText] Refl
+
+shiftAtom : AttrName -> AttrName
+shiftAtom (Positional i j) = Positional (S i) j
+shiftAtom a = a
+
+renameFound : Lookup (Proj {r = R} ctx fs) -> List (ExprKey R) -> Bool
+renameFound (Found p) ks = projKeys p == ks
+renameFound Missing _ = False
+
+renameRowFailures : List Failure
+renameRowFailures =
+  failIf (not (renameFound (renameRow {ctx = []} hP hP) (projKeys (identityProj {ctx = []} hP)))) "renameRow h h = identityProj h" "P"
+  ++ failIf (not (renameFound (renameRowBy {ctx = []} shiftAtom hPos1 hPos2) [KCol 0 0, KCol 0 1]))
+       "renameRowBy shifts positional names" "1 -> 2"
+  ++ failIf (renameFound (renameRowBy {ctx = []} id hPos1 hPos2) [KCol 0 0, KCol 0 1])
+       "renameRowBy refuses a name the target lacks" "1 -> 2 unshifted"
+  ++ failIf (renameFound (renameRow {ctx = []} hP (MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyText] Refl)) [KCol 0 0, KCol 0 1])
+       "renameRow refuses a type that differs" "b int8 -> text"
+
+-- The scalar law beside the proved one: instExpr (SubstThin t) NoParams e = thinExpr t e.
+instExprFailures : List Failure
+instExprFailures = concatMap (\(i, MkAnyExpr _ e) =>
+    failIf (not (exprEq (instExpr (SubstThin (Drop {y = hT} ThinId)) NoParams e) (thinExpr (Drop ThinId) e))) "instExpr (SubstThin t) = thinExpr t" (show i)
+    ++ failIf (not (exprEq (instExpr (SubstThin ThinId) NoParams e) e)) "instExpr identity" (show i))
+  (zip [0 .. 100000] termSet)
+
+instFailures : List Failure
+instFailures =
+  concatMap (\cenv => concatMap (\(i, q) => instLawsAt cenv i q) (zip [0 .. 100000] (instTerms cenv))) correlations
+  ++ rowReplaceFailures [] ++ rowReplaceFailures [hQ]
+  ++ paramFailures ++ rowsFailures ++ renameRowFailures ++ instExprFailures
+
 main : IO ()
 main = do
-  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures ++ lineageFailures
+  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures ++ lineageFailures ++ instFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")

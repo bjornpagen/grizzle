@@ -1264,6 +1264,170 @@ export
 weakenLets : Rel renv cenv h -> Rel (l :: renv) cenv h
 weakenLets = thinLets (Drop ThinId)
 
+------------------------------------------------------------------------------------------------------------------------
+-- Instantiation: a callee's term placed into its reader (rows, parameters, relation parameters and lets)
+------------------------------------------------------------------------------------------------------------------------
+
+||| A callee's relation parameters as the reader's sources: AtomRows (RowsOfParam p) hd becomes the reader's atom of
+||| that heading. A name the map does not hold stays AtomRows (rows both scopes read).
+public export
+record RowsSub {0 r : Roster} (renv' : List (Heading r)) (c' : List (Heading r)) where
+  constructor MkRowsSub
+  atomOf : (p : String) -> (hd : Heading r) -> Lookup (Atom renv' c' hd)
+
+||| The map that holds no relation parameter: every AtomRows stays.
+public export
+NoRows : {0 renv', c' : List (Heading r)} -> RowsSub renv' c'
+NoRows = MkRowsSub (\_, _ => Missing)
+
+-- The maps of one instantiation as given, with the binders crossed since (their thinnings, composed once, so a found
+-- parameter term or rows atom is moved once whatever the depth): parameters over `pc`, rows atoms over `rr` and `rc`.
+data Maps : List (Heading r) -> List (Heading r) -> Type where
+  MkMaps : {0 pc, rr, rc : List (Heading r)} -> ParamSub pc -> Thin pc c' -> RowsSub rr rc -> Thin rr renv' -> Thin rc c'
+        -> Maps renv' c'
+
+-- Under one more correlation row (a region's atom, a dependent join's left row, a grouping's input row).
+underRow : Maps renv' c' -> Maps renv' (l :: c')
+underRow (MkMaps ps pt rs rr rc) = MkMaps ps (Drop pt) rs rr (Drop rc)
+
+-- Under one more relation binding (a Let's body, a Fix's arm).
+underLet : Maps renv' c' -> Maps (l :: renv') c'
+underLet (MkMaps ps pt rs rr rc) = MkMaps ps pt rs (Drop rr) rc
+
+paramsOf : Maps renv' c' -> ParamSub c'
+paramsOf (MkMaps ps pt _ _ _) = thinParamSub pt ps
+
+iExpr : Subst xs ys -> Maps renv' ys -> Expr xs tp -> Expr ys tp
+iExpr s (MkMaps ps pt _ _ _) = instExprUnder s ps pt
+
+iList : Subst xs ys -> Maps renv' ys -> List (Expr xs tp) -> List (Expr ys tp)
+iList s (MkMaps ps pt _ _ _) = instListUnder s ps pt
+
+iProj : Subst xs ys -> Maps renv' ys -> Proj xs fs -> Proj ys fs
+iProj s (MkMaps ps pt _ _ _) = instProjUnder s ps pt
+
+iBuiltin : Subst xs ys -> Maps renv' ys -> Builtin xs f -> Builtin ys f
+iBuiltin s m (BRest a b) = BRest (iExpr s m a) (iExpr s m b)
+iBuiltin s m (BSplit a p) = BSplit (iExpr s m a) p
+iBuiltin s m (BSplitLast a p) = BSplitLast (iExpr s m a) p
+iBuiltin s m (BTokens a) = BTokens (iExpr s m a)
+iBuiltin s m (BSeries a b) = BSeries (iExpr s m a) (iExpr s m b)
+
+iAtom : Thin renv renv' -> Subst c c' -> Maps renv' c' -> Atom renv c h -> Atom renv' c' h
+iAtom _ _ _ (AtomRel ref) = AtomRel ref
+iAtom _ _ _ (AtomDerived ref) = AtomDerived ref
+iAtom lt _ _ (AtomLet hd ix) = AtomLet hd (letThin lt ix)
+iAtom _ _ (MkMaps _ _ rs rr rc) (AtomRows (RowsOfParam p) hd) = case atomOf rs p hd of
+  Found a => letsAtom rr (thinAtom rc a)
+  Missing => AtomRows (RowsOfParam p) hd
+iAtom _ _ _ (AtomRows RowsOfParent hd) = AtomRows RowsOfParent hd
+iAtom _ _ _ (AtomValues hd rows) = AtomValues hd rows
+iAtom _ s m (AtomCall fn hd args) = AtomCall fn hd (case m of MkMaps ps pt _ _ _ => instNamedUnder s ps pt args)
+
+data IAtoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+  MkIAtoms : Atoms renv' c' out' -> Subst out out' -> Maps renv' out' -> IAtoms renv' c' out
+
+-- A region's atoms: each atom over the correlation context, each builtin under the Subst lifted over the atoms before it.
+iAtoms : Thin renv renv' -> Subst c c' -> Maps renv' c' -> Atoms renv c out -> IAtoms renv' c' out
+iAtoms _ s m AtomsNil = MkIAtoms AtomsNil s m
+iAtoms lt s m (AtomsSnoc rest a) = case iAtoms lt s m rest of
+  MkIAtoms rest' sl ml => MkIAtoms (AtomsSnoc rest' (iAtom lt s m a)) (SubstKeep sl) (underRow ml)
+iAtoms lt s m (AtomsBuiltin rest b hd) = case iAtoms lt s m rest of
+  MkIAtoms rest' sl ml => MkIAtoms (AtomsBuiltin rest' (iBuiltin sl ml b) hd) (SubstKeep sl) (underRow ml)
+
+iGrouping : Subst xs ys -> Maps renv' ys -> Grouping xs fs -> Grouping ys fs
+iGrouping _ _ GroupNil = GroupNil
+iGrouping s m (GroupKey e rest) = GroupKey (iExpr s m e) (iGrouping s m rest)
+iGrouping s m (GroupAgg fn e ty rest) = GroupAgg fn (iExpr s m e) ty (iGrouping s m rest)
+
+iOrder : Subst xs ys -> Maps renv' ys -> OrderBy xs -> OrderBy ys
+iOrder s m (MkOrderBy k ks) = MkOrderBy (iKey k) (iKeys ks)
+  where
+    iKey : OrderKey xs -> OrderKey ys
+    iKey (MkOrderKey e d) = MkOrderKey (iExpr s m e) d
+    iKeys : List (OrderKey xs) -> List (OrderKey ys)
+    iKeys [] = []
+    iKeys (x :: xs') = iKey x :: iKeys xs'
+
+iLimit : Subst xs ys -> Maps renv' ys -> Limit xs -> Limit ys
+iLimit _ _ Unlimited = Unlimited
+iLimit s m (LimitTo e) = LimitTo (iExpr s m e)
+
+iSpec : Subst c c' -> Maps renv' c' -> OrderSpec c h -> OrderSpec c' h
+iSpec s m (ExactOrder o lim) = ExactOrder (iOrder (SubstKeep s) (underRow m) o) (iLimit s m lim)
+iSpec s m (NearestFirst o n) = NearestFirst (iOrder (SubstKeep s) (underRow m) o) (iExpr s m n)
+
+iDOut : Subst c c' -> Maps renv' c' -> DOut k c l rh h -> DOut k c' l rh h
+iDOut _ _ SemiOut = SemiOut
+iDOut _ _ AntiOut = AntiOut
+iDOut s m (InnerOut hd p) = InnerOut hd (iProj (SubstKeep (SubstKeep s)) (underRow (underRow m)) p)
+
+mutual
+  iRel : Thin renv renv' -> Subst c c' -> Maps renv' c' -> Rel renv c h -> Rel renv' c' h
+  iRel lt s m (Join hd atoms sel p sb _) = case iAtoms lt s m atoms of
+    MkIAtoms atoms' sl ml => mkJoin hd atoms' (iList sl ml sel) (iProj sl ml p) sb
+  iRel lt s m (GroupBy hd input g _) = mkGroupBy hd (iRel lt s m input) (iGrouping (SubstKeep s) (underRow m) g)
+  iRel lt s m (OrderLimit input spec _) = mkOrderLimit (iRel lt s m input) (iSpec s m spec)
+  iRel lt s m (FacetUnion a b rest _) = mkFacetUnion (iRel lt s m a) (iRel lt s m b) (iRels lt s m rest)
+  iRel lt s m (Fix base arm _) = mkFix (iRel lt s m base) (iRel (Keep lt) s (underLet m) arm)
+  iRel lt s m (Let bound body _) = mkLet (iRel lt s m bound) (iRel (Keep lt) s (underLet m) body)
+  iRel lt s m (DJoin k left right out _) =
+    mkDJoin k (iRel lt s m left) (iRel lt (SubstKeep s) (underRow m) right) (iDOut s m out)
+
+  iRels : Thin renv renv' -> Subst c c' -> Maps renv' c' -> List (Rel renv c h) -> List (Rel renv' c' h)
+  iRels _ _ _ [] = []
+  iRels lt s m (q :: qs) = iRel lt s m q :: iRels lt s m qs
+
+-- The maps as a caller gives them, nothing crossed yet.
+given : ParamSub c' -> RowsSub renv' c' -> Maps renv' c'
+given ps rs = MkMaps ps ThinId rs ThinId ThinId
+
+||| One atom placed into its reader: lets moved along `lt`, a call's arguments through the Subst and the parameter map,
+||| a relation parameter's rows through the rows map.
+export
+instAtom : Thin renv renv' -> Subst c c' -> ParamSub c' -> RowsSub renv' c' -> Atom renv c h -> Atom renv' c' h
+instAtom lt s ps rs = iAtom lt s (given ps rs)
+
+||| A region's atoms placed, with the Subst and the parameter map lifted over the atoms' own rows (for the region's
+||| selection and head).
+public export
+data InstAtoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+  MkInstAtoms : Atoms renv' c' out' -> Subst out out' -> ParamSub out' -> InstAtoms renv' c' out
+
+||| Builtins read the prior atoms: each is instantiated under the Subst lifted (SubstKeep) over the atoms before it.
+export
+instAtoms : Thin renv renv' -> Subst c c' -> ParamSub c' -> RowsSub renv' c' -> Atoms renv c out -> InstAtoms renv' c' out
+instAtoms lt s ps rs atoms = case iAtoms lt s (given ps rs) atoms of
+  MkIAtoms atoms' sl ml => MkInstAtoms atoms' sl (paramsOf ml)
+
+||| A relation placed into its reader, every node rebuilt through its smart constructor (its mask recomputed). Laws
+||| (grizzle-logical-test): instRel ThinId (SubstThin ThinId) NoParams NoRows q renders as q; instRel ThinId
+||| (SubstThin t) NoParams NoRows q renders as thinRel t q; instRel lt (SubstThin ThinId) NoParams NoRows q renders as
+||| thinLets lt q; under SubstRow p, row 0's columns read p's terms.
+export
+instRel : Thin renv renv' -> Subst c c' -> ParamSub c' -> RowsSub renv' c' -> Rel renv c h -> Rel renv' c' h
+instRel lt s ps rs = iRel lt s (given ps rs)
+
+export
+instRels : Thin renv renv' -> Subst c c' -> ParamSub c' -> RowsSub renv' c' -> List (Rel renv c h) -> List (Rel renv' c' h)
+instRels lt s ps rs = iRels lt s (given ps rs)
+
+export
+instBuiltin : Subst xs ys -> ParamSub ys -> Builtin xs f -> Builtin ys f
+instBuiltin s ps = iBuiltin s (given {renv' = []} ps NoRows)
+
+export
+instGrouping : Subst xs ys -> ParamSub ys -> Grouping xs fs -> Grouping ys fs
+instGrouping s ps = iGrouping s (given {renv' = []} ps NoRows)
+
+export
+instSpec : Subst c c' -> ParamSub c' -> OrderSpec c h -> OrderSpec c' h
+instSpec s ps = iSpec s (given {renv' = []} ps NoRows)
+
+export
+instDOut : Subst c c' -> ParamSub c' -> DOut k c l rh h -> DOut k c' l rh h
+instDOut s ps = iDOut s (given {renv' = []} ps NoRows)
+
 export
 unletsAtom : Thin r r' -> Atom r' c h -> Lookup (Atom r c h)
 unletsAtom t (AtomLet hd ix) = case letUnthin t ix of
