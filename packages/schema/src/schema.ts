@@ -116,11 +116,84 @@ export interface Refinement<S extends string, N extends string, V>
 	readonly of: (value: V) => Valued<readonly ["refinement", S, N]>
 }
 
+/** A claims declaration's source as its builder takes it: a membership's roles may be empty until the declaration refuses it. */
+export type ClaimsSourceOf =
+	| Exclude<D.ClaimsSource, { readonly kind: "membership" }>
+	| {
+			readonly kind: "membership"
+			readonly organization: string
+			readonly roles: ReadonlyArray<D.MembershipRole>
+	  }
+
+/** One value of an enumerated type as an attribute's type, carrying its values. */
+export interface EnumField<S extends string, N extends string> extends FieldType<
+	readonly ["enum", S, N]
+> {
+	readonly values: ReadonlyArray<string>
+}
+
+const isEnumField = (t: FieldType<Ty>): t is EnumField<string, string> => "values" in t
+
+/**
+ * A claims declaration's source, checked: a membership maps at least one role, its declaration holds one attribute
+ * typed by an enumeration, and every role maps to one of its values.
+ */
+const claimsSourceChecked = (
+	n: string,
+	attributes: Heading,
+	source: ClaimsSourceOf,
+	span: SourceSpan
+): {
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly source:
+		| { readonly kind: "checked"; readonly source: D.ClaimsSource }
+		| { readonly kind: "refused" }
+} => {
+	if (source.kind !== "membership") {
+		return { refusals: [], source: { kind: "checked", source } }
+	}
+	const roles = nonEmptyOf(source.roles)
+	const typed = Object.values(attributes)
+	const enumerated = typed.length === 1 ? typed.filter(isEnumField) : []
+	const values = enumerated.flatMap((t) => t.values)
+	return {
+		refusals: [
+			...refusedWhen(
+				roles.kind === "empty",
+				"GZ0101",
+				span,
+				`claims ${n} read from a membership map no role`
+			),
+			...refusedWhen(
+				enumerated.length !== 1,
+				"GZ0103",
+				span,
+				`claims ${n} read from a membership hold one attribute, typed by an enumeration`
+			),
+			...source.roles.flatMap((r) =>
+				refusedWhen(
+					enumerated.length === 1 && !values.includes(r.value),
+					"GZ0103",
+					span,
+					`claims ${n} map ${JSON.stringify(r.key)} to ${JSON.stringify(r.value)}, no value of the attribute's enumeration`
+				)
+			)
+		],
+		source:
+			roles.kind === "nonEmpty"
+				? {
+						kind: "checked",
+						source: { kind: "membership", organization: source.organization, roles: roles.items }
+					}
+				: { kind: "refused" }
+	}
+}
+
 export interface Enumeration<S extends string, N extends string> extends Decl {
 	readonly name: N
 	readonly values: ReadonlyArray<string>
 	/** One value of the enumerated type, as an attribute's type. */
-	readonly one: FieldType<readonly ["enum", S, N]>
+	readonly one: EnumField<S, N>
 	/** A set of its values, as an attribute's type. */
 	readonly set: FieldType<readonly ["set", S, N]>
 }
@@ -136,7 +209,7 @@ export interface LockGroup<S extends string> extends Decl {
 }
 
 export interface Claims<S extends string, C extends Heading> extends ClaimsOf<S, C> {
-	readonly source: D.ClaimsSource
+	readonly source: ClaimsSourceOf
 }
 
 export interface Program<S extends string> extends Decl {
@@ -339,7 +412,7 @@ export interface SchemaToken<S extends string> extends Decl {
 	readonly claims: <C extends Heading>(
 		name: string,
 		attributes: C,
-		source: D.ClaimsSource
+		source: ClaimsSourceOf
 	) => Claims<S, C>
 
 	readonly query: (name: string, body: (q: RuleBuilder<S>) => Projection) => Program<S>
@@ -888,6 +961,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		claims: (n, attributes, source) => {
 			const span = here()
 			const h = headingOf(attributes, span, `claims ${n}`)
+			const checked = claimsSourceChecked(n, attributes, source, span)
 			return {
 				name: n,
 				attributes,
@@ -898,13 +972,16 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 					info,
 					n,
 					span,
-					h.refusals,
-					h.entries.kind === "nonEmpty"
-						? ((items: HeadingOf) =>
+					[...h.refusals, ...checked.refusals],
+					h.entries.kind === "nonEmpty" && checked.source.kind === "checked"
+						? ((items: HeadingOf, src: D.ClaimsSource) =>
 								lowers((l) => ({
 									kind: "claims",
-									node: l.spanned({ name: n, attributes: attributesOf(items, l), source }, span)
-								})))(h.entries.items)
+									node: l.spanned(
+										{ name: n, attributes: attributesOf(items, l), source: src },
+										span
+									)
+								})))(h.entries.items, checked.source.source)
 						: refusedLowering
 				)
 			}
@@ -1512,6 +1589,7 @@ const enumerationValue = <S extends string, N extends string>(
 		decl,
 		one: {
 			ty: ["enum", schemaName, name],
+			values,
 			refusals: [],
 			type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } })
 		},

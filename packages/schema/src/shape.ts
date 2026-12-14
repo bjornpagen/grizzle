@@ -320,7 +320,11 @@ const schema = rec({
 		rec({
 			name: str,
 			attributes: set1(attribute),
-			source: sum({ token: { at: sum({ payload: {}, claim: { claim: str } }) }, attested: {} })
+			source: sum({
+				token: { at: sum({ payload: {}, claim: { claim: str } }) },
+				attested: {},
+				membership: { organization: str, roles: set1(rec({ key: str, value: str })) }
+			})
 		})
 	),
 	policies: set(

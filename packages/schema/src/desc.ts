@@ -760,13 +760,32 @@ export interface Expected {
 	readonly arm: string
 }
 
-/** Where a claims record's facts come from: a verified Clerk token (its whole payload, or one claim's object), or the server's attestation. */
+/**
+ * Where a claims declaration's facts come from: a verified Clerk token (its whole payload, or one claim's object); the
+ * server's attestation; or the caller's membership of one Clerk organization (`organization` names the deploy setting
+ * holding its id), its role key read through `roles` (each key once) as the declaration's one attribute, an
+ * enumeration. No membership, or a role key `roles` does not name, holds no tuple.
+ */
 export type ClaimsSource =
 	| {
 			readonly kind: "token"
 			readonly at: { readonly kind: "payload" } | { readonly kind: "claim"; readonly claim: string }
 	  }
 	| { readonly kind: "attested" }
+	| {
+			readonly kind: "membership"
+			readonly organization: string
+			readonly roles: NonEmpty<MembershipRole>
+	  }
+
+/**
+ * How a Clerk organization role reads as a claims value: its role key (`org:admin`), and the value of the enumeration
+ * typing the claims declaration's one attribute it reads as.
+ */
+export interface MembershipRole {
+	readonly key: string
+	readonly value: string
+}
 
 /** A principal's typed claims: one tuple, its attributes typed. `claim` leaves read them. */
 export interface Claims {

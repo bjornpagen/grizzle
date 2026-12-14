@@ -8,7 +8,7 @@
 import type { Regex } from "arkregex"
 import * as D from "#schema/desc.ts"
 import type { Readable } from "#schema/query.ts"
-import type { Columns, Program, Route, Tool } from "#schema/schema.ts"
+import type { ClaimsSourceOf, Columns, Program, Route, Tool } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -447,13 +447,22 @@ export const cols = <S extends string, H extends Heading>(
 
 /** Where a claims record's facts come from. */
 export const claimsFrom: {
-	readonly token: D.ClaimsSource
-	readonly tokenClaim: (claim: string) => D.ClaimsSource
-	readonly attested: D.ClaimsSource
+	readonly token: ClaimsSourceOf
+	readonly tokenClaim: (claim: string) => ClaimsSourceOf
+	readonly attested: ClaimsSourceOf
+	readonly membership: (
+		organization: string,
+		roles: Readonly<Record<string, string>>
+	) => ClaimsSourceOf
 } = {
 	token: { kind: "token", at: { kind: "payload" } },
 	tokenClaim: (claim) => ({ kind: "token", at: { kind: "claim", claim } }),
-	attested: { kind: "attested" }
+	attested: { kind: "attested" },
+	membership: (organization, roles) => ({
+		kind: "membership",
+		organization,
+		roles: Object.entries(roles).map(([key, value]) => ({ key, value }))
+	})
 }
 
 /** A policy's tuples: every tuple, or those meeting a predicate over the tuple and the principal's claims. */
