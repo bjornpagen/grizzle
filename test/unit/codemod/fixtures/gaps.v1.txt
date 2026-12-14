@@ -43,3 +43,17 @@ export const clerkWorkload = g.workload(Clerk, {
 		})
 	)
 })
+
+/** A read ordered by a factory's terms, and a declared ordered read, each paged in the forms its callers read pages in. */
+const againstOf = { asc: "desc", desc: "asc" } as const
+const listed = g.query(Shop).rule((r) => {
+	const { sku, at } = g.v(Order, "order")
+	return r.match(Order, { sku, at }).find({ sku, at })
+})
+const listingOf = (order: "asc" | "desc") => listed.orderBy(["at", order], ["sku", againstOf[order]])
+const recent = g.query(Shop).rule((r) => {
+	const { at } = g.v(Order, "order")
+	return r.match(Order, { at }).find({ at })
+}).orderBy(["at", "desc"])
+export const pages = g.workload(Clerk, { ordersAsc: g.answered(g.paged(listingOf("asc"))), recent: g.paged(recent) })
+export const caller = (name: string) => db.workload[name].once({ window: { anchor: { kind: "at", position: 2 } } })

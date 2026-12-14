@@ -40,9 +40,11 @@ export interface Project {
 	 */
 	readonly clockOf: (file: string, binding: string) => ClockOf
 	/** A module's program factory every call of which names its program: it takes the name (and, paged, the form). */
-	readonly factoryOf: (file: string, binding: string) => { readonly paged: boolean } | undefined
+	readonly factoryOf: (file: string, binding: string) => Factory | undefined
 	/** A call of such a factory: the name it stands under and, paged, the page forms its callers use. */
 	readonly factorySite: (file: string, callStart: number) => FactorySite | undefined
+	/** The page forms the callers of a workload entry read it in, or none where no caller states one. */
+	readonly pageForms: (entry: string) => ReadonlyArray<string> | undefined
 	/** The lock group module a v1 unit's mutable relations share where one of them is in another module than the unit. */
 	readonly groupOfUnit: (file: string, unitStart: number) => GroupRef | undefined
 	/** The lock group module a mutable relation declared here is under. */
@@ -53,6 +55,17 @@ export interface Project {
 	readonly movedFrom: (file: string) => ReadonlyArray<GroupModule>
 	/** Each lock group module to write: its path, its export, and the v1 unit it is written from (as a module). */
 	readonly groupModules: ReadonlyArray<GroupModule>
+}
+
+/**
+ * A program factory: a function returning a program; a variant, a function ordering a read the module declares (each
+ * call its own read, reading the base as an atom, the lead's ruling); or a paged read, a declared ordered read g.paged
+ * serves, which becomes a factory of its name and form. `base` is a variant's read, empty otherwise.
+ */
+export interface Factory {
+	readonly paged: boolean
+	readonly kind: "program" | "variant" | "pagedRead"
+	readonly base: string
 }
 
 /** A call of a program factory: its name, whether g.paged serves it, the forms its callers read pages in, and its property. */
@@ -129,6 +142,7 @@ export const noProject: Project = {
 	clockOf: () => ({ kind: "unclocked" }),
 	factoryOf: () => undefined,
 	factorySite: () => undefined,
+	pageForms: () => undefined,
 	groupOfUnit: () => undefined,
 	groupOfRelation: () => undefined,
 	movedFrom: () => [],
@@ -687,7 +701,31 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 					: undefined
 				: body
 		const head = out === undefined ? undefined : gPathOf(m.ns, child(chainHead(out), "callee"))
-		return head === "query" || head === "ChangeSet.empty" ? out : undefined
+		return head === "query" ||
+			head === "ChangeSet.empty" ||
+			(out !== undefined && variantBase(m, out) !== undefined)
+			? out
+			: undefined
+	}
+	/** The read a variant orders (`listedOf.orderBy(...)`): a read the module declares, ordered and nothing else. */
+	const variantBase = (m: Module, out: AstNode): string | undefined => {
+		const callee = out.type === "CallExpression" ? child(out, "callee") : undefined
+		const base = identName(callee === undefined ? undefined : child(callee, "object"))
+		const init = base === undefined ? undefined : m.bindings.get(base)
+		const head = init === undefined ? undefined : gPathOf(m.ns, child(chainHead(init), "callee"))
+		return memberName(callee) === "orderBy" && head === "query" ? base : undefined
+	}
+	/** A read the module declares with an order, which a factory of (name, form) can page. */
+	const isOrderedRead = (m: Module, init: AstNode): boolean => {
+		let at: AstNode | undefined = init
+		while (at?.type === "CallExpression") {
+			const callee = child(at, "callee")
+			if (memberName(callee) === "orderBy") {
+				return gPathOf(m.ns, child(chainHead(init), "callee")) === "query"
+			}
+			at = callee === undefined ? undefined : child(callee, "object")
+		}
+		return false
 	}
 	/** The page forms the corpus's windows state: each direct call's, and every form any window states for dynamic calls. */
 	const windows = new Map<string, Set<string>>()
@@ -802,14 +840,28 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 	}
 	/** The program factories of the corpus and every call of each, a factory transformable where each call has a name. */
 	const factories = new Set<string>()
+	const factoryKinds = new Map<
+		string,
+		{ readonly kind: "program" | "variant" | "pagedRead"; readonly base: string }
+	>()
 	const sitesOf = new Map<
 		string,
 		Array<{ readonly file: string; readonly start: number; readonly site: FactorySite }>
 	>()
 	for (const [file, m] of modules) {
 		for (const [binding, init] of m.bindings) {
-			if (returnedProgram(m, init) !== undefined) {
-				factories.add(`${file}\u0000${binding}`)
+			const out = returnedProgram(m, init)
+			const k = `${file}\u0000${binding}`
+			if (out !== undefined) {
+				factories.add(k)
+				const base = variantBase(m, out)
+				factoryKinds.set(
+					k,
+					base === undefined ? { kind: "program", base: "" } : { kind: "variant", base }
+				)
+			} else if (isOrderedRead(m, init)) {
+				factories.add(k)
+				factoryKinds.set(k, { kind: "pagedRead", base: "" })
 			}
 		}
 	}
@@ -834,10 +886,15 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 					Reflect.get(parent, "shorthand") !== true
 				)
 			) {
-				if (parent?.type !== "CallExpression" || child(parent, "callee") !== n) {
+				const pagedRead = factoryKinds.get(k)?.kind === "pagedRead"
+				const called = parent?.type === "CallExpression" && child(parent, "callee") === n
+				if (pagedRead === called || parent === undefined) {
 					refused.add(k)
 				} else {
-					const site = siteOf(file, parent)
+					const site = siteOf(file, pagedRead ? n : parent)
+					if (pagedRead && !site.paged) {
+						refused.add(k)
+					}
 					const forms = site.paged && site.name !== undefined ? formsOf(site.name) : undefined
 					if (site.name === undefined || (site.paged && forms === undefined)) {
 						refused.add(k)
@@ -845,7 +902,7 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 						const list = sitesOf.get(k) ?? []
 						list.push({
 							file,
-							start: parent.start,
+							start: pagedRead ? n.start : parent.start,
 							site: {
 								name: site.name,
 								paged: site.paged,
@@ -862,18 +919,23 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 		walk(m.program)
 	}
 	/** The factories every call of which is named, and either every call paged or none. */
-	const transformable = new Map<string, { readonly paged: boolean }>()
+	const transformable = new Map<string, Factory>()
 	const siteAt = new Map<string, FactorySite>()
 	for (const k of factories) {
 		const list = sitesOf.get(k) ?? []
 		const paged = list.filter((x) => x.site.paged).length
 		if (!refused.has(k) && list.length > 0 && (paged === 0 || paged === list.length)) {
-			transformable.set(k, { paged: paged > 0 })
+			transformable.set(k, {
+				paged: paged > 0,
+				kind: factoryKinds.get(k)?.kind ?? "program",
+				base: factoryKinds.get(k)?.base ?? ""
+			})
 			list.forEach((x) => siteAt.set(`${x.file}\u0000${String(x.start)}`, x.site))
 		}
 	}
 	return {
 		factoryOf: (file, binding) => transformable.get(`${file}\u0000${binding}`),
+		pageForms: formsOf,
 		factorySite: (file, callStart) => siteAt.get(`${file}\u0000${String(callStart)}`),
 		groupOfUnit: (file, unitStart) => {
 			const u = units.find((x) => x.file === file && x.u.call.start === unitStart)

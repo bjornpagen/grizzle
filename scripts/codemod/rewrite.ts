@@ -52,6 +52,7 @@ import { editsOf } from "#scripts/codemod/edits.ts"
 import {
 	type Clock,
 	clockSpec,
+	type Factory,
 	type FactorySite,
 	type GroupRef,
 	type Project
@@ -300,6 +301,8 @@ interface QueryCtx {
 	readonly usesParams: Set<AstNode>
 	/** The parameters every workload serving the program binds to the database's clock. */
 	readonly clock: ReadonlyMap<string, Clock>
+	/** The attributes its first rule projects. */
+	readonly head: Array<string>
 	conflict: boolean
 }
 
@@ -763,6 +766,7 @@ export const rewrite = (
 			paramsName,
 			usesParams: new Set(),
 			clock: clockOf(outer),
+			head: [],
 			conflict: false
 		}
 		visit(layer, undefined)
@@ -782,6 +786,10 @@ export const rewrite = (
 				awaits: awaitsOf("query.name"),
 				line: lineOf(outer.start)
 			})
+		}
+		const bound = boundName(outer)
+		if (bound !== undefined) {
+			baseReads.set(bound, { layer: original(layer), params: query.params, head: query.head })
 		}
 		if (query.params.size > 0) {
 			const entries = [...query.params].map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")
@@ -1308,6 +1316,7 @@ export const rewrite = (
 			paramsName,
 			usesParams: new Set(),
 			clock: clockOf(outer),
+			head: [],
 			conflict: false
 		}
 		visit(layer, undefined)
@@ -1493,20 +1502,100 @@ export const rewrite = (
 			: body
 	}
 
+	/** Each read this module declares, by its binding: its layer, its parameters and its heading, for its variants. */
+	const baseReads = new Map<
+		string,
+		{
+			readonly layer: string
+			readonly params: ReadonlyMap<string, string>
+			readonly head: ReadonlyArray<string>
+		}
+	>()
+	/** Programs already rewritten whole, which a visit passes by. */
+	const handled = new Set<AstNode>()
+	/** An order term of a variant: an attribute and a direction, each a literal or a term of the factory's. */
+	const variantTerm = (n: AstNode): string => {
+		const [a, d] = childList(n, "elements")
+		const attribute = stringValue(a)
+		const direction = stringValue(d)
+		const at =
+			attribute === undefined ? `h[${a === undefined ? "" : original(a)}]` : `h.${attribute}`
+		const dir =
+			direction === "asc" || direction === "desc"
+				? `${G}.${direction}`
+				: `(${d === undefined ? "" : original(d)} === "asc" ? ${G}.asc : ${G}.desc)`
+		return `${dir}(${at})`
+	}
+	/**
+	 * A variant of a read (`base.orderBy(...)`) as a read of its own (the lead's ruling): one rule reading the base as
+	 * an atom, its parameters bound to the variant's own, the base's heading projected, then the order or the page.
+	 */
+	const variantText = (
+		call: AstNode,
+		base: string,
+		info: {
+			readonly layer: string
+			readonly params: ReadonlyMap<string, string>
+			readonly head: ReadonlyArray<string>
+		},
+		name: string,
+		form: string
+	): string => {
+		const params = [...info.params]
+		const binds = params.map(([k]) => `${keyText(k)}: p.${k}`).join(", ")
+		const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
+		const terms = `(h) => [${childList(call, "arguments").map(variantTerm).join(", ")}]`
+		return [
+			`${G}.query(${name}, ${info.layer})`,
+			params.length === 0
+				? ""
+				: `.params({ ${params.map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")} })`,
+			`.rule((r${params.length === 0 ? "" : ", p"}) => {`,
+			`const source = ${base}.bind({ ${binds} }); `,
+			`const { row } = r.vars({ row: source }); `,
+			`return r.atom(source, { ${heading} }).project({ ${heading} }) })`,
+			form === "" ? `.orderBy(${terms})` : `.page(${terms}, ${form})`
+		].join("")
+	}
+
 	/** A program factory every call of which names its program: it takes the name first, and, paged, the form. */
-	const rewriteFactory = (fn: AstNode, paged: boolean): void => {
+	const rewriteFactory = (fn: AstNode, factory: Factory): void => {
+		const paged = factory.paged
+		const taken = namesIn(fn)
+		const nameParam = ["queryName", "programName", "$name"].find((c) => !taken.has(c)) ?? "$name"
+		const formParam = ["pageForm", "$form"].find((c) => !taken.has(c)) ?? "$form"
+		const lead = `${nameParam}: string${paged ? `, ${formParam}: ${G}.PageForm` : ""}`
+		if (factory.kind === "pagedRead") {
+			const read = bare(fn)
+			if (read !== undefined) {
+				factoryNames.set(read, nameParam)
+				factoryForms.set(read, formParam)
+			}
+			ms.appendLeft(fn.start, `(${lead}) => `)
+			return
+		}
 		const program0 = bare(factoryProgram(fn))
 		if (program0 === undefined) {
 			return
 		}
-		const taken = namesIn(fn)
-		const nameParam = ["queryName", "programName", "$name"].find((c) => !taken.has(c)) ?? "$name"
-		const formParam = ["pageForm", "$form"].find((c) => !taken.has(c)) ?? "$form"
-		factoryNames.set(program0, nameParam)
-		if (paged) {
-			factoryForms.set(program0, formParam)
+		if (factory.kind === "variant") {
+			const info = baseReads.get(factory.base)
+			if (info === undefined) {
+				gap(program0, "query.variant")
+			} else {
+				ms.overwrite(
+					program0.start,
+					program0.end,
+					variantText(program0, factory.base, info, nameParam, paged ? formParam : "")
+				)
+				handled.add(program0)
+			}
+		} else {
+			factoryNames.set(program0, nameParam)
+			if (paged) {
+				factoryForms.set(program0, formParam)
+			}
 		}
-		const lead = `${nameParam}: string${paged ? `, ${formParam}: ${G}.PageForm` : ""}`
 		const first = childList(fn, "params")[0]
 		if (first === undefined) {
 			ms.appendLeft(source.indexOf("(", fn.start) + 1, lead)
@@ -1541,18 +1630,51 @@ export const rewrite = (
 	 */
 	const pagedEntry = (p: AstNode, scope: RuleScopeCtx | undefined): boolean => {
 		let value = child(p, "value")
+		let wasPaged = false
 		while (
 			value?.type === "CallExpression" &&
 			["answered", "paged"].includes(gPath(child(value, "callee"))?.join(".") ?? "")
 		) {
+			wasPaged ||= gPath(child(value, "callee"))?.join(".") === "paged"
 			value = childList(value, "arguments")[0]
 		}
-		const callee = value?.type === "CallExpression" ? child(value, "callee") : undefined
+		const inlineCallee = value?.type === "CallExpression" ? child(value, "callee") : undefined
+		const inlineBase =
+			memberName(inlineCallee) === "orderBy"
+				? identName(child(inlineCallee ?? p, "object"))
+				: undefined
+		const inlineInfo = inlineBase === undefined ? undefined : baseReads.get(inlineBase)
+		const k0 = child(p, "key")
+		const key0 = identName(k0) ?? stringValue(k0)
+		const inlineForms = key0 === undefined || !wasPaged ? undefined : project.pageForms(key0)
+		if (
+			value !== undefined &&
+			inlineBase !== undefined &&
+			inlineInfo !== undefined &&
+			key0 !== undefined &&
+			inlineForms !== undefined
+		) {
+			const entries = inlineForms.map((form) => {
+				const key =
+					inlineForms.length === 1
+						? key0
+						: `${key0}${form.slice(0, 1).toUpperCase()}${form.slice(1)}`
+				return `${keyText(key)}: ${variantText(value, inlineBase, inlineInfo, JSON.stringify(key), `${G}.${form}`)}`
+			})
+			ms.overwrite(p.start, p.end, entries.join(", "))
+			return true
+		}
+		const callee =
+			value?.type === "CallExpression"
+				? child(value, "callee")
+				: value?.type === "Identifier"
+					? value
+					: undefined
 		const site = value === undefined ? undefined : project.factorySite(file, value.start)
 		if (value === undefined || callee === undefined || site === undefined || !site.paged) {
 			return false
 		}
-		const args = childList(value, "arguments")
+		const args = value.type === "CallExpression" ? childList(value, "arguments") : []
 		args.forEach((a) => visit(a, scope))
 		const rest = args.map((a) => `, ${slice(a)}`).join("")
 		const entries = site.forms.map((form) => {
@@ -1788,6 +1910,7 @@ export const rewrite = (
 					paramsName: "p",
 					usesParams: new Set(),
 					clock: new Map(),
+					head: [],
 					conflict: false
 				}
 				rewriteRule(fn, ctx)
@@ -2322,6 +2445,15 @@ export const rewrite = (
 		const to =
 			renamed[method] ?? (direct ? { not: "antijoin", exists: "semijoin" }[method] : undefined)
 		if (to !== undefined) {
+			if (to === "project" && scope.query.head.length === 0) {
+				for (const p of childList(args[0] ?? call, "properties")) {
+					const k = child(p, "key")
+					const name = identName(k) ?? stringValue(k)
+					if (name !== undefined) {
+						scope.query.head.push(name)
+					}
+				}
+			}
 			ms.overwrite(property.start, property.end, to)
 			const object = callee === undefined ? undefined : child(callee, "object")
 			if (object !== undefined) {
@@ -2356,7 +2488,7 @@ export const rewrite = (
 
 	/** Visits a node: the first rule that handles it rewrites it, and otherwise its children are visited. */
 	const visit = (n: AstNode, scope: RuleScopeCtx | undefined): void => {
-		if (n.type === "ImportDeclaration") {
+		if (handled.has(n) || n.type === "ImportDeclaration") {
 			return
 		}
 		if (n.type === "VariableDeclarator" && paramConsts.some((pc) => pc.declarator === n)) {
@@ -2377,7 +2509,7 @@ export const rewrite = (
 			const factory = declared === undefined ? undefined : project.factoryOf(file, declared)
 			const fn = child(n, "init")
 			if (factory !== undefined && fn !== undefined) {
-				rewriteFactory(fn, factory.paged)
+				rewriteFactory(fn, factory)
 			}
 		}
 		if (n.type === "VariableDeclarator") {

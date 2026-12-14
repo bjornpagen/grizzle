@@ -41,3 +41,17 @@ export const clerkWorkload = __v1_g_workload__awaits_principal_reads_and_updates
 			return r.atom(Order, { sku }).project({ sku })
 		})
 })
+
+/** A read ordered by a factory's terms, and a declared ordered read, each paged in the forms its callers read pages in. */
+const againstOf = { asc: "desc", desc: "asc" } as const
+const listed = g.query("listed", Shop).rule((r) => {
+	const { sku, at } = r.vars({ order: Order }).order
+	return r.atom(Order, { sku, at }).project({ sku, at })
+})
+const listingOf = (queryName: string, pageForm: g.PageForm, order: "asc" | "desc") => g.query(queryName, Shop).rule((r) => {const source = listed.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, at: row.at }).project({ sku: row.sku, at: row.at }) }).page((h) => [(order === "asc" ? g.asc : g.desc)(h.at), (againstOf[order] === "asc" ? g.asc : g.desc)(h.sku)], pageForm)
+const recent = (queryName: string, pageForm: g.PageForm) => g.query(queryName, Shop).rule((r) => {
+	const { at } = r.vars({ order: Order }).order
+	return r.atom(Order, { at }).project({ at })
+}).page((h) => [g.desc(h.at)], pageForm)
+export const pages = __v1_g_workload__awaits_principal_reads_and_updates_by_name(/* v1 role: Clerk */ { ordersAsc: listingOf("ordersAsc", g.positioned, "asc"), recent: recent("recent", g.positioned) })
+export const caller = (name: string) => db.workload[name].once({ window: { anchor: { kind: "at", position: 2 } } })
