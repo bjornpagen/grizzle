@@ -130,7 +130,7 @@ Owners : Type
 Owners = TotalMap RootName Generation
 
 address : Version -> ReadDependency -> Address
-address c (Reads p (Publish _ who _ ref)) = (p, c.root, who, relRefName ref)
+address c (Reads p (Publish _ who _ ref)) = (p, c.root, who, ref.refName)
 
 -- Index a list without losing membership of its elements.
 indexMembers : (xs : List a) -> (s -> (x : a) -> (0 pos : Elem x xs) -> Either InstallationError s) ->
@@ -147,7 +147,7 @@ offer : (g : Generation) -> (0 pos : Elem g gs) -> Offers gs -> (pub : Published
         (0 grant : Elem pub g.published) -> Either InstallationError (Offers gs)
 offer g pos m (Publish recipient who d ref) grant =
   let p = versionOf g
-      q = relRefName ref
+      q = ref.refName
       k = (p.root, recipient, who, q) in
     case keyNames (Publish recipient who d ref) of
       Missing => Left (InvalidProjection p q)

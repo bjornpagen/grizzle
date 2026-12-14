@@ -14,6 +14,7 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Logical.Sql
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
+import Grizzle.Schema.Names
 import Grizzle.Logical.Build
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
@@ -31,11 +32,11 @@ import Grizzle.Ddl.Outcomes
 -- A view's rows as a policy's condition on one claims side: every row is `true`; a claim-bound view's rows are those
 -- whose every bound column equals its claim's accessor on the side of the role the policy is for (Ddl.Claims), so a
 -- missing claim raises in its accessor and never reads as every row.
-rowsCondition : CatalogRender -> ClaimSide -> ViewRows -> Outcome (SqlExpr 0 NotNull)
+rowsCondition : (CatalogRender r) -> ClaimSide -> (ViewRows r) -> Outcome (SqlExpr 0 NotNull)
 rowsCondition _ _ EveryRow = Done (ELit (LitBool True))
 rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => EBinOp OpAnd acc (bound x)) (bound b) bs)
   where
-    bound : ClaimBinding -> SqlExpr 0 NotNull
+    bound : (ClaimBinding r) -> SqlExpr 0 NotNull
     bound x = EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (accessorCall (cat.sqlNames.root) side x.claim)
 
 user : String -> Outcome UserName
@@ -47,8 +48,8 @@ user s = case userName s of
 -- the read role, and to the writer role whose functions read; a write to the writer role) and its policy, named
 -- `<principal>__<operation>__policy` in the table's own namespace (a read's policy for the writer role is its
 -- `writer_select`).
-relationObjects : {sch : CheckedSchema} -> CatalogRender -> List (RelationIR sch) -> DeclPath -> (RoleRef ReadRole, RoleRef WriterRole)
-               -> (QualName, RelationPolicy) -> Outcome (List (DbObject ev))
+relationObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> List (RelationIR sch) -> DeclPath -> (RoleRef ReadRole, RoleRef WriterRole)
+               -> (QualName, RelationPolicy (rosterOf (envOf sch))) -> Outcome (List (DbObject ev))
 relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
   let table = catTable cat rel
       cols = \ns => traverseO (\n => mapOutcome (catAttribute cat . Authored) (user n)) ns in
@@ -121,7 +122,7 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
 ||| policy grants, so the database enforces the views the proofs assume. The roles themselves and their memberships are
 ||| the installation DDL's (N-EMIT's), named by Ddl.Role.
 export
-authorityObjects : {sch : CheckedSchema} -> CatalogRender -> List (RelationIR sch) -> DdlRoles -> PolicyViews -> Outcome (List (DbObject ev))
+authorityObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> List (RelationIR sch) -> DdlRoles -> (PolicyViews (rosterOf (envOf sch))) -> Outcome (List (DbObject ev))
 authorityObjects cat rels roles views =
   andThen (gatherAll principalObjects (principalPolicies views)) $ \per =>
   let objs = concat per
@@ -132,12 +133,12 @@ authorityObjects cat rels roles views =
     -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
     -- their own (`<principal>__append_select__policy`, `<principal>__append__policy`): the accumulators no caller writes
     -- a policy that appends or removes members: an insert or a delete
-    changesMembers : RelationPolicy -> Bool
+    changesMembers : (RelationPolicy (rosterOf (envOf sch))) -> Bool
     changesMembers pol = case (policyInsert pol, policyDelete pol) of
       (InsertGranted _, _) => True
       (_, DeleteGranted _) => True
       _ => False
-    appendObjects : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> (QualName, RelationPolicy) -> Outcome (List (DbObject ev))
+    appendObjects : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> (QualName, (RelationPolicy (rosterOf (envOf sch)))) -> Outcome (List (DbObject ev))
     appendObjects p (_, w) (rel, pol) = case changesMembers pol of
      True => case relationNamed sch rel of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
@@ -146,9 +147,9 @@ authorityObjects cat rels roles views =
         Found sq =>
           let ot = catTable cat (declName (envOf sch) sq.owner)
               mt = catTable cat rel
-              accs = catAttribute cat (Authored $ columnName sq.count) :: map (\f => catAttribute cat (Authored $ columnName f.end)) (foldsOver sq)
-              okey = map (\c => catAttribute cat (Authored $ columnName c)) (neToList (primaryKey sq.owner))
-              mkey = map (\c => catAttribute cat (Authored $ columnName c)) (neToList (primaryKey r))
+              accs = catAttribute cat (Authored $ columnName sch sq.count) :: map (\f => catAttribute cat (Authored $ columnName sch f.end)) (foldsOver sch sq)
+              okey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch sq.owner))
+              mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r))
               yes = ELit (LitBool True) in
           andThen (user p.declName.name) $ \pu =>
           andThen (user (declName (envOf sch) sq.owner).name) $ \ou =>
@@ -162,7 +163,7 @@ authorityObjects cat rels roles views =
                    , DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint ou (PolicyOf pu app))) ot ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))
                    , DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint mu (PolicyOf pu sel))) mt ForSelect WriterRole WriterCommand w (SelectUsing yes)) ])
      False => Done []
-    principalObjects : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List (DbObject ev))
+    principalObjects : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (DbObject ev))
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))
       Found rs => andThen (gatherAll (relationObjects cat rels p rs) pols) (\objs =>

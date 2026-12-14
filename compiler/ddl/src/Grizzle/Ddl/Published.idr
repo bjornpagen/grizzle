@@ -23,7 +23,9 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
+import Grizzle.Schema.Names
 import Grizzle.Check.Published
+import Grizzle.Desc.Interface
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Outcomes
@@ -36,7 +38,7 @@ import Grizzle.Ddl.Outcomes
 data NameSource : Type where
   LayerOf : QualName -> NameSource
   NameOf : QualName -> NameSource
-  AttributeOf : QualName -> Attribute -> NameSource
+  AttributeOf : QualName -> PublishedColumn -> NameSource
 
 -- The name rule's verdict on a name read under relation `q`: an author's name, or an internal error.
 verdict : QualName -> UserNameCheck -> Outcome UserName
@@ -47,8 +49,7 @@ verdict q (NotUserName _ _) = Internal (MkIce InDdlPublished (Unadmitted (Admitt
 admitted : NameSource -> Outcome UserName
 admitted (LayerOf q) = verdict q (userName q.schema.schemaText)
 admitted (NameOf q) = verdict q (userName q.name)
-admitted (ColumnOf _ c) = Done (Grizzle.Check.Catalogue.columnName c)
-admitted (AttributeOf q a) = verdict q (userName (attrNameText a.attributeName))
+admitted (AttributeOf q a) = verdict q (userName (attrNameText a.columnName))
 
 -- A view reading `columns` of `source`, aliased `g`, as themselves, each by its own name.
 projecting : SqlIdent -> QualIdent -> NonEmpty UserName -> SelectStmt 0

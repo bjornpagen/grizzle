@@ -22,17 +22,17 @@ import Grizzle.Scalar.Registry
 ||| A computed column's generated term: the check's own typed term (its role's, Computed), spelled over its relation's
 ||| stored columns.
 export
-computedColumnSql : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> CatalogRender -> ComputedTerm s r t
+computedColumnSql : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 t : ScalarTy (rosterOf (envOf s))} -> CatalogRender (rosterOf (envOf s)) -> ComputedTerm s r t
                  -> Outcome (SqlExpr 0 NotNull)
 computedColumnSql s r render rt = rowTermSql render (storedHeading (envOf s) r) rt.term rt.local
 
 ||| The registry functions a relation's computed columns apply, every one at every depth (Logical.Computed's fnsOf over
 ||| each column's checked term): what the installation's helpers are read from (Scalar.Helpers' helpersOf).
 export
-computedFns : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List ScalarFn
+computedFns : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (ScalarFn (rosterOf (envOf s)))
 computedFns s r = concatMap fnsIn (neToList (columns s r))
   where
-    fnsIn : Column s r -> List ScalarFn
+    fnsIn : Column s r -> List (ScalarFn (rosterOf (envOf s)))
     fnsIn c = case columnRole s c of
       Computed rt => fnsOf rt.term
       _ => []

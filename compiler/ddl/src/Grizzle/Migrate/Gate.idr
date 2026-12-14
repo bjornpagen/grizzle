@@ -561,7 +561,7 @@ record Walk where
   after   : Prefix
 
 public export
-walk : List ObjKey -> Prefix -> List (DdlChange ev) -> Walk
+walk : List ObjKey -> Prefix -> List (DdlChange ev) -> Gate.Walk
 walk _ p [] = MkWalk (MkVerdict [] quiet) p
 walk created p (c :: rest) =
   let w = walk (withCreated c created) (advance p c) rest in
