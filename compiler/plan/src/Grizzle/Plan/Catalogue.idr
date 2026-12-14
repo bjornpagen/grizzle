@@ -25,6 +25,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
@@ -42,6 +43,12 @@ import Grizzle.Plan.Select
 import Grizzle.Plan.Project
 import Grizzle.Plan.Rel
 import Grizzle.Plan.Evidence
+import Grizzle.Plan.WriteFacts
+import Grizzle.Plan.Dml
+import Grizzle.Opt.Rules.Region
+import Grizzle.Check.Access
+import Grizzle.Desc.Ast
+import Grizzle.Analysis.Catalogue as AC
 
 %default total
 
@@ -55,6 +62,9 @@ record Spelling where
   catalogue : CatalogRender
   statement : DeclPath -> StatementSpelling
   indexName : Index -> Outcome QualIdent
+  ||| A declared constraint's name as the DDL spells it (Ddl.ConstraintName.constraintIdent), the name a refusal of
+  ||| its violation carries.
+  constraintIdent : DeclPath -> Outcome SqlIdent
 
 ||| One read planned: the program it plans (its path and the digest its proofs are indexed by), the proofs of every
 ||| principal serving it (Access.Endpoint's ProvedRead: each at that same reference, by its type), its statement and its
@@ -143,6 +153,7 @@ record PlannedCatalogue (ap : AccessProofs) where
   ||| ones the DDL creates.
   indexNames : List (Index, QualIdent)
   reads : List (PlannedRead (proofViews ap) installationIndexes)
+  writes : List (PlannedWrite (proofViews ap) installationIndexes)
 
 ||| The installation's index plan: the indexes the DDL creates, the ones every planned read seeks.
 export
@@ -158,6 +169,11 @@ catalogueIndexNames = indexNames
 export
 plannedReads : (pc : PlannedCatalogue ap) -> List (PlannedRead (proofViews ap) (catalogueIndexes pc))
 plannedReads pc = pc.reads
+
+||| Every planned write, in the catalogue's program order.
+export
+plannedWrites : (pc : PlannedCatalogue ap) -> List (PlannedWrite (proofViews ap) (catalogueIndexes pc))
+plannedWrites pc = pc.writes
 
 refuseAt : JsonPath -> RefusalKind -> Outcome a
 refuseAt p k = Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])
@@ -348,26 +364,199 @@ allDemands [] ws = ws
 allDemands (rd :: rds) ws = rd.demands ++ allDemands rds ws
 
 planAll : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rds : List (Ready v)) -> {ws : List SeekDemand}
-       -> Seeks ixp (allDemands rds ws) -> Outcome (List (PlannedRead v ixp))
-planAll _ _ [] _ = Done []
+       -> Seeks ixp (allDemands rds ws) -> Outcome (List (PlannedRead v ixp), Seeks ixp ws)
+planAll _ _ [] ss = Done ([], ss)
 planAll names sp (rd :: rds) ss =
   let (mine, rest) = splitSeeks {xs = rd.demands} ss in
-  andThen (planReady names sp rd mine) (\p => mapOutcome (p ::) (planAll names sp rds rest))
+  andThen (planReady names sp rd mine) (\p => mapOutcome (\(ps, left) => (p :: ps, left)) (planAll names sp rds rest))
 
-||| Every proved read of the catalogue planned, every refusal gathered: each read made ready (optimized), then
-||| the installation's one index plan over the demands of exactly the terms that run (the reads' ready terms, the
-||| writes' own target reads), then each read planned against it with the seeks that plan made for it.
-export
-planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling -> Outcome (PlannedCatalogue ap)
-planCatalogue cs ls ap sp =
-  andThen (dependenciesOf cs) $ \deps =>
-  andThen (gatherAll (ready deps cs ls) (provedReads ap)) $ \rds =>
-  let ws = concatMap writeDemands (writes (logicalPrograms ls)) in
-  andThen (planIndexes deps (allDemands rds ws)) $ \(MkPlanned ixp seeks) =>
-  andThen (namesOf sp.indexName ixp.indexes) $ \names =>
-  mapOutcome (MkPlannedCatalogue ixp (namedList names ixp.indexes)) (planAll names sp rds seeks)
+-- ---------------------------------------------------------------------------------------------------------------
+-- Writes
+
+-- An insert's term: its input region with its head the columns the insert writes (its assignment's from-input
+-- attributes, in the target's order), each read through the input region's head (Opt.Rules.Region.throughHead), so
+-- the planned query yields exactly the INSERT's columns.
+record InsertReady where
+  constructor MkInsertReady
+  change : Nat
+  target : QualName
+  head : Heading
+  term : Rel [] [] head
+  ||| The target key's columns, the order a batch's rows are inserted (and locked) in.
+  keyColumns : List Nat
+  demands : List SeekDemand
+  fact : ChangeFact
+  checks : List ResolvedInclusion
+
+-- Every element found, or Missing.
+everyFound : (a -> Lookup b) -> List a -> Lookup (List b)
+everyFound _ [] = Found []
+everyFound f (x :: xs) = case f x of
+  Found y => mapLookup (y ::) (everyFound f xs)
+  Missing => Missing
+
+-- The assignment's terms where it writes every attribute from its input; Missing where an attribute is filled (a
+-- computed or position attribute, which PostgreSQL generates) or kept.
+writesEvery : Assignment ctx fs -> Lookup (Proj ctx fs)
+writesEvery AssignNil = Found ProjNil
+writesEvery (AssignFrom e rest) = mapLookup (ProjCons e) (writesEvery rest)
+writesEvery (AssignFilled _) = Missing
+writesEvery (AssignKept _) = Missing
+
+-- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
+-- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
+insertReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change -> Outcome InsertReady
+insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
+  (InsertOp RefuseConflict, [], Join _ atoms sel proj sob _) =>
+    let q = relRefName c.target in
+    case writesEvery c.assignment of
+      Missing => refuseAt at (NotImplemented "planning an insert into a relation with a generated attribute")
+      Found p =>
+        let region = mkJoin c.targetHeading atoms sel (substProj (throughHead atoms proj) p) sob
+            MkNonEmpty key _ = relRefKeys c.target
+            checks = filter (\inc => inc.child == q && immediate inc.enforcement) (resolvedInclusions cs) in
+        -- a batch inserts its rows in its key's order, the order its row locks are taken in (Analysis.Catalogue's
+        -- KeyOrder); one row needs none
+        andThen (if fact.oneRow then Done region else keyOrdered c.targetHeading (neToList key) region) $ \term =>
+        mapOutcome (\ds => MkInsertReady i q c.targetHeading term (neToList key) ds fact checks) (demandsOfRel deps path at term)
+  (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
+  (InsertOp _, _ :: _, _) => refuseAt at (NotImplemented "planning a guarded insert")
+  (InsertOp _, [], _) => refuseAt at (NotImplemented "planning an insert of a term other than one match region")
+  (PutOp, _, _) => refuseAt at (NotImplemented "planning a put")
+  (UpdateOp, _, _) => refuseAt at (NotImplemented "planning an update")
+  (DeleteOp, _, _) => refuseAt at (NotImplemented "planning a delete")
   where
-    -- The catalogue's writes, whose own target reads the index plan serves (each is planned by its lowering, Plan.Dml).
+    keyOrdered : (h : Heading) -> List Nat -> Rel [] [] h -> Outcome (Rel [] [] h)
+    keyOrdered h cols r = case everyFound (\c => case lookupColAt h c of
+                                            ColFound t ix => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix)) Asc)
+                                            ColMissing => Missing) cols of
+      Found (k :: ks) => Done (mkOrderLimit ExactOrder r (MkOrderBy k ks) Unlimited)
+      _ => Internal (MkIce "Plan.Catalogue: a key column past its relation's heading")
+    immediate : InclusionEnforcement -> Bool
+    immediate Immediate = True
+    immediate AtCommit = False
+
+-- A proved write made ready: its catalogue stages (this slice plans a write of changes alone: no split read, no
+-- read-back, no commit-time probe) and each change an insert made ready.
+record WriteReady (0 views : PolicyViews) where
+  constructor MkWriteReady
+  proved : ProvedWrite views
+  inserts : List InsertReady
+
+writeReady : Dependencies -> CheckedSchema -> AC.Catalogue -> ProvedWrite v -> Outcome (WriteReady v)
+writeReady deps cs cat pw =
+  let w = provedWriteIR pw in
+  case writeStagesOf cat w.path of
+    Missing => Internal (MkIce "Plan.Catalogue: a write the catalogue does not hold")
+    Found st =>
+      if st.splitReads > 0 then refuseAt w.at (NotImplemented "planning a write's split reads")
+      else if st.readsBack then refuseAt w.at (NotImplemented "planning a write's read-back")
+      else if st.commitProbes > 0 then refuseAt w.at (NotImplemented "planning a write's commit-time probes")
+      else if length st.changes /= length (writeChanges w)
+        then Internal (MkIce "Plan.Catalogue: a write's changes and its catalogue statements differ")
+        else mapOutcome (MkWriteReady pw)
+               (gatherAll (\(i, (f, c)) => insertReady deps cs w.at w.path i f c)
+                          (zip [0 .. length st.changes] (zip st.changes (writeChanges w))))
+
+insertDemands : List InsertReady -> List SeekDemand -> List SeekDemand
+insertDemands [] ws = ws
+insertDemands (ir :: irs) ws = ir.demands ++ insertDemands irs ws
+
+writesDemands : List (WriteReady v) -> List SeekDemand -> List SeekDemand
+writesDemands [] ws = ws
+writesDemands (wr :: wrs) ws = insertDemands wr.inserts (writesDemands wrs ws)
+
+-- The plan's own key index of a relation, with its place: a native foreign key's parent seek.
+keyIndexIn : QualName -> (xs : List Index) -> Lookup (y ** Elem y xs)
+keyIndexIn _ [] = Missing
+keyIndexIn q (y :: ys) = if y.indexRel == q && isKey y.indexKind then Found (y ** Here)
+                         else mapLookup (\(z ** e) => (z ** There e)) (keyIndexIn q ys)
+  where
+    isKey : IndexKind -> Bool
+    isKey KeyIndex = True
+    isKey (PlannedIndex _) = False
+
+-- A native foreign key's evidence: its violation (its DDL name, its relation, its disclosure) and the parent's key
+-- seek PostgreSQL's ri_FastPathCheck makes, FOR KEY SHARE.
+nativeCheck : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> ResolvedInclusion
+           -> Outcome (NativeCheck ixp)
+nativeCheck names sp cp inc =
+  andThen (sp.constraintIdent inc.path) $ \name =>
+  case keyIndexIn inc.parent ixp.indexes of
+    Missing => Internal (MkIce ("Plan.Catalogue: a foreign key onto " ++ inc.parent.name ++ " with no key index in the plan"))
+    Found (ix ** member) =>
+      Done (MkNativeCheck (MkViolation (constraintRefFor inc.path) name inc.child (disclosureOf cp inc.path))
+              (MkOccurrence 0 (OwnRelation inc.parent (catTable sp.catalogue inc.parent))
+                 (IndexSeek ix member (nameAt names ix member) KeySeek) KeyShare []))
+
+-- One insert planned: its query planned against the installation's index plan with its own seeks, projected as
+-- INSERT INTO <target> (<columns>) <query> (Plan.Dml), refusing a key conflict; its evidence the query's occurrences
+-- and the native foreign keys PostgreSQL checks as it writes.
+planInsert : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv -> WriteIR
+          -> List StmtParam -> (ir : InsertReady) -> Seeks ixp ir.demands -> Outcome (PlannedStmt ixp)
+planInsert names sp cp sz w params ir seeks =
+  let statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
+      inputs = MkPlanInputs w.path ir.demands (MkPlanned ixp seeks) (topSizes sz)
+                 (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
+  andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
+  andThen (columnsOf ir.head.attributes) $ \cols =>
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  andThen (gatherAll (nativeCheck names sp cp) ir.checks) $ \checks =>
+  case projectDml (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols RefuseConflict NoRowsReturned) pr.entry of
+    DmlFailed _ => Internal (MkIce "Plan.Catalogue: an insert's planned query does not project")
+    DmlProjected stmt advice =>
+      andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
+      Done (ChangeStmt ir.change (InsertRows (if ir.fact.oneRow then OneRowWritten else InKeyOrder keys) OnPrimaryKey NoReadBack)
+              (MkStmt stmt advice params occs ir.fact.binds) checks)
+  where
+    keyIdents : Heading -> List Nat -> Outcome (List1 SqlIdent)
+    keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
+      Found (k :: more) => Done (k ::: more)
+      _ => Internal (MkIce "Plan.Catalogue: an insert's key past its heading")
+    columnsOf : List Attribute -> Outcome (List1 SqlIdent)
+    columnsOf [] = Internal (MkIce "Plan.Catalogue: an insert of no column")
+    columnsOf (a :: as) = Done (catAttribute sp.catalogue a.attributeName ::: map (\b => catAttribute sp.catalogue b.attributeName) as)
+
+planInserts : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv -> WriteIR
+           -> List StmtParam -> (irs : List InsertReady) -> {ws : List SeekDemand}
+           -> Seeks ixp (insertDemands irs ws) -> Outcome (List (PlannedStmt ixp), Seeks ixp ws)
+planInserts _ _ _ _ _ _ [] ss = Done ([], ss)
+planInserts names sp cp sz w params (ir :: irs) ss =
+  let (mine, rest) = splitSeeks {xs = ir.demands} ss in
+  andThen (planInsert names sp cp sz w params ir mine) $ \st =>
+  mapOutcome (\(sts, left) => (st :: sts, left)) (planInserts names sp cp sz w params irs rest)
+
+planWrites : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv
+          -> (wrs : List (WriteReady v)) -> {ws : List SeekDemand}
+          -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite v ixp))
+planWrites _ _ _ _ [] _ = Done []
+planWrites names sp cp sz (wr :: wrs) ss =
+  let w = provedWriteIR wr.proved
+      params = stmtParamsOf w.params in
+  andThen (planInserts names sp cp sz w params wr.inserts ss) $ \(sts, rest) =>
+  mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w (provedWriteProofs wr.proved) sts ::)
+    (planWrites names sp cp sz wrs rest)
+
+||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each
+||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
+||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each
+||| write planned against it with the seeks that plan made for it.
+export
+planCatalogue : CheckedSchema -> CheckedPolicies -> LogicalSet -> (ap : AccessProofs) -> Spelling
+             -> Outcome (PlannedCatalogue ap)
+planCatalogue cs cp ls ap sp =
+  andThen (dependenciesOf cs) $ \deps =>
+  andThen (catalogueOf cs ls) $ \cat =>
+  andThen (gatherAll (ready deps cs ls) (provedReads ap)) $ \rds =>
+  andThen (gatherAll (writeReady deps cs cat) (provedWrites ap)) $ \wrs =>
+  let ws = concatMap writeDemands (writes (logicalPrograms ls))
+      sz = catalogueSizes (\_, _ => NoRowBound) (relationsIR ls) in
+  andThen (planIndexes deps (allDemands rds (writesDemands wrs ws))) $ \(MkPlanned ixp seeks) =>
+  andThen (namesOf sp.indexName ixp.indexes) $ \names =>
+  andThen (planAll names sp rds seeks) $ \(reads, rest) =>
+  mapOutcome (MkPlannedCatalogue ixp (namedList names ixp.indexes) reads) (planWrites names sp cp sz wrs rest)
+  where
+    -- The catalogue's writes, whose own target reads the index plan serves.
     writes : List LogicalProgram -> List WriteIR
     writes [] = []
     writes (WriteLogical w :: ps) = w :: writes ps
