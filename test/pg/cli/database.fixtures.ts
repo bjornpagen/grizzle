@@ -178,7 +178,9 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			{ database: templateName, outcome: "stood" },
 			"and then takes it as it stands"
 		)
-		yield* Effect.orDie(gDeploy.migrate(into(templateName), parsedKey(schema), noLockWait))
+		yield* Effect.orDie(
+			gDeploy.migrate(into(templateName), parsedKey(schema), noLockWait, { kind: "unstated" })
+		)
 		const roles = yield* Effect.orDie(gDeploy.roles(into(templateName), parsedKey(schema)))
 		assert.ok(roles.length > 0, "the installation has roles")
 		yield* Effect.orDie(
@@ -241,7 +243,9 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 		 */
 		const orphanedInto = into(orphanedName)
 		yield* Effect.orDie(gDeploy.ensureDatabase(orphanedInto, maintenance))
-		yield* Effect.orDie(gDeploy.migrate(orphanedInto, parsedKey(schema), noLockWait))
+		yield* Effect.orDie(
+			gDeploy.migrate(orphanedInto, parsedKey(schema), noLockWait, { kind: "unstated" })
+		)
 		const installed = yield* Effect.orDie(gDeploy.roles(orphanedInto, parsedKey(schema)))
 		yield* substrate.superuser(`DROP DATABASE ${quoteIdent(orphanedName)} WITH (FORCE)`)
 		const orphans = yield* substrate.admin.queryValues(
@@ -255,7 +259,7 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 		)
 		yield* Effect.orDie(gDeploy.ensureDatabase(orphanedInto, maintenance))
 		const adopted = yield* Effect.result(
-			gDeploy.migrate(orphanedInto, parsedKey(schema), noLockWait)
+			gDeploy.migrate(orphanedInto, parsedKey(schema), noLockWait, { kind: "unstated" })
 		)
 		assert.ok(
 			Result.isSuccess(adopted),

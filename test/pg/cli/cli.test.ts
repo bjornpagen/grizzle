@@ -149,7 +149,9 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 						)
 						const resolved = succeeded(config)
 						const refused = yield* Effect.flip(
-							migrate(resolved, parsedKey(defined(names[0], "a schema")), noLockWait)
+							migrate(resolved, parsedKey(defined(names[0], "a schema")), noLockWait, {
+								kind: "unstated"
+							})
 						)
 						assert.ok(refused._tag === "MigrateError", `migrate refused by ${refused.message}`)
 						assert.equal(refused.stage, "owner")

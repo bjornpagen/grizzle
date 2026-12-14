@@ -41,4 +41,5 @@ export {
 	type VacuumAnalyzeReason
 } from "#adapter/migrate/errors.ts"
 export type { UninstallReport } from "#adapter/migrate/uninstall.ts"
+export type { StatedFormerSpace } from "#adapter/migrate/former-roles.ts"
 export { CliError, CommittedFilesRefused, InstallationChoiceRefused } from "#cli/errors.ts"
