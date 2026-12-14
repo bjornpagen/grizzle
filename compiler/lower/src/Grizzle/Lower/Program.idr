@@ -738,7 +738,7 @@ signatureOf ns ps = mapOutcome (\ins => MkSignature ins [] (\_ => Missing) ns []
     go k (BoundScalar n :: rest) =
       andThen (scalarTy n) (\t => mapOutcome ((n, ScalarParam (spell (ParamName k)) t) ::) (go (k + 1) rest))
     go k (BoundRun n (f ::: fs) :: rest) =
-      andThen (traverseO (\(j, g) => mapOutcome (\t => (MkFieldSpec g t Caller, spell (ParamName (k + cast j)))) (tyOf n g))
+      andThen (traverseO (\(j, g) => mapOutcome (\t => (MkAttribute g t, spell (ParamName (k + cast j)))) (tyOf n g))
                  (zip (0 :: upTo (length fs)) (f :: fs))) (\fields => case fields of
         [] => ice (WasEmpty (EmptyOf MField) WholeInstallation)
         (x :: xs) => mapOutcome ((n, RowsArrays (x ::: xs)) ::) (go (k + cast (S (length fs))) rest))

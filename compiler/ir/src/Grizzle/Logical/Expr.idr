@@ -6,6 +6,7 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
 import Grizzle.Name
 import public Grizzle.Logical.Claim
@@ -290,7 +291,7 @@ litKeyParts (LitTyped s) = ["Y", tok s]
 ||| two literals of one value under the type's equality operator but different text (numeric 1.0 and 1.00) differ.
 export
 litKey : ScalarTy -> Literal -> String
-litKey t l = fastConcat (tok (scalarTyKey t) :: litKeyParts l)
+litKey t l = fastConcat (tok (spellingText (spellTy t)) :: litKeyParts l)
 
 ||| Whether a literal's key is its value's class under its type's equality operator, so two such literals of one type
 ||| with different keys are different values: integers written as integers, booleans, text (NFC, compared bytewise
@@ -320,11 +321,11 @@ mutual
   keyParts n (ELit t v) acc = "l" :: tyTok n t :: (litKeyParts v ++ acc)
   keyParts _ ETransactionTime acc = "t" :: acc
   keyParts n (EApply (FnCast a b) as) acc =
-    if scalarTyKey (n a) == scalarTyKey (n b)
+    if n a == n b
       then soleArgKey n as acc
       else "a" :: tok (fnKey (FnCast (n a) (n b))) :: argsKey n as acc
   keyParts n (EApply (FnAtBase q b) as) acc =
-    if scalarTyKey (n (TyRefinement q)) == scalarTyKey (n b)
+    if n (TyRefinement q) == n b
       then soleArgKey n as acc
       else "a" :: tok (fnKey (FnAtBase q b)) :: argsKey n as acc
   keyParts n (EApply f as) acc = "a" :: tok (fnKey f) :: argsKey n as acc
@@ -341,7 +342,7 @@ mutual
   keyParts n (ECases x a as) acc = "w" :: natTok (length as) :: keyParts n x (armKey n a (armsKey n as acc))
 
   tyTok : (ScalarTy -> ScalarTy) -> ScalarTy -> String
-  tyTok n t = tok (scalarTyKey (n t))
+  tyTok n t = tok (spellingText (spellTy (n t)))
 
   -- A one-argument list spelled as its argument alone (a cast elided by the normalization).
   soleArgKey : (ScalarTy -> ScalarTy) -> Args ctx ts -> List String -> List String

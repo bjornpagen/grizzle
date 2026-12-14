@@ -138,9 +138,9 @@ insertProgram r =
         (assignmentOf op modes hin (attributes (heading r)))))
   where
     -- Whether the caller writes the attribute (every attribute of the input rows, nothing the database fills).
-    callerWritten : TotalMap String FieldMode -> Attribute -> Bool
+    callerWritten : TotalMap String WriteFill -> Attribute -> Bool
     callerWritten modes f = case lookupMap (attributeName f) modes of
-      Found md => callerWrites md
+      Found md => callerGives md
       Missing => False
 
 -- Every name of the one namespace of relations and programs an author declared, at its node.

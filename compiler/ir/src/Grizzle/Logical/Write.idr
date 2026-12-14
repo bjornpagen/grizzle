@@ -55,6 +55,22 @@ data ChangeOp : Type where
   UpdateOp : ChangeOp
   DeleteOp : ChangeOp
 
+||| A stamp's clock, by name: a lock group's (every stamped column of its relations), or an own stamp's child (its
+||| relation and column).
+public export
+data ClockName : Type where
+  GroupClockName : (group : QualName) -> ClockName
+  ChildClockName : (relation : QualName) -> (clock : String) -> ClockName
+
+||| Where a stamp takes its value (Check.Schema.Stamp.stampFillOf): its clock's one head, at the value the row's `key`
+||| columns hold (the clock key, in its order). One call takes one stamp per clock and key, greatest(the database clock
+||| in microseconds, head + 1), and every statement of the call that stamps there reuses it.
+public export
+record StampFill where
+  constructor MkStampFill
+  clock : ClockName
+  key : NonEmpty String
+
 ||| How each attribute of the changed relation is written from the input row (row 0): from a term over it, filled by
 ||| the database (transaction time, a computed attribute, a position), a computed attribute the database fills whose
 ||| value the input also gives (the write checks the given value equal to the computed one and stores the computed
@@ -65,8 +81,7 @@ data Assignment : List Heading -> List Attribute -> Type where
   AssignNil : Assignment ctx []
   AssignFrom : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignFilled : Assignment ctx fs -> Assignment ctx (f :: fs)
-  ||| A stamp the database fills from its clock's head, its typed source carried intact (Check.Schema.Stamp's
-  ||| StampFill), so planning and migration read where the value comes from, never a generic fill.
+  ||| A stamp the database fills from its clock's head, its typed source carried intact (its StampFill), so planning and migration read where the value comes from, never a generic fill.
   AssignStamped : StampFill -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignChecked : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   ||| The writing transaction's time, a stored column the database fills (never the caller): its type is a timestamp.

@@ -5,6 +5,7 @@ module Grizzle.Refusal.Format
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 
 %default total
@@ -68,7 +69,7 @@ preconditionText NonNegative = "the operand is at least zero"
 preconditionText Positive = "the operand is above zero"
 preconditionText Finite = "the operand is finite"
 preconditionText (Within lo hi) = "the operand is within " ++ lo ++ " and " ++ hi
-preconditionText (LexicalForm t) = "the text is of the lexical form of " ++ scalarTyKey t
+preconditionText (LexicalForm t) = "the text is of the lexical form of " ++ spellingText (spellTy t)
 
 public export
 nearest : Nearest -> String
@@ -263,7 +264,7 @@ formatRefusalKind (AttributeNotCallerWritten r a) =
 formatRefusalKind (RelationNotMutable r) =
   qual r ++ " is not mutable, so its rows cannot be updated or deleted; declare it mutable, or write new rows"
 formatRefusalKind (TypeMismatch expected found) =
-  "expected a value of type " ++ quoted (scalarTyKey expected) ++ ", found " ++ quoted (scalarTyKey found)
+  "expected a value of type " ++ quoted (spellingText (spellTy expected)) ++ ", found " ++ quoted (spellingText (spellTy found))
 formatRefusalKind (LiteralOutsideRefinement r lit) = "the literal " ++ shown lit ++ " is not a value of " ++ qual r
 formatRefusalKind (LiteralNotNfc lit) =
   "the literal " ++ shown lit ++ " is not in Unicode Normalization Form C; write it normalized (grizzle never normalizes)"
@@ -306,7 +307,7 @@ formatRefusalKind (RangeOverNonInterval r) =
   "a range of " ++ qual r ++ " holds every value between its bounds, but " ++ qual r ++ "'s predicate is no interval"
     ++ " of its value; state it as bounds on its value (<, <=, >, >=, = or between a literal), joined by and"
 formatRefusalKind (ComputeAtTypes fn args) =
-  "no " ++ fn ++ " takes (" ++ joinWith ", " args ++ "); give its arguments the types its signature names"
+  "no " ++ fn ++ " takes (" ++ joinWith ", " (map spellingText args) ++ "); give its arguments the types its signature names"
 formatRefusalKind ShardCountNotLiteral = "a shard's count is an int4 literal; write the number of shards as one"
 formatRefusalKind (ShardCountOutOfRange n) = "a shard's count is 1 to 2147483647, not " ++ show n
 formatRefusalKind ShardNothingToShard = "a shard has nothing to shard by; give it at least one argument after its count"

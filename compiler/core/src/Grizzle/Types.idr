@@ -265,6 +265,11 @@ numericFixed p s = fixedWith p s (validTypmod p s) Refl
 fixedWithHolds True eq ok = rewrite trueProofsAgree eq ok in Refl
 fixedWithHolds False eq ok = absurd (trans (sym eq) ok)
 
+||| A fixed typmod whose bounds hold is the one numericFixed mints.
+export
+0 numericFixedFound : (p : Bits32) -> (s : Int32) -> (ok : validTypmod p s = True) -> numericFixed p s = Found (NumericFixed p s ok)
+numericFixedFound p s ok = fixedWithHolds (validTypmod p s) Refl ok
+
 ||| The text search configurations a search document is built with.
 public export
 data SearchConfig : Type where
@@ -362,6 +367,11 @@ vectorOf d = vectorWith d (validDims d) Refl
 0 vectorWithHolds : (b : Bool) -> (eq : validDims d = b) -> (ok : validDims d = True) -> vectorWith d b eq = Found (TyVector d ok)
 vectorWithHolds True eq ok = rewrite trueProofsAgree eq ok in Refl
 vectorWithHolds False eq ok = absurd (trans (sym eq) ok)
+
+||| A vector type whose bound holds is the one vectorOf mints.
+export
+0 vectorOfFound : (d : Bits32) -> (ok : validDims d = True) -> vectorOf d = Found (TyVector d ok)
+vectorOfFound d ok = vectorWithHolds (validDims d) Refl ok
 
 scalarCode : ScalarTy -> Code
 scalarCode TyBool = CNode 0 []
@@ -510,266 +520,9 @@ public export
 qualNameKey : QualName -> String
 qualNameKey (MkQualName (MkSchemaName s) n) = lengthPrefixed s ++ lengthPrefixed n
 
-||| The one canonical spelling of a scalar type: injective (two types share a spelling only if they are equal),
-||| typmods included, a named type by its qualified name.
-public export
-scalarTyKey : ScalarTy -> String
-scalarTyKey TyBool = "bool"
-scalarTyKey TyInt2 = "int2"
-scalarTyKey TyInt4 = "int4"
-scalarTyKey TyInt8 = "int8"
-scalarTyKey TyNatural = "natural"
-scalarTyKey TyFloat4 = "float4"
-scalarTyKey TyFloat8 = "float8"
-scalarTyKey TyMoney = "money"
-scalarTyKey TyDate = "date"
-scalarTyKey TyTimestamp = "timestamp"
-scalarTyKey TyUuid = "uuid"
-scalarTyKey TyBytea = "bytea"
-scalarTyKey TySha256 = "sha256"
-scalarTyKey TyInet = "inet"
-scalarTyKey TyCidr = "cidr"
-scalarTyKey (TyNumeric NumericAny) = "numeric"
-scalarTyKey (TyNumeric NumericIntegral) = "numeric(integral)"
-scalarTyKey (TyNumeric (NumericFixed p s _)) = "numeric(" ++ show p ++ "," ++ show s ++ ")"
-scalarTyKey TyText = "text"
-scalarTyKey (TyRange t) = "range(" ++ scalarTyKey t ++ ")"
-scalarTyKey (TyVector n _) = "vector(" ++ show n ++ ")"
-scalarTyKey (TySearch SearchSimple) = "search(simple)"
-scalarTyKey (TySearch SearchEnglish) = "search(english)"
-scalarTyKey (TyRefinement q) = "refinement(" ++ qualNameKey q ++ ")"
-scalarTyKey (TySum q) = "sum(" ++ qualNameKey q ++ ")"
-scalarTyKey (TyEnum q Ordered) = "enum(ordered," ++ qualNameKey q ++ ")"
-scalarTyKey (TyEnum q Unordered) = "enum(unordered," ++ qualNameKey q ++ ")"
-scalarTyKey (TySet q) = "set(" ++ qualNameKey q ++ ")"
-
-||| A scalar type read from the front of a spelling, with the text after it; or no type spelt there.
-data TyRead : Type where
-  ReadTy : ScalarTy -> List Char -> TyRead
-  NoTy : TyRead
-
-||| The text after a word the text starts with.
-afterWord : String -> List Char -> Lookup (List Char)
-afterWord w cs = go (unpack w) cs
-  where
-    go : List Char -> List Char -> Lookup (List Char)
-    go [] rest = Found rest
-    go (x :: xs) (y :: ys) = if x == y then go xs ys else Missing
-    go (_ :: _) [] = Missing
-
-||| A decimal integer read from the front of a text, and the text after it; or no digit there.
-data Decimal : Type where
-  DecimalOf : Integer -> List Char -> Decimal
-  NoDecimal : Decimal
-
-||| The digits at the front of a text, at most eleven (no key spells a longer number: a Bits32 has ten digits, so a
-||| longer run is no key and is not read past), as their value. Whether they are the canonical spelling of the value
-||| (no leading zero, no "-0") is decided once, by spelling the whole type back.
-digitsAt : List Char -> Decimal
-digitsAt [] = NoDecimal
-digitsAt (c :: rest) = if isDigit c then go 10 (digit c) rest else NoDecimal
-  where
-    digit : Char -> Integer
-    digit d = cast (ord d - 48)
-    go : Nat -> Integer -> List Char -> Decimal
-    go _ v [] = DecimalOf v []
-    go k v (d :: more) =
-      if isDigit d
-        then (case k of
-          Z => NoDecimal
-          S k' => go k' (v * 10 + digit d) more)
-        else DecimalOf v (d :: more)
-
-||| A decimal integer at the front of a text, a minus sign allowed.
-numberAt : List Char -> Decimal
-numberAt ('-' :: cs) = case digitsAt cs of
-  DecimalOf v rest => DecimalOf (negate v) rest
-  NoDecimal => NoDecimal
-numberAt cs = digitsAt cs
-
-||| A length-prefixed part (`lengthPrefixed`) at the front of a text.
-readPart : List Char -> Lookup (String, List Char)
-readPart cs = case digitsAt cs of
-  DecimalOf v (':' :: rest) =>
-    let n = integerToNat v
-        part = take n rest
-     in if length part == n then Found (pack part, drop n rest) else Missing
-  _ => Missing
-
-||| A qualified name's key (`qualNameKey`) at the front of a text, then a closing parenthesis.
-readQualClose : List Char -> Lookup (QualName, List Char)
-readQualClose cs = case readPart cs of
-  Missing => Missing
-  Found (s, r1) => case readPart r1 of
-    Missing => Missing
-    Found (n, ')' :: r2) => Found (MkQualName (MkSchemaName s) n, r2)
-    Found _ => Missing
-
-named : (QualName -> ScalarTy) -> List Char -> TyRead
-named f ('(' :: r) = case readQualClose r of
-  Found (q, rest) => ReadTy (f q) rest
-  Missing => NoTy
-named _ _ = NoTy
-
-||| One scalar type spelt at the front of a text. The fuel is the text's length: each nested type reads a shorter
-||| text.
-readTy : Nat -> List Char -> TyRead
-readTy Z _ = NoTy
-readTy (S f) cs =
-  let (word, rest) = span (\c => if isLower c then True else isDigit c) cs
-   in case pack word of
-        "bool" => ReadTy TyBool rest
-        "int2" => ReadTy TyInt2 rest
-        "int4" => ReadTy TyInt4 rest
-        "int8" => ReadTy TyInt8 rest
-        "natural" => ReadTy TyNatural rest
-        "float4" => ReadTy TyFloat4 rest
-        "float8" => ReadTy TyFloat8 rest
-        "money" => ReadTy TyMoney rest
-        "date" => ReadTy TyDate rest
-        "timestamp" => ReadTy TyTimestamp rest
-        "uuid" => ReadTy TyUuid rest
-        "bytea" => ReadTy TyBytea rest
-        "sha256" => ReadTy TySha256 rest
-        "inet" => ReadTy TyInet rest
-        "cidr" => ReadTy TyCidr rest
-        "text" => ReadTy TyText rest
-        "numeric" => case rest of
-          '(' :: 'i' :: 'n' :: 't' :: 'e' :: 'g' :: 'r' :: 'a' :: 'l' :: ')' :: r1 => ReadTy (TyNumeric NumericIntegral) r1
-          '(' :: r1 => case numberAt r1 of
-            DecimalOf p (',' :: r2) => case numberAt r2 of
-              DecimalOf sc (')' :: r3) => case numericFixed (cast p) (cast sc) of
-                Found np => ReadTy (TyNumeric np) r3
-                Missing => NoTy
-              _ => NoTy
-            _ => NoTy
-          _ => ReadTy (TyNumeric NumericAny) rest
-        "range" => case rest of
-          '(' :: r1 => case readTy f r1 of
-            ReadTy t (')' :: r2) => ReadTy (TyRange t) r2
-            _ => NoTy
-          _ => NoTy
-        "vector" => case rest of
-          '(' :: r1 => case digitsAt r1 of
-            DecimalOf n (')' :: r2) => case vectorOf (cast n) of
-              Found v => ReadTy v r2
-              Missing => NoTy
-            _ => NoTy
-          _ => NoTy
-        "search" => case afterWord "(simple)" rest of
-          Found r => ReadTy (TySearch SearchSimple) r
-          Missing => case afterWord "(english)" rest of
-            Found r => ReadTy (TySearch SearchEnglish) r
-            Missing => NoTy
-        "refinement" => named TyRefinement rest
-        "sum" => named TySum rest
-        "set" => named TySet rest
-        "enum" => case afterWord "(ordered," rest of
-          Found r => named (\q => TyEnum q Ordered) ('(' :: r)
-          Missing => case afterWord "(unordered," rest of
-            Found r => named (\q => TyEnum q Unordered) ('(' :: r)
-            Missing => NoTy
-        _ => NoTy
-
-||| The scalar type a spelling is the key of: the inverse of `scalarTyKey`. A text is the key of a type exactly when
-||| it reads as that type and the type spells back to it, so a number out of range, a leading zero or a `+` is no key.
-export
-scalarTyFromKey : String -> Lookup ScalarTy
-scalarTyFromKey k = case readTy (S (length k)) (unpack k) of
-  ReadTy t [] => if scalarTyKey t == k then Found t else Missing
-  _ => Missing
-
 ------------------------------------------------------------------------------
 -- Attributes and headings
 ------------------------------------------------------------------------------
-
-||| A stamp's clock, by name: a lock group's (every stamped column of its relations), or an own stamp's child (its
-||| relation and column).
-public export
-data ClockName : Type where
-  GroupClockName : (group : QualName) -> ClockName
-  ChildClockName : (relation : QualName) -> (clock : String) -> ClockName
-
-export
-eqClockName : ClockName -> ClockName -> Bool
-eqClockName (GroupClockName a) (GroupClockName b) = a == b
-eqClockName (ChildClockName a c) (ChildClockName b d) = a == b && c == d
-eqClockName (GroupClockName _) (ChildClockName _ _) = False
-eqClockName (ChildClockName _ _) (GroupClockName _) = False
-
-||| Where a stamp takes its value: its clock's one head, at the value the row's `key` columns hold (the clock key, in
-||| its order). One call takes one stamp per clock and key, greatest(the database clock in microseconds, head + 1),
-||| and every statement of the call that stamps there reuses it.
-public export
-record StampFill where
-  constructor MkStampFill
-  clock : ClockName
-  key : NonEmpty String
-
-export
-eqStampFill : StampFill -> StampFill -> Bool
-eqStampFill (MkStampFill a k) (MkStampFill b l) = eqClockName a b && neToList k == neToList l
-
-||| How an attribute of a base relation gets its value.
-public export
-data FieldMode : Type where
-  ||| The caller gives it.
-  Caller : FieldMode
-  ||| The transaction-time timestamp of the writing transaction.
-  TransactionTimestamp : FieldMode
-  ||| A computed attribute: an expression over the row's other attributes.
-  Computed : FieldMode
-  ||| Kept by the update program's delta rules.
-  Maintained : FieldMode
-  ||| An aggregate the update program keeps, from a start value.
-  MaintainedAggregate : FieldMode
-  ||| A position: one past its group's greatest, stamped by the insert that adds the tuple.
-  Position : FieldMode
-  ||| A stamp, filled from its clock's head (StampFill).
-  StampedAt : StampFill -> FieldMode
-
-export
-eqFieldMode : FieldMode -> FieldMode -> Bool
-eqFieldMode Caller Caller = True
-eqFieldMode TransactionTimestamp TransactionTimestamp = True
-eqFieldMode Computed Computed = True
-eqFieldMode Maintained Maintained = True
-eqFieldMode MaintainedAggregate MaintainedAggregate = True
-eqFieldMode Position Position = True
-eqFieldMode (StampedAt a) (StampedAt b) = eqStampFill a b
-eqFieldMode _ _ = False
-
-export
-Eq FieldMode where
-  (==) = eqFieldMode
-
-||| Whether the caller writes the attribute.
-public export
-callerWrites : FieldMode -> Bool
-callerWrites Caller = True
-callerWrites TransactionTimestamp = False
-callerWrites Computed = False
-callerWrites Maintained = False
-callerWrites MaintainedAggregate = False
-callerWrites Position = False
-callerWrites (StampedAt _) = False
-
-||| An attribute: its name, its type and how it gets its value.
-public export
-record FieldSpec where
-  constructor MkFieldSpec
-  fieldName : String
-  fieldTy : ScalarTy
-  fieldMode : FieldMode
-
-export
-eqFieldSpec : FieldSpec -> FieldSpec -> Bool
-eqFieldSpec (MkFieldSpec n1 t1 m1) (MkFieldSpec n2 t2 m2) =
-  if eqFieldMode m1 m2 then (if n1 == n2 then t1 == t2 else False) else False
-
-export
-Eq FieldSpec where
-  (==) = eqFieldSpec
 
 ||| An attribute of a heading: its name and its type.
 public export
@@ -778,11 +531,6 @@ record Attribute where
   attributeName : String
   attributeTy : ScalarTy
 
-||| A declared attribute as a heading holds it: its name and type.
-public export
-attributeOf : FieldSpec -> Attribute
-attributeOf (MkFieldSpec n t _) = MkAttribute n t
-
 ||| Whether attributes' names strictly ascend (in code point order, which is the order of their UTF-8 bytes): sorted
 ||| and distinct.
 public export
@@ -790,8 +538,8 @@ ascendingAttributes : List Attribute -> Bool
 ascendingAttributes (a :: rest@(b :: _)) = if attributeName a < attributeName b then ascendingAttributes rest else False
 ascendingAttributes _ = True
 
-||| A relation's heading: its qualified name and its attributes, their names strictly ascending. A base relation's
-||| declared attributes (`FieldSpec`) say how each gets its value; a heading, of any relation, says only what it holds.
+||| A relation's heading: its qualified name and its attributes, their names strictly ascending: what it holds (how a
+||| base relation's columns get their values is its checked schema's column roles).
 public export
 record Heading where
   constructor MkHeading
@@ -861,12 +609,6 @@ headingAttribute h n = go (attributes h)
     go [] = Missing
     go (a :: as) = if attributeName a == n then Found a else go as
 
-||| The declared attribute of a name.
-public export
-lookupAttribute : String -> List FieldSpec -> Lookup FieldSpec
-lookupAttribute _ [] = Missing
-lookupAttribute n (f :: fs) = if fieldName f == n then Found f else lookupAttribute n fs
-
 ||| Whether a list of names holds no name twice: sorted (a stable merge sort), then each name compared with the next,
 ||| O(n log n).
 public export
@@ -890,12 +632,6 @@ distinctNames names = adjacentDiffer (sortNames (length names) (map (\n => [n]) 
     adjacentDiffer : List String -> Bool
     adjacentDiffer (a :: b :: rest) = if a == b then False else adjacentDiffer (b :: rest)
     adjacentDiffer _ = True
-
-||| The names of a list of attributes, in order.
-public export
-attributeNames : List FieldSpec -> List String
-attributeNames [] = []
-attributeNames (f :: fs) = fieldName f :: attributeNames fs
 
 ------------------------------------------------------------------------------
 -- Relations, cardinality, operations, capabilities

@@ -10,6 +10,7 @@ import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
@@ -680,7 +681,7 @@ mutual
       Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs =>
         case resolveCompute (refinementBase env.resolver) fn (argTypes (env.resolver) bs) of
           Found f => applied f bs
-          Missing => refuse env (ComputeAtTypes (computeFnText fn) (map scalarTyKey (argTypes (env.resolver) ts)))))
+          Missing => refuse env (ComputeAtTypes (computeFnText fn) (map spellTy (argTypes (env.resolver) ts)))))
     where
       applied : ScalarFn -> List (Term ctx) -> Outcome (Term ctx)
       applied f xs = mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) xs)
@@ -792,7 +793,7 @@ mutual
         Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs => case sendTys (argTypes (env.resolver) bs) of
           Found ss => let f = Scalar.Registry.FnShard n inRange ss in
             mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) bs)
-          Missing => refuse env (ComputeAtTypes "shard" (map scalarTyKey tys)))))
+          Missing => refuse env (ComputeAtTypes "shard" (map spellTy tys)))))
 
   inferList : TermEnv -> Nat -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Term ctx))
   inferList _ _ _ [] = Done []

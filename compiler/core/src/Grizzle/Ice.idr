@@ -11,6 +11,7 @@ module Grizzle.Ice
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Json
 
 %default total
@@ -469,7 +470,7 @@ lookupText : IceSought -> String
 lookupText (LookupDecl p) = "no " ++ subjectText (SubjectDecl p) ++ " in the checked schema"
 lookupText (LookupKind k) = "no " ++ declKindWord k ++ " of the name in the checked schema"
 lookupText (LookupMember m s) = "no " ++ memberText m ++ " of " ++ subjectText s ++ " where the pass reads one"
-lookupText (LookupEquality t) = "no equality operator at " ++ scalarTyKey t
+lookupText (LookupEquality t) = "no equality operator at " ++ spellingText (spellTy t)
 
 admittedText : IceAdmitted -> String
 admittedText (AdmittedName s) = "a name of " ++ subjectText s ++ " the name rule admitted is no author's name"
@@ -541,12 +542,12 @@ twiceText TwiceRank = "row lock rank"
 twiceText TwiceColumn = "column in one reference"
 
 mistypedText : IceMistyped -> String
-mistypedText (TermType e f) = "a term of " ++ scalarTyKey f ++ " where the checker typed " ++ scalarTyKey e
-mistypedText (LiteralKind e) = "a literal of another kind than " ++ scalarTyKey e
-mistypedText (NotBool f) = "a comparison of " ++ scalarTyKey f ++ ", not bool"
-mistypedText (NotSum f) = "a sum's operation on " ++ scalarTyKey f
+mistypedText (TermType e f) = "a term of " ++ spellingText (spellTy f) ++ " where the checker typed " ++ spellingText (spellTy e)
+mistypedText (LiteralKind e) = "a literal of another kind than " ++ spellingText (spellTy e)
+mistypedText (NotBool f) = "a comparison of " ++ spellingText (spellTy f) ++ ", not bool"
+mistypedText (NotSum f) = "a sum's operation on " ++ spellingText (spellTy f)
 mistypedText (TwoHeadings s) = "two headings of " ++ subjectText s ++ " where the checker typed one"
-mistypedText (NoBinaryForm t) = "a COPY column of " ++ scalarTyKey t ++ ", which the runtime writes in no binary form"
+mistypedText (NoBinaryForm t) = "a COPY column of " ++ spellingText (spellTy t) ++ ", which the runtime writes in no binary form"
 mistypedText (PatternNotText s) = "a pattern of " ++ subjectText s ++ " over a base that is no text"
 mistypedText (ReturnKindDiffers s) = "a function of " ++ subjectText s ++ " read as rows where it returns a scalar, or back"
 

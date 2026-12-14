@@ -11,6 +11,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Logical.Rel
@@ -70,7 +71,7 @@ publicationName (Matched c p (Publish _ who d (MkRelRef q h keys))) =
            , JString (qualNameKey q), JArray (map column h.attributes), JArray (map key (neToList keys)) ]
   where
     column : Attribute -> Json
-    column a = JArray [JString a.attributeName, JString (scalarTyKey a.attributeTy)]
+    column a = JArray [JString a.attributeName, JString (spellingText (spellTy a.attributeTy))]
 
     key : NonEmpty Nat -> Json
     key k = JArray (map (JInt . cast) (neToList k))

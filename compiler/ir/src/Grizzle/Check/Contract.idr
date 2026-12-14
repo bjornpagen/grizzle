@@ -10,6 +10,7 @@ import Data.List1
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Desc.Ast
@@ -39,8 +40,8 @@ export
 claimJson : ClaimSpec -> Json
 claimJson c = JObject
   [ ("declaration", qual (claimDeclaration c)), ("member", str (claimMember c)), ("origin", originJson (claimOrigin c))
-  , ("path", JArray (map str (forget (claimJsonPath c)))), ("type", str (scalarTyKey (claimType c)))
-  , ("base", str (scalarTyKey (claimBase c))) ]
+  , ("path", JArray (map str (forget (claimJsonPath c)))), ("type", str (spellingText (spellTy (claimType c))))
+  , ("base", str (spellingText (spellTy (claimBase c)))) ]
 
 rowsJson : CheckedRows s p r -> Json
 rowsJson rows = case rowsView rows of

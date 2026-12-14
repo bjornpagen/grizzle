@@ -13,6 +13,7 @@ module Grizzle.Refusal
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import public Grizzle.Ice
 
 %default total
@@ -340,7 +341,7 @@ data RefusalKind : Type where
   ||| A `vector(dimensions)` outside 1..16000.
   VectorDimensionsOutOfRange : (dimensions : Integer) -> RefusalKind
   ||| A compute applied to arguments of types no function of its name takes (`fn` and the argument types, in order).
-  ComputeAtTypes : (fn : String) -> (args : List String) -> RefusalKind
+  ComputeAtTypes : (fn : String) -> (args : List TypeSpelling) -> RefusalKind
   ||| A `shard(count, ...)` whose count is not an integer literal (an int4 literal, or an integer written as one).
   ShardCountNotLiteral : RefusalKind
   ||| A `shard(count, ...)` whose count is outside 1..2147483647.

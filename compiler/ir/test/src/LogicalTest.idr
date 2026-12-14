@@ -17,6 +17,7 @@ import Data.List1
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
 import Grizzle.Desc.Ast
@@ -200,10 +201,10 @@ refEq (MkAnyExpr t1 e1) (MkAnyExpr t2 e2) = t1 == t2 && exprCols e1 == exprCols 
   where
     shape : Expr ctx t -> String
     shape (ECol _ _) = "col"
-    shape (EParam n t) = "param " ++ n ++ " " ++ scalarTyKey t
-    shape (ELit t (LitInteger i)) = "int " ++ show i ++ " " ++ scalarTyKey t
-    shape (ELit t (LitDecimal d)) = "dec " ++ d ++ " " ++ scalarTyKey t
-    shape (ELit t (LitText s)) = "text " ++ s ++ " " ++ scalarTyKey t
+    shape (EParam n t) = "param " ++ n ++ " " ++ spellingText (spellTy t)
+    shape (ELit t (LitInteger i)) = "int " ++ show i ++ " " ++ spellingText (spellTy t)
+    shape (ELit t (LitDecimal d)) = "dec " ++ d ++ " " ++ spellingText (spellTy t)
+    shape (ELit t (LitText s)) = "text " ++ s ++ " " ++ spellingText (spellTy t)
     shape ETransactionTime = "now"
     shape (EApply f _) = "apply " ++ fnKey f
     shape _ = "other"

@@ -22,6 +22,7 @@ import Grizzle.Encoding.UnicodeTables
 import Grizzle.Json
 import Grizzle.Refusal.Format
 import Grizzle.Types
+import Grizzle.TypeSpelling
 
 %default total
 
@@ -361,44 +362,62 @@ checkCollections t =
    in t12
 
 ------------------------------------------------------------------------------
--- Scalar type keys: scalarTyFromKey is scalarTyKey's inverse
+-- Type spellings: the codec's round trip and canonicality on samples, and the primitive laws its proof assumes
 ------------------------------------------------------------------------------
 
 sampleQual : QualName
 sampleQual = MkQualName (MkSchemaName "a(b),c") "d:)e"
 
-||| Every arm, a nested range, typmods at their bounds and a name whose parts hold the key's own punctuation.
+||| Every arm, a nested range, typmods at their bounds and a name whose parts hold the spelling's own punctuation.
 sampleTys : List ScalarTy
 sampleTys =
   [ TyBool, TyInt2, TyInt4, TyInt8, TyNatural, TyFloat4, TyFloat8, TyMoney, TyDate, TyTimestamp, TyUuid, TyBytea
   , TySha256, TyInet, TyCidr, TyNumeric NumericAny, TyNumeric NumericIntegral, TyNumeric (NumericFixed 1000 (-1000) Refl), TyNumeric (NumericFixed 1 0 Refl)
-  , TyText, TyRange TyInt4, TyRange (TyRange (TyNumeric (NumericFixed 12 2 Refl))), TyVector 1 Refl, TyVector 16000 Refl
+  , TyText, TyRange TyInt4, TyRange (TyRange (TyNumeric (NumericFixed 12 2 Refl))), TyRange (TyNumeric NumericAny), TyVector 1 Refl, TyVector 16000 Refl
   , TySearch SearchSimple, TySearch SearchEnglish, TyRefinement sampleQual, TySum (MkQualName (MkSchemaName "") "")
   , TyEnum sampleQual Ordered, TyEnum sampleQual Unordered, TySet sampleQual, TyRange (TyEnum sampleQual Ordered) ]
 
 roundTrips : ScalarTy -> Bool
-roundTrips t = case scalarTyFromKey (scalarTyKey t) of
-  Found u => scalarTyKey u == scalarTyKey t
-  Missing => False
+roundTrips t = mapLookup typeOfSpelling (readSpellingText (spellingText (spellTy t))) == Found t
+
+||| The texts scalarTyKey spelt, byte for byte (the snapshot, lock keys and digests hold them).
+spelt : List (ScalarTy, String)
+spelt =
+  [ (TyNumeric (NumericFixed 12 2 Refl), "numeric(12,2)"), (TyNumeric (NumericFixed 5 (-3) Refl), "numeric(5,-3)")
+  , (TyNumeric NumericIntegral, "numeric(integral)"), (TyRange (TyRange TyInt8), "range(range(int8))")
+  , (TyVector 16000 Refl, "vector(16000)"), (TySearch SearchEnglish, "search(english)")
+  , (TyEnum sampleQual Unordered, "enum(unordered,6:a(b),c4:d:)e)"), (TySet (MkQualName (MkSchemaName "") ""), "set(0:0:)")
+  , (TyRefinement sampleQual, "refinement(6:a(b),c4:d:)e)"), (TySum sampleQual, "sum(6:a(b),c4:d:)e)") ]
 
 ||| Texts no type spells: unknown words, trailing text, unclosed or wrong punctuation, non-canonical or out-of-range
 ||| numbers, a length prefix past the text.
-notKeys : List String
-notKeys =
+notSpellings : List String
+notSpellings =
   [ "", "boolean", "int4 ", "int4)", "range(int4", "range()", "numeric(", "numeric(05,2)", "numeric(+5,2)"
-  , "numeric(4294967296,0)", "numeric(5,-0)", "vector(-1)", "vector(01)", "search(german)", "sum(1:a1:b"
-  , "sum(9:a1:b)", "enum(1:a1:b)", "set(01:a1:b)", "range(range(text))x", "numeric(-,2)", "vector()"
+  , "numeric(4294967296,0)", "numeric(5,-0)", "numeric(0,0)", "vector(-1)", "vector(01)", "vector(0)", "search(german)"
+  , "sum(1:a1:b", "sum(9:a1:b)", "enum(1:a1:b)", "set(01:a1:b)", "range(range(text))x", "numeric(-,2)", "vector()"
   , "vector(4294967295000)", "vector(00000000000000000001)", "sum(99999999999999999999:a1:b)" ]
 
 spellsNoType : String -> Bool
-spellsNoType k = case scalarTyFromKey k of
+spellsNoType k = case readSpellingText k of
   Found _ => False
   Missing => True
 
-checkTypeKeys : Tally -> Tally
-checkTypeKeys t =
-  let t1 = expect "scalarTyFromKey reads back every type's key" (all roundTrips sampleTys) t
-   in expect "scalarTyFromKey refuses texts no type spells" (all spellsNoType notKeys) t1
+||| SpellingLaws on samples: each Bits32 and Int32 at its bounds and between, and texts holding punctuation and
+||| multi-byte characters.
+lawsHold : Bool
+lawsHold =
+  all (\n => readBits32 (bits32Onto n [')']) == Found (n, [')'])) [0, 1, 9, 10, 1000, 16000, 4294967295]
+  && all (\n => readInt32 (int32Onto n [',']) == Found (n, [','])) [0, 1, -1, 1000, -1000, 2147483647, -2147483648]
+  && all (\s => readPart (partOnto s [')']) == Found (s, [')'])) ["", "a", "a(b),c", "d:)e", "12:x", "\x00e9t\x00e9"]
+  && all (\cs => unpack (pack cs) == cs) [[], ['a'], ['(', '\x00e9', ')']]
+
+checkTypeSpellings : Tally -> Tally
+checkTypeSpellings t =
+  let t1 = expect "readSpellingText reads back every type's spelling" (all roundTrips sampleTys) t
+      t2 = expect "spellingText spells as scalarTyKey did" (all (\(ty, s) => spellingText (spellTy ty) == s) spelt) t1
+      t3 = expect "the codec's primitive laws hold on samples" lawsHold t2
+   in expect "readSpellingText refuses texts no type spells" (all spellsNoType notSpellings) t3
 
 ------------------------------------------------------------------------------
 -- Budgets: the reader and the writer are linear
@@ -465,7 +484,7 @@ main = do
   long <- readOrFail (nist ++ "/SHA256LongMsg.rsp")
   monte <- readOrFail (nist ++ "/SHA256Monte.rsp")
   norm <- readOrFail normTest
-  let t = checkTypeKeys (checkCollections (checkJson (checkEncodings (checkNormalization norm (checkMonte monte (checkMessages "SHA256LongMsg" long (checkMessages "SHA256ShortMsg" short tally)))))))
+  let t = checkTypeSpellings (checkCollections (checkJson (checkEncodings (checkNormalization norm (checkMonte monte (checkMessages "SHA256LongMsg" long (checkMessages "SHA256ShortMsg" short tally)))))))
   b <- checkBudgets
   let t = MkTally (passed t + passed b) (failures t ++ failures b)
   putStrLn ("Unicode " ++ unicodeVersion ++ ": " ++ show (passed t) ++ " passed, " ++ show (length (failures t)) ++ " failed")

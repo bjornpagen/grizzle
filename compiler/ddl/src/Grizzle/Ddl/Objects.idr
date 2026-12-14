@@ -16,6 +16,7 @@ import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Name
@@ -192,7 +193,7 @@ builtinRange _ TyInt8 = Done TInt8Range
 builtinRange _ (TyNumeric NumericAny) = Done TNumRange
 builtinRange _ TyDate = Done TDateRange
 builtinRange _ TyTimestamp = Done TTstzRange
-builtinRange p e = notYet p ("a range of " ++ scalarTyKey e)
+builtinRange p e = notYet p ("a range of " ++ spellingText (spellTy e))
 
 -- A scalar type as a table column's type and the checks it states. A refinement resolves by its declaration
 -- (resolve); the types not built yet are refused at the node.
@@ -227,7 +228,7 @@ resolveBase p ty facts = case ty of
   TySum _ => notYet p "a sum-typed value"
   TyEnum _ _ => notYet p "an enumeration-typed value"
   TySet _ => notYet p "a set-typed value"
-  t => notYet p ("the scalar type " ++ scalarTyKey t)
+  t => notYet p ("the scalar type " ++ spellingText (spellTy t))
   where
     plain : BuiltinType -> Outcome Resolved
     plain b = Done (MkResolved (TyBuiltin b) [] FromAttributeType)

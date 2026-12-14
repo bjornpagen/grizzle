@@ -27,6 +27,7 @@ import Grizzle.Refusal
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 
@@ -59,7 +60,7 @@ record Slot where
   slotAtom : Bits32
   slotCol : Bits32
 
-||| A term of the region. `TParam name tyKey` is a program parameter (by its name and type key), `TClaim claims field` a
+||| A term of the region. `TParam name ty` is a program parameter (by its name and type), `TClaim claims field` a
 ||| claim, `TOuter row col` column `col` of the correlated outer row `row`: each fixed for one evaluation of the region.
 ||| `TOpaque key` is any other term (a function application, a term the analyses do not read), by its expression key: equal keys
 ||| are one term, and nothing binds it.
@@ -67,7 +68,7 @@ public export
 data Term : Type where
   TSlot : Slot -> Term
   TConst : Constant -> Term
-  TParam : (name : String) -> (tyKey : String) -> Term
+  TParam : (name : String) -> (ty : ScalarTy) -> Term
   TClaim : (claims : String) -> (field : String) -> Term
   TOuter : (row : Bits32) -> (col : Bits32) -> Term
   TOpaque : (key : String) -> Term
@@ -160,7 +161,7 @@ public export
 data Bound : Type where
   Free : Bound
   Const : Constant -> Bound
-  Param : (name : String) -> (tyKey : String) -> Bound
+  Param : (name : String) -> (ty : ScalarTy) -> Bound
   Claim : (claims : String) -> (field : String) -> Bound
   Outer : (row : Bits32) -> (col : Bits32) -> Bound
 
@@ -725,7 +726,7 @@ termOfView (ViewApp fn args) = TOpaque (termKey (ViewApp fn args))
       termKey (ViewSlot a c) = "s" ++ show a ++ "." ++ show c
       termKey (ViewOuter r c) = "o" ++ show r ++ "." ++ show c
       termKey (ViewConst k b) = (if b then "C" else "c") ++ framed k
-      termKey (ViewParam n t) = "p" ++ framed n ++ framed t
+      termKey (ViewParam n t) = "p" ++ framed n ++ framed (spellingText (spellTy t))
       termKey (ViewClaim c) = "l" ++ framed (claimsText c) ++ framed (fieldText c)
       termKey (ViewApp g bs) = "a" ++ framed g ++ show (length bs) ++ ":" ++ termKeys bs
       termKey (ViewOpaque k) = "x" ++ framed k

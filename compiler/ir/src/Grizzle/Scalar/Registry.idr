@@ -5,6 +5,7 @@ import Data.List1
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.PgAxiom
 import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
@@ -733,7 +734,7 @@ framed : String -> String
 framed s = show (length s) ++ ":" ++ s
 
 tyKey : ScalarTy -> String
-tyKey t = framed (scalarTyKey t)
+tyKey t = framed (spellingText (spellTy t))
 
 cmpKey : CmpOp -> String
 cmpKey CmpEq = "eq"
@@ -839,7 +840,7 @@ endpointKey EndInt8 = "int8"
 endpointKey EndNumeric = "numeric"
 endpointKey EndDate = "date"
 endpointKey EndTimestamp = "timestamptz"
-endpointKey (EndRefined q e) = "refined(" ++ scalarTyKey (TyRefinement q) ++ "," ++ endpointKey e ++ ")"
+endpointKey (EndRefined q e) = "refined(" ++ spellingText (SpellRefinement q) ++ "," ++ endpointKey e ++ ")"
 
 timeKey : TimeOp -> String
 timeKey Wall = "wall"
@@ -853,7 +854,7 @@ timeKey UtcHour = "utcHour"
 qualKey : QualName -> String
 qualKey (MkQualName (MkSchemaName s) n) = framed s ++ framed n
 
-||| The function's canonical key: its name and every type argument (each Types' scalarTyKey, length-framed, typmods
+||| The function's canonical key: its name and every type argument (each TypeSpelling's spellingText, length-framed, typmods
 ||| included). Injective.
 export
 fnKey : ScalarFn -> String

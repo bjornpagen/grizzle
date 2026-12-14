@@ -30,6 +30,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Check.Catalogue
+import Grizzle.Logical.Write
 
 %default total
 
@@ -509,7 +510,7 @@ checkStamps s =
                 heads' = MkHeads ((clock ** h) :: hs) (DistinctCons (notElemClock hs none) distinct) in
             assemble rest (st :: acc) heads' refusals
 
-||| A clock's name, as the write's fill names it (Types.StampFill): its lock group, or its own stamp's relation and
+||| A clock's name, as the write's fill names it (Logical.Write.StampFill): its lock group, or its own stamp's relation and
 ||| column.
 export
 clockNameOf : Clock s -> ClockName

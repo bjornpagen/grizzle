@@ -12,6 +12,7 @@ import System.File
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Name
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
@@ -102,7 +103,7 @@ originText FromAttested = "attested"
 -- A held claim as the checks read it: member, origin, edge path and type.
 specText : ClaimSpec -> String
 specText c = claimMember c ++ " " ++ originText (claimOrigin c) ++ " " ++ joinBy "." (forget (claimJsonPath c))
-             ++ " " ++ scalarTyKey (claimType c)
+             ++ " " ++ spellingText (spellTy (claimType c))
 
 sliceText : PrincipalClaims s p -> String
 sliceText Anonymous = "anonymous"

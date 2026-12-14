@@ -56,8 +56,8 @@ import Grizzle.Scalar.Send
 public export
 data InputAt : Type where
   ScalarParam : (param : SqlIdent) -> (ty : ScalarTy) -> InputAt
-  RowsArrays : (fields : List1 (FieldSpec, SqlIdent)) -> InputAt
-  StagingTableRows : (table : QualIdent) -> (fields : List FieldSpec) -> InputAt
+  RowsArrays : (fields : List1 (Attribute, SqlIdent)) -> InputAt
+  StagingTableRows : (table : QualIdent) -> (fields : List Attribute) -> InputAt
 
 ||| The function's signature as the lock statement reads it: each program input by name, and each claim's type. Claims
 ||| are no parameters: the prologue set them, the function copied them into `grizzle_w.claims`, and a claim's value is
@@ -77,7 +77,7 @@ record Signature where
   names : SqlNames
   ||| The read statements before the lock point, by their position: the array variable each one's rows are captured
   ||| into and its row's fields. A key term computed by a read (`KeyFromRead n col`) reads statement n's rows here.
-  reads : List (Nat, (SqlIdent, List FieldSpec))
+  reads : List (Nat, (SqlIdent, List Attribute))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Lock ids
@@ -197,11 +197,11 @@ termExpr ref sig term = case term of
     send ty e what = case keyFrame sig ty e of
       Found b => Right b
       Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm ty)))
-    fieldTerm : String -> List FieldSpec -> String -> Either Ice (SqlExpr NotNull)
-    fieldTerm input fs field = case lookupAttribute field fs of
+    fieldTerm : String -> List Attribute -> String -> Either Ice (SqlExpr NotNull)
+    fieldTerm input fs field = case findFirst (\a => a.attributeName == field) fs of
       Found spec => do
-        c <- colIdent ref spec.fieldName
-        send spec.fieldTy (ECol rowsAlias c) (input ++ "." ++ field)
+        c <- colIdent ref spec.attributeName
+        send spec.attributeTy (ECol rowsAlias c) (input ++ "." ++ field)
       Missing => Left (lockIce ref (Missed . LookupMember MField))
 
 -- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
@@ -210,7 +210,7 @@ keyFromItems : LockGroupRef -> Signature -> KeyFrom -> Either Ice (List FromItem
 keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
   Found (RowsArrays fs) => do
-    cols <- traverse (\(f, _) => colIdent ref f.fieldName) (forget fs)
+    cols <- traverse (\(f, _) => colIdent ref f.attributeName) (forget fs)
     Right ([FromUnnest (map (\(_, p) => EVar p) fs) rowsAlias (FnCols cols)], NoWhere)
   Found (StagingTableRows t _) =>
     Right ( [FromTable t rowsAlias]

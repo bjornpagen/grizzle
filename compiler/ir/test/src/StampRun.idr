@@ -9,6 +9,7 @@ import Grizzle.Desc.History
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
@@ -18,6 +19,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Base.Collections
 import Grizzle.Logical.Build
+import Grizzle.Logical.Write
 import Grizzle.Check.Installation
 
 %default total
@@ -157,8 +159,8 @@ stampText st = (declName (stampRelation st)).name ++ "." ++ columnName (stampCol
                ++ " at " ++ show (map columnName (neToList (stampKey st)))
 
 headText : (sc : Clock s ** ClockHead s sc) -> String
-headText (sc ** h) = clockText sc ++ " keyed " ++ show (map scalarTyKey (neToList (headKeyTypes h)))
-                     ++ " of " ++ scalarTyKey (headDomainTy h)
+headText (sc ** h) = clockText sc ++ " keyed " ++ show (map (\k => spellingText (spellTy k)) (neToList (headKeyTypes h)))
+                     ++ " of " ++ spellingText (spellTy (headDomainTy h))
 
 -- What checkStamps answers on the edited fixture: its stamps and heads, or its refusals' codes.
 answer : String -> String
@@ -194,7 +196,7 @@ written relation column text = case decodeInputBytes (bytesFromUtf8 text) of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (formatIce m)
         Done modes => case lookupMap column modes of
-          Found (StampedAt (MkStampFill sc key)) => "stamped at " ++ clockName sc ++ " by " ++ show (neToList key)
+          Found (FilledStamped (MkStampFill sc key)) => "stamped at " ++ clockName sc ++ " by " ++ show (neToList key)
           Found _ => "not stamped"
           Missing => "no " ++ column
   where

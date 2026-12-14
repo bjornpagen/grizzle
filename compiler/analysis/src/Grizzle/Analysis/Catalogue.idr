@@ -10,6 +10,7 @@ module Grizzle.Analysis.Catalogue
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Json
 import Grizzle.Desc.Ast
 import Grizzle.Base.Collections
@@ -206,7 +207,7 @@ Ord KeyTerm where
   compare (KeyParam a) (KeyParam b) = compare a b
   compare (KeyBatchField a f) (KeyBatchField b g) = case compare a b of { EQ => compare f g; o => o }
   compare (KeyClaim a) (KeyClaim b) = compare a b
-  compare (KeyConst t a) (KeyConst u b) = case compare (scalarTyKey t) (scalarTyKey u) of { EQ => compare a b; o => o }
+  compare (KeyConst t a) (KeyConst u b) = case compare t u of { EQ => compare a b; o => o }
   compare (KeyFromRead a c) (KeyFromRead b d) = case compare a b of { EQ => compare c d; o => o }
   compare a b = compare (keyTermTag a) (keyTermTag b)
 
@@ -593,7 +594,7 @@ termJson : KeyTerm -> Json
 termJson (KeyParam p) = tagged "param" [("param", JString p)]
 termJson (KeyBatchField b f) = tagged "batchField" [("batch", JString b), ("field", JString f)]
 termJson (KeyClaim c) = tagged "claim" [("claim", JString c)]
-termJson (KeyConst t l) = tagged "const" [("literal", JString l), ("type", JString (scalarTyKey t))]
+termJson (KeyConst t l) = tagged "const" [("literal", JString l), ("type", JString (spellingText (spellTy t)))]
 termJson (KeyFromRead st c) = tagged "read" [("column", JString c), ("statement", natJson st)]
 
 export
@@ -604,7 +605,7 @@ readTerm j = readThen (kindOf j) pick
     pick "param" = mapLookup KeyParam (field "param" readString j)
     pick "batchField" = readThen (field "batch" readString j) (\b => mapLookup (KeyBatchField b) (field "field" readString j))
     pick "claim" = mapLookup KeyClaim (field "claim" readString j)
-    pick "const" = readThen (field "type" (\x => readThen (readString x) scalarTyFromKey) j) (\t =>
+    pick "const" = readThen (field "type" (\x => readThen (readString x) (\s => mapLookup typeOfSpelling (readSpellingText s))) j) (\t =>
                      mapLookup (KeyConst t) (field "literal" readString j))
     pick "read" = readThen (field "statement" readNat j) (\st => mapLookup (KeyFromRead st) (field "column" readString j))
     pick _ = Missing

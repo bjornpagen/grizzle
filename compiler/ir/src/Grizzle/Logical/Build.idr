@@ -6,6 +6,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
@@ -132,26 +133,50 @@ export
 declAt : Nat -> String -> Nat -> JsonPath
 declAt s member i = [AtKey "schemas", AtIndex s] ++ [AtKey member, AtIndex i]
 
+||| How a write fills a column, read from its role in the catalogue (Check.Catalogue.ColumnRole), a stamp's fill
+||| decided. Interim: the column's role itself takes its place once the checked schema is indexed (SCHEMA-ENV slice 3).
+public export
+data WriteFill : Type where
+  ||| The caller gives it.
+  GivenByCaller : WriteFill
+  ||| The writing transaction's time.
+  FilledNow : WriteFill
+  ||| A computed column: the database computes it, and a value the input gives is checked against it.
+  FilledComputed : WriteFill
+  ||| A position or a maintained column: the database fills it.
+  FilledByDatabase : WriteFill
+  ||| A stamp, from its clock's head.
+  FilledStamped : StampFill -> WriteFill
+
+||| Whether the caller writes the column.
+export
+callerGives : WriteFill -> Bool
+callerGives GivenByCaller = True
+callerGives FilledNow = False
+callerGives FilledComputed = False
+callerGives FilledByDatabase = False
+callerGives (FilledStamped _) = False
+
 -- How a column gets its value, from its role in the catalogue: a stamp from its clock's head at the row's clock
 -- key (Check.Schema.Stamp.stampFillOf, refused there as the stamp check refuses it).
-fieldModeOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> (c : Column s r) -> ColumnRole s r t
-           -> Outcome FieldMode
-fieldModeOf _ _ _ ByCaller = Done Caller
-fieldModeOf _ _ _ AtTransactionTime = Done TransactionTimestamp
-fieldModeOf s r c (ClockStamp _) = mapOutcome StampedAt (stampFillOf s r c)
-fieldModeOf _ _ _ (Computed _) = Done Computed
-fieldModeOf _ _ _ (Position _) = Done Position
-fieldModeOf _ _ _ Maintained = Done Maintained
+writeFillOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> (c : Column s r) -> ColumnRole s r t
+           -> Outcome WriteFill
+writeFillOf _ _ _ ByCaller = Done GivenByCaller
+writeFillOf _ _ _ AtTransactionTime = Done FilledNow
+writeFillOf s r c (ClockStamp _) = mapOutcome FilledStamped (stampFillOf s r c)
+writeFillOf _ _ _ (Computed _) = Done FilledComputed
+writeFillOf _ _ _ (Position _) = Done FilledByDatabase
+writeFillOf _ _ _ Maintained = Done FilledByDatabase
 
-||| Each column's mode, by name, from its role (a stamp's from Check.Schema.Stamp.stampFillOf, refused there as the
+||| Each column's fill, by name, from its role (a stamp's from Check.Schema.Stamp.stampFillOf, refused there as the
 ||| stamp check refuses it).
 export
-columnModes : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome (TotalMap String FieldMode)
+columnModes : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome (TotalMap String WriteFill)
 columnModes r = mapOutcome mapFromList (modes (neToList (columns r)))
   where
-    modes : List (Column s r) -> Outcome (List (String, FieldMode))
+    modes : List (Column s r) -> Outcome (List (String, WriteFill))
     modes [] = Done []
-    modes (c :: cs) = andThen (fieldModeOf s r c (columnRole c)) (\m => mapOutcome ((columnName c, m) ::) (modes cs))
+    modes (c :: cs) = andThen (writeFillOf s r c (columnRole c)) (\m => mapOutcome ((columnName c, m) ::) (modes cs))
 
 ||| A relation's reference, from its slot.
 export
@@ -877,7 +902,7 @@ changeOpOf _ _ ChangeDelete = DeleteOp
 
 -- Each attribute of the changed relation from the input row, filled by the database, or kept.
 export
-assignmentOf : Logical.Write.ChangeOp -> TotalMap String FieldMode -> (input : Heading) -> (fs : List Attribute)
+assignmentOf : Logical.Write.ChangeOp -> TotalMap String WriteFill -> (input : Heading) -> (fs : List Attribute)
             -> Outcome (Assignment [input] fs)
 assignmentOf _ _ _ [] = Done AssignNil
 assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs) (\rest =>
@@ -885,21 +910,23 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
     ColFound t c => case asTyped (attributeTy f) (MkAnyExpr t (ECol (MkRowIx Z Refl) c)) of
       -- a computed attribute the input gives is the database's to fill, the given value checked against it
       IsTyped e => case lookupMap (attributeName f) modes of
-        Found Computed => Done (AssignChecked e rest)
+        Found FilledComputed => Done (AssignChecked e rest)
         _ => Done (AssignFrom e rest)
       NotTyped found => ice (Mistyping (TermType (attributeTy f) found))
     ColMissing => case lookupMap (attributeName f) modes of
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
-      Found TransactionTimestamp => case decEq (attributeTy f) TyTimestamp of
+      Found FilledNow => case decEq (attributeTy f) TyTimestamp of
         Yes prf => Done (AssignNow prf rest)
         -- a transaction time held in a refinement (its own domain) is filled by its stamp's rule, not this term
         No _ => Done (AssignFilled rest)
-      Found (StampedAt fill) => Done (AssignStamped fill rest)
-      Found md => case (callerWrites md, op) of
-        (False, _) => Done (AssignFilled rest)
-        (True, InsertOp _) => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
-        (True, PutOp) => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
-        (True, _) => Done (AssignKept rest))
+      Found (FilledStamped fill) => Done (AssignStamped fill rest)
+      Found FilledComputed => Done (AssignFilled rest)
+      Found FilledByDatabase => Done (AssignFilled rest)
+      Found GivenByCaller => case op of
+        InsertOp _ => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
+        PutOp => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
+        UpdateOp => Done (AssignKept rest)
+        DeleteOp => Done (AssignKept rest))
 
 buildChange : Env -> ChangeDesc -> Outcome Change
 buildChange env (MkChange op rel tuples guards) =
@@ -1384,7 +1411,7 @@ nk n = show n ++ ";"
 
 headingKey : Heading -> String
 headingKey h = fastConcat (tk (qualNameKey (relation h)) :: nk (length (attributes h))
-  :: concatMap (\a => [tk (attributeName a), tk (scalarTyKey (attributeTy a))]) (attributes h))
+  :: concatMap (\a => [tk (attributeName a), tk (spellingText (spellTy (attributeTy a)))]) (attributes h))
 
 atomKey : Atom renv cenv h -> List String
 atomKey (AtomRel (MkRelRef q hd _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]
@@ -1398,7 +1425,7 @@ atomsKey AtomsNil = ["."]
 atomsKey (AtomsSnoc rest a) = "," :: atomKey a ++ atomsKey rest
 
 anyKey : AnyExpr ctx -> String
-anyKey (MkAnyExpr t e) = tk (scalarTyKey t) ++ tk (exprKey e)
+anyKey (MkAnyExpr t e) = tk (spellingText (spellTy t)) ++ tk (exprKey e)
 
 aggTag : AggFn -> String
 aggTag AggCount = "c"
@@ -1458,7 +1485,7 @@ mutual
   kidsKey (Child n c p ks) = "," :: tk n :: (case c of { One => "1"; Many => "*" }) :: planKey p ++ kidsKey ks
 
 paramKey : ParamSpec -> List String
-paramKey (ScalarParam n t) = ["s", tk n, tk (scalarTyKey t)]
+paramKey (ScalarParam n t) = ["s", tk n, tk (spellingText (spellTy t))]
 paramKey (RowsParam n h) = ["r", tk n, tk (headingKey h)]
 
 pageKey : PageSpec -> List String
