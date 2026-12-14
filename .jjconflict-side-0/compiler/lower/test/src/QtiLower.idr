@@ -81,12 +81,12 @@ filesOf c i =
                 andThen (proveAccess cs cp plans sp ls) (\proofs =>
                 andThen (spellingOf cs ls) (\spelling =>
                 andThen (planCatalogue cs ls proofs spelling) (\pc =>
-                mapOutcome (\lp => (cs, ls, spelling, lp)) (lowerPrograms cs ls pc))))))))))) in
+                mapOutcome (\lp => (cs, ls, spelling, lp)) (lowerPrograms cs ls spelling pc))))))))))) in
   case lowered of
     Done (cs, ls, spelling, lp) =>
       let moduleO = andThen (moduleTypes lp.programs []) (\types =>
                       andThen (moduleValues lp.programs []) (\values => mergeDecls [types, values]))
-          ddlO = installationDdl cs ls spelling.catalogue lp in
+          ddlO = installationDdl cs ls lp in
       case (moduleO, ddlO) of
         (Done decls, Done ddl) =>
           let m = MkTsModule decls in

@@ -330,34 +330,32 @@ record LoweredRead where
 ||| A read's input, in its parameters' order (the IR's, the order its statement binds them): each parameter's member and
 ||| wire, and where its `$n` reads it. A relation parameter's fields are its heading's, in the heading's order, the order
 ||| of its composite's fields (rowsTypeOf), so the encoder and the type agree.
-inputOf : RootName -> JsonPath -> QueryDesc -> List ParamSpec
-       -> Outcome (List ((String, Wire), RootParam WholeInput, List CompositeObj))
+inputOf : RootName -> JsonPath -> QueryDesc -> List ParamSpec -> Outcome (List (InputMember, List CompositeObj))
 inputOf root at q ps = traverseO one ps
   where
     declared : String -> Lookup ParamTypeDesc
-    declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) q.params)
-    one : ParamSpec -> Outcome ((String, Wire), RootParam WholeInput, List CompositeObj)
+    declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) (QueryDesc.params q))
+    one : ParamSpec -> Outcome (InputMember, List CompositeObj)
     one (ScalarParam n _) = case declared n of
-      Found (ParamScalar t) => mapOutcome (\w => ((n, w), Member [n] w, [])) (wireOf at t)
+      Found (ParamScalar t) => mapOutcome (\w => (FieldInput n w, [])) (wireOf at t)
       _ => ice ("the read's parameter " ++ n ++ " is no scalar parameter of its query")
     one (RowsParam n h) = case (declared n, rowsTypeOf root h) of
       (Found (ParamRelation as), Found rt) =>
         mapOutcome (\fields =>
           let ct = wireTypeText (TyNamed rt.qual) in
-          ((n, Array (Record ct fields)), Rows [n] ct fields, [compositeOf rt]))
+          (RowsInput n ct fields, [compositeOf rt]))
           (headingWires at (map (\(MkAttribute an t) => (an.text, t)) (neToList as)) h)
       (_, Missing) => ice ("the relation parameter " ++ n ++ " has an attribute that is no author's name")
       _ => ice ("the read's parameter " ++ n ++ " is no relation parameter of its query")
 
-lowerRead : CheckedSchema -> LogicalSet -> RootName -> PlannedRead v -> Outcome LoweredRead
-lowerRead cs ls root pr =
+||| A planned read lowered: its parameters, result type and cardinality are the read the planner planned (its ReadIR,
+||| carried by the PlannedRead), never looked up again.
+lowerRead : CheckedSchema -> RootName -> PlannedRead v -> Outcome LoweredRead
+lowerRead cs root pr =
   let d = checkedDesc cs
-      path = (readRef pr).path in
-  case readOfPath path (readsByPath ls) of
-    Missing => ice ("a planned read of " ++ path.declName.name ++ " is no read of the logical set")
-    Found r => if (readRef pr).digest /= Grizzle.Logical.Build.programDigest (ReadLogical r)
-      then ice ("the planned read of " ++ path.declName.name ++ " was planned from another version of the program")
-      else case (r.readTy, findFirst (\q => q.at == r.readAt) (queriesOf d)) of
+      path = (readRef pr).path
+      r = readIR pr in
+  case (r.readTy, findFirst (\q => q.at == r.readAt) (queriesOf d)) of
       (OutNode h _, Found q) =>
         andThen (inputOf root r.readAt q.desc r.readParams) (\ins =>
         andThen (andThen (outputTypes (baseAttributes d) r.readAt q.desc) (\ts => headingWires r.readAt ts h)) (\outs =>
@@ -366,11 +364,13 @@ lowerRead cs ls root pr =
           Found types =>
             let ns = sqlNamesOf root
                 stmt = mkStmt (readStatement pr) (readAdvice pr) types (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
-                roles = mapFromList (map (\p => (p.principal.declName.name, ())) (neToList (readProofs pr))) in
-            Done (MkLoweredRead
-              (MkProgramSpec path (readRef pr).digest path.declName.name path.declName.name (map (\(i, _, _) => i) ins) outs
-                 Columns varlenaMax (ReadCase r.readCardinality (MkPreparedSpec stmt (map (\(_, s, _) => s) ins))) roles)
-              (concatMap (\(_, _, c) => c) ins))))
+                roles = mapFromList (map (\p => (p.principal.declName.name, ())) (neToList (readProofs pr)))
+                members = map fst ins in
+            mapOutcome (\prepared => MkLoweredRead
+              (MkProgramSpec path (readRef pr).digest path.declName.name members outs
+                 Columns varlenaMax (ReadCase r.readCardinality prepared) roles)
+              (concatMap snd ins))
+              (preparedOf stmt (everyMember members))))
       (_, Missing) => ice ("a read at " ++ printJsonPath r.readAt ++ " has no query declaration there")
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -385,6 +385,8 @@ record LoweredPrograms where
   indexPlan : IndexPlan
   composites : List CompositeObj
   root : RootName
+  ||| The catalogue's spelling the planner planned the reads under (spellingOf), which the DDL spells by too.
+  render : CatalogRender
 
 -- Each composite once, by name (two reads of one heading read one type).
 distinctComposites : List CompositeObj -> List CompositeObj
@@ -398,14 +400,14 @@ distinctComposites = go []
 ||| Every planned read of an installation lowered, every refusal gathered; a write is refused at its node until this
 ||| slice lowers writes.
 export
-lowerPrograms : CheckedSchema -> LogicalSet -> PlannedCatalogue ap -> Outcome LoweredPrograms
-lowerPrograms cs ls pc =
+lowerPrograms : CheckedSchema -> LogicalSet -> Spelling -> PlannedCatalogue ap -> Outcome LoweredPrograms
+lowerPrograms cs ls sp pc =
   let d = checkedDesc cs in
   case author d.root.text of
     Missing => ice ("the root " ++ d.root.text ++ " is no author's name")
     Found root =>
-      andThen (both (gatherAll (lowerRead cs ls root) (plannedReads pc)) (gatherAll writeRefused (logicalPrograms ls))) (\(lowered, _) =>
-        Done (MkLoweredPrograms (map (.program) lowered) (catalogueIndexes pc) (distinctComposites (concatMap (.composites) lowered)) root))
+      andThen (both (gatherAll (lowerRead cs root) (plannedReads pc)) (gatherAll writeRefused (logicalPrograms ls))) (\(lowered, _) =>
+        Done (MkLoweredPrograms (map (.program) lowered) (catalogueIndexes pc) (distinctComposites (concatMap (.composites) lowered)) root sp.catalogue))
   where
     writeRefused : LogicalProgram -> Outcome ()
     writeRefused (WriteLogical w) = notYet w.at "lowering a write"
@@ -415,9 +417,9 @@ lowerPrograms cs ls pc =
 ||| and the composite types its reads take, one statement per object, in creation order: the schemas, the domains, the
 ||| composite types, the tables, the foreign keys, the indexes.
 export
-installationDdl : CheckedSchema -> LogicalSet -> CatalogRender -> LoweredPrograms -> Outcome (List String)
-installationDdl cs ls render lp =
-  andThen (tupleChecks render (relationsIR ls)) (\tc =>
+installationDdl : CheckedSchema -> LogicalSet -> LoweredPrograms -> Outcome (List String)
+installationDdl cs ls lp =
+  andThen (tupleChecks lp.render (relationsIR ls)) (\tc =>
   andThen (entailConstraints cs ls) (\plans =>
   andThen (decideStorage cs plans ls) (\sp =>
   mapOutcome (\os => map (++ ";") (concatMap (\o => neToList (printDdl o))

@@ -100,7 +100,7 @@ mutual
 
 ||| The programs an endpoint may serve: the cases `QueryDb` runs, so a load is not a route by type.
 public export
-data RouteCase : CaseSpec -> Type where
+data RouteCase : CaseSpec k -> Type where
   RouteRead  : RouteCase (ReadCase c ps)
   RoutePage  : RouteCase (PageCase f)
   RouteWrite : RouteCase (WriteCase rs)
@@ -149,7 +149,7 @@ routePath l role p = "/" ++ loginName l ++ "/" ++ role ++ "/" ++ programName p
 
 ||| The JSON reader of a page request (`R.PageRequest<I, F>`): its input, its size, where it starts, under the input's
 ||| byte budget (`c.page` for keyset and positioned pages, `c.pageBidirectional` for bidirectional ones).
-pageRequestDecoder : PageSpec -> Bits64 -> List (String, Wire) -> TsExpr
+pageRequestDecoder : PageSpec k -> Bits64 -> List (String, Wire) -> TsExpr
 pageRequestDecoder form maxBytes fs =
   EArrow [param "j"]
     (ERun JsonDecode
@@ -158,7 +158,7 @@ pageRequestDecoder form maxBytes fs =
            (EKit (reader form)
               [local "j", EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers FromBody ["input"] fs))]) ])
   where
-    reader : PageSpec -> Method JsonKit 2
+    reader : PageSpec k -> Method JsonKit 2
     reader (BidirectionalSpec _ _ _ _ _) = JPageBidirectional
     reader _ = JPage
 
@@ -168,12 +168,12 @@ inputSchemaOf : ProgramSpec -> Json
 inputSchemaOf p = case shape p of
   PageCase f =>
     obj [ ("type", JString "object")
-        , ("properties", obj [ ("input", objectSchema (input p))
+        , ("properties", obj [ ("input", objectSchema (inputFields (input p)))
                              , ("size", obj [("type", JString "integer"), ("minimum", JInt 1)])
                              , ("from", fromSchema f) ])
         , ("required", JArray [JString "input", JString "size", JString "from"])
         , ("additionalProperties", JBool False) ]
-  _ => objectSchema (input p)
+  _ => objectSchema (inputFields (input p))
   where
     start : String -> List (String, Json) -> Json
     start tag ms =
@@ -181,7 +181,7 @@ inputSchemaOf p = case shape p of
           , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
     cursor : List (String, Json)
     cursor = [("cursor", obj [("type", JString "string")])]
-    fromSchema : PageSpec -> Json
+    fromSchema : PageSpec k -> Json
     fromSchema (BidirectionalSpec _ _ _ _ _) =
       obj [("oneOf", JArray [start "First" [], start "After" cursor, start "Last" [], start "Before" cursor])]
     fromSchema _ = obj [("oneOf", JArray [start "First" [], start "After" cursor])]
@@ -221,18 +221,18 @@ authorizeOf l role p routable = go (shape p) routable
     rowOut : TsExpr
     rowOut = jsonRecordEncoder (output p)
 
-    go : (c : CaseSpec) -> (0 _ : RouteCase c) -> TsExpr
+    go : (c : CaseSpec k) -> (0 _ : RouteCase c) -> TsExpr
     go (ReadCase One _) RouteRead =
-      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p), rowOut]
+      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
     go (ReadCase Many _) RouteRead =
       ERun AuthorizeRead
-        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p)
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
         , EArrow [param "o"] (ERun JsonList [ECall (EProp (local "o") "map") [rowOut]]) ]
     go (PageCase f) RoutePage =
       ERun AuthorizePage
-        [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (input p), ERun JsonPage [rowOut]]
+        [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [rowOut]]
     go (WriteCase _) RouteWrite =
-      ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (input p), rowOut]
+      ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
 
 ||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a
 ||| page's request envelope around it (Codecs' `maxBodyBytes`), so the edge's 413 never refuses a body the encoder
@@ -240,10 +240,10 @@ authorizeOf l role p routable = go (shape p) routable
 export
 bodyBytesOf : ProgramSpec -> Bits64
 bodyBytesOf p = case shape p of
-  PageCase f => maxBodyBytes (maxInputBytes p) (input p) (pageEnvelopeBytes (cursorOf f))
-  _ => maxBodyBytes (maxInputBytes p) (input p) 0
+  PageCase f => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
+  _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) 0
   where
-    cursorOf : PageSpec -> List (String, ScalarWire)
+    cursorOf : PageSpec k -> List (String, ScalarWire)
     cursorOf (KeysetSpec _ _ k) = forget k
     cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
     cursorOf (PositionedSpec _ m w _) = [(m, w)]

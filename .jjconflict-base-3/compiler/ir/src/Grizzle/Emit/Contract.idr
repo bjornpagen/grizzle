@@ -15,7 +15,7 @@ import Grizzle.Program
 
 -- The generated-module ABI: the Program data as the JSON of the contract (docs/generated-module.md; its TypeScript
 -- form is packages/run/src/program.ts, whose member names this prints), and the wire layouts the codecs are printed
--- from (Emit.Codecs). Function members (encoders, decoders) are not here: they are printed beside this data.
+-- from (Emit.Codecs, whose ProgramSpec states where each parameter comes from). Function members (encoders, decoders) are not here: they are printed beside this data.
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Wire layouts
@@ -64,37 +64,6 @@ data Wire : Type where
   Array : Wire -> Wire
   ||| A sum type: each arm's tag and fields.
   Sum : List1 (String, List (String, Wire)) -> Wire
-
-||| A page statement's own parameters: the size plus one, a part of the cursor's key, or a positioned page's
-||| position (the schema's first position on First, the cursor's on After).
-public export
-data PageParam = LimitPlusOne | CursorPart Nat Wire | PositionFrom Int64
-
-||| Where a `$n` comes from: one member of the input (its path), a relation input (the composite-array text of
-||| `"schema"."t_…"`), or the page's size, cursor or position.
-public export
-data ParamSource
-  = FromField (List String) Wire
-  | FromRows (List String) String (List (String, Wire))
-  | FromPage PageParam
-
-||| How a result's columns become the output: one member per column, or nested results in Record and Array cells.
-public export
-data Shape = Cells (List (String, Wire)) | Nest (List (String, Wire))
-
-||| What the codecs of one program are printed from. `params` holds one list per statement, in `programStmts` order
-||| (a page's statements bind different parameters, each role's call binds the same inputs to its own function, a
-||| ReadAfter refusal's statement its own); `violatingKeys` one list of key columns per ReadAfter refusal, in order.
-public export
-record ProgramLayout where
-  constructor MkProgramLayout
-  input : List (String, Wire)
-  params : List (List ParamSource)
-  output : Shape
-  maxInputBytes : Bits64
-  cursorKey : List String
-  refusalIds : List String
-  violatingKeys : List (List (String, Wire))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The Program JSON
@@ -145,12 +114,14 @@ refusalJson r =
 callsJson : List1 RoleCall -> Json
 callsJson cs = JObject (map (\c => (userNameText (role c), prepared (call c))) (forget cs))
 
+||| A staging table's columns as the contract states them: each name and type, in the COPY's order.
+export
+stagingColumnsJson : StagingTableCopy -> Json
+stagingColumnsJson st =
+  JArray (map (\(c, t) => JObject [("name", jstr (identText c)), ("type", jstr (wireTypeText t))]) (forget (columns st)))
+
 stagingTableJson : StagingTableCopy -> Json
-stagingTableJson st =
-  JObject
-    [ ("copy", jstr (copyText st))
-    , ("columns", JArray (map (\(c, t) => JObject [("name", jstr (identText c)), ("type", jstr (wireTypeText t))]) (forget (columns st))))
-    ]
+stagingTableJson st = JObject [("copy", jstr (copyText st)), ("columns", stagingColumnsJson st)]
 
 header : String -> ProgramMeta -> List (String, Json)
 header tag m = [("tag", jstr tag), ("name", jstr (name m)), ("roles", rolesJson (roles m))]

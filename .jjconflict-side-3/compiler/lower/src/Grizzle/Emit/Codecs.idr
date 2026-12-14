@@ -19,6 +19,10 @@ import Grizzle.Emit.TsAst
 import Grizzle.Emit.Runtime
 import Grizzle.Refusal
 import Data.Vect
+import Data.Fin
+import Decidable.Equality
+import Grizzle.Sql.Ast
+import Grizzle.Name
 import Grizzle.Emit.Contract
 import Grizzle.Program
 import Grizzle.Json
@@ -390,53 +394,70 @@ rootExpr : InputRoot -> TsExpr
 rootExpr WholeInput   = local "i"
 rootExpr PageInput    = EProp (local "i") "input"
 
-||| One `$n`, indexed by where the statement's input lives, so a page's own parameter cannot be stated in another
-||| statement: an input member; a relation input as one composite-array text; a page's size + 1, part k of its cursor
-||| or its start position.
+||| One member of a program's input: a field of its wire, or a relation input (its composite type's `"schema"."t_…"`
+||| and fields), which a statement binds as one composite-array text and a load streams by COPY. A program states each
+||| member once; every statement parameter that reads one names it by its position (`FromInput`), so no parameter can
+||| restate a member's path or wire differently.
 public export
-data RootParam : InputRoot -> Type where
-  Member       : (path : List String) -> Wire -> RootParam root
-  Rows         : (path : List String) -> (compositeType : String) -> List (String, Wire) -> RootParam root
-  LimitPlusOne : RootParam PageInput
-  CursorPart   : Nat -> RootParam PageInput
-  PositionFrom : Int64 -> RootParam PageInput
-
-||| A Contract parameter under a root, or the reason it cannot stand there (the adapter's ICE).
-public export
-data ParamRead : InputRoot -> Type where
-  ParamIs  : RootParam root -> ParamRead root
-  Misplaced : (what : String) -> ParamRead root
+data InputMember = FieldInput String Wire | RowsInput String String (List (String, Wire))
 
 export
-readParam : (root : InputRoot) -> ParamSource -> ParamRead root
-readParam _ (FromField p w)   = ParamIs (Member p w)
-readParam _ (FromRows p t fs) = ParamIs (Rows p t fs)
-readParam PageInput (FromPage LimitPlusOne)       = ParamIs LimitPlusOne
-readParam PageInput (FromPage (CursorPart k _))   = ParamIs (CursorPart k)
-readParam PageInput (FromPage (PositionFrom f))   = ParamIs (PositionFrom f)
-readParam _ (FromPage _)     = Misplaced "a page's own parameter outside a page statement"
+memberName : InputMember -> String
+memberName (FieldInput n _) = n
+memberName (RowsInput n _ _) = n
 
-||| One `$n`'s writer (`c.rows`: the server resolves its type from the function's signature; `c.limit`, `c.after`,
-||| `c.position`).
+||| A member's wire as the input's type states it: a relation input is an array of its composite.
 export
-paramExpr : {root : InputRoot} -> RootParam root -> TsExpr
-paramExpr (Member p w) = writeParam AsParam w (pathOf (rootExpr root) p) (Static p)
-paramExpr (Rows p _ fs) =
-  EKit MRows
-    [ pathOf (rootExpr root) p, strings p
-    , EKitArrow [paramFor fs "e"] (kitUseFor fs) [paramFor fs "q"] (EArray (writeFields (Under (param "q") []) fs (local "e"))) ]
-paramExpr LimitPlusOne     = EKit MLimit [EProp (local "i") "size"]
-paramExpr (CursorPart k)   = EKit MAfter [EProp (local "i") "from", natExpr k]
-paramExpr (PositionFrom f) = EKit MPosition [EProp (local "i") "from", EBigint (cast f)]
+memberWire : InputMember -> Wire
+memberWire (FieldInput _ w) = w
+memberWire (RowsInput _ ct fs) = Array (Record ct fs)
+
+||| An input's members as `(name, wire)`, in order (the `<Prog>Input` type's fields).
+export
+inputFields : List InputMember -> List (String, Wire)
+inputFields = map (\m => (memberName m, memberWire m))
+
+||| One `$n`, indexed by the program's input length `k` and by where the statement's input lives, so a page's own
+||| parameter cannot be stated in another statement: input member `i` (by position, the member itself the one source of
+||| its path and wire); a page's size + 1, part k of its cursor or its start position.
+public export
+data RootParam : Nat -> InputRoot -> Type where
+  FromInput    : Fin k -> RootParam k root
+  LimitPlusOne : RootParam k PageInput
+  CursorPart   : Nat -> RootParam k PageInput
+  PositionFrom : Int64 -> RootParam k PageInput
+
+||| Every member of an input in order, each its statement's next `$n` (a read's and a write call's parameters).
+export
+everyMember : (ms : List a) -> List (RootParam (length ms) root)
+everyMember ms = map FromInput (allFins ms)
+  where
+    allFins : (xs : List a) -> List (Fin (length xs))
+    allFins [] = []
+    allFins (_ :: xs) = FZ :: map FS (allFins xs)
+
+||| One `$n`'s writer (`c.rows`: the server resolves its type from the statement's or function's signature; `c.limit`,
+||| `c.after`, `c.position`).
+export
+paramExpr : {root : InputRoot} -> (ms : List InputMember) -> RootParam (length ms) root -> TsExpr
+paramExpr ms (FromInput i) = case index' ms i of
+  FieldInput n w => writeParam AsParam w (pathOf (rootExpr root) [n]) (Static [n])
+  RowsInput n _ fs =>
+    EKit MRows
+      [ pathOf (rootExpr root) [n], strings [n]
+      , EKitArrow [paramFor fs "e"] (kitUseFor fs) [paramFor fs "q"] (EArray (writeFields (Under (param "q") []) fs (local "e"))) ]
+paramExpr _ LimitPlusOne     = EKit MLimit [EProp (local "i") "size"]
+paramExpr _ (CursorPart k)   = EKit MAfter [EProp (local "i") "from", natExpr k]
+paramExpr _ (PositionFrom f) = EKit MPosition [EProp (local "i") "from", EBigint (cast f)]
 
 ||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
 ||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
 ||| (an encoder that reads nothing names no parameter, which `noUnusedParameters` refuses).
 export
-preparedEncoder : {root : InputRoot} -> Bits64 -> List (RootParam root) -> TsExpr
-preparedEncoder _        [] = ERunValue NoParams
-preparedEncoder maxBytes ps =
-  EArrow [param "i"] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EArray (map paramExpr ps))])
+preparedEncoder : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> List (RootParam (length ms) root) -> TsExpr
+preparedEncoder _        _  [] = ERunValue NoParams
+preparedEncoder maxBytes ms ps =
+  EArrow [param "i"] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EArray (map (paramExpr ms) ps))])
 
 ||| A load's COPY encoder: the PGCOPY binary stream of the relation input at `p`, one tuple per row, its columns
 ||| (scalar wires by type: PostgreSQL reads binary composites and arrays, but the COPY checker writes scalars only, so
@@ -680,83 +701,98 @@ jsonValue (JObject ms) = ERun JsonObject [EArray (members ms)]
     members ((k, v) :: rest) = EArray [EString k, jsonValue v] :: members rest
 
 ||| A prepared statement as a program holds it: the opaque statement (Program.mkStmt's, printed to the contract's JSON
-||| only by Emit.Js) and where each `$n` comes from, indexed by where its input lives.
+||| only by Emit.Js) and where each `$n` comes from, one per parameter the statement states (the erased `arity`,
+||| minted by `preparedOf`), indexed by the program's input length and where its input lives.
 public export
-record PreparedSpec (root : InputRoot) where
+record PreparedSpec (k : Nat) (root : InputRoot) where
   constructor MkPreparedSpec
   statement : Stmt
-  params : List (RootParam root)
+  params : List (RootParam k root)
+  0 arity : length params = length (stmtParams statement)
+
+||| A prepared statement whose parameters are exactly as many as its statement's; any other count is an internal error.
+export
+preparedOf : Stmt -> (ps : List (RootParam k root)) -> Outcome (PreparedSpec k root)
+preparedOf st ps = case decEq (length ps) (length (stmtParams st)) of
+  Yes ok => Done (MkPreparedSpec st ps ok)
+  No _ => Internal (MkIce ("Emit.Codecs: statement " ++ identText (stmtName st) ++ " states " ++ show (length (stmtParams st))
+                           ++ " parameters, bound by " ++ show (length ps)))
 
 ||| A page's statements, one per start (docs/generated-module.md "Page").
 ||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire), a positioned page's one
 ||| int8 position member.
 public export
-data PageSpec : Type where
-  KeysetSpec        : (first, after : PreparedSpec PageInput) -> (cursor : List1 (String, ScalarWire)) -> PageSpec
-  BidirectionalSpec : (first, after, last, before : PreparedSpec PageInput) -> (cursor : List1 (String, ScalarWire))
-                   -> PageSpec
-  PositionedSpec    : (at : PreparedSpec PageInput) -> (position : String) -> (w : ScalarWire) -> (0 _ : PositionWire w)
-                   -> PageSpec
+data PageSpec : Nat -> Type where
+  KeysetSpec        : (first, after : PreparedSpec k PageInput) -> (cursor : List1 (String, ScalarWire)) -> PageSpec k
+  BidirectionalSpec : (first, after, last, before : PreparedSpec k PageInput) -> (cursor : List1 (String, ScalarWire))
+                   -> PageSpec k
+  PositionedSpec    : (at : PreparedSpec k PageInput) -> (position : String) -> (w : ScalarWire) -> (0 _ : PositionWire w)
+                   -> PageSpec k
 
-||| One COPY of a load: its statement and columns (JSON), the relation input it streams, its fields.
+||| One COPY of a load: its staging table and columns (Program's StagingTableCopy, which prints the COPY statement and its
+||| columns' JSON) and the relation input it streams (by position), whose fields, each a scalar wire in the columns'
+||| order, its encoder writes.
 public export
-record CopySpec where
+record CopySpec (k : Nat) where
   constructor MkCopySpec
-  copy : String
-  columns : Json
-  inputPath : List String
-  fields : List1 (String, ScalarWire)
+  table : StagingTableCopy
+  from : Fin k
 
 ||| How a refusal's violating keys are learned: from the error's DETAIL, or by a read after the rollback.
 public export
-data ViolatingSpec : Type where
-  ViolatingFromDetail : ViolatingSpec
-  ViolatingFromRead   : PreparedSpec WholeInput -> (keyColumns : List1 (String, Wire)) -> ViolatingSpec
+data ViolatingSpec : Nat -> Type where
+  ViolatingFromDetail : ViolatingSpec k
+  ViolatingFromRead   : PreparedSpec k WholeInput -> (keyColumns : List1 (String, Wire)) -> ViolatingSpec k
 
 public export
-record RefusalSpec where
+record RefusalSpec (k : Nat) where
   constructor MkRefusalSpec
   sqlstate : String
   constraintName : String
   constraintId : String
-  violating : ViolatingSpec
+  violating : ViolatingSpec k
 
 ||| What a program is, by its case, with what each case alone holds.
 public export
-data CaseSpec : Type where
-  ReadCase  : Cardinality -> PreparedSpec WholeInput -> CaseSpec
-  PageCase  : PageSpec -> CaseSpec
+data CaseSpec : Nat -> Type where
+  ReadCase  : Cardinality -> PreparedSpec k WholeInput -> CaseSpec k
+  PageCase  : PageSpec k -> CaseSpec k
   ||| A write: its refusals (each role's call of its own write function is the program's `roles`, `CallOf`).
-  WriteCase : List RefusalSpec -> CaseSpec
+  WriteCase : List (RefusalSpec k) -> CaseSpec k
   ||| A load: its COPYs and its refusals (each role's call of its own apply function is the program's `roles`).
-  LoadCase  : List1 CopySpec -> List RefusalSpec -> CaseSpec
+  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec k) -> CaseSpec k
 
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
 public export
-CallOf : CaseSpec -> Type
-CallOf (WriteCase _)  = PreparedSpec WholeInput
-CallOf (LoadCase _ _) = PreparedSpec WholeInput
+CallOf : {k : Nat} -> CaseSpec k -> Type
+CallOf (WriteCase _)  = PreparedSpec k WholeInput
+CallOf (LoadCase _ _) = PreparedSpec k WholeInput
 CallOf (ReadCase _ _)  = ()
 CallOf (PageCase _)    = ()
 
-||| One program of a generated module: its declaration and (erased) the digest of the IR it was lowered from (the
-||| access proofs' index), its export name, its program name, its input and output fields, where its result fields
-||| come from, its input's byte budget, its case, and the roles that may run it, each once by the map, a write's or
-||| load's each with its call, so a role without a call or a call without a role is not expressible.
+||| One program of a generated module: its declaration (its program name is the declaration's) and (erased) the digest
+||| of the IR it was lowered from (the access proofs' index), its export name, its input's members (each once; every
+||| statement parameter that reads one names it by position) and output fields, where its result fields come from, its
+||| input's byte budget, its case, and the roles that may run it, each once by the map, a write's or load's each with
+||| its call, so a role without a call or a call without a role is not expressible.
 public export
 record ProgramSpec where
   constructor MkProgramSpec
   programPath : DeclPath
   0 programDigest : Digest
   exportName : String
-  programName : String
-  input : List (String, Wire)
+  input : List InputMember
   output : List (String, Wire)
   source : RowSource
   maxInputBytes : Bits64
-  shape : CaseSpec
+  shape : CaseSpec (length input)
   roles : TotalMap String (CallOf shape)
+
+||| A program's name: its declaration's.
+export
+programName : ProgramSpec -> String
+programName p = p.programPath.declName.name
 
 ||| The names of the roles that may run a program, ascending.
 export
@@ -825,7 +861,7 @@ record LoginSpec where
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
 export
-caseWrites : CaseSpec -> Bool
+caseWrites : CaseSpec k -> Bool
 caseWrites (WriteCase _)  = True
 caseWrites (LoadCase _ _) = True
 caseWrites _                = False
@@ -942,7 +978,7 @@ export
 moduleRefinements : List ProgramSpec -> List LoginSpec -> Refinements
 moduleRefinements ps ls =
   foldl (\acc, l => foldl roleRefinements acc (map snd (mapToList (loginRoles l))))
-        (foldl (\acc, p => fieldRefinements (fieldRefinements acc (input p)) (output p)) (Distinct emptyMap) ps)
+        (foldl (\acc, p => fieldRefinements (fieldRefinements acc (inputFields (input p))) (output p)) (Distinct emptyMap) ps)
         ls
   where
     roleRefinements : Refinements -> RoleSpec -> Refinements
