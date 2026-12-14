@@ -917,7 +917,7 @@ foundingFor cs env root sig path at changes (ChangeStmt i _ _ _) = case drop i c
   [] => ice (PastItsEnd MStatement (SubjectDecl path))
   c :: _ => case relationNamed cs (relRefName c.target) of
     Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target))))
-    Found r => andThen (foundingOf c r) (\f => case f of
+    Found r => andThen (foundingOf cs c r) (\f => case f of
       FoundsNone => Done ([], [])
       FoundsUnbound _ => notYet at FoundingKeyUnbound
       FoundsAt g lead key => case (foundingNames g, foundingKeyColumns cs g) of

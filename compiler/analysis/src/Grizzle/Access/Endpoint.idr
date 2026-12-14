@@ -16,6 +16,7 @@ import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Program
@@ -216,10 +217,10 @@ proveEndpoint : {s : CheckedSchema} -> {pol : CheckedPolicies s} -> {progs : Adm
 proveEndpoint proved e = gatherAll slice (neToList (endpointSlices e))
   where
     programPath : BoundProgram s progs -> DeclPath
-    programPath (BoundQuery q) = declPath (queryDecl q)
-    programPath (BoundWrite w) = declPath (writeDecl w)
+    programPath (BoundQuery q) = declPath (envOf s) (queryDecl q)
+    programPath (BoundWrite w) = declPath (envOf s) (writeDecl w)
     member : (Binding s pol progs, EndpointUse) -> Outcome (ProvedProgram views, EndpointUse)
-    member (b, use) = case proofFor proved (declPath (bindingPrincipal b)) (programPath (bindingProgram b)) of
+    member (b, use) = case proofFor proved (declPath (envOf s) (bindingPrincipal b)) (programPath (bindingProgram b)) of
       Found pp => Done (pp, use)
       Missing => Internal (MkIce InAccessEndpoint (Missed (LookupMember MProof (SubjectDecl (programPath (bindingProgram b))))))
     appsOf : (ep : DeclPath) -> DeclPath -> EndpointKind -> List (ProvedProgram views, EndpointUse) -> Outcome (EndpointApps ep)
@@ -232,16 +233,16 @@ proveEndpoint proved e = gatherAll slice (neToList (endpointSlices e))
           Refused (MkNonEmpty (refusalOf pp) (map (\(q, _) => refusalOf q) rest))
       where
         refusalOf : ProvedProgram views -> Refusal
-        refusalOf pp = MkRefusal (InDescription (declAt (endpointDecl e)))
+        refusalOf pp = MkRefusal (InDescription (declAt (envOf s) (endpointDecl e)))
                          (AccessRefused pr pp.ref.path (AppToolWrites pp.ref.path))
     -- one slice: each member's program proved for the slice's principal, the apps' reads checked
     slice : EndpointSlice s pol progs -> Outcome ProvedEndpoint
     slice sl =
-      let ep = declPath (endpointDecl e)
-          pr = declPath sl.principal in
+      let ep = declPath (envOf s) (endpointDecl e)
+          pr = declPath (envOf s) sl.principal in
       andThen (gatherAll member (neToList sl.members)) $ \members =>
       andThen (appsOf ep pr (endpointKind e) members) $ \apps =>
-      Done (MkProvedEndpoint ep (declPath sl.login) pr (map (\(pp, _) => pp.ref) members) MkEndpointProof apps)
+      Done (MkProvedEndpoint ep (declPath (envOf s) sl.login) pr (map (\(pp, _) => pp.ref) members) MkEndpointProof apps)
 
 ||| A Read policy on a derived relation is implied where the principal's base grants read its body: the body proved read
 ||| within them (Access.Terms.readingWith, the reads proof every program takes), refused at the policy's node otherwise.

@@ -25,6 +25,7 @@ import Grizzle.Logical.Program
 import Grizzle.Check.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Logical.SetWiseCheck
 import Grizzle.Logical.Definitions
@@ -1124,8 +1125,8 @@ readAccesses at (ReadsCall fn) =
 
 ||| A declared constraint's identity in the catalogue (its declaration is a constraint's by its type).
 export
-declaredRef : Decl s DeclConstraint -> ConstraintRef
-declaredRef d = ConstraintDecl (declName d)
+declaredRef : (s : CheckedSchema) -> Decl (envOf s) KConstraint -> ConstraintRef
+declaredRef s d = ConstraintDecl (declName (envOf s) d)
 
 -- Whether the positions hold some key of the relation.
 holdsKey : NonEmpty (NonEmpty Nat) -> List Nat -> Bool
@@ -1136,12 +1137,12 @@ isPrimaryKey : NonEmpty (NonEmpty Nat) -> List Nat -> Bool
 isPrimaryKey (MkNonEmpty k _) ps = andB (all (\c => elem c ps) (neToList k)) (all (\c => elem c (neToList k)) ps)
 
 -- The relation a set-wise check's side names.
-sideRel : Decl s DeclRelation -> RelRef
-sideRel r = MkRelRef (declName r)
+sideRel : (s : CheckedSchema) -> Decl (envOf s) KRelation -> RelRef
+sideRel s r = MkRelRef (declName (envOf s) r)
 
 -- A set-wise check's identity in the catalogue: its constraint's checked path.
-setWiseRef : SetWiseCheck s -> ConstraintRef
-setWiseRef k = declaredRef (checkPath k)
+setWiseRef : {s : CheckedSchema} -> SetWiseCheck s -> ConstraintRef
+setWiseRef k = declaredRef s (checkPath k)
 
 -- A side as the delta calculus reads it: its leaf fixed by the columns its selection reads.
 shapeRows : CheckRows s r -> SideSelection
@@ -1152,22 +1153,22 @@ shapeRows rows = case sideReads rows of
 -- A set-wise check's constraint facts: the child's paired and selected positions a positive atom, the parent's a
 -- negative one that one row answers where its paired positions hold a key; probed by its whole primary key, a keyed
 -- inclusion. Every position is the catalogue's (Logical.SetWiseCheck).
-setWiseFacts : SetWiseCheck s -> ConstraintFacts
+setWiseFacts : {s : CheckedSchema} -> SetWiseCheck s -> ConstraintFacts
 setWiseFacts k =
   let pairs = neToList (pairedPositions k)
       pps = map snd pairs
-      pkeys = keyPositions (checkParent k)
+      pkeys = keyPositions s (checkParent k)
       cread = nub (map fst pairs ++ sideReads (checkChildRows k))
       pread = nub (pps ++ sideReads (checkParentRows k))
       matches = if holdsKey pkeys pps then AtMostOneMatch else ManyMatches
       shape = if isPrimaryKey pkeys pps then KeyedInclusion 0 1 else Denial
   in MkConstraintFacts (setWiseRef k)
-       (SetWise (MkNonEmpty (MkAtom (sideRel (checkChild k)) PositiveAtom (attrsAt (heading (checkChild k)) cread))
-                            [MkAtom (sideRel (checkParent k)) (NegativeAtom matches) (attrsAt (heading (checkParent k)) pread)]) shape)
+       (SetWise (MkNonEmpty (MkAtom (sideRel s (checkChild k)) PositiveAtom (attrsAt (heading (envOf s) (checkChild k)) cread))
+                            [MkAtom (sideRel s (checkParent k)) (NegativeAtom matches) (attrsAt (heading (envOf s) (checkParent k)) pread)]) shape)
 
 -- Whether a set-wise check is a native inclusion dependency the catalogue enforces at commit.
-nativeAtCommit : SetWiseCheck s -> Bool
-nativeAtCommit k = case constraintRole (checkPath k) of
+nativeAtCommit : {s : CheckedSchema} -> SetWiseCheck s -> Bool
+nativeAtCommit k = case constraintRole s (checkPath k) of
   InclusionOf _ (NativeInclusion _) => True
   InclusionOf _ (SetWise _) => False
   KeyOf _ _ => False
@@ -1199,30 +1200,30 @@ record DeclaredGroups where
 -- at commit is its own check (Logical.SetWiseCheck.atCommitCheck, the check setWiseChecks holds for it).
 constraintsOfSchema : (s : CheckedSchema) -> List (SetWiseCheck s) -> List ConstraintFacts
 constraintsOfSchema s checks =
-  let groups = foldr group (MkDeclaredGroups [] [] []) (declarations s DeclConstraint)
+  let groups = foldr group (MkDeclaredGroups [] [] []) (declarations (envOf s) KConstraint)
       setWise = map setWiseFacts (filter (not . nativeAtCommit) checks)
-  in concatMap primary (declarations s DeclRelation) ++ groups.keyed ++ groups.native ++ setWise ++ groups.tuple
+  in concatMap primary (declarations (envOf s) KRelation) ++ groups.keyed ++ groups.native ++ setWise ++ groups.tuple
   where
     -- a base relation holds its key natively; a derived or an imported one is no table of this installation's
-    primary : Decl s DeclRelation -> List ConstraintFacts
-    primary r = case definition r of
-      BaseInsertOnly _ => [MkConstraintFacts (PrimaryKeyOf (declName r)) NativeKey]
-      BaseMutable _ _ => [MkConstraintFacts (PrimaryKeyOf (declName r)) NativeKey]
+    primary : Decl (envOf s) KRelation -> List ConstraintFacts
+    primary r = case definition s r of
+      BaseInsertOnly _ => [MkConstraintFacts (PrimaryKeyOf (declName (envOf s) r)) NativeKey]
+      BaseMutable _ _ => [MkConstraintFacts (PrimaryKeyOf (declName (envOf s) r)) NativeKey]
       DerivedBody _ => []
       ImportedFrom _ => []
-    group : Decl s DeclConstraint -> DeclaredGroups -> DeclaredGroups
-    group k gs = case constraintRole k of
-      KeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef k) NativeKey ::) } gs
-      OverlapKeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef k) NativeExclusion ::) } gs
+    group : Decl (envOf s) KConstraint -> DeclaredGroups -> DeclaredGroups
+    group k gs = case constraintRole s k of
+      KeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::) } gs
+      OverlapKeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeExclusion ::) } gs
       InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
-        Immediate _ => { native $= (MkConstraintFacts (declaredRef k) NativeInclusion ::) } gs
+        Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
         AtCommit => { native $= (setWiseFacts (atCommitCheck i) ::) } gs
       InclusionOf _ (SetWise _) => gs
-      TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef k) NativeTuple ::) } gs
+      TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
       DenseSequenceOf _ _ => gs
       ProvedTupleOf _ => gs
       SequenceOf q => case nativeEnforcement q.inclusion of
-        Immediate _ => { native $= (MkConstraintFacts (declaredRef k) NativeInclusion ::) } gs
+        Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
         AtCommit => { native $= (setWiseFacts (atCommitCheck q.inclusion) ::) } gs
       FoldOf _ => gs
 
@@ -1320,10 +1321,10 @@ keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
 -- A group's key as a change writes it: the terms its relation's lead columns (the group's key, in its order) are
 -- written from, at the group key's slot types, or Missing where a lead column's term is no parameter, claim or input
 -- field.
-groupKeyOf : InputRows -> (c : Write.Change) -> (r : Decl s DeclRelation) -> (g : Decl s DeclLockGroup)
-          -> NonEmpty (Column s r) -> Outcome (Lookup GroupKey)
-groupKeyOf rows c r g lead = andThen (gatherAll leadCol (neToList lead)) (\cols =>
-    mapOutcome (mapLookup (MkGroupKey (groupKey g))) (tupleAt (neToList (groupKey g)) cols))
+groupKeyOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change) -> (r : Decl (envOf s) KRelation)
+          -> (g : Decl (envOf s) KLockGroup) -> NonEmpty (Column s r) -> Outcome (Lookup GroupKey)
+groupKeyOf s rows c r g lead = andThen (gatherAll leadCol (neToList lead)) (\cols =>
+    mapOutcome (mapLookup (MkGroupKey (groupKey s g))) (tupleAt (neToList (groupKey s g)) cols))
   where
     -- a lead column of the relation as a column of the change's target, its heading
     leadCol : Column s r -> Outcome (tp ** ColIx c.targetHeading tp)
@@ -1344,10 +1345,11 @@ groupKeyOf rows c r g lead = andThen (gatherAll leadCol (neToList lead)) (\cols 
 -- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
 -- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
 -- instance at that key. A change no term binds wholly binds nothing.
-bindingOf : InputRows -> (c : Write.Change) -> (r : Decl s DeclRelation) -> Outcome (List GroupBinding)
-bindingOf rows c r = case definition r of
+bindingOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
+bindingOf s rows c r = case definition s r of
   BaseMutable g lead =>
-    mapOutcome (\k => case k of { Found key => [MkGroupBinding (Declared (declName g)) key]; Missing => [] }) (groupKeyOf rows c r g lead)
+    mapOutcome (\k => case k of { Found key => [MkGroupBinding (Declared (declName (envOf s) g)) key]; Missing => [] })
+      (groupKeyOf s rows c r g lead)
   BaseInsertOnly _ => Done []
   DerivedBody _ => Done []
   ImportedFrom _ => Done []
@@ -1357,17 +1359,17 @@ bindingOf rows c r = case definition r of
 ||| at; no founding for any other relation. Its rows' group key is read off the write's own inputs: a lead column
 ||| written from no parameter, claim or input field leaves the key unbound.
 public export
-data Founds : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
+data Founds : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
   FoundsNone : Founds s r
-  FoundsAt : (g : Decl s DeclLockGroup) -> (lead : NonEmpty (Column s r)) -> GroupKey -> Founds s r
-  FoundsUnbound : (g : Decl s DeclLockGroup) -> Founds s r
+  FoundsAt : (g : Decl (envOf s) KLockGroup) -> (lead : NonEmpty (Column s r)) -> GroupKey -> Founds s r
+  FoundsUnbound : (g : Decl (envOf s) KLockGroup) -> Founds s r
 
 export
-foundingOf : (c : Write.Change) -> (r : Decl s DeclRelation) -> Outcome (Founds s r)
-foundingOf c r = case definition r of
-  BaseInsertOnly (ClockedUnder g lead) => case lockGroupFirstInsert g of
+foundingOf : (s : CheckedSchema) -> (c : Write.Change) -> (r : Decl (envOf s) KRelation) -> Outcome (Founds s r)
+foundingOf s c r = case definition s r of
+  BaseInsertOnly (ClockedUnder g lead) => case lockGroupFirstInsert s g of
     FirstInsertWriteOnce => mapOutcome (\k => case k of { Found key => FoundsAt g lead key; Missing => FoundsUnbound g })
-                              (groupKeyOf ByInput c r g lead)
+                              (groupKeyOf s ByInput c r g lead)
     FirstInsertAny => Done FoundsNone
   _ => Done FoundsNone
 
@@ -1393,9 +1395,9 @@ setPositions c = go Z c.assignment
 
 -- The positions of a relation a unique index or a reference reads: its keys', and those an inclusion lands on (each
 -- native inclusion into it, and each set-wise check whose parent it is).
-keyColumns : List (SetWiseCheck s) -> (r : Decl s DeclRelation) -> List Nat
-keyColumns checks r =
-  concatMap neToList (neToList (keyPositions r)) ++ concatMap native (inclusionsIn r) ++ concatMap probed checks
+keyColumns : (s : CheckedSchema) -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List Nat
+keyColumns s checks r =
+  concatMap neToList (neToList (keyPositions s r)) ++ concatMap native (inclusionsIn s r) ++ concatMap probed checks
   where
     native : CheckedInclusion s -> List Nat
     native (NativeInclusion i) = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
@@ -1407,15 +1409,15 @@ keyColumns checks r =
 
 -- An upsert is an insert and a key update in one statement; a first-writer-wins insert reads the stored row back.
 -- Its relation's declared keys beside its primary key are unique indexes an insert also takes a slot in.
-targetAccesses : List (SetWiseCheck s) -> (r : Decl s DeclRelation) -> List GroupBinding -> Write.Change
+targetAccesses : (s : CheckedSchema) -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> Write.Change
               -> NonEmpty Access
-targetAccesses checks r bs c =
+targetAccesses s checks r bs c =
   let q = MkRelRef (relRefName c.target)
       rows = if oneRow c.input then OneRow else KeyOrder
       MkNonEmpty pk _ = relRefKeys c.target
       set = setPositions c
-      reach = if any (\p => elem p (keyColumns checks r)) set then KeyColumns else NonKeyColumns
-      slots = case keys r of
+      reach = if any (\p => elem p (keyColumns s checks r)) set then KeyColumns else NonKeyColumns
+      slots = case keys s r of
         MkNonEmpty _ [] => KeySlotOnly
         MkNonEmpty _ (_ :: _) => WithSecondaryUnique
       one = \op => MkAccess q op bs ProgramAccess
@@ -1457,11 +1459,11 @@ parentReadOf (ProbeBothWays ShareLock) = LockingProbe ForShare
 parentReadOf ProbeThroughDefinitions = PlainRead
 
 -- A probe of the parent at its paired positions, its selection stated: by its primary key, one row; else a predicate.
-parentProbe : SetWiseCheck s -> Access
+parentProbe : {s : CheckedSchema} -> SetWiseCheck s -> Access
 parentProbe k =
   let ps = map snd (neToList (pairedPositions k))
-      a = attrsAt (heading (checkParent k)) (ps ++ sideReads (checkParentRows k))
-      keyed = isPrimaryKey (keyPositions (checkParent k)) ps
+      a = attrsAt (heading (envOf s) (checkParent k)) (ps ++ sideReads (checkParentRows k))
+      keyed = isPrimaryKey (keyPositions s (checkParent k)) ps
   in case (parentReadOf (checkObligation k), keyed) of
        (PlainRead, True) => probe (KeySel a)
        (PlainRead, False) => probe (PredSel a a)
@@ -1469,7 +1471,7 @@ parentProbe k =
        (LockingProbe m, False) => probe (PredLock KeyOrder m a)
   where
     probe : (op : AccessOp) -> {auto 0 reads : CheckOp op} -> Access
-    probe op = MkAccess (sideRel (checkParent k)) op [] (CheckAccess (setWiseRef k) ParentProbe) {allowed = CheckReads reads}
+    probe op = MkAccess (sideRel s (checkParent k)) op [] (CheckAccess (setWiseRef k) ParentProbe) {allowed = CheckReads reads}
 
 ||| One commit-time probe a write runs: the set-wise check it checks and the probe its violation delta needs.
 public export
@@ -1512,37 +1514,37 @@ definedProbes d effects child parent =
   in (if arrive then [SeekParentOfArrivals] else []) ++ (if orB gainsOtherwise parentLoses then [SeekChildrenOfLeavers] else [])
 
 -- Every probe a program's writes need, in statement order: per set-wise check, one per probe its violation delta needs.
-probesFor : Definitions -> Effects -> List (SetWiseCheck s) -> List (CommitProbe s)
-probesFor d effects = concatMap (\k => map (MkCommitProbe k) (probesOf k))
+probesFor : (s : CheckedSchema) -> Definitions -> Effects -> List (SetWiseCheck s) -> List (CommitProbe s)
+probesFor s d effects = concatMap (\k => map (MkCommitProbe k) (probesOf k))
   where
     shapeOf : SetWiseCheck s -> OpShape
-    shapeOf k = setWiseViolation (declName (checkChild k)) (keyPositions (checkChild k)) (shapeRows (checkChildRows k))
-                                 (declName (checkParent k)) (keyPositions (checkParent k)) (shapeRows (checkParentRows k))
+    shapeOf k = setWiseViolation (declName (envOf s) (checkChild k)) (keyPositions s (checkChild k)) (shapeRows (checkChildRows k))
+                                 (declName (envOf s) (checkParent k)) (keyPositions s (checkParent k)) (shapeRows (checkParentRows k))
                                  (pairedPositions k)
     probesOf : SetWiseCheck s -> List SetWiseProbe
     probesOf k = case checkObligation k of
-      ProbeThroughDefinitions => definedProbes d effects (declName (checkChild k)) (declName (checkParent k))
+      ProbeThroughDefinitions => definedProbes d effects (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k))
       _ => setWiseProbes effects (shapeOf k)
 
 ||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
 ||| of the installation's ordered checks (orderedChecks) its changes can break, with each probe its violation delta
 ||| needs. The catalogue's probe statements are these, so the planner reads the same probes, never a recount.
 export
-commitProbesOf : Definitions -> List (SetWiseCheck s) -> WriteIR -> List (CommitProbe s)
-commitProbesOf d checks w = probesFor d (effectsOf (writeChanges w)) checks
+commitProbesOf : {s : CheckedSchema} -> Definitions -> List (SetWiseCheck s) -> WriteIR -> List (CommitProbe s)
+commitProbesOf d checks w = probesFor s d (effectsOf (writeChanges w)) checks
 
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek.
-probeStatement : CommitProbe s -> Statement
+probeStatement : {s : CheckedSchema} -> CommitProbe s -> Statement
 probeStatement (MkCommitProbe k SeekParentOfArrivals) = MkStatement (MkNonEmpty (parentProbe k) [])
 probeStatement (MkCommitProbe k SeekChildrenOfLeavers) =
-  let a = attrsAt (heading (checkChild k)) (map fst (neToList (pairedPositions k)) ++ sideReads (checkChildRows k)) in
-  MkStatement (MkNonEmpty (MkAccess (sideRel (checkChild k)) (PredSel a a) [] (CheckAccess (setWiseRef k) ViolationRead))
+  let a = attrsAt (heading (envOf s) (checkChild k)) (map fst (neToList (pairedPositions k)) ++ sideReads (checkChildRows k)) in
+  MkStatement (MkNonEmpty (MkAccess (sideRel s (checkChild k)) (PredSel a a) [] (CheckAccess (setWiseRef k) ViolationRead))
                           [parentProbe k])
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.
-foreignKeyChecks : (r : Decl s DeclRelation) -> Write.Change -> List Access
-foreignKeyChecks r c = concatMap check (inclusionsOut r)
+foreignKeyChecks : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Write.Change -> List Access
+foreignKeyChecks s r c = concatMap check (inclusionsOut s r)
   where
     writesPaired : List Nat -> Bool
     writesPaired ps = case c.op of
@@ -1557,8 +1559,8 @@ foreignKeyChecks r c = concatMap check (inclusionsOut r)
           pps = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
           rows = if oneRow c.input then OneRow else KeyOrder
       in if writesPaired cps
-           then [MkAccess (sideRel (nativeParent i)) (KeyLock rows ForKeyShare (attrsAt (heading (nativeParent i)) pps)) []
-                          (CheckAccess (declaredRef (nativePath i)) ParentProbe)]
+           then [MkAccess (sideRel s (nativeParent i)) (KeyLock rows ForKeyShare (attrsAt (heading (envOf s) (nativeParent i)) pps)) []
+                          (CheckAccess (declaredRef s (nativePath i)) ParentProbe)]
            else []
     check : CheckedInclusion s -> List Access
     check (NativeInclusion i) = case nativeEnforcement i of
@@ -1612,10 +1614,11 @@ writeFacts s defs checks w =
     -- checked declaration (found once by the change's target)
     changeStatement : InputRows -> Write.Change -> Outcome Statement
     changeStatement rows c =
-      andThen (relationDecl s (relRefName c.target).name) $ \r =>
-      mapOutcome (\bs => let MkNonEmpty a as = targetAccesses checks r bs c in
-                         MkStatement (MkNonEmpty a (as ++ foreignKeyChecks r c)))
-                 (bindingOf rows c r)
+      case relationNamed s (relRefName c.target) of
+        Found r => mapOutcome (\bs => let MkNonEmpty a as = targetAccesses s checks r bs c in
+                                      MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
+                              (bindingOf s rows c r)
+        Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts

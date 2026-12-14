@@ -32,6 +32,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Analysis.Cover
 import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
@@ -101,30 +102,30 @@ positionsOf deps q names = case lookupMap q deps.relations of
 ||| inclusion dependencies (as the dependencies resolved them, by path), and its tuple constraints over all its columns
 ||| (the widest reach, so never under-reached).
 export
-declaredConstraints : CheckedSchema -> Dependencies -> Outcome (List DeclaredConstraint)
-declaredConstraints c deps = mapOutcome concat (gatherAll ofRelation (declarations c DeclRelation))
+declaredConstraints : CheckedSchema -> Dependencies -> List DeclaredConstraint
+declaredConstraints c deps = concatMap ofRelation (declarations (envOf c) KRelation)
   where
     pos : Column c r -> Bits32
     pos col = cast (columnPos col)
 
-    declaredKeys : (r : Decl c DeclRelation) -> List (DeclPath, NonEmpty Bits32)
-    declaredKeys r = concatMap one (declarations c DeclConstraint)
+    declaredKeys : (r : Decl (envOf c) KRelation) -> List (DeclPath, NonEmpty Bits32)
+    declaredKeys r = concatMap one (declarations (envOf c) KConstraint)
       where
-        one : Decl c DeclConstraint -> List (DeclPath, NonEmpty Bits32)
-        one d = case constraintRole d of
+        one : Decl (envOf c) KConstraint -> List (DeclPath, NonEmpty Bits32)
+        one d = case constraintRole c d of
           KeyOf r' k => case decEqDecl r' r of
-            Yes Refl => [(declPath d, neMap pos (keyColumns k))]
+            Yes Refl => [(declPath (envOf c) d, neMap pos (keyColumns k))]
             No _ => []
           _ => []
 
-    ofRelation : Decl c DeclRelation -> Outcome (List DeclaredConstraint)
+    ofRelation : Decl (envOf c) KRelation -> List DeclaredConstraint
     ofRelation r =
-      let q = declName r
-          primary = MkDeclaredConstraint (declPath r) (KeyConstraint q (neMap pos (primaryKey r)))
+      let q = declName (envOf c) r
+          cs = map pos (neToList (columns c r))
+          primary = MkDeclaredConstraint (declPath (envOf c) r) (KeyConstraint q (neMap pos (primaryKey c r)))
           keyCs = map (\(path, cols) => MkDeclaredConstraint path (KeyConstraint q cols)) (declaredKeys r)
           incCs = map (\d => MkDeclaredConstraint d.incPath (InclusionConstraint d)) (filter (\d => d.incDep.from == q) deps.inclusions) in
-      andThen (allColumns deps q) (\cs =>
-        Done (primary :: keyCs ++ incCs ++ map (\(d, _) => MkDeclaredConstraint (declPath d) (TupleConstraint q cs)) (tupleConstraints r)))
+      primary :: keyCs ++ incCs ++ map (\(d, _) => MkDeclaredConstraint (declPath (envOf c) d) (TupleConstraint q cs)) (tupleConstraints c r)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Effects
@@ -445,9 +446,8 @@ export
 entailConstraints : CheckedSchema -> LogicalSet -> Outcome ConstraintPlans
 entailConstraints c logical =
   andThen (dependenciesOf c) (\deps =>
-  andThen (declaredConstraints c deps) (\cs =>
   andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (writeSites w)) (writePrograms logical)) (\ws =>
-    constraintPlans deps cs ws)))
+    constraintPlans deps (declaredConstraints c deps) ws))
 
 ||| The decision for one write and one constraint. A pair the plans do not hold is no write program's or no declared
 ||| constraint's, and nothing was proved for it: `Checked`.

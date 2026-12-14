@@ -148,8 +148,8 @@ record Dependencies where
 export
 dependenciesOf : CheckedSchema -> Outcome Dependencies
 dependenciesOf c =
-  let rels = declarations c DeclRelation in
-  mapOutcome (MkDependencies (mapFromList (map (\r => (declName r, relDeps r)) rels)))
+  let rels = declarations (envOf c) KRelation in
+  mapOutcome (MkDependencies (mapFromList (map (\r => (declName (envOf c) r, relDeps r)) rels)))
     (gatherAll inclusionOf (concatMap natives rels))
   where
     pos : Column c r -> Bits32
@@ -159,20 +159,20 @@ dependenciesOf c =
     -- a byte string, a digest and every fixed-width type bound themselves.
     isText : ScalarTy -> Bool
     isText TyText = True
-    isText (TyRefinement q) = case lookupDecl c DeclRefinement q.name of
-      Found d => case refinementBaseTy d of { TyText => True; _ => False }
+    isText (TyRefinement q) = case refinementNamed c q of
+      Found d => case refinementBaseTy c d of { TyText => True; _ => False }
       Missing => False
     isText _ = False
 
-    relDeps : Decl c DeclRelation -> RelDeps
+    relDeps : Decl (envOf c) KRelation -> RelDeps
     relDeps r =
-      let cols = neToList (columns r) in
-      MkRelDeps (map (userNameText . columnName) cols) (neMap (\k => neMap pos (keyColumns k)) (keys r))
-                (map pos (filter (\col => andB (isText (columnType col)) (case columnBytes col of { NoByteBound => True; AtMostBytes _ => False })) cols))
-                (case definition r of { ImportedFrom _ => PublishedRows; _ => OwnTable })
+      let cols = neToList (columns c r) in
+      MkRelDeps (map (userNameText . columnName c) cols) (neMap (\k => neMap pos (keyColumns k)) (keys c r))
+                (map pos (filter (\col => andB (isText (columnType c col)) (case columnBytes c col of { NoByteBound => True; AtMostBytes _ => False })) cols))
+                (case definition c r of { ImportedFrom _ => PublishedRows; _ => OwnTable })
 
-    natives : Decl c DeclRelation -> List (ResolvedInclusion c)
-    natives r = concatMap one (inclusionsOut r)
+    natives : Decl (envOf c) KRelation -> List (ResolvedInclusion c)
+    natives r = concatMap one (inclusionsOut c r)
       where
         one : CheckedInclusion c -> List (ResolvedInclusion c)
         one (NativeInclusion i) = [i]
@@ -185,11 +185,11 @@ dependenciesOf c =
     -- the catalogue's resolved inclusion, as it is: positions, enforcement and action decided once there
     inclusionOf : ResolvedInclusion c -> Outcome Inclusion
     inclusionOf i =
-      let dep = MkInclusionDep (declName (nativeChild i)) (declName (nativeParent i))
+      let dep = MkInclusionDep (declName (envOf c) (nativeChild i)) (declName (envOf c) (nativeParent i))
                   (neMap (\pr => (pos pr.childColumn, pos pr.parentColumn)) (nativePairs i)) in
-      case mkInclusion (declPath (nativePath i)) dep (boundaryOfEnforcement (nativeEnforcement i)) (nativeAction i) of
+      case mkInclusion (declPath (envOf c) (nativePath i)) dep (boundaryOfEnforcement (nativeEnforcement i)) (nativeAction i) of
         IsInclusion inc => Done inc
-        TargetRepeats => Internal (MkIce InAnalysisCover (TwoWhereOne TwiceColumn (SubjectDecl (declPath (nativePath i)))))
+        TargetRepeats => Internal (MkIce InAnalysisCover (TwoWhereOne TwiceColumn (SubjectDecl (declPath (envOf c) (nativePath i)))))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Boundaries and premises

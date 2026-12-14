@@ -27,6 +27,7 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Access.Views
@@ -128,18 +129,16 @@ readsColumns s v rel cols = case readGrant v rel of
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
 ||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
 ||| selection), each a read touch.
-insertReads : Site -> (cs : CheckedSchema) -> ViewsFor vs p -> QualName -> List String -> Outcome (List Touch)
-insertReads s cs v rel heading = case lookupDecl cs DeclRelation rel.name of
-  Missing => Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-  Found r =>
-    let reads = (rel, heading) :: concatMap parentReads (inclusionsOut r) in
-    mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads)) (allOf (map (\(q, cols) => readsColumns s v q cols) reads))
+insertReads : Site -> (cs : CheckedSchema) -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List String -> Outcome (List Touch)
+insertReads s cs v r heading =
+  let reads = (declName (envOf cs) r, heading) :: concatMap parentReads (inclusionsOut cs r) in
+  mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads)) (allOf (map (\(q, cols) => readsColumns s v q cols) reads))
   where
     selectionReads : SideFilter -> List String
     selectionReads EveryRowOf = []
     selectionReads (Filtered _ rs) = map fst (neToList rs)
     parentReads : CheckedInclusion cs -> List (QualName, List String)
-    parentReads (NativeInclusion i) = [(declName (nativeParent i), map (\pr => userNameText (columnName pr.parentColumn)) (neToList (nativePairs i)))]
+    parentReads (NativeInclusion i) = [(declName (envOf cs) (nativeParent i), map (\pr => userNameText (columnName cs pr.parentColumn)) (neToList (nativePairs i)))]
     parentReads (SetWise sw) = [(sw.parent, nub (map snd (neToList sw.columns) ++ selectionReads sw.parentRows))]
 
 ||| An insert's new rows in the Insert view: every binding pinned to its claim.
@@ -168,12 +167,9 @@ deleteWithin s v rel = case deleteGrant v rel of
 
 ||| A change of a relation some inclusion dependency cascades from (a delete, or an update of the referenced
 ||| attributes): refused (the check decides RestrictChildren for every inclusion today; a cascade's children are not
-||| proved in this cut). The inclusions into the relation are the catalogue's, each with its nativeAction; a changed
-||| relation the catalogue lacks is the pipeline's bug.
-noCascade : Site -> CheckedSchema -> QualName -> Outcome ()
-noCascade s cs rel = case lookupDecl cs DeclRelation rel.name of
-  Missing => Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-  Found r => allOf (map one (inclusionsIn r))
+||| proved in this cut). The inclusions into the relation are the catalogue's, each with its nativeAction.
+noCascade : Site -> (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> Outcome ()
+noCascade s cs r = allOf (map one (inclusionsIn cs r))
   where
     one : CheckedInclusion cs -> Outcome ()
     one (NativeInclusion i) = case nativeAction i of
@@ -198,25 +194,28 @@ assignmentCalls s (AssignChecked e rest) = case effectsOf e of
 assignmentCalls s (AssignNow _ rest) = assignmentCalls s rest
 assignmentCalls s (AssignKept rest) = assignmentCalls s rest
 
-||| One change against its operation's grant, with its touches.
-changeWithin : Site -> CheckedSchema -> ViewsFor vs p -> Change -> Outcome (List Touch)
-changeWithin s cs v c =
-  mapOutcome fst (both (bySite (siteOf c)) (allOf [assignmentCalls s (assignment c), noCascade s cs rel]))
+||| One change against its operation's grant, with its touches. Its relation is found once, by the change's target
+||| (relationNamed, the boundary until the IR carries its Decl); a changed relation the catalogue lacks is the
+||| pipeline's bug.
+changeWithin : Site -> (cs : CheckedSchema) -> ViewsFor vs p -> Change -> Outcome (List Touch)
+changeWithin s cs v c = case relationNamed cs rel of
+  Missing => Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+  Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls s (assignment c), noCascade s cs r]))
   where
     heading : List String
     heading = map (userNameText . attributeName) (attributes (targetHeading c))
     rel : QualName
     rel = relRefName (target c)
-    bySite : WriteSite -> Outcome (List Touch)
-    bySite (InsertSite _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
-      (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v rel heading))
+    bySite : Decl (envOf cs) KRelation -> WriteSite -> Outcome (List Touch)
+    bySite r (InsertSite _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
+      (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
     -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
-    bySite (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
-      (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v rel heading))
-    bySite (PutSite _ _ set0) = let set = map userNameText set0 in mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
+    bySite r (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
+      (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
+    bySite _ (PutSite _ _ set0) = let set = map userNameText set0 in mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
       (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set, readsWhole s v rel heading])
-    bySite (UpdateSite _ set0 _) = let set = map userNameText set0 in mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
-    bySite (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel, readsWhole s v rel heading])
+    bySite _ (UpdateSite _ set0 _) = let set = map userNameText set0 in mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
+    bySite _ (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel, readsWhole s v rel heading])
 
 ||| Proves what a write's caller sees and what it changes, every refusal gathered.
 export

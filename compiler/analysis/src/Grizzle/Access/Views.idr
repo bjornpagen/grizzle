@@ -25,6 +25,7 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Logical.Definitions
 
 %default total
@@ -364,11 +365,12 @@ buildViews : (implied : DeclPath -> (QualName -> ReadGrant) -> QualName -> JsonP
           -> Outcome PolicyViews
 buildViews implied ls =
   let derived = mapFromList (map (\r => (relationName r, ())) (derivedRelations ls))
-      imports = mapFromList (concatMap (\r => case definition r of
-                  ImportedFrom _ => [(declName r, map (\c => userNameText (columnName c)) (neToList (columns r)))]
-                  _ => []) (declarations (schemaOf ls) DeclRelation))
-      empty = mapFromList (map (\d => (declPath d, MkPrincipalViews (declPath d) emptyMap imports))
-                               (declarations (schemaOf ls) DeclPrincipal)) in
+      imports = mapFromList (concatMap (\r => case definition (schemaOf ls) r of
+                  ImportedFrom _ => [(declName (envOf (schemaOf ls)) r,
+                                      map (\c => userNameText (columnName (schemaOf ls) c)) (neToList (columns (schemaOf ls) r)))]
+                  _ => []) (declarations (envOf (schemaOf ls)) KRelation))
+      empty = mapFromList (map (\d => (declPath (envOf (schemaOf ls)) d, MkPrincipalViews (declPath (envOf (schemaOf ls)) d) emptyMap imports))
+                               (declarations (envOf (schemaOf ls)) KPrincipal)) in
   andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \rs =>
   andThen (fileAll empty (concatMap base rs)) $ \baseViews =>
   andThen (gatherAll (throughBody baseViews) (concatMap derivedRead rs)) $ \more =>

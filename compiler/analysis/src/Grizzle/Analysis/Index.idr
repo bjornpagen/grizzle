@@ -29,6 +29,7 @@ import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
 import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
@@ -401,19 +402,19 @@ chains shapes =
 ||| positions. A key the catalogue enforces by another key's index has none of its own, so no seek is planned on one.
 export
 keyIndexesOf : (s : CheckedSchema) -> List Index
-keyIndexesOf s = concatMap relationIndexes (filter own (declarations s DeclRelation))
+keyIndexesOf s = concatMap relationIndexes (filter own (declarations (envOf s) KRelation))
   where
     positions : NonEmpty (Column s r) -> NonEmpty Bits32
     positions = neMap (\c => cast (columnPos c))
 
     -- an imported relation is no table of this installation: it has no index here
-    own : Decl s DeclRelation -> Bool
-    own r = case definition r of { ImportedFrom _ => False; _ => True }
+    own : Decl (envOf s) KRelation -> Bool
+    own r = case definition s r of { ImportedFrom _ => False; _ => True }
 
-    relationIndexes : Decl s DeclRelation -> List Index
+    relationIndexes : Decl (envOf s) KRelation -> List Index
     relationIndexes r =
-      MkIndex (declName r) (positions (primaryKey r)) KeyIndex
-        :: map (\u => MkIndex (declName r) (positions u.columns) KeyIndex) (relationUniques r)
+      MkIndex (declName (envOf s) r) (positions (primaryKey s r)) KeyIndex
+        :: map (\u => MkIndex (declName (envOf s) r) (positions u.columns) KeyIndex) (relationUniques s r)
 
 ||| Sorted so a chain only ever runs from an earlier shape to a later one: fewer equality columns first, then a
 ||| shorter order.

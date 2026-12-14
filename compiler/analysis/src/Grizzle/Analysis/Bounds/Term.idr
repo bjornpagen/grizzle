@@ -15,6 +15,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Check.Catalogue
 import Grizzle.Logical.Build
+import Grizzle.Schema.Env
 
 %default total
 
@@ -117,7 +118,7 @@ data CatalogueExtent : Type where
 
 ||| A logical set's relation as sizing reads it.
 export
-extentOf : RelationIR s -> CatalogueExtent
+extentOf : {s : CheckedSchema} -> RelationIR s -> CatalogueExtent
 extentOf r = case r.relDefinition of
   Extensional _ _ => BaseExtent (relationName r)
   Intensional d => DerivedExtent (relationName r) d
