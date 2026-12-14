@@ -16,6 +16,7 @@ import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Desc.Interface
 import Grizzle.Check.Published
+import Grizzle.Check.Schema.Resolved
 import ElabRun
 
 %default total
@@ -112,6 +113,56 @@ publishedChecks = case names of
     , ("a catalog of another publisher resolves no read of QTI's",
         refusedWith isPrivate (resolveRead [] (targetCatalog ns.metis (publications ns TyText)) read)) ]
 
+-- A plain side of a mutable relation (what SetWise receives): its columns, each a name and a type.
+mutableSide : String -> NonEmpty (String, TypeDesc) -> ResolvedSide
+mutableSide rel cols =
+  let attr : (String, TypeDesc) -> BaseAttributeDesc
+      attr (a, t) = MkBaseAttribute (nameOf a) t WritingCaller
+      r = MkRelation (nameOf rel) (neMap (\(a, _) => nameOf a) cols) (DefinitionBase (WriteMutable (nameOf "G")) (neMap attr cols))
+  in MkResolvedSide (MkQualName (MkSchemaName "s") rel) r
+       (neMap (\(a, t) => MkSideColumn a 0 t) cols) AllRows AttributesOnly
+  where
+    nameOf : String -> Name
+    nameOf n = case mkName n of
+      IsName x => x
+      EmptyName => MkName "x" Refl
+
+int8 : TypeDesc
+int8 = TypeScalar ScalarInt8
+
+-- Whether the refusals are exactly one, of the kind the predicate names.
+oneOf : (RefusalKind -> Bool) -> List Refusal -> Bool
+oneOf f [MkRefusal _ k] = f k
+oneOf _ _ = False
+
+isArity : RefusalKind -> Bool
+isArity (InclusionDependencyArity 2 1) = True
+isArity _ = False
+
+isTypes : RefusalKind -> Bool
+isTypes (InclusionDependencyTypes _ _ "a") = True
+isTypes _ = False
+
+-- Both sides of a set-wise inclusion agree in arity and attribute types before Check.Schema routes it to SetWise.
+setWiseAlignChecks : List (String, Bool)
+setWiseAlignChecks =
+  [ ("a set-wise inclusion of two attributes into one is refused by its arity",
+      oneOf isArity (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", int8) [("b", int8)])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
+  , ("a set-wise inclusion of a text into an int8 is refused by its types",
+      oneOf isTypes (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", TypeText [] BytesUnbounded) [])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
+  , ("aligned set-wise sides pass", null (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", int8) [])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
+  , ("a natural lies within an int8 (checks' PullDone.tests into TestTally.n)", typeWithin [] (TypeScalar ScalarNatural) int8)
+  , ("an int8 does not lie within a natural", not (typeWithin [] int8 (TypeScalar ScalarNatural)))
+  , ("a natural does not lie within a predicated refinement of int8 (read as itself, never as its base)",
+      not (typeWithin [positive] (TypeScalar ScalarNatural) (TypeRefinement (MkName "Positive" Refl))))
+  , ("a natural lies within a refinement of int8 of no predicate",
+      typeWithin [plain] (TypeScalar ScalarNatural) (TypeRefinement (MkName "Plain" Refl))) ]
+  where
+    positive : RefinementDesc
+    positive = MkRefinement (MkName "Positive" Refl) int8 (CheckPredicate (ExprLiteral (ValueBoolean True)))
+    plain : RefinementDesc
+    plain = MkRefinement (MkName "Plain" Refl) int8 CheckNone
+
 check : String -> Bool -> IO Bool
 check what ok = do
   putStrLn ((if ok then "ok   " else "FAIL ") ++ what)
@@ -137,6 +188,7 @@ main = do
           (not (typeWithin [] (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
   i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits [] [TypeText [] BytesUnbounded]))
+  sw <- traverse (\(what, ok) => check what ok) setWiseAlignChecks
   pb <- traverse (\(what, ok) => check what ok) publishedChecks
   el <- elabChecks
-  if all id ([b, t1, t2, e1, e2, i1, i2, el] ++ pb) then exitSuccess else exitWith (ExitFailure 1)
+  if all id ([b, t1, t2, e1, e2, i1, i2, el] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)

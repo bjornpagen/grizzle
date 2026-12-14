@@ -563,10 +563,13 @@ insertOnlyBase r = case r.definition of
   DefinitionBase WriteInsertOnly _ => True
   _ => False
 
--- A refinement type's base (an admitted refinement states no predicate), any other type itself.
+-- A refinement type of no predicate as its base (its values are its base's), a predicated one itself (its values are
+-- fewer: never read as its base), any other type itself.
 unrefined : List RefinementDesc -> TypeDesc -> TypeDesc
 unrefined rs (TypeRefinement n) = case refinementNamed n.text rs of
-  Found r => r.base
+  Found r => case r.check of
+    CheckNone => r.base
+    CheckPredicate _ => TypeRefinement n
   Missing => TypeRefinement n
 unrefined _ t = t
 
@@ -584,13 +587,16 @@ leftLanguage pats bound = case parsedPatterns pats of
     in Found (case ps ++ byteBound of { [] => [Eps]; xs => xs })
 
 -- Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
--- superset (by injection); a text whose language (its patterns and byte bound) lies inside the other's.
+-- superset (by injection); a natural inside int8; a text whose language (its patterns and byte bound) lies inside the
+-- other's.
 export
 typeWithin : List RefinementDesc -> TypeDesc -> TypeDesc -> Bool
 typeWithin rs f t =
   if typeEq f t then True
   else case (unrefined rs f, unrefined rs t) of
     (TypeEnum a sa, TypeEnum b sb) => andB (a.text == b.text) (subsetWithin sa sb)
+    -- a natural is an int8 of at least 0
+    (TypeScalar ScalarNatural, TypeScalar ScalarInt8) => True
     (TypeText fps fb, TypeText tps tb) => case leftLanguage fps fb of
       Missing => False
       Found ls => andB (boundWithin fps fb tb) (all (\q => case parseRegex q.flags q.source of
@@ -698,27 +704,38 @@ checkKeyConstraint layers refs l p k s =
     SideRefused rs => ConstraintRefused rs
     SideOk side => fromVerdict KeyAdmitted (declaredKey (constraintPath l k) refs rp side)
 
--- An inclusion dependency between two plain sides of insert-only base relations: a native FOREIGN KEY when its target
--- is a key (Inclusion.inclusionTarget), else checked at commit by probing an index leading with its target attributes.
-nativeInclusion : List RefinementDesc -> List DeclaredKey -> DeclPath -> JsonPath -> ResolvedSide -> ResolvedSide
-               -> ConstraintCheck
-nativeInclusion refs keys path rp f t =
+||| An inclusion dependency's two sides agree: as many attributes, and each child attribute's values within its parent
+||| attribute's type. Every inclusion is held to it before it is routed (a native FOREIGN KEY or SetWise), so no
+||| set-wise check ever compares sides of other arities or types. Its refusals, at the rule's node.
+export
+sidesAlignRefusals : List RefinementDesc -> (rule : JsonPath) -> ResolvedSide -> ResolvedSide -> List Refusal
+sidesAlignRefusals refs rp f t =
   let fas = map (.attribute) (neToList f.columns)
       fts = map (.type) (neToList f.columns)
       tts = map (.type) (neToList t.columns)
+  in if length fts /= length tts
+       then [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
+       else concatMap (\(fa, (ft, tt)) => if typeWithin refs ft tt then [] else [refuseAt rp (InclusionDependencyTypes f.relation t.relation fa)])
+                      (zip fas (zip fts tts))
+
+-- An inclusion dependency between two plain sides of insert-only base relations, its sides aligned: a native FOREIGN
+-- KEY when its target is a key (Inclusion.inclusionTarget), else checked at commit by probing an index leading with
+-- its target attributes.
+nativeInclusion : List RefinementDesc -> List DeclaredKey -> DeclPath -> JsonPath -> ResolvedSide -> ResolvedSide
+               -> (aligned : List Refusal) -> ConstraintCheck
+nativeInclusion refs keys path rp f t aligned =
+  let tts = map (.type) (neToList t.columns)
       onKey = case inclusionTarget keys t of
                 TargetPrimaryKey => True
                 TargetDeclaredKey _ => True
                 TargetUnkeyed => False
       fr = f.relation
       tr = t.relation
+      -- sides of other arities say nothing of the target's index; sides of one arity refuse every type and the index
+      unindexed = if orB (neLength f.columns /= neLength t.columns) (orB onKey (probeIndexFits refs tts)) then []
+                  else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed fr tr)]
   in
-  if length fts /= length tts
-    then ConstraintRefused [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
-  else case concatMap (\(fa, (ft, tt)) => if typeWithin refs ft tt then [] else [refuseAt rp (InclusionDependencyTypes fr tr fa)])
-                 (zip fas (zip fts tts))
-       ++ (if orB onKey (probeIndexFits refs tts) then []
-           else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed fr tr)]) of
+  case aligned ++ unindexed of
     [] => InclusionAdmitted (MkResolvedInclusion path fr tr
                                (zipNe (neMap (.position) f.columns) (neMap (.position) t.columns))
                                (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns))
@@ -734,9 +751,12 @@ checkConstraint layers refs keys l p k =
     RuleKey s => checkKeyConstraint layers refs l p k s
     RuleInclusion f t => case (sideCheck layers (rp ++ [AtKey "from"]) f, sideCheck layers (rp ++ [AtKey "to"]) t) of
       (SideOk fs, SideOk ts) =>
+        let aligned = sidesAlignRefusals refs rp fs ts in
         if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (plainSide ts) (insertOnlyBase ts.desc))
-          then nativeInclusion refs keys (constraintPath l k) rp fs ts
-          else fromVerdict SetWiseAdmitted (checkSetWise (constraintPath l k) refs rp fs ts)
+          then nativeInclusion refs keys (constraintPath l k) rp fs ts aligned
+          else case aligned of
+            [] => fromVerdict SetWiseAdmitted (checkSetWise (constraintPath l k) refs rp fs ts)
+            rs => ConstraintRefused rs
       (x, y) => ConstraintRefused (sideRefusals x ++ sideRefusals y)
     RuleTuple r pr => case relationIn layers r.text of
       Missing => ConstraintRefused [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
