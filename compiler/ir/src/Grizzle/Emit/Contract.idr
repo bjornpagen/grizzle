@@ -151,13 +151,12 @@ export
 fenceSqlstate : String
 fenceSqlstate = "GZ001"
 
-||| A login's JSON.
+||| A login's members as the contract states them, in its order: every member but `name`, `verifier` and `roles`, which a
+||| login's printers state themselves (Emit.Js prints these as they are).
 export
-loginJson : Login -> Json
-loginJson l =
-  JObject
-    [ ("name", jstr (identText (name l)))
-    , ("bindingFormatVersion", JInt 1)
+loginMembers : Login -> List (String, Json)
+loginMembers l =
+    [ ("bindingFormatVersion", JInt 1)
     , ("fingerprint", jstr (fingerprint l))
     , ("contractId", jstr (digestHex (contractId l)))
     , ("connections", jbits32 (connections l))
@@ -171,11 +170,19 @@ loginJson l =
     , ("handshake", statementJson (handshake l))
     , ("cacheProbe", JObject [("read", statementJson (cacheProbeRead l)), ("bump", statementJson (cacheProbeBump l))])
     , ("lease", JObject [("statement", statementJson (lease l)), ("ttlMillis", jbits32 (leaseTtlMillis l))])
-    , ("verifier", JObject
+    ]
+
+||| A login's JSON.
+export
+loginJson : Login -> Json
+loginJson l =
+  JObject
+    ([ ("name", jstr (identText (name l))) ] ++ loginMembers l ++
+    [ ("verifier", JObject
         [ ("lockKey", jstr (show (verifierLockKey l))), ("record", statementJson (recordVerdict l))
         , ("cases", JArray (map caseJson (cases l))) ])
     , ("roles", JObject (map (\r => (userNameText (role r), JObject [("name", jstr (userNameText (role r))), ("dbRole", jstr (identText (dbRole r)))])) (roles l)))
-    ]
+    ])
 
 ||| A program of any capability, for a module's list.
 public export

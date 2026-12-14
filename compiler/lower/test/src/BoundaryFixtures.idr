@@ -197,28 +197,26 @@ programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
 ------------------------------------------------------------------------------------------------------------------------
 -- The login: two roles, each its own claims
 
-simple : String -> Json
-simple n =
-  JObject [ ("name", JString n), ("text", JString ("SELECT " ++ n)), ("advice", JString "")
-          , ("params", JArray []), ("columns", JArray []) ]
+||| A name of the fixtures' installation (an author's name; the goldens pin its spelling).
+author : String -> Outcome UserName
+author n = case userName n of
+  IsUserName u => Done u
+  NotUserName _ _ => Internal (MkIce ("BoundaryFixtures: " ++ n ++ " is no author's name"))
 
-web : LoginSpec
+||| The fixtures' login: Program's mkLogin over its declaration, so every member the module prints is the contract's
+||| (Emit.Contract.loginMembers), and two roles, each with its own claims.
+web : Outcome LoginSpec
 web =
-  MkLoginSpec "web" "web"
-    (MkLoginData (JInt 1) (JString "f_1") (JString "c_1") (JInt 2) (JInt 1) (JInt 5000)
-       (JObject [("sqlstate", JString "GZ001"), ("constraint", JString "grizzle__fence"), ("diagnose", simple "s__diagnose")])
-       (JArray [JObject [("constraint", JString "pattern__check"), ("domain", JString "ItemId")]])
-       (simple "s__prologue") (simple "s__handshake")
-       (JObject [("read", simple "s__read"), ("bump", simple "s__bump")])
-       (JObject [("statement", simple "s__lease"), ("ttlMillis", JInt 30000)]))
-    "42" (simple "s__record")
-    [MkVerifySpec "s__nested" "PREPARE v__nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v__nested"
-       "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested" (JObject [("Node Type", JString "Index Scan")])]
-    (insertMap "author"
-       (MkRoleSpec "r__qti__author"
-          (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
-             (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))))))
-       (singletonMap "reader" (MkRoleSpec "r__qti__reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
+  andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
+    [qti, w, itemId, pat, au, rd] => Done (MkLoginSpec
+      (mkLogin qti (MkLoginDecl w "f1" ir 2 1 5000 30000 42
+         [MkDomainCheck (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))] [] [au, rd]))
+        (insertMap "author" (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
+                 (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc)))))
+           (singletonMap "reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))))))
+        [MkVerifySpec "s__nested" "PREPARE v__nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v__nested"
+           "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested" (JObject [("Node Type", JString "Index Scan")])])
+    _ => Internal (MkIce "BoundaryFixtures: the login's names"))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The files
@@ -232,12 +230,13 @@ surfaceJson =
 files : Outcome (List (String, String))
 files =
   andThen programs (\ps =>
-  andThen (moduleTypes ps [web]) (\types =>
-    andThen (moduleValues ps [web]) (\values =>
+  andThen web (\w =>
+  andThen (moduleTypes ps [w]) (\types =>
+    andThen (moduleValues ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
         let m = MkTsModule decls in
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
-             , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n") ]))))
+             , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n") ])))))
 
 dir : String
 dir = "golden/boundary/"
