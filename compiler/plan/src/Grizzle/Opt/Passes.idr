@@ -36,50 +36,6 @@ import Data.List1
 %default total
 
 --------------------------------------------------------------------------------------------------------------------
--- Passes
-
-||| The optimizer's passes.
-public export
-data PassId : Type where
-  ||| Selection constants and duplicates, emptiness, dead lets and region fusion.
-  Simplify      : PassId
-  ||| Existence tests collapsed into selections, and split into their independent factors.
-  Existence     : PassId
-  ||| Dependent joins unnested.
-  Decorrelation : PassId
-  ||| Two atoms that are one row merged; aggregations keyed by their input's key read as regions.
-  Keys          : PassId
-
-export
-passName : PassId -> String
-passName Simplify      = "Simplify"
-passName Existence     = "Existence"
-passName Decorrelation = "Decorrelation"
-passName Keys          = "Keys"
-
-||| The fixed sequence: simplify; collapse existence tests (their selections then simplify); unnest dependent joins (the
-||| regions they leave then fuse); merge atoms and read keyed aggregations (on the fused regions), then simplify again.
-export
-passSequence : List PassId
-passSequence = [Simplify, Existence, Simplify, Decorrelation, Simplify, Keys, Simplify]
-
-||| A pass's rules in the order it tries them.
-passRules : PassId -> List RuleId
-passRules Simplify =
-  [ SelectFalse, EmptyRegion, EmptyInput, EmptyDependentJoin, EmptyArm, EmptyBinding, SelectTrue, SelectDuplicate
-  , ConstantRow, LetDead, RegionFusion, OrderOfOneRow ]
-passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate]
-passRules Decorrelation = [DecorrelateIndependent, DecorrelateLateral]
-passRules Keys          = [SelfJoinCollapse, KeyedAggregation]
-
-||| A pass's environment over a relation no binding encloses: only decorrelation reads the enclosing lets' bounds.
-passEnv : SizeEnv -> PassId -> RuleEnv []
-passEnv calls Decorrelation = MkRuleEnv calls ReadBounds NoBindings
-passEnv calls Simplify      = MkRuleEnv calls IgnoreBounds NoBindings
-passEnv calls Existence     = MkRuleEnv calls IgnoreBounds NoBindings
-passEnv calls Keys          = MkRuleEnv calls IgnoreBounds NoBindings
-
---------------------------------------------------------------------------------------------------------------------
 -- Measures
 
 ||| An atom's weight in the existence measure: one, but none for an atom of no row (the empty form's).
@@ -161,12 +117,12 @@ measureOf p q = (measured p q).measure
 
 ||| A subterm after a sweep under an environment: kept as it was, or moved, with its derivation (the replay script of
 ||| the move).
-data Settled : RuleEnv renv -> Rel renv cenv h -> Type where
+data Settled : PassEnv p renv -> Rel renv cenv h -> Type where
   Kept  : Settled env q
   Moved : (q' : Rel renv cenv h) -> (d : Derivation env q q') -> Settled env q
 
 ||| A sweep's answer: the settled term, or the inconsistency a rule met.
-data Swept : RuleEnv renv -> Rel renv cenv h -> Type where
+data Swept : PassEnv p renv -> Rel renv cenv h -> Type where
   Failed : (why : Ice) -> Swept env q
   Sound  : Settled env q -> Swept env q
 
@@ -183,11 +139,11 @@ moved Kept        = False
 moved (Moved _ _) = True
 
 ||| A union's further arms after a sweep.
-data SettledArms : RuleEnv renv -> List (Rel renv cenv h) -> Type where
+data SettledArms : PassEnv p renv -> List (Rel renv cenv h) -> Type where
   ArmsKept  : SettledArms env as
   ArmsMoved : (as' : List (Rel renv cenv h)) -> (ds : Derivations env as as') -> SettledArms env as
 
-data SweptArms : RuleEnv renv -> List (Rel renv cenv h) -> Type where
+data SweptArms : PassEnv p renv -> List (Rel renv cenv h) -> Type where
   ArmsFailed : (why : Ice) -> SweptArms env as
   ArmsSound  : SettledArms env as -> SweptArms env as
 
@@ -204,8 +160,8 @@ armsMoved ArmsKept        = False
 armsMoved (ArmsMoved _ _) = True
 
 ||| The pass's first rule that changes a node, after its children: the node's contraction chained after theirs.
-atNode : (env : RuleEnv renv) -> PassId -> (q : Rel renv cenv h) -> Settled env q -> Swept env q
-atNode env p q s = case firstChange env (passRules p) (termOf q s) of
+atNode : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Settled env q -> Swept env q
+atNode p env q s = case firstChange env (passRules p) (termOf q s) of
   Declined       => Sound s
   Rewrote r q2 c => Sound (Moved q2 (chain (derivationOf s) (Here r c)))
   Broke _ why    => Failed why
@@ -219,28 +175,28 @@ rebuild stored fromOld result =
 
 mutual
   ||| One bottom-up sweep: the children first, then the pass's first rule that changes the node.
-  sweep : (env : RuleEnv renv) -> PassId -> (q : Rel renv cenv h) -> Swept env q
-  sweep env p q = case sweepChildren env p q of
+  sweep : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Swept env q
+  sweep p env q = case sweepChildren p env q of
     Failed why => Failed why
-    Sound s    => atNode env p q s
+    Sound s    => atNode p env q s
 
   ||| The node with its children swept, rebuilt by its smart constructor (its mask recomputed) only where a child moved.
-  sweepChildren : (env : RuleEnv renv) -> PassId -> (q : Rel renv cenv h) -> Swept env q
+  sweepChildren : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Swept env q
   sweepChildren _ _ (Join _ _ _ _ _ _) = Sound Kept
-  sweepChildren env p (GroupBy hd input g m) = case sweep env p input of
+  sweepChildren p env (GroupBy hd input g m) = case sweep p env input of
     Failed why        => Failed why
     Sound Kept        => Sound Kept
     Sound (Moved i d) => rebuild m (relMask (mkGroupBy hd input g)) (Sound (Moved (mkGroupBy hd i g) (InGroupBy d)))
-  sweepChildren env p (OrderLimit md input o lim m) = case sweep env p input of
+  sweepChildren p env (OrderLimit md input o lim m) = case sweep p env input of
     Failed why        => Failed why
     Sound Kept        => Sound Kept
     Sound (Moved i d) =>
       rebuild m (relMask (mkOrderLimit md input o lim)) (Sound (Moved (mkOrderLimit md i o lim) (InOrderLimit d)))
-  sweepChildren env p (FacetUnion a b rest m) = case sweep env p a of
+  sweepChildren p env (FacetUnion a b rest m) = case sweep p env a of
     Failed why => Failed why
-    Sound sa => case sweep env p b of
+    Sound sa => case sweep p env b of
       Failed why => Failed why
-      Sound sb => case sweepArms env p rest of
+      Sound sb => case sweepArms p env rest of
         ArmsFailed why => Failed why
         ArmsSound sr =>
           if moved sa || moved sb || armsMoved sr
@@ -248,27 +204,27 @@ mutual
                    Sound (Moved (mkFacetUnion (termOf a sa) (termOf b sb) (armsOf rest sr))
                                 (InUnion (derivationOf sa) (derivationOf sb) (armsDerivationOf rest sr)))
             else Sound Kept
-  sweepChildren env p (Fix base arm m) = case sweep env p base of
+  sweepChildren p env (Fix base arm m) = case sweep p env base of
     Failed why => Failed why
-    Sound sb => case sweep (underFix env) p arm of
+    Sound sb => case sweep p (underFix env) arm of
       Failed why => Failed why
       Sound ss =>
         if moved sb || moved ss
           then rebuild m (relMask (mkFix base arm)) $
                  Sound (Moved (mkFix (termOf base sb) (termOf arm ss)) (InFix (derivationOf sb) (derivationOf ss)))
           else Sound Kept
-  sweepChildren env p (Let bound body m) = case sweep env p bound of
+  sweepChildren p env (Let bound body m) = case sweep p env bound of
     Failed why => Failed why
-    Sound sb => case sweep (underLet env (termOf bound sb)) p body of
+    Sound sb => case sweep p (underLet env (termOf bound sb)) body of
       Failed why => Failed why
       Sound sy =>
         if moved sb || moved sy
           then rebuild m (relMask (mkLet bound body)) $
                  Sound (Moved (mkLet (termOf bound sb) (termOf body sy)) (InLet (derivationOf sb) (derivationOf sy)))
           else Sound Kept
-  sweepChildren env p (DJoin k left right out m) = case sweep env p left of
+  sweepChildren p env (DJoin k left right out m) = case sweep p env left of
     Failed why => Failed why
-    Sound sl => case sweep env p right of
+    Sound sl => case sweep p env right of
       Failed why => Failed why
       Sound sr =>
         if moved sl || moved sr
@@ -277,48 +233,56 @@ mutual
                               (InDJoin (derivationOf sl) (derivationOf sr)))
           else Sound Kept
 
-  sweepArms : (env : RuleEnv renv) -> PassId -> (as : List (Rel renv cenv h)) -> SweptArms env as
+  sweepArms : (p : PassId) -> (env : PassEnv p renv) -> (as : List (Rel renv cenv h)) -> SweptArms env as
   sweepArms _ _ [] = ArmsSound ArmsKept
-  sweepArms env p (a :: as) = case sweep env p a of
+  sweepArms p env (a :: as) = case sweep p env a of
     Failed why => ArmsFailed why
-    Sound sa => case sweepArms env p as of
+    Sound sa => case sweepArms p env as of
       ArmsFailed why => ArmsFailed why
       ArmsSound sr =>
         if moved sa || armsMoved sr
           then ArmsSound (ArmsMoved (termOf a sa :: armsOf as sr) (MoreArms (derivationOf sa) (armsDerivationOf as sr)))
           else ArmsSound ArmsKept
 
-||| The passes a relation went through, each its derivation under that pass's environment over the installation's
-||| call bounds, in sequence order.
+||| The fixed sequence: simplify; collapse existence tests (their selections then simplify); unnest dependent joins (the
+||| regions they leave then fuse); merge atoms and read keyed aggregations (on the fused regions), then simplify again.
 public export
-data Passed : (rowBounds : SizeEnv) -> Rel [] cenv h -> Rel [] cenv h -> Type where
-  NoPass   : Passed rowBounds q q
-  ThenPass : (p : PassId) -> Derivation (passEnv rowBounds p) q q' -> Passed rowBounds q' q'' -> Passed rowBounds q q''
+passSequence : List PassId
+passSequence = [Simplify, Existence, Simplify, Decorrelation, Simplify, Keys, Simplify]
+
+||| The passes a relation went through, indexed by the schedule they ran: each its derivation under that pass's
+||| environment over the installation's call bounds, in sequence order, every pass of the schedule once.
+public export
+data Passed : (rowBounds : SizeEnv) -> List PassId -> Rel [] cenv h -> Rel [] cenv h -> Type where
+  NoPass   : Passed rowBounds [] q q
+  ThenPass : (p : PassId) -> Derivation (passEnv rowBounds p) q q' -> Passed rowBounds ps q' q''
+          -> Passed rowBounds (p :: ps) q q''
 
 ||| The rules a relation's passes fired, in firing order.
 export
-passedRules : Passed rowBounds q q' -> List RuleId
+passedRules : Passed rowBounds ps q q' -> List RuleId
 passedRules NoPass           = []
 passedRules (ThenPass _ d r) = rulesFired d ++ passedRules r
 
 ||| A relation's passes replayed from its original term under the call bounds: provably their result, and every
 ||| instance met, in firing order.
 export
-replayPassed : (calls : SizeEnv) -> (q : Rel [] cenv h) -> Passed calls q q'
+replayPassed : (calls : SizeEnv) -> (q : Rel [] cenv h) -> Passed calls ps q q'
             -> (Subset (Rel [] cenv h) (\x => x = q'), List Instance)
 replayPassed calls q d = replayFrom q Refl d
   where
-    replayFrom : (x : Rel [] cenv h) -> (0 _ : x = q0) -> Passed calls q0 q1 -> (Subset (Rel [] cenv h) (\y => y = q1), List Instance)
+    replayFrom : (x : Rel [] cenv h) -> (0 _ : x = q0) -> Passed calls ps0 q0 q1
+              -> (Subset (Rel [] cenv h) (\y => y = q1), List Instance)
     replayFrom x Refl NoPass = (Element x Refl, [])
     replayFrom x Refl (ThenPass p d rest) = case replay (passEnv calls p) x d of
       (Element y prf, here) => case replayFrom y prf rest of
         (result, later) => (result, here ++ later)
 
-||| A relation optimized: the term and the passes that made it, the one record of what fired where. Only this module
-||| builds one.
+||| A relation optimized: the term and the passes of the whole sequence that made it, the one record of what fired
+||| where. Only this module builds one.
 export
 data Optimizing : (rowBounds : SizeEnv) -> Rel [] cenv h -> Type where
-  MkOptimizing : (q' : Rel [] cenv h) -> (d : Passed rowBounds q q') -> Optimizing rowBounds q
+  MkOptimizing : (q' : Rel [] cenv h) -> (d : Passed rowBounds Passes.passSequence q q') -> Optimizing rowBounds q
 
 ||| The optimized term.
 export
@@ -327,39 +291,43 @@ optimizedTerm (MkOptimizing q' _) = q'
 
 ||| The passes that made it.
 export
-optimizedPasses : (o : Optimizing rowBounds q) -> Passed rowBounds q (optimizedTerm o)
+optimizedPasses : (o : Optimizing rowBounds q) -> Passed rowBounds Passes.passSequence q (optimizedTerm o)
 optimizedPasses (MkOptimizing _ d) = d
 
 ||| One pass's result: the term and its derivation under the pass's environment.
-data PassResult : RuleEnv renv -> Rel renv cenv h -> Type where
+data PassResult : PassEnv p renv -> Rel renv cenv h -> Type where
   MkPassResult : (q' : Rel renv cenv h) -> Derivation env q q' -> PassResult env q
 
 ||| A pass to its fixed point: sweeps while a sweep changes something, each change checked to lower the measure, the
 ||| recursion on the measure itself (`before`, well-founded on `<`; its accessibility proof is erased). A rule that met
 ||| an inconsistency, and a sweep that changed the term without lowering its measure, are internal compiler errors.
-runPass : (env : RuleEnv []) -> PassId -> (before : Nat) -> (0 _ : Accessible LT before) -> (q : Rel [] cenv h)
-       -> Outcome (PassResult env q)
-runPass env p before (Access rec) q = case sweep env p q of
+runPass : (p : PassId) -> (env : PassEnv p []) -> (before : Nat) -> (0 _ : Accessible LT before)
+       -> (q : Rel [] cenv h) -> Outcome (PassResult env q)
+runPass p env before (Access rec) q = case sweep p env q of
   Failed why => Internal why
   Sound Kept => Done (MkPassResult q Same)
   Sound (Moved q' d) =>
     let after = measureOf p q' in
     case isLT after before of
       Yes lower => mapOutcome (\(MkPassResult q'' d') => MkPassResult q'' (chain d d'))
-                     (runPass env p after (rec after lower) q')
+                     (runPass p env after (rec after lower) q')
       No _ => Internal (MkIce InOptPasses (Rejected MeasureNotLowered WholeInstallation))
+
+||| A term after the passes of a schedule, and their record.
+data Through : SizeEnv -> List PassId -> Rel [] cenv h -> Type where
+  MkThrough : (q' : Rel [] cenv h) -> Passed calls ps q q' -> Through calls ps q
 
 ||| Every pass of the sequence over one relation: the result and the passes that made it.
 export
 optimizeRel : (calls : SizeEnv) -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
-optimizeRel calls q0 = go passSequence q0
+optimizeRel calls q0 = mapOutcome (\(MkThrough q' d) => MkOptimizing q' d) (go passSequence q0)
   where
-    go : List PassId -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
-    go [] q = Done (MkOptimizing q NoPass)
+    go : (ps : List PassId) -> (q : Rel [] cenv h) -> Outcome (Through calls ps q)
+    go [] q = Done (MkThrough q NoPass)
     go (p :: ps) q =
       let m = measureOf p q in
-      andThen (runPass (passEnv calls p) p m (wellFounded m) q) (\(MkPassResult q' d) =>
-        mapOutcome (\(MkOptimizing q'' rest) => MkOptimizing q'' (ThenPass p d rest)) (go ps q'))
+      andThen (runPass p (passEnv calls p) m (wellFounded m) q) (\(MkPassResult q' d) =>
+        mapOutcome (\(MkThrough q'' rest) => MkThrough q'' (ThenPass p d rest)) (go ps q'))
 
 --------------------------------------------------------------------------------------------------------------------
 -- Programs
@@ -418,7 +386,7 @@ record OptimizedRel where
   0 relHead : Heading
   original  : Rel [] relCenv relHead
   0 result  : Rel [] relCenv relHead
-  script    : Passed relSizes original result
+  script    : Passed relSizes Passes.passSequence original result
 
 ||| The sizes a relation was optimized under: the installation's call bounds and catalogue sizes, which its plan reads.
 export

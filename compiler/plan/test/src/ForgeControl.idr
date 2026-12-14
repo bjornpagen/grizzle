@@ -39,8 +39,8 @@ q' = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [ELit TyBool (LitBool Fals
 bounds : SizeEnv
 bounds = MkSizeEnv (\_, _ => Declared 1) (\_ => BaseRows)
 
-env : RuleEnv []
-env = MkRuleEnv bounds IgnoreBounds NoBindings
+env : PassEnv Simplify []
+env = SimplifyEnv bounds NoBindings
 
 -- RESEARCH-A's forgery (RA-6-1, research/RESEARCH-A/forge/Forge.idr), verbatim: it compiled and ran at next 04b5a6cf13.
 failing "Undefined name applyRule"

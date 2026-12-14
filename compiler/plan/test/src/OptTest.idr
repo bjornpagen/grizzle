@@ -152,13 +152,15 @@ record Failure where
 expect : Bool -> String -> List Failure
 expect ok name = if ok then [] else [MkFailure name]
 
-||| The environment the checks fire rules under (no let encloses a fixture).
-env0 : RuleEnv []
-env0 = MkRuleEnv noCalls ReadBounds NoBindings
+||| The environment the contraction checks below read: Simplify's, no let enclosing a fixture.
+public export
+env0 : PassEnv Simplify []
+env0 = SimplifyEnv noCalls NoBindings
 
-||| A rule fired at its instance: its term's masks correct, its pass measure lowered, and a predicate of its shape.
-fires : String -> PassId -> RuleId -> (q : Rel [] [] h) -> (Rel [] [] h -> Bool) -> List Failure
-fires name p r q shape = case fire env0 r q of
+||| A rule fired at its instance under its pass's environment: its term's masks correct, its pass measure lowered, and a
+||| predicate of its shape.
+fires : String -> (p : PassId) -> RuleOf p -> (q : Rel [] [] h) -> (Rel [] [] h -> Bool) -> List Failure
+fires name p r q shape = case fire (passEnv noCalls p) r q of
   Declined         => [MkFailure (name ++ ": did not fire")]
   Broke _ why      => [MkFailure (name ++ ": inconsistent: " ++ formatIce why)]
   Rewrote _ q' _   =>
@@ -167,8 +169,8 @@ fires name p r q shape = case fire env0 r q of
     expect (shape q') (name ++ ": shape")
 
 ||| A rule left alone at its near miss.
-leaves : String -> RuleId -> (q : Rel [] [] h) -> List Failure
-leaves name r q = case fire env0 r q of
+leaves : String -> {p : PassId} -> RuleOf p -> (q : Rel [] [] h) -> List Failure
+leaves name r q = case fire (passEnv noCalls p) r q of
   Declined       => []
   Rewrote _ _ _  => [MkFailure (name ++ ": fired on its near miss")]
   Broke _ why    => [MkFailure (name ++ ": inconsistent on its near miss: " ++ formatIce why)]
@@ -401,6 +403,20 @@ failing "Contractum"
 -- A contraction's two terms have one heading.
 failing "Mismatch between"
   wrongHeading : Contraction OptTest.env0 SelectTrue (regionT {renv = []} {cenv = []} [lit True] BagHead) (emptyOf HeadG)
+
+-- A contraction is a rule of the pass whose environment it is read under: Simplify's environment holds Simplify's
+-- rules, so a contraction there of a rule another pass tries (lateral decorrelation, which reads let bounds only
+-- Decorrelation's environment computes) is no type at all.
+||| The control: a Simplify rule's contraction under Simplify's environment is a type.
+public export
+simplifyRuleHere : Type
+simplifyRuleHere = Contraction OptTest.env0 SelectTrue (regionT {renv = []} {cenv = []} [lit True] BagHead) (regionT [] BagHead)
+
+-- bug B11 (control simplifyRuleHere): a rule fired under another pass's environment (RuleId was not indexed by its pass).
+failing "Mismatch between: Decorrelation and Simplify"
+  crossPass : Type
+  crossPass = Contraction OptTest.env0 DecorrelateLateral (regionT {renv = []} {cenv = []} [lit True] BagHead) (regionT [] BagHead)
+
 
 allChecks : List Failure
 allChecks = simplifyChecks ++ existenceChecks ++ letChecks ++ decorrelationChecks ++ callChecks ++ passChecks
