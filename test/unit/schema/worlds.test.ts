@@ -336,9 +336,24 @@ export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryA
 				reason:
 					"one relation of uuid, uuid and f8 and L1a, a take of one of an aggregate over two of its matches grouped by its float alone: its rows are told apart as a set's members alone (logical/props.ts Distinctness), so it proves no key, and analyzeWorld refused it as a union of several heading groups while the program lowered it (the coordinator's red at main a746e5a0, latent since 58ee6f9cf)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/schema/worlds.test.ts#queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryAndLowersAQueryReadingIt:-:0.3.1.0.0.1.0.0.1.0.0.3.2.3.0.0.0.0.0.0.0.0.2.0.4.0.0.0.0.3.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.2.4.0.0.1.2.0.0.0.0.0.1.0.0.0.0.0.0.0.1.2.4.0.7.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.14gd"
+				),
+				reason:
+					"three relations and levels whose rules match definitions nested in others, each existence test held onto its row (sql/same-row.ts foldedHolding): the outer EXISTS is rebuilt each round its nested test is held again, so a holding that named its tests by their rebuilt nodes never ended, and overflowed the stack",
+				since: "2026-12-14"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/same-row.ts",
+				original:
+					"\t\treturn kept.has(given) ? x : heldTest(x, given, keyed, alias, holding, made)",
+				replacement: "\t\treturn kept.has(x) ? x : heldTest(x, given, keyed, alias, holding, made)",
+				why: "A held test is named by its rebuilt node again: the outer EXISTS of the kept case is new each round its nested test is held, so the holding never ends and the kept case overflows the stack."
+			},
 			{
 				file: "packages/engine/src/analysis/derived/world.ts",
 				original: '\t\tcase "members":\n\t\t\treturn []\n',

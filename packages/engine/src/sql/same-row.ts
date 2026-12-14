@@ -1,4 +1,4 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	type Expr,
@@ -1807,6 +1807,7 @@ type Holding = (
  */
 const heldTest = (
 	e: Extract<Expr, { readonly kind: "exists" }>,
+	given: Expr,
 	keyed: Keyed,
 	alias: () => Alias,
 	holding: Holding,
@@ -1865,7 +1866,7 @@ const heldTest = (
 		)
 	}
 	made.push({
-		test: e,
+		test: given,
 		reads: held.reads,
 		read,
 		holder,
@@ -1875,24 +1876,46 @@ const heldTest = (
 	return e.not ? not(test) : test
 }
 
-/** A level's existence tests, under its ANDs, ORs and NOTs, each held onto its row (`heldTest`) but those `kept`. */
+/**
+ * A level's existence tests, under its ANDs, ORs and NOTs, each held onto its row (`heldTest`) but those `kept`. `x` is
+ * the condition as the walk rebuilt it, its nested queries' tests already held, and `given` the same condition in the
+ * statement the holding started from, of one shape with it: a test is named by its node in `given`, which no holding
+ * rebuilds, so a test kept stays kept however its nested tests were held (foldedHolding's measure).
+ */
 const heldTests = (
 	x: Expr,
+	given: Expr,
 	keyed: Keyed,
 	alias: () => Alias,
 	holding: Holding,
 	kept: ReadonlySet<Expr>,
 	made: Array<HeldTest>
 ): Expr => {
-	if (x.kind === "exists" && !kept.has(x)) {
-		return heldTest(x, keyed, alias, holding, made)
+	if (x.kind === "exists") {
+		return kept.has(given) ? x : heldTest(x, given, keyed, alias, holding, made)
 	}
 	if (x.kind === "not") {
-		const expr = heldTests(x.expr, keyed, alias, holding, kept, made)
+		const was =
+			given.kind === "not" ? given : defect("a NOT the walk rebuilt is a NOT the statement gave")
+		const expr = heldTests(x.expr, was.expr, keyed, alias, holding, kept, made)
 		return expr === x.expr ? x : { ...x, expr }
 	}
 	if (x.kind === "and" || x.kind === "or") {
-		const args = mapNonEmpty(x.args, (a) => heldTests(a, keyed, alias, holding, kept, made))
+		const was =
+			(given.kind === "and" || given.kind === "or") && given.kind === x.kind
+				? given
+				: defect("an AND or OR the walk rebuilt is one the statement gave")
+		const args = mapNonEmpty(x.args, (a, i) =>
+			heldTests(
+				a,
+				defined(was.args[i], "a condition's argument as the statement gave it"),
+				keyed,
+				alias,
+				holding,
+				kept,
+				made
+			)
+		)
 		return args.every((a, i) => a === x.args[i]) ? x : { ...x, args }
 	}
 	return x
@@ -1957,8 +1980,18 @@ const heldOnce = <S extends SqlStatement>(
 	const made: Array<HeldTest> = []
 	const statement = transformStatement(bound.statement, {
 		...identityHooks,
-		core: (core) => {
-			const where = core.where.map((c) => heldTests(c, keyed, alias, holding, kept, made))
+		core: (core, original) => {
+			const where = core.where.map((c, i) =>
+				heldTests(
+					c,
+					defined(original.where[i], "a core's condition as the statement gave it"),
+					keyed,
+					alias,
+					holding,
+					kept,
+					made
+				)
+			)
 			return where.every((c, i) => c === core.where[i]) ? core : { ...core, where }
 		}
 	})
@@ -2060,8 +2093,9 @@ export const sameRowBound = <S extends SqlStatement>(
  * The statement `given` with its tests held onto their rows (heldOnce), but those `kept` as they stood, and then folded
  * (sameRowFolded): where the fold leaves one of a held test's own reads of its row standing, that test is kept as it
  * stood too and the holding made again, until every held test's reads of its row are folded into its held read, so no
- * holding reads a row twice (test/pg/plan-bounds/statement-size.test.ts). `kept` only grows, by tests of the statement,
- * so it ends.
+ * holding reads a row twice (test/pg/plan-bounds/statement-size.test.ts). Each test is named by its node in `given`
+ * (heldTests), which no holding rebuilds, and a kept test is never held, so `kept` grows each round by a test of `given`
+ * it lacked and ends: a test named by its rebuilt node, new each round its nested tests were held again, never grew it.
  */
 const foldedHolding = <S extends SqlStatement>(
 	given: { readonly statement: S; readonly plan: ReadPlan<AccessIndexRequest> },
