@@ -1,7 +1,7 @@
 ||| Lane N-KEYS (den for Blueprint): a den flow's request through the one lowering. A fixture's description is expanded
 ||| by den (Den.Lower.Programs' expandFlows: the flow's module, each commanded root's request program, its writer granted
-||| them), then checked and lowered exactly as any installation's: the checkers, the logical IR, Lower.Program, the
-||| emitters and the DDL. Its generated module, DDL and statements are goldens under golden/<case>/;
+||| them), then checked exactly as any installation's (Check.Installation, the one check the pipeline runs): the
+||| declarations den added, or the refusals, are goldens under golden/<case>/ (lowering joins when N-EMIT's lands);
 ||| `build/exec/grizzle-den-request` checks them (from compiler/den/test), `… write` rewrites them. A refusal or an ICE
 ||| anywhere fails the case, printed, each refusal at the author's path (Den's origin map).
 module DenRequest
@@ -19,33 +19,7 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
-import Grizzle.Check.Schema
-import Grizzle.Check.Program
-import Grizzle.Check.Access
 import Grizzle.Check.Installation
-import Grizzle.Logical.Build
-import Grizzle.Emit.TsAst
-import Grizzle.Emit.Codecs
-import Grizzle.Emit.Js
-import Grizzle.Emit.Dts
-import Grizzle.Lower.Program
-import Grizzle.Lower.Login
-import Grizzle.Ddl.Object
-import Grizzle.Sql.PlPgSql
-import Grizzle.Analysis.LockId
-import Grizzle.Analysis.Robust
-import Grizzle.Analysis.Catalogue
-import Grizzle.Access.Views
-import Grizzle.Ddl.EnumCodes
-import Grizzle.Program
-import Grizzle.Sql.Ast
-import Grizzle.Sql.Advice
-import Grizzle.Sql.Print
-import Grizzle.Name
-import Grizzle.Analysis.Entails
-import Grizzle.Analysis.Storage
-import Grizzle.Access.Endpoint
-import Grizzle.Plan.Catalogue
 
 import Den.Lower.Programs
 
@@ -83,25 +57,6 @@ failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
 failure (Internal (MkIce m)) = ["ICE " ++ m]
 
-||| Each read's statement and each write's call (one a role, in role order) as psql prepares it, each once (two programs
-||| may run one statement), under its plan advice as the runtime's prologue sets it: `SET pg_plan_advice.advice =
-||| <advice>; PREPARE <name>(<params>) AS <text>;`, what the PG19 proof (pg19-qti.sh) runs against the installed DDL, in
-||| a session that loaded pg_plan_advice (as the server's preload does for the runtime).
-prepares : List ProgramSpec -> List String
-prepares ps = nub (concatMap prepare ps)
-  where
-    -- PostgreSQL refuses an empty parameter list: a statement of none prepares without one.
-    types : List SqlType -> String
-    types [] = ""
-    types ts = "(" ++ joinBy ", " (map wireTypeText ts) ++ ")"
-    line : Stmt -> String
-    line st = "SET pg_plan_advice.advice = " ++ printTextLiteral (printAdvice (stmtAdvice st)) ++ "; PREPARE "
-              ++ identText (stmtName st) ++ types (stmtParams st) ++ " AS " ++ stmtText st ++ ";"
-    prepare : ProgramSpec -> List String
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp) _) = [line sp.statement]
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _) roles) = map (\(_, sp) => line sp.statement) (mapToList roles)
-    prepare _ = []
-
 ||| A refusal at a node den inserted, located at the author's flow node it stands for.
 mapOrigin : Expanded -> Outcome a -> Outcome a
 mapOrigin e (Refused rs) = Refused (neMap relocate rs)
@@ -118,23 +73,17 @@ filesOf c i0 = case expandFlows i0.description of
   Done e => expanded e ({ description := e.description } i0)
   other => Left (failure other)
   where
+    -- Each den declaration the expansion appended, by kind and name: what the check admitted.
+    declared : SemanticDesc -> List String
+    declared d = concatMap (\s => map (\r => "relation " ++ r.name.text) s.relations
+                                 ++ map (\p => "updateProgram " ++ p.name.text) s.updatePrograms) (neToList d.schemas)
+
     expanded : Expanded -> CompileInput -> Either (List String) (List (String, String))
     expanded e i = case checkInstallation i of
-      Done ci => case lower ci of
-        Done lp =>
-          let moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>
-                        andThen (moduleValues (loweredPrograms lp) (loweredLogins lp)) (\values => mergeDecls [types, values])) in
-          case moduleO of
-            Done decls =>
-              let m = MkTsModule decls in
-              Right [ (c.moduleName ++ ".schema.g.ts", printTs Ts m)
-                    , (c.moduleName ++ ".ddl.sql", unlines (installationDdl (loweredObjects lp)))
-                    , (c.moduleName ++ ".statements.sql", unlines (prepares (loweredPrograms lp))) ]
-            other => Left (failure other)
-        other => Left (failure (mapOrigin e other))
+      Done _ => Right [("checked.txt", unlines (declared e.description))]
       other => Left (failure (mapOrigin e other))
 
-||| A case's golden files: its generated module, DDL and statements, or the refusals it answers, one a line, in
+||| A case's golden files: the declarations the check admitted (`checked.txt`), or the refusals it answers, one a line, in
 ||| `refusals.txt` (a case of a refusal holds its refusal, so a lowering that stops refusing it fails the case).
 outputOf : Either (List String) (List (String, String)) -> List (String, String)
 outputOf (Left lines) = [("refusals.txt", unlines lines)]
