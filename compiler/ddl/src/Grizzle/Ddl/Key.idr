@@ -494,14 +494,17 @@ mutual
   whensRefs (w :: ws) acc = whenRefs w (whensRefs ws acc)
 
   whereRefs : WhereClause ar -> Acc
-  whereRefs NoWhere       acc = acc
-  whereRefs (WhereExpr cs) acc = conjunctsRefs (forget cs) acc
+  whereRefs NoWhere                acc = acc
+  whereRefs (WhereExpr (c ::: cs)) acc = conjunctRefs c (conjunctsRefs cs acc)
+
+  conjunctRefs : Conjunct ar -> Acc
+  conjunctRefs (Holds e)       acc = exprRefs e acc
+  conjunctRefs (ExistsIn q)    acc = selectRefs q acc
+  conjunctRefs (NotExistsIn q) acc = selectRefs q acc
 
   conjunctsRefs : List (Conjunct ar) -> Acc
-  conjunctsRefs []                      acc = acc
-  conjunctsRefs (Holds e :: cs)         acc = exprRefs e (conjunctsRefs cs acc)
-  conjunctsRefs (ExistsIn q :: cs)      acc = selectRefs q (conjunctsRefs cs acc)
-  conjunctsRefs (NotExistsIn q :: cs)   acc = selectRefs q (conjunctsRefs cs acc)
+  conjunctsRefs []        acc = acc
+  conjunctsRefs (c :: cs) acc = conjunctRefs c (conjunctsRefs cs acc)
 
   aggRefs : AggCall ar -> Acc
   aggRefs (AggUnary _ _ a os)      acc = exprRefs a (ordersRefs os acc)
@@ -592,8 +595,8 @@ mutual
   conflictRefs _                                             acc = acc
 
   dmlWhereRefs : DmlWhere ar -> Acc
-  dmlWhereRefs (DmlWhereExpr cs) acc = conjunctsRefs (forget cs) acc
-  dmlWhereRefs DmlNoWhere       acc = acc
+  dmlWhereRefs (DmlWhereExpr (c ::: cs)) acc = conjunctRefs c (conjunctsRefs cs acc)
+  dmlWhereRefs DmlNoWhere                acc = acc
 
   insertRefs : InsertStmt ar -> Acc
   insertRefs (MkInsertStmt ctes t _ _ (InsertValues (r ::: rs)) oc ret) acc =
