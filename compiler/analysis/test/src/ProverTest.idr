@@ -232,6 +232,9 @@ binaryCheck =
 -- ---------------------------------------------------------------------------------------------------------------
 -- 3. Eliminations and effects
 
+elim : Dependencies -> List DeclaredConstraint -> Outcome (List Elimination)
+elim d cs = eliminate d (premiseIndex d.inclusions) cs
+
 constraintOf : Inclusion -> DeclaredConstraint
 constraintOf d = MkDeclaredConstraint d.incPath (InclusionConstraint d)
 
@@ -263,7 +266,28 @@ record Check where
   ok : Bool
 
 premisesAt : (b : Boundary) -> List Inclusion -> List (Premise b)
-premisesAt b = concatMap (\d => case premiseAt b d of { IsPremise p => [p]; NotDueAt _ => [] })
+premisesAt b = concatMap (\d => case premiseAt b d of { IsPremise p => [p]; _ => [] })
+
+ins : Nat -> ChangeEffect
+ins i = MkChangeEffect (InsertOp RefuseConflict) (rel i) []
+
+del : Nat -> ChangeEffect
+del i = MkChangeEffect DeleteOp (rel i) []
+
+effectKey : Effect -> (Nat, QualName, List Bits32)
+effectKey (Inserts q) = (0, q, [])
+effectKey (Deletes q) = (1, q, [])
+effectKey (Updates q cs) = (2, q, cs)
+
+||| The effects of a list of changes, as a set of (kind, relation, columns).
+effectSet : Dependencies -> Derivations -> List ChangeEffect -> List (Nat, QualName, List Bits32)
+effectSet d ds cs = case effectsOf d ds wpath cs of
+  Done w => mapKeys (mapFromList (map (\e => (effectKey e, ())) (effectList w)))
+  _ => []
+
+subsets : List a -> List (List a)
+subsets [] = [[]]
+subsets (x :: xs) = let r = subsets xs in r ++ map (x ::) r
 
 checksOn : List DeclaredConstraint -> List Elimination -> Bool
 checksOn cs es = accepted (checkEliminations cs es)
@@ -286,15 +310,15 @@ entailChecks =
       plansFor = \incs, sites, ds => andThen (effectsOf (depsOf 4 2 incs) ds wpath sites) (\w =>
                                        constraintPlans (depsOf 4 2 incs) (map constraintOf incs) [w])
       tuple = MkDeclaredConstraint (cpath "tupleD") (TupleConstraint (rel 3) [0, 1])
-      derivedPlans = andThen (effectsOf (depsOf 4 2 []) [(rel 3, [rel 1])] wpath [InsertSite (rel 1)]) (\w =>
+      derivedPlans = andThen (effectsOf (depsOf 4 2 []) [(rel 3, [rel 1])] wpath [ins 1]) (\w =>
                        constraintPlans (depsOf 4 2 []) [tuple] [w])
    in
   [ MkCheck "parallel declarations: the first is eliminated, the second stays enforced"
-      (eliminatedPaths (eliminate (depsOf 3 1 parallel) (map constraintOf parallel)) == ["d1"])
+      (eliminatedPaths (elim (depsOf 3 1 parallel) (map constraintOf parallel)) == ["d1"])
   , MkCheck "a chain's composite is eliminated, its links stay"
-      (eliminatedPaths (eliminate (depsOf 3 1 chain) (map constraintOf chain)) == ["ac"])
+      (eliminatedPaths (elim (depsOf 3 1 chain) (map constraintOf chain)) == ["ac"])
   , MkCheck "the order's checker accepts what eliminate finds"
-      (case eliminate (depsOf 3 1 (parallel ++ chain)) (map constraintOf (parallel ++ chain)) of
+      (case elim (depsOf 3 1 (parallel ++ chain)) (map constraintOf (parallel ++ chain)) of
          Done es => checksOn (map constraintOf (parallel ++ chain)) es
          _ => False)
   , MkCheck "negative control: two mutually implying declarations both eliminated is refused"
@@ -306,26 +330,53 @@ entailChecks =
   , MkCheck "a deferred declaration is no premise at a statement's end (the type has no value for it)"
       (isNil (premisesAt StatementEnd dDef) && length (premisesAt TransactionEnd dDef) == 1)
   , MkCheck "an immediate declaration is not eliminated by a deferred parallel one"
-      (eliminatedPaths (eliminate (depsOf 3 1 mixed) (map constraintOf mixed)) == ["dDef"])
+      (eliminatedPaths (elim (depsOf 3 1 mixed) (map constraintOf mixed)) == ["dDef"])
   , MkCheck "a deferred goal is implied by an immediate parallel declaration at commit"
       (isYes (ask TransactionEnd d1 (single 0 1)))
   , MkCheck "an immediate goal is not implied by a deferred declaration"
       (not (isYes (ask StatementEnd dDef (single 0 1))))
   , MkCheck "a cascading delete reaches the grandchild's inclusion: checked"
-      (planIs (plansFor cascadeIncs [DeleteSite (rel 0) CountUnused] []) wpath (cpath "grand") True)
+      (planIs (plansFor cascadeIncs [del 0] []) wpath (cpath "grand") True)
   , MkCheck "a restricting delete does not reach the grandchild's inclusion: untouched"
-      (planIs (plansFor restrictIncs [DeleteSite (rel 0) CountUnused] []) wpath (cpath "grand") False)
-  , MkCheck "a cascade is never eliminated; a restricting parallel declaration is, by it"
-      (eliminatedPaths (eliminate (depsOf 3 1 (decl "c1" (single 0 1) Immediate CascadeChildren ++ d2))
-                                  (map constraintOf (decl "c1" (single 0 1) Immediate CascadeChildren ++ d2))) == ["d2"])
+      (planIs (plansFor restrictIncs [del 0] []) wpath (cpath "grand") False)
+  , MkCheck "a cascade is never eliminated, nor a premise of a restricting declaration"
+      (eliminatedPaths (elim (depsOf 3 1 (decl "c1" (single 0 1) Immediate CascadeChildren ++ d2))
+                                  (map constraintOf (decl "c1" (single 0 1) Immediate CascadeChildren ++ d2))) == [])
   , MkCheck "a put inserts: it reaches the child's inclusion"
-      (planIs (plansFor restrictIncs [PutSite (rel 1) ["c0"] ["c1"]] []) wpath (cpath "child") True)
+      (planIs (plansFor restrictIncs [MkChangeEffect PutOp (rel 1) ["c1"]] []) wpath (cpath "child") True)
   , MkCheck "an update of a column no inclusion names leaves it untouched"
-      (planIs (plansFor restrictIncs [UpdateSite (rel 1) ["c1"] CountUnused] []) wpath (cpath "child") False)
+      (planIs (plansFor restrictIncs [MkChangeEffect UpdateOp (rel 1) ["c1"]] []) wpath (cpath "child") False)
   , MkCheck "an update of an unknown column is an internal error, never an effect dropped"
-      (not (accepted (plansFor restrictIncs [UpdateSite (rel 1) ["nope"] CountUnused] [])))
+      (not (accepted (plansFor restrictIncs [MkChangeEffect UpdateOp (rel 1) ["nope"]] [])))
   , MkCheck "an insert into a relation a derived relation reads reaches the derived relation's constraint"
       (planIs derivedPlans wpath (cpath "tupleD") True)
+  , MkCheck "red-team 1: four deletes of one parent reach every cascade (the fuel was spent per queued duplicate)"
+      (let incs = decl "child" (single 1 0) Immediate CascadeChildren ++ decl "grand" (single 2 1) Immediate CascadeChildren
+                  ++ decl "great" (single 3 2) Immediate RestrictChildren
+           pl = plansFor incs [del 0, del 0, del 0, del 0] []
+        in planIs pl wpath (cpath "great") True && elem (1, rel 2, []) (effectSet (depsOf 4 2 incs) [] [del 0, del 0, del 0, del 0]))
+  , MkCheck "red-team 1: effects are monotone in the changes (every subset of a pool, every one-change extension)"
+      (let incs = decl "child" (single 1 0) Immediate CascadeChildren ++ decl "grand" (single 2 1) Immediate CascadeChildren
+                  ++ decl "great" (single 3 2) Immediate RestrictChildren
+           ds = [(rel 4, [rel 3])]
+           d = depsOf 5 2 incs
+           pool = [del 0, del 0, del 1, ins 3, MkChangeEffect UpdateOp (rel 1) ["c1"], MkChangeEffect PutOp (rel 2) ["c0"]]
+        in all (\sub => all (\c => all (\e => elem e (effectSet d ds (c :: sub))) (effectSet d ds sub)) pool) (subsets pool))
+  , MkCheck "red-team 2: a cascading chain is no premise of a restricting goal (a <= b, b <= c cascade; a <= c restrict)"
+      (let incs = decl "ab" (single 0 1) Immediate CascadeChildren ++ decl "bc" (single 1 2) Immediate CascadeChildren
+                  ++ decl "ac" (single 0 2) Immediate RestrictChildren
+        in eliminatedPaths (elim (depsOf 3 1 incs) (map constraintOf incs)) == []
+           && not (isYes (ask StatementEnd (take 2 incs) (single 0 2))))
+  , MkCheck "red-team 3: a reached constraint is checked even when the others imply it (its error name is observable)"
+      (let pl = plansFor chain [ins 0] [] in planIs pl wpath (cpath "ac") True
+         && (case pl of { Done p => map (.name) (map (.declName) (eliminatedConstraints p.redundant)) == ["ac"]; _ => False }))
+  , MkCheck "red-team 5: an update that writes a key column reaches the inclusion over it"
+      (planIs (plansFor restrictIncs [MkChangeEffect UpdateOp (rel 1) ["c0"]] []) wpath (cpath "child") True)
+  , MkCheck "red-team 6: a derived relation's change cascades (r1 feeds derived r3; r4 <= r3 cascades; r5 <= r4 restricts)"
+      (let incs = decl "fromDerived" (single 4 3) Immediate CascadeChildren ++ decl "deep" (single 5 4) Immediate RestrictChildren
+           pl = andThen (effectsOf (depsOf 6 2 incs) [(rel 3, [rel 1])] wpath [ins 1]) (\w =>
+                  constraintPlans (depsOf 6 2 incs) (map constraintOf incs) [w])
+        in planIs pl wpath (cpath "deep") True)
   , MkCheck "two declarations of one path: the later replaces the earlier, never a malformed answer"
       (let dupA = decl "dup" (single 0 1) Immediate RestrictChildren
            dupB = decl "dup" (incDepOf 0 1 [(1, 1)]) Immediate RestrictChildren
@@ -372,6 +423,12 @@ fanInCase n =
   let incs = concatMap (\i => decl ("fi" ++ show i) (single (S i) 0) Immediate RestrictChildren) (take n [0 .. 100000])
    in (incs, single n 0)
 
+||| r0 declared into each of `n` relations, and the goal r0 -> r(n).
+fanOutCase : Nat -> (List Inclusion, InclusionDep)
+fanOutCase n =
+  let incs = concatMap (\i => decl ("fo" ++ show i) (single 0 (S i)) Immediate RestrictChildren) (take n [0 .. 100000])
+   in (incs, single 0 n)
+
 ||| A chain of 10 beside `n` irrelevant declarations among other relations.
 irrelevantCase : Nat -> (List Inclusion, InclusionDep)
 irrelevantCase n =
@@ -410,10 +467,11 @@ main = do
           , ("repeated source, chain of 100, width 8", True, repeatedCase 100 8)
           , ("cycle of 1,000, goal outside", False, cycleCase 1000)
           , ("fan-in of 1,000", True, fanInCase 1000)
+          , ("fan-out of 1,000", True, fanOutCase 1000)
           , ("chain of 10 beside 10,000 irrelevant declarations", True, irrelevantCase 10000) ]
   t0 <- clockTime Monotonic
   let (big, _) = chainCase 2000 1
-  let es = eliminate (depsOf 2000 1 big) (map constraintOf big)
+  let es = elim (depsOf 2000 1 big) (map constraintOf big)
   ne <- pure (length (eliminatedPaths es))
   t1 <- clockTime Monotonic
   putStrLn ("  eliminate over a chain of 2,000 declarations: " ++ show ne ++ " entries in "

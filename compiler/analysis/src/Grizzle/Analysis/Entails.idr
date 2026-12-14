@@ -1,28 +1,23 @@
 ||| The constraint kernel: per (write program, integrity constraint), `Checked` or `Proved`.
 |||
-||| A constraint is `Proved` for a write when the write cannot violate it, by one of three proofs (`Implied`, minted
-||| only here):
+||| A constraint is `Proved` for a write only when the write's complete effects reach none of what the constraint reads
+||| (`Untouched`, AHV ch. 15): an inclusion `R[X] ⊆ S[Y]` is reached by inserts into R, deletes from S, and updates of X
+||| or Y; a key or tuple constraint by inserts into its relation and updates of its columns; a denial constraint by
+||| inserts into (deletes from) the relations its violation query reads positively (negated), and updates of the
+||| columns it reads. Then neither the check nor any error it could report is observable.
 |||
-|||   - `BySmallerKey`: a key whose columns strictly contain another enforced key of its relation. Never the primary
-|||     key, and never a key an inclusion dependency references (PostgreSQL needs a unique index on exactly a foreign
-|||     key's referenced columns).
-|||   - `ByInclusions`: an inclusion dependency implied (Cover's `implies`) at its own boundary by declarations due
-|||     there: a statement-time one by immediate ones alone. Only a dependency whose delete action restricts: a cascade
-|||     is an effect, not only a check.
-|||   - `Untouched`: the write's complete effects reach none of what the constraint reads (AHV ch. 15). An inclusion
-|||     `R[X] ⊆ S[Y]` is reached by inserts into R, deletes from S, and updates of X or Y; a key or tuple constraint by
-|||     inserts into its relation and updates of its columns; a denial constraint by inserts into (deletes from) the
-|||     relations its violation query reads positively (negated), and updates of the columns it reads.
+||| Separately, `eliminate` decides which constraints the others imply, once, in the constraints' order, each from the
+||| constraints not yet eliminated: a key strictly containing an enforced key (never the primary key, never a key an
+||| inclusion references, since PostgreSQL needs a unique index on exactly a foreign key's referenced columns); an
+||| inclusion implied at its own boundary by restricting declarations due there (Cover's `implies`; a cascading one
+||| is never a premise, nor eliminated). `checkEliminations` re-checks the order independently: each path replays
+||| against premises that stay enforced or are eliminated strictly later, the acyclic dependency proof that two
+||| constraints implying each other never both go. The checked order is data (`redundant`), not a proof for any write:
+||| a reached, eliminated constraint can still be violated, and then a premise reports it under another name.
 |||
-||| The first two do not depend on the write: `eliminate` decides them once, in the constraints' order, each from the
-||| constraints not yet eliminated, and `checkEliminations` re-checks the result independently: each implication path
-||| replays against premises that stay enforced or are eliminated strictly later. That order is the acyclic dependency
-||| proof: two constraints that imply each other never both go unchecked. `Untouched` needs no premise.
-|||
-||| A write's effects (`effectsOf`) are derived, never declared: every change's site (a put both inserts and updates
-||| its set columns), the deletes its cascades set off, and every derived relation a changed relation feeds (inserted,
-||| deleted and updated on every column). Nothing here drops a constraint object: a `Proved` plan only tells a write
-||| function that a check of its own would be redundant.
+||| A write's effects (`effectsOf`) are derived, never declared, from its changes (a put both inserts and updates what
+||| it writes, a key included), closed under cascades and derived relations to a fixpoint. Nothing here drops a
+||| constraint object.
 module Grizzle.Analysis.Entails
 
 import Data.List
@@ -146,75 +141,131 @@ public export
 Derivations : Type
 Derivations = List (QualName, List QualName)
 
-export
-derivationsOf : LogicalSet -> Derivations
-derivationsOf s = map (\r => (relName r, readsOf (relDefinition r))) (derivedRelations s)
-  where
-    readsOf : Definition h -> List QualName
-    readsOf (Intensional q) = relationsRead q
-    readsOf (Extensional _) = []
+mutual
+  ||| Whether a term reads a relation-returning call, whose body may read relations no atom names.
+  callIn : Rel renv cenv h -> Bool
+  callIn (Join _ atoms _ _ _ _) = atomsCall atoms
+  callIn (GroupBy _ input _ _) = callIn input
+  callIn (OrderLimit _ input _ _ _) = callIn input
+  callIn (FacetUnion a b rest _) = callIn a || callIn b || armsCall rest
+  callIn (Fix base arm _) = callIn base || callIn arm
+  callIn (Let bound body _) = callIn bound || callIn body
+  callIn (DJoin _ left right _ _) = callIn left || callIn right
 
-effectRel : Effect -> QualName
-effectRel (Inserts q) = q
-effectRel (Deletes q) = q
-effectRel (Updates q _) = q
+  armsCall : List (Rel renv cenv h) -> Bool
+  armsCall [] = False
+  armsCall (a :: as) = callIn a || armsCall as
+
+  atomsCall : Atoms renv cenv out -> Bool
+  atomsCall AtomsNil = False
+  atomsCall (AtomsSnoc _ (AtomCall _ _ _)) = True
+  atomsCall (AtomsSnoc rest _) = atomsCall rest
+
+||| Each derived relation and the relations its definition reads. A definition reading a relation-returning call is an
+||| internal error until calls are admitted (Check.Program refuses them): the call's body reads relations the
+||| definition's atoms do not name, so its relation would go unfed by the writes that change them.
+export
+derivationsOf : LogicalSet -> Outcome Derivations
+derivationsOf s = gatherAll one (derivedRelations s)
+  where
+    one : RelationIR -> Outcome (QualName, List QualName)
+    one r = case relDefinition r of
+      Intensional q => if callIn q
+        then ice ("the derived relation " ++ (relName r).name ++ " reads a call, which no write's effects can follow")
+        else Done (relName r, relationsRead q)
+      Extensional _ => Done (relName r, [])
+
+||| One change as its effects read it: the operation, the relation, and the attributes it writes: every attribute not
+||| kept as stored, a key attribute included (a filled key is rewritten like any other).
+public export
+record ChangeEffect where
+  constructor MkChangeEffect
+  changeOp : Grizzle.Logical.Write.ChangeOp
+  changeRel : QualName
+  written : List String
+
+export
+changeEffectOf : Change -> ChangeEffect
+changeEffectOf c = MkChangeEffect c.op (relRefName c.target) (writtenNames (attributes c.targetHeading) c.assignment)
+  where
+    writtenNames : (fs : List Attribute) -> Assignment ctx fs -> List String
+    writtenNames [] AssignNil = []
+    writtenNames (f :: fs) (AssignFrom _ rest) = attributeName f :: writtenNames fs rest
+    writtenNames (f :: fs) (AssignFilled rest) = attributeName f :: writtenNames fs rest
+    writtenNames (_ :: fs) (AssignKept rest) = writtenNames fs rest
 
 relSet : List QualName -> TotalMap QualName ()
 relSet qs = mapFromList (map (\q => (q, ())) qs)
 
-||| The relations a cascade deletes once `start` loses rows: every child of a deleted relation whose inclusion cascades,
-||| transitively. Each relation enters once, so the inclusions' count of rounds suffices.
-cascades : List Inclusion -> List QualName -> List QualName
-cascades incs start = mapKeys (go (S (length incs)) start (relSet start))
+isCascade : InclusionAction -> Bool
+isCascade CascadeChildren = True
+isCascade RestrictChildren = False
+
+||| What a write reaches beyond its own changes, closed: the relations losing rows, the relations changing, and the
+||| derived relations among them.
+record Reached where
+  constructor MkReached
+  deleted : TotalMap QualName ()
+  changed : TotalMap QualName ()
+  derived : TotalMap QualName ()
+
+||| The fixpoint of a write's reach: a relation losing rows makes its cascading children lose rows; a changed relation
+||| makes every derived relation reading it gain, lose and change rows (so its loss cascades too). Each round adds a
+||| relation to one of the three sets or stops, and each set holds only relations the inclusions, derivations or the
+||| write name, so three times their count of rounds suffices; running out is an internal error, never a reach cut
+||| short.
+closeReach : List Inclusion -> Derivations -> Reached -> Outcome Reached
+closeReach incs ds start = go (S (3 * universe)) start
   where
-    go : Nat -> List QualName -> TotalMap QualName () -> TotalMap QualName ()
-    go Z _ seen = seen
-    go _ [] seen = seen
-    go (S k) (r :: rest) seen =
+    universe : Nat
+    universe = mapSize (relSet (concatMap (\d => [d.incDep.from, d.incDep.to]) incs
+                                ++ concatMap (\(d, rs) => d :: rs) ds ++ mapKeys start.changed ++ mapKeys start.deleted))
+
+    add : List QualName -> TotalMap QualName () -> TotalMap QualName ()
+    add qs m = foldl (\acc, q => insertMap q () acc) m qs
+
+    go : Nat -> Reached -> Outcome Reached
+    go Z _ = Internal (MkIce "Analysis.Entails.closeReach: the reach did not close within its bound")
+    go (S k) r =
       let children = map (\d => d.incDep.from)
-                         (filter (\d => d.incDep.to == r && isCascade d.incAction) incs)
-          new = filter (\q => not (memberMap q seen)) children
-       in go k (rest ++ new) (foldl (\m, q => insertMap q () m) seen new)
-      where
-        isCascade : InclusionAction -> Bool
-        isCascade CascadeChildren = True
-        isCascade RestrictChildren = False
+                         (filter (\d => isCascade d.incAction && memberMap d.incDep.to r.deleted
+                                        && not (memberMap d.incDep.from r.deleted)) incs)
+          fed = map fst (filter (\(d, rs) => not (memberMap d r.derived) && any (\q => memberMap q r.changed) rs) ds)
+       in case children ++ fed of
+            [] => Done r
+            new => go k (MkReached (add new r.deleted) (add new r.changed) (add fed r.derived))
 
-||| The derived relations a change to `changed` reaches, transitively.
-derivedReached : Derivations -> List QualName -> List QualName
-derivedReached ds changed = go (S (length ds)) (relSet changed) []
-  where
-    go : Nat -> TotalMap QualName () -> List QualName -> List QualName
-    go Z _ acc = acc
-    go (S k) seen acc =
-      let new = filter (\(d, rs) => not (memberMap d seen) && any (\r => memberMap r seen) rs) ds in
-      case new of
-        [] => acc
-        _ => go k (foldl (\m, (d, _) => insertMap d () m) seen new) (acc ++ map fst new)
-
-||| A write's complete effects: each site's own, the deletes its cascades set off, and every derived relation a changed
-||| relation feeds, which may gain, lose and change rows on every column. A column or relation the dependencies do
-||| not hold is an internal error, never an effect dropped.
+||| A write's complete effects: each change's own (an insert inserts; a put inserts and updates what it writes; an
+||| update updates what it writes; a delete deletes), then the reach's fixpoint: every relation a cascade empties of
+||| rows, and every derived relation a changed relation feeds, which may gain, lose and change rows on every column. A
+||| column or relation the dependencies do not hold is an internal error, never an effect dropped. Monotone in the
+||| changes: more changes never reach less.
 export
-effectsOf : Dependencies -> Derivations -> DeclPath -> List WriteSite -> Outcome WriteEffects
-effectsOf deps ds w sites =
-  andThen (mapOutcome concat (gatherAll siteEffects sites)) (\own =>
-    let deleted = cascades deps.inclusions (concatMap deletedRel own)
-        cascaded = map Deletes (filter (\q => not (elem q (concatMap deletedRel own))) deleted)
-        changed = map effectRel own ++ deleted
-     in andThen (mapOutcome concat (gatherAll derivedEffects (derivedReached ds changed))) (\derived =>
-          Done (MkWriteEffects w (own ++ cascaded ++ derived))))
+effectsOf : Dependencies -> Derivations -> DeclPath -> List ChangeEffect -> Outcome WriteEffects
+effectsOf deps ds w changes =
+  andThen (mapOutcome concat (gatherAll own changes)) (\mine =>
+    let dels = relSet (concatMap deletedRel mine)
+     in andThen (closeReach deps.inclusions ds (MkReached dels (relSet (map effectRel mine)) emptyMap)) (\r =>
+          andThen (mapOutcome concat (gatherAll derivedEffects (mapKeys r.derived))) (\fromDerived =>
+            Done (MkWriteEffects w (mine
+                                   ++ map Deletes (filter (\q => not (memberMap q dels) && not (memberMap q r.derived)) (mapKeys r.deleted))
+                                   ++ fromDerived)))))
   where
+    effectRel : Effect -> QualName
+    effectRel (Inserts q) = q
+    effectRel (Deletes q) = q
+    effectRel (Updates q _) = q
+
     deletedRel : Effect -> List QualName
     deletedRel (Deletes q) = [q]
     deletedRel _ = []
 
-    siteEffects : WriteSite -> Outcome (List Effect)
-    siteEffects (InsertSite q) = Done [Inserts q]
-    siteEffects (InsertOrSelectSite q _) = Done [Inserts q]
-    siteEffects (PutSite q _ set) = mapOutcome (\cs => [Inserts q, Updates q cs]) (positionsOf deps q set)
-    siteEffects (UpdateSite q set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q set)
-    siteEffects (DeleteSite q _) = Done [Deletes q]
+    own : ChangeEffect -> Outcome (List Effect)
+    own c = case c.changeOp of
+      InsertOp _ => Done [Inserts c.changeRel]
+      PutOp => mapOutcome (\cs => [Inserts c.changeRel, Updates c.changeRel cs]) (positionsOf deps c.changeRel c.written)
+      UpdateOp => mapOutcome (\cs => [Updates c.changeRel cs]) (positionsOf deps c.changeRel c.written)
+      DeleteOp => Done [Deletes c.changeRel]
 
     derivedEffects : QualName -> Outcome (List Effect)
     derivedEffects d = mapOutcome (\cs => [Inserts d, Deletes d, Updates d cs]) (allColumns deps d)
@@ -288,11 +339,9 @@ restricts CascadeChildren = False
 ||| itself (a minimal one: strict inclusion is well founded). Inclusions: each implied by the inclusions still live
 ||| without it, at its own boundary; once eliminated it leaves the live set, so a later one never rests on it.
 export
-eliminate : Dependencies -> List DeclaredConstraint -> Outcome (List Elimination)
-eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionEnd incs) cs []
+eliminate : Dependencies -> PremiseIndex -> List DeclaredConstraint -> Outcome (List Elimination)
+eliminate deps ix cs = go ix.atStatementEnd ix.atTransactionEnd cs []
   where
-    incs : List Inclusion
-    incs = concatMap (\c => case c.body of { InclusionConstraint d => [d]; _ => [] }) cs
 
     keysOf : QualName -> List (DeclPath, NonEmpty Bits32)
     keysOf rel = concatMap (\c => case c.body of
@@ -336,6 +385,11 @@ record CheckedEliminations where
   constructor MkCheckedEliminations
   checkedPaths : List DeclPath
 
+||| The constraints the others imply, in elimination order.
+export
+eliminatedConstraints : CheckedEliminations -> List DeclPath
+eliminatedConstraints = checkedPaths
+
 ||| The independent check of an elimination order. Each constraint is eliminated at most once and is a declared one;
 ||| a key names a declared key of its relation, strictly inside it, that stays enforced, and is neither the primary key
 ||| nor referenced; an inclusion restricts, and its path replays (Cover's `replayPath`) at its own boundary against the
@@ -360,8 +414,8 @@ checkEliminations cs es =
   where
     admit : Inclusion -> Live -> Live
     admit d (MkLive st tx) =
-      MkLive (case premiseAt StatementEnd d of { IsPremise p => insertMap d.incPath p st; NotDueAt _ => st })
-             (case premiseAt TransactionEnd d of { IsPremise p => insertMap d.incPath p tx; NotDueAt _ => tx })
+      MkLive (case premiseAt StatementEnd d of { IsPremise p => insertMap d.incPath p st; _ => st })
+             (case premiseAt TransactionEnd d of { IsPremise p => insertMap d.incPath p tx; _ => tx })
 
     declared : DeclPath -> Lookup ConstraintBody
     declared p = mapLookup (.body) (findFirst (\c => c.constraintPath == p) cs)
@@ -398,38 +452,46 @@ checkEliminations cs es =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Proofs and plans
 
-||| Proof that the write `w` cannot violate the constraint `c`. Minted only here.
+||| Proof that the write `w` leaves the constraint `c` exactly as it was, so its check, and the error it could report,
+||| are both unobservable: the write's complete effects reach nothing `c` reads. Minted only here.
+|||
+||| An elimination is not such a proof. A write that reaches an eliminated constraint can still violate it, and then a
+||| premise of its path reports the violation under its own name, where the constraint's would have (PostgreSQL fires
+||| the referential triggers in creation order, and a write's error carries the constraint it names). So an
+||| elimination lets a check go only once a write's typed error contract states which constraint reports it; until
+||| then a reached constraint is checked, eliminated or not.
 export
 data Implied : DeclaredConstraint -> (w : DeclPath) -> Type where
-  BySmallerKeyProof : Implied c w
-  ByInclusionsProof : Implied c w
   Untouched : Implied c w
 
-||| Whether a write must check a constraint: `Checked` (enforced by PostgreSQL's own constraint or a constraint check
-||| in the write function), or `Proved` (the write cannot violate it).
+||| Whether a write program must check a constraint: `Checked` (enforced by PostgreSQL's own constraint or a constraint
+||| check in the write function), or `Proved`. `Proved` means exactly: this write program's function emits no check of
+||| its own for the constraint. It says nothing of any other writer (a den flow's tasks, a migration's data changes),
+||| and never licenses dropping the constraint's object or eliding storage a check reads.
 public export
 data ConstraintPlan : Type where
   Checked : ConstraintPlan
   Proved : {0 c : DeclaredConstraint} -> {0 w : DeclPath} -> (0 ok : Implied c w) -> ConstraintPlan
 
-||| The installation's decisions, one for every (write, constraint) pair.
+||| The installation's decisions, one for every (write, constraint) pair, and the constraints the others imply (the
+||| checked elimination order), for a consumer that can keep the reported constraint stable.
 public export
 record ConstraintPlans where
   constructor MkConstraintPlans
   entries : TotalMap (DeclPath, DeclPath) ConstraintPlan
+  redundant : CheckedEliminations
 
-planOne : (c : DeclaredConstraint) -> List Elimination -> (w : WriteEffects) -> ConstraintPlan
-planOne c es w = case findFirst (\e => eliminated e == c.constraintPath) es of
-  Found (BySmallerKey _ _ _) => Proved {c} {w = w.writePath} BySmallerKeyProof
-  Found (ByImplication _ _ _) => Proved {c} {w = w.writePath} ByInclusionsProof
-  Missing => if any (reaches c.body) w.effects then Checked else Proved {c} {w = w.writePath} Untouched
+planOne : (c : DeclaredConstraint) -> (w : WriteEffects) -> ConstraintPlan
+planOne c w = if any (reaches c.body) w.effects then Checked else Proved {c} {w = w.writePath} Untouched
 
-||| Decides every (write, constraint) pair: the eliminations, checked, then each write's complete effects.
+||| Decides every (write, constraint) pair from each write's complete effects, and the eliminations (over the premise
+||| index, built here once for the schema), checked.
 export
 constraintPlans : Dependencies -> List DeclaredConstraint -> List WriteEffects -> Outcome ConstraintPlans
 constraintPlans deps cs writes =
-  andThen (eliminate deps cs) (\es => andThen (checkEliminations cs es) (\_ =>
-    Done (MkConstraintPlans (mapFromList (concatMap (\w => map (\c => ((w.writePath, c.constraintPath), planOne c es w)) cs) writes)))))
+  andThen (eliminate deps (premiseIndex deps.inclusions) cs) (\es => andThen (checkEliminations cs es) (\checked =>
+    Done (MkConstraintPlans (mapFromList (concatMap (\w => map (\c => ((w.writePath, c.constraintPath), planOne c w)) cs) writes))
+                            checked)))
 
 ||| The pass the pipeline runs on the optimized programs: the schema's dependencies and constraints, and every write
 ||| program's effects read off its changes.
@@ -438,8 +500,9 @@ entailConstraints : CheckedSchema -> LogicalSet -> Outcome ConstraintPlans
 entailConstraints c logical =
   andThen (dependenciesOf c) (\deps =>
   andThen (declaredConstraints c deps) (\cs =>
-  andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (writeSites w)) (writePrograms logical)) (\ws =>
-    constraintPlans deps cs ws)))
+  andThen (derivationsOf logical) (\ds =>
+  andThen (gatherAll (\w => effectsOf deps ds (path w) (map changeEffectOf (writeChanges w))) (writePrograms logical)) (\ws =>
+    constraintPlans deps cs ws))))
 
 ||| The decision for one write and one constraint. A pair the plans do not hold is no write program's or no declared
 ||| constraint's, and nothing was proved for it: `Checked`.

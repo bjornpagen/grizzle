@@ -6,11 +6,15 @@
 ||| carries that proof (`Due`), so a path for a statement-time goal cannot hold a deferred declaration: the type has
 ||| no value for it.
 |||
-||| The search runs backwards. A declaration's target positions are distinct (a referenced key, checked by
-||| `mkInclusion`), so pulling the goal's whole target sequence back through one incoming declaration has one
-||| preimage or none, every repeated source position kept; the forward direction would carry a repeated source to
-||| every image, k^k sequences at width k. The incoming declarations due at `b` are indexed once, before the search,
-||| and passed to it; states are keyed by (qualified relation, ordered column sequence) and enqueued once. Each
+||| The search runs from both sides in turn and stops where they meet. A declaration's target positions are distinct
+||| (a referenced key, checked by `mkInclusion`), so pulling a target sequence back through one declaration has one
+||| preimage or none, every repeated source position kept: the backward side is exact. Forwards, a repeated source
+||| carries its column to several images (k^k sequences at width k), so the forward side declines such a declaration
+||| and is exact only while it declined none. Each turn pops the side whose next state has fewer declarations to scan,
+||| so a goal whose target many declarations enter is answered from its source, and one whose source many leave from
+||| its target. The
+||| declarations due at `b` are indexed once (per schema), before the question, and passed to it; states are keyed by
+||| (qualified relation, ordered column sequence) and enqueued once per side. Each
 ||| declaration composes projection, permutation and repetition of columns and transitivity (Casanova, Fagin and
 ||| Papadimitriou 1984: complete for inclusion dependencies whose sides have distinct columns; with a repeated column
 ||| on a goal's side or a declaration's source, sound, and completeness is not claimed).
@@ -230,25 +234,47 @@ dueAt Immediate _ = IsDue DueImmediate
 dueAt AtCommit TransactionEnd = IsDue DueAtCommit
 dueAt AtCommit StatementEnd = NotDue absurd
 
-||| A declaration due at `b`.
+||| A declaration whose referenced row's delete is refused while it is referenced. Only such a declaration is a
+||| premise: a goal resting on a cascading one would turn a refused delete into a silent cascade once the goal's own
+||| check went (a ⊆ b CASCADE, b ⊆ c CASCADE imply a ⊆ c, yet deleting from c then cascades where a ⊆ c RESTRICT
+||| refused).
+public export
+data Restricts : InclusionAction -> Type where
+  Restricting : Restricts RestrictChildren
+
+||| A restricting declaration due at `b`.
 public export
 record Premise (b : Boundary) where
   constructor MkPremise
   decl : Inclusion
   0 due : Due (incEnforcement decl) b
+  0 restricts : Restricts (incAction decl)
+
+
+data RestrictCheck : InclusionAction -> Type where
+  IsRestricting : Restricts a -> RestrictCheck a
+  IsCascading : RestrictCheck a
+
+restrictsAt : (a : InclusionAction) -> RestrictCheck a
+restrictsAt RestrictChildren = IsRestricting Restricting
+restrictsAt CascadeChildren = IsCascading
 
 public export
 data PremiseCheck : Boundary -> Type where
   IsPremise : Premise b -> PremiseCheck b
   ||| A declaration enforced only at commit, asked at a statement's end.
   NotDueAt : (d : Inclusion) -> PremiseCheck b
+  ||| A declaration that cascades.
+  Cascades : (d : Inclusion) -> PremiseCheck b
 
 ||| The declaration as a premise at `b`, or why it is none there.
 export
 premiseAt : (b : Boundary) -> Inclusion -> PremiseCheck b
 premiseAt b d = case dueAt (incEnforcement d) b of
-  IsDue prf => IsPremise (MkPremise d prf)
   NotDue _ => NotDueAt d
+  IsDue prf => case restrictsAt (incAction d) of
+    IsRestricting r => IsPremise (MkPremise d prf r)
+    IsCascading => Cascades d
 
 ||| One hop of a path: a premise, and for each position of the sequence entering it, the index of the premise's pair
 ||| that carries it (so the hop's ordered pair mapping is explicit and replayable).
@@ -270,7 +296,7 @@ PremiseLive b = TotalMap DeclPath (Premise b)
 ||| The declarations of `ds` due at `b`, by path (a later declaration of one path replaces an earlier one).
 export
 liveAt : (b : Boundary) -> List Inclusion -> PremiseLive b
-liveAt b = foldl (\m, d => case premiseAt b d of { IsPremise p => insertMap d.incPath p m; NotDueAt _ => m }) emptyMap
+liveAt b = foldl (\m, d => case premiseAt b d of { IsPremise p => insertMap d.incPath p m; _ => m }) emptyMap
 
 ||| Replays `hops` forward from `goal`'s left side: each hop's declaration is the one `live` holds under its path (so
 ||| due at `b`, the boundary `live` and the hops share), leaves the current relation, and each pick names a pair whose
@@ -309,24 +335,40 @@ replayPath live goal = go goal.from (fromCols goal)
 -- ---------------------------------------------------------------------------------------------------------------
 -- The premise index
 
-targetIndex : Inclusion -> TotalMap Bits32 (Nat, Bits32)
+||| A declaration read backwards: each target position to the index and source position of its pair (one pair per
+||| target, the targets being distinct).
+TargetIndex : Type
+TargetIndex = TotalMap Bits32 (Nat, Bits32)
+
+||| A declaration read forwards: each source position to the pairs leaving it (a repeated source leaves by several).
+SourceIndex : Type
+SourceIndex = TotalMap Bits32 (List (Nat, Bits32))
+
+targetIndex : Inclusion -> TargetIndex
 targetIndex d = go 0 (neToList d.incDep.pairs) emptyMap
   where
-    go : Nat -> List (Bits32, Bits32) -> TotalMap Bits32 (Nat, Bits32) -> TotalMap Bits32 (Nat, Bits32)
+    go : Nat -> List (Bits32, Bits32) -> TargetIndex -> TargetIndex
     go _ [] m = m
     go i ((f, t) :: rest) m = go (S i) rest (insertMap t (i, f) m)
 
-||| The declarations due at `b`, indexed once, each held once under its path: the live premises (what the replay
-||| reads), each relation's incoming paths with their target index (target position to the index and source position
-||| of its pair, one pair per target), and the relations and columns any of them names (the search's state bound;
-||| dropping a declaration only shrinks the true count, so the bound stays one).
+sourceIndex : Inclusion -> SourceIndex
+sourceIndex d = go 0 (neToList d.incDep.pairs) emptyMap
+  where
+    go : Nat -> List (Bits32, Bits32) -> SourceIndex -> SourceIndex
+    go _ [] m = m
+    go i ((f, t) :: rest) m = go (S i) rest (insertWithMap (++) f [(i, t)] m)
+
+||| The declarations due at `b`, indexed once (per schema and boundary; an elimination pass then only drops), each
+||| held once under its path: the live premises (what the replay reads), each relation's incoming paths with their
+||| target index and outgoing paths with their source index, and the widest column any of them names. The state bound
+||| reads the live count and that column, so dropping a declaration keeps it a bound.
 export
 record Premises (b : Boundary) where
   constructor MkPremises
   live : PremiseLive b
-  incoming : TotalMap QualName (TotalMap DeclPath (TotalMap Bits32 (Nat, Bits32)))
-  relationsNamed : TotalMap QualName ()
-  columnsNamed : TotalMap Bits32 ()
+  incoming : TotalMap QualName (TotalMap DeclPath TargetIndex)
+  outgoing : TotalMap QualName (TotalMap DeclPath SourceIndex)
+  widestColumn : Bits32
 
 ||| The premises without the declaration of `path`.
 export
@@ -334,27 +376,45 @@ dropPremise : DeclPath -> Premises b -> Premises b
 dropPremise path ps = case lookupMap path ps.live of
   Missing => ps
   Found p =>
-    let to = p.decl.incDep.to in
-    case lookupMap to ps.incoming of
-      Found paths => { live := deleteMap path ps.live, incoming := insertMap to (deleteMap path paths) ps.incoming } ps
-      Missing => { live := deleteMap path ps.live } ps
+    let c = p.decl.incDep in
+    { live := deleteMap path ps.live
+    , incoming := adjust c.to ps.incoming
+    , outgoing := adjust c.from ps.outgoing } ps
+  where
+    adjust : QualName -> TotalMap QualName (TotalMap DeclPath v) -> TotalMap QualName (TotalMap DeclPath v)
+    adjust q m = case lookupMap q m of
+      Found paths => insertMap q (deleteMap path paths) m
+      Missing => m
 
 ||| The declarations of `ds` due at `b`, indexed (a later declaration of one path replaces an earlier one everywhere).
 export
 premisesFor : (b : Boundary) -> List Inclusion -> Premises b
-premisesFor b = foldl add (MkPremises emptyMap emptyMap emptyMap emptyMap)
+premisesFor b = foldl add (MkPremises emptyMap emptyMap emptyMap 0)
   where
+    under : QualName -> DeclPath -> v -> TotalMap QualName (TotalMap DeclPath v) -> TotalMap QualName (TotalMap DeclPath v)
+    under q path v m = insertMap q (insertMap path v (case lookupMap q m of { Found inner => inner; Missing => emptyMap })) m
+
     add : Premises b -> Inclusion -> Premises b
     add ps0 d = case premiseAt b d of
-      NotDueAt _ => ps0
       IsPremise p =>
         let ps = dropPremise d.incPath ps0
             c = d.incDep
-            into = case lookupMap c.to ps.incoming of { Found m => m; Missing => emptyMap }
          in MkPremises (insertMap d.incPath p ps.live)
-                       (insertMap c.to (insertMap d.incPath (targetIndex d) into) ps.incoming)
-                       (insertMap c.from () (insertMap c.to () ps.relationsNamed))
-                       (foldl (\m, x => insertMap x () m) ps.columnsNamed (fromCols c ++ toCols c))
+                       (under c.to d.incPath (targetIndex d) ps.incoming)
+                       (under c.from d.incPath (sourceIndex d) ps.outgoing)
+                       (foldl max ps.widestColumn (fromCols c ++ toCols c))
+      _ => dropPremise d.incPath ps0
+
+||| The declarations indexed at both boundaries: built once per schema and handed to every question about it.
+public export
+record PremiseIndex where
+  constructor MkPremiseIndex
+  atStatementEnd : Premises StatementEnd
+  atTransactionEnd : Premises TransactionEnd
+
+export
+premiseIndex : List Inclusion -> PremiseIndex
+premiseIndex ds = MkPremiseIndex (premisesFor StatementEnd ds) (premisesFor TransactionEnd ds)
 
 ||| The live premises.
 export
@@ -379,36 +439,55 @@ premisesOf : {0 b : Boundary} -> {0 ps : Premises b} -> Implication ps goal -> L
 premisesOf (Implied p _) = map (\s => s.premise.decl) p
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The search
+-- The search, from both sides
 
 ||| A search state: a relation and an ordered column sequence of it.
 State : Type
 State = (QualName, List Bits32)
 
-||| How a state was reached: it is the goal's right side, or it hops forward to `next` by a hop.
-data Pred : Boundary -> Type where
-  Origin : Pred b
-  Via : (next : State) -> Hop b -> Pred b
+||| How the backward side reached a state: it is the goal's right side, or it hops forward to `next`.
+data Toward : Boundary -> Type where
+  AtTarget : Toward b
+  Via : (next : State) -> Hop b -> Toward b
 
-||| The premises into `rel`, each with its target index (none: no declaration due at the boundary targets it).
-incomingInto : Premises b -> QualName -> List (Premise b, TotalMap Bits32 (Nat, Bits32))
-incomingInto ps rel = case lookupMap rel ps.incoming of
+||| How the forward side reached a state: it is the goal's left side, or `prev` hops to it.
+data From : Boundary -> Type where
+  AtSource : From b
+  After : (prev : State) -> Hop b -> From b
+
+||| The premises leaving `rel` with their source index, or entering it with their target index.
+around : Premises b -> TotalMap QualName (TotalMap DeclPath v) -> QualName -> List (Premise b, v)
+around ps side rel = case lookupMap rel side of
   Missing => []
-  Found paths => concatMap (\(path, idx) => case lookupMap path ps.live of
-                                              Found p => [(p, idx)]
-                                              Missing => []) (mapToList paths)
+  Found paths => concatMap (\(path, v) => case lookupMap path ps.live of
+                                            Found p => [(p, v)]
+                                            Missing => []) (mapToList paths)
 
-data Pullback = Preimage (List Bits32) (List Nat) | NoTarget Bits32
+data Pullback = Preimage (List Bits32) (List Nat) | NoTarget
 
-||| The one preimage of a target sequence through a declaration's target index, with each position's pair, or the first
-||| column of the sequence that is no target of it.
-pullback : TotalMap Bits32 (Nat, Bits32) -> List Bits32 -> Pullback
+||| The one preimage of a target sequence through a declaration, with each position's pair, or none.
+pullback : TargetIndex -> List Bits32 -> Pullback
 pullback _ [] = Preimage [] []
 pullback idx (y :: ys) = case lookupMap y idx of
-  Missing => NoTarget y
+  Missing => NoTarget
   Found (p, x) => case pullback idx ys of
-    NoTarget z => NoTarget z
+    NoTarget => NoTarget
     Preimage xs picks => Preimage (x :: xs) (p :: picks)
+
+||| The image of a source sequence through a declaration: one image, none (a column no source of it), or several (a
+||| column it carries to two targets; the forward side then declines that declaration and stops being complete).
+data Push = Image (List Bits32) (List Nat) | NoImage | Branches
+
+push : SourceIndex -> List Bits32 -> Push
+push _ [] = Image [] []
+push idx (x :: xs) = case lookupMap x idx of
+  Missing => NoImage
+  Found [(p, t)] => case push idx xs of
+    Image ys picks => Image (t :: ys) (p :: picks)
+    other => other
+  Found _ => case push idx xs of
+    NoImage => NoImage
+    _ => Branches
 
 record Queue a where
   constructor MkQueue
@@ -424,52 +503,116 @@ pop (MkQueue [] back) = case reverse back of
 pushAll : List a -> Queue a -> Queue a
 pushAll xs (MkQueue f b) = MkQueue f (reverse xs ++ b)
 
-||| The unvisited preimages of `st` through every premise into its relation, each recorded with its hop.
-expand : State -> List (Premise b, TotalMap Bits32 (Nat, Bits32)) -> TotalMap State (Pred b) -> List State
-      -> (List State, TotalMap State (Pred b))
-expand _ [] seen acc = (reverse acc, seen)
-expand st ((p, idx) :: rest) seen acc = case pullback idx (snd st) of
-  NoTarget _ => expand st rest seen acc
-  Preimage xs picks =>
-    let pre = (p.decl.incDep.from, xs) in
-    if memberMap pre seen then expand st rest seen acc
-      else expand st rest (insertMap pre (Via st (MkHop p picks)) seen) (pre :: acc)
+||| One side's frontier: its queue, what it has visited and whether it is still exact (the backward side always is;
+||| the forward side stops being so once it declines a branching declaration).
+record Side (link : Type) where
+  constructor MkSide
+  queue : Queue State
+  seen : TotalMap State link
+  exact : Bool
+
+data Expanded link = Grown (Side link) | Met State (Side link)
+
+||| One backward pop: the unvisited preimages of the state, each recorded; stops at the first the forward side holds.
+backward : Premises b -> TotalMap State (From b) -> Side (Toward b) -> Lookup (Expanded (Toward b))
+backward ps fwd side = case pop side.queue of
+  Missing => Missing
+  Found (st, rest) => Found (go st (around ps ps.incoming (fst st)) ({ queue := rest } side) [])
+  where
+    go : State -> List (Premise b, TargetIndex) -> Side (Toward b) -> List State -> Expanded (Toward b)
+    go _ [] s acc = Grown ({ queue $= pushAll (reverse acc) } s)
+    go st ((p, idx) :: more) s acc = case pullback idx (snd st) of
+      NoTarget => go st more s acc
+      Preimage xs picks =>
+        let pre = (p.decl.incDep.from, xs) in
+        if memberMap pre s.seen then go st more s acc else
+          let s' = { seen $= insertMap pre (Via st (MkHop p picks)) } s in
+          if memberMap pre fwd then Met pre s' else go st more s' (pre :: acc)
+
+||| One forward pop: the unvisited images of the state, each recorded; stops at the first the backward side holds.
+forward : Premises b -> TotalMap State (Toward b) -> Side (From b) -> Lookup (Expanded (From b))
+forward ps bwd side = case pop side.queue of
+  Missing => Missing
+  Found (st, rest) => Found (go st (around ps ps.outgoing (fst st)) ({ queue := rest } side) [])
+  where
+    go : State -> List (Premise b, SourceIndex) -> Side (From b) -> List State -> Expanded (From b)
+    go _ [] s acc = Grown ({ queue $= pushAll (reverse acc) } s)
+    go st ((p, idx) :: more) s acc = case push idx (snd st) of
+      NoImage => go st more s acc
+      Branches => go st more ({ exact := False } s) acc
+      Image ys picks =>
+        let img = (p.decl.incDep.to, ys) in
+        if memberMap img s.seen then go st more s acc else
+          let s' = { seen $= insertMap img (After st (MkHop p picks)) } s in
+          if memberMap img bwd then Met img s' else go st more s' (img :: acc)
 
 data Search : Boundary -> Type where
-  Reached : TotalMap State (Pred b) -> Search b
+  Meeting : State -> TotalMap State (From b) -> TotalMap State (Toward b) -> Search b
   Exhausted : Search b
   ||| The bound ran out first: the bound is wrong, the engine's own fault, never "not implied".
   OutOfFuel : Search b
 
-||| Breadth-first from the goal's right side until `source` (its left side) is popped. The premise index is an
-||| argument, built before the question and never per state. Each state is enqueued once and popped once, and `fuel`
-||| exceeds the number of states (the start, and relations named times columns named to the goal's width), so it
-||| never runs out first.
-bfs : Premises b -> (source : State) -> (fuel : Nat) -> Queue State -> TotalMap State (Pred b) -> Search b
-bfs _ _ Z _ _ = OutOfFuel
-bfs ps source (S k) queue seen = case pop queue of
-  Missing => Exhausted
-  Found (st, rest) =>
-    if st == source then Reached seen
-      else let (next, seen') = expand st (incomingInto ps (fst st)) seen [] in
-           bfs ps source k (pushAll next rest) seen'
+peek : Queue a -> Lookup a
+peek (MkQueue (x :: _) _) = Found x
+peek (MkQueue [] back) = case reverse back of
+                           [] => Missing
+                           (x :: _) => Found x
 
-||| The path from `st` forward to the goal's right side, by predecessor links (at most one per visited state).
-walk : TotalMap State (Pred b) -> (fuel : Nat) -> State -> Lookup (List (Hop b))
-walk _ Z _ = Missing
-walk seen (S k) st = case lookupMap st seen of
+||| How many declarations a state's pop scans on a side.
+degree : TotalMap QualName (TotalMap DeclPath v) -> State -> Nat
+degree side st = case lookupMap (fst st) side of
+  Found paths => mapSize paths
+  Missing => 0
+
+||| One pop at a time, from the side whose next state has fewer declarations to scan, until one side reaches a state
+||| the other has visited (a path), or an exact side runs out (no path: the backward side is exact always, the
+||| forward side while it declined nothing). So the work stays within the cheaper exact side's, on a fan-in as on a
+||| fan-out. The premise index is an argument, built before the question. `fuel` exceeds both sides' states together,
+||| so it never runs out first.
+search : Premises b -> (fuel : Nat) -> Side (From b) -> Side (Toward b) -> Search b
+search _ Z _ _ = OutOfFuel
+search ps (S k) fwd bwd = case (peek fwd.queue, peek bwd.queue) of
+  (_, Missing) => Exhausted
+  (Missing, Found _) => if fwd.exact then Exhausted else advanceBack
+  (Found f, Found t) => if degree ps.outgoing f <= degree ps.incoming t then advanceForward else advanceBack
+  where
+    advanceForward : Search b
+    advanceForward = case forward ps bwd.seen fwd of
+      Found (Met s fwd') => Meeting s fwd'.seen bwd.seen
+      Found (Grown fwd') => search ps k fwd' bwd
+      Missing => search ps k fwd bwd
+
+    advanceBack : Search b
+    advanceBack = case backward ps fwd.seen bwd of
+      Found (Met s bwd') => Meeting s fwd.seen bwd'.seen
+      Found (Grown bwd') => search ps k fwd bwd'
+      Missing => Exhausted
+
+||| The hops from the goal's left side to `st`, by the forward side's links (at most one per visited state).
+walkFrom : TotalMap State (From b) -> (fuel : Nat) -> State -> List (Hop b) -> Lookup (List (Hop b))
+walkFrom _ Z _ _ = Missing
+walkFrom seen (S k) st acc = case lookupMap st seen of
   Missing => Missing
-  Found Origin => Found []
-  Found (Via next hop) => mapLookup (hop ::) (walk seen k next)
+  Found AtSource => Found acc
+  Found (After prev hop) => walkFrom seen k prev (hop :: acc)
+
+||| The hops from `st` to the goal's right side, by the backward side's links.
+walkToward : TotalMap State (Toward b) -> (fuel : Nat) -> State -> Lookup (List (Hop b))
+walkToward _ Z _ = Missing
+walkToward seen (S k) st = case lookupMap st seen of
+  Missing => Missing
+  Found AtTarget => Found []
+  Found (Via next hop) => mapLookup (hop ::) (walkToward seen k next)
 
 natPow : Nat -> Nat -> Nat
 natPow _ Z = 1
 natPow b (S e) = b * natPow b e
 
-||| Every state but the start names a relation and columns some premise names: the start, plus R * C^k, plus the
-||| final empty pop.
+||| Both sides' pops together: each side's start, plus (relations, at most two per live declaration) times (columns,
+||| at most the widest plus one) to the goal's width, plus each side's final empty pop.
 stateBound : Premises b -> InclusionDep -> Nat
-stateBound ps goal = S (S (mapSize ps.relationsNamed * natPow (mapSize ps.columnsNamed) (length (neToList goal.pairs))))
+stateBound ps goal =
+  4 + 2 * (2 * mapSize ps.live * natPow (S (cast ps.widestColumn)) (length (neToList goal.pairs)))
 
 ||| The answer to an implication question.
 public export
@@ -484,14 +627,16 @@ export
 implies : {b : Boundary} -> (ps : Premises b) -> (goal : InclusionDep) -> Answer ps goal
 implies ps goal =
   let source = (goal.from, fromCols goal)
-      start = (goal.to, toCols goal)
-   in if start == source then checked [] else
-        case bfs ps source (stateBound ps goal) (MkQueue [start] []) (singletonMap start Origin) of
+      target = (goal.to, toCols goal)
+   in if source == target then checked [] else
+        case search ps (stateBound ps goal) (MkSide (MkQueue [source] []) (singletonMap source AtSource) True)
+                                            (MkSide (MkQueue [target] []) (singletonMap target AtTarget) True) of
           Exhausted => NotProved
           OutOfFuel => Malformed "Analysis.Cover.implies: the state bound ran out before the search"
-          Reached seen => case walk seen (S (mapSize seen)) source of
-            Found path => checked path
-            Missing => Malformed "Analysis.Cover.implies: a reached state with no path back"
+          Meeting s fwd bwd =>
+            case (walkFrom fwd (S (mapSize fwd)) s [], walkToward bwd (S (mapSize bwd)) s) of
+              (Found front, Found rest) => checked (front ++ rest)
+              _ => Malformed "Analysis.Cover.implies: a meeting state with no path to an end"
   where
     checked : List (Hop b) -> Answer ps goal
     checked path with (replayPath (premiseLive ps) goal path) proof replayed
