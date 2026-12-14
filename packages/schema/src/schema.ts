@@ -131,6 +131,8 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	readonly name: N
 	/** Each value of the enumerated type, by its name: `Kind.value.element`. */
 	readonly value: { readonly [V in Vs]: Valued<readonly ["enum", N, O]> }
+	/** Its values' names in declared order (v1's `handles`), as the host holds them: `Kind.values.includes(text)`. */
+	readonly values: readonly [Vs, ...Array<Vs>]
 	/**
 	 * One value of the enumerated type, as an attribute's type; its literals are its values' names, so an atom binds an
 	 * attribute of it to `"draft"` as it binds it to `Kind.value.draft`, a name of no value refused by tsc.
@@ -364,6 +366,7 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 		name,
 		decl,
 		value: recordOf(values.map((v) => [v, member(v)] as const)),
+		values,
 		one: {
 			ty,
 			refusals: [],
