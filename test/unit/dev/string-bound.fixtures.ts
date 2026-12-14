@@ -146,7 +146,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Encoding/UnicodeTables.idr", 6],
 	["compiler/core/src/Grizzle/Json.idr", 28],
 	["compiler/core/src/Grizzle/PgAxiom.idr", 29],
-	// Refusal: 83 -> 104 with Unimplemented (R7 UNIMPL): its arms name what the sites still hold only as String, boundary
+	// Refusal: 76 -> 97 with Unimplemented (R7 UNIMPL): its arms name what the sites still hold only as String, boundary
 	// names awaiting SCHEMA-ENV's indices: an attribute (KeyOverFloat: KeySize; ComputedTypeInDerived: Edsl.Rule), a function
 	// (CallWhereConcurrencyProofReads: Analysis.Catalogue; CallRead: Plan.Rel; ComputedUnprovedPrecondition,
 	// ComputedCallingHelper: Logical.Computed, Check.Schema.Computed), a reader entry (ReaderEntryTooWide: Ddl.Reader), a
@@ -154,10 +154,10 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	// Emit.Codecs) and a claim's record, a renamed column (ApplyingColumnRename: Migrate.Auth), an installed object's key
 	// parts (ChangingInstalled, ReplacingInstalled, DroppingRetainedDependency, UnsafeStatement: Migrate.Draft, Ddl.Key) and
 	// a generation conflict's relations (BesideConflict: Analysis.Robust).
-	["compiler/core/src/Grizzle/Refusal.idr", 104],
+	["compiler/core/src/Grizzle/Refusal.idr", 97],
 	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
-	["compiler/core/src/Grizzle/Types.idr", 21],
+	["compiler/core/src/Grizzle/Types.idr", 20],
 	["compiler/core/src/Grizzle/UserName.idr", 7],
 	["compiler/core/src/Grizzle/UserName/Literal.idr", 1],
 	["compiler/ddl/src/Grizzle/Ddl/Access.idr", 7],
