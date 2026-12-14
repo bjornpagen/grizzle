@@ -81,16 +81,16 @@ main = do
   pg <- assumePg19
   let (IsUserName q, IsUserName a, IsUserName who) =
          (userName "Qti", userName "App", userName "Reader") | _ => exitFailure
-  let reader = roleRef (MkRoleObj (spell (Name.ReadRole q who)) Role.ReadRole)
-      login = roleRef (MkRoleObj (spell (Name.LoginRole q a)) Role.LoginRole)
+  let reader = roleRef (MkRoleObj (spell (Name.ReadRole q who)) Role.ReadRole ())
+      login = roleRef (MkRoleObj (spell (Name.LoginRole q a)) Role.LoginRole (MkConnLimit 4 Refl Refl))
       schema = DbSchema (spell (InternalsSchema q))
       grant = DbGrant Role.LoginRole (GrantConnect login)
-      common = [schema, DbRole (MkRoleObj (roleIdent reader) Role.ReadRole)]
+      common = [schema, DbRole (MkRoleObj (roleIdent reader) Role.ReadRole ())]
       start = target q "old" common
       middle = target q "new" (common ++ [grant, DbMembership (MkMembershipObj reader login),
-                            DbRole (MkRoleObj (roleIdent login) Role.LoginRole)])
+                            DbRole (MkRoleObj (roleIdent login) Role.LoginRole (MkConnLimit 4 Refl Refl))])
       held = storedOf {ev=Ev} grant
-      user = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent login) Role.LoginRole))
+      user = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent login) Role.LoginRole (MkConnLimit 4 Refl Refl)))
   let roleName = identText (roleIdent login)
       readName = identText (roleIdent reader)
       col = spell (UserColumn who)

@@ -12,6 +12,7 @@ import Data.Vect
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -58,7 +59,6 @@ record StoredConstraint where
 public export
 data Partless : ObjKind -> Type where
   PartlessSchema     : Partless KSchema
-  PartlessRole       : Partless KRole
   PartlessMembership : Partless KMembership
   PartlessComposite  : Partless KComposite
   PartlessIndex      : Partless KIndex
@@ -67,12 +67,31 @@ data Partless : ObjKind -> Type where
   PartlessRlsEnable  : Partless KRlsEnable
   PartlessPolicy     : Partless KPolicy
 
+||| A role's sessions as stored: a NOLOGIN role opens none; a login (a login role or a psql login) at most its
+||| CONNECTION LIMIT, so a migration tells a login whose limit alone changed (an ALTER ROLE) from any other change.
+public export
+data StoredSessions = NoSessions | LoginSessions ConnLimit
+
+export
+Eq StoredSessions where
+  NoSessions == NoSessions = True
+  LoginSessions a == LoginSessions b = a == b
+  _ == _ = False
+
+||| A role's sessions, from its kind's own field.
+export
+sessionsOf : RoleObj -> StoredSessions
+sessionsOf (MkRoleObj _ LoginRole c) = LoginSessions c
+sessionsOf (MkRoleObj _ PsqlLoginRole c) = LoginSessions c
+sessionsOf (MkRoleObj _ _ _) = NoSessions
+
 ||| What a migration diffs an object of a kind by, the kind's own: a table's persistence, columns, primary key and
 ||| constraints; a domain's base and checks; a function's parameter types and callers (a write function's one caller);
 ||| a foreign key's column pairs.
 public export
 data StoredParts : ObjKind -> Type where
   NoParts       : (0 _ : Partless k) -> StoredParts k
+  RoleParts     : StoredSessions -> StoredParts KRole
   TableParts    : Persistence -> NonEmpty StoredColumn -> (primaryKey : StoredPart) -> List StoredConstraint
                -> StoredParts KTable
   DomainParts   : (base : String) -> List StoredPart -> StoredParts KDomain
@@ -219,6 +238,7 @@ Eq Persistence where
 export
 Eq (StoredParts k) where
   NoParts _ == NoParts _ = True
+  RoleParts a == RoleParts b = a == b
   TableParts l1 cs1 pk1 ks1 == TableParts l2 cs2 pk2 ks2 =
     l1 == l2 && neToList cs1 == neToList cs2 && pk1 == pk2 && ks1 == ks2
   DomainParts b1 cs1 == DomainParts b2 cs2 = b1 == b2 && cs1 == cs2
@@ -277,7 +297,7 @@ partsOf (DbFunction f) =
 partsOf (DbWriteFunction w) =
   WriteFunctionParts (map (\p => printType p.type) (toList (writeSpec w).params)) (catalogName (writeCaller w))
 partsOf (DbSchema _)         = NoParts PartlessSchema
-partsOf (DbRole _)           = NoParts PartlessRole
+partsOf (DbRole r)           = RoleParts (sessionsOf r)
 partsOf (DbMembership _)     = NoParts PartlessMembership
 partsOf (DbComposite _)      = NoParts PartlessComposite
 partsOf (DbIndex _)          = NoParts PartlessIndex
@@ -524,6 +544,8 @@ functionJson ts cs =
 
 partsJson : StoredParts k -> Json
 partsJson (NoParts _) = JObject [("kind", JString "none")]
+partsJson (RoleParts NoSessions) = JObject [("kind", JString "nologin")]
+partsJson (RoleParts (LoginSessions c)) = JObject [("connections", JInt c.value), ("kind", JString "login")]
 partsJson (TableParts l cs pk ks) =
   JObject [ ("columns", JArray (map columnJson (neToList cs))), ("constraints", JArray (map constraintJson ks))
           , ("kind", JString "table"), ("logged", JBool (case l of { Logged => True; Unlogged => False }))

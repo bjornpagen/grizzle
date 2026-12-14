@@ -335,6 +335,7 @@ viewOf NoRead _ = []
 -- A grant through a derived relation's body: no case of this table grants one (every case reads the base Doc), so it
 -- shows nothing here.
 viewOf (ReadThroughBody _) _ = []
+viewOf (ReadReleased _ _) _ = []
 viewOf (ReadGranted cols rows) db =
   sort (map (\r => map (\c => valueAt (colIndex c) r) cols) (filter (holds rows) db))
   where

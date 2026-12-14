@@ -1,5 +1,6 @@
 module Grizzle.Emit.Contract
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude

@@ -189,6 +189,38 @@ public export
 pgNumericMinSigDigits : Int32
 pgNumericMinSigDigits = 16
 
+||| The most a role's CONNECTION LIMIT states: rolconnlimit is an int4 (gram.y's CONNECTION LIMIT SignedIconst), so a
+||| larger literal is no Iconst and the statement a syntax error.
+public export
+pgMaxConnLimit : Integer
+pgMaxConnLimit = 2147483647
+
+||| A login's CONNECTION LIMIT: at least one session (-1, PostgreSQL's "no limit", is unwritable: no login is
+||| unbounded) and at most an int4. Both bounds are Integer comparisons, so a proof over a literal reduces by Refl (a Nat
+||| of this size in a type would unfold into its successors).
+public export
+record ConnLimit where
+  constructor MkConnLimit
+  value : Integer
+  0 positive : (1 <= value) = True
+  0 within : (Grizzle.PgAxiom.pgMaxConnLimit < value) = False
+
+export
+Eq ConnLimit where
+  a == b = a.value == b.value
+
+||| A positive count as a CONNECTION LIMIT, or past the most one holds.
+public export
+data ConnLimitOf : Integer -> Type where
+  WithinLimit : ConnLimit -> ConnLimitOf n
+  PastLimit : (0 past : (Grizzle.PgAxiom.pgMaxConnLimit < n) = True) -> ConnLimitOf n
+
+export
+connLimitOf : (n : Integer) -> (0 positive : (1 <= n) = True) -> ConnLimitOf n
+connLimitOf n pos with (pgMaxConnLimit < n) proof q
+  _ | True = PastLimit q
+  _ | False = WithinLimit (MkConnLimit n pos q)
+
 ||| The identifier keeps fewer bytes than NAMEDATALEN, by the one terminating byte.
 export
 0 identifierBelowNameDataLen : (Grizzle.PgAxiom.pgMaxIdentifierBytes < Grizzle.PgAxiom.pgNameDataLen) = True

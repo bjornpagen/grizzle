@@ -53,7 +53,7 @@ const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-sqltool",
 const fixture = new URL("../../../compiler/ddl/test/sqltool/review.desc", import.meta.url).pathname
 
 /** The tool's psql login and the reader owner: cluster-wide roles a former template may already hold. */
-const surfaceRoles = ["p__Review__review", "Review__reader"] as const
+const surfaceRoles = ["p__Review__review", "p__Review__capped", "Review__reader"] as const
 
 const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =>
 	Arr.join(
@@ -71,13 +71,14 @@ const tool: R.SqlTool = {
 	budget: 2_000
 }
 
-/** One hundred items of one hundred characters each, a secret, row security on, and the login's password. */
+/** One hundred items of one hundred characters each, a secret, row security on, and the logins' passwords. */
 const seeded = `INSERT INTO "Review"."Item" (id, body) SELECT 'i' || lpad(g::text, 3, '0'), repeat('x', 100) FROM generate_series(1, 100) AS g;
 INSERT INTO "Review"."Secret" (id, email) VALUES ('s1', 'kid@example.org');
 ALTER TABLE "Review"."Item" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Review"."Secret" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Review"."ReviewRead" ENABLE ROW LEVEL SECURITY;
-ALTER ROLE "p__Review__review" PASSWORD 'review'`
+ALTER ROLE "p__Review__review" PASSWORD 'review';
+ALTER ROLE "p__Review__capped" PASSWORD 'capped'`
 
 /** The DDL the driver prints for the description, installed by the bootstrap superuser. */
 const printedDdl: Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner> = Effect.scoped(
@@ -426,6 +427,69 @@ export const theSqlToolsLoginIsAMemberOfNoRole = property.exhaust(
 				),
 		oracle: { kind: "specification", name: "pg_auth_members, information_schema and has_function_privilege" },
 		box: "the SQL tool's login on review.desc",
+		kept: [],
+		kills: []
+	}
+)
+
+/** A session as `login` with `password` over the member's socket: its client, or the SQLSTATE that refused it. */
+const session = (
+	member: PgMember,
+	database: string,
+	login: string,
+	password: string
+): Promise<{ readonly tag: "Open"; readonly client: Pg.Client } | { readonly tag: "Refused"; readonly code: string }> => {
+	const client = new Pg.Client({ host: member.socket, port: member.port, user: login, password, database })
+	return client.connect().then(
+		() => ({ tag: "Open", client }) as const,
+		(e: unknown) =>
+			({ tag: "Refused", code: typeof e === "object" && e !== null && "code" in e ? String(e.code) : String(e) }) as const
+	)
+}
+
+/**
+ * A psql login's role holds the CONNECTION LIMIT its declaration states (`review` 64, `capped` 2), and PostgreSQL
+ * refuses the session one past it (53300, too_many_connections): `capped`, whose sessions only this check opens, holds
+ * two sessions open and its third is refused, and once one closes a session opens again.
+ */
+export const aPsqlLoginsRoleHoldsItsDeclaredConnectionLimit = property.exhaust(
+	finite((source) => source.draw(element(["the installed fixture"]))),
+	{
+		needs: { db: Database.fresh(installed) },
+		situations: [],
+		check:
+			({ db }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const clone = yield* db
+						const limits = yield* asSuperuser(
+							clone.member,
+							clone.name,
+							"SELECT string_agg(rolname || '=' || rolconnlimit, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('p__Review__review', 'p__Review__capped')"
+						)
+						assert.equal(limits, "p__Review__capped=2,p__Review__review=64", "each login's rolconnlimit is its declared connections")
+						const capped = Effect.promise(() => session(clone.member, clone.name, "p__Review__capped", "capped"))
+						const opened = Effect.flatMap(capped, (s) => {
+							assert.ok(s.tag === "Open", `a session within the limit opens, not refused ${s.tag === "Refused" ? s.code : ""}`)
+							return Effect.succeed(s.client)
+						})
+						const closed = (client: Pg.Client) => Effect.promise(() => client.end())
+						yield* Effect.acquireRelease(opened, closed)
+						const third = yield* Effect.acquireRelease(opened, closed).pipe(Effect.andThen(capped), Effect.scoped)
+						if (third.tag === "Open") {
+							yield* closed(third.client)
+						}
+						assert.equal(third.tag === "Refused" ? third.code : "opened", "53300", "the session past the limit is refused")
+						const again = yield* capped
+						assert.equal(again.tag, "Open", "a session opens once the second has closed")
+						if (again.tag === "Open") {
+							yield* closed(again.client)
+						}
+					})
+				),
+		oracle: { kind: "specification", name: "pg_roles.rolconnlimit and PostgreSQL's too_many_connections (53300)" },
+		box: "the psql logins of review.desc: their CONNECTION LIMITs and the session one past capped's",
 		kept: [],
 		kills: []
 	}

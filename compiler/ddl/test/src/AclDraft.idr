@@ -42,7 +42,7 @@ target root rel user key title projection =
   let schema = spell (UserSchema root)
       table = spellIn (UserSchema root) (UserRelation rel)
       rn = spell (ReadRole root user)
-      ref = the (RoleRef ReadRole) (roleRef (MkRoleObj rn ReadRole))
+      ref = the (RoleRef ReadRole) (roleRef (MkRoleObj rn ReadRole ()))
       col = \u => spell (UserColumn u)
       field = \u, t => StoredColumn (col u) (TyBuiltin t) (spell (TableConstraint rel (NotNullOf u))) Supplied
       fields = MkNonEmpty (field key TInt4) (case projection of TitleDropped => []; _ => [field title TText])
@@ -52,7 +52,7 @@ target root rel user key title projection =
       cat = MkCatalogue [] []
       summary = case projection of IdOnly => "id"; IdAndTitle => "id,title"; IdAndTitleTwice => "id,title"; TitleDropped => "id, no title"
   in MkTarget root testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 summary))) []
-       ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole),
+       ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole ()),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
        cat (plannedOf cat) (committedOwn cat) emptyCodebook

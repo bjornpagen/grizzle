@@ -4,6 +4,7 @@
 module Unwritable
 
 import Grizzle.Types
+import Grizzle.PgAxiom
 import Grizzle.Base.Ascii
 import Grizzle.Encoding.Text
 
@@ -41,6 +42,24 @@ failing "Mismatch between: True and False"
 failing "Mismatch between: True and False"
   pastPgvector : ScalarTy
   pastPgvector = TyVector 16001 Refl
+
+-- Controls: the most sessions a role's CONNECTION LIMIT holds (an int4), and the fewest a login opens.
+widestConnLimit : ConnLimit
+widestConnLimit = MkConnLimit 2147483647 Refl Refl
+
+narrowestConnLimit : ConnLimit
+narrowestConnLimit = MkConnLimit 1 Refl Refl
+
+-- bug B16 (control widestConnLimit): a login was created with no CONNECTION LIMIT at all, and a declared limit is a
+-- safe integer, so 2147483648 would print as no int4 (a syntax error at CREATE ROLE, N-REVIEWSQL's census).
+failing "pgMaxConnLimit < 2147483648 = False"
+  pastInt4 : ConnLimit
+  pastInt4 = MkConnLimit 2147483648 Refl Refl
+
+-- bug B16 (control narrowestConnLimit): -1, PostgreSQL's "no limit", is no CONNECTION LIMIT a login is created with.
+failing "1 <= -1 = True"
+  unlimited : ConnLimit
+  unlimited = MkConnLimit (-1) Refl Refl
 
 -- Control: a character an ARE prints (its escapes' backslash).
 backslash : AsciiChar

@@ -153,22 +153,28 @@ checks = case (userName "qti", userName "zeta", userName "alpha") of
 
 -- A login role's statements, for a probe login of the given name.
 loginDdl : UserName -> List String
-loginDdl u = neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) LoginRole)))
+loginDdl u = neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) LoginRole (MkConnLimit 12 Refl Refl))))
 
 -- A login states its own session settings, exactly these and nothing else, and no other role states any.
 loginChecks : List (String, Bool)
 loginChecks = case userName "probe" of
   IsUserName u =>
-    [ ("a login role is created, then sets exactly its five session settings", loginDdl u ==
-        [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS"
+    [ ("a login role is created with its CONNECTION LIMIT, then sets exactly its five session settings", loginDdl u ==
+        [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 12"
         , "ALTER ROLE \"probe\" SET plan_cache_mode = force_generic_plan"
         , "ALTER ROLE \"probe\" SET TimeZone = 'UTC'"
         , "ALTER ROLE \"probe\" SET DateStyle = 'ISO, YMD'"
         , "ALTER ROLE \"probe\" SET IntervalStyle = 'postgres'"
         , "ALTER ROLE \"probe\" SET extra_float_digits = 1" ])
-    , ("no other role kind sets a session setting", all (\k =>
-        length (neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) k)))) == 1)
-        [ReadRole, WriterRole, MaintainerRole, PolicyReaderRole, InternalsRole]) ]
+    , ("no other role kind sets a session setting", all (\r =>
+        neToList (printDdl {ev = NoBodies} (DbRole r)) == ["CREATE ROLE \"probe\" NOLOGIN NOINHERIT NOBYPASSRLS"])
+        (let n = spell (UserRelation u) in
+           [ MkRoleObj n ReadRole (), MkRoleObj n WriterRole (), MkRoleObj n MaintainerRole (), MkRoleObj n PolicyReaderRole ()
+           , MkRoleObj n InternalsRole () ]))
+    , ("a psql login is created with its CONNECTION LIMIT, its transactions read-only",
+        neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) PsqlLoginRole (MkConnLimit 3 Refl Refl))))
+          == [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 3"
+             , "ALTER ROLE \"probe\" SET default_transaction_read_only = on" ]) ]
   _ => [("the probe login's name is an author name", False)]
 
 -- Every key over a few names chosen to tie on prefixes and on PUBLIC, in every shape: the typed order (Ord ObjKey) is

@@ -129,6 +129,10 @@ advanceRoles _ rs (ReplaceView _) = Right rs
 advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidate _ _) = Right rs
 advanceRoles _ rs (AlterDomainDropCheck _ _) = Right rs
+-- A login altered in place: its stored form becomes the next one (its limit the new), under the role it already is.
+advanceRoles {ev} _ sc (AlterLoginLimit r _) =
+  let o = storedOf {ev} (DbRole r) in
+  if memberMap o.key sc.names then Right ({names $= insertMap o.key o} sc) else Left (MissingRole o.key)
 advanceRoles _ rs (InstallExtensions _) = Right rs
 
 -- Consume every expected definition exactly once. Anything left over was never retired.

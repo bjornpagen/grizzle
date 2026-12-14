@@ -17,6 +17,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -24,6 +25,7 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
+import Grizzle.Logical.Definitions
 
 %default total
 
@@ -120,6 +122,10 @@ data ReadGrant : Type where
   ||| already read everything the body reads (buildViews' `implied`), so it grants nothing of its own. Its SQL reads the
   ||| body's base relations under their grants; it is no table's, so Ddl.Access prints no object for it.
   ReadThroughBody : (cols : List String) -> ReadGrant
+  ||| A derived relation's every row, released to the principal (its declaration's `releases`): its `cols`, the whole
+  ||| heading, read only through the reader owner's entry, which runs its body as the owner. It grants nothing of the
+  ||| base relations the body reads, and no object of Ddl.Access's: what it declassifies is the derived relation's rows.
+  ReadReleased : ReleaseKind -> (cols : List String) -> ReadGrant
 
 public export
 data InsertGrant : Type where
@@ -229,6 +235,17 @@ deleteGrant : ViewsFor views p -> QualName -> DeleteGrant
 deleteGrant v rel = case policyAt v rel of
   Found rp => rp.deleteGrantOf
   Missing => NoDelete
+
+||| Every principal's released relations (each a ReadReleased grant): the reader surface's owner-run entries, each a
+||| planned read of the derived relation's every row.
+export
+releasedReads : PolicyViews -> List (DeclPath, QualName)
+releasedReads v = concatMap (\(p, pv) => concatMap (released p) (mapToList pv.relations)) (mapToList v.principals)
+  where
+    released : DeclPath -> (QualName, RelationPolicy) -> List (DeclPath, QualName)
+    released p (q, rp) = case rp.readGrantOf of
+      ReadReleased _ _ => [(p, q)]
+      _ => []
 
 ||| Every declared principal with every relation it has a grant on (Ddl.Access prints its policies from these).
 export
@@ -343,7 +360,9 @@ buildViews implied ls =
   andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \rs =>
   andThen (fileAll empty (concatMap base rs)) $ \baseViews =>
   andThen (gatherAll (throughBody baseViews) (concatMap derivedRead rs)) $ \more =>
-  mapOutcome MkPolicyViews (fileAll baseViews more)
+  andThen (fileAll baseViews more) $ \read =>
+  andThen (gatherAll (released read) releases) $ \rels =>
+  mapOutcome MkPolicyViews (fileAll read rels)
   where
     base : Resolved -> List (DeclPath, QualName, Arm)
     base (BaseArm a) = [a]
@@ -352,6 +371,47 @@ buildViews implied ls =
     derivedRead (BaseArm _) = []
     derivedRead (DerivedRead p q at arm) = [(p, q, at, arm)]
     -- a derived relation's Read, filed where the principal's base grants read everything its body reads
+    releases : List (DeclPath, JsonPath, QualName, ReleaseKind)
+    releases = let s = schemaOf ls in
+      concatMap (\d => map (\(r, k) => (declPath (envOf s) d, declAt (envOf s) d, declName (envOf s) r, k)) (principalReleases s d))
+                (declarations (envOf s) KPrincipal)
+    refuseRelease : DeclPath -> JsonPath -> QualName -> ReleaseFault -> Outcome a
+    refuseRelease p at q f = Refused (MkNonEmpty (MkRefusal (InDescription at) (ReleaseRefused p q f)) [])
+    -- the relations a principal writes (an insert, update or delete grant on it)
+    writtenBy : TotalMap DeclPath PrincipalViews -> DeclPath -> List QualName
+    writtenBy vs p = case lookupMap p vs of
+      Found pv => map fst (filter (\(_, rp) => writes rp) (mapToList pv.relations))
+      Missing => []
+      where
+        writes : RelationPolicy -> Bool
+        writes rp = case (rp.insertGrantOf, rp.updateGrantOf, rp.deleteGrantOf) of
+          (NoInsert, NoUpdate, NoDelete) => False
+          _ => True
+    -- a principal's release of a derived relation, filed as its every-row read: a base relation is never released; a
+    -- relation the principal's policy already reads is read by that policy (a release beside it is refused); a guarded
+    -- release holds only where the principal writes nothing the body reads (the WriteProbeGuard)
+    released : TotalMap DeclPath PrincipalViews -> (DeclPath, JsonPath, QualName, ReleaseKind) -> Outcome (DeclPath, QualName, Arm)
+    released vs (p, at, q, k) = case findFirst (\r => relationName r == q) (derivedRelations ls) of
+      Missing => refuseRelease p at q ReleaseOfBase
+      Found r =>
+        let cols = map (userNameText . attributeName) (attributes (relationHeading r))
+            filed = Done (p, q, ArmRead (ReadReleased k cols))
+            guarded = case k of
+              ReleaseInteractive => filed
+              ReleaseGuarded => case relDefinition r of
+                Intensional body =>
+                  let reads = map fst (readsOf (definitionsOf ls) body) in
+                  case findFirst (\w => elem w reads) (writtenBy vs p) of
+                    Found w => refuseRelease p at q (GuardedReleaseWrites w)
+                    Missing => filed
+                Extensional _ _ => Internal (MkIce InAccessViews (Missed (LookupDecl (MkDeclPath DeclRelation q)))) in
+        case lookupMap p vs of
+          Found pv => case lookupMap q pv.relations of
+            Found rp => case rp.readGrantOf of
+              NoRead => guarded
+              _ => refuseRelease p at q ReleaseBesidePolicy
+            Missing => guarded
+          Missing => guarded
     throughBody : TotalMap DeclPath PrincipalViews -> (DeclPath, QualName, JsonPath, Arm) -> Outcome (DeclPath, QualName, Arm)
     throughBody vs (p, q, at, arm) =
       let grants = \r => case lookupMap p vs of

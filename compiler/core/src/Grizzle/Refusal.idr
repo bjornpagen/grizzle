@@ -400,6 +400,15 @@ data SqlToolFault : Type where
   SqlToolAuditUnshaped : (program : DeclPath) -> SqlToolFault
   SqlToolClaimBound : (principal : DeclPath) -> (relation : QualName) -> SqlToolFault
 
+||| Why a principal's release of a relation is refused: it names a base relation (a base relation is read through a
+||| policy, never released); or a relation the principal's Read policy already reads (one read, one grant); or it is guarded and the principal writes a relation the released body reads, so its
+||| writes could probe rows the release hides (the architecture's WriteProbeGuard: declare it interactive instead).
+public export
+data ReleaseFault : Type where
+  ReleaseOfBase : ReleaseFault
+  ReleaseBesidePolicy : ReleaseFault
+  GuardedReleaseWrites : (written : QualName) -> ReleaseFault
+
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.
 public export
@@ -1100,6 +1109,8 @@ data RefusalKind : Type where
   ||| A statement past one of PostgreSQL's hard limits (its parameters, a function's arguments, a result row's columns):
   ||| `actual` of `kind`, past `limit`, refused at generate rather than at PREPARE (Lower.Program's withinLimits).
   ResourceBound : (kind : ResourceKind) -> (actual : Nat) -> (limit : Nat) -> (0 past : LtNat limit actual) -> RefusalKind
+  ||| A login whose declared connections pass the most its role's CONNECTION LIMIT holds (rolconnlimit, an int4).
+  ConnectionsPastLimit : (connections : Integer) -> (0 past : (Grizzle.PgAxiom.pgMaxConnLimit < connections) = True) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Integer) -> (scale : Integer) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
@@ -1192,6 +1203,8 @@ data RefusalKind : Type where
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
   FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind
+  ||| A principal's release of a relation that cannot be granted as declared.
+  ReleaseRefused : (principal : DeclPath) -> (relation : QualName) -> (fault : ReleaseFault) -> RefusalKind
   ||| A route or tool calling a program its endpoint's principal does not name (no read or update entry of it).
   EndpointProgramOutsidePrincipal : (endpoint : DeclPath) -> (principal : DeclPath) -> (program : DeclPath) -> RefusalKind
   ||| An endpoint whose login role does not hold its principal.
@@ -1362,6 +1375,7 @@ data RefusalTag : Type where
   TagMcpRefused : RefusalTag
   TagSqlToolRefused : RefusalTag
   TagFlowRefused : RefusalTag
+  TagReleaseRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
   TagFillUnused : RefusalTag
@@ -1483,6 +1497,7 @@ tagCode TagRoutePath = MkBelow32 804 Refl
 tagCode TagMcpRefused = MkBelow32 806 Refl
 tagCode TagSqlToolRefused = MkBelow32 805 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
+tagCode TagReleaseRefused = MkBelow32 714 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
 tagCode TagFillUnused = MkBelow32 1004 Refl
@@ -1604,6 +1619,7 @@ codeOwner 708 = OwnedBy TagConflictSelectUnsafe
 codeOwner 709 = OwnedBy TagAppToolWrites
 codeOwner 712 = OwnedBy TagClaimNotDeclared
 codeOwner 713 = OwnedBy TagClaimsNotHeld
+codeOwner 714 = OwnedBy TagReleaseRefused
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 804 = OwnedBy TagRoutePath
@@ -1731,6 +1747,7 @@ codesDistinct TagRoutePath = Refl
 codesDistinct TagMcpRefused = Refl
 codesDistinct TagSqlToolRefused = Refl
 codesDistinct TagFlowRefused = Refl
+codesDistinct TagReleaseRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
 codesDistinct TagFillUnused = Refl
@@ -1856,6 +1873,7 @@ outsideCliBand TagRoutePath = Refl
 outsideCliBand TagMcpRefused = Refl
 outsideCliBand TagSqlToolRefused = Refl
 outsideCliBand TagFlowRefused = Refl
+outsideCliBand TagReleaseRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
 outsideCliBand TagFillUnused = Refl
@@ -1917,6 +1935,7 @@ refusalTag (LiteralNotNfc _) = TagLiteralNotNfc
 refusalTag (PatternRefused _ _) = TagPatternRefused
 refusalTag (NumericTypmodOutOfRange _ _) = TagNumericTypmodOutOfRange
 refusalTag (ResourceBound _ _ _ _) = TagResourceBound
+refusalTag (ConnectionsPastLimit _ _) = TagResourceBound
 refusalTag (VectorDimensionsOutOfRange _) = TagVectorDimensionsOutOfRange
 refusalTag (ComputedNotRowLocal _ _ _) = TagComputedNotRowLocal
 refusalTag (ComputeAtTypes _ _) = TagComputeAtTypes
@@ -1977,6 +1996,7 @@ refusalTag (RoutePath _ _ _) = TagRoutePath
 refusalTag (McpRefused _ _) = TagMcpRefused
 refusalTag (SqlToolRefused _ _ _) = TagSqlToolRefused
 refusalTag (FlowRefused _ _) = TagFlowRefused
+refusalTag (ReleaseRefused _ _ _) = TagReleaseRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused
 refusalTag (FillUnused _) = TagFillUnused

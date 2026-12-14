@@ -27,11 +27,33 @@ public export
 data RoleKind = LoginRole | ReadRole | WriterRole | MaintainerRole | PolicyReaderRole | InternalsRole
               | PsqlLoginRole | ReaderOwnerRole | PublisherRole | ImportRole
 
+||| What a role of a kind states of its sessions: a login (a login role or a psql login) its CONNECTION LIMIT, every
+||| other role nothing (a NOLOGIN role opens no session), so no login is created unbounded and no other role carries a
+||| limit it could not use.
+public export
+Connections : RoleKind -> Type
+Connections LoginRole = ConnLimit
+Connections PsqlLoginRole = ConnLimit
+Connections _ = ()
+
 public export
 record RoleObj where
   constructor MkRoleObj
   name : SqlIdent
   kind : RoleKind
+  connections : Connections kind
+
+||| The kinds that log in, whose roles hold a CONNECTION LIMIT.
+public export
+data LoginKind : RoleKind -> Type where
+  IsLoginRole : LoginKind LoginRole
+  IsPsqlLogin : LoginKind PsqlLoginRole
+
+||| A login's CONNECTION LIMIT, read off its role object.
+export
+loginLimit : (r : RoleObj) -> (0 _ : LoginKind r.kind) -> ConnLimit
+loginLimit (MkRoleObj _ LoginRole c) IsLoginRole = c
+loginLimit (MkRoleObj _ PsqlLoginRole c) IsPsqlLogin = c
 
 -- A role named where its kind matters (grants, owners, callers, policies, memberships): taken only from the RoleObj
 -- that creates it, so its kind is the kind it was created as.
@@ -50,11 +72,11 @@ roleIdent (MkRoleRef n) = n
 ||| An installation's publisher role and import role, each one object per installation, spelled from its root.
 export
 publisherRoleObj : RootName -> RoleObj
-publisherRoleObj root = MkRoleObj (spell (Grizzle.Name.PublisherRole root)) PublisherRole
+publisherRoleObj root = MkRoleObj (spell (Grizzle.Name.PublisherRole root)) PublisherRole ()
 
 export
 importRoleObj : RootName -> RoleObj
-importRoleObj root = MkRoleObj (spell (Grizzle.Name.ImportRole root)) ImportRole
+importRoleObj root = MkRoleObj (spell (Grizzle.Name.ImportRole root)) ImportRole ()
 
 ||| An installation's publisher and import roles where their kind matters, spelled as their objects create them.
 export
@@ -64,6 +86,16 @@ publisherRole root = MkRoleRef (spell (Grizzle.Name.PublisherRole root))
 export
 importRole : RootName -> RoleRef ImportRole
 importRole root = MkRoleRef (spell (Grizzle.Name.ImportRole root))
+
+||| An installation's login role and psql login where their kind matters (a CONNECT grant read back from its key, a
+||| function's callers), spelled as their objects create them: a reference names the role, never its CONNECTION LIMIT.
+export
+loginRoleRef : RootName -> UserName -> RoleRef LoginRole
+loginRoleRef root u = MkRoleRef (spell (Grizzle.Name.LoginRole root u))
+
+export
+psqlLoginRef : RootName -> UserName -> RoleRef PsqlLoginRole
+psqlLoginRef root u = MkRoleRef (spell (Grizzle.Name.PsqlLoginRole root u))
 
 ||| A principal's role of kind k in installation `root` (Neon barrier-1 verdict Q1.1): minted only from the root and the
 ||| principal's name by the spelling the install creates that role under, so a grant or a barrier view naming it names
@@ -107,11 +139,11 @@ record GrizzleRole where
 
 export
 readRoleObj : GrizzleRole -> RoleObj
-readRoleObj g = MkRoleObj g.read ReadRole
+readRoleObj g = MkRoleObj g.read ReadRole ()
 
 export
 writerRoleObj : GrizzleRole -> RoleObj
-writerRoleObj g = MkRoleObj g.writer WriterRole
+writerRoleObj g = MkRoleObj g.writer WriterRole ()
 
 ||| The installation's grizzle roles by their principal's path.
 export

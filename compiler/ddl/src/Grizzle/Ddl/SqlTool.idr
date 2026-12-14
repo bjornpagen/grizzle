@@ -41,7 +41,7 @@ loginUser q = case userName q.name of
 
 -- The tool's login's role, as Ddl.Reader creates it.
 loginRole : RootName -> UserName -> RoleRef PsqlLoginRole
-loginRole root u = roleRef (MkRoleObj (spell (PsqlLoginRole root u)) PsqlLoginRole)
+loginRole = psqlLoginRef
 
 -- A claim-bound entry of one of the login's principals, refused at the endpoint.
 claimBound : DeclPath -> Name -> List DeclPath -> List (ReaderEntry sch) -> List Refusal

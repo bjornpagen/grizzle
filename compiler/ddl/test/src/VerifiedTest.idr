@@ -34,7 +34,7 @@ route pg a b r loseView loseRole =
   let item = SelectExpr (ELit (LitBool True)) (Labelled (spell (Alias 0)))
       body = MkSelectCore SelectAll (item ::: []) [] NoWhere [] NoHaving
       view = \n => MkViewObj n InvokerView InstallerOwns (MkSelectStmt [] (BodySingle body) [] NoLimit NoOffset)
-      role = MkRoleObj r ReadRole
+      role = MkRoleObj r ReadRole ()
       reader = stored (DbRole role)
       before = stored (DbView (view a))
       rs = if a == b then noRenames else MkRenames [MkRelationRename a b] []

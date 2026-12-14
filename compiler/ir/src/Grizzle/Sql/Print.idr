@@ -55,7 +55,7 @@ data Kw
   | KGist | KGin | KInclude | KView | KOr | KReplace | KSecurityInvoker | KSecurityBarrier | KFunction | KVolatile
   | KStable | KImmutable | KSecurity | KDefiner | KInvoker | KPgTemp | KOnWord | KForceGenericPlan | KReturns | KVoid
   | KSetof | KLanguage | KSqlLanguage | KPlpgsql | KRevoke | KPublic | KOwner | KUsage | KSchema | KPolicy
-  | KPermissive | KEnable | KHeap | KDatabase | KConnect | KOption | KInsufficientPrivilege | KFormatFn
+  | KPermissive | KEnable | KHeap | KDatabase | KConnect | KConnection | KOption | KInsufficientPrivilege | KFormatFn
   | KAclexplode | KPgDatabase | KPgRoles | KDatacl | KDatname | KGrantee | KOid | KRolname | KPrivilegeType
   | KFormatIdent | KAdd
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
@@ -343,6 +343,7 @@ kwText KEnable = "ENABLE"
 kwText KHeap = "heap"
 kwText KDatabase = "DATABASE"
 kwText KConnect = "CONNECT"
+kwText KConnection = "CONNECTION"
 kwText KOption = "OPTION"
 kwText KInsufficientPrivilege = "insufficient_privilege"
 kwText KFormatFn = "format"

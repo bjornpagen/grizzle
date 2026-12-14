@@ -135,6 +135,9 @@ data DdlChange : (0 ev : Evidence) -> Type where
   AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange ev
   AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
+  ||| A login whose CONNECTION LIMIT alone changed, altered in place (ALTER ROLE ... CONNECTION LIMIT): never dropped
+  ||| and recreated, so its sessions, grants and memberships stand. The role object is the next one, its limit the new.
+  AlterLoginLimit          : (role : RoleObj) -> (0 login : LoginKind role.kind) -> DdlChange ev
   ||| The extensions an installation's objects use, in the database's one extensions schema (Name.ExtensionsSchema),
   ||| first in every migration that changes anything: btree_gist always (a WITHOUT OVERLAPS key's GiST operator
   ||| classes), then each extension a type of its objects lives in (Ddl.Graph objExtensions, Sql.Ast typeHome). An
@@ -171,6 +174,7 @@ printChange (AddNotValid (ForeignKeyAdd fk)) = one (notValid (foreignKey fk))
 printChange (AddNotValid (NotNullAdd t n c)) =
   one (alterTable t (notValid (kws [KAdd, KConstraint] <~> ident n <~> kws [KNot, KNull] <~> ident c)))
 printChange (ValidateConstraint a)      = one (alterTable (addedTable a) (kws [KValidate, KConstraint] <~> ident (addedName a)))
+printChange (AlterLoginLimit r l)        = one (kws [KAlter, KRole] <~> ident r.name <~> connectionLimit (loginLimit r l))
 printChange (DropConstraint t n)        = one (alterTable t (kws [KDrop, KConstraint] <~> ident n))
 printChange (CreateKeyIndex t ix cs _)  =
   one (kws [KCreate, KUnique, KIndex, KConcurrently] <~> ident ix <~> kw KOn <~> qual t <~> parens (identList (neToList cs)))

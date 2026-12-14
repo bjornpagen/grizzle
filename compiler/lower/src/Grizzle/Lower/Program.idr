@@ -503,8 +503,8 @@ loginObjects cs root rs =
       Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf cs) l))))
       Found u =>
         let n = spell (LoginRole root u)
-            ref = roleRef (MkRoleObj n LoginRole) in
-        mapOutcome (\ms => (ref, DbRole (MkRoleObj n LoginRole) :: DbGrant LoginRole (GrantConnect ref) :: ms))
+            ref = the (RoleRef LoginRole) (roleRef (MkRoleObj n LoginRole (loginConnections cs l))) in
+        mapOutcome (\ms => (ref, DbRole (MkRoleObj n LoginRole (loginConnections cs l)) :: DbGrant LoginRole (GrantConnect ref) :: ms))
           (traverseO (member ref) (neToList (loginPrincipals cs l)))
       where
         member : RoleRef LoginRole -> Decl (envOf cs) KPrincipal -> Outcome (DbObject ev)
@@ -983,7 +983,7 @@ objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> Catalog
 objectsOf cs ls views sp render ip cb advice ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
-  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole)) authority) (\clocks =>
+  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority) (\clocks =>
   andThen (claimAccessors cs render.sqlNames ps.roles) (\claims =>
   mapOutcome (\os =>
       MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects cs render ps.root authority)

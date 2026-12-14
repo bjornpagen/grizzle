@@ -71,6 +71,8 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
       NoRead => Done []
       -- a derived relation's rows are read through its body, under the base relations' own grants: no object
       ReadThroughBody _ => Done []
+      -- a released relation is read through the reader owner's entry alone (Ddl.Reader): no object here
+      ReadReleased _ _ => Done []
       ReadGranted cs rows =>
         andThen (andThen (cols cs) nonEmpty) $ \grant =>
         andThen (rowsCondition cat ReaderClaims rows) $ \cond =>

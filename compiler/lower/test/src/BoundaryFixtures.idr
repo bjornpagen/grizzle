@@ -10,6 +10,7 @@
 ||| EndpointProof, which only Access.Endpoint constructs and nothing constructs yet, so no endpoint is printed here.
 module BoundaryFixtures
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import Data.Vect
@@ -216,7 +217,7 @@ web : Outcome LoginSpec
 web =
   andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
     [qti, w, itemId, pat, au, rd] =>
-      andThen (mkLogin qti (MkLoginDecl w "f1" ir (MkPositiveInt 2 Refl) 1 (MkPositiveInt 5000 Refl) 42
+      andThen (mkLogin qti (MkLoginDecl w "f1" ir (MkConnLimit 2 Refl Refl) 1 (MkPositiveInt 5000 Refl) 42
                 [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
                 [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq AS SELECT 1"
                    "EXPLAIN (FORMAT JSON) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq"

@@ -126,6 +126,7 @@ opKindOf (AlterPolicy _)                = AlterPolicy
 opKindOf (AlterDomainAddNotValid _ _)   = AddDomainCheck NotValid
 opKindOf (AlterDomainValidate _ _)      = ValidateDomainCheck
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
+opKindOf (AlterLoginLimit _ _)          = AlterRole
 opKindOf (InstallExtensions _)          = CreateExtension
 
 ||| The relations an object's definition reads (a view's query, a policy's expressions, a SQL body), its own table apart.
@@ -247,6 +248,7 @@ subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
 subjectsOf (AlterDomainAddNotValid _ _) = []
 subjectsOf (AlterDomainValidate _ _)    = []
 subjectsOf (AlterDomainDropCheck _ _)   = []
+subjectsOf (AlterLoginLimit _ _)        = []
 subjectsOf (InstallExtensions _)         = []
 
 ||| Whether a change creates a relation: no other session sees it before its transaction commits.

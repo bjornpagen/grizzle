@@ -1,7 +1,9 @@
 /**
  * The reviewer door's SQL tool fixture (test/pg/sqltool/sql-tool.test.ts): content a reviewer reads whole (Item), a
- * relation it holds no grant on (Secret), the audit relation the door writes each call's statements to (ReviewRead), and an MCP endpoint whose SQL tool runs under the psql login `review`, whose one
- * principal `reviewer` reads Item alone, with a budget of 2,000 characters, audited by `auditRead`.
+ * relation it holds no grant on (Secret), the audit relation the door writes each call's statements to (ReviewRead), an
+ * MCP endpoint whose SQL tool runs under the psql login `review` (64 connections), whose one principal `reviewer` reads
+ * Item alone, with a budget of 2,000 characters, audited by `auditRead`; and the psql login `capped` of 2 connections,
+ * which only the connection-limit check opens sessions as.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -34,7 +36,9 @@ export const policies = [
 	g.readPolicy(reviewer, Item, (i) => [i.id, i.body], g.allTuples)
 ]
 export const door = g.loginRole("door", Review, [staff], 4, 2_000)
-export const review = g.psqlLogin("review", Review, [reviewer], 4)
+export const review = g.psqlLogin("review", Review, [reviewer], 64)
+/** A login only the connection-limit check opens sessions as: its role's CONNECTION LIMIT is 2. */
+export const capped = g.psqlLogin("capped", Review, [reviewer], 2)
 
 export const doorMcp = g.mcp(
 	"reviewDoor",

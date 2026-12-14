@@ -8,6 +8,7 @@ import Data.List
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
@@ -209,7 +210,20 @@ readParts KForeignKey rp v = bind (exactly rp ["columns", "kind", "targetColumns
       bind (pairsOf rp cs ts) (StoredIs . ForeignKeyParts)))
     _ => refuse (AtKey "kind" :: rp) "\"foreignKey\", a foreign key's parts")
 readParts KSchema rp v = readNone PartlessSchema rp v
-readParts KRole rp v = readNone PartlessRole rp v
+readParts KRole rp v@(JObject ms) = case member "kind" ms of
+  Found (JString "nologin") => bind (exactly rp ["kind"] v) (\_ => StoredIs (RoleParts NoSessions))
+  Found (JString "login") =>
+    bind (exactly rp ["connections", "kind"] v) (\ms' => bind (field rp ms' "connections" limit) (StoredIs . RoleParts . LoginSessions))
+  _ => refuse (AtKey "kind" :: rp) "\"nologin\" or \"login\", a role's sessions"
+  where
+    limit : List JsonSegment -> Json -> StoredRead ConnLimit
+    limit lp (JInt n) with (1 <= n) proof p
+      _ | False = refuse lp "a CONNECTION LIMIT, 1 to 2147483647"
+      _ | True with (pgMaxConnLimit < n) proof q
+        _ | True = refuse lp "a CONNECTION LIMIT, 1 to 2147483647"
+        _ | False = StoredIs (MkConnLimit n p q)
+    limit lp _ = refuse lp "an integer"
+readParts KRole rp _ = refuse rp "an object"
 readParts KMembership rp v = readNone PartlessMembership rp v
 readParts KComposite rp v = readNone PartlessComposite rp v
 readParts KIndex rp v = readNone PartlessIndex rp v
@@ -240,7 +254,7 @@ checkGrant : List JsonSegment -> StoredObject -> StoredRead StoredObject
 checkGrant rp o = case o.key of
   GrantObjKey (ConnectKey l) => case parse RoleSpace (catalogText l) of
     Found (Name.LoginRole root u) =>
-      let login = roleRef (MkRoleObj (spell (Name.LoginRole root u)) LoginRole)
+      let login = loginRoleRef root u
           expected = storedOf {ev = NoBodies} (DbGrant LoginRole (GrantConnect login)) in
       if expected == o then StoredIs o
         else refuse rp "the database CONNECT grant and revoke for the named login"

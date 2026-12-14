@@ -27,6 +27,7 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Role
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Alter
@@ -435,6 +436,7 @@ effectOf (AlterPolicy p)                       = redeps (describeObject {ev} (Db
 effectOf c@(AlterDomainAddNotValid _ _)        = Unmodeled (opKindOf c)
 effectOf (AlterDomainValidate d _)             = Requires [typeRelKey d]
 effectOf c@(AlterDomainDropCheck _ _)          = Unmodeled (opKindOf c)
+effectOf (AlterLoginLimit r _)                 = Requires [roleKey r.name]
 effectOf (InstallExtensions _)                 = Requires []
 
 ||| A plan in order from one catalog to another: each change's effect steps the catalog, and the last leaves `next`.

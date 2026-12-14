@@ -3,6 +3,7 @@
 ||| `<name>\t<parameter types>\t<statement>`, for test/pg/admin/admin.test.ts to install and run on PostgreSQL 19.
 module AdminBuild
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import Data.Vect
@@ -67,7 +68,7 @@ lockLine r = "lock\t\t" ++ printSql (historyLock r).statement
 -- The test installation's one login: its role and its CONNECT on the database (Ddl.Object.GrantConnect), as an
 -- installation creates them.
 webLogin : RootName -> RoleObj
-webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName u => u; _ => assert_total (idris_crash "web") }))) LoginRole
+webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName u => u; _ => assert_total (idris_crash "web") }))) LoginRole (MkConnLimit 4 Refl Refl)
 
 connectGrant : RootName -> DbObject Ev
 connectGrant r = DbGrant LoginRole (GrantConnect (roleRef (webLogin r)))
@@ -78,7 +79,7 @@ webRef r = roleRef (webLogin r)
 -- The internals functions as the installation prints them (CREATE, PUBLIC revoked, EXECUTE, owner), each one line.
 functionsDdl : RootName -> List String
 functionsDdl r =
-  let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole)) in
+  let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole ())) in
   map (\f => joinBy "; " (neToList (printDdl {ev = Ev} (DbFunction (functionObject r owner [webRef r] AdviceOff f))))) (internalFunctions r)
 
 -- The test installation's DDL: its login, the login's CONNECT, then every object of its internals, as an installation
@@ -225,6 +226,12 @@ printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printD
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"
+
+-- bug B16 (control webLogin): a login role was created with no CONNECTION LIMIT, its sessions unbounded (N-REVIEWSQL's census
+-- ruling 3): a login's role object holds its limit, a NOLOGIN role's nothing.
+failing "Mismatch between: () and ConnLimit"
+  unboundedLogin : RootName -> RoleObj
+  unboundedLogin r = MkRoleObj (roleIdent (roleRef (webLogin r))) LoginRole ()
 
 -- Every move leaves or reaches ready: a fence leaves ready for migrating.
 fenceFromReady : Move Ready Migrating

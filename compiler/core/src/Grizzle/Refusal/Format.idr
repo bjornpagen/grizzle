@@ -981,6 +981,8 @@ refusalDoc (PatternRefused pat (MkPatternFault off span reason)) =
 refusalDoc (ResourceBound kind actual limit _) =
   "a statement of this program takes " <+> numNat actual <+> " " <+> resourceDoc kind
   <+> ", past the bound of " <+> numNat limit <+> "; split it or shrink it"
+refusalDoc (ConnectionsPastLimit n _) =
+  "a login of " <+> Numeral n <+> " connections passes the " <+> Numeral pgMaxConnLimit <+> " a role's CONNECTION LIMIT holds (an int4); declare fewer"
 refusalDoc (NumericTypmodOutOfRange p s) =
   "numeric(" <+> Numeral p <+> ", " <+> Numeral s <+> ") is not a PostgreSQL type: precision is 1 to 1000 and scale -1000 to 1000"
 refusalDoc (TransactionTimeNotTimestamp r a) =
@@ -1110,6 +1112,13 @@ refusalDoc (SqlToolRefused e t (SqlToolAuditUnshaped p)) =
 refusalDoc (MutableUnderWriteOnceGroup r g) =
   qual r <+> " is mutable under the write-once lock group " <+> qual g <+> ", whose first insert of a key is its only one; declare it insert-only"
 refusalDoc (ErasureRefused f) = erasureDoc f
+refusalDoc (ReleaseRefused p r ReleaseOfBase) =
+  declDoc p <+> " releases " <+> qual r <+> ", a base relation; a base relation is read through a policy, and only a derived relation is released"
+refusalDoc (ReleaseRefused p r ReleaseBesidePolicy) =
+  declDoc p <+> " releases " <+> qual r <+> ", which its Read policy already reads; state one: the policy or the release"
+refusalDoc (ReleaseRefused p r (GuardedReleaseWrites w)) =
+  declDoc p <+> " releases " <+> qual r <+> " guarded, yet writes " <+> qual w
+    <+> ", which its body reads, so its writes could probe the rows the release hides; release it interactive, or write nothing it reads"
 refusalDoc (FlowRefused flow r) = "the flow " <+> quoted flow.text <+> ": " <+> flowDoc r
 refusalDoc (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " <+> qual r <+> "; name it with --drop to drop it"

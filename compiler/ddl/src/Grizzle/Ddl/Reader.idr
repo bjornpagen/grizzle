@@ -113,6 +113,8 @@ readerEntries rels views = mapOutcome concat (gatherAll principal (principalPoli
       NoRead => Done []
       -- a derived relation's read has no reader view in this cut: its body is the base relations', read there
       ReadThroughBody _ => Done []
+      -- a released relation's entry is its planned read (Plan.Catalogue plannedDerivedReads), made beside these
+      ReadReleased _ _ => Done []
       ReadGranted cs vr => case findFirst (\r => relationName r == q) rels of
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         Found r => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols (case vr of
@@ -137,6 +139,7 @@ record PsqlReader where
   constructor MkPsqlReader
   name : UserName
   principals : NonEmpty DeclPath
+  connections : ConnLimit
   at : JsonPath
 
 ||| Every psql login the checked catalogue holds.
@@ -145,14 +148,14 @@ psqlReaders : (s : CheckedSchema) -> Outcome (List PsqlReader)
 psqlReaders s = gatherAll one (psqlLogins s)
   where
     one : Decl s DeclPsqlLogin -> Outcome PsqlReader
-    one d = mapOutcome (\u => MkPsqlReader u (neMap declPath (psqlLoginPrincipals d)) (declAt d)) (user (declName d).name)
+    one d = mapOutcome (\u => MkPsqlReader u (neMap declPath (psqlLoginPrincipals d)) (psqlLoginConnections d) (declAt d)) (user (declName d).name)
 
 -- The installation's reader owner, and a declared psql login's role, created from these objects alone.
 ownerObj : RootName -> RoleObj
-ownerObj root = MkRoleObj (spell (ReaderOwnerRole root)) ReaderOwnerRole
+ownerObj root = MkRoleObj (spell (ReaderOwnerRole root)) ReaderOwnerRole ()
 
 loginObj : RootName -> PsqlReader -> RoleObj
-loginObj root l = MkRoleObj (spell (PsqlLoginRole root l.name)) PsqlLoginRole
+loginObj root l = MkRoleObj (spell (PsqlLoginRole root l.name)) PsqlLoginRole l.connections
 
 -- A declared psql login's role, named where its kind matters (its grants, a function's callers).
 loginRef : RootName -> PsqlReader -> RoleRef PsqlLoginRole

@@ -35,6 +35,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Role
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
@@ -279,6 +280,22 @@ authorizationRefusals auth dropped =
 changedRefusal : StoredObject -> Refusal
 changedRefusal o = notYet (InDescription []) (ChangingInstalled o.kind (keyParts o.key))
 
+-- A login whose CONNECTION LIMIT alone changed, as the target states it: altered in place when its previous stored form
+-- is exactly the target's role with its previous limit (any other change to a role is not drafted yet).
+loginAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions was)) _ _ _) =
+  firstFound alter goal
+  where
+    same : RoleObj -> Bool
+    same r = storedOf {ev} (DbRole r) == old
+    alter : DbObject ev -> Lookup (DdlChange ev)
+    alter (DbRole (MkRoleObj n LoginRole c)) =
+      if andB (roleKey n == k) (same (MkRoleObj n LoginRole was)) then Found (AlterLoginLimit (MkRoleObj n LoginRole c) IsLoginRole) else Missing
+    alter (DbRole (MkRoleObj n PsqlLoginRole c)) =
+      if andB (roleKey n == k) (same (MkRoleObj n PsqlLoginRole was)) then Found (AlterLoginLimit (MkRoleObj n PsqlLoginRole c) IsPsqlLogin) else Missing
+    alter _ = Missing
+loginAltered _ _ = Missing
+
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
 replacedRefusal o = notYet (InDescription []) (ReplacingInstalled o.kind (keyParts o.key))
@@ -337,11 +354,13 @@ ofDroppedTable gone o = case o.kind of
   KForeignKey => ownerIn gone o
   _           => False
 
--- The transaction's changes: every creation in install order, then every drop, dependents first.
-changes : (drops : List StoredObject) -> (creates : List (DbObject ev)) -> List (DdlChange ev)
-changes drops creates =
+-- The transaction's changes: every creation in install order, every login altered in place, then every drop,
+-- dependents first.
+changes : (drops : List StoredObject) -> (creates : List (DbObject ev)) -> (alters : List (DdlChange ev))
+       -> List (DdlChange ev)
+changes drops creates alters =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
-  map createChange creates ++ map DropStored (filter (not . ofDroppedTable gone) drops)
+  map createChange creates ++ alters ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
 -- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
 snapshotAt : Nat -> History Snapshot -> Target ev -> Outcome Snapshot
@@ -452,17 +471,19 @@ draft pg previous target auth =
           revoked = revokedOf previous (map storedOf (targetObjects target))
           dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
+          altered = map (\o => (o, loginAltered (targetObjects target) o)) changed
+          alters = concatMap (\(_, a) => case a of { Found c => [c]; Missing => [] }) altered
           retained = contentObjects olds
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
-          refusals = map changedRefusal changed ++ map replacedRefusal replaced
+          refusals = concatMap (\(o, a) => case a of { Found _ => []; Missing => [changedRefusal o] }) altered ++ map replacedRefusal replaced
                        ++ concatMap (retainedRefusals retained) dropped
                        ++ concatMap (dropRefusals auth.drops) dropped
                        ++ authorizationRefusals auth dropped in
       refusedOr refusals (
         andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
-        case neFromList (changes (reverse dropOrder) createOrder) of
+        case neFromList (changes (reverse dropOrder) createOrder alters) of
           EmptyList => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
             EffectsInOrder settled =>

@@ -225,8 +225,8 @@ export
 internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> AdviceMode -> List (DbObject ev)
 internalsObjects r logins advice =
   let schema = spell (InternalsSchema r)
-      roleObj = MkRoleObj (spell (InternalsRole r)) InternalsRole
-      owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole)) in
+      roleObj = MkRoleObj (spell (InternalsRole r)) InternalsRole ()
+      owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole ())) in
   [DbSchema schema, DbRole roleObj, DbGrant InternalsRole (GrantUsage schema owner)]
     ++ map DbTable (internalTables r) ++ map DbForeignKey (internalForeignKeys r)
     ++ internalsGrants r owner

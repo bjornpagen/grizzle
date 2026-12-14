@@ -144,6 +144,7 @@ advanceView live (AlterPolicy _) = Right live
 advanceView live (AlterDomainAddNotValid _ _) = Right live
 advanceView live (AlterDomainValidate _ _) = Right live
 advanceView live (AlterDomainDropCheck _ _) = Right live
+advanceView live (AlterLoginLimit _ _) = Right live
 advanceView live (InstallExtensions _) = Right live
 
 finish : List (ObjKey, Destination) -> Either ViewFailure ()

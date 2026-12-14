@@ -2,6 +2,7 @@
 ||| The independent oracle is precedence between the four positions.
 module RoleCatalogTest
 
+import Grizzle.PgAxiom
 import System
 import Data.List
 import Grizzle.Base.Prelude
@@ -37,14 +38,14 @@ fixture root user app =
   let r = spell (Name.ReadRole root user)
       l = spell (Name.LoginRole root app)
       s = spell (UserSchema root)
-      reader = MkRoleObj r Role.ReadRole
-      login = MkRoleObj l Role.LoginRole
-      m = MkMembershipObj (roleRef (MkRoleObj r Role.ReadRole)) (roleRef (MkRoleObj l Role.LoginRole))
-      g = GrantUsage s (roleRef (MkRoleObj r Role.ReadRole))
+      reader = MkRoleObj r Role.ReadRole ()
+      login = MkRoleObj l Role.LoginRole (MkConnLimit 4 Refl Refl)
+      m = MkMembershipObj (roleRef (MkRoleObj r Role.ReadRole ())) (roleRef (MkRoleObj l Role.LoginRole (MkConnLimit 4 Refl Refl)))
+      g = GrantUsage s (roleRef (MkRoleObj r Role.ReadRole ()))
   in MkFixture (storedOf {ev=Ev} (DbSchema s))
        (storedOf {ev=Ev} (DbRole reader)) (storedOf {ev=Ev} (DbRole login))
        (storedOf {ev=Ev} (DbMembership m)) (storedOf {ev=Ev} (DbGrant Role.ReadRole g))
-       (storedOf {ev=Ev} (DbRole (MkRoleObj r Role.LoginRole)))
+       (storedOf {ev=Ev} (DbRole (MkRoleObj r Role.LoginRole (MkConnLimit 4 Refl Refl))))
        (Create (DbRole reader) Refl) (Create (DbRole login) Refl)
        (Create (DbMembership m) Refl) (Create (DbGrant Role.ReadRole g) Refl)
 

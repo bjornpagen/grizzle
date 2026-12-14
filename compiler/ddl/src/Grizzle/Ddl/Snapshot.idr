@@ -287,7 +287,7 @@ snapshotFormat = JString "grizzle.snapshot"
 
 public export
 snapshotVersion : Integer
-snapshotVersion = 3
+snapshotVersion = 4
 
 ||| The advice mode's text read back, its inverse by match.
 public export
@@ -343,10 +343,8 @@ readVersion : List JsonSegment -> Json -> StoredRead ()
 readVersion rp (JInt n) = if n == snapshotVersion then StoredIs () else older rp n
   where
     older : List JsonSegment -> Integer -> StoredRead ()
-    older rp 2 = refuse rp "3 (a version 2 snapshot holds no codebook; no installation holding data holds one: uninstall it at its pin and regenerate)"
-    older rp 1 = refuse rp "3 (a version 1 snapshot holds no generation, no contract members and no codebook; no next installation holds one: uninstall it at its pin and regenerate)"
-    older rp _ = refuse rp "3"
-readVersion rp _ = refuse rp "3"
+    older rp _ = refuse rp "4 (an older snapshot stores no login's CONNECTION LIMIT, and a version 2 or 1 no codebook; no installation holding data holds one: uninstall it at its pin and regenerate)"
+readVersion rp _ = refuse rp "4"
 
 readOrdinal : List JsonSegment -> Json -> StoredRead Nat
 readOrdinal rp (JInt n) = if n >= 0 then StoredIs (integerToNat n) else refuse rp "a generation ordinal, 0 or more"

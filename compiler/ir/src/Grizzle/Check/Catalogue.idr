@@ -498,8 +498,14 @@ data RawRead : Counts -> Type where
 record LoginEntry (c : Counts) where
   constructor MkLoginEntry
   principals : NonEmpty (Fin c.nPrincipals)
-  connections : PositiveInt
+  connections : ConnLimit
   slaMillis : PositiveInt
+
+-- A psql login: the principals whose reads it holds and its most connections (its role's CONNECTION LIMIT).
+record PsqlEntry (c : Counts) where
+  constructor MkPsqlEntry
+  principals : NonEmpty (Fin c.nPrincipals)
+  connections : ConnLimit
 
 -- A watch: its query's slot and its freshness in milliseconds, held as one less than the count so it is positive by
 -- construction.
@@ -513,6 +519,7 @@ record PrincipalEntry (c : Counts) where
   claims : List (Fin c.nClaims)
   reads : List (RawRead c)
   updates : List (Fin c.nUpdates)
+  releases : List (Fin c.nRelations, ReleaseKind)
 
 -- An export of the emit map: its module and name, and the declaration's slot.
 record RawExport (c : Counts) where
@@ -557,7 +564,7 @@ record CheckedSchema where
   lockGroups : Vect envBase.roster.counts.nLockGroups LockGroupEntry
   principals : Vect envBase.roster.counts.nPrincipals (PrincipalEntry envBase.roster.counts)
   logins : Vect envBase.roster.counts.nLogins (LoginEntry envBase.roster.counts)
-  psqlLogins : Vect envBase.roster.counts.nPsqlLogins (NonEmpty (Fin envBase.roster.counts.nPrincipals))
+  psqlLogins : Vect envBase.roster.counts.nPsqlLogins (PsqlEntry envBase.roster.counts)
   watches : Vect envBase.roster.counts.nWatches (WatchEntry envBase.roster.counts)
   publications : Vect envBase.roster.counts.nPublications (PublicationEntry envBase relations)
   exported : List (RawExport envBase.roster.counts)
@@ -1315,13 +1322,19 @@ export
 principalUpdates : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> List (Decl (envOf s) KUpdate)
 principalUpdates s p = map slotDecl (principalEntry s p).updates
 
+||| The relations a principal reads beyond its policies' views, each released guarded or interactive (Access.Views
+||| admits each one only over a derived relation).
+export
+principalReleases : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> List (Decl (envOf s) KRelation, ReleaseKind)
+principalReleases s p = map (\(r, k) => (slotDecl r, k)) (principalEntry s p).releases
+
 export
 loginPrincipals : (s : CheckedSchema) -> Decl (envOf s) KLogin -> NonEmpty (Decl (envOf s) KPrincipal)
 loginPrincipals s l = neMap slotDecl (index (slotIn l) s.logins).principals
 
 ||| A login role's most connections, as declared.
 export
-loginConnections : (s : CheckedSchema) -> Decl (envOf s) KLogin -> PositiveInt
+loginConnections : (s : CheckedSchema) -> Decl (envOf s) KLogin -> ConnLimit
 loginConnections s l = (index (slotIn l) s.logins).connections
 
 ||| A login role's calls' deadline in milliseconds, as declared.
@@ -1332,7 +1345,12 @@ loginSlaMillis s l = (index (slotIn l) s.logins).slaMillis
 ||| The principals whose reads a psql login holds.
 export
 psqlLoginPrincipals : (s : CheckedSchema) -> Decl (envOf s) KPsqlLogin -> NonEmpty (Decl (envOf s) KPrincipal)
-psqlLoginPrincipals s p = neMap slotDecl (index (slotIn p) s.psqlLogins)
+psqlLoginPrincipals s p = neMap slotDecl (index (slotIn p) s.psqlLogins).principals
+
+||| A psql login's most connections, as declared: its role's CONNECTION LIMIT.
+export
+psqlLoginConnections : (s : CheckedSchema) -> Decl (envOf s) KPsqlLogin -> ConnLimit
+psqlLoginConnections s p = (index (slotIn p) s.psqlLogins).connections
 
 ||| The declared query a watch re-reads.
 export
@@ -3163,7 +3181,11 @@ principalOf c ds (MkLayered _ p pr) =
       updates = map (\(j, n) => case lookupKind DeclUpdateProgram n.text ds of
                       Found d => finOf c.nUpdates d.dSlot
                       Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "updates", AtIndex j]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)) [])) (indexed pr.updates)
-  in mapOutcome (\(cs, (rs, us)) => MkPrincipalEntry cs rs us) (Grizzle.Refusal.both (outcomes claims) (Grizzle.Refusal.both (outcomes reads) (outcomes updates)))
+      releases = map (\(j, rl) => case lookupKind DeclRelation rl.relation.text ds of
+                      Found d => mapOutcome (\r => (r, rl.kind)) (finOf c.nRelations d.dSlot)
+                      Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "releases", AtIndex j, AtKey "relation"]) (UnknownDeclaration DeclRelation rl.relation.text NoNearest)) [])) (indexed pr.releases)
+  in mapOutcome (\(cs, (rs, (us, ls))) => MkPrincipalEntry cs rs us ls)
+       (Grizzle.Refusal.both (outcomes claims) (Grizzle.Refusal.both (outcomes reads) (Grizzle.Refusal.both (outcomes updates) (outcomes releases))))
 
 -- A login's or a psql login's principals resolved to their slots, each unknown one refused at its node.
 principalsOf : (c : Counts) -> Declarations -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Fin c.nPrincipals))
@@ -3176,11 +3198,20 @@ principalsOf c ds p names =
        (x :: rest) => Done (MkNonEmpty x rest)
        [] => ice (WasEmpty (EmptyOf MPrincipal) (SubjectNode p)))
 
-loginOf : (c : Counts) -> Declarations -> Layered LoginRoleDesc -> Outcome (LoginEntry c)
-loginOf c ds (MkLayered _ p l) = mapOutcome (\ps => MkLoginEntry ps l.connections l.slaMillis) (principalsOf c ds p l.principals)
+-- A login's declared connections as its role's CONNECTION LIMIT, refused at `connections` past the int4 one holds.
+connectionsAt : JsonPath -> PositiveInt -> Outcome ConnLimit
+connectionsAt p n = case connLimitOf n.value (andBLeft n.positive) of
+  WithinLimit c => Done c
+  PastLimit past =>
+    Refused (neSingleton (MkRefusal (InDescription (p ++ [AtKey "connections"])) (ConnectionsPastLimit n.value past)))
 
-psqlLoginOf : (c : Counts) -> Declarations -> Layered PsqlLoginDesc -> Outcome (NonEmpty (Fin c.nPrincipals))
-psqlLoginOf c ds (MkLayered _ p l) = principalsOf c ds p l.principals
+loginOf : (c : Counts) -> Declarations -> Layered LoginRoleDesc -> Outcome (LoginEntry c)
+loginOf c ds (MkLayered _ p l) =
+  andThen (principalsOf c ds p l.principals) (\ps => mapOutcome (\n => MkLoginEntry ps n l.slaMillis) (connectionsAt p l.connections))
+
+psqlLoginOf : (c : Counts) -> Declarations -> Layered PsqlLoginDesc -> Outcome (PsqlEntry c)
+psqlLoginOf c ds (MkLayered _ p l) =
+  andThen (principalsOf c ds p l.principals) (\ps => mapOutcome (MkPsqlEntry ps) (connectionsAt p l.connections))
 
 -- A watch: its query resolved to its slot (refused at `query` when no query has its name) and its freshness a positive
 -- count (refused at `freshnessMillis` otherwise).
@@ -3331,7 +3362,7 @@ record BaseDecided where
 assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefinements TypeFacts -> PerVect (\g => RefinementCheck g.baseTy) h.refinements -> Vect h.roster.counts.nSums (NonEmpty (Name, List (Name, Typed))) -> TypeResolver -> Declarations -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
         -> (groups : List LockGroupEntry)
         -> (principals : List (PrincipalEntry h.roster.counts))
-        -> (logins : List (LoginEntry h.roster.counts)) -> (psqls : List (NonEmpty (Fin h.roster.counts.nPrincipals)))
+        -> (logins : List (LoginEntry h.roster.counts)) -> (psqls : List (PsqlEntry h.roster.counts))
         -> (watched : List (WatchEntry h.roster.counts)) -> (pubs : List (PublicationEntry h rels)) -> (exported : List (RawExport h.roster.counts))
         -> Outcome CheckedSchema
 assemble pg h facts checks sumFacts res ds rels decided groups principals logins psqls watched pubs exported =

@@ -5,6 +5,7 @@
 ||| for the owner (Ddl.Print.actingFor).
 module AdminTest
 
+import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
 import Data.List1
@@ -74,10 +75,10 @@ textParam : Bits32 -> FnParam
 textParam n = MkFnParam (spell (ParamName n)) (TyBuiltin TText)
 
 owner : Names -> RoleRef InternalsRole
-owner ns = roleRef (MkRoleObj (spell (InternalsRole ns.root)) InternalsRole)
+owner ns = roleRef (MkRoleObj (spell (InternalsRole ns.root)) InternalsRole ())
 
 loginOf : Names -> RoleRef LoginRole
-loginOf ns = roleRef (MkRoleObj (spell (LoginRole ns.root ns.login)) LoginRole)
+loginOf ns = roleRef (MkRoleObj (spell (LoginRole ns.root ns.login)) LoginRole (MkConnLimit 4 Refl Refl))
 
 print : FunctionObj -> List String
 print f = neToList (printDdl (the (DbObject NoBodies) (DbFunction f)))

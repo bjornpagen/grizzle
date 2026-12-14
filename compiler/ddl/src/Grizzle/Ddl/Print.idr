@@ -10,6 +10,7 @@ import Data.Vect
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.PgAxiom
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
@@ -78,14 +79,19 @@ loginSettings = (PlanCacheMode, kw KForceGenericPlan) :: map wireSetting wireFor
 psqlReadOnly : (Setting, Sql)
 psqlReadOnly = (DefaultTransactionReadOnly, kw KOnWord)
 
+||| A login's CONNECTION LIMIT, as CREATE ROLE and ALTER ROLE state it.
+export
+connectionLimit : ConnLimit -> Sql
+connectionLimit c = kws [KConnection, KLimit] <~> nat (integerToNat c.value)
+
 roleSql : RoleObj -> NonEmpty Sql
-roleSql (MkRoleObj n LoginRole) =
-  MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes LoginRole)
+roleSql (MkRoleObj n LoginRole c) =
+  MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes LoginRole <~> connectionLimit c)
     (map (\s => kws [KAlter, KRole] <~> ident n <~> setTo s) loginSettings)
-roleSql (MkRoleObj n PsqlLoginRole) =
-  MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole)
+roleSql (MkRoleObj n PsqlLoginRole c) =
+  MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole <~> connectionLimit c)
     [kws [KAlter, KRole] <~> ident n <~> setTo psqlReadOnly]
-roleSql (MkRoleObj n k) = neSingleton (kws [KCreate, KRole] <~> ident n <~> roleAttributes k)
+roleSql (MkRoleObj n k _) = neSingleton (kws [KCreate, KRole] <~> ident n <~> roleAttributes k)
 
 membershipSql : MembershipObj -> Sql
 membershipSql m =

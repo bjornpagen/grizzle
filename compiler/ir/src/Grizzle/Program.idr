@@ -11,6 +11,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.PgAxiom
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -206,7 +207,7 @@ record Login where
   name : SqlIdent
   fingerprint : String
   contractId : Digest
-  connections : PositiveInt
+  connections : ConnLimit
   loadConnections : Bits32
   slaMillis : PositiveInt
   diagnose : Stmt NoBodies
@@ -362,7 +363,7 @@ record LoginDecl where
   name : UserName
   fingerprint : String
   contractId : Digest
-  connections : PositiveInt
+  connections : ConnLimit
   loadConnections : Bits32
   slaMillis : PositiveInt
   verifierLockKey : Int64
