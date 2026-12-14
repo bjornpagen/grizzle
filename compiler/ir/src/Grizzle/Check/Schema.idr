@@ -32,8 +32,8 @@ import Grizzle.Check.Schema.Temporal
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Derived
 import Grizzle.Check.Schema.TupleConstraint
-import Grizzle.Check.Schema.Keys
-import Grizzle.Check.Schema.Inclusion
+import public Grizzle.Check.Schema.Keys
+import public Grizzle.Check.Schema.Inclusion
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Schema.Refinement
 import public Grizzle.Check.Schema.Computed
@@ -652,9 +652,10 @@ nativeInclusion : List RefinementDesc -> List DeclaredKey -> DeclPath -> JsonPat
                -> (aligned : List Refusal) -> ConstraintCheck
 nativeInclusion refs keys path rp f t aligned =
   let tts = map (.type) (neToList t.columns)
-      onKey = case inclusionTarget keys t of
+      onKey = case inclusionTarget refs keys t of
                 TargetPrimaryKey => True
                 TargetDeclaredKey _ => True
+                TargetSuperkey _ => True
                 TargetUnkeyed => False
       fr = f.relation
       tr = t.relation
@@ -724,15 +725,6 @@ checkConstraints layers refs =
 --------------------------------------------------------------------------------
 -- The checked schema
 --------------------------------------------------------------------------------
-
-||| A relation's key, its attributes by position in the relation's declared attribute order (columnNamesOf's), in the
-||| key's order.
-public export
-record ResolvedKey where
-  constructor MkResolvedKey
-  keyPath : DeclPath
-  keyRelation : QualName
-  keyColumns : NonEmpty Bits32
 
 -- Every element found, or Missing.
 foundAll : List (Lookup a) -> Lookup (List a)
@@ -944,12 +936,35 @@ export
 resolvedInclusions : CheckedSchema -> List ResolvedInclusion
 resolvedInclusions c = c.inclusions
 
-||| A relation's keys, its primary key first. Missing: no relation of that name.
+-- A relation's declared keys that hold everywhere, in declaration order.
+declaredEverywhere : CheckedSchema -> QualName -> List ResolvedKey
+declaredEverywhere c q = concatMap (\dk => case everywhereKey dk of
+                                             Found e => if e.keyRelation == q then [e] else []
+                                             Missing => []) c.declaredKeyList
+
+||| A relation's keys, its primary key first, then its declared keys holding everywhere. Missing: no relation of that
+||| name.
 export
 resolvedKeys : CheckedSchema -> QualName -> Lookup (NonEmpty ResolvedKey)
 resolvedKeys c q = case findFirst (\k => k.keyRelation == q) c.keys of
-  Found k => Found (MkNonEmpty k [])
+  Found k => Found (MkNonEmpty k (declaredEverywhere c q))
   Missing => Missing
+
+||| A declared key by its constraint's path. Missing: no admitted declared key of that path.
+export
+declaredKeyAt : CheckedSchema -> DeclPath -> Lookup DeclaredKey
+declaredKeyAt c k = findFirst (\dk => dk.path == k) c.declaredKeyList
+
+||| A relation's UNIQUE constraints beside its primary key (Inclusion.uniqueSetsOf): its declared keys that need an
+||| index of their own, and the targets its native FOREIGN KEYs reference.
+export
+uniqueConstraints : CheckedSchema -> QualName -> List UniqueSet
+uniqueConstraints c q = case findFirst (\k => k.keyRelation == q) c.keys of
+  Found pk => uniqueSetsOf pk (declaredEverywhere c q)
+                (concatMap (\i => case i.enforcement of
+                                    Immediate => if i.parent == q then [(i.path, neMap snd i.pairs)] else []
+                                    AtCommit => []) c.inclusions)
+  Missing => []
 
 ||| Every tuple constraint the checker admitted, in declaration order.
 export
@@ -960,10 +975,16 @@ resolvedTuples c = c.tuples
 export
 relationConstraints : CheckedSchema -> QualName -> List SchemaConstraint
 relationConstraints c q = case relationOf c q of
-  Found r => KeyOf (MkDeclPath DeclRelation q) (map (.text) (neToList r.key)) :: concatMap side c.inclusions
+  Found r => KeyOf (MkDeclPath DeclRelation q) (map (.text) (neToList r.key))
+               :: map (\k => KeyOf k.keyPath (namesAt k.keyColumns)) (declaredEverywhere c q)
+               ++ concatMap side c.inclusions
                ++ map (\t => TupleOf t.tuplePath) (filter (\t => t.tupleRel == q) c.tuples)
   Missing => []
   where
+    namesAt : NonEmpty Bits32 -> List String
+    namesAt cols = let names = columnNamesOf c q in
+                   concatMap (\j => case indexList (cast j) names of { Found n => [n]; Missing => [] }) (neToList cols)
+
     side : ResolvedInclusion -> List SchemaConstraint
     side i = (if i.child == q then [InclusionOut i.path i.parent (neToList i.columns)] else [])
              ++ (if i.parent == q then [InclusionIn i.path i.child (map (\(a, b) => (b, a)) (neToList i.columns)) i.action] else [])
