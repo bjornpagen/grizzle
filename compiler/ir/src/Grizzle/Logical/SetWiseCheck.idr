@@ -158,3 +158,4 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations s DeclConstrain
       OverlapKeyOf _ _ => Done []
       TupleOf _ _ => Done []
       DenseSequenceOf _ _ => Done []
+      ProvedTupleOf _ => Done []

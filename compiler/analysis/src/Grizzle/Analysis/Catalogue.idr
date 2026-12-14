@@ -1174,6 +1174,7 @@ nativeAtCommit k = case constraintRole (checkPath k) of
   OverlapKeyOf _ _ => False
   TupleOf _ _ => False
   DenseSequenceOf _ _ => False
+  ProvedTupleOf _ => False
 
 ||| A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones. Read
 ||| once per installation: the catalogue and the planner take the same list, so a write's probes are one derivation.
@@ -1217,6 +1218,7 @@ constraintsOfSchema s checks =
       InclusionOf _ (SetWise _) => gs
       TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef k) NativeTuple ::) } gs
       DenseSequenceOf _ _ => gs
+      ProvedTupleOf _ => gs
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 

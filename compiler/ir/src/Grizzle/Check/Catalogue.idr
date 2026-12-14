@@ -409,6 +409,9 @@ data RawConstraint : (h : Header) -> (rels : Vect h.counts.nRelations (RelEntry 
   RTuple : (r : Fin h.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
   ||| A dense sequence owning a position column: held by the column's stamp, so no write can break it.
   RDenseSequence : (r : Fin h.counts.nRelations) -> Fin (Arity (index r rels).heading) -> RawConstraint h rels us
+  ||| A tuple constraint over a derived relation its body proves (Check.Schema.TupleConstraint): no write breaks it, so
+  ||| nothing checks it.
+  RProvedTuple : (r : Fin h.counts.nRelations) -> RawConstraint h rels us
 
 record ConstraintEntry (h : Header) (rels : Vect h.counts.nRelations (RelEntry h)) (us : PerRel h rels) where
   constructor MkConstraintEntry
@@ -1055,6 +1058,8 @@ data ConstraintRole : CheckedSchema -> Type where
   TupleOf : (r : Decl s DeclRelation) -> TupleCheck (heading r) -> ConstraintRole s
   ||| A dense sequence owning a position column, held by its stamp: no write breaks it, so nothing checks it.
   DenseSequenceOf : (r : Decl s DeclRelation) -> Column s r -> ConstraintRole s
+  ||| A tuple constraint over a derived relation its body proves: no write breaks it, so nothing checks it.
+  ProvedTupleOf : (r : Decl s DeclRelation) -> ConstraintRole s
 
 export
 constraintRole : Decl s DeclConstraint -> ConstraintRole s
@@ -1065,6 +1070,7 @@ constraintRole d@(MkDecl s DeclConstraint i) = case (index i s.constraints).role
   RInclusion inc@(RSetWise c _ _) => InclusionOf (MkDecl s DeclRelation c) (inclusionOf s i inc)
   RTuple r t => TupleOf (MkDecl s DeclRelation r) t
   RDenseSequence r c => DenseSequenceOf (MkDecl s DeclRelation r) (MkColumn (MkDecl s DeclRelation r) c)
+  RProvedTuple r => ProvedTupleOf (MkDecl s DeclRelation r)
 
 ||| A constraint's disclosure (whether its violation is disclosed to the writer).
 export
@@ -1088,6 +1094,7 @@ allInclusions s = concatMap one (toList (zip (allSlots s.header.counts.nConstrai
       ROverlapKey _ _ => []
       RTuple _ _ => []
       RDenseSequence _ _ => []
+      RProvedTuple _ => []
 
 ||| Inclusion dependencies out of the relation (it is the child), in declaration order.
 export
@@ -1963,6 +1970,8 @@ record Ctx (h : Header) where
   lockGroups : List (Layered LockGroupDesc)
   resolver : TypeResolver
   constraints : List (Layered ConstraintDesc)
+  ||| The keys each relation a derived body reads holds, by its name (Check.Schema.DerivedKey).
+  sourceKeys : SourceKeys
 
 attributeRefusals : QualName -> JsonPath -> List BaseAttributeDesc -> List Refusal
 attributeRefusals rel p attrs =
@@ -2285,7 +2294,7 @@ checkRelation h cx (MkLayered layer p r) =
                (slotsOfNames hdg (neMap (.text) key)))))))
     DefinitionDerived _ hd body =>
       let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
-          v = checkDerived rel r (p ++ [AtKey "definition"]) hd body
+          v = checkDerived cx.sourceKeys rel r (p ++ [AtKey "definition"]) hd body
       in closeWith (concatMap gathered typed <+> refusing (verdictRefusals v)) $ case v of
              Declined e => Refused e
              Accepted dr => andThen (outcomes typed) (\tys =>
@@ -2462,6 +2471,8 @@ data Decided : Type where
   DTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> Decided
   ||| A dense sequence owning its relation's position attribute.
   DDenseSequence : (relation : QualName) -> (attribute : Name) -> Decided
+  ||| A tuple constraint over a derived relation its body proves.
+  DProvedTuple : (relation : String) -> Decided
 
 -- A list of at least two as its first ones and its last, or a list of one.
 data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
@@ -2588,9 +2599,9 @@ checkConstraint kl layers refs keyed l p k =
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
         DefinitionDerived _ _ _ =>
-          case checkDerivedTuple (MkDeclPath DeclConstraint (MkQualName l k.name.text)) rel rd rp (rp ++ [AtKey "relation"]) pr of
+          case checkDerivedTuple (\n => mapLookup snd (relationIn layers n)) (MkDeclPath DeclConstraint (MkQualName l k.name.text)) rel rd rp (rp ++ [AtKey "relation"]) pr of
             Declined rs => Refused rs
-            Accepted _ => ice (Unproduced ShapeTupleBeforeType (SubjectNode p))
+            Accepted _ => Done (DProvedTuple rel.name)
         DefinitionBase _ _ _ =>
           let c = MkQualName l k.name.text in
           case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
@@ -2780,6 +2791,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DSetWise _ _ _ => []
       DTuple _ _ _ _ => []
       DDenseSequence _ _ => []
+      DProvedTuple _ => []
       DNative c p pairs unique =>
         [andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
            mapOutcome (\ps => MkNativeAt x.slot ci pi ps unique) (pairsAt ci pi pairs)))]
@@ -2813,6 +2825,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
              (index ri rels).heading (MkDeclPath DeclConstraint c) at (MkNonEmpty pr [])))
       DDenseSequence r a => andThen (relationSlot h ds r.name) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
+      DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r)
 
 --------------------------------------------------------------------------------
 -- The other tables
@@ -3128,7 +3141,7 @@ checkSchema pg input =
               ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] (rootLayer d).name.text })
   in andThen (andThen (outcomes refinementEntries) (vectOfLength counts.nRefinements)) (\rv =>
      let h = MkHeader counts (namesOf nm) rv
-         cx = MkCtx sc lGroups (checkResolver sc lSums lFns lRels) lCons
+         cx = MkCtx sc lGroups (checkResolver sc lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
          principals = map (principalOf h.counts ds) lPrincipals
          logins = map (loginOf h.counts ds) lLogins
          psqls = map (psqlLoginOf h.counts ds) lPsqls

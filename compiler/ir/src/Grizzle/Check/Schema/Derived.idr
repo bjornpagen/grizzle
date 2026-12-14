@@ -4,10 +4,9 @@
 ||| A derived relation's declared key becomes a functional dependency of every read over it (Logical.Build's catalogue
 ||| hands it to the closure's key repair), so it must hold of every state, never be taken on the author's word. Its body
 ||| is a set (a union of rules, a set of value tuples, or a least fixpoint: each built at a set head), so its whole
-||| heading is a key of it by construction: `KeyedByHeading` is admitted on that proof alone. A body of one rule whose
-||| heads beside its plain terms are aggregates or a count groups its rows by those terms, one row per group, so the
-||| group-by columns are a key of it by construction: `KeyedByGroup` admits a declared key equal to them. Any other key
-||| of fewer attributes holds only by a proof over the body that this module does not make, so it is refused
+||| heading is a key of it by construction: `KeyedByHeading` is admitted on that proof alone. A key of fewer attributes
+||| is admitted with the proof its body gives (`KeyedByBody`, Check.Schema.DerivedKey: distinct value tuples, or rules
+||| each determining their head from it by the keys and equalities they read, disjoint on it), and is otherwise refused
 ||| (DerivedKeyNotImplied, naming the keys the body proves), as is a body that is not one flat set (nested, ordered,
 ||| limited, nearest or paged). A key naming an attribute the heading lacks, or one twice, and a heading naming an attribute
 ||| twice, are refused as such.
@@ -29,6 +28,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+import public Grizzle.Check.Schema.DerivedKey
 
 %default total
 
@@ -37,8 +37,8 @@ public export
 data DerivedKey : Type where
   ||| The key is the whole heading, each attribute once: a set's rows are distinct.
   KeyedByHeading : DerivedKey
-  ||| The key is the group-by columns of the body's one aggregating rule: one row per group.
-  KeyedByGroup : (groupBy : NonEmpty Name) -> DerivedKey
+  ||| The key is fewer attributes, which the body proves (Check.Schema.DerivedKey).
+  KeyedByBody : (key : NonEmpty Name) -> (why : KeyProof) -> DerivedKey
 
 ||| An admitted derived relation: its heading, the body that computes it, and why its key holds.
 public export
@@ -75,11 +75,11 @@ groupByOf _ = []
 
 ||| The derived relation `rel` (its description `r`), `at` its `definition` node, its declared heading and its body:
 ||| admitted with the proof its key holds, or refused. An inferred key is the whole heading (definedKey); a declared
-||| one is checked at `definition.key.attributes`.
+||| one is checked at `definition.key.attributes`, against the keys of the relations its body reads (`keys`).
 export
-checkDerived : (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty AttributeDesc -> RelationExprDesc
-            -> Verdict DerivedRelation
-checkDerived rel r at heading body =
+checkDerived : SourceKeys -> (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty AttributeDesc
+            -> RelationExprDesc -> Verdict DerivedRelation
+checkDerived keys rel r at heading body =
   let ks = map (.text) (neToList (definedKey r))
       hs = map (\a => a.name.text) (neToList heading)
       keyPath = at ++ [AtKey "key", AtKey "attributes"]
@@ -94,18 +94,24 @@ checkDerived rel r at heading body =
                 else [refuseAt (at ++ [AtKey "body"])
                         (NotImplemented "a derived relation over a nested, ordered, limited, nearest or paged body")]
       group = groupByOf body
-      byHeading = all (\h => elem h ks) hs
-      groupTexts = map (.text) group
-      byGroup = not (null group) && all (\k => elem k groupTexts) ks && all (\g => elem g ks) groupTexts
       proved = MkNonEmpty (neMap (.name) heading) (case group of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
-      narrower = if byHeading || byGroup then []
-                   else [refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (definedKey r) proved)]
-      why = case (byHeading, group) of
-        (False, g :: gs) => KeyedByGroup (MkNonEmpty g gs)
-        _ => KeyedByHeading
-  in case twice ++ named ++ shape ++ (if null named then narrower else []) of
-       [] => Accepted (MkDerivedRelation heading body why)
-       (x :: xs) => Declined (MkNonEmpty x xs)
+      why = if all (\h => elem h ks) hs then Found KeyedByHeading
+              else mapLookup (KeyedByBody (definedKey r)) (bodyProof ks)
+      notImplied = refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (definedKey r) proved)
+      narrower = case why of
+        Found _ => []
+        Missing => [notImplied]
+  in case (twice ++ named ++ shape ++ (if null named then narrower else []), why) of
+       ([], Found w) => Accepted (MkDerivedRelation heading body w)
+       ((x :: xs), _) => Declined (MkNonEmpty x xs)
+       ([], Missing) => Declined (MkNonEmpty notImplied [])
+  where
+    -- The proof the body gives a key of fewer attributes than its heading: its value tuples, or its rules.
+    bodyProof : List String -> Lookup KeyProof
+    bodyProof ks = case body of
+      RelValues vh _ => if tuplesHoldKey (map (\a => a.name.text) (neToList vh)) ks (valueRows body) then Found TuplesDistinct else Missing
+      RelRules arms => rulesHoldKey keys ks arms
+      _ => Missing
 
 ||| What a derived relation's body reads: a relation by name, a declared function it calls, or the transaction time.
 public export

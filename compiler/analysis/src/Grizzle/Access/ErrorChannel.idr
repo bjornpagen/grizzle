@@ -175,6 +175,8 @@ relationConstraints cs q = case lookupDecl cs DeclRelation q.name of
       TupleOf r' _ => if mine r r' then [TupleOf (declPath d)] else []
       -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
       DenseSequenceOf _ _ => []
+      -- a tuple constraint over a derived relation its body proves: no write violates it
+      ProvedTupleOf _ => []
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns.
