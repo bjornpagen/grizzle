@@ -75,20 +75,24 @@ decorrelateIndependent _ = NoRedex
 ||| correlation row 0 to an atom row at the same position of the row context, so the row context is unchanged. An atom
 ||| that is a call reading the left row has no image (a call's arguments are over the correlation context, and the left
 ||| row is no longer in it).
-liftAtoms : HeadingOf l -> Atoms renv (l :: cenv) out -> Lookup (Atoms (l :: renv) cenv out)
-liftAtoms (MkHeadingOf l) AtomsNil = Found (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 0 Refl)))
+data Lifted : Type -> Type where
+  LiftedTo      : t -> Lifted t
+  CallReadsLeft : Lifted t
+
+liftAtom : Atom renv (l :: cenv) x -> Lifted (Atom (l :: renv) cenv x)
+liftAtom (AtomRel ref)         = LiftedTo (AtomRel ref)
+liftAtom (AtomLet hd ix)       = LiftedTo (AtomLet hd (letThin (Drop ThinId) ix))
+liftAtom (AtomRows p hd)       = LiftedTo (AtomRows p hd)
+liftAtom (AtomValues hd rows)  = LiftedTo (AtomValues hd rows)
+liftAtom (AtomCall fn hd args) = case strengthenNamed (Drop ThinId) args of
+  StrongNamed args' => LiftedTo (AtomCall fn hd args')
+  NamedReadDropped  => CallReadsLeft
+
+liftAtoms : HeadingOf l -> Atoms renv (l :: cenv) out -> Lifted (Atoms (l :: renv) cenv out)
+liftAtoms (MkHeadingOf l) AtomsNil = LiftedTo (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 0 Refl)))
 liftAtoms hl (AtomsSnoc rest a) = case (liftAtoms hl rest, liftAtom a) of
-    (Found rest', Found a') => Found (AtomsSnoc rest' a')
-    _                       => Missing
-  where
-    liftAtom : Atom renv (l :: cenv) x -> Lookup (Atom (l :: renv) cenv x)
-    liftAtom (AtomRel ref)         = Found (AtomRel ref)
-    liftAtom (AtomLet hd ix)       = Found (AtomLet hd (letThin (Drop ThinId) ix))
-    liftAtom (AtomRows p hd)       = Found (AtomRows p hd)
-    liftAtom (AtomValues hd rows)  = Found (AtomValues hd rows)
-    liftAtom (AtomCall fn hd args) = case strengthenNamed (Drop ThinId) args of
-      StrongNamed args' => Found (AtomCall fn hd args')
-      NamedReadDropped  => Missing
+  (LiftedTo rest', LiftedTo a') => LiftedTo (AtomsSnoc rest' a')
+  _                             => CallReadsLeft
 
 ||| Whether a region's rows are one per binding: a bag head, or a set head whose terms determine every atom (no two
 ||| bindings give one row, so removing duplicates removes none; the closure's `uniqueOutput`, resting on `AxUniqueKey`).
@@ -125,9 +129,9 @@ lateralRegion hd left (Join r atoms sel rhead sb m) p =
     MayRepeat => NoRedex
     Broken i => Inconsistent i
     OneRowPerBinding => case liftAtoms (headingOfRel left) atoms of
-      Found atoms' =>
+      LiftedTo atoms' =>
         Contractum (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead))
-      Missing => NoRedex
+      CallReadsLeft => NoRedex
 lateralRegion _ _ _ _ = NoRedex
 
 ||| DecorrelateLateral: an inner dependent join over a left side with no proved cap, whose right side is a

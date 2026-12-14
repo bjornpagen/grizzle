@@ -22,6 +22,7 @@
 module Grizzle.Opt.Rules.Existence
 
 import Grizzle.Base.Prelude
+import Data.Nat
 import Grizzle.Types
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -60,17 +61,23 @@ data UnionView : List Heading -> Heading -> Type where
   AllReduce     : (p, p' : Expr (l :: cenv) TyBool) -> (ps : List (Expr (l :: cenv) TyBool)) -> UnionView cenv l
   SomeArmStands : UnionView cenv l
 
-||| The predicates of the arms after the first two, when each reduces.
-restReduce : List (Rel renv (l :: cenv) r) -> Lookup (List (Expr (l :: cenv) TyBool))
-restReduce [] = Found []
+||| The arms after the first two: every one reduces, with its predicate; or some arm stands.
+data RestView : List Heading -> Heading -> Type where
+  AllRestReduce  : List (Expr (l :: cenv) TyBool) -> RestView cenv l
+  SomeRestStands : RestView cenv l
+
+restReduce : List (Rel renv (l :: cenv) r) -> RestView cenv l
+restReduce [] = AllRestReduce []
 restReduce (a :: as) = case armPredicate a of
-  Stands    => Missing
-  Reduces p => mapLookup (p ::) (restReduce as)
+  Stands    => SomeRestStands
+  Reduces p => case restReduce as of
+    AllRestReduce ps => AllRestReduce (p :: ps)
+    SomeRestStands   => SomeRestStands
 
 unionView : Rel renv (l :: cenv) r -> Rel renv (l :: cenv) r -> List (Rel renv (l :: cenv) r) -> UnionView cenv l
 unionView a b rest = case (armPredicate a, armPredicate b, restReduce rest) of
-  (Reduces p, Reduces p', Found ps) => AllReduce p p' ps
-  _                                 => SomeArmStands
+  (Reduces p, Reduces p', AllRestReduce ps) => AllReduce p p' ps
+  _                                         => SomeArmStands
 
 --------------------------------------------------------------------------------------------------------------------
 -- Selections of the left side
@@ -138,15 +145,24 @@ semijoinOverArms _ = NoRedex
 --------------------------------------------------------------------------------------------------------------------
 -- Gates
 
-||| A region's conjuncts split once: those that read none of its atoms (strengthened out of the atom rows, the gates)
-||| and the rest, each in its order.
-partitionGates : Thin cenv out -> List (Expr out TyBool) -> (List (Expr cenv TyBool), List (Expr out TyBool))
-partitionGates _ [] = ([], [])
-partitionGates t (e :: es) =
-  let (gs, ks) = partitionGates t es in
-  case strengthenExpr t e of
-    Strong g     => (g :: gs, ks)
-    ReadsDropped => (gs, e :: ks)
+||| A region's conjuncts split once: none reads only correlation rows (nothing rebuilt), or the gates, those that read
+||| none of its atoms (strengthened out of the atom rows), and the rest, each in its order, every conjunct in one of the
+||| two (the count the Existence measure reads).
+data GateSplit : {0 cenv, out : List Heading} -> Thin cenv out -> List (Expr out TyBool) -> Type where
+  NoGates  : {0 cenv, out : List Heading} -> {0 t : Thin cenv out} -> {0 sel : List (Expr out TyBool)} -> GateSplit t sel
+  HasGates : {0 cenv, out : List Heading} -> {0 t : Thin cenv out} -> {0 sel : List (Expr out TyBool)}
+          -> (g : Expr cenv TyBool) -> (gs : List (Expr cenv TyBool)) -> (kept : List (Expr out TyBool))
+          -> (0 counted : S (Prelude.List.length gs) + Prelude.List.length kept = Prelude.List.length sel)
+          -> GateSplit t sel
+
+partitionGates : (t : Thin cenv out) -> (sel : List (Expr out TyBool)) -> GateSplit t sel
+partitionGates _ [] = NoGates
+partitionGates t (e :: es) = case (strengthenExpr t e, partitionGates t es) of
+  (Strong g, NoGates)                => HasGates g [] es Refl
+  (Strong g, HasGates g1 gs ks n)    => HasGates g (g1 :: gs) ks (cong S n)
+  (ReadsDropped, NoGates)            => NoGates
+  (ReadsDropped, HasGates g gs ks n) =>
+    HasGates g gs (e :: ks) (trans (sym (plusSuccRightSucc (S (length gs)) (length ks))) (cong S n))
 
 ||| SemijoinGate: the conjuncts of a semijoin's right region that read none of its atoms read only correlation rows, the
 ||| left row among them: the region holds a row for a left row exactly where those conjuncts hold and the region without
@@ -161,8 +177,8 @@ semijoinGate (DJoin DSemi left (Join r AtomsNil sel p sb _) SemiOut _) = NoRedex
 semijoinGate (DJoin DSemi left (Join r atoms sel p sb m) SemiOut _) =
   if mayRaise (Join r atoms sel p sb m) then NoRedex
   else case partitionGates (atomsThin atoms) sel of
-    ([], _)          => NoRedex
-    (g :: gs, kept)  => case restrict left (conjoin (g :: gs)) of
+    NoGates               => NoRedex
+    HasGates g gs kept _  => case restrict left (conjoin (g :: gs)) of
       Restricted left' =>
         Contractum (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut)
       TestStands => NoRedex

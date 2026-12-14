@@ -18,8 +18,9 @@ module Grizzle.Opt.Rules.Simplify
 
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Data.Nat
+import Control.Relation
 import Grizzle.Types
-import Grizzle.Ice
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -170,6 +171,35 @@ toEmpty q = if mayRaise q then NoRedex else case headingOfRel q of
   MkHeadingOf hd => Contractum (emptyOf {renv} {cenv} hd)
 
 --------------------------------------------------------------------------------------------------------------------
+-- Proof-carrying filters
+
+||| A list after a filter: nothing dropped (the list itself, nothing rebuilt), or shrunk, the kept elements in their
+||| order with the proof that at least one went (the drop a rule's measure reads).
+public export
+data Filtered : {0 elem : Type} -> List elem -> Type where
+  NoneDropped : {0 elem : Type} -> {0 xs : List elem} -> Filtered xs
+  SomeDropped : {0 elem : Type} -> {0 xs : List elem} -> (kept : List elem)
+             -> (0 shorter : LT (Prelude.List.length kept) (Prelude.List.length xs)) -> Filtered xs
+
+||| `x` kept ahead of a filtered tail.
+export
+keepHead : (x : a) -> Filtered xs -> Filtered (x :: xs)
+keepHead _ NoneDropped      = NoneDropped
+keepHead x (SomeDropped kept lt) = SomeDropped (x :: kept) (LTESucc lt)
+
+||| `x` dropped ahead of a filtered tail.
+export
+dropHead : {xs : List a} -> Filtered xs -> Filtered (x :: xs)
+dropHead NoneDropped      = SomeDropped xs (reflexive {rel = LTE})
+dropHead (SomeDropped kept lt) = SomeDropped kept (lteSuccRight lt)
+
+||| The elements `keep` holds of, in their order, in one pass.
+export
+filterKept : (a -> Bool) -> (xs : List a) -> Filtered xs
+filterKept _ [] = NoneDropped
+filterKept keep (x :: xs) = if keep x then keepHead x (filterKept keep xs) else dropHead (filterKept keep xs)
+
+--------------------------------------------------------------------------------------------------------------------
 -- Selection
 
 isConst : Bool -> Expr ctx TyBool -> Bool
@@ -181,9 +211,9 @@ isConst b e = case exprConst e of
 ||| least.
 export
 selectTrue : (q : Rel renv cenv h) -> Contract renv cenv h
-selectTrue (Join hd atoms sel p sb _) =
-  let kept = filter (not . isConst True) sel in
-  if length kept < length sel then Contractum (mkJoin hd atoms kept p sb) else NoRedex
+selectTrue (Join hd atoms sel p sb _) = case filterKept (not . isConst True) sel of
+  NoneDropped   => NoRedex
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb)
 selectTrue _ = NoRedex
 
 ||| SelectFalse: a region one of whose conjuncts is the literal false holds no row. It drops the region's other
@@ -197,21 +227,21 @@ selectFalse _ = NoRedex
 
 ||| The conjuncts with each value kept once, first occurrence first, by the one interner of the one equality
 ||| (`Logical.Expr.ExprValues`: two terms get one token exactly when `exprEq`): O(n log n) for n conjuncts.
-dedupe : List (Expr ctx TyBool) -> List (Expr ctx TyBool)
+dedupe : (cs : List (Expr ctx TyBool)) -> Filtered cs
 dedupe = go emptyValues emptyMap
   where
-    go : ExprValues ctx -> TotalMap Nat () -> List (Expr ctx TyBool) -> List (Expr ctx TyBool)
-    go _ _ [] = []
+    go : ExprValues ctx -> TotalMap Nat () -> (cs : List (Expr ctx TyBool)) -> Filtered cs
+    go _ _ [] = NoneDropped
     go vs seen (c :: cs) =
       let (t, vs') = internExpr (MkAnyExpr TyBool c) vs in
-      if memberMap t seen then go vs' seen cs else c :: go vs' (insertMap t () seen) cs
+      if memberMap t seen then dropHead (go vs' seen cs) else keepHead c (go vs' (insertMap t () seen) cs)
 
 ||| SelectDuplicate: a region's selection with each conjunct once. Measure: one conjunct fewer at least.
 export
 selectDuplicate : (q : Rel renv cenv h) -> Contract renv cenv h
-selectDuplicate (Join hd atoms sel p sb _) =
-  let kept = dedupe sel in
-  if length kept < length sel then Contractum (mkJoin hd atoms kept p sb) else NoRedex
+selectDuplicate (Join hd atoms sel p sb _) = case dedupe sel of
+  NoneDropped   => NoRedex
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb)
 selectDuplicate _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -224,39 +254,36 @@ emptyRegion : (q : Rel renv cenv h) -> Contract renv cenv h
 emptyRegion q =
   if isEmpty q && not (isEmptyForm q) then toEmpty q else NoRedex
 
-||| A region's atoms with every one-row constant atom taken out: the new row context, the atoms left, the substitution
-||| reading each taken atom's row as its literals (`literalRow`) and keeping the other rows, and how many were taken.
-record Detached (renv : List Heading) (cenv : List Heading) (out : List Heading) where
-  constructor MkDetached
-  0 newOut : List Heading
-  atoms    : Atoms renv cenv newOut
-  subst    : Subst out newOut
-  taken    : Nat
+||| A region's atoms with every one-row constant atom taken out, or that it has none (nothing rebuilt): the new row
+||| context, the atoms left, and the substitution reading each taken atom's row as its literals (`literalRow`) and
+||| keeping the other rows.
+data Detach : (renv : List Heading) -> (cenv : List Heading) -> (out : List Heading) -> Type where
+  NoConstantRow : Detach renv cenv out
+  DetachedSome  : (0 newOut : List Heading) -> Atoms renv cenv newOut -> Subst out newOut -> Detach renv cenv out
 
-detachConstants : Atoms renv cenv out -> Detached renv cenv out
-detachConstants AtomsNil = MkDetached _ AtomsNil (SubstThin ThinId) 0
-detachConstants (AtomsSnoc rest a) = case detachConstants rest of
-  MkDetached o atoms s n => case a of
-    AtomValues vh [row] => MkDetached o atoms (SubstRow (literalRow {fs = attributes vh} row) s) (S n)
-    _                   => MkDetached _ (AtomsSnoc atoms a) (SubstKeep s) n
+||| The substitution keeping every row of a region's row context.
+keepAll : Atoms renv cenv out -> Subst out out
+keepAll AtomsNil           = SubstThin ThinId
+keepAll (AtomsSnoc rest _) = SubstKeep (keepAll rest)
 
-||| Whether a region has a one-row constant atom (checked before any atom is rebuilt).
-hasConstantRow : Atoms renv cenv out -> Bool
-hasConstantRow AtomsNil                         = False
-hasConstantRow (AtomsSnoc _ (AtomValues _ [_])) = True
-hasConstantRow (AtomsSnoc rest _)               = hasConstantRow rest
+detachConstants : Atoms renv cenv out -> Detach renv cenv out
+detachConstants AtomsNil = NoConstantRow
+detachConstants (AtomsSnoc rest a) = case a of
+  AtomValues vh [row] => case detachConstants rest of
+    NoConstantRow         => DetachedSome _ rest (SubstRow (literalRow {fs = attributes vh} row) (keepAll rest))
+    DetachedSome o atoms s => DetachedSome o atoms (SubstRow (literalRow {fs = attributes vh} row) s)
+  _ => case detachConstants rest of
+    NoConstantRow          => NoConstantRow
+    DetachedSome o atoms s => DetachedSome _ (AtomsSnoc atoms a) (SubstKeep s)
 
 ||| ConstantRow: a one-row constant atom of a region is that row: every binding of the region takes it, so the region
 ||| without the atom, reading its columns as the row's literals, has the same bindings one for one (bags kept). Measure:
 ||| at least one atom fewer.
 export
 constantRow : (q : Rel renv cenv h) -> Contract renv cenv h
-constantRow (Join hd atoms sel p sb _) =
-  if not (hasConstantRow atoms) then NoRedex
-  else case detachConstants atoms of
-    MkDetached _ atoms' s (S k) =>
-      Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
-    MkDetached _ _ _ Z => Inconsistent (MkIce InOptSimplify (Rejected OneRowNotTaken WholeInstallation))
+constantRow (Join hd atoms sel p sb _) = case detachConstants atoms of
+  NoConstantRow             => NoRedex
+  DetachedSome _ atoms' s => Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
 constantRow _ = NoRedex
 
 ||| Whether a term is a set by its form: a set-headed region, an aggregation, a union, a recursion, and an order and
@@ -273,27 +300,28 @@ isSetValued (DJoin DSemi left _ _ _)     = isSetValued left
 isSetValued (DJoin DAnti left _ _ _)     = isSetValued left
 isSetValued (DJoin _ _ _ _ _)            = False
 
-||| A lone arm standing for the union it was the only non-empty arm of: the union is a set, so the arm as it is where
-||| it is a set, or with a set head where it is a bag-headed region (distinct of a projection is the set-headed
-||| projection); Missing for another bag.
-asSet : Rel renv cenv h -> Lookup (Rel renv cenv h)
-asSet r@(Join hd atoms sel p BagHead _) = Found (mkJoin hd atoms sel p SetHead)
-asSet r = if isSetValued r then Found r else Missing
+||| A lone arm read as the union it was the only non-empty arm of: the union is a set, so the arm as it is where it is
+||| a set, or with a set head where it is a bag-headed region (distinct of a projection is the set-headed projection);
+||| or it stays a bag no form here makes a set.
+data SetForm : List Heading -> List Heading -> Heading -> Type where
+  AsSet      : Rel renv cenv h -> SetForm renv cenv h
+  RemainsBag : SetForm renv cenv h
+
+asSet : Rel renv cenv h -> SetForm renv cenv h
+asSet (Join hd atoms sel p BagHead _) = AsSet (mkJoin hd atoms sel p SetHead)
+asSet r = if isSetValued r then AsSet r else RemainsBag
 
 ||| EmptyArm: a union's empty arms that may not raise are dropped; one arm left is that arm read as a set (the
 ||| union is a set union); none left is the empty form. Measure: at least one arm, a node, fewer.
 export
 emptyArm : (q : Rel renv cenv h) -> Contract renv cenv h
-emptyArm (FacetUnion a b rest m) =
-  let arms = a :: b :: rest
-      kept = filter (\x => not (isEmpty x && not (mayRaise x))) arms in
-  if length kept == length arms then NoRedex
-  else case kept of
-    []            => toEmpty (FacetUnion a b rest m)
-    [x]           => case asSet x of
-      Found x' => Contractum x'
-      Missing  => NoRedex
-    (x :: y :: z) => Contractum (mkFacetUnion x y z)
+emptyArm (FacetUnion a b rest m) = case filterKept (\x => not (isEmpty x && not (mayRaise x))) (a :: b :: rest) of
+  NoneDropped => NoRedex
+  SomeDropped [] _ => toEmpty (FacetUnion a b rest m)
+  SomeDropped [x] _ => case asSet x of
+    AsSet x'   => Contractum x'
+    RemainsBag => NoRedex
+  SomeDropped (x :: y :: z) _ => Contractum (mkFacetUnion x y z)
 emptyArm _ = NoRedex
 
 ||| EmptyDependentJoin: over an empty left side every dependent join is empty; over an empty right side an inner join,
@@ -311,18 +339,34 @@ emptyDependentJoin (DJoin k left right out m) =
     AntiOut      => if mayRaise right then NoRedex else Contractum left
 emptyDependentJoin _ = NoRedex
 
-||| Whether a grouping has a grouping term (with none, an aggregation is one row even over no input).
-hasKey : Grouping ctx fs -> Bool
-hasKey GroupNil           = False
-hasKey (GroupKey _ _)     = True
-hasKey (GroupAgg _ _ gs)  = hasKey gs
+||| A grouping term, its type erased (what reads it needs none).
+public export
+data GroupKeyTerm : List Heading -> Type where
+  MkGroupKeyTerm : Expr ctx tp -> GroupKeyTerm ctx
+
+||| An aggregation's grouping terms: none (a scalar aggregation, one row even over no input), or at least one (a keyed
+||| aggregation, a row per group).
+public export
+data GroupingKeys : List Heading -> Type where
+  NoGroupKeys  : GroupingKeys ctx
+  HasGroupKeys : NonEmpty (GroupKeyTerm ctx) -> GroupingKeys ctx
+
+||| A grouping's terms, in their order.
+export
+groupingKeys : Grouping ctx fs -> GroupingKeys ctx
+groupingKeys GroupNil = NoGroupKeys
+groupingKeys (GroupKey e rest) = case groupingKeys rest of
+  NoGroupKeys                    => HasGroupKeys (MkNonEmpty (MkGroupKeyTerm e) [])
+  HasGroupKeys (MkNonEmpty k ks) => HasGroupKeys (MkNonEmpty (MkGroupKeyTerm e) (k :: ks))
+groupingKeys (GroupAgg _ _ rest) = groupingKeys rest
 
 ||| EmptyInput: an aggregation with a grouping term over an empty input has no group, and an order and limit over an
 ||| empty input keeps no row. Measure: the node and its input become the empty form.
 export
 emptyInput : (q : Rel renv cenv h) -> Contract renv cenv h
-emptyInput (GroupBy hd input g m) =
-  if isEmpty input && hasKey g then toEmpty (GroupBy hd input g m) else NoRedex
+emptyInput (GroupBy hd input g m) = case groupingKeys g of
+  NoGroupKeys    => NoRedex
+  HasGroupKeys _ => if isEmpty input then toEmpty (GroupBy hd input g m) else NoRedex
 emptyInput (OrderLimit md input o lim m) =
   if isEmpty input then toEmpty (OrderLimit md input o lim m) else NoRedex
 emptyInput _ = NoRedex
