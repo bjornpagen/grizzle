@@ -127,11 +127,12 @@ programValue p = valueOf (shape p) (roles p)
            [ ("stagingTables", EArray tables), ("calls", byRole calls), ("outcome", rowsDecoder One src out)
            , ("refusals", EArray (map refusal refusals)) ]))
         (gatherAll copyTable (forget copies))
-    valueOf (WatchCase ps liveKey relation keyPositions refresh) _ =
+    valueOf (WatchCase ps liveKey relation refresh) _ =
       Done (EObject (common "Watch" ++
-        [ ("snapshot", prepared m ps), ("decode", rowDecoder src out), ("keyOf", keyEncoder LiveKeyForm liveKey)
+        [ ("snapshot", prepared m ps), ("decode", rowDecoder src out), ("keyOf", rowKeyOf liveKey)
         , ("live", EObject [ ("relation", str relation)
-                           , ("key", EArray (map (EInteger . natToInteger) (forget keyPositions)))
+                           , ("key", EArray (map (str . keyColumn) (forget liveKey)))
+                           , ("keyOf", changeKeyOf liveKey)
                            , ("refresh", prepared m refresh) ]) ]))
 
 export

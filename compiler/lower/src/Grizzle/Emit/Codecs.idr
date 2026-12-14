@@ -475,12 +475,45 @@ keyFormFn : KeyForm -> RMember 1
 keyFormFn CursorForm  = KitCursor
 keyFormFn LiveKeyForm = KitKeyText
 
+||| A key's text from its members' decoded values, in key order: the one construction a cursor, a row's live key and
+||| a change's live key share, so the two sides of a live key cannot drift.
+keyOfValues : KeyForm -> List1 (ScalarWire, TsExpr) -> TsExpr
+keyOfValues form ms = ERun (keyFormFn form) [EArray (map (\(w, v) => keyPart w v) (forget ms))]
+
 ||| `cursorOf` and `keyOf`: `(r) => R.kit.cursor([the key members' texts, in key order])`. A key is at least one
 ||| member, each named with its scalar wire (Check.Schema's `KeyFits`), so an empty or composite key cannot be stated.
 export
 keyEncoder : KeyForm -> List1 (String, ScalarWire) -> TsExpr
-keyEncoder form key =
-  EArrow [param "r"] (ERun (keyFormFn form) [EArray (map (\(k, w) => keyPart w (EProp (local "r") k)) (forget key))])
+keyEncoder form key = EArrow [param "r"] (keyOfValues form (map (\(k, w) => (w, EProp (local "r") k)) key))
+
+||| One member of a watch's live key: its name in the row, its column in the relation (a change names columns, and
+||| a row's member may be renamed), its scalar wire.
+public export
+record LiveKeyPart where
+  constructor MkLiveKeyPart
+  keyMember : String
+  keyColumn : String
+  keyWire : ScalarWire
+
+||| `live.keyOf`: `(t) => R.kit.keyText([...])` from a change's key columns' server texts, in key order, each read by
+||| its wire's reader, then the same key text a row's `keyOf` gives (`keyOfValues`), so a delete or a key move matches
+||| the row it names whatever the type's text form (a timestamptz's server text is not its decoded value's).
+export
+changeKeyOf : List1 LiveKeyPart -> TsExpr
+changeKeyOf (k ::: ks) =
+  EArrow [param "t"] (keyOfValues LiveKeyForm (part 0 k ::: parts 1 ks))
+  where
+    part : Nat -> LiveKeyPart -> (ScalarWire, TsExpr)
+    part i p = (keyWire p, ERun (WireRead (readTagOf (keyWire p))) [cellOf (local "t") i])
+
+    parts : Nat -> List LiveKeyPart -> List (ScalarWire, TsExpr)
+    parts _ [] = []
+    parts i (p :: ps) = part i p :: parts (S i) ps
+
+||| A row's live key, `keyOf`: its key members by name.
+export
+rowKeyOf : List1 LiveKeyPart -> TsExpr
+rowKeyOf key = keyEncoder LiveKeyForm (map (\p => (keyMember p, keyWire p)) key)
 
 ||| What a positioned page seeks by: an int8 position, or a refinement type over one.
 public export
@@ -747,10 +780,10 @@ data CaseSpec : Type where
   WriteCase : List RefusalSpec -> CaseSpec
   ||| A load: its COPYs and its refusals (each role's call of its own apply function is the program's `roles`).
   LoadCase  : List1 CopySpec -> List RefusalSpec -> CaseSpec
-  ||| A watch: its snapshot, the row members of its live key, its relation (`schema.table`), its key columns'
-  ||| positions in a pgoutput tuple, and the statement that re-reads rows by changed key.
-  WatchCase : PreparedSpec WholeInput -> (liveKey : List1 (String, ScalarWire)) -> (relation : String)
-           -> (keyPositions : List1 Nat) -> (refresh : PreparedSpec RefreshInput) -> CaseSpec
+  ||| A watch: its snapshot, its live key (each member's row name, column and wire, so the row side and the change
+  ||| side are one list), its relation (`schema.table`), and the statement that re-reads rows by changed key.
+  WatchCase : PreparedSpec WholeInput -> (liveKey : List1 LiveKeyPart) -> (relation : String)
+           -> (refresh : PreparedSpec RefreshInput) -> CaseSpec
 
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
@@ -760,7 +793,7 @@ CallOf (WriteCase _)  = PreparedSpec WholeInput
 CallOf (LoadCase _ _) = PreparedSpec WholeInput
 CallOf (ReadCase _ _)  = ()
 CallOf (PageCase _)    = ()
-CallOf (WatchCase _ _ _ _ _) = ()
+CallOf (WatchCase _ _ _ _) = ()
 
 ||| One program of a generated module: its declaration and (erased) the digest of the IR it was lowered from (the
 ||| access proofs' index), its export name, its program name, its input and output fields, where its result fields
@@ -901,7 +934,7 @@ programType p =
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
        WriteCase refusals     => TRun TyWrite [i, row, literals (map constraintId refusals), rs]
        LoadCase _ refusals    => TRun TyLoad [i, row, literals (map constraintId refusals), rs]
-       WatchCase _ _ _ _ _    => TRun TyWatch [i, row, rs]
+       WatchCase _ _ _ _      => TRun TyWatch [i, row, rs]
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
 export

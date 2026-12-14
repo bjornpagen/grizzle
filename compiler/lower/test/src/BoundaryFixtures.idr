@@ -137,7 +137,7 @@ itemsLive =
     Columns 128
     (WatchCase
        (prepared "s_itemsLive" ["text"] [column "id" "\"qti\".\"ItemId\"", column "title" "text"] [Member ["org"] (text 64)])
-       (("id", DomainOf itemId (TextOf (MkTextFacts 34 CheckNfc))) ::: []) "qti.Item" (0 ::: [])
+       (MkLiveKeyPart "id" "id" (DomainOf itemId (TextOf (MkTextFacts 34 CheckNfc))) ::: []) "qti.Item"
        (prepared "s_itemsLive_refresh" ["text", "text[]"] [column "id" "\"qti\".\"ItemId\"", column "title" "text"]
           [Member ["org"] (text 64), LiveKeys]))
     (readers ["reader"])
