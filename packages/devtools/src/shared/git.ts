@@ -162,11 +162,16 @@ const treeEntryOf = (record: string): Result.Result<IndexEntry, void> => {
 		: Result.failVoid
 }
 
+/** What jj's git backend names the top-level directories of a conflicted commit's tree, each a side or a base of the
+ * conflict beside the commit's own entries, which are no paths of the repository. */
+const JJ_CONFLICT = ".jjconflict-"
+
 /**
  * The entries the root's next commit records: in a jj workspace, its working-copy commit's (`@`, as jj last recorded
  * it, read without a snapshot: a gitlink changes only by a jj operation, never by an edit of a file), since git's
  * index there is `@`'s parent's and lags a gitlink `@` itself changes; else the index's (indexEntriesIn), what `git
- * submodule update` checks out and the next commit records. Paths are from the root, as git reads them there.
+ * submodule update` checks out and the next commit records. Paths are from the root, as git reads them there; a
+ * conflicted `@`'s sides and bases, which jj's git backend stores beside its entries (JJ_CONFLICT), are none of them.
  */
 const recordedEntriesIn = (root: string) =>
 	Effect.gen(function* () {
@@ -185,7 +190,10 @@ const recordedEntriesIn = (root: string) =>
 			["ls-tree", "-r", "-z", Str.trim(commit)],
 			`The tree of ${root}'s working-copy commit`
 		)
-		return Arr.filterMap(Arr.filter(Str.split("\0")(records), Str.isNonEmpty), treeEntryOf)
+		return Arr.filter(
+			Arr.filterMap(Arr.filter(Str.split("\0")(records), Str.isNonEmpty), treeEntryOf),
+			(entry) => !Str.startsWith(JJ_CONFLICT)(entry.path)
+		)
 	})
 
 /** A submodule's checkout, as its directory holds it: gone, holding no repository of its own, a repository whose git

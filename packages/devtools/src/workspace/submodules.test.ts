@@ -13,7 +13,8 @@
  * gitlink, a moved submodule its index records, a submodule behind its bumped gitlink, an uninitialized submodule, a
  * submodule whose directory is gone, a submodule's submodule at its gitlink, moved and uninitialized, an
  * uninitialized submodule's own submodules, a submodule whose files differ from its commit, and a submodule whose git
- * checks out another directory, and a submodule behind a gitlink a jj working copy bumps.
+ * checks out another directory, a submodule behind a gitlink a jj working copy bumps, and one at its gitlink in a
+ * conflicted jj working copy.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { property } from "@bjornpagen/testing/property"
@@ -27,7 +28,7 @@ import {
 
 /** Find every submodule, at any depth, not checked out at the commit the index's gitlink records, and nothing else. */
 export const submoduleCheckouts = property.exhaust(checkoutTrees, {
-	box: "a root vendoring a toolchain at its gitlink, moved past it, moved and staged, behind a bumped gitlink, uninitialized, gone, changed, its git checking out another directory, behind a jj working copy's bump or not at all, beside a qti-pie alone, uninitialized vendoring grizzle, vendoring grizzle at its gitlink, moved or uninitialized, or none",
+	box: "a root vendoring a toolchain at its gitlink, moved past it, moved and staged, behind a bumped gitlink, uninitialized, gone, changed, its git checking out another directory, behind a jj working copy's bump, at its gitlink in a conflicted one or not at all, beside a qti-pie alone, uninitialized vendoring grizzle, vendoring grizzle at its gitlink, moved or uninitialized, or none",
 	needs: {},
 	situations: [
 		"a submodule at its gitlink",
@@ -42,7 +43,8 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 		"an uninitialized submodule's own submodules",
 		"a submodule whose files differ from its commit",
 		"a submodule whose git checks out another directory",
-		"a submodule behind a gitlink a jj working copy bumps"
+		"a submodule behind a gitlink a jj working copy bumps",
+		"a submodule at its gitlink in a conflicted jj working copy"
 	],
 	check: (_resources, c) => (tree) =>
 		Effect.scoped(
@@ -55,6 +57,12 @@ export const submoduleCheckouts = property.exhaust(checkoutTrees, {
 	oracle: { kind: "specification", name: "the submodule-checkout rule's stated contract" },
 	kept: [],
 	kills: [
+		{
+			file: "packages/devtools/src/shared/git.ts",
+			original: "\t\t\t(entry) => !Str.startsWith(JJ_CONFLICT)(entry.path)\n",
+			replacement: "\t\t\t(entry) => entry.path.length >= 0\n",
+			why: "A conflicted jj working copy's sides and bases are read as submodules of the repository, each gone, so every dev tool refuses a workspace mid-rebase whose toolchain is at its gitlink; the tree at its gitlink in a conflicted jj working copy fails."
+		},
 		{
 			file: "packages/devtools/src/shared/git.ts",
 			original: '\t\tif (!(yield* markedAbove(root, ".jj"))) {\n',

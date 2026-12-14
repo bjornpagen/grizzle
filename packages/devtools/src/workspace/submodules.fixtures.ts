@@ -13,7 +13,8 @@ import { submoduleFindings } from "#workspace/submodules.ts"
  * uninitialized, with its directory gone, with a file of it changed and another added, or with its git checking out
  * another directory (its core.worktree, as a second workspace's copy of the first's `.git` file makes it), or, the root
  * a jj workspace, left behind a gitlink its working-copy commit (`@`) bumps while git's index, `@`'s parent's, does not,
- * or not vendoring one; and a qti-pie vendored beside it, alone,
+ * or at its gitlink in a jj working copy in conflict (jj's git backend storing the conflict's sides and bases beside
+ * its entries), or not vendoring one; and a qti-pie vendored beside it, alone,
  * uninitialized though it vendors grizzle, or vendoring grizzle checked out at its gitlink, moved past it, or left
  * uninitialized, or not vendored.
  */
@@ -29,6 +30,7 @@ type Tree = Readonly<{
 		| "its files changed"
 		| "its git checking out another directory"
 		| "behind a gitlink its jj working copy bumps"
+		| "at its gitlink in a conflicted jj working copy"
 	qtiPie:
 		| "absent"
 		| "alone"
@@ -50,7 +52,8 @@ export const checkoutTrees = finite((source): Tree => ({
 			"removed",
 			"its files changed",
 			"its git checking out another directory",
-			"behind a gitlink its jj working copy bumps"
+			"behind a gitlink its jj working copy bumps",
+			"at its gitlink in a conflicted jj working copy"
 		] as const)
 	),
 	qtiPie: source.draw(
@@ -80,6 +83,7 @@ type TreeFeature =
 	| "a submodule whose files differ from its commit"
 	| "a submodule whose git checks out another directory"
 	| "a submodule behind a gitlink a jj working copy bumps"
+	| "a submodule at its gitlink in a conflicted jj working copy"
 
 export const checkoutFeaturesOf = (tree: Tree): ReadonlyArray<TreeFeature> => {
 	const reached: ReadonlyArray<readonly [TreeFeature, boolean]> = [
@@ -108,6 +112,10 @@ export const checkoutFeaturesOf = (tree: Tree): ReadonlyArray<TreeFeature> => {
 		[
 			"a submodule behind a gitlink a jj working copy bumps",
 			tree.toolchain === "behind a gitlink its jj working copy bumps"
+		],
+		[
+			"a submodule at its gitlink in a conflicted jj working copy",
+			tree.toolchain === "at its gitlink in a conflicted jj working copy"
 		]
 	]
 	return Arr.flatMap(reached, ([feature, holds]) => (holds ? [feature] : []))
@@ -188,6 +196,18 @@ const toolchainVendored = Effect.fn("toolchainVendored")(function* (
 			yield* jj(root, ["git", "init", "--colocate"])
 			yield* jj(root, ["edit", "bump"])
 			return [...made, ["toolchain moved", moved]] as const
+		}
+		case "at its gitlink in a conflicted jj working copy": {
+			const base = yield* git(root, ["rev-parse", "HEAD"])
+			for (const side of ["one", "two"]) {
+				yield* git(root, ["checkout", "-q", "-b", side, base])
+				yield* fs.writeFileString(`${root}/conflict.md`, `${side}\n`)
+				yield* git(root, ["add", "conflict.md"])
+				yield* git(root, ["commit", "-qm", side])
+			}
+			yield* jj(root, ["git", "init", "--colocate"])
+			yield* jj(root, ["new", "one", "two"])
+			return made
 		}
 	}
 })
@@ -345,6 +365,7 @@ const toolchainExpectedOf = (root: string, state: Tree["toolchain"]): ReadonlyAr
 		case "absent":
 		case "at its gitlink":
 		case "moved, the move staged":
+		case "at its gitlink in a conflicted jj working copy":
 			return []
 		case "moved past its gitlink":
 			return [expectedAt(root, TOOLCHAIN, ["toolchain moved", "toolchain"], "check out")]
