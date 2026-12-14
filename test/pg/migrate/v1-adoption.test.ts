@@ -15,8 +15,8 @@
  * - **A fresh installation's catalog.** The adopted installation's catalog, grants and published tables among it, is a
  *   fresh installation's of the same model under another key at this grizzle, loaded with the same facts, and every
  *   table's rows are that installation's (support.ts sameCatalog).
- * - **At rest.** `migrate` run again applies nothing: no DDL command runs (a ddl_command_start event trigger records
- *   none), the ledger holds the rows it held, and the catalog, every name, OID, owner, privilege and row, is unchanged.
+ * - **At rest.** `migrate` run again applies nothing: no DDL command runs over the installation (no catalog row of it
+ *   is written again: catalogWrites), the ledger holds the rows it held, and the catalog, every name, OID, owner, privilege and row, is unchanged.
  * - **Declared level renames.** Under the approved map's shape (QTI-V1-NAMES: Qti to Content, QtiTraits to Traits,
  *   TimebackLists to Lists, each declared `--rename %Old=%New`), every level's schema the pin installed stands, by
  *   OID, as `<key>_<level>`: the root renamed, `<key>_traits` under the name it had, `timeback_lists` renamed.
@@ -258,31 +258,33 @@ const ledgerOf = (key: string) =>
 		)
 	})
 
-/** Records every DDL command started in the database from now (ddlSeen reads them), by a ddl_command_start event
- * trigger of the superuser's, outside the installation. */
-const observeDdl = Effect.gen(function* () {
-	const substrate = yield* Substrate
-	yield* substrate.admin.query("CREATE SCHEMA ddl_observer", [])
-	yield* substrate.admin.query("CREATE TABLE ddl_observer.seen (tag pg_catalog.text NOT NULL)", [])
-	yield* substrate.admin.query(
-		"CREATE FUNCTION ddl_observer.seen() RETURNS pg_catalog.event_trigger LANGUAGE plpgsql AS $$BEGIN INSERT INTO ddl_observer.seen VALUES (tg_tag); END$$",
-		[]
-	)
-	yield* substrate.admin.query(
-		"CREATE EVENT TRIGGER ddl_observer ON ddl_command_start EXECUTE FUNCTION ddl_observer.seen()",
-		[]
-	)
-})
-
-/** The DDL commands observeDdl recorded, by their tags. */
-const ddlSeen = Effect.gen(function* () {
-	const substrate = yield* Substrate
-	const rows = yield* substrate.admin.queryValues(
-		"SELECT tag FROM ddl_observer.seen ORDER BY 1",
-		[]
-	)
-	return Arr.map(rows, (r) => String(r[0]))
-})
+/**
+ * Every catalog row of the installation whose schemas are `schemas` that a DDL command writes, each by its OID (an
+ * attribute by its relation's OID and number) and its xmin, the transaction that last wrote it: the schemas, and in them
+ * each relation, attribute, index, constraint, trigger, function and type. Any DDL over the installation, a GRANT among
+ * them, writes one of these rows again and so changes its xmin; a migrate that runs none leaves every one as it was.
+ * (An event trigger would see the commands themselves, but only a superuser creates one, and the substrate's migration
+ * identity is none.)
+ */
+const catalogWrites = (schemas: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const rows = yield* substrate.admin.queryValues(
+			`WITH ns AS (SELECT n.oid, n.xmin FROM pg_catalog.pg_namespace AS n WHERE n.nspname = ANY ($1::pg_catalog.text[])),
+			rel AS (SELECT c.oid, c.xmin FROM pg_catalog.pg_class AS c WHERE c.relnamespace IN (SELECT oid FROM ns))
+			SELECT 'namespace ' || oid::pg_catalog.text, xmin::pg_catalog.text FROM ns
+			UNION ALL SELECT 'class ' || oid::pg_catalog.text, xmin::pg_catalog.text FROM rel
+			UNION ALL SELECT 'attribute ' || a.attrelid::pg_catalog.text || '.' || a.attnum::pg_catalog.text, a.xmin::pg_catalog.text FROM pg_catalog.pg_attribute AS a WHERE a.attrelid IN (SELECT oid FROM rel)
+			UNION ALL SELECT 'index ' || i.indexrelid::pg_catalog.text, i.xmin::pg_catalog.text FROM pg_catalog.pg_index AS i WHERE i.indrelid IN (SELECT oid FROM rel)
+			UNION ALL SELECT 'constraint ' || o.oid::pg_catalog.text, o.xmin::pg_catalog.text FROM pg_catalog.pg_constraint AS o WHERE o.connamespace IN (SELECT oid FROM ns)
+			UNION ALL SELECT 'trigger ' || t.oid::pg_catalog.text, t.xmin::pg_catalog.text FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid IN (SELECT oid FROM rel)
+			UNION ALL SELECT 'function ' || p.oid::pg_catalog.text, p.xmin::pg_catalog.text FROM pg_catalog.pg_proc AS p WHERE p.pronamespace IN (SELECT oid FROM ns)
+			UNION ALL SELECT 'type ' || y.oid::pg_catalog.text, y.xmin::pg_catalog.text FROM pg_catalog.pg_type AS y WHERE y.typnamespace IN (SELECT oid FROM ns)
+			ORDER BY 1`,
+			[schemas]
+		)
+		return Arr.map(rows, ([what, xmin]) => `${String(what)} ${String(xmin)}`)
+	})
 
 const adoptionCase = (
 	pin: KeylessPin,
@@ -442,10 +444,14 @@ const adoptionCase = (
 
 		const ledger = yield* ledgerOf(old.key)
 		const settled = yield* standing(newSchemas, newRoles)
-		yield* observeDdl
+		const written = yield* catalogWrites(newSchemas)
 		const again = yield* ranOk(repoRoot, ws, ["migrate"], "at rest", caFile)
-		const seen = yield* ddlSeen
-		assert.deepEqual(seen, [], `a migrate at rest runs no DDL: ${again.stdout}`)
+		const writtenAgain = yield* catalogWrites(newSchemas)
+		assert.deepEqual(
+			writtenAgain,
+			written,
+			`a migrate at rest writes no catalog row of the installation, so runs no DDL over it: ${again.stdout}`
+		)
 		const ledgerAgain = yield* ledgerOf(old.key)
 		assert.deepEqual(ledgerAgain, ledger, "a migrate at rest records nothing")
 		const schemasAgain = yield* schemasOf(old.key)
