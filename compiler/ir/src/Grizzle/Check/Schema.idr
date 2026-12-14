@@ -15,6 +15,7 @@ module Grizzle.Check.Schema
 
 import Data.List
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Refusal
@@ -61,44 +62,64 @@ neIndexed xs = indexed (neToList xs)
 -- Declarations
 --------------------------------------------------------------------------------
 
-||| One declaration: its kind, its qualified name and where it stands.
+-- The namespace decides uniqueness. Lookup must still distinguish a relation
+-- from a query or update program sharing that namespace.
 record Declared where
   constructor MkDeclared
   kind : DeclKind
-  name : QualName
+  layer : SchemaName
   path : JsonPath
 
-declarationsOf : Nat -> SchemaDesc -> List Declared
-declarationsOf i s =
-  let layer = MkSchemaName s.name.text
-      at : String -> Nat -> JsonPath
-      at member j = layerPath i ++ [AtKey member, AtIndex j]
-      decl : DeclKind -> String -> (Nat, Name) -> Declared
-      decl k member (j, n) = MkDeclared k (MkQualName layer n.text) (at member j)
-  in map (decl DeclRefinement "refinements") (map (\(j, d) => (j, d.name)) (indexed s.refinements))
-     ++ map (decl DeclEnumeration "enumerations") (map (\(j, d) => (j, d.name)) (indexed s.enumerations))
-     ++ map (decl DeclSum "sums") (map (\(j, d) => (j, d.name)) (indexed s.sums))
-     ++ map (decl DeclRelation "relations") (map (\(j, d) => (j, d.name)) (indexed s.relations))
-     ++ map (decl DeclLockGroup "lockGroups") (map (\(j, d) => (j, d.name)) (indexed s.lockGroups))
-     ++ map (decl DeclQuery "queries") (map (\(j, d) => (j, d.name)) (indexed s.queries))
-     ++ map (decl DeclUpdateProgram "updatePrograms") (map (\(j, d) => (j, d.name)) (indexed s.updatePrograms))
-     ++ map (decl DeclConstraint "constraints") (map (\(j, d) => (j, d.name)) (indexed s.constraints))
+Declarations : Type
+Declarations = TotalMap (Namespace, String) Declared
 
--- Each declaration a former one of its namespace already names, refused at the later one.
-declaredTwice : List Declared -> List Refusal
-declaredTwice ds = go [] ds
-  where
-    clash : Declared -> Declared -> Bool
-    clash a b = andB (declNamespace a.kind == declNamespace b.kind) (a.name.name == b.name.name)
+lookupDecl : DeclKind -> String -> Declarations -> Lookup JsonPath
+lookupDecl k n ds = case lookupMap (declNamespace k, n) ds of
+  Found d => if d.kind == k then Found d.path else Missing
+  Missing => Missing
 
-    go : List Declared -> List Declared -> List Refusal
-    go _ [] = []
-    go seen (d :: rest) = case findFirst (clash d) seen of
-      Found first => refuseAt d.path (DeclaredTwice d.kind d.name first.name.schema) :: go seen rest
-      Missing => go (d :: seen) rest
+-- Keep the first declaration, so every later collision cites the same layer.
+Indexing : Type
+Indexing = (Declarations, List Refusal)
 
-lookupDecl : DeclKind -> String -> List Declared -> Lookup Declared
-lookupDecl k n = findFirst (\d => andB (d.kind == k) (d.name.name == n))
+declare : SchemaName -> DeclKind -> Name -> JsonPath -> Indexing -> Indexing
+declare sc k n p (ds, errs) =
+  let key = (declNamespace k, n.text) in
+  case lookupMap key ds of
+    Missing => (insertMap key (MkDeclared k sc p) ds, errs)
+    Found d => (ds, refuseAt p (DeclaredTwice k (MkQualName sc n.text) d.layer) :: errs)
+
+endpointName : EndpointDesc -> Name
+endpointName (EndpointHttp n _ _ _) = n
+endpointName (EndpointMcp n _ _ _ _ _ _ _) = n
+
+-- A policy is identified by its principal, relation and rule. It has no name.
+declareLayer : Indexing -> (Nat, SchemaDesc) -> Indexing
+declareLayer initial (i, s) =
+  let sc = MkSchemaName s.name.text
+      here = layerPath i
+      members : DeclKind -> String -> List a -> (a -> Name) -> Indexing -> Indexing
+      members k field xs getName = go 0 xs
+        where
+          go : Nat -> List a -> Indexing -> Indexing
+          go _ [] state = state
+          go j (x :: rest) state =
+            go (S j) rest (declare sc k (getName x) (here ++ [AtKey field, AtIndex j]) state)
+  in foldl (\state, add => add state) (declare sc DeclSchema s.name here initial)
+       [ members DeclRefinement "refinements" s.refinements (.name)
+       , members DeclEnumeration "enumerations" s.enumerations (.name)
+       , members DeclSum "sums" s.sums (.name)
+       , members DeclRelation "relations" s.relations (.name)
+       , members DeclConstraint "constraints" s.constraints (.name)
+       , members DeclLockGroup "lockGroups" s.lockGroups (.name)
+       , members DeclFunction "functions" s.functions (.name)
+       , members DeclClaims "claims" s.claims (.name)
+       , members DeclQuery "queries" s.queries (.name)
+       , members DeclUpdateProgram "updatePrograms" s.updatePrograms (.name)
+       , members DeclPrincipal "principals" s.principals (.name)
+       , members DeclLoginRole "loginRoles" s.loginRoles (.name)
+       , members DeclEndpoint "endpoints" s.endpoints endpointName
+       , members DeclFlow "flows" s.flows (.name) ]
 
 --------------------------------------------------------------------------------
 -- Names: the one naming rule, and every name derived from a declared one within PostgreSQL's 63 bytes
@@ -206,7 +227,7 @@ nameRefusals d layers =
 --------------------------------------------------------------------------------
 
 mutual
-  typeRefusals : List Declared -> JsonPath -> TypeDesc -> List Refusal
+  typeRefusals : Declarations -> JsonPath -> TypeDesc -> List Refusal
   typeRefusals ds p (TypeText patterns _) =
     concatMap (\(j, pat) => case parseRegex pat.flags pat.source of
                  ParsedRegex _ => []
@@ -223,7 +244,7 @@ mutual
   typeRefusals _ _ (TypeBytea _ _) = []
   typeRefusals _ _ (TypeSearch _) = []
 
-  known : List Declared -> JsonPath -> DeclKind -> Name -> List Refusal
+  known : Declarations -> JsonPath -> DeclKind -> Name -> List Refusal
   known ds p k n = case lookupDecl k n.text ds of
     Found _ => []
     Missing => [refuseAt p (UnknownDeclaration k n.text NoNearest)]
@@ -272,8 +293,8 @@ attributeRefusals rel p attrs =
                then [refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (DuplicateAttribute rel a.name.text)]
                else []) (indexed attrs)
 
-lockGroupRefusals : List Declared -> List LockGroupDesc -> QualName -> JsonPath -> NonEmpty Name -> Name -> List Refusal
-lockGroupRefusals ds groups rel p key g =
+lockGroupRefusals : List LockGroupDesc -> QualName -> JsonPath -> NonEmpty Name -> Name -> List Refusal
+lockGroupRefusals groups rel p key g =
   case findFirst (\l => l.name.text == g.text) groups of
     Missing => [refuseAt (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"])
                          (UnknownDeclaration DeclLockGroup g.text NoNearest)]
@@ -303,7 +324,7 @@ writingRefusals WritingDecided = []
 writingRefusals (WritingComputedBy v) = verdictRefusals v
 writingRefusals (WritingPositionBy v) = verdictRefusals v
 
-relationCheck : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
+relationCheck : Declarations -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
              -> RelationCheck
 relationCheck ds rs groups layer p r =
   let rel = MkQualName layer r.name.text in
@@ -329,7 +350,7 @@ relationCheck ds rs groups layer p r =
             ++ concatMap (\(_, w) => writingRefusals w) writings
             ++ (case mode of
                   WriteInsertOnly => []
-                  WriteMutable g => lockGroupRefusals ds groups rel p r.key g))
+                  WriteMutable g => lockGroupRefusals groups rel p r.key g))
            key.floatKeys
            (concatMap (\(n, w) => case w of { WritingComputedBy v => map (\x => ((rel, n), x)) (acceptedOf v); _ => [] }) writings)
            (concatMap (\(n, w) => case w of { WritingPositionBy v => map (\x => ((rel, n), x)) (acceptedOf v); _ => [] }) writings)
@@ -776,7 +797,7 @@ export
 record CheckedSchema where
   constructor MkCheckedSchema
   desc : SemanticDesc
-  declared : List Declared
+  declared : Declarations
   inclusions : List ResolvedInclusion
   keys : List ResolvedKey
   tuples : List ResolvedTuple
@@ -802,7 +823,7 @@ export
 checkSchema : SemanticDesc -> Outcome CheckedSchema
 checkSchema d =
   let layers = allLayers d
-      ds = concatMap (\(i, s) => declarationsOf i s) layers
+      (ds, duplicates) = foldl declareLayer (emptyMap, []) layers
       rs = concatMap (\(_, s) => s.refinements) layers
       groups = concatMap (\(_, s) => s.lockGroups) layers
       relations = concatMap (\(i, s) => map (\(j, r) =>
@@ -816,7 +837,7 @@ checkSchema d =
                      (indexed s.refinements)) layers
       constraints = checkConstraints layers rs
       refusals =
-        declaredTwice ds
+        reverse duplicates
         ++ nameRefusals d layers
         ++ concatMap (.refusals) relations
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
@@ -930,10 +951,15 @@ headingOf r = case r.definition of
   DefinitionBase _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
   DefinitionDerived heading _ => map (\a => (a.name.text, a.type)) (neToList heading)
 
+||| A named declaration's path under the description, including a layer's own path.
+export
+declarationPath : CheckedSchema -> DeclKind -> String -> Lookup JsonPath
+declarationPath c k n = lookupDecl k n c.declared
+
 ||| Whether a declaration of the kind and name stands in the schema.
 export
 isDeclared : CheckedSchema -> DeclKind -> String -> Bool
-isDeclared c k n = isFound (lookupDecl k n c.declared)
+isDeclared c k n = isFound (declarationPath c k n)
 
 ||| A constraint as a relation's error channel reads it (this slice: keys and inclusion dependencies).
 public export
