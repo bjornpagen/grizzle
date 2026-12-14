@@ -386,6 +386,60 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, inst
 	)
 
 /**
+ * An installation planned under plan advice On whose database's sessions load no pg_plan_advice (the test cluster
+ * preloads it per session, so the database sets its own session preloads without it): `grizzle migrate`
+ * refuses before any folder, printing the ALTER DATABASE the operator runs (GZ0929), and once it is run, migrates.
+ */
+const adviceRefusal = (checkoutRoot: string, member: PgMember, database: string) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-gate-one-advice-" })
+			yield* gateProjectAt(checkoutRoot, dir)
+			const config = `${dir}/grizzle.config.ts`
+			const configText = yield* fs.readFileString(config)
+			yield* fs.writeFileString(
+				config,
+				Str.replace('planAdvice: "off"', 'planAdvice: "on"')(configText)
+			)
+			yield* rows(
+				member,
+				database,
+				`ALTER DATABASE "${database}" SET session_preload_libraries = 'pg_overexplain'`
+			)
+			const run = (argv: ReadonlyArray<string>) =>
+				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
+			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
+			assert.equal(drafted.status, 0, `migrate new: ${Arr.join(drafted.lines, "; ")}`)
+			const generated = yield* run(["generate", "grizzle.config.ts"])
+			assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
+			const statement = `ALTER DATABASE "${database}" SET session_preload_libraries = 'pg_plan_advice'`
+			const refused = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+			assert.deepEqual(
+				[refused.status, ...refused.lines],
+				[
+					1,
+					`${root} GZ0929 the installation plans under planAdvice "on", but this database's sessions do not load pg_plan_advice: as a superuser, run ${statement}, then migrate again (or state planAdvice: "off")`
+				],
+				"planned under advice On without the module, migrate refuses before any folder, printing the statement"
+			)
+			const untouched = yield* rows(
+				member,
+				database,
+				`SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname = '__grizzle__${root}'`
+			)
+			assert.deepEqual(untouched, ["0"], "no folder ran")
+			yield* rows(member, database, statement)
+			const applied = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+			assert.deepEqual(
+				[applied.status, ...applied.lines],
+				[0, `migrations/${root}/1_init applied`],
+				"with the module preloaded, migrate applies"
+			)
+		})
+	)
+
+/**
  * Gate one: QTI's media write and reads, drafted, generated, applied and answered on stock PostgreSQL 19, under each
  * installer on a fresh database of its own: the bootstrap superuser, and a managed administrator holding only what
  * PlanetScale gives its default role.
@@ -398,11 +452,12 @@ export const gateOneServesTheGoldenOnPostgres = property.exhaust(
 		needs: {
 			bySuperuser: Database.fresh(empty),
 			byManaged: Database.fresh(empty),
+			byAdvice: Database.fresh(empty),
 			checkout: Checkout.dir
 		},
 		situations: [],
 		check:
-			({ bySuperuser, byManaged, checkout }) =>
+			({ bySuperuser, byManaged, byAdvice, checkout }) =>
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -435,13 +490,18 @@ export const gateOneServesTheGoldenOnPostgres = property.exhaust(
 								)
 							)
 						)
+						const third = yield* byAdvice
+						yield* dropRoles(third.member, third.name, root)
+						yield* adviceRefusal(checkoutRoot, third.member, third.name).pipe(
+							Effect.ensuring(dropRoles(third.member, third.name, root))
+						)
 					})
 				),
 		oracle: {
 			kind: "second-implementation",
 			name: "Bjorn's golden: qti-pie's generated v1 over the same input"
 		},
-		box: "gate one's QTI project, drafted, generated, applied twice and checked, then the golden's write, reads, replay and failures, under the bootstrap superuser and a PlanetScale-like managed administrator",
+		box: "gate one's QTI project, drafted, generated, applied twice and checked, then the golden's write, reads, replay and failures, under the bootstrap superuser and a PlanetScale-like managed administrator, and refused under plan advice On without pg_plan_advice (GZ0929)",
 		kept: [],
 		kills: []
 	}

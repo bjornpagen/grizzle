@@ -60,8 +60,9 @@ record AdminHistory where
   ||| LOCK TABLE every internals table the folder reads or writes IN SHARE ROW EXCLUSIVE MODE NOWAIT (55P03 when held):
   ||| a lease registered meanwhile waits for the migration's COMMIT, so `live` read under it is every lease there is.
   lock            : UtilityStmt
-  ||| The running role's standing (`bool` superuser, `bool` may create roles, `bool` may create in the database): read
-  ||| before any folder, checked against the installer the configuration states (installerHolds).
+  ||| The running role's standing (`bool` superuser, `bool` may create roles, `bool` may create in the database, `text`
+  ||| the plan-advice mode the server gives it, `text` the database): read before any folder, checked against the
+  ||| installer and the plan-advice switch the configuration states.
   installer       : AdminStmt
   ||| The role `$1` (`text`, one of the committed snapshot's) if it stands and the running role holds no ADMIN OPTION on it
   ||| (`text`): a managed administrator acts for each role it owns objects through (Ddl.Print.actingFor).
@@ -442,11 +443,13 @@ historyOwnerForeign own =
                         [FromOwnedOutside own alias (spell (Alias 1))] NoWhere [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
     [MkColumn (identText (spell (Alias 1))) text]
 
-||| The running role's standing, one row of three `bool` columns, by name: whether it is a superuser, whether it may
-||| create roles, and whether it may create in the database the statement runs in. `grizzle migrate` reads it before any
+||| The running role's standing, one row by name: whether it is a superuser, whether it may create roles, whether it
+||| may create in the database the statement runs in (three `bool`), the plan-advice mode its session has from the server
+||| (`text`, Off or On: Program.serverAdviceMode, as the handshake reads it) and the database's name (`text`). `grizzle migrate` reads it before any
 ||| folder and refuses, naming each standing the configuration's installer lacks: the bootstrap superuser installs only
 ||| as a superuser (its large-object revoke takes effect only then); a managed administrator needs CREATEROLE and CREATE
-||| on the database.
+||| on the database; and an installation planned under plan advice On needs the server to load pg_plan_advice for the
+||| database, which its definer functions' SET clauses name.
 export
 historyInstaller : AdminStmt
 historyInstaller =
@@ -454,10 +457,13 @@ historyInstaller =
     (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1)))
                          ::: [ SelectExpr (ECol alias (spell (Alias 2))) (Labelled (spell (Alias 2)))
                              , SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege) [EFnCall (Catalog FnCurrentDatabase) [], lit "CREATE"])
-                                          (Labelled (spell (Alias 3))) ])
+                                          (Labelled (spell (Alias 3)))
+                             , SelectExpr serverAdviceMode (Labelled (spell (Alias 4)))
+                             , SelectExpr (EFnCall (Catalog FnCurrentDatabase) []) (Labelled (spell (Alias 5))) ])
                         [FromInstallerRole alias (spell (Alias 1)) (spell (Alias 2))] NoWhere []))
     [ MkColumn (identText (spell (Alias 1))) (TyBuiltin TBool), MkColumn (identText (spell (Alias 2))) (TyBuiltin TBool)
-    , MkColumn (identText (spell (Alias 3))) (TyBuiltin TBool) ]
+    , MkColumn (identText (spell (Alias 3))) (TyBuiltin TBool), MkColumn (identText (spell (Alias 4))) text
+    , MkColumn (identText (spell (Alias 5))) text ]
 
 ||| The role `$1` (`text`: one of the installation's, as its committed snapshot names them) if it stands and the running
 ||| role holds no ADMIN OPTION on it (one `text` column, no row otherwise): a managed administrator creates, replaces and
