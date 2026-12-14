@@ -217,14 +217,14 @@ semijoinGate _ = NoRedex
 -- Join elimination by inclusion
 
 ||| SemijoinByInclusion: `let b = (L ⋉ R) in σ π (b)` is a read of R alone where the facts prove it
-||| (`Opt.Inclusion.Eliminates`: an inclusion R ⊆ L every statement leaves holding carries every column of L the read
+||| (`Opt.Inclusion.Eliminates`: an inclusion R ⊆ L holding at the statement carries every column of L the read
 ||| reads, R's correlation with L is the inclusion's on a key of L, and R holds at most one row per L row); its contractum
 ||| is the read that evidence builds, and nothing else builds it. Applies where the let's bound term, and its body's
 ||| selection and head, are total (`ReadsInnerByInclusion`): the read evaluates L's filters on R's rows and reads L no
 ||| longer. Measure (pass `Existence`): the semijoin's share goes, and the read holds fewer conjuncts than the let (the
 ||| correlation's go).
 export
-semijoinByInclusion : List (InclusionFact r) -> (q : Rel {r} renv cenv h) -> Contract SemijoinByInclusion q
+semijoinByInclusion : List (Holding r w) -> (q : Rel {r} renv cenv h) -> Contract SemijoinByInclusion q
 semijoinByInclusion incs q@(Let bound body _) = case eliminates incs q of
   Missing => NoRedex
   Found ev => case (graded (relGrade bound), graded (regionTermsGrade body)) of

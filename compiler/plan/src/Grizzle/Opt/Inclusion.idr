@@ -1,10 +1,12 @@
-||| Join elimination by inclusion: the facts it rests on (the schema's native inclusions, over the logical IR's
-||| headings) and the evidence that a semijoin reads its inner relation alone.
+||| Join elimination by inclusion: the facts it rests on (the schema's inclusions, over the logical IR's headings, each
+||| indexed by its enforcement and used at a statement only with the proof it holds there) and the evidence that a
+||| semijoin reads its inner relation alone.
 |||
 ||| A rule with a semijoin conjunct is built as `let b = (L ⋉ R) in σ π (b)` (Check.Program.regionRule): L one match
 ||| region over one relation, R one region over one relation under L's row. Where the schema declares an inclusion
-||| R(c1..cn) ⊆ L(p1..pn) that every statement leaves holding (a native FOREIGN KEY, `Immediate`), the let is a read of
-||| R alone, its filters and head read on R's row through the inclusion's column map, exactly when:
+||| R(c1..cn) ⊆ L(p1..pn) that holds at the statement (`HoldsAt`: a FOREIGN KEY checked at each statement, or one checked
+||| at commit where the statement's transaction wrote neither side before it), the let is a read of R alone, its filters
+||| and head read on R's row through the inclusion's column map, exactly when:
 |||
 ||| - every column of L the read filters on or outputs (L's own selection, the let body's selection and head, through
 |||   the binding's head) is a parent column of a pair, read as that pair's child column (`throughPairs`);
@@ -23,6 +25,7 @@
 module Grizzle.Opt.Inclusion
 
 import Decidable.Equality
+import Decidable.Decidable
 import Data.List
 import Data.List.Elem
 import Data.Vect
@@ -35,6 +38,10 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Schema.SetWise
+import Grizzle.Logical.Build
+import Grizzle.Logical.Definitions
+import Grizzle.Logical.Write
 import Grizzle.Analysis.Bounds.Term
 
 %default total
@@ -53,13 +60,39 @@ pairPositions : List (ColPair hc hp) -> List (Nat, Nat)
 pairPositions [] = []
 pairPositions (MkColPair c p :: ps) = (colPos c, colPos p) :: pairPositions ps
 
-||| An inclusion dependency every statement leaves holding: each row of `child` has a row of `parent` agreeing with it on
-||| every pair. Minted from the checked schema's native inclusions enforced at each statement (`inclusionFacts`), over
-||| the headings the logical IR reads the two relations at.
+||| Why an inclusion checked at commit holds of every committed state under READ COMMITTED: of two transactions whose
+||| writes would together break it, the later one's check sees the earlier's rows and refuses.
 public export
-data InclusionFact : (0 r : Roster) -> Type where
-  MkInclusionFact : (child : QualName) -> (hc : Heading r) -> (parent : QualName) -> (hp : Heading r)
-                 -> (pairs : NonEmpty (ColPair hc hp)) -> InclusionFact r
+data Serialized : Type where
+  ||| Its parent's rows only arrive (an insert-only base relation): a parent row a check found never leaves.
+  ParentOnlyGains : Serialized
+  ||| Its probes lock each parent row they find (Check.Schema.SetWise.ParentLock, held to commit, AxLocksHeldToCommit):
+  ||| a write moving that row away waits for the prober, then its own probe sees the prober's child rows.
+  ParentRowsLocked : Serialized
+
+||| When an inclusion holds, by what enforces it.
+public export
+data Enforced : Type where
+  ||| A FOREIGN KEY PostgreSQL checks at every statement (AxForeignKey): it holds after every statement.
+  EachStatement : Enforced
+  ||| Checked at commit (a native inclusion no index carries, or a set-wise one), serialized (`why`): it holds of every
+  ||| committed state. A statement reads the rows committed at its snapshot and its own transaction's earlier writes
+  ||| (AxRcSingleStmtSnapshot, AxEarlierWritesVisible), so it holds at a statement whose transaction wrote none of
+  ||| `reads` before it: both sides, and the relations each derived side's definition reads.
+  AtCommit : (why : Serialized) -> (reads : List QualName) -> Enforced
+
+||| An inclusion dependency, indexed by its enforcement: each row of `child` has a row of `parent` agreeing with it on
+||| every pair. Minted from the checked schema's inclusions (`inclusionFacts`), over the headings the logical IR reads
+||| the two relations at.
+public export
+data InclusionFact : (0 r : Roster) -> Enforced -> Type where
+  MkInclusionFact : (enforced : Enforced) -> (child : QualName) -> (hc : Heading r) -> (parent : QualName) -> (hp : Heading r)
+                 -> (pairs : NonEmpty (ColPair hc hp)) -> InclusionFact r enforced
+
+||| An installation's inclusion, whatever its enforcement.
+public export
+data SomeFact : (0 r : Roster) -> Type where
+  MkSomeFact : {0 e : Enforced} -> InclusionFact r e -> SomeFact r
 
 -- An inclusion's pairs at its relations' headings, where each pair's two columns are of one type (an inclusion whose
 -- check admitted columns of two types is no fact the column map can read; a position past a heading is the
@@ -74,44 +107,137 @@ pairsAt hc hp ((c, p) :: rest) = case (lookupColAt hc c, lookupColAt hp p) of
     No _ => Done Missing
   _ => Internal (MkIce InOptPasses (PastItsEnd MColumn WholeInstallation))
 
-||| The schema's inclusions every statement leaves holding: each native inclusion (a sequence's among them) PostgreSQL
-||| enforces as a FOREIGN KEY at every statement (`Immediate`; one checked at commit can be broken between statements),
-||| over its relations' headings (`heading`, the one Check.Program.relRef gives the IR's atoms). One walk of the
-||| constraints.
-export
-inclusionFacts : (s : CheckedSchema) -> Outcome (List (InclusionFact (rosterOf (envOf s))))
-inclusionFacts s = mapOutcome concat (gatherAll factOf (declarations (envOf s) KConstraint))
+-- The installation's inclusions, each side's reads given (`sideReads`: the side and, for a derived one, what its
+-- definition reads).
+factsOf : (s : CheckedSchema) -> (sideReads : QualName -> List QualName) -> Outcome (List (SomeFact (rosterOf (envOf s))))
+factsOf s sideReads = mapOutcome concat (gatherAll factOf (declarations (envOf s) KConstraint))
   where
-    native : ResolvedInclusion s -> Outcome (List (InclusionFact (rosterOf (envOf s))))
-    native i = case nativeEnforcement i of
-      AtCommit => Done []
-      Immediate _ =>
-        let hc = heading (envOf s) (nativeChild i)
-            hp = heading (envOf s) (nativeParent i) in
-        mapOutcome (\found => case found of
-                       Found (p :: ps) => [MkInclusionFact (declName (envOf s) (nativeChild i)) hc
-                                             (declName (envOf s) (nativeParent i)) hp (MkNonEmpty p ps)]
-                       _ => [])
-          (pairsAt hc hp (map (\pr => (columnPos pr.childColumn, columnPos pr.parentColumn)) (neToList (nativePairs i))))
+    fact : Enforced -> (c, p : Decl (envOf s) KRelation) -> List (Nat, Nat) -> Outcome (List (SomeFact (rosterOf (envOf s))))
+    fact e c p ps =
+      let hc = heading (envOf s) c
+          hp = heading (envOf s) p in
+      mapOutcome (\found => case found of
+                     Found (pr :: prs) => [MkSomeFact (MkInclusionFact e (declName (envOf s) c) hc (declName (envOf s) p) hp (MkNonEmpty pr prs))]
+                     _ => [])
+        (pairsAt hc hp ps)
 
-    factOf : Decl (envOf s) KConstraint -> Outcome (List (InclusionFact (rosterOf (envOf s))))
+    native : ResolvedInclusion s -> Outcome (List (SomeFact (rosterOf (envOf s))))
+    native i =
+      let e = case nativeEnforcement i of
+                Immediate _ => EachStatement
+                AtCommit => AtCommit ParentOnlyGains [declName (envOf s) (nativeChild i), declName (envOf s) (nativeParent i)] in
+      fact e (nativeChild i) (nativeParent i)
+        (map (\pr => (columnPos pr.childColumn, columnPos pr.parentColumn)) (neToList (nativePairs i)))
+
+    serialized : SetWiseInclusion -> Lookup Serialized
+    serialized sw = case (sw.childRows, sw.parentRows, sw.probes) of
+      (EveryRowOf, EveryRowOf, ProbeArrivals _) => Found ParentOnlyGains
+      (EveryRowOf, EveryRowOf, ProbeBothWays _ _ _) => Found ParentRowsLocked
+      (EveryRowOf, EveryRowOf, ProbeDefinitions) => if sw.parentChange == OnlyArrive then Found ParentOnlyGains else Missing
+      _ => Missing
+
+    setWise : (c, p : Decl (envOf s) KRelation) -> SetWiseInclusion -> Outcome (List (SomeFact (rosterOf (envOf s))))
+    setWise c p sw = case serialized sw of
+      Found why => fact (AtCommit why (sideReads (declName (envOf s) c) ++ sideReads (declName (envOf s) p))) c p
+                     (map (\(a, b) => (cast a, cast b)) (neToList sw.pairs))
+      Missing => Done []
+
+    factOf : Decl (envOf s) KConstraint -> Outcome (List (SomeFact (rosterOf (envOf s))))
     factOf d = case constraintRole s d of
       InclusionOf _ (NativeInclusion i) => native i
+      InclusionOf c (SetWise {parent} sw) => setWise c parent sw
       SequenceOf q => native q.inclusion
       _ => Done []
 
-||| The inclusion of `child` (at heading `hc`) in `parent` (at `hp`) the facts declare, with its place among them.
-public export
-data DeclaredBetween : List (InclusionFact r) -> QualName -> Heading r -> QualName -> Heading r -> Type where
-  IsDeclared : (pairs : NonEmpty (ColPair hc hp)) -> (0 declared : Elem (MkInclusionFact nc hc np hp pairs) incs)
-            -> DeclaredBetween {r} incs nc hc np hp
-
-||| The first inclusion of `child` in `parent` the facts declare.
+||| The installation's inclusions, each with its enforcement, one walk of the constraints over the relations' headings
+||| (`heading`, the one Check.Program.relRef gives the IR's atoms):
+|||
+||| - a native inclusion (a sequence's among them) a FOREIGN KEY enforces at each statement, `EachStatement`;
+||| - one the catalogue checks at commit (no index its FOREIGN KEY could land on), whose parent is insert-only by
+|||   construction (Logical.SetWiseCheck.atCommitCheck), `AtCommit ParentOnlyGains`;
+||| - a set-wise one of plain sides (every row of each: a side's selection would make it an inclusion of the selected
+|||   rows only), where its commit probes serialize: arrivals into an insert-only parent (ProbeArrivals, or a derived
+|||   side's probes into one), or probes that lock the parent's rows (ProbeBothWays). A derived side's probes into a
+|||   parent that can lose rows read it unlocked, so two writers can each pass and commit a violation: no fact.
+|||
+||| A commit-checked one's reads are both sides and, for a derived side, the relations its definition reads.
 export
-declaredBetween : (incs : List (InclusionFact r)) -> (nc : QualName) -> (hc : Heading r) -> (np : QualName) -> (hp : Heading r)
+inclusionFacts : (ls : LogicalSet) -> Outcome (List (SomeFact (SetRoster ls)))
+inclusionFacts ls = factsOf (schemaOf ls) (\q => q :: map fst (sideReadsOf (definitionsOf ls) q))
+
+--------------------------------------------------------------------------------------------------------------------
+-- The statement's facts
+
+||| What a statement's transaction wrote before it, as the runtime runs each program in a transaction of its own
+||| (packages/run run.ts, openCall: no program runs inside a caller's transaction).
+public export
+data Prior : Type where
+  ||| A read call's statement: its transaction is READ ONLY (`BEGIN READ ONLY`; REPEATABLE READ READ ONLY for a
+  ||| snapshot or a watch round) and holds the call's reads alone, so nothing was written before it.
+  ReadCall : Prior
+  ||| A write's read-back, after the write's call in its transaction: the call wrote at most these relations, each
+  ||| change's target (a stored derived relation's rows move only with a relation its definition reads).
+  AfterCall : (wrote : List QualName) -> Prior
+  ||| A statement any transaction may run (a release, read in a login's own session): what it wrote is unknown.
+  AnyTransaction : Prior
+
+||| Whether none of `reads` is among `wrote`.
+public export
+unwritten : List QualName -> List QualName -> Bool
+unwritten reads wrote = all (\q => not (elem q wrote)) reads
+
+||| That an inclusion of enforcement `e` holds at a statement of prior writes `w`: at every statement for a FOREIGN KEY
+||| checked at each; for one checked at commit, at a read call's, or after a call that wrote none of its reads. Nothing
+||| else is a proof: a commit-checked inclusion is never read after a write of either side, nor where the writes are
+||| unknown.
+public export
+data HoldsAt : Prior -> Enforced -> Type where
+  AtEveryStatement : HoldsAt w EachStatement
+  InReadCall : HoldsAt ReadCall (AtCommit why reads)
+  Unwritten : (0 none : unwritten reads wrote = True) -> HoldsAt (AfterCall wrote) (AtCommit why reads)
+
+||| An inclusion with the proof that it holds at the statement.
+public export
+data Holding : (0 r : Roster) -> Prior -> Type where
+  MkHolding : {0 e : Enforced} -> (fact : InclusionFact r e) -> (0 holds : HoldsAt w e) -> Holding r w
+
+-- The proof for one fact, decided by its enforcement.
+holdsAt : (w : Prior) -> InclusionFact r e -> Lookup (HoldsAt w e)
+holdsAt _ (MkInclusionFact EachStatement _ _ _ _ _) = Found AtEveryStatement
+holdsAt ReadCall (MkInclusionFact (AtCommit _ _) _ _ _ _ _) = Found InReadCall
+holdsAt (AfterCall wrote) (MkInclusionFact (AtCommit _ reads) _ _ _ _ _) = case decEq (unwritten reads wrote) True of
+  Yes none => Found (Unwritten none)
+  No _ => Missing
+holdsAt AnyTransaction (MkInclusionFact (AtCommit _ _) _ _ _ _ _) = Missing
+
+||| The installation's inclusions that hold at a statement of prior writes `w`, each with its proof: decided once per
+||| statement, never per rule.
+export
+holdingAt : (w : Prior) -> List (SomeFact r) -> List (Holding r w)
+holdingAt _ [] = []
+holdingAt w (MkSomeFact f :: fs) = case holdsAt w f of
+  Found holds => MkHolding f holds :: holdingAt w fs
+  Missing => holdingAt w fs
+
+||| The relations a write's call writes: each change's target.
+export
+writtenBy : WriteIR r -> List QualName
+writtenBy w = map (\c => relRefName c.target) (writeChanges w)
+
+||| The inclusion of `child` (at heading `hc`) in `parent` (at `hp`) the facts holding at the statement declare, with
+||| its place among them.
+public export
+data DeclaredBetween : List (Holding r w) -> QualName -> Heading r -> QualName -> Heading r -> Type where
+  IsDeclared : {0 e : Enforced} -> {0 holds : HoldsAt w e} -> (pairs : NonEmpty (ColPair hc hp))
+            -> (0 declared : Elem (MkHolding (MkInclusionFact e nc hc np hp pairs) holds) incs)
+            -> DeclaredBetween {r} {w} incs nc hc np hp
+
+||| The first inclusion of `child` in `parent` the facts holding at the statement declare.
+export
+declaredBetween : (incs : List (Holding r w)) -> (nc : QualName) -> (hc : Heading r) -> (np : QualName) -> (hp : Heading r)
                -> Lookup (DeclaredBetween incs nc hc np hp)
 declaredBetween [] _ _ _ _ = Missing
-declaredBetween (MkInclusionFact c hc' p hp' ps :: rest) nc hc np hp =
+declaredBetween (MkHolding (MkInclusionFact _ c hc' p hp' ps) _ :: rest) nc hc np hp =
   case (decEq c nc, decEq hc' hc, decEq p np, decEq hp' hp) of
     (Yes Refl, Yes Refl, Yes Refl, Yes Refl) => Found (IsDeclared ps Here)
     _ => case declaredBetween rest nc hc np hp of
@@ -230,12 +356,12 @@ onInner ps pb selL selR selB projB = case splitCorrelation pb selR of
 -- The evidence
 
 ||| The proof that `let b = (L ⋉ R) in σ π (b)` is a read of R alone, indexed by that term: the inclusion of R in L
-||| the facts declare (its place among them), the let read on R's row through its pairs (the equation `onInner`
-||| computed it by), and the three decided conditions on its correlation and keys (the module header). Nothing else
+||| the facts holding at the statement declare (its place among them, beside the proof it holds there, `HoldsAt`), the
+||| let read on R's row through its pairs (the equation `onInner` computed it by), and the three decided conditions on its correlation and keys (the module header). Nothing else
 ||| builds the contractum (`eliminated`), so no elimination stands without them.
 public export
-data Eliminates : List (InclusionFact r) -> Rel {r} renv cenv h -> Type where
-  MkEliminates : {0 incs : List (InclusionFact r)} -> {0 nL : QualName} -> {nR : QualName} -> {0 hL, b, rh : Heading r}
+data Eliminates : List (Holding r w) -> Rel {r} renv cenv h -> Type where
+  MkEliminates : {0 incs : List (Holding r w)} -> {0 e : Enforced} -> {0 holds : HoldsAt w e} -> {0 nL : QualName} -> {nR : QualName} -> {0 hL, b, rh : Heading r}
               -> {hR, hd : Heading r} -> {0 ksL : NonEmpty (NonEmpty Nat)} -> {ksR : NonEmpty (NonEmpty Nat)}
               -> {0 dsL : List (DigestOf hL)} -> {dsR : List (DigestOf hR)}
               -> {0 selL : List (Expr (hL :: cenv) TyBool)} -> {0 pb : Proj (hL :: cenv) (attributes b)}
@@ -248,7 +374,7 @@ data Eliminates : List (InclusionFact r) -> Rel {r} renv cenv h -> Type where
               -> {0 dm : MaskOf (maskUnion lm.mask (maskUnion (maskDrop 1 rm.mask) (doutMask (the (DOut DSemi cenv b rh b) SemiOut))))}
               -> {0 m : MaskOf (maskUnion dm.mask bm.mask)}
               -> (pairs : NonEmpty (ColPair hR hL))
-              -> (0 declared : Elem (MkInclusionFact nR hR nL hL pairs) incs)
+              -> (0 declared : Elem (MkHolding (MkInclusionFact e nR hR nL hL pairs) holds) incs)
               -> (inner : OnInner r hR cenv hd)
               -> (0 read : onInner (neToList pairs) pb selL selR selB projB = Found inner)
               -> (0 correlated : all (\c => elem c (pairPositions (neToList pairs))) inner.correlation = True)
@@ -282,7 +408,7 @@ isTrue False = Missing
 
 ||| The evidence at a term, where it has the semijoin's let form and every condition holds.
 export
-eliminates : (incs : List (InclusionFact r)) -> (q : Rel {r} renv cenv h) -> Lookup (Eliminates incs q)
+eliminates : (incs : List (Holding r w)) -> (q : Rel {r} renv cenv h) -> Lookup (Eliminates incs q)
 eliminates incs (Let (DJoin DSemi (Join b (AtomsSnoc AtomsNil (AtomRel (MkRelRef nL hL ksL dsL))) selL pb BagHead lm)
                                   (Join rh (AtomsSnoc AtomsNil (AtomRel (MkRelRef nR hR ksR dsR))) selR pR sbR rm) SemiOut dm)
                      (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sbB bm) m) =
@@ -302,10 +428,24 @@ eliminates _ _ = Missing
 --------------------------------------------------------------------------------------------------------------------
 -- The optimizer's facts
 
-||| What the optimizer reads besides the terms, one per installation: the catalogue's sizes (Analysis.Bounds.Term) and
-||| the inclusions every statement leaves holding (`inclusionFacts`).
+||| What the optimizer reads besides the terms of one statement: the catalogue's sizes (Analysis.Bounds.Term), what its
+||| transaction wrote before it, and the installation's inclusions that hold there, each with its proof.
 public export
 record OptFacts (0 r : Roster) where
   constructor MkOptFacts
   sizes : SizeEnv
-  inclusions : List (InclusionFact r)
+  prior : Prior
+  inclusions : List (Holding r prior)
+
+||| What the optimizer reads of the installation, built once where the catalogue is planned: the sizes and every
+||| inclusion with its enforcement.
+public export
+record InstallationFacts (0 r : Roster) where
+  constructor MkInstallationFacts
+  sizes : SizeEnv
+  inclusions : List (SomeFact r)
+
+||| The facts of a statement of prior writes `w`: the inclusions holding there decided once (`holdingAt`).
+export
+atStatement : InstallationFacts r -> (w : Prior) -> OptFacts r
+atStatement inst w = MkOptFacts inst.sizes w (holdingAt w inst.inclusions)

@@ -35,12 +35,12 @@ import Grizzle.Opt.Decorrelate
 
 ||| What a pass's rules read besides the term, by pass: Simplify (OrderOfOneRow) and Decorrelation (DecorrelateLateral)
 ||| read each call's row bound and each relation's size, and the sizes of the lets enclosing the term (innermost
-||| first); Existence (SemijoinByInclusion) reads the inclusions every statement leaves holding; Keys reads nothing.
+||| first); Existence (SemijoinByInclusion) reads the inclusions holding at the statement; Keys reads nothing.
 ||| So a pass that reads let bounds always has them, and one that reads none computes none.
 public export
 data PassEnv : PassId -> List (Heading r) -> Type where
   SimplifyEnv      : SizeEnv -> Bindings {r} renv -> PassEnv Simplify renv
-  ExistenceEnv     : List (InclusionFact r) -> PassEnv {r} Existence renv
+  ExistenceEnv     : {0 w : Prior} -> List (Holding r w) -> PassEnv {r} Existence renv
   DecorrelationEnv : SizeEnv -> Bindings {r} renv -> PassEnv Decorrelation renv
   KeysEnv          : PassEnv {r} Keys renv
 

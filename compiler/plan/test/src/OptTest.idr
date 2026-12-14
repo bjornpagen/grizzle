@@ -158,7 +158,7 @@ noCalls = MkSizeEnv (\_ => Declared 1) (\_ => BaseRows)
 ||| The optimizer's facts over the fixtures: their sizes, and no inclusion.
 public export
 noFacts : OptFacts EmptyRoster
-noFacts = MkOptFacts noCalls []
+noFacts = MkOptFacts noCalls ReadCall []
 
 --------------------------------------------------------------------------------------------------------------------
 -- Reporting
@@ -295,9 +295,17 @@ RefU = MkRelRef (qn "u") HeadT (MkNonEmpty (MkNonEmpty 1 []) []) []
 RefW : RelRef {r = EmptyRoster} HeadT
 RefW = MkRelRef (qn "w") HeadT (MkNonEmpty (MkNonEmpty 0 [1]) []) []
 
-||| `child(k) ⊆ t(k)`.
-inT : String -> InclusionFact EmptyRoster
-inT child = MkInclusionFact (qn child) HeadT (qn "t") HeadT (MkNonEmpty (MkColPair (MkColIx 1 TyInt8 Refl) (MkColIx 1 TyInt8 Refl)) [])
+||| The one pair `k ↦ k` of t's heading.
+pairK : NonEmpty (ColPair {r = EmptyRoster} HeadT HeadT)
+pairK = MkNonEmpty (MkColPair (MkColIx 1 TyInt8 Refl) (MkColIx 1 TyInt8 Refl)) []
+
+||| `child(k) ⊆ t(k)`, a FOREIGN KEY checked at each statement.
+inT : String -> SomeFact EmptyRoster
+inT child = MkSomeFact (MkInclusionFact EachStatement (qn child) HeadT (qn "t") HeadT pairK)
+
+||| `child(k) ⊆ t(k)`, checked at commit by probes of t, whose rows only arrive.
+inTAtCommit : String -> SomeFact EmptyRoster
+inTAtCommit child = MkSomeFact (MkInclusionFact (AtCommit ParentOnlyGains [qn child, qn "t"]) (qn child) HeadT (qn "t") HeadT pairK)
 
 HeadK : Heading EmptyRoster
 HeadK = MkHeading [keyF] Refl
@@ -320,27 +328,63 @@ readsOnly _ _ = False
 
 eliminationChecks : List Failure
 eliminationChecks =
-  fired "SemijoinByInclusion" [inT "u"] (semijoinOver RefU HeadK keyOnly)
+  fired "SemijoinByInclusion" ReadCall [inT "u"] (semijoinOver RefU HeadK keyOnly)
   -- t's flag is output, and the inclusion carries only k
-  ++ left "SemijoinByInclusion, a column the inclusion does not carry" [inT "u"] (semijoinOver RefU HeadT idT)
+  ++ left "SemijoinByInclusion, a column the inclusion does not carry" ReadCall [inT "u"] (semijoinOver RefU HeadT idT)
   -- two rows of w can share k: the read of w would repeat a row of t
-  ++ left "SemijoinByInclusion, an inner side not unique on the left key" [inT "w"] (semijoinOver RefW HeadK keyOnly)
-  ++ left "SemijoinByInclusion, no inclusion" [] (semijoinOver RefU HeadK keyOnly)
-  ++ left "SemijoinByInclusion, the inclusion the other way" [MkInclusionFact (qn "t") HeadT (qn "u") HeadT (MkNonEmpty (MkColPair (MkColIx 1 TyInt8 Refl) (MkColIx 1 TyInt8 Refl)) [])] (semijoinOver RefU HeadK keyOnly)
+  ++ left "SemijoinByInclusion, an inner side not unique on the left key" ReadCall [inT "w"] (semijoinOver RefW HeadK keyOnly)
+  ++ left "SemijoinByInclusion, no inclusion" ReadCall [] (semijoinOver RefU HeadK keyOnly)
+  ++ left "SemijoinByInclusion, the inclusion the other way" ReadCall
+       [MkSomeFact (MkInclusionFact EachStatement (qn "t") HeadT (qn "u") HeadT pairK)] (semijoinOver RefU HeadK keyOnly)
+  -- a FOREIGN KEY holds after every statement, the call's own writes of its child among them
+  ++ fired "SemijoinByInclusion, checked at each statement, after a call writing its child" (AfterCall [qn "u"]) [inT "u"]
+       (semijoinOver RefU HeadK keyOnly)
+  -- an inclusion checked at commit holds of every committed state: in a read call, and after a call writing neither side
+  ++ fired "SemijoinByInclusion, checked at commit, in a read call" ReadCall [inTAtCommit "u"] (semijoinOver RefU HeadK keyOnly)
+  ++ fired "SemijoinByInclusion, checked at commit, after a call writing neither side" (AfterCall [qn "v"]) [inTAtCommit "u"]
+       (semijoinOver RefU HeadK keyOnly)
+  -- but not of the call's own rows before its commit, nor where what was written is unknown
+  ++ left "SemijoinByInclusion, checked at commit, after a call writing its child" (AfterCall [qn "u"]) [inTAtCommit "u"]
+       (semijoinOver RefU HeadK keyOnly)
+  ++ left "SemijoinByInclusion, checked at commit, after a call writing its parent" (AfterCall [qn "t"]) [inTAtCommit "u"]
+       (semijoinOver RefU HeadK keyOnly)
+  ++ left "SemijoinByInclusion, checked at commit, in any transaction" AnyTransaction [inTAtCommit "u"]
+       (semijoinOver RefU HeadK keyOnly)
   where
-    fired : String -> List (InclusionFact EmptyRoster) -> Rel {r = EmptyRoster} [] [] h -> List Failure
-    fired name incs q = case fire (ExistenceEnv incs) SemijoinByInclusion q of
+    fired : String -> (w : Prior) -> List (SomeFact EmptyRoster) -> Rel {r = EmptyRoster} [] [] h -> List Failure
+    fired name w incs q = case fire (ExistenceEnv (holdingAt w incs)) SemijoinByInclusion q of
       Declined => [MkFailure (name ++ ": did not fire")]
       Broke _ why => [MkFailure (name ++ ": inconsistent: " ++ renderDoc (iceDoc why))]
       Rewrote _ q' _ =>
         expect (measureOf Existence q' < measureOf Existence q) (name ++ ": measure")
         ++ expect (readsOnly "u" q' && selectionOf q' == 0) (name ++ ": not one region over u")
 
-    left : String -> List (InclusionFact EmptyRoster) -> Rel {r = EmptyRoster} [] [] h -> List Failure
-    left name incs q = case fire (ExistenceEnv incs) SemijoinByInclusion q of
+    left : String -> (w : Prior) -> List (SomeFact EmptyRoster) -> Rel {r = EmptyRoster} [] [] h -> List Failure
+    left name w incs q = case fire (ExistenceEnv (holdingAt w incs)) SemijoinByInclusion q of
       Declined => []
       Rewrote _ _ _ => [MkFailure (name ++ ": fired on its near miss")]
       Broke _ why => [MkFailure (name ++ ": inconsistent: " ++ renderDoc (iceDoc why))]
+
+-- An inclusion is used at a statement only with the proof it holds there (`HoldsAt`), by its enforcement.
+||| The control: a FOREIGN KEY checked at each statement holds at a write's read-back after a call writing its child.
+public export
+heldAtEachStatement : Holding EmptyRoster (AfterCall [qn "u"])
+heldAtEachStatement = MkHolding (MkInclusionFact EachStatement (qn "u") HeadT (qn "t") HeadT pairK) AtEveryStatement
+
+-- bug B19 (control heldAtEachStatement): an inclusion checked at commit read as holding at every statement, so a read-back after its own transaction wrote the child eliminated the parent, though the statement sees the transaction's uncommitted rows
+failing "Mismatch between: EachStatement and AtCommit"
+  heldAfterWrite : Holding EmptyRoster (AfterCall [qn "u"])
+  heldAfterWrite = MkHolding (MkInclusionFact (AtCommit ParentOnlyGains [qn "u", qn "t"]) (qn "u") HeadT (qn "t") HeadT pairK) AtEveryStatement
+
+||| The control: an inclusion checked at commit holds in a read call (a READ ONLY transaction).
+public export
+heldInReadCall : Holding EmptyRoster ReadCall
+heldInReadCall = MkHolding (MkInclusionFact (AtCommit ParentOnlyGains [qn "u", qn "t"]) (qn "u") HeadT (qn "t") HeadT pairK) InReadCall
+
+-- bug B19 (control heldInReadCall): an inclusion checked at commit read at a write's read-back as if in a read call, where nothing was written
+failing "Mismatch between: ReadCall and AfterCall"
+  heldAfterCallAsRead : Holding EmptyRoster (AfterCall [qn "u"])
+  heldAfterCallAsRead = MkHolding (MkInclusionFact (AtCommit ParentOnlyGains [qn "u", qn "t"]) (qn "u") HeadT (qn "t") HeadT pairK) InReadCall
 
 --------------------------------------------------------------------------------------------------------------------
 -- Lets and decorrelation

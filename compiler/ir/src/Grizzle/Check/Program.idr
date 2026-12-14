@@ -1086,24 +1086,32 @@ record DerivedAtom where
   bindings : List BindingDesc
   arms : NonEmpty RuleDesc
 
+-- The rules of the derived relation a program's rule names as a source, an atom's or a test's alike, where its body is
+-- rules and the storage plan stores no table of it: the rule reads its definition. Missing for any other source, a
+-- stored derived relation (read as its table, atomOf), a derived relation of any other body (an atom of its own,
+-- refused by its name by the planner), and outside a program's rule.
+derivedRules : {s : CheckedSchema} -> (Env s) -> Name -> Lookup (NonEmpty RuleDesc)
+derivedRules env n = case envSite env of
+  ProgramRule qs => case lookupName (envNames env) KRelation (nameText n) of
+    Found r => case (definition s r, storageOf qs.storage (declName (envOf s) r)) of
+      (_, Found (Stored _)) => Missing
+      (DerivedBody dr, _) => case dr.body of
+        RelRules arms => Found arms
+        _ => Missing
+      _ => Missing
+    Missing => Missing
+  _ => Missing
+
 -- A rule's atoms over derived relations whose definitions are rules `keep` takes (a program's rule only).
 derivedAtoms : {s : CheckedSchema} -> (Env s) -> (keep : NonEmpty RuleDesc -> Bool) -> List AtomDesc -> List DerivedAtom
-derivedAtoms env keep as = case envSite env of
-  ProgramRule qs => go qs.storage Z as
-  _ => []
+derivedAtoms env keep as = go Z as
   where
-    -- a stored one is read as its table (atomOf), never unfolded
-    go : StoragePlan -> Nat -> List AtomDesc -> List DerivedAtom
-    go _ _ [] = []
-    go sp i (MkAtom (SourceRelation n) bnds :: rest) = case lookupName (envNames env) KRelation (nameText n) of
-      Found r => case (definition s r, storageOf sp (declName (envOf s) r)) of
-        (_, Found (Stored _)) => go sp (S i) rest
-        (DerivedBody dr, _) => case dr.body of
-          RelRules arms => if keep arms then MkDerivedAtom i n bnds arms :: go sp (S i) rest else go sp (S i) rest
-          _ => go sp (S i) rest
-        _ => go sp (S i) rest
-      Missing => go sp (S i) rest
-    go sp i (_ :: rest) = go sp (S i) rest
+    go : Nat -> List AtomDesc -> List DerivedAtom
+    go _ [] = []
+    go i (MkAtom (SourceRelation n) bnds :: rest) = case derivedRules env n of
+      Found arms => if keep arms then MkDerivedAtom i n bnds arms :: go (S i) rest else go (S i) rest
+      Missing => go (S i) rest
+    go i (_ :: rest) = go (S i) rest
 
 -- The terms a rule pins atom `k`'s attributes to that read no atom (a parameter or a literal): its bindings' and its
 -- selection's equality conjuncts, each with the attribute it pins.
@@ -1135,6 +1143,14 @@ pinArm pins (MkRule as sel proj) = MkRule as (sel ++ concatMap pin pins) proj
 
 -- An atom a rule's unfolding replaces: a bound query's or a derived relation's.
 data Unfolded = ByQuery BoundAtom | ByDerived DerivedAtom
+
+-- What a semijoin's or antijoin's inner side reads through a body, as an atom's unfolding does: a bound query with
+-- its arguments, or a derived relation's rules.
+data Tested = TestsQuery Name (List ArgumentDesc) (List RowsArgumentDesc) | TestsDerived Name (NonEmpty RuleDesc)
+
+testedName : Tested -> Name
+testedName (TestsQuery q _ _) = q
+testedName (TestsDerived n _) = n
 
 -- Whether a definition's or a query's rules aggregate: their rows are no rule's to unfold into another.
 aggregatingArms : NonEmpty RuleDesc -> Bool
@@ -1462,41 +1478,57 @@ unfoldArms env (MkNonEmpty a as) = case envSite env of
 
 
 mutual
-  ||| A test's inner side under the current row (heading `b`): over a relation or a relation parameter, its one atom
-  ||| (innerAtom); over a bound query, its arms (testedQuery). `fuel` bounds how deep bound queries' tests nest, by the
-  ||| installation's query count, so one testing itself is refused, never followed.
+  ||| A test's inner side under the current row (heading `b`): over a relation parameter, or a relation a table holds,
+  ||| its one atom (innerAtom); over a bound query or a derived relation of rules, their arms (testedThrough), as an
+  ||| atom over either is unfolded. `fuel` bounds how deep bound queries' tests nest, by the installation's query count,
+  ||| so one testing itself is refused, never followed.
   innerAt : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> SourceDesc
          -> List BindingDesc -> Outcome (RelOut renv (b :: cenv))
   innerAt fuel at renv cenv b src bindings = case src of
-    SourceQuery q bs rs => testedQuery fuel at renv cenv b q bs rs bindings
+    SourceQuery q bs rs => testedThrough fuel at renv cenv b (TestsQuery q bs rs) bindings
+    SourceRelation n => case derivedRules at n of
+      Found arms => testedThrough fuel at renv cenv b (TestsDerived n arms) bindings
+      Missing => innerAtom at renv cenv b src bindings
     _ => innerAtom at renv cenv b src bindings
 
-  ||| A test over a bound query: its arms, each a rule of its own under the current row (Unfold.testedArm: the query's
-  ||| atoms, its selection, its parameters the reader's arguments, and its projected terms equated to the test's
-  ||| bindings), several arms their union (a semijoin over it is one exists of any arm, an antijoin none of any). An
-  ||| argument may read the reader's atoms (through the row), never a parent's attribute; every binding names an
-  ||| attribute the query projects.
-  testedQuery : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> Name
-             -> List ArgumentDesc -> List RowsArgumentDesc -> List BindingDesc -> Outcome (RelOut renv (b :: cenv))
-  testedQuery Z at _ _ _ q _ _ _ = refuse (under at [AtKey "source"]) (BoundQueryRefused q ReadsItself)
-  testedQuery (S fuel) at renv cenv b q bs rs bindings = atCallSite (at.term.at ++ [AtKey "source"]) $
-    let src = under at [AtKey "source"] in
-    if aggregatingQuery at q
-      -- a query that aggregates has no atoms to test: its rows bound as a set, the test one atom over them
-      then andThen (boundSet fuel src renv (b :: cenv) q bs rs (\v => not (null (anyAtomReads v) && null (outerReads v)))
-                      (map (\(MkBinding a _) => a.text) bindings)) (\(MkSetOut l bound) =>
+  ||| A test over a bound query or a derived relation's rules: its arms, each a rule of its own under the current row
+  ||| (Unfold.testedArm: the arm's atoms, its selection, a query's parameters the reader's arguments, and its projected
+  ||| terms equated to the test's bindings), several arms their union (a semijoin over it is one exists of any arm, an
+  ||| antijoin none of any). An argument may read the reader's atoms (through the row), never a parent's attribute; every
+  ||| binding names an attribute the arms project. Arms that aggregate have no atoms to test: their rows are bound as a
+  ||| set, the test one atom over them.
+  testedThrough : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> Tested
+               -> List BindingDesc -> Outcome (RelOut renv (b :: cenv))
+  testedThrough Z at _ _ _ t _ = refuse (under at [AtKey "source"]) (BoundQueryRefused (testedName t) ReadsItself)
+  testedThrough (S fuel) at renv cenv b t bindings = atCallSite (at.term.at ++ [AtKey "source"]) $
+    let src = under at [AtKey "source"]
+        reads = map (\(MkBinding a _) => a.text) bindings
+        target = Inferred (MkQualName (MkSchemaName (envLayer at)) (nameText (testedName t))) in
+    if testedAggregates t
+      then andThen (testedSet src target t reads) (\(MkSetOut l bound) =>
              mapOutcome (\(MkRelOut h inner) => MkRelOut h (mkSetLet bound inner))
                (innerOf (shiftLet at) (l :: renv) cenv b (MkSomeAtom l (AtomLet l (MkLetIx 0 Refl))) bindings))
     else
-    andThen (boundQueryArms (S (remainingIn at)) src [] q bs rs (\v => not (null (outerReads v)))
-               (map (\(MkBinding a _) => a.text) bindings)) (\(args, MkNonEmpty a as) =>
-      let target = Inferred (MkQualName (MkSchemaName (envLayer at)) (nameText q)) in
+    andThen (testedArms src t reads) (\(args, MkNonEmpty a as) =>
       andThen (andThen (testedArm bindings args a) (\r => mapOutcome asRelOut (buildRule fuel src renv (b :: cenv) target r))) (\first =>
         andThen (others fuel src (targetName target) (outHeading first) args as) (\rest =>
           Done (case rest of
                   [] => first
                   (r :: rs') => MkRelOut (outHeading first) (mkFacetUnion (outRel first) r rs')))))
     where
+      testedAggregates : Tested -> Bool
+      testedAggregates (TestsQuery q _ _) = aggregatingQuery at q
+      testedAggregates (TestsDerived _ arms) = aggregatingArms arms
+      -- the arms' rows as a set: a query's bound to its arguments, a derived relation's its rules' union
+      testedSet : (Env s) -> (Target (rosterOf (envOf s))) -> Tested -> List String -> Outcome (SetOut renv (b :: cenv))
+      testedSet src _ (TestsQuery q bs rs) reads =
+        boundSet fuel src renv (b :: cenv) q bs rs (\v => not (null (anyAtomReads v) && null (outerReads v))) reads
+      testedSet src target (TestsDerived _ arms) _ = rulesUnion fuel src renv (b :: cenv) target (neMap (\x => (src, x)) arms)
+      -- the arms, each unfolded through the bound queries and derived relations it reads, as an atom's are
+      testedArms : (Env s) -> Tested -> List String -> Outcome (Arguments, NonEmpty RuleDesc)
+      testedArms src (TestsQuery q bs rs) reads = boundQueryArms (S (remainingIn at)) src [] q bs rs (\v => not (null (outerReads v))) reads
+      testedArms src (TestsDerived n arms) reads =
+        derivedArms (S (remainingIn at + length (declarations (envOf s) KRelation))) src [] (MkDerivedAtom Z n [] arms) reads
       others : Nat -> (Env s) -> QualName -> (h : (Heading (rosterOf (envOf s)))) -> Arguments -> List RuleDesc -> Outcome (List (Rel {r = rosterOf (envOf s)} renv (b :: cenv) h))
       others _ _ _ _ _ [] = Done []
       others fuel' src q' h args (x :: xs) =

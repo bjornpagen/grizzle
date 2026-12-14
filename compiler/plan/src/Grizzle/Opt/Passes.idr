@@ -640,7 +640,7 @@ replayRel : {facts : OptFacts r} -> (o : OptimizedRel r facts)
 replayRel o = replayPassed facts o.original o.script
 
 ||| A read optimized: the facts its passes read (the installation's call bounds and catalogue sizes, which
-||| its plan reads too, and the inclusions every statement leaves holding), the read with every relation at its result,
+||| its plan reads too, and the inclusions holding at its statements), the read with every relation at its result,
 ||| and each relation's derivation in the read's order.
 ||| A read stays a read: `traverseReadRels` rebuilds the one it is given.
 export

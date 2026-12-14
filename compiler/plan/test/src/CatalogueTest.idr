@@ -297,7 +297,8 @@ writesOf : List IndexFacts -> List (PlannedWrite {r} v p c rp) -> List (String, 
 writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name,
   map (\rg => "split " ++ show rg.change ++ " " ++ printBody rg.stmt.sql ++ " advice " ++ printAdvice rg.stmt.advice
                ++ " occurrences " ++ show (map (occurrenceText names) rg.stmt.occurrences)) (writeSplitReads w)
-  ++ map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)))
+  ++ map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)
+  ++ map (\rb => "readback " ++ printSelect rb.statement) (writeReadBacks w)))
 
 -- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
 -- literals: occurrence n's target, the join order of occurrences 0 then 1, occurrence 1 nested-loop inner, and
@@ -1119,6 +1120,27 @@ sameStatementChecks (MkPlannedReads rs _ _) =
     ([v], [o]) => if v.sql == o.sql then [] else [v.name ++ ": is not " ++ o.name ++ "'s statement: " ++ v.sql]
     _ => ["firstVisible and firstOwnedOfKind are not planned once each"]
 
+-- A test over the derived Reviewer (fixtures/derived-read.desc): planned once, its statement reading Review where the
+-- test stands (inside NOT EXISTS for an antijoin), never a Reviewer table.
+derivedTestChecks : String -> Bool -> Planned -> List String
+derivedTestChecks arm anti (MkPlannedReads rs _ _) = case filter (\r => r.name == arm) rs of
+  [r] => (if isInfixOf "\"Shop\".\"Review\" AS " r.sql then [] else [r.name ++ ": does not read Review: " ++ r.sql])
+         ++ (if isInfixOf "\"Shop\".\"Reviewer\"" r.sql then [r.name ++ ": reads a Reviewer table: " ++ r.sql] else [])
+         ++ (if isInfixOf "NOT EXISTS" r.sql == anti then []
+             else [r.name ++ (if anti then ": its antijoin is no NOT EXISTS: " else ": its semijoin is a NOT EXISTS: ") ++ r.sql])
+  _ => [arm ++ " is not planned once: " ++ show (map (.name) rs)]
+
+-- The read-back of write `w` reads Entry (`reads`) or does not: the semijoin stands where the write's call wrote a
+-- relation the inclusion's sides read before it, and is a read of EntryOwner alone where it wrote neither.
+readBackChecks : String -> Bool -> Planned -> List String
+readBackChecks w reads (MkPlannedReads _ _ ws) = case filter (\(n, _) => isSuffixOf ("_" ++ w) n) ws of
+  [(n, sts)] => case filter (isPrefixOf "readback ") sts of
+    [st] => if isInfixOf "\"Owned\".\"Entry\" AS " st == reads then []
+              else [n ++ (if reads then ": its read-back reads EntryOwner alone, after its call wrote EntryOwner: "
+                                   else ": its read-back still reads Entry, though its call wrote neither side: ") ++ st]
+    other => [n ++ ": has " ++ show (length other) ++ " read-backs, not 1"]
+  _ => [w ++ " is not planned once: " ++ show (map fst ws)]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1469,7 +1491,9 @@ catalogueFailures = do
   -- a Read policy on a derived relation (Reviewer, over Review) is implied by the clerk's Review grant, which reads all its
   -- body reads, so the clerk's reviewers query plans; without author in the Review grant the derived grant is refused,
   -- naming the column its body reads outside the base view
-  dr <- (fixtureFailures pg) "fixtures/derived-read.desc" (\_ => [])
+  -- a semijoin and an antijoin whose source names Reviewer, derived of rules over Review, read its definition as an atom
+  -- over it does: each plans, reading Review, and no statement names a Reviewer table (none exists)
+  dr <- (fixtureFailures pg) "fixtures/derived-read.desc" (\p => derivedTestChecks "reviewedProducts" False p ++ derivedTestChecks "unreviewedProducts" True p)
   -- a release of Reviewer plans the reader owner's entry, reading as the owner the columns of Review its body reads;
   -- a query of the clerk's reading the released relation unfolds into the base relations its body reads, which the clerk
   -- (holding no Review grant) may not read: the release grants nothing to its programs
@@ -1550,4 +1574,13 @@ catalogueFailures = do
   ok <- (fixtureFailures pg) "fixtures/owned-kind.desc"
           (\p => ownedKindChecks "firstOwnedOfKind" p ++ ownedKindChecks "firstVisible" p ++ sameStatementChecks p
                   ++ flaggedChecks p)
-  pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  -- the same reads with EntryOwner mutable (fixtures/owned-setwise.desc), so its inclusion in Entry is set-wise, checked
+  -- at commit by probes of the parent, whose rows only arrive: QTI's LiveOwner_in_DocumentKey. It holds of every
+  -- committed state, so a read call (a READ ONLY transaction) reads EntryOwner alone as before; a write's read-back
+  -- after a call that wrote EntryOwner keeps the semijoin (the inclusion may not hold of the call's own rows until its
+  -- commit), and one after a call that wrote only Note reads EntryOwner alone
+  sw <- (fixtureFailures pg) "fixtures/owned-setwise.desc"
+          (\p => ownedKindChecks "firstOwnedOfKind" p ++ ownedKindChecks "firstVisible" p ++ sameStatementChecks p
+                  ++ flaggedChecks p ++ readBackChecks "claimThenFirstVisible" True p
+                  ++ readBackChecks "noteThenFirstVisible" False p)
+  pure (sw ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

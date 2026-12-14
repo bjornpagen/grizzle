@@ -2035,10 +2035,10 @@ record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r
   probes : List (ProbeReady {r} s)
   readBacks : List (ReadBackReady {r} s)
 
-writeReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (rosterOf (envOf (schemaOf ls)))} ->  OptFacts (SetRoster ls) -> AC.Catalogue -> List (SetWiseCheck (schemaOf ls))
+writeReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (rosterOf (envOf (schemaOf ls)))} ->  InstallationFacts (SetRoster ls) -> AC.Catalogue -> List (SetWiseCheck (schemaOf ls))
           -> ProvedWrite {r = rosterOf (envOf (schemaOf ls))} v
           -> Outcome ((WriteReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) v)
-writeReady deps ls facts cat checks pw =
+writeReady deps ls inst cat checks pw =
   let w = provedWriteIR pw in
   case writePartsOf cat w.path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl w.path)))
@@ -2050,7 +2050,8 @@ writeReady deps ls facts cat checks pw =
           andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks w))) $ \prs =>
-          mapOutcome (MkWriteReady pw admission splits irs prs) (gatherAll (readBackReady deps (schemaOf ls) facts w) w.readBacks)
+          mapOutcome (MkWriteReady pw admission splits irs prs)
+            (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) w.readBacks)
   where
     -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
     -- other such change is written from its split read
@@ -2531,12 +2532,14 @@ planCatalogue ls ap sp indexName iv =
   andThen (orderedChecks (schemaOf ls)) $ \checks =>
   andThen (catalogueOf ls checks) $ \cat =>
   andThen (planLocks cat) $ \prior =>
-  andThen (inclusionFacts (schemaOf ls)) $ \incs =>
-  let facts = MkOptFacts sz incs in
-  andThen (gatherAll (ready deps (schemaOf ls) facts) (provedReads ap)) $ \rds =>
-  andThen (gatherAll (writeReady deps ls facts cat checks) (provedWrites ap)) $ \wrs =>
-  andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls facts ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
-  andThen (gatherAll (\(p, q) => releaseReady deps ls facts ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
+  andThen (inclusionFacts ls) $ \incs =>
+  let inst = MkInstallationFacts sz incs
+      -- a release or a publication is read in a session of its own, under whatever that transaction wrote
+      anyTx = atStatement inst AnyTransaction in
+  andThen (gatherAll (ready deps (schemaOf ls) (atStatement inst ReadCall)) (provedReads ap)) $ \rds =>
+  andThen (gatherAll (writeReady deps ls inst cat checks) (provedWrites ap)) $ \wrs =>
+  andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
+  andThen (gatherAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
   andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (writesDemands wrs ws))))) $ \(MkPlanned ixp seeks) =>

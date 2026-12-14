@@ -97,7 +97,7 @@ data RuleOf : PassId -> Type where
   ||| of the left side: the right side holds a row for a left row exactly where they hold and the rest of it holds one.
   SemijoinGate           : RuleOf Existence
   ||| A semijoin `let b = (L ⋉ R) in σ π (b)` is a read of R alone, its filters and head on R's row, where an inclusion R ⊆ L
-  ||| every statement leaves holding carries every column of L the read reads, and R's correlation with L is the
+  ||| holding at the statement carries every column of L the read reads, and R's correlation with L is the
   ||| inclusion's on a key of L, R holding at most one row per L row (`Opt.Inclusion`: join elimination by inclusion).
   SemijoinByInclusion    : RuleOf Existence
   ||| A dependent join whose right side reads nothing of the left row is an uncorrelated join of the two.
@@ -246,7 +246,10 @@ Ord RuleId where
 ||| The PostgreSQL facts a rule's equivalence rests on beyond the IR's assumptions (the header): `AxUniqueKey` where a
 ||| rule reads a key as one row (two atoms of one key are one row, an aggregation grouped by a key has one row per
 ||| group, a set-headed right side whose head determines a key has one row per binding); `AxBuiltinNullity` where an
-||| existence test becomes a predicate printed under NOT and OR.
+||| existence test becomes a predicate printed under NOT and OR; for join elimination by inclusion, `AxForeignKey` (an
+||| inclusion checked at each statement) and, for one checked at commit, that a statement reads committed rows and its
+||| transaction's earlier writes (`AxRcSingleStmtSnapshot`, `AxEarlierWritesVisible`) and that a probe's parent lock
+||| is held to commit (`AxLocksHeldToCommit`).
 public export
 ruleAxioms : RuleId -> List PgAxiomId
 ruleAxioms (MkRuleId SelectTrue)             = []
@@ -268,7 +271,7 @@ ruleAxioms (MkRuleId SemijoinGate)           = []
 ruleAxioms (MkRuleId DecorrelateIndependent) = []
 ruleAxioms (MkRuleId DecorrelateLateral)     = [AxUniqueKey]
 ruleAxioms (MkRuleId OrderOfOneRow)          = [AxUniqueKey]
-ruleAxioms (MkRuleId SemijoinByInclusion)    = [AxUniqueKey, AxForeignKey]
+ruleAxioms (MkRuleId SemijoinByInclusion)    = [AxUniqueKey, AxForeignKey, AxRcSingleStmtSnapshot, AxEarlierWritesVisible, AxLocksHeldToCommit]
 
 --------------------------------------------------------------------------------------------------------------------
 -- What may raise
@@ -503,7 +506,7 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv c
   ||| is the bound term itself, in view.
   ReadsInnerByInclusion : {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r} -> {0 bound : Rel {r} renv cenv l}
                        -> {0 body : Rel {r} (l :: renv) cenv h} -> {0 m : MaskOf (maskUnion (relMask bound) (relMask body))}
-                       -> {0 incs : List (InclusionFact r)}
+                       -> {0 w : Prior} -> {0 incs : List (Holding r w)}
                        -> (0 ev : Eliminates incs (Let bound body m))
                        -> (0 boundTot : relGrade {r} bound = Total) -> (0 bodyTot : regionTermsGrade body = Total)
                        -> RaiseSafe {r} SemijoinByInclusion (Let bound body m) (eliminated ev)
