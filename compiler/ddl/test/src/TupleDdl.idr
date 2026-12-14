@@ -30,6 +30,7 @@ import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Computed
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Print
 import Grizzle.Sql.PlPgSql
@@ -55,10 +56,11 @@ tables i =
     (SumFree free, IsUserName r) =>
       andThen (baseRender cat (names r) (NoSums free)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
+      andThen (computedSqls render (relationsIR ls)) (\cc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
       mapOutcome (\os => map (\t => (++ ";") $ neHead (printDdl (the (DbObject (\_, _ => ())) (DbTable t)))) os.tables)
-        (schemaObjects cs tc (MkIndexPlan []) sp)))))
+        (schemaObjects cs tc cc (MkIndexPlan []) sp))))))
     (HoldsSums, _) => Internal (MkIce "this driver's inputs declare no sum type")
     (_, NotUserName _ _) => Internal (MkIce "the root is no author name")))))))
 
