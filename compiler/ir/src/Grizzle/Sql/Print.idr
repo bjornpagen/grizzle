@@ -1166,11 +1166,11 @@ keyedLines : SqlBody -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
 keyedLines b r ks c =
   let l = lift b
       gather = \n => orEmpty (keySet (keyRow LC ks) <~> kw KFilter
-                       <~> parens (kw KWhere <~> assign (local LC <+> pu PDot <+> ident r) (nat n))) in
-  line (withLifted l [] <+> kw KSelect <~> commaSep [gather 1, gather 2] <~> kw KInto <~> commaSep [local LKeys, local LTwice]
+                       <~> parens (kw KWhere <~> assign (local LC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
+  line (withLifted l [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LKeys, local LTwice]
         <~> kw KFrom <~> parens (bodySql (core l)) <~> kw KAs <~> local LC <+> semi)
-    ++ refuseAny LKeys (checkSqlstate KeyMissing) c
-    ++ refuseAny LTwice (checkSqlstate KeySubmittedTwice) c
+    ++ refuseAny LKeys (checkSqlstate (KeyRefused KeyUnheld)) c
+    ++ refuseAny LTwice (checkSqlstate (KeyRefused KeyTwice)) c
 
 -- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
 -- raised constraint (IF on the first, ELSIF on each after); any other constraint's error re-raised as it came.

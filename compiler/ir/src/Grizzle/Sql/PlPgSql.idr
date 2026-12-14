@@ -50,18 +50,39 @@ data Capture : Type where
   ||| The rows the statement affected (`GET DIAGNOSTICS var = ROW_COUNT` right after it, unwrapped).
   RowCountInto : (var : SqlIdent) -> Capture
 
-||| What a set-wise check raises: a constraint's violation (23514, check_violation: a commit-time probe's) or a key's
-||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key).
+||| Why a change by key refuses a submitted key: no stored row held it, or the call submitted it twice. Its statement
+||| answers each refused key beside its reason's code (keyedFailureCode), and the call raises the reason's SQLSTATE.
 public export
-data CheckState = CheckViolation | KeyConflict | KeyMissing | KeySubmittedTwice
+data KeyedFailure = KeyUnheld | KeyTwice
 
-||| The SQLSTATE a check raises.
+||| A reason's code in a keyed statement's reason column.
+public export
+keyedFailureCode : KeyedFailure -> Nat
+keyedFailureCode KeyUnheld = 1
+keyedFailureCode KeyTwice = 2
+
+||| No two reasons share a code, so the keys each reason gathers by its code are exactly that reason's.
+export
+keyedFailureCodeInjective : (a, b : KeyedFailure) -> keyedFailureCode a = keyedFailureCode b -> a = b
+keyedFailureCodeInjective KeyUnheld KeyUnheld _ = Refl
+keyedFailureCodeInjective KeyTwice KeyTwice _ = Refl
+keyedFailureCodeInjective KeyUnheld KeyTwice Refl impossible
+keyedFailureCodeInjective KeyTwice KeyUnheld Refl impossible
+
+||| What a set-wise check raises: a constraint's violation (23514, check_violation: a commit-time probe's), a key's
+||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key), or a
+||| change by key's refusal of a submitted key, by its reason.
+public export
+data CheckState = CheckViolation | KeyConflict | KeyRefused KeyedFailure
+
+||| The SQLSTATE a check raises: an unheld key P0002 (no_data_found), a key submitted twice 21000
+||| (cardinality_violation, as PostgreSQL raises for a row changed twice).
 public export
 checkSqlstate : CheckState -> SqlState
 checkSqlstate CheckViolation = SqlCheckViolation
 checkSqlstate KeyConflict = SqlUniqueViolation
-checkSqlstate KeyMissing = SqlNoDataFound
-checkSqlstate KeySubmittedTwice = SqlCardinalityViolation
+checkSqlstate (KeyRefused KeyUnheld) = SqlNoDataFound
+checkSqlstate (KeyRefused KeyTwice) = SqlCardinalityViolation
 
 ||| A set-wise check, run after the body's statements: when `violation` answers any row, the call raises its state's
 ||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,

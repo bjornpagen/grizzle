@@ -687,8 +687,8 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation rs.missing.owner)))
       Found r => let MkNonEmpty k ks = primaryKey r in
         andThen (keyCol k) (\c => andThen (traverseO keyCol ks) (\cs' =>
-          Done [ (checkSqlstate KeyMissing, identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
-               , (checkSqlstate KeySubmittedTwice, identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
+          Done [ (checkSqlstate (KeyRefused KeyUnheld), identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
+               , (checkSqlstate (KeyRefused KeyTwice), identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
     replay : WriteAccess p -> Outcome (List Entry)
     replay (InsertRows _ _ (ReplayIdentical pr) _) =
       mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)

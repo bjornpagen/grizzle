@@ -1227,7 +1227,7 @@ planKeyed names sp sz w params kr ss =
           -- the input's rows as the change reads them, an alias of their own (one alias per scan, as advice targets them)
           qsIn = aliasIdent (pr.nextFree + 3)
           col = \n => catAttribute sp.catalogue n
-          keyEq = \a, b => conjAll (map (\k => EBinOp OpEq (ECol a (col k)) (ECol b (col k))) (forget kr.key))
+          keyEq = \a, b => conjAll1 (map (\k => EBinOp OpEq (ECol a (col k)) (ECol b (col k))) kr.key)
           returning = map (\k => SelectExpr (ECol g (col k)) (Labelled (col k))) kr.key
           touched = case kr.kind of
             SetColumns sets => BodyUpdate (MkUpdateStmt [] target g (map (\c => MkSetAssign (col c) (ECol qsIn (col c))) sets)
@@ -1237,14 +1237,15 @@ planKeyed names sp sz w params kr ss =
           tgtT = MkAdviceTarget g (Subplan qt)
           changeAdvice = [ JoinOrder (OrderRel srcT ::: [OrderRel tgtT]), JoinMethodItem NestedLoopPlainTag (InnerRel tgtT)
                          , IndexScanItem tgtT (nameAt names ix member), NoGatherItem tgtT ]
-          -- the statement's rows: each submitted key no stored row held (reason 1) or submitted twice (reason 2)
+          -- the statement's rows: each submitted key no stored row held (KeyUnheld) or submitted twice (KeyTwice), beside
+          -- its reason's code (PlPgSql.keyedFailureCode, the code the call's FILTER gathers each reason's keys by)
           keyItems = map (\k => SelectExpr (ECol qs (col k)) (Labelled (col k))) kr.key
           reasonLabel = spell (FenceColumn 0)
-          reason = \n => SelectExpr (ELit (LitInt n)) (Labelled reasonLabel)
-          unheld = MkSelectCore SelectAll (appendList1 keyItems [reason 1]) [FromCte qs qs]
+          reason = \f => SelectExpr (ELit (LitInt (natToInteger (keyedFailureCode f)))) (Labelled reasonLabel)
+          unheld = MkSelectCore SelectAll (appendList1 keyItems [reason KeyUnheld]) [FromCte qs qs]
                      (WhereExpr (ENotExists (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
                         [FromCte qt qt] (WhereExpr (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset))) [] NoHaving
-          twice = MkSelectCore SelectAll (appendList1 keyItems [reason 2]) [FromCte qs qs] NoWhere
+          twice = MkSelectCore SelectAll (appendList1 keyItems [reason KeyTwice]) [FromCte qs qs] NoWhere
                     (map (\k => ECol qs (col k)) (forget kr.key)) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
           missing = \withs => MkSelectStmt withs (BodyUnion UnionAll unheld (twice ::: []))
                       (MkOrderItem (EUnqualCol reasonLabel) SortAsc :: map (\k => MkOrderItem (EUnqualCol (col k)) SortAsc) (forget kr.key))
@@ -1265,9 +1266,8 @@ planKeyed names sp sz w params kr ss =
   where
     appendList1 : List1 a -> List a -> List1 a
     appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
-    conjAll : List (SqlExpr NotNull) -> SqlExpr NotNull
-    conjAll [] = ELit (LitBool True)
-    conjAll (e :: es) = foldl (EBinOp OpAnd) e es
+    conjAll1 : List1 (SqlExpr NotNull) -> SqlExpr NotNull
+    conjAll1 (e ::: es) = foldl (EBinOp OpAnd) e es
 
 planInserts : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
            -> List StmtParam -> (irs : List ChangeReady) -> {ws : List SeekDemand}
