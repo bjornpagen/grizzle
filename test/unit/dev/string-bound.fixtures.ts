@@ -145,8 +145,10 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Ice.idr", 16],
 	["compiler/core/src/Grizzle/Json.idr", 28],
 	["compiler/core/src/Grizzle/PgAxiom.idr", 29],
-	["compiler/core/src/Grizzle/Refusal.idr", 79],
-	["compiler/core/src/Grizzle/Refusal/Format.idr", 28],
+	["compiler/core/src/Grizzle/Refusal.idr", 76],
+	// Refusal/Format.idr: 29, one past 28 for R7 FOREIGN's stableBuiltin, the printer of the closed StableBuiltin that
+	// replaced a String key, until R7's typed message document (DOC) replaces Format's String helpers.
+	["compiler/core/src/Grizzle/Refusal/Format.idr", 29],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
 	["compiler/core/src/Grizzle/Types.idr", 20],
 	["compiler/core/src/Grizzle/UserName.idr", 7],
@@ -205,7 +207,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Check/Schema/SetWise.idr", 11],
 	["compiler/ir/src/Grizzle/Check/Schema/Side.idr", 9],
 	["compiler/ir/src/Grizzle/Check/Schema/Temporal.idr", 6],
-	["compiler/ir/src/Grizzle/Check/Schema/TupleConstraint.idr", 15],
+	["compiler/ir/src/Grizzle/Check/Schema/TupleConstraint.idr", 14],
 	["compiler/ir/src/Grizzle/Check/Schema/Verdict.idr", 1],
 	["compiler/ir/src/Grizzle/Check/Watch.idr", 7],
 	["compiler/ir/src/Grizzle/Ddl/Function.idr", 2],

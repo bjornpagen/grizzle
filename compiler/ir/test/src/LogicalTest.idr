@@ -27,6 +27,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Typing
+import Grizzle.Schema.Env
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Data.Vect
@@ -315,7 +316,7 @@ sumRow : Heading
 sumRow = MkHeading [MkAttribute (userNameLit "s") (TySum sumQ)] Refl
 
 sumResolver : TypeResolver
-sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared)
+sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_, _ => Missing)
   where
     scalar : TypeDesc -> Outcome ScalarTy
     scalar (TypeScalar ScalarInt8) = Done TyInt8
@@ -333,7 +334,7 @@ casesOver : List String -> String
 casesOver [] = "no arm"
 casesOver (t :: ts) =
   let arm = \x => MkCaseArm (nameOf x) (ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1"))
-      faults = MkTermFaults (\a => UnknownAttribute (qual "R") a NoNearest) (TupleNotRowLocal (qual "C")) in
+      faults = MkTermFaults (\a => UnknownAttribute (qual "R") a NoNearest) (ComputedNotRowLocal (qual "R") "c") in
   case typeRowTerm sumResolver faults (qual "R") sumRow TyInt8 [] (ExprCases (ExprField (nameOf "s")) (MkNonEmpty (arm t) (map arm ts))) of
     Done _ => "admitted"
     Refused rs => joinBy " " (map refusalCode (neToList rs))
@@ -357,7 +358,7 @@ ratesOver : QualName -> Heading
 ratesOver q = MkHeading [MkAttribute "code" TyText, MkAttribute "rate" TyInt8] Refl
 
 constantResolver : TypeResolver
-constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant
+constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant (\_, _ => Missing)
   where
     scalar : TypeDesc -> Outcome ScalarTy
     scalar (TypeScalar ScalarInt8) = Done TyInt8
@@ -372,8 +373,7 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
 -- types to (a literal's text, a column, or another term), or the internal error.
 inProgram : QualName -> ExprDesc -> String
 inProgram atom x =
-  let faults = MkTermFaults (\a => UnknownAttribute atom a NoNearest) (TupleNotRowLocal (qual "C"))
-      env = MkTermEnv (InProgram ReadsNoClaim) constantResolver faults "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)])
+  let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)])
               Missing Missing Missing (singletonMap "p" TyText) emptyMap [] in
   case inferRaw env [ratesOver atom] x of
     Done (Typed (MkAnyExpr _ (ELit _ (LitTyped t)))) => "literal " ++ t

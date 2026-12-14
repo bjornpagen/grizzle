@@ -664,7 +664,7 @@ mutual
   -- Congruence closure relates an application by its arguments only where the function is immutable and congruent
   -- under `=` (Registry.fnCongruence): `a = b` says nothing of `a::text` and `b::text` when a is 1.0 and b 1.00.
   viewTerm n e@(EApply f as) with (fnVolatility f) proof immutable
-    _ | Stable = ViewOpaque (exprKey e)
+    _ | Stable _ = ViewOpaque (exprKey e)
     _ | Immutable with (fnCongruence f) proof congruent
       _ | Congruent = ViewApp f immutable congruent (viewArgs n as)
       _ | ObservesRepresentation = ViewOpaque (exprKey e)

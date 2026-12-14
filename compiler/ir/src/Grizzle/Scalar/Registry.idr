@@ -7,6 +7,7 @@ import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.TypeSpelling
+import Grizzle.Refusal
 import Grizzle.PgAxiom
 import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
@@ -759,29 +760,30 @@ isExtremum f = hasFlag Extremum (algebraFlags f)
 ------------------------------------------------------------------------------------------------------------------------
 -- Volatility and leakproofness, as pg_proc states them for the SQL each function prints to
 
+||| A function's volatility as pg_proc states it: immutable, or stable as the built-in it is.
 public export
-data Volatility = Immutable | Stable
+data Volatility = Immutable | Stable StableBuiltin
 
 -- The casts pg_proc marks STABLE: their result depends on DateStyle, TimeZone or lc_monetary.
-stableCast : ScalarTy -> ScalarTy -> Bool
-stableCast TyTimestamp TyText = True
-stableCast TyText TyTimestamp = True
-stableCast TyDate TyText = True
-stableCast TyText TyDate = True
-stableCast TyTimestamp TyDate = True
-stableCast TyDate TyTimestamp = True
-stableCast TyMoney _ = True
-stableCast _ TyMoney = True
-stableCast (TyRange _) TyText = True
-stableCast TyText (TyRange _) = True
-stableCast _ _ = False
+castVolatility : ScalarTy -> ScalarTy -> Volatility
+castVolatility TyTimestamp TyText = Stable CastTimestampText
+castVolatility TyText TyTimestamp = Stable CastTextTimestamp
+castVolatility TyDate TyText = Stable CastDateText
+castVolatility TyText TyDate = Stable CastTextDate
+castVolatility TyTimestamp TyDate = Stable CastTimestampDate
+castVolatility TyDate TyTimestamp = Stable CastDateTimestamp
+castVolatility TyMoney to = Stable (CastFromMoney (spellTy to))
+castVolatility from TyMoney = Stable (CastToMoney (spellTy from))
+castVolatility (TyRange e) TyText = Stable (CastRangeText (spellTy (TyRange e)))
+castVolatility TyText (TyRange e) = Stable (CastTextRange (spellTy (TyRange e)))
+castVolatility _ _ = Immutable
 
 ||| Every function here prints to IMMUTABLE SQL (text search under a fixed regconfig, Wall at UTC), except the casts
 ||| pg_proc marks STABLE (timestamptz, date, money and range to and from text, timestamptz to and from date, money to
 ||| and from numbers).
 export
 fnVolatility : ScalarFn -> Volatility
-fnVolatility (FnCast from to) = if stableCast from to then Stable else Immutable
+fnVolatility (FnCast from to) = castVolatility from to
 fnVolatility _ = Immutable
 
 ||| Whether a function maps arguments PostgreSQL's `=` equates to results its `=` equates (a = b implies

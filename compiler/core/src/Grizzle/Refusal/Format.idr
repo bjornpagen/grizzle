@@ -248,17 +248,31 @@ flowText (BadPrecondition r (PreconditionCycle g)) =
   "the precondition of " ++ quoted r.text ++ " names " ++ quoted g.text ++ ", whose preconditions lead back to it"
 
 public export
-rowForeign : RowForeign -> String
-rowForeign ReadsParameter = "a parameter"
-rowForeign ReadsClaim = "a claim"
-rowForeign ReadsTransactionTime = "the transaction time"
-rowForeign ReadsRuleTerm = "a rule's term"
-rowForeign ReadsForeignContext = "a term of another context (a refinement's value or a flow's)"
-rowForeign (CallsFunction f) = "the declared function " ++ quoted f
-rowForeign (ReadsRelation r) = "the rows of " ++ quoted r
-rowForeign (CallsStable f) = "the stable function " ++ quoted f
-rowForeign (ReadsComputed a) = "the computed attribute " ++ quoted a
-rowForeign (ReadsRowAttribute a) = "the attribute " ++ quoted a ++ " of a row"
+stableBuiltin : StableBuiltin -> String
+stableBuiltin CastTimestampText = quoted "cast(timestamp as text)"
+stableBuiltin CastTextTimestamp = quoted "cast(text as timestamp)"
+stableBuiltin CastDateText = quoted "cast(date as text)"
+stableBuiltin CastTextDate = quoted "cast(text as date)"
+stableBuiltin CastTimestampDate = quoted "cast(timestamp as date)"
+stableBuiltin CastDateTimestamp = quoted "cast(date as timestamp)"
+stableBuiltin (CastFromMoney t) = quoted ("cast(money as " ++ spellingText t ++ ")")
+stableBuiltin (CastToMoney t) = quoted ("cast(" ++ spellingText t ++ " as money)")
+stableBuiltin (CastRangeText t) = quoted ("cast(" ++ spellingText t ++ " as text)")
+stableBuiltin (CastTextRange t) = quoted ("cast(text as " ++ spellingText t ++ ")")
+
+public export
+foreignRead : ForeignRead s -> String
+foreignRead ReadsParameter = "a parameter"
+foreignRead ReadsClaim = "a claim"
+foreignRead ReadsTransactionTime = "the transaction time"
+foreignRead ReadsRuleTerm = "a rule's term"
+foreignRead ReadsFlowTerm = "a term of another context (a flow's)"
+foreignRead ReadsRefinementValue = "a term of another context (a refinement's value)"
+foreignRead (CallsFunction f) = "the declared function " ++ qual f
+foreignRead (ReadsRelation r) = "the rows of " ++ qual r
+foreignRead (CallsStable f) = "the stable function " ++ stableBuiltin f
+foreignRead (ReadsComputed a) = "the computed attribute " ++ quoted a
+foreignRead (ReadsRowAttribute a) = "the attribute " ++ quoted a ++ " of a row"
 
 ||| A migration target as the author writes it, `<schema>.<relation>[.<attribute>]`, as a name `qual` quotes.
 public export
@@ -479,7 +493,7 @@ formatRefusalKind (PatternTooCostly pat (PastCompileBudget ns _)) =
   "the pattern " ++ shown pat ++ " costs a write " ++ show ns ++ " nanoseconds to compile, past the " ++ show pgAreCompileBudgetNs
     ++ " nanoseconds one pattern may take; lower its repeat counts"
 formatRefusalKind (RefinementNotValueLocal r reads) =
-  "the refinement type " ++ qual r ++ "'s predicate reads " ++ rowForeign reads
+  "the refinement type " ++ qual r ++ "'s predicate reads " ++ foreignRead reads
     ++ ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
 formatRefusalKind (RangeEndpointUnranged t) =
   "a range over " ++ spellingText t ++ ", which PostgreSQL ranges no built-in range type over; a range's endpoint is int4,"
@@ -552,10 +566,10 @@ formatRefusalKind (PositionRefused r a (PositionByUnkeyed k)) =
   "the position " ++ quoted a ++ " of " ++ qual r ++ " is ordered by an attribute that, with its group, is no key; declare the key ("
     ++ joinWith ", " (map quoted (neToList k)) ++ ")"
 formatRefusalKind (ComputedNotRowLocal r a reads) =
-  "the computed attribute " ++ quoted a ++ " of " ++ qual r ++ " reads " ++ rowForeign reads
+  "the computed attribute " ++ quoted a ++ " of " ++ qual r ++ " reads " ++ foreignRead reads
     ++ ", which its row's stored attributes do not hold; a computed attribute is an immutable term over its own row's other attributes"
 formatRefusalKind (TupleNotRowLocal c reads) =
-  "the tuple constraint " ++ qual c ++ " reads " ++ rowForeign reads
+  "the tuple constraint " ++ qual c ++ " reads " ++ foreignRead reads
     ++ ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
 formatRefusalKind (KeyOutsideLockGroup r g) =
   "the key of " ++ qual r ++ " does not lead with the key of its lock group " ++ quoted g ++ "; lead the key with the lock group's key"

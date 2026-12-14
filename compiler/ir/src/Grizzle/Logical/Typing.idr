@@ -62,6 +62,8 @@ record TypeResolver where
   functionOf : String -> Lookup FunctionSig
   ||| A relation name as a constant lookup reads it.
   constantOf : Name -> ConstantOf
+  ||| A declaration of a kind by its name, qualified by the layer that declares it.
+  declaredName : DeclKind -> Name -> Lookup QualName
 
 ||| What a term's leaves read: the rule's atoms (attribute positions), the parent row of a nested relation, the
 ||| checked row (ExprField, ExprRow), a refinement's checked value (ExprValue), the parameters by name, and where a
@@ -72,15 +74,16 @@ data AttrAt : Type where
   BindingRow : (row : Nat) -> (atoms : List (QualName, Heading)) -> AttrAt
   NoAtoms : AttrAt
 
-||| How a term's faults are refused, by the construct it belongs to: a leaf naming an attribute its row lacks, and a leaf
-||| reading what its row does not hold (a parameter, a claim, the clock, a rule term, a stable built-in). A tuple
-||| constraint passes UnknownAttribute and TupleNotRowLocal c; a computed attribute ComputedNotRowLocal; a program's
-||| terms UnknownAttribute and its own.
+||| How a locally checked term's faults are refused, by the construct it belongs to, at its scope: a leaf naming an
+||| attribute its row lacks, and a leaf reading what its scope does not hold. A tuple constraint or a side's selection
+||| passes UnknownAttribute and TupleNotRowLocal c (RowScope); a computed attribute ComputedNotRowLocal (StoredRowScope);
+||| a refinement RefinementNotValueLocal (ValueScope). A program's terms have none: a leaf a program may not read was
+||| refused by the checker at its node.
 public export
-record TermFaults where
+record TermFaults (scope : LocalScope) where
   constructor MkTermFaults
   unknownAttribute : String -> RefusalKind
-  foreignLeaf : RowForeign -> RefusalKind
+  foreignLeaf : ForeignRead scope -> RefusalKind
 
 ||| What a claim leaf names, where its term stands: a field of claims the term's principal holds (its spec, minted by
 ||| Check.Claims from that holding), or the refusal the check decided for it (claims not declared, not held, a field
@@ -95,17 +98,19 @@ public export
 data TermClaims = HeldClaims (String -> String -> ClaimLookup) | ReadsNoClaim
 
 ||| Where a term stands: in a program (its parameters, clock, rule atoms and nested rows are its own, and the claims it
-||| may read), or on one row of a relation (a tuple constraint's, a side's selection, a computed attribute's, a
-||| refinement's value), where each of those is a foreign leaf, refused by the construct's TermFaults.
+||| may read), or locally on one row of a relation or one value, at its scope (a tuple constraint's, a side's
+||| selection, a computed attribute's, a refinement's value), where each of those is a foreign leaf, refused by the
+||| construct's TermFaults at that scope.
 public export
-data TermContext = InProgram TermClaims | OnRow QualName
+data TermContext : Type where
+  InProgram : TermClaims -> TermContext
+  OnRow : (relation : QualName) -> (scope : LocalScope) -> TermFaults scope -> TermContext
 
 public export
 record TermEnv where
   constructor MkTermEnv
   context : TermContext
   resolver : TypeResolver
-  faults : TermFaults
   layer : String
   atoms : AttrAt
   outer : Lookup Nat
@@ -135,9 +140,19 @@ export
 notYet : TermEnv -> String -> Outcome a
 notYet env c = refuse env (NotImplemented c)
 
-||| A leaf reading what its context does not hold, refused as its construct says.
-foreign : TermEnv -> RowForeign -> Outcome a
-foreign env f = refuse env (env.faults.foreignLeaf f)
+||| A leaf reading what its context does not hold, in any scope: refused as its construct says on a row or a value; in
+||| a program, a leaf the checker refused at its node, so one reaching the typer is a construct not lowered.
+foreign : TermEnv -> ({0 s : LocalScope} -> ForeignRead s) -> Outcome a
+foreign env f = case env.context of
+  OnRow _ _ faults => refuse env (faults.foreignLeaf f)
+  InProgram _ => notYet env "a term reading what its program does not hold"
+
+||| A leaf naming a declaration of kind `k` by `n`: read foreign as `read` says of its qualified name, or refused as no
+||| declaration.
+foreignNamed : TermEnv -> DeclKind -> Name -> (QualName -> {0 s : LocalScope} -> ForeignRead s) -> Outcome a
+foreignNamed env k n read = case env.resolver.declaredName k n of
+  Found q => foreign env (read q)
+  Missing => refuse env (UnknownDeclaration k n.text NoNearest)
 
 ||| The environment at a node below its own: its refusals point there.
 export
@@ -336,13 +351,14 @@ resolveCompute fn args = case candidate fn args of
   Found f => if paramList (scalarSig f) == args && fnDefined f then Found f else Missing
   Missing => Missing
 
--- The relation a source reads, by name (`self` is the row's own relation).
-sourceText : QualName -> SourceDesc -> String
-sourceText _ (SourceRelation n) = n.text
-sourceText _ (SourceQuery n _) = n.text
-sourceText _ (SourceRelationParam n) = n.text
-sourceText rel SourceSelf = rel.name
-sourceText _ (SourceCall n _) = n.text
+-- What a semijoin's or antijoin's source reads from a row of `rel`: a declared relation's or query's rows, the row's
+-- own relation (`self`), a relation parameter, or a declared function.
+sourceRead : TermEnv -> QualName -> SourceDesc -> Outcome a
+sourceRead env _ (SourceRelation n) = foreignNamed env DeclRelation n (\q => ReadsRelation q)
+sourceRead env _ (SourceQuery n _) = foreignNamed env DeclQuery n (\q => ReadsRelation q)
+sourceRead env _ (SourceRelationParam _) = foreign env ReadsParameter
+sourceRead env rel SourceSelf = foreign env (ReadsRelation rel)
+sourceRead env _ (SourceCall n _) = foreignNamed env DeclFunction n (\q => CallsFunction q)
 
 ||| A sum type's qualified name.
 sumQual : TypeResolver -> String -> Outcome QualName
@@ -643,7 +659,7 @@ atomAttr env hs i a = case indexList i hs of
 export
 attrRef : TermEnv -> (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
 attrRef env ctx i a = case (env.context, env.atoms) of
-  (OnRow _, _) => foreign env ReadsRuleTerm
+  (OnRow _ _ _, _) => foreign env ReadsRuleTerm
   (InProgram _,RegionAtoms n b hs) => andThen (atomAttr env hs i a) (\u => colAt ctx (b + minus (minus n i) 1) u)
   (InProgram _,BindingRow row hs) => andThen (atomAttr env hs i a) (\u => andThen (flatName i u) (colAt ctx row))
   (InProgram _,NoAtoms) => foreign env ReadsRuleTerm
@@ -811,18 +827,18 @@ mutual
   inferRaw : TermEnv -> (ctx : List Heading) -> ExprDesc -> Outcome (Term ctx)
   inferRaw env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i.value (nameText a))
   inferRaw env ctx (ExprOuter a) = case (env.context, env.outer) of
-    (OnRow _, _) => foreign env ReadsRuleTerm
+    (OnRow _ _ _, _) => foreign env ReadsRuleTerm
     (InProgram _,Found row) => mapOutcome Typed (colNamedAt ctx row (nameText a))
     (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode env.at))
   inferRaw env ctx (ExprParam n) = case env.context of
-   OnRow _ => foreign env ReadsParameter
+   OnRow _ _ _ => foreign env ReadsParameter
    InProgram _ => case lookupMap (nameText n) (env.params) of
     Found t => Done (Typed (MkAnyExpr t (EParam (nameText n) t)))
     Missing => case lookupMap (nameText n) (env.rowsParams) of
       Found _ => notYet env "a relation or pattern parameter as a term"
       Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
   inferRaw env ctx (ExprClaim c a) = case env.context of
-   OnRow _ => foreign env ReadsClaim
+   OnRow _ _ _ => foreign env ReadsClaim
    InProgram ReadsNoClaim => notYet env "a claim read by a program"
    InProgram (HeldClaims held) => case held (nameText c) (nameText a) of
     ClaimHeld spec => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
@@ -836,7 +852,7 @@ mutual
   inferRaw env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) = Done (Untyped (UDecimal d))
   inferRaw env ctx (ExprLiteral (ValueBoolean b)) = Done (Untyped (UBool b))
   inferRaw env _ ExprTransactionTime = case env.context of
-    OnRow _ => foreign env ReadsTransactionTime
+    OnRow _ _ _ => foreign env ReadsTransactionTime
     InProgram _ => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
   inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
@@ -902,7 +918,7 @@ mutual
     let f = FnCast (termTy (env.resolver) x') target in
     mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x']))
   inferRaw env ctx (ExprCall fn args) = case env.context of
-   OnRow _ => foreign env (CallsFunction (nameText fn))
+   OnRow _ _ _ => foreignNamed env DeclFunction fn (\q => CallsFunction q)
    InProgram _ => andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed (under env [AtKey "args"]) 0 ctx args)) (\(fd, raw) =>
     case fd of
       MkFunctionSig params (ReturnsScalarTy t) =>
@@ -933,16 +949,16 @@ mutual
         (first :: rest) => Done (Typed (MkAnyExpr t (ECases subject first rest)))
         [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at))))))
   inferRaw env _ (ExprSemijoin src _) = case env.context of
-    OnRow rel => foreign env (ReadsRelation (sourceText rel src))
+    OnRow rel _ _ => sourceRead env rel src
     InProgram _ => notYet env "a semijoin inside a scalar term (only a conjunct is lowered)"
   inferRaw env _ (ExprAntijoin src _) = case env.context of
-    OnRow rel => foreign env (ReadsRelation (sourceText rel src))
+    OnRow rel _ _ => sourceRead env rel src
     InProgram _ => notYet env "an antijoin inside a scalar term (only a conjunct is lowered)"
   -- The attribute of the constant's one tuple of a key, accepted only where the key is proved held (GZ0235 else): a
   -- literal key is matched against the constant's tuples here (the tuple's value is the term), and a key bound by one
   -- atom over the constant reads that atom's attribute.
   inferRaw env ctx (ExprConstantAt r a key@(MkNonEmpty k0 ks0)) = case env.context of
-    OnRow _ => foreign env (ReadsRelation (nameText r))
+    OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
     InProgram _ => andThen (constantNamed env r) (\c =>
       case slotNamed (attributes c.heading) a of
         Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute c.constantName (nameText a) NoNearest)
@@ -957,29 +973,37 @@ mutual
               Missing => refuse env (ConstantLookup c.constantName KeyUnproved)))
   -- Whether the constant holds a tuple of a key: a boolean over the constant's tuples, needing no proof.
   inferRaw env ctx (ExprConstantHas r (MkNonEmpty k0 ks0)) = case env.context of
-    OnRow _ => foreign env (ReadsRelation (nameText r))
+    OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
     InProgram _ => andThen (constantNamed env r) (\c =>
       andThen (keyTerms env ctx c k0 ks0) (\ks =>
         mapOutcome (Typed . MkAnyExpr TyBool) (constantHolds ks c.tuples)))
   inferRaw env ctx ExprValue = case env.value of
     Found row => mapOutcome Typed (colAt ctx row valueName)
-    Missing => foreign env ReadsForeignContext
-  inferRaw env _ (ExprInput _) = foreign env ReadsForeignContext
-  inferRaw env _ (ExprOutput _) = foreign env ReadsForeignContext
-  inferRaw env _ ExprElement = foreign env ReadsForeignContext
-  inferRaw env _ (ExprElementAttribute _) = foreign env ReadsForeignContext
+    Missing => case env.context of
+      OnRow _ RowScope faults => refuse env (faults.foreignLeaf ReadsRefinementValue)
+      OnRow _ StoredRowScope faults => refuse env (faults.foreignLeaf ReadsRefinementValue)
+      -- a value scope holds its value (typeValuePredicate's row 0)
+      OnRow _ ValueScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
+      InProgram _ => notYet env "a term reading what its program does not hold"
+  inferRaw env _ (ExprInput _) = foreign env ReadsFlowTerm
+  inferRaw env _ (ExprOutput _) = foreign env ReadsFlowTerm
+  inferRaw env _ ExprElement = foreign env ReadsFlowTerm
+  inferRaw env _ (ExprElementAttribute _) = foreign env ReadsFlowTerm
 
   rowAttr : TermEnv -> (ctx : List Heading) -> String -> Outcome (Term ctx)
   rowAttr env ctx a = case env.row of
     Found row => case env.context of
       InProgram _ => mapOutcome Typed (colNamedAt ctx row a)
-      OnRow _ => case lookupRow ctx row of
+      OnRow _ _ faults => case lookupRow ctx row of
         RowFound h _ => if elem a (map (userNameText . attributeName) (attributes h)) then mapOutcome Typed (colNamedAt ctx row a)
-                        else refuse (under env [AtKey "attribute"]) (env.faults.unknownAttribute a)
+                        else refuse (under env [AtKey "attribute"]) (faults.unknownAttribute a)
         RowMissing => ice (PastItsEnd MRow (SubjectNode env.at))
     Missing => case env.context of
       -- a term on a refinement's value holds no row: its attribute is the row it reads
-      OnRow _ => foreign env (ReadsRowAttribute a)
+      OnRow _ ValueScope faults => refuse env (faults.foreignLeaf (ReadsRowAttribute a))
+      -- a row scope holds its row (rowEnv's row 0)
+      OnRow _ RowScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
+      OnRow _ StoredRowScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
       InProgram _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
 
   export
@@ -1096,46 +1120,52 @@ export
 inferTerm : TermEnv -> (ctx : List Heading) -> ExprDesc -> Outcome (AnyExpr ctx)
 inferTerm env ctx x = mapOutcome (termAny env.resolver) (inferRaw env ctx x)
 
--- A term over one row (position 0 of [h]) of relation `rel`: nothing else is read.
-rowEnv : TypeResolver -> TermFaults -> QualName -> JsonPath -> TermEnv
-rowEnv r f rel at = MkTermEnv (OnRow rel) r f (schemaText rel.schema) NoAtoms Missing (Found 0) Missing emptyMap emptyMap at
+-- A term over one row (position 0 of [h]) of relation `rel` at scope `s`: nothing else is read.
+rowEnv : TypeResolver -> (s : LocalScope) -> TermFaults s -> QualName -> JsonPath -> TermEnv
+rowEnv r s f rel at = MkTermEnv (OnRow rel s f) r (schemaText rel.schema) NoAtoms Missing (Found 0) Missing emptyMap emptyMap at
+
+-- What a term that is not local reads, refused at `at` as its construct says. A call of a declared function is
+-- refused at its node by the typer on a row (ExprCall), so a typed row term holding one is no shape the typer makes.
+notLocal : TermFaults s -> JsonPath -> NotLocal s -> Outcome a
+notLocal f at (ReadsForeign why) = Refused (MkNonEmpty (MkRefusal (InDescription at) (f.foreignLeaf why)) [])
+notLocal _ at CallsDeclared = ice (Unproduced ShapeRowPredicate (SubjectNode at))
 
 -- A row-local term as its proof, or its foreign leaf refused as its construct says.
-rowLocalAt : TermFaults -> JsonPath -> (e : Expr ctx t) -> Outcome (RowLocal e)
+rowLocalAt : TermFaults s -> JsonPath -> (e : Expr ctx t) -> Outcome (RowLocal e)
 rowLocalAt f at e = case rowLocal e of
   IsRowLocal local => Done local
-  NotRowLocal why => Refused (MkNonEmpty (MkRefusal (InDescription at) (f.foreignLeaf why)) [])
+  NotRowLocal why => notLocal f at why
 
 ||| A predicate over one row of `h` (a tuple constraint's, a side's selection conjuncts, a conditional key's
 ||| selection, a derived relation's tuple constraint): each conjunct typed at Boolean at its own index below `at`,
 ||| their conjunction's RowLocal proof decided here once (a stable built-in refused by the construct's foreignLeaf).
 export
-typeRowPredicate : TypeResolver -> TermFaults -> (rel : QualName) -> (h : Heading) -> (constraint : DeclPath) -> (at : JsonPath)
+typeRowPredicate : TypeResolver -> TermFaults RowScope -> (rel : QualName) -> (h : Heading) -> (constraint : DeclPath) -> (at : JsonPath)
                 -> NonEmpty ExprDesc -> Outcome (TupleCheck h)
 typeRowPredicate r f rel h c at (MkNonEmpty x xs) =
-  let env = rowEnv r f rel at
+  let env = rowEnv r RowScope f rel at
       conj : Nat -> ExprDesc -> Outcome (Expr [h] TyBool)
       conj i d = typeTerm (under env [AtIndex i]) [h] TyBool d
   in andThen (both (conj 0 x) (outcomeList (\(i, d) => conj i d) (zip [1 .. length xs] xs))) (\(p, ps) =>
        case tupleCheck c at (conjoin (p :: ps)) of
          Right tc => Done tc
-         Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (f.foreignLeaf why)) []))
+         Left why => notLocal f at why)
 
 ||| A refinement's predicate over its checked value, `[value : base]`: N-TEMPORAL's RefinementIR check, the same proof.
 export
-typeValuePredicate : TypeResolver -> TermFaults -> (refinement : QualName) -> (base : ScalarTy) -> (at : JsonPath)
-                  -> ExprDesc -> Outcome (TupleCheck (valueHeading base))
+typeValuePredicate : TypeResolver -> TermFaults ValueScope -> (refinement : QualName) -> (base : ScalarTy)
+                  -> (at : JsonPath) -> ExprDesc -> Outcome (TupleCheck (valueHeading base))
 typeValuePredicate r f q base at x =
-  let env = { value := Found 0, row := Missing } (rowEnv r f q at) in
+  let env = { value := Found 0, row := Missing } (rowEnv r ValueScope f q at) in
   andThen (typeTerm env [valueHeading base] TyBool x) (\p =>
     case tupleCheck (MkDeclPath DeclRefinement q) at p of
       Right tc => Done tc
-      Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (f.foreignLeaf why)) []))
+      Left why => notLocal f at why)
 
 ||| A computed attribute's term over one stored row of `h`, at its attribute's type, row-local: N-COMPUTED's
 ||| ComputedColumn input.
 export
-typeRowTerm : TypeResolver -> TermFaults -> (rel : QualName) -> (h : Heading) -> (t : ScalarTy) -> (at : JsonPath) -> ExprDesc
-           -> Outcome (e : Expr [h] t ** RowLocal e)
+typeRowTerm : TypeResolver -> TermFaults StoredRowScope -> (rel : QualName) -> (h : Heading) -> (t : ScalarTy)
+           -> (at : JsonPath) -> ExprDesc -> Outcome (e : Expr [h] t ** RowLocal e)
 typeRowTerm r f rel h t at x =
-  andThen (typeTerm (rowEnv r f rel at) [h] t x) (\e => mapOutcome (\local => (e ** local)) (rowLocalAt f at e))
+  andThen (typeTerm (rowEnv r StoredRowScope f rel at) [h] t x) (\e => mapOutcome (\local => (e ** local)) (rowLocalAt f at e))

@@ -117,7 +117,6 @@ failing "Mismatch between: ClassAttribute and ClassRelation"
   renameWithin : RefusalKind
   renameWithin = RenameAcrossClasses (RelTarget authRelation) (RelTarget authRelation) relationIsNotAttribute
 
-
 -- Control: a flow refusal at a site of the closed sum, naming the kind that resolved to nothing.
 flowSite : FlowRefusal
 flowSite = UnknownKind (SiteEdge (MkName "Retry" Refl)) (MkName "Sacn" Refl)
@@ -137,3 +136,31 @@ cronField = BadCron (MkName "Sweep" Refl) CronDayOfWeek
 failing "Can't find an implementation for FromString ScheduleField"
   membersField : FlowRefusal
   membersField = BadCron (MkName "Sweep" Refl) "members"
+
+-- Control: a computed attribute reading another computed attribute, a tuple constraint reading a parameter, a
+-- refinement reading a row's attribute, each at its own scope.
+computedReadsComputed : RefusalKind
+computedReadsComputed = ComputedNotRowLocal (MkQualName (MkSchemaName "s") "r") "a" (ReadsComputed "b")
+
+tupleReadsParameter : RefusalKind
+tupleReadsParameter = TupleNotRowLocal (MkQualName (MkSchemaName "s") "c") ReadsParameter
+
+refinementReadsAttribute : RefusalKind
+refinementReadsAttribute = RefinementNotValueLocal (MkQualName (MkSchemaName "s") "t") (ReadsRowAttribute "a")
+
+-- bug B31 (control computedReadsComputed): a computed attribute's refusal citing a row attribute read, which a row's
+-- own term may read: only a value scope reads a row's attribute foreign.
+failing "Mismatch between: ValueScope and StoredRowScope"
+  computedReadsAttribute : RefusalKind
+  computedReadsAttribute = ComputedNotRowLocal (MkQualName (MkSchemaName "s") "r") "a" (ReadsRowAttribute "b")
+
+-- bug B31 (control tupleReadsParameter): a tuple constraint's refusal citing a computed attribute read, which only a
+-- generated column refuses (42P17).
+failing "Mismatch between: StoredRowScope and RowScope"
+  tupleReadsComputed : RefusalKind
+  tupleReadsComputed = TupleNotRowLocal (MkQualName (MkSchemaName "s") "c") (ReadsComputed "a")
+
+-- bug B31 (control refinementReadsAttribute): a refinement's refusal citing a refinement value read, its own value.
+failing "Can't find an implementation for isValueScope ValueScope = False"
+  refinementReadsValue : RefusalKind
+  refinementReadsValue = RefinementNotValueLocal (MkQualName (MkSchemaName "t") "t") ReadsRefinementValue

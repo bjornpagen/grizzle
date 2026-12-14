@@ -52,12 +52,12 @@ rowAttributes r = case r.definition of
 ||| A side's selection over its relation, `at` the side's `where` node, as constraint `c` states it: every conjunct
 ||| row-local, or every refusal of those that are not.
 export
-checkSelection : (c : QualName) -> (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty ExprDesc
-              -> Verdict Selection
-checkSelection c rel r at (MkNonEmpty x xs) =
+checkSelection : DeclaredNames -> (c : QualName) -> (relation : QualName) -> RelationDesc -> (at : JsonPath)
+              -> NonEmpty ExprDesc -> Verdict Selection
+checkSelection named c rel r at (MkNonEmpty x xs) =
   let hd = rowAttributes r
       one : (Nat, ExprDesc) -> Verdict RowPredicate
-      one (j, e) = case rowPredicate c rel hd (at ++ [AtIndex j]) e of
+      one (j, e) = case rowPredicate named c rel hd (at ++ [AtIndex j]) e of
         IsRowPredicate p => Accepted p
         NotRowLocal rs => Declined rs
   in case allAccepted (MkNonEmpty (one (0, x)) (map one (numbered 1 xs))) of

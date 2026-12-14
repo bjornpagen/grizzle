@@ -64,25 +64,32 @@ mutual
     ArmsNil : ArmsLocal []
     ArmsCons : ArmLocal a -> ArmsLocal as -> ArmsLocal (a :: as)
 
+||| What the first term that is not row-local reads, in any scope: a foreign read, or a call of a declared function
+||| (which Logical.Typing refuses at its node on a row, so a typed row term holds none).
+public export
+data NotLocal : LocalScope -> Type where
+  ReadsForeign : {0 s : LocalScope} -> ForeignRead s -> NotLocal s
+  CallsDeclared : {0 s : LocalScope} -> NotLocal s
+
 ||| Whether a term reads only its row: the proof, or what the first term that does not reads.
 public export
-data RowLocalCheck : Expr ctx t -> Type where
-  IsRowLocal : RowLocal e -> RowLocalCheck e
-  NotRowLocal : RowForeign -> RowLocalCheck e
+data RowLocalCheck : LocalScope -> Expr ctx t -> Type where
+  IsRowLocal : {0 s : LocalScope} -> RowLocal e -> RowLocalCheck s e
+  NotRowLocal : {0 s : LocalScope} -> NotLocal s -> RowLocalCheck s e
 
 -- Each decision below is one pass over the term, stopping at its first foreign term.
 mutual
   export
-  rowLocal : (e : Expr ctx t) -> RowLocalCheck e
+  rowLocal : {0 s : LocalScope} -> (e : Expr ctx t) -> RowLocalCheck s e
   rowLocal (ECol _ _) = IsRowLocal LocalCol
   rowLocal (ELit _ _) = IsRowLocal LocalLit
-  rowLocal (EParam _ _) = NotRowLocal ReadsParameter
-  rowLocal (EClaim _) = NotRowLocal ReadsClaim
-  rowLocal ETransactionTime = NotRowLocal ReadsTransactionTime
-  rowLocal (EStamp _ _ _) = NotRowLocal ReadsTransactionTime
-  rowLocal (ECall fn _ _) = NotRowLocal (CallsFunction fn)
+  rowLocal (EParam _ _) = NotRowLocal (ReadsForeign ReadsParameter)
+  rowLocal (EClaim _) = NotRowLocal (ReadsForeign ReadsClaim)
+  rowLocal ETransactionTime = NotRowLocal (ReadsForeign ReadsTransactionTime)
+  rowLocal (EStamp _ _ _) = NotRowLocal (ReadsForeign ReadsTransactionTime)
+  rowLocal (ECall _ _ _) = NotRowLocal CallsDeclared
   rowLocal (EApply f as) with (fnVolatility f) proof immutable
-    _ | Stable = NotRowLocal (CallsStable (fnKey f))
+    _ | Stable b = NotRowLocal (ReadsForeign (CallsStable b))
     _ | Immutable = case argsLocal as of
       Right ok => IsRowLocal (LocalApply immutable ok)
       Left why => NotRowLocal why
@@ -122,30 +129,30 @@ mutual
     (_, Left why, _) => NotRowLocal why
     (_, _, Left why) => NotRowLocal why
 
-  argsLocal : (as : Args ctx ts) -> Either RowForeign (ArgsLocal as)
+  argsLocal : {0 s : LocalScope} -> (as : Args ctx ts) -> Either (NotLocal s) (ArgsLocal as)
   argsLocal ArgNil = Right ArgsNil
   argsLocal (ArgCons x xs) = case rowLocal x of
     IsRowLocal a => map (ArgsCons a) (argsLocal xs)
     NotRowLocal why => Left why
 
-  namedLocal : (as : NamedArgs ctx) -> Either RowForeign (NamedLocal as)
+  namedLocal : {0 s : LocalScope} -> (as : NamedArgs ctx) -> Either (NotLocal s) (NamedLocal as)
   namedLocal NamedNil = Right NamedNilLocal
   namedLocal (NamedCons _ _ x xs) = case rowLocal x of
     IsRowLocal a => map (NamedConsLocal a) (namedLocal xs)
     NotRowLocal why => Left why
 
-  listLocal : (xs : List (Expr ctx t)) -> Either RowForeign (ListLocal xs)
+  listLocal : {0 s : LocalScope} -> (xs : List (Expr ctx t)) -> Either (NotLocal s) (ListLocal xs)
   listLocal [] = Right ListNil
   listLocal (x :: xs) = case rowLocal x of
     IsRowLocal a => map (ListCons a) (listLocal xs)
     NotRowLocal why => Left why
 
-  armLocal : (a : CaseArm ctx t) -> Either RowForeign (ArmLocal a)
+  armLocal : {0 s : LocalScope} -> (a : CaseArm ctx t) -> Either (NotLocal s) (ArmLocal a)
   armLocal (MkCaseArm _ x) = case rowLocal x of
     IsRowLocal a => Right (MkArmLocal a)
     NotRowLocal why => Left why
 
-  armsLocal : (as : List (CaseArm ctx t)) -> Either RowForeign (ArmsLocal as)
+  armsLocal : {0 s : LocalScope} -> (as : List (CaseArm ctx t)) -> Either (NotLocal s) (ArmsLocal as)
   armsLocal [] = Right ArmsNil
   armsLocal (a :: as) = case armLocal a of
     Right p => map (ArmsCons p) (armsLocal as)
@@ -174,7 +181,7 @@ tupleCheckPred = (.checkPred)
 
 ||| A tuple constraint's predicate as a TupleCheck, or what it reads that its row does not hold.
 export
-tupleCheck : DeclPath -> JsonPath -> (p : Expr [h] TyBool) -> Either RowForeign (TupleCheck h)
+tupleCheck : {0 s : LocalScope} -> DeclPath -> JsonPath -> (p : Expr [h] TyBool) -> Either (NotLocal s) (TupleCheck h)
 tupleCheck path at p = case rowLocal p of
   IsRowLocal local => Right (MkTupleCheck path at p local)
   NotRowLocal why => Left why

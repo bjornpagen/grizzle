@@ -16,11 +16,13 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Side
+import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Logical.Build
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
+import Grizzle.Schema.Env
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 
@@ -122,10 +124,14 @@ childRel = MkQualName (MkSchemaName "T") "Child"
 childDesc : RelationDesc
 childDesc = relation child key (field key text) [field pid text, field kind enumK, field flag boolT]
 
+-- Every name a declaration of layer T (these cases name no undeclared one).
+inT : DeclKind -> Name -> Lookup QualName
+inT _ n = Found (MkQualName (MkSchemaName "T") n.text)
+
 -- A selection of Child, checked directly.
 selectionOf : List ExprDesc -> Verdict Selection
 selectionOf [] = Declined (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented "no conjunct")) [])
-selectionOf (w :: ws) = checkSelection childRel childRel childDesc [] (MkNonEmpty w ws)
+selectionOf (w :: ws) = checkSelection inT childRel childRel childDesc [] (MkNonEmpty w ws)
 
 pinned : List ExprDesc -> Lookup String
 pinned ws = case selectionOf ws of
@@ -144,15 +150,21 @@ rowHeading = case mkHeading [MkAttribute (userNameLit "a") TyInt8, MkAttribute (
   _ => Missing
 
 scalarsOnly : TypeResolver
-scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undeclared)
+scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undeclared) inT
   where
     scalar : TypeDesc -> Outcome ScalarTy
     scalar (TypeScalar ScalarInt8) = Done TyInt8
     scalar (TypeScalar ScalarBool) = Done TyBool
     scalar _ = Internal (MkIce InTestDriver (Missed (LookupKind DeclRefinement)))
 
-rowFaults : TermFaults
+rowFaults : TermFaults RowScope
 rowFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (TupleNotRowLocal (MkQualName (MkSchemaName "T") "C"))
+
+computedFaults : TermFaults StoredRowScope
+computedFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (ComputedNotRowLocal rowQ "c")
+
+refinementFaults : TermFaults ValueScope
+refinementFaults = MkTermFaults (\x => RefinementNotValueLocal rowQ (ReadsRowAttribute x)) (RefinementNotValueLocal rowQ)
 
 root : JsonPath
 root = [AtKey "root"]
@@ -164,12 +176,12 @@ oneRefusal _ = Missing
 
 rowTermAt : ExprDesc -> Lookup (JsonPath, RefusalKind)
 rowTermAt x = case rowHeading of
-  Found h => oneRefusal (typeRowTerm scalarsOnly rowFaults rowQ h TyInt8 root x)
+  Found h => oneRefusal (typeRowTerm scalarsOnly computedFaults rowQ h TyInt8 root x)
   Missing => Missing
 
 rowTermDone : ExprDesc -> Bool
 rowTermDone x = case rowHeading of
-  Found h => case typeRowTerm scalarsOnly rowFaults rowQ h TyInt8 root x of
+  Found h => case typeRowTerm scalarsOnly computedFaults rowQ h TyInt8 root x of
     Done _ => True
     _ => False
   Missing => False
@@ -183,18 +195,20 @@ isUnknown : String -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
 isUnknown n (Found (p, UnknownAttribute _ m _)) q = p == q && m == n
 isUnknown _ _ _ = False
 
-isForeign : (RowForeign -> Bool) -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
+isForeign : ({0 s : LocalScope} -> ForeignRead s -> Bool) -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
 isForeign f (Found (p, TupleNotRowLocal _ why)) q = p == q && f why
+isForeign f (Found (p, ComputedNotRowLocal _ _ why)) q = p == q && f why
+isForeign f (Found (p, RefinementNotValueLocal _ why)) q = p == q && f why
 isForeign _ _ _ = False
 
-readsParameter, readsClaim : RowForeign -> Bool
+readsParameter, readsClaim : {0 s : LocalScope} -> ForeignRead s -> Bool
 readsParameter ReadsParameter = True
 readsParameter _ = False
 readsClaim ReadsClaim = True
 readsClaim _ = False
 
-callsF : RowForeign -> Bool
-callsF (CallsFunction "f") = True
+callsF : {0 s : LocalScope} -> ForeignRead s -> Bool
+callsF (CallsFunction (MkQualName (MkSchemaName "T") "f")) = True
 callsF _ = False
 
 fa, fzz : ExprDesc
@@ -213,7 +227,7 @@ typingChecks =
   , ("a rule term on a row is refused even when the row's environment carries atoms (OnRow decides, never atoms)",
       case rowHeading of
         Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
-                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] } (MkTermEnv (OnRow rowQ) scalarsOnly rowFaults "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root))
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root))
                                    [h] TyInt8 (ExprAttribute (safeNat 0) a)))
                      root
         Missing => False)
@@ -230,11 +244,11 @@ typingChecks =
           _ => False
         Missing => False)
   , ("a refinement's predicate reads its value, and a row attribute there is a foreign leaf reading that attribute, never an internal error",
-      (case typeValuePredicate scalarsOnly rowFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue ExprValue) of
+      (case typeValuePredicate scalarsOnly refinementFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue ExprValue) of
          Done _ => True
          _ => False)
       && isForeign (\w => case w of { ReadsRowAttribute _ => True; _ => False })
-           (oneRefusal (typeValuePredicate scalarsOnly rowFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue fa)))
+           (oneRefusal (typeValuePredicate scalarsOnly refinementFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue fa)))
            (root ++ [AtKey "right"])) ]
 
 check : String -> Bool -> IO Bool

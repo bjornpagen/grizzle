@@ -225,15 +225,9 @@ envParams e = e.term.params
 envRowsParams : Env -> TotalMap String Heading
 envRowsParams e = e.term.rowsParams
 
-||| A rule's term faults. A rule's row is the checker's (an attribute it lacks is refused by the typer's own leaf
-||| check), and a leaf a rule may not read is refused as a construct not lowered.
-ruleFaults : TermFaults
-ruleFaults = MkTermFaults (\a => NotImplemented ("an attribute " ++ a ++ " its row lacks"))
-                          (\_ => NotImplemented "a term reading what its program does not hold")
-
 mkEnv : CheckedSchema -> RuleSite -> SchemaName -> TotalMap String ScalarTy -> TotalMap String Heading -> JsonPath -> Env
 mkEnv cat site layer ps rps at =
-  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver cat) ruleFaults (schemaText layer) NoAtoms Missing Missing Missing ps rps at)
+  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver cat) (schemaText layer) NoAtoms Missing Missing Missing ps rps at)
         cat site []
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its

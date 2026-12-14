@@ -550,7 +550,7 @@ mutual
   transactionTerm ETransactionTime = True
   transactionTerm (EApply f args) = case fnVolatility f of
     Immutable => transactionArgs args
-    Stable => False
+    Stable _ => False
   transactionTerm _ = False
 
   transactionArgs : Args ctx ts -> Bool

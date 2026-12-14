@@ -231,7 +231,7 @@ buildSideRows cat c rel h (Filtered sel _) =
   mapOutcome SelectedIR
     (typeRowPredicate (typeResolver cat) faults rel h c sel.at (neMap rowTerm sel.conjuncts))
   where
-    faults : TermFaults
+    faults : TermFaults RowScope
     faults = MkTermFaults (\a => UnknownAttribute rel a NoNearest) (TupleNotRowLocal c.declName)
 
 -- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.

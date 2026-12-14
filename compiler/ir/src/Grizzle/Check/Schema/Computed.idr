@@ -46,7 +46,7 @@ record RowTerm (stored : Heading) (t : ScalarTy) where
 -- How a term's leaves are refused: a name the stored heading lacks is the relation's computed column (42P17) or no
 -- column at all; a foreign leaf names what it reads.
 export
-faultsOf : (relation : QualName) -> (heading : Heading) -> (column : String) -> TermFaults
+faultsOf : (relation : QualName) -> (heading : Heading) -> (column : String) -> TermFaults StoredRowScope
 faultsOf relation heading column = MkTermFaults unknown (ComputedNotRowLocal relation column)
   where
     unknown : String -> RefusalKind

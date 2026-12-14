@@ -182,8 +182,6 @@ data ConflictSelectReason : Type where
   SelectDisclosed : ConflictSelectReason
   SelectOutsideLockGroup : ConflictSelectReason
 
-||| What a tuple constraint's predicate reads that its own row does not hold. A tuple constraint is a table CHECK, an
-||| immutable predicate over the row's attributes alone, so each of these is refused at its term.
 ||| How a case's arms fail to be its sum's arms each once: an arm the sum has not, an arm named twice, or the sum's arms
 ||| no arm names.
 public export
@@ -223,26 +221,64 @@ data ErasureFault : Type where
   ||| A term widening the identity to its base type (its value would leave the group unerased).
   IdentityWidened : (group : QualName) -> ErasureFault
 
+||| Where a locally checked term stands, which decides what it may read: one row of a relation (a tuple constraint's
+||| table CHECK, a constraint side's selection), one stored row (a computed attribute, a generated column PostgreSQL
+||| computes from the row's stored columns alone, 42P17), or one value (a refinement type's domain CHECK).
 public export
-data RowForeign : Type where
-  ReadsParameter : RowForeign
-  ReadsClaim : RowForeign
-  ReadsTransactionTime : RowForeign
+data LocalScope = RowScope | StoredRowScope | ValueScope
+
+||| Whether a scope is a value's: a value scope holds the refinement's checked value, so it never reads one foreign.
+public export
+isValueScope : LocalScope -> Bool
+isValueScope ValueScope = True
+isValueScope RowScope = False
+isValueScope StoredRowScope = False
+
+||| A built-in PostgreSQL holds STABLE, not IMMUTABLE: a cast whose result depends on DateStyle, TimeZone or
+||| lc_monetary (pg_proc), so no CHECK or generated column reads it.
+public export
+data StableBuiltin : Type where
+  CastTimestampText : StableBuiltin
+  CastTextTimestamp : StableBuiltin
+  CastDateText : StableBuiltin
+  CastTextDate : StableBuiltin
+  CastTimestampDate : StableBuiltin
+  CastDateTimestamp : StableBuiltin
+  ||| money to any type.
+  CastFromMoney : (to : TypeSpelling) -> StableBuiltin
+  ||| Any type but money to money.
+  CastToMoney : (from : TypeSpelling) -> StableBuiltin
+  ||| A range to text.
+  CastRangeText : (range : TypeSpelling) -> StableBuiltin
+  ||| Text to a range.
+  CastTextRange : (range : TypeSpelling) -> StableBuiltin
+
+||| What a locally checked term reads that its scope does not hold, each refused at its term. A scope's own reads are
+||| no arm of it: a row reads its attributes (only a value scope reads a row's attribute foreign), a stored row its
+||| stored attributes (only a stored row reads a computed attribute foreign), a value itself (only a row reads a
+||| refinement's value foreign).
+public export
+data ForeignRead : LocalScope -> Type where
+  ReadsParameter : {0 s : LocalScope} -> ForeignRead s
+  ReadsClaim : {0 s : LocalScope} -> ForeignRead s
+  ReadsTransactionTime : {0 s : LocalScope} -> ForeignRead s
   ||| A rule's atom or a nested relation's parent row: a term of a query, not of a row.
-  ReadsRuleTerm : RowForeign
-  ||| A refinement's checked value or a flow's input, output or element.
-  ReadsForeignContext : RowForeign
-  ||| A declared function, by name (its body reads what it reads).
-  CallsFunction : (function : String) -> RowForeign
-  ||| Another relation's rows: a semijoin or an antijoin.
-  ReadsRelation : (relation : String) -> RowForeign
-  ||| A built-in function PostgreSQL holds stable, not immutable (a cast through the session's time zone).
-  CallsStable : (function : String) -> RowForeign
+  ReadsRuleTerm : {0 s : LocalScope} -> ForeignRead s
+  ||| A flow's input, output or element.
+  ReadsFlowTerm : {0 s : LocalScope} -> ForeignRead s
+  ||| A refinement's checked value, read where no value is checked.
+  ReadsRefinementValue : {0 s : LocalScope} -> {auto 0 notValue : isValueScope s = False} -> ForeignRead s
+  ||| A declared function (its body reads what it reads).
+  CallsFunction : {0 s : LocalScope} -> (function : QualName) -> ForeignRead s
+  ||| Another relation's or a query's rows: a semijoin, an antijoin, a constant lookup.
+  ReadsRelation : {0 s : LocalScope} -> (relation : QualName) -> ForeignRead s
+  ||| A built-in function PostgreSQL holds stable, not immutable.
+  CallsStable : {0 s : LocalScope} -> (function : StableBuiltin) -> ForeignRead s
   ||| Another computed attribute of the row: PostgreSQL computes a generated column from the row's stored columns
   ||| alone (42P17), so a computed attribute reads no computed attribute.
-  ReadsComputed : (attribute : String) -> RowForeign
+  ReadsComputed : (attribute : String) -> ForeignRead StoredRowScope
   ||| An attribute of a row, by name: a refinement type's predicate reads its checked value, and no row.
-  ReadsRowAttribute : (attribute : String) -> RowForeign
+  ReadsRowAttribute : (attribute : String) -> ForeignRead ValueScope
 
 ||| What a pattern's CHECK passes of PostgreSQL 19.0's limits on compiling it in a write (Grizzle.PgAxiom): a path of
 ||| consuming copies longer than a write at max_stack_depth = 100kB compiles (AxAreCompileLimits, pgAreMaxDepth), or a
@@ -737,14 +773,14 @@ data RefusalKind : Type where
   ||| A watch whose freshness is no positive count of milliseconds.
   WatchFreshnessNotPositive : (watch : QualName) -> RefusalKind
   ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
-  ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
+  ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : ForeignRead StoredRowScope) -> RefusalKind
   ||| A position attribute its relation's key or type does not hold (PositionRule).
   PositionRefused : (relation : QualName) -> (attribute : String) -> (rule : PositionRule) -> RefusalKind
   ||| A pattern whose CHECK a write cannot compile within PostgreSQL's limits (Grizzle.Regex.Are's areFit).
   PatternTooCostly : (pattern : String) -> (cost : PatternCost) -> RefusalKind
   ||| A refinement type's predicate reading what its checked value is not: it is the type's domain CHECK, an
   ||| immutable predicate over the value alone.
-  RefinementNotValueLocal : (refinement : QualName) -> (reads : RowForeign) -> RefusalKind
+  RefinementNotValueLocal : (refinement : QualName) -> (reads : ForeignRead ValueScope) -> RefusalKind
   ||| A range over a refinement type whose predicate is no interval of its value: PostgreSQL holds a range by its two
   ||| bounds, so only an interval's members are exactly those between a range's bounds.
   RangeOverNonInterval : (refinement : QualName) -> RefusalKind
@@ -790,7 +826,7 @@ data RefusalKind : Type where
   ||| A constraint whose violation query has no incremental form in the program (a recursion that loses rows).
   ConstraintCheckNotIncremental : (constraint : QualName) -> (program : DeclPath) -> RefusalKind
   ||| A tuple constraint's predicate reading what its own row does not hold.
-  TupleNotRowLocal : (constraint : QualName) -> (reads : RowForeign) -> RefusalKind
+  TupleNotRowLocal : (constraint : QualName) -> (reads : ForeignRead RowScope) -> RefusalKind
   ||| A mutable relation's key that does not lead with its lock group's key.
   KeyOutsideLockGroup : (relation : QualName) -> (lockGroup : String) -> RefusalKind
   ||| A mutable relation under a write-once lock group: its rows at a key are its group's founding's alone, never
