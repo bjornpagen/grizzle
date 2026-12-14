@@ -385,6 +385,9 @@ data RefusalKind : Type where
   ||| A refinement type's predicate reading what its checked value is not: it is the type's domain CHECK, an
   ||| immutable predicate over the value alone.
   RefinementNotValueLocal : (refinement : QualName) -> (reads : RowForeign) -> RefusalKind
+  ||| A range over a refinement type whose predicate is no interval of its value: PostgreSQL holds a range by its two
+  ||| bounds, so only an interval's members are exactly those between a range's bounds.
+  RangeOverNonInterval : (refinement : QualName) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -550,6 +553,7 @@ refusalCodes =
   , (229, "UnavailableUnderInstaller")
   , (230, "WatchFreshnessNotPositive")
   , (212, "RefinementNotValueLocal")
+  , (231, "RangeOverNonInterval")
   , (214, "PositionRefused")
   , (215, "PatternTooCostly")
   , (216, "TransactionTimeNotTimestamp")
@@ -676,6 +680,7 @@ refusalCodeNumber (UnavailableUnderInstaller _ _) = coded 229 "UnavailableUnderI
 refusalCodeNumber (WatchFreshnessNotPositive _) = coded 230 "WatchFreshnessNotPositive" Refl Refl
 refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
 refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
+refusalCodeNumber (RangeOverNonInterval _) = coded 231 "RangeOverNonInterval" Refl Refl
 refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl
 refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
 refusalCodeNumber (StampNotMicros _ _) = coded 217 "StampNotMicros" Refl Refl

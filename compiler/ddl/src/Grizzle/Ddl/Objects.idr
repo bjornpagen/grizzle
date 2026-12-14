@@ -158,6 +158,16 @@ byteaChecks _ (MkCheckedBytea NoByteBound ContentOpaque) = Done []
 byteaChecks _ (MkCheckedBytea (AtMostBytes n) ContentOpaque) = Done [("bytes", ByteBoundCheck n)]
 byteaChecks p (MkCheckedBytea b ContentUtf8) = utf8Checks (p ++ [AtKey "bytes"]) b
 
+-- The built-in range of an endpoint type: PostgreSQL's canonical ranges (int4range, int8range and daterange are
+-- discrete, so [1,5] and [1,6) are one value). A range over a refinement is its base's (resolve).
+builtinRange : JsonPath -> ScalarTy -> Outcome BuiltinType
+builtinRange _ TyInt4 = Done TInt4Range
+builtinRange _ TyInt8 = Done TInt8Range
+builtinRange _ (TyNumeric NumericAny) = Done TNumRange
+builtinRange _ TyDate = Done TDateRange
+builtinRange _ TyTimestamp = Done TTstzRange
+builtinRange p e = notYet p ("a range of " ++ scalarTyKey e)
+
 -- A scalar type as a table column's type and the checks it states. A refinement resolves by its declaration
 -- (resolve); the types not built yet are refused at the node.
 resolveBase : JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
@@ -185,7 +195,7 @@ resolveBase p ty facts = case ty of
   TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
   TyNumeric (NumericFixed _ _) => notYet p "a fixed-precision numeric"
   TyRefinement _ => notYet p "a refinement type over a refinement type"
-  TyRange _ => notYet p "a range type"
+  TyRange e => mapOutcome (\b => MkResolved (TyBuiltin b) [] FromAttributeType) (builtinRange p e)
   TyVector _ => notYet p "a vector type"
   TySearch _ => notYet p "a text search type"
   TySum _ => notYet p "a sum-typed value"
@@ -203,7 +213,7 @@ refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellI
 predicateChecks : {s : CheckedSchema} -> CatalogRender -> (d : Decl s DeclRefinement) -> Outcome (List (String, CheckPred))
 predicateChecks render d = case refinementCheck d of
   ValuesUnchecked => Done []
-  ValuesChecked {q} tc => mapOutcome (\e => [("predicate", PredCheck e)])
+  ValuesChecked {q} tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
                             (tupleCheckSqlOver render (valueHeading q (refinementBaseTy d)) (const EDomainValue) tc)
 
 -- A refinement's checks: its base's, then its predicate's.
@@ -221,6 +231,32 @@ resolve render p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name of
     Internal e => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
   Missing => ice ("a checked refinement type not declared: " ++ q.name)
+resolve render p (TyRange (TyRefinement q)) _ = case lookupDecl s DeclRefinement q.name of
+  Found d => andThen (builtinRange p (refinementBaseTy d)) (\b =>
+    andThen (rangeChecks b (refinementCheck d)) (\cs =>
+    mapOutcome (\qi => MkResolved (TyBuiltin b) cs (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name)))
+  Missing => ice ("a checked refinement type not declared: " ++ q.name)
+  where
+    -- An interval bound as the range of its base it states, in PostgreSQL's range input syntax.
+    boundText : IntervalBound -> String
+    boundText (AtLeast c) = "[" ++ c ++ ",)"
+    boundText (Above c) = "(" ++ c ++ ",)"
+    boundText (AtMost c) = "(," ++ c ++ "]"
+    boundText (Below c) = "(," ++ c ++ ")"
+    boundText (Exactly c) = "[" ++ c ++ "," ++ c ++ "]"
+
+    within : BuiltinType -> IntervalBound -> Outcome (SqlExpr NotNull)
+    within b x = case typedLit (TyBuiltin b) (boundText x) of
+      IsTextLit l => Done (EBinOp OpContainedBy EDomainValue (ELit l))
+      TextHasNul => ice "a range bound's literal holding U+0000"
+
+    -- A range of the refinement holds only its values: it lies within each bound its interval states (an empty range
+    -- lies within every one). A predicate that is no interval the catalogue refused at the range.
+    rangeChecks : BuiltinType -> RefinementCheck base -> Outcome (List (String, CheckPred))
+    rangeChecks _ ValuesUnchecked = Done []
+    rangeChecks b (ValuesChecked _ (IsInterval (MkNonEmpty x xs))) =
+      andThen (within b x) (\w => mapOutcome (\ws => [("predicate", PredCheck (foldl (EBinOp OpAnd) w ws))]) (traverseO (within b) xs))
+    rangeChecks _ (ValuesChecked _ NotInterval) = ice ("a range of " ++ q.name ++ ", whose predicate is no interval, admitted")
 resolve _ p t facts = resolveBase p t facts
 
 -- Domains -------------------------------------------------------------------------------------------------------------

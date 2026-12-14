@@ -205,12 +205,68 @@ data TypeFacts = TextFacts CheckedText | ByteaFacts CheckedBytea | NoFacts
 -- The header record: every slot's identity, and the refinements a column's type and stamp domain name
 --------------------------------------------------------------------------------
 
+||| One bound of an interval of a refinement's values, its literal's text as the predicate states it: `value >= c`,
+||| `value > c`, `value <= c`, `value < c`, `value = c`.
+public export
+data IntervalBound = AtLeast String | Above String | AtMost String | Below String | Exactly String
+
+||| Whether a predicate is an interval of its value: the conjunction of the bounds it states, each against an integer or
+||| decimal literal (a range holds exactly its members between its bounds only over an interval), or no interval.
+public export
+data IntervalShape = IsInterval (NonEmpty IntervalBound) | NotInterval
+
+-- A number literal's text, or a term that is none.
+data NumberText = IsNumber String | NotNumber
+
+numberText : ExprDesc -> NumberText
+numberText (ExprLiteral (ValueInteger i)) = IsNumber i.text
+numberText (ExprLiteral (ValueDecimal d)) = IsNumber d.text
+numberText _ = NotNumber
+
+-- `value op c`: the bound it states against an integer or decimal literal.
+boundOn : CompareOp -> ExprDesc -> IntervalShape
+boundOn op e = case (op, numberText e) of
+  (CompareGe, IsNumber c) => IsInterval (MkNonEmpty (AtLeast c) [])
+  (CompareGt, IsNumber c) => IsInterval (MkNonEmpty (Above c) [])
+  (CompareLe, IsNumber c) => IsInterval (MkNonEmpty (AtMost c) [])
+  (CompareLt, IsNumber c) => IsInterval (MkNonEmpty (Below c) [])
+  (CompareEq, IsNumber c) => IsInterval (MkNonEmpty (Exactly c) [])
+  _ => NotInterval
+
+-- `c op value` is `value (flipped op) c`.
+flippedOp : CompareOp -> CompareOp
+flippedOp CompareGe = CompareLe
+flippedOp CompareGt = CompareLt
+flippedOp CompareLe = CompareGe
+flippedOp CompareLt = CompareGt
+flippedOp op = op
+
+-- Two interval shapes' conjunction.
+bothBounds : IntervalShape -> IntervalShape -> IntervalShape
+bothBounds (IsInterval (MkNonEmpty a as)) (IsInterval (MkNonEmpty b bs)) = IsInterval (MkNonEmpty a (as ++ b :: bs))
+bothBounds _ _ = NotInterval
+
+||| A predicate's interval shape, read off its description: bounds on `value` (either side) against a literal, a
+||| between of literals, and conjunctions of them; any other term is no interval.
+export
+intervalOf : ExprDesc -> IntervalShape
+intervalOf (ExprCompare op ExprValue c) = boundOn op c
+intervalOf (ExprCompare op c ExprValue) = boundOn (flippedOp op) c
+intervalOf (ExprBetween ExprValue lo hi) = bothBounds (boundOn CompareGe lo) (boundOn CompareLe hi)
+intervalOf (ExprAnd (MkNonEmpty x xs)) = conjunction (intervalOf x) xs
+  where
+    conjunction : IntervalShape -> List ExprDesc -> IntervalShape
+    conjunction acc [] = acc
+    conjunction acc (y :: ys) = conjunction (bothBounds acc (intervalOf y)) ys
+intervalOf _ = NotInterval
+
 ||| What a refinement admits of its base's values: every one, or those its predicate holds of, typed once over its
-||| checked value `[value : base]` with the proof that it reads that value alone (a domain CHECK reads VALUE only).
+||| checked value `[value : base]` with the proof that it reads that value alone (a domain CHECK reads VALUE only), and
+||| its interval shape (a range of the refinement is admitted only over an interval).
 public export
 data RefinementCheck : ScalarTy -> Type where
   ValuesUnchecked : RefinementCheck base
-  ValuesChecked : {q : QualName} -> TupleCheck (valueHeading q base) -> RefinementCheck base
+  ValuesChecked : {q : QualName} -> TupleCheck (valueHeading q base) -> IntervalShape -> RefinementCheck base
 
 ||| A refinement type, resolved: its base, whether its `=` is value identity, its base's own text facts, and what it
 ||| admits of its base's values.
@@ -1387,7 +1443,19 @@ typeOf _ _ (TypeNumeric (PrecisionFixed pr sc)) =
   Done (plainTyped (TyNumeric (NumericFixed (fromInteger (cast pr.value)) (fromInteger (cast sc.value)))))
 typeOf _ p t@(TypeText pats _) =
   mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b))) (checkedPatterns p pats)
-typeOf sc p (TypeRange e) = mapOutcome (\x => plainTyped (TyRange x.ty)) (typeOf sc (p ++ [AtKey "endpoint"]) e)
+typeOf sc p (TypeRange e) =
+  andThen (rangeOver e) (\_ => mapOutcome (\x => plainTyped (TyRange x.ty)) (typeOf sc (p ++ [AtKey "endpoint"]) e))
+  where
+    -- A range over a refinement is admitted only where its predicate is an interval of its value.
+    rangeOver : TypeDesc -> Outcome ()
+    rangeOver (TypeRefinement n) = case (lookupKind DeclRefinement n.text sc.declared, refinementNamed n.text sc.refinements) of
+      (Found d, Found r) => case r.check of
+        CheckPredicate pr => case intervalOf pr of
+          NotInterval => Refused (MkNonEmpty (refuseAt p (RangeOverNonInterval (MkQualName d.dLayer n.text))) [])
+          IsInterval _ => Done ()
+        CheckNone => Done ()
+      _ => Done ()
+    rangeOver _ = Done ()
 typeOf _ _ (TypeVector d) = Done (plainTyped (TyVector (fromInteger (cast d.value))))
 typeOf _ _ t@(TypeBytea _ c) = let b = boundOfDesc t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
 typeOf _ _ (TypeSearch c) = Done (plainTyped (TySearch c))
@@ -2292,7 +2360,7 @@ refinementOf sc res (MkLayered layer p r) = andThen (typeOf sc (p ++ [AtKey "bas
     CheckPredicate e =>
       let q = MkQualName layer r.name.text
           faults = MkTermFaults (\a => RefinementNotValueLocal q (ReadsRowAttribute a)) (RefinementNotValueLocal q) in
-      mapOutcome (\tc => entry (ValuesChecked tc)) (typeValuePredicate res faults q t.ty (p ++ [AtKey "check", AtKey "predicate"]) e))
+      mapOutcome (\tc => entry (ValuesChecked tc (intervalOf e))) (typeValuePredicate res faults q t.ty (p ++ [AtKey "check", AtKey "predicate"]) e))
 
 -- A principal's claims, reads and updates resolved to their slots, each unknown one refused at its node.
 principalOf : (c : Counts) -> Declarations -> Layered PrincipalDesc -> Outcome (PrincipalEntry c)
@@ -2536,7 +2604,14 @@ typeIn s p t = case t of
   TypeEnum n _ => named DeclEnumeration n (\d => TyEnum (declName d) (enumOrdered d))
   TypeSet n => named DeclEnumeration n (\d => TySet (declName d))
   TypeSum n => closeWith (gathered (named DeclSum n (\_ => TyBool)) <+> refusing [refuseAt p (NotImplemented "a sum-typed value")]) (Done TyBool)
-  TypeRange e => mapOutcome TyRange (typeIn s (p ++ [AtKey "endpoint"]) e)
+  TypeRange e => andThen (typeIn s (p ++ [AtKey "endpoint"]) e) (\x => case x of
+    -- a range over a refinement only where its predicate is an interval of its value
+    TyRefinement q => case lookupDecl s DeclRefinement q.name of
+      Found d => case refinementCheck d of
+        ValuesChecked _ NotInterval => Refused (MkNonEmpty (refuseAt p (RangeOverNonInterval q)) [])
+        _ => Done (TyRange x)
+      Missing => Done (TyRange x)
+    _ => Done (TyRange x))
   TypeText pats _ => mapOutcome (\_ => TyText) (checkedPatterns p pats)
   TypeScalar k => Done (kindTy k)
   TypeNumeric PrecisionAny => Done (TyNumeric NumericAny)

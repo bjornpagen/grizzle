@@ -327,6 +327,9 @@ formatRefusalKind (PatternTooCostly pat (PastCompileBudget ns b)) =
 formatRefusalKind (RefinementNotValueLocal r reads) =
   "the refinement type " ++ qual r ++ "'s predicate reads " ++ rowForeign reads
     ++ ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
+formatRefusalKind (RangeOverNonInterval r) =
+  "a range of " ++ qual r ++ " holds every value between its bounds, but " ++ qual r ++ "'s predicate is no interval"
+    ++ " of its value; state it as bounds on its value (<, <=, >, >=, = or between a literal), joined by and"
 formatRefusalKind (ComputeAtTypes fn args) =
   "no " ++ fn ++ " takes (" ++ joinWith ", " args ++ "); give its arguments the types its signature names"
 formatRefusalKind ShardCountNotLiteral = "a shard's count is an int4 literal; write the number of shards as one"
