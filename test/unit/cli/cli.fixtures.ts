@@ -84,9 +84,16 @@ type GrammarMode =
  */
 type GrammarLine =
 	| {
-			readonly command: Exclude<PlainCommand, "migrate">
+			readonly command: Exclude<PlainCommand, "migrate" | "plan">
 			readonly config: string
 			readonly installation: Option.Option<string>
+	  }
+	| {
+			/** plan, and the role prefix its `--former-role-prefix` states, where it gives one, as migrate takes it. */
+			readonly command: "plan"
+			readonly config: string
+			readonly installation: Option.Option<string>
+			readonly formerRolePrefix: Option.Option<string>
 	  }
 	| {
 			/** migrate, its required `--lock-wait`, whole seconds, and the role prefix its `--former-role-prefix` states,
@@ -252,7 +259,9 @@ const plainLineGen =
 					lockWait: source.draw(lockWaitGen),
 					formerRolePrefix: source.draw(option(formerPrefixGen))
 				}
-			: { command, config, installation }
+			: command === "plan"
+				? { command, config, installation, formerRolePrefix: source.draw(option(formerPrefixGen)) }
+				: { command, config, installation }
 	}
 
 const lineGen: Gen<GrammarLine> = oneOf<GrammarLine>([
@@ -297,10 +306,10 @@ const unitsOf =
 				config,
 				...source.draw(flagOf("installation", line.installation)),
 				...(line.command === "migrate"
-					? [
-							source.draw(valuedGen(lockWaitFlag, String(line.lockWait))),
-							...source.draw(flagOf(formerRolePrefixFlag, line.formerRolePrefix))
-						]
+					? [source.draw(valuedGen(lockWaitFlag, String(line.lockWait)))]
+					: []),
+				...(line.command === "migrate" || line.command === "plan"
+					? source.draw(flagOf(formerRolePrefixFlag, line.formerRolePrefix))
 					: [])
 			]
 		}
@@ -329,19 +338,29 @@ const spelledGen: Gen<Spelled> = spelledOf(lineGen)
 /**
  * The grammar's lines, and for a witness while a plain command is pending, a line of that command: half the lines are
  * generate's, so each plain command is a fourteenth of the rest, which a floor of fifty cases misses one time in forty;
- * and while `--former-role-prefix` is pending, a migrate line that gives one.
+ * and while `--former-role-prefix` is pending, a migrate or plan line that gives one.
  */
 export const spelledSpace: Steered<Spelled, GrammarFeature> = steeredAtList(spelledGen, [
 	...Arr.map(plainCommands, (command) => [command, spelledOf(plainLineGen(command))] as const),
 	[
 		"--former-role-prefix",
-		spelledOf((source): GrammarLine => ({
-			command: "migrate",
-			config: source.draw(configGen),
-			installation: source.draw(option(valueGen)),
-			lockWait: source.draw(lockWaitGen),
-			formerRolePrefix: Option.some(source.draw(formerPrefixGen))
-		}))
+		spelledOf(
+			oneOf<GrammarLine>([
+				(source) => ({
+					command: "migrate",
+					config: source.draw(configGen),
+					installation: source.draw(option(valueGen)),
+					lockWait: source.draw(lockWaitGen),
+					formerRolePrefix: Option.some(source.draw(formerPrefixGen))
+				}),
+				(source) => ({
+					command: "plan",
+					config: source.draw(configGen),
+					installation: source.draw(option(valueGen)),
+					formerRolePrefix: Option.some(source.draw(formerPrefixGen))
+				})
+			])
+		)
 	]
 ])
 
@@ -379,6 +398,17 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 					kind: "migrate",
 					installation: choiceOf(line.installation),
 					lockWait: { millis: line.lockWait * 1000 },
+					formerRoles: formerRolesOf(line.formerRolePrefix)
+				}
+			}
+		}
+		if (line.command === "plan") {
+			return {
+				kind: "deploy",
+				config: line.config,
+				command: {
+					kind: "plan",
+					installation: choiceOf(line.installation),
 					formerRoles: formerRolesOf(line.formerRolePrefix)
 				}
 			}
@@ -460,7 +490,11 @@ export const grammarNotes = (s: Spelled): ReadonlyArray<GrammarFeature> => {
 			],
 			["a custom migration", isDraftingLine(line) && line.mode.kind === "custom"],
 			["--installation", Option.isSome(line.installation)],
-			["--former-role-prefix", line.command === "migrate" && Option.isSome(line.formerRolePrefix)],
+			[
+				"--former-role-prefix",
+				(line.command === "migrate" || line.command === "plan") &&
+					Option.isSome(line.formerRolePrefix)
+			],
 			["a flag spelled --flag=value", Arr.some(flags, (u) => u.tokens.length === 1)],
 			["a flag spelled --flag value", Arr.some(flags, (u) => u.tokens.length === 2)],
 			["the configuration file after a flag", s.units[0]?.role !== "config"]
@@ -515,7 +549,7 @@ const draftingNames: ReadonlyArray<string> = draftingCommands
 /**
  * The options the usage gives each command (usage.ts helpText), as a refusal of another option names them: generate's
  * flags for the drafting commands, `--phases` alone for check, `--installation`, `--lock-wait` and `--former-role-prefix` for
- * migrate, and `--installation` alone for the rest.
+ * migrate, `--installation` and `--former-role-prefix` for plan, and `--installation` alone for the rest.
  */
 export const optionsTaken = (command: string): ReadonlyArray<string> =>
 	Arr.contains(draftingNames, command)
@@ -524,7 +558,9 @@ export const optionsTaken = (command: string): ReadonlyArray<string> =>
 			? ["--phases"]
 			: command === "migrate"
 				? ["--installation", `--${lockWaitFlag}`, `--${formerRolePrefixFlag}`]
-				: ["--installation"]
+				: command === "plan"
+					? ["--installation", `--${formerRolePrefixFlag}`]
+					: ["--installation"]
 
 /** Whether `token` is an option some command takes: a flag, a valued or repeated flag with its value, or the help. */
 const knownOption = (token: string): boolean =>
@@ -706,12 +742,14 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 	]
 	if (!isDrafting(command)) {
 		/** The flags the command does not take: generate's, every one for check and `--custom` and `--name` for the
-		 * rest, and `--lock-wait` and `--former-role-prefix` for every command but migrate. */
+		 * rest, `--lock-wait` for every command but migrate, and `--former-role-prefix` for every command but migrate
+		 * and plan. */
 		const untaken: ReadonlyArray<Gen<Unit>> = [
 			constant({ role: "custom", tokens: ["--custom"] }),
 			valuedUnit("name"),
 			...(takesSchema(command) ? [] : [valuedUnit("installation")]),
-			...(command === "migrate" ? [] : [valuedUnit(lockWaitFlag), valuedUnit(formerRolePrefixFlag)])
+			...(command === "migrate" ? [] : [valuedUnit(lockWaitFlag)]),
+			...(command === "migrate" || command === "plan" ? [] : [valuedUnit(formerRolePrefixFlag)])
 		]
 		/** migrate's own faults: no `--lock-wait`, one of no whole number of seconds, and each of its valued flags'. */
 		const lockWaitFaults: ReadonlyArray<Gen<Fault>> =
@@ -719,9 +757,13 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 				? [
 						lockWaitFaultOf("noLockWait", units),
 						lockWaitFaultOf("badLockWait", units),
-						...valuedFaults(lockWaitFlag, units, fault),
-						...valuedFaults(formerRolePrefixFlag, units, fault)
+						...valuedFaults(lockWaitFlag, units, fault)
 					]
+				: []
+		/** migrate's and plan's `--former-role-prefix` faults: given twice, or given no value. */
+		const formerFaults: ReadonlyArray<Gen<Fault>> =
+			command === "migrate" || command === "plan"
+				? valuedFaults(formerRolePrefixFlag, units, fault)
 				: []
 		return oneOf<Fault>([
 			...common,
@@ -730,7 +772,8 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 					source.draw(insertedGen(units, source.draw(oneOf(nonEmpty(untaken, "an untaken flag")))))
 				),
 			...(takesSchema(command) ? valuedFaults("installation", units, fault) : []),
-			...lockWaitFaults
+			...lockWaitFaults,
+			...formerFaults
 		])
 	}
 	const custom: Unit = { role: "custom", tokens: ["--custom"] }
