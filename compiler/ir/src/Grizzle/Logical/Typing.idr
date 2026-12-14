@@ -157,8 +157,8 @@ firstVector (TyVector d :: _) = Found d
 firstVector (_ :: ts) = firstVector ts
 
 -- The registry's function a Desc compute names, chosen by its argument types (not yet checked against them).
-candidate : ComputeFn -> List ScalarTy -> Lookup ScalarFn
-candidate fn args =
+candidate : (QualName -> Lookup ScalarTy) -> ComputeFn -> List ScalarTy -> Lookup ScalarFn
+candidate baseOf fn args =
   let first = headLookup args in
   case fn of
     FnAdd => arith Add first
@@ -252,6 +252,14 @@ candidate fn args =
     arith op (Found t) = Found (FnArith op t)
     arith _ Missing = Missing
 
+    builtinEnd : ScalarTy -> Lookup RangeEndpoint
+    builtinEnd TyInt4 = Found EndInt4
+    builtinEnd TyInt8 = Found EndInt8
+    builtinEnd (TyNumeric _) = Found EndNumeric
+    builtinEnd TyDate = Found EndDate
+    builtinEnd TyTimestamp = Found EndTimestamp
+    builtinEnd _ = Missing
+
     range : RangeOp -> Lookup ScalarFn
     range op = case firstRange args of
       Found TyInt4 => Found (FnRange op EndInt4)
@@ -259,7 +267,13 @@ candidate fn args =
       Found (TyNumeric _) => Found (FnRange op EndNumeric)
       Found TyDate => Found (FnRange op EndDate)
       Found TyTimestamp => Found (FnRange op EndTimestamp)
+      Found (TyRefinement q) => case baseOf q of
+        Found b => case builtinEnd b of
+          Found e => Found (FnRange op (EndRefined q e))
+          Missing => Missing
+        Missing => Missing
       _ => Missing
+
 
     search : SearchOp -> Lookup ScalarFn
     search op = case firstSearch args of
@@ -307,8 +321,8 @@ shardCount env _ = refuse env ShardCountNotLiteral
 ||| The registry's function a Desc compute applies to arguments of these types, or Missing when the registry has none
 ||| for them (the checker refuses it at the compute's node). The one typing of a Desc compute.
 export
-resolveCompute : ComputeFn -> List ScalarTy -> Lookup ScalarFn
-resolveCompute fn args = case candidate fn args of
+resolveCompute : (QualName -> Lookup ScalarTy) -> ComputeFn -> List ScalarTy -> Lookup ScalarFn
+resolveCompute baseOf fn args = case candidate baseOf fn args of
   Found f => if paramList (scalarSig f) == args then Found f else Missing
   Missing => Missing
 
@@ -449,6 +463,13 @@ argsAt : (ts : List ScalarTy) -> List (Term ctx) -> Outcome (Args ctx ts)
 argsAt [] [] = Done ArgNil
 argsAt (t :: ts) (a :: as) = andThen (termAt t a) (\x => mapOutcome (ArgCons x) (argsAt ts as))
 argsAt _ _ = ice "a function applied to the wrong number of arguments"
+
+||| A refinement type's base, as the checker declared it.
+export
+refinementBase : TypeResolver -> QualName -> Lookup ScalarTy
+refinementBase r q = case r.typeEntry q.name of
+  Found (RefinementType _ _ b) => Found b
+  _ => Missing
 
 ||| A term at its refinement's base, when it is of a refinement type (FnAtBase); any other term as it is.
 export
@@ -647,10 +668,10 @@ mutual
   -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. A function over the refinement
   -- itself (greatest of two Moments is a Moment) keeps it.
   inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
-    case resolveCompute fn (argTypes (env.resolver) ts) of
+    case resolveCompute (refinementBase env.resolver) fn (argTypes (env.resolver) ts) of
       Found f => applied f ts
       Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs =>
-        case resolveCompute fn (argTypes (env.resolver) bs) of
+        case resolveCompute (refinementBase env.resolver) fn (argTypes (env.resolver) bs) of
           Found f => applied f bs
           Missing => refuse env (ComputeAtTypes (computeFnText fn) (map scalarTyKey (argTypes (env.resolver) ts)))))
     where

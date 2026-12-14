@@ -275,15 +275,34 @@ callCases =
 callFailures : List Failure
 callFailures = concatMap (\(label, got, want) => failIf (got /= want) "functionsCalled" label) callCases
 
+momentQ : QualName
+momentQ = MkQualName (MkSchemaName "Qti") "Moment"
+
+momentTy : ScalarTy
+momentTy = TyRefinement momentQ
+
+-- The checker's base of Moment: int8.
+moment : QualName -> Lookup ScalarTy
+moment q = if q.name == "Moment" then Found TyInt8 else Missing
+
 -- den's computes (Den.Lower.Schema's lease bound, Root's computed digest) resolve to the registry's functions at their
 -- signatures' argument types, so a term over them types instead of reaching Build unresolved.
 computeCases : List (String, Bool)
 computeCases =
-  [ ("plusMillis(timestamp, int8)", resolved (resolveCompute Desc.Ast.FnPlusMillis [TyTimestamp, TyInt8]) (FnTime PlusMillis))
-  , ("utcHour(timestamp)", resolved (resolveCompute Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
-  , ("framedSha256(text, sha256)", resolved (resolveCompute Desc.Ast.FnFramedSha256 [TyText, TySha256])
+  [ ("plusMillis(timestamp, int8)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnPlusMillis [TyTimestamp, TyInt8]) (FnTime PlusMillis))
+  , ("utcHour(timestamp)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
+  , ("framedSha256(text, sha256)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnFramedSha256 [TyText, TySha256])
                                             (Scalar.Registry.FnFramedSha256 (TyText ::: [TySha256])))
-  , ("plusMillis at another type is no function", case resolveCompute Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
+  , ("upper of a range of a refinement over int8 is a bound of the refinement", case resolveCompute moment Desc.Ast.FnUpper [TyRange momentTy] of
+      Found f => fnKey f == fnKey (FnRange Upper (EndRefined momentQ EndInt8)) && sigReturn (scalarSig f) == momentTy
+      Missing => False)
+  , ("width of a range of a refinement over int8 is an int8", case resolveCompute moment Desc.Ast.FnWidth [TyRange momentTy] of
+      Found f => sigReturn (scalarSig f) == TyInt8
+      Missing => False)
+  , ("a range of a refinement over text has no bound function", case resolveCompute (\_ => Found TyText) Desc.Ast.FnUpper [TyRange momentTy] of
+      Missing => True
+      Found _ => False)
+  , ("plusMillis at another type is no function", case resolveCompute (\_ => Missing) Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
       Missing => True
       Found _ => False) ]
   where

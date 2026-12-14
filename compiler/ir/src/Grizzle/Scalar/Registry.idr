@@ -64,9 +64,10 @@ public export
 data RangeOp = Lower | Upper | Width | PointIn | Allen
 
 ||| The endpoint types PostgreSQL 19 has built-in range types of (int4range, int8range, numrange, daterange,
-||| tstzrange).
+||| tstzrange), and a refinement over one of them (its range type is a range over the refinement's domain, so a bound
+||| is the refinement: upper of a range of Moments is a Moment).
 public export
-data RangeEndpoint = EndInt4 | EndInt8 | EndNumeric | EndDate | EndTimestamp
+data RangeEndpoint = EndInt4 | EndInt8 | EndNumeric | EndDate | EndTimestamp | EndRefined QualName RangeEndpoint
 
 public export
 endpointTy : RangeEndpoint -> ScalarTy
@@ -75,6 +76,7 @@ endpointTy EndInt8 = TyInt8
 endpointTy EndNumeric = TyNumeric NumericAny
 endpointTy EndDate = TyDate
 endpointTy EndTimestamp = TyTimestamp
+endpointTy (EndRefined q _) = TyRefinement q
 
 ||| Time: a timestamptz's wall-clock reading in UTC, days since 1970-01-01, and back.
 public export
@@ -223,6 +225,7 @@ fnDefined (FnLeast t) = isOrderedTy t
 fnDefined (FnGreatest t) = isOrderedTy t
 fnDefined (FnArith op t) = arithDefined op t
 fnDefined (FnRange Width EndTimestamp) = False
+fnDefined (FnRange Width (EndRefined _ EndTimestamp)) = False
 fnDefined (FnCosineDistance d) = andB (1 <= d) (d <= pgVectorMaxDimensions)
 -- an int4 count of at least 1
 fnDefined _ = True
@@ -401,6 +404,7 @@ widthTy EndInt8 = TyInt8
 widthTy EndNumeric = TyNumeric NumericAny
 widthTy EndDate = TyInt4
 widthTy EndTimestamp = TyInt8
+widthTy (EndRefined _ e) = widthTy e
 
 public export
 rangeSig : (op : RangeOp) -> RangeEndpoint -> ScalarSig (rangeArity op)
@@ -810,6 +814,7 @@ endpointKey EndInt8 = "int8"
 endpointKey EndNumeric = "numeric"
 endpointKey EndDate = "date"
 endpointKey EndTimestamp = "timestamptz"
+endpointKey (EndRefined q e) = "refined(" ++ scalarTyKey (TyRefinement q) ++ "," ++ endpointKey e ++ ")"
 
 timeKey : TimeOp -> String
 timeKey Wall = "wall"
