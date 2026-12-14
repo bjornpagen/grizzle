@@ -57,9 +57,7 @@ ascendingNames (a :: b :: rest) = andB (compareWire a b == LT) (ascendingNames (
 ||| the member that holds a sum's tag.
 public export
 isWireName : String -> Bool
-isWireName s = case unpack s of
-  [] => False
-  cs => andB (isWireChars cs) (s /= "kind")
+isWireName s = andB (isWireChars (unpack s)) (andB (s /= "") (s /= "kind"))
 
 ||| A member name or an arm tag of the format.
 public export
@@ -77,12 +75,18 @@ wire s = MkWireName s ok
 -- Closed vocabularies
 ------------------------------------------------------------------------------------------------------------------------
 
+||| Whether no text of a list equals `t`, decided on the texts.
+public export
+notIn : String -> List String -> Bool
+notIn _ [] = True
+notIn t (u :: us) = andB (u /= t) (notIn t us)
+
 ||| Whether no two texts of a list are equal, decided on the texts (literals reduce, so a vocabulary's check is
 ||| computed when it is compiled).
 public export
 distinctTexts : List String -> Bool
 distinctTexts [] = True
-distinctTexts (t :: ts) = andB (all (/= t) ts) (distinctTexts ts)
+distinctTexts (t :: ts) = andB (notIn t ts) (distinctTexts ts)
 
 ||| The word of a vocabulary whose text is `s`: the first value whose text equals it.
 public export

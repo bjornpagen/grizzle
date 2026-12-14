@@ -1378,7 +1378,7 @@ FieldsAccept (FMember _ s fs) (x :: xs) = (Accepts s (encodeIn s x), FieldsAccep
 FieldsAccept (FKind fs) xs = FieldsAccept fs xs
 FieldsAccept FValues [vb] = ValuesAccept vb
 
-0 memberGot : PrimLaws -> (n : WireName) -> (s : Spec Inner t) -> (fs : Fields Inner hk ts) -> (h : Here) -> (tag : String)
+0 memberGot : PrimLaws -> (n : WireName) -> (s : Spec v t) -> (fs : Fields v hk ts) -> (h : Here) -> (tag : String)
            -> (j : Json) -> (ms : List (String, Json)) -> (y : t) -> (ys : All ts)
            -> decode KnotArms Grizzle.Desc.Spec.knotShape s (AtKey n.text :: h) j = Got y
            -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got ys
@@ -1393,7 +1393,7 @@ memberGot l n s fs h tag j ms y ys p q with (n.text == n.text) proof e
     memberGot l n s fs h tag j ms y ys p q | True | Bad _ _ = absurd p
   memberGot l n s fs h tag j ms y ys p q | False = absurd (trans (sym e) (l.textRefl n.text))
 
-0 kindGot : PrimLaws -> (fs : Fields Inner NoKind ts) -> (h : Here) -> (tag : String) -> (ms : List (String, Json)) -> (ys : All ts)
+0 kindGot : PrimLaws -> (fs : Fields v NoKind ts) -> (h : Here) -> (tag : String) -> (ms : List (String, Json)) -> (ys : All ts)
          -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got ys
          -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape (FKind fs) h tag (("kind", JString tag) :: ms) = Got ys
 kindGot l fs h tag ms ys q with (tag == tag) proof e
@@ -1630,3 +1630,149 @@ mutual
 
   0 acceptArmSpawns : PrimLaws -> (x : ArmSpawnsDesc) -> Accepts (SKnot {v = Inner} KArmSpawns) (encodeArmSpawns x)
   acceptArmSpawns lw (MkArmSpawns t ss) = recordAccept lw armSpawnsF _ [ss, t] (acceptIn lw ((seqOf (knot KSpawn))) ss, (acceptIn lw (nameS) t, ()))
+
+------------------------------------------------------------------------------------------------------------------------
+-- Acceptance outside every knot
+------------------------------------------------------------------------------------------------------------------------
+
+||| A knot reads alike in either stratum.
+0 knotStratum : (k : Knot) -> (h : Here) -> (j : Json) -> readIn (SKnot {v = Outer} k) h j = readIn (SKnot {v = Inner} k) h j
+knotStratum k h (JObject _) = Refl
+knotStratum k h (JArray _) = Refl
+knotStratum k h (JString _) = Refl
+knotStratum k h (JInt _) = Refl
+knotStratum k h (JBool _) = Refl
+
+0 andNotLast : (a, b, c : Bool) -> andB a (andB (not b) (not c)) = True -> c = False
+andNotLast True False False _ = Refl
+andNotLast True False True prf = absurd prf
+andNotLast True True _ prf = absurd prf
+andNotLast False _ _ prf = absurd prf
+
+||| No member name of the format is `kind`.
+0 kindNotMember : PrimLaws -> (n : WireName) -> ("kind" == n.text) = False
+kindNotMember l (MkWireName t v) = trans (l.textSym "kind" t) (andNotLast _ _ _ v)
+
+Uninhabited (Choice []) where
+  uninhabited (Here _) impossible
+  uninhabited (There _) impossible
+
+||| An arm's `kind`, found among its members.
+0 kindAt : PrimLaws -> (fs : Fields Outer WithKind ts) -> (tag : String) -> (hs : All ts)
+        -> memberNamed "kind" (encodeFields Grizzle.Desc.Spec.encodeKnot fs tag hs) = Found (JString tag)
+kindAt l (FMember n s fs) tag (x :: xs) with ("kind" == n.text) proof e
+  kindAt l (FMember n s fs) tag (x :: xs) | False = kindAt l fs tag xs
+  kindAt l (FMember n s fs) tag (x :: xs) | True = absurd (trans (sym e) (kindNotMember l n))
+kindAt l (FKind fs) tag xs = Refl
+
+||| The tag of the arm a choice picks.
+public export
+chosenTag : Arms v a tss -> Choice tss -> String
+chosenTag (ALast arm) (Here _) = arm.tag.text
+chosenTag (ALast _) (There c) = absurd c
+chosenTag (ACons arm _) (Here _) = arm.tag.text
+chosenTag (ACons _ rest) (There c) = chosenTag rest c
+
+||| The members of the arm a choice picks, written.
+public export
+armMembers : Arms Outer a tss -> Choice tss -> List (String, Json)
+armMembers (ALast (MkArm t fs _)) (Here hs) = encodeFields Grizzle.Desc.Spec.encodeKnot fs t.text hs
+armMembers (ALast _) (There c) = absurd c
+armMembers (ACons (MkArm t fs _) _) (Here hs) = encodeFields Grizzle.Desc.Spec.encodeKnot fs t.text hs
+armMembers (ACons (MkArm _ _ _) rest) (There c) = armMembers rest c
+
+0 armsAre : (as : Arms Outer a tss) -> (c : Choice tss) -> encodeArms Grizzle.Desc.Spec.encodeKnot as c = JObject (armMembers as c)
+armsAre (ALast (MkArm _ _ _)) (Here hs) = Refl
+armsAre (ALast _) (There c) = absurd c
+armsAre (ACons (MkArm _ _ _) _) (Here hs) = Refl
+armsAre (ACons (MkArm _ _ _) rest) (There c) = armsAre rest c
+
+0 chosenIn : (as : Arms v a tss) -> (c : Choice tss) -> Elem (chosenTag as c) (armTags as)
+chosenIn (ALast arm) (Here _) = Here
+chosenIn (ALast _) (There c) = absurd c
+chosenIn (ACons arm _) (Here _) = Here
+chosenIn (ACons _ rest) (There c) = There (chosenIn rest c)
+
+0 chosenKind : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> memberNamed "kind" (armMembers as c) = Found (JString (chosenTag as c))
+chosenKind l (ALast (MkArm t fs _)) (Here hs) = kindAt l fs t.text hs
+chosenKind l (ALast _) (There c) = absurd c
+chosenKind l (ACons (MkArm t fs _) _) (Here hs) = kindAt l fs t.text hs
+chosenKind l (ACons (MkArm _ _ _) rest) (There c) = chosenKind l rest c
+
+0 notTrue : (b : Bool) -> not b = True -> b = False
+notTrue False _ = Refl
+notTrue True prf = absurd prf
+
+0 notInElem : PrimLaws -> (t : String) -> (us : List String) -> notIn t us = True -> Elem u us -> (t == u) = False
+notInElem l t [] _ e = absurd e
+notInElem l t (u :: us) p Here = trans (l.textSym t u) (notTrue _ (andBLeft p))
+notInElem l t (_ :: us) p (There e) = notInElem l t us (andBRight p) e
+
+0 justInjective : Found x = Found y -> x = y
+justInjective Refl = Refl
+
+0 stringInjective : JString x = JString y -> x = y
+stringInjective Refl = Refl
+
+mutual
+  ||| Acceptance outside every knot: every value of a spec is written as a node the reader reads.
+  export
+  0 acceptOut : PrimLaws -> (s : Spec Outer a) -> (x : a) -> Accepts s (encodeOut Grizzle.Desc.Spec.encodeKnot s x)
+  acceptOut l (SLeaf lf) x h = acceptLeaf l lf x h
+  acceptOut l (SList Sequence s) xs h =
+    let r = seqAccept s (encodeOutList Grizzle.Desc.Spec.encodeKnot s xs) (acceptOutAll l s xs) h 0 in (r.fst ** Builtin.fst r.snd)
+  acceptOut l (SList Set s) xs h =
+    let r = setJsonAccept l s (encodeOutList Grizzle.Desc.Spec.encodeKnot s xs) (acceptOutAll l s xs) h in (r.fst ** Builtin.fst r.snd)
+  acceptOut l (SList1 Sequence s) (MkNonEmpty x xs) h =
+    let r = seq1Accept s _ _ (AccCons (plain (acceptOut l s x)) (acceptOutAll l s xs)) h in (r.fst ** Builtin.fst r.snd)
+  acceptOut l (SList1 Set s) (MkNonEmpty x xs) h =
+    let r = setJson1Accept l s (encodeOut Grizzle.Desc.Spec.encodeKnot s x :: encodeOutList Grizzle.Desc.Spec.encodeKnot s xs) IsCons
+              (AccCons (plain (acceptOut l s x)) (acceptOutAll l s xs)) h in
+    (r.fst ** Builtin.fst r.snd)
+  acceptOut l (SKnot k) x h = rewrite knotStratum k h (encodeKnot k x) in acceptKnot l k x h
+  acceptOut l (SObj (MkObj (Record fs build) from fi cv asc)) x h with (from x)
+    acceptOut l (SObj (MkObj (Record fs build) from fi cv asc)) x h | Here hs =
+      let q = fieldsOut l fs "" hs h in (build q.fst ** mapGotEq _ q.snd build)
+    acceptOut l (SObj (MkObj (Record fs build) from fi cv asc)) x h | There c = absurd c
+  acceptOut l (SObj (MkObj (Sum as) from fi cv asc)) x h =
+    rewrite armsAre as (from x) in sumOut l as (from x) (andBRight asc) h
+
+  0 acceptOutAll : PrimLaws -> (s : Spec Outer a) -> (xs : List a) -> AllAccept s (\_ => ()) (encodeOutList Grizzle.Desc.Spec.encodeKnot s xs)
+  acceptOutAll l s [] = AccNil
+  acceptOutAll l s (x :: xs) = AccCons (plain (acceptOut l s x)) (acceptOutAll l s xs)
+
+  0 fieldsOut : PrimLaws -> (fs : Fields Outer hk ts) -> (tag : String) -> (hs : All ts) -> (h : Here)
+             -> IsGot (decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag (encodeFields Grizzle.Desc.Spec.encodeKnot fs tag hs))
+  fieldsOut l FNil tag [] h = ([] ** Refl)
+  fieldsOut l (FMember n s fs) tag (x :: xs) h =
+    let r = acceptOut l s x (AtKey n.text :: h)
+        q = fieldsOut l fs tag xs h in
+    (r.fst :: q.fst ** memberGot l n s fs h tag _ _ r.fst q.fst r.snd q.snd)
+  fieldsOut l (FKind fs) tag xs h = let q = fieldsOut l fs tag xs h in (q.fst ** kindGot l fs h tag _ q.fst q.snd)
+
+  0 sumOut : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTexts (armTags as) = True -> (h : Here)
+          -> IsGot (decodeShape KnotArms Grizzle.Desc.Spec.knotShape (Sum as) h (armMembers as c))
+  sumOut l as c dist h with (memberNamed "kind" (armMembers as c)) proof e
+    sumOut l as c dist h | Found (JString t) with (stringInjective (justInjective (trans (sym e) (chosenKind l as c))))
+      sumOut l as c dist h | Found (JString _) | Refl = armOut l as as c dist h
+    sumOut l as c dist h | Found (JObject _) = case trans (sym e) (chosenKind l as c) of Refl impossible
+    sumOut l as c dist h | Found (JArray _) = case trans (sym e) (chosenKind l as c) of Refl impossible
+    sumOut l as c dist h | Found (JInt _) = case trans (sym e) (chosenKind l as c) of Refl impossible
+    sumOut l as c dist h | Found (JBool _) = case trans (sym e) (chosenKind l as c) of Refl impossible
+    sumOut l as c dist h | Missing = case trans (sym e) (chosenKind l as c) of Refl impossible
+
+  0 armOut : PrimLaws -> (every : Arms Outer a uss) -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTexts (armTags as) = True
+          -> (h : Here) -> IsGot (decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as (chosenTag as c) h (armMembers as c))
+  armOut l every (ALast (MkArm t fs inj)) (Here hs) dist h with (t.text == t.text) proof e
+    armOut l every (ALast (MkArm t fs inj)) (Here hs) dist h | True =
+      let q = fieldsOut l fs t.text hs h in (inj q.fst ** mapGotEq _ q.snd inj)
+    armOut l every (ALast (MkArm t fs inj)) (Here hs) dist h | False = absurd (trans (sym e) (l.textRefl t.text))
+  armOut l every (ALast _) (There c) dist h = absurd c
+  armOut l every (ACons (MkArm t fs inj) rest) (Here hs) dist h with (t.text == t.text) proof e
+    armOut l every (ACons (MkArm t fs inj) rest) (Here hs) dist h | True =
+      let q = fieldsOut l fs t.text hs h in (inj q.fst ** mapGotEq _ q.snd inj)
+    armOut l every (ACons (MkArm t fs inj) rest) (Here hs) dist h | False = absurd (trans (sym e) (l.textRefl t.text))
+  armOut l every (ACons (MkArm t fs inj) rest) (There c) dist h with (t.text == chosenTag rest c) proof e
+    armOut l every (ACons (MkArm t fs inj) rest) (There c) dist h | False = armOut l every rest c (andBRight dist) h
+    armOut l every (ACons (MkArm t fs inj) rest) (There c) dist h | True =
+      absurd (trans (sym e) (notInElem l t.text (armTags rest) (andBLeft dist) (chosenIn rest c)))
