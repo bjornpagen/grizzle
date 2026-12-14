@@ -1,5 +1,5 @@
 ||| Den.Lower.Schema: a checked flow's attempts as declarations of the app's schema (slice 1 of den's lowering). Every
-||| attempt of a task is one claim, ended exactly once, and a task has at most one result, by keys, not by care:
+||| attempt of a task is one claim, ended at most once, and a task has at most one result, by keys, not by care:
 |||
 |||   <P>Root(root, kind, at)                     key (root)                insert-only: a root is never forgotten
 |||   <P>Task(root, task, kind, due)              key (root, task)          in DenRoot
@@ -168,7 +168,7 @@ constraints ns =
       [ExprCompare CompareLe (ExprRow aUntil) (ExprCompute FnPlusMillis [ExprRow aAt, longestLease])])))
   , c CEndOfClaim (RuleInclusion (side ns RAttemptEnd attemptKey []) (side ns RClaim attemptKey []))
   , c CResultOfEnd (RuleInclusion (side ns RResult (MkNonEmpty aRoot [aTask, aAttempt, aOutcome]) [])
-      (side ns RAttemptEnd (MkNonEmpty aRoot [aTask, aAttempt, aHow]) [howIn ns outcomes]))
+      (side ns RAttemptEnd (MkNonEmpty aRoot [aTask, aAttempt, aHow]) []))
   , c CRequeueOfEnd (RuleInclusion (side ns RRequeue attemptKey [])
       (side ns RAttemptEnd attemptKey [howIn ns requeueing]))
   , c CRequeueNext (RuleKey (side ns RRequeue (MkNonEmpty aRoot [aTask, aNext]) [])) ]

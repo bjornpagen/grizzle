@@ -9,6 +9,7 @@
 module Den.Lower.Names
 
 import Data.List
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
@@ -89,7 +90,12 @@ programWord PFail = "FailAttempt"
 programWord PRequeue = "RequeueAttempt"
 programWord PLapse = "LapseAttempt"
 
-||| Every word of a list distinct.
+||| Every word of a list distinct, ignoring case, as PostgreSQL compares an unquoted identifier.
+||| A word as PostgreSQL compares an unquoted identifier: ASCII letters in lower case.
+public export
+caseless : String -> String
+caseless s = pack (map toLower (unpack s))
+
 public export
 distinctWords : List String -> Bool
 distinctWords [] = True
@@ -97,7 +103,43 @@ distinctWords (w :: ws) = if occurs ws then False else distinctWords ws
   where
     occurs : List String -> Bool
     occurs [] = False
-    occurs (v :: vs) = if v == w then True else occurs vs
+    occurs (v :: vs) = if caseless v == caseless w then True else occurs vs
+
+-- Each census list holds every constructor of its sum: the match is total, so a new constructor fails to compile
+-- until it joins its list, and so its word joins the distinctness proofs below.
+export
+inRelations : (r : DenRelation) -> Elem r Names.denRelations
+inRelations RRoot = Here
+inRelations RTask = There Here
+inRelations RClaim = There (There Here)
+inRelations RAttemptEnd = There (There (There Here))
+inRelations RResult = There (There (There (There Here)))
+inRelations RRequeue = There (There (There (There (There Here))))
+
+export
+inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
+inEnumerations ETaskKind = Here
+inEnumerations ERootKind = There Here
+inEnumerations EHow = There (There Here)
+
+export
+inConstraints : (c : DenConstraint) -> Elem c Names.denConstraints
+inConstraints CTaskOfRoot = Here
+inConstraints CClaimOfTask = There Here
+inConstraints CClaimAfterEnd = There (There Here)
+inConstraints CClaimLease = There (There (There Here))
+inConstraints CEndOfClaim = There (There (There (There Here)))
+inConstraints CResultOfEnd = There (There (There (There (There Here))))
+inConstraints CRequeueOfEnd = There (There (There (There (There (There Here)))))
+inConstraints CRequeueNext = There (There (There (There (There (There (There Here))))))
+
+export
+inPrograms : (p : DenProgram) -> Elem p Names.denPrograms
+inPrograms PClaim = Here
+inPrograms PCommit = There Here
+inPrograms PFail = There (There Here)
+inPrograms PRequeue = There (There (There Here))
+inPrograms PLapse = There (There (There (There Here)))
 
 -- The census: relations and programs share a namespace, so their words together are distinct.
 export
@@ -118,30 +160,36 @@ public export
 rootLockGroup : Name
 rootLockGroup = MkName "DenRoot" Refl
 
-||| PostgreSQL's longest identifier, NAMEDATALEN - 1 bytes. den's words and stems are ASCII (Den.Check), so a name's
-||| length in characters is its length in bytes.
+||| PostgreSQL's longest identifier, NAMEDATALEN - 1 bytes.
 nameBytes : Nat
 nameBytes = 63
 
+||| A text's UTF-8 length: one to four bytes a code point, by its value.
+utf8Bytes : String -> Nat
+utf8Bytes s = foldl (\n, c => n + width (ord c)) 0 (unpack s)
+  where
+    width : Int -> Nat
+    width x = if x < 0x80 then 1 else if x < 0x800 then 2 else if x < 0x10000 then 3 else 4
+
 ||| A flow's name for a word: its stem, then the word. A name past 63 bytes is refused at the flow's node; a minted
 ||| name is never empty (a stem is a `Name`), so `EmptyName` is the engine's own fault.
-export
 mint : (at : JsonPath) -> (stem : Name) -> (word : String) -> Outcome Name
 mint at stem w =
   let text = stem.text ++ w in
-  if length text > nameBytes then Refused (MkNonEmpty (MkRefusal (InDescription at) (NameTooLong text)) [])
+  if utf8Bytes text > nameBytes then Refused (MkNonEmpty (MkRefusal (InDescription at) (NameTooLong text)) [])
   else case mkName text of
     IsName n => Done n
     EmptyName => Internal (MkIce ("den minted an empty name from the stem " ++ stem.text))
 
-||| Every name of one flow, minted once (`mintNames`), so the lowering and its programs read them and never spell one.
-public export
+||| Every name of one flow, minted once (`mintNames`, its one maker: the constructor is private), so the lowering and
+||| its programs read them and never spell one.
+export
 record FlowNames where
   constructor MkFlowNames
-  relation    : DenRelation -> Name
-  enumeration : DenEnumeration -> Name
-  constraint  : DenConstraint -> Name
-  program     : DenProgram -> Name
+  relationOf  : DenRelation -> Name
+  enumerationOf: DenEnumeration -> Name
+  constraintOf: DenConstraint -> Name
+  programOf   : DenProgram -> Name
 
 -- Each sum's names, minted one by one and handed out by a total match on the constructor, so no lookup can miss.
 
@@ -180,18 +228,18 @@ mintNames at s =
   both (both (relationNames at s) (enumerationNames at s)) (both (constraintNames at s) (programNames at s))
   `andThen` \((r, e), (c, p)) => Done (MkFlowNames r e c p)
 
-public export
-Eq DenRelation where
-  a == b = relationWord a == relationWord b
+export
+(.relation) : FlowNames -> DenRelation -> Name
+(.relation) = relationOf
 
-public export
-Eq DenEnumeration where
-  a == b = enumerationWord a == enumerationWord b
+export
+(.enumeration) : FlowNames -> DenEnumeration -> Name
+(.enumeration) = enumerationOf
 
-public export
-Eq DenConstraint where
-  a == b = constraintWord a == constraintWord b
+export
+(.constraint) : FlowNames -> DenConstraint -> Name
+(.constraint) = constraintOf
 
-public export
-Eq DenProgram where
-  a == b = programWord a == programWord b
+export
+(.program) : FlowNames -> DenProgram -> Name
+(.program) = programOf
