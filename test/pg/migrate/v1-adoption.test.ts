@@ -266,9 +266,9 @@ const adoptionCase = (
 			"adopting",
 			caFile
 		)
-		for (const command of ["check", "migrate", "drift"]) {
-			yield* ranOk(repoRoot, ws, [command], "adopting", caFile)
-		}
+		yield* ranOk(repoRoot, ws, ["check"], "adopting", caFile)
+		yield* ranOk(repoRoot, ws, ["migrate", "--former-role-prefix", old.prefix], "adopting", caFile)
+		yield* ranOk(repoRoot, ws, ["drift"], "adopting", caFile)
 		const prefixed = yield* rolesLedBy(old.prefix)
 		const keyed = yield* rolesLedBy(old.key)
 		const newRoles = Arr.dedupe([...prefixed, ...keyed])
