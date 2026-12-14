@@ -21,3 +21,4 @@ modules = Grizzle.Base.Bytes
         , Grizzle.Desc.Ast
         , Grizzle.Desc.Encode
         , Grizzle.Desc.Decode
+        , Grizzle.Desc.History

@@ -343,6 +343,7 @@ query q =
 writing : WritingDesc -> Json
 writing WritingCaller = arm "caller" []
 writing WritingTransactionTime = arm "transactionTime" []
+writing WritingStamp = arm "stamp" []
 writing (WritingComputed e) = arm "computed" [("expr", expr e)]
 writing (WritingPosition o) = arm "position" [("order", order o)]
   where
