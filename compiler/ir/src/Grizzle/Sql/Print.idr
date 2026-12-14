@@ -1679,28 +1679,27 @@ resultLines pr (ReturnsValue e _) = line (kw KReturn <~> exprSql pr e <+> semi)
 resultLines pr (ReturnsQuery q a _) =
   adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
 
--- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
--- own error), then each array's cardinality against the first's and its NULLs.
-guardLines : RowsGuard -> List Line
-guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
+-- Every relation parameter's arrays checked in one statement, so a call runs one guard whatever its inputs: each array
+-- one-dimensional, and each relation's arrays unnested together, where a row holding a NULL is either a NULL element or
+-- an array shorter than another (ROWS FROM pads the shorter with NULLs). A NULL is found by unnesting, never by
+-- array_position(x, NULL): that NULL takes the element type, and an array of a NOT NULL domain refuses it before
+-- comparing anything. Each column is its parameter's own name, qualified by the unnest's alias.
+guardLines : List RowsGuard -> List Line
+guardLines [] = []
+guardLines gs =
+  line (kw KIf <~> sepBy (sp <+> op OpOr <+> sp) (concatMap (\g => map dims (forget g.arrays)) gs ++ map nulls gs) <~> kw KThen)
+    ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlInvalidParameterValue))
+                           , assign (kw KMessage) (plain (PlainMessage ArraysNotOneRow)) ]))
+    ++ endIf
   where
-    refuse : List Line
-    refuse =
-      deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlInvalidParameterValue))
-                          , assign (kw KMessage) (plain (PlainMessage ArraysNotOneRow)) ]))
-
-    arrayGuard : SqlIdent -> SqlIdent -> List Line
-    arrayGuard first x =
-      line (kw KIf <~> kw KCoalesce <+> parens (commaSep [kw KArrayNdims <+> parens (ident x), nat 1]) <~> op OpNeq <~> nat 1
-          <~> kw KThen)
-        ++ refuse ++ endIf
-        -- A NULL element is found by unnesting, never by array_position(x, NULL): that NULL takes the element type, and
-        -- an array of a NOT NULL domain refuses it before comparing anything.
-        ++ line (kw KIf <~> cardinality (ident x) <~> op OpNeq <~> cardinality (ident first) <~> op OpOr <~> kw KExists
-             <~> parens (kws [KSelect, KFrom] <~> kw KPgCatalog <+> pu PDot <+> kw KUnnest <+> parens (ident x) <~> kw KAs
-                   <~> local LocalE <+> parens (local LocalV) <~> kw KWhere <~> localDot LocalE LocalV <~> kws [KIs, KNull])
-             <~> kw KThen)
-        ++ refuse ++ endIf
+    dims : SqlIdent -> Sql
+    dims x = kw KCoalesce <+> parens (commaSep [kw KArrayNdims <+> parens (ident x), nat 1]) <~> op OpNeq <~> nat 1
+    nulls : RowsGuard -> Sql
+    nulls (MkRowsGuard xs) =
+      kw KExists <~> parens (kws [KSelect, KFrom, KRows, KFrom]
+        <~> parens (commaSep (map (\x => kw KPgCatalog <+> pu PDot <+> kw KUnnest <+> parens (ident x)) (forget xs)))
+        <~> kw KAs <~> local LocalE <+> parens (commaSep (map ident (forget xs))) <~> kw KWhere
+        <~> sepBy (sp <+> op OpOr <+> sp) (map (\x => local LocalE <+> pu PDot <+> ident x <~> kws [KIs, KNull]) (forget xs)))
 
 -- Each gate: unless it holds, the call is refused GZ004 (gate_refused), before any statement and the lock. A gate is
 -- NOT NULL (its claims' accessors raise on a claim missing), so NOT of it is never NULL.
@@ -1750,7 +1749,7 @@ fnBodySql binds (MkFnBody ds gates gs rs lk ss cs res) =
                              , assign (kw KMessage) (plain (PlainMessage WritesReadCommitted)) ]))
       ++ endIf
       ++ gateLines pr gates
-      ++ concatMap guardLines gs
+      ++ guardLines gs
       ++ concatMap (fillLines pr) rs
       ++ lockLines lk
       ++ concatMap (stmtLines pr) ss

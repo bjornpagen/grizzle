@@ -253,8 +253,8 @@ fi
 # (MediaAbsent and MediaUrl into MediaAddress, MediaAddress's two verdicts into MediaAbsent and MediaUrl, the native
 # keys of MediaContentName into MediaAddress and of ModulePath into MediaFile): MediaAddress__pkey 7k (2k + 2k + k + k
 # + k), MediaAbsent__pkey, MediaUrl__pkey and MediaFile__pkey 3k, MediaContentName__pkey and ModulePath__pkey 2k, and
-# no sequential scan. The function runs at most 34 statements whatever k is: 14 parameter guards, the claims, the lock
-# set and its 2 locks, 6 inserts, 10 probes (auto_explain's nested statements). Each budget is a bound that only goes
+# no sequential scan. The function runs at most 21 statements whatever k is: one guard of every relation parameter's
+# arrays, the claims, the lock set and its 2 locks, 6 inserts, 10 probes (auto_explain's nested statements). Each budget is a bound that only goes
 # down: a fused probe set lowers it, and any extra seek or statement fails here.
 g="$here/golden/qti-media-whole"
 if required "$g/timeback.ddl.sql"; then
@@ -284,8 +284,8 @@ if required "$g/timeback.ddl.sql"; then
 	fi
 	statements=$(grep -c 'LOG:  duration:' <<<"$out")
 	# auto_explain logs each nested statement and the EXECUTE itself (the call's own statement)
-	if [ $((statements - 1)) -gt 34 ]; then
-		printf 'pg19-qti: the whole media write ran %d statements, over its budget of 34:\n%s\n' $((statements - 1)) "$out" >&2
+	if [ $((statements - 1)) -gt 21 ]; then
+		printf 'pg19-qti: the whole media write ran %d statements, over its budget of 21:\n%s\n' $((statements - 1)) "$out" >&2
 		exit 1
 	fi
 	for budget in MediaAddress__pkey:7 MediaAbsent__pkey:3 MediaUrl__pkey:3 MediaFile__pkey:3 MediaContentName__pkey:2 ModulePath__pkey:2; do
@@ -297,6 +297,15 @@ if required "$g/timeback.ddl.sql"; then
 		fi
 	done
 	grep -q '^scans 0$' <<<"$out" || { printf 'pg19-qti: the whole media write scanned a table:\n%s\n' "$out" >&2; exit 1; }
+	# Its one guard statement still refuses a relation's arrays that are not one row each (22023), before any write: a
+	# NULL element, and arrays of two lengths (each in the second array, bytea[]: the first's domain refuses a NULL itself).
+	second="^\\('[^']*'::\"TimebackStored\".\"MediaAbsentStatus\"\\[\\], E\\{0,1\\}'{\\)"
+	for bad in "s/$second/\\1NULL,/" "s/$second[^,]*,/\\1/"; do
+		got=$(psql -X -q -A -t -d "$d" -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" \
+			-c 'SET ROLE "l__TimebackLists__timeback_loader_app"' -c 'SET ROLE "r__TimebackLists__timeback_loader_app_loader"' \
+			-c "SET grizzle_r.claims = '{}'" -c "$w" -c "EXECUTE $wn($(sed "$bad" <<<"$args"))" 2>&1 || true)
+		grep -q 'ERROR:  22023:' <<<"$got" || { printf 'pg19-qti: the whole media write took arrays not one row each (%s):\n%s\n' "$bad" "$got" >&2; exit 1; }
+	done
 	echo "pg19-qti: the whole media write ran $((statements - 1)) statements and $(awk '$1 == "seeks" { s += $3 } END { print s }' <<<"$out") seeks for 7k rows (k = $k), within its budgets, scanning no table"
 fi
 
