@@ -1031,6 +1031,15 @@ export class LedgerUncompiled extends Data.TaggedError("LedgerUncompiled")<{
 	}
 }
 
+/** The session's lock_timeout, its run's lock wait (apply.ts boundSession), could not be set as it opened: nothing ran. */
+export class SessionUnbounded extends Data.TaggedError("SessionUnbounded")<{
+	readonly failure: StatementFailure
+}> {
+	override get message(): string {
+		return `the migration session's lock_timeout could not be set to its lock wait: ${failureText(this.failure)}`
+	}
+}
+
 /** The ledger of `schema` could not be read. */
 export class LedgerUnread extends Data.TaggedError("LedgerUnread")<{
 	readonly key: InstallationKey
@@ -1732,6 +1741,7 @@ export type ApplyReason =
 	| SignInFailed
 	| DecoderUnreplicated
 	| SignalUngranted
+	| SessionUnbounded
 	| LedgerUnread
 	| LedgerDamaged
 	| AppliedEdited
@@ -1813,6 +1823,7 @@ const stageOf = {
 	DecoderUnreplicated: "replication",
 	SignalUngranted: "signal",
 	LedgerUncompiled: "ledger",
+	SessionUnbounded: "ledger",
 	LedgerUnread: "ledger",
 	LedgerDamaged: "ledger",
 	AppliedEdited: "edited",
@@ -1982,6 +1993,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "RoleUnread":
 		case "OwnerUnread":
 		case "LockUnread":
+		case "SessionUnbounded":
 		case "LedgerUnread":
 		case "NamespaceUnread":
 		case "SignInUnread":
@@ -2094,6 +2106,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "SignInUnread":
 			case "SignInUnconnected":
 			case "SignInFailed":
+			case "SessionUnbounded":
 				return undefined
 			case "LockTableShort":
 			case "OwnerUnread":
@@ -2185,6 +2198,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "DecoderUnreplicated":
 			case "SignalUngranted":
 			case "LedgerUncompiled":
+			case "SessionUnbounded":
 			case "LedgerUnread":
 			case "LedgerDamaged":
 			case "HistoryRefused":
@@ -2227,6 +2241,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "RoleUnread":
 			case "OwnerUnread":
 			case "LockUnread":
+			case "SessionUnbounded":
 			case "LedgerUnread":
 			case "StatementFailed":
 			case "GuardedTableUnbracketed":

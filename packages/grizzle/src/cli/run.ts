@@ -80,6 +80,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "SignInUnconnected":
 		case "SignInFailed":
 		case "LedgerUncompiled":
+		case "SessionUnbounded":
 		case "LedgerUnread":
 		case "LedgerDamaged":
 		case "AppliedEdited":

@@ -437,12 +437,17 @@ const inPlaceRenames = (
  */
 interface RoleCrossing {
 	readonly renames: InPlaceRenames
+	/** The roles of the logins a declaration renames, each to its renamed login's target role: the crossing moves
+	 * them where it crosses at all (a record before keys, whose roles move to the key's names and space); a record
+	 * that crosses nothing leaves them to the declaration (diff/declared.ts loginRenamed). */
+	readonly declaredLogins: ReadonlyMap<string, string>
 	readonly stays: ReadonlyArray<string>
 }
 
 /** The renames of a crossing from an empty snapshot: none, since it installs nothing to rename or keep. */
 const noRenames: RoleCrossing = {
 	renames: { schemas: new Map(), wholeViews: new Map(), roles: new Map() },
+	declaredLogins: new Map(),
 	stays: []
 }
 
@@ -469,9 +474,17 @@ const installedRenames = (
 	const loginRenamed = new Map<string, string>(
 		declared.renames.flatMap((r) => (r.kind === "login" ? [[r.from.login, r.to.login] as const] : []))
 	)
+	const renamedInto = new Set(loginRenamed.values())
 	const loginPairs = Object.entries(record.logins).flatMap(
 		([login, role]): ReadonlyArray<readonly [string, string]> => {
-			const now = target.logins[loginRenamed.get(login) ?? login]
+			const now = target.logins[login]
+			return now === undefined || loginRenamed.has(login) || renamedInto.has(login) ? [] : [[role, now]]
+		}
+	)
+	const declaredLoginPairs = Object.entries(record.logins).flatMap(
+		([login, role]): ReadonlyArray<readonly [string, string]> => {
+			const to = loginRenamed.get(login)
+			const now = to === undefined ? undefined : target.logins[to]
 			return now === undefined ? [] : [[role, now]]
 		}
 	)
@@ -508,7 +521,7 @@ const installedRenames = (
 		}
 	)
 	const rolePairs = [...loginPairs, ...theoryPairs, ...hashedPairs]
-	const paired = new Set(rolePairs.map(([from]) => from))
+	const paired = new Set([...rolePairs, ...declaredLoginPairs].map(([from]) => from))
 	return {
 		renames: {
 			schemas: freedRenames(
@@ -519,6 +532,7 @@ const installedRenames = (
 			wholeViews: freedRenames(moved(wholes), schemas, "schema"),
 			roles: freedRenames(moved(rolePairs), roles, "role")
 		},
+		declaredLogins: moved(declaredLoginPairs),
 		stays: [
 			...rolePairs.filter(([from, to]) => from === to).map(([from]) => from),
 			...[...roles].filter((role) => !paired.has(role))
@@ -585,7 +599,24 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		/** The record's schemas and roles the crossing renames in place to the target's names (diff/renamed.ts), paired
 		 * once, on the record as the database holds it: the relocation grants the internals schema to each role under
 		 * the name it ends with, and the renames run after it, in the same crossing. */
-		const inPlace = inPlaceRenames(input.previous, state, installedKey, input.declared)
+		const roleCrossing = inPlaceRenames(input.previous, state, installedKey, input.declared)
+		/** Whether the record crosses at all: it relocates, or the key renames a schema or role of it. A record that
+		 * crosses nothing leaves a declared login rename to the declarations, as any draft does. */
+		const crosses =
+			roleCrossing.renames.schemas.size + roleCrossing.renames.wholeViews.size + roleCrossing.renames.roles.size >
+				0 ||
+			(({ carried, restated }) => carried.length + restated.length > 0)(
+				relocated(original, state, installation.names.schema, roleCrossing.renames.roles)
+			)
+		const inPlace: RoleCrossing = crosses
+			? {
+					...roleCrossing,
+					renames: {
+						...roleCrossing.renames,
+						roles: new Map([...roleCrossing.renames.roles, ...roleCrossing.declaredLogins])
+					}
+				}
+			: noRenames
 		const relocation = relocated(original, state, installation.names.schema, inPlace.renames.roles)
 		const renamed = renamedInPlace(relocation.previous, inPlace.renames)
 		const crossing = crossingOf(

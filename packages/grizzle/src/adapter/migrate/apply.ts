@@ -63,6 +63,7 @@ import {
 	LedgerUncompiled,
 	LedgerUnlocked,
 	LedgerUnread,
+	SessionUnbounded,
 	type LockedTransaction,
 	type LockHolder,
 	LockTableExhausted,
@@ -3161,6 +3162,52 @@ export interface MigrateInput extends ApplyInput {
 }
 
 /**
+ * What bounds every lock wait of a session (boundSession): `grizzle migrate`'s, its lock wait (LockWait); `grizzle
+ * plan`'s, which takes no lock it waits for past the reads it plans by, the same lock wait's default bound is its own
+ * call's to state, so a plan's session is bounded by the server's lock_timeout as it stands.
+ */
+type SessionBound = { readonly kind: "migrate"; readonly lockWait: LockWait } | { readonly kind: "plan" }
+
+/**
+ * lock_timeout for the whole session, set once as it opens, before any read (`SELECT set_config('lock_timeout',
+ * '<ms>ms', false)`, at least 1 ms, since 0 would disable it): every statement it sends after, a catalog read among them,
+ * waits no longer on a lock than the run's lock wait. A read of the installed catalog may take locks it never names
+ * (PostgreSQL 19 ruleutils.c: pg_get_viewdef and pg_get_ruledef deparse a view's query through AcquireRewriteLocks,
+ * ACCESS SHARE on every relation it reads, so a session holding one of them ACCESS EXCLUSIVE stalled `grizzle migrate
+ * --lock-wait 0` unbounded); bounded, it is refused 55P03 at the lock wait instead. A transaction that takes the ledger
+ * sets its own, the rest of the lock wait, as before (ledgerLockTexts), local to it.
+ */
+const boundSession = (
+	session: MigrationSession,
+	bound: SessionBound
+): Effect.Effect<void, MigrateError<SessionUnbounded>> => {
+	switch (bound.kind) {
+		case "plan":
+			return Effect.void
+		case "migrate":
+			return session
+				.apart([oneShotStatement(sessionLockTimeout(bound.lockWait.millis).sql, [])])
+				.pipe(
+					Effect.asVoid,
+					Effect.mapError((failure) => stopped(new SessionUnbounded({ failure })))
+				)
+	}
+}
+
+/** `SELECT set_config('lock_timeout', '<millis>ms', false)`, at least 1 ms: the session's lock_timeout (boundSession). */
+const sessionLockTimeout = (millis: number): CatalogQuery<string> => ({
+	sql: emitCatalog(
+		C.query(
+			[C.catalogCall("set_config", [C.text("lock_timeout"), C.text(`${Math.max(1, millis)}ms`), C.bool(false)])],
+			[],
+			[]
+		)
+	),
+	what: "the session's lock_timeout",
+	row: ([setting]) => setting
+})
+
+/**
  * Binds every target to the connection's installation (checkTargets), then connects as the migration identity and
  * runs `run` over the session and the bound targets: a target refused is refused before any connection is opened.
  */
@@ -3188,13 +3235,14 @@ const withCheckedSession = <A, R extends MigrateReason>(
 const withBoundSession = <A, R extends MigrateReason, G>(
 	input: ApplyInput,
 	go: Effect.Effect<void, never, G>,
+	bound: SessionBound,
 	run: (
 		session: MigrationSession,
 		checked: ReadonlyArray<Checked>
 	) => Effect.Effect<A, MigrateError<R>, Scope.Scope>
 ): Effect.Effect<
 	A,
-	MigrateError<R | TargetReason | ConnectRefused | FormerRolesUnbound>,
+	MigrateError<R | TargetReason | ConnectRefused | FormerRolesUnbound | SessionUnbounded>,
 	Scope.Scope | G
 > =>
 	Effect.gen(function* () {
@@ -3204,6 +3252,7 @@ const withBoundSession = <A, R extends MigrateReason, G>(
 		/** Nothing of the database is read before the go: the binding, the survey under the lock and every folder
 		 * after it. */
 		yield* go
+		yield* boundSession(session, bound)
 		const formers = yield* boundFormers(session, input.targets, input.formerRoles)
 		/** Bound nothing, the targets stand as checked offline: each is filled once. */
 		const checked =
@@ -3228,7 +3277,7 @@ export const checkDriftOf = Effect.fn("checkDriftOf")(function* (
 export const planMigrations = Effect.fn("planMigrations")(function* (
 	input: ApplyInput
 ): Effect.fn.Return<ReadonlyArray<SchemaVerdict>, MigrateError<ApplyReason>, Scope.Scope> {
-	return yield* withBoundSession(input, Effect.void, planChecked)
+	return yield* withBoundSession(input, Effect.void, { kind: "plan" }, planChecked)
 }, Effect.scoped)
 
 /** `grizzle migrate`: binds every target, then connects as the migration identity and applies every target. */
@@ -3244,7 +3293,7 @@ export const applyMigrations = Effect.fn("applyMigrations")(function* (
 		input.ready,
 		Arr.map(input.targets, (t) => t.key)
 	)
-	return yield* withBoundSession(input, go, (session, checked) =>
+	return yield* withBoundSession(input, go, { kind: "migrate", lockWait }, (session, checked) =>
 		applyChecked(session, checked, lockWait)
 	)
 }, Effect.scoped)
