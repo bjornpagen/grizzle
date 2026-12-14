@@ -287,7 +287,12 @@ export default defineConfig(
 			"upstream/**",
 			"**/*.schema.g.js",
 			"**/*.schema.g.d.ts",
-			"test/e2e/consumer/*/main.ts"
+			"test/e2e/consumer/*/main.ts",
+			"test/e2e/consumer/analytics-metis/world.ts",
+			"test/e2e/consumer/analytics-metis/metis.schema.ts",
+			"test/e2e/consumer/analytics-metis/grizzle.config.ts",
+			"test/e2e/consumer/analytics/*.schema.ts",
+			"test/e2e/consumer/analytics/*.config.ts"
 		],
 		restrictedImports: { paths: [], patterns: [] },
 		restrictedGlobals: [],

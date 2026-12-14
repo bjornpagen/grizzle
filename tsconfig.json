@@ -243,5 +243,15 @@
 		"toolchain.config.ts",
 		"test.config.ts"
 	],
-	"exclude": ["test/e2e/consumer/*/main.ts"]
+	"exclude": [
+		"test/e2e/consumer/*/main.ts",
+		"test/e2e/consumer/analytics-metis/world.ts",
+		// Until Desc v4's Layer.export / Layer.import (C-DESC, NEXT-API) and the config's `imports` (NEXT-TOOLS) are on
+		// next, the analytics case's schema modules and configurations cannot type against the schema API; the e2e
+		// (test/e2e/analytics.ts) holds them in their consumers, its reds naming those owners. Deleted when they land.
+		"test/e2e/consumer/analytics-metis/metis.schema.ts",
+		"test/e2e/consumer/analytics-metis/grizzle.config.ts",
+		"test/e2e/consumer/analytics/*.schema.ts",
+		"test/e2e/consumer/analytics/*.config.ts"
+	]
 }

@@ -12,6 +12,8 @@
  * survived and both versions' programs answer. A second consumer, Blueprint Builder's (test/e2e/consumer/blueprint over
  * test/fixtures/consumers/blueprint/standards.schema.ts, the schema its consumer owner restated), installs into a
  * database of its own, loads and cuts over a release, and reads currentRelease as a builder of attested claims.
+ * A third case, Analytics's first query (test/e2e/analytics.ts), installs two installations into one database, metis
+ * exporting owner queries and analytics importing them, and reads them as the released role and as a denied one.
  *
  * Every phase is distinct. A phase runs when every phase it needs passed. Otherwise it is "not reached", naming the
  * failed phase it needed. A phase that runs either passes or fails with its exact error (its command's own output),
@@ -33,6 +35,7 @@ import {
 	Path,
 	String as Str
 } from "effect"
+import { analyticsPhases } from "#test/e2e/analytics.ts"
 import { blueprintPhases } from "#test/e2e/blueprint.ts"
 import {
 	basePhases,
@@ -55,7 +58,8 @@ type Outcome =
 const phasesOf = (run: Run, target: string): ReadonlyArray<Phase> => [
 	...basePhases(run, target),
 	...shopPhases(run),
-	...blueprintPhases(run)
+	...blueprintPhases(run),
+	...analyticsPhases(run)
 ]
 
 /**

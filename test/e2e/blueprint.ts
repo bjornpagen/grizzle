@@ -15,7 +15,7 @@ import {
 	freshDatabase,
 	generate,
 	generatedPair,
-	installConsumer,
+	installPackage,
 	migrate,
 	migrationWritten,
 	type Phase,
@@ -39,10 +39,14 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 			name: "blueprint-install",
 			setup: true,
 			needs: ["pack"],
-			body: installConsumer(run, "blueprint-install", blueprint, [
-				templateOf(run, "blueprint"),
-				`${run.repo}/test/fixtures/consumers/blueprint`
-			])
+			body: installPackage(
+				run,
+				"blueprint-install",
+				blueprint,
+				[templateOf(run, "blueprint"), `${run.repo}/test/fixtures/consumers/blueprint`],
+				"e2e-consumer",
+				[]
+			)
 		},
 		{
 			name: "blueprint-generate",

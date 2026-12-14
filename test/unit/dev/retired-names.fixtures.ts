@@ -280,8 +280,63 @@ const metisNames =
 const metisCallers =
 	"metis's own code quoted as a requirement's caller (its paths, levels, declarations and v1 API calls: packages/*/src/level.ts, qti-pie's Ledger and Delivery, g.series, g.place, g.race, g.mirrors, g.contained, g.derived, change sets, drawn seeds) and the oracle importer's gap labels (an interior stage, a take stage), verbatim"
 
+const metisAnalytics =
+	"metis's own relation and column names in the analytics end-to-end case (its sittings' stage and place, AttemptCredit and CreditedAttempt, qti-pie's packages/ledger), restated verbatim from QTI-service's HEADINGS-1A, never the retired concepts"
+
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
+	{ file: "test/e2e/analytics.ts", phrase: "credit", why: metisAnalytics },
+	{ file: "test/e2e/analytics.ts", phrase: "stage", why: metisAnalytics },
+	{ file: "test/e2e/consumer/analytics-metis/fixture.ts", phrase: "credit", why: metisAnalytics },
+	{ file: "test/e2e/consumer/analytics-metis/fixture.ts", phrase: "place", why: metisAnalytics },
+	{ file: "test/e2e/consumer/analytics-metis/fixture.ts", phrase: "stage", why: metisAnalytics },
+	{ file: "test/e2e/consumer/analytics-metis/main.ts", phrase: "credit", why: metisAnalytics },
+	{
+		file: "test/e2e/consumer/analytics-metis/metis.schema.ts",
+		phrase: "credit",
+		why: metisAnalytics
+	},
+	{
+		file: "test/e2e/consumer/analytics-metis/metis.schema.ts",
+		phrase: "ledger",
+		why: metisAnalytics
+	},
+	{
+		file: "test/e2e/consumer/analytics-metis/metis.schema.ts",
+		phrase: "place",
+		why: metisAnalytics
+	},
+	{
+		file: "test/e2e/consumer/analytics-metis/metis.schema.ts",
+		phrase: "stage",
+		why: metisAnalytics
+	},
+	{ file: "test/e2e/consumer/analytics-metis/world.ts", phrase: "credit", why: metisAnalytics },
+	{ file: "test/e2e/consumer/analytics-metis/world.ts", phrase: "place", why: metisAnalytics },
+	{ file: "test/e2e/consumer/analytics-metis/world.ts", phrase: "stage", why: metisAnalytics },
+	{
+		file: "test/e2e/consumer/analytics/analytics-denied.schema.ts",
+		phrase: "place",
+		why: metisAnalytics
+	},
+	{
+		file: "test/e2e/consumer/analytics/analytics-denied.schema.ts",
+		phrase: "stage",
+		why: metisAnalytics
+	},
+	{
+		file: "test/e2e/consumer/analytics/analytics-wrongowner.schema.ts",
+		phrase: "place",
+		why: metisAnalytics
+	},
+	{
+		file: "test/e2e/consumer/analytics/analytics.schema.ts",
+		phrase: "credit",
+		why: metisAnalytics
+	},
+	{ file: "test/e2e/consumer/analytics/analytics.schema.ts", phrase: "place", why: metisAnalytics },
+	{ file: "test/e2e/consumer/analytics/analytics.schema.ts", phrase: "stage", why: metisAnalytics },
+	{ file: "test/e2e/consumer/analytics/main.ts", phrase: "credit", why: metisAnalytics },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ChangeSet", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "closed relation", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "delivery", why: metisCallers },

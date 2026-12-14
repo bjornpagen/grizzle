@@ -28,7 +28,8 @@
 		"scripts/boundary.ts"
 	],
 	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
-	"ignoreDependencies": ["grizzle:config", "grizzle:schemas"],
+	// e2e-metis: the analytics e2e case's exporter, a consumer the harness installs and links into the importing consumer.
+	"ignoreDependencies": ["grizzle:config", "grizzle:schemas", "e2e-metis"],
 	"ignorePatterns": [
 		// The toolchain, another repository's, which its own gate checks.
 		"vendor/**",
@@ -37,6 +38,8 @@
 		"research/**",
 		// The e2e consumer, an application outside grizzle that the e2e harness installs and checks in a directory of its own.
 		"test/e2e/consumer/*/main.ts",
+		// The analytics case's world, the two consumers' shared program code (their main.ts files import it).
+		"test/e2e/consumer/analytics-metis/world.ts",
 		// The packed consumer's run, which imports the generated module it is copied beside (scripts/boundary.ts).
 		"scripts/boundary/consumer.mjs",
 		"scripts/boundary/surface.mjs"

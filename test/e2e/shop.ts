@@ -20,7 +20,7 @@ import {
 	generate,
 	generatedPair,
 	grizzle,
-	installConsumer,
+	installPackage,
 	migrate,
 	migrationWritten,
 	oneLine,
@@ -113,7 +113,7 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 			name: "install",
 			setup: true,
 			needs: ["pack"],
-			body: installConsumer(run, "install", shop, [templateOf(run, "v1")])
+			body: installPackage(run, "install", shop, [templateOf(run, "v1")], "e2e-consumer", [])
 		},
 		{
 			name: "cli",

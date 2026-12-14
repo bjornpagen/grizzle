@@ -124,6 +124,19 @@ export default toolchain({
 		{
 			rule: "root-files",
 			files: [
+				"test/e2e/consumer/analytics-metis/grizzle.config.ts",
+				"test/e2e/consumer/analytics-metis/main.ts",
+				"test/e2e/consumer/analytics-metis/metis.schema.ts",
+				"test/e2e/consumer/analytics-metis/world.ts",
+				"test/e2e/consumer/analytics/analytics-denied.schema.ts",
+				"test/e2e/consumer/analytics/analytics-write.schema.ts",
+				"test/e2e/consumer/analytics/analytics-wrongowner.schema.ts",
+				"test/e2e/consumer/analytics/analytics.schema.ts",
+				"test/e2e/consumer/analytics/denied.config.ts",
+				"test/e2e/consumer/analytics/grizzle.config.ts",
+				"test/e2e/consumer/analytics/main.ts",
+				"test/e2e/consumer/analytics/write.config.ts",
+				"test/e2e/consumer/analytics/wrongowner.config.ts",
 				"test/e2e/consumer/blueprint/main.ts",
 				"test/e2e/consumer/v1/main.ts",
 				"test/e2e/consumer/v2/main.ts"

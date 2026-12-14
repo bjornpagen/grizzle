@@ -475,15 +475,19 @@ export const rowsOf = (
 	)
 
 /**
- * Installs a consumer as a customer would: the run's packs and the registry packages it imports, by their versions in
- * the repository, into a fresh directory whose pnpm-workspace.yaml maps every packed name to its tarball, with the
- * consumer's files copied in from `templates`, each a directory of files.
+ * Installs a consumer as a customer would, as the package `name`: the run's packs and the registry packages it
+ * imports, by their versions in the repository, into a fresh directory whose pnpm-workspace.yaml maps every packed
+ * name to its tarball, with the consumer's files copied in from `templates`, each a directory of files. Each of `links`
+ * is a [package name, directory] of another consumer of the run it depends on by `link:`: an importing installation's
+ * exporter, whose migrations/<key>/interface.json generate reads through it as the exporter's `migrate new` last wrote it.
  */
-export const installConsumer = (
+export const installPackage = (
 	run: Run,
 	phase: string,
 	consumer: Consumer,
-	templates: ReadonlyArray<string>
+	templates: ReadonlyArray<string>,
+	name: string,
+	links: ReadonlyArray<readonly [string, string]>
 ): Effect.Effect<string, DevtoolFailure, Services> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -527,7 +531,8 @@ export const installConsumer = (
 		}
 		const dependencies: ReadonlyArray<readonly [string, Json]> = [
 			...Arr.filter(named, ([n]) => Arr.some(wanted, (w) => w === n)),
-			...external
+			...external,
+			...Arr.map(links, ([n, dir]) => [n, `link:${dir}`] as const)
 		]
 		yield* fs
 			.makeDirectory(consumer.dir, { recursive: true })
@@ -538,7 +543,7 @@ export const installConsumer = (
 				.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
 		const manifest = writeJson(
 			jsonObject([
-				["name", "e2e-consumer"],
+				["name", name],
 				["private", true],
 				["type", "module"],
 				["dependencies", jsonObject(dependencies)]
