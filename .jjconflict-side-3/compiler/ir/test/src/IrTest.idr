@@ -142,6 +142,17 @@ printerGoldens =
   , ("a decimal below one", printExpr (ELit (LitNumeric False 5 3)), "0.005")
   , ("a whole numeric", printExpr (EBinOp OpDiv (ELit (LitNumeric False 5 0)) (ELit (LitInt 2))), "5::numeric / 2")
   , ("IS NFC NORMALIZED of a concatenation", printExpr (EIsNfc (EBinOp OpConcat (p 0) (p 1))), "$1 || $2 IS NFC NORMALIZED")
+  , ("row_number over a partition in an order",
+      printExpr (EWindow WinRowNumber [col 0 "package", col 0 "path"] (MkOrderItem (col 0 "ord") SortAsc ::: [])),
+      "row_number() OVER (PARTITION BY g__0.\"package\", g__0.\"path\" ORDER BY g__0.\"ord\")")
+  , ("row_number over the whole result", printExpr (EWindow WinRowNumber [] (MkOrderItem (p 0) SortDesc ::: [])),
+      "row_number() OVER (ORDER BY $1 DESC)")
+  , ("unnest WITH ORDINALITY names its ordinal last",
+      printSql (StmtSelect (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
+        [FromFn False SrfUnnest [p 0, p 1] (spell (Alias 0))
+           (FnColsOrdinal (spell (UserColumn (user "item")) ::: [spell (UserColumn (user "rank"))]) (spell (UserColumn (user "ord"))))]
+        NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock)),
+      "SELECT * FROM unnest($1, $2) WITH ORDINALITY AS g__0(\"item\", \"rank\", \"ord\")")
   , ("advice", printAdvice (MkAdvice [ IndexScanItem (MkAdviceTarget (spell (Alias 0)) Outermost) (spellIn (UserSchema (user "qti")) (Derived IndexName (OnUser (user "Item") [user "standard"])))
                                      , NoGatherItem (MkAdviceTarget (spell (Alias 0)) Outermost) ]),
       "INDEX_SCAN(g_0 \"qti\".\"Item_standard_idx\") NO_GATHER(g_0)") ]
@@ -251,7 +262,7 @@ fnIn k s = spellIn (InternalsSchema qti) (Content k (content k s))
 
 callOf : QualIdent -> List (SqlExpr NotNull) -> List SqlType -> List Column -> Stmt
 callOf f as ps cs =
-  mkStmt (select (SelectStar ::: []) [FromFn False (InstalledRows f) as g0 []] NoWhere [] NoLimit) noAdvice ps cs
+  mkStmt (select (SelectStar ::: []) [FromFn False (InstalledRows f) as g0 (FnCols [])] NoWhere [] NoLimit) noAdvice ps cs
 
 -- The logical IR digest the test's programs are indexed by (one for all: the test builds no IR).
 testIr : Digest

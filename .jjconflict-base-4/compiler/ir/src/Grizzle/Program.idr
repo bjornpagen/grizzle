@@ -1,0 +1,392 @@
+module Grizzle.Program
+
+import Data.List
+import Data.List1
+import Data.String
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Encoding.Sha256
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
+import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Print
+
+%default total
+
+-- What a generated module's exports hold, as data (packages/run/src/program.ts is its TypeScript form): the programs and the login. Emit.Contract prints it; Emit.Codecs prints the
+-- encoders and decoders from the layouts beside it. Every call is one pipelined transaction (BEGIN [READ ONLY], the
+-- login's prologue, the program's statement, COMMIT); a load adds its COPY on a client out of pipeline mode.
+
+------------------------------------------------------------------------------------------------------------------------
+-- Statements
+
+||| A result column: the name PostgreSQL reports for it and its type.
+public export
+record Column where
+  constructor MkColumn
+  name : String
+  type : SqlType
+
+||| A named prepared statement, sent by the extended protocol under its name. Opaque: made only by `mkStmt`, so its
+||| text is Sql.Print's and its name is the content address of what it holds.
+export
+data Stmt : Type where
+  MkStmt : (content : ContentName) -> (text : String) -> Advice -> (params : List SqlType) -> (columns : List Column)
+        -> Stmt
+
+||| The statement's protocol name: `s_` and its content name.
+export
+stmtName : Stmt -> SqlIdent
+stmtName (MkStmt c _ _ _ _) = spell (Content Statement c)
+
+export
+stmtText : Stmt -> String
+stmtText (MkStmt _ t _ _ _) = t
+
+export
+stmtAdvice : Stmt -> Advice
+stmtAdvice (MkStmt _ _ a _ _) = a
+
+||| Each `$n`'s type, in order: the type the server infers for it (the text casts a parameter wherever its type is
+||| not the context's).
+export
+stmtParams : Stmt -> List SqlType
+stmtParams (MkStmt _ _ _ ps _) = ps
+
+export
+stmtColumns : Stmt -> List Column
+stmtColumns (MkStmt _ _ _ _ cs) = cs
+
+||| A type as the contract writes it: a built-in by `format_type`'s name, an installation's type as `"schema"."name"`,
+||| both parts quoted.
+export
+wireTypeText : SqlType -> String
+wireTypeText (TyNamed (MkQualIdent s n)) = quoted (identText s) ++ "." ++ quoted (identText n)
+  where
+    quoted : String -> String
+    quoted t = "\"" ++ pack (concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack t)) ++ "\""
+wireTypeText (TyArray t) = wireTypeText t ++ "[]"
+wireTypeText t = printType t
+
+-- A length-framed field, so the concatenation hashed is injective.
+framed : String -> Bytes
+framed s = let b = bytesFromUtf8 s in concatBytesList [bytesFromUtf8 (show (byteLen b)), bytesFromList [58], b]
+
+stmtContent : String -> Advice -> List SqlType -> List Column -> Bytes
+stmtContent text advice params columns =
+  concatBytesList
+    ([framed text, framed (printAdvice advice), framed (show (length params))]
+      ++ map (framed . wireTypeText) params
+      ++ [framed (show (length columns))]
+      ++ concatMap (\c => [framed (name c), framed (wireTypeText (type c))]) columns)
+
+||| The one way to make a Stmt: its text printed, its name `s_` and the base32 SHA-256 of its text, parameter types,
+||| columns and advice (domain-separated), so one name never denotes two statements.
+export
+mkStmt : SelectStmt -> Advice -> List SqlType -> List Column -> Stmt
+mkStmt q advice params columns =
+  let text = printSelect q in
+  MkStmt (contentNameOf (sha256Domain (digestDomain "grizzle.statement.v1" Refl) (stmtContent text advice params columns))) text advice params columns
+
+-- The verifier's prepared name of a statement: `v_` and the statement's own content name.
+verifyName : Stmt -> SqlIdent
+verifyName (MkStmt c _ _ _ _) = spell (Content VerifyPrepared c)
+
+------------------------------------------------------------------------------------------------------------------------
+-- The five programs
+
+||| A refusal's violating rows: raised in the error's DETAIL by a set-wise check (one key per line), or read after the
+||| rollback, under the same principal, by a statement (a native constraint's).
+public export
+data Violating = InDetail | ReadAfter Stmt
+
+||| A refusal a write or load can raise for a constraint its compile left checked: matched by SQLSTATE and constraint
+||| name (pg's `code` and `constraint`); `constraintId` is the constraint's id in the schema.
+public export
+record RefusalEntry where
+  constructor MkRefusalEntry
+  sqlstate : String
+  constraint : SqlIdent
+  constraintId : String
+  violating : Violating
+
+||| One role's call of a write's (or a load's apply) function: each role's writer owns its own function, under that
+||| role's policies.
+public export
+record RoleCall where
+  constructor MkRoleCall
+  role : UserName
+  call : Stmt
+
+||| A staging table a load fills: `COPY "__grizzle_<root>".st_… (columns) FROM STDIN (FORMAT binary)`.
+public export
+record StagingTableCopy where
+  constructor MkStagingTableCopy
+  table : QualIdent
+  columns : List1 (SqlIdent, SqlType)
+
+export
+copyText : StagingTableCopy -> String
+copyText (MkStagingTableCopy t cs) = printSql (StmtCopyFromStdin t (map fst cs))
+
+||| A page's statements, one per start, each asking for size + 1 rows. `Positioned` seeks a dense position column.
+public export
+data PageForm : Type where
+  Keyset : (first : Stmt) -> (after : Stmt) -> PageForm
+  Bidirectional : (first : Stmt) -> (after : Stmt) -> (last : Stmt) -> (before : Stmt) -> PageForm
+  Positioned : (at : Stmt) -> PageForm
+
+||| What every program states: its export's name, the roles that may run it, and the most bytes its input may hold.
+public export
+record ProgramMeta where
+  constructor MkProgramMeta
+  name : String
+  roles : List1 UserName
+  maxInputBytes : Bits64
+
+||| A program, indexed by its declaration's path and (erased) the digest of the logical IR it was lowered from, so a
+||| proof about one program cannot be passed with another, and by the capability its transport must offer. Every case
+||| runs under READ COMMITTED: no other isolation can be stated anywhere.
+public export
+data Program : (path : DeclPath) -> (0 irDigest : Digest) -> Cap -> Type where
+  ReadProgram : ProgramMeta -> Stmt -> Cardinality -> Program dp irDigest CapRead
+  PageProgram : ProgramMeta -> PageForm -> Program dp irDigest CapPage
+  WriteProgram : ProgramMeta -> (calls : List1 RoleCall) -> List RefusalEntry -> Program dp irDigest CapWrite
+  LoadProgram : ProgramMeta -> List1 StagingTableCopy -> (calls : List1 RoleCall) -> List RefusalEntry -> Program dp irDigest CapLoad
+
+export
+programMeta : Program p d c -> ProgramMeta
+programMeta (ReadProgram m _ _) = m
+programMeta (PageProgram m _) = m
+programMeta (WriteProgram m _ _) = m
+programMeta (LoadProgram m _ _ _) = m
+
+||| The errors a program's call can answer beyond the runtime's own: a read none; a write or load the ids of the
+||| constraints it can be refused for (empty when every constraint is proved), and CommitUnknown.
+public export
+data CallErrorSet = ReadErrors | WriteErrors (List String)
+
+-- The constraint ids, sorted and each once (two native constraints of one inclusion dependency share an id).
+distinctIds : List RefusalEntry -> List String
+distinctIds rs = dedup (sort (map constraintId rs))
+  where
+    dedup : List String -> List String
+    dedup (a :: rest@(b :: _)) = if a == b then dedup rest else a :: dedup rest
+    dedup xs = xs
+
+export
+callErrors : Program p d c -> CallErrorSet
+callErrors (WriteProgram _ _ rs) = WriteErrors (distinctIds rs)
+callErrors (LoadProgram _ _ _ rs) = WriteErrors (distinctIds rs)
+callErrors _ = ReadErrors
+
+readAfters : List RefusalEntry -> List Stmt
+readAfters [] = []
+readAfters (MkRefusalEntry _ _ _ (ReadAfter s) :: rest) = s :: readAfters rest
+readAfters (_ :: rest) = readAfters rest
+
+||| Every statement a program sends, for the verifier's cases and the manifest: each role's call, then each
+||| ReadAfter refusal's statement, in order.
+export
+programStmts : Program p d c -> List Stmt
+programStmts (ReadProgram _ s _) = [s]
+programStmts (PageProgram _ (Keyset f a)) = [f, a]
+programStmts (PageProgram _ (Bidirectional f a l b)) = [f, a, l, b]
+programStmts (PageProgram _ (Positioned s)) = [s]
+programStmts (WriteProgram _ cs rs) = map call (forget cs) ++ readAfters rs
+programStmts (LoadProgram _ _ cs rs) = map call (forget cs) ++ readAfters rs
+
+------------------------------------------------------------------------------------------------------------------------
+-- The login
+
+||| One statement the elected verifier plans: PREPARE under its `v_` name with its parameter types, then EXPLAIN
+||| EXECUTE with typed literals (planning only), one text per plan-advice mode (PLAN_ADVICE is an EXPLAIN option only
+||| with pg_plan_advice loaded); the runtime runs the server's mode's.
+public export
+record VerifyCase where
+  constructor MkVerifyCase
+  statement : SqlIdent
+  prepare : String
+  explainOff : String
+  explainOn : String
+
+||| The answer of `verifyCase`: the case, or the statement's parameter count and the number of literals given.
+public export
+data VerifyCaseCheck : Type where
+  CaseOk : VerifyCase -> VerifyCaseCheck
+  ArgumentsDiffer : (expected : Nat) -> (given : Nat) -> VerifyCaseCheck
+
+||| The verifier's case for a statement, given one literal per parameter (of the parameter's type, accepted by its
+||| input function; the plan is generic, so the values are never used).
+export
+verifyCase : Stmt -> List SqlLit -> VerifyCaseCheck
+verifyCase s args =
+  if length args /= length (stmtParams s) then ArgumentsDiffer (length (stmtParams s)) (length args)
+  else
+    let v = verifyName s in
+    CaseOk (MkVerifyCase (stmtName s)
+      ("PREPARE " ++ printIdent v ++ paramList (stmtParams s) ++ " AS " ++ stmtText s)
+      (printSql (StmtExplainExecute ExplainPlain v args))
+      (printSql (StmtExplainExecute ExplainWithAdvice v args)))
+  where
+    paramList : List SqlType -> String
+    paramList [] = ""
+    paramList ts = "(" ++ joinBy ", " (map printType ts) ++ ")"
+
+||| A grizzle role a login may enter: its name and the PostgreSQL read role its calls run as (`r_<role>`).
+public export
+record RoleBinding where
+  constructor MkRoleBinding
+  role : UserName
+  dbRole : SqlIdent
+
+||| A domain constraint an input can break, and the domain it belongs to.
+public export
+record DomainCheck where
+  constructor MkDomainCheck
+  constraint : SqlIdent
+  domain : SqlIdent
+
+||| A login: the PostgreSQL login role the runtime connects as and everything its sessions need. Its fixed statements
+||| (the prologue, the fence's diagnosis, the handshake, the cache probe, the lease and the verdict record) are made
+||| here, from the installation's root, by `mkLogin`.
+public export
+record Login where
+  constructor MkLogin
+  name : SqlIdent
+  fingerprint : String
+  contractId : Digest
+  connections : Bits32
+  loadConnections : Bits32
+  slaMillis : Bits32
+  diagnose : Stmt
+  domains : List DomainCheck
+  prologue : Stmt
+  handshake : Stmt
+  cacheProbeRead : Stmt
+  cacheProbeBump : Stmt
+  lease : Stmt
+  leaseTtlMillis : Bits32
+  verifierLockKey : Int64
+  recordVerdict : Stmt
+  cases : List VerifyCase
+  roles : List RoleBinding
+
+text : SqlType
+text = TyBuiltin TText
+
+-- The column PostgreSQL names after a fixed function or column a statement selects bare.
+fixedColumn : FixedObj -> String
+fixedColumn f = identText (spell (Fixed f))
+
+param : Nat -> SqlExpr NotNull
+param = EParam
+
+setConfig : (s : Setting) -> (0 ok : Assignable s) -> SqlExpr NotNull -> SelectItem
+setConfig s ok v = SelectExpr (ESetConfig s ok v) DerivedLabel
+
+selectOnly : List1 SelectItem -> SelectStmt
+selectOnly is = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll is [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
+
+internalFn : RootName -> FixedObj -> FnRef
+internalFn root f = Installed (spellIn (InternalsSchema root) (Fixed f))
+
+||| The prologue: the one SELECT after BEGIN of every call, run as the login: `$1` the role (SET ROLE into its read
+||| role), `$2` the remaining deadline in whole milliseconds (statement and lock timeouts: no transaction_timeout,
+||| because PostgreSQL 19 arms the statement timer only below the transaction's, and the transaction's expiry is a FATAL
+||| that kills the pooled connection where the statement's is a 57014 cancel), `$3` the
+||| claims' JSON, `$4` the statement's advice, `$5` the contract id, which the fence (last) checks, raising GZ001.
+||| A plain SELECT of set_config calls, never one SECURITY DEFINER function: PostgreSQL refuses SET ROLE inside one.
+export
+prologueStmt : RootName -> Stmt
+prologueStmt root =
+  mkStmt
+    (selectOnly
+      (setConfig SetRole AssignRole (param 0) :::
+        [ setConfig StatementTimeout AssignStatementTimeout (param 1)
+        , setConfig LockTimeout AssignLockTimeout (param 1)
+        , setConfig ClaimsRead AssignClaimsRead (param 2), setConfig PlanAdvice AssignPlanAdvice (param 3)
+        , SelectExpr (EFnCall (internalFn root FenceFn) [param 4]) DerivedLabel ]))
+    noAdvice [text, text, text, text, text]
+    [ MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text
+    , MkColumn "set_config" text, MkColumn (fixedColumn FenceFn) (TyBuiltin TBool) ]
+
+||| `diagnose($1 contract)`: one text column, Behind | Migrating | Migrated | Incompatible.
+export
+diagnoseStmt : RootName -> Stmt
+diagnoseStmt root =
+  mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root DiagnoseFn) [param 0]) DerivedLabel ::: []))
+    noAdvice [text] [MkColumn (fixedColumn DiagnoseFn) text]
+
+||| The handshake's one row of the server's facts: mode, recorded mode, server_version_num, plan_cache_mode, jit, geqo,
+||| geqo_threshold, join_collapse_limit, from_collapse_limit and the stash name, which the runtime checks before any call.
+export
+handshakeStmt : RootName -> Stmt
+handshakeStmt root =
+  mkStmt
+    (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
+      [FromFn False (InstalledRows (spellIn (InternalsSchema root) (Fixed HandshakeFn))) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))
+      [] NoLimit NoOffset NoRowLock)
+    noAdvice []
+    [ MkColumn "mode" text, MkColumn "recorded" text, MkColumn "server_version_num" (TyBuiltin TInt4)
+    , MkColumn "plan_cache_mode" text, MkColumn "jit" (TyBuiltin TBool), MkColumn "geqo" (TyBuiltin TBool)
+    , MkColumn "geqo_threshold" (TyBuiltin TInt4), MkColumn "join_collapse_limit" (TyBuiltin TInt4)
+    , MkColumn "from_collapse_limit" (TyBuiltin TInt4), MkColumn "stash" text ]
+
+||| The cache probe's read: one cacheable row of a counter.
+export
+cacheProbeReadStmt : RootName -> Stmt
+cacheProbeReadStmt root =
+  let g = spell (Alias 0) in
+  mkStmt
+    (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol g (spell (Fixed CacheProbeCount))) DerivedLabel ::: [])
+      [FromTable (spellIn (InternalsSchema root) (Fixed CacheProbeTable)) g] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock)
+    noAdvice [] [MkColumn (fixedColumn CacheProbeCount) (TyBuiltin TInt8)]
+
+export
+cacheProbeBumpStmt : RootName -> Stmt
+cacheProbeBumpStmt root =
+  mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root CacheProbeBumpFn) []) DerivedLabel ::: []))
+    noAdvice [] [MkColumn (fixedColumn CacheProbeBumpFn) (TyBuiltin TInt8)]
+
+||| `lease_binding($1 deployment id, $2 fingerprint)`.
+export
+leaseStmt : RootName -> Stmt
+leaseStmt root =
+  mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root LeaseBindingFn) [param 0, param 1]) DerivedLabel ::: []))
+    noAdvice [text, text] [MkColumn (fixedColumn LeaseBindingFn) (TyBuiltin TBool)]
+
+||| `record_plan_verdict($1 mode, $2 statement name, $3 verdict tag, $4 notes)`.
+export
+recordVerdictStmt : RootName -> Stmt
+recordVerdictStmt root =
+  mkStmt
+    (selectOnly (SelectExpr (EFnCall (internalFn root RecordPlanVerdictFn)
+      [param 0, param 1, param 2, ECast (param 3) (TyArray text)]) DerivedLabel ::: []))
+    noAdvice [text, text, text, TyArray text] [MkColumn (fixedColumn RecordPlanVerdictFn) (TyBuiltin TBool)]
+
+||| What a login's declaration states; the rest of the Login is made from the installation's root.
+public export
+record LoginDecl where
+  constructor MkLoginDecl
+  name : UserName
+  fingerprint : String
+  contractId : Digest
+  connections : Bits32
+  loadConnections : Bits32
+  slaMillis : Bits32
+  leaseTtlMillis : Bits32
+  verifierLockKey : Int64
+  domains : List DomainCheck
+  cases : List VerifyCase
+  roles : List UserName
+
+export
+mkLogin : RootName -> LoginDecl -> Login
+mkLogin root d =
+  MkLogin (spell (LoginRole root (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d) (slaMillis d)
+    (diagnoseStmt root) (domains d) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
+    (cacheProbeBumpStmt root) (leaseStmt root) (leaseTtlMillis d) (verifierLockKey d) (recordVerdictStmt root)
+    (cases d) (map (\r => MkRoleBinding r (spell (ReadRole root r))) (roles d))

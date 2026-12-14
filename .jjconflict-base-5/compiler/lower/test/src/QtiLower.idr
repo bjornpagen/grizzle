@@ -1,0 +1,144 @@
+||| Lane N-EMIT: real QTI programs, carved from QTI's own description (fixtures/, by carve.ts, nothing hand-written),
+||| through the whole lowering: the checkers, the logical IR, Lower.Program, the emitters and the DDL. Each case's
+||| generated module and DDL are goldens under golden/<case>/. The module is its one TypeScript form, `<name>.schema.g.ts`:
+||| its `.g.js` and `.g.d.ts` are that form's types stripped and its declarations, which scripts/boundary.ts holds
+||| token for token, and as TypeScript under the root tsconfig's golden root it is typechecked and linted like any
+||| module. `build/exec/grizzle-lower-qti` checks them (from compiler/lower/test), `… write` rewrites them. A refusal or
+||| an ICE anywhere fails the case, printed.
+module QtiLower
+
+import Data.List
+import Data.String
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Json
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Check.Schema
+import Grizzle.Check.Program
+import Grizzle.Check.Access
+import Grizzle.Logical.Build
+import Grizzle.Emit.TsAst
+import Grizzle.Emit.Codecs
+import Grizzle.Emit.Js
+import Grizzle.Emit.Dts
+import Grizzle.Lower.Program
+import Grizzle.Ddl.Roster
+import Grizzle.Program
+import Grizzle.Sql.Ast
+import Grizzle.Name
+import Grizzle.Analysis.Entails
+import Grizzle.Analysis.Storage
+import Grizzle.Access.Endpoint
+import Grizzle.Plan.Catalogue
+
+%default total
+
+||| A case: its fixture, its golden directory, and the generated module's name.
+record Case where
+  constructor MkCase
+  fixture : String
+  golden : String
+  moduleName : String
+
+cases : List Case
+cases = [MkCase "fixtures/pantry-packageOf.desc" "golden/pantry-packageof/" "pantry"]
+
+refusalLine : Refusal -> String
+refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+  where
+    at : RefusalAt -> String
+    at (InDescription p) = printJsonPath p
+    at _ = "?"
+
+failure : Outcome a -> List String
+failure (Done _) = []
+failure (Refused rs) = map refusalLine (neToList rs)
+failure (Internal (MkIce m)) = ["ICE " ++ m]
+
+||| Each read's statement as psql prepares it: `PREPARE <name>(<params>) AS <text>;`, what the PG19 proof
+||| (pg19-qti.sh) runs against the installed DDL.
+prepares : List ProgramSpec -> List String
+prepares ps = concatMap prepare ps
+  where
+    prepare : ProgramSpec -> List String
+    prepare p = case p.shape of
+      ReadCase _ sp => let st = sp.statement in
+        ["PREPARE " ++ identText (stmtName st) ++ "(" ++ joinBy ", " (map wireTypeText (stmtParams st)) ++ ") AS " ++ stmtText st ++ ";"]
+      _ => []
+
+||| Every golden file of a case, or why it has none.
+filesOf : Case -> CompileInput -> Either (List String) (List (String, String))
+filesOf c i =
+  let lowered = andThen (checkSchema i.description) (\cs =>
+                andThen (checkPolicies cs) (\cp =>
+                andThen (admitPrograms cs) (\ap =>
+                andThen (checkBindings cp ap) (\cb =>
+                andThen (buildLogical cs cp ap cb) (\ls =>
+                andThen (entailConstraints cs ls) (\plans =>
+                andThen (decideStorage cs plans ls) (\sp =>
+                andThen (proveAccess cs cp plans sp ls) (\proofs =>
+                andThen (spellingOf cs ls) (\spelling =>
+                andThen (planCatalogue cs ls proofs spelling) (\pc =>
+                andThen (nextCodebook emptyCodebook cs) (\cb =>
+                mapOutcome (\lp => (cs, ls, spelling, lp)) (lowerPrograms cs ls cb spelling pc)))))))))))) in
+  case lowered of
+    Done (cs, ls, spelling, lp) =>
+      let moduleO = andThen (moduleTypes lp.programs []) (\types =>
+                      andThen (moduleValues lp.programs []) (\values => mergeDecls [types, values]))
+          ddlO = installationDdl cs ls lp in
+      case (moduleO, ddlO) of
+        (Done decls, Done ddl) =>
+          let m = MkTsModule decls in
+          Right [ (c.moduleName ++ ".schema.g.ts", printTs Ts m)
+                , (c.moduleName ++ ".ddl.sql", unlines ddl), (c.moduleName ++ ".statements.sql", unlines (prepares lp.programs)) ]
+        _ => Left (failure moduleO ++ failure ddlO)
+    other => Left (failure other)
+
+covering
+runCase : Bool -> Case -> IO Nat
+runCase write c = do
+  Right text <- readFile c.fixture
+    | Left e => do putStrLn (c.fixture ++ ": " ++ show e); pure 1
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
+    Decoded i => case filesOf c i of
+      Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
+      Right fs => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
+                  else check fs 0
+  where
+    check : List (String, String) -> Nat -> IO Nat
+    check [] n = pure n
+    check ((f, t) :: rest) n = do
+      r <- readFile (c.golden ++ f)
+      case r of
+        Right g => if g == t then check rest n else do putStrLn ("DIFFERS " ++ c.golden ++ f); check rest (S n)
+        Left e => do putStrLn ("MISSING " ++ c.golden ++ f); check rest (S n)
+
+||| `survey <file>...`: each carved program's verdict on one line, `<file>\tlowered` or `<file>\t<each refusal>`
+||| (tab-separated), for counting what the lowering still refuses across a consumer's programs.
+covering
+survey : String -> IO ()
+survey f = do
+  Right text <- readFile f
+    | Left e => putStrLn (f ++ "\tunreadable " ++ show e)
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => putStrLn (f ++ "\tnot decoded " ++ printJsonPath u.path ++ " " ++ u.message)
+    Decoded i => case filesOf (MkCase f "" "m") i of
+      Right _ => putStrLn (f ++ "\tlowered")
+      Left lines => putStrLn (f ++ "\t" ++ joinBy "\t" lines)
+
+covering
+main : IO ()
+main = do
+  args <- getArgs
+  case drop 1 args of
+    ("survey" :: files) => traverse_ survey files
+    rest => do
+      bad <- traverse (runCase (rest == ["write"])) cases
+      if sum bad == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad) ++ " QTI lowering checks failed")
