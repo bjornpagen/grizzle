@@ -1051,7 +1051,8 @@ export class AppliedEdited extends Data.TaggedError("AppliedEdited")<{
 /**
  * The ledger in the internals schema of the installation of key `key` is not its committed history, so nothing is
  * appended to it (deploy/ledger/decide.ts historyFault): its first folder starts from another installation's empty
- * snapshot (`otherKey`), its first folder is not the committed history's first (`otherHistory`), or it records a folder
+ * snapshot (`otherKey`), its first folder is not the committed history's first by name or by fingerprints
+ * (`otherHistory`: another installation's history under the same key, a key collision, among them), or it records a folder
  * the committed history does not hold (`unknownApplied`). An installation's identity is its key and its history, so
  * neither forks: no ledger is started afresh beside another and none is appended to past a head it does not reach.
  */
@@ -1066,7 +1067,7 @@ export class HistoryRefused extends Data.TaggedError("HistoryRefused")<{
 			case "otherKey":
 				return `${ledger} starts from another installation's empty snapshot (its first folder ${fault.folder} has source ${fault.source}), not installation ${this.key}'s: it records another installation's history`
 			case "otherHistory":
-				return `${ledger} records ${fault.recorded} first, and installation ${this.key}'s committed history ${fault.committed.kind === "none" ? "holds no folder" : `starts with ${fault.committed.name}`}: it is another history`
+				return `${ledger} records ${fault.recorded} first, and installation ${this.key}'s committed history ${fault.committed.kind === "none" ? "holds no folder" : fault.committed.name === fault.recorded ? `starts with a folder of that name to another snapshot` : `starts with ${fault.committed.name}`}: it is another history under key ${this.key}, which another installation holds`
 			case "unknownApplied":
 				return `${ledger} records ${fault.folder}, which installation ${this.key}'s committed history does not hold as applied: its applied head is past the committed history`
 		}
