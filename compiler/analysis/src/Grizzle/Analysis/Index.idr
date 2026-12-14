@@ -509,8 +509,8 @@ allColumns atom = go (cast atom.arity) 0
 ||| serves every order.
 |||
 ||| The order the statement wants the region's rows in (`want`, Analysis.Closure's, its redundant keys dropped) is the
-||| order columns of the driving atom's own probe: the atom whose columns carry every key, all ascending and none a text
-||| of no byte bound, when that probe binds a column. The index of its equality columns is planned with those columns
+||| order columns of the driving atom's own probe: the atom whose columns carry every key, all in one direction (its
+||| index read forward or backward) and none a text of no byte bound, when that probe binds a column. The index of its equality columns is planned with those columns
 ||| after them, so the atom's scan delivers the region's order (one descent, its rows read in order) and the nested
 ||| loops above it keep it, no sort above them. The ordered probe reads exactly the rows the unordered one would (one
 ||| equality prefix), so it dominates it; the other atoms keep their probes. A walk binding no column asks none: it would
@@ -522,17 +522,23 @@ demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll at
     -- the atom's columns in the wanted order, when its scan alone delivers it
     orderOf : (Bits32 -> Bool) -> AtomAt q at -> List Bits32
     orderOf isText a = case want of
-      Wants ks => case gatherOn ks of
+      Wants (ColumnKey b c o d :: ks) => case gatherOn d (ColumnKey b c o d :: ks) of
         Found cs => cs
         Missing => []
       _ => []
       where
-        -- each key an ascending column of this atom, no text of no byte bound: its columns in order
-        gatherOn : List WantedKey -> Lookup (List Bits32)
-        gatherOn [] = Found []
-        gatherOn (ColumnKey b c _ Asc :: rest) =
-          if andB (b == atomPosition a) (not (isText c)) then mapLookup (c ::) (gatherOn rest) else Missing
-        gatherOn _ = Missing
+        sameDir : Direction -> Direction -> Bool
+        sameDir Asc Asc = True
+        sameDir Desc Desc = True
+        sameDir _ _ = False
+
+        -- each key a column of this atom in the first key's direction (one index serves both, read forward or
+        -- backward), no text of no byte bound: its columns in order
+        gatherOn : Direction -> List WantedKey -> Lookup (List Bits32)
+        gatherOn _ [] = Found []
+        gatherOn d (ColumnKey b c _ e :: rest) =
+          if andB (b == atomPosition a) (andB (sameDir d e) (not (isText c))) then mapLookup (c ::) (gatherOn d rest) else Missing
+        gatherOn _ _ = Missing
 
     atomDemands : AtomAt q at -> Outcome (List SeekDemand)
     atomDemands a =

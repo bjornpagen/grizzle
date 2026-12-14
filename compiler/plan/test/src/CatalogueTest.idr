@@ -699,22 +699,23 @@ orExistsChecks (MkPlannedReads rs _ _) =
 -- and never a sort. The plan holds it: each statement one problem, unsorted, one scan of LiveOwner on that index
 -- delivering identifier, the first a prefix seek, the next an anchored seek (the anchor `identifier > $5` an index
 -- condition, every row it reads output), each under LIMIT the page's rows ($4); so a statement whose scan filters,
--- sorts or reads another index fails it.
-pageChecks : Planned -> List String
-pageChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "pageOwnerIdentifierAsc" r.name) rs of
+-- sorts or reads another index fails it. fixtures/liveowner-page-desc.desc pages the same read by identifier
+-- descending: the same index read backward from the owner's last key, its anchor `identifier < $5`, no sort.
+pageChecks : (read : String) -> (order : String) -> (anchor : String) -> Planned -> List String
+pageChecks read order anchor (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf read r.name) rs of
   [r] =>
     (if r.params == ["kind", "owner", "ownerDigest", "page.rows"] then [] else [r.name ++ ": its first page binds " ++ show r.params])
-    ++ (if isSuffixOf " ORDER BY g__0.\"identifier\" LIMIT $4" r.sql then [] else [r.name ++ ": its first page is not its order under LIMIT $4: " ++ r.sql])
+    ++ (if isSuffixOf (" ORDER BY " ++ order ++ " LIMIT $4") r.sql then [] else [r.name ++ ": its first page is not its order under LIMIT $4: " ++ r.sql])
     ++ scanOnce "first page" PrefixSeek r.plan
     ++ (case r.after of
           [a] =>
             (if a.cursor == ["identifier"] then [] else [r.name ++ ": its cursor is " ++ show a.cursor])
             ++ (if a.afterParams == ["kind", "owner", "ownerDigest", "page.rows", "page.anchor.0"] then [] else [r.name ++ ": its next page binds " ++ show a.afterParams])
-            ++ (if isInfixOf "g__0.\"identifier\" > $5" a.afterSql && isSuffixOf " ORDER BY g__0.\"identifier\" LIMIT $4" a.afterSql then []
+            ++ (if isInfixOf anchor a.afterSql && isSuffixOf (" ORDER BY " ++ order ++ " LIMIT $4") a.afterSql then []
                 else [r.name ++ ": its next page is not past its anchor in its order under LIMIT $4: " ++ a.afterSql])
             ++ scanOnce "next page" AnchoredSeek a.afterPlan
           _ => [r.name ++ ": is not a keyset page of one after-anchor statement"])
-  _ => ["pageOwnerIdentifierAsc is not planned once: " ++ show (map (.name) rs)]
+  _ => [read ++ " is not planned once: " ++ show (map (.name) rs)]
   where
     scanOnce : String -> SeekShape -> List ProblemFacts -> List String
     scanOnce which want [p] =
@@ -1025,7 +1026,9 @@ catalogueFailures = do
   -- QTI's owner filter, a disjunction of existence tests: disjoint arms, each test a keyed probe under its outer row
   oe <- (fixtureFailures pg) "fixtures/or-exists.desc" orExistsChecks
   -- the owner read paged by keyset: each page one seek from its anchor, at most its rows, no sort
-  zp <- (fixtureFailures pg) "fixtures/liveowner-page.desc" pageChecks
+  zp <- (fixtureFailures pg) "fixtures/liveowner-page.desc" (pageChecks "pageOwnerIdentifierAsc" "g__0.\"identifier\"" "g__0.\"identifier\" > $5")
+  -- descending: the same index read backward from its anchor, no sort
+  zd <- (fixtureFailures pg) "fixtures/liveowner-page-desc.desc" (pageChecks "pageOwnerIdentifierDesc" "g__0.\"identifier\" DESC" "g__0.\"identifier\" < $5")
   -- N7: one MCP door served on two logins, each tool on every login whose principal serves its program: the clerk's
   -- till serves products and addReviews, the auditor's desk products alone, each part proved under its own principal
   dr1 <- (doorFailures pg) "fixtures/door.desc" ["shopDoor on till as clerk: addReviews, products", "shopDoor on auditDesk as auditor: products"]
@@ -1036,4 +1039,4 @@ catalogueFailures = do
   -- computed result columns: dropped from the order behind a key that determines them, else sorted by once
   ca <- (fixtureFailures pg) "fixtures/computed-after-key.desc" (computedChecks False "g__0.\"id\"")
   cf <- (fixtureFailures pg) "fixtures/computed-first.desc" (computedChecks True "\"fold\", g__0.\"id\"")
-  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ ca ++ cf)
+  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ ca ++ cf)

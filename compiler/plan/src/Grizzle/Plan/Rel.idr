@@ -312,9 +312,9 @@ regionAtWidth (d :: ds) es ls ks = map (\a => (length ds ** a)) (atWidth (d :: d
 export
 tableAccesses :
   PlanInputs ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> Nat
-  -> (rel : QualName) -> Heading -> (occ : OccId) -> (filtered : Bool) -> (anchor : List Bits32)
+  -> (rel : QualName) -> Heading -> (occ : OccId) -> (filtered : Bool) -> (anchor : List Bits32) -> (dir : SortDir)
   -> Either PlanRefusal (List (DraftAccess ip (TableRel occ rel tbl)))
-tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor =
+tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor dir =
   traverseE accessFor (probesOf inp.demands inp.seeks region (toB32 atom))
   where
     -- An index column by its heading position; one past the heading is the index plan's error, refused by name.
@@ -340,9 +340,9 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor =
                       ExactPrefix => if fromAnchor then (if plain then AnchoredSeek else FilteredSeek)
                                      else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
                                      else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
-         in map (\order => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl) onRel ident SortAsc shape))
+         in map (\order => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl) onRel ident dir shape))
                                     needs (visitsOf d.eqCols) order)
-                (traverseE (\c => map (\r => (r, SortAsc)) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
+                (traverseE (\c => map (\r => (r, dir)) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
 
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by
 ||| Grizzle.Name's one rule for a column, the rule the catalogue spells its own attributes by (Logical.Build.baseRender),
@@ -443,7 +443,7 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
             let cols = map (\a => catAttribute inp.catalogue a.attributeName) t.inner.attributes
                 columns' = columnsOf ++ [(n, cols)]
                 filtered = any (\c => not (isEqualityConjunct c)) t.conj in
-            case tableAccesses inp t.region 0 (const t.visits) outer ri rel t.inner occ filtered [] of
+            case tableAccesses inp t.region 0 (const t.visits) outer ri rel t.inner occ filtered [] SortAsc of
               Left why => Left why
               Right [] => Left (SeekNotPlanned (n + j))
               Right (a :: as) =>
@@ -637,6 +637,17 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
       (AfterAnchor, Wants []) => Left (FormNotPlanned PageOfAtMostOneRow)
       _ => Right NoAnchor
 
+    -- The direction atom `i`'s scans read their index in: backward where the region wants every key a descending
+    -- column of it (its ordered index read from its end, delivering the order with no sort), forward otherwise.
+    atomDir : Nat -> SortDir
+    atomDir i = case want of
+      Wants ks@(_ :: _) => if all descOn ks then SortDesc else SortAsc
+      _ => SortAsc
+      where
+        descOn : WantedKey -> Bool
+        descOn (ColumnKey a _ _ Desc) = toNat a == i
+        descOn _ = False
+
     -- The anchor's columns on atom `i`, in the order's order: none off its atom.
     anchorCols : Nat -> List Bits32
     anchorCols i = case anchor of
@@ -719,7 +730,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
           filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
           cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
        in case (case atomAt f i of
-                  Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel h occ filtered (anchorCols i)
+                  Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel h occ filtered (anchorCols i) (atomDir i)
                   Missing => Right []) of
             Left why => Left why
             Right [] => Left (SeekNotPlanned i)
