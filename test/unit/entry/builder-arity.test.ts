@@ -47,6 +47,9 @@ const excused: Readonly<Record<string, string>> = {
 	conversionOf: "a reader of a name, building nothing: the engine's own name parser",
 	nameFaultText: "a reader of a name's fault, building nothing",
 	parseDeclaredName: "a reader of a name, building nothing: the engine's own name parser",
+	parseInstallationKey:
+		"a reader of an installation's key, building nothing: the engine's own key parser",
+	installationKeyFaultText: "a reader of an installation key's fault, building nothing",
 	floatBits: "a reader of a float8's bits, building nothing"
 }
 

@@ -4,6 +4,7 @@ import { isWellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
+import { builder } from "#compiler/core/builder.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import type { ConstantDigest, DefinitionDigest } from "#compiler/core/fingerprint.ts"
@@ -124,15 +125,17 @@ export const maxIdentifierBytes = namedatalen - 1
  * - Readable: a declared name's conversion (its segments, lowercased, joined by single underscores: the schema, tables,
  *   derived relations, rosters' domains, columns, row checks, a relation's whole view and a role's query views), a
  *   closed id's decoded column `<field>_name` beside it in a view, a login's or role's
- *   `<schema>__<name>` (a role's schema and policies take its role's), or a word grizzle fixes under its kind's lead
+ *   `<key>__<name>`, its installation's key and its declared name (a role's schema and policies take its role's), or a
+ *   word grizzle fixes under its kind's lead
  *   (`check` for a domain's CHECK; in the internals schema the per-installation singletons `ledger`, its files
  *   `ledger_files` and its head `ledger_head`, `refuse`, `borrow`, `borrow_escalating`, `borrow_counts`, `now`,
  *   `now_moved` and `snapshot_guard`; beside them their keys, checks and foreign keys, `__ledger_pk` and the rest).
  *   The declaration rules make each one-to-one in its
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
  *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
- *   each role's views), none starts with `_`, and one whose conversion is over maxIdentifierBytes is refused; a schema's
- *   conversion is not `pg` and does not start with `pg_`. A name a library derives (DerivedName) is compared in the same
+ *   each role's views), none starts with `_`, and one whose conversion is over maxIdentifierBytes is refused; the
+ *   installation's key, which leads every client schema, login and role, is not `pg` or `grizzle` (parseInstallationKey),
+ *   so none leads with PostgreSQL's `pg_` or grizzle's own word. A name a library derives (DerivedName) is compared in the same
  *   namespace by its conversion, at any length, and names no readable object. A readable constructor takes the name
  *   parsed (`DeclaredName`, minted by `parseDeclaredName`; `SchemaName`, by `parseSchemaName`), so no readable identity
  *   has a name the rule refuses; a login's or role's name is refused when it does not fit with its schema's
@@ -629,7 +632,7 @@ export type SchemaNameFault =
 	| NameFault
 	| { readonly kind: "levelTooLong"; readonly conversion: string; readonly bytes: number }
 
-/** The word every schema grizzle names for itself carries, which no declared schema's conversion is or leads with. */
+/** The word every schema grizzle names for itself carries, which no installation's key is (parseInstallationKey). */
 const internalsWord = "grizzle"
 
 /**
@@ -1082,7 +1085,8 @@ const isConversion = (text: string): boolean => parsedName(text).ok && conversio
 
 /**
  * The forms a drafted statement names a role of the installation in, each the identifier the naming door mints: a
- * login's or role's stem, `<schema>__<name>`, two conversions joined by their one `__` (loginIdentity, roleIdentity);
+ * login's or role's stem, `<key>__<name>`, its installation's key and its name's conversion joined by their one `__`
+ * (loginIdentity, roleIdentity);
  * the name a migration sets a role aside under while it renames logins (identity.roleAside), hashed, `__aside_<digest>`;
  * the installation's live source's, its decoder login's (identity.liveSource), hashed, `__live_<digest>`; or the
  * installation's function owner's (identity.functionOwner), hashed, `__owner_<digest>`. A hashed
@@ -3332,6 +3336,18 @@ export const identity = Object.freeze({
 })
 
 /**
+ * internalsSchemaNameOf(key): the PostgreSQL schema of the internals of the installation of key `key`,
+ * `__grizzle_<key>` (identity.internals), which holds its ledger, guard, functions and locks; beside the client schemas
+ * schemaNameOf names, `<key>_<level>`, and the roles roleNameOf names, `<key>__<name>`. A consumer derives the name
+ * here, never by matching a pattern of it.
+ */
+export const internalsSchemaNameOf = builder(
+	"internalsSchemaNameOf",
+	[1, 1],
+	(key: InstallationKey): string => identifierOf(identity.internals(key))
+)
+
+/**
  * Every word grizzle fixes in an installation's internals schema (Placement `internals`, a fixed rendering): the
  * installation's own tables, domains and functions there, one each. A variant's domain stands in the same schema under
  * its declared name's conversion, so none of these words is a variant's (DeclaredNamespace.internals). Every other
@@ -3381,7 +3397,7 @@ export const dataStepRecheckName: string = identifierOf(identity.dataStepRecheck
 declare const fittedBrand: unique symbol
 
 /** The kinds of identity whose readable name joins a schema's name to more, so one may not fit PostgreSQL's
- * maxIdentifierBytes: a login's or role's PostgreSQL role, `<schema>__<name>`. */
+ * maxIdentifierBytes: a client schema, `<key>_<level>`, and a login's or role's PostgreSQL role, `<key>__<name>`. */
 type FittedKind = "schema" | "login" | "role"
 
 /** An identity of a FittedKind that fits PostgreSQL's maxIdentifierBytes: minted only by `fitted`, which refuses one that
