@@ -58,7 +58,7 @@ export {
 	type PlanNode,
 	type TableMeasure
 } from "#run/measure.ts"
-export { principal } from "#run/principal.ts"
+export { type Principal, principal } from "#run/principal.ts"
 export { watch, type WatchEvent, type WatchPosition, type WatchToken } from "#run/watch.ts"
 export {
 	type Hub,
