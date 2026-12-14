@@ -274,7 +274,19 @@ interface Rules {
 	readonly body: RelationExpr
 	readonly heading: ReadonlyArray<Attribute>
 	readonly reads: ReadonlyArray<string>
+	/**
+	 * The gates its rules state over the login's claims alone (v1's gate of context matches only): conjuncts every
+	 * call must meet, which v2 states as an update program's `gates`, never as a selection.
+	 */
+	readonly gates: ReadonlyArray<Expr>
 }
+
+/** A rule's gates, where its import states them: none, or the conjuncts of each gate over claims alone. */
+const noGates: ReadonlyArray<Expr> = []
+
+/** A set of gates by their canonical texts, so two arms' gates compare as sets. */
+const gatesText = (gates: ReadonlyArray<Expr>): string =>
+	Arr.join(Arr.sort(Arr.map(gates, canonicalText), codePoints), "\n")
 
 /** The atoms an expression's `attribute` leaves name. */
 const atomsOf = (value: unknown): ReadonlyArray<number> => {
@@ -338,24 +350,29 @@ const isGate = (m: Json): boolean => {
  * one relation and the context, states a selection, or binds a variable the semijoin cannot carry, is an import gap,
  * never approximated.
  */
-const gateOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<Expr> => {
+const gateOf = (g: Gather, leaves: Leaves, source: Json): Gate => {
 	const arm = Arr.head(listAt(at(at(source, "query"), "stage"), "arms"))
 	if (Option.isNone(arm)) {
 		gap(g, "a gate of no rule")
-		return Option.none()
+		return { kind: "gapped" }
 	}
 	const matches = listAt(arm.value, "matches")
 	const relations = Arr.filter(matches, (m) => kindOf(at(m, "source")) === "relation")
 	const claimReads = Arr.filter(matches, (m) => kindOf(at(m, "source")) === "context")
 	const [relation, ...others] = relations
+	if (relations.length + claimReads.length !== matches.length) {
+		gap(g, "a gate whose rule reads a source other than relations and the context")
+		return { kind: "gapped" }
+	}
+	if (relation === undefined) {
+		return claimGate(g, leaves, claimReads, listAt(arm.value, "where"))
+	}
 	if (
-		relation === undefined ||
 		Arr.isReadonlyArrayNonEmpty(others) ||
-		relations.length + claimReads.length !== matches.length ||
 		Arr.isReadonlyArrayNonEmpty(listAt(arm.value, "where"))
 	) {
 		gap(g, "a gate whose rule reads more than one relation and the context, or states a selection")
-		return Option.none()
+		return { kind: "gapped" }
 	}
 	const claimed = new Map<string, Expr>()
 	for (const c of claimReads) {
@@ -363,11 +380,11 @@ const gateOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<Expr> =>
 		for (const [attribute, term] of entriesAt(c, "bindings")) {
 			if (kindOf(term) !== "var") {
 				gap(g, `a gate binding its context's ${attribute} to a ${kindOf(term)}`)
-				return Option.none()
+				return { kind: "gapped" }
 			}
 			if (claimed.has(textAt(term, "var"))) {
 				gap(g, `a gate binding one variable to two claims (${textAt(term, "var")})`)
-				return Option.none()
+				return { kind: "gapped" }
 			}
 			claimed.set(textAt(term, "var"), { kind: "claim", claims, attribute })
 		}
@@ -380,7 +397,7 @@ const gateOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<Expr> =>
 				const claim = claimed.get(textAt(term, "var"))
 				if (claim === undefined) {
 					gap(g, `a gate binding ${attribute} to a variable of its own`)
-					return Option.none()
+					return { kind: "gapped" }
 				}
 				bindings.push({ attribute, value: claim })
 				break
@@ -389,7 +406,7 @@ const gateOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<Expr> =>
 				const outer = bound.get(textAt(term, "name"))
 				if (outer === undefined) {
 					gap(g, `a gate's parameter ${textAt(term, "name")} bound to nothing`)
-					return Option.none()
+					return { kind: "gapped" }
 				}
 				bindings.push({ attribute, value: exprOf(g, leaves, outer) })
 				break
@@ -399,15 +416,61 @@ const gateOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<Expr> =>
 				break
 			default:
 				gap(g, `a gate binding ${attribute} to a ${kindOf(term)}`)
-				return Option.none()
+				return { kind: "gapped" }
 		}
 	}
-	return Option.some({
+	return {
 		kind: "semijoin",
-		source: { kind: "relation", name: textAt(at(relation, "source"), "name") },
-		bindings
-	})
+		expr: {
+			kind: "semijoin",
+			source: { kind: "relation", name: textAt(at(relation, "source"), "name") },
+			bindings
+		}
+	}
 }
+
+/**
+ * A gate that reads the login's context alone (v1's `ctx:Session{} ctx:AdminRole{role: "admin"}`, or a variable of
+ * it its rule's selection holds to a set of labels): each attribute bound to a literal is the claim equal to it, each
+ * variable its claim in the rule's selection, a context matched with no binding nothing.
+ */
+const claimGate = (
+	g: Gather,
+	leaves: Leaves,
+	claimReads: ReadonlyArray<Json>,
+	where: ReadonlyArray<Json>
+): Gate => {
+	const vars = new Map(leaves.vars)
+	const conjuncts: Array<Expr> = []
+	for (const c of claimReads) {
+		const claims = textAt(at(at(c, "source"), "context"), "name")
+		for (const [attribute, term] of entriesAt(c, "bindings")) {
+			const claim: Expr = { kind: "claim", claims, attribute }
+			switch (kindOf(term)) {
+				case "var":
+					vars.set(textAt(term, "var"), claim)
+					break
+				case "literal":
+					conjuncts.push({ kind: "compare", op: "eq", left: claim, right: exprOf(g, leaves, term) })
+					break
+				default:
+					gap(g, `a gate binding its context's ${attribute} to a ${kindOf(term)}`)
+					return { kind: "gapped" }
+			}
+		}
+	}
+	const inner: Leaves = { ...leaves, vars }
+	return {
+		kind: "claims",
+		conjuncts: [...conjuncts, ...Arr.map(where, (w) => exprOf(g, inner, w))]
+	}
+}
+
+/** What a gate is in v2: a semijoin of the rule, conjuncts over the login's claims alone, or a gap already noted. */
+type Gate =
+	| { readonly kind: "semijoin"; readonly expr: Expr }
+	| { readonly kind: "claims"; readonly conjuncts: ReadonlyArray<Expr> }
+	| { readonly kind: "gapped" }
 
 /** A gapped match's atom: a relation of no name, which no import that noted the gap carries. */
 const gappedAtom: AtomSource = { source: { kind: "relation", name: "" }, heading: "" }
@@ -436,6 +499,7 @@ const ruleOf = (
 	readonly heading: ReadonlyArray<Attribute>
 	readonly typing: Gather
 	readonly reads: ReadonlyArray<string>
+	readonly gates: ReadonlyArray<Expr>
 } => {
 	const vars = new Map<string, Expr>()
 	const varTypes = new Map<string, Type>()
@@ -537,10 +601,19 @@ const ruleOf = (
 	}
 	const leaves: Leaves = { named, vars, clock, lifts: lift }
 	const equalities: Array<Expr> = []
+	const gates: Array<Expr> = []
 	for (const r of reading) {
 		if (r.kind === "gate") {
-			for (const gate of Option.toArray(gateOf(g, leaves, r.source))) {
-				equalities.push(gate)
+			const gate = gateOf(g, leaves, r.source)
+			switch (gate.kind) {
+				case "semijoin":
+					equalities.push(gate.expr)
+					break
+				case "claims":
+					gates.push(...gate.conjuncts)
+					break
+				case "gapped":
+					break
 			}
 		}
 	}
@@ -642,7 +715,8 @@ const ruleOf = (
 			type: termType(typing, named, varTypes, term)
 		})),
 		typing,
-		reads
+		reads,
+		gates
 	}
 }
 
@@ -706,6 +780,10 @@ const stageOf = (
 				gap(g, "a union whose rules project different attributes")
 			}
 			const rules = Arr.map(arms, (a) => a.rule)
+			const gates = Option.match(Arr.head(arms), { onNone: () => noGates, onSome: (a) => a.gates })
+			if (!Arr.every(arms, (a) => gatesText(a.gates) === gatesText(gates))) {
+				gap(g, "a union whose rules are gated differently")
+			}
 			return {
 				body: Arr.isReadonlyArrayNonEmpty(rules)
 					? { kind: "rules", arms: rules }
@@ -714,7 +792,8 @@ const stageOf = (
 							return { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] }
 						})(),
 				heading,
-				reads: Arr.flatMap(arms, (a) => a.reads)
+				reads: Arr.flatMap(arms, (a) => a.reads),
+				gates
 			}
 		}
 		case "order": {
@@ -762,6 +841,9 @@ const stageOf = (
 			if (need === "typed") {
 				gap(g, "a derived relation holding a nested relation")
 			}
+			if (Arr.isReadonlyArrayNonEmpty(child.gates)) {
+				gap(g, "a nested relation's gate")
+			}
 			if (Arr.some(input.heading, (a) => a.name === textAt(attach, "name"))) {
 				gap(g, `a nested relation named as an attribute it shadows (${textAt(attach, "name")})`)
 			}
@@ -778,7 +860,8 @@ const stageOf = (
 					child: child.body
 				},
 				heading: input.heading,
-				reads: [...input.reads, ...child.reads]
+				reads: [...input.reads, ...child.reads],
+				gates: input.gates
 			}
 		}
 		default:
@@ -786,7 +869,8 @@ const stageOf = (
 			return {
 				body: { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] },
 				heading: [],
-				reads: []
+				reads: [],
+				gates: noGates
 			}
 	}
 }
@@ -1115,6 +1199,9 @@ export const importDesc = (shared: Json): Imported => {
 		}
 		const lift = liftsFor(declaration, layerName, g)
 		const rules = stageOf(g, "typed", named, headings, new Map(), lift, at(query, "stage"))
+		if (Arr.isReadonlyArrayNonEmpty(rules.gates)) {
+			gap(g, "a gate in a derived relation (a read states no claim yet)")
+		}
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
 		const stated = keyStatements.get(name)
@@ -1195,6 +1282,9 @@ export const importDesc = (shared: Json): Imported => {
 				liftsFor(declaration, layerName, qg),
 				at(inner, "stage")
 			)
+			if (Arr.isReadonlyArrayNonEmpty(rules.gates)) {
+				gap(qg, "a gate in an inline query (a read states no claim yet)")
+			}
 			if (gappedSince(before, qg.declaration)) {
 				gap(
 					g,
@@ -1233,7 +1323,7 @@ export const importDesc = (shared: Json): Imported => {
 			body: (g, owner, local, clock, query) => {
 				const lift = liftsFor(owner, root, g)
 				const rules = stageOf(g, "untyped", named, local, clock, lift, at(query, "stage"))
-				return { body: rules.body, reads: rules.reads }
+				return { body: rules.body, reads: rules.reads, gates: rules.gates }
 			}
 		},
 		listAt(dump, "logins"),

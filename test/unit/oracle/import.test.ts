@@ -20,6 +20,8 @@
  * - Property: a v1 NaN or infinite numeric literal is a numeric typed by its text, and a computed numeric's bound of d
  *   integer and s fraction digits is numeric(d + s, s), past 1000 digits numeric of no typmod, an approximation.
  *   Oracle: N-NUMERIC's ruling.
+ * - Property: a v1 gate over the login's context alone is its update program's gate, a named gap in a read.
+ *   Oracle: N-GATES' mapping.
  * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
  *   unknown refinement excludes the declaration.
  *
@@ -318,6 +320,91 @@ export const anEnumeratedTypesGrantIsNoReadAndNoPolicy = property.exhaust(
 				original: "\t\t\t\tif (schema.enumerated.has(relation)) {",
 				replacement: "\t\t\t\tif (schema.enumerated.size < 0) {",
 				why: "A grant of an enumerated type is carried as a principal read and a read policy over an enumeration, which the checker refuses (GZ0105)."
+			}
+		]
+	}
+)
+
+/** v1's gate over the login's context alone: AdminRole's role, a claim object's attribute, the literal "admin". */
+const adminGate = `{"source":{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"context","context":{"name":"AdminRole","fields":{"role":{"kind":"text","patterns":[]}},"source":{"kind":"token","at":{"kind":"claimObject","claim":"staff"}}}},"bindings":{"role":{"kind":"literal","value":"admin"}}}],"where":[],"head":{},"interiors":[],"attach":[]}]}},"bind":{}},"bindings":{}}`
+
+/** A rule gated by adminGate that projects the parameter `key` as R's `a`. */
+const gatedRule = `{"vars":[],"matches":[${adminGate}],"where":[],"head":{"a":{"kind":"param","name":"key","type":{"kind":"pg","type":"int8"}}},"interiors":[],"attach":[]}`
+
+/** A dump of R and one login whose role, holding AdminRole, runs `program` as p. */
+const gatedDump = (program: string): string => {
+	const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+	return `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":["R"],"write":[],"contexts":[{"name":"AdminRole","fields":{"role":{"kind":"text","patterns":[]}},"source":{"kind":"token","at":{"kind":"claimObject","claim":"staff"}}}],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
+}
+
+/**
+ * A v1 gate over the login's context alone is a gate of the update program whose change it gates, the claim equal to
+ * the literal its context binds, never a selection of the change; in a read, which states no claim yet, it is a named
+ * gap. Its context, a token's claim object, is the claims of that claim the principal holds.
+ */
+export const aClaimGateIsItsProgramsGate = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("write" as const) : ("read" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (kind) =>
+			Effect.sync(() => {
+				const program =
+					kind === "write"
+						? `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"query","query":{"stage":{"kind":"rules","arms":[${gatedRule}]}}}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
+						: `{"kind":"query","query":{"stage":{"kind":"rules","arms":[${gatedRule}]}}}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(gatedDump(program))), "the dump is JSON")
+				)
+				const layer = imported.input.description.schemas[0]
+				assert.deepEqual(
+					Arr.map(layer.claims, (c) => [c.name, c.source]),
+					[["AdminRole", { kind: "token", at: { kind: "claim", claim: "staff" } }]],
+					"the claim object is the claims of its claim"
+				)
+				if (kind === "write") {
+					assert.deepEqual(
+						Arr.map(imported.gaps, (g) => g.construct),
+						[],
+						"no gap"
+					)
+					assert.deepEqual(
+						Arr.map(layer.updatePrograms, (u) => u.gates),
+						[
+							[
+								{
+									kind: "compare",
+									op: "eq",
+									left: { kind: "claim", claims: "AdminRole", attribute: "role" },
+									right: { kind: "literal", value: { kind: "text", text: "admin" } }
+								}
+							]
+						],
+						"the gate is the program's"
+					)
+				} else {
+					assert.ok(
+						Arr.some(
+							imported.gaps,
+							(g) => g.construct === "a gate in a read (a read states no claim yet)"
+						),
+						"a read's gate is a named gap"
+					)
+				}
+			}),
+		show: (kind) => kind,
+		oracle: {
+			kind: "specification",
+			name: "N-GATES' gate mapping: an update program's gates over claims; a read's gate a gap"
+		},
+		box: "one gated write and one gated read",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "\t\t\t\t\tgates.push(...gate.conjuncts)",
+				replacement: "\t\t\t\t\tequalities.push(...gate.conjuncts)",
+				why: "A gate over claims is a selection of its change, so a refused caller writes nothing where v1 and v2 refuse the call (NotPermitted), and the engine refuses its claim leaves."
 			}
 		]
 	}

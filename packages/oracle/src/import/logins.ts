@@ -3,6 +3,7 @@ import type {
 	Change,
 	Claims,
 	Endpoint,
+	Expr,
 	LoginRole,
 	Param,
 	Policy,
@@ -13,7 +14,7 @@ import type {
 	Type,
 	UpdateProgram
 } from "@bjornpagen/grizzle-schema/desc"
-import { Array as Arr, Option, Result } from "effect"
+import { Array as Arr, Option, Order, Result } from "effect"
 import { type Clock, canonicalText, type Named, typeOf } from "#oracle/import/expr.ts"
 import {
 	approximate,
@@ -42,10 +43,11 @@ export interface Built<T> {
 /** Each relation's attributes and their types, by relation name (and each relation parameter's, by its key). */
 export type Headings = Map<string, ReadonlyMap<string, Type>>
 
-/** A translated body of rules: the relational expression, and the relations it reads. */
+/** A translated body of rules: the relational expression, the relations it reads, and the gates over claims it states. */
 interface Body {
 	readonly body: Query["body"]
 	readonly reads: ReadonlyArray<string>
+	readonly gates: ReadonlyArray<Expr>
 }
 
 /** What the login import reads of the schema import. */
@@ -68,6 +70,10 @@ interface SchemaImport {
 	 */
 	readonly body: (g: Gather, owner: string, headings: Headings, clock: Clock, query: Json) => Body
 }
+
+/** A set of gates by their canonical texts, so two changes' gates compare as sets. */
+const gateKey = (gates: ReadonlyArray<Expr>): string =>
+	Arr.join(Arr.sort(Arr.map(gates, canonicalText), Order.String), "\n")
 
 /** The access and program declarations of every login, each built with what it reads. */
 interface Logins {
@@ -199,7 +205,11 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 	}
 	switch (kindOf(source)) {
 		case "token":
-			if (kindOf(where) !== "topLevel" && kindOf(where) !== "claim") {
+			if (
+				kindOf(where) !== "topLevel" &&
+				kindOf(where) !== "claim" &&
+				kindOf(where) !== "claimObject"
+			) {
 				gap(g, `a context read from a token's ${kindOf(where)}`)
 				return Option.none()
 			}
@@ -523,6 +533,9 @@ export const importLogins = (
 								)
 							}
 							const translated = schema.body(pg, name, local, clock, at(inner, "query"))
+							if (Arr.isReadonlyArrayNonEmpty(translated.gates)) {
+								gap(pg, "a gate in a read (a read states no claim yet)")
+							}
 							queries.push({
 								declaration: pg.declaration,
 								value: {
@@ -565,6 +578,8 @@ export const importLogins = (
 							}
 							const programReads: Array<string> = []
 							const changes: Array<Change> = []
+							/** Each change's gates over claims, which v2 states once for the program. */
+							const changeGates: Array<ReadonlyArray<Expr>> = []
 							const members = Arr.flatMap(strata, (stratum) => listAt(stratum, "members"))
 							/** The relations the change set's caller-row members write more than once. */
 							const seen = new Set<string>()
@@ -643,6 +658,7 @@ export const importLogins = (
 										for (const r of translated.reads) {
 											programReads.push(r)
 										}
+										changeGates.push(translated.gates)
 										changes.push({
 											op,
 											relation,
@@ -670,6 +686,9 @@ export const importLogins = (
 								for (const r of translated.reads) {
 									programReads.push(r)
 								}
+								if (Arr.isReadonlyArrayNonEmpty(translated.gates)) {
+									gap(pg, "a gate in a read-back (a read states no claim yet)")
+								}
 								readBacks.push({ name: textAt(read, "name"), body: translated.body })
 							}
 							const distinct = once(changes)
@@ -680,6 +699,15 @@ export const importLogins = (
 								gap(pg, "a change set of no change")
 								continue
 							}
+							/** The program's gates: the one set every gated change states (v1 gated each change's rule). */
+							const gateSets = Arr.dedupeWith(
+								Arr.filter(changeGates, (gs) => gs.length > 0),
+								(a: ReadonlyArray<Expr>, b: ReadonlyArray<Expr>) => gateKey(a) === gateKey(b)
+							)
+							if (gateSets.length > 1) {
+								gap(pg, "a change set whose changes are gated differently")
+							}
+							const gates = Option.getOrElse(Arr.head(gateSets), (): ReadonlyArray<Expr> => [])
 							updatePrograms.push({
 								declaration: pg.declaration,
 								value: {
@@ -689,7 +717,7 @@ export const importLogins = (
 									changes: distinct,
 									reads: once(readBacks),
 									expected: [],
-									gates: []
+									gates: Arr.dedupeWith(gates, (a, b) => canonicalText(a) === canonicalText(b))
 								},
 								reads: programReads
 							})
