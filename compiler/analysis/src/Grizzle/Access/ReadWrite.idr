@@ -99,6 +99,9 @@ readsWhole s v rel heading = case readGrant v rel of
     [] => Done ()
     (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
   ReadGranted _ (ClaimBound _) => notYet s claimBoundOldImage
+  ReadThroughBody cols => case missingFrom heading cols of
+    [] => Done ()
+    (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
   where
     claimBoundOldImage : String
     claimBoundOldImage = "an update, put or delete of a relation read under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
@@ -110,6 +113,9 @@ readsColumns : Site -> ViewsFor vs p -> QualName -> List String -> Outcome ()
 readsColumns s v rel cols = case readGrant v rel of
   NoRead => refuse s (NoReadPolicy rel)
   ReadGranted granted _ => case missingFrom cols granted of
+    [] => Done ()
+    (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
+  ReadThroughBody granted => case missingFrom cols granted of
     [] => Done ()
     (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
 

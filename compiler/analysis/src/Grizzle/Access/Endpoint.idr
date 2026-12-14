@@ -25,6 +25,8 @@ import Grizzle.Analysis.Storage.Decide
 import Grizzle.Access.Views
 import Grizzle.Access.Program
 import Grizzle.Access.ReadWrite
+import Grizzle.Access.Terms
+import Grizzle.Logical.Rel
 
 %default total
 
@@ -232,13 +234,24 @@ proveEndpoint proved e =
         refusalOf pp = MkRefusal (InDescription (declAt (endpointDecl e)))
                          (AccessRefused (declPath (bindingPrincipal (fst (neHead (endpointMembers e))))) pp.ref.path (AppToolWrites pp.ref.path))
 
+||| A Read policy on a derived relation is implied where the principal's base grants read its body: the body proved read
+||| within them (Access.Terms.readingWith, the reads proof every program takes), refused at the policy's node otherwise.
+export
+impliedByBase : LogicalSet -> DeclPath -> (QualName -> ReadGrant) -> QualName -> JsonPath -> Outcome ()
+impliedByBase ls p grants q at = case findFirst (\r => relationName r == q) (derivedRelations ls) of
+  Found r => case relDefinition r of
+    Intensional body => mapOutcome (const ()) (readingWith (MkSite p (MkDeclPath DeclRelation q) at) grants
+                                                 [MkSomeRel [] [] (relationHeading r) body])
+    Extensional _ _ => Internal (MkIce InAccessEndpoint (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+  Missing => Internal (MkIce InAccessEndpoint (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+
 ||| The access proofs of a whole catalogue: the views, then every program for every principal serving it, then every
 ||| endpoint from those proofs, every refusal gathered. A maintenance write of a stored relation is a write no
 ||| principal's grant covers and this cut does not prove: refused, so none runs unproved.
 export
 proveAccess : CheckedSchema -> ConstraintPlans -> StoragePlan -> LogicalSet -> Outcome AccessProofs
 proveAccess cs _ sp ls =
-  andThen (both (buildViews ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
+  andThen (both (buildViews (impliedByBase ls) ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
   andThen (gatherAll (proveProgram cs views) (servedPrograms ls)) $ \all =>
   let proved = mapFromList (map provedEntry all) in
   mapOutcome (MkAccessProofs views proved (readsOf all) (writesOf all))

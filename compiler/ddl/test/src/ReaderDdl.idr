@@ -33,6 +33,7 @@ import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Access.Views
+import Grizzle.Access.Endpoint
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Objects
@@ -80,7 +81,7 @@ ddl installer i =
       andThen (entailConstraints s ls) (\plans =>
       andThen (decideStorage s plans ls) (\sp =>
       andThen (schemaObjects s book render tc (MkIndexPlan []) sp) (\os =>
-      andThen (buildViews ls) (\views =>
+      andThen (buildViews (impliedByBase ls) ls) (\views =>
       mapOutcome (\reader =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)

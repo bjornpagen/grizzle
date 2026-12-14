@@ -102,6 +102,8 @@ readerEntries rels views = mapOutcome concat (gatherAll principal (principalPoli
     entry : DeclPath -> (QualName, RelationPolicy) -> Outcome (List (ReaderEntry sch))
     entry p (q, pol) = case policyRead pol of
       NoRead => Done []
+      -- a derived relation's read has no reader view in this cut: its body is the base relations', read there
+      ReadThroughBody _ => Done []
       ReadGranted cs vr => case findFirst (\r => relationName r == q) rels of
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         Found r => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols (case vr of

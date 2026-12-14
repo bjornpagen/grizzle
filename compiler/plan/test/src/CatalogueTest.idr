@@ -623,4 +623,9 @@ catalogueFailures = do
   -- names, guarded by the absence of its own key, admitted at the program level; its planning, a split read of
   -- Product and Review taken before the change, is the next cut
   q <- refusalFailures "fixtures/ruled.desc" ["a split read other than"]
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q)
+  -- a Read policy on a derived relation (Reviewer, over Review) is implied by the clerk's Review grant, which reads all its
+  -- body reads, so the clerk's reviewers query plans; without author in the Review grant the derived grant is refused,
+  -- naming the column its body reads outside the base view
+  dr <- fixtureFailures "fixtures/derived-read.desc" (\_ => [])
+  dh <- refusalFailures "fixtures/derived-read-hidden.desc" ["relation `Shop.Reviewer` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh)

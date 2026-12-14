@@ -193,6 +193,9 @@ occurrence s v eqs used i q hd =
   let cols = namesAt (attributes hd) (map snd (filter (\(r, _) => r == i) used)) in
   case v q of
     NoRead => refuse s (NoReadPolicy q)
+    ReadThroughBody vcols => case missingFrom cols vcols of
+      [] => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+      (a :: as) => refuse s (ReadOutsideView q (MissingAttributes (MkNonEmpty a as)) 0)
     ReadGranted vcols rows =>
       let (visible, missingConds, bound) = case rows of
             EveryRow => (vcols, the (List String) [], the (List QualName) [])

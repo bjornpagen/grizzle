@@ -33,6 +33,7 @@ import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Access.Views
+import Grizzle.Access.Endpoint
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.TupleCheck
@@ -87,7 +88,7 @@ ddl i =
       andThen (entailConstraints s ls) (\plans =>
       andThen (decideStorage s plans ls) (\sp =>
       andThen (schemaObjects s book render tc (MkIndexPlan []) sp) (\os =>
-      andThen (buildViews ls) (\views =>
+      andThen (buildViews (impliedByBase ls) ls) (\views =>
       andThen (grizzleRoles s) (\gs =>
       let roles = ddlRoles gs in
       andThen (claimAccessors s (names r book) roles) (\accessors =>

@@ -236,6 +236,7 @@ inView : ViewsFor vs p -> QualName -> (cols : List String) -> List Pin -> Bool
 inView v holder cols pins = case readGrant v holder of
   NoRead => False
   ReadGranted vcols EveryRow => null (missingFrom cols vcols)
+  ReadThroughBody vcols => null (missingFrom cols vcols)
   ReadGranted vcols (ClaimBound bs) =>
     andB (null (missingFrom cols (vcols ++ map (.attribute) (neToList bs))))
          (all (\b => andB (elem b.attribute cols) (pinned pins b)) (neToList bs))

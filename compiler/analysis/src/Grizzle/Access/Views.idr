@@ -116,6 +116,10 @@ public export
 data ReadGrant : Type where
   NoRead : ReadGrant
   ReadGranted : (cols : List String) -> ViewRows -> ReadGrant
+  ||| A derived relation's every row, its `cols` read through its body: admitted only where the principal's base grants
+  ||| already read everything the body reads (buildViews' `implied`), so it grants nothing of its own. Its SQL reads the
+  ||| body's base relations under their grants; it is no table's, so Ddl.Access prints no object for it.
+  ReadThroughBody : (cols : List String) -> ReadGrant
 
 public export
 data InsertGrant : Type where
@@ -266,13 +270,13 @@ resolveRows {h = row} at (RowsWhere (MkRowPred _ body)) = case body of
 
 ||| One policy's arm resolved into the grant it adds.
 data Arm : Type where
-  ArmRead : List String -> ViewRows -> Arm
+  ArmRead : ReadGrant -> Arm
   ArmInsert : ViewRows -> Arm
   ArmUpdate : UpdateView -> Arm
   ArmDelete : ViewRows -> Arm
 
 resolveArm : {h : Heading} -> JsonPath -> PolicyArm h -> Outcome Arm
-resolveArm at (ReadArm cs r) = mapOutcome (ArmRead cs) (resolveRows at r)
+resolveArm at (ReadArm cs r) = mapOutcome (ArmRead . ReadGranted cs) (resolveRows at r)
 resolveArm at (InsertArm r) = mapOutcome ArmInsert (resolveRows at r)
 resolveArm at (UpdateArm cs o n) = mapOutcome (\(o', n') => ArmUpdate (MkUpdateView cs o' n')) (both (resolveRows at o) (resolveRows at n))
 resolveArm at (DeleteArm r) = mapOutcome ArmDelete (resolveRows at r)
@@ -286,9 +290,9 @@ twice = Internal (MkIce InAccessViews (TwoWhereOne TwicePolicy WholeInstallation
 ||| Adds one arm. Two arms of one operation are the checker's bug (Check.Access refuses them as DeclaredTwice), an
 ||| ICE: never silently overwritten.
 withArm : Arm -> RelationPolicy -> Outcome RelationPolicy
-withArm (ArmRead cs r) rp = case rp.readGrantOf of
-  NoRead => Done ({ readGrantOf := ReadGranted cs r } rp)
-  ReadGranted _ _ => twice
+withArm (ArmRead g) rp = case rp.readGrantOf of
+  NoRead => Done ({ readGrantOf := g } rp)
+  _ => twice
 withArm (ArmInsert r) rp = case rp.insertGrantOf of
   NoInsert => Done ({ insertGrantOf := InsertGranted r } rp)
   InsertGranted _ => twice
@@ -303,13 +307,18 @@ isReadArm : PolicyArm h -> Bool
 isReadArm (ReadArm _ _) = True
 isReadArm _ = False
 
-||| One built policy resolved, refused if it is a Read policy on a derived relation (its rows are not determined by
-||| the principal's base views in this cut).
-resolvePolicy : TotalMap QualName () -> BuiltPolicy -> Outcome (DeclPath, QualName, Arm)
+-- A resolved policy: a grant to file at once, or a Read of a derived relation, filed only once the base grants imply it.
+data Resolved = BaseArm (DeclPath, QualName, Arm) | DerivedRead DeclPath QualName JsonPath Arm
+
+||| One built policy resolved. A Read policy on a derived relation reads every row of it (a claim-bound one is not in
+||| this cut: its rows are the body's, which no claim of the derived relation's names); it waits for the base grants.
+resolvePolicy : TotalMap QualName () -> BuiltPolicy -> Outcome Resolved
 resolvePolicy derived bp =
   if andB (isReadArm bp.arm) (memberMap bp.policyRelation derived)
-    then notYet bp.policyAt "a Read policy on a derived relation"
-    else mapOutcome (\a => (bp.principal, bp.policyRelation, a)) (resolveArm bp.policyAt bp.arm)
+    then andThen (resolveArm bp.policyAt bp.arm) (\a => case a of
+      ArmRead (ReadGranted cs EveryRow) => Done (DerivedRead bp.principal bp.policyRelation bp.policyAt (ArmRead (ReadThroughBody cs)))
+      _ => notYet bp.policyAt "a claim-bound Read policy on a derived relation")
+    else mapOutcome (\a => BaseArm (bp.principal, bp.policyRelation, a)) (resolveArm bp.policyAt bp.arm)
 
 file : TotalMap DeclPath PrincipalViews -> (DeclPath, QualName, Arm) -> Outcome (TotalMap DeclPath PrincipalViews)
 file m (p, rel, arm) = case lookupMap p m of
@@ -328,10 +337,29 @@ fileAll m (x :: xs) = andThen (file m x) (\m' => fileAll m' xs)
 ||| caller's lists), every policy refusal gathered. One pass over the policies, each filed under its principal:
 ||| O(P log R + R log R) for P policies over R principals and relations.
 export
-buildViews : LogicalSet -> Outcome PolicyViews
-buildViews ls =
+buildViews : (implied : DeclPath -> (QualName -> ReadGrant) -> QualName -> JsonPath -> Outcome ()) -> LogicalSet
+          -> Outcome PolicyViews
+buildViews implied ls =
   let derived = mapFromList (map (\r => (relationName r, ())) (derivedRelations ls))
       empty = mapFromList (map (\d => (declPath d, MkPrincipalViews (declPath d) emptyMap))
                                (declarations (schemaOf ls) DeclPrincipal)) in
-  andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \arms =>
-  mapOutcome MkPolicyViews (fileAll empty arms)
+  andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \rs =>
+  andThen (fileAll empty (concatMap base rs)) $ \baseViews =>
+  andThen (gatherAll (throughBody baseViews) (concatMap derivedRead rs)) $ \more =>
+  mapOutcome MkPolicyViews (fileAll baseViews more)
+  where
+    base : Resolved -> List (DeclPath, QualName, Arm)
+    base (BaseArm a) = [a]
+    base (DerivedRead _ _ _ _) = []
+    derivedRead : Resolved -> List (DeclPath, QualName, JsonPath, Arm)
+    derivedRead (BaseArm _) = []
+    derivedRead (DerivedRead p q at arm) = [(p, q, at, arm)]
+    -- a derived relation's Read, filed where the principal's base grants read everything its body reads
+    throughBody : TotalMap DeclPath PrincipalViews -> (DeclPath, QualName, JsonPath, Arm) -> Outcome (DeclPath, QualName, Arm)
+    throughBody vs (p, q, at, arm) =
+      let grants = \r => case lookupMap p vs of
+                     Found pv => case lookupMap r pv.relations of
+                       Found rp => rp.readGrantOf
+                       Missing => NoRead
+                     Missing => NoRead in
+      mapOutcome (const (p, q, arm)) (implied p grants q at)

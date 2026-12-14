@@ -68,6 +68,8 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
     reads : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> List SqlIdent) -> Outcome (List (DbObject lockEv))
     reads name table cols = case policyRead pol of
       NoRead => Done []
+      -- a derived relation's rows are read through its body, under the base relations' own grants: no object
+      ReadThroughBody _ => Done []
       ReadGranted cs rows =>
         andThen (nonEmpty (cols cs)) $ \grant =>
         andThen (rowsCondition cat ReaderClaims rows) $ \cond =>
