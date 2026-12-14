@@ -900,6 +900,8 @@ refusalDoc (NotImplemented construct) = "this engine does not implement " <+> un
 refusalDoc (NothingGiven what) = "nothing is given for " <+> emptySubjectDoc what <+> "; it needs at least one"
 refusalDoc (InvalidLiteral what (IntegerOutsideSafeRange v)) =
   "the " <+> literalSiteDoc what <+> " " <+> Numeral v <+> " is outside the safe integer range -(2^53 - 1) to 2^53 - 1; write it as an exact value"
+refusalDoc (InvalidLiteral what (NotPositive v)) =
+  "the " <+> literalSiteDoc what <+> " " <+> Numeral v <+> " is not positive; write a count of at least 1"
 refusalDoc (InvalidLiteral what (NotADecimal t)) =
   "the " <+> literalSiteDoc what <+> " " <+> Shown t <+> " is no decimal: write an optional minus, digits, and an optional point and digits"
 refusalDoc (InclusionDependencyArity from to) =

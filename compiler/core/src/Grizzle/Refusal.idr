@@ -406,6 +406,8 @@ public export
 data LiteralFault : Type where
   IntegerOutsideSafeRange : Integer -> LiteralFault
   NotADecimal : String -> LiteralFault
+  ||| An integer that must be at least 1 (a row bound, a count) and is not.
+  NotPositive : Integer -> LiteralFault
 
 ||| What is wrong with who owns a position attribute: no dense sequence, sequence or hierarchy written as its position
 ||| owns it; two do; or a dense sequence written as a position names an attribute written otherwise.

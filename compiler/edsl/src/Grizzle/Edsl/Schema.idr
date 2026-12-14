@@ -504,7 +504,7 @@ relationFn argsH args h ret rows lang vol body =
     positive : DeclPath -> Outcome PositiveInt
     positive at = case mkPositiveInt (natToInteger rows) of
       IsPositiveInt p => Done p
-      NotPositiveInt => refuseAt at (InvalidLiteral LiteralRowBound (IntegerOutsideSafeRange (natToInteger rows)))
+      NotPositiveInt => refuseAt at (InvalidLiteral LiteralRowBound (NotPositive (natToInteger rows)))
 
 namespace Args
   ||| A call's arguments: one term per parameter of the function, in its heading's order (`{ text: p.text }`).
