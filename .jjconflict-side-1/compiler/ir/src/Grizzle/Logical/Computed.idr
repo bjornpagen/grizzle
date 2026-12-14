@@ -18,6 +18,8 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Interval
+import Grizzle.Scalar.Helpers
+import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
@@ -156,6 +158,43 @@ mutual
   armsFacts i [] = (i, [])
   armsFacts i (a :: as) = let (fa, ua) = armFact a; (j, us) = armsFacts (hull i (argInterval fa)) as in (j, ua ++ us)
 
+mutual
+  -- Every registry function a term applies, at every depth.
+  fnsOf : Expr ctx t -> List ScalarFn
+  fnsOf (EApply f as) = f :: argsFns as
+  fnsOf (ECall _ _ as) = namedFns as
+  fnsOf (EAnd x xs) = fnsOf x ++ listFns xs
+  fnsOf (EOr x xs) = fnsOf x ++ listFns xs
+  fnsOf (ENot x) = fnsOf x
+  fnsOf (ECond c a b) = fnsOf c ++ fnsOf a ++ fnsOf b
+  fnsOf (EIn x _ _) = fnsOf x
+  fnsOf (ESumTag _ x) = fnsOf x
+  fnsOf (ESumField x _ _ _) = fnsOf x
+  fnsOf (ESumMake _ _ as) = namedFns as
+  fnsOf (ECases x (MkCaseArm _ a) as) = fnsOf x ++ fnsOf a ++ armsFns as
+  fnsOf _ = []
+
+  argsFns : Args ctx ts -> List ScalarFn
+  argsFns ArgNil = []
+  argsFns (ArgCons x xs) = fnsOf x ++ argsFns xs
+
+  namedFns : NamedArgs ctx -> List ScalarFn
+  namedFns NamedNil = []
+  namedFns (NamedCons _ _ x xs) = fnsOf x ++ namedFns xs
+
+  listFns : List (Expr ctx TyBool) -> List ScalarFn
+  listFns [] = []
+  listFns (x :: xs) = fnsOf x ++ listFns xs
+
+  armsFns : List (CaseArm ctx t) -> List ScalarFn
+  armsFns [] = []
+  armsFns (MkCaseArm _ x :: xs) = fnsOf x ++ armsFns xs
+
+||| The installed helpers a term's SQL would call that no definition installs (Scalar.Helpers).
+export
+undefinedHelpersOf : Expr ctx t -> List FixedObj
+undefinedHelpersOf e = concatMap undefinedHelpers (fnsOf e)
+
 ||| Every precondition of a term's functions that no interval proves (empty: no row's value makes the term raise).
 export
 unprovedOf : Expr ctx t -> List Unproved
@@ -228,6 +267,9 @@ computedColumn rel attribute at t e =
     (Found _, Found _) => Internal (MkIce ("computed attribute " ++ attribute ++ " is in its stored row"))
     (Missing, _) => Internal (MkIce ("computed attribute " ++ attribute ++ " is not in its relation's heading"))
   where
+    helperRefusal : FixedObj -> Refusal
+    helperRefusal h = MkRefusal (InDescription at) (NotImplemented ("a computed attribute calling the installed helper " ++ fixedText h))
+
     proving : (e : Expr [storedOf s] t) -> (0 local : RowLocal e) -> Outcome (ComputedColumn s)
     proving e local with (unprovedOf e) proof allProved
       _ | [] = Done (MkComputedColumn attribute t at e local allProved)
@@ -236,7 +278,10 @@ computedColumn rel attribute at t e =
     admitted : (e : Expr [storedOf s] t) -> Outcome (ComputedColumn s)
     admitted e = case rowLocal e of
       NotRowLocal why => Refused (MkNonEmpty (MkRefusal (InDescription at) (ComputedNotRowLocal rel attribute why)) [])
-      IsRowLocal local => proving e local
+      IsRowLocal local => case undefinedHelpersOf e of
+        [] => proving e local
+        (h :: hs) => Refused (MkNonEmpty (helperRefusal h) (map helperRefusal hs))
+
 
 ||| A computed column's generated term as SQL, under bare columns of its own table: the `expr` of
 ||| `GENERATED ALWAYS AS (expr) STORED` (Ddl.Object's GeneratedStored).
