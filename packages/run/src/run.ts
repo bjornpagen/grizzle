@@ -27,9 +27,12 @@ import {
 } from "#run/pg.ts"
 import type {
 	Cells,
+	Child,
 	Edge,
 	Encoded,
+	Level,
 	Load,
+	Nest,
 	Page,
 	BidirectionalFrom,
 	PageCall,
@@ -58,6 +61,7 @@ import {
 	type Transport
 } from "#run/session.ts"
 import { type SqlState, SqlStateCode, sqlStateText } from "#run/sqlstate.ts"
+import * as kit from "#run/kit.ts"
 import * as wire from "#run/wire.ts"
 
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
@@ -722,35 +726,155 @@ const readRows = (
 		(answers) => answers[2]?.rows ?? []
 	)
 
-/** A read at its snapshot: the statement's rows and the snapshot's text (`pg_snapshot`), or the read's error. */
-const snapshotRows = (
-	session: Session,
-	who: Principal<string>,
-	statement: Statement,
-	params: ReadonlyArray<Param>
-): Effect.Effect<
-	{ readonly rows: ReadonlyArray<ReadonlyArray<string>>; readonly snapshot: string },
-	DomainRefused | Stale | Unavailable,
-	Deadline
-> =>
-	Effect.flatMap(readAnswers(session, who, "snapshot", statement, params, "Commit"), (answers) => {
-		const cell = answers[3]?.rows[0]?.[0]
-		return cell === undefined
-			? Effect.die(wire.unreadable("pg_current_snapshot() answers one row"))
-			: Effect.succeed({ rows: answers[2]?.rows ?? [], snapshot: wire.text(cell) })
-	})
-
 /** A generated codec threw: the module or the server broke the contract. A defect, never a caller's error. */
 class GeneratedModuleDefect extends Data.TaggedError("GeneratedModuleDefect")<{
 	readonly cause: string
 }> {}
 
-/** Decodes with a generated decoder; a decoder's throw is a defect of the generated module. */
+/**
+ * Decodes with a generated decoder; a decoder's throw is a defect of the generated module (a One child's row count
+ * dies as its own typed ChildNotOne).
+ */
 export const decoded = <A>(decode: () => A): Effect.Effect<A> =>
 	Effect.try({
 		try: decode,
-		catch: (cause) => new GeneratedModuleDefect({ cause: String(cause) })
+		catch: (cause): GeneratedModuleDefect | kit.ChildNotOne =>
+			cause instanceof kit.ChildNotOne ? cause : new GeneratedModuleDefect({ cause: String(cause) })
 	}).pipe(Effect.orDie)
+
+/** How deep a read's children go: 0 for a read of none. */
+const depthOf = <I>(children: ReadonlyArray<Child<I>>): number =>
+	Arr.reduce(children, 0, (d, c) => Math.max(d, 1 + depthOf(c.children)))
+
+/**
+ * The setting of the advice of the child statement after it: the prologue sets the read's own statement's, and every
+ * child statement is planned under its own (a transaction-local `set_config`, as the prologue's).
+ */
+const childAdvice = "SELECT pg_catalog.set_config('pg_plan_advice.advice', $1, true)"
+
+/** A level as it is filled: its rows, and each child's nest once that child's round trip answered. */
+interface Filling {
+	readonly rows: ReadonlyArray<Cells>
+	readonly kids: Array<Nest>
+}
+
+/** A child statement still to run: the child, and the level whose rows are its parents, at the child's position. */
+interface Pending<I> {
+	readonly child: Child<I>
+	readonly parent: Filling
+	readonly at: number
+}
+
+/** A read's rows, each with its children's, and the answers after its last statement (the snapshot, the counters). */
+interface ReadTree {
+	readonly level: Level
+	readonly tail: ReadonlyArray<Answer>
+}
+
+/**
+ * Runs a read's statements as `who` in one READ ONLY transaction: in its first round trip `BEGIN`, the prologue and
+ * the read's statement; then one round trip per depth of its children, each child of that depth bound to its parents'
+ * rows (the depth before's) after its advice; the last round trip ends with the snapshot (`snapshot`), the counters
+ * (`Measure`) and COMMIT (or ROLLBACK). A read of no children is that one pipeline; a read of children reads every
+ * statement at one snapshot (REPEATABLE READ), so a child never reads rows its parents' snapshot did not hold. The
+ * round trips are 1 + its depth, whatever the rows; each child's rows are grouped under its parents in O(rows).
+ */
+const readTree = <I, O, R extends string>(
+	session: Session,
+	who: Principal<string>,
+	program: Read<I, O, R>,
+	input: I,
+	snapshot: boolean,
+	end: "Commit" | "Measure"
+): Effect.Effect<ReadTree, ReadError, Deadline> =>
+	Effect.gen(function* () {
+		const params = yield* encoded(program.prepared.encode(input))
+		const [, prologue] = yield* Effect.zip(
+			factsOf(session),
+			prologueParams(session, who, program.prepared.statement.advice)
+		)
+		yield* notPast
+		const depth = depthOf(program.children)
+		const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
+		const ran = yield* leased(session, (lease) =>
+			Effect.gen(function* () {
+				const c = lease.connection
+				const closing = (): ReadonlyArray<Promise<Answer>> => [
+					...(snapshot ? [c.utility(currentSnapshot)] : []),
+					...(end === "Measure" ? [c.utility(tableCounters)] : []),
+					c.utility(last)
+				]
+				const round = (messages: ReadonlyArray<Promise<Answer>>) =>
+					Effect.flatMap(exchanged(session, c, messages), answered)
+				const st = program.prepared.statement
+				const p = session.login.prologue
+				const first = yield* round([
+					c.utility(depth > 0 || snapshot ? beginOf.snapshot : beginOf.read),
+					c.statement(p.name, p.text, prologue),
+					c.statement(st.name, st.text, params),
+					...(depth === 0 ? closing() : [])
+				])
+				if (first.answers[0]?.command !== "BEGIN") {
+					return yield* new NotAnswered({
+						ran: { tag: "Failed", failure: protocolViolation("BEGIN answered another command"), at: 0 }
+					})
+				}
+				const root: Filling = { rows: first.answers[2]?.rows ?? [], kids: [] }
+				let pending: ReadonlyArray<Pending<I>> = Arr.map(program.children, (child, at) => ({ child, parent: root, at }))
+				let answers = first.answers
+				let after = 3
+				for (let d = 1; d <= depth; d++) {
+					const bound = yield* Effect.forEach(pending, (q) =>
+						Effect.map(
+							encoded(q.child.prepared.encode({ input, parents: q.parent.rows })),
+							(values) => ({ q, values })
+						)
+					)
+					const ranDepth = yield* round([
+						...Arr.flatMap(bound, ({ q, values }) => {
+							const s = q.child.prepared.statement
+							return [c.statement("", childAdvice, [s.advice]), c.statement(s.name, s.text, values)]
+						}),
+						...(d === depth ? closing() : [])
+					])
+					const next: Array<Pending<I>> = []
+					for (const [k, { q }] of bound.entries()) {
+						const g = yield* decoded(() =>
+							kit.grouped(q.parent.rows.length, ranDepth.answers[2 * k + 1]?.rows ?? [])
+						)
+						const level: Filling = { rows: g.rows, kids: [] }
+						q.parent.kids[q.at] = { starts: g.starts, level }
+						for (const [at, child] of q.child.children.entries()) {
+							next.push({ child, parent: level, at })
+						}
+					}
+					pending = next
+					answers = ranDepth.answers
+					after = 2 * bound.length
+				}
+				const tail = answers.slice(after)
+				if (tail[tail.length - 1]?.command !== last) {
+					return yield* new NotAnswered({
+						ran: { tag: "Failed", failure: protocolViolation(`${last} answered another command`), at: 0 }
+					})
+				}
+				return { level: root, tail }
+			})
+		).pipe(
+			Effect.map((tree): Ran | { readonly tag: "Tree"; readonly tree: ReadTree } => ({ tag: "Tree", tree })),
+			Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
+		)
+		switch (ran.tag) {
+			case "Tree":
+				return ran.tree
+			case "Answered":
+				return yield* Effect.die(wire.unreadable("a read's round trips answered no rows"))
+			case "Failed":
+				return yield* unclaimed(session, ran.failure)
+			case "Silent":
+				return yield* unavailable("deadline", `${program.prepared.statement.name} did not answer by the deadline`)
+		}
+	})
 
 /** Runs a read as `who`. */
 export const read = <I, O, R extends string>(
@@ -760,16 +884,14 @@ export const read = <I, O, R extends string>(
 ): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
-		const params = yield* encoded(program.prepared.encode(input))
-		const rows = yield* readRows(session, who, program.prepared.statement, params)
-		const out = yield* decoded(() => program.decode(rows))
-		return out
+		const tree = yield* readTree(session, who, program, input, false, "Commit")
+		return yield* decoded(() => program.decode(tree.level))
 	})
 
 /**
  * Runs a read as `who` at its snapshot (REPEATABLE READ, read only): its output and the snapshot it was read at
- * (`pg_current_snapshot()`'s text, read in the same transaction after the read), so no transaction commits between
- * the rows and the snapshot. A watch's token is that snapshot.
+ * (`pg_current_snapshot()`'s text, read in the same transaction after its last statement), so no transaction commits
+ * between the rows and the snapshot. A watch's token is that snapshot.
  */
 export const readAtSnapshot = <I, O, R extends string>(
 	program: Read<I, O, R>,
@@ -778,11 +900,25 @@ export const readAtSnapshot = <I, O, R extends string>(
 ): Effect.Effect<{ readonly out: O; readonly snapshot: string }, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
-		const params = yield* encoded(program.prepared.encode(input))
-		const atSnapshot = yield* snapshotRows(session, who, program.prepared.statement, params)
-		const out = yield* decoded(() => program.decode(atSnapshot.rows))
-		return { out, snapshot: atSnapshot.snapshot }
+		const tree = yield* readTree(session, who, program, input, true, "Commit")
+		const cell = tree.tail[0]?.rows[0]?.[0]
+		if (cell === undefined) {
+			return yield* Effect.die(wire.unreadable("pg_current_snapshot() answers one row"))
+		}
+		const out = yield* decoded(() => program.decode(tree.level))
+		return { out, snapshot: wire.text(cell) }
 	})
+
+/**
+ * Runs a read as `who`, measured: its rows and the answers after its last statement, the transaction's table counters
+ * first, rolled back (measure.ts reads them).
+ */
+export const readMeasured = <I, O, R extends string>(
+	session: Session,
+	who: Principal<string>,
+	program: Read<I, O, R>,
+	input: I
+): Effect.Effect<ReadTree, ReadError, Deadline> => readTree(session, who, program, input, false, "Measure")
 
 /** The edge at the first or last row of a page: the cursor of that row, or `End` for a page of none. */
 const edgeAt = <Row>(
@@ -920,7 +1056,7 @@ export const readBacksOf = <I, O, Ks extends RefusalKeys, R extends string>(
 
 /** The rows of a write's `count` read-backs, answered right after its call (answer 2). */
 export const backRows = (answers: ReadonlyArray<Answer>, count: number): ReadonlyArray<ReadonlyArray<Cells>> =>
-	Arr.makeBy(count, (i) => answers[3 + i]?.rows ?? [])
+	Array.from({ length: count }, (_, i) => answers[3 + i]?.rows ?? [])
 
 /**
  * Runs a write as `who`: `BEGIN`, the prologue, the call of its function, each read-back, `COMMIT`, in one pipeline;

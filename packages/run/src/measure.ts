@@ -22,7 +22,7 @@ import {
 } from "#run/errors.ts"
 import type { Answer } from "#run/pg.ts"
 import type { Cells, Principal, Read, Write } from "#run/program.ts"
-import { backRows, decoded, encoded, failedWrite, readAnswers, readBacksOf, transact } from "#run/run.ts"
+import { backRows, decoded, encoded, failedWrite, readAnswers, readBacksOf, readMeasured, transact } from "#run/run.ts"
 import { QueryDb } from "#run/session.ts"
 import * as wire from "#run/wire.ts"
 
@@ -185,18 +185,9 @@ export const measure = <I, O, R extends string>(
 ): Effect.Effect<CallMeasure<O>, ReadError, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
-		const params = yield* encoded(program.prepared.encode(input))
-		const answers = yield* readAnswers(
-			session,
-			who,
-			"read",
-			program.prepared.statement,
-			params,
-			"Measure"
-		)
-		const rows: ReadonlyArray<Cells> = answers[2]?.rows ?? []
-		const output = yield* decoded(() => program.decode(rows))
-		const tables = yield* Effect.flatMap(answerAt(answers, 3), tablesOf)
+		const tree = yield* readMeasured(session, who, program, input)
+		const output = yield* decoded(() => program.decode(tree.level))
+		const tables = yield* Effect.flatMap(answerAt(tree.tail, 0), tablesOf)
 		return { output, tables }
 	})
 

@@ -103,6 +103,11 @@ data RMember : Nat -> Type where
   KitOne          : RMember 2
   ||| `R.kit.back(backs, i)`: the rows of a write's read-back `i`, answered in the write's pipeline.
   KitBack         : RMember 2
+  ||| `R.kit.many(level, j, n, decode)`: the rows child `j` of a nested read's level holds for its row `n` (a Many child).
+  KitMany         : RMember 4
+  ||| `R.kit.single(level, j, n, decode)`: the one row child `j` holds for row `n` (a One child; any other count a typed
+  ||| defect, never a value).
+  KitSingle       : RMember 4
   ||| `R.kit.sum(cell, arms)`: a sum's composite text, by its tag.
   KitSum          : RMember 3
   ||| `R.kit.composite(cell, read)`: a composite's text read into its fields.
@@ -164,6 +169,8 @@ memberRef KitAt           = (Runtime, ["kit", "at"])
 memberRef KitNarrow       = (Runtime, ["kit", "narrow"])
 memberRef KitOne          = (Runtime, ["kit", "one"])
 memberRef KitBack         = (Runtime, ["kit", "back"])
+memberRef KitMany         = (Runtime, ["kit", "many"])
+memberRef KitSingle       = (Runtime, ["kit", "single"])
 memberRef KitSum          = (Runtime, ["kit", "sum"])
 memberRef KitComposite    = (Runtime, ["kit", "composite"])
 memberRef KitEncode       = (Runtime, ["kit", "encode"])
@@ -289,6 +296,8 @@ data Method : Kit -> Nat -> Type where
   ||| `c.columns(rows, path, width, fields)`: a relation input's `width` field arrays, one array literal a field in its
   ||| heading's order, a row equal to an earlier one refused (a relation input is a set).
   MColumns    : Method EncodeKit 4
+  ||| `c.parents(rows, columns)`: a child statement's parent columns, one array literal a column of its parent rows.
+  MParents    : Method EncodeKit 2
   ||| `c.limit(size)`: a page's size plus one.
   MLimit      : Method EncodeKit 1
   ||| `c.after(from, k)`: part k of a page's cursor.
@@ -325,6 +334,7 @@ methodName MRecord            = "record"
 methodName MArray             = "array"
 methodName MSumOf             = "sumOf"
 methodName MColumns           = "columns"
+methodName MParents           = "parents"
 methodName MLimit             = "limit"
 methodName MAfter             = "after"
 methodName MPosition          = "position"
@@ -431,7 +441,7 @@ copyScalars = go allFixed
 export
 allMembers : List SurfaceEntry
 allMembers =
-  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitSum, member KitComposite
+  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitMany, member KitSingle, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
@@ -441,7 +451,7 @@ allMembers =
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars
   ++ [ method EncodeKit MByteaText, method EncodeKit MSha256Text, method EncodeKit MRecord, method EncodeKit MArray
-     , method EncodeKit MSumOf, method EncodeKit MColumns, method EncodeKit MLimit, method EncodeKit MAfter
+     , method EncodeKit MSumOf, method EncodeKit MColumns, method EncodeKit MParents, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional ]
   ++ [ type TyRead, type TyPage, type TyWrite, type TyLoad, type TyLogin, type TyRole, type TyPattern

@@ -66,10 +66,11 @@ derivedName d = tsIdent (derivedText d)
 
 ||| A codec's fixed parameters, a closed set, each spelled once: `a` a sum arm, `d` an error's DETAIL, `e` an element,
 ||| `f` a composite's fields, `i` an input, `j` a JSON body, `k` claims, `o` an output, `p` a payload, `q` an element's
-||| path, `r` a row, `rows` every row, `t` a key's text, `v` a value (`c`, the kit, is TsAst's `EKitArrow`'s alone).
+||| path, `r` a row, `rows` every row, `t` a key's text, `v` a value, `l` a nested read's level, `n` a row's position in
+||| it (`c`, the kit, is TsAst's `EKitArrow`'s alone).
 public export
 data CodecParam = PArm | PBacks | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow
-                | PRows | PText | PValue
+                | PRows | PText | PValue | PLevel | PIndex
 
 ||| A parameter's name, each a name by its literal's proof.
 public export
@@ -89,6 +90,8 @@ param PRow     = tsNameLit "r"
 param PRows    = tsNameLit "rows"
 param PText    = tsNameLit "t"
 param PValue   = tsNameLit "v"
+param PLevel   = tsNameLit "l"
+param PIndex   = tsNameLit "n"
 
 ||| A parameter its arrow never reads: `_x`, which `noUnusedParameters` admits.
 export
@@ -108,6 +111,8 @@ unread PRow     = tsNameLit "_r"
 unread PRows    = tsNameLit "_rows"
 unread PText    = tsNameLit "_t"
 unread PValue   = tsNameLit "_v"
+unread PLevel   = tsNameLit "_l"
+unread PIndex   = tsNameLit "_n"
 
 public export
 local : CodecParam -> TsExpr
@@ -357,6 +362,7 @@ rowsDecoder : Cardinality -> RowSource -> List (PropKey, Wire) -> TsExpr
 rowsDecoder One  src fs = EArrow [param PRows] (ERun KitOne [local PRows, rowDecoder src fs])
 rowsDecoder Many src fs = EArrow [param PRows] (EMap (local PRows) (rowDecoder src fs))
 
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- Encoders: an input to its parameters, checked before any I/O
 
@@ -486,15 +492,18 @@ mutual
   armWriters _ [] = []
   armWriters p (a :: as) = armWriter p a :: armWriters p as
 
-||| Where a prepared statement's input members live: the call's input itself, or a page call's `input` member.
+||| Where a prepared statement's input members live: the call's input itself, a page call's `input` member, or a nested
+||| read's child statement's `input` member (beside its `parents`, its parent level's rows).
 public export
 data InputRoot : Type where
   WholeInput   : InputRoot
   PageInput    : InputRoot
+  ChildInput   : InputRoot
 
 rootExpr : InputRoot -> TsExpr
 rootExpr WholeInput   = local PInput
 rootExpr PageInput    = EProp (local PInput) "input"
+rootExpr ChildInput   = EProp (local PInput) "input"
 
 ||| One member of a program's input: a field of its wire, or a relation input (its fields, in its heading's order), which a
 ||| statement binds as one array a field (`c.columns`, the statement unnesting them together) and a load streams by COPY.
@@ -540,6 +549,9 @@ data RootParam : Nat -> InputRoot -> Type where
   LimitPlusOne : RootParam k PageInput
   CursorPart   : Nat -> RootParam k PageInput
   PositionFrom : Int64 -> RootParam k PageInput
+  ||| A child statement's parent columns: one array a column, each the column (by its position in the parent's rows)
+  ||| over every parent row, in order.
+  FromParents  : List1 Nat -> RootParam k ChildInput
 
 ||| How many `$n` a parameter binds: an input member its width, a page's own parameter one.
 export
@@ -548,6 +560,7 @@ paramWidth ws (FromInput i) = index i ws
 paramWidth _ LimitPlusOne = 1
 paramWidth _ (CursorPart _) = 1
 paramWidth _ (PositionFrom _) = 1
+paramWidth _ (FromParents cs) = length (forget cs)
 
 ||| How many `$n` parameters bind, in all.
 export
@@ -577,6 +590,7 @@ paramExpr ms (FromInput i) = case index' ms i of
 paramExpr _ LimitPlusOne     = OneParam (EKit MLimit [EProp (local PInput) "size"])
 paramExpr _ (CursorPart k)   = OneParam (EKit MAfter [EProp (local PInput) "from", natExpr k])
 paramExpr _ (PositionFrom f) = OneParam (EKit MPosition [EProp (local PInput) "from", EBigint (cast f)])
+paramExpr _ (FromParents cs) = SpreadParams (EKit MParents [EProp (local PInput) "parents", EArray (map natExpr (forget cs))])
 
 ||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
 ||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
@@ -757,6 +771,7 @@ export
 jsonRecordEncoder : List (PropKey, Wire) -> TsExpr
 jsonRecordEncoder fs = EArrow [paramFor fs POut] (ERun JsonObject [EArray (jsonFields fs (local POut))])
 
+
 ||| The most bytes a verified Clerk token holds: the edge refuses a longer one before verifying it (docs/edge.md,
 ||| packages/edge clerk.ts), so a payload's claims are within it.
 export
@@ -899,10 +914,19 @@ record ReadBackSpec (k : Nat) where
   prepared : PreparedSpec k WholeInput
   output : List (PropKey, Wire)
 
+||| A nested read's child as its module states it: its field of its parent's row, its cardinality (a Many child an array
+||| of its rows, a One child its one row itself, never absent), its prepared statement (over the call's input and its
+||| parent level's rows, each answered row led by its parent row's ordinal), its rows' wires and its own children.
+public export
+data ChildSpec : Nat -> Type where
+  MkChildSpec : (field : PropKey) -> Cardinality -> PreparedSpec k ChildInput -> (output : List (PropKey, Wire))
+             -> List (ChildSpec k) -> ChildSpec k
+
 ||| What a program is, by its case, with what each case alone holds.
 public export
 data CaseSpec : Nat -> Type where
-  ReadCase  : Cardinality -> PreparedSpec k WholeInput -> CaseSpec k
+  ||| A read: its cardinality, its statement and its children, each run after its parents' rows (none for a flat read).
+  ReadCase  : Cardinality -> PreparedSpec k WholeInput -> List (ChildSpec k) -> CaseSpec k
   PageCase  : PageSpec k -> CaseSpec k
   ||| A write: its refusals and its read-backs (each role's call of its own write function is the program's `roles`,
   ||| `CallOf`).
@@ -916,8 +940,73 @@ public export
 CallOf : {k : Nat} -> CaseSpec k -> Type
 CallOf (WriteCase _ _)  = PreparedSpec k WholeInput
 CallOf (LoadCase _ _) = PreparedSpec k WholeInput
-CallOf (ReadCase _ _)  = ()
+CallOf (ReadCase _ _ _) = ()
 CallOf (PageCase _)    = ()
+
+||| A child's rows of one parent row as its cardinality delivers them: `R.kit.many` (an array) or `R.kit.single` (the
+||| row itself; a count other than one is the runtime's typed defect).
+childRun : Cardinality -> RMember 4
+childRun One  = KitSingle
+childRun Many = KitMany
+
+mutual
+  ||| A nested row's object: its fields read off `r`, then each child (the `j`th of the level `l`) at its field, its
+  ||| rows of the row at `ix`.
+  nodeObject : List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr -> TsExpr
+  nodeObject fs kids ix = EObject (readFields fs (local PRow) ++ childFields 0 kids ix)
+
+  childFields : Integer -> List (ChildSpec k) -> TsExpr -> List (PropKey, TsExpr)
+  childFields _ [] _ = []
+  childFields j (MkChildSpec key card _ out kids :: rest) ix =
+    (key, ERun (childRun card) [local PLevel, EInteger j, ix, childRow out kids]) :: childFields (j + 1) rest ix
+
+  ||| A child's row decoder: `(r) => ({ ... })`, or with children of its own `(r, n, l) => ({ ... })`, `n` its position
+  ||| in its level `l`.
+  childRow : List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr
+  childRow out [] = rowDecoder Columns out
+  childRow out kids@(_ :: _) = EArrow [paramFor out PRow, param PIndex, param PLevel] (nodeObject out kids (local PIndex))
+
+||| A read's decoder over its rows and its children's (`l`, the runtime's Level): its one row (`R.kit.one`, exactly one,
+||| else a defect) or its rows in result-key order, each with its children by their cardinalities.
+export
+readDecoder : Cardinality -> List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr
+readDecoder One fs [] = EArrow [param PLevel] (ERun KitOne [EProp (local PLevel) "rows", rowDecoder Columns fs])
+readDecoder Many fs [] = EArrow [param PLevel] (EMap (EProp (local PLevel) "rows") (rowDecoder Columns fs))
+readDecoder One fs kids@(_ :: _) =
+  EArrow [param PLevel] (ERun KitOne [EProp (local PLevel) "rows", EArrow [paramFor fs PRow] (nodeObject fs kids (EInteger 0))])
+readDecoder Many fs kids@(_ :: _) =
+  EArrow [param PLevel] (EMap (EProp (local PLevel) "rows") (EArrow [paramFor fs PRow, param PIndex] (nodeObject fs kids (local PIndex))))
+
+||| A nested read's child fields as its row type states them: a Many child a readonly array of its rows, a One child its
+||| row, each row its fields and its own children.
+export
+childFieldTypes : List (ChildSpec k) -> List TsField
+childFieldTypes [] = []
+childFieldTypes (MkChildSpec key card _ out kids :: rest) =
+  MkTsField key (delivered card (TRecord (fieldTypes out ++ childFieldTypes kids))) :: childFieldTypes rest
+  where
+    delivered : Cardinality -> TsType -> TsType
+    delivered One t = t
+    delivered Many t = TArray t
+
+||| A nested read's row as JSON: its fields, then each child at its field, a Many child's rows a list, a One child's row
+||| an object.
+export
+nestedJsonEncoder : List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr
+nestedJsonEncoder fs [] = jsonRecordEncoder fs
+nestedJsonEncoder fs kids@(_ :: _) = EArrow [param POut] (nodeJson fs kids (local POut))
+  where
+    mutual
+      nodeJson : List (PropKey, Wire) -> List (ChildSpec k) -> TsExpr -> TsExpr
+      nodeJson out grand v = ERun JsonObject [EArray (jsonFields out v ++ kidsJson grand v)]
+
+      kidsJson : List (ChildSpec k) -> TsExpr -> List TsExpr
+      kidsJson [] _ = []
+      kidsJson (MkChildSpec key One _ out grand :: rest) v =
+        EArray [EString (keyText key), nodeJson out grand (EProp v key)] :: kidsJson rest v
+      kidsJson (MkChildSpec key Many _ out grand :: rest) v =
+        EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (EArrow [param PElem] (nodeJson out grand (local PElem)))]]
+          :: kidsJson rest v
 
 ||| One program of a generated module: its declaration (its program name is the declaration's) and (erased) the digest
 ||| of the IR it was lowered from (the access proofs' index), its export name, its input's members (each once; every
@@ -1048,8 +1137,8 @@ programType p =
       row = named (rowTypeName p)
       rs = literals (roleNames p)
   in case shape p of
-       ReadCase One _         => TRun TyRead [i, row, rs]
-       ReadCase Many _        => TRun TyRead [i, TArray row, rs]
+       ReadCase One _ _       => TRun TyRead [i, row, rs]
+       ReadCase Many _ _      => TRun TyRead [i, TArray row, rs]
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]

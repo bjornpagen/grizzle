@@ -129,9 +129,46 @@ export interface StagingTable<I> {
 }
 
 /**
- * A read: one statement in one READ ONLY transaction. Needs QueryDb. `R` names the roles that may run it. `decode`
- * reads every row into the output: the row itself for cardinality `One` (exactly one row, else a defect), the rows
- * in result-key order for `Many`.
+ * The rows of one statement of a read, each with its children's rows: `rows` its own (a child's without its leading
+ * ordinal), and per child of the read at this depth, in the program's order, that child's rows grouped by these rows.
+ */
+export interface Level {
+	readonly rows: ReadonlyArray<Cells>
+	readonly kids: ReadonlyArray<Nest>
+}
+
+/**
+ * A child's rows grouped under its parent level's rows: the rows of parent row `n` are `level.rows[starts[n]]` up to
+ * `level.rows[starts[n + 1]]`, in the child's result order, so `starts` holds one more entry than the parent has rows.
+ */
+export interface Nest {
+	readonly starts: ReadonlyArray<number>
+	readonly level: Level
+}
+
+/** What a child statement binds: the call's input and its parent level's rows, which its parent columns read. */
+export interface Parents<I> {
+	readonly input: I
+	readonly parents: ReadonlyArray<Cells>
+}
+
+/**
+ * A child of a nested read: one statement over the call's input and its parent's rows (one array a parent column it
+ * reads, over every parent row in order), each row led by the 1-based ordinal of the parent row it belongs to, and its
+ * own children, run after it. Its cardinality is its decoder's.
+ */
+export interface Child<I> {
+	readonly name: string
+	readonly prepared: Prepared<Parents<I>>
+	readonly children: ReadonlyArray<Child<I>>
+}
+
+/**
+ * A read: its statement, then each depth of its children's statements (each child of one depth in one round trip,
+ * after the rows of its parents), in one READ ONLY transaction, REPEATABLE READ when it has children so every
+ * statement reads one snapshot. Needs QueryDb. `R` names the roles that may run it. `decode` reads the rows into the
+ * output: the row itself for cardinality `One` (exactly one row, else a defect), the rows in result-key order for
+ * `Many`, each row's children by their cardinalities.
  */
 export interface Read<I, O, R extends string> {
 	readonly tag: "Read"
@@ -139,7 +176,8 @@ export interface Read<I, O, R extends string> {
 	readonly roles: ReadonlyArray<R>
 	readonly prepared: Prepared<I>
 	readonly cardinality: Cardinality
-	readonly decode: (rows: ReadonlyArray<Cells>) => O
+	readonly children: ReadonlyArray<Child<I>>
+	readonly decode: (level: Level) => O
 }
 
 /** Where a keyset page starts. */

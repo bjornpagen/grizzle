@@ -58,8 +58,14 @@ readBack b = JObject [("name", JString (keyText b.readKey)), ("prepared", prepar
 
 export
 programJson : ProgramSpec -> Json
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp) _) =
-  JObject (header "Read" p ++ [("prepared", prepared sp), ("cardinality", cardinalityJson card)])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _) =
+  JObject (header "Read" p ++ [("prepared", prepared sp), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
+  where
+    childrenJson : List (ChildSpec k) -> List Json
+    childrenJson [] = []
+    childrenJson (MkChildSpec key c csp _ grand :: rest) =
+      JObject [ ("name", JString (keyText key)), ("cardinality", cardinalityJson c), ("prepared", prepared csp)
+              , ("children", JArray (childrenJson grand)) ] :: childrenJson rest
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _) = JObject (header "Page" p ++ [("form", formJson f)])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs) calls) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))

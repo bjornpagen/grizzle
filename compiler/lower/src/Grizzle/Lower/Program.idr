@@ -409,7 +409,7 @@ lowerRead cs admitted env root pr =
           case readPage pr of
             NoPage =>
               mapOutcome (\prepared => MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                         (ReadCase r.readCardinality prepared) roles)
+                                         (ReadCase r.readCardinality prepared []) roles)
                 (preparedFor members cols wholeRoot (readParams pr) (readStatement pr) (readAdvice pr))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\first =>

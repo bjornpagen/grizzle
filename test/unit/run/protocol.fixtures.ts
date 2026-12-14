@@ -100,7 +100,8 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author
 		encode: (i) => encodedOf([i.standard])
 	},
 	cardinality: "Many",
-	decode: (rows) => Arr.map(rows, (cells) => cells[0] ?? "")
+	children: [],
+	decode: (level) => Arr.map(level.rows, (cells) => cells[0] ?? "")
 }
 
 /** Each refusal's violating key: the item it names, typed by its constraint's key column. */

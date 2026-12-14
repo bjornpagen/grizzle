@@ -18,6 +18,8 @@ import type {
 	Cells,
 	Encoded,
 	InputFault,
+	Level,
+	Nest,
 	Param,
 	PlanAdviceMode,
 	PlanVerdict
@@ -74,6 +76,103 @@ export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A
 		throw wire.unreadable(`a read of One answered ${rows.length} rows`)
 	}
 	return decode(first)
+}
+
+/**
+ * A child of cardinality One that does not hold exactly one row for a parent row: the compiler proved it does (a One
+ * child is a dependent join its builder proved total and functional), so this is a defect of the module or the server,
+ * never a value: no output holds `undefined` in its place.
+ */
+export class ChildNotOne extends Data.TaggedError("ChildNotOne")<{
+	/** The child's position among its parent's children. */
+	readonly child: number
+	/** The parent row's position in its level. */
+	readonly parent: number
+	/** How many rows the child answered for it. */
+	readonly rows: number
+}> {}
+
+/** Child `j` of a level, which the module states with the level's statement: an absent one is a defect. */
+const nestAt = (level: Level, j: number): Nest =>
+	Option.getOrThrowWith(Arr.get(level.kids, j), () =>
+		wire.unreadable(`a level of ${level.kids.length} children has no child ${j}`)
+	)
+
+/** Where parent row `n`'s rows of a nest start and end. */
+const span = (nest: Nest, n: number): readonly [number, number] => {
+	const from = nest.starts[n]
+	const to = nest.starts[n + 1]
+	if (from === undefined || to === undefined) {
+		throw wire.unreadable(`a child grouped ${nest.starts.length - 1} parent rows, not row ${n}`)
+	}
+	return [from, to]
+}
+
+/** The row at `m` of a level, which its nest's starts bound. */
+const rowAt = (level: Level, m: number): Cells =>
+	Option.getOrThrowWith(Arr.get(level.rows, m), () => wire.unreadable(`a level of ${level.rows.length} rows has no row ${m}`))
+
+/**
+ * The rows child `j` of `level` holds for its row `n`, of a child of cardinality Many: each decoded with its position
+ * and its own level (for its own children), in the child's result order.
+ */
+export const many = <A>(
+	level: Level,
+	j: number,
+	n: number,
+	decode: (row: Cells, m: number, level: Level) => A
+): ReadonlyArray<A> => {
+	const nest = nestAt(level, j)
+	const [from, to] = span(nest, n)
+	return Array.from({ length: to - from }, (_, k) => decode(rowAt(nest.level, from + k), from + k, nest.level))
+}
+
+/** The one row child `j` of `level` holds for its row `n`, of a child of cardinality One; any other count is ChildNotOne. */
+export const single = <A>(
+	level: Level,
+	j: number,
+	n: number,
+	decode: (row: Cells, m: number, level: Level) => A
+): A => {
+	const nest = nestAt(level, j)
+	const [from, to] = span(nest, n)
+	if (to - from !== 1) {
+		throw new ChildNotOne({ child: j, parent: n, rows: to - from })
+	}
+	return decode(rowAt(nest.level, from), from, nest.level)
+}
+
+/**
+ * A child statement's rows grouped by the parent row each leads with (its 1-based ordinal, cell 0), each without that
+ * cell: a stable counting sort, so each parent's rows keep the statement's order and the whole grouping is O(rows +
+ * parents). An ordinal outside 1..parents is a defect.
+ */
+export const grouped = (
+	parents: number,
+	rows: ReadonlyArray<Cells>
+): { readonly starts: ReadonlyArray<number>; readonly rows: ReadonlyArray<Cells> } => {
+	const tagged = Arr.map(rows, (row) => {
+		const o = Number(at(row, 0))
+		if (!Number.isSafeInteger(o) || o < 1 || o > parents) {
+			throw wire.unreadable(`a child row names parent ${at(row, 0)} of ${parents}`)
+		}
+		return { parent: o - 1, cells: row.slice(1) }
+	})
+	const starts = Array.from({ length: parents + 1 }, () => 0)
+	for (const t of tagged) {
+		starts[t.parent + 1] = (starts[t.parent + 1] ?? 0) + 1
+	}
+	for (let n = 0; n < parents; n++) {
+		starts[n + 1] = (starts[n + 1] ?? 0) + (starts[n] ?? 0)
+	}
+	const next = starts.slice(0, parents)
+	const placed = Array.from({ length: rows.length }, (): Cells => [])
+	for (const t of tagged) {
+		const m = next[t.parent] ?? 0
+		next[t.parent] = m + 1
+		placed[m] = t.cells
+	}
+	return { starts, rows: placed }
 }
 
 /**
@@ -427,6 +526,12 @@ export interface Check {
 		width: number,
 		fields: (row: A, c: Check, path: ReadonlyArray<string>) => ReadonlyArray<string>
 	) => ReadonlyArray<string>
+	/**
+	 * A child statement's parent columns: for each of `columns` (a position in the parent's rows), one array literal of
+	 * that column's cells over every parent row, in order. The cells are the server's own texts, so each element reads
+	 * back as the value the parent answered; nothing is checked or counted against the input's budget.
+	 */
+	readonly parents: (rows: ReadonlyArray<Cells>, columns: ReadonlyArray<number>) => ReadonlyArray<string>
 	/** A page's row limit: its size and one more, so the runtime knows whether more follow. */
 	readonly limit: (size: number) => string
 	/** Part `k` of an After or Before page's cursor; a page start without a cursor is refused at `from`. */
@@ -587,6 +692,8 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 				)
 			)
 		},
+		parents: (rows, columns) =>
+			Arr.map(columns, (j) => wire.arrayLiteral(Arr.map(rows, (row) => at(row, j)))),
 		limit: (size) => String(size + 1),
 		after: (from, k) =>
 			from.tag === "After" || from.tag === "Before"

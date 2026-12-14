@@ -138,6 +138,16 @@ programValue p = valueOf (shape p) (roles p)
         mapOutcome (\e => EObject [("copy", str (copyText c.table)), ("columns", jsonExpr (stagingTableColumnsJson c.table)), ("encode", e)])
           (copyEncoder m [n] fs))
 
+    ||| A nested read's children: each `{ name, prepared, children }`, its statement over the call's input and its
+    ||| parents' rows.
+    children : List (ChildSpec (length (input p))) -> TsExpr
+    children kids = EArray (go kids)
+      where
+        go : List (ChildSpec (length (input p))) -> List TsExpr
+        go [] = []
+        go (MkChildSpec key _ ps _ grand :: rest) =
+          EObject [("name", str (keyText key)), ("prepared", prepared m ms ps), ("children", EArray (go grand))] :: go rest
+
     ||| A write's read-back: `{ name, prepared }`, its statement over the write's whole input.
     readBack : ReadBackSpec (length (input p)) -> TsExpr
     readBack b = EObject [("name", str (keyText b.readKey)), ("prepared", prepared m ms b.prepared)]
@@ -156,9 +166,10 @@ programValue p = valueOf (shape p) (roles p)
 
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
     valueOf : (sh : CaseSpec (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
-    valueOf (ReadCase card ps) _ =
+    valueOf (ReadCase card ps kids) _ =
       Done (EObject (common "Read" ++
-        [("prepared", prepared m ms ps), ("cardinality", str (cardinalityText card)), ("decode", rowsDecoder card src out)]))
+        [ ("prepared", prepared m ms ps), ("cardinality", str (cardinalityText card)), ("children", children kids)
+        , ("decode", readDecoder card out kids) ]))
     valueOf (PageCase form) _ =
       Done (EObject (common "Page" ++ [("form", pageForm form), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
     valueOf (WriteCase refusals backs) calls =

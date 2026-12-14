@@ -51,7 +51,12 @@ namedRecord n fs = DInterface n fs
 programInterfaces : ProgramSpec -> List TsDecl
 programInterfaces p =
   [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
-  , namedRecord (rowTypeName p) (fieldTypes (output p)) ]
+  , namedRecord (rowTypeName p) (fieldTypes (output p) ++ kidTypes (shape p)) ]
+  where
+    -- A read's children are fields of its row: a Many child an array of its rows, a One child its row.
+    kidTypes : CaseSpec k -> List TsField
+    kidTypes (ReadCase _ _ kids) = childFieldTypes kids
+    kidTypes _ = []
 
 claimsInterfaces : LoginSpec -> List TsDecl
 claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))

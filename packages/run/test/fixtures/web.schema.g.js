@@ -163,7 +163,8 @@ export const titles = Object.freeze({
 		encode: (input) => encoded([input.standard])
 	}),
 	cardinality: "Many",
-	decode: (rows) => rows.map((cells) => text(cells[0]))
+	children: [],
+	decode: (level) => level.rows.map((cells) => text(cells[0]))
 })
 
 /** An alignment of an item to S.1, by one call of its write function over the rows `t_` holds. */

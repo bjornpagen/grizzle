@@ -108,7 +108,7 @@ mutual
 ||| The programs an endpoint may serve: the cases `QueryDb` runs, so a load is not a route by type.
 public export
 data RouteCase : CaseSpec k -> Type where
-  RouteRead  : RouteCase (ReadCase c ps)
+  RouteRead  : RouteCase (ReadCase c ps kids)
   RoutePage  : RouteCase (PageCase f)
   RouteWrite : RouteCase (WriteCase rs bs)
 
@@ -213,12 +213,29 @@ inputSchemaOf p = case shape p of
       obj [("oneOf", JArray [start "First" [], start "After" cursor, start "Last" [], start "Before" cursor])]
     fromSchema _ = obj [("oneOf", JArray [start "First" [], start "After" cursor])]
 
+||| A nested read's row schema: its fields, then each child's, a Many child an array of its rows, a One child its row;
+||| every member required, no other.
+nestedSchema : List (PropKey, Wire) -> List (ChildSpec k) -> Json
+nestedSchema fs [] = objectSchema fs
+nestedSchema fs kids@(_ :: _) =
+  obj [ ("type", JString "object"), ("properties", obj (propertySchemas fs ++ kidSchemas kids))
+      , ("required", JArray (map (JString . keyText . fst) fs ++ kidNames kids)), ("additionalProperties", JBool False) ]
+  where
+    kidNames : List (ChildSpec k) -> List Json
+    kidNames [] = []
+    kidNames (MkChildSpec key _ _ _ _ :: rest) = JString (keyText key) :: kidNames rest
+    kidSchemas : List (ChildSpec k) -> List (String, Json)
+    kidSchemas [] = []
+    kidSchemas (MkChildSpec key One _ out grand :: rest) = (keyText key, nestedSchema out grand) :: kidSchemas rest
+    kidSchemas (MkChildSpec key Many _ out grand :: rest) =
+      (keyText key, obj [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
+
 ||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back.
 export
 outputSchemaOf : ProgramSpec -> Json
 outputSchemaOf p = case shape p of
-  ReadCase One _  => objectSchema (output p)
-  ReadCase Many _ => obj [("type", JString "array"), ("items", objectSchema (output p))]
+  ReadCase One _ kids  => nestedSchema (output p) kids
+  ReadCase Many _ kids => obj [("type", JString "array"), ("items", nestedSchema (output p) kids)]
   PageCase _      =>
     obj [ ("type", JString "object")
         , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", objectSchema (output p))])
@@ -248,13 +265,17 @@ authorizeOf l role p routable = go (shape p) routable
     rowOut : TsExpr
     rowOut = jsonRecordEncoder (output p)
 
+    ||| A read's row as JSON, its children nested.
+    readOut : List (ChildSpec k) -> TsExpr
+    readOut kids = nestedJsonEncoder (output p) kids
+
     go : (c : CaseSpec k) -> (0 _ : RouteCase c) -> TsExpr
-    go (ReadCase One _) RouteRead =
-      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
-    go (ReadCase Many _) RouteRead =
+    go (ReadCase One _ kids) RouteRead =
+      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), readOut kids]
+    go (ReadCase Many _ kids) RouteRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
-        , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
     go (PageCase f) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [rowOut]]
