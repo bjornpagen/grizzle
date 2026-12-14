@@ -101,7 +101,7 @@ ddl pg i =
         (authorityObjects render (relationsIR ls) roles views)))))))))))
 
 refusalLine : Refusal -> String
-refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
     at (InDescription p) = printJsonPath p
@@ -120,4 +120,4 @@ main = do
     Decoded i => case (ddl pg) i of
       Done ss => traverse_ putStrLn ss
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-      Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure
+      Internal m => do putStrLn ("ICE " ++ (renderDoc (iceDoc m))); exitFailure

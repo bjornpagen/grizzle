@@ -384,10 +384,10 @@ digestSql pg = mapOutcome (\os => concatMap (neToList . printDdl {ev = NoBodies}
 export
 explain : Outcome SchemaObjects -> String
 explain (Done _) = "built"
-explain (Internal m) = "internal: " ++ (formatIce m)
+explain (Internal m) = "internal: " ++ (renderDoc (iceDoc m))
 explain (Refused rs) = joinBy "; " (map (\r => case r of
-  MkRefusal (InDescription p) k => printJsonPath p ++ " " ++ formatRefusalKind k
-  MkRefusal _ k => formatRefusalKind k) (neToList rs))
+  MkRefusal (InDescription p) k => printJsonPath p ++ " " ++ renderDoc (refusalDoc k)
+  MkRefusal _ k => renderDoc (refusalDoc k)) (neToList rs))
 
 export
 explainCases : (0 pg : Pg19Assumed) -> List String

@@ -32,7 +32,7 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkInstallation pg) Fresh i of
     Done _ => "admitted"
     Refused rs => joinBy "; " (map refusalCode (neToList rs))
-    Internal m => "internal: " ++ (formatIce m)
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- An answer of refusals alone (no admission, no internal error): "refused", else the answer.
 refusedOnly : String -> String

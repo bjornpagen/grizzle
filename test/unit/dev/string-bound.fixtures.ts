@@ -138,17 +138,22 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Desc/Wire/Read.idr", 15],
 	["compiler/core/src/Grizzle/Desc/Wire/Spec.idr", 17],
 	["compiler/core/src/Grizzle/Desc/Wire/Write.idr", 2],
+	// The message document's own text: a literal its prose proof reads, a literal as prose, payload text still String, a
+	// name and an attribute as the boundary holds them, an author's rejected text, and the one rendering.
+	["compiler/core/src/Grizzle/Doc.idr", 7],
+	// A literal's text, as the prose it is proved to be.
+	["compiler/core/src/Grizzle/Doc/Prose.idr", 1],
 	["compiler/core/src/Grizzle/Encoding/Nfc.idr", 8],
 	["compiler/core/src/Grizzle/Encoding/Sha256.idr", 5],
 	["compiler/core/src/Grizzle/Encoding/Text.idr", 4],
 	["compiler/core/src/Grizzle/Encoding/UnicodeTables.idr", 6],
-	["compiler/core/src/Grizzle/Ice.idr", 16],
 	["compiler/core/src/Grizzle/Json.idr", 28],
 	["compiler/core/src/Grizzle/PgAxiom.idr", 29],
 	["compiler/core/src/Grizzle/Refusal.idr", 76],
-	// Refusal/Format.idr: 29, one past 28 for R7 FOREIGN's stableBuiltin, the printer of the closed StableBuiltin that
-	// replaced a String key, until R7's typed message document (DOC) replaces Format's String helpers.
-	["compiler/core/src/Grizzle/Refusal/Format.idr", 29],
+	// Refusal/Format builds a typed message (Grizzle.Doc); what stays String is the payloads' own: `quoted` and `quotedNames`
+	// take a name as RefusalKind holds it (String until the payload lanes type it), `conditions` the access check's
+	// printed predicates, and `authKey` the JSON member keys Migrate.Auth's reader matches.
+	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
 	["compiler/core/src/Grizzle/Types.idr", 20],
 	["compiler/core/src/Grizzle/UserName.idr", 7],

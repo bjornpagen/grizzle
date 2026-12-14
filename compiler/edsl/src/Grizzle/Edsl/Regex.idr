@@ -308,8 +308,8 @@ public export
 patternTerm : PatternFlags -> String -> Elab TTImp
 patternTerm fl src =
   case compilePattern fl src of
-    NotPattern fault => fail (formatRefusalKind (PatternRefused src fault))
-    CompiledTo (MkDfa re) => if not (nfcLiteral src) then fail (formatRefusalKind (LiteralNotNfc src)) else do
+    NotPattern fault => fail (renderDoc (refusalDoc (PatternRefused src fault)))
+    CompiledTo (MkDfa re) => if not (nfcLiteral src) then fail (renderDoc (refusalDoc (LiteralNotNfc src))) else do
       frag <- fragOf 0 re
       posT <- quote (positionsOf frag)
       flT <- quote fl
@@ -412,12 +412,12 @@ allMatchTerm (p :: ps) cs = do
 public export
 memberTerm : QualName -> List Pattern -> MaxBytes -> String -> Elab TTImp
 memberTerm q ps bytes lit =
-  if not (nfcLiteral lit) then fail (formatRefusalKind (LiteralNotNfc lit))
-  else if not (andB (noNul (unpack lit)) (withinBytes bytes lit)) then fail (formatRefusalKind (LiteralOutsideRefinement q lit))
+  if not (nfcLiteral lit) then fail (renderDoc (refusalDoc (LiteralNotNfc lit)))
+  else if not (andB (noNul (unpack lit)) (withinBytes bytes lit)) then fail (renderDoc (refusalDoc (LiteralOutsideRefinement q lit)))
   else do
     matched <- allMatchTerm ps (unpack lit)
     case matched of
-      Unproved => fail (formatRefusalKind (LiteralOutsideRefinement q lit))
+      Unproved => fail (renderDoc (refusalDoc (LiteralOutsideRefinement q lit)))
       Proved m => do
         litT <- quote lit
         pure `(Grizzle.Edsl.Regex.MkMemberText ~(litT) Refl Refl Refl ~(m))

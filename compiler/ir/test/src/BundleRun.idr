@@ -71,7 +71,7 @@ installation pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkInstallation pg) Fresh i of
     Done c => Right c
     Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
-    Internal ice => Left (formatIce ice)
+    Internal ice => Left (renderDoc (iceDoc ice))
 
 -- The bundle of the texts, each checked alone first.
 bundle : (0 pg : Pg19Assumed) -> List String -> Either String BundleCheck
@@ -91,7 +91,7 @@ contractText (Right (Bundled b)) = case bundleContracts b of
          ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (userNameText . (.attributeName)) (neToList (contractBinding k)))
   _ => "not one contract"
 contractText (Right (BundleRefused rs)) = "refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs))
-contractText (Right (BundleIce ice)) = formatIce ice
+contractText (Right (BundleIce ice)) = renderDoc (iceDoc ice)
 contractText (Left e) = e
 
 -- The bundle's one contract's barrier views, as text: each view's schema and name.
@@ -99,7 +99,7 @@ viewsText : Either String BundleCheck -> String
 viewsText (Right (Bundled b)) = case bundleContracts b of
   [k] => case barrierViews k of
     Right vs => joinBy "," (map (\(_ ** v) => identText (barrierViewName v).schema ++ "." ++ identText (barrierViewName v).name) vs)
-    Left ice => formatIce ice
+    Left ice => renderDoc (iceDoc ice)
   _ => "not one contract"
 viewsText _ = "not bundled"
 

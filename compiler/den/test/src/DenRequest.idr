@@ -97,7 +97,7 @@ cases =
 -- A refusal's line: its code, where it lands (an author's node: where a refusal at a node den inserted is relocated
 -- to, with the inserted node it was raised at), and its message. Every location constructor is spelled.
 refusalLine : Expanded -> Refusal -> String
-refusalLine e r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+refusalLine e r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
     at (InDescription p) = let q = originOf e.origin p in
@@ -109,7 +109,7 @@ refusalLine e r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " +
 
 -- A refusal of den's own expansion, at the author's description (nothing is inserted yet).
 plainLine : Refusal -> String
-plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
     at (InDescription p) = printJsonPath p
@@ -125,7 +125,7 @@ plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ fo
 filesOf : (0 pg : Pg19Assumed) -> CompileInput -> Either String (List (String, String))
 filesOf pg i0 = case expandFlows i0.description of
   Refused rs => Right [("refusals.txt", unlines (map plainLine (neToList rs)))]
-  Internal m => Left ("ICE in den's expansion: " ++ (formatIce m))
+  Internal m => Left ("ICE in den's expansion: " ++ (renderDoc (iceDoc m)))
   Done e =>
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
@@ -133,7 +133,7 @@ filesOf pg i0 = case expandFlows i0.description of
     case (checkInstallation pg) Fresh ({ description := e.description } i0) of
       Done _ => Right (("checked.txt", unlines (declared e.description)) :: common)
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
-      Internal m => Left ("ICE in the check: " ++ (formatIce m))
+      Internal m => Left ("ICE in the check: " ++ (renderDoc (iceDoc m)))
   where
     -- Each declaration the expanded description holds, by layer, kind and name: what the check admitted.
     declared : SemanticDesc -> List String

@@ -300,8 +300,8 @@ channelFailures pg file expected = do
     NotDecoded u => [file ++ ": not decoded: " ++ u.message]
     Decoded i => case (channelsOf pg) i.description of
       Done names => concatMap (\e => if elem e names then [] else [file ++ ": no error channel names " ++ e ++ ": " ++ show names]) expected
-      Refused (MkNonEmpty r rs) => [file ++ " refused: " ++ show (map formatRefusal (r :: rs))]
-      Internal ice => ["internal: " ++ formatIce ice])
+      Refused (MkNonEmpty r rs) => [file ++ " refused: " ++ show (map (renderDoc . refusalMessage) (r :: rs))]
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
 
 -- Every check of the semijoin fixture's tested reads.
 testedChecks : Planned -> List String
@@ -560,8 +560,8 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
               Done es => if length (forget es) == length (heading r).attributes then [] else ["the relation parameter rows spells " ++ show (length (forget es)) ++ " arrays, not one per field"]
               _ => ["the bound relation parameter rows is not spelled"])
           Missing => ["probe.desc declares no Review"])
-  Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
-  Internal ice => ["internal: " ++ formatIce ice]
+  Refused (MkNonEmpty r rs) => map (renderDoc . refusalMessage) (r :: rs)
+  Internal ice => ["internal: " ++ renderDoc (iceDoc ice)]
 
 -- The sums fixture's checks (Web, its Item holding a Shape sum, dot or square of a side): addItems writes Item's
 -- whole sum cells from its rows parameter, and squareSides reads the items whose shape is a square, by its tag.
@@ -706,8 +706,8 @@ fixtureFailures pg file checksOf = do
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case (planned pg) i.description of
       Done rs => checksOf rs
-      Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
-      Internal ice => ["internal: " ++ formatIce ice])
+      Refused (MkNonEmpty r rs) => map (renderDoc . refusalMessage) (r :: rs)
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
 
 -- The written-order case (probe.desc with every base relation's attributes reversed after decoding, as a description
 -- built in memory may list them, den's lowering's: Product (sku, name), Review (sku, productName, body, author)): every probe seeks its relation's key by the key's own index, and the plan
@@ -873,8 +873,8 @@ fixtureFailuresWith pg t file checksOf = do
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case (planned pg) (t i.description) of
       Done rs => checksOf rs
-      Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
-      Internal ice => ["internal: " ++ formatIce ice])
+      Refused (MkNonEmpty r rs) => map (renderDoc . refusalMessage) (r :: rs)
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
 
 -- One fixture's description under checks of its own.
 covering
@@ -897,9 +897,9 @@ refusalFailures pg file expected = do
     Decoded i => case (planned pg) i.description of
       Done _ => [file ++ " is planned, expected refused: " ++ show expected]
       Refused (MkNonEmpty r rs) =>
-        let texts = map formatRefusal (r :: rs) in
+        let texts = map (renderDoc . refusalMessage) (r :: rs) in
         concatMap (\e => if any (isInfixOf e) texts then [] else [file ++ ": no refusal names " ++ e ++ ": " ++ show texts]) expected
-      Internal ice => ["internal: " ++ formatIce ice])
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
 
 ||| The fixtures' failures, none when every check holds.
 export covering

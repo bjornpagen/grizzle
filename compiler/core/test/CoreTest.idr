@@ -247,7 +247,7 @@ checkJson t =
       t21 = expect "a short escape written as \\u refused" (refused "\"\\u0022\"") t20
       t22 = expect "NUL refused (no text of PostgreSQL's holds it)" (refusedAt "{\"a\":\"x\\u0000\"}" [AtKey "a"]) t21
       t23 = expect "a lone surrogate escape refused" (refused "\"\\udfff\"") t22
-      t24 = expect "a code point past U+FFFF shown with six digits" (shown "\x10FFFF\x1F600" == "\"\\u{10ffff}\\u{01f600}\"") t23
+      t24 = expect "a code point past U+FFFF shown with six digits" (renderDoc (Shown "\x10FFFF\x1F600") == "\"\\u{10ffff}\\u{01f600}\"") t23
       t25 = expect "members ordered by code point, past ASCII too"
               (printJson (JObject [("\x1F600", JInt 3), ("\xE9", JInt 1), ("z", JInt 2)]) == "{\"z\":2,\"\xE9\":1,\"\x1F600\":3}") t24
       t26 = expect "nested objects ordered at every depth"

@@ -144,7 +144,7 @@ replaceFirst old new s = pack (go (unpack s))
     go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
 
 shownRefusals : NonEmpty Refusal -> String
-shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
+shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (refusalMessage r)) (neToList rs))
 
 pathsOf : NonEmpty Refusal -> List (JsonPath, String)
 pathsOf rs = map (\r => case r of
@@ -157,7 +157,7 @@ checked pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkSchema pg) i of
     Done sa => Right sa
     Refused rs => Left ("refused: " ++ shownRefusals rs)
-    Internal m => Left ("internal: " ++ (formatIce m))
+    Internal m => Left ("internal: " ++ (renderDoc (iceDoc m)))
 
 refusedAt : (0 pg : Pg19Assumed) -> String -> Either String (List (JsonPath, String))
 refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
@@ -165,7 +165,7 @@ refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkSchema pg) i of
     Done _ => Left "admitted"
     Refused rs => Right (pathsOf rs)
-    Internal m => Left ("internal: " ++ (formatIce m))
+    Internal m => Left ("internal: " ++ (renderDoc (iceDoc m)))
 
 -- Every column of a relation resolves by its own name to itself (resolvesExactly, decided on the real catalogue).
 resolvesExactly : (r : Decl s DeclRelation) -> Bool

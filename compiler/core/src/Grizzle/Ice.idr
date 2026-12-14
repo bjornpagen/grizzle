@@ -1,6 +1,6 @@
 ||| The internal compiler error: the engine's own bug, never the author's. A closed sum of the impossible cases a pass
 ||| can still meet, each carrying the typed handles it is about (a declaration's path, a relation's name, a position,
-||| a type), never prose. The message is `formatIce`'s, the one printer; nothing decodes it.
+||| a type), never prose. The message is `iceDoc`'s, the one printer, a typed document rendered where it leaves the engine; nothing decodes it.
 |||
 ||| Most kinds are bridges: a lookup by name that missed, a position past its end, an empty list where the checker
 ||| proved one, two paired lists of different lengths, a value the checker admitted that its use refuses, a shape no
@@ -13,6 +13,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Json
+import public Grizzle.Doc
+import Grizzle.Doc.Prose
 
 %default total
 
@@ -334,236 +336,233 @@ record Ice where
 -- The message: the one printer, total over every arm
 ------------------------------------------------------------------------------
 
-passText : Pass -> String
-passText InCheckCatalogue = "Check.Catalogue"
-passText InCheckStamp = "Check.Schema.Stamp"
-passText InCheckAccess = "Check.Access"
-passText InCheckWatch = "Check.Watch"
-passText InCheckPublished = "Check.Published"
-passText InCheckProgram = "Check.Program"
-passText InLogicalBuild = "Logical.Build"
-passText InLogicalTyping = "Logical.Typing"
-passText InLogicalCrud = "Logical.Crud"
-passText InLogicalPosition = "Logical.Position"
-passText InLogicalSetWise = "Logical.SetWiseCheck"
-passText InLogicalSql = "Logical.Sql"
-passText InWatchTables = "Watch.Tables"
-passText InOptPasses = "Opt.Passes"
-passText InOptRegion = "Opt.Rules.Region"
-passText InOptDecorrelate = "Opt.Decorrelate"
-passText InAnalysisCatalogue = "Analysis.Catalogue"
-passText InAnalysisClosure = "Analysis.Closure"
-passText InAnalysisCover = "Analysis.Cover"
-passText InAnalysisEntails = "Analysis.Entails"
-passText InAnalysisIndex = "Analysis.Index"
-passText InAnalysisRobust = "Analysis.Robust"
-passText InAnalysisStorage = "Analysis.Storage"
-passText InAccessViews = "Access.Views"
-passText InAccessReadWrite = "Access.ReadWrite"
-passText InAccessProgram = "Access.Program"
-passText InAccessEndpoint = "Access.Endpoint"
-passText InAccessErrorChannel = "Access.ErrorChannel"
-passText InPlanRel = "Plan.Rel"
-passText InPlanCatalogue = "Plan.Catalogue"
-passText InLowerLocks = "Lower.Locks"
-passText InLowerLogin = "Lower.Login"
-passText InLowerProgram = "Lower.Program"
-passText InDdlObjects = "Ddl.Objects"
-passText InDdlAccess = "Ddl.Access"
-passText InDdlReader = "Ddl.Reader"
-passText InDdlPublished = "Ddl.Published"
-passText InDdlClaims = "Ddl.Claims"
-passText InDdlEnumCodes = "Ddl.EnumCodes"
-passText InDdlConstraintName = "Ddl.ConstraintName"
-passText InMigrateDraft = "Migrate.Draft"
-passText InEmitCodecs = "Emit.Codecs"
-passText InEmitJs = "Emit.Js"
-passText InEmitDts = "Emit.Dts"
-passText InEmitHttp = "Emit.Http"
-passText InDenLower = "Den.Lower"
-passText InEdsl = "Edsl"
-passText InCompilePipeline = "Compile.Pipeline"
-passText InTestDriver = "a test driver"
+passDoc : Pass -> Doc
+passDoc InCheckCatalogue = "Check.Catalogue"
+passDoc InCheckStamp = "Check.Schema.Stamp"
+passDoc InCheckAccess = "Check.Access"
+passDoc InCheckWatch = "Check.Watch"
+passDoc InCheckPublished = "Check.Published"
+passDoc InCheckProgram = "Check.Program"
+passDoc InLogicalBuild = "Logical.Build"
+passDoc InLogicalTyping = "Logical.Typing"
+passDoc InLogicalCrud = "Logical.Crud"
+passDoc InLogicalPosition = "Logical.Position"
+passDoc InLogicalSetWise = "Logical.SetWiseCheck"
+passDoc InLogicalSql = "Logical.Sql"
+passDoc InWatchTables = "Watch.Tables"
+passDoc InOptPasses = "Opt.Passes"
+passDoc InOptRegion = "Opt.Rules.Region"
+passDoc InOptDecorrelate = "Opt.Decorrelate"
+passDoc InAnalysisCatalogue = "Analysis.Catalogue"
+passDoc InAnalysisClosure = "Analysis.Closure"
+passDoc InAnalysisCover = "Analysis.Cover"
+passDoc InAnalysisEntails = "Analysis.Entails"
+passDoc InAnalysisIndex = "Analysis.Index"
+passDoc InAnalysisRobust = "Analysis.Robust"
+passDoc InAnalysisStorage = "Analysis.Storage"
+passDoc InAccessViews = "Access.Views"
+passDoc InAccessReadWrite = "Access.ReadWrite"
+passDoc InAccessProgram = "Access.Program"
+passDoc InAccessEndpoint = "Access.Endpoint"
+passDoc InAccessErrorChannel = "Access.ErrorChannel"
+passDoc InPlanRel = "Plan.Rel"
+passDoc InPlanCatalogue = "Plan.Catalogue"
+passDoc InLowerLocks = "Lower.Locks"
+passDoc InLowerLogin = "Lower.Login"
+passDoc InLowerProgram = "Lower.Program"
+passDoc InDdlObjects = "Ddl.Objects"
+passDoc InDdlAccess = "Ddl.Access"
+passDoc InDdlReader = "Ddl.Reader"
+passDoc InDdlPublished = "Ddl.Published"
+passDoc InDdlClaims = "Ddl.Claims"
+passDoc InDdlEnumCodes = "Ddl.EnumCodes"
+passDoc InDdlConstraintName = "Ddl.ConstraintName"
+passDoc InMigrateDraft = "Migrate.Draft"
+passDoc InEmitCodecs = "Emit.Codecs"
+passDoc InEmitJs = "Emit.Js"
+passDoc InEmitDts = "Emit.Dts"
+passDoc InEmitHttp = "Emit.Http"
+passDoc InDenLower = "Den.Lower"
+passDoc InEdsl = "Edsl"
+passDoc InCompilePipeline = "Compile.Pipeline"
+passDoc InTestDriver = "a test driver"
 
-qualified : QualName -> String
-qualified (MkQualName (MkSchemaName s) n) = "`" ++ s ++ "." ++ n ++ "`"
+subjectDoc : Subject -> Doc
+subjectDoc (SubjectDecl p) = declDoc p
+subjectDoc (SubjectRelation q) = "relation " <+> Quote (QQual q)
+subjectDoc (SubjectNode p) = "the node " <+> NodePath p
+subjectDoc WholeInstallation = "the installation"
 
-subjectText : Subject -> String
-subjectText (SubjectDecl (MkDeclPath k n)) = declKindWord k ++ " " ++ qualified n
-subjectText (SubjectRelation q) = "relation " ++ qualified q
-subjectText (SubjectNode p) = "the node " ++ printJsonPath p
-subjectText WholeInstallation = "the installation"
+memberDoc : IceMember -> Doc
+memberDoc MAttribute = "attribute"
+memberDoc MKey = "key"
+memberDoc MOverlapKey = "overlap key"
+memberDoc MUnique = "unique constraint"
+memberDoc MIndex = "index"
+memberDoc MInclusion = "inclusion dependency"
+memberDoc MColumn = "column"
+memberDoc MHandle = "handle"
+memberDoc MArm = "arm"
+memberDoc MField = "field"
+memberDoc MParameter = "parameter"
+memberDoc MStatement = "statement"
+memberDoc MProbe = "probe"
+memberDoc MProof = "proof"
+memberDoc MRead = "read"
+memberDoc MWrite = "write"
+memberDoc MSlot = "slot"
+memberDoc MTerm = "term"
+memberDoc MHead = "head"
+memberDoc MRow = "row"
+memberDoc MAtom = "atom"
+memberDoc MRegion = "region"
+memberDoc MFence = "fence"
+memberDoc MBinding = "binding"
+memberDoc MCodebookEntry = "codebook entry"
+memberDoc MGroupKey = "lock group key"
+memberDoc MDependency = "dependency"
+memberDoc MPrincipal = "principal"
+memberDoc MLayer = "schema layer"
+memberDoc MClaim = "claim"
+memberDoc MProgram = "program"
+memberDoc MInstallation = "installation"
 
-memberText : IceMember -> String
-memberText MAttribute = "attribute"
-memberText MKey = "key"
-memberText MOverlapKey = "overlap key"
-memberText MUnique = "unique constraint"
-memberText MIndex = "index"
-memberText MInclusion = "inclusion dependency"
-memberText MColumn = "column"
-memberText MHandle = "handle"
-memberText MArm = "arm"
-memberText MField = "field"
-memberText MParameter = "parameter"
-memberText MStatement = "statement"
-memberText MProbe = "probe"
-memberText MProof = "proof"
-memberText MRead = "read"
-memberText MWrite = "write"
-memberText MSlot = "slot"
-memberText MTerm = "term"
-memberText MHead = "head"
-memberText MRow = "row"
-memberText MAtom = "atom"
-memberText MRegion = "region"
-memberText MFence = "fence"
-memberText MBinding = "binding"
-memberText MCodebookEntry = "codebook entry"
-memberText MGroupKey = "lock group key"
-memberText MDependency = "dependency"
-memberText MPrincipal = "principal"
-memberText MClaim = "claim"
-memberText MProgram = "program"
-memberText MInstallation = "installation"
-memberText MLayer = "schema layer"
+lookupDoc : IceSought -> Doc
+lookupDoc (LookupDecl p) = "no " <+> subjectDoc (SubjectDecl p) <+> " in the checked schema"
+lookupDoc (LookupKind k) = "no " <+> KindWord k <+> " of the name in the checked schema"
+lookupDoc (LookupMember m s) = "no " <+> memberDoc m <+> " of " <+> subjectDoc s <+> " where the pass reads one"
+lookupDoc (LookupEquality t) = "no equality operator at " <+> Spelled t
 
-lookupText : IceSought -> String
-lookupText (LookupDecl p) = "no " ++ subjectText (SubjectDecl p) ++ " in the checked schema"
-lookupText (LookupKind k) = "no " ++ declKindWord k ++ " of the name in the checked schema"
-lookupText (LookupMember m s) = "no " ++ memberText m ++ " of " ++ subjectText s ++ " where the pass reads one"
-lookupText (LookupEquality t) = "no equality operator at " ++ spellingText t
+admittedDoc : IceAdmitted -> Doc
+admittedDoc (AdmittedName s) = "a name of " <+> subjectDoc s <+> " the name rule admitted is no author's name"
+admittedDoc (AdmittedNul s) = "a text of " <+> subjectDoc s <+> " holds U+0000"
+admittedDoc (AdmittedDecimal s) = "a literal of " <+> subjectDoc s <+> " is not its decimal spelling"
+admittedDoc (AdmittedRange s) = "an integer of " <+> subjectDoc s <+> " is outside the range its use holds"
+admittedDoc (AdmittedWidth m s) = "a " <+> memberDoc m <+> " of " <+> subjectDoc s <+> " holds more than 32 columns"
+admittedDoc (AdmittedRole m s) = "a " <+> memberDoc m <+> " of " <+> subjectDoc s <+> " was admitted in a role its type does not hold"
+admittedDoc (AdmittedTsName s) = "a name of " <+> subjectDoc s <+> " is no TypeScript name"
 
-admittedText : IceAdmitted -> String
-admittedText (AdmittedName s) = "a name of " ++ subjectText s ++ " the name rule admitted is no author's name"
-admittedText (AdmittedNul s) = "a text of " ++ subjectText s ++ " holds U+0000"
-admittedText (AdmittedDecimal s) = "a literal of " ++ subjectText s ++ " is not its decimal spelling"
-admittedText (AdmittedRange s) = "an integer of " ++ subjectText s ++ " is outside the range its use holds"
-admittedText (AdmittedWidth m s) = "a " ++ memberText m ++ " of " ++ subjectText s ++ " holds more than 32 columns"
-admittedText (AdmittedRole m s) = "a " ++ memberText m ++ " of " ++ subjectText s ++ " was admitted in a role its type does not hold"
-admittedText (AdmittedTsName s) = "a name of " ++ subjectText s ++ " is no TypeScript name"
+shapeDoc : IceShape -> Doc
+shapeDoc ShapeRowPredicate = "a row predicate"
+shapeDoc ShapeImportedColumn = "an imported column of a base relation"
+shapeDoc ShapeStampOnImported = "a stamp on an imported relation"
+shapeDoc ShapeImportedRead = "a read of an imported relation, which the check refuses"
+shapeDoc ShapeMaintainedBase = "a maintained column of a base relation"
+shapeDoc ShapeStampOnDerived = "a stamp on a derived relation"
+shapeDoc (ShapeWriteOp Read) = "a read where a write is planned"
+shapeDoc (ShapeWriteOp Insert) = "an insert where another write is planned"
+shapeDoc (ShapeWriteOp Update) = "an update where another write is planned"
+shapeDoc (ShapeWriteOp Delete) = "a delete where another write is planned"
+shapeDoc ShapeNotProjecting = "a plan that does not project"
+shapeDoc ShapeNotOneBlock = "a query that is not one unordered block"
+shapeDoc ShapeBag = "a bag of another shape"
+shapeDoc ShapeExistsWithoutRegion = "an existence test without its region"
+shapeDoc ShapeSplitRead = "a split read's column"
+shapeDoc ShapeNoStatement = "a statement that is no query and no data-changing statement"
+shapeDoc ShapeUncommittedTarget = "a migration target over an installed generation stating no committed lock plan"
+shapeDoc ShapeNestedRead = "a nested or paged relation where a flat one is read"
+shapeDoc ShapeRecursionOutside = "a recursion's own rows outside its recursive relation"
+shapeDoc ShapeRefusalOutside = "a refusal outside the node that refused"
+shapeDoc ShapeDeclarationRefusal = "a refusal of an Idris program's declaration in a request"
+shapeDoc ShapeNonHandle = "a literal that is no handle at an enumeration"
+shapeDoc ShapeParentUnnested = "a parent attribute outside a nested relation"
+shapeDoc ShapeNoRow = "a row of no attribute"
+shapeDoc ShapeOverlapOfOne = "an overlap key of one column"
+shapeDoc ShapeTupleBeforeType = "a tuple constraint admitted before its typed predicate"
+shapeDoc ShapePassOrder = "a fact read before the pass deciding it"
+shapeDoc ShapeRefusalLost = "a decision taken past its refusal"
 
-shapeText : IceShape -> String
-shapeText ShapeRowPredicate = "a row predicate"
-shapeText ShapeImportedColumn = "an imported column of a base relation"
-shapeText ShapeStampOnImported = "a stamp on an imported relation"
-shapeText ShapeImportedRead = "a read of an imported relation, which the check refuses"
-shapeText ShapeMaintainedBase = "a maintained column of a base relation"
-shapeText ShapeStampOnDerived = "a stamp on a derived relation"
-shapeText (ShapeWriteOp Read) = "a read where a write is planned"
-shapeText (ShapeWriteOp Insert) = "an insert where another write is planned"
-shapeText (ShapeWriteOp Update) = "an update where another write is planned"
-shapeText (ShapeWriteOp Delete) = "a delete where another write is planned"
-shapeText ShapeNotProjecting = "a plan that does not project"
-shapeText ShapeNotOneBlock = "a query that is not one unordered block"
-shapeText ShapeBag = "a bag of another shape"
-shapeText ShapeExistsWithoutRegion = "an existence test without its region"
-shapeText ShapeSplitRead = "a split read's column"
-shapeText ShapeNoStatement = "a statement that is no query and no data-changing statement"
-shapeText ShapeUncommittedTarget = "a migration target over an installed generation stating no committed lock plan"
-shapeText ShapeNestedRead = "a nested or paged relation where a flat one is read"
-shapeText ShapeRecursionOutside = "a recursion's own rows outside its recursive relation"
-shapeText ShapeRefusalOutside = "a refusal outside the node that refused"
-shapeText ShapeDeclarationRefusal = "a refusal of an Idris program's declaration in a request"
-shapeText ShapeNonHandle = "a literal that is no handle at an enumeration"
-shapeText ShapeParentUnnested = "a parent attribute outside a nested relation"
-shapeText ShapeNoRow = "a row of no attribute"
-shapeText ShapeOverlapOfOne = "an overlap key of one column"
-shapeText ShapeTupleBeforeType = "a tuple constraint admitted before its typed predicate"
-shapeText ShapePassOrder = "a fact read before the pass deciding it"
-shapeText ShapeRefusalLost = "a decision taken past its refusal"
+pairingDoc : IcePairing -> Doc
+pairingDoc PairSourceNodes = "source nodes and refusals"
+pairingDoc PairLocatedRefusals = "located refusals and refusals"
+pairingDoc PairNames = "minted names and their fields"
+pairingDoc PairTableSlots = "a table and its kind's slots"
+pairingDoc PairArguments = "arguments and parameters"
+pairingDoc PairConstantRow = "a constant row and its heading"
+pairingDoc PairChanges = "a write's changes and its statements"
+pairingDoc PairFieldArrays = "field arrays and their statements"
+pairingDoc PairSplitReads = "a write's split reads and its catalogue's"
+pairingDoc PairCopyColumns = "a COPY's columns and its relation's"
+pairingDoc PairStatementParameters = "a statement's parameters and what it states"
 
-pairingText : IcePairing -> String
-pairingText PairSourceNodes = "source nodes and refusals"
-pairingText PairLocatedRefusals = "located refusals and refusals"
-pairingText PairNames = "minted names and their fields"
-pairingText PairTableSlots = "a table and its kind's slots"
-pairingText PairArguments = "arguments and parameters"
-pairingText PairConstantRow = "a constant row and its heading"
-pairingText PairChanges = "a write's changes and its statements"
-pairingText PairFieldArrays = "field arrays and their statements"
-pairingText PairCopyColumns = "a COPY's columns and its relation's"
-pairingText PairStatementParameters = "a statement's parameters and what it states"
-pairingText PairSplitReads = "a write's split reads and its catalogue's"
+twiceDoc : IceTwice -> Doc
+twiceDoc TwicePolicy = "policy of one principal, relation and operation"
+twiceDoc TwiceRefinementName = "refinement type of one name in one module"
+twiceDoc TwicePosition = "position"
+twiceDoc TwiceArtifact = "artifact emitted by two installations"
+twiceDoc TwiceContract = "installation contract"
+twiceDoc TwiceObject = "object under one key"
+twiceDoc TwiceElimination = "elimination of one constraint"
+twiceDoc TwiceTagField = "field named tag beside the discriminant"
+twiceDoc TwiceAttribute = "attribute of one name"
+twiceDoc TwiceRank = "row lock rank"
+twiceDoc TwiceColumn = "column in one reference"
 
-twiceText : IceTwice -> String
-twiceText TwicePolicy = "policy of one principal, relation and operation"
-twiceText TwiceRefinementName = "refinement type of one name in one module"
-twiceText TwicePosition = "position"
-twiceText TwiceArtifact = "artifact emitted by two installations"
-twiceText TwiceContract = "installation contract"
-twiceText TwiceObject = "object under one key"
-twiceText TwiceElimination = "elimination of one constraint"
-twiceText TwiceTagField = "field named tag beside the discriminant"
-twiceText TwiceAttribute = "attribute of one name"
-twiceText TwiceRank = "row lock rank"
-twiceText TwiceColumn = "column in one reference"
+mistypedDoc : IceMistyped -> Doc
+mistypedDoc (TermType e f) = "a term of " <+> Spelled f <+> " where the checker typed " <+> Spelled e
+mistypedDoc (LiteralKind e) = "a literal of another kind than " <+> Spelled e
+mistypedDoc (NotBool f) = "a comparison of " <+> Spelled f <+> ", not bool"
+mistypedDoc (TwoHeadings s) = "two headings of " <+> subjectDoc s <+> " where the checker typed one"
+mistypedDoc (NoBinaryForm t) = "a COPY column of " <+> Spelled t <+> ", which the runtime writes in no binary form"
+mistypedDoc (PatternNotText s) = "a pattern of " <+> subjectDoc s <+> " over a base that is no text"
+mistypedDoc (ReturnKindDiffers s) = "a function of " <+> subjectDoc s <+> " read as rows where it returns a scalar, or back"
 
-mistypedText : IceMistyped -> String
-mistypedText (TermType e f) = "a term of " ++ spellingText f ++ " where the checker typed " ++ spellingText e
-mistypedText (LiteralKind e) = "a literal of another kind than " ++ spellingText e
-mistypedText (NotBool f) = "a comparison of " ++ spellingText f ++ ", not bool"
-mistypedText (TwoHeadings s) = "two headings of " ++ subjectText s ++ " where the checker typed one"
-mistypedText (NoBinaryForm t) = "a COPY column of " ++ spellingText t ++ ", which the runtime writes in no binary form"
-mistypedText (PatternNotText s) = "a pattern of " ++ subjectText s ++ " over a base that is no text"
-mistypedText (ReturnKindDiffers s) = "a function of " ++ subjectText s ++ " read as rows where it returns a scalar, or back"
+verdictDoc : IceVerdict -> Doc
+verdictDoc MeasureNotLowered = "a rule's contractum did not lower its redex's cost under its pass"
+verdictDoc RegionRefused = "the closure refused a region Logical.Rel built"
+verdictDoc CallWithoutRowBound = "a call to a function that declares no row bound"
+verdictDoc (EliminationRefused m) = "an elimination of a " <+> memberDoc m <+> " the check refuses"
+verdictDoc (EliminationUndeclared m) = "an elimination of no declared " <+> memberDoc m
+verdictDoc KeyReadAfterLock = "a key read after its lock point"
+verdictDoc ViewIdentityLost = "the drafted plan loses a retained view's identity"
+verdictDoc RoleBroken = "the drafted plan breaks a role the catalogs hold"
+verdictDoc ForeignSnapshot = "the committed snapshot is another installation's"
+verdictDoc SnapshotsDoNotDiff = "the committed snapshot and the next one do not diff"
+verdictDoc ProgramRole = "a program run as a role that may not run it"
+verdictDoc PlanFailed = "the planner failed a read"
+verdictDoc PlanNotProjecting = "a selected plan does not project"
+verdictDoc DangerousCycleLeft = "the lock plan left a dangerous cycle"
+verdictDoc RowLocksUnordered = "the lock plan takes exposed row locks out of rank order"
+verdictDoc LockPlanMalformed = "the lock plan holds a lock twice, past its programs, or under a snapshot read"
+verdictDoc KeyFromMixedSources = "one lock key reads two inputs or two reads"
+verdictDoc ImplicationReplayRefused = "an implication search path its replay refuses"
 
-verdictText : IceVerdict -> String
-verdictText MeasureNotLowered = "a rule's contractum did not lower its redex's cost under its pass"
-verdictText RegionRefused = "the closure refused a region Logical.Rel built"
-verdictText CallWithoutRowBound = "a call to a function that declares no row bound"
-verdictText (EliminationRefused m) = "an elimination of a " ++ memberText m ++ " the check refuses"
-verdictText (EliminationUndeclared m) = "an elimination of no declared " ++ memberText m
-verdictText KeyReadAfterLock = "a key read after its lock point"
-verdictText ViewIdentityLost = "the drafted plan loses a retained view's identity"
-verdictText RoleBroken = "the drafted plan breaks a role the catalogs hold"
-verdictText ForeignSnapshot = "the committed snapshot is another installation's"
-verdictText SnapshotsDoNotDiff = "the committed snapshot and the next one do not diff"
-verdictText ProgramRole = "a program run as a role that may not run it"
-verdictText PlanFailed = "the planner failed a read"
-verdictText PlanNotProjecting = "a selected plan does not project"
-verdictText DangerousCycleLeft = "the lock plan left a dangerous cycle"
-verdictText RowLocksUnordered = "the lock plan takes exposed row locks out of rank order"
-verdictText LockPlanMalformed = "the lock plan holds a lock twice, past its programs, or under a snapshot read"
-verdictText KeyFromMixedSources = "one lock key reads two inputs or two reads"
-verdictText ImplicationReplayRefused = "an implication search path its replay refuses"
+fuelDoc : IceFuel -> Doc
+fuelDoc FuelLockPoints = "the lock points to move"
+fuelDoc FuelDerivedDepth = "the depth of derived relations"
+fuelDoc FuelGroupNesting = "the groups' nesting"
+fuelDoc FuelImplicationStates = "the implication search's states"
+fuelDoc (FuelCycle (MkNonEmpty s ss)) = "a cycle the checker admitted, through " <+> subjectDoc s <+> concatMap (\x => ", " <+> subjectDoc x) ss
 
-fuelText : IceFuel -> String
-fuelText FuelLockPoints = "the lock points to move"
-fuelText FuelDerivedDepth = "the depth of derived relations"
-fuelText FuelGroupNesting = "the groups' nesting"
-fuelText FuelImplicationStates = "the implication search's states"
-fuelText (FuelCycle (MkNonEmpty s ss)) = "a cycle the checker admitted, through " ++ subjectText s ++ concatMap (\x => ", " ++ subjectText x) ss
+contractDoc : IceContract -> Doc
+contractDoc IndexMissesDemand = "no planned index serves a demand"
+contractDoc DemandUnheld = "a demand reads what no dependency holds"
+contractDoc AdmissionAccess = "the admission and the access proofs disagree"
+contractDoc PrincipalViewless = "a principal serving a program has no views"
+contractDoc GroupKeyNotLeading = "a lock group's key does not lead the primary key"
+contractDoc DefinitionReadTwice = "a definition read twice disagreed"
+contractDoc StorageUndecided = "a derived relation read before its storage was decided"
+contractDoc KeyIndexUnique = "a key given its own index has no UNIQUE in the catalogue"
+contractDoc RefusalSpecsDisagree = "one constraint is raised under two SQLSTATEs, identities or keys"
 
-contractText : IceContract -> String
-contractText IndexMissesDemand = "no planned index serves a demand"
-contractText DemandUnheld = "a demand reads what no dependency holds"
-contractText AdmissionAccess = "the admission and the access proofs disagree"
-contractText PrincipalViewless = "a principal serving a program has no views"
-contractText GroupKeyNotLeading = "a lock group's key does not lead the primary key"
-contractText DefinitionReadTwice = "a definition read twice disagreed"
-contractText StorageUndecided = "a derived relation read before its storage was decided"
-contractText KeyIndexUnique = "a key given its own index has no UNIQUE in the catalogue"
-contractText RefusalSpecsDisagree = "one constraint is raised under two SQLSTATEs, identities or keys"
+emptyDoc : IceEmpty -> Doc
+emptyDoc (EmptyOf m) = "no " <+> memberDoc m
+emptyDoc NoRefusal = "a refusal of no refusal"
 
-emptyText : IceEmpty -> String
-emptyText (EmptyOf m) = "no " ++ memberText m
-emptyText NoRefusal = "a refusal of no refusal"
-
-faultText : Fault -> String
-faultText (Missed l) = lookupText l
-faultText (PastItsEnd m s) = "a " ++ memberText m ++ " past the end of " ++ subjectText s
-faultText (WasEmpty e s) = emptyText e ++ " in " ++ subjectText s ++ ", which the checker proved non-empty"
-faultText (LengthsDiffer p s) = pairingText p ++ " of " ++ subjectText s ++ " differ in number"
-faultText (Unadmitted a) = admittedText a
-faultText (Unproduced sh s) = shapeText sh ++ " in " ++ subjectText s ++ ", which no producer makes"
-faultText (TwoWhereOne t s) = "two of one " ++ twiceText t ++ " in " ++ subjectText s
-faultText (Mistyping m) = mistypedText m
-faultText (Rejected v s) = verdictText v ++ ", in " ++ subjectText s
-faultText (FuelRanOut f) = "the pass ran out of " ++ fuelText f
-faultText (Disagreed c s) = contractText c ++ ", over " ++ subjectText s
+faultDoc : Fault -> Doc
+faultDoc (Missed l) = lookupDoc l
+faultDoc (PastItsEnd m s) = "a " <+> memberDoc m <+> " past the end of " <+> subjectDoc s
+faultDoc (WasEmpty e s) = emptyDoc e <+> " in " <+> subjectDoc s <+> ", which the checker proved non-empty"
+faultDoc (LengthsDiffer p s) = pairingDoc p <+> " of " <+> subjectDoc s <+> " differ in number"
+faultDoc (Unadmitted a) = admittedDoc a
+faultDoc (Unproduced sh s) = shapeDoc sh <+> " in " <+> subjectDoc s <+> ", which no producer makes"
+faultDoc (TwoWhereOne t s) = "two of one " <+> twiceDoc t <+> " in " <+> subjectDoc s
+faultDoc (Mistyping m) = mistypedDoc m
+faultDoc (Rejected v s) = verdictDoc v <+> ", in " <+> subjectDoc s
+faultDoc (FuelRanOut f) = "the pass ran out of " <+> fuelDoc f
+faultDoc (Disagreed c s) = contractDoc c <+> ", over " <+> subjectDoc s
 
 ||| An internal compiler error's message: the pass, then what failed.
 export
-formatIce : Ice -> String
-formatIce (MkIce p f) = "internal compiler error: " ++ passText p ++ ": " ++ faultText f
+iceDoc : Ice -> Doc
+iceDoc (MkIce p f) = "internal compiler error: " <+> passDoc p <+> ": " <+> faultDoc f

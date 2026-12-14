@@ -63,8 +63,8 @@ draftText pg prior goal =
   case draft pg prior goal noAuthorization of
     Done d@(Drafted _ _ _ next) => Right (concatMap folderFileText (draftFiles d), Installed next)
     Done _ => Left "an empty draft"
-    Internal err => Left (formatIce err)
-    Refused errs => Left (joinBy "\n" (map formatRefusal (neToList errs)))
+    Internal err => Left (renderDoc (iceDoc err))
+    Refused errs => Left (joinBy "\n" (map (renderDoc . refusalMessage) (neToList errs)))
 
 -- Each case: its label, the first draft's text and the change's text.
 covering

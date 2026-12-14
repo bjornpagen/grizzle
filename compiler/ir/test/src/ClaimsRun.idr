@@ -77,7 +77,7 @@ replaceFirst old new s = pack (go (unpack s))
     go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
 
 shownRefusals : NonEmpty Refusal -> String
-shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
+shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (refusalMessage r)) (neToList rs))
 
 -- Every refusal of a description's installation, by path and code.
 refusedAt : (0 pg : Pg19Assumed) -> String -> Either String (List (String, String))
@@ -88,7 +88,7 @@ refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => Right (map (\r => case r of
                     MkRefusal (InDescription p) _ => (printJsonPath p, refusalCode r)
                     MkRefusal _ _ => ("", refusalCode r)) (neToList rs))
-    Internal m => Left ("internal: " ++ (formatIce m))
+    Internal m => Left ("internal: " ++ (renderDoc (iceDoc m)))
 
 refusedOnce : (0 pg : Pg19Assumed) -> String -> String -> String -> Either String ()
 refusedOnce pg text p code = case (refusedAt pg) text of
@@ -132,7 +132,7 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => [("the fixture decodes", Left (printJsonPath u.path ++ " " ++ u.message))]
   Decoded i => case (checkSchema pg) i of
     Refused rs => [("the fixture is admitted", Left (shownRefusals rs))]
-    Internal m => [("the fixture is admitted", Left (formatIce m))]
+    Internal m => [("the fixture is admitted", Left (renderDoc (iceDoc m)))]
     Done (s ** adm) =>
       let slice = \n => case lookupDecl s DeclPrincipal n of
                           Found p => sliceText (principalSlice p)
@@ -145,11 +145,11 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
           case checkPolicies s adm of
             Done cp => is "read Session__sub | insert Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
             Refused rs => Left (shownRefusals rs)
-            Internal m => Left (formatIce m))
+            Internal m => Left (renderDoc (iceDoc m)))
       , ("the installation is checked through the logical IR", case (checkInstallation pg) Fresh i of
           Done _ => Right ()
           Refused rs => Left (shownRefusals rs)
-          Internal m => Left (formatIce m)) ]
+          Internal m => Left (renderDoc (iceDoc m))) ]
 
 -- A principal's contract as checked from a description, or why there is none.
 contractOf : (0 pg : Pg19Assumed) -> String -> String -> Either String String
@@ -160,9 +160,9 @@ contractOf pg who text = case decodeInputBytes (bytesFromUtf8 text) of
       (Done cp, Found p) => Right (printJson (principalContract cp p))
       (Done _, Missing) => Left ("no principal " ++ who)
       (Refused rs, _) => Left (shownRefusals rs)
-      (Internal m, _) => Left (formatIce m)
+      (Internal m, _) => Left (renderDoc (iceDoc m))
     Refused rs => Left (shownRefusals rs)
-    Internal m => Left (formatIce m)
+    Internal m => Left (renderDoc (iceDoc m))
 
 -- The fixture's read policy's claim, and the claims and principal it may be edited to.
 readsClaim : String -> String -> String

@@ -79,7 +79,7 @@ cases =
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned" ]
 
 refusalLine : Refusal -> String
-refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
     at (InDescription p) = printJsonPath p
@@ -88,7 +88,7 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
 failure : Outcome a -> List String
 failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
-failure (Internal m) = ["ICE " ++ (formatIce m)]
+failure (Internal m) = ["ICE " ++ (renderDoc (iceDoc m))]
 
 ||| Each read's statement and each write's call (one a role, in role order) as psql prepares it, each once (two programs
 ||| may run one statement), under its plan advice as the runtime's prologue sets it: `SET pg_plan_advice.advice =

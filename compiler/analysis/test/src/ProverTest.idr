@@ -63,7 +63,7 @@ data Verdict = Yes | No | Bad String
 verdict : {0 b : Boundary} -> {0 ps : Premises b} -> Answer ps goal -> Verdict
 verdict (Proved _) = Yes
 verdict NotProved = No
-verdict (Malformed why) = Bad (formatIce why)
+verdict (Malformed why) = Bad (renderDoc (iceDoc why))
 
 ask : Boundary -> List Inclusion -> InclusionDep -> Verdict
 ask b incs goal = verdict (implies (premisesFor b incs) goal)

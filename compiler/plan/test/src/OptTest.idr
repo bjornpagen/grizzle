@@ -170,7 +170,7 @@ env0 = SimplifyEnv noCalls NoBindings
 fires : String -> (p : PassId) -> RuleOf p -> (q : Rel [] [] h) -> (Rel [] [] h -> Bool) -> List Failure
 fires name p r q shape = case fire (passEnv noCalls p) r q of
   Declined         => [MkFailure (name ++ ": did not fire")]
-  Broke _ why      => [MkFailure (name ++ ": inconsistent: " ++ formatIce why)]
+  Broke _ why      => [MkFailure (name ++ ": inconsistent: " ++ renderDoc (iceDoc why))]
   Rewrote _ q' _   =>
     expect (measureOf p q' < measureOf p q) (name ++ ": measure") ++
     expect (shape q') (name ++ ": shape")
@@ -180,7 +180,7 @@ leaves : String -> {p : PassId} -> RuleOf p -> (q : Rel [] [] h) -> List Failure
 leaves name r q = case fire (passEnv noCalls p) r q of
   Declined       => []
   Rewrote _ _ _  => [MkFailure (name ++ ": fired on its near miss")]
-  Broke _ why    => [MkFailure (name ++ ": inconsistent on its near miss: " ++ formatIce why)]
+  Broke _ why    => [MkFailure (name ++ ": inconsistent on its near miss: " ++ renderDoc (iceDoc why))]
 
 ||| A region over one call f() of t's heading, under a selection.
 callRegion : List (Expr (HeadT :: cenv) TyBool) -> Rel renv cenv HeadT
@@ -332,7 +332,7 @@ passChecks =
                                 "optimizeRel: the replay meets one instance per rule fired"
                       ++ expect (isRegion r && selectionOf r == 1 && setHeaded r)
                                 "optimizeRel: the derivation replayed from the original is the result's shape"
-       Internal ice => [MkFailure ("optimizeRel: internal compiler error: " ++ formatIce ice)]
+       Internal ice => [MkFailure ("optimizeRel: internal compiler error: " ++ renderDoc (iceDoc ice))]
        Refused rs   => [MkFailure ("optimizeRel: refused, " ++ show (length (neToList rs)) ++ " refusals")]
 
 --------------------------------------------------------------------------------------------------------------------

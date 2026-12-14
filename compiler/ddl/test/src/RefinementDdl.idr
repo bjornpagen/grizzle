@@ -79,7 +79,7 @@ linesFrom pg lead text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (tables pg) WholeInstall i of
     Done ls => joinBy "\n" (filter (isPrefixOf lead) ls)
     Refused rs => joinBy "; " (map (\r => refusalCode r) (neToList rs))
-    Internal m => "internal: " ++ (formatIce m)
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- The column `col` of Item's table, and its constraints.
 itemColumn : (0 pg : Pg19Assumed) -> String -> String -> String

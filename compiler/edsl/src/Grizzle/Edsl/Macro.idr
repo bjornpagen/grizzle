@@ -185,7 +185,7 @@ fieldNameOf (MkAttribute nm _) = userNameText nm
 -- A macro's refusal: the message alone, since Idris locates an elaboration failure at the macro's call.
 public export
 refuse : RefusalKind -> Elab a
-refuse k = fail (formatRefusalKind k)
+refuse k = fail (renderDoc (refusalDoc k))
 
 public export
 unknownAttribute : RelHeading -> String -> Elab a

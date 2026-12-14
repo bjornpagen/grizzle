@@ -11,8 +11,8 @@ import Counterpart.Qti
 
 describeLine : Outcome String -> String
 describeLine (Done text) = text
-describeLine (Refused (MkNonEmpty r rs)) = "REFUSED " ++ formatRefusal r ++ concatMap (\x => "; " ++ formatRefusal x) rs
-describeLine (Internal ice) = "INTERNAL " ++ formatIce ice
+describeLine (Refused (MkNonEmpty r rs)) = "REFUSED " ++ renderDoc (refusalMessage r) ++ concatMap (\x => "; " ++ renderDoc (refusalMessage x)) rs
+describeLine (Internal ice) = "INTERNAL " ++ renderDoc (iceDoc ice)
 
 main : IO ()
 main = putStrLn (describeLine (emitDesc installation))

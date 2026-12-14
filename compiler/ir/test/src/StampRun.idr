@@ -146,7 +146,7 @@ carriesAt =
      "\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"at\",\"kind\":\"attribute\"}]") ]
 
 shownRefusals : NonEmpty Refusal -> String
-shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
+shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (refusalMessage r)) (neToList rs))
 
 clockText : Clock s -> String
 clockText (GroupClock g) = "group " ++ (declName g).name
@@ -172,11 +172,11 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message ++ " at " ++ show (map (\x => case x of { AtKey k => k; AtIndex i => show i }) u.path)
   Decoded i => case (checkSchema pg) i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
-    Internal m => "internal: " ++ (formatIce m)
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Done (s ** _) => case checkStamps s of
       Done cs => joinBy "; " (map stampText (stampedColumns cs)) ++ " | heads: " ++ joinBy "; " (map headText (clockHeads cs))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-      Internal m => "internal: " ++ (formatIce m)
+      Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- The checked installation's clock heads, or its refusals' codes.
 installed : (0 pg : Pg19Assumed) -> String -> String
@@ -185,7 +185,7 @@ installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkInstallation pg) Fresh i of
     Done c => joinBy "; " (map headText (installationClockHeads c))
     Refused rs => "refused " ++ shownRefusals rs
-    Internal m => "internal: " ++ (formatIce m)
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
 written : (0 pg : Pg19Assumed) -> String -> UserName -> String -> String
@@ -193,12 +193,12 @@ written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkSchema pg) i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
-    Internal m => "internal: " ++ (formatIce m)
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
     Done (s ** _) => case lookupDecl s DeclRelation relation of
       Missing => "no " ++ relation
       Found r => case columnModes r of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-        Internal m => "internal: " ++ (formatIce m)
+        Internal m => "internal: " ++ (renderDoc (iceDoc m))
         Done modes => case lookupMap (userNameText column) modes of
           Found (FilledStamped (MkStampFill sc key)) => "stamped at " ++ clockName sc ++ " by " ++ show (neToList key)
           Found _ => "not stamped"
@@ -216,7 +216,7 @@ stampsOf pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map (userNameText . columnName) (neToList (stampKey st))))
                                  (installationStamps c))
     Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-    Internal m => "internal: " ++ (formatIce m)
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
   where
     clockShown : ClockName -> String
     clockShown (GroupClockName q) = "group " ++ q.name

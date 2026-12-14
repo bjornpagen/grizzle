@@ -49,7 +49,7 @@ printAll checker (Refused (MkNonEmpty x xs)) = do
   putStrLn (checker ++ " refused " ++ show (S (length xs)))
   traverse_ (putStrLn . line) (x :: xs)
   pure False
-printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ formatIce ice); pure False
+printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ renderDoc (iceDoc ice)); pure False
 
 main : IO ()
 main = do

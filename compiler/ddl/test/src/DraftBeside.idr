@@ -74,7 +74,7 @@ targetOf r cat c =
     [DbSchema (spell (UserSchema r))] cat (plannedOf cat) c emptyCodebook
 
 refusedBeside : Outcome (Draft p t) -> Bool
-refusedBeside (Refused (MkNonEmpty r _)) = isInfixOf "cannot serve beside the committed ones" (formatRefusal r)
+refusedBeside (Refused (MkNonEmpty r _)) = isInfixOf "cannot serve beside the committed ones" (renderDoc (refusalMessage r))
 refusedBeside _ = False
 
 admitted : Outcome (Draft p t) -> Bool

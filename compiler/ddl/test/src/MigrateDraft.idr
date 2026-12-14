@@ -235,7 +235,7 @@ draftOf : (0 pg : Pg19Assumed) -> History Snapshot -> CompileInput -> MigrationA
 draftOf pg prev i auth = andThen ((targetOf pg) (priorCodes prev) i) (\t => mapOutcome written (draft pg prev t auth))
 
 refusalLine : Refusal -> String
-refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
     at (InDescription p) = printJsonPath p
@@ -334,7 +334,7 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
   (a, b, c) => [("the fixture and its slices decode: " ++ why a ++ why b ++ why c, False)]
   where
     why : Outcome CompileInput -> String
-    why (Internal m) = (formatIce m) ++ "; "
+    why (Internal m) = (renderDoc (iceDoc m)) ++ "; "
     why _ = ""
 
 covering
@@ -372,7 +372,7 @@ emit out (Done (WritesFolder fs s)) = do
   traverse_ (\f => do writeOut out (folderFileName f) (folderFileText f); putStrLn (folderFileName f)) fs
   writeOut out "snapshot.json" (printJson (snapshotJson s) ++ "\n")
 emit _ (Refused rs) = do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-emit _ (Internal m) = do putStrLn ("ICE " ++ (formatIce m)); exitFailure
+emit _ (Internal m) = do putStrLn ("ICE " ++ (renderDoc (iceDoc m))); exitFailure
 
 covering
 previousOf : List String -> IO (History Snapshot, List String)
@@ -396,7 +396,7 @@ inputOf path = do
   j <- readJson path
   case decodeJson j of
     Done i => pure i
-    Internal m => do putStrLn ("not a compile input: " ++ path ++ ": " ++ (formatIce m)); exitFailure
+    Internal m => do putStrLn ("not a compile input: " ++ path ++ ": " ++ (renderDoc (iceDoc m))); exitFailure
     _ => do putStrLn ("not a compile input: " ++ path); exitFailure
 
 -- Every object's statements in install order, an index built plainly (the reference install).
@@ -431,5 +431,5 @@ main = do
       case andThen ((targetOf pg) emptyCodebook i) installText of
         Done ss => traverse_ putStrLn ss
         Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-        Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure
+        Internal m => do putStrLn ("ICE " ++ (renderDoc (iceDoc m))); exitFailure
     _ => do putStrLn "usage: grizzle-ddl-migrate [draft <file.desc> <out> [<snapshot.json>] [--drop <r>]... | install <file.desc>]"; exitFailure

@@ -137,7 +137,7 @@ planned : (cat : Catalogue) -> (RobustPlan cat -> List Outcome) -> String -> Lis
 planned cat k name = case planLocks cat of
   Done rp => k rp
   Refused _ => [MkOutcome (name ++ ": planned") False "refused"]
-  Internal m => [MkOutcome (name ++ ": planned") False (formatIce m)]
+  Internal m => [MkOutcome (name ++ ": planned") False (renderDoc (iceDoc m))]
 
 expectPlan : String -> Catalogue -> List (Nat, String) -> List Outcome
 expectPlan name cat want = planned cat k name

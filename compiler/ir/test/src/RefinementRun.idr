@@ -77,7 +77,7 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => joinBy "; " (map (\r => case r of
                     MkRefusal (InDescription p) _ => refusalCode r ++ " " ++ pathText p
                     MkRefusal _ _ => refusalCode r) (neToList rs))
-    Internal m => "internal: " ++ (formatIce m)
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 covering
 main : IO ()

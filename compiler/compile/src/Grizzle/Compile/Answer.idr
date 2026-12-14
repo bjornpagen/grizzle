@@ -140,7 +140,7 @@ locatedJson : Located -> Json
 locatedJson (MkLocated at refusal) =
   JObject [ ("at", atJson at)
           , ("code", JString (refusalCode refusal))
-          , ("message", JString (formatRefusal refusal)) ]
+          , ("message", JString (renderDoc (refusalMessage refusal))) ]
 
 adminJson : (String, String) -> Json
 adminJson (r, t) = JObject [("root", JString r), ("text", JString t)]
@@ -178,7 +178,7 @@ answerJson (AnswerUnreadable (MkUnreadable code path message)) =
           , ("message", JString message)
           , ("path", JString (printJsonPath path)) ]
 answerJson (AnswerIce ice) =
-  JObject [("kind", JString "ice"), ("message", JString (formatIce ice))]
+  JObject [("kind", JString "ice"), ("message", JString (renderDoc (iceDoc ice)))]
 
 ||| The answer's line (without its newline): one canonical JSON text of `grizzle.engine.answer` version 2.
 export

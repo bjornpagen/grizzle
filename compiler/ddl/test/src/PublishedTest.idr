@@ -88,7 +88,7 @@ installation pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkInstallation pg) Fresh i of
     Done c => Right c
     Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
-    Internal ice => Left (formatIce ice)
+    Internal ice => Left (renderDoc (iceDoc ice))
 
 -- Each installation's objects of a checked bundle, by root.
 objectsOf : (0 pg : Pg19Assumed) -> List String -> Either String (List (String, PublishedObjects Ev))
@@ -99,9 +99,9 @@ objectsOf pg texts = case traverse (installation pg) texts of
     Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) (bundleContracts b) of
                             Done o => Right (userNameText root, o)
                             Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
-                            Internal ice => Left (formatIce ice)) (bundleMembers b)
+                            Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
     BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))
-    BundleIce ice => Left (formatIce ice)
+    BundleIce ice => Left (renderDoc (iceDoc ice))
 
 -- Every statement of a list of objects, as text.
 statements : List (DbObject Ev) -> List String

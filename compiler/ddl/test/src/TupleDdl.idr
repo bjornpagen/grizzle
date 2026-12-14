@@ -95,7 +95,7 @@ clauses line = map (trim . pack . reverse) (go (unpack line) Z False [] [])
     go (c :: cs) d q cur acc = go cs d q (c :: cur) acc
 
 refusalLine : Refusal -> String
-refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
+refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
     at (InDescription p) = printJsonPath p
@@ -116,4 +116,4 @@ main = do
     Decoded i => case (tables pg) what i of
       Done ts => traverse_ putStrLn ts
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-      Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure
+      Internal m => do putStrLn ("ICE " ++ (renderDoc (iceDoc m))); exitFailure

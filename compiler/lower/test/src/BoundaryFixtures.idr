@@ -277,4 +277,4 @@ main = do
   case files of
     Done fs => if drop 1 args == ["write"] then writeAll fs else checkAll 0 fs
     Refused _ => die "the emitters refused the boundary cases"
-    Internal msg => die ("ICE: " ++ (formatIce msg))
+    Internal msg => die ("ICE: " ++ (renderDoc (iceDoc msg)))

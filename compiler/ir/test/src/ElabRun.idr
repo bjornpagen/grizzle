@@ -49,15 +49,15 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
         Done cb => case buildLogical cs cp ap cb of
           Done _ => Admitted
           Refused rs => RefusedWith (shown rs)
-          Internal m => Failed (formatIce m)
+          Internal m => Failed (renderDoc (iceDoc m))
         _ => Failed "the bindings were refused"
       (_, Refused rs) => RefusedWith (shown rs)
       _ => Failed "the policies were refused"
   where
     shown : NonEmpty Refusal -> List (JsonPath, String)
     shown rs = map (\r => case r of
-      MkRefusal (InDescription p) _ => (p, formatRefusal r)
-      MkRefusal _ _ => ([], formatRefusal r)) (neToList rs)
+      MkRefusal (InDescription p) _ => (p, renderDoc (refusalMessage r))
+      MkRefusal _ _ => ([], renderDoc (refusalMessage r))) (neToList rs)
 
 selection : JsonPath
 selection = [AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,

@@ -48,8 +48,8 @@ target r tag objs =
 
 required : Outcome a -> IO a
 required (Done x) = pure x
-required (Internal i) = die (formatIce i)
-required (Refused rs) = die (unlines (map formatRefusal (neToList rs)))
+required (Internal i) = die (renderDoc (iceDoc i))
+required (Refused rs) = die (unlines (map (renderDoc . refusalMessage) (neToList rs)))
 
 -- An object's stored JSON with its key's parts replaced (a key no typed object can state).
 keyed : List String -> StoredObject -> Json

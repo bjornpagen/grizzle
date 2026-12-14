@@ -37,8 +37,8 @@ catalogueOfText pg text = case decodeInputBytes (bytesFromUtf8 text) of
   where
     phase : String -> Outcome a -> (a -> Either String b) -> Either String b
     phase _ (Done x) k = k x
-    phase what (Refused rs) _ = Left (what ++ " refused: " ++ joinBy "; " (map formatRefusal (neToList rs)))
-    phase what (Internal m) _ = Left (what ++ " failed: " ++ (formatIce m))
+    phase what (Refused rs) _ = Left (what ++ " refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs)))
+    phase what (Internal m) _ = Left (what ++ " failed: " ++ (renderDoc (iceDoc m)))
 
 -- The expected catalogue's text, printed canonically.
 expectedText : String -> Either String String
@@ -72,8 +72,8 @@ runCase pg c = do
       let g = printJson (catalogueJson got) in
       if g == w then case planLocks got of
           Done _ => do putStrLn ("ok   " ++ c.label ++ " (and its lock plan)"); pure True
-          Refused rs => do putStrLn ("FAIL " ++ c.label ++ ": its lock plan was refused: " ++ joinBy "; " (map formatRefusal (neToList rs))); pure False
-          Internal m => do putStrLn ("FAIL " ++ c.label ++ ": its lock plan failed: " ++ (formatIce m)); pure False
+          Refused rs => do putStrLn ("FAIL " ++ c.label ++ ": its lock plan was refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+          Internal m => do putStrLn ("FAIL " ++ c.label ++ ": its lock plan failed: " ++ (renderDoc (iceDoc m))); pure False
       else do putStrLn ("FAIL " ++ c.label ++ "\n  got      " ++ g ++ "\n  expected " ++ w); pure False
     (Left why, _) => do putStrLn ("FAIL " ++ c.label ++ ": " ++ why); pure False
     (_, Left why) => do putStrLn ("FAIL " ++ c.label ++ ": " ++ why); pure False

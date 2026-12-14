@@ -6,3 +6,4 @@ depends = grizzle-core
 opts = "--total"
 sourcedir = "src"
 modules = RefusalTest
+        , DocTest

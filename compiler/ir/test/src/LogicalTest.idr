@@ -338,7 +338,7 @@ casesOver (t :: ts) =
   case typeRowTerm sumResolver faults (qual "R") sumRow TyInt8 [] (ExprCases (ExprField (nameOf "s")) (MkNonEmpty (arm t) (map arm ts))) of
     Done _ => "admitted"
     Refused rs => joinBy " " (map refusalCode (neToList rs))
-    Internal e => "internal: " ++ formatIce e
+    Internal e => "internal: " ++ renderDoc (iceDoc e)
 
 -- A case over a sum names each of its arms once: an unknown, a repeated or a missing arm is refused GZ0234, never
 -- a case whose last arm stands for every other.
@@ -381,7 +381,7 @@ inProgram atom x =
     Done (Typed (MkAnyExpr TyBool _)) => "boolean"
     Done _ => "admitted"
     Refused rs => joinBy " " (map refusalCode (neToList rs))
-    Internal e => "internal: " ++ formatIce e
+    Internal e => "internal: " ++ renderDoc (iceDoc e)
 
 lit : String -> ExprDesc
 lit = ExprLiteral . ValueText
