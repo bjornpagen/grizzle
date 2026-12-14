@@ -203,6 +203,6 @@ derivedRelationKeyed h body key =
       heading = andThen typed (headingDescs at HeadingOfDerived) in
   MkRelationDecl typed [] (colsNames (key TupleRow))
     (MkDecl at
-      (lift3 (\n, hd, r => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelRules (MkNonEmpty r [])))))
+      (lift3 (\n, hd, r => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelRules (MkNonEmpty r [])) [])))
         (nameOf at BearsRelation (name (headingRelation h))) heading (ruleDesc body at))
       (ruleUses body))

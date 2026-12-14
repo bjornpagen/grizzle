@@ -443,7 +443,7 @@ constant h types key tuples =
   let at = relationPath h in
   MkRelationDecl (Done types) [] (colsNames (key TupleRow))
     (MkDecl at
-      (lift2 (\n, (hd, body) => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd body)))
+      (lift2 (\n, (hd, body) => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd body [])))
         (nameOf at BearsRelation (name (headingRelation h))) (valuesOf at types tuples))
       (typesUsed (specsTypes types ++ concatMap tupleTypes tuples)))
 

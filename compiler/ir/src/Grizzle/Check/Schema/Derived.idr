@@ -47,6 +47,9 @@ record DerivedRelation where
   heading : NonEmpty AttributeDesc
   body : RelationExprDesc
   key : DerivedKey
+  ||| Its gates (Desc's), which every program reading it inherits (Check.Program's inheritedGates): a reader whose caller
+  ||| does not meet them is refused before its statements run, never answered fewer rows.
+  gates : List ExprDesc
 
 numbered : Nat -> List a -> List (Nat, a)
 numbered _ [] = []
@@ -80,8 +83,8 @@ groupByOf _ = []
 ||| one is checked at `definition.key.attributes`, against the keys of the relations its body reads (`keys`).
 export
 checkDerived : SourceKeys -> (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty AttributeDesc
-            -> RelationExprDesc -> Verdict DerivedRelation
-checkDerived keys rel r at heading body =
+            -> RelationExprDesc -> List ExprDesc -> Verdict DerivedRelation
+checkDerived keys rel r at heading body gates =
   let ks = map (.text) (neToList (definedKey r))
       hs = map (\a => a.name.text) (neToList heading)
       keyPath = at ++ [AtKey "key", AtKey "attributes"]
@@ -104,7 +107,7 @@ checkDerived keys rel r at heading body =
         Found _ => []
         Missing => [notImplied]
   in case (twice ++ named ++ shape ++ (if null named then narrower else []), why) of
-       ([], Found w) => Accepted (MkDerivedRelation heading body w)
+       ([], Found w) => Accepted (MkDerivedRelation heading body w gates)
        ((x :: xs), _) => Declined (MkNonEmpty x xs)
        ([], Missing) => Declined (MkNonEmpty notImplied [])
   where

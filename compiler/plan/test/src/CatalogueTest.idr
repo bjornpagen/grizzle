@@ -998,7 +998,7 @@ reversedAttributes d = either (const d) id (stackLayers (neMap schema (layerList
     relation : RelationDesc -> RelationDesc
     relation r = case r.definition of
       DefinitionBase k wm as => { definition := DefinitionBase k wm (rev as) } r
-      DefinitionDerived _ _ _ => r
+      DefinitionDerived _ _ _ _ => r
       DefinitionImported _ _ _ => r
     schema : SchemaDesc -> SchemaDesc
     schema s = { relations := map relation s.relations } s

@@ -1467,7 +1467,7 @@ derivedKeyCovers (DerivedKeyDeclared _) = Refl
 public export
 DefinitionArms : List (List Type)
 DefinitionArms =
-  [ [NonEmpty BaseAttributeDesc, NonEmpty Name, WriteModeDesc], [RelationExprDesc, NonEmpty AttributeDesc, DerivedKeyDesc]
+  [ [NonEmpty BaseAttributeDesc, NonEmpty Name, WriteModeDesc], [RelationExprDesc, List ExprDesc, NonEmpty AttributeDesc, DerivedKeyDesc]
   , [NonEmpty AttributeDesc, NonEmpty Name, ImportSourceDesc] ]
 
 public export
@@ -1476,9 +1476,9 @@ definitionArms =
   ACons (arm "base" (member "attributes" (set1 (obj baseAttributeObj)) $ member "key" (seq1 nameS) $ kind $
                      member "writeMode" (obj (sumObj writeModeArms writeModeFrom writeModeInj writeModeCovers Refl)) none)
           (\[as, k, m] => DefinitionBase k m as))
-  $ ACons (arm "derived" (member "body" (knot KRelation) $ member "heading" (set1 (knot KAttribute)) $
+  $ ACons (arm "derived" (member "body" (knot KRelation) $ member "gates" (setOf (knot KExpr)) $ member "heading" (set1 (knot KAttribute)) $
                           member "key" (obj (sumObj derivedKeyArms derivedKeyFrom derivedKeyInj derivedKeyCovers Refl)) $ kind none)
-            (\[b, h, k] => DefinitionDerived k h b))
+            (\[b, g, h, k] => DefinitionDerived k h b g))
   $ ALast (arm "imported" (member "heading" (set1 (knot KAttribute)) $ member "key" (seq1 nameS) $ kind $
                            member "source" (obj importSourceObj) none)
             (\[h, k, s] => DefinitionImported k s h))
@@ -1486,17 +1486,17 @@ definitionArms =
 public export
 definitionFrom : DefinitionDesc -> Choice DefinitionArms
 definitionFrom (DefinitionBase k m as) = Here [as, k, m]
-definitionFrom (DefinitionDerived k h b) = There (Here [b, h, k])
+definitionFrom (DefinitionDerived k h b g) = There (Here [b, g, h, k])
 definitionFrom (DefinitionImported k s h) = There (There (Here [h, k, s]))
 
 0 definitionInj : (c : Choice DefinitionArms) -> definitionFrom (injectArms definitionArms c) = c
 definitionInj (Here [_, _, _]) = Refl
-definitionInj (There (Here [_, _, _])) = Refl
+definitionInj (There (Here [_, _, _, _])) = Refl
 definitionInj (There (There (Here [_, _, _]))) = Refl
 
 0 definitionCovers : (x : DefinitionDesc) -> injectArms definitionArms (definitionFrom x) = x
 definitionCovers (DefinitionBase _ _ _) = Refl
-definitionCovers (DefinitionDerived _ _ _) = Refl
+definitionCovers (DefinitionDerived _ _ _ _) = Refl
 definitionCovers (DefinitionImported _ _ _) = Refl
 
 public export

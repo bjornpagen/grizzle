@@ -158,7 +158,7 @@ contenderRelation ns n rel =
     (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation rel) []]
       [absent ns RAdmission [Bind ColRoot (at0 ColRoot)]]
       (MkNonEmpty (MkProjected (colName ColSeat) (HeadTerm (at0 ColSeat)))
-        [MkProjected (colName ColRoot) (HeadAggregate AggregateMin (at0 ColRoot))])) [])))
+        [MkProjected (colName ColRoot) (HeadAggregate AggregateMin (at0 ColRoot))])) [])) [])
 
 ||| den's request program, `<stem>Request<Root>`: the rows of its relation parameter `requests` (the identity's heading,
 ||| then the carried fields), each with its kind stated by den.

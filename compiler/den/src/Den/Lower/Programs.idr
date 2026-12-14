@@ -691,7 +691,7 @@ distinctNames at stem ns = case twice ns of
 grantsOf : Name -> RelationDesc -> List PolicyDesc
 grantsOf w r = case r.definition of
   DefinitionBase _ _ as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
-  DefinitionDerived _ h _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
+  DefinitionDerived _ h _ _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
   -- den declares no imported relation, so its writer is granted none
   DefinitionImported _ _ _ => []
 

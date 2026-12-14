@@ -43,6 +43,8 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Typing
 import Grizzle.Check.Claims
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Schema.Derived
 
 %default total
 
@@ -1570,6 +1572,33 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
     bodyFacts (RelNearest input _ _) = bodyFacts input
     bodyFacts (RelPage input _ _) = bodyFacts input
 
+
+||| The gates a program inherits from the derived relations it reads, directly or through other derived relations:
+||| each gated derived relation once, with its gates (Desc's) and its `definition` node. A derived relation is no
+||| call, so its gate is enforced where it is read: every program reading it meets its gates before its statements
+||| run (the B41 rule), as its own.
+export
+inheritedGates : (c : CheckedSchema) -> NameTable (envOf c) -> LogicalProgram -> List (JsonPath, List ExprDesc)
+inheritedGates c nt prog =
+  let roots = concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog)
+      decls = concatMap (\q => case lookupName nt KRelation q.name of { Found d => [d]; Missing => [] }) roots in
+  go (length (declarations (envOf c) KRelation)) [] decls
+  where
+    seen : List (Decl (envOf c) KRelation) -> Decl (envOf c) KRelation -> Bool
+    seen vs d = any (\v => case decEqDecl v d of { Yes _ => True; No _ => False }) vs
+    reads : Decl (envOf c) KRelation -> List (Decl (envOf c) KRelation)
+    reads d = concatMap (\b => case b of { ReadsRelationOf r => [r]; _ => [] }) (derivedReadsOf c d)
+    -- fuel: the schema's relation count, since each relation is visited once
+    go : Nat -> List (Decl (envOf c) KRelation) -> List (Decl (envOf c) KRelation) -> List (JsonPath, List ExprDesc)
+    go Z _ _ = []
+    go _ _ [] = []
+    go (S k) vs (d :: ds) =
+      if seen vs d then go (S k) vs ds
+      else case definition c d of
+        DerivedBody dr =>
+          (case dr.gates of { [] => []; gs@(_ :: _) => [(declAt (envOf c) d ++ [AtKey "definition"], gs)] })
+            ++ go k (d :: vs) (reads d ++ ds)
+        _ => go k (d :: vs) ds
 ||| A program's gates, each at `gates[j]`: a boolean term of the empty context, so it reads no row, column or relation (a
 ||| semijoin is refused at its node), only the caller's claims (each declared: whether the caller holds them is its
 ||| binding's, Check.Access's ClaimsCovered over the claims it reads) and literals. A read's and a write's alike: a gate
@@ -1581,6 +1610,13 @@ gatesOf c nt env at gates = gatherAll gateOf (indexed gates)
     gateOf (j, g) =
       typeTerm ({ context := InProgram (programTermClaims c nt), atoms := NoAtoms, row := Missing, outer := Missing
                 , at := at ++ [AtKey "gates", AtIndex j] } env.term) [] TyBool g
+
+
+||| The gates a program inherits (inheritedGates), each typed at its derived relation's `definition.gates[j]` as a
+||| program's own are.
+inheritedGatesOf : (c : CheckedSchema) -> NameTable (envOf c) -> Env -> LogicalProgram -> Outcome (List (Expr [] TyBool))
+inheritedGatesOf c nt env prog =
+  mapOutcome concat (gatherAll (\(at, gs) => gatesOf c nt env at gs) (inheritedGates c nt prog))
 
 ||| A query of s, checked and built in one walk: its cardinality, its parameters and its body at their nodes, then its
 ||| body (any relation expression) built under the parameters, its root ordered as it leaves the database (its own
@@ -1597,10 +1633,12 @@ queryProgram c nt qs p at (MkQuery n card params body gates) =
                   (gatesOf c nt penv at gates)) (\(sh, gs) =>
       andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
         MkSomePlan (OutNode h kids) plan =>
-          mapOutcome (\rf => MkBuiltRead (MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh) gs) params'.facts rf)
+          let ir0 = MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh) gs in
+          andThen (inheritedGatesOf c nt penv (ReadLogical ir0)) (\igs =>
+          mapOutcome (\rf => MkBuiltRead ({ readGates := gs ++ igs } ir0) params'.facts rf)
             (factsAlong (attributes h) (\a => case lookupAssoc a.attributeName ws of
               Found w => Done w
-              Missing => Done NoWireFacts))))))
+              Missing => Done NoWireFacts)))))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Update programs
@@ -1920,9 +1958,10 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch
                         (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
                                    (indexed reads)))
                   (gatesOf c nt env at gates)) (\((built, backs), gs) =>
+      let w0 = MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs) gs in
+      andThen (inheritedGatesOf c nt env (WriteLogical w0)) (\igs =>
       closeWith (refusing (twice (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs) gs
-                 ** (params'.facts, map snd backs))))))
+        (Done ({ gates := gs ++ igs } w0 ** (params'.facts, map snd backs)))))))
   where
     -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
     -- root ordered as it leaves the database) under the program's parameters. It answers its rows whole: a page has
@@ -2107,9 +2146,9 @@ admitPrograms c adm =
   let nt = admissionNames adm
       order = inclusionOrderOf c
       called = MkProgramQueries (calledQuery nt) (length (declarations (envOf c) KQuery))
-      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt q.gates)) (queryProgram c nt called (declPath (envOf c) d) p q))
+      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ concatMap snd (inheritedGates c nt (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
                      (declarations (envOf c) KQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt w.gates)) (writeProgram c nt called order (declPath (envOf c) d) p w))
+      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt (w.gates ++ concatMap snd (inheritedGates c nt (WriteLogical x))))) (writeProgram c nt called order (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate) in
   mapOutcome (\(a, b) => MkAdmittedPrograms a b (readAsAtoms nt)) (both qs ws)
   where

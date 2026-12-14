@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 20
+export const descVersion = 21
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -322,6 +322,8 @@ export type Definition =
 			readonly key: DerivedKey
 			readonly heading: NonEmpty<Attribute>
 			readonly body: RelationExpr
+			/** Predicates over the caller's claims and literals that every program reading the relation (directly or through another derived relation) meets before its statements run, else it is refused (NotPermitted), never answered fewer rows. */
+			readonly gates: ReadonlyArray<Expr>
 	  }
 	| {
 			readonly kind: "imported"

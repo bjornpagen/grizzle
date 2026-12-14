@@ -711,7 +711,8 @@ const derivedValue = <N extends string, Tags extends object, K extends D.Derived
 						kind: "derived",
 						key: k,
 						heading: attributesOf(entries, l),
-						body: { kind: "rules", arms: [rule] }
+						body: { kind: "rules", arms: [rule] },
+						gates: []
 					})))(h.entries.items)
 			: { kind: "refused" }
 	)
@@ -810,7 +811,8 @@ export const constant = <
 									)
 								},
 								span
-							)
+							),
+							gates: []
 						})
 				}))(h.entries.items)
 			: { kind: "refused" }

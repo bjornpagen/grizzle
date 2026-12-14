@@ -174,7 +174,7 @@ rRelation r = MkRelation r.name (def r.definition)
     writing w = w
     def : DefinitionDesc -> DefinitionDesc
     def (DefinitionBase k m as) = DefinitionBase k m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
-    def (DefinitionDerived k h b) = DefinitionDerived k (revNE (mapNE rAttr h)) (rRel b)
+    def (DefinitionDerived k h b g) = DefinitionDerived k (revNE (mapNE rAttr h)) (rRel b) (reverse g)
     def (DefinitionImported k s h) = DefinitionImported k s (revNE (mapNE rAttr h))
 
 rTuples : PolicyTuplesDesc -> PolicyTuplesDesc
@@ -756,8 +756,9 @@ relations =
             , MkBaseAttribute (nm "f") (TypeScalar ScalarInt8) WritingStamp
             , MkBaseAttribute (nm "g") (TypeScalar ScalarInt4) (WritingAccumulated (ValueBoolean False)) ]))
   , MkRelation (nm "I") (DefinitionBase (ne (nm "a") []) (WriteInsertOnly (ClockUnderGroup (nm "G"))) (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
-  , MkRelation (nm "D") (DefinitionDerived DerivedKeyInferred heading body)
-  , MkRelation (nm "K") (DefinitionDerived (DerivedKeyDeclared (ne (nm "b") [nm "a"])) heading body)
+  , MkRelation (nm "D") (DefinitionDerived DerivedKeyInferred heading body [])
+  , MkRelation (nm "K") (DefinitionDerived (DerivedKeyDeclared (ne (nm "b") [nm "a"])) heading body
+      [ExprIn (ExprClaim (nm "C") (nm "a")) (MkNonEmpty (ValueText "x") [ValueText "y"])])
   , MkRelation (nm "X") (DefinitionImported (ne (nm "a") []) (MkImportSource (nm "Qti") (nm "Qti") (nm "items") (sha256Utf8 "Qti.items")) heading) ]
 
 params : List ParamDesc

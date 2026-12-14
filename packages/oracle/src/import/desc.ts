@@ -1162,7 +1162,8 @@ export const importDesc = (shared: Json): Imported => {
 							kind: "derived",
 							key: { kind: "declared", attributes: key },
 							heading,
-							body: { kind: "values", heading, tuples }
+							body: { kind: "values", heading, tuples },
+							gates: []
 						}
 					},
 					reads: enumerationsIn(heading)
@@ -1232,7 +1233,8 @@ export const importDesc = (shared: Json): Imported => {
 							? { kind: "declared", attributes: stated }
 							: { kind: "inferred" },
 					heading,
-					body: rules.body
+					body: rules.body,
+					gates: []
 				}
 			},
 			reads: [...rules.reads, ...enumerationsIn(heading)]

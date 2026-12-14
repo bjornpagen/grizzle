@@ -417,7 +417,7 @@ base ns r = baseOf (Fixed r) (ns.relation r)
 derived : FlowNames -> (r : DenRelation) -> NonEmpty (ColOf (Fixed r)) -> Heading (\_ => TypeDesc) (relCols (Fixed r))
        -> NonEmpty (RuleOf (Fixed r)) -> RelationDesc
 derived ns r k h rules =
-  MkRelation (ns.relation r) (DefinitionDerived (DerivedKeyDeclared (neMap colOfName k)) (headingOf (\c, t => MkAttribute (colName c) t) h) (RelRules (neMap ruleDesc rules)))
+  MkRelation (ns.relation r) (DefinitionDerived (DerivedKeyDeclared (neMap colOfName k)) (headingOf (\c, t => MkAttribute (colName c) t) h) (RelRules (neMap ruleDesc rules)) [])
 
 ||| A caller's attribute of an author's field.
 export

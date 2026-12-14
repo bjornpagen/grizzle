@@ -294,7 +294,7 @@ Relations = Name -> Lookup RelationDesc
 tuplesOf : Relations -> Lookup Name -> Lookup Tuples
 tuplesOf rels (Found n) = case rels n of
   Found r => case r.definition of
-    DefinitionDerived _ _ b@(RelValues hd _ _) => Found (MkTuples (map (.name) (neToList hd)) (valueRows b))
+    DefinitionDerived _ _ b@(RelValues hd _ _) _ => Found (MkTuples (map (.name) (neToList hd)) (valueRows b))
     _ => Missing
   Missing => Missing
 tuplesOf _ Missing = Missing
@@ -413,7 +413,7 @@ export
 checkDerivedTuple : DeclaredNames -> Relations -> (constraint : DeclPath) -> (relation : QualName) -> RelationDesc -> (rule : JsonPath)
                  -> (at : JsonPath) -> ExprDesc -> Verdict DerivedTuple
 checkDerivedTuple named rels c rel r rule at p = case r.definition of
-  DefinitionDerived _ hd body =>
+  DefinitionDerived _ hd body _ =>
     case rowLocalRefusals named c.declName rel (map (\a => a.name.text) (neToList hd)) (rule ++ [AtKey "predicate"]) p of
       (x :: xs) => Declined (MkNonEmpty x xs)
       [] => if bodyProves rels p body then Accepted (MkDerivedTuple rel p)

@@ -71,7 +71,7 @@ positionIn hd a = go 0 hd
 headingOf : RelationDesc -> List (String, TypeDesc)
 headingOf r = case r.definition of
   DefinitionBase _ _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
-  DefinitionDerived _ heading _ => map (\a => (a.name.text, a.type)) (neToList heading)
+  DefinitionDerived _ heading _ _ => map (\a => (a.name.text, a.type)) (neToList heading)
   DefinitionImported _ _ heading => map (\a => (a.name.text, a.type)) (neToList heading)
 
 ||| Whether a type is natural, with its proof: natural itself, or a refinement among `refinements` over natural.

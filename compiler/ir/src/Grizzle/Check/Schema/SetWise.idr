@@ -171,7 +171,7 @@ rowChange : JsonPath -> RelationDesc -> Verdict RowChange
 rowChange rule r = case r.definition of
   DefinitionBase _ (WriteInsertOnly _) _ => Accepted OnlyArrive
   DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
-  DefinitionDerived _ _ _ => Accepted AsDefined
+  DefinitionDerived _ _ _ _ => Accepted AsDefined
   DefinitionImported _ _ _ => declinedAt rule (NotImplemented ConstraintSideOverImported)
 
 -- The heading positions as a set, ascending, each once.
@@ -224,7 +224,7 @@ probesOfChange AsDefined _ _ _ = ProbeDefinitions
 declaredPositions : RelationDesc -> List (String, Bits32)
 declaredPositions r = case r.definition of
   DefinitionBase _ _ attrs => go 0 (map (\a => a.name.text) (neToList attrs))
-  DefinitionDerived _ hd _ => go 0 (map (\a => a.name.text) (neToList hd))
+  DefinitionDerived _ hd _ _ => go 0 (map (\a => a.name.text) (neToList hd))
   DefinitionImported _ _ _ => []
   where
     go : Bits32 -> List String -> List (String, Bits32)
@@ -317,7 +317,7 @@ memberOfConstant c p =
     WithPredecessor _ => Missing
     AttributesOnly => case c.desc.definition of
       DefinitionBase _ _ attrs => case p.desc.definition of
-        DefinitionDerived _ _ (RelValues hd _ tuples) => valuesRows attrs hd (map toList tuples)
+        DefinitionDerived _ _ (RelValues hd _ tuples) _ => valuesRows attrs hd (map toList tuples)
         _ => Missing
       _ => Missing
   where

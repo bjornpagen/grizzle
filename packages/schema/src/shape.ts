@@ -243,7 +243,8 @@ const relation = rec({
 		derived: {
 			key: sum({ inferred: {}, declared: { attributes: seq1(str) } }),
 			heading: set1(attribute),
-			body: relationExpr
+			body: relationExpr,
+			gates: set(expr)
 		},
 		imported: {
 			key: seq1(str),

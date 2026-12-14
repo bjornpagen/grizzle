@@ -1669,7 +1669,7 @@ nameRefusals ax d layers =
                  ++ (case r.definition of
                        DefinitionBase _ _ attrs =>
                          attributeNames (p ++ [AtKey "definition", AtKey "attributes"]) t (indexed (map (\a => a.name) (neToList attrs)))
-                       DefinitionDerived _ hd _ =>
+                       DefinitionDerived _ hd _ _ =>
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
                        DefinitionImported _ src hd =>
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
@@ -2156,7 +2156,7 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
     constant n = case findFirst (\x => x.lDesc.name.text == n.text) rels of
       Missing => Undeclared
       Found x => let q = MkQualName x.lLayer n.text in case x.lDesc.definition of
-        DefinitionDerived _ _ (RelValues hd _ tuples) => case typedAttrs (neToList hd) of
+        DefinitionDerived _ _ (RelValues hd _ tuples) _ => case typedAttrs (neToList hd) of
           Found as => case mapLookup mkHeading (attributesNamed as) of
             Found (HeadingOk h) => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
               (Found ks, Found rows) => IsConstant (MkConstantEntry q h ks rows)
@@ -2595,9 +2595,9 @@ checkRelation h cx (MkLayered layer p r) =
              mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary
                                        (RImported (MkImportSource inst (MkQualName (MkSchemaName src.publicationSchema.text) src.publication.text) src.definition)))
                (slotsOfNames hdg (neMap (.text) key)))))))
-    DefinitionDerived _ hd body =>
+    DefinitionDerived _ hd body gs =>
       let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
-          v = checkDerived cx.sourceKeys rel r (p ++ [AtKey "definition"]) hd body
+          v = checkDerived cx.sourceKeys rel r (p ++ [AtKey "definition"]) hd body gs
       in closeWith (concatMap gathered typed <+> refusing (verdictRefusals v)) $ case v of
              Declined e => Refused e
              Accepted dr => andThen (outcomes typed) (\tys =>
@@ -2693,7 +2693,7 @@ relationIn layers n =
 headingIn : RelationDesc -> List (String, TypeDesc)
 headingIn r = case r.definition of
   DefinitionBase _ _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
-  DefinitionDerived _ hd _ => map (\a => (a.name.text, a.type)) (neToList hd)
+  DefinitionDerived _ hd _ _ => map (\a => (a.name.text, a.type)) (neToList hd)
   DefinitionImported _ _ hd => map (\a => (a.name.text, a.type)) (neToList hd)
 
 attributeTerms : NonEmpty TermDesc -> Lookup (NonEmpty String)
@@ -2799,7 +2799,7 @@ splitLast (MkNonEmpty x (y :: ys)) = let (front, l) = go y ys in SplitAt (MkNonE
 -- A derived relation's own key's attributes (a declared key over it must hold them); none for a base relation.
 ownKey : RelationDesc -> Lookup (NonEmpty String)
 ownKey r = case r.definition of
-  DefinitionDerived _ _ _ => Found (neMap (.text) (definedKey r))
+  DefinitionDerived _ _ _ _ => Found (neMap (.text) (definedKey r))
   DefinitionImported _ _ _ => Found (neMap (.text) (definedKey r))
   DefinitionBase _ _ _ => Missing
 
@@ -2913,7 +2913,7 @@ checkConstraint kl declared layers refs keyed sequences l p k =
     RuleTuple r pr => case relationIn layers r.text of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
-        DefinitionDerived _ _ _ =>
+        DefinitionDerived _ _ _ _ =>
           case checkDerivedTuple declared (\n => mapLookup snd (relationIn layers n.text)) (MkDeclPath DeclConstraint (MkQualName l k.name.text)) rel rd rp (rp ++ [AtKey "relation"]) pr of
             Declined rs => Refused rs
             Accepted _ => Done (DProvedTuple rel)
@@ -3357,7 +3357,7 @@ publicationRefusals layers root (MkLayered l p pub) =
          DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (CannotRepublishImport q rq)]
          -- a derived relation's rows are computed from its bases, which a publisher's role would read under their own
          -- policies; until its grants derive from that footprint (Neon barrier-1, other 2), refused at its node
-         DefinitionDerived _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (NotImplemented PublicationOfDerived)]
+         DefinitionDerived _ _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (NotImplemented PublicationOfDerived)]
          _ => let names = map fst (headingIn r) in
               concatMap (\(j, a) => if elem a.text names then []
                                     else [refuseAt (p ++ [AtKey "attributes", AtIndex j]) (UnknownAttribute rq a.text NoNearest)])
@@ -3381,7 +3381,7 @@ importRefusals root rels principals =
                    else []
                _ => []) rels
       derived = concatMap (\x => case x.lDesc.definition of
-                  DefinitionDerived _ _ body =>
+                  DefinitionDerived _ _ body _ =>
                     if any imported (derivedReads body)
                       then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "body"]) (NotImplemented ReadOfImported)]
                       else []
@@ -3620,7 +3620,7 @@ checkSchema pg input =
                    <+> refusing (inclusionErasureRefusals sc (erasableGroups sc lGroups) lRels lCons)
                    <+> concatMap gathered constraints
                    <+> refusing (derivedCycles (concatMap (\r => case r.lDesc.definition of
-                         DefinitionDerived _ _ body => [MkDerivedReads r.lPath r.lDesc.name.text (derivedReads body)]
+                         DefinitionDerived _ _ body _ => [MkDerivedReads r.lPath r.lDesc.name.text (derivedReads body)]
                          DefinitionImported _ _ _ => []
                          DefinitionBase _ _ _ => []) lRels))
                    <+> concatMap gathered principals

@@ -975,8 +975,11 @@ data DefinitionDesc : Type where
   ||| `key` a sequence; `attributes` a set.
   DefinitionBase : (key : NonEmpty Name) -> (writeMode : WriteModeDesc) -> (attributes : NonEmpty BaseAttributeDesc)
                 -> DefinitionDesc
-  ||| `heading` a set.
-  DefinitionDerived : (key : DerivedKeyDesc) -> (heading : NonEmpty AttributeDesc) -> (body : RelationExprDesc) -> DefinitionDesc
+  ||| `heading` a set; `gates` a set of predicates over the caller's claims and literals, which every program reading the
+  ||| relation (directly or through another derived relation) meets before its statements run, else it is refused
+  ||| (NotPermitted), never answered fewer rows.
+  DefinitionDerived : (key : DerivedKeyDesc) -> (heading : NonEmpty AttributeDesc) -> (body : RelationExprDesc)
+                   -> (gates : List ExprDesc) -> DefinitionDesc
   ||| Another installation's publication, read-only: the heading (a set) the consumer depends on, each attribute at its
   ||| exact type, its key (a sequence) one of the publication's.
   DefinitionImported : (key : NonEmpty Name) -> (source : ImportSourceDesc) -> (heading : NonEmpty AttributeDesc)
@@ -995,8 +998,8 @@ public export
 definedKey : RelationDesc -> NonEmpty Name
 definedKey r = case r.definition of
   DefinitionBase k _ _ => k
-  DefinitionDerived (DerivedKeyDeclared k) _ _ => k
-  DefinitionDerived DerivedKeyInferred hd _ => neMap (.name) hd
+  DefinitionDerived (DerivedKeyDeclared k) _ _ _ => k
+  DefinitionDerived DerivedKeyInferred hd _ _ => neMap (.name) hd
   DefinitionImported k _ _ => k
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1925,7 +1928,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 20
+formatVersion = 21
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

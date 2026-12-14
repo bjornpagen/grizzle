@@ -48,7 +48,7 @@ rule : RuleDesc
 rule = ruleOver base
 
 derivedNamed : Name -> NonEmpty Name -> RelationExprDesc -> RelationDesc
-derivedNamed n key body = MkRelation n (DefinitionDerived (DerivedKeyDeclared key) heading body)
+derivedNamed n key body = MkRelation n (DefinitionDerived (DerivedKeyDeclared key) heading body [])
 
 derived : NonEmpty Name -> RelationExprDesc -> RelationDesc
 derived = derivedNamed view
@@ -105,7 +105,7 @@ counted : NonEmpty Name -> RelationDesc
 counted key = MkRelation view (DefinitionDerived (DerivedKeyDeclared key)
   (MkNonEmpty (MkAttribute countName (TypeScalar ScalarInt8)) [MkAttribute x boolT])
   (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation base) []] []
-     (MkNonEmpty (MkProjected countName HeadCount) [MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))])) [])))
+     (MkNonEmpty (MkProjected countName HeadCount) [MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))])) [])) [])
 
 isNotImplied : RefusalKind -> Bool
 isNotImplied (DerivedKeyNotImplied _ _ _) = True
@@ -214,7 +214,7 @@ derivedChecks = do
   d12 <- check "a heading naming an attribute twice is refused once, at the second"
           (length (filter (\k => case k of { DuplicateAttribute _ "x" => True; _ => False })
              ((kinds pg) [MkRelation view (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty x [])) (MkNonEmpty (MkAttribute x boolT) [MkAttribute x boolT])
-                                                         (RelRules (MkNonEmpty rule [])))])) == 1)
+                                                         (RelRules (MkNonEmpty rule [])) [])])) == 1)
   d13 <- check "a tuple constraint over a derived relation is refused, never a table CHECK (Build's internal error unreachable)"
           (case (checkSchema pg) (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
                                [MkConstraint (MkName "ViewCheck" Refl) Hidden (RuleTuple view (ExprField x))]) of
@@ -277,7 +277,7 @@ derivedChecks = do
     -- View(x, y, z) :- the two arms, keyed by `key`.
     tagged : NonEmpty Name -> RuleDesc -> RuleDesc -> RelationDesc
     tagged key a b = MkRelation view (DefinitionDerived (DerivedKeyDeclared key)
-      (MkNonEmpty (MkAttribute x boolT) [MkAttribute y boolT, MkAttribute z boolT]) (RelRules (MkNonEmpty a [b])))
+      (MkNonEmpty (MkAttribute x boolT) [MkAttribute y boolT, MkAttribute z boolT]) (RelRules (MkNonEmpty a [b])) [])
 
     -- Other, a second base relation keyed by x.
     otherBase : RelationDesc

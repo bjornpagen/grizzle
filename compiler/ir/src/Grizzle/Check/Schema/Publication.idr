@@ -32,7 +32,7 @@ projectedHeading r ns = filter (\a => any (\n => n.text == a.name.text) ns) head
     heading : List AttributeDesc
     heading = case r.definition of
       DefinitionBase _ _ attrs => map (\a => MkAttribute a.name a.type) (neToList attrs)
-      DefinitionDerived _ hd _ => neToList hd
+      DefinitionDerived _ hd _ _ => neToList hd
       DefinitionImported _ _ hd => neToList hd
 
 ||| A declaration from the same catalogue that checked the column, indexed by the kind it resolved.
