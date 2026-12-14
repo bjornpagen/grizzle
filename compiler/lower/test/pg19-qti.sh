@@ -483,3 +483,45 @@ if required "$g/sums.ddl.sql"; then
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Sums\".\"Person\"")" = "5" ] || { echo "pg19-qti: a refused cell left a row behind" >&2; exit 1; }
 	echo "pg19-qti: every cell that is not exactly one arm is refused by its sum's domain"
 fi
+
+# A write-once lock group (fixtures/founded.desc: lock-pair's Shelf, writeOnce, Stock insert-only under it), each call
+# as the login's principal: the transaction that founds a shelf may write there as often as it likes; a later
+# transaction writing there is refused whole, 23503 under the founding table's key, the shelf in DETAIL; a writer racing
+# a founder in flight waits for it, and is refused when it commits, or founds the shelf itself when it rolls back.
+g="$here/golden/founded"
+if required "$g/shelves.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install founded "$g/shelves.ddl.sql"
+	a=$(sed -n 1p "$g/shelves.statements.sql"); an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$a")
+	# founded_call <sql after the PREPARE>: one session as the login's principal, its errors verbose.
+	founded_call() {
+		psql -X -q -A -t -d "$d" -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shelves__till"' \
+			-c 'SET ROLE "r__Shelves__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$a" -c "$1" 2>&1 || true
+	}
+	put() { echo "EXECUTE $an('{\"$1\"}', '{\"$2\"}');"; }
+	skus() { run "$d" -c "SELECT coalesce(string_agg(sku, ',' ORDER BY sku), '') FROM \"Shelves\".\"Stock\" WHERE shelf = '$1'"; }
+	founded_refused() {
+		if ! grep -q "ERROR:  23503: fd__Shelves__Shelf__pkey" <<<"$2" || ! grep -q "DETAIL:  {($3)}" <<<"$2"; then
+			printf 'pg19-qti: %s is not refused at %s:\n%s\n' "$1" "$3" "$2" >&2
+			exit 1
+		fi
+	}
+	founded_accepted() {
+		if grep -q "ERROR" <<<"$2"; then printf 'pg19-qti: %s was refused:\n%s\n' "$1" "$2" >&2; exit 1; fi
+	}
+	founded_accepted "the founding transaction" "$(founded_call "BEGIN; $(put s1 a) $(put s1 b) COMMIT;")"
+	founded_refused "a later transaction" "$(founded_call "$(put s1 c)")" s1
+	[ "$(skus s1)" = "a,b" ] || { printf 'pg19-qti: the founded shelf holds %s\n' "$(skus s1)" >&2; exit 1; }
+	founded_accepted "a new shelf" "$(founded_call "$(put s2 a)")"
+	founded_call "BEGIN; $(put s3 a) SELECT pg_sleep(2); COMMIT;" >/dev/null &
+	first=$!; sleep 0.5
+	out=$(founded_call "$(put s3 b)"); wait $first
+	founded_refused "a writer racing a founder that commits" "$out" s3
+	[ "$(skus s3)" = "a" ] || { printf 'pg19-qti: the race left %s\n' "$(skus s3)" >&2; exit 1; }
+	founded_call "BEGIN; $(put s4 a) SELECT pg_sleep(2); ROLLBACK;" >/dev/null &
+	first=$!; sleep 0.5
+	out=$(founded_call "$(put s4 b)"); wait $first
+	founded_accepted "a writer after a founder that rolled back" "$out"
+	[ "$(skus s4)" = "b" ] || { printf 'pg19-qti: the rolled-back race left %s\n' "$(skus s4)" >&2; exit 1; }
+	echo "pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds"
+fi

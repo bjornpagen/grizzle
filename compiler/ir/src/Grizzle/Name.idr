@@ -257,7 +257,7 @@ nameTags =
   [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
   , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
   , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
-  , ("ks", "ClockStamp") ]
+  , ("ks", "ClockStamp"), ("fd", "Founding") ]
 
 public export
 tagListed : String -> String -> List (String, String) -> Bool
@@ -325,6 +325,10 @@ changeTableTag = MkNameTag "ch" "ChangeTable" Refl
 clockHeadTag, clockStampTag : NameTag
 clockHeadTag = MkNameTag "kh" "ClockHead" Refl
 clockStampTag = MkNameTag "ks" "ClockStamp" Refl
+
+||| The leading tag of a write-once lock group's founding table and of its key and NOT NULLs.
+foundingTag : NameTag
+foundingTag = MkNameTag "fd" "Founding" Refl
 
 contentTag : ContentKind -> Nat
 contentTag WriteFn = 0
@@ -804,6 +808,19 @@ Eq HeadColumn where
   HeadXactColumn == HeadXactColumn = True
   _ == _ = False
 
+||| A founding table's columns: each column of its write-once lock group's key (by name), and the transaction that
+||| founded the key (Fixed XactColumn).
+public export
+data FoundingColumn : Type where
+  FoundingKeyColumn : UserName -> FoundingColumn
+  FoundingFounderColumn : FoundingColumn
+
+export
+Eq FoundingColumn where
+  FoundingKeyColumn a == FoundingKeyColumn b = a == b
+  FoundingFounderColumn == FoundingFounderColumn = True
+  _ == _ = False
+
 
 ||| Every object grizzle names.
 public export
@@ -907,6 +924,14 @@ data Obj : Type where
   ClockHeadKey : ClockKey -> Obj
   ||| A clock head table's NOT NULL of one column, in that table's own constraint namespace.
   ClockHeadNotNull : ClockKey -> HeadColumn -> Obj
+  ||| A write-once lock group's founding table, in the internals schema: one row per key the group was founded at, its
+  ||| key columns and the transaction that founded it: `fd__<layer>__<group>`.
+  Founding : (layer : UserName) -> (group : UserName) -> Obj
+  ||| A founding table's primary key (and its index), on the group's key: `fd__<layer>__<group>__pkey`; a write that
+  ||| inserts a member row at a key another transaction founded is refused under it (23503).
+  FoundingKey : (layer : UserName) -> (group : UserName) -> Obj
+  ||| A founding table's NOT NULL of one column, in that table's own constraint namespace.
+  FoundingNotNull : (layer : UserName) -> (group : UserName) -> FoundingColumn -> Obj
   ||| A write function's delta of a relation, a statement-local name numbered by the function: `dm_<n>` (Δ⁻),
   ||| `dp_<n>` (Δ⁺); a number, not the relation's name, so relations of one name in two schema layers never collide.
   DeltaOf : DeltaSign -> Bits32 -> Obj
@@ -955,6 +980,9 @@ Eq Obj where
   ClockStamp k == ClockStamp j = k == j
   ClockHeadKey k == ClockHeadKey j = k == j
   ClockHeadNotNull k c == ClockHeadNotNull j d = andB (k == j) (c == d)
+  Founding l g == Founding m h = andB (l == m) (g == h)
+  FoundingKey l g == FoundingKey m h = andB (l == m) (g == h)
+  FoundingNotNull l g c == FoundingNotNull m h d = andB (andB (l == m) (g == h)) (c == d)
   DeltaOf s r == DeltaOf t q = andB (s == t) (r == q)
   _ == _ = False
 
@@ -970,6 +998,8 @@ data Space
   | InternalTableConstraintSpace InternalTable
   -- one clock head table's own constraint namespace
   | ClockHeadConstraintSpace ClockKey
+  -- one founding table's own constraint namespace (its layer and group)
+  | FoundingConstraintSpace UserName UserName
   -- the handshake function's result columns
   | HandshakeResultSpace
   -- the reader schema's views and functions (one entry per principal and relation, a view or a function)
@@ -996,6 +1026,7 @@ Eq Space where
   TableConstraintSpace a == TableConstraintSpace b = a == b
   InternalTableConstraintSpace a == InternalTableConstraintSpace b = a == b
   ClockHeadConstraintSpace a == ClockHeadConstraintSpace b = a == b
+  FoundingConstraintSpace l g == FoundingConstraintSpace m h = andB (l == m) (g == h)
   HandshakeResultSpace == HandshakeResultSpace = True
   ReaderSpace == ReaderSpace = True
   PublishedSpace == PublishedSpace = True
@@ -1149,6 +1180,9 @@ spaceOf (ClockHead _) = InternalRelationSpace
 spaceOf (ClockStamp _) = InternalFunctionSpace
 spaceOf (ClockHeadKey _) = InternalRelationSpace
 spaceOf (ClockHeadNotNull k _) = ClockHeadConstraintSpace k
+spaceOf (Founding _ _) = InternalRelationSpace
+spaceOf (FoundingKey _ _) = InternalRelationSpace
+spaceOf (FoundingNotNull l g _) = FoundingConstraintSpace l g
 spaceOf (DeltaOf _ _) = LocalSpace
 
 ||| Whether a namespace holds tag-led names (the installation's internals relations, functions and columns, and the
@@ -1522,6 +1556,9 @@ leadOf (ClockHead _) = ByTag clockHeadTag Refl
 leadOf (ClockStamp _) = ByTag clockStampTag Refl
 leadOf (ClockHeadKey _) = ByTag clockHeadTag Refl
 leadOf (ClockHeadNotNull _ _) = ByTag clockHeadTag Refl
+leadOf (Founding _ _) = ByTag foundingTag Refl
+leadOf (FoundingKey _ _) = ByTag foundingTag Refl
+leadOf (FoundingNotNull _ _ _) = ByTag foundingTag Refl
 leadOf (DeltaOf _ _) = Untagged Refl
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1605,6 +1642,11 @@ spelling (ClockHeadKey (ColumnClockKey l r c)) = (Quoted, underscored [clockHead
 spelling (ClockHeadNotNull _ (HeadKeyColumn c)) = (Quoted, underscored [clockHeadTag.word, "nk", userNameText c])
 spelling (ClockHeadNotNull _ HeadValueColumn) = (Quoted, underscored [clockHeadTag.word, "nh"])
 spelling (ClockHeadNotNull _ HeadXactColumn) = (Quoted, underscored [clockHeadTag.word, "nx"])
+spelling (Founding l g) = (Quoted, underscored [foundingTag.word, userNameText l, userNameText g])
+spelling (FoundingKey l g) = (Quoted, underscored [foundingTag.word, userNameText l, userNameText g, "pkey"])
+-- a founding column's NOT NULL, in its table's own constraint namespace: `fd__nk__<column>`, `fd__nf`
+spelling (FoundingNotNull _ _ (FoundingKeyColumn c)) = (Quoted, underscored [foundingTag.word, "nk", userNameText c])
+spelling (FoundingNotNull _ _ FoundingFounderColumn) = (Quoted, underscored [foundingTag.word, "nf"])
 spelling (DeltaOf DeltaMinus n) = (Bare, underscored ["dm", show n])
 spelling (DeltaOf DeltaPlus n) = (Bare, underscored ["dp", show n])
 
@@ -1813,6 +1855,10 @@ parse InternalRelationSpace t =
                     [w, "c", l, r, c, "pkey"] => if w == clockHeadTag.word then (case (userSeg l, userSeg r, userSeg c) of
                       (Found lu, Found ru, Found cu) => Found (ClockHeadKey (ColumnClockKey lu ru cu))
                       _ => Missing) else Missing
+                    _ => Missing
+                , case segments t of
+                    [f, l, g] => if f == foundingTag.word then both Founding l g else Missing
+                    [f, l, g, "pkey"] => if f == foundingTag.word then both FoundingKey l g else Missing
                     _ => Missing ]
   where
     both : (UserName -> UserName -> Obj) -> String -> String -> Lookup Obj
@@ -1852,6 +1898,10 @@ parse (ClockHeadConstraintSpace k) t = case segments t of
   ["kh", "nk", c] => mapLookup (ClockHeadNotNull k . HeadKeyColumn) (userSeg c)
   ["kh", "nh"] => Found (ClockHeadNotNull k HeadValueColumn)
   ["kh", "nx"] => Found (ClockHeadNotNull k HeadXactColumn)
+  _ => Missing
+parse (FoundingConstraintSpace l g) t = case segments t of
+  ["fd", "nk", c] => mapLookup (FoundingNotNull l g . FoundingKeyColumn) (userSeg c)
+  ["fd", "nf"] => Found (FoundingNotNull l g FoundingFounderColumn)
   _ => Missing
 parse (InternalTableConstraintSpace tb) t = case segments t of
   [c, "not_null"] => mapLookup (InternalConstraint tb . InternalNotNull) (columnNamed c)
@@ -1953,12 +2003,14 @@ spaceRank ReaderSpace = 15
 spaceRank PublishedSpace = 16
 spaceRank ImportsSpace = 17
 spaceRank (ClockHeadConstraintSpace _) = 18
+spaceRank (FoundingConstraintSpace _ _) = 19
 
 -- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
 spaceKey : Space -> (Nat, String)
 spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), userNameText t)
 spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), tableText t)
 spaceKey (ClockHeadConstraintSpace k) = (spaceRank (ClockHeadConstraintSpace k), identText (spell (ClockHead k)))
+spaceKey (FoundingConstraintSpace l g) = (spaceRank (FoundingConstraintSpace l g), identText (spell (Founding l g)))
 spaceKey sp = (spaceRank sp, "")
 
 keyed : Obj -> (((Nat, String), String), Obj)

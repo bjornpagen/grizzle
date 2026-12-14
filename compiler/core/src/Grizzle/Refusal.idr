@@ -833,6 +833,7 @@ data Unimplemented : Type where
   LoginPrincipalServesNothing : (login : QualName) -> (principal : QualName) -> Unimplemented
   ClaimOfNonScalarType : (kind : String) -> (claims : String) -> (field : String) -> Unimplemented
   FirstWriterWinsReadBack : Unimplemented
+  FoundingKeyUnbound : Unimplemented
   WriteReadBack : Unimplemented
   WriteOverParameterLimit : Unimplemented
   LoginServingLoad : Unimplemented

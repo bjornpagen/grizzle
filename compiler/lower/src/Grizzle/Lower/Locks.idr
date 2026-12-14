@@ -146,11 +146,14 @@ lockIdExpr tag parts =
 -- One key binding's SELECT
 
 -- What a key reads its batch fields from: nothing (every term a scalar), or one relation input's rows.
+public export
 data KeyFrom = NoRows | RowsOf String | ReadOf Nat
 
+export
 rowsAlias : SqlIdent
 rowsAlias = spell (Alias 0)
 
+export
 termInput : KeyTerm t -> KeyFrom
 termInput (KeyBatchField input _) = RowsOf input
 termInput (KeyFromRead n _) = ReadOf n
@@ -158,6 +161,7 @@ termInput (KeyParam _) = NoRows
 termInput (KeyClaim _) = NoRows
 termInput (KeyConst _) = NoRows
 
+export
 joinFrom : LockGroupRef -> KeyFrom -> KeyFrom -> Either Ice KeyFrom
 joinFrom _ NoRows k = Right k
 joinFrom _ k NoRows = Right k
@@ -171,11 +175,11 @@ joinFrom ref _ _ = Left (lockIce ref (Rejected KeyFromMixedSources))
 colIdent : LockGroupRef -> UserName -> Either Ice SqlIdent
 colIdent _ c = Right (spell (UserColumn c))
 
--- A term's framed binary value, framed by its key slot's type: a parameter, a field or a claim of another type is
--- refused here, never framed by its own type into another lock id.
-termExpr : LockGroupRef -> Signature -> (ty : ScalarTy) -> KeyTerm ty -> Either Ice (SqlExpr 0 NotNull)
-termExpr ref sig ty term = case term of
-  KeyConst lit => send (ELit (LitTyped (sqlTypeOf sig.names ty) lit))
+||| A key term's value, of its key slot's type: a parameter, a field or a claim of another type is refused here.
+export
+keyValueExpr : {p : Nat} -> LockGroupRef -> Signature -> (ty : ScalarTy) -> KeyTerm ty -> Either Ice (SqlExpr p NotNull)
+keyValueExpr ref sig ty term = case term of
+  KeyConst lit => Right (ELit (LitTyped (sqlTypeOf sig.names ty) lit))
   KeyParam name => case lookupAssoc name sig.inputs of
     Found (ScalarParam p pty) => slot pty (EVar p)
     Found _ => Left (lockIce ref (Missed . LookupMember MParameter))
@@ -192,22 +196,26 @@ termExpr ref sig ty term = case term of
     Found (ScalarParam _ _) => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   where
-    send : SqlExpr 0 NotNull -> Either Ice (SqlExpr 0 NotNull)
-    send e = case keyFrame sig ty e of
-      Found b => Right b
-      Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellTy ty))))
-    slot : ScalarTy -> SqlExpr 0 NotNull -> Either Ice (SqlExpr 0 NotNull)
-    slot found e = if found == ty then send e else Left (lockIce ref (\_ => Mistyping (TermType (spellTy ty) (spellTy found))))
-    fieldTerm : List Attribute -> String -> Either Ice (SqlExpr 0 NotNull)
+    slot : ScalarTy -> SqlExpr p NotNull -> Either Ice (SqlExpr p NotNull)
+    slot found e = if found == ty then Right e else Left (lockIce ref (\_ => Mistyping (TermType (spellTy ty) (spellTy found))))
+    fieldTerm : List Attribute -> String -> Either Ice (SqlExpr p NotNull)
     fieldTerm fs field = case findFirst (\a => userNameText a.attributeName == field) fs of
       Found spec => do
         c <- colIdent ref spec.attributeName
         slot spec.attributeTy (ECol rowsAlias c)
       Missing => Left (lockIce ref (Missed . LookupMember MField))
 
+-- A term's framed binary value, framed by its key slot's type: a parameter, a field or a claim of another type is
+-- refused here, never framed by its own type into another lock id.
+termExpr : LockGroupRef -> Signature -> (ty : ScalarTy) -> KeyTerm ty -> Either Ice (SqlExpr 0 NotNull)
+termExpr ref sig ty term = keyValueExpr ref sig ty term >>= \e => case keyFrame sig ty e of
+  Found b => Right b
+  Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellTy ty))))
+
 -- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
 -- transaction.
-keyFromItems : LockGroupRef -> Signature -> KeyFrom -> Either Ice (List (FromItem 0), (WhereClause 0))
+export
+keyFromItems : {p : Nat} -> LockGroupRef -> Signature -> KeyFrom -> Either Ice (List (FromItem p), (WhereClause p))
 keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
   Found (RowsArrays fs) => do

@@ -108,10 +108,11 @@ keyedFailureCodeInjective KeyUnheld KeyTwice Refl impossible
 keyedFailureCodeInjective KeyTwice KeyUnheld Refl impossible
 
 ||| What a set-wise check raises: a constraint's violation (23514, check_violation: a commit-time probe's), a key's
-||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key), or a
-||| change by key's refusal of a submitted key, by its reason.
+||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key), a
+||| change by key's refusal of a submitted key, by its reason, or a write-once group's key another transaction founded
+||| (23503, foreign_key_violation: the key's rows are that transaction's, Lower.Founding).
 public export
-data CheckState = CheckViolation | KeyConflict | KeyRefused KeyedFailure
+data CheckState = CheckViolation | KeyConflict | KeyRefused KeyedFailure | KeyFoundedElsewhere
 
 ||| The SQLSTATE a check raises: an unheld key P0002 (no_data_found), a key submitted twice 21000
 ||| (cardinality_violation, as PostgreSQL raises for a row changed twice).
@@ -121,6 +122,7 @@ checkSqlstate CheckViolation = SqlCheckViolation
 checkSqlstate KeyConflict = SqlUniqueViolation
 checkSqlstate (KeyRefused KeyUnheld) = SqlNoDataFound
 checkSqlstate (KeyRefused KeyTwice) = SqlCardinalityViolation
+checkSqlstate KeyFoundedElsewhere = SqlForeignKeyViolation
 
 ||| A set-wise check, run after the body's statements: when `violation` answers any row, the call raises its state's
 ||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,

@@ -635,6 +635,81 @@ record ClockPlan where
   keyColumns : NonEmpty (UserName, SqlType)
   writers : List (RoleRef WriterRole)
 
+||| A write-once lock group's members: each relation clocked under it, with its lead columns (the group's key, in the
+||| group's order), as Check.Catalogue's definition states them. A mutable relation is never one (GZ0405).
+export
+writeOnceMembers : (cs : CheckedSchema) -> Decl cs DeclLockGroup -> List (r : Decl cs DeclRelation ** NonEmpty (Column cs r))
+writeOnceMembers cs g = concatMap member (declarations cs DeclRelation)
+  where
+    member : (r : Decl cs DeclRelation) -> List (r : Decl cs DeclRelation ** NonEmpty (Column cs r))
+    member r = case definition r of
+      BaseInsertOnly (ClockedUnder g' lead) => if declName g' == declName g then [(r ** lead)] else []
+      _ => []
+
+||| The write-once lock groups (v1's sealed units) that hold a member.
+export
+writeOnceGroups : (cs : CheckedSchema) -> List (Decl cs DeclLockGroup)
+writeOnceGroups cs = filter founded (declarations cs DeclLockGroup)
+  where
+    founded : Decl cs DeclLockGroup -> Bool
+    founded g = case lockGroupFirstInsert g of
+      FirstInsertWriteOnce => not (null (writeOnceMembers cs g))
+      FirstInsertAny => False
+
+||| A write-once lock group's founding table's layer and group, as the internals schema names it.
+export
+foundingNames : Decl cs DeclLockGroup -> Lookup (UserName, UserName)
+foundingNames g = case (userName (schemaText (declName g).schema), userName (declName g).name) of
+  (IsUserName l, IsUserName n) => Found (l, n)
+  _ => Missing
+
+||| A founding table's key columns: its group's first member's lead columns by name, every other member's key landing
+||| there position by position (the checker types every member's lead as the group's key).
+export
+foundingKeyColumns : (cs : CheckedSchema) -> Decl cs DeclLockGroup -> Lookup (NonEmpty SqlIdent)
+foundingKeyColumns cs g = case writeOnceMembers cs g of
+  (_ ** lead) :: _ => Found (neMap (\c => spell (UserColumn (columnName c))) lead)
+  [] => Missing
+
+||| The founding table of every write-once lock group (v1's sealed unit: every member row at a key is written by the
+||| transaction that founded the key, and never changed): its group's key, as its members' lead columns state it, and
+||| the transaction that founded each key (XactColumn), one row per key, its primary key on the key. A member's write
+||| inserts the keys it writes at (ON CONFLICT DO NOTHING) and is refused where one holds another transaction (23503,
+||| under the primary key's name: Lower.Program). Its members' writer roles may read and insert it, and use the
+||| internals schema.
+export
+foundingObjects : (cs : CheckedSchema) -> SqlNames -> CatalogRender -> (authority : List (DbObject lockEv))
+               -> Outcome (List (DbObject lockEv))
+foundingObjects cs names render authority = mapOutcome concat (gatherAll objectsOf (writeOnceGroups cs))
+  where
+    writersOn : Decl cs DeclRelation -> List (RoleRef WriterRole)
+    writersOn r = concatMap writer authority
+      where
+        writer : DbObject lockEv -> List (RoleRef WriterRole)
+        writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == render.catTable (declName r) then [w] else []
+        writer _ = []
+
+    keyShapeOf : NonEmpty SqlIdent -> Outcome KeyShape
+    keyShapeOf cols with ((neLength cols <= 32)) proof p
+      _ | True = Done (PlainKey cols p)
+      _ | False = ice (Unadmitted (AdmittedWidth MKey WholeInstallation))
+
+    objectsOf : Decl cs DeclLockGroup -> Outcome (List (DbObject lockEv))
+    objectsOf g = case (foundingNames g, writeOnceMembers cs g, foundingKeyColumns cs g) of
+      (Found (l, n), (r ** lead) :: more, Found (MkNonEmpty k0 ks)) =>
+        let q = spellIn (InternalsSchema names.root) (Founding l n)
+            founder = spell (Fixed XactColumn)
+            keyCols = neMap (\c => StoredColumn (spell (UserColumn (columnName c))) (sqlTypeOf names (columnType c))
+                                     (spell (FoundingNotNull l n (FoundingKeyColumn (columnName c)))) Supplied) lead
+            cols = MkNonEmpty (neHead keyCols) (neTail keyCols ++ [XactColumn founder (spell (FoundingNotNull l n FoundingFounderColumn))])
+            writers = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (\(m ** _) => writersOn m) ((r ** lead) :: more))
+            grants = concatMap (\w => map (\c => DbGrant WriterRole (GrantSelect q c w)) (k0 :: ks ++ [founder])
+                                      ++ map (\c => DbGrant WriterRole (GrantInsert WriterWrites q c w)) (k0 :: ks ++ [founder])
+                                      ++ [DbGrant WriterRole (GrantUsage (spell (InternalsSchema names.root)) w)]) writers in
+        mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) []) :: grants) (keyShapeOf (MkNonEmpty k0 ks))
+      (_, [], _) => Done []
+      _ => ice (Missed (LookupDecl (MkDeclPath DeclLockGroup (declName g))))
+
 ||| The objects of every clock of the installation (Check.Schema.Stamp's heads): its head table in the internals schema
 ||| (the clock's key, the last stamp taken there and the transaction that took it; its primary key on the clock's key),
 ||| the internals role's privileges on it, and its stamp function: SECURITY DEFINER of the internals role, VOLATILE SQL,

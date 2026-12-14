@@ -3,8 +3,9 @@
  * installs whole on a fresh database of a cluster member, each read's statement, prepared exactly as the generated
  * module states it, answers its expected rows under a generic plan that reads by the planned index, and the media
  * write is accepted, replayed, and refused whole with exactly its keys in DETAIL (a key conflict's key; an orphan's
- * whole child key). The script runs as itself, from the checkout the property is given, with the member's socket, port
- * and bootstrap superuser; it creates and drops its own databases and roles.
+ * whole child key), and a write-once group's founded key refuses every transaction but its founder's. The script runs
+ * as itself, from the checkout the property is given, with the member's socket, port and bootstrap superuser; it
+ * creates and drops its own databases and roles.
  *
  * Oracle: the specification the script states, against PostgreSQL's own answers.
  *
@@ -49,7 +50,8 @@ const goldenCases = [
 	"erase/learning",
 	"qti-media/timeback",
 	"qti-media-whole/timeback",
-	"sums/sums"
+	"sums/sums",
+	"founded/shelves"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -64,7 +66,8 @@ const finalLines = [
 	"within its budgets, scanning no table",
 	"pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them",
 	"pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag",
-	"pg19-qti: every cell that is not exactly one arm is refused by its sum's domain"
+	"pg19-qti: every cell that is not exactly one arm is refused by its sum's domain",
+	"pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */
@@ -135,7 +138,7 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 					})
 				),
 		oracle: { kind: "specification", name: "compiler/lower/test/pg19-qti.sh's expectations" },
-		box: "the lowering's QTI goldens (pantry, qti-modulepaths, shop, lock-pair, qti-media) installed and called on one member",
+		box: "the lowering's QTI goldens (pantry, qti-modulepaths, shop, lock-pair, qti-media, founded) installed and called on one member",
 		kept: [],
 		kills: [
 			{
@@ -145,6 +148,12 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				replacement:
 					"RAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''TimebackStored_in_ModulePath_112''",
 				why: "An orphan is refused under another SQLSTATE than a foreign key's, so a caller reads it as a key conflict."
+			},
+			{
+				file: "compiler/lower/test/golden/founded/shelves.ddl.sql",
+				original: "g__1.__xact <> pg_catalog.pg_current_xact_id()",
+				replacement: "g__1.__xact = pg_catalog.pg_current_xact_id()",
+				why: "A founding check that refuses its own founder refuses every write to a write-once group."
 			}
 		]
 	}

@@ -56,6 +56,7 @@ import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Lower.Locks
+import Grizzle.Lower.Founding
 import Grizzle.Lower.Login
 import Grizzle.Check.Access
 import Grizzle.Check.Installation
@@ -691,17 +692,22 @@ violatedId (ViolatesConstraint c) = constraintId c
 violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name
 violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ userNameText a
 
+-- A refusal as a write gathers it: its SQLSTATE, the constraint's name and identity, and its key columns with their wires.
+RefusalEntry : Type
+RefusalEntry = (SqlState, String, String, List1 (PropKey, Wire))
+
 ||| A write's refusals, one per constraint its call can raise, each its SQLSTATE, the constraint's name and identity, its
 ||| key (its probe's columns, each typed by its relation's attribute's wire) and its violating keys from DETAIL (its
-||| probe's): each commit-time probe (23514), each native foreign key (23503) and each replayed insert's key (23505). A
-||| constraint reachable from two statements is one refusal; one name under two SQLSTATEs, identities or keys is an
-||| internal error, so every case names one constraint unambiguously.
-refusalsOf : {0 ar : Nat} -> (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p ar) -> List (PlannedProbe p ar) -> Outcome (List (RefusalSpec ev k))
-refusalsOf cs env sts probes =
-  andThen (traverseO one sts) (\xs => andThen (traverseO probe probes) (\ys => go [] (concat xs ++ ys)))
+||| probe's): each commit-time probe (23514), each native foreign key (23503), each replayed insert's key (23505) and
+||| each write-once group's founding (23503, `founded`). A constraint reachable from two statements is one refusal; one
+||| name under two SQLSTATEs, identities or keys is an internal error, so every case names one constraint unambiguously.
+refusalsOf : {0 ar : Nat} -> (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p ar) -> List (PlannedProbe p ar) -> (founded : List RefusalEntry)
+          -> Outcome (List (RefusalSpec ev k))
+refusalsOf cs env sts probes founded =
+  andThen (traverseO one sts) (\xs => andThen (traverseO probe probes) (\ys => go [] (concat xs ++ ys ++ founded)))
   where
     Entry : Type
-    Entry = (SqlState, String, String, List1 (PropKey, Wire))
+    Entry = RefusalEntry
     column : Decl (envOf cs) KRelation -> QualName -> SqlIdent -> Outcome (PropKey, Wire)
     column r q l = case (case userName (identText l) of { IsUserName u => Grizzle.Check.Catalogue.column cs r u; NotUserName _ _ => Missing }) of
       Found c => mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
@@ -776,6 +782,32 @@ signatureOf cs ns ps reads =
         field : (UserName, SqlIdent) -> Outcome (Attribute, SqlIdent)
         field (g, v) = mapOutcome (\t => (MkAttribute g t, v)) (tyOf n g)
 
+||| The founding after a change into a write-once group's member (Lower.Founding): its statements, run right after the
+||| change's own, and its refusal, 23503 under the founding table's primary key, keyed by the member's lead columns
+||| (the group's key, DETAIL's keys in the founding table's order). A change into any other relation founds nothing; one
+||| whose group key no parameter, claim or input field gives is refused until its key's lowering is built.
+foundingFor : {ar : Nat} -> (cs : CheckedSchema) -> WireEnv -> RootName -> Signature -> DeclPath -> JsonPath
+           -> List Write.Change -> PlannedStmt p ar -> Outcome (List (PlStmt ar), List RefusalEntry)
+foundingFor cs env root sig path at changes (ChangeStmt i _ _ _) = case drop i changes of
+  [] => ice (PastItsEnd MStatement (SubjectDecl path))
+  c :: _ => case relationNamed cs (relRefName c.target) of
+    Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target))))
+    Found r => andThen (foundingOf c r) (\f => case f of
+      FoundsNone => Done ([], [])
+      FoundsUnbound _ => notYet at FoundingKeyUnbound
+      FoundsAt g lead key => case (foundingNames g, foundingKeyColumns cs g) of
+        (Found (l, n), Found cols) => case foundingStmts root sig (declName (envOf cs) g) l n cols key of
+          Left e => Internal e
+          Right stmts =>
+            let q = declName (envOf cs) g in
+            mapOutcome (\ws => (stmts, [(SqlForeignKeyViolation, identText (spell (FoundingKey l n)), "founded " ++ q.schema.schemaText ++ "." ++ q.name, ws)]))
+              (andThen (wire (neHead lead)) (\w => mapOutcome (w :::) (traverseO wire (neTail lead))))
+        _ => ice (Missed (LookupDecl (declPath (envOf cs) g))))
+  where
+    wire : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
+    wire col = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs col)), w)) (wireOf env [] (columnWireType cs col))
+foundingFor _ _ _ _ _ _ _ _ = Done ([], [])
+
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
 ||| role alone), its parameters the ones its caller sends (`p_k` for the statements' `$k`, one array a relation
 ||| input's field, the same in every statement), each split read's columns locals it fills itself (one statement a split
@@ -803,12 +835,17 @@ lowerWrite cs admitted env root cr rs advice rp w =
     (Found u, _ :: _) =>
       andThen (traverseO (\st => withinLimits ir.at st.sql)
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
-      andThen (mapOutcome concat (traverseO (plStmtOf ir.at) sts)) (\body =>
+      -- a founding's keys are read off the write's inputs alone (Analysis.Catalogue.foundingOf), so its signature holds no
+      -- split read
+      andThen (signatureOf cs ns sent []) (\inputs =>
+      andThen (traverseO (\st => andThen (plStmtOf ir.at st) (\own =>
+                 mapOutcome (\(fs, es) => (own ++ fs, es)) (foundingFor cs env root inputs path ir.at (writeChanges ir) st))) sts) (\parts =>
+      let body = concatMap fst parts in
       andThen (checksOf sts probes) (\checks =>
       andThen (traverseO (gateSql {ar = length (writeParams w)} ir.at) ir.gates) (\gates =>
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
           andThen (traverseO (readBackOf members) (zip (writeReadBacks w) (writeReadBackWires u))) (\backs =>
-          andThen (refusalsOf {k = length members} cs env sts probes) (\refusals =>
+          andThen (refusalsOf {k = length members} cs env sts probes (concatMap snd parts)) (\refusals =>
           andThen (bindsOf ns (writeParams w) sent) (\binds =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
           -- The fills run before the lock statement where the plan locks right after the split reads (a lock key may
@@ -825,7 +862,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
               (MkProgramSpec path (writeRef w).digest path.declName.name members
                  (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                  (WriteCase refusals backs) roles, map snd calls))
-              (rolesMap (map fst calls))))))))))))))))
+              (rolesMap (map fst calls)))))))))))))))))
   where
     -- A read-back lowered as a read is: its prepared statement over the write's whole input (run after the call, in the
     -- write's transaction) and its rows' wires, from its result's wire facts recorded at admission.
@@ -962,7 +999,8 @@ record InstallationObjects (0 ev : Evidence) where
   internals : List (DbObject ev)
   helpers : List (DbObject ev)
   schema : SchemaObjects
-  ||| Every clock's head table, its privileges and its stamp function (Ddl.Objects.clockObjects).
+  ||| Every clock's head table, its privileges and its stamp function (Ddl.Objects.clockObjects), then every write-once
+  ||| lock group's founding table and its privileges (Ddl.Objects.foundingObjects).
   clocks : List (DbObject ev)
   ||| Every claim a principal holds: its NOT NULL domain and its reader and writer accessors (Ddl.Claims.claimAccessors),
   ||| after the types they cast to and before the policies and write functions that call them.
@@ -983,12 +1021,14 @@ objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> Catalog
 objectsOf cs ls views sp render ip cb advice ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
-  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority) (\clocks =>
+  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority) (\heads =>
+  andThen (foundingObjects cs render.sqlNames render authority) (\foundings =>
+  let clocks = heads ++ foundings in
   andThen (claimAccessors cs render.sqlNames ps.roles) (\claims =>
   mapOutcome (\os =>
       MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects cs render ps.root authority)
         os clocks claims authority ps.functions)
-    (schemaObjects cs cb render tc ip sp)))))
+    (schemaObjects cs cb render tc ip sp))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation

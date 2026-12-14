@@ -113,6 +113,9 @@ generatedObjs =
      , ClockHeadNotNull (GroupClockKey (user "Qti") (user "TimebackKey")) (HeadKeyColumn (user "identifier"))
      , ClockHeadNotNull (GroupClockKey (user "Qti") (user "TimebackKey")) HeadValueColumn
      , ClockHeadNotNull (ColumnClockKey (user "Qti") (user "Change") (user "at")) HeadXactColumn
+     , Founding (user "Qti") (user "Package"), FoundingKey (user "Qti") (user "Package")
+     , FoundingNotNull (user "Qti") (user "Package") (FoundingKeyColumn (user "package"))
+     , FoundingNotNull (user "Qti") (user "Package") FoundingFounderColumn
      , ClaimDomain (user "Session") (user "changed")
      , ReadRole (user "qti") (user "reader"), ReaderOwnerRole (user "reader"), MaintainerRole (user "reader")
      , PsqlLoginRole (user "qti") (user "maintainer"), UserSchema (user "read"), ReaderSchema (user "grizzle") ]

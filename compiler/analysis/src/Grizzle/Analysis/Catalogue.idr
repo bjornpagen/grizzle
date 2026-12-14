@@ -1315,15 +1315,13 @@ keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
     ByInput => inputTerm c.input (onlyRowCol r col)
   SourceOther => Missing
 
--- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
--- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
--- instance at that key. A change no term binds wholly binds nothing.
-bindingOf : InputRows -> (c : Write.Change) -> (r : Decl s DeclRelation) -> Outcome (List GroupBinding)
-bindingOf rows c r = case definition r of
-  BaseMutable g lead => andThen (gatherAll leadCol (neToList lead)) (bound g)
-  BaseInsertOnly _ => Done []
-  DerivedBody _ => Done []
-  ImportedFrom _ => Done []
+-- A group's key as a change writes it: the terms its relation's lead columns (the group's key, in its order) are
+-- written from, at the group key's slot types, or Missing where a lead column's term is no parameter, claim or input
+-- field.
+groupKeyOf : InputRows -> (c : Write.Change) -> (r : Decl s DeclRelation) -> (g : Decl s DeclLockGroup)
+          -> NonEmpty (Column s r) -> Outcome (Lookup GroupKey)
+groupKeyOf rows c r g lead = andThen (gatherAll leadCol (neToList lead)) (\cols =>
+    mapOutcome (mapLookup (MkGroupKey (groupKey g))) (tupleAt (neToList (groupKey g)) cols))
   where
     -- a lead column of the relation as a column of the change's target, its heading
     leadCol : Column s r -> Outcome (tp ** ColIx c.targetHeading tp)
@@ -1340,11 +1338,36 @@ bindingOf rows c r = case definition r of
         Missing => Done Missing
       No _ => Internal (MkIce InAnalysisCatalogue (Mistyping (TermType (spellTy k) (spellTy tp))))
     tupleAt _ _ = Internal (MkIce InAnalysisCatalogue (LengthsDiffer PairArguments (SubjectRelation (relRefName c.target))))
-    bound : Decl s DeclLockGroup -> List (tp ** ColIx c.targetHeading tp) -> Outcome (List GroupBinding)
-    bound g cols = mapOutcome (\found => case found of
-        Found tuple => [MkGroupBinding (Declared (declName g)) (MkGroupKey (groupKey g) tuple)]
-        Missing => [])
-      (tupleAt (neToList (groupKey g)) cols)
+
+-- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
+-- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
+-- instance at that key. A change no term binds wholly binds nothing.
+bindingOf : InputRows -> (c : Write.Change) -> (r : Decl s DeclRelation) -> Outcome (List GroupBinding)
+bindingOf rows c r = case definition r of
+  BaseMutable g lead =>
+    mapOutcome (\k => case k of { Found key => [MkGroupBinding (Declared (declName g)) key]; Missing => [] }) (groupKeyOf rows c r g lead)
+  BaseInsertOnly _ => Done []
+  DerivedBody _ => Done []
+  ImportedFrom _ => Done []
+
+||| The write-once lock group a change founds keys of (its relation clocked under a group whose first insert is
+||| writeOnce, v1's sealed unit), with its relation's lead columns (the group's key) and the key its rows are written
+||| at; no founding for any other relation. Its rows' group key is read off the write's own inputs: a lead column
+||| written from no parameter, claim or input field leaves the key unbound.
+public export
+data Founds : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
+  FoundsNone : Founds s r
+  FoundsAt : (g : Decl s DeclLockGroup) -> (lead : NonEmpty (Column s r)) -> GroupKey -> Founds s r
+  FoundsUnbound : (g : Decl s DeclLockGroup) -> Founds s r
+
+export
+foundingOf : (c : Write.Change) -> (r : Decl s DeclRelation) -> Outcome (Founds s r)
+foundingOf c r = case definition r of
+  BaseInsertOnly (ClockedUnder g lead) => case lockGroupFirstInsert g of
+    FirstInsertWriteOnce => mapOutcome (\k => case k of { Found key => FoundsAt g lead key; Missing => FoundsUnbound g })
+                              (groupKeyOf ByInput c r g lead)
+    FirstInsertAny => Done FoundsNone
+  _ => Done FoundsNone
 
 -- Whether a change's input is one row: a region of no atom (its parameters).
 oneRow : Rel [] [] h -> Bool
