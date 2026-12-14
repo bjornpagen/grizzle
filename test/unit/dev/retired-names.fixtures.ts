@@ -353,7 +353,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: ".fallowrc.json", phrase: "unit", why: unitWord },
 	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/cli/engine.fixtures.ts", phrase: "scoped", why: scopeWord },
-	{ file: "test/e2e/run.ts", phrase: "scoped", why: scopeWord },
+	{ file: "test/e2e/harness.ts", phrase: "scoped", why: scopeWord },
 	{ file: "test/unit/cli/generate.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/cli/engine.test.ts", phrase: "unit", why: unitWord },
