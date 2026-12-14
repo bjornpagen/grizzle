@@ -73,7 +73,7 @@ passRules Decorrelation = [DecorrelateIndependent, DecorrelateLateral]
 passRules Keys          = [SelfJoinCollapse, KeyedAggregation]
 
 ||| A pass's environment over a relation no binding encloses: only decorrelation reads the enclosing lets' bounds.
-passEnv : (String -> String -> CallRows) -> PassId -> RuleEnv []
+passEnv : SizeEnv -> PassId -> RuleEnv []
 passEnv calls Decorrelation = MkRuleEnv calls ReadBounds NoBindings
 passEnv calls Simplify      = MkRuleEnv calls IgnoreBounds NoBindings
 passEnv calls Existence     = MkRuleEnv calls IgnoreBounds NoBindings
@@ -293,7 +293,7 @@ mutual
 ||| The passes a relation went through, each its derivation under that pass's environment over the installation's
 ||| call bounds, in sequence order.
 public export
-data Passed : (rowBounds : String -> String -> CallRows) -> Rel [] cenv h -> Rel [] cenv h -> Type where
+data Passed : (rowBounds : SizeEnv) -> Rel [] cenv h -> Rel [] cenv h -> Type where
   NoPass   : Passed rowBounds q q
   ThenPass : (p : PassId) -> Derivation (passEnv rowBounds p) q q' -> Passed rowBounds q' q'' -> Passed rowBounds q q''
 
@@ -306,7 +306,7 @@ passedRules (ThenPass _ d r) = rulesFired d ++ passedRules r
 ||| A relation's passes replayed from its original term under the call bounds: provably their result, and every
 ||| instance met, in firing order.
 export
-replayPassed : (calls : String -> String -> CallRows) -> (q : Rel [] cenv h) -> Passed calls q q'
+replayPassed : (calls : SizeEnv) -> (q : Rel [] cenv h) -> Passed calls q q'
             -> (Subset (Rel [] cenv h) (\x => x = q'), List Instance)
 replayPassed calls q d = replayFrom q Refl d
   where
@@ -319,7 +319,7 @@ replayPassed calls q d = replayFrom q Refl d
 ||| A relation optimized: the term and the passes that made it, the one record of what fired where. Only this module
 ||| builds one.
 export
-data Optimizing : (rowBounds : String -> String -> CallRows) -> Rel [] cenv h -> Type where
+data Optimizing : (rowBounds : SizeEnv) -> Rel [] cenv h -> Type where
   MkOptimizing : (q' : Rel [] cenv h) -> (d : Passed rowBounds q q') -> Optimizing rowBounds q
 
 ||| The optimized term.
@@ -354,7 +354,7 @@ runPass env p before (Access rec) q = case sweep env p q of
 
 ||| Every pass of the sequence over one relation: the result and the passes that made it.
 export
-optimizeRel : (calls : String -> String -> CallRows) -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
+optimizeRel : (calls : SizeEnv) -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
 optimizeRel calls q0 = go passSequence q0
   where
     go : List PassId -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
@@ -412,21 +412,21 @@ callsFor cb prog =
       Missing => Internal (MkIce ("the optimizer met a call to " ++ fn ++ ", which declares no row bound"))
 
 ||| One relation of a program, optimized: its original term and the passes that made its result, under the
-||| installation's call bounds, from which `replayPassed` recomputes the result and lists every instance.
+||| installation's call bounds and catalogue sizes, from which `replayPassed` recomputes the result and lists every instance.
 export
 record OptimizedRel where
   constructor MkOptimizedRel
-  relCalls  : String -> String -> CallRows
+  relSizes  : SizeEnv
   0 relCenv : List Heading
   0 relHead : Heading
   original  : Rel [] relCenv relHead
   0 result  : Rel [] relCenv relHead
-  script    : Passed relCalls original result
+  script    : Passed relSizes original result
 
 ||| A relation's original term, the passes replayed from it, and the instances they met.
 export
 replayRel : (r : OptimizedRel) -> (Rel [] r.relCenv r.relHead, List Instance)
-replayRel r = case replayPassed r.relCalls r.original r.script of
+replayRel r = case replayPassed r.relSizes r.original r.script of
   (Element x _, instances) => (x, instances)
 
 ||| An optimized program and its relations' derivations, in program order (`traverseProgramRels` concatenates each
@@ -455,12 +455,14 @@ optimizedAxioms : Optimized -> List PgAxiomId
 optimizedAxioms o = concatMap (\r => concatMap ruleAxioms (passedRules r.script)) o.relations
 
 ||| Every relation of a program optimized where it stands (`Logical.Build.traverseProgramRels`). The rules read everything
-||| they decide from the term, the analyses of the term (`Analysis.Closure`, `Analysis.Bounds`) and the installation's
-||| declared call bounds (`Check.Schema.declaredCallBounds`). An internal compiler error of a pass is the program's.
+||| they decide from the term, the analyses of the term (`Analysis.Closure`, `Analysis.Bounds`), the installation's
+||| declared call bounds (`Check.Schema.declaredCallBounds`) and its catalogue (`Logical.Build.relationsIR`), which
+||| sizes each relation an atom reads (a derived one by its definition, never as a table). An internal compiler error
+||| of a pass is the program's.
 export
-optimizeProgram : CallBounds -> LogicalProgram -> Outcome Optimized
-optimizeProgram cb prog =
-  andThen (callsFor cb prog) (\calls =>
+optimizeProgram : CallBounds -> (catalogue : List RelationIR) -> LogicalProgram -> Outcome Optimized
+optimizeProgram cb catalogue prog =
+  andThen (callsFor cb prog) (\calls => let sizes = catalogueSizes calls catalogue in
     mapOutcome (\(prog', rels) => MkOptimized prog' rels)
-      (traverseProgramRels (\q => mapOutcome (\(MkOptimizing q' d) => (q', [MkOptimizedRel calls _ _ q q' d]))
-                                              (optimizeRel calls q)) prog))
+      (traverseProgramRels (\q => mapOutcome (\(MkOptimizing q' d) => (q', [MkOptimizedRel sizes _ _ q q' d]))
+                                              (optimizeRel sizes q)) prog))

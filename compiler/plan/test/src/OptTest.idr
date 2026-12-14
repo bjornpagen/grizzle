@@ -137,9 +137,9 @@ selfJoin keyed =
     (if keyed then [eqInt8 key0 (ECol (MkRowIx 2 Refl) (MkColIx 1 TyInt8 Refl))] else [])
     idT BagHead
 
-||| The fixtures read no call, so no call's bound is ever asked for.
-noCalls : String -> String -> CallRows
-noCalls _ _ = Declared 1
+||| The fixtures read no call, so no call's bound is ever asked for, and every relation they read is a base relation.
+noCalls : SizeEnv
+noCalls = MkSizeEnv (\_, _ => Declared 1) (\_ => BaseRows)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Reporting

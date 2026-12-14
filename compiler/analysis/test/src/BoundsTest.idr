@@ -19,6 +19,8 @@ import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Tuple
+import Grizzle.Logical.Build
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
@@ -80,15 +82,15 @@ atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty
 atomOfQ (MkQAtom Param r) = AtomRows r H
 atomOfQ (MkQAtom Lit _) = AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]
 
-indexed : List a -> List (Nat, a)
-indexed = go 0
+numbered : List a -> List (Nat, a)
+numbered = go 0
   where
     go : Nat -> List a -> List (Nat, a)
     go _ [] = []
     go i (x :: xs) = (i, x) :: go (S i) xs
 
 firstSlot : Nat -> List Nat -> Lookup Nat
-firstSlot v vs = mapLookup fst (findFirst (\(_, w) => w == v) (indexed vs))
+firstSlot v vs = mapLookup (\(i, _) => i) (findFirst (\(_, w) => w == v) (numbered vs))
 
 eqOf : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Lookup (Expr ctx TyBool)
 eqOf a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b] of
@@ -133,7 +135,7 @@ joinOf : (Nat -> Lookup (RowIx ctx H)) -> Atoms [] [] ctx -> Query -> Lookup (Re
 joinOf rows atoms q =
   let eqs = concatMap (\(s, v) => case firstSlot v q.slots of
                                      Found f => if f == s then [] else [both (slotExpr rows f) (slotExpr rows s)]
-                                     Missing => []) (indexed q.slots)
+                                     Missing => []) (numbered q.slots)
       cs = concatMap (\v => case firstSlot v q.slots of
                                Found f => [both (slotExpr rows f) (Found (ELit TyInt8 (LitInteger 0)))]
                                Missing => []) q.consts
@@ -175,7 +177,7 @@ relationsOf Key0 = filter (unique fst) (subsets allTuples)
 relationsOf Key1 = filter (unique snd) (subsets allTuples)
 relationsOf Lit = [[(0, 0), (0, 0), (1, 0)]]
 relationsOf Param = [[]] ++ map (\t => [t]) allTuples
-                    ++ concatMap (\(i, t) => map (\u => [t, u]) (drop i allTuples)) (indexed allTuples)
+                    ++ concatMap (\(i, t) => map (\u => [t, u]) (drop i allTuples)) (numbered allTuples)
 
 
 ||| Every database for a query's atoms: one relation per distinct relation name (a self-join reads one relation).
@@ -203,7 +205,7 @@ count q db = go [] (map (\a => relOf db a.relName) q.atoms)
     consistent : List Tuple -> Bool
     consistent row =
       let n = 2 * length row
-          known = filter (\(s, _) => s < n) (indexed q.slots)
+          known = filter (\(s, _) => s < n) (numbered q.slots)
        in all (\(s, v) => case firstSlot v q.slots of
                             Found f => valueAt row f == valueAt row s
                             Missing => True) known
@@ -219,11 +221,12 @@ count q db = go [] (map (\a => relOf db a.relName) q.atoms)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Checking
 
-noCalls : String -> String -> CallRows
-noCalls _ _ = NoRowBound
+-- No call declares a row bound, and every relation the family reads is a base relation.
+noCalls : SizeEnv
+noCalls = MkSizeEnv (\_, _ => NoRowBound) (\_ => BaseRows)
 
 ||| The query's size, end to end: Logical.Rel's term, Closure's closureAt at the root, Bounds' certified size.
-sizeOfQuery : (String -> String -> CallRows) -> Query -> Lookup Size
+sizeOfQuery : SizeEnv -> Query -> Lookup Size
 sizeOfQuery calls q = mapLookup (relSize calls NoBindings) (relOfQuery q)
 
 record Tally where
@@ -278,7 +281,7 @@ kinds (S n) ks = [ k :: rest | k <- ks, rest <- kinds n ks ]
 ||| Queries of `n` atoms over distinct relations (r0, r1, r2; a parameter atom reads p0, p1, p2).
 family : Nat -> List Kind -> List Query
 family n ks =
-  [ MkQuery (map (\(i, k) => MkQAtom k (nameOf k i)) (indexed kk)) vs []
+  [ MkQuery (map (\(i, k) => MkQAtom k (nameOf k i)) (numbered kk)) vs []
   | kk <- kinds n ks, vs <- growth (2 * n) 3 ]
   where
     nameOf : Kind -> Nat -> String
@@ -300,8 +303,9 @@ withConstants =
 -- ---------------------------------------------------------------------------------------------------------------
 -- The arms that must not be proved, and the tight triangle
 
-namedCalls : String -> String -> CallRows
-namedCalls fn _ = if fn == "checked" then Checked 2 else if fn == "declared" then Declared 2 else NoRowBound
+namedCalls : SizeEnv
+namedCalls = MkSizeEnv (\fn, _ => if fn == "checked" then Checked 2 else if fn == "declared" then Declared 2 else NoRowBound)
+                       (\_ => BaseRows)
 
 ||| A one-atom region over the atom, its head the atom's two columns.
 single : Atom renv [] H -> Rel renv [] H
@@ -358,19 +362,66 @@ keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") True
       Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
         Done (Consistent f) => case atomsOf f of
           [x] => case columnClasses f x of
-            (c :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls) f [x] (classesOf [c])) == expected
+            (c :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls.callRows noCalls.relationRows) f [x] (classesOf [c])) == expected
                           then [] else [what ++ ": expected " ++ show expected]
             [] => [what ++ ": no class"]
           _ => [what ++ ": not one atom"]
         _ => [what ++ ": region not closed"]
       _ => [what ++ ": not a join"]
 
+||| A derived relation is never sized as a table: d = r0 x r1 (keyed tables, no equality) holds |r0| * |r1| rows, up to
+||| N^2. Sized by its definition through the catalogue it is Proved N^2 and never below the count on any database; the
+||| kill: sized as a base table (N^1, the code before this fix) it under-bounds, and the same exhaustive check sees it.
+derived : List String
+derived =
+  let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
+      readD = single (AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) [])))
+   in case relOfQuery defQ of
+        Missing => ["derived: definition not built"]
+        Found def =>
+          let base = \n => MkRelationIR (MkQualName schema n) H (MkNonEmpty (MkNonEmpty 0 []) []) (Extensional InsertOnly) [] []
+              cat = [base "r0", base "r1", MkRelationIR (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) []) (Intensional def) [] []]
+              byDefinition = relSize (catalogueSizes (\_, _ => NoRowBound) cat) NoBindings readD
+              asTable = relSize noCalls NoBindings readD
+              dbs = databases defQ.atoms
+           in case (byDefinition, asTable) of
+                (Proved c, Proved t) =>
+                  let under = \b => filter (\db => count defQ db > evalBound b (tableRows defQ.atoms db) (const 0)) dbs in
+                  (if isNil (under (certifiedValue c)) then [] else ["derived: sized by its definition, it under-bounds"])
+                  ++ (if isNil (under (certifiedValue t)) then ["derived: the kill (sized as a table) was not detected"] else [])
+                _ => ["derived: not proved by its definition"]
+
+||| A derived relation's declared key its definition does not imply never lowers a bound: d = r0 x r1 declares key (a),
+||| which its rows break (r0's rows repeat once per row of r1), joined to r2 on a. Bounds counts a derived atom's rows as
+||| a bag (a private row variable of weight 1), so a functional dependency through its key adds only its own classes,
+||| which its edge already covers.
+falseDerivedKey : List String
+falseDerivedKey =
+  let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
+      dAtom = AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []))
+      q = MkQuery [MkQAtom KeyBoth "d", MkQAtom Key0 "r2"] [0, 1, 0, 2] []
+   in case (relOfQuery defQ, joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) (atomOfQ (MkQAtom Key0 "r2"))) q) of
+        (Found def, Found region) =>
+          let base = \n => MkRelationIR (MkQualName schema n) H (MkNonEmpty (MkNonEmpty 0 []) []) (Extensional InsertOnly) [] []
+              cat = [base "r0", base "r1", base "r2", MkRelationIR (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []) (Intensional def) [] []]
+           in case relSize (catalogueSizes (\_, _ => NoRowBound) cat) NoBindings region of
+                Proved c =>
+                  let b = certifiedValue c
+                      dbs = databases [MkQAtom Key0 "r0", MkQAtom Key0 "r1", MkQAtom Key0 "r2"]
+                      actual = \db => let d = concatMap (\_ => relOf db "r0") (relOf db "r1")
+                                       in length [ () | (x, _) <- d, (y, _) <- relOf db "r2", x == y ]
+                      rows = \db => foldl max 0 (map (\n => length (relOf db n)) ["r0", "r1", "r2"])
+                   in if all (\db => actual db <= evalBound b (rows db) (const 0)) dbs then []
+                        else ["false derived key: under-bound"]
+                _ => ["false derived key: not proved"]
+        _ => ["false derived key: not built"]
+
 main : IO ()
 main = do
   let qs = family 1 [KeyBoth, Key0, Key1, Param] ++ family 2 [KeyBoth, Key0, Key1, Param, Lit]
            ++ family 3 [KeyBoth, Key0, Param] ++ selfJoins ++ withConstants
       t = foldl checkQuery emptyTally qs
-      fixed = arms ++ triangle ++ keyEdges
+      fixed = arms ++ triangle ++ keyEdges ++ derived ++ falseDerivedKey
   traverse_ putStrLn (take 20 (reverse t.violations))
   traverse_ putStrLn fixed
   putStrLn ("bounds: " ++ show t.queries ++ " queries (" ++ show t.proved ++ " proved, " ++ show t.estimated

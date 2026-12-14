@@ -42,7 +42,7 @@ data LetBounds : Type where
 public export
 record RuleEnv (renv : List Heading) where
   constructor MkRuleEnv
-  calls     : String -> String -> CallRows
+  sizes     : SizeEnv
   letBounds : LetBounds
   lets      : Bindings renv
 
@@ -50,14 +50,14 @@ record RuleEnv (renv : List Heading) where
 ||| are read; an uncomputed size otherwise.
 public export
 underLet : RuleEnv renv -> Rel renv cenv l -> RuleEnv (l :: renv)
-underLet (MkRuleEnv calls ReadBounds lets) bound =
-  MkRuleEnv calls ReadBounds (Binds (relSize calls lets bound) lets)
-underLet (MkRuleEnv calls IgnoreBounds lets) _ = MkRuleEnv calls IgnoreBounds (Binds (Unknown NotComputed) lets)
+underLet (MkRuleEnv sizes ReadBounds lets) bound =
+  MkRuleEnv sizes ReadBounds (Binds (relSize sizes lets bound) lets)
+underLet (MkRuleEnv sizes IgnoreBounds lets) _ = MkRuleEnv sizes IgnoreBounds (Binds (Unknown NotComputed) lets)
 
 ||| The environment a recursive arm is read under: its own rows have no bound (they can be values no table holds).
 public export
 underFix : RuleEnv renv -> RuleEnv (h :: renv)
-underFix (MkRuleEnv calls lb lets) = MkRuleEnv calls lb (Binds (Unknown RecursiveRows) lets)
+underFix (MkRuleEnv sizes lb lets) = MkRuleEnv sizes lb (Binds (Unknown RecursiveRows) lets)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Rule bodies
@@ -82,7 +82,7 @@ ruleBody _   SemijoinOneRow         q = semijoinOneRow q
 ruleBody _   SemijoinOverArms       q = semijoinOverArms q
 ruleBody _   SemijoinGate           q = semijoinGate q
 ruleBody _   DecorrelateIndependent q = decorrelateIndependent q
-ruleBody env DecorrelateLateral     q = decorrelateLateral env.calls env.lets q
+ruleBody env DecorrelateLateral     q = decorrelateLateral env.sizes env.lets q
 
 --------------------------------------------------------------------------------------------------------------------
 -- Contractions and derivations

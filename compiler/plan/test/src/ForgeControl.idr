@@ -36,8 +36,8 @@ q = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [] idT BagHead
 q' : Rel [] [] HeadT
 q' = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [ELit TyBool (LitBool False)] idT BagHead
 
-bounds : String -> String -> CallRows
-bounds _ _ = Declared 1
+bounds : SizeEnv
+bounds = MkSizeEnv (\_, _ => Declared 1) (\_ => BaseRows)
 
 env : RuleEnv []
 env = MkRuleEnv bounds IgnoreBounds NoBindings

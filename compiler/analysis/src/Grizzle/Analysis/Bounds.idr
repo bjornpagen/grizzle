@@ -270,6 +270,7 @@ data Unproved : Type where
   UnboundedLet : (position : Nat) -> Unproved
   UnboundedCall : (fn : String) -> Unproved
   UnsizedInput : Unsized -> Unproved
+  UncataloguedRelation : QualName -> Unproved
 
 ||| A proved worst-case bound and every fact it rests on. Minted only here.
 export
@@ -551,17 +552,40 @@ propose vars es =
 -- ---------------------------------------------------------------------------------------------------------------
 -- The bound of a sub-join
 
+||| What a catalogue relation an atom reads is: a base relation, whose rows a table holds (at most N); a derived
+||| relation, whose rows are its definition's (stored or not: a stored one holds exactly its definition's rows), sized by
+||| its definition's size; or a name the catalogue does not hold.
+public export
+data Extent : Type where
+  BaseRows : Extent
+  DerivedRows : Size -> Extent
+  NotCatalogued : Extent
+
 ||| The sizes of the atoms a region cannot size itself: a let binding's (by its environment position, innermost
-||| first), its bound relation's size; and a call's (by function and arguments' key), its row bound.
+||| first), its bound relation's size; a call's (by function and arguments' key), its row bound; a catalogue
+||| relation's, its extent.
 public export
 record AtomSizes where
   constructor MkAtomSizes
   letRows : Nat -> Size
   callRows : String -> String -> CallRows
+  relationRows : QualName -> Extent
+
+-- Whether an atom reads a base relation's table (its rows held once each, by its keys' unique indexes).
+readsBaseTable : AtomSizes -> RegionAtom -> Bool
+readsBaseTable sizes atom = case atom.atomSource of
+  Table q => case sizes.relationRows q of
+               BaseRows => True
+               _ => False
+  _ => False
 
 atomSize : AtomSizes -> RegionAtom -> Size
 atomSize sizes atom = case (atom.atomSource, atom.size) of
-  (Table q, _) => Proved (MkCertified (MkCardBound 1 [] exponentOne) [TableRows q])
+  (Table q, _) => case sizes.relationRows q of
+    BaseRows => Proved (MkCertified (MkCardBound 1 [] exponentOne) [TableRows q])
+    DerivedRows (Unknown r) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnsizedInput r) [])
+    DerivedRows s => s
+    NotCatalogued => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncataloguedRelation q) [])
   (_, Rows n) => literalRows n
   (_, ParamRows p) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
   (ConstantRows k, _) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncountedValues k) [])
@@ -573,9 +597,9 @@ atomSize sizes atom = case (atom.atomSource, atom.size) of
   (RowsParam p, Unbounded) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
   (LetBound n, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])
 
-keyBasisOf : RegionAtom -> List Basis
-keyBasisOf atom = case atom.atomSource of
-  Table q => map (KeyOf q) atom.keys
+keyBasisOf : AtomSizes -> RegionAtom -> List Basis
+keyBasisOf sizes atom = case atom.atomSource of
+  Table q => if readsBaseTable sizes atom then map (KeyOf q) atom.keys else []
   _ => []
 
 boundFrom : Seed -> AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at) -> Size
@@ -593,10 +617,12 @@ boundFrom seedMode sizes f atoms0 given =
       let atom = atomOf a
           own = determinedWithinAtoms seedMode f atoms (columnClasses f a ++ classesToList given)
           free = filter (\c => not (memberOf c known)) (classesToList own)
-          row = case atom.distinctRows of
-                  Duplicates => [RowVar (atomPosition a)]
-                  Distinct => []
-       in MkEdge (map (ClassVar . classKey) free ++ row) (atomSize sizes atom) (keyBasisOf atom)
+          -- a row of a base table is its column values (its keys' unique indexes); any other atom's rows, a derived
+          -- relation's included, are counted as a bag by a private row variable, so its own size weighs fully
+          row = case (atom.distinctRows, readsBaseTable sizes atom) of
+                  (Distinct, True) => []
+                  _ => [RowVar (atomPosition a)]
+       in MkEdge (map (ClassVar . classKey) free ++ row) (atomSize sizes atom) (keyBasisOf sizes atom)
 
     -- an atom whose size is 0 rows makes the join empty
     isEmpty : Size -> Bool

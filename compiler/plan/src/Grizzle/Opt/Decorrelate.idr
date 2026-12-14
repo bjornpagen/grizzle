@@ -134,12 +134,12 @@ lateralRegion _ _ _ _ = NoRedex
 ||| DecorrelateLateral: an inner or exactly-one dependent join over a left side with no proved cap, whose right side is a
 ||| region, is unnested (`lateralRegion`). Under a proved cap it is left correlated, a constant number of probes.
 export
-decorrelateLateral : (calls : String -> String -> CallRows) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
+decorrelateLateral : (sizes : SizeEnv) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
                  -> Contract renv cenv h
-decorrelateLateral calls lets (DJoin DInner left right (InnerOut hd p) _) = case outerCap calls lets left of
+decorrelateLateral sizes lets (DJoin DInner left right (InnerOut hd p) _) = case outerCap sizes lets left of
   ProvedCap _ => NoRedex
   NoCap => lateralRegion hd left right p
-decorrelateLateral calls lets (DJoin DOne left right (OneOut hd p) _) = case outerCap calls lets left of
+decorrelateLateral sizes lets (DJoin DOne left right (OneOut hd p) _) = case outerCap sizes lets left of
   ProvedCap _ => NoRedex
   NoCap => lateralRegion hd left right p
 decorrelateLateral _ _ _ = NoRedex
