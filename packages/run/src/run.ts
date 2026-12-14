@@ -3,17 +3,7 @@
  * classifies every outcome into the case's error union. Its only SQL is the transaction-control words the protocols
  * name; every other statement is the generated module's.
  */
-import {
-	Array as Arr,
-	Cause,
-	Data,
-	Deferred,
-	Duration,
-	Effect,
-	Exit,
-	Option,
-	String as Str
-} from "effect"
+import { Array as Arr, Cause, Data, Deferred, Duration, Effect, Exit, Option } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
 import {
 	CommitUnknown,
@@ -67,6 +57,7 @@ import {
 	type Session,
 	type Transport
 } from "#run/session.ts"
+import { type SqlState, SqlStateCode, sqlStateText } from "#run/sqlstate.ts"
 import * as wire from "#run/wire.ts"
 
 /** The principal a call runs as: the role's database role and its claims' JSON. */
@@ -102,7 +93,7 @@ const firstFailure = (settled: ReadonlyArray<PromiseSettledResult<Answer>>): Ran
 	)
 	const first = Arr.findFirst(
 		failures,
-		(f) => f.failure.tag === "Lost" || f.failure.code !== "25P02"
+		(f) => f.failure.tag === "Lost" || f.failure.code.tag !== SqlStateCode.InFailedSqlTransaction
 	).pipe(Option.orElse(() => Arr.head(failures)))
 	return Option.match(first, {
 		onNone: (): Ran => ({
@@ -157,29 +148,68 @@ const waitWithin = <A, E>(
 		})
 	)
 
-/** check_violation: a CHECK (a domain's among them) refused a value. */
-const checkViolation = "23514"
+/**
+ * What a SQLSTATE means to a call: the fence's code (the binding's check, with its constraint), a catalog changed under
+ * the client (docs/generated-module.md section 5.5), an integrity violation no refusal of the call claims, a deadline
+ * the server enforced (statement_timeout or lock_timeout, transaction_timeout), or the server's own error.
+ */
+export type CallClass = "Fence" | "Drift" | "Integrity" | "Timeout" | "Server"
 
-/** SQLSTATEs that mean the catalog changed under the client (docs/generated-module.md section 5.5). */
-export const driftCodes: ReadonlySet<string> = new Set([
-	"0A000",
-	"26000",
-	"42P05",
-	"42883",
-	"42P01",
-	"42703",
-	"XX000"
-])
+export const callClassOf = (code: SqlState): CallClass => {
+	switch (code.tag) {
+		case SqlStateCode.FenceViolation:
+			return "Fence"
+		case SqlStateCode.FeatureNotSupported:
+		case SqlStateCode.InvalidSqlStatementName:
+		case SqlStateCode.DuplicatePreparedStatement:
+		case SqlStateCode.UndefinedFunction:
+		case SqlStateCode.UndefinedTable:
+		case SqlStateCode.UndefinedColumn:
+		case SqlStateCode.InternalError:
+			return "Drift"
+		case SqlStateCode.IntegrityConstraintViolation:
+		case SqlStateCode.RestrictViolation:
+		case SqlStateCode.NotNullViolation:
+		case SqlStateCode.ForeignKeyViolation:
+		case SqlStateCode.UniqueViolation:
+		case SqlStateCode.CheckViolation:
+		case SqlStateCode.ExclusionViolation:
+			return "Integrity"
+		case SqlStateCode.QueryCanceled:
+		case SqlStateCode.LockNotAvailable:
+		case SqlStateCode.TransactionTimeout:
+			return "Timeout"
+		case SqlStateCode.ProtocolViolation:
+		case SqlStateCode.InFailedSqlTransaction:
+		case SqlStateCode.InvalidAuthorizationSpecification:
+		case SqlStateCode.InvalidPassword:
+		case SqlStateCode.InvalidSchemaName:
+		case "Other":
+			return "Server"
+	}
+}
 
 /** A failure the binding's check raised: the fence's SQLSTATE and constraint, or a drift code (lease and prologue alike). */
-const fenced = (session: Session, failure: Failure): boolean =>
-	failure.tag === "Server" &&
-	((failure.code === session.login.fence.sqlstate &&
-		failure.constraint === session.login.fence.constraint) ||
-		driftCodes.has(failure.code))
-
-/** SQLSTATEs of a deadline the server enforced: statement_timeout or lock_timeout (57014, 55P03), transaction_timeout (25P04). */
-export const timeoutCodes: ReadonlySet<string> = new Set(["57014", "55P03", "25P04"])
+const fenced = (session: Session, failure: Failure): boolean => {
+	if (failure.tag === "Lost") {
+		return false
+	}
+	const { fence } = session.login
+	switch (callClassOf(failure.code)) {
+		case "Fence":
+			return (
+				failure.code.tag === fence.sqlstate &&
+				failure.target.tag === "Constraint" &&
+				failure.target.constraint === fence.constraint
+			)
+		case "Drift":
+			return true
+		case "Integrity":
+		case "Timeout":
+		case "Server":
+			return false
+	}
+}
 
 const staleReasonOf = (text: string): Option.Option<StaleReason> =>
 	text === "Behind" || text === "Migrating" || text === "Migrated" || text === "NotInstalled"
@@ -207,7 +237,8 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 					}
 					case "Failed":
 						return ran.failure.tag === "Server" &&
-							(ran.failure.code === "3F000" || ran.failure.code === "42P01")
+							(ran.failure.code.tag === SqlStateCode.InvalidSchemaName ||
+								ran.failure.code.tag === SqlStateCode.UndefinedTable)
 							? Effect.fail(new Stale({ reason: "NotInstalled" }))
 							: Effect.fail(
 									unavailable(
@@ -236,25 +267,28 @@ const unclaimed = (
 	if (failure.tag === "Lost") {
 		return Effect.fail(unavailable("connection", failure.message))
 	}
-	const domain = Arr.findFirst(
-		session.login.domains,
-		(d) =>
-			failure.code === checkViolation &&
-			d.schema === failure.schema &&
-			d.domain === failure.dataType &&
-			d.constraint === failure.constraint
-	)
+	const { code, target } = failure
+	const domain =
+		code.tag === SqlStateCode.CheckViolation && target.tag === "Domain"
+			? Arr.findFirst(
+					session.login.domains,
+					(d) =>
+						d.schema === target.schema &&
+						d.domain === target.domain &&
+						d.constraint === target.constraint
+				)
+			: Option.none()
 	if (Option.isSome(domain)) {
 		return Effect.fail(
 			new DomainRefused({ schema: domain.value.schema, domain: domain.value.domain })
 		)
 	}
-	if (fenced(session, failure) || Str.startsWith("23")(failure.code)) {
+	const callClass = callClassOf(code)
+	if (fenced(session, failure) || callClass === "Integrity") {
 		return diagnose(session)
 	}
-	return timeoutCodes.has(failure.code)
-		? Effect.fail(unavailable("deadline", `${failure.code}: ${failure.message}`))
-		: Effect.fail(unavailable("server", `${failure.code}: ${failure.message}`))
+	const detail = `${sqlStateText(code)}: ${failure.message}`
+	return Effect.fail(unavailable(callClass === "Timeout" ? "deadline" : "server", detail))
 }
 
 /** Whether the `i`th and `j`th answers' first cells hold the same bytes. */
@@ -499,10 +533,8 @@ const commitAt = 3
  */
 export const protocolViolation = (message: string): Failure => ({
 	tag: "Server",
-	code: "08P01",
-	schema: "",
-	dataType: "",
-	constraint: "",
+	code: { tag: SqlStateCode.ProtocolViolation },
+	target: { tag: "None" },
 	detail: "",
 	message,
 	fatal: false
@@ -804,16 +836,13 @@ const failedWrite = <I, Ks extends RefusalKeys>(
 	if (settledUnknown) {
 		return Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
 	}
-	/** A domain's CHECK names its data type; a write's constraint of the same SQLSTATE and name names none. */
-	const domainCheck = failure.code === checkViolation && failure.dataType !== ""
-	if (domainCheck) {
+	/** Only a table's constraint is a write's refusal: a domain's CHECK names its data type, and is the input's. */
+	const { code, target } = failure
+	if (target.tag !== "Constraint") {
 		return unclaimed(session, failure)
 	}
 	return Option.match(
-		Arr.findFirst(
-			refusals,
-			(r) => r.sqlstate === failure.code && r.constraint === failure.constraint
-		),
+		Arr.findFirst(refusals, (r) => r.sqlstate === code.tag && r.constraint === target.constraint),
 		{
 			onNone: () => unclaimed(session, failure),
 			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, input)

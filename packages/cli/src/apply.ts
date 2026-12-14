@@ -21,13 +21,15 @@ import {
 	type AdminHistory,
 	adminConnection,
 	type Connection,
-	failureOf
+	type Failure,
+	failureOf,
+	SqlStateCode,
+	sqlStateText
 } from "@bjornpagen/grizzle-run"
 import {
 	Array as Arr,
 	Clock,
 	Console,
-	Data,
 	Duration,
 	Effect,
 	FileSystem,
@@ -176,16 +178,18 @@ const adminOf = (project: Project, root: string): Effect.Effect<Admin, CliError,
 		return value
 	})
 
+/** A database failure, as the command line's fault: what was being done, and the server's SQLSTATE and message. */
+const faultOf = (what: string, failure: Failure): CliError =>
+	cliError(
+		new DatabaseFault({
+			detail: `${what}: ${failure.tag === "Server" ? `${sqlStateText(failure.code)} ${failure.message}` : failure.message}`
+		})
+	)
+
 const databaseFault =
 	(what: string) =>
-	(e: unknown): CliError => {
-		const failure = failureOf(e)
-		return cliError(
-			new DatabaseFault({
-				detail: `${what}: ${failure.tag === "Server" ? `${failure.code} ${failure.message}` : failure.message}`
-			})
-		)
-	}
+	(e: unknown): CliError =>
+		faultOf(what, failureOf(e))
 
 /** A statement of no parameters (a folder's file, a transaction's control, a history read), its rows' text cells. */
 const utility = (db: Connection, what: string, text: string) =>
@@ -195,32 +199,37 @@ const utility = (db: Connection, what: string, text: string) =>
 const statement = (db: Connection, what: string, text: string, values: ReadonlyArray<string>) =>
 	Effect.tryPromise({ try: () => db.statement("", text, values), catch: databaseFault(what) })
 
-/** The history lock is held by another session (55P03), the one refusal the lock's wait retries. */
-class LockHeld extends Data.TaggedError("LockHeld")<{ readonly sqlstate: "55P03" }> {}
+/**
+ * What asking the history lock NOWAIT met: the lock; another session holding it (55P03), the one refusal the wait
+ * retries; or no installation's internals yet, their schema or a table of it missing (3F000, 42P01): a fresh database.
+ */
+type Asked = "locked" | "held" | "fresh"
 
-/** The history lock names internals the database does not hold (3F000, 42P01): no installation yet. */
-class NoInternals extends Data.TaggedError("NoInternals")<{ readonly sqlstate: "3F000" }> {}
-
-const isLockHeld = (e: unknown): boolean => {
-	const failure = failureOf(e)
-	return failure.tag === "Server" && failure.code === "55P03"
-}
+/** What the history lock's refusal means: held, fresh, or the database's fault. */
+const lockRefusal =
+	(root: string) =>
+	(failure: Failure): Effect.Effect<Exclude<Asked, "locked">, CliError> => {
+		if (failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable) {
+			return Effect.succeed("held")
+		}
+		if (
+			failure.tag === "Server" &&
+			(failure.code.tag === SqlStateCode.InvalidSchemaName ||
+				failure.code.tag === SqlStateCode.UndefinedTable)
+		) {
+			return Effect.succeed("fresh")
+		}
+		return Effect.fail(faultOf(`${root}: taking the history lock`, failure))
+	}
 
 /** What a transaction found of the installation: its history locked, or no internals yet, a fresh database. */
 type Held = "locked" | "fresh"
 
-/** The internals' schema or a table of it does not exist (3F000, 42P01): the database holds no installation yet. */
-const isFresh = (e: unknown): boolean => {
-	const failure = failureOf(e)
-	return failure.tag === "Server" && (failure.code === "3F000" || failure.code === "42P01")
-}
-
 /**
  * The history lock in a fresh transaction, taken NOWAIT: locked; or, where the database holds no installation's
- * internals yet (isFresh), fresh, in a fresh transaction again, since the refused lock ended the first. While another
- * session holds the lock (55P03), the transaction is rolled back and the lock asked again until the monotonic deadline
- * `until` (Clock.monotonicTimeNanos) passes: then Busy, with the number of refusals met. Any other error ends the
- * attempt.
+ * internals yet, fresh, in a fresh transaction again, since the refused lock ended the first. While another session
+ * holds the lock, the transaction is rolled back and the lock asked again until the monotonic deadline `until`
+ * (Clock.monotonicTimeNanos) passes: then Busy, with the number of refusals met. Any other error ends the attempt.
  */
 const acquire = (
 	db: Connection,
@@ -232,39 +241,35 @@ const acquire = (
 	const attempt = (refusals: number): Effect.Effect<Held, CliError> =>
 		Effect.gen(function* () {
 			yield* begin
-			const taken = yield* Effect.tryPromise({
+			const asked = yield* Effect.tryPromise({
 				try: () => db.utility(h.lock.utility),
-				catch: (e) =>
-					isLockHeld(e)
-						? new LockHeld({ sqlstate: "55P03" })
-						: isFresh(e)
-							? new NoInternals({ sqlstate: "3F000" })
-							: databaseFault(`${root}: taking the history lock`)(e)
+				catch: failureOf
 			}).pipe(
-				Effect.as<"locked" | "held">("locked"),
-				Effect.catchTags({
-					LockHeld: () =>
-						Effect.as(
-							utility(db, `${root}: rolling back a refused lock`, "ROLLBACK"),
-							"held" as const
-						),
-					NoInternals: () =>
-						utility(db, `${root}: rolling back a lock of no internals`, "ROLLBACK").pipe(
-							Effect.andThen(begin),
-							Effect.as("fresh" as const)
-						)
-				}),
+				Effect.as<Asked>("locked"),
+				Effect.catch(lockRefusal(root)),
 				Effect.tapError(() => Effect.ignore(utility(db, `${root}: rolling back`, "ROLLBACK")))
 			)
-			if (taken !== "held") {
-				return taken
+			switch (asked) {
+				case "locked":
+					return asked
+				case "fresh":
+					yield* utility(db, `${root}: rolling back a lock of no internals`, "ROLLBACK").pipe(
+						Effect.andThen(begin),
+						Effect.tapError(() => Effect.ignore(utility(db, `${root}: rolling back`, "ROLLBACK")))
+					)
+					return asked
+				case "held": {
+					yield* utility(db, `${root}: rolling back a refused lock`, "ROLLBACK").pipe(
+						Effect.tapError(() => Effect.ignore(utility(db, `${root}: rolling back`, "ROLLBACK")))
+					)
+					const now = yield* Clock.monotonicTimeNanos
+					if (now >= until) {
+						return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
+					}
+					yield* Effect.sleep(Duration.millis(1))
+					return yield* attempt(refusals + 1)
+				}
 			}
-			const now = yield* Clock.monotonicTimeNanos
-			if (now >= until) {
-				return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
-			}
-			yield* Effect.sleep(Duration.millis(1))
-			return yield* attempt(refusals + 1)
 		})
 	return attempt(0)
 }

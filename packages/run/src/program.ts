@@ -9,6 +9,7 @@
  */
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
 import type { RefusalKeys } from "#run/errors.ts"
+import type { RefusalSqlState, SqlStateCode } from "#run/sqlstate.ts"
 
 /**
  * One result column of a statement: its name in the result and its wire type, a built-in PostgreSQL type by the name
@@ -102,7 +103,7 @@ export type Violating<I, Key> =
  * (pg's DatabaseError `code` and `constraint`); `id` is the constraint's id in the schema.
  */
 export interface Refusal<I, K extends string, Key> {
-	readonly sqlstate: string
+	readonly sqlstate: RefusalSqlState
 	readonly constraint: string
 	readonly id: K
 	readonly violating: Violating<I, Key>
@@ -257,8 +258,8 @@ export interface Load<I, O, Ks extends RefusalKeys, R extends string> {
  * `diagnose($1 contract)` once on a fresh one, whose one `text` column names the StaleReason.
  */
 export interface Fence {
-	readonly sqlstate: string
-	readonly constraint: string
+	readonly sqlstate: typeof SqlStateCode.FenceViolation
+	readonly constraint: "grizzle__fence"
 	readonly diagnose: Statement
 }
 

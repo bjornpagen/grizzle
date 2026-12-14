@@ -35,7 +35,7 @@ import {
 	String as Str
 } from "effect"
 import { TestClock } from "effect/testing"
-import { type Answer, StatementFailed } from "#run/pg.ts"
+import { type Answer, failureOf, StatementFailed } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 
 const statement = (name: string, text: string, advice: string): Statement => ({
@@ -224,16 +224,16 @@ const promised = (reply: Reply): Promise<Answer> => {
 		case "Server":
 			return Promise.reject(
 				new StatementFailed({
-					failure: {
-						tag: "Server",
-						code: reply.code,
-						schema: reply.schema,
-						dataType: reply.dataType,
-						constraint: reply.constraint,
-						detail: reply.detail,
-						message: reply.code,
-						fatal: reply.fatal
-					}
+					failure: failureOf(
+						Object.assign(new Error(reply.code), {
+							code: reply.code,
+							schema: reply.schema,
+							dataType: reply.dataType,
+							constraint: reply.constraint,
+							detail: reply.detail,
+							severity: reply.fatal ? "FATAL" : "ERROR"
+						})
+					)
 				})
 			)
 		case "Lost":

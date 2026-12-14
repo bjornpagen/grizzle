@@ -17,7 +17,20 @@ export {
 	VercelDb,
 	type VercelOptions
 } from "#run/layers.ts"
-export { type Connection, type Failure, failureOf } from "#run/pg.ts"
+export {
+	type Connection,
+	type ErrorTarget,
+	type Failure,
+	failureOf,
+	type ServerFailure
+} from "#run/pg.ts"
+export {
+	type KnownSqlState,
+	type RefusalSqlState,
+	type SqlState,
+	SqlStateCode,
+	sqlStateText
+} from "#run/sqlstate.ts"
 export {
 	load,
 	page,

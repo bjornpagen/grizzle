@@ -46,16 +46,16 @@ import type { Param, Principal, Read, Statement } from "#run/program.ts"
 import {
 	answered,
 	beginOf,
+	callClassOf,
 	currentSnapshot,
-	driftCodes,
 	exchanged,
 	leased,
 	NotAnswered,
 	protocolViolation,
-	type Ran,
-	timeoutCodes
+	type Ran
 } from "#run/run.ts"
 import { HubDb, type HubSession, type QueryDb } from "#run/session.ts"
+import { SqlStateCode, sqlStateText } from "#run/sqlstate.ts"
 import { type WatchEvent, type WatchPosition, watch } from "#run/watch.ts"
 import * as wire from "#run/wire.ts"
 
@@ -134,16 +134,25 @@ const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =
  * retries), an installation without the hub's schema is NotInstalled, and a catalog that changed under its statements
  * (its functions' signatures among them) is Migrated: the hub ends.
  */
-const failed = (failure: Failure): HubError =>
-	failure.tag === "Lost"
-		? unavailable("connection", failure.message)
-		: failure.code === "3F000"
-			? new Stale({ reason: "NotInstalled" })
-			: driftCodes.has(failure.code)
-				? new Stale({ reason: "Migrated" })
-				: timeoutCodes.has(failure.code)
-					? unavailable("deadline", `${failure.code}: ${failure.message}`)
-					: unavailable("server", `${failure.code}: ${failure.message}`)
+const failed = (failure: Failure): HubError => {
+	if (failure.tag === "Lost") {
+		return unavailable("connection", failure.message)
+	}
+	if (failure.code.tag === SqlStateCode.InvalidSchemaName) {
+		return new Stale({ reason: "NotInstalled" })
+	}
+	const detail = `${sqlStateText(failure.code)}: ${failure.message}`
+	switch (callClassOf(failure.code)) {
+		case "Drift":
+			return new Stale({ reason: "Migrated" })
+		case "Timeout":
+			return unavailable("deadline", detail)
+		case "Fence":
+		case "Integrity":
+		case "Server":
+			return unavailable("server", detail)
+	}
+}
 
 /** A Ran that did not answer, as the hub's error. */
 const notAnswered = (ran: Ran): HubError => {

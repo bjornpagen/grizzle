@@ -101,10 +101,8 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			},
 			{
 				file: "packages/run/src/run.ts",
-				original:
-					"\t((failure.code === session.login.fence.sqlstate &&\n\t\tfailure.constraint === session.login.fence.constraint) ||\n\t\tdriftCodes.has(failure.code))",
-				replacement:
-					"\tfailure.code === session.login.fence.sqlstate && failure.constraint === session.login.fence.constraint",
+				original: '\t\tcase "Drift":\n\t\t\treturn true\n',
+				replacement: '\t\tcase "Drift":\n\t\t\treturn false\n',
 				why: "A catalog change under the client reads as an unavailable server, never as the stale binding it is."
 			},
 			{

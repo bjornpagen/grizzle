@@ -35,6 +35,7 @@ import {
 	type SessionState,
 	type Transport
 } from "#run/session.ts"
+import { SqlStateCode } from "#run/sqlstate.ts"
 
 /** Any login, as a layer takes it. */
 type AnyLogin = Login<string, unknown>
@@ -71,16 +72,16 @@ const copyInOf =
 			pump()
 		})
 
-/** SQLSTATEs of a server refusing the login's credentials: invalid_password, invalid_authorization_specification. */
-const credentialCodes: ReadonlySet<string> = new Set(["28P01", "28000"])
-
-/** A connection that did not open: refused for the login's credentials, or not reached. */
+/** A connection that did not open: refused for the login's credentials (invalid_password, invalid_authorization_specification), or not reached. */
 const connectFailed = (cause: unknown): Unavailable => {
 	const failure = failureOf(cause)
+	const credentials =
+		failure.tag === "Server" &&
+		(failure.code.tag === SqlStateCode.InvalidPassword ||
+			failure.code.tag === SqlStateCode.InvalidAuthorizationSpecification)
 	return new Unavailable({
 		retry: "safe",
-		phase:
-			failure.tag === "Server" && credentialCodes.has(failure.code) ? "credentials" : "connect",
+		phase: credentials ? "credentials" : "connect",
 		detail: failure.message
 	})
 }
