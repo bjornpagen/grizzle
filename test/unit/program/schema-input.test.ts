@@ -50,6 +50,14 @@ import {
 	subjects
 } from "#test/unit/program/schema-input.fixtures.ts"
 
+/** The root each subject stands over: Reports extends Work, Reporting extends Payroll. */
+const rootOf: ReadonlyMap<string, string> = new Map([
+	["Work", "Work"],
+	["Reports", "Work"],
+	["Payroll", "Payroll"],
+	["Reporting", "Payroll"]
+])
+
 /** The schema a query compiles against is the named schema, where the query's own is one of its levels, and nothing else. */
 export const theSchemaAQueryCompilesAgainstIsTheNamedSchemaWhereTheQuerysOwnIsOneOfItsLevelsAndNothingElse =
 	property.exhaust(
@@ -78,15 +86,19 @@ export const theSchemaAQueryCompilesAgainstIsTheNamedSchemaWhereTheQuerysOwnIsOn
 							}
 						} else {
 							c.note("no level")
-							assert.equal(refusal(chosen, what).reason._tag, "MalformedDescription")
-							assert.equal(refusal(compiled, what).reason._tag, "MalformedDescription")
+							/** Work and Reports stand over one root, Payroll and Reporting over another: a query over one
+							 * compiled against the other is over two roots. */
+							const apart = rootOf.get(built.label) !== rootOf.get(named.label)
+							const tag = apart ? "RootsApart" : "MalformedDescription"
+							assert.equal(refusal(chosen, what).reason._tag, tag)
+							assert.equal(refusal(compiled, what).reason._tag, tag)
 						}
 					}),
 			oracle: {
 				kind: "specification",
 				name: "the extensions the fixtures build (schema.extend): a query compiles exactly against a schema its own is a level of"
 			},
-			box: "every ordered pair of Work, Reports, Payroll and Reporting, a query over the first named against the second",
+			box: "every ordered pair of Work, Reports, Payroll and Reporting, a query over the first named against the second, refused across roots as RootsApart",
 			kept: [],
 			kills: []
 		}
@@ -219,7 +231,7 @@ export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNaming
 						),
 						what
 					).reason._tag,
-					"MalformedDescription"
+					"RootsApart"
 				)
 				assert.equal(
 					refusal(
@@ -228,12 +240,12 @@ export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNaming
 						),
 						what
 					).reason._tag,
-					"MalformedDescription"
+					"RootsApart"
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a level is compared by its content: renamed, its SQL is the renamed schema's own; changed, it is MalformedDescription"
+			name: "a level is compared by its content: renamed, its SQL is the renamed schema's own; changed, it is another root of its name, RootsApart"
 		},
 		kept: [
 			{

@@ -2,7 +2,13 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { sameContent, withoutSourceLocs } from "#compiler/core/canonical.ts"
-import { type CompileError, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
+import {
+	type CompileError,
+	bodyReach,
+	type UnstatedSpelling,
+	malformedDescription,
+	ruleRefused
+} from "#compiler/core/errors.ts"
 import { type FunctionDigest, functionDigest } from "#compiler/core/fingerprint.ts"
 import {
 	type DeclaredName,
@@ -22,6 +28,7 @@ import {
 	signatureKindOf,
 	type UnsignedKind
 } from "#compiler/ir/desc.ts"
+import { lex, type Token } from "#compiler/sql/lexer.ts"
 
 /**
  * A declared function as ownership admitted it: its declared name, parsed; the level that declares it, whose
@@ -216,6 +223,139 @@ const bodiesHeld = (
 	return Result.ok(functions)
 }
 
+/** A body's text as PostgreSQL's scanner reads it, each placeholder a number on a line of its own, which names nothing,
+ * qualifies nothing and ends any line comment before it. */
+const bodyTokens = (fn: FunctionDesc): ReadonlyArray<Token> =>
+	lex([fn.body.text, ...fn.body.named.map((n) => n.text)].join("\n0\n")).tokens
+
+/** A token a name is: a word or a quoted identifier. */
+type NameToken = Extract<Token, { readonly kind: "word" | "quotedIdent" }>
+
+const isName = (t: Token): t is NameToken => t.kind === "word" || t.kind === "quotedIdent"
+
+/** A name as PostgreSQL names by it: an unquoted word folded to lower case, a quoted one as it stands. */
+const nameOf = (t: NameToken): string => (t.kind === "word" ? t.text.toLowerCase() : t.text)
+
+const isPunct = (t: Token, text: string): boolean => t.kind === "punct" && t.text === text
+
+const isOperator = (t: Token, text: string): boolean => t.kind === "operator" && t.text === text
+
+const isWord = (t: Token, upper: string): boolean => t.kind === "word" && t.upper === upper
+
+/** The edge of a body's text, before its first token and after its last: punctuation of no text, which names nothing. */
+const edge: Token = { kind: "punct", text: "", start: -1 }
+
+/** The token at `i` of `tokens`, the edge past either end. */
+const tokenAt = (tokens: ReadonlyArray<Token>, i: number): Token => tokens[i] ?? edge
+
+/**
+ * The names a body binds, which a name in it may be qualified by: the function's own name and its arguments'; each
+ * alias written after AS; each loop variable after FOR or FOREACH; each block label, `<<label>>`; and each variable a
+ * PL/pgSQL DECLARE section declares, the first name of each of its declarations. A name a qualifier follows is no
+ * binding (CAST(x AS s.t)): a binding is one name.
+ */
+const bodyBinders = (fn: FunctionDesc, tokens: ReadonlyArray<Token>): ReadonlySet<string> => {
+	const out = new Set<string>([fn.name.toLowerCase(), ...fn.args.map((a) => a.name.toLowerCase())])
+	let declaring = false
+	let expect = false
+	for (const [i, t] of tokens.entries()) {
+		const prior = tokenAt(tokens, i - 1)
+		if (
+			isName(t) &&
+			!isPunct(tokenAt(tokens, i + 1), ".") &&
+			(isWord(prior, "AS") ||
+				((isWord(prior, "FOR") || isWord(prior, "FOREACH")) &&
+					isWord(tokenAt(tokens, i + 1), "IN")) ||
+				(isOperator(prior, "<<") && isOperator(tokenAt(tokens, i + 1), ">>")) ||
+				(declaring && expect))
+		) {
+			out.add(nameOf(t))
+		}
+		expect = false
+		if (isWord(t, "DECLARE")) {
+			declaring = true
+			expect = true
+		} else if (isWord(t, "BEGIN")) {
+			declaring = false
+		} else if (declaring && isPunct(t, ";")) {
+			expect = true
+		}
+	}
+	return out
+}
+
+/**
+ * The one schema a body qualifies a name by beside the names it binds: pg_catalog. A body reaches its own
+ * installation's relations, functions and row types unqualified, through its function's pinned search_path, and by
+ * placeholders (FunctionBodyDesc named): every schema an installation installs leads with its key (core/identity.ts
+ * identity.schema, internalsSchema), which no level knows, so a body that spelled one would name a schema of whichever
+ * installation held that key, its own or another's.
+ */
+const qualifiers: ReadonlySet<string> = new Set(["pg_catalog"])
+
+/**
+ * The spelling by which a body would run SQL its own text does not state, or read names its pinned search_path does
+ * not resolve, at the token `t` followed by `next`, or `stated` where `t` is none: EXECUTE, whose SQL is a text; DO before
+ * a string, a block whose text is one; CREATE, an object whose body is one; search_path, as a word or a string
+ * (SET, RESET, set_config), which moves where its unqualified names resolve; UESCAPE, which spells an identifier the
+ * parser reads past the scanner.
+ */
+const unstatedSql = (t: Token, next: Token): UnstatedSpelling | "stated" => {
+	if (t.kind === "string" && t.text.toLowerCase() === "search_path") {
+		return "search_path"
+	}
+	if (t.kind !== "word") {
+		return "stated"
+	}
+	switch (t.upper) {
+		case "EXECUTE":
+			return "EXECUTE"
+		case "CREATE":
+			return "CREATE"
+		case "UESCAPE":
+			return "UESCAPE"
+		case "SEARCH_PATH":
+			return "search_path"
+		case "DO":
+			return next.kind === "string" || next.kind === "dollar" ? "DO" : "stated"
+		default:
+			return "stated"
+	}
+}
+
+/**
+ * Each function's body held to its own text (BodyReach): every name it qualifies, the first name of each
+ * dotted chain, is pg_catalog (qualifiers) or a name the body binds (bodyBinders), so no
+ * body names a relation, a view, a function or a type of another installation; and it runs no SQL its text does not
+ * state, nor moves its search_path (unstatedSql). The database holds a body to the same bound as it runs: its function owner holds no privilege on
+ * any table or view, and PUBLIC executes no installation's functions (physical/ddl/functions.ts).
+ */
+const bodiesOwn = (
+	functions: Readonly<Record<string, OwnedFunction>>
+): Result.Result<Readonly<Record<string, OwnedFunction>>, CompileError> => {
+	for (const fn of Object.values(functions)) {
+		const tokens = bodyTokens(fn.desc)
+		const binders = bodyBinders(fn.desc, tokens)
+		const at = labeledChildLoc(fn.desc.loc, "body", `function ${fn.desc.name} body`)
+		for (const [i, t] of tokens.entries()) {
+			const unstated = unstatedSql(t, tokenAt(tokens, i + 1))
+			if (unstated !== "stated") {
+				return Result.err(bodyReach(at, fn.desc.name, { kind: "dynamic", by: unstated }))
+			}
+			if (
+				isName(t) &&
+				isPunct(tokenAt(tokens, i + 1), ".") &&
+				!isPunct(tokenAt(tokens, i - 1), ".") &&
+				!qualifiers.has(nameOf(t)) &&
+				!binders.has(nameOf(t))
+			) {
+				return Result.err(bodyReach(at, fn.desc.name, { kind: "schema", schema: nameOf(t) }))
+			}
+		}
+	}
+	return Result.ok(functions)
+}
+
 /**
  * Each function the levels declare, by name: one namespace across every level, since a call names a function by its
  * declaration alone, each name parsed by the declared-name rule (IdentifierCollision for two whose conversions agree),
@@ -261,7 +401,7 @@ export const ownFunctions = (
 			}
 		}
 	}
-	return Result.flatMap(callsHeld(out), bodiesHeld)
+	return Result.flatMap(Result.flatMap(callsHeld(out), bodiesHeld), (held) => bodiesOwn(held))
 }
 
 /** A level's functions in canonical order, by name: what its canonical Description holds. */

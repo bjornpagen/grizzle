@@ -2,7 +2,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
+import type { CompileError, CompileReason, Crossing } from "#compiler/core/errors.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { compilePageOf } from "#compiler/lower/shapes/page/compile.ts"
@@ -1731,6 +1731,13 @@ interface ScopeCell {
 }
 
 /**
+ * Whether the engine refused a read of Apart, another root, through `by`: RootsApart, which the types refuse as the
+ * construct's own level rule names it.
+ */
+const crossedBy = (reason: CompileReason, by: Crossing): boolean =>
+	reason._tag === "RootsApart" && reason.by === by
+
+/**
  * The engine's verdict on a scope cell's statement, built and compiled as the runtime does: where it admits it, the
  * parameters a call of it supplies, a query's every declared one, a write's every one its bind map leaves free; where it
  * refuses it, the refusal the types name for its reason: a query over no level of the rule's schema (ForeignLevel), the
@@ -1770,13 +1777,20 @@ const scopeVerdict = (
 	const reason = compiled.error.reason
 	switch (axis) {
 		case "level":
-			if (reason._tag === "ForeignLevel") {
+			if (reason._tag === "ForeignLevel" || crossedBy(reason, "match")) {
 				return { admitted: false, refusal: "the query is not over a level of this query's schema" }
 			}
 			break
 		case "binding":
-			if (reason._tag === "ForeignLevel") {
+			if (reason._tag === "ForeignLevel" || crossedBy(reason, "match")) {
 				return { admitted: false, refusal: "the query is not over a level of this query's schema" }
+			}
+			if (crossedBy(reason, "binding")) {
+				return {
+					admitted: false,
+					refusal:
+						"a relation parameter binds a query over a level of the schema it is bound in, or over a schema that schema is a level of"
+				}
 			}
 			if (reason._tag === "Refused") {
 				return { admitted: false, refusal: reason.refusal }
@@ -1785,6 +1799,13 @@ const scopeVerdict = (
 		case "write":
 			if (reason._tag === "Refused") {
 				return { admitted: false, refusal: reason.refusal }
+			}
+			if (crossedBy(reason, "binding")) {
+				return {
+					admitted: false,
+					refusal:
+						"a relation parameter binds a query over a level of the schema it is bound in, or over a schema that schema is a level of"
+				}
 			}
 			if (
 				reason._tag === "MalformedDescription" &&

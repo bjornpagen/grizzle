@@ -51,6 +51,7 @@ import { type DrawnRoster, fieldOf } from "#test/support/unit/schema/field-sketc
 import { descOf } from "#test/support/unit/schema/support.ts"
 import { upTo } from "#test/support/up-to.ts"
 import {
+	Blog,
 	admitted,
 	claimable,
 	claimDescribed,
@@ -65,7 +66,6 @@ import {
 	loginOutcomes,
 	loginProgramGen,
 	Note,
-	Other,
 	Post,
 	Reports,
 	roleCaseGen,
@@ -366,7 +366,7 @@ export const loginAdmissionRefusesEachLoginAtItsFirstRoleBreakingALoginRuleByTha
 			Effect.sync(() => {
 				const roles = Arr.map(p.roles, (r) =>
 					r.other
-						? role(Other, roleName(r.name), { Post }, { writes: {}, contexts: [], scope: {} })
+						? role(Blog, roleName(r.name), { Post }, { writes: {}, contexts: [], scope: {} })
 						: role(Reports, roleName(r.name), { Note }, { writes: {}, contexts: [], scope: {} })
 				)
 				const expected = loginOutcomes(p)

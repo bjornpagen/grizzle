@@ -36,6 +36,7 @@ import {
 	type DraftedFile,
 	type DraftedStep,
 	type FolderLaws,
+	metaDeclarationsOf,
 	metaFileName,
 	type MigrationMeta,
 	provedRecord,
@@ -527,7 +528,15 @@ const metaOf =
 		const files = recordOf()
 		return isCustom
 			? { kind: "custom", ...fields, snapshot: from, laws }
-			: { kind: "drafted", ...fields, source: from, target, laws, declared: declarations, files }
+			: {
+					kind: "drafted",
+					...fields,
+					source: from,
+					target,
+					laws,
+					declared: metaDeclarationsOf(declarations),
+					files
+				}
 	}
 
 /** A meta and a fault of it, or none (faultGen). */

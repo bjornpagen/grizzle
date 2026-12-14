@@ -56,6 +56,7 @@ import {
 	recordVariables,
 	requireDeclared,
 	requireLevel,
+	requireRelation,
 	type SchemaInfo,
 	sharedVariable,
 	withRule
@@ -216,18 +217,18 @@ const requireActive = (ctx: RuleContext, label: string): void => {
  */
 const checkScope = (info: SourceInfo, ctx: RuleContext, label: string): void => {
 	switch (info.scope.kind) {
-		case "anywhere": {
+		case "anywhere":
+			return
+		case "relation": {
 			const over = ctx.schema.over
-			if (
-				info.desc.kind === "relation" &&
-				over.kind === "fragment" &&
-				!over.content.relations.has(info.desc.name)
-			) {
+			const { desc } = info.scope
+			if (over.kind === "fragment" && !over.content.relations.has(desc.name)) {
 				throw malformed(
 					label,
-					`a relation of the fragment the rule is written over, ${over.desc.name}; ${info.desc.name} is none of its relations`
+					`a relation of the fragment the rule is written over, ${over.desc.name}; ${desc.name} is none of its relations`
 				)
 			}
+			requireRelation(desc, over, label)
 			return
 		}
 		case "interior":
@@ -241,7 +242,7 @@ const checkScope = (info: SourceInfo, ctx: RuleContext, label: string): void => 
 			}
 			return
 		case "written":
-			requireLevel(info.scope.over, ctx.schema.over, label)
+			requireLevel(info.scope.over, ctx.schema.over, label, "match")
 			return
 		case "declared":
 			requireDeclared(info.scope.name, info.scope.query, ctx.schema.over, label)

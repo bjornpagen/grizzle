@@ -37,6 +37,7 @@ export {
 	type CodecFault,
 	CompileError,
 	compileReasonText,
+	crossInstallation,
 	type EncodingFailure,
 	type EncodingPlace,
 	isCompileError,

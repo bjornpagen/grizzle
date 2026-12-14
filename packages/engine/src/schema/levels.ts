@@ -308,6 +308,13 @@ export const sameRoleLevel = (a: RoleLevel, b: RoleLevel): boolean =>
 export const emptyLevel: SchemaContent = levelContent([], [], [], [], [], [], noDeclaredEntries)
 
 /**
+ * The empty level's name: no declared name (core/identity.ts DeclaredNamespace), so no schema(...) a caller builds is
+ * named so, and its type's key (types/schema/schema.ts LevelKeyOf, EmptyLevel) is no root's. It is the root of no
+ * installation (schema/level.ts rootOf): a level of every one, which installs nothing.
+ */
+export const emptyLevelName = "(empty level)"
+
+/**
  * Whether `lower` is one of the levels of `higher`, higher itself, a level its extends chain reaches, a fragment one of
  * those lists, or the empty level below its root (emptyLevel), each compared by content whatever name places it: the
  * one level check every entry point shares (role admission of a query entry, ChangeSet building, workload(...),

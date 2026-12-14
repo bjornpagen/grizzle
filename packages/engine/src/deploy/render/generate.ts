@@ -34,6 +34,7 @@ import { type Relocated, relocated } from "#compiler/deploy/diff/relocate.ts"
 import {
 	type InPlaceRenames,
 	refuseRecreation,
+	type RenamedInPlace,
 	renamedInPlace
 } from "#compiler/deploy/diff/renamed.ts"
 import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
@@ -252,6 +253,25 @@ const crossingFingerprint = (
 		)
 	)
 
+/** What a crossing runs, in order, and the record it leaves (crossedOf). */
+export interface Crossed {
+	readonly previous: InstallationState
+	readonly statements: ReadonlyArray<SqlStatement>
+}
+
+/**
+ * The crossing of a record its relocation carries (diff/relocate.ts Relocated) and renames in place (diff/renamed.ts
+ * RenamedInPlace), in the one order every statement of it is read under: the relocation's carrying first (its locks,
+ * the internals schema it creates, each object moved and renamed into it, the old-colour guard), every name of which is
+ * the record's; then the renames, each level's schema, each schema of whole views, then each role; then the
+ * relocation's restating (the founded tables, the restated functions and guards, the grants), which name the target's
+ * schemas and roles, so each runs once the name it reads stands. The record it leaves is the renames'.
+ */
+export const crossedOf = (relocation: Relocated, renamed: RenamedInPlace): Crossed => ({
+	previous: renamed.previous,
+	statements: [...relocation.carried, ...renamed.statements, ...relocation.restated]
+})
+
 /**
  * The crossing a draft opens with where its record relocates (diff/relocate.ts) or renames in place (diff/renamed.ts):
  * a folder of its own, the relocation, its grants and then the renames in one setup file, every statement of it
@@ -261,7 +281,7 @@ const crossingFingerprint = (
  */
 const crossingOf = (
 	original: InstallationState,
-	crossed: Relocated,
+	crossed: Crossed,
 	installation: Installation,
 	target: SnapshotContent
 ): PlannedCrossing => {
@@ -468,7 +488,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		const renamed = renamedInPlace(relocation.previous, inPlace)
 		const crossing = crossingOf(
 			original,
-			{ previous: renamed.previous, statements: [...relocation.statements, ...renamed.statements] },
+			crossedOf(relocation, renamed),
 			installation,
 			state
 		)
@@ -544,7 +564,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		unwrap(
 			refuseRecreation(
 				SourceLoc(`grizzle generate of installation ${installedKey}`, []),
-				[...relocation.statements, ...renamed.statements],
+				crossedOf(relocation, renamed).statements,
 				plan.steps.flatMap((step) => draftedStatements(step.draft)),
 				original,
 				previous,

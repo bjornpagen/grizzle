@@ -328,15 +328,20 @@ export const theCrossingToKeysReadsEachRecordsKeyOffItsRootSchemaAndRefusesARoot
 								"no record is another key's than its root names"
 							)
 							return
-						case "refused":
-							assert.ok(!stepped.ok, `${keyedCase.what} is refused`)
-							assert.equal(stepped.error.reason._tag, "MalformedArtifact", "refused as a malformed snapshot")
+						case "refused": {
+							/** Where the refusal stands: a malformed snapshot's path, another reason's tag, or `crossed`. */
+							const at = stepped.ok
+								? "crossed"
+								: stepped.error.reason._tag === "MalformedArtifact"
+									? Arr.join(Arr.map(stepped.error.reason.at, (step) => `${step}`), ".")
+									: stepped.error.reason._tag
 							assert.equal(
-								stepped.error.reason._tag === "MalformedArtifact" ? stepped.error.reason.at.join(".") : "",
+								at,
 								keyedCase.key.at,
-								"naming the root schema"
+								`${keyedCase.what} is refused as a malformed snapshot naming the root schema`
 							)
 							return
+						}
 					}
 				}),
 			oracle: {
