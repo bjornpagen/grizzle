@@ -19,13 +19,12 @@ record ChangeFact where
   oneRow : Bool
 
 ||| A write function's statement parts, as its catalogue states them: the changes it reads stored rows for by split
-||| reads (their indices, in change order), its change statements' facts (in order), and whether it reads back.
+||| reads (their indices, in change order), and its change statements' facts (in order).
 public export
 record WriteParts where
   constructor MkWriteParts
   splitChanges : List Nat
   changes : List ChangeFact
-  readsBack : Bool
 
 -- A statement's first access is its target: a change's write, or a probe's read.
 isProbe : Statement -> Bool
@@ -49,9 +48,7 @@ writePartsOf : Catalogue -> DeclPath -> Lookup WriteParts
 writePartsOf cat path = case findFirst (\p => p.path == path) cat.programs of
   Found (MkProgramFacts _ (WriteBody splits stmts)) =>
     let all = neToList stmts
-        changes = filter (\s => not (isProbe s) && isWrite s) all
-        probes = filter isProbe all
-        backs = minus (length all) (length changes + length probes) in
-    Found (MkWriteParts (map (.change) splits) (map changeFact changes) (backs > 0))
+        changes = filter (\s => not (isProbe s) && isWrite s) all in
+    Found (MkWriteParts (map (.change) splits) (map changeFact changes))
   _ => Missing
 

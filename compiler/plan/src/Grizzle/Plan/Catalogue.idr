@@ -124,6 +124,22 @@ data Decision : IndexPlan -> RobustPlan cat -> ProgramIx cat dp -> Nat -> Type w
   Require : (source : AC.RelRef) -> (0 underLock : lockedAtEntry rp ix source = True)
          -> Violation -> Stmt p ar -> Decision p rp ix ar
 
+||| A write's read-back planned: a read of the state after its changes, run in the write's transaction after its call
+||| (Lower.Program appends its statement to the write's one pipeline, before COMMIT), so it reads the write's rows. Its
+||| parameters are the call's own, in $n order, and it reads under the reader's claims, as any read does.
+public export
+record PlannedReadBack (plan : IndexPlan) where
+  constructor MkPlannedReadBack
+  name : UserName
+  head : Heading
+  params : List StmtParam
+  statement : SelectStmt (length params)
+  advice : Advice
+  ||| That its advice is its plan's (Plan.Dml.projectSelect printed both; B10).
+  0 advised : PlanAdvised (StmtSelect statement) advice
+  ||| Each relation occurrence of the chosen plan.
+  occurrences : List (Occurrence plan)
+
 ||| A write planned: the program (its reference, its IR), its position in the installation's catalogue (the index its lock
 ||| statement is proved for), the proofs of every principal serving it, the parameters every statement of it binds (one
 ||| list, in $n order), its body's statements in Analysis.Catalogue's order, each its part's typed facts
@@ -141,6 +157,8 @@ record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalog
   splitReads : List (SplitRead plan (length params))
   statements : List (PlannedStmt plan (length params))
   probes : List (PlannedProbe plan (length params))
+  ||| Its read-backs, in the program's order, each run after the call.
+  readBacks : List (PlannedReadBack plan)
 
 export
 writeRef : PlannedWrite v p c rp -> ProgramRef
@@ -174,6 +192,11 @@ writeSplitReads w = w.splitReads
 export
 writeProbes : (w : PlannedWrite v p c rp) -> List (PlannedProbe p (length (writeParams w)))
 writeProbes = (.probes)
+
+||| The write's read-backs, in the program's order.
+export
+writeReadBacks : PlannedWrite v p c rp -> List (PlannedReadBack p)
+writeReadBacks = (.readBacks)
 
 ||| The write's program in the installation's catalogue, the index its lock statement is proved for.
 export
@@ -1200,6 +1223,28 @@ splitChanges deps w split cs = go 0 0 cs
           mapOutcome (\(ss, cs') => (MkSplitReady i (MkProbeTerm ih input ds) :: ss, MkChange op th target ih fed [] asg :: cs'))
             (go (S i) (S n) rest)
 
+||| A write's read-back made ready: optimized as a read is (Opt.Passes.optimizeRead), a flat root, its demands read off
+||| the term that runs.
+record ReadBackReady where
+  constructor MkReadBackReady
+  name : UserName
+  sizes : SizeEnv
+  head : Heading
+  term : Rel [] [] head
+  demands : List SeekDemand
+
+readBackReady : Dependencies -> CheckedSchema -> LogicalSet -> WriteIR -> ReadBack -> Outcome ReadBackReady
+readBackReady deps cs ls w (MkReadBack n ty plan) =
+  andThen (optimizeRead (declaredCallBounds cs) (map extentOf (relationsIR ls)) (MkReadIR w.path w.at Many w.params ty plan Unpaged)) $ \o =>
+  case optimizedRead o of
+    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ =>
+      mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel deps path at root)
+    _ => refuseAt w.at (NotImplemented "planning a nested read-back")
+
+readBackDemands : List ReadBackReady -> List SeekDemand -> List SeekDemand
+readBackDemands [] ws = ws
+readBackDemands (rb :: rbs) ws = rb.demands ++ readBackDemands rbs ws
+
 -- A proved write made ready: the post-lock decision, its changes, then the commit-time probes.
 record WriteReady (0 views : PolicyViews) where
   constructor MkWriteReady
@@ -1208,6 +1253,7 @@ record WriteReady (0 views : PolicyViews) where
   splits : List SplitReady
   changes : List ChangeReady
   probes : List ProbeReady
+  readBacks : List ReadBackReady
 
 writeReady : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> AC.Catalogue -> List (SetWiseCheck cs) -> ProvedWrite v
           -> Outcome (WriteReady v)
@@ -1216,14 +1262,14 @@ writeReady deps cs ls cat checks pw =
   case writePartsOf cat w.path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl w.path)))
     Found st =>
-      if st.readsBack then refuseAt w.at (NotImplemented "planning a write's read-back")
-      else if length st.changes /= length (writeChanges w)
+      if length st.changes /= length (writeChanges w)
         then Internal (MkIce InPlanCatalogue (LengthsDiffer PairChanges (SubjectDecl w.path)))
         else
           andThen (decided st.splitChanges (writeChanges w)) $ \(admission, splits, changes) =>
           andThen (gatherAll (\(i, (f, c)) => changeReady deps cs w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
-          mapOutcome (MkWriteReady pw admission splits irs . concat) (gatherAll (probeReady deps cs ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks w))
+          andThen (mapOutcome concat (gatherAll (probeReady deps cs ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks w))) $ \prs =>
+          mapOutcome (MkWriteReady pw admission splits irs prs) (gatherAll (readBackReady deps cs ls w) w.readBacks)
   where
     -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
     -- other such change is written from its split read
@@ -1275,7 +1321,9 @@ guardSources (MatchRequired src _ _) = [src]
 
 writesDemands : List (WriteReady v) -> List SeekDemand -> List SeekDemand
 writesDemands [] ws = ws
-writesDemands (wr :: wrs) ws = guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (probeDemands wr.probes (writesDemands wrs ws))))
+writesDemands (wr :: wrs) ws =
+  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (probeDemands wr.probes
+    (readBackDemands wr.readBacks (writesDemands wrs ws)))))
 
 -- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : QualName -> (xs : List Index) -> Lookup (y ** Elem y xs)
@@ -1515,6 +1563,27 @@ planSplits names sp sz w params (s :: rest) seeks =
   andThen (planProbeStmt names sp sz w params AsPlanned s.read mine) $ \st =>
   mapOutcome (\(rs, left) => (MkSplitRead s.change s.read.head st :: rs, left)) (planSplits names sp sz w params rest others)
 
+-- One read-back planned against the installation's index plan with its own seeks: a read's SELECT under the reader's
+-- claims, binding the write's call parameters, its facts the plan's occurrences.
+planReadBack : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> WriteIR -> (rb : ReadBackReady)
+            -> Seeks ixp rb.demands -> Outcome (PlannedReadBack ixp)
+planReadBack names sp w rb seeks =
+  let params = stmtParamsOf w.params
+      statement = paramSpelling sp ReaderClaims params
+      inputs = MkPlanInputs w.path rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 in
+  andThen (planned w.at (planRel inputs rb.term)) $ \pr =>
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  mapOutcome (\p => MkPlannedReadBack rb.name rb.head params p.statement p.advice p.advised occs) (projected statement AsPlanned pr.entry)
+
+planReadBacks : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> WriteIR
+             -> (rbs : List ReadBackReady) -> {ws : List SeekDemand}
+             -> Seeks ixp (readBackDemands rbs ws) -> Outcome (List (PlannedReadBack ixp), Seeks ixp ws)
+planReadBacks _ _ _ [] ss = Done ([], ss)
+planReadBacks names sp w (rb :: rbs) ss =
+  let (mine, rest) = splitSeeks {xs = rb.demands} ss in
+  andThen (planReadBack names sp w rb mine) $ \b =>
+  mapOutcome (\(bs, left) => (b :: bs, left)) (planReadBacks names sp w rbs rest)
+
 planGuard : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> (ix : ProgramIx cat dp)
          -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
          -> (g : GuardReady) -> {ws : List SeekDemand} -> Seeks ixp (guardDemands g ws)
@@ -1540,8 +1609,9 @@ planWrites rp names sp sz (wr :: wrs) ss =
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
       andThen (planSplits names sp sz w params wr.splits afterDecision) $ \(splits, afterSplits) =>
       andThen (planInserts names sp sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
-      andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, rest) =>
-      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits sts probes ::)
+      andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, afterProbes) =>
+      andThen (planReadBacks names sp w wr.readBacks afterProbes) $ \(backs, rest) =>
+      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits sts probes backs ::)
         (planWrites rp names sp sz wrs rest)
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that

@@ -122,6 +122,7 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "author"> = {
 			encode: (i) => encodedOf([i.item])
 		}
 	},
+	reads: [],
 	outcome: (rows) => rows[0]?.[0] ?? "",
 	refusals: [
 		{

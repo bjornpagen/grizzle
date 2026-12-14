@@ -21,7 +21,7 @@ import {
 } from "#run/errors.ts"
 import type { Answer } from "#run/pg.ts"
 import type { Cells, Principal, Read, Write } from "#run/program.ts"
-import { decoded, encoded, failedWrite, readAnswers, transact } from "#run/run.ts"
+import { backRows, decoded, encoded, failedWrite, readAnswers, readBacksOf, transact } from "#run/run.ts"
 import { QueryDb } from "#run/session.ts"
 import * as wire from "#run/wire.ts"
 
@@ -232,12 +232,13 @@ export const measureWrite = <I, O, Ks extends RefusalKeys, R extends string>(
 		const session = yield* QueryDb
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
-		const ran = yield* transact(session, who, "write", call.statement, params, "Measure")
+		const backs = yield* readBacksOf(program, input)
+		const ran = yield* transact(session, who, "write", call.statement, params, backs, "Measure")
 		switch (ran.tag) {
 			case "Answered": {
 				const rows: ReadonlyArray<Cells> = ran.answers[2]?.rows ?? []
-				const output = yield* decoded(() => program.outcome(rows))
-				const tables = yield* Effect.flatMap(answerAt(ran.answers, 3), tablesOf)
+				const output = yield* decoded(() => program.outcome(rows, backRows(ran.answers, backs.length)))
+				const tables = yield* Effect.flatMap(answerAt(ran.answers, 3 + backs.length), tablesOf)
 				return { output, tables }
 			}
 			case "Failed":

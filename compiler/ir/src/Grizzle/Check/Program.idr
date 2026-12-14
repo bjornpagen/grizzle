@@ -1988,7 +1988,8 @@ orderChanges (MkInclusionOrder incl) cs =
 ||| An update program of s, checked and built in one walk: its mode, its parameters (relation parameters, each read by a
 ||| change), then every change at its node, two changes of one relation refused at the first, and every read-back at its
 ||| node (a read of the state after the changes, built as a query's body is); its parameters' wire facts recorded beside it.
-writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome (w : WriteIR ** ParamFacts w.params)
+writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
+            -> Outcome (w : WriteIR ** (ParamFacts w.params, List (List (Attribute, WireFacts))))
 writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch chs) reads _) =
   let layer = layerOf p
       changes = ch :: chs
@@ -2001,20 +2002,28 @@ writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch ch
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
     let env = paramsEnv c qs layer at params' in
     andThen (both (gatherAll (\(j, d) => buildChange c env erasing (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
-                  (gatherAll (\(j, r) => readBack (under env [AtKey "reads", AtIndex j]) r) (indexed reads))) (\(built, backs) =>
+                  (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
+                             (indexed reads))) (\(built, backs) =>
       closeWith (refusing (twice (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) backs ** params'.facts)))))
+        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs)
+                 ** (params'.facts, map snd backs))))))
   where
     -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
     -- root ordered as it leaves the database) under the program's parameters. It answers its rows whole: a page has
-    -- no cursor to resume in a write's one transaction, so a paged read-back is refused at its body.
-    readBack : Env -> ReadBackDesc -> Outcome ReadBack
-    readBack env (Desc.Ast.MkReadBack n body) =
+    -- no cursor to resume in a write's one transaction, so a paged read-back is refused at its body. Its result's wire
+    -- facts are recorded beside it, as a query's are.
+    readBack : List ParamWire -> Env -> ReadBackDesc -> Outcome (ReadBack, List (Attribute, WireFacts))
+    readBack pws env (Desc.Ast.MkReadBack n body) =
       let benv = under env [AtKey "body"] in
       andThen (buildRelExpr benv [] [] (Inferred (MkQualName (layerOf p) (nameText n))) body `andThen` orderedShape) (\sh =>
+      andThen (resultWires c pws body) (\ws =>
         case (shPage sh, toPlan sh) of
-          (Unpaged, MkSomePlan ty plan) => Done (Logical.Write.MkReadBack (nameText n) ty plan)
-          (Paged _, _) => notYet benv "a paged read-back")
+          (Unpaged, MkSomePlan ty plan) =>
+            mapOutcome (\u => (Logical.Write.MkReadBack u ty plan,
+                                map (\a => (a, case lookupAssoc a.attributeName ws of { Found f => f; Missing => NoWireFacts }))
+                                    (attributes (rootHeading ty))))
+              (attrName (nameText n))
+          (Paged _, _) => notYet benv "a paged read-back"))
 
     -- the erasable group whose erase program this is (Check.Erase names it erase<group>; an author's program of that
     -- name collides with it and is refused by name), or none
@@ -2051,6 +2060,8 @@ record AdmittedWrite (s : CheckedSchema) where
   decl : Decl s DeclUpdateProgram
   program : WriteIR
   params : ParamFacts program.params
+  ||| Each read-back's result attributes with their wire facts, in the program's order.
+  backs : List (List (Attribute, WireFacts))
 
 export
 queryDecl : AdmittedQuery s -> Decl s DeclQuery
@@ -2079,6 +2090,11 @@ queryResultWires q = factsList (attributes (rootHeading q.built.program.readTy))
 export
 writeOf : AdmittedWrite s -> WriteIR
 writeOf = (.program)
+
+||| An admitted update program's read-backs' result attributes with their wire facts, in the program's order.
+export
+writeReadBackWires : AdmittedWrite s -> List (List (Attribute, WireFacts))
+writeReadBackWires w = w.backs
 
 ||| An admitted update program's parameters as their wires read them, in its IR's order.
 export
@@ -2162,7 +2178,7 @@ admitPrograms c adm =
       called = MkProgramQueries calledQuery (length (declarations c DeclQuery))
       qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (MkAdmittedQuery d) (queryProgram c called (declPath d) p q))
                      (declarations c DeclQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** f) => MkAdmittedWrite d x f) (writeProgram c called order (declPath d) p w))
+      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs) (writeProgram c called order (declPath d) p w))
                      (declarations c DeclUpdateProgram) in
   mapOutcome (\(a, b) => MkAdmittedPrograms a b readAsAtoms) (both qs ws)
   where

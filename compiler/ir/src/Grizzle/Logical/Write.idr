@@ -144,7 +144,7 @@ stratumChanges (MkStratum c cs) = c :: cs
 public export
 record ReadBack where
   constructor MkReadBack
-  readName : String
+  readName : UserName
   readTy : OutTy
   readPlan : NestedPlan [] [] readTy
 

@@ -101,6 +101,8 @@ data RMember : Nat -> Type where
   KitNarrow       : RMember 2
   ||| `R.kit.one(rows, decode)`: the one row of a read of cardinality One.
   KitOne          : RMember 2
+  ||| `R.kit.back(backs, i)`: the rows of a write's read-back `i`, answered in the write's pipeline.
+  KitBack         : RMember 2
   ||| `R.kit.sum(cell, arms)`: a sum's composite text, by its tag.
   KitSum          : RMember 3
   ||| `R.kit.composite(cell, read)`: a composite's text read into its fields.
@@ -161,6 +163,7 @@ memberRef Frozen          = (Runtime, ["frozen"])
 memberRef KitAt           = (Runtime, ["kit", "at"])
 memberRef KitNarrow       = (Runtime, ["kit", "narrow"])
 memberRef KitOne          = (Runtime, ["kit", "one"])
+memberRef KitBack         = (Runtime, ["kit", "back"])
 memberRef KitSum          = (Runtime, ["kit", "sum"])
 memberRef KitComposite    = (Runtime, ["kit", "composite"])
 memberRef KitEncode       = (Runtime, ["kit", "encode"])
@@ -430,8 +433,8 @@ copyScalars = go allFixed
 export
 allMembers : List SurfaceEntry
 allMembers =
-  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitSum, member KitComposite, member KitEncode
-  , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
+  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitSum, member KitComposite
+  , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead

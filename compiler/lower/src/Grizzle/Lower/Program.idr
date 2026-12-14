@@ -704,6 +704,7 @@ lowerWrite cs admitted env root rs rp w =
       andThen (mapOutcome concat (traverseO (plStmtOf ir.at) sts)) (\body =>
       andThen (checksOf sts probes) (\checks =>
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
+          andThen (traverseO (readBackOf members) (zip (writeReadBacks w) (writeReadBackWires u))) (\backs =>
           andThen (refusalsOf {k = length members} cs env sts probes) (\refusals =>
           andThen (fnParamsOf ns (writeParams w)) (\fps =>
           andThen (rootParamsOf members (writeParams w)) (\rps =>
@@ -711,10 +712,26 @@ lowerWrite cs admitted env root rs rp w =
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
           andThen (traverseO (perRole (writeParams w) members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>
             mapOutcome (\roles =>
-              (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
-                 (WriteCase refusals) roles, map snd calls))
-              (rolesMap (map fst calls))))))))))))
+              (MkProgramSpec path (writeRef w).digest path.declName.name members
+                 (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
+                 (WriteCase refusals backs) roles, map snd calls))
+              (rolesMap (map fst calls)))))))))))))
   where
+    -- A read-back lowered as a read is: its prepared statement over the write's whole input (run after the call, in the
+    -- write's transaction) and its rows' wires, from its result's wire facts recorded at admission.
+    readBackOf : (ms : List InputMember) -> (PlannedReadBack p, List (Attribute, WireFacts))
+              -> Outcome (ReadBackSpec (length ms))
+    readBackOf ms (rb, facts) =
+      let ns = sqlNamesOf root env.codebook
+          at = (writeIR w).at in
+      andThen (headingWires env at facts) (\outs =>
+      andThen (traverseV (stmtParamType ns) rb.params) (\types =>
+      andThen (rootParamsOf ms rb.params) (\rps =>
+      andThen (withinLimits at (StmtSelect rb.statement)) (\_ =>
+        let stmt = mkStmt rb.statement rb.advice types
+                     (map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) rb.head.attributes) in
+        mapOutcome (\prep => MkReadBackSpec (propKey (userNameText rb.name)) prep outs) (preparedOf stmt ms rps)))))
+
     perRole : (params : List StmtParam) -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
            -> Vect (length params) FnParam -> List (PlStmt (length params)) -> List (CheckSpec (length params))
            -> LockStatement (InstallationLocks rp) (writeRef w).path

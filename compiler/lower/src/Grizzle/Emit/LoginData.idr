@@ -52,13 +52,18 @@ header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArr
 
 ||| A program's JSON in its login's data file, by its case: a read's statement and cardinality, a page's statements, a write's calls (one a
 ||| role) and refusals, a load's staging tables, calls and refusals.
+-- A write's read-back: its outcome field and its prepared statement.
+readBack : ReadBackSpec k -> Json
+readBack b = JObject [("name", JString (keyText b.readKey)), ("prepared", prepared b.prepared)]
+
 export
 programJson : ProgramSpec -> Json
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp) _) =
   JObject (header "Read" p ++ [("prepared", prepared sp), ("cardinality", cardinalityJson card)])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _) = JObject (header "Page" p ++ [("form", formJson f)])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs) calls) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs) calls) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
+                               , ("reads", JArray (map readBack bs))
                                , ("refusals", JArray (map refusalJson rs)) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs) calls) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))

@@ -68,13 +68,14 @@ derivedName d = tsIdent (derivedText d)
 ||| `f` a composite's fields, `i` an input, `j` a JSON body, `k` claims, `o` an output, `p` a payload, `q` an element's
 ||| path, `r` a row, `rows` every row, `t` a key's text, `v` a value (`c`, the kit, is TsAst's `EKitArrow`'s alone).
 public export
-data CodecParam = PArm | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow | PRows
-                | PText | PValue
+data CodecParam = PArm | PBacks | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow
+                | PRows | PText | PValue
 
 ||| A parameter's name, each a name by its literal's proof.
 public export
 param : CodecParam -> TsName
 param PArm     = tsNameLit "a"
+param PBacks   = tsNameLit "backs"
 param PDetail  = tsNameLit "d"
 param PElem    = tsNameLit "e"
 param PFields  = tsNameLit "f"
@@ -90,8 +91,10 @@ param PText    = tsNameLit "t"
 param PValue   = tsNameLit "v"
 
 ||| A parameter its arrow never reads: `_x`, which `noUnusedParameters` admits.
+export
 unread : CodecParam -> TsName
 unread PArm     = tsNameLit "_a"
+unread PBacks   = tsNameLit "_backs"
 unread PDetail  = tsNameLit "_d"
 unread PElem    = tsNameLit "_e"
 unread PFields  = tsNameLit "_f"
@@ -886,13 +889,24 @@ record RefusalSpec (k : Nat) where
   key : List1 (PropKey, Wire)
   violating : ViolatingSpec k
 
+||| A write's read-back as its module states it: its field of the write's outcome, its prepared statement (over the
+||| write's whole input, run after the call in the write's transaction, so it reads the write's rows) and its rows'
+||| wires.
+public export
+record ReadBackSpec (k : Nat) where
+  constructor MkReadBackSpec
+  readKey : PropKey
+  prepared : PreparedSpec k WholeInput
+  output : List (PropKey, Wire)
+
 ||| What a program is, by its case, with what each case alone holds.
 public export
 data CaseSpec : Nat -> Type where
   ReadCase  : Cardinality -> PreparedSpec k WholeInput -> CaseSpec k
   PageCase  : PageSpec k -> CaseSpec k
-  ||| A write: its refusals (each role's call of its own write function is the program's `roles`, `CallOf`).
-  WriteCase : List (RefusalSpec k) -> CaseSpec k
+  ||| A write: its refusals and its read-backs (each role's call of its own write function is the program's `roles`,
+  ||| `CallOf`).
+  WriteCase : List (RefusalSpec k) -> List (ReadBackSpec k) -> CaseSpec k
   ||| A load: its COPYs and its refusals (each role's call of its own apply function is the program's `roles`).
   LoadCase  : List1 (CopySpec k) -> List (RefusalSpec k) -> CaseSpec k
 
@@ -900,7 +914,7 @@ data CaseSpec : Nat -> Type where
 ||| writer owns it), any other case's role nothing.
 public export
 CallOf : {k : Nat} -> CaseSpec k -> Type
-CallOf (WriteCase _)  = PreparedSpec k WholeInput
+CallOf (WriteCase _ _)  = PreparedSpec k WholeInput
 CallOf (LoadCase _ _) = PreparedSpec k WholeInput
 CallOf (ReadCase _ _)  = ()
 CallOf (PageCase _)    = ()
@@ -994,7 +1008,7 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
 ||| Emit.Http's `RouteCase`).
 public export
 caseWrites : CaseSpec k -> Bool
-caseWrites (WriteCase _)  = True
+caseWrites (WriteCase _ _)  = True
 caseWrites (LoadCase _ _) = True
 caseWrites _                = False
 
@@ -1039,7 +1053,7 @@ programType p =
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
-       WriteCase refusals     => TRun TyWrite [i, row, refusalKeys refusals, rs]
+       WriteCase refusals _   => TRun TyWrite [i, row, refusalKeys refusals, rs]
        LoadCase _ refusals    => TRun TyLoad [i, row, refusalKeys refusals, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.

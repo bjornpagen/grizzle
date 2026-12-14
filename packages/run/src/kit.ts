@@ -77,6 +77,15 @@ export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A
 }
 
 /**
+ * The rows of a write's read-back `i`, answered after the write's call in its one pipeline (in the program's order): a
+ * read-back the pipeline did not answer is a defect of the module.
+ */
+export const back = (backs: ReadonlyArray<ReadonlyArray<Cells>>, i: number): ReadonlyArray<Cells> =>
+	Option.getOrThrowWith(Arr.get(backs, i), () =>
+		wire.unreadable(`a write answered ${backs.length} read-backs, none at ${i}`)
+	)
+
+/**
  * A sum type's cell text (the compiler's Logical.SumCell): field 0 the tag, then one array per arm with fields, `slots`
  * naming those arms in order; the tagged arm's array holds its one element, every other is empty. The arm of the tag,
  * given its element's fields (none for a fieldless arm). Its type is the one its use expects (the sum's union), never

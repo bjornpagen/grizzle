@@ -223,8 +223,8 @@ export interface PageOf<Row> {
 
 /**
  * A write: one call of its installed SECURITY DEFINER function (`SELECT * FROM "__grizzle_<root>".w_…(…)`), owned by
- * the role's writer role. Its locks, strata, maintenance, constraint checks and per-statement advice are the
- * function's; its one row is the read-back, a content-addressed composite. Needs QueryDb.
+ * the role's writer role, then each of its read-backs, in one transaction. Its locks, strata, maintenance, constraint
+ * checks and per-statement advice are the function's. Needs QueryDb.
  */
 export interface Write<I, O, Ks extends RefusalKeys, R extends string> {
 	readonly tag: "Write"
@@ -232,9 +232,17 @@ export interface Write<I, O, Ks extends RefusalKeys, R extends string> {
 	readonly roles: ReadonlyArray<R>
 	/** Each role's call: each role's writer role owns its own function, with that role's row security. */
 	readonly calls: RoleCalls<I, R>
-	/** The outcome, from the call's rows. */
-	readonly outcome: (rows: ReadonlyArray<Cells>) => O
+	/** Its read-backs, in order: each a read over the write's input, run after the call in its transaction. */
+	readonly reads: ReadonlyArray<ReadBack<I>>
+	/** The outcome: each read-back's rows (`backs`, in the read-backs' order) decoded, beside the call's own rows. */
+	readonly outcome: (rows: ReadonlyArray<Cells>, backs: ReadonlyArray<ReadonlyArray<Cells>>) => O
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
+}
+
+/** A write's read-back: its outcome field's name and its statement over the write's input. */
+export interface ReadBack<I> {
+	readonly name: string
+	readonly prepared: Prepared<I>
 }
 
 /** The calls of a write or apply function, keyed by role: a role a program names without a call cannot be written. */

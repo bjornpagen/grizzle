@@ -138,6 +138,22 @@ programValue p = valueOf (shape p) (roles p)
         mapOutcome (\e => EObject [("copy", str (copyText c.table)), ("columns", jsonExpr (stagingTableColumnsJson c.table)), ("encode", e)])
           (copyEncoder m [n] fs))
 
+    ||| A write's read-back: `{ name, prepared }`, its statement over the write's whole input.
+    readBack : ReadBackSpec (length (input p)) -> TsExpr
+    readBack b = EObject [("name", str (keyText b.readKey)), ("prepared", prepared m ms b.prepared)]
+
+    ||| A write's outcome, `(_rows, backs) => ({ <name>: R.kit.back(backs, i).map(decode), ... })`: each read-back's
+    ||| rows, answered after the call in the write's pipeline, in the program's order. The call's own row (its function's
+    ||| transaction id) is no field of it.
+    writeOutcome : List (ReadBackSpec (length (input p))) -> TsExpr
+    writeOutcome [] = EArrow [unread PRows, unread PBacks] (EObject [])
+    writeOutcome bs = EArrow [unread PRows, param PBacks] (EObject (fields 0 bs))
+      where
+        fields : Integer -> List (ReadBackSpec (length (input p))) -> List (PropKey, TsExpr)
+        fields _ [] = []
+        fields i (b :: rest) =
+          (b.readKey, EMap (ERun KitBack [local PBacks, EInteger i]) (rowDecoder Columns b.output)) :: fields (i + 1) rest
+
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
     valueOf : (sh : CaseSpec (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
     valueOf (ReadCase card ps) _ =
@@ -145,9 +161,10 @@ programValue p = valueOf (shape p) (roles p)
         [("prepared", prepared m ms ps), ("cardinality", str (cardinalityText card)), ("decode", rowsDecoder card src out)]))
     valueOf (PageCase form) _ =
       Done (EObject (common "Page" ++ [("form", pageForm form), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
-    valueOf (WriteCase refusals) calls =
+    valueOf (WriteCase refusals backs) calls =
       Done (EObject (common "Write" ++
-          [("calls", byRole calls), ("outcome", rowsDecoder One src out), ("refusals", EArray (map refusal refusals))]))
+          [ ("calls", byRole calls), ("reads", EArray (map readBack backs)), ("outcome", writeOutcome backs)
+          , ("refusals", EArray (map refusal refusals)) ]))
     valueOf (LoadCase copies refusals) calls =
       mapOutcome
         (\tables => EObject (common "Load" ++

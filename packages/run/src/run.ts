@@ -25,6 +25,7 @@ import {
 	type StatementFailed
 } from "#run/pg.ts"
 import type {
+	Cells,
 	Edge,
 	Encoded,
 	Load,
@@ -542,8 +543,14 @@ const prologueParams = (
 		memberOf(session)
 	])
 
-/** The position of COMMIT in a call's pipeline: BEGIN, the prologue, the statement, COMMIT. */
-const commitAt = 3
+/** The position of COMMIT in a write's pipeline: BEGIN, the prologue, the call, its `backs` read-backs, COMMIT. */
+const commitAt = (backs: number): number => 3 + backs
+
+/** A statement the pipeline runs after a call's own, in its transaction: a write's read-back. */
+export interface After {
+	readonly statement: Statement
+	readonly params: ReadonlyArray<Param>
+}
 
 /**
  * A server that answered BEGIN or COMMIT with another command: a rollback by construction (the login holds no grant,
@@ -627,6 +634,7 @@ export const transact = (
 	form: TxForm,
 	statement: Statement,
 	params: ReadonlyArray<Param>,
+	after: ReadonlyArray<After>,
 	end: TxEnd
 ): Effect.Effect<Ran, Stale | Unavailable, Deadline> =>
 	Effect.zip(factsOf(session), prologueParams(session, who, statement.advice)).pipe(
@@ -646,6 +654,7 @@ export const transact = (
 								params
 							)
 						: c.statement(statement.name, statement.text, params),
+					...Arr.map(after, (a) => c.statement(a.statement.name, a.statement.text, a.params)),
 					...(form === "snapshot" ? [c.utility(currentSnapshot)] : []),
 					...(end === "Measure" ? [c.utility(tableCounters)] : []),
 					c.utility(last)
@@ -679,7 +688,7 @@ export const readAnswers = (
 	params: ReadonlyArray<Param>,
 	end: TxEnd
 ): Effect.Effect<ReadonlyArray<Answer>, DomainRefused | Stale | Unavailable, Deadline> =>
-	Effect.flatMap(transact(session, who, form, statement, params, end), (ran) => {
+	Effect.flatMap(transact(session, who, form, statement, params, [], end), (ran) => {
 		switch (ran.tag) {
 			case "Answered":
 				return Effect.succeed(ran.answers)
@@ -891,10 +900,23 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	)
 }
 
+/** A write's read-backs, each bound to the write's input as its call is. */
+export const readBacksOf = <I, O, Ks extends RefusalKeys, R extends string>(
+	program: Write<I, O, Ks, R>,
+	input: I
+): Effect.Effect<ReadonlyArray<After>, InputRefused> =>
+	Effect.forEach(program.reads, (r) =>
+		Effect.map(encoded(r.prepared.encode(input)), (params): After => ({ statement: r.prepared.statement, params }))
+	)
+
+/** The rows of a write's `count` read-backs, answered right after its call (answer 2). */
+export const backRows = (answers: ReadonlyArray<Answer>, count: number): ReadonlyArray<ReadonlyArray<Cells>> =>
+	Arr.makeBy(count, (i) => answers[3 + i]?.rows ?? [])
+
 /**
- * Runs a write as `who`: `BEGIN`, the prologue, the call of its function, `COMMIT`, in one pipeline. Any server error
- * proves a rollback; a lost connection or silence past the deadline's grace, once the pipeline holding COMMIT was
- * handed to pg, is CommitUnknown.
+ * Runs a write as `who`: `BEGIN`, the prologue, the call of its function, each read-back, `COMMIT`, in one pipeline;
+ * each read-back reads the write's rows. Any server error proves a rollback; a lost connection or silence past the
+ * deadline's grace, once the pipeline holding COMMIT was handed to pg, is CommitUnknown.
  */
 export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 	program: Write<I, O, Ks, R>,
@@ -905,11 +927,12 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 		const session = yield* QueryDb
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
-		const ran = yield* transact(session, who, "write", call.statement, params, "Commit")
+		const backs = yield* readBacksOf(program, input)
+		const ran = yield* transact(session, who, "write", call.statement, params, backs, "Commit")
 		switch (ran.tag) {
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []
-				const out = yield* decoded(() => program.outcome(rows))
+				const out = yield* decoded(() => program.outcome(rows, backRows(ran.answers, backs.length)))
 				return out
 			}
 			case "Failed":
@@ -919,7 +942,7 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 					program.refusals,
 					ran.failure,
 					input,
-					ran.at === commitAt
+					ran.at === commitAt(backs.length)
 				)
 			case "Silent":
 				return yield* new CommitUnknown({ retry: "never", phase: "deadline" })

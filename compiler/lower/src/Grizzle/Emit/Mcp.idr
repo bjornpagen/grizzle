@@ -89,7 +89,7 @@ record Message where
 public export
 data Confirm : (k : Nat) -> CaseSpec k -> Type where
   NoConfirm : Confirm k c
-  Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs)
+  Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs bs)
 
 ||| A tool of an endpoint holding `apps` app resources: the route it calls (as the MCP endpoint's principal; its name is
 ||| the route's program's), how it meets MCP Apps, its confirmation.
