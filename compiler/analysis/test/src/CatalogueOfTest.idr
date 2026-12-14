@@ -22,6 +22,7 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Installation
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import Grizzle.Logical.SetWiseCheck
 
 %default total
 
@@ -31,7 +32,7 @@ catalogueOfText text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i =>
     phase "the installation check" (checkInstallation Fresh i) (\c =>
-    phase "catalogueOf" (catalogueOf (installationSchema c) (installationLogical c)) Right)
+    phase "catalogueOf" (andThen (orderedChecks (installationSchema c)) (\ks => catalogueOf (installationSchema c) ks (installationLogical c))) Right)
   where
     phase : String -> Outcome a -> (a -> Either String b) -> Either String b
     phase _ (Done x) k = k x

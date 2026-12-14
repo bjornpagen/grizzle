@@ -19,14 +19,13 @@ record ChangeFact where
   oneRow : Bool
 
 ||| A write function's statement parts, as its catalogue states them: its split reads, its change statements' facts
-||| (in order), whether it reads back, and how many commit-time probe statements it runs.
+||| (in order), and whether it reads back.
 public export
 record WriteParts where
   constructor MkWriteParts
   splitReads : Nat
   changes : List ChangeFact
   readsBack : Bool
-  commitProbes : Nat
 
 -- A statement's first access is its target: a change's write, or a probe's read.
 isProbe : Statement -> Bool
@@ -53,6 +52,6 @@ writePartsOf cat path = case findFirst (\p => p.path == path) cat.programs of
         changes = filter (\s => not (isProbe s) && isWrite s) all
         probes = filter isProbe all
         backs = minus (length all) (length changes + length probes) in
-    Found (MkWriteParts (length splits) (map changeFact changes) (backs > 0) (length probes))
+    Found (MkWriteParts (length splits) (map changeFact changes) (backs > 0))
   _ => Missing
 

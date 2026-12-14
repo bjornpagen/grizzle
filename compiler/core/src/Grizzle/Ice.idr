@@ -197,7 +197,6 @@ data IcePairing : Type where
   PairArguments : IcePairing
   PairConstantRow : IcePairing
   PairChanges : IcePairing
-  PairProbes : IcePairing
   PairFieldArrays : IcePairing
   PairCopyColumns : IcePairing
   PairStatementParameters : IcePairing
@@ -516,7 +515,6 @@ pairingText PairTableSlots = "a table and its kind's slots"
 pairingText PairArguments = "arguments and parameters"
 pairingText PairConstantRow = "a constant row and its heading"
 pairingText PairChanges = "a write's changes and its statements"
-pairingText PairProbes = "a write's probes and its probe statements"
 pairingText PairFieldArrays = "field arrays and their statements"
 pairingText PairCopyColumns = "a COPY's columns and its relation's"
 pairingText PairStatementParameters = "a statement's parameters and what it states"

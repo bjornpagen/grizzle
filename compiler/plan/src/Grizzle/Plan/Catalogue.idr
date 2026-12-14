@@ -985,8 +985,9 @@ record WriteReady (0 views : PolicyViews) where
   changes : List ChangeReady
   probes : List ProbeReady
 
-writeReady : Dependencies -> CheckedSchema -> LogicalSet -> AC.Catalogue -> ProvedWrite v -> Outcome (WriteReady v)
-writeReady deps cs ls cat pw =
+writeReady : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> AC.Catalogue -> List (SetWiseCheck cs) -> ProvedWrite v
+          -> Outcome (WriteReady v)
+writeReady deps cs ls cat checks pw =
   let w = provedWriteIR pw in
   case writePartsOf cat w.path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl w.path)))
@@ -998,10 +999,7 @@ writeReady deps cs ls cat pw =
           andThen (decisionOf deps cs w st.splitReads (writeChanges w)) $ \(admission, changes) =>
           andThen (gatherAll (\(i, (f, c)) => changeReady deps cs w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
-          andThen (commitProbesOf cs w) $ \cps =>
-          if length cps /= st.commitProbes
-            then Internal (MkIce InPlanCatalogue (LengthsDiffer PairProbes (SubjectDecl w.path)))
-            else mapOutcome (MkWriteReady pw admission irs) (gatherAll (probeReady deps cs ls w (insertsOf irs)) cps)
+          mapOutcome (MkWriteReady pw admission irs) (gatherAll (probeReady deps cs ls w (insertsOf irs)) (commitProbesOf checks w))
 
 foreignKeyDemands : List ForeignKeyReady -> List SeekDemand -> List SeekDemand
 foreignKeyDemands [] ws = ws
@@ -1344,10 +1342,11 @@ planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling
              -> Outcome (PlannedCatalogue ap)
 planCatalogue cs ls ap sp =
   andThen (dependenciesOf cs) $ \deps =>
-  andThen (catalogueOf cs ls) $ \cat =>
+  andThen (orderedChecks cs) $ \checks =>
+  andThen (catalogueOf cs checks ls) $ \cat =>
   andThen (planLocks cat) $ \prior =>
   andThen (gatherAll (ready deps cs ls) (provedReads ap)) $ \rds =>
-  andThen (gatherAll (writeReady deps cs ls cat) (provedWrites ap)) $ \wrs =>
+  andThen (gatherAll (writeReady deps cs ls cat checks) (provedWrites ap)) $ \wrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   let ws = concatMap writeDemands (writes (logicalPrograms ls))
       sz = catalogueSizes (\_ => NoRowBound) (map extentOf (relationsIR ls)) in

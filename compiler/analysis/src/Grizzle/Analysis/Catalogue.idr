@@ -818,7 +818,9 @@ nativeAtCommit k = case constraintRole (checkPath k) of
   TupleOf _ _ => False
   DenseSequenceOf _ _ => False
 
--- A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones.
+||| A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones. Read
+||| once per installation: the catalogue and the planner take the same list, so a write's probes are one derivation.
+export
 orderedChecks : (s : CheckedSchema) -> Outcome (List (SetWiseCheck s))
 orderedChecks s = mapOutcome (\ks => filter nativeAtCommit ks ++ filter (not . nativeAtCommit) ks) (setWiseChecks s)
 
@@ -1080,6 +1082,13 @@ probesFor effects = concatMap (\k => map (MkCommitProbe k) (setWiseProbes effect
                                  (declName (checkParent k)) (keyPositions (checkParent k)) (shapeRows (checkParentRows k))
                                  (pairedPositions k)
 
+||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
+||| of the installation's ordered checks (orderedChecks) its changes can break, with each probe its violation delta
+||| needs. The catalogue's probe statements are these, so the planner reads the same probes, never a recount.
+export
+commitProbesOf : List (SetWiseCheck s) -> WriteIR -> List (CommitProbe s)
+commitProbesOf checks w = probesFor (effectsOf (writeChanges w)) checks
+
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek.
 probeStatement : CommitProbe s -> Statement
 probeStatement (MkCommitProbe k SeekParentOfArrivals) = MkStatement (MkNonEmpty (parentProbe k) [])
@@ -1133,7 +1142,7 @@ writeFacts s checks w =
   let changes = writeChanges w in
   andThen (gatherAll changeReads changes) (\readsPer =>
      let splits = splitReadsOf 0 0 readsPer
-         probes = map probeStatement (probesFor (effectsOf changes) checks)
+         probes = map probeStatement (commitProbesOf checks w)
      in andThen (gatherAll (\(i, c) => changeStatement (rowsOf i splits) c)
                            (zip [0 .. length changes] changes)) (\changeStmts =>
         andThen (readBackStatement) (\rb =>
@@ -1174,11 +1183,6 @@ writeFacts s checks w =
           [] => ReadsNoCatalogue
           (r :: more) => ReadBackStatement (MkStatement (MkNonEmpty (readAccess r) (map readAccess more)))))
 
-||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
-||| set-wise check its changes can break, with each probe its violation delta needs.
-export
-commitProbesOf : (s : CheckedSchema) -> WriteIR -> Outcome (List (CommitProbe s))
-commitProbesOf s w = mapOutcome (probesFor (effectsOf (writeChanges w))) (orderedChecks s)
 
 -- What a program is to the catalogue: a node, its facts; or none, a read that reads nothing of the catalogue.
 data ProgramNode : Type where
@@ -1199,15 +1203,14 @@ readNode path at terms = mapOutcome (\rs => case rs of
 ||| The catalogue of a logical set: every program as its statements and accesses (a read as its one snapshot's reads, a
 ||| write function as its split reads, one statement per change, its read-backs and its commit-time probes), and every
 ||| constraint of the checked schema. A program that reads nothing of the catalogue is no node of it. Its set-wise checks
-||| are read once off the checker's admission (Logical.SetWiseCheck); nothing here resolves a side again.
+||| are the installation's ordered checks (orderedChecks), read once off the checker's admission (Logical.SetWiseCheck);
+||| nothing here resolves a side again.
 export
-catalogueOf : (s : CheckedSchema) -> LogicalSet -> Outcome Catalogue
-catalogueOf s ls =
-  let rels = relationsIR ls in
-  andThen (orderedChecks s) (\checks =>
-  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema s rels checks))
-             (gatherAll (program checks) (logicalPrograms ls)))
+catalogueOf : (s : CheckedSchema) -> List (SetWiseCheck s) -> LogicalSet -> Outcome Catalogue
+catalogueOf s checks ls =
+  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema s (relationsIR ls) checks))
+             (gatherAll program (logicalPrograms ls))
   where
-    program : List (SetWiseCheck s) -> LogicalProgram -> Outcome ProgramNode
-    program _ p@(ReadLogical r) = readNode (programPath p) (programAt p) (programTerms p)
-    program checks (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts s checks w)
+    program : LogicalProgram -> Outcome ProgramNode
+    program p@(ReadLogical r) = readNode (programPath p) (programAt p) (programTerms p)
+    program (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts s checks w)
