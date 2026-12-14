@@ -206,7 +206,18 @@ simplifyChecks =
   ++ leaves "KeyedAggregation mean" KeyedAggregation (grouped AggMean)
   ++ fires "SelfJoinCollapse" Keys SelfJoinCollapse (selfJoin True) (\r => atomsOf r == 2)
   ++ leaves "SelfJoinCollapse unkeyed" SelfJoinCollapse (selfJoin False)
+  ++ fires "OrderOfOneRow" Simplify OrderOfOneRow (byKey (regionT [eqInt8 key0 one] BagHead) Unlimited) (not . isOrder)
+  ++ leaves "OrderOfOneRow over many rows" OrderOfOneRow (byKey (regionT [flag0] BagHead) Unlimited)
+  ++ leaves "OrderOfOneRow under a limit" OrderOfOneRow (byKey (regionT [eqInt8 key0 one] BagHead) (LimitTo (ELit TyInt8 (LitInteger 1))))
   where
+    one : Expr ctx TyInt8
+    one = ELit TyInt8 (LitInteger 1)
+    ||| t ordered by its key, under a limit or none.
+    byKey : Rel [] [] HeadT -> Limit [] -> Rel [] [] HeadT
+    byKey r lim = mkOrderLimit ExactOrder r (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 key0) Asc) []) lim
+    isOrder : Rel [] [] HeadT -> Bool
+    isOrder (OrderLimit _ _ _ _ _) = True
+    isOrder _ = False
     oneEmpty : Rel [] [] HeadT
     oneEmpty = mkDJoin DOne (regionT [] BagHead) (emptyOf HeadT) (OneOut HeadT idT)
     ||| t grouped by k, with an aggregate of k as m.

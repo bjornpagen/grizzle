@@ -67,7 +67,7 @@ passSequence = [Simplify, Existence, Simplify, Decorrelation, Simplify, Keys, Si
 passRules : PassId -> List RuleId
 passRules Simplify =
   [ SelectFalse, EmptyRegion, EmptyInput, EmptyDependentJoin, EmptyArm, EmptyBinding, SelectTrue, SelectDuplicate
-  , ConstantRow, LetDead, RegionFusion ]
+  , ConstantRow, LetDead, RegionFusion, OrderOfOneRow ]
 passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate]
 passRules Decorrelation = [DecorrelateIndependent, DecorrelateLateral]
 passRules Keys          = [SelfJoinCollapse, KeyedAggregation]

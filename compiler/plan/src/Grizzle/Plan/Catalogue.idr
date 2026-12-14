@@ -1,6 +1,6 @@
 ||| The plans of an installation's proved reads: every read program the access proofs hold, optimized
-||| (Opt.Passes.optimizeProgram), ordered as its result leaves the database (its declared order, or the canonical
-||| result order, every attribute ascending), and planned (Plan.Rel.planRel) against the installation's one index plan
+||| (Opt.Passes.optimizeProgram; Logical.Build hands every root already ordered as its result leaves the database, and
+||| the optimizer drops the order of a root proved to hold at most one row), and planned (Plan.Rel.planRel) against the installation's one index plan
 ||| (Analysis.Index.planIndexes over every program's demands, so a read seeks only an index the DDL creates), then
 ||| projected to its statement and its plan advice (Plan.Project.projectPlan).
 |||
@@ -160,18 +160,6 @@ projected e = case projectPlan e of
     fault (TermRefused _) = "a refused term"
     fault (TermInternal ice) = ice.iceMessage
 
--- The root a read's result leaves the database from: already ordered (a declared order or a take); proved to hold at
--- most one row (Analysis.Bounds.outerCap), which every order leaves as it is; or ordered by its result order
--- (Logical.Build.resultOrderBy), so every read of more than one row states its ORDER BY.
-ordered : {h : Heading} -> SizeEnv -> ResultOrder -> Rel [] [] h -> Outcome (Rel [] [] h)
-ordered _ _ r@(OrderLimit _ _ _ _ _) = Done r
-ordered sz o r = case outerCap sz NoBindings r of
-    ProvedCap n => if n <= 1 then Done r else byOrder
-    NoCap => byOrder
-  where
-    byOrder : Outcome (Rel [] [] h)
-    byOrder = mapOutcome (\ob => mkOrderLimit ExactOrder r ob Unlimited) (resultOrderBy h o)
-
 -- The atom sizes of a read's top-level term: no let binding encloses it.
 topSizes : SizeEnv -> AtomSizes
 topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relationRows
@@ -195,7 +183,7 @@ namedList NoNames _ = []
 namedList (NameFirst n ns) (ix :: ixs) = (ix, n) :: namedList ns ixs
 namedList (NameFirst _ _) [] = []
 
--- A read made ready to plan: optimized, its root ordered as its result leaves the database, its keyed reads, its node
+-- A read made ready to plan: optimized (its root as Logical.Build ordered it), its keyed reads, its node
 -- and the proofs of every principal serving it.
 record Ready (0 views : PolicyViews) where
   constructor MkReady
@@ -208,7 +196,7 @@ record Ready (0 views : PolicyViews) where
   term : Rel [] [] head
   demands : List SeekDemand
 
--- One read made ready: optimized (Opt.Passes), a flat unpaged root ordered by its result order, its demands read off
+-- One read made ready: optimized (Opt.Passes), a flat unpaged root, its demands read off
 -- the term that runs (so the installation's index plan serves exactly what runs). Every proof must be of this very
 -- program (path and digest): a proof of another is the pipeline's error.
 ready : Dependencies -> CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> ReadIR -> Outcome (Ready (proofViews ap))
@@ -221,9 +209,8 @@ ready deps cs ls ap read = let prog = ReadLogical read in case provedFor ap (pro
       else andThen (optimizeProgram (declaredCallBounds cs) (relationsIR ls) prog) $ \o =>
         case (optimizedProgram o, optimizedRelations o) of
           (ReadLogical ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged), r :: _) =>
-            andThen (ordered (optimizedSizes r) order root) $ \term =>
-            mapOutcome (\ds => MkReady (refOf prog) (MkNonEmpty p ps) ir at (optimizedSizes r) h term ds)
-              (demandsOfRel deps path at term)
+            mapOutcome (\ds => MkReady (refOf prog) (MkNonEmpty p ps) ir at (optimizedSizes r) h root ds)
+              (demandsOfRel deps path at root)
           (ReadLogical (MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _), _) =>
             refuseAt at (NotImplemented "planning a nested read")
           (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _ _)), _) => refuseAt at (NotImplemented "planning a paged read")
@@ -253,7 +240,7 @@ planAll names sp (rd :: rds) ss =
   let (mine, rest) = splitSeeks {xs = rd.demands} ss in
   andThen (planReady names sp rd mine) (\p => mapOutcome (p ::) (planAll names sp rds rest))
 
-||| Every proved read of the catalogue planned, every refusal gathered: each read made ready (optimized, ordered), then
+||| Every proved read of the catalogue planned, every refusal gathered: each read made ready (optimized), then
 ||| the installation's one index plan over the demands of exactly the terms that run (the reads' ready terms, the
 ||| writes' own target reads), then each read planned against it with the seeks that plan made for it.
 export
