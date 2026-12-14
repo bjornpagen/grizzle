@@ -137,9 +137,23 @@ covering
 main : IO ()
 main = do
   args <- getArgs
-  let write = case args of
-                [_, "write"] => True
-                _ => False
-  fails <- traverse (runCase write) cases
-  let n = foldl (+) 0 fails
-  if n == 0 then putStrLn "grizzle-den-request: every case holds" else do putStrLn ("grizzle-den-request: " ++ show n ++ " failed"); exitWith (ExitFailure 1)
+  case args of
+    [_, "check", file] => checkOne file
+    _ => runAll (case args of { [_, "write"] => True; _ => False })
+  where
+    -- `check <file>`: one description's verdict, printed (what the check or den refuses, or what it admits), for a
+    -- repro sent to another lane.
+    checkOne : String -> IO ()
+    checkOne file = do
+      Right text <- readFile file
+        | Left e => putStrLn (file ++ ": " ++ show e)
+      case decodeInputBytes (bytesFromUtf8 (trim text)) of
+        NotDecoded u => putStrLn (file ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message)
+        Decoded i => traverse_ (\(n, t) => if n == "expanded.desc.json" then pure () else putStr t)
+                       (outputOf (filesOf (MkCase file "" "") i))
+
+    runAll : Bool -> IO ()
+    runAll write = do
+      fails <- traverse (runCase write) cases
+      let n = foldl (+) 0 fails
+      if n == 0 then putStrLn "grizzle-den-request: every case holds" else do putStrLn ("grizzle-den-request: " ++ show n ++ " failed"); exitWith (ExitFailure 1)
