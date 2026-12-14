@@ -152,7 +152,7 @@ lookupEnv Here      (ECons xs _)    = xs
 lookupEnv (There i) (ECons _ rest)  = lookupEnv i rest
 
 ||| A query of the theory over the relations of `env`: a base relation, a selection, a projection (the select list),
-||| a product (an inner join is a selection of one), a union-all and the empty bag.
+||| a product (an inner join is a selection of one), a union-all, the empty bag and a constant relation.
 public export
 data Q : List Type -> Type -> Type where
   Base     : Elem a env -> Q env a
@@ -161,6 +161,8 @@ data Q : List Type -> Type -> Type where
   Product  : Q env a -> Q env b -> Q env (a, b)
   UnionAll : Q env a -> Q env a -> Q env a
   Empty    : Q env a
+  ||| A constant relation written in the query (the IR's `AtomValues`).
+  Values   : List a -> Q env a
 
 public export
 pairs : List a -> List b -> List (a, b)
@@ -176,6 +178,7 @@ eval db (Project f q)  = map f (eval db q)
 eval db (Product a b)  = pairs (eval db a) (eval db b)
 eval db (UnionAll a b) = eval db a ++ eval db b
 eval db Empty          = []
+eval db (Values xs)    = xs
 
 --------------------------------------------------------------------------------------------------------------------
 -- Derivations
@@ -210,6 +213,12 @@ data Rewrite : Q env a -> Q env a -> Type where
   ProductEmpty  : Rewrite (Product Empty b) Empty
   ||| a × ∅ = ∅ (a region with an atom of no row is empty, wherever the atom stands)
   ProductEmptyR : Rewrite (Product a Empty) Empty
+  ||| q × {c} = π_(x ↦ (x, c)) q: a one-row constant factor is its row, read beside every row (the IR's ConstantRow)
+  ConstantRight : Rewrite (Product q (Values [c])) (Project (\x => (x, c)) q)
+  ||| {c} × q = π_(y ↦ (c, y)) q
+  ConstantLeft  : Rewrite (Product (Values [c]) q) (Project (\y => (c, y)) q)
+  ||| {} = ∅: a constant relation of no row is the empty bag (the IR's empty form)
+  ValuesNone    : Rewrite (Values []) Empty
   ||| σ_(p ∧ p) q = σ_p q (a conjunct twice is once)
   SelectIdem    : Rewrite (Select (PAnd p p) q) (Select p q)
   ||| a ⊎ b = b ⊎ a (bags only: the order of the rows changes)
@@ -316,6 +325,10 @@ filterRight p (x :: xs) ys =
 pairsNil []        = Refl
 pairsNil (x :: xs) = pairsNil xs
 
+0 pairsOne : (xs : List a) -> (c : b) -> pairs xs [c] = map (\x => (x, c)) xs
+pairsOne []        c = Refl
+pairsOne (x :: xs) c = cong ((x, c) ::) (pairsOne xs c)
+
 0 andSelf : (b : Bool) -> b && b = b
 andSelf True  = Refl
 andSelf False = Refl
@@ -385,6 +398,9 @@ sound db (ProjectUnion {f} {a} {b})  = permOfEq (mapApp f (eval db a) (eval db b
 sound db (ProductUnion {a} {b} {c})  = permOfEq (pairsApp (eval db a) (eval db b) (eval db c))
 sound db ProductEmpty                = PNil
 sound db (ProductEmptyR {a})         = permOfEq (pairsNil (eval db a))
+sound db (ConstantRight {q} {c})     = permOfEq (pairsOne (eval db q) c)
+sound db (ConstantLeft {q} {c})      = permOfEq (appendNilRightNeutral (map (\y => (c, y)) (eval db q)))
+sound db ValuesNone                  = PNil
 sound db (SelectIdem {p} {q})        = permOfEq (filterExt (\x => andSelf (holds p x)) (eval db q))
 sound db (UnionComm {a} {b})         = permAppComm (eval db a) (eval db b)
 sound db (UnionAssoc {a} {b} {c})    = permOfEq (appAssoc (eval db a) (eval db b) (eval db c))
