@@ -219,9 +219,9 @@ finBelow (S _) Z = Found FZ
 finBelow (S k) (S i) = mapLookup FS (finBelow k i)
 
 ||| Every position of a draft region as its Fin, refused (an internal error) past the region's relations.
-regionAtWidth : (ds : List (DraftRel ip)) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftCol, SortDir)
-              -> Either PlanRefusal (AtWidth ip (length ds))
-regionAtWidth ds es ls ks =
+atWidth : (ds : List (DraftRel ip)) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftCol, SortDir)
+        -> Either PlanRefusal (AtWidth ip (length ds))
+atWidth ds es ls ks =
   [| MkAtWidth (traverse rel (fromList ds)) (traverseE edge es)
               (traverseE (\pr => map (MkLocalPred (fst pr)) (at (snd pr))) ls) (traverseE key ks) |]
   where
@@ -260,6 +260,13 @@ regionAtWidth ds es ls ks =
     rel : DraftRel ip -> Either PlanRefusal (RegionRel ip 0 (length ds))
     rel d = case d.accesses of
       MkNonEmpty a as => [| (\x, xs => MkRegionRel d.source d.heading d.columns (MkNonEmpty x xs)) (access a) (traverseE access as) |]
+
+||| A draft region of at least one relation at its width (`S w`): a region of none is no join problem (Plan.Node's
+||| OneRow plans a rule of no atom; inside a union or beside an existence test one is not planned yet).
+regionAtWidth : List (DraftRel ip) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftCol, SortDir)
+              -> Either PlanRefusal (w : Nat ** AtWidth ip (S w))
+regionAtWidth [] _ _ _ = Left (FormNotPlanned "a rule reading no relation inside a union or beside an existence test")
+regionAtWidth (d :: ds) es ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es ls ks)
 
 ||| The accesses of a table atom (atom `atom` of region `region`, relation `i` of the planned region, relation `rel`,
 ||| heading `hd`, occurrence `occ`): one per probe Analysis.Index made of the atom (Analysis.Index.probesOf), each read
@@ -424,10 +431,26 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
           Missing => []
 
 ||| A region before plan selection. Its next free name labels it when it participates in a union.
+public export
 record Prepared (0 ip : IndexPlan) (h : Heading) where
   constructor MkPrepared
   arm : ArmInput ip h
   0 distinct : RowsDistinct arm.problem.top.rowsKind
+
+||| A region of at least one relation (`S w`) as its join problem: partitioned into problems of at most eight relations
+||| (Plan.Enumerate.partitionFences, its fences named from `next`), its plan selected later; the statement's SQL is bound
+||| to the problems' regions only when it is printed (Plan.Project), so a predicate partitioning moved into a fence is
+||| spelled there. A region of no relation is no problem (the enumerator has no plan of it): a rule of no atom is
+||| planned as OneRow instead.
+export
+finishRegion : {w : Nat} -> (region : JoinRegion ip 0 (S w)) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind)
+            -> Either PlanRefusal (Prepared ip region.output)
+finishRegion region sqlParts next d =
+  case partitionFences next region of
+    FenceRefused why => Left (FenceUnbuilt why)
+    Fenced p kind out =>
+      Right (MkPrepared (MkArmInput (next + toB32 p.fenceCount) p out sqlParts)
+               (replace {p = RowsDistinct} (sym kind) d))
 
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
@@ -466,7 +489,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
                                 allConstants = constants ++ added.constants
                              in case regionAtWidth allRels allEdges predLocals want of
                               Left why => Left why
-                              Right pl => case sob of
+                              Right (_ ** pl) => case sob of
                                   BagHead =>
                                     finishRegion (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants pl.want limit BagRows)
                                       sqlParts next RowsMayRepeat
@@ -580,17 +603,6 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
               (paramColumns h)
     relOf _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
-    ||| Partition the region into join problems of at most eight relations (Plan.Enumerate.partitionFences, its fences
-    ||| named from `next`), then select its plan; the statement's SQL is bound to the problems' regions only when it is
-    ||| printed (Plan.Project), so a predicate partitioning moved into a fence is spelled there.
-    finishRegion : {w : Nat} -> (region : JoinRegion ip 0 w) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind) ->
-                   Either PlanRefusal (Prepared ip region.output)
-    finishRegion region sqlParts next d =
-      case partitionFences next region of
-        FenceRefused why => Left (FenceUnbuilt why)
-        Fenced p kind out =>
-          Right (MkPrepared (MkArmInput (next + toB32 p.fenceCount) p out sqlParts)
-                   (replace {p = RowsDistinct} (sym kind) d))
 
 -- A binding region and the existence tests over its rows, as Logical.Build lowers a rule with semijoin and antijoin
 -- conjuncts: `let b = (B ⋉ T1 ▷ T2 ..) in σ π (b)`, B one match region, each test's inner side one relation parameter.
@@ -656,6 +668,18 @@ planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = planRegionOf i
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
 planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned "an order over a term other than one match region")
+
+||| A rule of no atom: the one row of its head's terms where its conjuncts (each constant: there is no atom to read)
+||| hold, up to its limit, planned as OneRow over no relation, never as a join problem. Its bound is one row.
+oneRow : PlanInputs ip -> (hd : Heading) -> List (Expr out TyBool) -> Proj out (attributes hd) -> RowLimit
+      -> Either PlanRefusal (PlannedRel ip hd)
+oneRow inp hd sel proj limit =
+  let occOf = \i => inp.firstFree + toB32 i
+      conjs = concatMap conjuncts sel
+      constants = zipWith (\k, c => MkPredRef k (termSpell inp.catalogue 0 occOf [] c)) (natsBelow (length conjs)) conjs in
+  map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit) (atMost 1)
+                                  (MkPlanCost OConst (atMost 1) 0 0 0 0 0 (ArmsKey [])) RowsMayRepeat) inp.firstFree)
+      (selectList inp.catalogue 0 occOf [] hd proj)
 
 ||| One arm or standalone rule, its rows wanted in `want` (Analysis.Closure's wanted order of its first region, the one
 ||| its demands asked an index for). The binding region and its tests share a base probe offset.
@@ -729,6 +753,12 @@ planRel : PlanInputs ip -> Rel renv cenv h -> Either PlanRefusal (PlannedRel ip 
 planRel inp (FacetUnion a b rest _) = planUnion inp a b rest []
 planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) =
   planUnion inp a b rest (ob.firstKey :: ob.laterKeys)
+planRel inp (Join hd AtomsNil sel proj _ _) = oneRow inp hd sel proj AllRows
+planRel inp (OrderLimit (Join hd AtomsNil sel proj _ _) (ExactOrder _ lim) _) = oneRow inp hd sel proj (limitOf lim)
+  where
+    limitOf : Limit cenv -> RowLimit
+    limitOf Unlimited = AllRows
+    limitOf (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e))
 planRel inp q = do
   (MkPrepared (MkArmInput next p out sql) d, _) <- prepareRegion inp 0 q
   entry <- selectPlan p sql d

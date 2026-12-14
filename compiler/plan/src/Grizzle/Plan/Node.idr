@@ -1151,6 +1151,11 @@ data PlanNode : (0 ip : IndexPlan) -> Heading -> Type where
   OneProblem : ProblemPlan ip h -> PlanNode ip h
   UnionArms : (arms : List1 (Bits32, ProblemPlan ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
               -> PlanNode ip h
+  ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
+  ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
+  ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
+  ||| none is built (Plan.Rel's finishRegion takes a region of at least one relation).
+  OneRow : (sql : RegionSql) -> (constants : List PredRef) -> (limit : RowLimit) -> PlanNode ip h
 
 ||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
 ||| arm.
@@ -1161,12 +1166,14 @@ export
 problemsOf : PlanNode ip h -> List (ArmName, ProblemPlan ip h)
 problemsOf (OneProblem p) = [(NoArm, p)]
 problemsOf (UnionArms arms _ _) = map (\np => (ArmNamed (fst np), snd np)) (forget arms)
+problemsOf (OneRow _ _ _) = []
 
 ||| The rows kind of a statement: its top region's, its union's, or the split semijoin's left side's.
 public export
 topRowsKind : PlanNode ip h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
 topRowsKind (UnionArms _ _ rk) = armRowsKind rk
+topRowsKind (OneRow _ _ _) = BagRows
 
 ||| Whether a plan's rows are a set: by Analysis.Closure's proof that they are distinct, or a bag.
 public export

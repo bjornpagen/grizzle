@@ -304,6 +304,36 @@ mutual
       (_, Left why, _) => Left why
       (_, _, Left why) => Left why
 
+-- The grouping, its condition and the order the caller's shape states over a statement's items' terms.
+shapedOver : {0 ar : Nat} -> SelectShape ar -> List1 (SqlExpr ar NotNull) -> List (OrderItem ar)
+          -> Out (List (SqlExpr ar NotNull), HavingClause ar, List (OrderItem ar))
+shapedOver AsPlanned _ order = Right ([], NoHaving, order)
+shapedOver DuplicateItems items order = Right (forget items, HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))), order)
+shapedOver (OrderedByItems by) items order = map (\es => ([], NoHaving, order ++ map (\e => MkOrderItem e SortAsc) (forget es))) (by items)
+
+||| A statement reading no relation (OneRow): its select list over no FROM, its constant conjuncts as its WHERE, its
+||| limit, and the shape its caller states over its items.
+oneRowStatement : {0 ip : IndexPlan} -> {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> RegionSql -> List PredRef
+               -> RowLimit -> OffsetClause
+               -> Out (SelectStmt ar)
+oneRowStatement st shape sql cs lim offset =
+  case ( traverseOut (predExpr {ip = ip} st []) cs
+       , traverseOut (\lc => map (\e => (e, fst lc)) (spellIn {ip = ip} st [] (snd lc))) sql.select
+       , limitOf lim ) of
+    (Right ws, Right (t :: ts), Right limit) =>
+      map (\(gb, hv, order) => MkSelectStmt []
+            (BodySingle (MkSelectCore SelectAll (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) [] (whereOf ws) gb hv))
+            order limit offset)
+        (shapedOver shape (map fst (t ::: ts)) [])
+    (Right _, Right [], _) => Left NoOutputColumns
+    (Left why, _, _) => Left why
+    (_, Left why, _) => Left why
+    (_, _, Left why) => Left why
+  where
+    limitOf : RowLimit -> Out (LimitClause ar)
+    limitOf AllRows = Right NoLimit
+    limitOf (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
+
 ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
 ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
 ||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
@@ -325,18 +355,12 @@ problemStatement st shape pp offset =
                            (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts))
                               [item] (whereOf ws) gb hv))
                            order' limit offset)
-                         (shaped shape (map fst (t ::: ts)) order)
+                         (shapedOver shape (map fst (t ::: ts)) order)
         (Left why, _, _, _) => Left why
         (_, Left why, _, _) => Left why
         (_, _, Left why, _) => Left why
         (_, _, _, Left why) => Left why
   where
-    -- The grouping, its condition and the order the caller's shape states over the items' terms.
-    shaped : SelectShape ar -> List1 (SqlExpr ar NotNull) -> List (OrderItem ar) -> Out (List (SqlExpr ar NotNull), HavingClause ar, List (OrderItem ar))
-    shaped AsPlanned _ order = Right ([], NoHaving, order)
-    shaped DuplicateItems items order = Right (forget items, HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))), order)
-    shaped (OrderedByItems by) items order = map (\es => ([], NoHaving, order ++ map (\e => MkOrderItem e SortAsc) (forget es))) (by items)
-
     -- A set head whose region's rows may repeat removes duplicates in its own SELECT, before its LIMIT.
     distinctOf : RowsKind -> SelectDistinct
     distinctOf DedupedRows = SelectDistinctAll
@@ -373,6 +397,7 @@ export
 statementOf : {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> OffsetClause -> PlanEntry ip h -> Out (SelectStmt ar)
 statementOf st shape offset e = case e.node of
   OneProblem pp => problemStatement st shape pp offset
+  OneRow sql cs lim => oneRowStatement {ip = ip} st shape sql cs lim offset
   UnionArms (a0 ::: as) order rk => case shape of
    AsPlanned =>
     case (armCore st a0, traverseOut (armCore st) as) of

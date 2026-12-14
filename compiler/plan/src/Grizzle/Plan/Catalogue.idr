@@ -394,13 +394,14 @@ mutual
     LastOne => occurrencesIn ixp t fp.chosen.region fp.chosen.plan
     Earlier e => fenceOccurrences ixp t e
 
--- The occurrences of a planned statement: its one problem's, or every arm's.
+-- The occurrences of a planned statement: its one problem's, every arm's, or none (a statement reading no relation).
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry ixp h -> Outcome (List (Occurrence ixp))
 occurrencesOf ixp e = case e.node of
   OneProblem pp => occurrencesIn ixp pp.fences pp.top.region pp.top.plan
   UnionArms arms _ _ =>
     mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
                                  (forget arms))
+  OneRow _ _ _ => Done []
 
 -- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
 -- projected, its parameters bound $1.. by the planner, and the facts of every occurrence of the chosen plan.

@@ -1,0 +1,58 @@
+||| Compile-fail control for bug class B23 (PARTIAL-ICE: an internal error a user's program reaches): a rule of no atom
+||| was made a join problem of no relation, which the enumerator has no plan of (dphyp's frontier is empty: the
+||| planner's internal error "the planner failed a read", on QTI's floorWrite and mediaSupersedeWrite). A join problem
+||| is built only of a region of at least one relation (Plan.Rel's finishRegion takes `JoinRegion ip 0 (S w)`), and a
+||| rule of no atom is planned as Plan.Node's OneRow, so the buggy program is not one. The block must fail to type-check
+||| with the error it names, beside its control, the same program over a region of one relation, which elaborates; the
+||| Idris gate builds this module.
+module RegionControl
+
+import Data.Vect
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Analysis.Index
+import Grizzle.Analysis.Bounds
+import Grizzle.Plan.Node
+import Grizzle.Plan.Select
+import Grizzle.Plan.Rel
+
+%default total
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Fixtures: a write's captured delta (one relation), and a region over it or over nothing.
+
+public export
+NoIndexes : IndexPlan
+NoIndexes = MkIndexPlan []
+
+public export
+Column : SqlIdent
+Column = spell (Alias 0)
+
+public export
+Out : Heading
+Out = MkHeading [] Refl
+
+public export
+Delta : RegionRel NoIndexes 0 1
+Delta = MkRegionRel (DeltaRows 0 Column) (MkHeading [] Refl) []
+          (MkNonEmpty (MkAccess DeltaScan noRels (atMost 1) []) [])
+
+||| A region of `n` relations, its output Out, no edge, predicate or wanted order.
+public export
+Over : Vect n (RegionRel NoIndexes 0 n) -> JoinRegion NoIndexes 0 n
+Over rels = MkJoinRegion Out (\_, _ => atMost 1) rels [] [] [] [] AllRows BagRows
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A join problem is built only of a region of at least one relation.
+
+||| A region of one relation is a join problem.
+oneRelation : Either PlanRefusal (Prepared NoIndexes Out)
+oneRelation = finishRegion (Over [Delta]) (MkRegionSql []) 0 RowsMayRepeat
+
+-- bug B23 (control oneRelation): a rule of no atom made a join problem of no relation, which the enumerator has no plan of, so the planner's internal error reached the author ("the planner failed a read")
+failing "Mismatch between: 0 and S ?w."
+  noRelation : Either PlanRefusal (Prepared NoIndexes Out)
+  noRelation = finishRegion (Over {n = 0} Data.Vect.Nil) (MkRegionSql []) 0 RowsMayRepeat
