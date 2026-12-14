@@ -52,7 +52,7 @@ type Challenge = { readonly kind: "exactly"; readonly value: string } | { readon
 /** A request to the fixture's Worker and its answer. */
 interface RequestCase {
 	readonly name: string
-	readonly request: Parameters<typeof workerAnswer>[0]
+	readonly request: Parameters<typeof workerAnswer>[1]
 	readonly status: number
 	readonly challenge: Challenge
 	readonly body: (text: string) => boolean
@@ -322,7 +322,7 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 		situations: [],
 		check: () => (value) =>
 			Effect.gen(function* () {
-				const answer = yield* workerAnswer(value.request)
+				const answer = yield* workerAnswer(resources, value.request)
 				assert.equal(answer.status, value.status, `${value.name}: the status`)
 				const header = answer.headers.get("www-authenticate")
 				assert.equal(
@@ -410,6 +410,81 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 				original: "if (described !== undefined) {",
 				replacement: 'if (described !== undefined && path === "") {',
 				why: "The protected resource metadata is not answered at its well-known path: the GET case answers 404."
+			}
+		]
+	}
+)
+
+/**
+ * Blueprint's MCP door as metis declares it and alphatest's staff sign-in reaches it, byte for byte: the door at /m/mcp
+ * of alphatest.alpha.school, its grants issued by Clerk's instance at clerk.alphatest.alpha.school, each holding
+ * `profile`. Written out by hand from v1's door, sharing no code with the edge.
+ */
+const blueprintOrigin = "https://alphatest.alpha.school"
+const blueprint: McpResources = {
+	authorizationServer: "https://clerk.alphatest.alpha.school",
+	endpoints: { qti: { uri: `${blueprintOrigin}/m/mcp`, scopes: ["profile"] } }
+}
+const blueprintMetadataUrl = `${blueprintOrigin}/.well-known/oauth-protected-resource/m/mcp`
+
+/** Each request to Blueprint's door and the exact bytes its status line, challenge and body must carry. */
+const blueprintCases: ReadonlyArray<{
+	readonly name: string
+	readonly request: RequestCase["request"]
+	readonly status: number
+	readonly challenge: Challenge
+	readonly body: string
+}> = [
+	{
+		name: "the metadata at /.well-known/oauth-protected-resource/m/mcp: resource /m/mcp, Clerk's instance its server",
+		request: () => Effect.succeed(new Request(blueprintMetadataUrl)),
+		status: 200,
+		challenge: none,
+		body: '{"resource":"https://alphatest.alpha.school/m/mcp","authorization_servers":["https://clerk.alphatest.alpha.school"],"scopes_supported":["profile"],"bearer_methods_supported":["header"]}'
+	},
+	{
+		name: "a call at /m/mcp with no token: 401 naming the metadata URL and scope profile, as v1's door",
+		request: (s) =>
+			Effect.map(toolsList("")(s), (request) => new Request(`${blueprintOrigin}/m/mcp`, request)),
+		status: 401,
+		challenge: exactly(
+			'Bearer resource_metadata="https://alphatest.alpha.school/.well-known/oauth-protected-resource/m/mcp", scope="profile"'
+		),
+		body: '{"_tag":"RequestRefused","kind":"noToken","message":"no Authorization: Bearer token"}'
+	}
+]
+
+/** Blueprint's door answers each request with exactly the bytes alphatest's sign-in reads. */
+export const blueprintsDoorAnswersItsDeclaredPaths = property.exhaust(
+	finite((source) => Arr.getUnsafe(blueprintCases, source.draw(int(0, blueprintCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.gen(function* () {
+				const answer = yield* workerAnswer(blueprint, value.request)
+				assert.equal(answer.status, value.status, `${value.name}: the status`)
+				assert.equal(
+					answer.headers.get("www-authenticate"),
+					value.challenge.kind === "exactly" ? value.challenge.value : null,
+					`${value.name}: the challenge`
+				)
+				assert.equal(answer.headers.get("content-type"), "application/json", value.name)
+				assert.equal(answer.text, value.body, `${value.name}: the body`)
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "Blueprint's MCP door paths (metis, 14 Dec), v1's door; RFC 9728 §2, §3.1, §5.1"
+		},
+		box: "every request of blueprintCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/oauth/resource.ts",
+				original: "metadataUrl: `${origin}${metadataPrefix}${path}`,",
+				replacement: "metadataUrl: `${origin}${metadataPrefix}`,",
+				why: "The 401 at /m/mcp names the origin's metadata, not /m/mcp's: alphatest's sign-in discovers no resource."
 			}
 		]
 	}

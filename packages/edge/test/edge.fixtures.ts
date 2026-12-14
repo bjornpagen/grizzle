@@ -405,14 +405,14 @@ interface Env {
 /** The deploy-time settings the fixture's app names: its media origin. */
 const mcpSettings = { MEDIA_ORIGIN: "https://media.example.com" } as const
 
-/** A host serving `module` as a production mount does (Clerk's sessions), over the model's store. */
+/** A host serving `module` as a production mount does (Clerk's sessions), over the model's store, its MCP endpoints the protected resources `declared` states. */
 const worker =
-	(store: Store, module: Endpoints<ModelDb>, lifetime: number) =>
+	(store: Store, module: Endpoints<ModelDb>, lifetime: number, declared: McpResources) =>
 	(request: Request, env: Env): Promise<Response> =>
 		handlerOf<ModelDb | Signature.Signature | HttpClient.HttpClient>(
 			module,
 			mcpSettings,
-			resources
+			declared
 		)(request, {
 			sessions: clerkSessions({
 				keys: {
@@ -1313,7 +1313,7 @@ export const answered = (
 		}
 		const request = yield* c.request(k)
 		const response = yield* Effect.promise(() =>
-			worker(store, endpoints, c.lifetime)(request, envOf(k))
+			worker(store, endpoints, c.lifetime, resources)(request, envOf(k))
 		)
 		const text = yield* Effect.promise(() => response.text())
 		const read = readJson(text)
@@ -1331,6 +1331,7 @@ export const answered = (
  * instance's keys (a browser's session token among its makers): its status, its headers and its body's text.
  */
 export const workerAnswer = (
+	declared: McpResources,
 	request: (session: {
 		readonly token: Effect.Effect<string>
 		readonly post: typeof post
@@ -1341,7 +1342,7 @@ export const workerAnswer = (
 		const store: Store = { items: new Map([["i_a", { id: "i_a", title: "a" }]]), reachable: true }
 		const sent = yield* request({ token: sessionToken(activeSession, k.current), post })
 		const response = yield* Effect.promise(() =>
-			worker(store, endpoints, farFuture)(sent, envOf(k))
+			worker(store, endpoints, farFuture, declared)(sent, envOf(k))
 		)
 		const text = yield* Effect.promise(() => response.text())
 		return { status: response.status, headers: response.headers, text }
@@ -1765,9 +1766,7 @@ export const hostCases: ReadonlyArray<HostCase> = [
  * The status a host `mount` built answers a read of Item.list with, its runtime the real one over a database nothing
  * listens for, so a verified call ends Unavailable (503) and an unverified one 401.
  */
-export const hostAnswer = (
-	c: HostCase
-): Effect.Effect<{ readonly status: number }> =>
+export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number }> =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const k = yield* keys
@@ -1895,7 +1894,7 @@ export const confirmRoundTrip = (
 			Effect.gen(function* () {
 				const sent = yield* request
 				const response = yield* Effect.promise(() =>
-					worker(store, endpoints, farFuture)(sent, envOf(k))
+					worker(store, endpoints, farFuture, resources)(sent, envOf(k))
 				)
 				const text = yield* Effect.promise(() => response.text())
 				const read = readJson(text)
