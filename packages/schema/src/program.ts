@@ -40,6 +40,7 @@ import {
 import type { AnyRelation, Claims, Constraint, Relation } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
+	attributesOf,
 	type BaseField,
 	type Bool,
 	type Decl,
@@ -51,6 +52,8 @@ import {
 	type Field,
 	type FieldType,
 	type Heading,
+	headingOf,
+	type HeadingOf,
 	here,
 	isBaseField,
 	type Lower,
@@ -69,8 +72,10 @@ import {
 	thenLower,
 	type TransactionClock,
 	type Ty,
+	type Valued,
 	type WriteKind
 } from "#schema/value.ts"
+import { compareCodePoints } from "#schema/wire.ts"
 
 const reads = (
 	kind: DeclKindOf,
@@ -131,7 +136,7 @@ const tagsText = (h: Heading): string =>
 	JSON.stringify(
 		Object.entries(h)
 			.map(([a, t]) => [a, t.ty] as const)
-			.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+			.toSorted(([a], [b]) => compareCodePoints(a, b))
 	)
 
 /** A bound argument of the wrong kind for its parameter, or a relation parameter of another heading. */
@@ -520,7 +525,105 @@ export interface ReadBack {
 }
 
 /** A change's tuples: a relation parameter of the program, or a rule's. */
-export type Tuples<N extends string, P> = RelationParam<Heading> | RuleBody<N, P, object>
+export type Tuples<N extends string, P, H extends Heading> =
+	| RelationParam<Heading>
+	| RuleBody<N, P, object>
+	| LiteralTuples<H>
+
+/** A literal tuple of a relation of heading H: a value of each attribute its caller writes, a term or a host literal. */
+export type LiteralTuple<H extends Heading> = {
+	readonly [K in keyof CallerHeading<H>]:
+		| Valued<CallerHeading<H>[K]["ty"]>
+		| HostLiteral<CallerHeading<H>[K]>
+}
+
+type HostLiteral<F> = F extends { readonly of: (value: infer V) => unknown } ? V : never
+
+/** A change's literal tuples (`g.tuples(R, [...])`): at least one, written as the description's `values`. */
+export interface LiteralTuples<H extends Heading> {
+	readonly literalTuples: H
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly body: Lowering<D.RelationExpr>
+}
+
+/**
+ * `u.insert(Grade, g.tuples(Grade, [{ level: "a", points: 4n }, { level: "b", points: 3n }]))`: tuples a program
+ * states itself, each a value of every attribute its relation's caller writes (a term or the attribute type's host
+ * literal), at least one; a relation parameter is the caller's tuples, a rule's the database's.
+ */
+export const tuples = <H extends Heading>(
+	relation: Relation<string, H, Writable>,
+	rows: readonly [LiteralTuple<H>, ...ReadonlyArray<LiteralTuple<H>>]
+): LiteralTuples<H> => {
+	const span = here()
+	const heading = Object.fromEntries(
+		Object.entries(relation.heading)
+			.filter(([, spec]) => !isBaseField(spec))
+			.toSorted(([a], [b]) => compareCodePoints(a, b))
+	)
+	const attributes = Object.keys(heading)
+	const cells = rows.map((row) =>
+		attributes.map((a): Valued<Ty> => {
+			const spec = heading[a]
+			const v: unknown = Reflect.get(row, a)
+			return isValued(v) ? v : literalOf(spec, v, span, a)
+		})
+	)
+	const h = headingOf(heading, span, `the tuples of ${relation.name}`)
+	const refusals = [...h.refusals, ...cells.flatMap((row) => row.flatMap((c) => c.refusals))]
+	return {
+		literalTuples: relation.heading,
+		refusals,
+		body:
+			h.entries.kind === "nonEmpty"
+				? ((entries: HeadingOf) => ({
+						kind: "lowers" as const,
+						lower: (l: Lower): D.RelationExpr =>
+							l.spanned(
+								{
+									kind: "values",
+									heading: attributesOf(entries, l),
+									tuples: cells.map((row) => row.map((c) => c.value(l)))
+								},
+								span
+							)
+					}))(h.entries.items)
+				: { kind: "refused" }
+	}
+}
+
+const isValued = (v: unknown): v is Valued<Ty> =>
+	typeof v === "object" && v !== null && "value" in v && "expr" in v
+
+/** A host value as its attribute type's literal, or refused where the type has none. */
+const literalOf = (
+	spec: FieldType<Ty> | undefined,
+	value: unknown,
+	span: SourceSpan,
+	attribute: string
+): Valued<Ty> => {
+	if (spec !== undefined && "of" in spec && typeof spec.of === "function") {
+		const made: unknown = spec.of(value)
+		if (isValued(made)) {
+			return made
+		}
+	}
+	return {
+		ty: ["prim", "text"],
+		value: () => ({ kind: "text", text: "" }),
+		expr: () => ({ kind: "literal", value: { kind: "text", text: "" } }),
+		vars: [],
+		origins: [],
+		fields: [],
+		refusals: [
+			{
+				code: "GZ0102",
+				span,
+				message: `attribute ${attribute} takes no host literal: write a value of its type`
+			}
+		]
+	}
+}
 
 type Writable = "insertOnly" | "mutable"
 
@@ -528,19 +631,19 @@ type Writable = "insertOnly" | "mutable"
 export interface Update<N extends string, P> {
 	readonly insert: <H extends Heading>(
 		r: Relation<N, H, Writable>,
-		tuples: Tuples<N, P>
+		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
 	readonly put: <H extends Heading>(
 		r: Relation<N, H, Writable>,
-		tuples: Tuples<N, P>
+		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
 	readonly update: <H extends Heading>(
 		r: Relation<N, H, "mutable">,
-		tuples: Tuples<N, P>
+		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
 	readonly delete: <H extends Heading>(
 		r: Relation<N, H, "mutable">,
-		tuples: Tuples<N, P>
+		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
 	readonly readBack: (name: string, read: (q: Read<N, P>) => RelExpr<object>) => ReadBack
 }
@@ -595,21 +698,29 @@ const isChange = (item: Change | ReadBack): item is Change => "change" in item
 const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 	const changeOf =
 		(op: D.ChangeOp) =>
-		<H extends Heading>(r: Relation<N, H, Writable>, tuples: Tuples<N, P>): GuardedChange<N, H> => {
+		<H extends Heading>(
+			r: Relation<N, H, Writable>,
+			tuples: Tuples<N, P, H>
+		): GuardedChange<N, H> => {
 			const span = here()
 			const t: { readonly refusals: ReadonlyArray<Refusal>; readonly tuples: Lowering<D.Tuples> } =
-				"param" in tuples
+				"literalTuples" in tuples
 					? {
-							refusals: foreignOrigins([tuples], scope.allowed, span, `a change of ${r.name}`),
-							tuples: { kind: "lowers", lower: (l) => l.rows(tuples.param) }
+							refusals: tuples.refusals,
+							tuples: thenLower(tuples.body, (_, body): D.Tuples => ({ kind: "expr", body }))
 						}
-					: ((p) => ({
-							refusals: p.refusals,
-							tuples: thenLower(p.rule, (_, rule): D.Tuples => ({
-								kind: "expr",
-								body: { kind: "rules", arms: [rule] }
-							}))
-						}))(runRule(scope, tuples))
+					: "param" in tuples
+						? {
+								refusals: foreignOrigins([tuples], scope.allowed, span, `a change of ${r.name}`),
+								tuples: { kind: "lowers", lower: (l) => l.rows(tuples.param) }
+							}
+						: ((p) => ({
+								refusals: p.refusals,
+								tuples: thenLower(p.rule, (_, rule): D.Tuples => ({
+									kind: "expr",
+									body: { kind: "rules", arms: [rule] }
+								}))
+							}))(runRule(scope, tuples))
 			const row = rowOfHeading(r.heading, (attribute) => ({ kind: "row", attribute }))
 			const guarded = (
 				guards: ReadonlyArray<Expr<Bool, TransactionClock>>,

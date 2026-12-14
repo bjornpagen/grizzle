@@ -84,6 +84,7 @@ export {
 	textResource,
 	tool,
 	transition,
+	tuples,
 	tuplesOf,
 	tuplesWhere,
 	unconfirmed,
@@ -126,6 +127,8 @@ export type {
 	SnapshotReads,
 	SnapshotStart,
 	Transition,
+	LiteralTuple,
+	LiteralTuples,
 	OutcomeArm,
 	Watch
 } from "#schema/program.ts"
