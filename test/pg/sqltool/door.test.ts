@@ -20,7 +20,7 @@
  * Oracle: PostgreSQL's privilege checks and commit visibility against the generated grants, and the seeded rows.
  */
 
-import { isArray, isObject, type Json, readJson } from "@bjornpagen/grizzle-text/json"
+import { isArray, isObject, type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
@@ -94,8 +94,8 @@ const textOf = (value: Json): string => (typeof value === "string" ? value : "")
 
 /**
  * The agent: the generated module's door served by the edge's test host on a free port, its SQL tool's psql login
- * `review` and a second reviewer `peer` each a session over the member's socket by peer, then each call, printed as one
- * JSON line: every tools/call's JSON-RPC answer, and `peer`'s direct read of the pseudonyms.
+ * `review` a session over the member's socket by peer, then each call, printed as one
+ * JSON line: every tools/call's JSON-RPC answer, and the second reviewer `peer`'s read of the pseudonyms at its own psql session.
  */
 /**
  * An error oracle (metis's G10): a statement that divides by zero exactly when a row it may read matches, so its failure
@@ -109,7 +109,8 @@ const agentProgram = (checkoutRoot: string, tooLong: string) =>
 			`import { Duration, Effect } from "effect"`,
 			`import * as M from "./review.schema.g.js"`,
 			`import { kept, serveOracle } from "${checkoutRoot}/packages/edge/src/oracle.ts"`,
-			`import { Deadline, NodeDb, sqlTool } from "${checkoutRoot}/packages/run/src/index.ts"`,
+			`import { Deadline, NodeDb } from "${checkoutRoot}/packages/run/src/index.ts"`,
+			`import pg from "pg"`,
 			`const reach = { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }`,
 			`const endpoints = M.doorEndpoints`,
 			`const pools = kept(NodeDb.layer({ login: endpoints.login, reach, credential: { tag: "Peer" }, host: { tag: "LongLived" }, deploymentId: "door" }))`,
@@ -118,15 +119,16 @@ const agentProgram = (checkoutRoot: string, tooLong: string) =>
 			`const pseudonyms = 'SELECT pseudonym FROM "__grizzle__Door__read"."reviewer__ReviewLearner"() ORDER BY pseudonym'`,
 			`const program = Effect.gen(function* () {`,
 			`  const served = yield* serveOracle(endpoints, services, [session("p__Door__review")], {}, 0)`,
-			`  const call = (statements) => Effect.promise(() => fetch(served.mcp + "/reviewDoor", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "review", "x-oracle-claims": "{}" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "review", arguments: { statements }, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } }) }).then((r) => r.json()))`,
+			`  const call = (statements) => Effect.promise(() => fetch(served.mcp + "/reviewDoor", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "review", "x-oracle-claims": "{}" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "review", arguments: { statements }, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } }) }).then(async (r) => { const t = await r.text(); try { return JSON.parse(t) } catch { return { status: r.status, text: t, headers: Object.fromEntries(r.headers) } } }))`,
 			`  const audited = yield* call(['SELECT statement FROM "__grizzle__Door__read"."reviewer__ReviewRead"() ORDER BY statement'])`,
 			`  const refused = yield* call(['${tooLong}'])`,
 			`  const probe = yield* call(['${divisionProbe}'])`,
 			`  const read = yield* call([pseudonyms])`,
 			`  const key = yield* call(['SELECT key FROM "Door"."ReviewKey"'])`,
 			`  const identity = yield* call(['SELECT id FROM "Door"."Learner"'])`,
-			`  const peer = yield* sqlTool(session("p__Door__peer"), { name: "peer", call: 'SELECT x__0, x__1, x__2, x__3 FROM "__grizzle__Door__read"."__sql__review"($1::text[])', budget: 2000 }, [pseudonyms]).pipe(Effect.result)`,
-			`  console.log(JSON.stringify({ audited, refused, probe, read, key, identity, peer: peer._tag === "Success" ? peer.success.map((s) => s.rows) : peer.failure._tag + " " + (peer.failure.code ?? "") }))`,
+			`  const peerClient = new pg.Client({ host: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE, user: "p__Door__peer" })`,
+			`  const peer = yield* Effect.promise(async () => { await peerClient.connect(); try { const r = await peerClient.query(pseudonyms); return r.rows.map((x) => "\\\\x" + Buffer.from(x.pseudonym).toString("hex")) } finally { await peerClient.end() } })`,
+			`  console.log(JSON.stringify({ audited, refused, probe, read, key, identity, peer }))`,
 			`})`,
 			`await Effect.runPromise(Effect.scoped(program))`,
 			`await pools.dispose()`
@@ -170,7 +172,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const audited = Arr.map(answeredRows(at(answer, "audited")), (row) => textOf(Arr.head(itemsOf(row)).pipe(Option.getOrElse((): Json => ""))))
 			assert.ok(
 				Arr.contains(audited, 'SELECT statement FROM "__grizzle__Door__read"."reviewer__ReviewRead"() ORDER BY statement'),
-				`the call's read finds its own statement audited, so the audit committed before it: ${Arr.join(audited, " | ")}`
+				`the call's read finds its own statement audited, so the audit committed before it: ${writeJson(at(answer, "audited"))}`
 			)
 
 			const refusedBy = errorOf(at(answer, "refused"))
@@ -195,12 +197,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.equal(errorOf(at(answer, "key")), "StatementRefused 42501", "the key table is refused")
 			assert.equal(errorOf(at(answer, "identity")), "StatementRefused 42501", "the learners' identities are refused")
 
-			const peer = at(answer, "peer")
-			const peerRows = Arr.head(itemsOf(peer)).pipe(
-				Option.getOrElse((): Json => false),
-				itemsOf,
-				Arr.map((row) => textOf(Arr.head(itemsOf(row)).pipe(Option.getOrElse((): Json => ""))))
-			)
+			const peerRows = Arr.map(itemsOf(at(answer, "peer")), textOf)
 			assert.deepEqual(peerRows, read, "a second reviewer reads the same pseudonyms: one space for the installation")
 		})
 	)

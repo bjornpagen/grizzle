@@ -89,6 +89,8 @@ import Grizzle.Scalar.Helpers
 import Grizzle.Ddl.Functions
 import Grizzle.Ddl.Access
 import Grizzle.Ddl.Reader
+import Grizzle.Ddl.Key
+import Grizzle.Ddl.Graph
 import Grizzle.Ddl.SqlTool
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.Emit.Contract
@@ -1257,16 +1259,28 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
     writer (DbGrant WriterRole (GrantUpdate _ q _ w)) = if q == t then [w] else []
     writer _ = []
 
-||| The installation's helpers (Scalar.Helpers' helpersOf over every computed term's functions), each minted in its
-||| internals schema (Ddl.Function.mintHelper), EXECUTE to the writer roles of every relation whose computed term calls
-||| it (`authority`'s INSERT and UPDATE grants name them).
-helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RootName -> (authority : List (DbObject ev)) -> List (DbObject ev)
-helperObjects cs render root authority =
+||| The installation's helpers, each defined one (Scalar.Helpers' helperDefinition) minted once in its internals schema
+||| (Ddl.Function.mintHelper), in Name's order of the fixed objects: every one a computed term's functions call, EXECUTE
+||| to the writer roles of every relation whose computed term calls it (`authority`'s INSERT and UPDATE grants name
+||| them); and every one a psql entry of the `surface` calls (a released relation's planned read, run as the reader
+||| owner), EXECUTE to the reader owner. A function calling a helper no definition installs was refused where its term
+||| was admitted.
+helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RootName -> (authority : List (DbObject ev))
+             -> (surface : List (DbObject ev)) -> List (DbObject ev)
+helperObjects cs render root authority surface =
   let rels = map (\r => (computedFns cs r, writersOf (render.catTable (declName (envOf cs) r)) authority)) (declarations (envOf cs) KRelation)
       callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
-                        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels) in
-  map (\d => DbFunction (mintHelper (spellIn (InternalsSchema root) (Fixed d.helper)) d (callers d.helper)))
-    (helpersOf (concatMap fst rels))
+                        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels)
+      computed = concatMap fnHelpers (concatMap fst rels)
+      name = \h => spellIn (InternalsSchema root) (Fixed h)
+      surfaced = \h => any (\o => elem (fnKey (name h)) (objDeps o)) surface
+      readers = \h => if surfaced h then [readerOwnerRef root] else [] in
+  concatMap (\h => if elem h computed || surfaced h
+                     then (case helperDefinition h of
+                             Defined d => [DbFunction (mintHelper (name h) d (callers h) (readers h))]
+                             Undefined => [])
+                     else [])
+            allFixed
 
 ||| An installation's objects by layer, the layers in creation order: its roles and logins, its internals
 ||| (Migrate.AdminFunctions' internalsObjects: the internals schema, role, tables, functions and each login's USAGE), the
@@ -1322,7 +1336,7 @@ objectsOf ls views sp render ip cb installer advice released ps =
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
   mapOutcome (\os =>
-      MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority)
+      MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface)
         os clocks claims authority (surface ++ tools) ps.functions)
     (schemaObjects (schemaOf ls) cb render ip sp)))))))
 

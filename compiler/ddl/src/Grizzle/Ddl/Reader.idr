@@ -191,6 +191,11 @@ psqlReaders s = gatherAll one (declarations (envOf s) KPsqlLogin)
 ownerObj : RootName -> RoleObj
 ownerObj root = MkRoleObj (spell (ReaderOwnerRole root)) ReaderOwnerRole ()
 
+||| The installation's reader owner where its kind matters (a helper's EXECUTE: a released entry it runs calls one).
+export
+readerOwnerRef : RootName -> RoleRef ReaderOwnerRole
+readerOwnerRef root = roleRef (ownerObj root)
+
 loginObj : RootName -> PsqlReader -> RoleObj
 loginObj root l = MkRoleObj (spell (PsqlLoginRole root l.name)) PsqlLoginRole l.connections
 

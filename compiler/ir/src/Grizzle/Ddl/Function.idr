@@ -151,12 +151,14 @@ mintClockStamp n ps fits owner body ws advice =
 ||| helper's one-row SELECT, callable by exactly `writers`: the roles that evaluate a term calling it. PostgreSQL checks
 ||| EXECUTE as the role computing a stored generated column (and a write's check of a supplied computed value runs in
 ||| the same writer's function), so they are the writer roles granted INSERT or UPDATE on a relation whose computed
-||| term calls it.
+||| term calls it; and `readers`, the reader owner where a psql entry it runs (a released relation's planned read)
+||| calls it.
 export
-mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> FunctionObj
-mintHelper n d ws =
+mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> (readers : List (RoleRef ReaderOwnerRole))
+          -> FunctionObj
+mintHelper n d ws rs =
   MkFunctionObj n (map helperParam (helperParams d)) (ResultType d.result) fits Immutable Invoker
-    (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws)
+    (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws ++ map roleIdent rs)
   where
     helperParam : (SqlIdent, SqlType) -> FnParam
     helperParam (p, t) = MkFnParam p t
