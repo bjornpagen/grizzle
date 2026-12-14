@@ -27,14 +27,11 @@ data RetentionError = MissingObject ObjKey | Conflict ObjKey | InvalidDiff (NonE
 Objects : Type
 Objects = TotalMap ObjKey (RootName, StoredObject)
 
-same : StoredObject -> StoredObject -> Bool
-same a b = printJson (storedJson a) == printJson (storedJson b)
-
 -- A shared physical name has one owner and one definition, including its dependencies and teardown.
 add : Objects -> (RootName, StoredObject) -> Either RetentionError Objects
 add m (root, obj) = case lookupMap obj.key m of
   Missing => Right (insertMap obj.key (root, obj) m)
-  Found (r, old) => if root == r && same obj old then Right m else Left (Conflict obj.key)
+  Found (r, old) => if root == r && obj == old then Right m else Left (Conflict obj.key)
 
 inventory : List Snapshot -> Either RetentionError Objects
 inventory = foldlM (\m, s => foldlM (\acc, o => add acc (snapshotRoot s, o)) m (snapshotObjects s)) emptyMap
@@ -68,7 +65,7 @@ pin installed desired (Hold login b) = do
       case lookupMap o.key installed of
         Missing => Left (MissingObject o.key)
         Found (root, old) =>
-          if schema == spell (InternalsSchema root) && same o old
+          if schema == spell (InternalsSchema root) && o == old
             then add m (root, old) else Left (Conflict o.key)
 
 -- Physical snapshots include still-installed generations. The proposal contains only new heads.

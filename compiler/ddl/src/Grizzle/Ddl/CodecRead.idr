@@ -241,7 +241,7 @@ checkGrant rp o = case o.key of
     Found (Name.LoginRole root u) =>
       let login = roleRef (MkRoleObj (spell (Name.LoginRole root u)) LoginRole)
           expected = storedOf {lockEv = \_, _ => ()} (DbGrant LoginRole (GrantConnect login)) in
-      if printJson (storedJson expected) == printJson (storedJson o) then StoredIs o
+      if expected == o then StoredIs o
         else refuse rp "the database CONNECT grant and revoke for the named login"
     _ => refuse (AtKey "key" :: rp) "a login role's CONNECT grant"
   GrantObjKey (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
