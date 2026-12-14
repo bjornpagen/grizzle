@@ -197,8 +197,10 @@ occurrence s v eqs used i q hd =
     ReadThroughBody vcols => case missingFrom cols vcols of
       [] => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
       (a :: as) => refuse s (ReadOutsideView q (MissingAttributes (MkNonEmpty a as)) 0)
-    -- a released relation read as its own every-row view: the read the reader owner's entry runs (Ddl.Reader)
-    ReadReleased _ => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+    -- a released relation is read only through the reader owner's entry, which runs its body as the owner
+    -- (Access.Views.Released, Plan.Catalogue's derived reads): a program runs as the principal's role, which holds no
+    -- grant of the base relations the body reads, so no program proof admits it
+    ReadReleased _ => refuse s (NoReadPolicy q)
     -- an import read through the principal's barrier view
     ReadThroughImport vcols => case missingFrom cols vcols of
       [] => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)

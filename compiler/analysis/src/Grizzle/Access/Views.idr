@@ -257,6 +257,40 @@ releasedReads v = concatMap (\(p, pv) => concatMap (released p) (mapToList pv.re
       ReadReleased _ => [(p, q)]
       _ => []
 
+isReleased : ReadGrant r -> Bool
+isReleased (ReadReleased _) = True
+isReleased _ = False
+
+||| A principal's release of a derived relation, proved by the principal's own grant on it: minted only by
+||| `provedReleases`, from the views the ReadReleased grant was filed in. A program proof never admits a release
+||| (Access.Terms refuses one); this proof alone plans one, as the reader owner's entry (Plan.Catalogue's derived reads).
+export
+data Released : (0 views : PolicyViews r) -> Type where
+  MkReleased : (principal : DeclPath) -> (relation : QualName) -> (v : ViewsFor {r} views principal)
+            -> (0 granted : isReleased (readGrant v relation) = True) -> Released {r} views
+
+export
+releasedPrincipal : Released {r} views -> DeclPath
+releasedPrincipal (MkReleased p _ _ _) = p
+
+export
+releasedRelation : Released {r} views -> QualName
+releasedRelation (MkReleased _ q _ _) = q
+
+||| Every release of the views, each proved by its principal's grant (`releasedReads`' pairs, in their order).
+export
+provedReleases : (views : PolicyViews r) -> Outcome (List (Released {r} views))
+provedReleases views = gatherAll one (releasedReads views)
+  where
+    mint : (p : DeclPath) -> (q : QualName) -> ViewsFor {r} views p -> Outcome (Released {r} views)
+    mint p q v with (isReleased (readGrant v q)) proof granted
+      _ | True = Done (MkReleased p q v granted)
+      _ | False = Internal (MkIce InAccessViews (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+    one : (DeclPath, QualName) -> Outcome (Released {r} views)
+    one (p, q) = case viewsOf views p of
+      ViewsFound v => mint p q v
+      NoViews => Internal (MkIce InAccessViews (Missed (LookupDecl p)))
+
 ||| Every declared principal with every relation it has a grant on (Ddl.Access prints its policies from these).
 export
 principalPolicies : (PolicyViews r) -> List (DeclPath, List (QualName, (RelationPolicy r)))
@@ -375,8 +409,7 @@ buildViews ls implied =
                                (declarations (envOf (schemaOf ls)) KPrincipal)) in
   andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \rs =>
   andThen (fileAll empty (concatMap base rs)) $ \baseViews =>
-  andThen (gatherAll (throughBody baseViews) (concatMap derivedRead rs)) $ \more =>
-  andThen (fileAll baseViews more) $ \read =>
+  andThen (throughBodies (concatMap derivedRead rs) baseViews ordered) $ \read =>
   andThen (gatherAll (released read) releases) $ \rels =>
   mapOutcome MkPolicyViews (fileAll read rels)
   where
@@ -427,11 +460,53 @@ buildViews ls implied =
               _ => refuseRelease p at q ReleaseBesidePolicy
             Missing => guarded
           Missing => guarded
-    throughBody : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> (DeclPath, QualName, JsonPath, (Arm (SetRoster ls))) -> Outcome (DeclPath, QualName, (Arm (SetRoster ls)))
-    throughBody vs (p, q, at, arm) =
-      let grants = \r => case lookupMap p vs of
-                     Found pv => case lookupMap r pv.relations of
-                       Found rp => rp.readGrantOf
-                       Missing => NoRead
-                     Missing => NoRead in
-      mapOutcome (const (p, q, arm)) (implied p grants q at)
+    -- The derived relations, each after every derived relation its body reads directly (a stratified set has this
+    -- order; Check refuses a cycle before views are built, so a relation left past the fuel keeps its place).
+    ordered : List (RelationIR (schemaOf ls))
+    ordered = place (length ds) [] ds
+      where
+        directReads : RelationIR (schemaOf ls) -> List QualName
+        directReads r = case relDefinition r of
+          Intensional body => filter (\n => elem n (map relationName (derivedRelations ls))) (map fst (readsOf emptyMap body))
+          Extensional _ _ => []
+        ds : List (RelationIR (schemaOf ls), List QualName)
+        ds = map (\r => (r, directReads r)) (derivedRelations ls)
+        place : Nat -> List (RelationIR (schemaOf ls)) -> List (RelationIR (schemaOf ls), List QualName)
+             -> List (RelationIR (schemaOf ls))
+        place _ done [] = reverse done
+        place Z done rest = reverse done ++ map fst rest
+        place (S k) done rest =
+          let placed = map relationName done
+              isReady = \(_, reads) => all (\n => elem n placed) reads in
+          place k (reverse (map fst (filter isReady rest)) ++ done) (filter (not . isReady) rest)
+    grantsOf : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> QualName -> ReadGrant (SetRoster ls)
+    grantsOf vs p r = case lookupMap p vs of
+      Found pv => case lookupMap r pv.relations of
+        Found rp => rp.readGrantOf
+        Missing => NoRead
+      Missing => NoRead
+    releasedBy : DeclPath -> QualName -> Bool
+    releasedBy p q = any (\(p', _, q', _) => p' == p && q' == q) releases
+    -- One derived relation's reads, for every principal, under the grants filed so far (its body's derived reads are
+    -- filed first, by `ordered`): a declared Read is filed where its body reads within the principal's grants and
+    -- refused otherwise; an undeclared one is the same read, proved the same way, so it is filed (every attribute,
+    -- through the body, granting nothing the base grants do not) wherever that proof holds, and is no grant where it
+    -- does not: a program reading it is then refused GZ0702. A released relation is read by its release alone.
+    throughOne : List (DeclPath, QualName, JsonPath, Arm (SetRoster ls)) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
+              -> RelationIR (schemaOf ls) -> Outcome (List (DeclPath, QualName, Arm (SetRoster ls)))
+    throughOne declared vs r =
+      let q = relationName r
+          at = declAt (envOf (schemaOf ls)) r.relDecl
+          every = map (attrNameText . attributeName) (attributes (relationHeading r)) in
+      mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _, _) => p' == p && q' == q) declared of
+        Found (_, _, dat, arm) => mapOutcome (const [(p, q, arm)]) (implied p (grantsOf vs p) q dat)
+        Missing => if releasedBy p q then Done [] else case implied p (grantsOf vs p) q at of
+          Done () => Done [(p, q, ArmRead (ReadThroughBody every))]
+          Refused _ => Done []
+          Internal ice => Internal ice) (map fst (mapToList vs)))
+    throughBodies : List (DeclPath, QualName, JsonPath, Arm (SetRoster ls)) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
+                 -> List (RelationIR (schemaOf ls)) -> Outcome (TotalMap DeclPath (PrincipalViews (SetRoster ls)))
+    throughBodies _ vs [] = Done vs
+    throughBodies declared vs (r :: rest) =
+      andThen (throughOne declared vs r) $ \filed =>
+      andThen (fileAll vs filed) $ \vs' => throughBodies declared vs' rest
