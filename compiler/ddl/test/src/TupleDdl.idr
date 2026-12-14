@@ -42,9 +42,18 @@ import System.File
 names : RootName -> SqlNames
 names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
 
--- Every table of the schema, printed; or the refusals, each `GZ<code> <path> <message>`.
-tables : CompileInput -> Outcome (List String)
-tables i =
+-- What the driver prints: the tables alone (tuple/tuple.sh creates the schema itself), or the whole install in creation
+-- order, its schemas, domains (the enumerations' and the refinements') and tables.
+data Printed = TablesAlone | WholeInstall
+
+printed : Printed -> SchemaObjects -> List String
+printed TablesAlone os = map (\t => (++ ";") $ neHead (printDdl (the (DbObject (\_, _ => ())) (DbTable t)))) os.tables
+printed WholeInstall os = map (++ ";") (concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+                                          (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables))
+
+-- The schema's objects, printed; or the refusals, each `GZ<code> <path> <message>`.
+tables : Printed -> CompileInput -> Outcome (List String)
+tables what i =
   andThen (checkSchema i) (\(cs ** adm) =>
   andThen (checkPolicies cs adm) (\cp =>
   andThen (admitPrograms cs adm) (\ap =>
@@ -57,7 +66,7 @@ tables i =
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
-      mapOutcome (\os => map (\t => (++ ";") $ neHead (printDdl (the (DbObject (\_, _ => ())) (DbTable t)))) os.tables)
+      mapOutcome (printed what)
         (schemaObjects cs render tc (MkIndexPlan []) sp)))))
     HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))))))
 
@@ -71,13 +80,15 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
 covering
 main : IO ()
 main = do
-  [_, path] <- getArgs
-    | _ => do putStrLn "usage: grizzle-ddl-tuple <file.desc>"; exitFailure
+  (what, path) <- case !getArgs of
+    [_, path] => pure (TablesAlone, path)
+    [_, "install", path] => pure (WholeInstall, path)
+    _ => do putStrLn "usage: grizzle-ddl-tuple [install] <file.desc>"; exitFailure
   Right text <- readFile path
     | Left e => do putStrLn ("unreadable: " ++ show e); exitFailure
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn ("not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); exitFailure
-    Decoded i => case tables i of
+    Decoded i => case tables what i of
       Done ts => traverse_ putStrLn ts
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
       Internal (MkIce m) => do putStrLn ("ICE " ++ m); exitFailure
