@@ -23,6 +23,10 @@
 # writer wins; a later one discards its copy, never merging into or replacing a complete entry. A reader takes an
 # entry only when its .key equals both the directory's name and the key it computed and the copy it made is complete;
 # any other entry is absent (and said so), and the next writer sets it aside and publishes instead.
+#
+# Bounded: every publish evicts the least recently used entries (by their stamp: published, or last restored) until
+# the file system keeps storeFloorPercent of itself free; an entry a reader holds (its shared lock) is never evicted,
+# and an evicted one is renamed to a tombstone under its exclusive lock before it is removed.
 
 # The modules a manifest lists.
 modules_of() {
@@ -125,16 +129,39 @@ record() {
 	cp -a "$snap/$snap_name" "$snap/build/.sources/"
 	(cd "$snap" && sources_of "$src" | xargs -0 -r cp -a --parents -t "$snap/build/.sources")
 }
-# restore: the store's entry for $snap_key as $snap/build, when it is that key's and complete (then 0); else 1.
+# hold <entry> <-s|-xn>: the entry's lock (its .lock, in the entry since publish) opened and taken, shared by a reader
+# or exclusive, never waiting, by an evictor; 0 when taken on the entry standing at that name now (a lock taken on
+# an entry renamed away meanwhile holds nothing), its descriptor in $held. release closes it.
+hold() {
+	{ exec {held}< "$1/.lock"; } 2> /dev/null || return 1
+	if flock "$2" "$held" && [ "$1/.lock" -ef "/dev/fd/$held" ]; then return 0; fi
+	release
+	return 1
+}
+release() {
+	exec {held}<&-
+}
+# restore: the store's entry for $snap_key as $snap/build, when it is that key's and complete (then 0); else 1. The
+# copy is made under the entry's shared lock, so no evictor removes it meanwhile, and a hit stamps the entry's time,
+# the recency eviction orders by.
 restore() {
-	local e="$cache/$snap_key" tmp
+	local e="$cache/$snap_key" tmp copied
 	[ -e "$e" ] || return 1
+	if ! hold "$e" -s; then
+		echo "idris: the stored build $snap_key has no lock it can be held by (incomplete, or evicted): not used" >&2
+		return 1
+	fi
 	if [ "$(cat "$e/.key" 2> /dev/null || true)" != "$snap_key" ]; then
+		release
 		echo "idris: the stored build $snap_key does not name its own key (incomplete or another key's): not used" >&2
 		return 1
 	fi
 	tmp=$(mktemp -d "$snap/restore.XXXXXX")
-	if ! cp -a "$e/." "$tmp/" 2> /dev/null || ! entry_is "$tmp" "$snap_key" "$snap/$snap_name"; then
+	copied=1
+	cp -a "$e/." "$tmp/" 2> /dev/null || copied=0
+	touch -c "$e"
+	release
+	if [ "$copied" = 0 ] || ! entry_is "$tmp" "$snap_key" "$snap/$snap_name"; then
 		echo "idris: the stored build $snap_key could not be restored whole: not used" >&2
 		rm -rf "$tmp"
 		return 1
@@ -157,27 +184,79 @@ prune() {
 		[[ "$listed" == *" $m "* ]] || rm -f "$f"
 	done < <(find "$snap/build/ttc" -name '*.tt[cm]')
 }
-# publish: $snap/build stored under $snap_key, unless a complete entry already stands there.
+# publish: $snap/build stored under $snap_key, unless a complete entry already stands there, then the store evicted
+# down to its floor.
 publish() {
 	local e="$cache/$snap_key" tmp bad
 	if [ -e "$e" ]; then
-		entry_is "$e" "$snap_key" "$snap/$snap_name" && return 0
+		if entry_is "$e" "$snap_key" "$snap/$snap_name"; then
+			evict
+			return 0
+		fi
 		# Not its key's or not whole: set aside by one rename (no reader takes it meanwhile), then removed.
 		bad=$(mktemp -u "$cache/.bad.XXXXXX")
 		if mv -T "$e" "$bad" 2> /dev/null; then rm -rf "$bad"; fi
 	fi
 	tmp=$(mktemp -d "$cache/.tmp.XXXXXX")
 	cp -a "$snap/build/." "$tmp/"
-	rm -f "$tmp/.key"
+	rm -f "$tmp/.key" "$tmp/.lock"
 	if ! complete "$tmp" "$snap/$snap_name"; then
 		rm -rf "$tmp"
 		echo "idris: $snap_name: its build is not whole, so it is not stored" >&2
 		return 1
 	fi
+	: > "$tmp/.lock"
 	# Written last: the entry's claim to its key.
 	echo "$snap_key" > "$tmp/.key"
 	# One rename: the first complete writer's entry stands; a rename onto it fails and this copy is discarded.
 	mv -T "$tmp" "$e" 2> /dev/null || rm -rf "$tmp"
+	evict
+}
+# The store's floor: the share of its file system, in percent, every publish leaves free, evicting the least
+# recently used entries until the file system's free space is at least this share of its size (or no entry it may
+# evict is left). A share of the file system, not of the store, so the store yields to everything else on the disk:
+# the store is the one holder of that disk whose every byte can be made again.
+#
+# @limitKind provisional
+# @owner the Idris build store (compiler/test/snapshot.sh, publish and evict)
+# @unit percent of the store's file system's size
+# @scope each file system holding a store (~/.cache/grizzle/idris-ttc), read after every publish of every build
+# @guards the disk filling: on 14 Dec the store grew to 160 GB and filled /nvme to 100%, failing every lane's build
+#   with ENOSPC. Between two evictions every build in flight writes its package's build twice (its snapshot's build
+#   and its entry's copy), so the floor must hold the most those writes take at once.
+# @measure count the builds in flight at the machine's peak (lanes running build.sh or pkgbuild.sh at once) and the
+#   largest package's build and entry bytes, then take their product over the file system's size
+# @origin 14 Dec on metis-box: grizzle-core's build is 1.6 GB (du of compiler/core/build), the largest package by
+#   twenty times; about 35 lanes build at once (the refactor brief); 35 builds x 2 copies x 1.6 GB = 112 GB, 3.0% of
+#   /nvme's 3.74 TB (df). The lane count is a fact of that night, not of the file system.
+# @recorded 2026-12-14
+readonly storeFloorPercent=3
+# free_bytes, size_bytes: the store's file system's free space and size, in bytes (as df reports them to this user).
+free_bytes() {
+	df -B1 --output=avail "$cache" | tail -1 | tr -d ' '
+}
+size_bytes() {
+	df -B1 --output=size "$cache" | tail -1 | tr -d ' '
+}
+# evict: the least recently used entries (oldest stamp first: published, or last restored) evicted until the floor
+# holds. An entry is evicted under its exclusive lock, taken without waiting, so one a reader holds is skipped; while
+# held, it is renamed to a tombstone (.evicted.*, a name no reader asks for) and then removed, so a reader finds it
+# whole or not at all, and of two evictors only the one whose rename succeeds removes it.
+evict() {
+	local floor e tomb
+	floor=$(($(size_bytes) / 100 * storeFloorPercent))
+	[ "$(free_bytes)" -lt "$floor" ] || return 0
+	while IFS= read -r e; do
+		hold "$e" -xn || continue
+		tomb=$(mktemp -u "$cache/.evicted.XXXXXX")
+		if mv -T "$e" "$tomb" 2> /dev/null; then
+			release
+			rm -rf "$tomb"
+		else
+			release
+		fi
+		[ "$(free_bytes)" -lt "$floor" ] || return 0
+	done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
 }
 # give_back: the snapshot's build moved back into the checkout, the snapshot removed.
 give_back() {
