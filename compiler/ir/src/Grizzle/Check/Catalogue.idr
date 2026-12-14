@@ -566,6 +566,15 @@ record SumFact (0 r : Roster) where
   tags : Slot r KEnum
   arms : NonEmpty (Name, List (Name, Typed r))
 
+||| Each declared domain's pin by its slot (Check.Schema.Publication.domainPin): what a published column's type is
+||| compared by across installations, beside its spelling.
+public export
+record DomainPins (0 r : Roster) where
+  constructor MkDomainPins
+  refinementPins : Vect r.counts.nRefinements Digest
+  enumerationPins : Vect r.counts.nEnumerations Digest
+  sumPins : Vect r.counts.nSums Digest
+
 ||| The checked schema: one catalogue of every declaration over its slots. Its constructor is private; only
 ||| checkSchema mints one.
 export
@@ -588,6 +597,7 @@ record CheckedSchema where
   psqlLogins : Vect envBase.roster.counts.nPsqlLogins (PsqlEntry envBase.roster.counts)
   watches : Vect envBase.roster.counts.nWatches (WatchEntry envBase.roster.counts)
   publications : Vect envBase.roster.counts.nPublications (PublicationEntry envBase relations)
+  domainPins : DomainPins envBase.roster
   exported : List (RawExport envBase.roster.counts)
   ||| The term typer's view of the declared types, functions and claims, built once by the check.
   resolver : (TypeResolver envBase.roster)
@@ -1465,6 +1475,17 @@ publicationRef s p =
 export
 publicationRecipients : (s : CheckedSchema) -> Decl (envOf s) KPublication -> NonEmpty (RootName, UserName)
 publicationRecipients s p = (index (slotIn p) s.publications).recipients
+
+||| A type's pin across installations (Check.Schema.Publication.domainPin): a declared domain's (a range's, its
+||| refinement's; a set's, its enumeration's), a built-in type's its spelling's.
+export
+typePin : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Digest
+typePin s (TyRefinement d) = index d.slotIx s.domainPins.refinementPins
+typePin s (TyRange (RangeRefined d _ _)) = index d.slotIx s.domainPins.refinementPins
+typePin s (TyEnum d) = index d.slotIx s.domainPins.enumerationPins
+typePin s (TySet d) = index d.slotIx s.domainPins.enumerationPins
+typePin s (TySum d) = index d.slotIx s.domainPins.sumPins
+typePin s t = builtinPin (spellingText (spellTy (envOf s) t))
 
 ||| The digest of a publication's definition (Check.Schema.Publication.publicationDigest).
 export
@@ -3425,6 +3446,38 @@ importRefusals root rels principals =
                  else []) (indexed x.lDesc.reads)) principals
   in self ++ derived ++ direct
 
+-- A declared domain as its description writes it, from its declaration.
+domainOf : TypeNames r -> List (Layered SumTypeDesc) -> (k : DeclKind) -> Declared -> Lookup (PublishedDomain k)
+domainOf sc sums DeclRefinement d = mapLookup (Refined d.dLayer) (indexList d.dSlot sc.refinements)
+domainOf sc sums DeclEnumeration d = mapLookup (Enumerated d.dLayer . (.lDesc)) (indexList d.dSlot sc.enumerations)
+domainOf sc sums DeclSum d = mapLookup (Summed d.dLayer . (.lDesc)) (indexList d.dSlot sums)
+domainOf _ _ _ _ = Missing
+
+-- A declared domain by its kind and name.
+domainNamed : TypeNames r -> List (Layered SumTypeDesc) -> (k : DeclKind) -> String -> Lookup (PublishedDomain k)
+domainNamed sc sums k name = case lookupKind k name sc.declared of
+  Missing => Missing
+  Found d => domainOf sc sums k d
+
+-- Every declared domain's pin by its slot (Check.Schema.Publication.domainPin): a domain whose definition reaches a
+-- declaration the catalogue lacks was refused where it is declared, so here it is an internal error.
+domainPinsOf : (h : EnvBase) -> TypeNames h.roster -> List (Layered SumTypeDesc) -> Outcome (DomainPins h.roster)
+domainPinsOf h sc sums =
+  andThen (pinsOf DeclRefinement h.roster.counts.nRefinements) (\rs =>
+  andThen (pinsOf DeclEnumeration h.roster.counts.nEnumerations) (\es =>
+  mapOutcome (MkDomainPins rs es) (pinsOf DeclSum h.roster.counts.nSums)))
+  where
+    pinOf : (k : DeclKind) -> Declared -> Outcome Digest
+    pinOf k d = case domainOf sc sums k d of
+      Missing => ice (Missed (LookupKind k))
+      Found dom => case domainPin (domainNamed sc sums) (mapSize sc.declared) k dom of
+        Found p => Done p
+        Missing => ice (Missed (LookupKind k))
+    pinsOf : (k : DeclKind) -> (n : Nat) -> Outcome (Vect n Digest)
+    pinsOf k n =
+      let ds = sortBy (\a, b => compare a.dSlot b.dSlot) (filter (\d => d.dKind == k) (map snd (mapToList sc.declared))) in
+      andThen (outcomes (map (pinOf k) ds)) (vectOfLength n)
+
 -- A publication over the relations' slots, once publicationRefusals admitted its description: its projection, the
 -- keys of its relation it projects whole (none refused, PublicationHoldsNoKey, at its attributes), its recipients and
 -- its digest.
@@ -3449,13 +3502,7 @@ publicationOf h rels sc sums layers root (MkLayered l p pub) =
     _ => ice (Missed (LookupKind DeclRelation))
   where
     domain : (k : DeclKind) -> String -> Lookup (PublishedDomain k)
-    domain k name = case lookupKind k name sc.declared of
-      Missing => Missing
-      Found d => case k of
-        DeclRefinement => mapLookup (Refined d.dLayer) (indexList d.dSlot sc.refinements)
-        DeclEnumeration => mapLookup (Enumerated d.dLayer . (.lDesc)) (indexList d.dSlot sc.enumerations)
-        DeclSum => mapLookup (Summed d.dLayer . (.lDesc)) (indexList d.dSlot sums)
-        _ => Missing
+    domain = domainNamed sc sums
 
     slotsOf : (m : Nat) -> List (Fin m)
     slotsOf Z = []
@@ -3529,9 +3576,9 @@ assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefine
         -> (groups : List (LockGroupEntry h.roster))
         -> (principals : List (PrincipalEntry h.roster.counts))
         -> (logins : List (LoginEntry h.roster.counts)) -> (psqls : List (PsqlEntry h.roster.counts))
-        -> (watched : List (WatchEntry h.roster.counts)) -> (pubs : List (PublicationEntry h rels)) -> (exported : List (RawExport h.roster.counts))
+        -> (watched : List (WatchEntry h.roster.counts)) -> (pubs : List (PublicationEntry h rels)) -> DomainPins h.roster -> (exported : List (RawExport h.roster.counts))
         -> Outcome CheckedSchema
-assemble pg h facts checks sumFacts res ds rels decided groups principals logins psqls watched pubs exported =
+assemble pg h facts checks sumFacts res ds rels decided groups principals logins psqls watched pubs pins exported =
   andThen (nativesOf h ds rels decided) (\natives =>
     withUniques natives (buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i))))
   where
@@ -3544,7 +3591,7 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
       andThen (vectOfLength h.roster.counts.nPsqlLogins psqls) (\qs =>
       andThen (vectOfLength h.roster.counts.nWatches watched) (\ws =>
       andThen (vectOfLength h.roster.counts.nPublications pubs) (\pv =>
-        Done (MkCheckedSchema h facts checks sumFacts rels us cs gs ps ls qs ws pv exported res pg))))))))
+        Done (MkCheckedSchema h facts checks sumFacts rels us cs gs ps ls qs ws pv pins exported res pg))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> NameTable (envOf s) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc)
@@ -3679,8 +3726,9 @@ checkSchema pg input =
               andThen (outcomes watched) (\ws =>
               andThen (outcomes (map (publicationOf h rels sc lSums layers root) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
-              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs ex) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lEndpoints lFns policies))))))))))))))))))))))))))
+              andThen (domainPinsOf h sc lSums) (\pins =>
+              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex) (\s =>
+                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lEndpoints lFns policies)))))))))))))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

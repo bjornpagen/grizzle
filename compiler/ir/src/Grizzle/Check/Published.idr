@@ -112,11 +112,11 @@ catalogOffers c = map snd (mapToList c.offers)
 offersOf : TargetCatalog -> QualName -> List PublishedRelation
 offersOf c q = filter (\p => publishedName p == q) (catalogOffers c)
 
--- The attributes of `wanted` the offer does not hold at the domain wanted.
+-- The attributes of `wanted` the offer does not hold at the domain wanted: its spelling and its pin.
 changedDomains : PublishedRelation -> List PublishedColumn -> List PublishedColumn
 changedDomains p wanted =
   concatMap (\a => case findFirst (\b => b.columnName == a.columnName) (publishedAttributes p) of
-                     Found b => if b.columnType == a.columnType then [] else [a]
+                     Found b => if b == a then [] else [a]
                      Missing => [a]) wanted
 
 -- Whether a binding binds a key of the offer (a scan binds none, and needs none).
@@ -406,17 +406,17 @@ contractWith catalogs e r src wanted key =
         go k [] = k
         go k (a :: rest) = if attrNameText a.columnName == x then k else go (S k) rest
 
-contractOf : List TargetCatalog -> (e : SchemaEnv) -> Decl e KRelation -> ImportSource -> Either (NonEmpty Refusal) ImportContract
-contractOf catalogs e r src =
-  contractWith catalogs e r src (publishedColumns (spellerOf (rosterNames e)) (heading e r))
-    (neMap (columnAt (spellerOf (rosterNames e)) (heading e r)) (equalityKeys e r).neHead)
+contractOf : List TargetCatalog -> (s : CheckedSchema) -> Decl (envOf s) KRelation -> ImportSource -> Either (NonEmpty Refusal) ImportContract
+contractOf catalogs s r src =
+  contractWith catalogs (envOf s) r src (publishedColumns (spellerOf (rosterNames (envOf s))) (typePin s) (heading (envOf s) r))
+    (neMap (columnAt (spellerOf (rosterNames (envOf s))) (typePin s) (heading (envOf s) r)) (equalityKeys (envOf s) r).neHead)
 
 -- Every import of one installation resolved: its contracts, or every refusal tagged with its root.
 importsOf : List TargetCatalog -> CheckedInstallation -> Either (List BundleRefusal) (List ImportContract)
 importsOf catalogs i =
   let s = installationSchema i
       results = concatMap (\r => case definition s r of
-                  ImportedFrom src => [contractOf catalogs (envOf s) r src]
+                  ImportedFrom src => [contractOf catalogs s r src]
                   _ => []) (declarations (envOf s) KRelation)
       refusals = concatMap (\x => case x of { Left rs => map (MkBundleRefusal (schemaRoot (envOf s))) (neToList rs); Right _ => [] }) results
   in case refusals of

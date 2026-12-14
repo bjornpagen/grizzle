@@ -100,5 +100,5 @@ installationPublishes i =
     offered : (s : CheckedSchema) -> Decl (envOf s) KPublication -> List PublishedRelation
     offered s p = case publicationRef s p of
       (hd ** MkRelRef q _ keys _) =>
-        let ref = MkPublishedRef q (publishedColumns (spellerOf (rosterNames (envOf s))) hd) keys in
+        let ref = MkPublishedRef q (publishedColumns (spellerOf (rosterNames (envOf s))) (typePin s) hd) keys in
         map (\(r, u) => Publish r u (publicationDefinition s p) ref) (neToList (publicationRecipients s p))

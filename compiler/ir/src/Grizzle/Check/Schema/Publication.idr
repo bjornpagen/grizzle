@@ -100,3 +100,22 @@ publicationDigest resolve count publisher q source heading keys =
       , ("source", relationJson source)
       , ("heading", JArray (map encodeAttribute heading))
       , ("keys", JArray (map (\k => JArray (map (JInt . natToInteger) k)) keys)) ]
+
+-- The domain of a column type's pin.
+domainPinDomain : DigestDomain
+domainPinDomain = digestDomain "grizzle.domain.v1" Refl
+
+||| A declared domain's pin: the digest of its own definition and every definition it reaches, each once, as its
+||| catalogue's descriptions write them (its layer, its members, its base, its check). Two installations' types of one
+||| spelling are one type exactly when their pins agree, so an enumeration of one name and other members, or a
+||| refinement of one name and another base or check, is another type across installations.
+export
+domainPin : ((k : DeclKind) -> String -> Lookup (PublishedDomain k)) -> Nat -> (k : DeclKind) -> PublishedDomain k -> Lookup Digest
+domainPin resolve count k dom =
+  mapLookup (\js => jsonDigest domainPinDomain (JArray (JArray [JString (declKindText k), canonical dom] :: js)))
+    (closure resolve count (depends dom) emptyMap)
+
+||| A built-in type's pin: its spelling alone, which is its whole definition.
+export
+builtinPin : String -> Digest
+builtinPin spelled = jsonDigest domainPinDomain (JString spelled)
