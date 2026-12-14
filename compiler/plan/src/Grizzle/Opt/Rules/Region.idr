@@ -30,28 +30,28 @@ import Grizzle.Opt.Rules.Simplify
 
 ||| The thinning of a region's correlation context into its row context: every atom row dropped.
 export
-atomsThin : Atoms renv cenv out -> Thin cenv out
+atomsThin : Atoms {r} renv cenv out -> Thin cenv out
 atomsThin AtomsNil           = ThinId
 atomsThin (AtomsSnoc rest _) = Drop (atomsThin rest)
 atomsThin (AtomsBuiltin rest _ hd) = Drop (atomsThin rest)
 
 ||| A term over a region's output row, read over the region's row context: the output row replaced by the head.
 export
-throughHead : Atoms renv cenv out -> Proj out (attributes l) -> Subst (l :: cenv) out
+throughHead : Atoms {r} renv cenv out -> Proj out (attributes l) -> Subst (l :: cenv) out
 throughHead atoms p = SubstRow p (SubstThin (atomsThin atoms))
 
 --------------------------------------------------------------------------------------------------------------------
 -- RegionFusion
 
 ||| `bound`'s atoms set on top of `rest`'s: the new row context, its atoms, and where each part's rows land.
-record Graft (renv : List Heading) (cenv : List Heading) (bout : List Heading) (mid : List Heading) where
+record Graft {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (bout : List (Heading r)) (mid : List (Heading r)) where
   constructor MkGraft
-  0 newOut    : List Heading
-  atoms     : Atoms renv cenv newOut
-  fromBound : Thin bout newOut
-  fromRest  : Thin mid newOut
+  0 newOut    : List (Heading r)
+  atoms     : Atoms {r} renv cenv newOut
+  fromBound : Thin {r} bout newOut
+  fromRest  : Thin {r} mid newOut
 
-graft : Atoms renv cenv bout -> Atoms renv cenv mid -> Graft renv cenv bout mid
+graft : Atoms {r} renv cenv bout -> Atoms renv cenv mid -> Graft renv cenv bout mid
 graft AtomsNil rest = MkGraft _ rest (atomsThin rest) ThinId
 graft (AtomsSnoc bs b) rest = case graft bs rest of
   MkGraft o atoms tb tm => MkGraft _ (AtomsSnoc atoms b) (Keep tb) (Drop tm)
@@ -61,21 +61,21 @@ graft (AtomsBuiltin bs b hd) rest = case graft bs rest of
 ||| The reader's atoms with its one read of the let replaced by the bound region's atoms where it stood: the new row
 ||| context, its atoms, the substitution from the old row context (kept rows kept, the let's row read through the bound
 ||| region's head), and where the bound region's rows land.
-record Fused (renv : List Heading) (cenv : List Heading) (out : List Heading) (bout : List Heading) where
+record Fused {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (out : List (Heading r)) (bout : List (Heading r)) where
   constructor MkFused
-  0 newOut    : List Heading
-  atoms     : Atoms renv cenv newOut
-  subst     : Subst out newOut
-  fromBound : Thin bout newOut
+  0 newOut    : List (Heading r)
+  atoms     : Atoms {r} renv cenv newOut
+  subst     : Subst {r} out newOut
+  fromBound : Thin {r} bout newOut
 
 ||| A fusion's answer: the reader reads the let at exactly one atom, fused there; or it reads it at none or at more than
 ||| one (a let read twice is not fused).
-data FuseResult : (renv : List Heading) -> (cenv : List Heading) -> (out : List Heading) -> (bout : List Heading)
+data FuseResult : (renv : List (Heading r)) -> (cenv : List (Heading r)) -> (out : List (Heading r)) -> (bout : List (Heading r))
                -> Type where
-  FusedOnce    : Fused renv cenv out bout -> FuseResult renv cenv out bout
-  NotSingleUse : FuseResult renv cenv out bout
+  FusedOnce    : Fused {r} renv cenv out bout -> FuseResult renv cenv out bout
+  NotSingleUse : FuseResult {r} renv cenv out bout
 
-fuseAtoms : Atoms renv cenv bout -> Proj bout (attributes l) -> Atoms (l :: renv) cenv out
+fuseAtoms : Atoms {r} renv cenv bout -> Proj bout (attributes l) -> Atoms (l :: renv) cenv out
          -> FuseResult renv cenv out bout
 fuseAtoms _ _ AtomsNil = NotSingleUse
 fuseAtoms batoms bhead (AtomsSnoc rest (AtomLet l (MkLetIx Z Refl))) =
@@ -115,7 +115,7 @@ keepsOf BagHead SetHead = WouldRepeat
 ||| the reader reads x once is the fusion's own answer (`fuseAtoms`). Measure: the let, the bound region's node and
 ||| one atom go.
 export
-regionFusion : (q : Rel renv cenv h) -> Contract RegionFusion q
+regionFusion : (q : Rel {r} renv cenv h) -> Contract RegionFusion q
 regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rsb rm) _) =
   case graded (projGrade bhead) of
     MayRaises => NoRedex
@@ -132,7 +132,7 @@ regionFusion _ = NoRedex
 -- SelfJoinCollapse
 
 ||| The identity projection of an atom's row within its region's row context, at the atom's heading.
-rowOfAtom : (atoms : Atoms renv cenv mid) -> AtomIx atoms h -> Proj mid (attributes h)
+rowOfAtom : (atoms : Atoms {r} renv cenv mid) -> AtomIx atoms h -> Proj mid (attributes h)
 rowOfAtom (AtomsSnoc {mid = m} _ y) AtomHere = case atomHeadingOf y of
   MkHeadingOf hy => identityProj {ctx = m} hy
 rowOfAtom (AtomsSnoc rest _) (AtomThere ix) = thinProj (Drop ThinId) (rowOfAtom rest ix)
@@ -140,21 +140,21 @@ rowOfAtom (AtomsBuiltin rest _ hd) (BuiltinThere ix) = thinProj (Drop ThinId) (r
 
 ||| A pair of atoms of a region, the later one (rule order) read as the earlier one of its heading: the later is the
 ||| snoc where `MergeHere` stands, the earlier an atom below it.
-data AtomPair : Atoms renv cenv out -> Type where
-  MergeHere  : {0 rest : Atoms renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomIx rest h -> AtomPair (AtomsSnoc rest x)
-  MergeThere : {0 rest : Atoms renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomPair rest -> AtomPair (AtomsSnoc rest x)
-  MergeThereBuiltin : {0 rest : Atoms renv cenv mid} -> {0 f : BuiltinFn} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h}
+data AtomPair : Atoms {r} renv cenv out -> Type where
+  MergeHere  : {0 rest : Atoms {r} renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomIx rest h -> AtomPair (AtomsSnoc rest x)
+  MergeThere : {0 rest : Atoms {r} renv cenv mid} -> {0 x : Atom renv cenv h} -> AtomPair rest -> AtomPair (AtomsSnoc rest x)
+  MergeThereBuiltin : {0 rest : Atoms {r} renv cenv mid} -> {0 f : BuiltinFn} -> {0 b : Builtin mid f} -> {0 hd : builtinHeading f = h}
                    -> AtomPair rest -> AtomPair (AtomsBuiltin rest b hd)
 
 ||| The atoms without the later atom of a pair, its row read as the earlier one's: the new row context, its atoms, and
 ||| the substitution from the old one.
-record Merged (renv : List Heading) (cenv : List Heading) (out : List Heading) where
+record Merged {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (out : List (Heading r)) where
   constructor MkMerged
-  0 newOut : List Heading
-  atoms  : Atoms renv cenv newOut
-  subst  : Subst out newOut
+  0 newOut : List (Heading r)
+  atoms  : Atoms {r} renv cenv newOut
+  subst  : Subst {r} out newOut
 
-mergeAtoms : (atoms : Atoms renv cenv out) -> AtomPair atoms -> Merged renv cenv out
+mergeAtoms : (atoms : Atoms {r} renv cenv out) -> AtomPair atoms -> Merged renv cenv out
 mergeAtoms (AtomsSnoc rest _) (MergeHere ia) = MkMerged _ rest (SubstRow (rowOfAtom rest ia) (SubstThin ThinId))
 mergeAtoms (AtomsSnoc rest x) (MergeThere p) = case mergeAtoms rest p of
   MkMerged o atoms s => MkMerged _ (AtomsSnoc atoms x) (SubstKeep s)
@@ -163,16 +163,17 @@ mergeAtoms (AtomsBuiltin rest b hd) (MergeThereBuiltin p) = case mergeAtoms rest
 
 ||| An atom of a region with its heading, its index into the region's atoms (lazy: an index is as deep as its atom,
 ||| so only a merged pair's are ever built) and the closure's atom for it.
-record Entry (atoms : Atoms renv cenv out) (0 q : SomeRel) (0 at : RegionAt q sub) where
+record Entry {0 r : Roster} {0 renv, cenv, out : List (Heading r)} (atoms : Atoms renv cenv out) (0 q : SomeRel r) {0 sub : SomeRel r}
+             (0 at : RegionAt q sub) where
   constructor MkEntry
-  heading : Heading
-  index   : Lazy (AtomIx atoms heading)
+  heading : (Heading r)
+  index   : Lazy (AtomIx {r} atoms heading)
   atomAt  : AtomAt q at
 
 ||| Every atom of a region as an entry, in rule order, in one walk: each atom's index is its place below the top
 ||| atoms (`w`), composed, not rebuilt, per level.
-entriesOf : {0 top : Atoms renv cenv tout} -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms
-         -> ({0 h : Heading} -> AtomIx atoms h -> AtomIx top h) -> List (Entry top q at) -> List (Entry top q at)
+entriesOf : {0 top : Atoms {r} renv cenv tout} -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms
+         -> ({0 h : (Heading r)} -> AtomIx atoms h -> AtomIx top h) -> List (Entry top q at) -> List (Entry top q at)
 entriesOf AtomsNil NoAtomsAt _ acc = acc
 entriesOf (AtomsSnoc rest x) (AtomsAtSnoc t ax) w acc = case atomHeadingOf x of
   MkHeadingOf hx => entriesOf rest t (\ix => w (AtomThere ix)) (MkEntry hx (delay (w AtomHere)) ax :: acc)
@@ -180,13 +181,13 @@ entriesOf (AtomsSnoc rest x) (AtomsAtSnoc t ax) w acc = case atomHeadingOf x of
 entriesOf (AtomsBuiltin rest _ hd) (AtomsAtBuiltin t _) w acc = entriesOf rest t (\ix => w (BuiltinThere ix)) acc
 
 ||| The pair found, or none.
-data PairFound : Atoms renv cenv out -> Type where
-  Paired : AtomPair atoms -> PairFound atoms
-  NoPair : PairFound atoms
+data PairFound : Atoms {r} renv cenv out -> Type where
+  Paired : AtomPair atoms -> PairFound {r} atoms
+  NoPair : PairFound {r} atoms
 
 ||| The pair of a region's atoms that are one row, the later merged into the earlier, read off their indices: the
 ||| later is the snoc where they part (an index at the top is the outer one). One atom with itself is no pair.
-pairOf : (atoms : Atoms renv cenv out) -> (later, earlier : AtomIx atoms h) -> PairFound atoms
+pairOf : (atoms : Atoms {r} renv cenv out) -> (later, earlier : AtomIx atoms h) -> PairFound atoms
 pairOf (AtomsSnoc _ _) AtomHere (AtomThere ia) = Paired (MergeHere ia)
 pairOf (AtomsSnoc _ _) (AtomThere ib) AtomHere = Paired (MergeHere ib)
 pairOf (AtomsSnoc rest _) (AtomThere ib) (AtomThere ia) = case pairOf rest ib ia of
@@ -198,24 +199,24 @@ pairOf (AtomsBuiltin rest _ hd) (BuiltinThere ib) (BuiltinThere ia) = case pairO
   NoPair   => NoPair
 
 ||| A pair the closure proves one row: the later and the earlier atom's entries, one heading.
-record Candidate (atoms : Atoms renv cenv out) where
+record Candidate {0 r : Roster} {0 renv, cenv, out : List (Heading r)} (atoms : Atoms renv cenv out) where
   constructor MkCandidate
   laterPos   : Bits32
   earlierPos : Bits32
-  0 heading  : Heading
-  later      : Lazy (AtomIx atoms heading)
-  earlier    : Lazy (AtomIx atoms heading)
+  0 heading  : (Heading r)
+  later      : Lazy (AtomIx {r} atoms heading)
+  earlier    : Lazy (AtomIx {r} atoms heading)
 
 ||| A source's first pair, or none.
-data Found : Atoms renv cenv out -> Type where
-  HasCandidate : Candidate atoms -> Found atoms
-  NoCandidate  : Found atoms
+data Found : Atoms {r} renv cenv out -> Type where
+  HasCandidate : Candidate atoms -> Found {r} atoms
+  NoCandidate  : Found {r} atoms
 
 ||| The first pair (the later atom ascending in rule order, then the earlier ascending) the closure proves one row. Two
 ||| atoms that are one row read one source, so the atoms are sorted by source (then rule order), O(n log n), and the
 ||| closure is asked only of pairs within a source; a pair is a merge only where its two headings decide equal (two
 ||| reads of one source share a heading; a pair of two headings is none).
-firstSameRow : Facts q at -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms -> PairFound atoms
+firstSameRow : Facts {r} q at -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms -> PairFound atoms
 firstSameRow f atoms table =
   let entries = entriesOf atoms table id []
       sorted = sortBy (\x, y => compare (sourceOf x, atomPosition x.atomAt) (sourceOf y, atomPosition y.atomAt)) entries
@@ -223,7 +224,7 @@ firstSameRow f atoms table =
        HasCandidate c => pairOf atoms (force c.later) (force c.earlier)
        NoCandidate    => NoPair
   where
-    sourceOf : Entry atoms q at -> AtomSource
+    sourceOf : Entry atoms q at -> (AtomSource r)
     sourceOf e = (atomOf e.atomAt).atomSource
 
     -- the first earlier atom (ascending) one row with `b`, of `b`'s heading
@@ -257,7 +258,7 @@ firstSameRow f atoms table =
 ||| with it, one for one: bags are kept. The second atom's columns are read as the first's. PostgreSQL's own self-join
 ||| elimination then has nothing left to remove, so no advised alias vanishes. Measure: one atom fewer.
 export
-selfJoinCollapse : (q : Rel renv cenv h) -> Contract SelfJoinCollapse q
+selfJoinCollapse : (q : Rel {r} renv cenv h) -> Contract SelfJoinCollapse q
 selfJoinCollapse (Join hd atoms sel p sb m) =
   case closureAt hd atoms sel p sb m AtRoot of
     Done (Consistent f) => case firstSameRow f atoms (atomsAt atoms) of
@@ -273,22 +274,22 @@ selfJoinCollapse _ = NoRedex
 -- KeyedAggregation
 
 -- A count is an int8; a min or a max is one of its inputs, so its result type is its argument's (by their typings).
-0 countIsInt8 : AggTyping AggCount a r -> r = TyInt8
+0 countIsInt8 : AggTyping AggCount a t -> t = TyInt8
 countIsInt8 CountRows = Refl
 
-0 minKeeps : AggTyping AggMin a r -> a = r
+0 minKeeps : AggTyping AggMin a t -> a = t
 minKeeps (MinOf _) = Refl
 minKeeps (RefinedMin _) = Refl
 
-0 maxKeeps : AggTyping AggMax a r -> a = r
+0 maxKeeps : AggTyping AggMax a t -> a = t
 maxKeeps (MaxOf _) = Refl
 maxKeeps (RefinedMax _) = Refl
 
 ||| An aggregate over a group of exactly one row: the expression of its value there, or an aggregate the one row does
 ||| not read as an expression of its argument (a mean, a sum needing a cast).
-data OneRowAgg : List Heading -> ScalarTy -> Type where
-  SingleRowExpr  : Expr out tp -> OneRowAgg out tp
-  StaysAggregate : OneRowAgg out tp
+data OneRowAgg : List (Heading r) -> (ScalarTy r) -> Type where
+  SingleRowExpr  : Expr {r} out tp -> OneRowAgg out tp
+  StaysAggregate : OneRowAgg {r} out tp
 
 ||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), min and max
 ||| their argument (their typing keeps its type), and sum its argument where its type is the attribute's (sum of int4
@@ -296,7 +297,7 @@ data OneRowAgg : List Heading -> ScalarTy -> Type where
 ||| numeric avg sets its result's scale (select_div_scale), so the argument's text differs from the mean's. Count's
 ||| argument is dropped: KeyedAggregation reads a grouping this way only where its count arguments are total
 ||| (`CountArgsTotal`).
-oneRowValue : (tp : ScalarTy) -> (fn : AggFn) -> {a : ScalarTy} -> Expr out a -> (0 typing : AggTyping fn a tp)
+oneRowValue : (tp : (ScalarTy r)) -> (fn : AggFn) -> {a : (ScalarTy r)} -> Expr {r} out a -> (0 typing : AggTyping fn a tp)
            -> OneRowAgg out tp
 oneRowValue _ AggCount arg typing =
   SingleRowExpr (replace {p = Expr out} (sym (countIsInt8 typing)) (ELit TyInt8 (LitInteger 1)))
@@ -308,13 +309,13 @@ oneRowValue tp AggSum {a} arg _ = case asTyped tp (MkAnyExpr a arg) of
   NotTyped _ => StaysAggregate
 
 ||| The head of the region an aggregation of one row per group becomes, or that some aggregate stays one.
-data GroupHead : List Heading -> List Attribute -> Type where
-  GroupAsProj      : Proj out fs -> GroupHead out fs
-  KeepsAggregation : GroupHead out fs
+data GroupHead : List (Heading r) -> List (Attribute r) -> Type where
+  GroupAsProj      : Proj {r} out fs -> GroupHead out fs
+  KeepsAggregation : GroupHead {r} out fs
 
 ||| The head of the region an aggregation of one row per group becomes: each grouping term, and each aggregate at its
 ||| one row, read over the input region's row context.
-groupHead : (fs : List Attribute) -> Subst (l :: cenv) out -> Grouping (l :: cenv) fs -> GroupHead out fs
+groupHead : (fs : List (Attribute r)) -> Subst {r} (l :: cenv) out -> Grouping (l :: cenv) fs -> GroupHead out fs
 groupHead [] _ GroupNil = GroupAsProj ProjNil
 groupHead (_ :: fs) s (GroupKey e rest) = case groupHead fs s rest of
   GroupAsProj vs   => GroupAsProj (ProjCons (substExpr s e) vs)
@@ -326,11 +327,11 @@ groupHead (f :: fs) s (GroupAgg fn e typing rest) =
 
 ||| The grouping terms of an aggregation, as the region over its input holds them: every one (in order), or one the
 ||| region does not hold (a term composed over the region's), which fixes nothing.
-data RegionTerms : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
-  AllInRegion     : List (RegionTerm q at) -> RegionTerms q at
-  HasComposedTerm : RegionTerms q at
+data RegionTerms : (0 q : (SomeRel r)) -> (0 at : RegionAt q sub) -> Type where
+  AllInRegion     : List (RegionTerm q at) -> RegionTerms {r} q at
+  HasComposedTerm : RegionTerms {r} q at
 
-regionTerms : Facts q at -> List ViewTerm -> RegionTerms q at
+regionTerms : Facts {r} q at -> List (ViewTerm r) -> RegionTerms q at
 regionTerms _ [] = AllInRegion []
 regionTerms f (v :: vs) = case viewTermIn f v of
   NotInRegion => HasComposedTerm
@@ -345,7 +346,7 @@ regionTerms f (v :: vs) = case viewTermIn f v of
 ||| that reads each grouping term and each aggregate at its one row. Distinct groups are distinct grouping values,
 ||| which the set head keeps distinct. Measure: the aggregation node goes.
 export
-keyedAggregation : (q : Rel renv cenv h) -> Contract KeyedAggregation q
+keyedAggregation : (q : Rel {r} renv cenv h) -> Contract KeyedAggregation q
 keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case (graded (countArgsGrade g), groupingKeys g) of
   (MayRaises, _) => NoRedex
   (_, NoGroupKeys) => NoRedex

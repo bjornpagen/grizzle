@@ -15,32 +15,16 @@ import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
 import Grizzle.Opt.Passes
+import OptTest
 
 %default total
 
-qn : String -> QualName
-qn n = MkQualName (MkSchemaName "t") n
+-- The pair, OptTest's fixtures over t: every row of t, and no row.
+q : Rel {r = R0} [] [] HeadT
+q = bagOverT
 
-HeadT : Heading
-HeadT = MkHeading [MkAttribute (Authored (userNameLit "flag")) TyBool, MkAttribute (Authored (userNameLit "k")) TyInt8] Refl
-
-RefT : RelRef HeadT
-RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) []) []
-
-idT : Proj (HeadT :: ctx) (attributes HeadT)
-idT = ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyBool Refl)) (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) ProjNil)
-
-q : Rel [] [] HeadT
-q = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [] idT BagHead
-
-q' : Rel [] [] HeadT
-q' = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) [ELit TyBool (LitBool False)] idT BagHead
-
-bounds : SizeEnv
-bounds = MkSizeEnv (\_ => Declared 1) (\_ => BaseRows)
-
-env : PassEnv Simplify []
-env = SimplifyEnv bounds NoBindings
+q' : Rel {r = R0} [] [] HeadT
+q' = falseOverT
 
 -- RESEARCH-A's forgery (RA-6-1, research/RESEARCH-A/forge/Forge.idr), verbatim: it compiled and ran at next 04b5a6cf13.
 failing "Undefined name applyRule"
@@ -49,21 +33,21 @@ failing "Undefined name applyRule"
 
 -- A relation's optimization is built only by Opt.Passes.
 failing "MkOptimizing"
-  forgedOptimizing : Optimizing ForgeControl.bounds ForgeControl.q
+  forgedOptimizing : Optimizing OptTest.noCalls ForgeControl.q
   forgedOptimizing = MkOptimizing q' NoPass
 
 -- So is a program's record of one.
 failing "MkOptimizedRel"
-  forgedRel : OptimizedRel ForgeControl.bounds
+  forgedRel : OptimizedRel R0 OptTest.noCalls
   forgedRel = MkOptimizedRel _ _ q q' NoPass
 
 -- An instance of a replay holds its contraction, so one is no free pairing of a rule with a result either.
 ||| The control: the instance of a contraction someone holds.
 public export
-heldInstance : Contraction ForgeControl.env SelectFalse ForgeControl.q ForgeControl.q' -> Instance
+heldInstance : Contraction OptTest.env0 SelectFalse ForgeControl.q ForgeControl.q' -> Instance R0
 heldInstance c = MkInstance SelectFalse q q' c
 
 -- bug B11 (control heldInstance): an instance naming a rule and a result no contraction holds (Instance was forgeable).
 failing "Contraction"
-  forgedInstance : Instance
+  forgedInstance : Instance R0
   forgedInstance = MkInstance SelectFalse q q'

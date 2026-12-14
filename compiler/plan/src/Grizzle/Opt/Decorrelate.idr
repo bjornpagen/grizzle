@@ -38,15 +38,15 @@ import Grizzle.Opt.Rules.Simplify
 ||| The pair of a left side and an independent right side, projected: both let-bound, read by a region of two atoms
 ||| whose row context is exactly the dependent join's output context (right row 0, left row 1), so its head is the
 ||| dependent join's projection itself. A bag head keeps one row per pair.
-independentPair : (hd : Heading) -> HeadingOf l -> HeadingOf r -> Rel renv cenv l -> Rel renv cenv r
-               -> Proj (r :: l :: cenv) (attributes hd) -> Rel renv cenv hd
-independentPair hd (MkHeadingOf l) (MkHeadingOf r) left right p =
+independentPair : (hd : (Heading r)) -> HeadingOf {r} l -> HeadingOf rh -> Rel renv cenv l -> Rel renv cenv rh
+               -> Proj (rh :: l :: cenv) (attributes hd) -> Rel renv cenv hd
+independentPair hd (MkHeadingOf l) (MkHeadingOf rh) left right p =
   mkLet left (mkLet (weakenLets right)
-    (mkJoin hd (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 1 Refl))) (AtomLet r (MkLetIx 0 Refl))) [] p BagHead))
+    (mkJoin hd (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 1 Refl))) (AtomLet rh (MkLetIx 0 Refl))) [] p BagHead))
 
 ||| The independent pair is a bag, whatever its sides' headings.
-0 pairIsBag : (hd : Heading) -> (hl : HeadingOf l) -> (hr : HeadingOf r) -> (left : Rel renv cenv l)
-           -> (right : Rel renv cenv r) -> (p : Proj (r :: l :: cenv) (attributes hd))
+0 pairIsBag : (hd : (Heading r)) -> (hl : HeadingOf l) -> (hr : HeadingOf rh) -> (left : Rel renv cenv l)
+           -> (right : Rel renv cenv rh) -> (p : Proj (rh :: l :: cenv) (attributes hd))
            -> rowsOf (independentPair hd hl hr left right p) = BagHead
 pairIsBag _ (MkHeadingOf _) (MkHeadingOf _) _ _ _ = Refl
 
@@ -57,12 +57,12 @@ pairIsBag _ (MkHeadingOf _) (MkHeadingOf _) _ _ _ = Refl
 ||| where the join evaluated it whole. A dependent semijoin or antijoin over an independent right side is left: the
 ||| lowering prints it as an uncorrelated EXISTS, which PostgreSQL evaluates once, as a one-time filter (an InitPlan).
 export
-decorrelateIndependent : (q : Rel renv cenv h) -> Contract DecorrelateIndependent q
+decorrelateIndependent : (q : Rel {r} renv cenv h) -> Contract DecorrelateIndependent q
 decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) =
   case (graded (relGrade left), graded (relGrade right)) of
-    (IsTotal l, IsTotal r) => case strengthenRel (Drop ThinId) right of
+    (IsTotal l, IsTotal rt) => case strengthenRel (Drop ThinId) right of
       StrongRel right' =>
-        linked (independentPair hd (headingOfRel left) (headingOfRel right') left right' p) (IndependentSidesTotal l r)
+        linked (independentPair hd (headingOfRel left) (headingOfRel right') left right' p) (IndependentSidesTotal l rt)
                    (SameRows (pairIsBag hd (headingOfRel left) (headingOfRel right') left right' p)) (EntailedKeys Refl)
       RelReadsDropped  => NoRedex
     _ => NoRedex
@@ -79,7 +79,7 @@ data Lifted : Type -> Type where
   LiftedTo      : t -> Lifted t
   CallReadsLeft : Lifted t
 
-liftAtom : Atom renv (l :: cenv) x -> Lifted (Atom (l :: renv) cenv x)
+liftAtom : Atom {r} renv (l :: cenv) x -> Lifted (Atom (l :: renv) cenv x)
 liftAtom (AtomRel ref)         = LiftedTo (AtomRel ref)
 liftAtom (AtomDerived ref)     = LiftedTo (AtomDerived ref)
 liftAtom (AtomLet hd ix)       = LiftedTo (AtomLet hd (letThin (Drop ThinId) ix))
@@ -89,7 +89,7 @@ liftAtom (AtomCall fn hd args) = case strengthenNamed (Drop ThinId) args of
   StrongNamed args' => LiftedTo (AtomCall fn hd args')
   NamedReadDropped  => CallReadsLeft
 
-liftAtoms : HeadingOf l -> Atoms renv (l :: cenv) out -> Lifted (Atoms (l :: renv) cenv out)
+liftAtoms : HeadingOf {r} l -> Atoms renv (l :: cenv) out -> Lifted (Atoms (l :: renv) cenv out)
 liftAtoms (MkHeadingOf l) AtomsNil = LiftedTo (AtomsSnoc AtomsNil (AtomLet l (MkLetIx 0 Refl)))
 liftAtoms hl (AtomsSnoc rest a) = case (liftAtoms hl rest, liftAtom a) of
   (LiftedTo rest', LiftedTo a') => LiftedTo (AtomsSnoc rest' a')
@@ -108,7 +108,7 @@ data RowsPerBinding : Type where
   ||| The closure refused a region Logical.Rel built: an internal error, never a decline.
   Broken : Ice -> RowsPerBinding
 
-oneRowPerBinding : (hd : Heading) -> (atoms : Atoms renv cenv out) -> (sel : List (Expr out TyBool))
+oneRowPerBinding : (hd : (Heading r)) -> (atoms : Atoms {r} renv cenv out) -> (sel : List (Expr out TyBool))
                 -> (p : Proj out (attributes hd)) -> SetOrBag -> MaskOf (regionMask atoms sel p) -> RowsPerBinding
 oneRowPerBinding _ _ _ _ BagHead _ = OneRowPerBinding
 oneRowPerBinding hd atoms sel p SetHead m =
@@ -127,13 +127,13 @@ oneRowPerBinding hd atoms sel p SetHead m =
 ||| left side the dependent join evaluated R at no row, the region may evaluate its atoms; and the region may skip the
 ||| left side where R's atoms are empty).
 export
-decorrelateLateral : (sizes : SizeEnv) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
+decorrelateLateral : (sizes : SizeEnv) -> (lets : Bindings {r} renv) -> (q : Rel renv cenv h)
                   -> Contract DecorrelateLateral q
-decorrelateLateral sizes lets (DJoin DInner left (Join r atoms sel rhead sb m) (InnerOut hd p) _) =
+decorrelateLateral sizes lets (DJoin DInner left (Join rh atoms sel rhead sb m) (InnerOut hd p) _) =
   case outerCap sizes lets left of
     ProvedCap _ => NoRedex
-    NoCap => case (graded (relGrade left), graded (relGrade (Join r atoms sel rhead sb m))) of
-      (IsTotal lt, IsTotal rt) => case oneRowPerBinding r atoms sel rhead sb m of
+    NoCap => case (graded (relGrade left), graded (relGrade (Join rh atoms sel rhead sb m))) of
+      (IsTotal lt, IsTotal rt) => case oneRowPerBinding rh atoms sel rhead sb m of
         MayRepeat => NoRedex
         Broken i => Inconsistent i
         OneRowPerBinding => case liftAtoms (headingOfRel left) atoms of

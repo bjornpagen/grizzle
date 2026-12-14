@@ -57,7 +57,7 @@ both x y = MkCost (x.measure + y.measure) (x.weight + y.weight)
 
 ||| An atom's weight in the existence measure: one, but none for an atom of no row (the empty form's).
 public export
-atomWeight : Atom renv cenv h -> Nat
+atomWeight : Atom {r} renv cenv h -> Nat
 atomWeight (AtomRel _)            = 1
 atomWeight (AtomDerived _)        = 1
 atomWeight (AtomLet _ _)          = 1
@@ -67,7 +67,7 @@ atomWeight (AtomValues _ (_ :: _)) = 1
 atomWeight (AtomCall _ _ _)       = 1
 
 public export
-atomsWeight : Atoms renv cenv out -> Nat
+atomsWeight : Atoms {r} renv cenv out -> Nat
 atomsWeight AtomsNil           = 0
 atomsWeight (AtomsSnoc rest a) = atomsWeight rest + atomWeight a
 atomsWeight (AtomsBuiltin rest _ hd) = atomsWeight rest + 1
@@ -78,7 +78,7 @@ atomsWeight (AtomsBuiltin rest _ hd) = atomsWeight rest + 1
 ||| - Decorrelation: none;
 ||| - Keys: one per atom.
 public export
-regionCost : PassId -> Atoms renv cenv out -> List e -> ThinMask -> Cost
+regionCost : PassId -> Atoms {r} renv cenv out -> List e -> ThinMask -> Cost
 regionCost Simplify      atoms sel m =
   MkCost (2 + atomsCount atoms + 2 * length sel + (if maskIsEmpty m then 0 else 1)) 0
 regionCost Existence     atoms sel _ = MkCost 0 (atomsWeight atoms + 2 * length sel)
@@ -118,7 +118,7 @@ mutual
   ||| A term's cost under a pass: its node's share beside its children's costs (one visit). It reads the term before
   ||| the pass, so it reduces over any node a smart constructor builds, whatever the pass.
   public export
-  costOf : PassId -> Rel renv cenv h -> Cost
+  costOf : PassId -> Rel {r} renv cenv h -> Cost
   costOf p (Join _ atoms sel _ _ m)    = regionCost p atoms sel m.mask
   costOf p (GroupBy _ input _ _)       = both (MkCost (nodeShare p Aggregation) 0) (costOf p input)
   costOf p (OrderLimit input _ _)  = both (MkCost (nodeShare p Ordering) 0) (costOf p input)
@@ -130,13 +130,13 @@ mutual
     both (MkCost (djoinShare p k (costOf p right).weight) 0) (both (costOf p left) (costOf p right))
 
   public export
-  costArms : PassId -> List (Rel renv cenv h) -> Cost
+  costArms : PassId -> List (Rel {r} renv cenv h) -> Cost
   costArms _ []        = MkCost 0 0
   costArms p (a :: as) = both (costOf p a) (costArms p as)
 
 ||| Each pass's measure, as its rules' documentation states it.
 public export
-measureOf : PassId -> Rel renv cenv h -> Nat
+measureOf : PassId -> Rel {r} renv cenv h -> Nat
 measureOf p q = (costOf p q).measure
 
 --------------------------------------------------------------------------------------------------------------------
@@ -200,12 +200,12 @@ djoinShareNoHigher Keys          _      _  = LTEZero
 
 ||| A dependent join over its sides, their pair lowered and its right side's weight no higher: lowered, its share no
 ||| higher.
-0 lowerDJoin : (p : PassId) -> (k : DKind) -> (l', l, r', r : Cost) -> Lower (both l' r') (both l r)
-            -> LTE r'.weight r.weight
-            -> Lower (both (MkCost (djoinShare p k r'.weight) 0) (both l' r'))
-                     (both (MkCost (djoinShare p k r.weight) 0) (both l r))
-lowerDJoin p k l' l r' r (Lowered lt lw) rw =
-  Lowered (ltSecond (djoinShare p k r'.weight) (djoinShare p k r.weight) (djoinShareNoHigher p k rw) lt) lw
+0 lowerDJoin : (p : PassId) -> (k : DKind) -> (l', l, rc', rc : Cost) -> Lower (both l' rc') (both l rc)
+            -> LTE rc'.weight rc.weight
+            -> Lower (both (MkCost (djoinShare p k rc'.weight) 0) (both l' rc'))
+                     (both (MkCost (djoinShare p k rc.weight) 0) (both l rc))
+lowerDJoin p k l' l rc' rc (Lowered lt lw) rw =
+  Lowered (ltSecond (djoinShare p k rc'.weight) (djoinShare p k rc.weight) (djoinShareNoHigher p k rw) lt) lw
 
 0 weightOfNoHigher : NoHigher a b -> LTE a.weight b.weight
 weightOfNoHigher (NotHigher _ lw) = lw
@@ -229,55 +229,55 @@ decLower after before = case (isLT after.measure before.measure, isLTE after.wei
 ||| A subterm after a sweep under its pass's environment: kept as it was, or moved, with its derivation (the replay
 ||| script of the move) and the proof (erased) that the move lowered the pass's cost.
 public export
-data Settled : PassEnv p renv -> Rel renv cenv h -> Type where
-  Kept  : {0 p : PassId} -> {0 env : PassEnv p renv} -> Settled env q
-  Moved : {0 p : PassId} -> {0 env : PassEnv p renv} -> (q' : Rel renv cenv h) -> (d : Derivation env q q')
+data Settled : PassEnv {r} p renv -> Rel renv cenv h -> Type where
+  Kept  : {0 p : PassId} -> {0 env : PassEnv {r} p renv} -> Settled env q
+  Moved : {0 p : PassId} -> {0 env : PassEnv {r} p renv} -> (q' : Rel renv cenv h) -> (d : Derivation env q q')
        -> (0 lower : Lower (costOf p q') (costOf p q)) -> Settled env q
 
 ||| A sweep's answer: the settled term, or the inconsistency a rule met.
 public export
-data Swept : PassEnv p renv -> Rel renv cenv h -> Type where
-  Failed : (why : Ice) -> Swept env q
-  Sound  : Settled env q -> Swept env q
+data Swept : PassEnv {r} p renv -> Rel renv cenv h -> Type where
+  Failed : (why : Ice) -> Swept {r} env q
+  Sound  : Settled env q -> Swept {r} env q
 
 export
-termOf : (q : Rel renv cenv h) -> Settled env q -> Rel renv cenv h
+termOf : (q : Rel {r} renv cenv h) -> Settled env q -> Rel renv cenv h
 termOf q Kept           = q
 termOf _ (Moved q' _ _) = q'
 
 export
 derivationOf : (s : Settled env q) -> Derivation env q (termOf q s)
-derivationOf Kept          = Same
+derivationOf Kept          = Unchanged
 derivationOf (Moved _ d _) = d
 
-0 settledNoHigher : {0 p : PassId} -> {0 env : PassEnv p renv} -> (s : Settled env q)
+0 settledNoHigher : {0 p : PassId} -> {0 env : PassEnv {r} p renv} -> {0 q : Rel {r} renv cenv h} -> (s : Settled env q)
                  -> NoHigher (costOf p (termOf q s)) (costOf p q)
 settledNoHigher Kept              = noHigherRefl _
 settledNoHigher (Moved _ _ lower) = lowerNoHigher lower
 
 ||| A union's further arms after a sweep.
 public export
-data SettledArms : PassEnv p renv -> List (Rel renv cenv h) -> Type where
-  ArmsKept  : {0 p : PassId} -> {0 env : PassEnv p renv} -> SettledArms env as
-  ArmsMoved : {0 p : PassId} -> {0 env : PassEnv p renv} -> (as' : List (Rel renv cenv h))
+data SettledArms : PassEnv {r} p renv -> List (Rel renv cenv h) -> Type where
+  ArmsKept  : {0 p : PassId} -> {0 env : PassEnv {r} p renv} -> SettledArms env as
+  ArmsMoved : {0 p : PassId} -> {0 env : PassEnv {r} p renv} -> (as' : List (Rel renv cenv h))
            -> (ds : Derivations env as as') -> (0 lower : Lower (costArms p as') (costArms p as)) -> SettledArms env as
 
 public export
-data SweptArms : PassEnv p renv -> List (Rel renv cenv h) -> Type where
-  ArmsFailed : (why : Ice) -> SweptArms env as
-  ArmsSound  : SettledArms env as -> SweptArms env as
+data SweptArms : PassEnv {r} p renv -> List (Rel renv cenv h) -> Type where
+  ArmsFailed : (why : Ice) -> SweptArms {r} env as
+  ArmsSound  : SettledArms env as -> SweptArms {r} env as
 
 export
-armsOf : (as : List (Rel renv cenv h)) -> SettledArms env as -> List (Rel renv cenv h)
+armsOf : (as : List (Rel {r} renv cenv h)) -> SettledArms env as -> List (Rel renv cenv h)
 armsOf as ArmsKept            = as
 armsOf _  (ArmsMoved as' _ _) = as'
 
 export
-armsDerivationOf : (as : List (Rel renv cenv h)) -> (s : SettledArms env as) -> Derivations env as (armsOf as s)
+armsDerivationOf : (as : List (Rel {r} renv cenv h)) -> (s : SettledArms env as) -> Derivations env as (armsOf as s)
 armsDerivationOf as ArmsKept            = SameArms
 armsDerivationOf _  (ArmsMoved _ ds _)  = ds
 
-0 armsNoHigher : {0 p : PassId} -> {0 env : PassEnv p renv} -> (s : SettledArms env as)
+0 armsNoHigher : {0 p : PassId} -> {0 env : PassEnv {r} p renv} -> {0 as : List (Rel {r} renv cenv h)} -> (s : SettledArms env as)
               -> NoHigher (costArms p (armsOf as s)) (costArms p as)
 armsNoHigher ArmsKept              = noHigherRefl _
 armsNoHigher (ArmsMoved _ _ lower) = lowerNoHigher lower
@@ -286,20 +286,20 @@ armsNoHigher (ArmsMoved _ _ lower) = lowerNoHigher lower
 ||| cost lowered as the rule states. A rule whose contractum does not lower its redex's cost broke its stated effect:
 ||| an internal compiler error at the rule's firing.
 export
-atNode : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Settled env q -> Swept env q
+atNode : (p : PassId) -> (env : PassEnv {r} p renv) -> (q : Rel renv cenv h) -> Settled env q -> Swept env q
 atNode p env q s = case firstChange env (passRules p) (termOf q s) of
   Declined       => Sound s
-  Rewrote r q2 c => case decLower (costOf p q2) (costOf p (termOf q s)) of
+  Rewrote rl q2 c => case decLower (costOf p q2) (costOf p (termOf q s)) of
     No _      => Failed (MkIce InOptPasses (Rejected MeasureNotLowered WholeInstallation))
     Yes lower => case s of
-      Kept             => Sound (Moved q2 (Here r c) lower)
-      Moved q1 d lower1 => Sound (Moved q2 (chain d (Here r c)) (lowerTrans lower lower1))
+      Kept             => Sound (Moved q2 (Here rl c) lower)
+      Moved q1 d lower1 => Sound (Moved q2 (chain d (Here rl c)) (lowerTrans lower lower1))
   Broke _ why    => Failed why
 
 mutual
   ||| One bottom-up sweep: the children first, then the pass's first rule that changes the node.
   export
-  sweep : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Swept env q
+  sweep : (p : PassId) -> (env : PassEnv {r} p renv) -> (q : Rel renv cenv h) -> Swept env q
   sweep p env q = case sweepChildren p env q of
     Failed why => Failed why
     Sound s    => atNode p env q s
@@ -307,7 +307,7 @@ mutual
   ||| The node with its children swept, rebuilt by its smart constructor (its mask its formula over the moved children)
   ||| only where a child moved, its cost lowered with the child's (by the lemmas above, at their explicit costs).
   export
-  sweepChildren : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Swept env q
+  sweepChildren : (p : PassId) -> (env : PassEnv {r} p renv) -> (q : Rel renv cenv h) -> Swept env q
   sweepChildren _ _ (Join _ _ _ _ _ _) = Sound Kept
   sweepChildren p env (GroupBy hd input g m) = case sweep p env input of
     Failed why              => Failed why
@@ -343,7 +343,7 @@ mutual
                                  (costArms p (armsOf rest sr)) (costArms p rest)
                                  (settledNoHigher sb) (armsNoHigher sr)))))
             (Kept, Moved b' db lb, _) =>
-              Sound (Moved (mkFacetUnion a b' (armsOf rest sr)) (InUnion Same db (armsDerivationOf rest sr))
+              Sound (Moved (mkFacetUnion a b' (armsOf rest sr)) (InUnion Unchanged db (armsDerivationOf rest sr))
                            (lowerUnder (nodeShare p Union)
                              (both (costOf p a) (both (costOf p b') (costArms p (armsOf rest sr))))
                              (both (costOf p a) (both (costOf p b) (costArms p rest)))
@@ -353,7 +353,7 @@ mutual
                                (lowerFirst (costOf p b') (costOf p b) (costArms p (armsOf rest sr)) (costArms p rest)
                                  lb (armsNoHigher sr)))))
             (Kept, Kept, ArmsMoved rest' ds lr) =>
-              Sound (Moved (mkFacetUnion a b rest') (InUnion Same Same ds)
+              Sound (Moved (mkFacetUnion a b rest') (InUnion Unchanged Unchanged ds)
                            (lowerUnder (nodeShare p Union)
                              (both (costOf p a) (both (costOf p b) (costArms p rest')))
                              (both (costOf p a) (both (costOf p b) (costArms p rest)))
@@ -375,7 +375,7 @@ mutual
                          (lowerFirst (costOf p b') (costOf p base) (costOf p (termOf arm ss)) (costOf p arm)
                            lb (settledNoHigher ss))))
         (Kept, Moved s' ds ls) =>
-          Sound (Moved (mkFix base s') (InFix Same ds)
+          Sound (Moved (mkFix base s') (InFix Unchanged ds)
                        (lowerUnder (nodeShare p Recursion)
                          (both (costOf p base) (costOf p s')) (both (costOf p base) (costOf p arm))
                          (lowerSecond (costOf p base) (costOf p base) (costOf p s') (costOf p arm)
@@ -386,7 +386,7 @@ mutual
       Failed why => Failed why
       Sound Kept => Sound Kept
       Sound (Moved y' dy ly) =>
-        Sound (Moved (mkLet bound y') (InLet Same dy)
+        Sound (Moved (mkLet bound y') (InLet Unchanged dy)
                      (lowerUnder (nodeShare p Binding) (both (costOf p bound) (costOf p y'))
                        (both (costOf p bound) (costOf p body))
                        (lowerSecond (costOf p bound) (costOf p bound) (costOf p y') (costOf p body)
@@ -412,14 +412,14 @@ mutual
                            ll (settledNoHigher sr))
                          (weightOfNoHigher (settledNoHigher sr))))
         (Kept, Moved r' dr lr) =>
-          Sound (Moved (mkDJoin k left r' out) (InDJoin Same dr)
+          Sound (Moved (mkDJoin k left r' out) (InDJoin Unchanged dr)
                        (lowerDJoin p k (costOf p left) (costOf p left) (costOf p r') (costOf p right)
                          (lowerSecond (costOf p left) (costOf p left) (costOf p r') (costOf p right)
                            (noHigherRefl (costOf p left)) lr)
                          (weightOfLower lr)))
 
   export
-  sweepArms : (p : PassId) -> (env : PassEnv p renv) -> (as : List (Rel renv cenv h)) -> SweptArms env as
+  sweepArms : (p : PassId) -> (env : PassEnv {r} p renv) -> (as : List (Rel renv cenv h)) -> SweptArms env as
   sweepArms _ _ [] = ArmsSound ArmsKept
   sweepArms p env (a :: as) = case sweep p env a of
     Failed why => ArmsFailed why
@@ -432,7 +432,7 @@ mutual
                                (lowerFirst (costOf p a') (costOf p a) (costArms p (armsOf as sr)) (costArms p as)
                                  la (armsNoHigher sr)))
         (Kept, ArmsMoved as' ds lr) =>
-          ArmsSound (ArmsMoved (a :: as') (MoreArms Same ds)
+          ArmsSound (ArmsMoved (a :: as') (MoreArms Unchanged ds)
                                (lowerSecond (costOf p a) (costOf p a) (costArms p as') (costArms p as)
                                  (noHigherRefl (costOf p a)) lr))
 
@@ -455,9 +455,9 @@ data Scheduled : List PassId -> Type where
 ||| environment over the installation's call bounds and the proof (erased) that its result is the pass's fixed point
 ||| (a sweep of it keeps it), in sequence order, every pass of the schedule once.
 public export
-data Passed : (rowBounds : SizeEnv) -> List PassId -> Rel [] cenv h -> Rel [] cenv h -> Type where
-  NoPass   : Passed rowBounds [] q q
-  ThenPass : {0 cenv : List Heading} -> {0 h : Heading} -> {0 q, q', q'' : Rel [] cenv h} -> {0 ps : List PassId}
+data Passed : (rowBounds : SizeEnv) -> List PassId -> Rel {r} [] cenv h -> Rel [] cenv h -> Type where
+  NoPass   : Passed {r} rowBounds [] q q
+  ThenPass : {0 cenv : List (Heading r)} -> {0 h : (Heading r)} -> {0 q, q', q'' : Rel {r} [] cenv h} -> {0 ps : List PassId}
           -> (p : PassId) -> Derivation (passEnv rowBounds p) q q'
           -> (0 fixed : sweep p (passEnv rowBounds p) q' = Sound Kept) -> Passed rowBounds ps q' q''
           -> Passed rowBounds (p :: ps) q q''
@@ -466,17 +466,17 @@ data Passed : (rowBounds : SizeEnv) -> List PassId -> Rel [] cenv h -> Rel [] ce
 export
 passedRules : Passed rowBounds ps q q' -> List RuleId
 passedRules NoPass           = []
-passedRules (ThenPass _ d _ r) = rulesFired d ++ passedRules r
+passedRules (ThenPass _ d _ rest) = rulesFired d ++ passedRules rest
 
 ||| A relation's passes replayed from its original term under the call bounds: provably their result, and every
 ||| instance met, in firing order.
 export
-replayPassed : (calls : SizeEnv) -> (q : Rel [] cenv h) -> Passed calls ps q q'
-            -> (Subset (Rel [] cenv h) (\x => x = q'), List Instance)
+replayPassed : (calls : SizeEnv) -> (q : Rel {r} [] cenv h) -> Passed calls ps q q'
+            -> (Subset (Rel [] cenv h) (\x => x = q'), List (Instance r))
 replayPassed calls q d = replayFrom q Refl d
   where
-    replayFrom : (x : Rel [] cenv h) -> (0 _ : x = q0) -> Passed calls ps0 q0 q1
-              -> (Subset (Rel [] cenv h) (\y => y = q1), List Instance)
+    replayFrom : (x : Rel {r} [] cenv h) -> (0 _ : x = q0) -> Passed calls ps0 q0 q1
+              -> (Subset (Rel [] cenv h) (\y => y = q1), List (Instance r))
     replayFrom x Refl NoPass = (Element x Refl, [])
     replayFrom x Refl (ThenPass p d _ rest) = case replay (passEnv calls p) x d of
       (Element y prf, here) => case replayFrom y prf rest of
@@ -485,13 +485,13 @@ replayPassed calls q d = replayFrom q Refl d
 ||| A relation optimized: the term and the passes of its schedule that made it, the one record of what fired where.
 ||| Only this module builds one.
 export
-data Optimizing : (rowBounds : SizeEnv) -> Rel [] cenv h -> Type where
-  MkOptimizing : (q' : Rel [] cenv h) -> (ps : List PassId) -> (0 sched : Scheduled ps) -> (d : Passed rowBounds ps q q')
+data Optimizing : (rowBounds : SizeEnv) -> Rel {r} [] cenv h -> Type where
+  MkOptimizing : (q' : Rel {r} [] cenv h) -> (ps : List PassId) -> (0 sched : Scheduled ps) -> (d : Passed rowBounds ps q q')
               -> Optimizing rowBounds q
 
 ||| The optimized term.
 export
-optimizedTerm : Optimizing {cenv} {h} rowBounds q -> Rel [] cenv h
+optimizedTerm : Optimizing {cenv} {h} rowBounds q -> Rel {r} [] cenv h
 optimizedTerm (MkOptimizing q' _ _ _) = q'
 
 ||| The schedule that made it.
@@ -506,28 +506,28 @@ optimizedPasses (MkOptimizing _ _ _ d) = d
 
 ||| One pass's result: the term, its derivation under the pass's environment, and the proof (erased) that a sweep of
 ||| it keeps it.
-data PassResult : (p : PassId) -> PassEnv p renv -> Rel renv cenv h -> Type where
-  MkPassResult : (q' : Rel renv cenv h) -> Derivation env q q' -> (0 fixed : sweep p env q' = Sound Kept)
+data PassResult : (p : PassId) -> PassEnv {r} p renv -> Rel renv cenv h -> Type where
+  MkPassResult : (q' : Rel {r} renv cenv h) -> Derivation env q q' -> (0 fixed : sweep p env q' = Sound Kept)
               -> PassResult p env q
 
 ||| A pass to its fixed point: sweeps while a sweep changes something, the recursion on the pass's measure itself
 ||| (well-founded on `<`; its accessibility proof is erased), which a moved sweep provably lowers; the sweep that keeps
 ||| the term is its fixed point's proof. A rule that met an inconsistency, or lowered nothing, is an internal compiler
 ||| error at its firing (`atNode`).
-runPass : (p : PassId) -> (env : PassEnv p []) -> (q : Rel [] cenv h) -> (0 _ : Accessible LT (measureOf p q))
+runPass : (p : PassId) -> (env : PassEnv {r} p []) -> (q : Rel [] cenv h) -> (0 _ : Accessible LT (measureOf p q))
        -> Outcome (PassResult p env q)
 runPass p env q (Access rec) = settle (sweep p env q) Refl
   where
     settle : (s : Swept env q) -> (0 _ : sweep p env q = s) -> Outcome (PassResult p env q)
     settle (Failed why)               _     = Internal why
-    settle (Sound Kept)               fixed = Done (MkPassResult q Same fixed)
+    settle (Sound Kept)               fixed = Done (MkPassResult q Unchanged fixed)
     settle (Sound (Moved q' d lower)) _     =
       mapOutcome (\(MkPassResult q'' d' fixed) => MkPassResult q'' (chain d d') fixed)
         (runPass p env q' (rec (measureOf p q') (measureOfLower lower)))
 
 ||| A term after the passes of a schedule, and their record.
-data Through : SizeEnv -> List PassId -> Rel [] cenv h -> Type where
-  MkThrough : (q' : Rel [] cenv h) -> Passed calls ps q q' -> Through calls ps q
+data Through : SizeEnv -> List PassId -> Rel {r} [] cenv h -> Type where
+  MkThrough : (q' : Rel {r} [] cenv h) -> Passed calls ps q q' -> Through calls ps q
 
 ||| Two records of passes in sequence.
 appendPassed : Passed calls ps q q' -> Passed calls ps' q' q'' -> Passed calls (ps ++ ps') q q''
@@ -535,14 +535,14 @@ appendPassed NoPass e = e
 appendPassed (ThenPass p d fixed rest) e = ThenPass p d fixed (appendPassed rest e)
 
 ||| A term after its rounds of unnesting, and their record.
-data Unnested : SizeEnv -> Rel [] cenv h -> Type where
-  MkUnnested : (q' : Rel [] cenv h) -> (rs : List PassId) -> (0 rounds : Rounds rs) -> Passed calls rs q q' -> Unnested calls q
+data Unnested : SizeEnv -> Rel {r} [] cenv h -> Type where
+  MkUnnested : (q' : Rel {r} [] cenv h) -> (rs : List PassId) -> (0 rounds : Rounds rs) -> Passed calls rs q q' -> Unnested calls q
 
 ||| Every pass of the schedule over one relation: the result and the passes that made it. The rounds of unnesting
 ||| recurse on the number of inner dependent joins (well-founded on `<`, the proof erased): another round only where
 ||| the last lowered it and left some.
 export
-optimizeRel : (calls : SizeEnv) -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
+optimizeRel : (calls : SizeEnv) -> (q : Rel {r} [] cenv h) -> Outcome (Optimizing calls q)
 optimizeRel calls q0 =
   andThen (go [Simplify, Existence, Simplify] q0) (\(MkThrough q1 d1) =>
   andThen (unnest q1 (wellFounded (measureOf Decorrelation q1))) (\(MkUnnested q2 rs rounds d2) =>
@@ -550,13 +550,13 @@ optimizeRel calls q0 =
                 MkOptimizing q3 ([Simplify, Existence, Simplify] ++ rs ++ [Keys, Simplify]) (MkScheduled rounds) (appendPassed d1 (appendPassed d2 d3)))
              (go [Keys, Simplify] q2)))
   where
-    go : (ps : List PassId) -> (q : Rel [] cenv h) -> Outcome (Through calls ps q)
+    go : (ps : List PassId) -> (q : Rel {r} [] cenv h) -> Outcome (Through calls ps q)
     go [] q = Done (MkThrough q NoPass)
     go (p :: ps) q =
       andThen (runPass p (passEnv calls p) q (wellFounded (measureOf p q))) (\(MkPassResult q' d fixed) =>
         mapOutcome (\(MkThrough q'' rest) => MkThrough q'' (ThenPass p d fixed rest)) (go ps q'))
 
-    unnest : (q : Rel [] cenv h) -> (0 _ : Accessible LT (measureOf Decorrelation q)) -> Outcome (Unnested calls q)
+    unnest : (q : Rel {r} [] cenv h) -> (0 _ : Accessible LT (measureOf Decorrelation q)) -> Outcome (Unnested calls q)
     unnest q (Access rec) = andThen (go [Decorrelation, Simplify] q) (\(MkThrough q' d) =>
       case (isLT (measureOf Decorrelation q') (measureOf Decorrelation q), measureOf Decorrelation q') of
         (Yes lower, S _) => mapOutcome (\(MkUnnested q'' rs rounds d') => MkUnnested q'' (Decorrelation :: Simplify :: rs) (MoreRound rounds) (appendPassed d d'))
@@ -568,7 +568,7 @@ optimizeRel calls q0 =
 
 mutual
   ||| The functions a term's call atoms read, each once per call.
-  callsIn : Rel renv cenv h -> List String
+  callsIn : Rel {r} renv cenv h -> List String
   callsIn (Join _ atoms _ _ _ _)       = atomCalls atoms
   callsIn (GroupBy _ input _ _)        = callsIn input
   callsIn (OrderLimit input _ _)   = callsIn input
@@ -577,11 +577,11 @@ mutual
   callsIn (Let bound body _)           = callsIn bound ++ callsIn body
   callsIn (DJoin _ left right _ _)     = callsIn left ++ callsIn right
 
-  armCalls : List (Rel renv cenv h) -> List String
+  armCalls : List (Rel {r} renv cenv h) -> List String
   armCalls []        = []
   armCalls (a :: as) = callsIn a ++ armCalls as
 
-  atomCalls : Atoms renv cenv out -> List String
+  atomCalls : Atoms {r} renv cenv out -> List String
   atomCalls AtomsNil                            = []
   atomCalls (AtomsSnoc rest (AtomCall fn _ _))  = fn :: atomCalls rest
   atomCalls (AtomsSnoc rest (AtomRel _))        = atomCalls rest
@@ -603,14 +603,14 @@ callBound cb fn = case callRowBound cb fn of
 ||| it plans: the installation's declared call bounds, and each relation's extent (a derived one by its definition,
 ||| never as a table; `Analysis.Bounds.Term.catalogueSizes`).
 export
-catalogueEnv : CallBounds -> List CatalogueExtent -> SizeEnv
+catalogueEnv : CallBounds -> List (CatalogueExtent r) -> SizeEnv
 catalogueEnv cb = catalogueSizes (callBound cb)
 
 ||| Every call a program reads has a declared row bound: the checker refuses a call to a function that declares none,
 ||| so a call without one here is the engine's own error.
-callsBounded : CallBounds -> LogicalProgram -> Outcome ()
+callsBounded : CallBounds -> LogicalProgram r -> Outcome ()
 callsBounded cb prog =
-  andThen (traverseProgramRels (\r => Done (r, callsIn r)) prog) (\(_, fns) =>
+  andThen (traverseProgramRels (\q => Done (q, callsIn q)) prog) (\(_, fns) =>
     case findFirst (\fn => isMissing (callRowBound cb fn)) fns of
       Found _ => Internal (MkIce InOptPasses (Rejected CallWithoutRowBound WholeInstallation))
       Missing => Done ())
@@ -622,11 +622,11 @@ callsBounded cb prog =
 ||| One relation of a read, optimized under the read's one size environment: its original term and the passes that
 ||| made its result, from which `replayPassed` recomputes the result and lists every instance.
 export
-record OptimizedRel (sizes : SizeEnv) where
+record OptimizedRel (0 r : Roster) (sizes : SizeEnv) where
   constructor MkOptimizedRel
-  0 relCenv : List Heading
-  0 relHead : Heading
-  original  : Rel [] relCenv relHead
+  0 relCenv : List (Heading r)
+  0 relHead : Heading r
+  original  : Rel {r} [] relCenv relHead
   0 result  : Rel [] relCenv relHead
   schedule  : List PassId
   0 scheduled : Scheduled schedule
@@ -634,35 +634,35 @@ record OptimizedRel (sizes : SizeEnv) where
 
 ||| A relation's original term, the passes replayed from it (provably its result), and the instances they met.
 export
-replayRel : {sizes : SizeEnv} -> (r : OptimizedRel sizes)
-         -> (Subset (Rel [] r.relCenv r.relHead) (\x => x = r.result), List Instance)
-replayRel r = replayPassed sizes r.original r.script
+replayRel : {sizes : SizeEnv} -> (o : OptimizedRel r sizes)
+         -> (Subset (Rel [] o.relCenv o.relHead) (\x => x = o.result), List (Instance r))
+replayRel o = replayPassed sizes o.original o.script
 
 ||| A read optimized: the size environment its passes read (the installation's call bounds and catalogue sizes, which
 ||| its plan reads too), the read with every relation at its result, and each relation's derivation in the read's order.
 ||| A read stays a read: `traverseReadRels` rebuilds the one it is given.
 export
-record OptimizedRead where
+record OptimizedRead (0 r : Roster) where
   constructor MkOptimizedRead
   sizes     : SizeEnv
-  read      : ReadIR
-  relations : List (OptimizedRel sizes)
+  read      : ReadIR r
+  relations : List (OptimizedRel r sizes)
 
 ||| The sizes its passes read, which its plan reads.
 export
-optimizedSizes : OptimizedRead -> SizeEnv
+optimizedSizes : OptimizedRead r -> SizeEnv
 optimizedSizes = sizes
 
 ||| The optimized read.
 export
-optimizedRead : OptimizedRead -> ReadIR
+optimizedRead : OptimizedRead r -> ReadIR r
 optimizedRead = read
 
 ||| The PostgreSQL facts the optimized read rests on: its fired rules' footprints, read off the derivations, never
 ||| stored beside them.
 export
-optimizedAxioms : OptimizedRead -> List PgAxiomId
-optimizedAxioms o = concatMap (\r => concatMap ruleAxioms (passedRules r.script)) o.relations
+optimizedAxioms : OptimizedRead r -> List PgAxiomId
+optimizedAxioms o = concatMap (\q => concatMap ruleAxioms (passedRules q.script)) o.relations
 
 ||| Every relation of a read optimized where it stands (`Logical.Program.traverseReadRels`). The rules read everything
 ||| they decide from the term, the analyses of the term (`Analysis.Closure`, `Analysis.Bounds`), the installation's
@@ -670,9 +670,9 @@ optimizedAxioms o = concatMap (\r => concatMap ruleAxioms (passedRules r.script)
 ||| environment (`catalogueEnv`), which sizes each relation an atom reads (a derived one by its definition, never as a
 ||| table). An internal compiler error of a pass is the read's.
 export
-optimizeRead : CallBounds -> SizeEnv -> ReadIR -> Outcome OptimizedRead
-optimizeRead cb sizes r =
-  andThen (callsBounded cb (ReadLogical r)) (\() =>
+optimizeRead : CallBounds -> SizeEnv -> ReadIR r -> Outcome (OptimizedRead r)
+optimizeRead cb sizes rd =
+  andThen (callsBounded cb (ReadLogical rd)) (\() =>
     mapOutcome (\(r', rels) => MkOptimizedRead sizes r' rels)
       (traverseReadRels (\q => mapOutcome (\(MkOptimizing q' ps sched d) => (q', [MkOptimizedRel _ _ q q' ps sched d]))
-                                           (optimizeRel sizes q)) r))
+                                           (optimizeRel sizes q)) rd))

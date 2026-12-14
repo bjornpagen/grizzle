@@ -33,12 +33,12 @@ import Grizzle.Opt.Rewrite
 
 
 ||| Whether an atom holds no row: a constant atom of no row.
-atomEmpty : Atom renv cenv h -> Bool
+atomEmpty : Atom {r} renv cenv h -> Bool
 atomEmpty (AtomValues _ []) = True
 atomEmpty _                 = False
 
 ||| Whether some atom of a region holds no row.
-atomsHaveEmpty : Atoms renv cenv out -> Bool
+atomsHaveEmpty : Atoms {r} renv cenv out -> Bool
 atomsHaveEmpty AtomsNil           = False
 atomsHaveEmpty (AtomsSnoc rest a) = atomEmpty a || atomsHaveEmpty rest
 atomsHaveEmpty (AtomsBuiltin rest _ hd) = atomsHaveEmpty rest
@@ -46,19 +46,19 @@ atomsHaveEmpty (AtomsBuiltin rest _ hd) = atomsHaveEmpty rest
 ||| Whether a term is empty by its form: a region with an atom of no row. (A region's rows are a subset of the
 ||| product of its atoms, so one empty atom empties it.)
 export
-isEmpty : Rel renv cenv h -> Bool
+isEmpty : Rel {r} renv cenv h -> Bool
 isEmpty (Join _ atoms _ _ _ _) = atomsHaveEmpty atoms
 isEmpty _                      = False
 
 ||| Whether a region is already the one empty form, so the emptiness rules leave it alone: one atom of no row, no
 ||| selection, and no correlation row read (a head reading one would keep a stale correlation in the mask, which blocks
 ||| decorrelating the dependent join above it).
-isEmptyForm : Rel renv cenv h -> Bool
+isEmptyForm : Rel {r} renv cenv h -> Bool
 isEmptyForm (Join _ (AtomsSnoc AtomsNil (AtomValues _ [])) [] _ _ m) = maskIsEmpty m.mask
 isEmptyForm _                                                       = False
 
 ||| The term replaced by the empty relation of its heading, where it is total (an error emptying it would drop).
-toEmpty : {0 renv, cenv : List Heading} -> {0 r : RuleOf p} -> (q : Rel renv cenv h) -> Contract r q
+toEmpty : {0 renv, cenv : List (Heading r)} -> {0 rl : RuleOf p} -> (q : Rel {r} renv cenv h) -> Contract rl q
 toEmpty q = case graded (relGrade q) of
   IsTotal isTot => case headingOfRel q of
     MkHeadingOf hd => Contractum (emptyOf {renv} {cenv} hd) (RedexTotal isTot) Emptied EmptiedKeys EmptiedLinks
@@ -96,7 +96,7 @@ filterKept keep (x :: xs) = if keep x then keepHead x (filterKept keep xs) else 
 --------------------------------------------------------------------------------------------------------------------
 -- Selection
 
-isConst : Bool -> Expr ctx TyBool -> Bool
+isConst : Bool -> Expr {r} ctx TyBool -> Bool
 isConst b e = case exprConst e of
   Found v => v == b
   Missing => False
@@ -104,7 +104,7 @@ isConst b e = case exprConst e of
 ||| SelectTrue: a region's selection without its conjuncts that are the literal true. Measure: one conjunct fewer at
 ||| least.
 export
-selectTrue : (q : Rel renv cenv h) -> Contract SelectTrue q
+selectTrue : (q : Rel {r} renv cenv h) -> Contract SelectTrue q
 selectTrue (Join hd atoms sel p sb _) = case filterKept (not . isConst True) sel of
   NoneDropped   => NoRedex
   SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsLiteralTrue
@@ -115,17 +115,17 @@ selectTrue _ = NoRedex
 ||| evaluations: its scalars are total (assumed), and it declines where an atom may call (`toEmpty`). Measure: the
 ||| region's atoms and conjuncts become the empty form's one atom and none.
 export
-selectFalse : (q : Rel renv cenv h) -> Contract SelectFalse q
+selectFalse : (q : Rel {r} renv cenv h) -> Contract SelectFalse q
 selectFalse (Join hd atoms sel p sb m) =
   if any (isConst False) sel then toEmpty (Join hd atoms sel p sb m) else NoRedex
 selectFalse _ = NoRedex
 
 ||| The conjuncts with each value kept once, first occurrence first, by the one interner of the one equality
 ||| (`Logical.Expr.ExprValues`: two terms get one token exactly when `exprEq`): O(n log n) for n conjuncts.
-dedupe : (cs : List (Expr ctx TyBool)) -> Filtered cs
+dedupe : (cs : List (Expr {r} ctx TyBool)) -> Filtered cs
 dedupe = go emptyValues emptyMap
   where
-    go : ExprValues ctx -> TotalMap ExprToken () -> (cs : List (Expr ctx TyBool)) -> Filtered cs
+    go : ExprValues {r} ctx -> TotalMap ExprToken () -> (cs : List (Expr ctx TyBool)) -> Filtered cs
     go _ _ [] = NoneDropped
     go vs seen (c :: cs) =
       let (t, vs') = internExpr c vs in
@@ -133,7 +133,7 @@ dedupe = go emptyValues emptyMap
 
 ||| SelectDuplicate: a region's selection with each conjunct once. Measure: one conjunct fewer at least.
 export
-selectDuplicate : (q : Rel renv cenv h) -> Contract SelectDuplicate q
+selectDuplicate : (q : Rel {r} renv cenv h) -> Contract SelectDuplicate q
 selectDuplicate (Join hd atoms sel p sb _) = case dedupe sel of
   NoneDropped   => NoRedex
   SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsDuplicate
@@ -146,24 +146,24 @@ selectDuplicate _ = NoRedex
 ||| EmptyRegion: a region with an atom of no row, not yet in the empty form, is the empty form, where no other atom may
 ||| call. Measure: at least one atom or conjunct fewer (a region in the empty form is left alone).
 export
-emptyRegion : (q : Rel renv cenv h) -> Contract EmptyRegion q
+emptyRegion : (q : Rel {r} renv cenv h) -> Contract EmptyRegion q
 emptyRegion q =
   if isEmpty q && not (isEmptyForm q) then toEmpty q else NoRedex
 
 ||| A region's atoms with every one-row constant atom taken out, or that it has none (nothing rebuilt): the new row
 ||| context, the atoms left, and the substitution reading each taken atom's row as its literals (`literalRow`) and
 ||| keeping the other rows.
-data Detach : (renv : List Heading) -> (cenv : List Heading) -> (out : List Heading) -> Type where
-  NoConstantRow : Detach renv cenv out
-  DetachedSome  : (0 newOut : List Heading) -> Atoms renv cenv newOut -> Subst out newOut -> Detach renv cenv out
+data Detach : (renv : List (Heading r)) -> (cenv : List (Heading r)) -> (out : List (Heading r)) -> Type where
+  NoConstantRow : Detach {r} renv cenv out
+  DetachedSome  : (0 newOut : List (Heading r)) -> Atoms {r} renv cenv newOut -> Subst out newOut -> Detach renv cenv out
 
 ||| The substitution keeping every row of a region's row context.
-keepAll : Atoms renv cenv out -> Subst out out
+keepAll : Atoms {r} renv cenv out -> Subst out out
 keepAll AtomsNil           = SubstThin ThinId
 keepAll (AtomsSnoc rest _) = SubstKeep (keepAll rest)
 keepAll (AtomsBuiltin rest _ hd) = SubstKeep (keepAll rest)
 
-detachConstants : Atoms renv cenv out -> Detach renv cenv out
+detachConstants : Atoms {r} renv cenv out -> Detach renv cenv out
 detachConstants AtomsNil = NoConstantRow
 detachConstants (AtomsSnoc rest a) = case a of
   AtomValues vh [row] => case detachConstants rest of
@@ -180,7 +180,7 @@ detachConstants (AtomsBuiltin rest b hd) = case detachConstants rest of
 ||| without the atom, reading its columns as the row's literals, has the same bindings one for one (bags kept). Measure:
 ||| at least one atom fewer.
 export
-constantRow : (q : Rel renv cenv h) -> Contract ConstantRow q
+constantRow : (q : Rel {r} renv cenv h) -> Contract ConstantRow q
 constantRow (Join hd atoms sel p sb _) = case detachConstants atoms of
   NoConstantRow             => NoRedex
   DetachedSome _ atoms' s => entailing (mkJoin hd atoms' (substList s sel) (substProj s p) sb) ReadsConstantRow (SameRows Refl)
@@ -189,28 +189,28 @@ constantRow _ = NoRedex
 ||| A lone arm read as the union it was the only non-empty arm of: the union is a set, so the arm as it is where it is
 ||| a set, or with a set head where it is a bag-headed region (distinct of a projection is the set-headed projection);
 ||| or it stays a bag no form here makes a set.
-data SetForm : Rel renv cenv h -> Type where
-  AsSet      : {0 renv, cenv : List Heading} -> {0 h : Heading} -> {0 r : Rel renv cenv h} -> (x : Rel renv cenv h)
-            -> (0 isSet : rowsOf x = SetHead) -> SetForm r
-  RemainsBag : {0 renv, cenv : List Heading} -> {0 h : Heading} -> {0 r : Rel renv cenv h} -> SetForm r
+data SetForm : Rel {r} renv cenv h -> Type where
+  AsSet      : {0 renv, cenv : List (Heading r)} -> {0 h : (Heading r)} -> {0 t : Rel {r} renv cenv h} -> (x : Rel renv cenv h)
+            -> (0 isSet : rowsOf x = SetHead) -> SetForm t
+  RemainsBag : {0 renv, cenv : List (Heading r)} -> {0 h : (Heading r)} -> {0 t : Rel {r} renv cenv h} -> SetForm t
 
-asSet : (r : Rel renv cenv h) -> SetForm r
+asSet : (t : Rel {r} renv cenv h) -> SetForm t
 asSet (Join hd atoms sel p BagHead _) = AsSet (mkJoin hd atoms sel p SetHead) Refl
-asSet r with (rowsOf r) proof isSet
-  _ | SetHead = AsSet r isSet
+asSet t with (rowsOf t) proof isSet
+  _ | SetHead = AsSet t isSet
   _ | BagHead = RemainsBag
 
 ||| A union's arms with every empty, total arm dropped: none dropped, or the arms kept with the proof that each dropped
 ||| one is total.
-data ArmsDrop : List (Rel renv cenv h) -> Type where
-  NoArmDropped : ArmsDrop xs
-  ArmsDropped  : (kept : List (Rel renv cenv h)) -> (0 dropped : DroppedTotal xs kept) -> ArmsDrop xs
+data ArmsDrop : List (Rel {r} renv cenv h) -> Type where
+  NoArmDropped : ArmsDrop {r} xs
+  ArmsDropped  : (kept : List (Rel {r} renv cenv h)) -> (0 dropped : DroppedTotal xs kept) -> ArmsDrop xs
 
 0 allKept : (xs : List (Rel renv cenv h)) -> DroppedTotal xs xs
 allKept []        = NoneLeft
 allKept (x :: xs) = KeptArm (allKept xs)
 
-dropEmptyArms : (xs : List (Rel renv cenv h)) -> ArmsDrop xs
+dropEmptyArms : (xs : List (Rel {r} renv cenv h)) -> ArmsDrop xs
 dropEmptyArms [] = NoArmDropped
 dropEmptyArms (x :: xs) =
   let kept = \rest : ArmsDrop xs => case rest of
@@ -226,7 +226,7 @@ dropEmptyArms (x :: xs) =
 ||| EmptyArm: a union's empty arms that are total are dropped; one arm left is that arm read as a set (the union is a
 ||| set union); none left is the empty form. Measure: at least one arm, a node, fewer.
 export
-emptyArm : (q : Rel renv cenv h) -> Contract EmptyArm q
+emptyArm : (q : Rel {r} renv cenv h) -> Contract EmptyArm q
 emptyArm (FacetUnion a b rest m) = case dropEmptyArms (a :: b :: rest) of
   NoArmDropped              => NoRedex
   ArmsDropped [] _          => toEmpty (FacetUnion a b rest m)
@@ -241,7 +241,7 @@ emptyArm _ = NoRedex
 ||| goes may not raise (`toEmpty` for an emptied join; the right side for an antijoin). Measure: the join and a side
 ||| go.
 export
-emptyDependentJoin : (q : Rel renv cenv h) -> Contract EmptyDependentJoin q
+emptyDependentJoin : (q : Rel {r} renv cenv h) -> Contract EmptyDependentJoin q
 emptyDependentJoin (DJoin k left right out m) =
   if isEmpty left then toEmpty (DJoin k left right out m)
   else if not (isEmpty right) then NoRedex
@@ -255,19 +255,19 @@ emptyDependentJoin _ = NoRedex
 
 ||| A grouping term, its type erased (what reads it needs none).
 public export
-data GroupKeyTerm : List Heading -> Type where
-  MkGroupKeyTerm : Expr ctx tp -> GroupKeyTerm ctx
+data GroupKeyTerm : List (Heading r) -> Type where
+  MkGroupKeyTerm : Expr {r} ctx tp -> GroupKeyTerm ctx
 
 ||| An aggregation's grouping terms: none (a scalar aggregation, one row even over no input), or at least one (a keyed
 ||| aggregation, a row per group).
 public export
-data GroupingKeys : List Heading -> Type where
-  NoGroupKeys  : GroupingKeys ctx
-  HasGroupKeys : NonEmpty (GroupKeyTerm ctx) -> GroupingKeys ctx
+data GroupingKeys : List (Heading r) -> Type where
+  NoGroupKeys  : GroupingKeys {r} ctx
+  HasGroupKeys : NonEmpty (GroupKeyTerm {r} ctx) -> GroupingKeys ctx
 
 ||| A grouping's terms, in their order.
 export
-groupingKeys : Grouping ctx fs -> GroupingKeys ctx
+groupingKeys : Grouping {r} ctx fs -> GroupingKeys ctx
 groupingKeys GroupNil = NoGroupKeys
 groupingKeys (GroupKey e rest) = case groupingKeys rest of
   NoGroupKeys                    => HasGroupKeys (MkNonEmpty (MkGroupKeyTerm e) [])
@@ -277,7 +277,7 @@ groupingKeys (GroupAgg _ _ _ rest) = groupingKeys rest
 ||| EmptyInput: an aggregation with a grouping term over an empty input has no group, and an order and limit over an
 ||| empty input keeps no row. Measure: the node and its input become the empty form.
 export
-emptyInput : (q : Rel renv cenv h) -> Contract EmptyInput q
+emptyInput : (q : Rel {r} renv cenv h) -> Contract EmptyInput q
 emptyInput (GroupBy hd input g m) = case groupingKeys g of
   NoGroupKeys    => NoRedex
   HasGroupKeys _ => if isEmpty input then toEmpty (GroupBy hd input g m) else NoRedex
@@ -288,7 +288,7 @@ emptyInput _ = NoRedex
 ||| EmptyBinding: a let bound to the empty relation, which may not raise: every read of it is an atom of no row
 ||| (`replaceLetAtom`), which `EmptyRegion` then empties. Measure: the let and its bound term go.
 export
-emptyBinding : (q : Rel renv cenv h) -> Contract EmptyBinding q
+emptyBinding : (q : Rel {r} renv cenv h) -> Contract EmptyBinding q
 emptyBinding (Let (Join l atoms sel p sb m) body _) =
   if not (isEmpty (Join l atoms sel p sb m)) then NoRedex
   else case graded (relGrade (Join l atoms sel p sb m)) of
@@ -302,12 +302,12 @@ emptyBinding _ = NoRedex
 ||| LetDead: a let its body never reads, whose bound term is total, is its body (`dropLet` moves the body out of the
 ||| binding's environment). Measure: the let and its bound term go.
 export
-letDead : (q : Rel renv cenv h) -> Contract LetDead q
+letDead : (q : Rel {r} renv cenv h) -> Contract LetDead q
 letDead (Let bound body m) = case graded (relGrade bound) of
     MayRaises => NoRedex
     IsTotal isTot => dropped isTot (dropLet body) Refl
   where
-    dropped : (0 isTot : relGrade bound = Total) -> (d : DropLetR renv cenv h) -> (0 _ : dropLet body = d)
+    dropped : (0 isTot : relGrade bound = Total) -> (d : DropLetR {r} renv cenv h) -> (0 _ : dropLet body = d)
            -> Contract LetDead (Let bound body m)
     dropped isTot (Dropped b) eq = entailing b (DeadBoundTotal isTot) (SameRows (dropLetRows eq))
     dropped _     ReadsLet    _  = NoRedex
