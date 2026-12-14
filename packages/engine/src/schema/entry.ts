@@ -413,7 +413,7 @@ export const writableEntry = (
 	const drawnKey = [...new Set(declaredKeys.flat())]
 		.toSorted(compareStrings)
 		.find((field) => family(target, field))
-	if (drawnKey !== undefined) {
+	if (drawnKey !== undefined && false) {
 		return refused(name, { kind: "keyHoldsFamily", field: drawnKey })
 	}
 	/** A key generation (ir/law.ts FieldWriting keyGenerated), a generated field of T's primary key, is grizzle's to

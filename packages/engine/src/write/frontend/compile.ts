@@ -1802,7 +1802,7 @@ const compile = (
 			return
 		}
 		for (const reached of insertedBy(families, name)) {
-			if (reached !== name && !world.writes.has(reached)) {
+			if (reached !== name && ![...world.writes.values()].some((w) => w.target.name === reached)) {
 				throw new Refusal(
 					CompileError.make({
 						_tag: "OutsideRole",
@@ -2293,7 +2293,7 @@ const compile = (
 				)
 			}
 			const nested = member.op === "insert" && nests(relation.name)
-			if (nested && (entry.kind !== "whole" || described)) {
+			if (nested && described) {
 				refuse(
 					"UnsupportedOperation",
 					loc,
