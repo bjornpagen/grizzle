@@ -35,7 +35,7 @@ import {
 	String as Str
 } from "effect"
 import { TestClock } from "effect/testing"
-import { type Answer, failureOf, StatementFailed } from "#run/pg.ts"
+import { type Answer, type BackendKey, failureOf, StatementFailed } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 
 const statement = (name: string, text: string, advice: string): Statement => ({
@@ -255,7 +255,7 @@ interface Trace {
 	readonly sent: Array<Sent>
 	readonly silences: Array<Sent>
 	readonly releases: Array<"clean" | "destroy">
-	readonly cancels: Array<number>
+	readonly cancels: Array<BackendKey>
 	readonly background: Array<string>
 }
 
@@ -274,14 +274,14 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 			statement: (name, t) => answer({ name, text: t }),
 			utility: (t) => answer({ name: "", text: t }),
 			copyIn: () => Effect.void,
-			backend: 7
+			key: { pid: 7, secret: 11 }
 		},
 		release: (how) => Effect.sync(() => record.releases.push(how))
 	}
 	return {
 		login,
 		transport: {
-			mode: { tag: "Direct", cancel: (backend) => Effect.sync(() => record.cancels.push(backend)) },
+			mode: { tag: "Direct", cancel: (key) => Effect.sync(() => record.cancels.push(key)) },
 			acquire: Effect.succeed(lease),
 			background: () => Effect.sync(() => record.background.push("task")),
 			deploymentId: "d_1"

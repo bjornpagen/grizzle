@@ -25,7 +25,6 @@ import {
 	type Stale,
 	load,
 	NodeDb,
-	PoolShare,
 	principal,
 	read,
 	type Route,
@@ -53,7 +52,6 @@ import {
 	Option,
 	Queue,
 	Redacted,
-	Result,
 	Stream
 } from "effect"
 import * as Pg from "pg"
@@ -259,7 +257,7 @@ export const theHubLoopWakesEveryWatchThroughWritesGapsAndTheFloor = property.ex
 								login: web,
 								reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
 								credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make("web")) },
-								pool: Result.getOrThrow(PoolShare.of(web, 1)),
+								host: { tag: "LongLived" },
 								deploymentId: "d_test"
 							}).pipe(
 								Layer.merge(
@@ -272,6 +270,7 @@ export const theHubLoopWakesEveryWatchThroughWritesGapsAndTheFloor = property.ex
 											database: clone.name
 										},
 										credential: { tag: "Peer" },
+										host: { tag: "LongLived" },
 										deploymentId: "d_test"
 									})
 								)

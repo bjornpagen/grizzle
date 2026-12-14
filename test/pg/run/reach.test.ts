@@ -5,16 +5,14 @@
  * - a server whose certificate chains to no CA of the reach is refused at connect;
  * - a branch routing names the role `<role>.<branch>` in the startup packet, which a server with no router reads as
  *   another role and refuses at sign-in;
- * - a deployment of more instances than the login's connections is refused before any session.
+ * - a password its source cannot give is refused before any session.
  *
- * @unit the runtime's reach and pool bounds (packages/run/src/reach.ts, layers.ts)
+ * @unit the runtime's reach (packages/run/src/reach.ts, layers.ts)
  * @scope one database of the test cluster per case, the web login's sessions
  */
 import {
 	Deadline,
 	NodeDb,
-	PoolRefused,
-	PoolShare,
 	principal,
 	read,
 	type Routing,
@@ -61,14 +59,14 @@ const installed = Template.database({
 		})
 })
 
-type Way = "policy" | "wrongCa" | "branch" | "noSecret" | "tooManyInstances"
+type Way = "policy" | "wrongCa" | "branch" | "noSecret"
 
 const branch: Routing = { tag: "Branch", branch: { tag: "BranchId", id: "b1" } }
 
 /** Each way a deployment reaches its server, read once: answered by its policy, or refused where it says. */
 export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 	finite((source) =>
-		source.draw(element<Way>(["policy", "wrongCa", "branch", "noSecret", "tooManyInstances"]))
+		source.draw(element<Way>(["policy", "wrongCa", "branch", "noSecret"]))
 	),
 	{
 		needs: { db: Database.fresh(installed) },
@@ -81,27 +79,6 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 						const clone = yield* db
 						const member = clone.member
 						assert.equal(member.tls.kind, "tls", "the test cluster serves TLS")
-						if (way === "tooManyInstances") {
-							const declared = { connections: 4, loadConnections: 4 }
-							const split = PoolShare.of(declared, 2)
-							assert.ok(
-								Result.isSuccess(split) && split.success.queries === 2 && split.success.loads === 2,
-								"two instances of four connections open two each"
-							)
-							const loadless = PoolShare.of({ connections: 4, loadConnections: 0 }, 2)
-							assert.ok(
-								Result.isSuccess(loadless) && loadless.success.loads === 0,
-								"a login that declares no load has no load connection in any instance"
-							)
-							const share = PoolShare.of(declared, 5)
-							assert.ok(
-								Result.isFailure(share) &&
-									share.failure instanceof PoolRefused &&
-									share.failure.reason === "moreInstancesThanConnections",
-								"more instances than the login's connections have no share"
-							)
-							return
-						}
 						const layer = NodeDb.layer({
 							login: web,
 							reach:
@@ -119,7 +96,7 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 											)
 										: Effect.succeed(Redacted.make("web"))
 							},
-							pool: Result.getOrThrow(PoolShare.of(web, 1)),
+							host: { tag: "LongLived" },
 							deploymentId: "d_reach"
 						})
 						const services = yield* Layer.build(layer)

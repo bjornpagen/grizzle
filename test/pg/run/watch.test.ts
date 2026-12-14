@@ -15,7 +15,6 @@ import {
 	Deadline,
 	load,
 	NodeDb,
-	PoolShare,
 	principal,
 	type QueryDb,
 	type WatchEvent,
@@ -32,7 +31,7 @@ import {
 	Template,
 	type TemplateDatabase
 } from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted, Result, Stream } from "effect"
+import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted, Stream } from "effect"
 import * as Pg from "pg"
 import { author, loadItems, titles, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
@@ -110,7 +109,7 @@ export const aWatchFollowsItsReadAndAResumeTellsNothingOfUnseenChanges = propert
 								login: web,
 								reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
 								credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make("web")) },
-								pool: Result.getOrThrow(PoolShare.of(web, 1)),
+								host: { tag: "LongLived" },
 								deploymentId: "d_test"
 							})
 						)

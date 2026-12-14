@@ -5,28 +5,33 @@
  */
 import { Context, type Deferred, type Effect } from "effect"
 import { type Stale, Unavailable } from "#run/errors.ts"
-import type { Connection } from "#run/pg.ts"
+import type { BackendKey, Connection } from "#run/pg.ts"
 import type { Login, PlanAdviceMode } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
 
-/** A leased connection and how to give it back: clean (to the pool) or destroyed (after any error or interruption). */
+/**
+ * A leased session and how to give it back when its call ends: clean (handed to a waiting call of the instance, or
+ * ended) or destroyed (after any error or interruption). No session outlives its call unless another call takes it.
+ */
 export interface Lease {
 	readonly connection: Connection
 	readonly release: (how: "clean" | "destroy") => Effect.Effect<void>
 }
 
 /**
- * How a deployment reaches PostgreSQL. `Direct`: itself, so it can ask a backend to cancel (`pg_cancel_backend` from a
- * fresh connection); `Hyperdrive`: through Cloudflare's transaction-mode pooler, where only the server's own timeouts
- * end a statement.
+ * How a deployment reaches PostgreSQL. `Direct`: by connections it opens itself, to the server or to a transaction
+ * pooler (PgBouncer), so it can cancel a session by a CancelRequest naming its BackendKeyData, which the pooler routes
+ * to the server session its client holds; `Hyperdrive`: through Cloudflare's pooler, where only the server's own
+ * timeouts end a statement.
  */
 export type Reach =
-	| { readonly tag: "Direct"; readonly cancel: (backend: number) => Effect.Effect<void> }
+	| { readonly tag: "Direct"; readonly cancel: (key: BackendKey) => Effect.Effect<void> }
 	| { readonly tag: "Hyperdrive" }
 
 /** A deployment's way to PostgreSQL. */
 export interface Transport {
 	readonly mode: Reach
+	/** A lease of a session from the login's budget (lessor.ts); its caller bounds the wait by its deadline. */
 	readonly acquire: Effect.Effect<Lease, Unavailable>
 	/** Runs `work` after the response, without delaying it (Vercel's and Workers' `waitUntil`, a daemon on Node). */
 	readonly background: (work: Effect.Effect<void>) => Effect.Effect<void>
@@ -49,7 +54,7 @@ export type Learned<A, E> =
 	| { readonly tag: "Learning"; readonly answer: Deferred.Deferred<A, E> }
 	| { readonly tag: "Known"; readonly value: A }
 
-/** What a session learned once and keeps: mutable cells, written only by run.ts. */
+/** What a deployment's sessions learned once and keep: mutable cells, written only by run.ts. */
 export interface SessionState {
 	facts: Learned<ServerFacts, Stale | Unavailable>
 }

@@ -193,6 +193,7 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.InvalidAuthorizationSpecification:
 		case SqlStateCode.InvalidPassword:
 		case SqlStateCode.InvalidSchemaName:
+		case SqlStateCode.TooManyConnections:
 		case "Other":
 			return "Server"
 	}
@@ -613,7 +614,7 @@ export const exchanged = (
 			() =>
 				Effect.andThen(
 					session.transport.mode.tag === "Direct"
-						? session.transport.mode.cancel(connection.backend)
+						? session.transport.mode.cancel(connection.key)
 						: Effect.void,
 					waitAll(messages, Duration.millis(session.login.slaMillis))
 				)

@@ -11,26 +11,28 @@ export {
 	CloudflareDb,
 	type CloudflareIsolate,
 	type CloudflareRequest,
-	type HubPoolOptions,
+	type DbOptions,
+	type HubOptions,
 	NodeDb,
-	type PoolOptions,
-	type SqlToolPoolOptions,
-	VercelDb,
-	type VercelOptions
+	type SqlToolOptions
 } from "#run/layers.ts"
+export type { Host } from "#run/lessor.ts"
 export {
 	type BranchId,
 	branchIdOf,
 	type Credential,
-	PoolRefused,
-	PoolShare,
+	type Endpoint,
+	type NetworkReach,
 	type Reach,
+	type ServerReach,
+	type SocketReach,
 	type Routing,
 	SecretUnavailable,
 	startupUser,
 	tlsPolicy
 } from "#run/reach.ts"
 export {
+	type BackendKey,
 	type Connection,
 	type ErrorTarget,
 	type Failure,

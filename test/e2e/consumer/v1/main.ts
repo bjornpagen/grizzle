@@ -8,8 +8,8 @@
  *   node main.ts refuse <sku>         adds a product whose sku is taken, which Product's key refuses
  */
 
-import { Deadline, NodeDb, PoolShare, principal, type QueryDb, read, write } from "@bjornpagen/grizzle/run"
-import { Duration, Effect, Result } from "effect"
+import { Deadline, NodeDb, principal, type QueryDb, read, write } from "@bjornpagen/grizzle/run"
+import { Duration, Effect } from "effect"
 import { addProducts, clerk, products, till } from "./shop.schema.g.js"
 
 const env = (name: string): string => {
@@ -24,7 +24,7 @@ const db = NodeDb.layer({
 	login: till,
 	reach: { tag: "Socket", directory: env("PGHOST"), port: Number(env("PGPORT")), database: env("PGDATABASE") },
 	credential: { tag: "Peer" },
-	pool: Result.getOrThrow(PoolShare.of(till, 1)),
+	host: { tag: "LongLived" },
 	deploymentId: "e2e"
 })
 

@@ -6,9 +6,11 @@
  * reach is one of its arms, each holding exactly its own fields. The role is always the login's own name, so no
  * caller names a user.
  */
-import { createSecureContext } from "node:tls"
+import { connect as netConnect, type Socket } from "node:net"
+import { connect as tlsConnect, createSecureContext } from "node:tls"
 import { Array as Arr, Data, Effect, Redacted, Result } from "effect"
 import type * as Pg from "pg"
+import type { BackendKey } from "#run/pg.ts"
 
 /**
  * The one TLS policy of every network connection: TLS 1.3 alone, the key exchange X25519MLKEM768 alone (the hybrid of
@@ -72,26 +74,45 @@ export type Credential =
 	  }
 
 /**
- * Where sessions go: `Socket`, the server's Unix-domain socket `<directory>/.s.PGSQL.<port>` on its own machine (no
- * network, so no TLS); `Network`, a host and port under the TLS policy, verified against `ca` (PEM texts, at least one)
- * naming `servername`, its role named by `routing`.
+ * What a network reach connects to: `Server`, PostgreSQL itself; `TransactionPooler`, a pooler before it in
+ * transaction mode (PgBouncer at PlanetScale's port 6432), which lends its client a server session per transaction
+ * and keeps those sessions, and their prepared statements, warm for every client. grizzle's call is one transaction
+ * that sets only transaction-local settings (set_config(…, true)), takes only transaction-scoped advisory locks,
+ * prepares its statements by the protocol (Parse, which PgBouncer tracks and re-prepares on the session it lends when
+ * its max_prepared_statements is above 0, PlanetScale's default 200), and cancels by CancelRequest, which the pooler
+ * routes, so its calls run through one unchanged. An SQL tool runs an agent's own statements, which may set what
+ * outlives a transaction (a session-level advisory lock, a session setting), so its reach is a server (ServerReach).
  */
-export type Reach =
-	| {
-			readonly tag: "Socket"
-			readonly directory: string
-			readonly port: number
-			readonly database: string
-	  }
-	| {
-			readonly tag: "Network"
-			readonly host: string
-			readonly port: number
-			readonly database: string
-			readonly servername: string
-			readonly ca: Arr.NonEmptyReadonlyArray<string>
-			readonly routing: Routing
-	  }
+export type Endpoint = { readonly tag: "Server" } | { readonly tag: "TransactionPooler" }
+
+/** The server's Unix-domain socket `<directory>/.s.PGSQL.<port>` on its own machine: no network, so no TLS. */
+export interface SocketReach {
+	readonly tag: "Socket"
+	readonly directory: string
+	readonly port: number
+	readonly database: string
+}
+
+/**
+ * A host and port under the TLS policy, verified against `ca` (PEM texts, at least one) naming `servername`, its role
+ * named by `routing`, reaching `endpoint`.
+ */
+export interface NetworkReach<E extends Endpoint> {
+	readonly tag: "Network"
+	readonly host: string
+	readonly port: number
+	readonly database: string
+	readonly servername: string
+	readonly ca: Arr.NonEmptyReadonlyArray<string>
+	readonly routing: Routing
+	readonly endpoint: E
+}
+
+/** Where sessions go: the server's socket, or the network, to the server or a transaction pooler before it. */
+export type Reach = SocketReach | NetworkReach<Endpoint>
+
+/** A reach whose every session is the server's own, so nothing a session sets is lent to another client. */
+export type ServerReach = SocketReach | NetworkReach<{ readonly tag: "Server" }>
 
 /** node-postgres's settings for a session of `role` over `reach`, signed in by `credential`. */
 export const clientConfigOf = (
@@ -132,60 +153,72 @@ export const clientConfigOf = (
 	}
 }
 
-/**
- * A deployment's instances can have no share of one of a login's pools: a count of instances that is no positive
- * integer, or more instances than the login's declared `declared` connections of a pool it declares any of.
- */
-export class PoolRefused extends Data.TaggedError("PoolRefused")<{
-	readonly pool: "queries" | "loads"
-	readonly declared: number
-	readonly instances: number
-	readonly reason: "instancesNotPositive" | "moreInstancesThanConnections"
-}> {}
+/** CancelRequest's code (PostgreSQL's protocol, 55.2.8): 1234 in the high 16 bits, 5678 in the low. */
+const cancelRequestCode = 80_877_102
 
-/**
- * One instance's share of `declared` connections of `pool` when `instances` run at once, or why it has none: a pool the
- * login declares none of (a login with no load) is none of each instance's.
- */
-const shareOf = (
-	pool: "queries" | "loads",
-	declared: number,
-	instances: number
-): Result.Result<number, PoolRefused> =>
-	!Number.isSafeInteger(instances) || instances < 1
-		? Result.fail(new PoolRefused({ pool, declared, instances, reason: "instancesNotPositive" }))
-		: declared > 0 && instances > declared
-			? Result.fail(
-					new PoolRefused({ pool, declared, instances, reason: "moreInstancesThanConnections" })
-				)
-			: Result.succeed(Math.floor(declared / instances))
+/** SSLRequest's code: 1234 in the high 16 bits, 5679 in the low. */
+const sslRequestCode = 80_877_103
 
-/**
- * One instance's share of a login's connections, made only by {@link PoolShare.of}: a long-lived deployment of
- * `instances` instances running at once, each opening at most `queries` query connections and `loads` load
- * connections, so no deployment's instances together pass the login's declared bounds.
- */
-export class PoolShare {
-	readonly instances: number
-	readonly queries: number
-	readonly loads: number
-
-	private constructor(instances: number, queries: number, loads: number) {
-		this.instances = instances
-		this.queries = queries
-		this.loads = loads
+/** A startup-phase message of two int32s and `words` more: its length, then its code and words, big-endian. */
+const startupMessage = (code: number, words: ReadonlyArray<number>): Uint8Array => {
+	const bytes = new Uint8Array(8 + 4 * words.length)
+	const view = new DataView(bytes.buffer)
+	view.setInt32(0, bytes.length)
+	view.setInt32(4, code)
+	for (const [i, word] of words.entries()) {
+		view.setInt32(8 + 4 * i, word)
 	}
-
-	/** Each instance's share of `login`'s connections when `instances` instances run at once, or why there is none. */
-	static of(
-		login: { readonly connections: number; readonly loadConnections: number },
-		instances: number
-	): Result.Result<PoolShare, PoolRefused> {
-		return Result.flatMap(shareOf("queries", login.connections, instances), (queries) =>
-			Result.map(
-				shareOf("loads", login.loadConnections, instances),
-				(loads) => new PoolShare(instances, queries, loads)
-			)
-		)
-	}
+	return bytes
 }
+
+/**
+ * Sends the CancelRequest naming `key` to `reach`: on its socket, or on the network inside TLS under the one policy
+ * (SSLRequest, then the handshake, then the request), never in the clear. The server (or a transaction pooler, which
+ * routes it to the session its client holds) answers by closing the connection; it opens no session, so the cancel
+ * takes nothing from the login's budget.
+ */
+export const cancelRequest =
+	(reach: Reach) =>
+	(key: BackendKey): Effect.Effect<void> =>
+		Effect.callback<void>((resume) => {
+			const request = startupMessage(cancelRequestCode, [key.pid, key.secret])
+			const settle = (socket: Socket): void => {
+				socket.on("error", () => socket.destroy())
+				socket.once("close", () => resume(Effect.void))
+			}
+			switch (reach.tag) {
+				case "Socket": {
+					const socket = netConnect(`${reach.directory}/.s.PGSQL.${reach.port}`, () => {
+						socket.end(request)
+					})
+					settle(socket)
+					return Effect.sync(() => socket.destroy())
+				}
+				case "Network": {
+					const raw = netConnect(reach.port, reach.host, () => {
+						raw.write(startupMessage(sslRequestCode, []))
+					})
+					settle(raw)
+					raw.once("data", (answer) => {
+						if (answer[0] !== 0x53) {
+							raw.destroy()
+							return
+						}
+						const secure = tlsConnect(
+							{
+								socket: raw,
+								...tlsPolicy,
+								secureContext: createSecureContext({ ...tlsPolicy, ca: [...reach.ca] }),
+								servername: reach.servername,
+								rejectUnauthorized: true
+							},
+							() => {
+								secure.end(request)
+							}
+						)
+						secure.on("error", () => raw.destroy())
+					})
+					return Effect.sync(() => raw.destroy())
+				}
+			}
+		})

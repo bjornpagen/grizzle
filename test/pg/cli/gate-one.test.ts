@@ -140,7 +140,7 @@ const clientProgram = (golden: string) =>
 			`const hex = (v) => (v instanceof Uint8Array ? v.toHex() : String(v))`,
 			`const bytes = (h) => Uint8Array.fromHex(h)`,
 			`const inputOf = (input) => Object.fromEntries(Object.entries(input).map(([t, rs]) => [t, rs.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === "url" || k.endsWith("Digest") ? bytes(v) : v])))]))`,
-			`const call = (login, op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login, deploymentId: "gate-one", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, pool: G.PoolShare.of(login, 1).pipe((r) => r._tag === "Success" ? r.success : (() => { throw r.failure })()) }))))`,
+			`const call = (login, op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login, deploymentId: "gate-one", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
 			`const as = (who) => [T["timeback_" + who + "_app"], G.principal(T["timeback_" + who + "_app"].roles["timeback_" + who + "_app_" + who], {})]`,
 			`const write = (input) => { const [l, p] = as("loader"); return call(l, G.write(T.mediaVerdictsWrite, inputOf(input), p)) }`,
 			`const rowsOf = (r, names) => r._tag === "Success" ? r.success.map((row) => names.map((n) => hex(row[n])).join("|")).sort() : "refused"`,

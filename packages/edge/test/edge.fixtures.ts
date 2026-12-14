@@ -22,7 +22,6 @@ import {
 	Option,
 	Order,
 	Redacted,
-	Result,
 	String as Str
 } from "effect"
 import type { Signature } from "effect/crypto"
@@ -1718,8 +1717,7 @@ const unreachableString = "postgresql://web@127.0.0.1:1/qti"
 
 const unreachable = {
 	reach: { tag: "Socket", directory: "/nonexistent", port: 1, database: "qti" },
-	credential: { tag: "Peer" },
-	pool: Result.getOrThrow(R.PoolShare.of(runtimeEndpoints.login, 1))
+	credential: { tag: "Peer" }
 } as const
 
 /** A request to a mounted host, and the status it must answer. */
@@ -1765,12 +1763,11 @@ export const hostCases: ReadonlyArray<HostCase> = [
 
 /**
  * The status a host `mount` built answers a read of Item.list with, its runtime the real one over a database nothing
- * listens for, so a verified call ends Unavailable (503) and an unverified one 401; and, for Vercel, how many pools the
- * mount handed to attachDatabasePool by then.
+ * listens for, so a verified call ends Unavailable (503) and an unverified one 401.
  */
 export const hostAnswer = (
 	c: HostCase
-): Effect.Effect<{ readonly status: number; readonly attached: number }> =>
+): Effect.Effect<{ readonly status: number }> =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const k = yield* keys
@@ -1795,7 +1792,6 @@ export const hostAnswer = (
 					body: "{}",
 					headers: { "content-type": "application/json", ...headers }
 				})
-			let attached = 0
 			const fetched = (mounted: Mounted) =>
 				Effect.acquireRelease(Effect.succeed(mounted), (s) => Effect.promise(() => s.dispose()))
 			switch (c.host) {
@@ -1822,7 +1818,7 @@ export const hostAnswer = (
 					const response = yield* Effect.promise(() =>
 						mounted.fetch(sent, env, { waitUntil: () => undefined })
 					)
-					return { status: response.status, attached }
+					return { status: response.status }
 				}
 				case "node":
 				case "node over HTTP": {
@@ -1836,7 +1832,7 @@ export const hostAnswer = (
 					yield* fetched(node)
 					if (c.host === "node") {
 						const response = yield* Effect.promise(() => node.fetch(request("http://127.0.0.1")))
-						return { status: response.status, attached }
+						return { status: response.status }
 					}
 					const origin = yield* node.listen(0)
 					const response = yield* HttpClient.execute(
@@ -1845,7 +1841,7 @@ export const hostAnswer = (
 							HttpClientRequest.bodyText("{}", "application/json")
 						)
 					).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie)
-					return { status: response.status, attached }
+					return { status: response.status }
 				}
 				case "vercel": {
 					const vercel = mount(runtimeEndpoints, {
@@ -1858,15 +1854,12 @@ export const hostAnswer = (
 							...unreachable,
 							deploymentId: "test",
 							sqlTools: [],
-							attachDatabasePool: () => {
-								attached += 1
-							},
 							waitUntil: () => undefined
 						}
 					})
 					yield* fetched(vercel)
 					const response = yield* Effect.promise(() => vercel.fetch(request("https://app.example")))
-					return { status: response.status, attached }
+					return { status: response.status }
 				}
 			}
 		})

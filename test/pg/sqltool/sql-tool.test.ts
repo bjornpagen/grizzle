@@ -152,11 +152,11 @@ const called = (
 ): Effect.Effect<Called> =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const session = yield* R.NodeDb.sqlTool({
+			const session = R.NodeDb.sqlTool({
 				login: { name: "p__Review__review", slaMillis: 2_000 },
-				connections: 4,
 				reach: reachOf(member, database, { tag: "Direct" }, memberCa),
 				credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make("review")) },
+				host: { tag: "LongLived" },
 				deploymentId: "d_test"
 			})
 			const exit = yield* Effect.exit(

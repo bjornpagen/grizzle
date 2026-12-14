@@ -173,9 +173,9 @@ export const theOraclesTestHostTakesClaimsFromItsHeaderAlone = property.exhaust(
 )
 
 /**
- * mount serves the same module on every host, each over grizzle's runtime itself (R.CloudflareDb, R.NodeDb,
- * R.VercelDb) and a database nothing listens for: an unverified request answers 401 before any service is built, a
- * verified one reaches the runtime and answers Unavailable (503); Vercel's pools are handed to attachDatabasePool.
+ * mount serves the same module on every host, each over grizzle's runtime itself (R.CloudflareDb, R.NodeDb on a
+ * long-lived or a freezable host) and a database nothing listens for: an unverified request answers 401 before any
+ * service is built, a verified one reaches the runtime and answers Unavailable (503).
  */
 export const mountServesOneModuleOnEveryHost = property.exhaust(
 	finite((source) => Arr.getUnsafe(hostCases, source.draw(int(0, hostCases.length - 1)))),
@@ -185,9 +185,6 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 		check: () => (value) =>
 			Effect.map(hostAnswer(value), (answer) => {
 				assert.equal(answer.status, value.status, `${value.name}: the status`)
-				if (value.host === "vercel" && value.token === "valid") {
-					assert.ok(answer.attached > 0, `${value.name}: its pools attached`)
-				}
 			}),
 		show: (value) => value.name,
 		oracle: {

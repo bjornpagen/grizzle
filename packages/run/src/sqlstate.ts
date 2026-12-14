@@ -36,6 +36,7 @@ export const SqlStateCode = {
 	UndefinedFunction: "42883",
 	UndefinedTable: "42P01",
 	DuplicatePreparedStatement: "42P05",
+	TooManyConnections: "53300",
 	LockNotAvailable: "55P03",
 	QueryCanceled: "57014",
 	FenceRefused: "GZ001",

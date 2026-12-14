@@ -64,8 +64,18 @@ export interface Connection {
 	readonly statement: (name: string, text: string, values: ReadonlyArray<Param>) => Promise<Answer>
 	readonly utility: (text: string) => Promise<Answer>
 	readonly copyIn: CopyIn
-	/** The backend's process id, for `pg_cancel_backend` from another connection. */
-	readonly backend: number
+	/** The key the session's BackendKeyData gave it, which a CancelRequest names it by. */
+	readonly key: BackendKey
+}
+
+/**
+ * The key BackendKeyData gives a session: its process id and secret. A CancelRequest naming it cancels what the session
+ * runs, through a transaction pooler too (which gives its clients keys of its own and routes their cancels), and needs
+ * no session of its own, so a cancel takes nothing from the login's budget.
+ */
+export interface BackendKey {
+	readonly pid: number
+	readonly secret: number
 }
 
 /** Every type parser the identity: a cell arrives as the text the server sent, untouched. */
@@ -163,13 +173,25 @@ export interface PgQuery {
 export interface PgClient {
 	/** One result per statement: a text of several, which only the simple protocol runs, answers each in turn. */
 	readonly query: (query: PgQuery) => Promise<PgResult | Arr.NonEmptyReadonlyArray<PgResult>>
-	readonly processID: number
+	readonly key: BackendKey
+}
+
+/** The BackendKeyData pg read (pg keeps it on the client; its types leave it out). */
+export const backendKeyOf = (client: Pg.ClientBase): BackendKey => {
+	const pid: unknown = Reflect.get(client, "processID")
+	const secret: unknown = Reflect.get(client, "secretKey")
+	if (typeof pid !== "number" || typeof secret !== "number") {
+		throw new StatementFailed({
+			failure: { tag: "Lost", message: "the server sent no BackendKeyData" }
+		})
+	}
+	return { pid, secret }
 }
 
 /** A pg client as a PgClient. */
-export const pgClientOf = (client: Pg.ClientBase, processID: number): PgClient => ({
+export const pgClientOf = (client: Pg.ClientBase): PgClient => ({
 	query: (query) => client.query(query),
-	processID
+	key: backendKeyOf(client)
 })
 
 /** The COPY entry a CopyDb layer supplies (pg-copy-streams' `from` over its client). */
@@ -189,5 +211,5 @@ export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 			.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
 			.then(utilityAnswerOf, rejected),
 	copyIn,
-	backend: client.processID
+	key: client.key
 })

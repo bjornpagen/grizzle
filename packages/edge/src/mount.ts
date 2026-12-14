@@ -2,7 +2,6 @@ import * as R from "@bjornpagen/grizzle-run"
 import { Array as Arr, Duration, Effect, Layer, Result, type Scope } from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
-import type * as Pg from "pg"
 import type { Query } from "#edge/authorize.ts"
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
@@ -22,10 +21,13 @@ import { type ClerkSources, clerkSessions } from "#edge/sessions.ts"
  * - `workers`: a Cloudflare Worker, its Hyperdrive binding (a configuration created `--caching-disabled`) and its
  *   deployment's id (the version metadata binding's `id`) read off its `env` per request; a `pg.Client` per request
  *   (R.CloudflareDb); its deploy token (a Worker secret) admits deploy.ts's cache probe (probe.ts).
- * - `node`: a long-lived Node process, its `env` (process.env) and its database connection; `pg.Pool`s for the
- *   process (R.NodeDb).
- * - `vercel`: a Vercel Fluid function, the same pools, each handed to `attachDatabasePool` as it is made, background
- *   work by `waitUntil` (R.VercelDb), both from `@vercel/functions`.
+ * - `node`: a long-lived Node process, its `env` (process.env) and its database connection (R.NodeDb on a
+ *   LongLived host).
+ * - `vercel`: a Vercel Fluid function, whose instance may freeze between requests (R.NodeDb on a Freezable host),
+ *   background work by `waitUntil` from `@vercel/functions`.
+ *
+ * Every host leases each call's session from the login's one budget and holds none past its call (the runtime's
+ * lessor.ts), so no host states a share of the login's connections.
  */
 export interface WorkersHost<Env> {
 	readonly hyperdrive: (env: Env) => Hyperdrive
@@ -33,24 +35,28 @@ export interface WorkersHost<Env> {
 	readonly deployToken: (env: Env) => string
 }
 
+/** An SQL tool's psql login a host serves: the login, where its sessions go (the server itself), how it signs in. */
+export interface SqlToolReach {
+	readonly login: R.SqlToolLogin
+	readonly reach: R.ServerReach
+	readonly credential: R.Credential
+}
+
 export interface NodeHost<Env> {
 	readonly env: Env
 	readonly reach: R.Reach
 	readonly credential: R.Credential
-	readonly pool: R.PoolShare
 	readonly deploymentId: string
-	/** Each SQL tool's psql login the module serves: its connections, reach and credential (none when it serves none). */
-	readonly sqlTools: ReadonlyArray<R.SqlToolPoolOptions>
+	/** Each SQL tool's psql login the module serves (none when it serves none). */
+	readonly sqlTools: ReadonlyArray<SqlToolReach>
 }
 
 export interface VercelHost<Env> {
 	readonly env: Env
 	readonly reach: R.Reach
 	readonly credential: R.Credential
-	readonly pool: R.PoolShare
 	readonly deploymentId: string
-	readonly sqlTools: ReadonlyArray<R.SqlToolPoolOptions>
-	readonly attachDatabasePool: (pool: Pg.Pool) => void
+	readonly sqlTools: ReadonlyArray<SqlToolReach>
 	readonly waitUntil: (promise: Promise<unknown>) => void
 }
 
@@ -61,7 +67,7 @@ export interface Worker<Env> {
 
 /**
  * A module mounted in a long-lived process: its Web handler (a Vercel route's `GET`/`POST`, or any Web server's), a
- * Node HTTP server on 127.0.0.1 at a port until its scope closes (node only), and `dispose`, which ends its pools.
+ * Node HTTP server on 127.0.0.1 at a port until its scope closes (node only), and `dispose`, which ends its services.
  */
 export interface Mounted {
 	readonly fetch: (request: Request) => Promise<Response>
@@ -139,16 +145,16 @@ const workers = <Env>(
 	}
 }
 
-/** A long-lived process's mount over its pools (built once, kept), every call within the login's SLA. */
-const pooled = <Env>(
+/** A Node process's mount over its sessions' layers (built once, kept), every call within the login's SLA. */
+const mountedOver = <Env>(
 	module: Endpoints<Query>,
 	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
 	clerk: ClerkConfig<Env>,
 	env: Env,
-	pools: Layer.Layer<R.QueryDb | R.CopyDb | R.SqlToolDb>
+	layers: Layer.Layer<R.QueryDb | R.CopyDb | R.SqlToolDb>
 ): Mounted => {
 	const sla = Duration.millis(module.login.slaMillis)
-	const services = kept(pools.pipe(Layer.merge(clerkServices)))
+	const services = kept(layers.pipe(Layer.merge(clerkServices)))
 	const sessions = clerkSessions(clerkSources(clerk, env))
 	return {
 		fetch: (request) =>
@@ -181,8 +187,10 @@ interface MountedBy<Env> {
  */
 const sqlToolsServed = (
 	module: Endpoints<Query>,
-	logins: ReadonlyArray<R.SqlToolPoolOptions>
-): ReadonlyArray<R.SqlToolPoolOptions> => {
+	logins: ReadonlyArray<SqlToolReach>,
+	host: R.Host,
+	deploymentId: string
+): ReadonlyArray<R.SqlToolOptions> => {
 	for (const mcp of module.mcp) {
 		for (const tool of mcp.sqlTools) {
 			if (!Arr.some(logins, (l) => l.login.name === tool.login)) {
@@ -190,7 +198,7 @@ const sqlToolsServed = (
 			}
 		}
 	}
-	return logins
+	return Arr.map(logins, (l) => ({ ...l, host, deploymentId }))
 }
 
 /** Each host's mount, by its kind. */
@@ -201,7 +209,8 @@ const mounters = <Env>(
 ): { readonly [K in keyof Hosts<Env>]: (host: Hosts<Env>[K]) => MountedBy<Env>[K] } => ({
 	workers: (host) => workers(module, handler, clerk, host),
 	node: (host) => {
-		const mounted = pooled(
+		const longLived: R.Host = { tag: "LongLived" }
+		const mounted = mountedOver(
 			module,
 			handler,
 			clerk,
@@ -210,28 +219,36 @@ const mounters = <Env>(
 				login: module.login,
 				reach: host.reach,
 				credential: host.credential,
-				pool: host.pool,
+				host: longLived,
 				deploymentId: host.deploymentId
-			}).pipe(Layer.merge(R.NodeDb.sqlTools(sqlToolsServed(module, host.sqlTools))))
+			}).pipe(
+				Layer.merge(
+					R.NodeDb.sqlTools(sqlToolsServed(module, host.sqlTools, longLived, host.deploymentId))
+				)
+			)
 		)
 		return { ...mounted, listen: (port) => listen(mounted.fetch, port) }
 	},
-	vercel: (host) =>
-		pooled(
+	vercel: (host) => {
+		const freezable: R.Host = { tag: "Freezable", waitUntil: host.waitUntil }
+		return mountedOver(
 			module,
 			handler,
 			clerk,
 			host.env,
-			R.VercelDb.layer({
+			R.NodeDb.layer({
 				login: module.login,
 				reach: host.reach,
 				credential: host.credential,
-				pool: host.pool,
-				deploymentId: host.deploymentId,
-				attachDatabasePool: host.attachDatabasePool,
-				waitUntil: host.waitUntil
-			}).pipe(Layer.merge(R.NodeDb.sqlTools(sqlToolsServed(module, host.sqlTools))))
+				host: freezable,
+				deploymentId: host.deploymentId
+			}).pipe(
+				Layer.merge(
+					R.NodeDb.sqlTools(sqlToolsServed(module, host.sqlTools, freezable, host.deploymentId))
+				)
+			)
 		)
+	}
 })
 
 /**

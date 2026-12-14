@@ -15,7 +15,6 @@ import {
 	measure,
 	measureWrite,
 	NodeDb,
-	PoolShare,
 	principal,
 	read,
 	Refused,
@@ -92,7 +91,7 @@ export const aMeasuredCallReportsWhatItDidAndChangesNothing = property.exhaust(
 								login: web,
 								reach: reachOf(clone.member, clone.name, { tag: "Direct" }, memberCa),
 								credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make("web")) },
-								pool: Result.getOrThrow(PoolShare.of(web, 1)),
+								host: { tag: "LongLived" },
 								deploymentId: "d_measure"
 							})
 						)

@@ -58,16 +58,20 @@ One `mount`, three hosts, the same module and Clerk configuration; `kind` picks 
 | `kind` | `host` | Answers | Database service |
 |---|---|---|---|
 | `workers` | `hyperdrive(env)`, `deployment(env)` | `{ fetch(request, env, ctx) }`, the Worker's export | `R.CloudflareDb`: a `pg.Client` per request over Hyperdrive |
-| `node` | `env`, `connection` (pg's config), `deploymentId` | `{ fetch(request), listen(port), dispose() }` | `R.NodeDb`: the process's `pg.Pool`s, built once |
-| `vercel` | `env`, `connection`, `deploymentId`, `attachDatabasePool`, `waitUntil` (from `@vercel/functions`) | `{ fetch(request), dispose() }`; export `fetch` as the route's `POST` | `R.VercelDb`: the same pools, each attached as it is made |
+| `node` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools` | `{ fetch(request), listen(port), dispose() }` | `R.NodeDb` on a `LongLived` host |
+| `vercel` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools`, `waitUntil` (from `@vercel/functions`) | `{ fetch(request), dispose() }`; export `fetch` as the route's `POST` | `R.NodeDb` on a `Freezable` host |
 
-On a long-lived host the pools are the process's, never a request's; every call runs within the login's SLA.
+No host keeps a session past its call: each call leases one from the login's connection limit, one budget every
+instance of every deployment draws from (packages/run/src/lessor.ts), so a frozen Vercel instance holds none and no
+host states a share of the login's connections; every call runs within the login's SLA. A reach may go through a
+transaction pooler (`endpoint: { tag: "TransactionPooler" }`, PgBouncer at PlanetScale's port 6432), which keeps
+server sessions and their prepared statements warm across instances; an SQL tool's reach is the server itself.
 
 ```ts
 // app/api/[...grizzle]/route.ts (Vercel)
-import { attachDatabasePool, waitUntil } from "@vercel/functions"
+import { waitUntil } from "@vercel/functions"
 const mounted = mount(endpoints, { clerk, kind: "vercel",
-  host: { env: process.env, connection: { connectionString: process.env.DATABASE_URL }, deploymentId: process.env.VERCEL_DEPLOYMENT_ID, attachDatabasePool, waitUntil } })
+  host: { env: process.env, reach, credential, deploymentId: process.env.VERCEL_DEPLOYMENT_ID, sqlTools: [], waitUntil } })
 export const POST = mounted.fetch
 ```
 
