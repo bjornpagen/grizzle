@@ -27,7 +27,7 @@ B22 designed FALSE-REFUSAL
 B23 typed PARTIAL-ICE
 B24 designed FORGED-EVIDENCE
 B25 designed DUPLICATE-DECISION
-B26 typed MIGRATION-DATA
+B26 typed MIGRATION-DATA  # ddl/test/src/SequenceTest.idr: tableFirst, indexAfter, referencedFirst, viewFirst, forgotten (controls dropsInOrder, referencedLast, createsInOrder)
 B27 designed ACCESS-SECURITY
 B28 typed PG-SEMANTICS
 B29 designed AMBIENT-INPUT
