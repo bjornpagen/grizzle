@@ -40,3 +40,4 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Draft
         , Grizzle.Migrate.Coordinated
         , Grizzle.Migrate.Admin
+        , Grizzle.Migrate.AdminFunctions

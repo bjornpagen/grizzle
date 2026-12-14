@@ -4,20 +4,73 @@
  */
 import type { Statement, VerifyCase } from "#run/program.ts"
 
-/** `grizzle migrate`'s statements over the migration history table. */
+/**
+ * A utility statement: its text alone, run as itself (`utility`), never prepared, since PostgreSQL cannot PREPARE it
+ * (42601). It has no name, no parameter and no columns, so it cannot be passed where a Statement is run.
+ */
+export interface UtilityStatement {
+	readonly utility: string
+}
+
+/** `grizzle migrate`'s statements over the installation's internals tables. */
 export interface AdminHistory {
-	/** Takes the history table's lock NOWAIT (55P03 when held). */
-	readonly lock: Statement
+	/**
+	 * Locks every internals table a folder reads or writes, SHARE ROW EXCLUSIVE NOWAIT (55P03 when held): a lease
+	 * registered meanwhile waits for the folder's COMMIT, so `live` read under it is every lease there is.
+	 */
+	readonly lock: UtilityStatement
 	/** After a refused lock: per table, a waiting SHARE UPDATE EXCLUSIVE request; a row names each table still held. */
 	readonly autovacuumProbe: Statement
-	/** Every applied file: its folder, file and digest, in application order. */
+	/** Every applied file: its folder (`text`), file (`text`) and digest (`bytea`), in application order. */
 	readonly applied: Statement
-	/** Stores a file (folder, file, digest) as applied, in the transaction that applied it. */
-	readonly record: Statement
-	/** Sets the installation migrating, in a transaction of its own before a breaking migration's first change. */
+	/**
+	 * Stores one file's receipt, ordinal (`int8`), folder (`text`), file (`text`) and digest (`bytea`), in the transaction
+	 * that applies it, after its folder's generation.
+	 */
+	readonly receipt: Statement
+	/** The first folder's installation row, ready, under the detected advice mode (`text`, Off or On); a second, 23505. */
+	readonly install: Statement
+	/**
+	 * Ready to Migrating, in a transaction of its own before a breaking folder's first change: `transition`, which raises
+	 * GZ002 (`grizzle__transition`) from any other state, so its transaction commits nothing.
+	 */
 	readonly fence: Statement
-	/** Serves the given contracts (`text[]`) under the detected advice mode (`text`), the migration's last statement. */
-	readonly serve: Statement
+	/** Migrating to Ready with nothing applied, a failed folder given up; GZ002 from Ready. */
+	readonly rollback: Statement
+	/** A later folder's state move, from Ready, staying Ready; GZ002 from Migrating, its whole folder undone. */
+	readonly serveFromReady: Statement
+	/** A fenced folder's (or its retry's) state move, Migrating to Ready; GZ002 from Ready. */
+	readonly serveRetry: Statement
+	/** Sets the installation's advice mode (`text`, Off or On) in the folder's transaction. */
+	readonly adviceMode: Statement
+	/** Withdraws every accepted contract, in the folder's transaction, before `accept` states the new set. */
+	readonly withdraw: Statement
+	/** Accepts one contract (`text`), which a generation must record (23503 otherwise). */
+	readonly accept: Statement
+	/**
+	 * Writes the folder's generation (ordinal `int8`, folder `text`, contract `text`) in the transaction that applies it:
+	 * one row per folder, a folder of no file included. The contract is its key: a repeated contract is refused (23505).
+	 */
+	readonly generation: Statement
+	/**
+	 * Every lease row, deployment (`text`) and fingerprint (`text`), ordered by both, as it stands: no join, no window. A
+	 * lease is live while its row exists.
+	 */
+	readonly live: Statement
+	/** Ends every lease of a deployment (`text`): the one explicit drain, when the deployment is gone. */
+	readonly drain: Statement
+	/**
+	 * The installation's one row: its state (`text`, ready or migrating) and advice mode (`text`). A Migrating left
+	 * committed by a failed folder reads as itself.
+	 */
+	readonly installation: Statement
+	/** Every accepted contract (`text`), in order: a rollback-eligible one with no lease included. */
+	readonly accepted: Statement
+	/**
+	 * Every generation, contract (`text`), folder (`text`) and ordinal (`int8`), in ordinal order: what each lease or
+	 * accepted contract resolves to, exactly.
+	 */
+	readonly generations: Statement
 }
 
 /** `grizzle verify`: the server's plan-advice mode and every statement's plan case. */

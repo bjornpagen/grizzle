@@ -40,8 +40,14 @@ export type NonEmpty<A> = readonly [A, ...ReadonlyArray<A>]
 /** A read's cardinality: exactly one row, or any number in result-key order. */
 export type Cardinality = "One" | "Many"
 
-/** Why the installation does not serve this binding, as the fence's diagnosis reports it. */
-export type StaleReason = "Behind" | "Migrating" | "Migrated" | "Incompatible"
+/**
+ * Why the installation does not serve this binding, as the fence's diagnosis reports it: `Behind`, the binding's contract
+ * is accepted but the catalog it prepared against changed (reconnect); `Migrating`, the installation is fenced for a
+ * migration; `Migrated`, the installation applied this contract and moved past it (deploy the newer binding);
+ * `NotInstalled`, the installation holds no generation of this contract (its migration has not run here, or the binding
+ * is another installation's: the database cannot tell which).
+ */
+export type StaleReason = "Behind" | "Migrating" | "Migrated" | "NotInstalled"
 
 /** The plan-advice mode: a fact read from the server at the handshake, never configured, never a refusal. */
 export type PlanAdviceMode = "Off" | "On"

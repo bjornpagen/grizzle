@@ -168,7 +168,7 @@ const driftCodes: ReadonlySet<string> = new Set([
 const timeoutCodes: ReadonlySet<string> = new Set(["57014", "55P03", "25P04"])
 
 const staleReasonOf = (text: string): Option.Option<StaleReason> =>
-	text === "Behind" || text === "Migrating" || text === "Migrated" || text === "Incompatible"
+	text === "Behind" || text === "Migrating" || text === "Migrated" || text === "NotInstalled"
 		? Option.some(text)
 		: Option.none()
 
@@ -197,7 +197,7 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 					case "Failed":
 						return ran.failure.tag === "Server" &&
 							(ran.failure.code === "3F000" || ran.failure.code === "42P01")
-							? Effect.fail(new Stale({ reason: "Behind" }))
+							? Effect.fail(new Stale({ reason: "NotInstalled" }))
 							: Effect.fail(
 									unavailable(
 										ran.failure.tag === "Server" ? "server" : "connection",
