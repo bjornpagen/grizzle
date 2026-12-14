@@ -289,7 +289,7 @@ statementEffects co i s =
 
 export
 effectsOf : Coordination cat -> (ix : Nat) -> ProgramFacts -> EffectSet
-effectsOf co ix p = MkEffectSet ix (isSnapshotRead p) (go 0 (programStatements p))
+effectsOf co ix p = MkEffectSet ix (isSnapshotRead p) (go 0 (neToList (programStatements p)))
   where
     go : Nat -> List Statement -> List Effect
     go _ [] = []

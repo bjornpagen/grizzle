@@ -45,7 +45,7 @@ introducesAt atom a =
     AggregateEither => orB (opInserts a.op) (orB (opDeletes a.op) (opUpdates a.op atom.atomAttrs))
 
 programAccesses : ProgramFacts -> List Access
-programAccesses p = concatMap (\s => neToList s.accesses) (programStatements p)
+programAccesses p = concatMap (\s => neToList s.accesses) (neToList (programStatements p))
 
 programIntroducesAt : Atom -> ProgramFacts -> Bool
 programIntroducesAt atom p = any (introducesAt atom) (programAccesses p)

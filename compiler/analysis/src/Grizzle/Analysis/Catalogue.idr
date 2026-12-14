@@ -401,12 +401,15 @@ record ProgramFacts where
 
 ||| A program's statements in order; a read's one statement is its reads.
 public export
-programStatements : ProgramFacts -> List Statement
+programStatements : ProgramFacts -> NonEmpty Statement
 programStatements p = case p.body of
-  SnapshotRead (MkNonEmpty r rs) => [MkStatement (MkNonEmpty (readAccess r) (map readAccess rs))]
-  WriteBody rs (MkNonEmpty s ss) =>
-    map (\r => let MkNonEmpty a as = r.splitAccesses in MkStatement (MkNonEmpty (readAccess a) (map readAccess as))) rs
-      ++ (s :: ss)
+  SnapshotRead rs => MkNonEmpty (readStatement rs) []
+  WriteBody rs (MkNonEmpty s ss) => case map (\r => readStatement r.splitAccesses) rs of
+    [] => MkNonEmpty s ss
+    (r :: more) => MkNonEmpty r (more ++ s :: ss)
+  where
+    readStatement : NonEmpty ReadAccess -> Statement
+    readStatement (MkNonEmpty r rs) = MkStatement (MkNonEmpty (readAccess r) (map readAccess rs))
 
 ||| A single-snapshot read-only program: its edges never move backward in commit time (Robust's lemma).
 public export
@@ -1314,6 +1317,17 @@ secondaryKeyed s = concatMap one (declarations s DeclConstraint)
       InclusionOf _ _ => []
       TupleOf _ _ => []
 
+-- A write's read-backs as the catalogue sees them: one statement of their reads, or none where they read nothing of the
+-- catalogue (a write with no read-back reads none).
+data ReadBackFacts : Type where
+  ReadBackStatement : Statement -> ReadBackFacts
+  ReadsNoCatalogue : ReadBackFacts
+
+-- The write's statements in order: its changes', its read-backs' one where they read the catalogue, its probes'.
+statementsOf : List Statement -> ReadBackFacts -> List Statement -> List Statement
+statementsOf changes (ReadBackStatement st) probes = changes ++ st :: probes
+statementsOf changes ReadsNoCatalogue probes = changes ++ probes
+
 -- A write function's facts: its split reads (each change whose input or guards read the catalogue, in change order),
 -- then one statement per change in strata order (its relation's access, then its native checks), its read-backs'
 -- one statement, then the commit-time probes of every set-wise check its writes can break.
@@ -1329,7 +1343,7 @@ writeFacts s rels checks w =
                            (zip [0 .. length changes] changes)
          probes = map probeStatement (probesFor (effectsOf changes) checks)
      in andThen (readBackStatement) (\rb =>
-        case changeStmts ++ rb ++ probes of
+        case statementsOf changeStmts rb probes of
           (st :: sts) => Done (MkProgramFacts w.path (WriteBody (map snd splits) (MkNonEmpty st sts)))
           [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))
   where
@@ -1353,13 +1367,14 @@ writeFacts s rels checks w =
       let MkNonEmpty a as = targetAccesses rels referenced secondary (bindingOf s rows c) c in
       MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s c))
 
-    readBackStatement : Outcome (List Statement)
+    -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
+    readBackStatement : Outcome ReadBackFacts
     readBackStatement =
       let backs = concatMap (\(MkReadBack _ t p) => nestedRoots [] t p) (readBacks w) in
       andThen (readAccesses w.at (termsReads backs)) (\rs =>
         Done (case rs of
-          [] => []
-          (r :: more) => [MkStatement (MkNonEmpty (readAccess r) (map readAccess more))]))
+          [] => ReadsNoCatalogue
+          (r :: more) => ReadBackStatement (MkStatement (MkNonEmpty (readAccess r) (map readAccess more)))))
 
 ||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
 ||| set-wise check its changes can break, with each probe its violation delta needs.
@@ -1367,11 +1382,21 @@ export
 commitProbesOf : (s : CheckedSchema) -> WriteIR -> Outcome (List (CommitProbe s))
 commitProbesOf s w = mapOutcome (probesFor (effectsOf (writeChanges w))) (orderedChecks s)
 
--- A read program's facts: its one statement's reads, or none where it reads nothing of the catalogue.
-readFacts : DeclPath -> JsonPath -> List SomeRel -> Outcome (List ProgramFacts)
-readFacts path at terms = mapOutcome (\rs => case rs of
-    [] => []
-    (r :: more) => [MkProgramFacts path (SnapshotRead (MkNonEmpty r more))]) (readAccesses at (termsReads terms))
+-- What a program is to the catalogue: a node, its facts; or none, a read that reads nothing of the catalogue.
+data ProgramNode : Type where
+  ProgramNodeOf : ProgramFacts -> ProgramNode
+  ReadsNothing : ProgramNode
+
+nodeFacts : List ProgramNode -> List ProgramFacts
+nodeFacts [] = []
+nodeFacts (ProgramNodeOf f :: rest) = f :: nodeFacts rest
+nodeFacts (ReadsNothing :: rest) = nodeFacts rest
+
+-- A read program's node: its one statement's reads at one snapshot.
+readNode : DeclPath -> JsonPath -> List SomeRel -> Outcome ProgramNode
+readNode path at terms = mapOutcome (\rs => case rs of
+    [] => ReadsNothing
+    (r :: more) => ProgramNodeOf (MkProgramFacts path (SnapshotRead (MkNonEmpty r more)))) (readAccesses at (termsReads terms))
 
 ||| The catalogue of a logical set: every program as its statements and accesses (a read as its one snapshot's reads, a
 ||| write function as its split reads, one statement per change, its read-backs and its commit-time probes), and every
@@ -1382,9 +1407,9 @@ catalogueOf : (s : CheckedSchema) -> LogicalSet -> Outcome Catalogue
 catalogueOf s ls =
   let rels = relationsIR ls in
   andThen (orderedChecks s) (\checks =>
-  mapOutcome (\ps => MkCatalogue (concat ps) (constraintsOfSchema s rels checks))
+  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema s rels checks))
              (gatherAll (program checks) (logicalPrograms ls)))
   where
-    program : List (SetWiseCheck s) -> LogicalProgram -> Outcome (List ProgramFacts)
-    program _ p@(ReadLogical r) = readFacts (programPath p) (programAt p) (programTerms p)
-    program checks (WriteLogical w) = mapOutcome (\f => [f]) (writeFacts s (relationsIR ls) checks w)
+    program : List (SetWiseCheck s) -> LogicalProgram -> Outcome ProgramNode
+    program _ p@(ReadLogical r) = readNode (programPath p) (programAt p) (programTerms p)
+    program checks (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts s (relationsIR ls) checks w)
