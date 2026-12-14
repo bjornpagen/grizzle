@@ -16,7 +16,8 @@ import Grizzle.Ddl.Key
 
 %default total
 
--- A grant's key (Ddl.Key.GrantKey): a column privilege is keyed independently of every other column on its table.
+||| A grant's key (Ddl.Key.GrantKey): a column privilege is keyed independently of every other column on its table.
+public export
 grantKeyOf : GrantObj k -> GrantKey
 grantKeyOf (GrantConnect r)                = ConnectKey (catalogName (roleIdent r))
 grantKeyOf (GrantUsage s r)                = UsageKey (catalogName (roleIdent r)) (catalogName s)

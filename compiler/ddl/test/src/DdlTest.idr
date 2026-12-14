@@ -32,9 +32,15 @@ import ConditionalKeysTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Types
+import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
+import Grizzle.Ddl.Graph
+import Grizzle.Ddl.Alter
+import Grizzle.Migrate.Gate
+import Grizzle.Migrate.Locks
+import Grizzle.Migrate.Kinds
 import TestDesc
 
 %default total
@@ -183,16 +189,19 @@ keyOrderChecks =
       CatalogOutOfReach => False)
   , ("keys are equal exactly when their stored class tag and parts are", all (\a => all (\b => (a == b) == (stored a == stored b)) keys) keys) ]
 
--- A stored foreign key's JSON with the given column lists.
-storedFkJson : List String -> List String -> Json
-storedFkJson cs ts =
+-- A stored foreign key's JSON with the given column lists and dependencies.
+storedFkJsonOn : List (List String) -> List String -> List String -> Json
+storedFkJsonOn deps cs ts =
   let strs = \xs => JArray (map JString xs)
       key = \c, ps => JObject [("class", JString c), ("parts", strs ps)] in
-  JObject [ ("deps", JArray [key "typeRel" ["s", "t"], key "typeRel" ["s", "u"]]), ("drop", JString "ALTER TABLE s.t DROP CONSTRAINT f")
+  JObject [ ("deps", JArray (map (key "typeRel") deps)), ("drop", JString "ALTER TABLE s.t DROP CONSTRAINT f")
           , ("key", key "constraint" ["s", "t", "f"]), ("kind", JString "foreignKey"), ("naming", JString "author")
           , ("owner", JObject [("key", key "typeRel" ["s", "t"]), ("kind", JString "ownedBy")])
           , ("parts", JObject [("columns", strs cs), ("kind", JString "foreignKey"), ("targetColumns", strs ts)])
           , ("statements", strs ["ALTER TABLE s.t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES s.u (b)"]) ]
+
+storedFkJson : List String -> List String -> Json
+storedFkJson = storedFkJsonOn [["s", "t"], ["s", "u"]]
 
 -- A stored foreign key's columns pair exactly: at least one, as many referenced as own.
 partsChecks : List (String, Bool)
@@ -201,11 +210,55 @@ partsChecks =
   [ ("a foreign key of one column pair reads back", reads (storedFkJson ["a"] ["b"]))
   , ("a foreign key of no columns is unreadable", not (reads (storedFkJson [] [])))
   , ("a foreign key of fewer referenced columns is unreadable", not (reads (storedFkJson ["a", "c"] ["b"])))
-  , ("a foreign key of more referenced columns is unreadable", not (reads (storedFkJson ["a"] ["b", "d"]))) ]
+  , ("a foreign key of more referenced columns is unreadable", not (reads (storedFkJson ["a"] ["b", "d"])))
+  , ("a foreign key to its own table reads back", reads (storedFkJsonOn [["s", "t"]] ["a"] ["b"]))
+  , ("a foreign key not depending on its own table is unreadable", not (reads (storedFkJsonOn [["s", "u"]] ["a"] ["b"])))
+  , ("a foreign key depending on two other tables is unreadable",
+     not (reads (storedFkJsonOn [["s", "t"], ["s", "u"], ["s", "v"]] ["a"] ["b"]))) ]
+
+0 Ev : DeclPath -> List LockKey -> Type
+Ev _ _ = ()
+
+-- Changes as one transaction where each may share one.
+oneOf : List (DdlChange Ev) -> List (Transaction Ev)
+oneOf cs = case placement cs of
+  AllInTransaction inTx => oneTransaction cs inTx
+  SomeRunAlone _ => []
+
+-- The gate follows what a plan has done: a foreign key renamed with its table is still live, a domain the plan creates
+-- constrains a column added after it, and a domain's CHECK added NOT VALID must be validated.
+gateChecks : List (String, Bool)
+gateChecks = case (userName "app", userName "orders", userName "items", userName "shipped", userName "flag") of
+  (IsUserName app, IsUserName o, IsUserName i, IsUserName s, IsUserName f) =>
+    let schema = UserSchema app
+        orders = spellIn schema (UserRelation o)
+        items = spellIn schema (UserRelation i)
+        renamed = spell (UserRelation s)
+        col = spell (UserColumn f)
+        name = spell (TableConstraint o (DeclaredConstraint f))
+        fk = storedOf {lockEv = Ev} (DbForeignKey (MkForeignKeyObj name orders items (PlainRef (MkNonEmpty (col, col) []) Refl NoAction)))
+        moved = MkQualIdent orders.schema renamed
+        domain = MkDomainObj (spellIn schema (UserRelation f)) (TyBuiltin TBool) []
+        check = MkNamedCheck name (PredCheck (ELit (LitBool True)))
+        failures = \txs => planFailures {lockEv = Ev} [fk] [] txs ++ validationFailures txs in
+    [ ("a foreign key renamed with its table and dropped as a constraint is refused",
+       any (\u => case u of { DropsForeignKeyAsConstraint _ => True; _ => False })
+           (failures (oneOf [RenameTable orders renamed, DropConstraint moved name])))
+    , ("a column added of a domain the plan creates has no constant missing value",
+       any (\u => case u of { PreconditionNotHeld _ ConstantDefaultOfUnconstrainedType => True; _ => False })
+           (failures (oneOf [ Create (DbDomain domain) Refl
+                            , AddColumn items col (TyNamed domain.name) name (LitBool False) (grantsOnColumn items col []) ])))
+    , ("a domain CHECK added NOT VALID and never validated is refused",
+       any (\u => case u of { LeftNotValid (AddDomainCheck NotValid) => True; _ => False })
+           (failures (oneOf [AlterDomainAddNotValid domain.name check])))
+    , ("a domain CHECK validated never added is refused",
+       any (\u => case u of { ValidatesUnadded ValidateDomainCheck => True; _ => False })
+           (failures (oneOf [AlterDomainValidate domain.name name]))) ]
+  _ => [("the gate test's names are author names", False)]
 
 runChecks : IO ()
 runChecks = do
-  let all = checks ++ inclusionChecks ++ loginChecks ++ keyOrderChecks ++ partsChecks
+  let all = checks ++ inclusionChecks ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do

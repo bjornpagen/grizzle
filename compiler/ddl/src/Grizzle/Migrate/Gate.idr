@@ -148,7 +148,7 @@ record LiveFk where
 
 ||| A stored foreign key's live form (none for an object of another kind). Its table is its key's own; its referenced table the
 ||| other relation it depends on, whatever order its dependencies are stored in, itself when it references its own
-||| table; more than one candidate gives one live form each (fail closed).
+||| table (the reader holds a foreign key to its own table and at most one other).
 public export
 storedFk : StoredObject -> List LiveFk
 storedFk (MkStoredObject k KForeignKey deps _ _ (ForeignKeyParts ps) _ _ prf) =
@@ -178,6 +178,16 @@ constraintSubjects (ForeignKeyAdd fk) = [(Target, typeRelKey fk.table), (Referen
 constraintSubjects (CheckAdd t _ _)   = on t
 constraintSubjects (NotNullAdd t _ _) = on t
 
+||| The table a grant or its revoke locks: a table's DELETE or column privilege's; none for CONNECT, USAGE on a schema
+||| or a revoke from PUBLIC.
+public export
+grantTables : GrantKey -> List (LockSubject, ObjKey)
+grantTables (DeleteKey _ t)       = [(Target, TypeRelKey t)]
+grantTables (ColumnKey _ _ t _)   = [(Target, TypeRelKey t)]
+grantTables (ConnectKey _)        = []
+grantTables (UsageKey _ _)        = []
+grantTables (PublicRevokeKey _)   = []
+
 ||| The tables a stored object's drop locks: a table or view itself, an index's or grant's relations, a foreign key's table
 ||| and referenced table, a policy's or row security's table (read off its key, which its kind fixes).
 public export
@@ -189,7 +199,7 @@ droppedSubjects s@(MkStoredObject _ KForeignKey _ _ _ _ _ _ _)     =
   concatMap (\fk => [(Target, fk.own), (Referenced, fk.target)]) (storedFk s)
 droppedSubjects (MkStoredObject k KPolicy _ _ _ _ _ _ prf)       = [(Target, TypeRelKey (policyTable k prf))]
 droppedSubjects (MkStoredObject k KRlsEnable _ _ _ _ _ _ prf)    = [(Target, TypeRelKey (rlsTable k prf))]
-droppedSubjects (MkStoredObject _ KGrant ds _ _ _ _ _ _)         = map (\d => (Target, d)) (filter isRelation ds)
+droppedSubjects (MkStoredObject k KGrant _ _ _ _ _ _ prf)        = grantTables (grantOf k prf)
 droppedSubjects (MkStoredObject _ KSchema _ _ _ _ _ _ _)           = []
 droppedSubjects (MkStoredObject _ KRole _ _ _ _ _ _ _)             = []
 droppedSubjects (MkStoredObject _ KMembership _ _ _ _ _ _ _)       = []
@@ -210,7 +220,7 @@ subjectsOf (Create o@(DbWriteFunction _) _) = map (\k => (Source, k)) (reads (ob
 subjectsOf (Create o@(DbRlsEnable t) _) = on t
 subjectsOf (Create o@(DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) _) =
   (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) o)
-subjectsOf (Create o@(DbGrant _ _) _)   = map (\k => (Target, k)) (filter isRelation (objDeps o))
+subjectsOf (Create (DbGrant _ g) _)     = grantTables (grantKeyOf g)
 subjectsOf (Create _ _)                 = []
 subjectsOf (DropStored s) = droppedSubjects s
 subjectsOf (AddNotValid a)              = constraintSubjects a
@@ -282,6 +292,18 @@ public export
 notNullKey : QualIdent -> SqlIdent -> (ObjKey, String)
 notNullKey t n = (typeRelKey t, identText n)
 
+||| A live foreign key after its table, or the table it references, is renamed or moved: it is the same constraint on
+||| the table under its new name, so a later DROP CONSTRAINT of it under that name still names a live foreign key.
+public export
+relocatedFk : (from, to : QualIdent) -> LiveFk -> LiveFk
+relocatedFk from to fk =
+  let old = typeRelKey from
+      new = typeRelKey to
+      key = case fk.key of
+              ConstraintKey t n => if TypeRelKey t == old then ConstraintKey (catalogQual to) n else fk.key
+              k => k in
+  { key := key, own := (if fk.own == old then new else fk.own), target := (if fk.target == old then new else fk.target) } fk
+
 ||| The plan after a change.
 public export
 advance : Prefix -> DdlChange lockEv -> Prefix
@@ -291,8 +313,11 @@ advance p (AddNotValid (NotNullAdd t n _))       = { notNullsOpen $= (notNullKey
 advance p (ValidateConstraint (NotNullAdd t n _)) = { notNullsOpen $= filter (/= notNullKey t n) } p
 advance p (DropStored s)                         = { liveFks $= filter (\fk => fk.key /= s.key) } p
 advance p (CreateKeyIndex t ix _ _)              = { keyIndexes $= ((typeRelKey t, identText ix) ::) } p
-advance p (RenameTable t to)                     = { reshaped $= (\r => typeRelKey t :: renamedKey t to :: r) } p
-advance p (MoveToSchema t s)                     = { reshaped $= (\r => typeRelKey t :: movedKey t s :: r) } p
+advance p (RenameTable t to)                     =
+  { liveFks $= map (relocatedFk t (MkQualIdent t.schema to)), reshaped $= (\r => typeRelKey t :: renamedKey t to :: r) } p
+advance p (MoveToSchema t s)                     =
+  { liveFks $= map (relocatedFk t (MkQualIdent s t.name)), reshaped $= (\r => typeRelKey t :: movedKey t s :: r) } p
+advance p (Create (DbDomain d) _)                = { domains $= (typeRelKey d.name ::) } p
 advance p (RenameColumn t _ _ _ _)                 = { reshaped $= (typeRelKey t ::) } p
 advance p (DropConstraint t _)                   = { reshaped $= (typeRelKey t ::) } p
 advance p _ = p
@@ -408,10 +433,11 @@ data Unsafety : Type where
 public export
 requiredSubject : DdlOpKind -> LockSubject -> Bool
 requiredSubject _ Target = True
-requiredSubject (AddForeignKey _) Referenced = True
-requiredSubject ValidateForeignKey Referenced = True
-requiredSubject DropForeignKey Referenced = True
-requiredSubject _ _ = False
+-- A dropped table references none when it has no foreign key; every other row locking a referenced table names one.
+requiredSubject DropTable Referenced = False
+requiredSubject _ Referenced = True
+requiredSubject _ Source = False
+requiredSubject _ TablesUsingDomain = False
 
 ||| One statement's failures and hazards.
 public export
@@ -557,23 +583,52 @@ planFailures fks ds = planWalk (MkPrefix (concatMap storedFk fks) [] [] [] ds)
 
 -- Validation state
 
+||| A constraint added NOT VALID and not yet validated: a table's, or a domain's CHECK.
 public export
-addKey : NotValidAdd -> (ObjKey, String)
-addKey a = (typeRelKey (addedTable a), identText (addedName a))
+data Pending = PendingOnTable NotValidAdd | PendingOnDomain QualIdent SqlIdent
+
+-- The object a pending constraint is on and its name, in that object's one constraint namespace.
+public export
+pendingKey : Pending -> (ObjKey, CatalogName)
+pendingKey (PendingOnTable a) = (typeRelKey (addedTable a), catalogName (addedName a))
+pendingKey (PendingOnDomain d n) = (typeRelKey d, catalogName n)
+
+public export
+leftKind : Pending -> DdlOpKind
+leftKind (PendingOnTable a) = addKind a
+leftKind (PendingOnDomain _ _) = AddDomainCheck NotValid
+
+public export
+validatedKind : Pending -> DdlOpKind
+validatedKind (PendingOnTable a) = validateKind a
+validatedKind (PendingOnDomain _ _) = ValidateDomainCheck
+
+-- What a change adds NOT VALID, and what it validates.
+public export
+addsPending : DdlChange lockEv -> List Pending
+addsPending (AddNotValid a) = [PendingOnTable a]
+addsPending (AlterDomainAddNotValid d c) = [PendingOnDomain d c.name]
+addsPending _ = []
+
+public export
+validates : DdlChange lockEv -> List Pending
+validates (ValidateConstraint a) = [PendingOnTable a]
+validates (AlterDomainValidate d n) = [PendingOnDomain d n]
+validates _ = []
 
 ||| The constraints a plan adds NOT VALID validate in a later transaction of the same plan, and every one is validated
 ||| by its end, so new writes are enforced from the ADD's commit, the rows before are verified at the VALIDATE's, and
 ||| no plan leaves an installation holding a constraint a later plan would read as valid.
 public export
-validationWalk : (pending : List NotValidAdd) -> List (Transaction lockEv) -> List Unsafety
-validationWalk pending [] = map (LeftNotValid . addKind) pending
+validationWalk : (pending : List Pending) -> List (Transaction lockEv) -> List Unsafety
+validationWalk pending [] = map (LeftNotValid . leftKind) pending
 validationWalk pending (t :: ts) =
   let cs = changesOf t
-      validated = concatMap (\c => case c of { ValidateConstraint a => [a]; _ => [] }) cs
-      added = concatMap (\c => case c of { AddNotValid a => [a]; _ => [] }) cs
-      unadded = filter (\v => not (any (\a => addKey a == addKey v) pending)) validated in
-  map (ValidatesUnadded . validateKind) unadded
-  ++ validationWalk (added ++ filter (\a => not (any (\v => addKey a == addKey v) validated)) pending) ts
+      validated = concatMap validates cs
+      added = concatMap addsPending cs
+      unadded = filter (\v => not (any (\a => pendingKey a == pendingKey v) pending)) validated in
+  map (ValidatesUnadded . validatedKind) unadded
+  ++ validationWalk (added ++ filter (\a => not (any (\v => pendingKey a == pendingKey v) validated)) pending) ts
 
 public export
 validationFailures : List (Transaction lockEv) -> List Unsafety

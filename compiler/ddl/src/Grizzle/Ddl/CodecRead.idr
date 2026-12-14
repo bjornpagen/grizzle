@@ -248,6 +248,16 @@ checkGrant rp o = case o.key of
     starts : String -> StoredRead StoredObject
     starts pre = if isPrefixOf pre o.drop then StoredIs o else refuse (AtKey "drop" :: rp) ("a drop beginning " ++ pre)
 
+-- A foreign key depends on its own table and at most one other relation, the one it references (none: itself), so
+-- the plan reads its referenced table off its dependencies exactly.
+checkForeignKey : List JsonSegment -> StoredObject -> StoredRead StoredObject
+checkForeignKey rp o@(MkStoredObject k KForeignKey ds _ _ _ _ _ prf) =
+  let own = TypeRelKey (constraintTable k prf)
+      others = filter (\d => isRelation d && d /= own) ds in
+  if any (== own) ds && length others <= 1 then StoredIs o
+    else refuse (AtKey "deps" :: rp) "a foreign key's own table and at most one table it references"
+checkForeignKey _ o = StoredIs o
+
 ||| Reads one stored object strictly, at the given path (the snapshot's `objects[i]`).
 export
 readStored : JsonPath -> Json -> StoredRead StoredObject
@@ -263,5 +273,5 @@ readStored p v =
   bind (field rp ms "parts" (readParts kd)) (\ps =>
   bind (field rp ms "statements" (elements text)) (\ss =>
   bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => case ofClass (kindClass kd) k of
-    { Found prf => checkGrant rp (MkStoredObject k kd ds ss1 dr ps ow nm prf)
+    { Found prf => bind (checkGrant rp (MkStoredObject k kd ds ss1 dr ps ow nm prf)) (checkForeignKey rp)
     ; Missing => refuse (AtKey "key" :: rp) ("a " ++ classText (kindClass kd) ++ " key, the class of a " ++ kindText kd) }))))))))))
