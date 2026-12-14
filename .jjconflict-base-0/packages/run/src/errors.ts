@@ -1,0 +1,116 @@
+/**
+ * The errors a call can answer, each a tagged Effect error. A read or page answers ReadError; a write or load of
+ * constraints Ks answers WriteError<Ks>. Anything else (a broken generated module, a row a decoder cannot read) is a
+ * defect, never an error a caller handles.
+ */
+import type { Json } from "@bjornpagen/grizzle-text/json"
+import { Array as Arr, Data } from "effect"
+import type { InputFault, StaleReason } from "#run/program.ts"
+
+/** The input broke a check its types cannot state (NFC or a byte bound); nothing was sent. */
+export class InputRefused extends Data.TaggedError("InputRefused")<{
+	readonly fault: InputFault
+}> {}
+
+/**
+ * PostgreSQL's CHECK of the domain `domain` refused a value of the input (check_violation naming one of the domain's
+ * constraints): grizzle checks patterns and value domains in the database alone. Nothing was committed.
+ */
+export class DomainRefused extends Data.TaggedError("DomainRefused")<{
+	readonly schema: string
+	readonly domain: string
+}> {}
+
+/** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
+export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
+
+/** Where an Unavailable call stopped. */
+export type UnavailablePhase =
+	| "connect"
+	| "credentials"
+	| "handshake"
+	| "cache"
+	| "deadline"
+	| "connection"
+	| "server"
+
+/**
+ * The call committed nothing: no connection, a read's lost connection, a deadline the server enforced (57014, 25P04)
+ * or the client saw pass, or a server error that is not the program's. A retry is safe.
+ */
+export class Unavailable extends Data.TaggedError("Unavailable")<{
+	readonly retry: "safe"
+	readonly phase: UnavailablePhase
+	readonly detail: string
+}> {}
+
+/**
+ * A write's or load's COMMIT was handed to pg and nothing settled it: the connection was lost, or the deadline and the
+ * grace after it passed. Its fate is unknown; never retry it blindly.
+ */
+export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
+	readonly retry: "never"
+	readonly phase: "deadline" | "connection"
+}> {}
+
+/**
+ * Each constraint a program can be refused for, by its id, with the key its violating rows are named by: the key's
+ * columns, each typed by its wire (a generated module states it per program).
+ */
+export type RefusalKeys = { readonly [id: string]: object }
+
+/** One violating row: its key, typed by its constraint's key, and the key's JSON, each column by its wire. */
+export interface ViolatingRow<Key> {
+	readonly key: Key
+	readonly json: Json
+}
+
+/**
+ * What a refusal's violating found: the violating rows, at least one, or none left because a concurrent change supplied
+ * what was missing.
+ */
+export type ViolatingRows<Key> =
+	| { readonly tag: "Confirmed"; readonly rows: Arr.NonEmptyReadonlyArray<ViolatingRow<Key>> }
+	| { readonly tag: "ConcurrentChange" }
+
+/** A constraint a write can be refused for: its id, and the key its violating rows are named by. */
+export interface Refusable {
+	readonly constraint: string
+	readonly key: unknown
+}
+
+/** A write or load was refused for the constraint C names, its violating rows keyed by C's key; nothing was committed. */
+export class Refused<C extends Refusable = Refusable> extends Data.TaggedError("Refused")<{
+	readonly constraint: C["constraint"]
+	readonly violating: ViolatingRows<C["key"]>
+}> {}
+
+/** Each constraint's refusal of Ks, by its id: indexed by one id K, the refusal for K alone. */
+export type RefusedMap<Ks extends RefusalKeys> = {
+	[K in keyof Ks & string]: Refused<{ readonly constraint: K; readonly key: Ks[K] }>
+}
+
+/** A refusal for one of the constraints Ks a program can break, each with its own key type. */
+export type RefusedFor<Ks extends RefusalKeys> = RefusedMap<Ks>[keyof Ks & string]
+
+/**
+ * The refusal for constraint `constraint` of the violating keys a read found, each with its JSON: Confirmed, or, where
+ * the read found none, ConcurrentChange.
+ */
+export const refused = <K extends string, Key>(
+	constraint: K,
+	keys: ReadonlyArray<Key>,
+	keyJson: (key: Key) => Json
+): Refused<{ readonly constraint: K; readonly key: Key }> =>
+	new Refused({
+		constraint,
+		violating: Arr.isReadonlyArrayNonEmpty(keys)
+			? { tag: "Confirmed", rows: Arr.map(keys, (key) => ({ key, json: keyJson(key) })) }
+			: { tag: "ConcurrentChange" }
+	})
+
+/** Every error a read or page can answer. */
+export type ReadError = InputRefused | DomainRefused | Stale | Unavailable
+
+/** Every error a write or load of constraints Ks can answer. */
+export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | RefusedFor<Ks>

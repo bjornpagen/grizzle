@@ -1,0 +1,593 @@
+/**
+ * Reads: a union of Datalog rules (rule.ts) over a schema layer, then nested relations, an order and a take, with the
+ * read's parameters a record (each key a parameter's name, each value its type, or a relation parameter's heading).
+ * `g.query("recordedForm", Published).params({ test: FormTest }).rule((r, p) => r.atom(...).project({...}))` (program.ts)
+ * is the one named read; a nested relation's child, a derived relation's body and a denial's violations are reads too.
+ * Each stage is typed so it takes only what may follow it: rules, then nested relations, then an order, then a take.
+ */
+
+import { recordAs } from "#schema/claim.ts"
+import type * as D from "#schema/desc.ts"
+import {
+	type Aggregate,
+	type HeadShape,
+	type Joins,
+	type Projected,
+	type ProjectedHeading,
+	projectionHeading,
+	type Rule,
+	ruleOf,
+	type Source,
+	type TagsOf
+} from "#schema/rule.ts"
+import type { SourceSpan } from "#schema/span.ts"
+import {
+	appendAll,
+	attributesOf,
+	type Decl,
+	type Expr,
+	expr,
+	type Field,
+	type FieldType,
+	type Heading,
+	headingOf,
+	type HeadingOf,
+	here,
+	type Lower,
+	type Lowering,
+	type Refusal,
+	type Refused,
+	type SchemaInfo,
+	refusedWhen,
+	ruleScope,
+	thenLower,
+	type Ty
+} from "#schema/value.ts"
+
+// ---------------------------------------------------------------------------------------------------------------
+// Parameters
+
+/** A relation parameter's declaration: the heading of the tuples the caller sends. */
+export interface RelationParamType<H extends Heading> extends Refused {
+	readonly relationParam: H
+}
+
+/** `g.relationParam({ configDigest: g.sha256 })`: a parameter that is a set of tuples of this heading. */
+export const relationParam = <const H extends Heading>(heading: H): RelationParamType<H> => ({
+	relationParam: { ...heading },
+	refusals: Object.values(heading).flatMap((t) => t.refusals)
+})
+
+export type ParamSpec = FieldType<Ty> | RelationParamType<Heading>
+
+/** A scalar parameter as a term: an expression of its type, naming its parameter. */
+export interface Param<T extends Ty> extends Expr<T, never> {
+	readonly param: string
+}
+
+/** A relation parameter as a source, naming its parameter. */
+export interface RelationParam<H extends Heading> extends Source<never, H, never> {
+	readonly param: string
+}
+
+/** Each parameter as a read uses it: a scalar one a term of its type, a relation one a source. */
+export type ParamsOf<P> = {
+	readonly [K in keyof P & string]: P[K] extends RelationParamType<infer H>
+		? RelationParam<H>
+		: P[K] extends FieldType<infer T>
+			? Param<T>
+			: never
+}
+
+const isRelationParam = (spec: ParamSpec): spec is RelationParamType<Heading> =>
+	"relationParam" in spec
+
+/**
+ * What a read's rules may read beside their variables: the program's parameters, and the origins their terms may
+ * name (the parameters' own scope, the parents of the nested relations the rule is in); a term of another context is
+ * refused (value.ts foreignOrigins).
+ */
+export interface ReadScope<P> {
+	readonly terms: ParamsOf<P>
+	readonly allowed: ReadonlyArray<object>
+}
+
+/** A program's parameters: the scope its reads read them in, and their declarations. */
+export interface Params<P> {
+	readonly scope: ReadScope<P>
+	readonly lower: (l: Lower) => ReadonlyArray<D.Param>
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
+	params: P,
+	span: SourceSpan
+): Params<P> => {
+	const owner = {}
+	const entries = Object.entries(params)
+	const refusals: Array<Refusal> = []
+	const terms = Object.fromEntries(
+		entries.map(([name, spec]) => {
+			appendAll(refusals, spec.refusals)
+			if (isRelationParam(spec)) {
+				const h = headingOf(spec.relationParam, span, `the relation parameter ${name}`)
+				appendAll(refusals, h.refusals)
+				const source: RelationParam<Heading> = {
+					param: name,
+					relations: [],
+					heading: spec.relationParam,
+					reads: [],
+					origins: [owner],
+					refusals: [],
+					source: () => ({ kind: "relationParam", name })
+				}
+				return [name, source]
+			}
+			const term: Param<Ty> = {
+				...expr(spec.ty, () => ({ kind: "param", name }), [], [], []),
+				origins: [owner],
+				param: name
+			}
+			return [name, term]
+		})
+	)
+	return {
+		scope: { terms: recordAs(terms), allowed: [owner] },
+		refusals,
+		lower: (l) =>
+			entries.flatMap(([name, spec]): ReadonlyArray<D.Param> => {
+				if (!isRelationParam(spec)) {
+					return [{ name, type: { kind: "scalar", type: spec.type(l) } }]
+				}
+				const h = headingOf(spec.relationParam, span, name)
+				return h.entries.kind === "nonEmpty"
+					? [{ name, type: { kind: "relation", heading: attributesOf(h.entries.items, l) } }]
+					: []
+			})
+	}
+}
+
+/** No parameters: a derived relation's body, a denial's violations. */
+export const noParams: Params<Record<never, never>> = {
+	scope: { terms: {}, allowed: [] },
+	lower: () => [],
+	refusals: []
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Layers as rules read them
+
+/** What a read reads: a layer, by the names of the relations it and its bases hold. */
+export interface ReadLayer<N extends string> extends Decl {
+	readonly info: SchemaInfo
+	readonly relationNames: ReadonlyArray<N>
+}
+
+/** A rule body: given the rule with its joins and the parameters, its projection. */
+export type RuleBody<N extends string, P, Tags> = (
+	r: Rule<N, never, never> & Joins<N>,
+	p: ParamsOf<P>
+) => Projected<Tags>
+
+/** Runs a rule body in a fresh scope. */
+export const runRule = <N extends string, P, Tags>(
+	scope: ReadScope<P>,
+	body: RuleBody<N, P, Tags>
+): Projected<Tags> => {
+	const span = here()
+	const { rule, joins } = ruleOf<N>(ruleScope(span), span, scope.allowed)
+	return body({ ...rule, ...joins }, scope.terms)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Relational expressions
+
+/** A relational expression under construction: its heading's tags, its refusals, and its lowering. */
+export interface RelExpr<Tags extends object> extends Refused {
+	readonly tags: Tags
+	readonly body: Lowering<D.RelationExpr>
+}
+
+/** A read's result row: each attribute a term of its tag, naming the attribute (a nested relation's `outer` leaves). */
+export type Outer<Tags extends object> = {
+	readonly [K in keyof Tags & string]: Tags[K] extends Ty ? Field<Tags[K], K> : never
+}
+
+const outerOf = <Tags extends object>(tags: Tags, owner: object): Outer<Tags> =>
+	recordAs(
+		Object.fromEntries(
+			Object.entries(tags).map(([attribute, ty]: readonly [string, Ty]) => [
+				attribute,
+				{
+					ty,
+					attribute,
+					vars: [],
+					origins: [owner],
+					fields: [],
+					refusals: [],
+					expr: () => ({ kind: "outer", attribute })
+				}
+			])
+		)
+	)
+
+/** A nested relation's cardinality: every child tuple (`g.many`), or exactly one (`g.one`). */
+export interface Cardinality {
+	readonly cardinality: "many" | "one"
+}
+export const many: Cardinality = { cardinality: "many" }
+export const one: Cardinality = { cardinality: "one" }
+
+/** An ordering term: an attribute of the result, ascending or descending. */
+export interface OrderTerm {
+	readonly ordering: D.Ordering
+}
+export const asc = (attribute: Field<Ty, string>): OrderTerm => ({
+	ordering: { attribute: attribute.attribute, direction: "asc" }
+})
+export const desc = (attribute: Field<Ty, string>): OrderTerm => ({
+	ordering: { attribute: attribute.attribute, direction: "desc" }
+})
+
+/** A take's count: a literal number of tuples, or a natural parameter. */
+export type TakeCount = number | Param<readonly ["prim", "natural"]>
+
+const countOf = (count: TakeCount): D.Count =>
+	typeof count === "number" ? { kind: "literal", count } : { kind: "param", name: count.param }
+
+/** A literal count keeps at least one tuple, and is a whole number. */
+const countRefusals = (count: TakeCount, span: SourceSpan, what: string): ReadonlyArray<Refusal> =>
+	refusedWhen(
+		typeof count === "number" && (!Number.isSafeInteger(count) || count < 1),
+		"GZ0102",
+		span,
+		`${what} keeps at least one tuple`
+	)
+
+/** How a page is read on: from a cursor forward (`g.keyset`), from a cursor either way, or at an offset. */
+export interface PageForm {
+	readonly pageForm: Extract<D.RelationExpr, { readonly kind: "page" }>["form"]
+}
+export const keyset: PageForm = { pageForm: "keyset" }
+export const bidirectional: PageForm = { pageForm: "bidirectional" }
+export const positioned: PageForm = { pageForm: "positioned" }
+
+/** Starts a read: its first rule, or a recursive rule. */
+export interface Read<N extends string, P> {
+	readonly rule: <Tags extends object>(body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, object>
+	readonly recursiveRule: <Tags extends object>(
+		arms: RecursiveArms<N, P, Tags>
+	) => Nested<N, P, Tags, object>
+}
+
+/** The stages of a read, each holding `X` beside it (a query's declaration): rules, nested relations, order, take. */
+export type Rules<N extends string, P, Tags extends object, X extends object> = Nested<
+	N,
+	P,
+	Tags,
+	X
+> & {
+	/** Another arm of the union: its projection's tags must be this one's. */
+	readonly rule: (body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, X>
+}
+
+export type Nested<N extends string, P, Tags extends object, X extends object> = Ordered<
+	Tags,
+	X
+> & {
+	/**
+	 * Nested relations, by name: each child a read with the parent's parameters, its parent's attributes as terms,
+	 * `g.many` or `g.one`.
+	 */
+	readonly nest: (
+		children: Readonly<Record<string, (child: Read<N, P>, outer: Outer<Tags>) => RelExpr<object>>>,
+		cardinality: Cardinality
+	) => Nested<N, P, Tags, X>
+	/** The result's order: attributes of its heading, each ascending or descending. */
+	readonly orderBy: (
+		terms: (h: Outer<Tags>) => readonly [OrderTerm, ...Array<OrderTerm>]
+	) => Ordered<Tags, X>
+	/**
+	 * The `count` tuples nearest first by an attribute of its heading (a distance the projection computes), read from an
+	 * approximate index: a search, its result in that order.
+	 */
+	readonly nearest: (
+		by: (h: Outer<Tags>) => Field<Ty, keyof Tags & string>,
+		count: TakeCount
+	) => RelExpr<Tags> & X
+	/** The result read page by page in an order of its heading's attributes, in `form` (`g.keyset`, `g.bidirectional`, `g.positioned`). */
+	readonly page: (
+		terms: (h: Outer<Tags>) => readonly [OrderTerm, ...Array<OrderTerm>],
+		form: PageForm
+	) => RelExpr<Tags> & X
+}
+
+export type Ordered<Tags extends object, X extends object> = RelExpr<Tags> &
+	X & {
+		/** The first `count` tuples of the ordered result. */
+		readonly take: (count: TakeCount) => RelExpr<Tags> & X
+	}
+
+/** What a read's stages hold beside their expression: a query's declaration, built from the expression. */
+export type Finish<X extends object> = <Tags extends object>(e: RelExpr<Tags>) => X
+
+const relExprOf = <Tags extends object>(
+	tags: Tags,
+	refusals: ReadonlyArray<Refusal>,
+	body: Lowering<D.RelationExpr>
+): RelExpr<Tags> => ({
+	tags,
+	refusals,
+	body: refusals.length > 0 ? { kind: "refused" } : body
+})
+
+const finished = <Tags extends object, X extends object>(
+	e: RelExpr<Tags>,
+	finish: Finish<X>
+): RelExpr<Tags> & X => ({ ...e, ...finish(e) })
+
+const ordered = <Tags extends object, X extends object>(
+	e: RelExpr<Tags>,
+	finish: Finish<X>
+): Ordered<Tags, X> => ({
+	...finished(e, finish),
+	take: (count) => {
+		const span = here()
+		return finished(
+			relExprOf(
+				e.tags,
+				[...e.refusals, ...countRefusals(count, span, "a take")],
+				thenLower(e.body, (l, input) =>
+					l.spanned({ kind: "take", input, count: countOf(count) }, span)
+				)
+			),
+			finish
+		)
+	}
+})
+
+const nested = <N extends string, P, Tags extends object, X extends object>(
+	scope: ReadScope<P>,
+	e: RelExpr<Tags>,
+	finish: Finish<X>
+): Nested<N, P, Tags, X> => ({
+	...ordered(e, finish),
+	nest: (children, cardinality) => {
+		const span = here()
+		const owner = {}
+		const outer = outerOf(e.tags, owner)
+		const made = Object.entries(children).map(
+			([name, child]) =>
+				[
+					name,
+					child(readOf<N, P>({ terms: scope.terms, allowed: [...scope.allowed, owner] }), outer)
+				] as const
+		)
+		const refusals = [
+			...e.refusals,
+			...made.flatMap(([, c]) => c.refusals),
+			...made.flatMap(([name]) =>
+				refusedWhen(
+					Object.hasOwn(e.tags, name),
+					"GZ0104",
+					span,
+					`the nested relation ${name} shadows an attribute`
+				)
+			)
+		]
+		return nested(
+			scope,
+			relExprOf(
+				e.tags,
+				refusals,
+				made.reduce<Lowering<D.RelationExpr>>(
+					(input, [name, c]) =>
+						bothLower(input, c.body, (l, i, child) =>
+							l.spanned(
+								{ kind: "nest", input: i, name, cardinality: cardinality.cardinality, child },
+								span
+							)
+						),
+					e.body
+				)
+			),
+			finish
+		)
+	},
+	orderBy: (terms) => {
+		const span = here()
+		const [first, ...rest] = terms(outerOf(e.tags, {}))
+		return ordered(
+			relExprOf(
+				e.tags,
+				e.refusals,
+				thenLower(e.body, (l, input) =>
+					l.spanned(
+						{ kind: "order", input, by: [first.ordering, ...rest.map((t) => t.ordering)] },
+						span
+					)
+				)
+			),
+			finish
+		)
+	},
+	nearest: (by, count) => {
+		const span = here()
+		const attribute = by(outerOf(e.tags, {})).attribute
+		return finished(
+			relExprOf(
+				e.tags,
+				[
+					...e.refusals,
+					...countRefusals(count, span, "a nearest search"),
+					...notInHeading(e.tags, [attribute], span)
+				],
+				thenLower(e.body, (l, input) =>
+					l.spanned({ kind: "nearest", input, by: attribute, count: countOf(count) }, span)
+				)
+			),
+			finish
+		)
+	},
+	page: (terms, form) => {
+		const span = here()
+		const [first, ...rest] = terms(outerOf(e.tags, {}))
+		const by: D.NonEmpty<D.Ordering> = [first.ordering, ...rest.map((t) => t.ordering)]
+		return finished(
+			relExprOf(
+				e.tags,
+				[
+					...e.refusals,
+					...notInHeading(
+						e.tags,
+						by.map((o) => o.attribute),
+						span
+					)
+				],
+				thenLower(e.body, (l, input) =>
+					l.spanned({ kind: "page", input, by, form: form.pageForm }, span)
+				)
+			),
+			finish
+		)
+	}
+})
+
+/** An attribute an order or a search names that the heading lacks (another read's), refused. */
+const notInHeading = (
+	tags: object,
+	attributes: ReadonlyArray<string>,
+	span: SourceSpan
+): ReadonlyArray<Refusal> =>
+	attributes.flatMap((a) =>
+		refusedWhen(!Object.hasOwn(tags, a), "GZ0103", span, `the result has no attribute ${a}`)
+	)
+
+const bothLower = <A, B, C>(
+	x: Lowering<A>,
+	y: Lowering<B>,
+	f: (l: Lower, a: A, b: B) => C
+): Lowering<C> =>
+	x.kind === "refused" || y.kind === "refused"
+		? { kind: "refused" }
+		: { kind: "lowers", lower: (l) => f(l, x.lower(l), y.lower(l)) }
+
+/** Rules as one lowering of their nonempty list: refused where any arm is. */
+const armsLowering = (arms: D.NonEmpty<Projected<object>>): Lowering<D.NonEmpty<D.Rule>> => {
+	const [head, ...tail] = arms
+	return tail.reduce<Lowering<D.NonEmpty<D.Rule>>>(
+		(acc, a) =>
+			bothLower(acc, a.rule, (_, [r, ...rs], next): D.NonEmpty<D.Rule> => [r, ...rs, next]),
+		thenLower(head.rule, (_, r): D.NonEmpty<D.Rule> => [r])
+	)
+}
+
+/** A union of rules, its first arm `first`, each stage holding what `finish` builds of it. */
+export const rulesOf = <N extends string, P, Tags extends object, X extends object>(
+	scope: ReadScope<P>,
+	first: Projected<Tags>,
+	finish: Finish<X>
+): Rules<N, P, Tags, X> => {
+	const make = (rest: ReadonlyArray<Projected<Tags>>): Rules<N, P, Tags, X> => ({
+		...nested(
+			scope,
+			relExprOf(
+				first.tags,
+				[first, ...rest].flatMap((a) => a.refusals),
+				thenLower(armsLowering([first, ...rest]), (_, arms) => ({ kind: "rules", arms }))
+			),
+			finish
+		),
+		rule: (b) => make([...rest, runRule(scope, b)])
+	})
+	return make([])
+}
+
+/** A recursive rule's inductive arm: a rule over the layer's relations and its own tuples, `self`. */
+export type InductiveBody<N extends string, P, Tags> = (
+	r: Rule<N, never, never> & Joins<N>,
+	p: ParamsOf<P>,
+	self: Source<never, ProjectedHeading<Tags>, never>
+) => Projected<Tags>
+
+/**
+ * A recursive rule's arms (v1's `{ base, rec }`): its base arms, the first of which fixes its heading, and its
+ * inductive arms, each projecting that heading.
+ */
+export interface RecursiveArms<N extends string, P, Tags> {
+	readonly base: readonly [RuleBody<N, P, Tags>, ...ReadonlyArray<RuleBody<N, P, NoInfer<Tags>>>]
+	readonly inductive: readonly [
+		InductiveBody<N, P, NoInfer<Tags>>,
+		...ReadonlyArray<InductiveBody<N, P, NoInfer<Tags>>>
+	]
+}
+
+/** A heading's attribute names, in code point order: two arms project one heading where they agree. */
+const attributeNames = (tags: object): string => JSON.stringify(Object.keys(tags).toSorted())
+
+/**
+ * A recursive rule (its least fixpoint), each stage holding what `finish` builds of its first base arm: `self` reads
+ * the rule's own tuples in its inductive arms alone (a base arm reading it is refused, an origin foreign to it).
+ */
+export const recursiveOf = <N extends string, P, Tags extends object, X extends object>(
+	scope: ReadScope<P>,
+	arms: RecursiveArms<N, P, Tags>,
+	finish: (first: Projected<Tags>) => Finish<X>
+): Nested<N, P, Tags, X> => {
+	const span = here()
+	const [firstBody, ...restBodies] = arms.base
+	const first = runRule(scope, firstBody)
+	const columns = projectionHeading(first, span, "a recursive rule")
+	const owner = {}
+	const self: Source<never, ProjectedHeading<Tags>, never> = {
+		relations: [],
+		heading: columns.heading,
+		reads: [],
+		origins: [owner],
+		refusals: [],
+		source: () => ({ kind: "self" })
+	}
+	const inner: ReadScope<P> = { terms: scope.terms, allowed: [...scope.allowed, owner] }
+	const base: D.NonEmpty<Projected<Tags>> = [first, ...restBodies.map((b) => runRule(scope, b))]
+	const [inductiveBody, ...inductiveRest] = arms.inductive
+	const runInductive = (body: InductiveBody<N, P, Tags>): Projected<Tags> =>
+		runRule(inner, (r: Rule<N, never, never> & Joins<N>, p: ParamsOf<P>) => body(r, p, self))
+	const inductive: D.NonEmpty<Projected<Tags>> = [
+		runInductive(inductiveBody),
+		...inductiveRest.map(runInductive)
+	]
+	const heading = headingOf(columns.heading, span, "a recursive rule's heading")
+	const names = attributeNames(first.tags)
+	const refusals = [
+		...columns.refusals,
+		...heading.refusals,
+		...[...base, ...inductive].flatMap((a) => [
+			...a.refusals,
+			...refusedWhen(
+				attributeNames(a.tags) !== names,
+				"GZ0103",
+				span,
+				`a recursive rule's arms project one heading: ${attributeNames(a.tags)} beside ${names}`
+			)
+		])
+	]
+	const body: Lowering<D.RelationExpr> =
+		heading.entries.kind === "nonEmpty"
+			? ((items: HeadingOf) =>
+					bothLower(armsLowering(base), armsLowering(inductive), (l, b, i) =>
+						l.spanned(
+							{ kind: "recursive", heading: attributesOf(items, l), base: b, inductive: i },
+							span
+						)
+					))(heading.entries.items)
+			: { kind: "refused" }
+	return nested(scope, relExprOf(first.tags, refusals, body), finish(first))
+}
+
+/** A read with no declaration of its own (a nested relation's child), in `scope`. */
+export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => ({
+	rule: (body) => rulesOf(scope, runRule(scope, body), () => ({})),
+	recursiveRule: (arms) => recursiveOf(scope, arms, () => () => ({}))
+})
+
+export type { Aggregate, HeadShape, TagsOf }

@@ -1,0 +1,58 @@
+||| Bugs grizzle has had, each written as the program that caused it and asserted not to type-check (a `failing`
+||| block holds only where its body is refused, with the error named), beside its control: the same program without
+||| the bug, which type-checks. The representation leaves no way to write them again.
+module Unwritable
+
+import Grizzle.Types
+import Grizzle.Base.Ascii
+
+%default total
+
+-- Controls: PostgreSQL's widest numeric typmod and pgvector's widest vector.
+widestNumeric : NumericPrecision
+widestNumeric = NumericFixed 1000 (-1000) Refl
+
+widestVector : ScalarTy
+widestVector = TyVector 16000 Refl
+
+-- bug B16 (control widestNumeric): numeric(0, 0) was a type (N-SWEEP s01 #5); numeric(4294967297, 0) was cast into
+-- Bits32 and admitted as numeric(1, 0): a typmod is minted only with its proof of numeric_typmod_in's bounds.
+failing "Mismatch between: True and False"
+  zeroPrecision : NumericPrecision
+  zeroPrecision = NumericFixed 0 0 Refl
+
+-- bug B16 (control widestNumeric): a precision past 1000.
+failing "Mismatch between: True and False"
+  precisionBeyond : NumericPrecision
+  precisionBeyond = NumericFixed 1001 0 Refl
+
+-- bug B16 (control widestNumeric): a scale past 1000.
+failing "Mismatch between: True and False"
+  scaleBeyond : NumericPrecision
+  scaleBeyond = NumericFixed 5 1001 Refl
+
+-- bug B16 (control widestVector): vector(0) was a type (N-SWEEP s01 #5).
+failing "Mismatch between: True and False"
+  noDimensions : ScalarTy
+  noDimensions = TyVector 0 Refl
+
+-- bug B16 (control widestVector): dimensions past pgvector's 16000.
+failing "Mismatch between: True and False"
+  pastPgvector : ScalarTy
+  pastPgvector = TyVector 16001 Refl
+
+-- Control: a character an ARE prints (its escapes' backslash).
+backslash : AsciiChar
+backslash = MkAsciiChar '\\' Refl
+
+-- bug B14 (control backslash): a pattern's ARE was a String, so it could hold U+0000, which no PostgreSQL text holds;
+-- printAre decided it at run time and raised an internal error (N-SWEEP b17 1.3). The ARE is AsciiText, printable
+-- ASCII by each character's proof.
+failing "Can't find an implementation for False = True"
+  nulInAre : AsciiChar
+  nulInAre = ascii '\0'
+
+-- bug B14 (control backslash): the same character minted by its constructor.
+failing "Mismatch between: True and False"
+  nulMinted : AsciiChar
+  nulMinted = MkAsciiChar '\0' Refl

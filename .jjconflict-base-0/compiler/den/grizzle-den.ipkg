@@ -1,0 +1,24 @@
+package grizzle-den
+
+-- Den's flows and their lowering.
+-- Modules are listed as they land on next, each only once `idris2 --check` passes (ruling 1, 13 Dec); the
+-- module map is research IDRIS-NEON-FILES/MODULES.md (architecture v6 section 12.3, with docs/names.md's names).
+
+depends = grizzle-core
+        , grizzle-ir
+        , grizzle-analysis
+        , grizzle-plan
+        , grizzle-ddl
+        , grizzle-lower
+opts = "--total"
+sourcedir = "src"
+modules = Den.Flow
+        , Den.Check
+        , Den.Lower.Names
+        , Den.Lower.Schema
+        , Den.Lower.Request
+        , Den.Lower.Payload
+        , Den.Lower.Spawn
+        , Den.Lower.Reads
+        , Den.Lower.Admit
+        , Den.Lower.Programs

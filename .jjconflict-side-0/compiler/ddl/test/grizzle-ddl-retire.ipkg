@@ -1,0 +1,11 @@
+package grizzle-ddl-retire
+
+-- The retirement probe (Bjorn's Retire.idr): how Migrate.Graph diffs a published read's views and grants through a
+-- consumer switch, a publisher switch, overlaps, a retired grant, a source grant in the wrong snapshot, the last
+-- reader and a changed digest body. migrate/retire.sh holds its output to migrate/retire.expected.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = Retire
+executable = grizzle-ddl-retire
+modules = Retire

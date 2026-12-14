@@ -1,0 +1,241 @@
+||| The principal contract, run: a fixture whose principals hold claims (Session's `sub` from the token's payload, Org's
+||| `id` under the token's `org` claim) beside an anonymous one, its edits refused at their nodes, and the negative
+||| controls, each a `failing` block the type checker must refuse: no HeldClaim or CheckedRows is built outside the
+||| check, and one principal's claims are no other's.
+module ClaimsRun
+
+import Data.List
+import Data.List1
+import Data.String
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.TypeSpelling
+import Grizzle.Name
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Json
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Logical.Claim
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Claims
+import Grizzle.Check.Access
+import Grizzle.Check.Contract
+import Grizzle.Check.Installation
+import Grizzle.Desc.History
+
+%default total
+
+--------------------------------------------------------------------------------
+-- Negative controls: each must fail to elaborate
+--------------------------------------------------------------------------------
+
+-- A held claim forged outside the check: its constructor is Check.Claims' own.
+failing "MkHeldClaim"
+  forgedHeld : (p : Decl s DeclPrincipal) -> (c : Decl s DeclClaims) -> ClaimField s c -> HeldClaim s p
+  forgedHeld p c f = MkHeldClaim c ?held f
+
+-- A field forged outside the check.
+failing "MkClaimField"
+  forgedField : (c : Decl s DeclClaims) -> ClaimField s c
+  forgedField c = MkClaimField ?name ?type
+
+-- A policy's rows forged outside the check, claims and all: its constructor is Check.Access's own.
+failing "RowsWhere"
+  forgedRows : (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> List (HeldClaim s p) -> CheckedRows s p r
+  forgedRows p r hs = RowsWhere [] ExprValue hs
+
+-- One principal's held claim is no other's.
+failing "Mismatch between: p1 and p2"
+  otherPrincipal : (p1, p2 : Decl s DeclPrincipal) -> HeldClaim s p1 -> HeldClaim s p2
+  otherPrincipal p1 p2 h = h
+
+-- Nor are its rows: p1's checked rows never stand as p2's, so no claim of p1's reaches p2's policy.
+failing "Mismatch between: p1 and p2"
+  otherRows : (p1, p2 : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> CheckedRows s p1 r -> CheckedRows s p2 r
+  otherRows p1 p2 r rows = rows
+
+||| The control of the controls: the same principal's claims and rows elaborate.
+sameRows : (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> CheckedRows s p r -> CheckedRows s p r
+sameRows _ _ rows = rows
+
+--------------------------------------------------------------------------------
+-- Cases
+--------------------------------------------------------------------------------
+
+replaceFirst : String -> String -> String -> String
+replaceFirst old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
+
+shownRefusals : NonEmpty Refusal -> String
+shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
+
+-- Every refusal of a description's installation, by path and code.
+refusedAt : String -> Either String (List (String, String))
+refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Left "the description does not decode"
+  Decoded i => case checkInstallation Fresh i of
+    Done _ => Left "admitted"
+    Refused rs => Right (map (\r => case r of
+                    MkRefusal (InDescription p) _ => (printJsonPath p, refusalCode r)
+                    MkRefusal _ _ => ("", refusalCode r)) (neToList rs))
+    Internal m => Left ("internal: " ++ (formatIce m))
+
+refusedOnce : String -> String -> String -> Either String ()
+refusedOnce text p code = case refusedAt text of
+  Right [(q, c)] => if q == p && c == code then Right () else Left ("refused " ++ c ++ " at " ++ q)
+  Right rs => Left ("refused " ++ show (length rs) ++ " times: " ++ joinBy ", " (map (\(q, c) => c ++ " at " ++ q) rs))
+  Left e => Left e
+
+originText : ClaimOrigin -> String
+originText (FromToken AtPayload) = "token"
+originText (FromToken (AtClaim k)) = "token." ++ k
+originText FromAttested = "attested"
+
+-- A held claim as the checks read it: member, origin, edge path and type.
+specText : ClaimSpec -> String
+specText c = claimMember c ++ " " ++ originText (claimOrigin c) ++ " " ++ joinBy "." (forget (claimJsonPath c))
+             ++ " " ++ spellingText (spellTy (claimType c))
+
+sliceText : PrincipalClaims s p -> String
+sliceText Anonymous = "anonymous"
+sliceText (Authenticated hs) = joinBy ", " (map (specText . heldSpec) (neToList hs))
+
+-- Each policy of the principal named, as `<op> <its claims>`.
+policyClaims : (s : CheckedSchema) -> CheckedPolicies s -> String -> List String
+policyClaims s cp who = concatMap one (policies cp)
+  where
+    rowsText : CheckedRows s p r -> String
+    rowsText rows = case rowsView rows of
+      AllOf => "every row"
+      Restricted _ _ hs => joinBy ", " (map (claimMember . heldSpec) hs)
+    ruleText : PolicyRule s p r op -> String
+    ruleText (ReadRule _ u) = "read " ++ rowsText u
+    ruleText (InsertRule c) = "insert " ++ rowsText c
+    ruleText (UpdateRule _ u c) = "update " ++ rowsText u ++ " / " ++ rowsText c
+    ruleText (DeleteRule u) = "delete " ++ rowsText u
+    one : SomePolicy s -> List String
+    one (MkSomePolicy p _ _ pol) = if (declName p).name /= who then [] else [ruleText (policyRule pol)]
+
+-- The fixture's checks: its principals' slices and its policies' held claims, and the whole installation admitted.
+fixtureChecks : String -> List (String, Either String ())
+fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => [("the fixture decodes", Left (printJsonPath u.path ++ " " ++ u.message))]
+  Decoded i => case checkSchema i of
+    Refused rs => [("the fixture is admitted", Left (shownRefusals rs))]
+    Internal m => [("the fixture is admitted", Left (formatIce m))]
+    Done (s ** adm) =>
+      let slice = \n => case lookupDecl s DeclPrincipal n of
+                          Found p => sliceText (principalSlice p)
+                          Missing => "no principal " ++ n
+          is = \want, got => if got == want then Right () else Left ("got [" ++ got ++ "]") in
+      [ ("an anonymous principal holds no claim (Anonymous, never an empty slice)", is "anonymous" (slice "visitor"))
+      , ("a principal holds every field of every claims it names, each with its origin, edge path and type",
+          is "Org__id token.org org.id text, Session__sub token sub refinement(3:Web6:UserId)" (slice "member"))
+      , ("each policy's rows hold exactly the claims its predicate reads, each its principal's",
+          case checkPolicies s adm of
+            Done cp => is "read Session__sub | insert Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
+            Refused rs => Left (shownRefusals rs)
+            Internal m => Left (formatIce m))
+      , ("the installation is checked through the logical IR", case checkInstallation Fresh i of
+          Done _ => Right ()
+          Refused rs => Left (shownRefusals rs)
+          Internal m => Left (formatIce m)) ]
+
+-- A principal's contract as checked from a description, or why there is none.
+contractOf : String -> String -> Either String String
+contractOf who text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Left "the description does not decode"
+  Decoded i => case checkSchema i of
+    Done (s ** adm) => case (checkPolicies s adm, lookupDecl s DeclPrincipal who) of
+      (Done cp, Found p) => Right (printJson (principalContract cp p))
+      (Done _, Missing) => Left ("no principal " ++ who)
+      (Refused rs, _) => Left (shownRefusals rs)
+      (Internal m, _) => Left (formatIce m)
+    Refused rs => Left (shownRefusals rs)
+    Internal m => Left (formatIce m)
+
+-- The fixture's read policy's claim, and the claims and principal it may be edited to.
+readsClaim : String -> String -> String
+readsClaim c a = "\"using\":{\"kind\":\"where\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"owner\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"" ++ a ++ "\",\"claims\":\"" ++ c ++ "\",\"kind\":\"claim\"}}}"
+
+readsSub : String
+readsSub = readsClaim "Session" "sub"
+
+-- The Session claims' one field.
+sessionFields : String
+sessionFields = "[{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}]"
+
+-- The read policy's claim node (the first policy, its `using` predicate's right side), as a refusal states it.
+claimNode : String
+claimNode = "$.schemas[0].policies[0].rule.using.predicate.right"
+
+-- The insert policy's two claim nodes (its `check` conjunction's right sides: Org.id, then Session.sub).
+insertNodes : List String
+insertNodes = map (\j => "$.schemas[0].policies[1].rule.check.predicate.args[" ++ show j ++ "].right") [0, 1]
+
+-- Every refusal of a description, exactly these (path, code), in order.
+refusedExactly : String -> List (String, String) -> Either String ()
+refusedExactly text want = case refusedAt text of
+  Right got => if got == want then Right () else Left ("refused " ++ joinBy ", " (map (\(q, c) => c ++ " at " ++ q) got))
+  Left e => Left e
+
+-- What a description decodes to: decoded, or the reader's refusal.
+decodes : String -> String
+decodes text = case decodeInputBytes (bytesFromUtf8 text) of
+  Decoded _ => "decoded"
+  NotDecoded u => "not decoded at " ++ printJsonPath u.path
+
+covering
+main : IO ()
+main = do
+  Right text <- readFile "claims/claims.desc"
+    | Left e => do putStrLn ("FAIL the claims fixture is unreadable: " ++ show e); exitFailure
+  let edits =
+        [ ("claims a principal does not hold are refused GZ0713 at the claim, never read as no restriction",
+            refusedOnce (replaceFirst readsSub (readsClaim "Attest" "member") text) claimNode "GZ0713")
+        , ("a field its claims lack is refused GZ0712 at the claim",
+            refusedOnce (replaceFirst readsSub (readsClaim "Session" "nope") text) claimNode "GZ0712")
+        , ("claims not declared are refused GZ0105 at the claim",
+            refusedOnce (replaceFirst readsSub (readsClaim "Ghost" "x") text) claimNode "GZ0105")
+        , ("an anonymous principal's every claim leaf is refused GZ0713 at its node",
+            refusedExactly (replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[]" text)
+                           (map (\p => (p, "GZ0713")) (claimNode :: insertNodes)))
+        , ("a claims field named twice is no description: the reader refuses the repeat, its set not canonical",
+            let twice = replaceFirst sessionFields "[{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}},{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}]" text in
+            if decodes twice == "not decoded at $.description.schemas[0].claims[2].attributes[1]" then Right () else Left (decodes twice))
+        , ("a principal naming claims twice is no description: the reader refuses the repeat, its set not canonical",
+            let twice = replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[\"Org\",\"Session\",\"Session\"]" text in
+            if decodes twice == "not decoded at $.description.schemas[0].principals[0].claims[2]" then Right () else Left (decodes twice))
+        , ("a claim's type changing changes its principal's contract, its policies the same",
+            case (contractOf "member" text, contractOf "member" (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
+                                                                          "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}" text)) of
+              (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
+              (Left e, _) => Left e
+              (_, Left e) => Left e)
+        , ("a policy moved from Session.sub to Org.id changes its principal's contract, its claims held the same",
+            case (contractOf "member" text, contractOf "member" (replaceFirst readsSub (readsClaim "Org" "id") text)) of
+              (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
+              (Left e, _) => Left e
+              (_, Left e) => Left e)
+        , ("a claim's origin moving from the payload to a token claim changes the contract, its policies the same",
+            case (contractOf "member" text, contractOf "member" (replaceFirst "\"name\":\"Session\",\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
+              (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
+              (Left e, _) => Left e
+              (_, Left e) => Left e)
+        , ("the contract of one description is one text, and another principal's is another",
+            case (contractOf "member" text, contractOf "member" text, contractOf "visitor" text) of
+              (Right a, Right b, Right v) => if a == b && a /= v then Right () else Left "not deterministic, or not the principal's"
+              _ => Left "a contract is refused") ]
+      results = fixtureChecks text ++ edits
+  traverse_ (\(l, r) => putStrLn (case r of { Right () => "ok   " ++ l; Left e => "FAIL " ++ l ++ ": " ++ e })) results
+  if all (\(_, r) => case r of { Right () => True; Left _ => False }) results
+    then putStrLn (show (length results) ++ " claims checks hold") else exitFailure

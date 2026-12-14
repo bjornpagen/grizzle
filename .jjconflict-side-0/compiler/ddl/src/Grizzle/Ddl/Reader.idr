@@ -1,0 +1,303 @@
+||| The installation's read-only psql surface (Bjorn's rulings of 10-11 Dec): one-off reads by people and agents under
+||| the read-only psql logins the schema declares (`Layer.psqlLogin(name, principals)`, a login of its own kind, so the
+||| schema is the one source of an installation's logins), whose only privileges are EXECUTE on the surface's entries
+||| of their principals' reads and USAGE on its schema; no write path. A schema that declares none has no surface.
+|||
+||| The surface is a function of the principals' typed views (Access.Views, built once from the checked policies and
+||| the logical set), so it holds exactly the reads the policies grant and keeps no list of its own. Each principal's
+||| read of a relation (`ReadGranted cols rows`) is one entry in the reader schema, named `<principal>__<relation>`:
+||| a STABLE SQL function returning its granted columns, SECURITY DEFINER owned by the reader owner. A read of every
+||| row takes no argument; a read bound to the caller's claims takes one typed argument per claim field its bindings
+||| name, and returns the rows whose bound attributes equal them. The claim arguments are typed entries, not an
+||| isolation boundary: the psql login is a trusted reader whose boundary is that it writes nothing.
+|||
+||| The two roles' privileges are what their kinds allow: the reader owner (NOLOGIN, NOINHERIT, NOBYPASSRLS) holds
+||| SELECT on exactly the columns some entry reads, USAGE on their schemas and a FOR SELECT policy USING true on their
+||| tables; the psql login (LOGIN, a member of no role) holds USAGE on the reader schema and EXECUTE on the entries
+||| (PUBLIC's EXECUTE revoked by each function's print). No TableWriter names either kind, so no table write privilege
+||| to them can be stated. Stock PostgreSQL lets every login write large objects (EXECUTE on lo_create and the other
+||| writers is PUBLIC's), which persist: the surface revokes them from PUBLIC (DbPublicRevoke LargeObjectWrites), a
+||| database-wide object only an installer holding the catalog's authority can make take effect; the installation states
+||| its installer (InstallerPrivilege), and a managed administrator's installation refuses the surface up front.
+||| Applying the revoke to a real installation is a migration Bjorn attends. A login's TEMP tables hold
+||| nothing past its session and touch no relation, and are left as PostgreSQL grants them.
+module Grizzle.Ddl.Reader
+
+import Data.List
+import Data.List1
+import Decidable.Equality
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Base.Bytes
+import Grizzle.PgAxiom
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Refusal
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Scalar.Sql
+import Grizzle.Logical.Sql
+import Grizzle.Logical.Build
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Function
+import Grizzle.Ddl.Object
+import Grizzle.Access.Views
+import Grizzle.Logical.Claim
+import Grizzle.Check.Catalogue
+
+%default total
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Entries
+
+||| The rows an entry returns: every row of its relation, or those whose bound attributes equal the claim arguments
+||| (each binding's argument the claim it names, by its ClaimSpec; the arguments are the bindings' distinct claims, in
+||| order, each typed as its claim is declared).
+public export
+data EntryRows : Type where
+  AllRows : EntryRows
+  ByClaims : (args : NonEmpty ClaimSpec) -> (bindings : NonEmpty ClaimBinding) -> EntryRows
+
+||| One principal's read of one relation, as the psql login reads it.
+public export
+record ReaderEntry (0 sch : CheckedSchema) where
+  constructor MkReaderEntry
+  principal : DeclPath
+  relation : RelationIR sch
+  columns : NonEmpty Attribute
+  rows : EntryRows
+
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InDdlReader f)
+
+-- The distinct claims of the bindings, in first-binding order.
+claimArgs : NonEmpty ClaimBinding -> NonEmpty ClaimSpec
+claimArgs (MkNonEmpty b bs) = MkNonEmpty b.claim (go [b.claim] bs)
+  where
+    go : List ClaimSpec -> List ClaimBinding -> List ClaimSpec
+    go _ [] = []
+    go seen (x :: xs) = if elem x.claim seen then go seen xs else x.claim :: go (x.claim :: seen) xs
+
+-- The granted columns as the relation's attributes, in the grant's order; an attribute the relation lacks is the
+-- pipeline's own error (the views were built from this logical set).
+grantedColumns : RelationIR sch -> List String -> Outcome (NonEmpty Attribute)
+grantedColumns r cs = case attrs cs of
+  Found (a :: as) => Done (MkNonEmpty a as)
+  Found [] => ice (WasEmpty (EmptyOf MColumn) (SubjectRelation (relationName r)))
+  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relationName r))))
+  where
+    attr : String -> Lookup Attribute
+    attr n = findFirst (\a => attributeName a == n) (attributes (relationHeading r))
+    attrs : List String -> Lookup (List Attribute)
+    attrs [] = Found []
+    attrs (n :: ns) = case (attr n, attrs ns) of
+      (Found a, Found as) => Found (a :: as)
+      _ => Missing
+
+||| Every principal's read of every relation, one entry each, read off the principals' typed views.
+export
+readerEntries : List (RelationIR sch) -> PolicyViews -> Outcome (List (ReaderEntry sch))
+readerEntries rels views = mapOutcome concat (gatherAll principal (principalPolicies views))
+  where
+    entry : DeclPath -> (QualName, RelationPolicy) -> Outcome (List (ReaderEntry sch))
+    entry p (q, pol) = case policyRead pol of
+      NoRead => Done []
+      ReadGranted cs vr => case findFirst (\r => relationName r == q) rels of
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+        Found r => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols (case vr of
+          EveryRow => AllRows
+          ClaimBound bs => ByClaims (claimArgs bs) bs)])
+    principal : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List (ReaderEntry sch))
+    principal (p, pols) = mapOutcome concat (gatherAll (entry p) pols)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Objects
+
+user : String -> Outcome UserName
+user s = case userName s of
+  IsUserName u => Done u
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
+
+||| A read-only psql login the schema declares (`Layer.psqlLogin(name, principals)`), as the checked catalogue holds it:
+||| its name, the principals whose policy-granted reads it reads (at least one), and its declaration's node. Made only
+||| by psqlReaders, from the catalogue, so the schema is the one source of an installation's logins.
+export
+record PsqlReader where
+  constructor MkPsqlReader
+  name : UserName
+  principals : NonEmpty DeclPath
+  at : JsonPath
+
+||| Every psql login the checked catalogue holds.
+export
+psqlReaders : (s : CheckedSchema) -> Outcome (List PsqlReader)
+psqlReaders s = gatherAll one (psqlLogins s)
+  where
+    one : Decl s DeclPsqlLogin -> Outcome PsqlReader
+    one d = mapOutcome (\u => MkPsqlReader u (neMap declPath (psqlLoginPrincipals d)) (declAt d)) (user (declName d).name)
+
+-- The installation's reader owner, and a declared psql login's role, created from these objects alone.
+ownerObj : RootName -> RoleObj
+ownerObj root = MkRoleObj (spell (ReaderOwnerRole root)) ReaderOwnerRole
+
+loginObj : RootName -> PsqlReader -> RoleObj
+loginObj root l = MkRoleObj (spell (PsqlLoginRole root l.name)) PsqlLoginRole
+
+-- A declared psql login's role, named where its kind matters (its grants, a function's callers).
+loginRef : RootName -> PsqlReader -> RoleRef PsqlLoginRole
+loginRef root l = roleRef (loginObj root l)
+
+-- An entry's argument: `p_<n>` (Name's parameter form, which no author's column can be), typed as its claim is
+-- declared.
+argParam : SqlNames -> (Nat, ClaimSpec) -> FnParam
+argParam names (i, c) = MkFnParam (spell (ParamName (cast i))) (sqlTypeOf names (claimType c))
+
+-- The argument a binding compares its attribute to: the position of its claim among the arguments.
+argIndex : NonEmpty ClaimSpec -> ClaimBinding -> Outcome Nat
+argIndex args b = case findFirst (\(_, c) => c == b.claim) (indexed (neToList args)) of
+  Found (i, _) => Done i
+  Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+  where
+    indexed : List x -> List (Nat, x)
+    indexed xs = zip [0 .. length xs] xs
+
+-- An entry's SELECT: its columns of its relation (alias catAlias 0), its rows' conjunction.
+entrySelect : CatalogRender -> ReaderEntry sch -> Outcome SelectStmt
+entrySelect cat e =
+  let alias = catAlias cat 0
+      col = \n => ECol alias (catAttribute cat n)
+      items = neMap (\a => SelectExpr (col (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
+  in andThen (whereOf alias col e.rows) (\w =>
+     Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (catTable cat (relationName e.relation)) alias]
+                                                             w [] NoHaving))
+                        [] NoLimit NoOffset))
+  where
+    toList1 : NonEmpty x -> List1 x
+    toList1 (MkNonEmpty x xs) = x ::: xs
+    whereOf : SqlIdent -> (String -> SqlExpr NotNull) -> EntryRows -> Outcome WhereClause
+    whereOf _ _ AllRows = Done NoWhere
+    whereOf _ col (ByClaims args (MkNonEmpty b bs)) =
+      andThen (eq b) (\first => mapOutcome (\rest => WhereExpr (foldl (EBinOp OpAnd) first rest)) (gatherAll eq bs))
+      where
+        eq : ClaimBinding -> Outcome (SqlExpr NotNull)
+        eq x = mapOutcome (\i => EBinOp OpEq (col x.attribute) (EParam i)) (argIndex args x)
+
+-- An entry's function: its arguments (none for every row), its columns as RETURNS TABLE, its SELECT, callable by the
+-- declared psql logins whose principals it reads for.
+entryFunction : RootName -> CatalogRender -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
+entryFunction root cat logins e =
+  andThen (user e.principal.declName.name) (\p =>
+  andThen (user (relationName e.relation).name) (\r =>
+  andThen (entrySelect cat e) (\q =>
+  andThen (callers (filter (\l => elem e.principal (neToList l.principals)) (neToList logins))) (\cs =>
+  let names = sqlNames cat
+      params = case e.rows of
+        AllRows => []
+        ByClaims args _ => map (argParam names) (zip [0 .. length (neToList args)] (neToList args))
+      result = ResultTable (neMap (\a => MkCompositeField (catAttribute cat (attributeName a))
+                                                          (sqlTypeOf names (attributeTy a))) e.columns)
+      name = spellIn (ReaderSchema root) (ReaderEntry p r)
+  in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
+       then Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
+              (DerivedNameTooLong (relationName e.relation).name (identText name.name))) [])
+     else case decEq (length params + outColumns result <= 100) True of
+       Yes fits => Done (mintReader name params result fits (roleRef (ownerObj root)) q cs)
+       No _ => Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
+                 (NotImplemented ("a psql reader entry of more than 100 arguments and columns: " ++ identText name.name))) [])))))
+  where
+    callers : List PsqlReader -> Outcome (NonEmpty (RoleRef PsqlLoginRole))
+    callers (l :: ls) = Done (neMap (\x => loginRef root x) (MkNonEmpty l ls))
+    callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl e.principal))
+
+-- The tables the entries read, each with the columns some entry reads there (its grant to the reader owner).
+readColumns : CatalogRender -> List (ReaderEntry sch) -> List (QualName, List SqlIdent)
+readColumns cat = foldl add []
+  where
+    colsOf : ReaderEntry sch -> List SqlIdent
+    colsOf e = map (catAttribute cat . attributeName) (neToList e.columns)
+               ++ (case e.rows of
+                     AllRows => []
+                     ByClaims _ bs => map (\b => catAttribute cat b.attribute) (neToList bs))
+    union : List SqlIdent -> List SqlIdent -> List SqlIdent
+    union xs [] = xs
+    union xs (y :: ys) = if elem y xs then union xs ys else union (xs ++ [y]) ys
+    add : List (QualName, List SqlIdent) -> ReaderEntry sch -> List (QualName, List SqlIdent)
+    add acc e =
+      let q = relationName e.relation in
+      case findFirst (\(u, _) => u == q) acc of
+        Found _ => map (\(u, cs) => if u == q then (u, union cs (colsOf e)) else (u, cs)) acc
+        Missing => acc ++ [(q, union [] (colsOf e))]
+
+||| What a psql surface is, as an installer that cannot make it take effect is refused it: a managed administrator
+||| (its REVOKE on pg_catalog revokes nothing, with a warning) cannot revoke PUBLIC's large-object writes, so the surface
+||| is refused at each declared psql login before any statement, and no migration runs part of a surface it cannot close.
+export
+psqlSurfaceConstruct : String
+psqlSurfaceConstruct = "a read-only psql login (its surface revokes PUBLIC's large-object writes, which PostgreSQL's bootstrap superuser alone can)"
+
+-- The installer class an UnavailableUnderInstaller names.
+installerClass : InstallerPrivilege -> String
+installerClass BootstrapSuperuser = "bootstrapSuperuser"
+installerClass ManagedAdministrator = "managedAdministrator"
+
+||| A surface's objects from its entries (readerObjects reads them off the principals' typed views): the reader schema,
+||| the reader owner and each declared psql login, the large-object revoke (by the installer's catalog authority), each
+||| table's SELECT and FOR SELECT policy for the reader owner (with USAGE on its schema), each entry's function, and
+||| USAGE on the reader schema for each login, its installer holding the catalog's authority.
+surfaceWith : CatalogAuthority -> RootName -> CatalogRender -> NonEmpty PsqlReader -> List (ReaderEntry sch)
+           -> Outcome (List (DbObject lockEv))
+surfaceWith authority root cat logins entries =
+  andThen (gatherAll (entryFunction root cat logins) entries) (\fns =>
+  andThen (user "psql") (\pu =>
+  andThen (user "reader") (\ru =>
+  andThen (gatherAll (tableObjects pu ru) (readColumns cat entries)) (\perTable =>
+  let schema = spell (ReaderSchema root)
+      schemas = nubSchemas [] (map (\(q, _) => (catTable cat q).schema) (readColumns cat entries))
+      roles = map (loginObj root) (neToList logins)
+  in Done ([ DbSchema schema, DbRole (ownerObj root) ] ++ map DbRole roles
+           ++ [ DbPublicRevoke authority LargeObjectWrites ]
+           ++ map (\s => DbGrant ReaderOwnerRole (GrantUsage s (roleRef (ownerObj root)))) schemas
+           ++ concat perTable
+           ++ map (\l => DbGrant PsqlLoginRole (GrantUsage schema (loginRef root l))) (neToList logins)
+           ++ map DbFunction fns)))))
+  where
+    nubSchemas : List SqlIdent -> List SqlIdent -> List SqlIdent
+    nubSchemas _ [] = []
+    nubSchemas seen (s :: ss) = if elem s seen then nubSchemas seen ss else s :: nubSchemas (s :: seen) ss
+    -- A table's SELECT on the columns entries read and its FOR SELECT policy, both the reader owner's; the policy is
+    -- named `psql__reader__policy` in the table's own namespace (no principal's policy is: their operations are the
+    -- program operations, never `reader`).
+    tableObjects : UserName -> UserName -> (QualName, List SqlIdent) -> Outcome (List (DbObject lockEv))
+    tableObjects pu ru (q, []) = ice (WasEmpty (EmptyOf MColumn) (SubjectRelation q))
+    tableObjects pu ru (q, c :: cs) =
+      andThen (user q.name) (\t =>
+      let table = catTable cat q
+          owner = roleRef (ownerObj root) in
+      Done (map (\col => DbGrant ReaderOwnerRole (GrantSelect table col owner)) (c :: cs)
+           ++ [ DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint t (PolicyOf pu ru))) table ForSelect ReaderOwnerRole
+                                            ReadsAsReaderOwner owner (SelectUsing (ELit (LitBool True)))) ]))
+
+||| A surface's objects from its entries, by the psql logins the schema declares: none without one; with some, by the
+||| installer the installation states (a deployment fact), one out of the catalog's reach refusing the surface up front,
+||| before any statement. Only the entries of a declared login's principals are made.
+export
+surfaceObjects : List PsqlReader -> InstallerPrivilege -> RootName -> CatalogRender -> List (ReaderEntry sch)
+              -> Outcome (List (DbObject lockEv))
+surfaceObjects [] _ _ _ _ = Done []
+surfaceObjects (l :: ls) installer root cat entries = case catalogReach installer of
+  CatalogOutOfReach =>
+    let refusal = \x => MkRefusal (InDescription x.at) (UnavailableUnderInstaller psqlSurfaceConstruct (installerClass installer)) in
+    Refused (MkNonEmpty (refusal l) (map refusal ls))
+  CatalogRevocable authority =>
+    surfaceWith authority root cat (MkNonEmpty l ls)
+      (filter (\e => any (\x => elem e.principal (neToList x.principals)) (l :: ls)) entries)
+
+||| The read-only psql surface's objects, its entries read off the principals' typed views, by the psql logins the
+||| checked catalogue holds and the installation's installer. A schema that declares no psql login has no surface and no
+||| refusal, and its entries are not derived.
+export
+readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> CatalogRender -> List (RelationIR sch) -> PolicyViews
+             -> Outcome (List (DbObject lockEv))
+readerObjects s installer cat rels views = andThen (psqlReaders s) (\logins => case logins of
+  [] => Done []
+  _ => andThen (readerEntries rels views) (surfaceObjects logins installer (schemaRoot s) cat))

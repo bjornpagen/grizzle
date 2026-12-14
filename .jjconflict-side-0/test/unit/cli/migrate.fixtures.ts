@@ -1,0 +1,146 @@
+/**
+ * What the properties of migrate.test.ts read: `grizzle migrate new` and `grizzle plan` over a scratch copy of the fixture
+ * project, against the stand-in engine, through the command line's own argument reading.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import type { Gen } from "@bjornpagen/testing/gen"
+import { element } from "@bjornpagen/testing/gen"
+import type { Case } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { parseCommand } from "#cli/command.ts"
+import { diagnosticOf } from "#cli/errors.ts"
+import { migrateNew, plan } from "#cli/migrate.ts"
+import type { Project } from "#cli/project.ts"
+import { joinPath } from "#test/support/files.ts"
+import { engine, inScratch } from "#test/unit/cli/generate.fixtures.ts"
+
+/** The declared authorization of `args`, read as `grizzle migrate new grizzle.config.ts init <args>` reads it. */
+const declaredOf = (args: ReadonlyArray<string>) => {
+	const parsed = parseCommand(["migrate", "new", "grizzle.config.ts", "init", ...args])
+	return parsed.kind === "command" && parsed.command.kind === "migrateNew"
+		? parsed.command.declared
+		: assert.fail(`the arguments do not read: ${Arr.join(args, " ")}`)
+}
+
+/** The committed folders a draft beside a stray folder meets, the stray's name and the refusal's lines. */
+const strays: Readonly<
+	Record<
+		"a draft beside a misnamed folder" | "a draft beside a repeated ordinal",
+		{ readonly stray: string; readonly line: string }
+	>
+> = {
+	"a draft beside a misnamed folder": {
+		stray: "01_again",
+		line: "migrations/Shop/01_again GZ0923 a migration folder is named <ordinal>_<name>: an ordinal of no leading zero, at least 1, and the name migrate new took"
+	},
+	"a draft beside a repeated ordinal": {
+		stray: "1_again",
+		line: "migrations/Shop/1_init GZ0923 the folder's ordinal is migrations/Shop/1_again's too: each folder of an installation has its own"
+	}
+}
+
+/** What a migrate new is asked to do. */
+type Draft =
+	| "a first draft"
+	| "a draft with nothing changed"
+	| "a drop naming nothing"
+	| keyof typeof strays
+
+export const drafts: Gen<Draft> = (s) =>
+	s.draw(
+		element([
+			"a first draft",
+			"a draft with nothing changed",
+			"a drop naming nothing",
+			"a draft beside a misnamed folder",
+			"a draft beside a repeated ordinal"
+		] as const)
+	)
+
+const folder = (project: Project, path: string) => joinPath(project.root, "migrations/Shop", path)
+
+/**
+ * A first draft writes migrations/Shop/1_init/ with the engine's files and the snapshot after it; a second draft of the
+ * same schema writes nothing and leaves the first folder byte for byte; a refused authorization entry prints at the
+ * argument that wrote it, and nothing is written; a draft beside a committed folder of a non-canonical name or of an
+ * ordinal another folder holds is refused (GZ0923), naming it.
+ */
+export const drafted = (d: Draft, c: Case<Draft>) =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			c.note(d)
+			if (d === "a drop naming nothing") {
+				const { reason } = yield* Effect.flip(
+					migrateNew(project, engine("generate"), "init", declaredOf(["--drop", "Nope"]))
+				)
+				assert.equal(reason._tag, "Refused", "the refusal is the author's")
+				if (reason._tag === "Refused") {
+					const [line] = reason.diagnostics
+					assert.equal(
+						Str.startsWith("grizzle --drop Nope GZ0198 ")(line),
+						true,
+						`at the argument: ${line}`
+					)
+				}
+				const written = yield* fs.exists(joinPath(project.root, "migrations"))
+				assert.equal(written, false, "and nothing is written")
+				return
+			}
+			yield* migrateNew(project, engine("generate"), "init", declaredOf([]))
+			const sql = yield* fs.readFileString(folder(project, "1_init/1.sql"))
+			assert.equal(sql, "CREATE SCHEMA Shop;\n", "the folder holds the engine's file")
+			const snapshot = yield* fs.exists(folder(project, "snapshot.json"))
+			assert.equal(snapshot, true, "and the snapshot after it")
+			if (d === "a draft beside a misnamed folder" || d === "a draft beside a repeated ordinal") {
+				const { stray, line } = strays[d]
+				yield* fs.makeDirectory(folder(project, stray))
+				const { reason } = yield* Effect.flip(
+					migrateNew(project, engine("generate"), "again", declaredOf([]))
+				)
+				assert.deepEqual(
+					diagnosticOf(reason),
+					{ lines: [line], status: 1 },
+					"the stray folder is refused, by name"
+				)
+				return
+			}
+			if (d === "a draft with nothing changed") {
+				yield* migrateNew(project, engine("generate"), "again", declaredOf([]))
+				const entries = yield* fs.readDirectory(joinPath(project.root, "migrations/Shop"))
+				assert.equal(entries.length, 2, "no second folder")
+				assert.equal(
+					Arr.contains(entries, "1_init") && Arr.contains(entries, "snapshot.json"),
+					true,
+					"the first folder and the snapshot"
+				)
+				const kept = yield* fs.readFileString(folder(project, "1_init/1.sql"))
+				assert.equal(kept, sql, "the first folder byte for byte")
+			}
+		})
+	)
+
+/** What a plan is asked about. */
+type Planned = "nothing dropped" | "a drop"
+
+export const plans: Gen<Planned> = (s) => s.draw(element(["nothing dropped", "a drop"] as const))
+
+/** A plan with nothing dropped is compatible; one that drops is Breaking, naming the installation. */
+export const planned = (p: Planned, c: Case<Planned>) =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			c.note(p)
+			if (p === "nothing dropped") {
+				yield* plan(project, engine("generate"), declaredOf([]))
+				return
+			}
+			const { reason } = yield* Effect.flip(
+				plan(project, engine("generate"), declaredOf(["--drop=Shop.Tag"]))
+			)
+			assert.equal(reason._tag, "Breaking", "a breaking plan refuses")
+			if (reason._tag === "Breaking") {
+				assert.deepEqual(reason.roots, ["Shop"], "naming the installation")
+			}
+		})
+	)
