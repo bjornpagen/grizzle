@@ -10,6 +10,7 @@ export type * from "#edge/generated.ts"
 export {
 	type Hosts,
 	mount,
+	sessionPrincipal,
 	type NodeHost,
 	type VercelHost,
 	type WorkersHost,

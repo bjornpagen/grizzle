@@ -1,7 +1,7 @@
 import * as R from "@bjornpagen/grizzle-run"
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
-import { Effect } from "effect"
-import type { CallError } from "#edge/errors.ts"
+import { Array as Arr, Effect } from "effect"
+import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { EndpointCall } from "#edge/generated.ts"
 
 /** What a generated endpoint's calls need: the runtime's QueryDb, the call's Deadline, and its SQL tools' sessions. */
@@ -9,6 +9,30 @@ export type Query = R.QueryDb | R.Deadline | R.SqlToolDb
 
 /** An endpoint's authorization: a verified session's payload to its call, or the role's refusal of its claims. */
 export type Authorize = (payload: JsonObject) => R.Encoded<EndpointCall<Query>>
+
+/**
+ * Who a verified Clerk payload names as `role`: its claims decoded by the role (R.Role claims), then R.principal fixing
+ * who calls; refused with the claim's path where the payload holds no claims of the role. Every caller of a role
+ * passes here: a generated endpoint's `authorize` and a host's own session reader (mount.ts sessionPrincipal).
+ */
+export const principalOf = <Name extends string, C>(
+	role: R.Role<Name, C>,
+	payload: JsonObject
+): R.Encoded<R.Principal<Name>> => {
+	const claims = role.claims(payload)
+	return claims.tag === "InputRefused"
+		? claims
+		: { tag: "Encoded", value: R.principal(role, claims.value) }
+}
+
+/**
+ * The refusal of a verified session whose claims are not `role`'s (403 `forbidden`), naming the claim refused.
+ */
+export const notRoleClaims = (role: string, fault: R.InputFault): RequestRefused =>
+	new RequestRefused({
+		kind: "forbidden",
+		detail: `the session's claims are not role ${role}'s: ${Arr.join(fault.path, ".")} ${fault.fault}`
+	})
 
 /**
  * The one typed path every generated endpoint's `authorize` takes, so a generated module prints data and these calls,
@@ -23,11 +47,11 @@ const authorizeWith =
 		run: (input: I, who: R.Principal<Name>) => Effect.Effect<O, CallError, Query>
 	): Authorize =>
 	(payload) => {
-		const claims = role.claims(payload)
-		if (claims.tag === "InputRefused") {
-			return claims
+		const caller = principalOf(role, payload)
+		if (caller.tag === "InputRefused") {
+			return caller
 		}
-		const who = R.principal(role, claims.value)
+		const who = caller.value
 		return {
 			tag: "Encoded",
 			value: {

@@ -8,6 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, Record as Rec, Result, String as Str } from "effect"
 import { appCallable, namedSettings, type MountedResource, mountedResource } from "#edge/apps.ts"
+import { notRoleClaims } from "#edge/authorize.ts"
 import { confirmFieldsFault } from "#edge/confirm.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type {
@@ -312,12 +313,7 @@ export const admitted = <S>(
 ): Effect.Effect<EndpointCall<S>, RequestRefused> => {
 	const call = target.endpoint.authorize(payload)
 	return call.tag === "InputRefused"
-		? Effect.fail(
-				new RequestRefused({
-					kind: "forbidden",
-					detail: `the session's claims are not role ${target.endpoint.role}'s: ${Arr.join(call.fault.path, ".")} ${call.fault.fault}`
-				})
-			)
+		? Effect.fail(notRoleClaims(target.endpoint.role, call.fault))
 		: Effect.succeed(call.value)
 }
 

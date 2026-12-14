@@ -32,6 +32,8 @@ import {
 	oracleAnswer,
 	oracleCases,
 	requestCases,
+	serverActionCaller,
+	serverActionCases,
 	type Situation
 } from "#edge-test/edge.fixtures.ts"
 import { isCspOrigin } from "#edge/apps.ts"
@@ -269,5 +271,39 @@ export const aCspOriginIsAnHttpsDnsHostAlone = property.exhaust(
 		box: "every text of originCases",
 		kept: [],
 		kills: []
+	}
+)
+
+/**
+ * A caller that is no endpoint (a Next.js server action) reads its session through the edge's one reader
+ * (mount.ts sessionPrincipal): verified and attested as an HTTP endpoint's caller is, its claims decoded as a generated
+ * endpoint's `authorize` decodes them, refused as an endpoint refuses.
+ */
+export const aServerActionReadsItsSessionAsAnEndpointDoes = property.exhaust(
+	finite((source) =>
+		Arr.getUnsafe(serverActionCases, source.draw(int(0, serverActionCases.length - 1)))
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.map(serverActionCaller(value.token), (caller) =>
+				assert.deepEqual(caller, value.caller, value.name)
+			),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "Clerk's session token (version 2) and the role's claims, per token"
+		},
+		box: "every token of serverActionCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/mount.ts",
+				original: "? Effect.fail(notRoleClaims(role.name, caller.fault))",
+				replacement: "? Effect.die(caller.fault)",
+				why: "Claims not the role's escape as a defect, not 403 forbidden: the org_ sub case dies."
+			}
+		]
 	}
 )

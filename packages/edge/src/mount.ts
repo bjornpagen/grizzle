@@ -2,8 +2,9 @@ import * as R from "@bjornpagen/grizzle-run"
 import { Array as Arr, Duration, Effect, Layer, Result, type Scope } from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
-import type { Query } from "#edge/authorize.ts"
+import { notRoleClaims, principalOf, type Query } from "#edge/authorize.ts"
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
+import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { type Handler, handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
@@ -13,7 +14,7 @@ import { backendConfig } from "#edge/oauth/backend.ts"
 import type { ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { answerProbe, deployAdmitted, probePath, probeRefused } from "#edge/probe.ts"
 import type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
-import { type ClerkSources, clerkSessions } from "#edge/sessions.ts"
+import { type ClerkSources, clerkSessions, sessionPayload } from "#edge/sessions.ts"
 
 /**
  * Where a module is mounted (Hosts, by kind), each host with what its database service needs (docs/edge.md "Hosts"):
@@ -97,6 +98,32 @@ const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = 
 	FetchHttpClient.layer
 )
 
+/**
+ * Who a Clerk session token names as `role`, for a caller of the deployment that is no endpoint (a Next.js server
+ * action, its token the `__session` cookie's): the token verified and its user attested exactly as an HTTP endpoint's
+ * caller is (sessions.ts sessionPayload), under the Clerk configuration `mount` takes, then the role's claims decoded
+ * as a generated endpoint's `authorize` decodes them (authorize.ts principalOf). Refused as an endpoint refuses: a token
+ * Clerk did not issue, an expired one or another party's `unauthenticated` (401), claims not the role's `forbidden`
+ * (403). A deployment reads a session in this one way, so no second verifier of the same session stands beside it.
+ */
+export const sessionPrincipal = <Env, Name extends string, C>(
+	clerk: ClerkConfig<Env>,
+	env: Env,
+	role: R.Role<Name, C>,
+	token: string
+): Effect.Effect<R.Principal<Name>, RequestRefused> =>
+	sessionPayload(clerkSources(clerk, env), token).pipe(
+		Effect.flatMap((payload) => {
+			const caller = principalOf(role, payload)
+			return caller.tag === "InputRefused"
+				? Effect.fail(notRoleClaims(role.name, caller.fault))
+				: Effect.succeed(caller.value)
+		}),
+		// An entry point: a server action calls this at its edge, as a mount serves a request.
+		// @effect-diagnostics-next-line strictEffectProvide:off
+		Effect.provide(clerkServices)
+	)
+
 const workers = <Env>(
 	module: Endpoints<Query>,
 	handler: Handler<Query | Signature.Signature | HttpClient.HttpClient>,
@@ -104,7 +131,9 @@ const workers = <Env>(
 	host: WorkersHost<Env>
 ): Worker<Env> => {
 	if (Arr.some(module.mcp, (mcp) => mcp.sqlTools.length > 0)) {
-		throw new Error("grizzle-edge: a Worker serves no SQL tool (Hyperdrive reaches the module's one login)")
+		throw new Error(
+			"grizzle-edge: a Worker serves no SQL tool (Hyperdrive reaches the module's one login)"
+		)
 	}
 	const sla = Duration.millis(module.login.slaMillis)
 	const isolates = new Map<string, R.CloudflareIsolate>()
@@ -194,7 +223,9 @@ const sqlToolsServed = (
 	for (const mcp of module.mcp) {
 		for (const tool of mcp.sqlTools) {
 			if (!Arr.some(logins, (l) => l.login.name === tool.login)) {
-				throw new Error(`grizzle-edge: the host reaches no session for the SQL tool ${tool.name}'s login ${tool.login}`)
+				throw new Error(
+					`grizzle-edge: the host reaches no session for the SQL tool ${tool.name}'s login ${tool.login}`
+				)
 			}
 		}
 	}

@@ -1,3 +1,4 @@
+import * as R from "@bjornpagen/grizzle-run"
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import {
 	isArray,
@@ -12,7 +13,6 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { regex } from "arkregex"
-import * as R from "@bjornpagen/grizzle-run"
 import { Array as Arr, Effect } from "effect"
 import { toolUi } from "#edge/apps.ts"
 import { requestJson } from "#edge/body.ts"
@@ -469,7 +469,12 @@ const answerRequest = <S>(
 			const name = message.params.members.get("name")
 			const sql = typeof name === "string" ? route.sqlTools.get(name) : undefined
 			if (sql !== undefined) {
-				return callSqlTool(sql, payload, message.params.members.get("arguments") ?? jsonObject([]), complete)
+				return callSqlTool(
+					sql,
+					payload,
+					message.params.members.get("arguments") ?? jsonObject([]),
+					complete
+				)
 			}
 			const tool = typeof name === "string" ? route.tools.get(name) : undefined
 			if (tool === undefined) {
@@ -656,7 +661,9 @@ const statementsOf = (args: Json): Arr.NonEmptyReadonlyArray<string> | undefined
 		return undefined
 	}
 	const texts = Arr.flatMap(statements.items, (item) => (typeof item === "string" ? [item] : []))
-	return texts.length === statements.items.length && Arr.isReadonlyArrayNonEmpty(texts) ? texts : undefined
+	return texts.length === statements.items.length && Arr.isReadonlyArrayNonEmpty(texts)
+		? texts
+		: undefined
 }
 
 /**
@@ -693,7 +700,9 @@ const callSqlTool = <S>(
 				const db = yield* R.SqlToolDb
 				const session = db.sessions.get(tool.login)
 				if (session === undefined) {
-					return yield* Effect.die(`grizzle-edge: no session serves the SQL tool login ${tool.login}`)
+					return yield* Effect.die(
+						`grizzle-edge: no session serves the SQL tool login ${tool.login}`
+					)
 				}
 				const answers = yield* R.sqlTool(
 					session,

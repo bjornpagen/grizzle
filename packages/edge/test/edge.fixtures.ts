@@ -22,6 +22,7 @@ import {
 	Option,
 	Order,
 	Redacted,
+	Result,
 	String as Str
 } from "effect"
 import type { Signature } from "effect/crypto"
@@ -41,11 +42,11 @@ import {
 	type Runs
 } from "#edge-test/qti.endpoints.ts"
 import { authorize, type Query } from "#edge/authorize.ts"
-import { clerkCrypto } from "#edge/clerk.ts"
+import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { mount, type Mounted } from "#edge/mount.ts"
+import { mount, type Mounted, sessionPrincipal } from "#edge/mount.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
@@ -1930,3 +1931,68 @@ export const originCases: ReadonlyArray<{ readonly text: string; readonly origin
 	{ text: "https://[::1]", origin: false },
 	{ text: "https://example..com", origin: false }
 ]
+
+/**
+ * The fixture's Clerk configuration as a deployment states it to `mount`, its Organizations none, so reading a caller
+ * fetches no attestation.
+ */
+const fixtureClerk: ClerkConfig<Env> = {
+	issuer,
+	jwtKey: (env) => env.CLERK_JWT_KEY,
+	authorizedParties: [appOrigin],
+	tokenLifetimeSeconds: farFuture,
+	apiUrl: clerkApi.apiUrl,
+	secretKey: () => clerkApi.secretKey,
+	organizations: []
+}
+
+/** A caller of the deployment that is no endpoint (a server action), its session token as each case makes it. */
+export const serverActionCases: ReadonlyArray<{
+	readonly name: string
+	readonly token: (k: Keys) => Effect.Effect<string>
+	readonly caller:
+		| { readonly kind: "principal"; readonly claims: string }
+		| { readonly kind: "refused"; readonly refusal: string }
+}> = [
+	{
+		name: "an active session of a user_: the author, its claims the token's sub",
+		token: (k) => sessionToken(activeSession, k.current),
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}' }
+	},
+	{
+		name: "a session the rotated-from key signed: the author",
+		token: (k) => sessionToken(activeSession, k.previous),
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}' }
+	},
+	{
+		name: "a token no key of the instance signed: unauthenticated",
+		token: (k) => sessionToken(activeSession, k.stranger),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "an ended session: unauthenticated",
+		token: (k) => sessionToken({ ...activeSession, sts: "ended" }, k.current),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "a session whose sub is no user_ id: forbidden, not the author's claims",
+		token: (k) => sessionToken({ ...activeSession, sub: "org_2abc" }, k.current),
+		caller: { kind: "refused", refusal: "forbidden" }
+	}
+]
+
+/** Who `token` names as the author, read by the edge's one session reader under the fixture's configuration. */
+export const serverActionCaller = (
+	token: (k: Keys) => Effect.Effect<string>
+): Effect.Effect<
+	| { readonly kind: "principal"; readonly claims: string }
+	| { readonly kind: "refused"; readonly refusal: string }
+> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const text = yield* token(k)
+		const read = yield* Effect.result(sessionPrincipal(fixtureClerk, envOf(k), author, text))
+		return Result.isSuccess(read)
+			? { kind: "principal" as const, claims: read.success.claims }
+			: { kind: "refused" as const, refusal: read.failure.kind }
+	})

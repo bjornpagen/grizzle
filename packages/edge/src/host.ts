@@ -168,7 +168,11 @@ const metadataAnswer = (request: Request, resource: ProtectedResource): Answer =
 /** What a module's calls need beyond its endpoints' own: an SQL tool's read, its login's session and its deadline. */
 export type Served<S> = S | R.SqlToolDb | R.Deadline
 
-const route = <S>(routes: Routes<S>, serving: Serving<Served<S>>, request: Request): Routed<Served<S>> => {
+const route = <S>(
+	routes: Routes<S>,
+	serving: Serving<Served<S>>,
+	request: Request
+): Routed<Served<S>> => {
 	const path = new URL(request.url).pathname
 	const described = routes.metadata.get(path)
 	if (described !== undefined) {

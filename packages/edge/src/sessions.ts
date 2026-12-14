@@ -34,6 +34,25 @@ export interface ClerkSources {
 }
 
 /**
+ * A Clerk session token's payload as every endpoint's role reads it: the token verified networkless (clerk.ts
+ * verifyClerkSession), then its user's memberships attested (oauth/attest.ts). The one reader of a session token: an
+ * HTTP endpoint's caller (clerkSessions) and a host's own (mount.ts sessionPrincipal) both pass here.
+ */
+export const sessionPayload = (
+	sources: ClerkSources,
+	token: string
+): Effect.Effect<JsonObject, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const session = yield* verifyClerkSession(sources.keys, token)
+		const memberships = yield* attestedMemberships(
+			sources.backend,
+			sources.organizations,
+			session.subject
+		)
+		return principalPayload(session.payload, memberships)
+	})
+
+/**
  * Clerk's sessions: the request's `Authorization: Bearer` token, verified as its endpoint's credential (a session token
  * networkless, clerk.ts verifyClerkSession; a grant by the Backend API, oauth/grant.ts verifyGrant), then its user's
  * memberships attested (oauth/attest.ts), every call.
@@ -42,16 +61,9 @@ export const clerkSessions = (
 	sources: ClerkSources
 ): Sessions<Signature.Signature | HttpClient.HttpClient> => ({
 	endpoint: (request) =>
-		Effect.gen(function* () {
-			const token = yield* bearerToken(request.headers.get("authorization"))
-			const session = yield* verifyClerkSession(sources.keys, token)
-			const memberships = yield* attestedMemberships(
-				sources.backend,
-				sources.organizations,
-				session.subject
-			)
-			return principalPayload(session.payload, memberships)
-		}),
+		Effect.flatMap(bearerToken(request.headers.get("authorization")), (token) =>
+			sessionPayload(sources, token)
+		),
 	mcp: (request, resource) =>
 		Effect.gen(function* () {
 			const token = yield* bearerToken(request.headers.get("authorization"))
