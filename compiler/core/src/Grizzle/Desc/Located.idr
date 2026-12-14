@@ -637,6 +637,10 @@ tokensText : {t : ExprDesc} -> At (SourceBuiltin (BuiltinTokens t)) -> At t
 tokensText = objStep "text"
 
 export
+sourceLetName : {n : Name} -> At (SourceLet n) -> At n
+sourceLetName = leafStep "name"
+
+export
 sourceRelationParamName : {n : Name} -> At (SourceRelationParam n) -> At n
 sourceRelationParamName = leafStep "name"
 
@@ -873,6 +877,8 @@ export Encoded FnDesc where encoding = encodeOut encodeKnot (SObj fnObj)
 export Encoded TuplesDesc where encoding x = encodeChoice encodeKnot (Sum tuplesArms) (tuplesFrom x)
 export Encoded BranchDesc where encoding = encodeOut encodeKnot (SObj branchObj)
 export Encoded ChangeDesc where encoding = encodeOut encodeKnot (SObj changeObj)
+export Encoded LetDesc where encoding = encodeOut encodeKnot (SObj letObj)
+export Encoded StratumDesc where encoding = encodeOut encodeKnot (SObj stratumObj)
 export Encoded ReadBackDesc where encoding = encodeOut encodeKnot (SObj readBackObj)
 export Encoded ExpectedDesc where encoding = encodeOut encodeKnot (SObj expectedObj)
 export Encoded UpdateProgramDesc where encoding = encodeOut encodeKnot (SObj updateProgramObj)
@@ -1235,6 +1241,11 @@ definitionDerivedHeading : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} 
 definitionDerivedHeading = listStep "heading"
 
 export
+definitionDerivedGates : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
+                      -> At (DefinitionDerived k h b g) -> At g
+definitionDerivedGates = listStep "gates"
+
+export
 definitionDerivedKey : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
                     -> At (DefinitionDerived k h b g) -> At k
 definitionDerivedKey = objStep "key"
@@ -1480,6 +1491,10 @@ tuplesParamName : {n : Name} -> At (TuplesParam n) -> At n
 tuplesParamName = leafStep "name"
 
 export
+tuplesLetName : {n : Name} -> At (TuplesLet n) -> At n
+tuplesLetName = leafStep "name"
+
+export
 tuplesExprBody : {b : RelationExprDesc} -> At (TuplesExpr b) -> At b
 tuplesExprBody = objStep "body"
 
@@ -1490,6 +1505,22 @@ branchGuards = listStep "guards"
 export
 branchTuples : {b : BranchDesc} -> At b -> At b.tuples
 branchTuples = objStep "tuples"
+
+export
+letName : {l : LetDesc} -> At l -> At l.name
+letName = leafStep "name"
+
+export
+letBody : {l : LetDesc} -> At l -> At l.body
+letBody = objStep "body"
+
+export
+stratumLets : {s : StratumDesc} -> At s -> At s.lets
+stratumLets = listStep "lets"
+
+export
+stratumChanges : {s : StratumDesc} -> At s -> At s.changes
+stratumChanges = listStep "changes"
 
 export
 changeBranches : {c : ChangeDesc} -> At c -> At c.branches
