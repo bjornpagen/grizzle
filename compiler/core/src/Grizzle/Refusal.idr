@@ -839,8 +839,6 @@ data Unimplemented : Type where
   LetReadingNoRelation : Unimplemented
   ||| Lowering an update program's outcome arms (checked and planned; their in-function evaluation lands next).
   WriteOutcome : Unimplemented
-  ||| A read of the tuples a call added to a relation (Source `added`).
-  AddedRead : Unimplemented
   ||| A bound query's relation parameter bound to rows other than a relation parameter's own where no let binds them: at
   ||| a bound query's own atoms, or inside rows a reader binds (a reader's rule let-binds the rows it states, and those
   ||| its bound queries' tests state).
@@ -973,7 +971,9 @@ data Unimplemented : Type where
   CopiedNonScalar : (kind : NonScalarWire) -> (column : String) -> Unimplemented
   FirstWriterWinsReadBack : Unimplemented
   FoundingKeyUnbound : Unimplemented
-  WriteReadBack : Unimplemented
+  ||| A read-back column whose SQL type is an array: a write function answers each read-back column as an array of its
+  ||| values, and PostgreSQL holds no array of arrays.
+  ArrayColumnReadBack : Unimplemented
   WriteOverParameterLimit : Unimplemented
   LoadServedByRoute : Unimplemented
   LoadServedByTool : Unimplemented
@@ -1438,6 +1438,9 @@ data RefusalKind : Type where
   ||| An update program's expected conflict (its `expected` entry naming `constraint`) that cannot be answered as its
   ||| arm: see ExpectedFault.
   ExpectedConflictRefused : (constraint : QualName) -> ExpectedFault -> RefusalKind
+  ||| A read of `added R` (the tuples a call added to relation `relation`) where no change the read follows inserts into
+  ||| R: no statement of the call adds a tuple to R before the read, so the read names no rows.
+  AddedNotInserted : (relation : QualName) -> RefusalKind
   ||| An update program's outcome arm (its `outcome` entry named `arm`) that cannot be one of its outcomes: see OutcomeFault.
   OutcomeArmRefused : (arm : UserName) -> OutcomeFault -> RefusalKind
   ||| A catalogue of writes the engine cannot prove robust against READ COMMITTED.
@@ -1649,6 +1652,7 @@ data RefusalTag : Type where
   TagTwoMembersOneKey : RefusalTag
   TagExpectedConflictRefused : RefusalTag
   TagOutcomeArmRefused : RefusalTag
+  TagAddedNotInserted : RefusalTag
   TagNotRobust : RefusalTag
   TagReadOutsideView : RefusalTag
   TagNoReadPolicy : RefusalTag
@@ -1795,6 +1799,7 @@ tagCode TagTupleNotRowLocal = MkBelow32 407 Refl
 tagCode TagTwoMembersOneKey = MkBelow32 601 Refl
 tagCode TagExpectedConflictRefused = MkBelow32 603 Refl
 tagCode TagOutcomeArmRefused = MkBelow32 604 Refl
+tagCode TagAddedNotInserted = MkBelow32 605 Refl
 tagCode TagNotRobust = MkBelow32 602 Refl
 tagCode TagReadOutsideView = MkBelow32 701 Refl
 tagCode TagNoReadPolicy = MkBelow32 702 Refl
@@ -1949,6 +1954,7 @@ codeOwner 601 = OwnedBy TagTwoMembersOneKey
 codeOwner 602 = OwnedBy TagNotRobust
 codeOwner 603 = OwnedBy TagExpectedConflictRefused
 codeOwner 604 = OwnedBy TagOutcomeArmRefused
+codeOwner 605 = OwnedBy TagAddedNotInserted
 codeOwner 701 = OwnedBy TagReadOutsideView
 codeOwner 702 = OwnedBy TagNoReadPolicy
 codeOwner 703 = OwnedBy TagNoWritePolicy
@@ -2093,6 +2099,7 @@ codesDistinct TagTupleNotRowLocal = Refl
 codesDistinct TagTwoMembersOneKey = Refl
 codesDistinct TagExpectedConflictRefused = Refl
 codesDistinct TagOutcomeArmRefused = Refl
+codesDistinct TagAddedNotInserted = Refl
 codesDistinct TagNotRobust = Refl
 codesDistinct TagReadOutsideView = Refl
 codesDistinct TagNoReadPolicy = Refl
@@ -2243,6 +2250,7 @@ outsideCliBand TagTupleNotRowLocal = Refl
 outsideCliBand TagTwoMembersOneKey = Refl
 outsideCliBand TagExpectedConflictRefused = Refl
 outsideCliBand TagOutcomeArmRefused = Refl
+outsideCliBand TagAddedNotInserted = Refl
 outsideCliBand TagNotRobust = Refl
 outsideCliBand TagReadOutsideView = Refl
 outsideCliBand TagNoReadPolicy = Refl
@@ -2390,6 +2398,7 @@ refusalTag (TupleNotRowLocal _ _) = TagTupleNotRowLocal
 refusalTag (TwoMembersOneKey _) = TagTwoMembersOneKey
 refusalTag (ExpectedConflictRefused _ _) = TagExpectedConflictRefused
 refusalTag (OutcomeArmRefused _ _) = TagOutcomeArmRefused
+refusalTag (AddedNotInserted _) = TagAddedNotInserted
 refusalTag (NotRobust _) = TagNotRobust
 refusalTag (AccessRefused _ _ (ReadOutsideView _ _ _)) = TagReadOutsideView
 refusalTag (AccessRefused _ _ (NoReadPolicy _)) = TagNoReadPolicy

@@ -822,6 +822,8 @@ atomOfView v =
         OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
                                 (LetRows n)
         OfRows p@(RowsOfParam _) => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)
+        -- the tuples a write added to a relation: rows of that relation, so a set keyed as it is, as many as the write added
+        OfRows p@(RowsAdded _) => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)
         -- a nested read's parent rows: one entry per parent row, so a column subset may repeat
         OfRows RowsOfParent => MkRegionAtom (RowsParam RowsOfParent) (cast32 v.arity) keys Duplicates (ParamRows RowsOfParent)
         OfValues rows => MkRegionAtom (ConstantRows rows) (cast32 v.arity) keys Duplicates (Rows (length rows))

@@ -82,6 +82,9 @@ data StmtParam : (0 r : Roster) -> Type where
   ScalarArg : (param : String) -> (ScalarTy r) -> (StmtParam r)
   RowsField : (param : String) -> (field : (Attribute r)) -> (StmtParam r)
   SplitColumn : (splitRead : Nat) -> (column : (Attribute r)) -> (StmtParam r)
+  ||| One column of the tuples the write's change of `relation` added (Logical.Rel's RowsAdded): an array the write
+  ||| function fills as that change's statement returns its rows, read by every statement after it.
+  AddedColumn : (relation : QualName) -> (column : (Attribute r)) -> (StmtParam r)
   ||| One column of a nested read's parent rows (Logical.Rel's RowsOfParent): an array of the parent result's cells of
   ||| that column, one per parent row in the parent's order.
   ParentField : (field : (Attribute r)) -> (StmtParam r)
@@ -200,7 +203,6 @@ data PlannedStmt : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat
   ||| Returns violating keys. Any row refuses the call before its first change.
   GuardBeforeEffects : Violation -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
   ChangeStmt : (change : Nat) -> WriteAccess {r} plan ar -> Stmt {r} plan ar -> (checks : List (NativeCheck {r} plan ar)) -> PlannedStmt {r} plan ar
-  ReadBackStmt : Stmt {r} plan ar -> PlannedStmt {r} plan ar
   ||| A statement of a change appending to a family, run for its effect before the change (Plan.Catalogue.planAppend):
   ||| the lock of each owner the change appends under, taken in key order, or each owner advanced by its new members
   ||| (its count and its folds' ends combined with their steps, one keyed update an owner).

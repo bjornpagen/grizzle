@@ -211,21 +211,18 @@ programValue p logins = valueOf (shape p) (roles p)
         go (MkChildSpec key _ ps _ grand :: rest) =
           EObject [("name", str (keyText key)), ("prepared", prepared m ms ps), ("children", EArray (go grand))] :: go rest
 
-    ||| A write's read-back: `{ name, prepared }`, its statement over the write's whole input.
-    readBack : ReadBackSpec ev (length (input p)) -> TsExpr
-    readBack b = EObject [("name", str (keyText b.readKey)), ("prepared", prepared m ms b.prepared)]
-
-    ||| A write's outcome, `(_rows, backs) => ({ <name>: R.kit.back(backs, i).map(decode), ... })`: each read-back's
-    ||| rows, answered after the call in the write's pipeline, in the program's order. The call's own row (its function's
-    ||| transaction id) is no field of it.
-    writeOutcome : List (ReadBackSpec ev (length (input p))) -> TsExpr
-    writeOutcome [] = EArrow [unread PRows, unread PBacks] (EObject [])
-    writeOutcome bs = EArrow [unread PRows, param PBacks] (EObject (fields 0 bs))
+    ||| A write's outcome, `(rows) => ({ <name>: R.kit.back(rows, at, width).map(decode), ... })`: each read-back's rows,
+    ||| which the call's one row answers as `width` arrays from column `at` on (the commit mark is column 0, then each
+    ||| read-back's columns in the program's order), each row its columns' values at one position.
+    writeOutcome : List ReadBackSpec -> TsExpr
+    writeOutcome [] = EArrow [unread PRows] (EObject [])
+    writeOutcome bs = EArrow [param PRows] (EObject (fields 1 bs))
       where
-        fields : Integer -> List (ReadBackSpec ev (length (input p))) -> List (PropKey, TsExpr)
+        fields : Integer -> List ReadBackSpec -> List (PropKey, TsExpr)
         fields _ [] = []
-        fields i (b :: rest) =
-          (b.readKey, EMap (ERun KitBack [local PBacks, EInteger i]) (rowDecoder Columns b.output)) :: fields (i + 1) rest
+        fields at (b :: rest) =
+          let width = natToInteger (length b.output) in
+          (b.readKey, EMap (ERun KitBack [local PRows, EInteger at, EInteger width]) (rowDecoder Columns b.output)) :: fields (at + width) rest
 
     ||| A read's or page's gate: `{ tag: "Ungated" }`, or `{ tag: "Gated", statement }`, the statement its call runs
     ||| after the prologue, before its own.
@@ -254,7 +251,7 @@ programValue p logins = valueOf (shape p) (roles p)
       Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
     valueOf (WriteCase refusals backs fp) calls =
       Done (EObject (common "Write" ++
-          [ ("calls", byRole calls), ("reads", EArray (map readBack backs)), ("outcome", writeOutcome backs)
+          [ ("calls", byRole calls), ("outcome", writeOutcome backs)
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
     valueOf (LoadCase copies refusals fp) calls =
       mapOutcome

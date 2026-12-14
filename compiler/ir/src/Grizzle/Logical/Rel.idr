@@ -261,23 +261,30 @@ strengthenBuiltin t (BSumArm ty c g h) = case strengthenExpr t c of
 
 ||| One atom of a match region. Atoms read only the correlation context, never each other: a region is a conjunctive
 ||| query over independent inputs (correlation between inputs is a dependent join, `DJoin`).
-||| Where a rows atom's rows come from: a relation parameter of the program, by its name; or the parent rows a nested
-||| read's child statement reads, one entry per row of its parent's result, which no author's parameter can be.
+||| Where a rows atom's rows come from: a relation parameter of the program, by its name; the parent rows a nested
+||| read's child statement reads, one entry per row of its parent's result, which no author's parameter can be; or the
+||| tuples the write's own insert into a stored relation added (`added R`), which its function captures as the insert
+||| returns them, so a read of them is a read of exactly those rows, never of the relation.
 public export
-data RowsSource = RowsOfParam String | RowsOfParent
+data RowsSource = RowsOfParam String | RowsOfParent | RowsAdded QualName
 
 export
 Eq RowsSource where
   RowsOfParam a == RowsOfParam b = a == b
   RowsOfParent == RowsOfParent = True
+  RowsAdded a == RowsAdded b = a == b
   _ == _ = False
+
+rowsRank : RowsSource -> Nat
+rowsRank RowsOfParent = 0
+rowsRank (RowsOfParam _) = 1
+rowsRank (RowsAdded _) = 2
 
 export
 Ord RowsSource where
-  compare RowsOfParent RowsOfParent = EQ
-  compare RowsOfParent (RowsOfParam _) = LT
-  compare (RowsOfParam _) RowsOfParent = GT
-  compare (RowsOfParam a) (RowsOfParam b) = compare a b
+  compare (RowsOfParam x) (RowsOfParam y) = compare x y
+  compare (RowsAdded x) (RowsAdded y) = compare x y
+  compare a b = compare (rowsRank a) (rowsRank b)
 
 public export
 data Atom : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
@@ -1356,6 +1363,7 @@ iAtom _ _ (MkMaps _ _ rs rr rc) (AtomRows (RowsOfParam p) hd) = case atomOf rs p
   Found a => letsAtom rr (thinAtom rc a)
   Missing => AtomRows (RowsOfParam p) hd
 iAtom _ _ _ (AtomRows RowsOfParent hd) = AtomRows RowsOfParent hd
+iAtom _ _ _ (AtomRows (RowsAdded q) hd) = AtomRows (RowsAdded q) hd
 iAtom _ _ _ (AtomValues hd rows) = AtomValues hd rows
 iAtom _ s m (AtomCall fn hd args) = AtomCall fn hd (case m of MkMaps ps pt _ _ _ => instNamedUnder s ps pt args)
 
@@ -1865,3 +1873,46 @@ mutual
   doutHeading left AntiOut = headingOfRel left
   doutHeading _ (InnerOut hd _) = MkHeadingOf hd
   doutHeading _ (MarkOut hd _) = MkHeadingOf hd
+
+------------------------------------------------------------------------------------------------------------------------
+-- Added tuples read
+------------------------------------------------------------------------------------------------------------------------
+
+-- The relations whose added tuples an atom list reads, before an accumulator.
+atomsAdded : Atoms renv cenv out -> List QualName -> List QualName
+atomsAdded AtomsNil acc = acc
+atomsAdded (AtomsSnoc rest (AtomRows (RowsAdded q) _)) acc = atomsAdded rest (q :: acc)
+atomsAdded (AtomsSnoc rest _) acc = atomsAdded rest acc
+atomsAdded (AtomsBuiltin rest _ _) acc = atomsAdded rest acc
+
+mutual
+  addedOnto : Rel renv cenv h -> List QualName -> List QualName
+  addedOnto (Join _ atoms _ _ _ _) acc = atomsAdded atoms acc
+  addedOnto (GroupBy _ input _ _) acc = addedOnto input acc
+  addedOnto (OrderLimit input _ _) acc = addedOnto input acc
+  addedOnto (FacetUnion a b rest _) acc = addedOnto a (addedOnto b (armsAdded rest acc))
+  addedOnto (Fix base arm _) acc = addedOnto base (addedOnto arm acc)
+  addedOnto (Let bound body _) acc = addedOnto bound (addedOnto body acc)
+  addedOnto (DJoin _ left right _ _) acc = addedOnto left (addedOnto right acc)
+
+  armsAdded : List (Rel renv cenv h) -> List QualName -> List QualName
+  armsAdded [] acc = acc
+  armsAdded (a :: as) acc = addedOnto a (armsAdded as acc)
+
+mutual
+  nestedAddedOnto : NestedPlan renv cenv t -> List QualName -> List QualName
+  nestedAddedOnto (MkNestedPlan root _ cs) acc = addedOnto root (childrenAddedOnto cs acc)
+
+  childrenAddedOnto : Children renv ctx cs -> List QualName -> List QualName
+  childrenAddedOnto NoChildren acc = acc
+  childrenAddedOnto (Child _ _ p rest) acc = nestedAddedOnto p (childrenAddedOnto rest acc)
+
+||| The relations whose added tuples (RowsAdded) a nested plan reads at any depth, in reading order, repeats kept.
+export
+nestedAdded : NestedPlan renv cenv t -> List QualName
+nestedAdded p = nestedAddedOnto p []
+
+||| The relations whose added tuples a term reads, in reading order, repeats kept.
+export
+relAdded : Rel renv cenv h -> List QualName
+relAdded r = addedOnto r []

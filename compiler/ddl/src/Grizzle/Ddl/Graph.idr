@@ -111,9 +111,9 @@ resultRefs (ResultType t)   acc = typeRefs t acc
 resultRefs (ResultSetOf q)  acc = OnObject (typeRelKey q) :: acc
 resultRefs (ResultTable fs) acc = fieldsRefs (neToList fs) acc
 
+-- A function's answer's types: a write's OUT parameters (its commit mark, its read-backs' arrays), a load apply's table.
 returnsRefs : FnReturns -> Acc
-returnsRefs ReturnsVoid      acc = acc
-returnsRefs (Returns t)      acc = typeRefs t acc
+returnsRefs (ReturnsOuts os) acc = foldr typeRefs acc (map snd (forget os))
 returnsRefs (ReturnsTableOf cs) acc = foldr typeRefs acc (map (.type) (forget cs))
 
 -- A SQL body is analyzed at CREATE FUNCTION (check_function_bodies), so its references are dependencies. A declared
@@ -198,7 +198,6 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
     mutual
       stmtRefs : PlStmt ev' ar -> Acc
       stmtRefs (PlRun body _ _) a = sqlBodyRefs body a
-      stmtRefs (PlUpdateOldNew u _ _ _ _ _) a = sqlBodyRefs (BodyUpdate u) a
       stmtRefs (PlAssign _ e) a = exprRefs e a
       stmtRefs (PlNative body _ _ rs) a = sqlBodyRefs body (nativesRefs (forget rs) a)
       stmtRefs (PlCheck c) a = checkRefs' c a
@@ -209,9 +208,8 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
       stmtsRefs [] a = a
       stmtsRefs (x :: xs) a = stmtRefs x (stmtsRefs xs a)
     resultRefs' : PlResult ev' ar -> Acc
-    resultRefs' (ReturnsValue e _) a = exprRefs e a
+    resultRefs' (ReturnsOut bs) a = foldr (\b => selectRefs b.query) a bs
     resultRefs' (ReturnsTable _ q _) a = selectRefs q a
-    resultRefs' _ a = a
 
 ||| The installed functions a generated function's body calls: for a SQL function its source's references (Ddl.Graph's
 ||| sourceRefs, which CREATE resolves), for a write function every statement its PL/pgSQL body runs. What its owner

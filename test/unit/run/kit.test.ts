@@ -402,3 +402,34 @@ export const aJsonDateOrTimestampIsExactlyAFiniteValuesIsoText = property.exhaus
 		]
 	}
 )
+
+type BackFeature = "no row" | "some rows" | "a quote, a comma or a brace"
+
+/** A read-back's rows of two text columns, some holding the characters an array literal quotes. */
+const backGen: Gen<ReadonlyArray<readonly [string, string]>> = (source) =>
+	source.draw(array((s) => [s.draw(textGen), s.draw(textGen)] as const, { min: 0, max: 5 }))
+
+/**
+ * A write's read-back rows read back from its call's one row: the commit mark at column 0, then each column of the
+ * read-back an array of its values (as the write function's OUT parameters answer them, array_out's text), and
+ * kit.back(rows, 1, width) answers the rows themselves, in order, whatever their texts hold.
+ */
+export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(backGen, {
+	needs: {},
+	situations: ["no row", "some rows", "a quote, a comma or a brace"] satisfies ReadonlyArray<
+		Reached<BackFeature>
+	>,
+	check: (_, c: Case<BackFeature>) => (rows) =>
+		Effect.sync(() => {
+			const column = (k: 0 | 1) => wire.arrayLiteral(Arr.map(rows, (row) => row[k]))
+			const answered = kit.back([["42", column(0), column(1)]], 1, 2)
+			assert.deepEqual(answered, Arr.map(rows, (row) => [row[0], row[1]]), "the read-back's rows")
+			c.note(rows.length === 0 ? "no row" : "some rows")
+			if (Arr.some(rows, (row) => Arr.some(row, (t) => /["{},\\]/.test(t)))) {
+				c.note("a quote, a comma or a brace")
+			}
+		}),
+	oracle: { kind: "second-implementation", name: "the array literal writer against kit.back's reader" },
+	kept: [],
+	kills: []
+})

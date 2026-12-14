@@ -91,8 +91,7 @@ generatedObjs =
   ++ concatMap (\k => map (\s => Content k (content k s)) ["", "a", "align", "items"])
        (the (List ContentKind) [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared,
                                 ParameterDomain, ParameterCheck, IndexContent])
-  ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, DeltaOf DeltaMinus n, PlannerPlan SublinkPlan n, PlannerPlan SetopPlan n,
-                       DeltaOf DeltaPlus n]) edgeNumbers
+  ++ concatMap (\n => [Alias n, SubplanName n, Variable n, ParamName n, FenceColumn n, LowerAlias n, OutColumn n, PlannerPlan SublinkPlan n, PlannerPlan SetopPlan n]) edgeNumbers
   ++ [BindingColumn 0 0, BindingColumn 0 1, BindingColumn 12 345, BindingColumn 4294967296 0]
   ++ [UnnamedSubquery]
   ++ [ Derived PrimaryKeyName (OnUser (user "Item") []), Derived UniqueName (OnUser (user "Item") [user "standard", user "x"])
@@ -372,7 +371,7 @@ guardedBody : String
 guardedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
     (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
-      ReturnsNothing))
+      (ReturnsOut [])))
 
 guardChecks : List (String, Bool)
 guardChecks =
@@ -388,7 +387,7 @@ patternedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "filter")) 0)
     (MkFnBody [] [] [] [ MkPatternGuard (spell (ParamName 0)) OneSource (MkMatchMode True False) (pgText "pattern like")
                        , MkPatternGuard (spell (ParamName 1)) EachSource (MkMatchMode False True) (pgText "pattern clauses.title") ]
-      [] (MkLockStatement [] 3 noAdvice ()) [] [] ReturnsNothing))
+      [] (MkLockStatement [] 3 noAdvice ()) [] [] (ReturnsOut [])))
 
 patternChecks : List (String, Bool)
 patternChecks =
@@ -405,7 +404,7 @@ patternChecks =
 lockedBody : String
 lockedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "load")) 0)
-    (MkFnBody [] [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] ReturnsNothing))
+    (MkFnBody [] [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] (ReturnsOut [])))
   where
     keys : SelectStmt 0
     keys = MkSelectStmt []

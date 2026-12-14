@@ -90,13 +90,14 @@ ParamSql ar (ParamPage _) = SqlExpr ar NotNull
 ||| What a statement's parameter is looked up by: a program's parameter (or a split read's rows) by its name, a nested
 ||| read's parent rows, which no name spells, or a page's own (its PageParam names which).
 public export
-data ParamKey = ByName String | ParentKey | PageKey
+data ParamKey = ByName String | ParentKey | PageKey | AddedKey QualName
 
 export
 Eq ParamKey where
   ByName a == ByName b = a == b
   ParentKey == ParentKey = True
   PageKey == PageKey = True
+  AddedKey a == AddedKey b = a == b
   _ == _ = False
 
 ||| The key a rows atom's rows are bound under.
@@ -104,6 +105,7 @@ export
 rowsKey : RowsSource -> ParamKey
 rowsKey (RowsOfParam p) = ByName p
 rowsKey RowsOfParent = ParentKey
+rowsKey (RowsAdded q) = AddedKey q
 
 ||| One statement's half of a rendering, the lowering's, complete for every statement (no default to forget):
 ||| `stmtColumn row attr` is attribute `attr` (by position) of the context's row `row`; its parameters, the claims

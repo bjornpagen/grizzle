@@ -61,10 +61,6 @@ header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArr
 
 ||| A program's JSON in its login's data file, by its case: a read's statement and cardinality, a page's statements, a write's calls (one a
 ||| role) and refusals, a load's staging tables, calls and refusals.
--- A write's read-back: its outcome field and its prepared statement.
-readBack : ReadBackSpec ev k -> Json
-readBack b = JObject [("name", JString (keyText b.readKey)), ("prepared", prepared b.prepared)]
-
 -- A read's or page's gate: none, or the statement its call runs after the prologue.
 gateJson : CallGate ev -> Json
 gateJson Ungated = JObject [("tag", JString "Ungated")]
@@ -87,7 +83,6 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g) =
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp) calls _) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
-                               , ("reads", JArray (map readBack bs))
                                , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))

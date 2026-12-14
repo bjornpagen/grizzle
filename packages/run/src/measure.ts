@@ -24,12 +24,10 @@ import {
 import type { Answer } from "#run/pg.ts"
 import { type Cells, type Principal, type Read, ungated, type Write } from "#run/program.ts"
 import {
-	backRows,
 	decoded,
 	encoded,
 	failedWrite,
 	readAnswers,
-	readBacksOf,
 	readMeasured,
 	transact
 } from "#run/run.ts"
@@ -247,7 +245,6 @@ export const measureWrite = <
 		const session = yield* QueryDb.of(who.login)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
-		const backs = yield* readBacksOf(program, input)
 		const ran = yield* transact(
 			session,
 			who,
@@ -255,16 +252,13 @@ export const measureWrite = <
 			ungated,
 			call.statement,
 			params,
-			backs,
 			"Measure"
 		)
 		switch (ran.tag) {
 			case "Answered": {
 				const rows: ReadonlyArray<Cells> = ran.answers[2]?.rows ?? []
-				const output = yield* decoded(() =>
-					program.outcome(rows, backRows(ran.answers, backs.length))
-				)
-				const tables = yield* Effect.flatMap(answerAt(ran.answers, 3 + backs.length), tablesOf)
+				const output = yield* decoded(() => program.outcome(rows))
+				const tables = yield* Effect.flatMap(answerAt(ran.answers, 3), tablesOf)
 				return { output, tables }
 			}
 			case "Failed":

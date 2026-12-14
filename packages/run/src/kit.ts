@@ -222,13 +222,24 @@ export const grouped = (
 }
 
 /**
- * The rows of a write's read-back `i`, answered after the write's call in its one pipeline (in the program's order): a
- * read-back the pipeline did not answer is a defect of the module.
+ * The rows of a write's read-back, which its call's one row answers as `width` arrays from column `at` on (column 0 the
+ * commit mark, then each read-back's columns in the program's order): row j is every array's element j. A call answering
+ * no row, too few columns or arrays of unequal lengths is a defect of the module.
  */
-export const back = (backs: ReadonlyArray<ReadonlyArray<Cells>>, i: number): ReadonlyArray<Cells> =>
-	Option.getOrThrowWith(Arr.get(backs, i), () =>
-		wire.unreadable(`a write answered ${backs.length} read-backs, none at ${i}`)
-	)
+export const back = (rows: ReadonlyArray<Cells>, at: number, width: number): ReadonlyArray<Cells> => {
+	const cell = (row: Cells, k: number): string =>
+		Arr.get(row, k).pipe(
+			Option.getOrThrowWith(() => wire.unreadable(`a write answered ${row.length} columns, none at ${k}`))
+		)
+	const row = Arr.get(rows, 0).pipe(Option.getOrThrowWith(() => wire.unreadable("a write answered no row")))
+	const columns = Arr.map(Arr.range(at, at + width - 1), (k) => wire.array(cell(row, k)))
+	const count = Arr.head(columns).pipe(Option.match({ onNone: () => 0, onSome: (c) => c.length }))
+	if (!Arr.every(columns, (c) => c.length === count)) {
+		throw wire.unreadable("a write answered a read-back's columns of unequal lengths")
+	}
+	// Arr.makeBy makes at least one element, so no row is its own case
+	return count === 0 ? [] : Arr.makeBy(count, (j) => Arr.map(columns, (c) => cell(c, j)))
+}
 
 /**
  * The rows of a snapshot's body `name` (a read's own, by its empty name), answered in its call's pipeline, decoded by

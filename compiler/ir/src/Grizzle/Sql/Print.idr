@@ -54,7 +54,7 @@ data Kw
   | KWithout | KOverlaps | KPeriod | KForeign | KReferences | KCascade | KIndex | KConcurrently | KBtree | KHash
   | KGist | KGin | KInclude | KView | KOr | KReplace | KSecurityInvoker | KSecurityBarrier | KFunction | KVolatile
   | KStable | KImmutable | KSecurity | KDefiner | KInvoker | KPgTemp | KOnWord | KForceGenericPlan | KReturns | KVoid
-  | KSetof | KLanguage | KSqlLanguage | KPlpgsql | KRevoke | KPublic | KOwner | KUsage | KSchema | KPolicy
+  | KSetof | KOut | KLanguage | KSqlLanguage | KPlpgsql | KRevoke | KPublic | KOwner | KUsage | KSchema | KPolicy
   | KPermissive | KEnable | KHeap | KDatabase | KConnect | KConnection | KOption | KInsufficientPrivilege | KFormatFn
   | KAclexplode | KPgDatabase | KPgRoles | KDatacl | KDatname | KGrantee | KOid | KRolname | KPrivilegeType
   | KFormatIdent | KAdd
@@ -337,6 +337,7 @@ kwText KForceGenericPlan = "force_generic_plan"
 kwText KReturns = "RETURNS"
 kwText KVoid = "void"
 kwText KSetof = "SETOF"
+kwText KOut = "OUT"
 kwText KLanguage = "LANGUAGE"
 kwText KSqlLanguage = "sql"
 kwText KPlpgsql = "plpgsql"
@@ -1589,19 +1590,22 @@ countInto pr target q =
   line (withLifted pr l [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
     <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
 
-||| The rows a body returns, appended to the array `v` of `t`.
-appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlIdent -> QualIdent -> SqlBody ar -> List Line
-appendInto pr v t s =
+-- `coalesce(<keys>, '{}')`: no row gathers the empty array.
+orEmpty : Sql -> Sql
+orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
+
+||| The columns a body returns, each `label` appended to its array `v` in one statement, so the arrays stand row for row.
+appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
+appendInto pr cs s =
   let l = lift s in
-  line (withLifted pr l [asC pr l] <+> kw KSelect <~> ident v <~> op OpConcat
-    <~> kw KArray <+> parens (kw KSelect <~> castTo (kw KRow <+> parens (local LocalC <+> pu PDot <+> pu PStar)) (TyNamed t)
-      <~> kw KFrom <~> local LocalC)
-    <~> kw KInto <~> ident v <+> semi)
+  line (withLifted pr l [asC pr l] <+> kw KSelect
+    <~> commaSep (map (\(c, v) => ident v <~> op OpConcat <~> orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> ident c))) (forget cs))
+    <~> kw KInto <~> commaSep (map (ident . snd) (forget cs)) <~> kw KFrom <~> local LocalC <+> semi)
 
 runLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> Capture -> List Line
 runLines pr (BodySelect q) NoCapture = countInto pr (local LocalDiscard) q
 runLines pr s NoCapture = line (bodyWith pr s <+> semi)
-runLines pr s (AppendRows v t) = appendInto pr v t s
+runLines pr s (AppendColumns cs) = appendInto pr cs s
 runLines pr s (ExactlyInto vs) = line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi)
 runLines pr (BodySelect q) (RowCountInto v) = countInto pr (ident v) q
 runLines pr s (RowCountInto v) =
@@ -1614,10 +1618,6 @@ keyRow l ks = castTo (kw KRow <+> parens (commaSep (map (\i => local l <+> pu PD
 -- The keys as a set (two rows of one key name it once), sorted: `array_agg(DISTINCT row ORDER BY row)`.
 keySet : Sql -> Sql
 keySet row = STok (TAgg AggArray) <+> parens (kw KDistinct <~> row <~> kws [KOrder, KBy] <~> row)
-
--- `coalesce(<keys>, '{}')`: no row gathers the empty array.
-orEmpty : Sql -> Sql
-orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 -- A probe's violating keys gathered into __keys, each its key columns' composite text.
 keysInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
@@ -1717,12 +1717,6 @@ nativeLines pr run (r ::: rs) =
 mutual
   stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
   stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
-  stmtLines pr (PlUpdateOldNew u a m o p n) =
-    let l = lift (BodyUpdate u)
-        col = \x => kw KArray <+> parens (kw KSelect <~> local LocalC <+> pu PDot <+> ident x <~> kw KFrom <~> local LocalC) in
-    adviceLine (adviceOf a)
-      ++ line (withLifted pr l [asC pr l] <+> kw KSelect <~> commaSep [ident m <~> op OpConcat <~> col o, ident p <~> op OpConcat <~> col n]
-        <~> kw KInto <~> commaSep [ident m, ident p] <+> semi)
   stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
   stmtLines pr (PlNative s a c rs) = nativeLines pr (adviceLine (adviceOf a) ++ runLines pr s c) rs
   stmtLines pr (PlCheck c) = checkLines pr c
@@ -1782,14 +1776,30 @@ declLines : (SqlIdent, SqlType) -> List Line
 declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
+-- One read-back answered: its OUT arrays started empty (an OUT parameter starts NULL), then its rows, in the order its
+-- query delivers them, each column appended to its array.
+backLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
+backLines pr (MkBackOut q a cs) =
+  concatMap (\(_, v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) (forget cs)
+    ++ adviceLine (adviceOf a)
+    ++ line (kw KFor <~> local LocalR <~> kw KIn <~> selectWith pr q <~> kw KLoop)
+    ++ deeper (concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
+    ++ line (kws [KEnd, KLoop] <+> semi)
+
+-- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
+-- load apply's query, returned as its table.
 resultLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlResult ev ar -> List Line
-resultLines _ ReturnsNothing = line (kw KReturn <+> semi)
-resultLines _ (ReturnsRow vs t) =
-  line (kw KReturn <~> castTo (kw KRow <+> parens (commaSep (map ident vs ++ [catalogFn FnPgCurrentXactId <+> parens neutral])))
-    (TyNamed t) <+> semi)
-resultLines pr (ReturnsValue e _) = line (kw KReturn <~> exprSql pr e <+> semi)
+resultLines pr (ReturnsOut bs) =
+  concatMap (backLines pr) bs
+    ++ line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
+    ++ line (kw KReturn <+> semi)
 resultLines pr (ReturnsTable _ q a) =
   adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
+
+-- Whether a result reads a read-back's rows through the record variable `__r`.
+readsBacks : PlResult ev ar -> Bool
+readsBacks (ReturnsOut (_ :: _)) = True
+readsBacks _ = False
 
 -- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
 -- own error), then each array's cardinality against the first's and its NULLs.
@@ -1881,6 +1891,7 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
+      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) else [])
       ++ (if anyStmt isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
       ++ (if anyStmt isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])

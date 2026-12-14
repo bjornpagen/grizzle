@@ -10,6 +10,8 @@ import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
+import Grizzle.Refusal
+import Grizzle.Logical.Sql
 import Grizzle.Sql.Ast
 import Grizzle.Analysis.Index
 import Grizzle.Check.Schema
@@ -23,7 +25,7 @@ import Grizzle.Analysis.Catalogue
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Fixtures: a region of one relation (a write's captured delta, read by a values scan that delivers no order).
+-- Fixtures: a region of one relation (a values list's rows, read by a values scan that delivers no order).
 
 public export
 NoIndexes : {0 s : CheckedSchema} -> IndexPlan s
@@ -35,8 +37,8 @@ Column = spell (Alias 0)
 
 public export
 Delta : {0 s : CheckedSchema} -> RegionRel {r} (NoIndexes {s}) 0 1
-Delta = MkRegionRel (DeltaRows (MkOccId 0) Column) (MkHeading [] Refl) []
-          (MkNonEmpty (MkAccess DeltaScan noRels (atMost 1) []) [])
+Delta = MkRegionRel (ArrayRows (MkOccId 0) (MkRowsSpell OfConstants (\_, a, _ => Done (FromCte a a)))) (MkHeading [] Refl) []
+          (MkNonEmpty (MkAccess ValuesScan noRels (atMost 1) []) [])
 
 ||| The region over the delta, wanting `want`.
 public export

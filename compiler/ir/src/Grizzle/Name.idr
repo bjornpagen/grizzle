@@ -962,16 +962,6 @@ Eq ClaimSide where
   WriterClaims == WriterClaims = True
   _ == _ = False
 
-||| A delta's sign: the rows a write removes (Δ⁻) or adds (Δ⁺).
-public export
-data DeltaSign = DeltaMinus | DeltaPlus
-
-export
-Eq DeltaSign where
-  DeltaMinus == DeltaMinus = True
-  DeltaPlus == DeltaPlus = True
-  _ == _ = False
-
 ||| Whose clock a head table or a stamp function serves: a lock group's (its layer and name), whose stamps every
 ||| relation clocked under the group shares, or one stamped column's own (its relation's layer and name, and the
 ||| column).
@@ -1144,9 +1134,9 @@ data Obj : Type where
   FoundingKey : (layer : UserName) -> (group : UserName) -> Obj
   ||| A founding table's NOT NULL of one column, in that table's own constraint namespace.
   FoundingNotNull : (layer : UserName) -> (group : UserName) -> FoundingColumn -> Obj
-  ||| A write function's delta of a relation, a statement-local name numbered by the function: `dm_<n>` (Δ⁻),
-  ||| `dp_<n>` (Δ⁺); a number, not the relation's name, so relations of one name in two schema layers never collide.
-  DeltaOf : DeltaSign -> Bits32 -> Obj
+  ||| A write function's OUT parameter, the column n of the one row its call answers: `o_<n>` (0 the commit mark, then
+  ||| each read-back's columns in order). No author's column has a `_`, so no OUT parameter shadows a column.
+  OutColumn : Bits32 -> Obj
 
 export
 Eq Obj where
@@ -1198,7 +1188,7 @@ Eq Obj where
   Founding l g == Founding m h = andB (l == m) (g == h)
   FoundingKey l g == FoundingKey m h = andB (l == m) (g == h)
   FoundingNotNull l g c == FoundingNotNull m h d = andB (andB (l == m) (g == h)) (c == d)
-  DeltaOf s r == DeltaOf t q = andB (s == t) (r == q)
+  OutColumn a == OutColumn b = a == b
   _ == _ = False
 
 ||| PostgreSQL's namespaces, as grizzle's names fall into them. Index-backed constraints (primary keys, unique and
@@ -1394,7 +1384,7 @@ spaceOf (ClockHeadNotNull k _) = ClockHeadConstraintSpace k
 spaceOf (Founding _ _) = InternalRelationSpace
 spaceOf (FoundingKey _ _) = InternalRelationSpace
 spaceOf (FoundingNotNull l g _) = FoundingConstraintSpace l g
-spaceOf (DeltaOf _ _) = LocalSpace
+spaceOf (OutColumn _) = LocalSpace
 
 ||| Whether a namespace holds tag-led names (the installation's internals relations, functions and columns, and the
 ||| statement and prepared names): there every name leads with a listed tag or a fixed word, never an author's name.
@@ -1658,7 +1648,7 @@ leadOf (ClockHeadNotNull _ _) = ByTag clockHeadTag Refl
 leadOf (Founding _ _) = ByTag foundingTag Refl
 leadOf (FoundingKey _ _) = ByTag foundingTag Refl
 leadOf (FoundingNotNull _ _ _) = ByTag foundingTag Refl
-leadOf (DeltaOf _ _) = Untagged Refl
+leadOf (OutColumn _) = Untagged Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Spelling
@@ -1748,8 +1738,7 @@ spelling (FoundingKey l g) = (Quoted, underscored [foundingTag.word, userNameTex
 -- a founding column's NOT NULL, in its table's own constraint namespace: `fd__nk__<column>`, `fd__nf`
 spelling (FoundingNotNull _ _ (FoundingKeyColumn c)) = (Quoted, underscored [foundingTag.word, "nk", userNameText c])
 spelling (FoundingNotNull _ _ FoundingFounderColumn) = (Quoted, underscored [foundingTag.word, "nf"])
-spelling (DeltaOf DeltaMinus n) = (Bare, underscored ["dm", show n])
-spelling (DeltaOf DeltaPlus n) = (Bare, underscored ["dp", show n])
+spelling (OutColumn n) = (Bare, underscored ["o", show n])
 
 ||| The one speller: every SqlIdent grizzle prints is `spell` of an object.
 export
@@ -1977,8 +1966,7 @@ localIn [t] = case break (== '_') (unpack t) of
     numbered k ds = case parseBits32 (pack ds) of
       Found n => if show n == pack ds then Found (PlannerPlan k n) else Missing
       Missing => Missing
-localIn ["dm", n] = mapLookup (DeltaOf DeltaMinus) (parseBits32 n)
-localIn ["dp", n] = mapLookup (DeltaOf DeltaPlus) (parseBits32 n)
+localIn ["o", n] = mapLookup OutColumn (parseBits32 n)
 localIn _ = Missing
 
 accessorIn : List String -> Lookup Obj

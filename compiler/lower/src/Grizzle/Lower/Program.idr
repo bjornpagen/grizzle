@@ -381,13 +381,25 @@ data Sent : StmtParam r -> Type where
 SentParam : (0 r : Roster) -> Type
 SentParam r = (p : StmtParam r ** Sent p)
 
-||| A statement parameter as a program binds it: sent by its caller, or column `col` of split read n.
-sentOrFilled : (p : StmtParam r) -> Either (Nat, Attribute r) (Sent p)
+||| A statement parameter a write function fills itself, a local of its column's array type: column `col` of split read
+||| n, filled before the statement it feeds, or a column of the tuples its change of `relation` added, filled as that
+||| change's statement returns them.
+data Filled : (0 r : Roster) -> Type where
+  BySplit : Nat -> Attribute r -> Filled r
+  ByAdded : QualName -> Attribute r -> Filled r
+
+filledColumn : Filled r -> Attribute r
+filledColumn (BySplit _ a) = a
+filledColumn (ByAdded _ a) = a
+
+||| A statement parameter as a program binds it: sent by its caller, or filled by its function.
+sentOrFilled : (p : StmtParam r) -> Either (Filled r) (Sent p)
 sentOrFilled (ScalarArg _ _) = Right SentScalar
 sentOrFilled (RowsField _ _) = Right SentField
 sentOrFilled (PageArg _) = Right SentPage
 sentOrFilled (ParentField _) = Right SentParent
-sentOrFilled (SplitColumn n a) = Left (n, a)
+sentOrFilled (SplitColumn n a) = Left (BySplit n a)
+sentOrFilled (AddedColumn q a) = Left (ByAdded q a)
 
 -- A list beside each element's position.
 indexedV : (xs : List a) -> Vect (length xs) (Fin (length xs), a)
@@ -812,29 +824,30 @@ keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) =>
   if rs.missing.name /= rs.twice.name then ice (Disagreed RefusalSpecsDisagree (SubjectNode at))
   else Done [PlKeyed st.sql (byPlan st.advice st.advised) r ks rs.missing.name])
 
-plStmtOf : JsonPath -> PlannedStmt {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
+||| `capture` is how a change's statement keeps what it returns: an insert a read-back reads the added tuples of appends
+||| its RETURNING columns to its relation's AddedColumn locals (Capture's AppendColumns), every other runs for its effect.
+plStmtOf : JsonPath -> Capture -> PlannedStmt {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
-plStmtOf at (ChangeStmt _ (UpdateByKey _ _ rs) st []) = keyedStmt at rs st
-plStmtOf at (ChangeStmt _ (DeleteByKey _ rs) st []) = keyedStmt at rs st
-plStmtOf at (ChangeStmt _ (UpdateByKey _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
-plStmtOf at (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
-plStmtOf at (ChangeStmt _ access st checks) =
+plStmtOf at _ (ChangeStmt _ (UpdateByKey _ _ rs) st []) = keyedStmt at rs st
+plStmtOf at _ (ChangeStmt _ (DeleteByKey _ rs) st []) = keyedStmt at rs st
+plStmtOf at _ (ChangeStmt _ (UpdateByKey _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
+plStmtOf at _ (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
+plStmtOf at cap (ChangeStmt _ access st checks) =
   andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre =>
     mapOutcome (\run => pre ++ [run]) (case checks of
-      [] => Done (PlRun st.sql (byPlan st.advice st.advised) NoCapture)
-      (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative st.sql (byPlan st.advice st.advised) NoCapture (r ::: rs)) (traverseO fkRefusal cs)))))
-plStmtOf _ (GuardBeforeEffects v st) =
+      [] => Done (PlRun st.sql (byPlan st.advice st.advised) cap)
+      (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative st.sql (byPlan st.advice st.advised) cap (r ::: rs)) (traverseO fkRefusal cs)))))
+plStmtOf _ _ (GuardBeforeEffects v st) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
     (probeKeys "a required row's guard" st)
-plStmtOf at (ReadBackStmt _) = notYet at WriteReadBack
 -- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
 -- under the sequence's name with the members it refuses
-plStmtOf _ (AppendRun _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
-plStmtOf _ (AppendCheck _ v st) =
+plStmtOf _ _ (AppendRun _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
+plStmtOf _ _ (AppendCheck _ v st) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys "a family's positions' check" st)
 -- a call of a stored relation's maintenance: run for its effect, after every change, under its plan's advice
-plStmtOf _ (MaintainCall _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
+plStmtOf _ _ (MaintainCall _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
 
 ||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
 ||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
@@ -856,7 +869,6 @@ checksOf sts probes =
 stmtOfPlanned : PlannedStmt {r} p ar -> Grizzle.Plan.Statement.Stmt {r} p ar
 stmtOfPlanned (GuardBeforeEffects _ s) = s
 stmtOfPlanned (ChangeStmt _ _ s _) = s
-stmtOfPlanned (ReadBackStmt s) = s
 stmtOfPlanned (AppendRun _ s) = s
 stmtOfPlanned (AppendCheck _ _ s) = s
 stmtOfPlanned (MaintainCall _ s) = s
@@ -899,7 +911,7 @@ bindsOf n ns ps sent = traverseVect one (indexedV ps)
     rankOf k ((j, _) :: xs) = if k == j then Found FZ else mapLookup FS (rankOf k xs)
     one : (Fin (length ps), StmtParam r) -> Outcome (BodyParam (length sent))
     one (k, p) = case sentOrFilled p of
-      Left (_, a) => Done (FromLocal (TyArray (sqlTypeOf n ns a.attributeTy)))
+      Left f => Done (FromLocal (TyArray (sqlTypeOf n ns (filledColumn f).attributeTy)))
       Right _ => case rankOf k sent of
         Found j => Done (FromArg j)
         Missing => ice (Missed (LookupMember MParameter WholeInstallation))
@@ -919,7 +931,7 @@ fillsOf ps rs =
     else mapOutcome unzip (traverseO one (zip [0 .. length rs] rs))
   where
     filled : List (Fin (length ps), Nat, Attribute r)
-    filled = mapMaybe (\(k, q) => case sentOrFilled q of { Left (n, a) => Just (k, n, a); Right _ => Nothing }) (toList (indexedV ps))
+    filled = mapMaybe (\(k, q) => case sentOrFilled q of { Left (BySplit n a) => Just (k, n, a); _ => Nothing }) (toList (indexedV ps))
     one : (Nat, SplitRead {r} p (length ps)) -> Outcome (SplitFill (installationEvidence rp) (length ps), (Nat, List1 (Attribute r, SqlIdent)))
     one (n, r) =
       let cols = mapMaybe (\(k, m, a) => if m == n then Just (k, a) else Nothing) filled in
@@ -1185,8 +1197,10 @@ record RoleWrite (0 ev : Evidence) (k : Nat) where
 ||| statements after it), its lock statement the installation's robust plan's for this very program
 ||| (Lower.Locks.lockStatement, its proof indexed by the plan and the write's own path, so another program's locks
 ||| cannot be stated in it), its statements the planner's in Analysis.Catalogue's order, its commit-time probes its
-||| checks, answering the commit mark (`pg_current_xact_id()`); and the program calling it, `SELECT
-||| "<internals>".w__…($1, …)` under each principal's role, binding the sent parameters alone.
+||| checks, then its read-backs (each its planned SELECT run in the function, its rows' columns gathered into OUT arrays),
+||| answering one row of OUT parameters, the commit mark (`pg_current_xact_id()`) then the read-backs' arrays; and the
+||| program calling it, `SELECT * FROM "<internals>".w__…($1, …) AS __c` under each principal's role, binding the sent
+||| parameters alone.
 lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects
           -> IndexNames p.indexes -> List (LoadSeeks cs p) -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
@@ -1209,15 +1223,18 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     (Found u, _ :: _) =>
       andThen (traverseO (\st => withinLimits ir.at (stmtOfBody st.sql))
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
+      andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w)) (\_ =>
       -- a founding's keys are read off the write's inputs alone (Analysis.Catalogue.foundingOf), so its signature holds no
       -- split read
       andThen (signatureOf cs ns sent []) (\inputs =>
-      andThen (traverseO (\st => andThen (plStmtOf ir.at st) (\own =>
-                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es)) (foundingFor {rp} cs env root inputs path ir.at (writeChanges ir) st))) sts) (\parts =>
+      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf ir.at cap st) (\own =>
+                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es)) (foundingFor {rp} cs env root inputs path ir.at (writeChanges ir) st)))) sts) (\parts =>
       andThen (checksOf sts probes) (\checks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
-          andThen (traverseO (readBackOf members) (zip (writeReadBacks w) (writeReadBackWires u))) (\backs =>
+          andThen (backsOf 1 (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
+          let backs = map snd answered
+              outs = map fst answered in
           andThen (refusalsOf {k = length members} cs env sts probes (concatMap (\(_, _, es) => es) parts)) (\refusals =>
           andThen (bindsOf env.speller ns (writeParams w) sent) (\binds =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
@@ -1239,7 +1256,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (case footprintOf rp (writeProgramIx w) of
                      Right fp => callFootprintOf path members fp
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
-          andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks lock) (neToList (writeProofs w))) (\calls =>
+          andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
             case ir.mode of
               CallMode =>
                 mapOutcome (\roles =>
@@ -1247,7 +1264,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint) roles Ungated, map (.object) calls))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => loadOf members refusals footprint calls))))))))))))))))
+              LoadMode => loadOf members refusals footprint calls)))))))))))))))))
   where
     -- The change index where each stratum after the first starts, in order.
     starts : List Nat
@@ -1274,7 +1291,6 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     changeOf (AppendRun i _) = [i]
     changeOf (AppendCheck i _ _) = [i]
     changeOf (GuardBeforeEffects _ _) = []
-    changeOf (ReadBackStmt _) = []
     changeOf (MaintainCall _ _) = []
 
     -- The body: each statement's parts in order, each later stratum's fills placed right before the first statement of
@@ -1290,29 +1306,74 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           after = filter (\(j, _) => j > k') fills in
       map (PlFill . snd) now ++ ps ++ placed k' after rest
 
-    -- A read-back lowered as a read is: its prepared statement over the write's whole input (run after the call, in the
-    -- write's transaction) and its rows' wires, from its result's wire facts recorded at admission.
-    readBackOf : (ms : List InputMember) -> (PlannedReadBack {r = rosterOf (envOf cs)} p, List (Attribute (rosterOf (envOf cs)), WireFacts))
-              -> Outcome (ReadBackSpec (installationEvidence rp) (length ms))
-    readBackOf ms (rb, facts) =
+    -- The capture of a planned statement: a change whose statement returns rows (an insert a read-back reads the added
+    -- tuples of, Plan.Catalogue's planInsert) appends each returned column to its relation's AddedColumn local, in the
+    -- heading's order, the RETURNING list's; every other statement keeps nothing.
+    captureFor : PlannedStmt {r = rosterOf (envOf cs)} p (length (writeParams w)) -> Outcome Capture
+    captureFor (ChangeStmt n _ st _) = case (returnedLabels st.sql, indexList n (writeChanges (writeIR w))) of
+      ([], _) => Done NoCapture
+      (l :: ls, Found c) =>
+        let q = relRefName c.target
+            vs = concatMap (\(k, x) => case x of { AddedColumn q' _ => if q' == q then [paramIdent k] else []; _ => [] })
+                   (toList (indexedV (writeParams w))) in
+        case zip (l :: ls) vs of
+          (x :: xs) => if length vs == length (l :: ls) then Done (AppendColumns (x ::: xs))
+                       else ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
+          [] => ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
+      (_ :: _, Missing) => ice (LengthsDiffer PairChanges (SubjectDecl (writeRef w).path))
+      where
+        returnedLabels : {0 ar' : Nat} -> SqlBody ar' -> List SqlIdent
+        returnedLabels (BodyInsert (MkInsertStmt _ _ _ _ _ _ (ReturningRows is))) =
+          concatMap (\i => case i of { SelectExpr _ (Labelled x) => [x]; _ => [] }) (forget is)
+        returnedLabels _ = []
+    captureFor _ = Done NoCapture
+
+    -- The labels of a SELECT's select list (its first arm's, a union's arms all one heading).
+    selectLabels : {0 ar' : Nat} -> SelectStmt ar' -> Outcome (List SqlIdent)
+    selectLabels (MkSelectStmt _ (BodySingle c) _ _ _) = coreLabels c
+      where
+        coreLabels : SelectCore ar' -> Outcome (List SqlIdent)
+        coreLabels (MkSelectCore _ items _ _ _ _) = traverseO (\i => case i of
+          SelectExpr _ (Labelled x) => Done x
+          _ => ice (Unproduced ShapeNotProjecting (SubjectDecl (writeRef w).path))) (forget items)
+    selectLabels (MkSelectStmt _ (BodyUnion _ c _) _ _ _) = coreLabels c
+      where
+        coreLabels : SelectCore ar' -> Outcome (List SqlIdent)
+        coreLabels (MkSelectCore _ items _ _ _ _) = traverseO (\i => case i of
+          SelectExpr _ (Labelled x) => Done x
+          _ => ice (Unproduced ShapeNotProjecting (SubjectDecl (writeRef w).path))) (forget items)
+
+    -- Each read-back the function answers, its OUT parameters numbered from `k` on (`o_0` is the commit mark): its
+    -- SELECT's columns, each its label, its OUT array and its element type, and its rows' wires as the module decodes
+    -- them from those arrays, from its result's wire facts recorded at admission. A column of an array type has no
+    -- array of its own (PostgreSQL holds no array of arrays): refused until a read-back answers it another way.
+    backsOf : Bits32 -> List (PlannedReadBack {r = rosterOf (envOf cs)} p (length (writeParams w)), List (Attribute (rosterOf (envOf cs)), WireFacts))
+           -> Outcome (List (BackOut (installationEvidence rp) (length (writeParams w)), ReadBackSpec))
+    backsOf _ [] = Done []
+    backsOf k ((rb, facts) :: rest) =
       let ns = sqlNamesOf root env.codebook
           at = (writeIR w).at in
       andThen (headingWires env at facts) (\outs =>
-      andThen (readSent rb.params) (\sent =>
-      andThen (rootParamsOf ms wholeRoot (sentOf rb.params)) (\rps =>
-      andThen (withinLimits at (StmtSelect rb.statement)) (\_ =>
-        let stmt = mkStmt rb.statement (byPlan rb.advice rb.advised) (map (stmtParamType env.speller ns) sent)
-                     (map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf env.speller ns a.attributeTy)) rb.head.attributes) in
-        mapOutcome (\prep => MkReadBackSpec (propKey (userNameText rb.name)) prep outs) (preparedOf stmt ms rps)))))
+      andThen (selectLabels rb.statement) (\labels =>
+      andThen (traverseO (\a => case sqlTypeOf env.speller ns a.attributeTy of
+                                  TyArray _ => notYet at ArrayColumnReadBack
+                                  t => Done t) rb.head.attributes) (\tys =>
+      case zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys of
+        (c :: more) =>
+          if length labels /= length tys then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
+          else mapOutcome (\bs => (MkBackOut rb.statement (byPlan rb.advice rb.advised) (c ::: more), MkReadBackSpec (propKey (userNameText rb.name)) outs) :: bs)
+                 (backsOf (k + cast (length tys)) rest)
+        [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (writeRef w).path)))))
 
     perRole : {args : Nat} -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
            -> Vect args FnParam -> Vect (length (writeParams w)) (BodyParam args)
            -> List (SqlExpr (length (writeParams w)) NotNull) -> List (SplitFill (installationEvidence rp) (length (writeParams w)))
            -> List (PlStmt (installationEvidence rp) (length (writeParams w)))
            -> List (CheckSpec (installationEvidence rp) (length (writeParams w)))
+           -> List (BackOut (installationEvidence rp) (length (writeParams w)))
            -> LockStatement (installationEvidence rp) (writeRef w).path
            -> WriteProof v (writeRef w) -> Outcome (RoleWrite (installationEvidence rp) (length members))
-    perRole members rps fps binds gates before body checks lock wp =
+    perRole members rps fps binds gates before body checks outs lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
@@ -1320,14 +1381,14 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           case decEq (args <= 100) True of
             No _ => notYet (writeIR w).at WriteOverParameterLimit
             Yes fits =>
-              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) (patternsOf (sentOf (writeParams w))) before lock body checks
-                            (ReturnsValue (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TXid8))
+              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) (patternsOf (sentOf (writeParams w))) before lock body checks (ReturnsOut outs)
                   content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                               ++ identText (roleIdent writerRole) ++ "\n"
-                              ++ joinBy "," (toList (map (\p => printType p.type) fps)) ++ "\n" ++ printFnBody binds fbody))
+                              ++ joinBy "," (toList (map (\p => printType p.type) fps)) ++ "\n"
+                              ++ joinBy "," (map (\(_, t) => printType t) (forget (fnColumns fbody))) ++ "\n" ++ printFnBody binds fbody))
                   name = spellIn (InternalsSchema root) (Content WriteFn content)
                   spec = MkFnSpec WriteFunction (writeRef w).path name fps fits binds fbody
-                  call = internalCallStmt root (Content WriteFn content) (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)] in
+                  call = internalCallStmt root (Content WriteFn content) (map (.type) fps) (map (\(v, t) => MkColumn (identText v) t) (forget (fnColumns fbody))) in
               mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole)
                 (preparedOf call members rps)
 

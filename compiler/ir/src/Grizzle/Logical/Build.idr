@@ -574,6 +574,7 @@ atomKey sp (AtomDerived (MkDerivedRef q hd _)) = ["D", tk (qualNameKey q), tk (h
 atomKey sp (AtomLet hd ix) = ["L", nk (letPos ix), tk (headingKey sp hd)]
 atomKey sp (AtomRows (RowsOfParam p) hd) = ["W", tk p, tk (headingKey sp hd)]
 atomKey sp (AtomRows RowsOfParent hd) = ["P", tk (headingKey sp hd)]
+atomKey sp (AtomRows (RowsAdded q) hd) = ["A", tk (qualNameKey q), tk (headingKey sp hd)]
 atomKey sp (AtomValues hd rows) = "V" :: tk (headingKey sp hd) :: nk (length rows) :: map (tk . rowSpelling . litRowLiterals) rows
 atomKey sp (AtomCall fn hd args) = ["C", tk fn, tk (headingKey sp hd), tk (namedSpelling sp args)]
 

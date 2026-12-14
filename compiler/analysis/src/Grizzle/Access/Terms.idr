@@ -317,6 +317,9 @@ atomsAt s v eqs used i (AtomsSnoc rest a) =
     one (AtomCall _ _ _) = notYet s CallWhereAccessProofReads
     -- a let binding, a rows parameter and a VALUES list read no relation of the catalogue: their rows are the
     -- program's own (a let's bound relation is read where it is bound)
+    -- the tuples the write added to a relation are rows of it: read under its Read view, as the relation is (a subset
+    -- of what a read of the relation would see, so the view that admits the one admits the other)
+    one (AtomRows (RowsAdded q) hd) = occurrence s v eqs used i q hd
     one (AtomLet _ _) = Done nothingRead
     one (AtomRows _ _) = Done nothingRead
     one (AtomValues _ _) = Done nothingRead

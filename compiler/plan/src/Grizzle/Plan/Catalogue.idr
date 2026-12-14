@@ -287,16 +287,16 @@ data Decision : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Robust
   Require : (source : AC.RelRef) -> (0 underLock : lockedAtEntry rp ix source = True)
          -> Violation -> Stmt {r} p ar -> Decision {r} p rp ix ar
 
-||| A write's read-back planned: a read of the state after its changes, run in the write's transaction after its call
-||| (Lower.Program appends its statement to the write's one pipeline, before COMMIT), so it reads the write's rows. Its
-||| parameters are the call's own, in $n order, and it reads under the reader's claims, as any read does.
+||| A write's read-back planned: a read of the state after its changes, run inside the write function after its last
+||| statement (Lower.Program), so it reads the write's rows and the tuples its changes added (`added R`, the function's
+||| AddedColumn arrays) in the call's one round trip. Its parameters are the write's own (`ar`, every statement's), and
+||| it reads under the writer side's claims, the caller's, as every statement of the function does.
 public export
-record PlannedReadBack {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) where
+record PlannedReadBack {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkPlannedReadBack
   name : UserName
   head : (Heading r)
-  params : List (StmtParam r)
-  statement : SelectStmt (length params)
+  statement : SelectStmt ar
   advice : Advice
   ||| That its advice is its plan's (Plan.Dml.projectSelect printed both; B10).
   0 advised : PlanAdvised (BodySelect statement) advice
@@ -320,11 +320,11 @@ record PlannedWrite {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews
   splitReads : List (SplitRead {r} plan (length params))
   statements : List (PlannedStmt {r} plan (length params))
   probes : List (PlannedProbe {r} plan (length params))
-  ||| Its read-backs, in the program's order, each run after the call.
-  readBacks : List (PlannedReadBack {r} plan)
+  ||| Its read-backs, in the program's order, each run in the function after its last statement.
+  readBacks : List (PlannedReadBack {r} plan (length params))
   ||| Its outcome arms' reads, in the program's order (each the arm of its place in its IR's answer), each proved to yield at
   ||| most one row.
-  arms : List (PlannedReadBack {r} plan)
+  arms : List (PlannedReadBack {r} plan (length params))
 
 export
 writeRef : PlannedWrite {r} v p c rp -> ProgramRef
@@ -361,12 +361,12 @@ writeProbes = (.probes)
 
 ||| The write's read-backs, in the program's order.
 export
-writeReadBacks : PlannedWrite {r} v p c rp -> List (PlannedReadBack {r} p)
+writeReadBacks : (w : PlannedWrite {r} v p c rp) -> List (PlannedReadBack {r} p (length (writeParams w)))
 writeReadBacks = (.readBacks)
 
 ||| The write's outcome arms' reads, in the program's order.
 export
-writeArms : PlannedWrite {r} v p c rp -> List (PlannedReadBack {r} p)
+writeArms : (w : PlannedWrite {r} v p c rp) -> List (PlannedReadBack {r} p (length (writeParams w)))
 writeArms = (.arms)
 
 ||| The write's program in the installation's catalogue, the index its lock statement is proved for.
@@ -810,6 +810,7 @@ paramAt {r} ps key (ParamRows h) = case go ps of
     go [] = []
     go (RowsField m a :: rest) = if ByName m == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (SplitColumn rg a :: rest) = if ByName (show (MkSplitRows rg)) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (AddedColumn q a :: rest) = if AddedKey q == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (ParentField a :: rest) = if ParentKey == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (_ :: rest) = map (map FS) (go rest)
 
@@ -840,7 +841,6 @@ mutual
         IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
         WholeScan _ => one occ (OwnRelation rel spelled) TableScan
       scanned (ArrayRows occ _) _ = one occ StatementRows RowsScan
-      scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
       scanned (BuiltinRows occ _) _ = one occ StatementRows RowsScan
       scanned (ImportView occ _ v _) _ = one occ (Imported v) RowsScan
 
@@ -3214,7 +3214,7 @@ planInsert names sp sz w params ir ss =
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
         _ => SkipConflict keys in
-  case projectDml statement (DmlInsert (catTable sp.catalogue ir.target) (MkOccId pr.nextFree) cols onKey NoRowsReturned (shapeOf cols ir.arity)) pr.entry of
+  case projectDml statement (DmlInsert (catTable sp.catalogue ir.target) (MkOccId pr.nextFree) cols onKey (returned (MkOccId pr.nextFree)) (shapeOf cols ir.arity)) pr.entry of
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
@@ -3222,6 +3222,16 @@ planInsert names sp sz w params ir ss =
       Done (locks ++ appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
                          (MkStmt stmt advice adv occs ir.fact.binds) checks], rest)
   where
+    -- the rows it adds, returned where a read-back reads them (`added R`: the write binds AddedColumn parameters of
+    -- its relation): every column of the relation's heading, in its order, as the function captures them (a skipped
+    -- conflict's row, and a put's identical replay, are no row it adds, and no row RETURNING answers)
+    returned : OccId -> RowsReturning (length params)
+    returned occ =
+      if any (\p => case p of { AddedColumn q _ => q == ir.target; _ => False }) params
+        then case map (\a => let c = catAttribute sp.catalogue a.attributeName in SelectExpr (ECol (aliasIdent occ) c) (Labelled c)) ir.head.attributes of
+               (i :: is) => ReturningRows (i ::: is)
+               [] => NoRowsReturned
+        else NoRowsReturned
     keyIdents : (Heading (rosterOf (envOf cs))) -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
@@ -3346,26 +3356,29 @@ planSplits names sp sz w params (s :: rest) seeks =
   andThen (planProbeStmt names sp sz w params AsPlanned s.read mine) $ \st =>
   mapOutcome (\(rs, left) => (MkSplitRead s.feeds s.read.head st :: rs, left)) (planSplits names sp sz w params rest others)
 
--- One read-back planned against the installation's index plan with its own seeks: a read's SELECT under the reader's
--- claims, binding the write's call parameters, its facts the plan's occurrences.
-planReadBack : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> (WriteIR (rosterOf (envOf cs))) -> (rb : (ReadBackReady {r = rosterOf (envOf cs)} cs))
-            -> Seeks ixp rb.demands -> Outcome (PlannedReadBack {r = rosterOf (envOf cs)} ixp)
-planReadBack names sp w rb seeks =
-  let params = stmtParamsOf w.params
-      statement = paramSpelling sp ReaderClaims params
+-- One read-back planned against the installation's index plan with its own seeks: a SELECT the write function runs
+-- after its last statement, under the writer side's claims (the caller's, which the function copied), binding the
+-- write's statement parameters (its call's, its split reads' and its added tuples' arrays), its facts the plan's
+-- occurrences.
+planReadBack : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> (WriteIR (rosterOf (envOf cs)))
+            -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (rb : (ReadBackReady {r = rosterOf (envOf cs)} cs))
+            -> Seeks ixp rb.demands -> Outcome (PlannedReadBack {r = rosterOf (envOf cs)} ixp (length params))
+planReadBack names sp w params rb seeks =
+  let statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path w.scans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 in
   andThen (planned w.at (planRel inputs rb.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\p => MkPlannedReadBack rb.name rb.head params p.statement p.advice p.advised occs) (projected w.at statement AsPlanned pr.entry)
+  mapOutcome (\p => MkPlannedReadBack rb.name rb.head p.statement p.advice p.advised occs) (projected w.at statement AsPlanned pr.entry)
 
 planReadBacks : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> (WriteIR (rosterOf (envOf cs)))
+             -> (params : List (StmtParam (rosterOf (envOf cs))))
              -> (rbs : List (ReadBackReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
-             -> Seeks ixp (readBackDemands rbs ws) -> Outcome (List (PlannedReadBack {r = rosterOf (envOf cs)} ixp), Seeks ixp ws)
-planReadBacks _ _ _ [] ss = Done ([], ss)
-planReadBacks names sp w (rb :: rbs) ss =
+             -> Seeks ixp (readBackDemands rbs ws) -> Outcome (List (PlannedReadBack {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planReadBacks _ _ _ _ [] ss = Done ([], ss)
+planReadBacks names sp w params (rb :: rbs) ss =
   let (mine, rest) = splitSeeks {xs = rb.demands} ss in
-  andThen (planReadBack names sp w rb mine) $ \b =>
-  mapOutcome (\(bs, left) => (b :: bs, left)) (planReadBacks names sp w rbs rest)
+  andThen (planReadBack names sp w params rb mine) $ \b =>
+  mapOutcome (\(bs, left) => (b :: bs, left)) (planReadBacks names sp w params rbs rest)
 
 ||| Where a statement is planned: the program or relation asking (its demands' origin), the relations it declares read
 ||| whole, and its node.
@@ -3510,7 +3523,10 @@ planWrites _ _ _ _ _ [] ss = Done ([], ss)
 planWrites rp names sp sz fns (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params
-                 ++ concatMap (\(n, s) => map (SplitColumn n) s.read.head.attributes) (zip [0 .. length wr.splits] wr.splits) in
+                 ++ concatMap (\(n, s) => map (SplitColumn n) s.read.head.attributes) (zip [0 .. length wr.splits] wr.splits)
+                 ++ concatMap (\c => let q = relRefName c.target in
+                                      if elem q (writeAdded w) then map (AddedColumn q) c.targetHeading.attributes else [])
+                              (writeChanges w) in
   case programIx rp (provedWriteRef wr.proved).path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (provedWriteRef wr.proved).path)))
     Found ix =>
@@ -3519,8 +3535,8 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
       andThen (planInserts names sp sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
       andThen (planCalls names sp sz w params fns wr.maintenance afterInserts) $ \(maintained, afterMaintenance) =>
       andThen (planProbes names sp sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
-      andThen (planReadBacks names sp w wr.readBacks afterProbes) $ \(backs, afterBacks) =>
-      andThen (planReadBacks names sp w wr.arms afterBacks) $ \(arms, rest) =>
+      andThen (planReadBacks names sp w params wr.readBacks afterProbes) $ \(backs, afterBacks) =>
+      andThen (planReadBacks names sp w params wr.arms afterBacks) $ \(arms, rest) =>
       mapOutcome (\(ws, left) => (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms :: ws, left))
         (planWrites rp names sp sz fns wrs rest)
 

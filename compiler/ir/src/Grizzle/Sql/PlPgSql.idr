@@ -74,9 +74,10 @@ public export
 data Capture : Type where
   ||| Run for its effect (a SELECT runs as PERFORM).
   NoCapture : Capture
-  ||| Appended to an array variable of the composite `type`:
-  ||| `WITH __c AS (<sql>) SELECT var || ARRAY(SELECT ROW(__c.*)::type FROM __c) INTO var`.
-  AppendRows : (var : SqlIdent) -> (type : QualIdent) -> Capture
+  ||| Each returned column `label` appended to its array `var`, the rows a data-changing statement returns (an insert's
+  ||| added tuples): `WITH __c AS (<sql>) SELECT var || coalesce(array_agg(__c.label), '{}'), … INTO var, … FROM __c`, one
+  ||| statement, so the arrays stand row for row.
+  AppendColumns : (columns : List1 (SqlIdent, SqlIdent)) -> Capture
   ||| `INTO STRICT vars`: exactly one row, else the call fails (P0002 / P0003), never a NULL variable.
   ExactlyInto : List1 SqlIdent -> Capture
   ||| The rows the statement affected (`GET DIAGNOSTICS var = ROW_COUNT` right after it, unwrapped).
@@ -197,10 +198,6 @@ record LoopExit (ar : Nat) where
 public export
 data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   PlRun : (b : SqlBody ar) -> Advised ev b -> Capture -> PlStmt ev ar
-  ||| An UPDATE whose `RETURNING old, new` captures are appended to two arrays (a transition constraint's Δ⁻, Δ⁺):
-  ||| `WITH __c AS (<update>) SELECT minus || ARRAY(SELECT __c.oldCol …), plus || … INTO minus, plus`.
-  PlUpdateOldNew : (u : UpdateStmt ar) -> Advised ev (BodyUpdate u) -> (minus : SqlIdent) -> (oldCol : SqlIdent)
-                -> (plus : SqlIdent) -> (newCol : SqlIdent) -> PlStmt ev ar
   PlAssign : (var : SqlIdent) -> SqlExpr ar NotNull -> PlStmt ev ar
   ||| A statement PostgreSQL checks natively (a foreign key, a key), run in a block of its own: one subtransaction,
   ||| rolled back alone when it raises one of its constraints' conditions, so its refusal's probe runs over the call's
@@ -252,13 +249,23 @@ record ResultColumn where
   name : SqlIdent
   type : SqlType
 
-||| What a function answers. Its RETURNS clause is derived from this, so the two cannot disagree.
+||| A read-back a write function answers: its SELECT, run after every statement and check under its advice, each row's
+||| columns appended in the order the query delivers them to their OUT arrays (`FOR __r IN <query> LOOP o_k := o_k ||
+||| __r.<label>; … END LOOP`), so the arrays stand row for row in the query's own order. Each column is its label in the
+||| query's select list, its OUT parameter and its element type.
+public export
+record BackOut (0 ev : Evidence) (ar : Nat) where
+  constructor MkBackOut
+  query : SelectStmt ar
+  advice : Advised ev (BodySelect query)
+  columns : List1 (SqlIdent, SqlIdent, SqlType)
+
+||| What a function answers. Its header is derived from this, so the two cannot disagree.
 public export
 data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
-  ReturnsNothing : PlResult ev ar
-  ||| `RETURN ROW(vars…, pg_current_xact_id())::type`: the read-back and the commit mark, one NOT NULL composite.
-  ReturnsRow : List SqlIdent -> (type : QualIdent) -> PlResult ev ar
-  ReturnsValue : SqlExpr ar NotNull -> SqlType -> PlResult ev ar
+  ||| A write's: one row of OUT parameters, `o_0` the commit mark (`pg_current_xact_id()`), then each read-back's columns'
+  ||| arrays in the read-backs' order (fnReturns).
+  ReturnsOut : List (BackOut ev ar) -> PlResult ev ar
   ||| `RETURN QUERY q; RETURN;`: a function RETURNS TABLE of `columns`, the query's select list in their order. The columns are
   ||| the function's OUT parameters, so no body statement names a column or a variable by one of their names unqualified.
   ReturnsTable : (columns : List1 ResultColumn) -> (q : SelectStmt ar) -> Advised ev (BodySelect q) -> PlResult ev ar
@@ -293,7 +300,8 @@ record PatternGuard where
 ||| A body, in the order it runs: its variables, its gates (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the split reads' fills the lock keys may read (as many as
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock, PlFill),
-||| the lock statement, the statements (writes, maintenance, captures), the set-wise checks, and the result.
+||| the lock statement, the statements (writes, maintenance, captures), the set-wise checks, and the read-backs it answers.
+||| A write's answers one row of OUT parameters (ReturnsOut), a load apply's a table (ReturnsTable).
 public export
 record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   constructor MkFnBody
@@ -328,17 +336,29 @@ data BodyParam : (args : Nat) -> Type where
   FromArg : Fin args -> BodyParam args
   FromLocal : SqlType -> BodyParam args
 
-||| What a function's RETURNS clause states, derived from its body's result so the two cannot disagree.
+||| What a function's header states of its answer, derived from its body's result so the two cannot disagree: its OUT
+||| parameters (a write's one row), or RETURNS TABLE of its columns (a load apply's).
 public export
-data FnReturns = ReturnsVoid | Returns SqlType | ReturnsTableOf (List1 ResultColumn)
+data FnReturns = ReturnsOuts (List1 (SqlIdent, SqlType)) | ReturnsTableOf (List1 ResultColumn)
+
+||| The commit mark's OUT parameter, `o_0`: the first column of every write function's one row.
+export
+markOut : SqlIdent
+markOut = spell (OutColumn 0)
 
 export
 fnReturns : FnBody ev dp ar -> FnReturns
 fnReturns b = case result b of
-  ReturnsNothing => ReturnsVoid
-  ReturnsRow _ t => Returns (TyNamed t)
-  ReturnsValue _ t => Returns t
+  ReturnsOut bs => ReturnsOuts ((markOut, TyBuiltin TXid8) ::: concatMap (\o => map (\(_, v, t) => (v, TyArray t)) (forget o.columns)) bs)
   ReturnsTable cs _ _ => ReturnsTableOf cs
+
+||| The columns a function's one call answers, each its name and type, in order: a write's OUT parameters, a load
+||| apply's table columns.
+export
+fnColumns : FnBody ev dp ar -> List1 (SqlIdent, SqlType)
+fnColumns b = case fnReturns b of
+  ReturnsOuts os => os
+  ReturnsTableOf cs => map (\c => (c.name, c.type)) cs
 
 ||| A generated function: its kind, the program's path (its lock proof is that program's), its content-addressed name
 ||| in the internals schema, its parameters (the call's
@@ -391,7 +411,6 @@ carryFill c (MkSplitFill q adv plain into) = MkSplitFill q (carryAdvised c adv) 
 mutual
   carryStmt : (0 c : Carry a b) -> PlStmt a ar -> PlStmt b ar
   carryStmt c (PlRun q adv cap) = PlRun q (carryAdvised c adv) cap
-  carryStmt c (PlUpdateOldNew u adv m o p n) = PlUpdateOldNew u (carryAdvised c adv) m o p n
   carryStmt _ (PlAssign v e) = PlAssign v e
   carryStmt c (PlNative q adv cap rs) = PlNative q (carryAdvised c adv) cap (map (carryNative c) rs)
   carryStmt c (PlCheck k) = PlCheck (carryCheck c k)
@@ -403,10 +422,11 @@ mutual
   carryStmts _ [] = []
   carryStmts c (s :: ss) = carryStmt c s :: carryStmts c ss
 
+carryBack : (0 c : Carry a b) -> BackOut a ar -> BackOut b ar
+carryBack c (MkBackOut q adv cols) = MkBackOut q (carryAdvised c adv) cols
+
 carryResult : (0 c : Carry a b) -> PlResult a ar -> PlResult b ar
-carryResult _ ReturnsNothing = ReturnsNothing
-carryResult _ (ReturnsRow vs t) = ReturnsRow vs t
-carryResult _ (ReturnsValue e t) = ReturnsValue e t
+carryResult c (ReturnsOut bs) = ReturnsOut (map (carryBack c) bs)
 carryResult c (ReturnsTable cs q adv) = ReturnsTable cs q (carryAdvised c adv)
 
 ||| A function spec carried to another evidence (Carry): every statement, check, fill, result and its lock statement

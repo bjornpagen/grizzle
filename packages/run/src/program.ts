@@ -351,9 +351,10 @@ export interface PageOf<Row> {
 }
 
 /**
- * A write: one call of its installed SECURITY DEFINER function (`SELECT * FROM "__grizzle_<root>".w_…(…)`), owned by
- * the role's writer role, then each of its read-backs, in one transaction. Its locks, strata, maintenance, constraint
- * checks and per-statement advice are the function's. Needs QueryDb.
+ * A write: one call of its installed SECURITY DEFINER function (`SELECT * FROM "__grizzle_<root>".w_…(…) AS __c`), owned
+ * by the role's writer role, in one transaction. Its locks, strata, maintenance, constraint checks, per-statement advice
+ * and read-backs are the function's: its one row is its commit mark, then each read-back's columns as arrays. Needs
+ * QueryDb.
  */
 export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends string> {
 	readonly tag: "Write"
@@ -365,10 +366,8 @@ export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends
 	readonly patterns: ReadonlyArray<PatternInput>
 	/** Each role's call: each role's writer role owns its own function, with that role's row security. */
 	readonly calls: RoleCalls<I, R>
-	/** Its read-backs, in order: each a read over the write's input, run after the call in its transaction. */
-	readonly reads: ReadonlyArray<ReadBack<I>>
-	/** The outcome: each read-back's rows (`backs`, in the read-backs' order) decoded, beside the call's own rows. */
-	readonly outcome: (rows: ReadonlyArray<Cells>, backs: ReadonlyArray<ReadonlyArray<Cells>>) => O
+	/** The outcome: the call's one row decoded, each read-back's rows read from its arrays (kit.back). */
+	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 	readonly footprint: LockFootprint<I>
 }
@@ -387,12 +386,6 @@ export type RowsMember<I> = {
 export interface LockFootprint<I> {
 	readonly fixed: number
 	readonly perRow: ReadonlyArray<{ readonly input: RowsMember<I>; readonly entries: number }>
-}
-
-/** A write's read-back: its outcome field's name and its statement over the write's input. */
-export interface ReadBack<I> {
-	readonly name: string
-	readonly prepared: Prepared<I>
 }
 
 /** The calls of a write or apply function, keyed by role: a role a program names without a call cannot be written. */

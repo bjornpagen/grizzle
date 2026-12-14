@@ -262,7 +262,7 @@ checkQuery t q = case sizeOfQuery noCalls q of
         tallyOne : Tally -> List (String, List Tuple) -> Tally
         tallyOne acc db =
           let actual = count q db
-              limit = evalBound b (tableRows q.atoms db) (\p => case p of { RowsOfParam n => length (relOf db n); RowsOfParent => 0 })
+              limit = evalBound b (tableRows q.atoms db) (\p => case p of { RowsOfParam n => length (relOf db n); RowsOfParent => 0; RowsAdded _ => 0 })
            in if actual > limit
                 then { violations $= (("under-bound " ++ show actual ++ " > " ++ show limit ++ " on " ++ show q
                                        ++ " db " ++ show db) ::) } acc

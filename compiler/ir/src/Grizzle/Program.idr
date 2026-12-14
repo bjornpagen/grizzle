@@ -253,12 +253,15 @@ export
 selectOnly : {0 ar : Nat} -> List1 (SelectItem ar) -> SelectStmt ar
 selectOnly is = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
-||| A call of an internals function on `$1 .. $n`, as a prepared statement: advised by none, its body naming the
-||| internals alone (paramsWalkNone).
+||| A call of an internals function of OUT parameters on `$1 .. $n`, as a prepared statement answering its one row's
+||| columns: `SELECT * FROM <internals>.f($1, …) AS __c` (a FROM function runs once; `(f(…)).*` would run it per column),
+||| advised by none, its body naming the internals alone.
 export
 internalCallStmt : {n : Nat} -> RootName -> Obj -> Vect n SqlType -> List Column -> Stmt ev
 internalCallStmt root fn types columns =
-  mkStmt (selectOnly (SelectExpr (EFnCall (Installed (Internals root fn)) (paramExprs (finsBelow n))) DerivedLabel ::: []))
+  mkStmt (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
+            [FromInstalled (Internals root fn) (paramExprs (finsBelow n)) (spell (Fixed LocalC)) (FnCols [])] NoWhere [] NoHaving))
+            [] NoLimit NoOffset)
     (Internal (rewrite paramsWalkNone {p = n} (finsBelow n) in Refl)) types columns
   where
     finsBelow : (k : Nat) -> List (Fin k)

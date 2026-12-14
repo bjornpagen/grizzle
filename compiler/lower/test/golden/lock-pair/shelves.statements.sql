@@ -1,2 +1,2 @@
-SET pg_plan_advice.advice = E''; PREPARE s__2xqo2bq5wb5ffzkk6cckd6np7dgphjkgyxtodga76pekfozwkoma(text[], text[]) AS SELECT "__grizzle__Shelves".w__67zmawsrhwuk4cje6rukw6u4veg2hkullgg3wsejplg4anbfjcwq($1::text[], $2::text[]);
-SET pg_plan_advice.advice = E''; PREPARE s__zco3aktmyfo3aeiao7qgkrjmoiopryvhxbxsjrr6lw26lj2ic2ra(text[], text[]) AS SELECT "__grizzle__Shelves".w__sb6mmw7546ax3vftidmu633ofwot3ozwkxm6p5xlxpjueo4doirq($1::text[], $2::text[]);
+SET pg_plan_advice.advice = E''; PREPARE s__slyi5jrllfljtnpocbp6sx5nihgssqfi4yr4hil3uvn3bnx57dia(text[], text[]) AS SELECT * FROM "__grizzle__Shelves".w__llgann2rwjsykeuynqua6pm54k7xflzl4u7e2erhsi3u6dz3pkka($1::text[], $2::text[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__62ivox4v2wyqmpqsjjp4ybomyjqa6c2kr7b6yp4gpitwoisigdbq(text[], text[]) AS SELECT * FROM "__grizzle__Shelves".w__ewh3taikyf55l7xallwor5xq3noj262jl5q6kglnb3quhyymxvaa($1::text[], $2::text[]) AS __c;

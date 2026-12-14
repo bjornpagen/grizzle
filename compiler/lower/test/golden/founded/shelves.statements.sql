@@ -1,1 +1,1 @@
-SET pg_plan_advice.advice = E''; PREPARE s__2ohg645b3p3lt4pehhygu3zreeezcl3p5bczqtgpixk4wvdel3aa(text[], text[]) AS SELECT "__grizzle__Shelves".w__nrzokwxvbif5od3whlmpkcxghrhlfjowxgd4ga2ssspdsm7hzmda($1::text[], $2::text[]);
+SET pg_plan_advice.advice = E''; PREPARE s__g3d7e2javnlpobsydgxh7zk4seoqyvluzletwpan5ss3gzocdy4q(text[], text[]) AS SELECT * FROM "__grizzle__Shelves".w__r4ruu6lek5gpqqyr5y62jbfj4wnut27zqx6jdvoeeblgwjgukuma($1::text[], $2::text[]) AS __c;

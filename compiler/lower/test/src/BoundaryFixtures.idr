@@ -145,19 +145,20 @@ itemsAt =
        input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
 ||| A write of an array of one-byte texts (each element checked), refused by its key's SQLSTATE and constraint, and
-||| its read-back `tagged`: the item's tags after the write, one row each, read in the write's transaction.
+||| its read-back `tagged`: the item's tags after the write, one row each, which the call's one row answers as an array
+||| a column (`o_1`, `o_2`) after the commit mark (`o_0`).
 tagItem : Outcome (ProgramSpec NoBodies)
 tagItem =
   let input = [FieldInput "item" itemIdWire, FieldInput "tags" (Array (text 1))]
       taggedRow = [("item", itemIdWire), ("tag", text 1)] in
-  andThen (prepared [(qtiType "ItemId"), (TyArray tText)] [col "tagItem" (TyBuiltin TXid8)] input (everyMember input)) (\call =>
-  mapOutcome (\back =>
+  mapOutcome (\call =>
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
-                            [MkReadBackSpec "tagged" back taggedRow] (MkCallFootprint 3 []))
+                            [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
       (singletonMap "author" call) Ungated)
-    (prepared [(qtiType "ItemId"), (TyArray tText)] [col "item" (qtiType "ItemId"), col "tag" tText] input (everyMember input)))
+    (prepared [(qtiType "ItemId"), (TyArray tText)]
+       [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
 ||| A sum in the input and in the result, and a numeric(5,2) input checked against its typmod, and an
 ||| integral numeric exact past 2^53 both ways.

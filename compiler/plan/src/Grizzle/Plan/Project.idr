@@ -162,10 +162,12 @@ arraysItem {r} cat src h arrays alias cols@(c :: cs) =
     columns = case src of
       OfRows RowsOfParent => FnColsOrdinal (c ::: cs) nestOrdinal
       OfRows (RowsOfParam _) => FnCols (c :: cs)
+      OfRows (RowsAdded _) => FnCols (c :: cs)
       OfConstants => FnCols (c :: cs)
     numberItem : RowsOrigin -> List (SelectItem ar)
     numberItem (OfRows RowsOfParent) = [SelectExpr (ECol alias nestOrdinal) (Labelled nestOrdinal)]
     numberItem (OfRows (RowsOfParam _)) = []
+    numberItem (OfRows (RowsAdded _)) = []
     numberItem OfConstants = []
     isSum : (ScalarTy r) -> Bool
     isSum (TySum _) = True
@@ -310,7 +312,6 @@ relAlias : RegionRel {r} ip fv n -> Out SqlIdent
 relAlias rr = case rr.source of
   TableRel o _ _ => Right (aliasIdent o)
   ArrayRows o _ => Right (aliasIdent o)
-  DeltaRows o _ => Right (aliasIdent o)
   BuiltinRows o _ => Right (aliasIdent o)
   FencedRel sig _ => Right (fenceIdent sig.name)
   ImportView o _ _ _ => Right (aliasIdent o)
@@ -334,7 +335,6 @@ colExpr {r} rg c =
       TableRel o _ _ => own o rr
       ArrayRows o _ => own o rr
       ImportView o _ _ _ => own o rr
-      DeltaRows o _ => own o rr
       BuiltinRows o _ => own o rr
   where
     own : OccId -> RegionRel {r} ip fv n -> Out (SqlExpr ar NotNull)
@@ -511,7 +511,6 @@ mutual
         -- read as itself, never under OFFSET 0: PostgreSQL pushes the read's predicates into the barrier view (Plan.Node)
         ImportView o _ v _ => Right (FromTable (Named v) (aliasIdent o))
         ArrayRows o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
-        DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
         BuiltinRows o call => builtinItem (spellIn st (MkEnclosing rg :: outer)) (aliasIdent o) call
         FencedRel sig f => case sig.kind of
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
@@ -609,6 +608,7 @@ parentOccurrence (rr :: rs) = case rr.source of
   ArrayRows o rows => case rows.origin of
     OfRows RowsOfParent => Found o
     OfRows (RowsOfParam _) => parentOccurrence rs
+    OfRows (RowsAdded _) => parentOccurrence rs
     OfConstants => parentOccurrence rs
   _ => parentOccurrence rs
 
@@ -993,7 +993,6 @@ nodeItems {r} rg tgt (Scan k ak) =
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]
     scanItem t (WholeScan _) = [SeqScanItem t]
     scanItem _ ValuesScan = []
-    scanItem _ DeltaScan = []
     scanItem _ FunctionScan = []
     scanItem _ FencedScan = []
     scanItem _ ViewScan = []

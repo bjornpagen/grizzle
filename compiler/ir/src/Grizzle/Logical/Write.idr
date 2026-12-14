@@ -387,3 +387,13 @@ writeReads w = map (\l => MkSomeRel l.before [] l.letHeading l.letBody) (letsInO
     reads c = MkSomeRel w.letEnv [] (inputHeading c) (input c)
            :: map (\g => MkSomeRel [] [inputHeading c] (predHeading g) (predBody g)) (guards c)
 
+||| The relations whose added tuples the program reads (`added R`: in a read-back, or in a later stratum's change's
+||| input or guard), each once, in the order of the changes that insert into them: each such change's statement returns
+||| its rows into the write function's arrays.
+export
+writeAdded : (WriteIR r) -> List QualName
+writeAdded w =
+  let read = concatMap (\b => nestedAdded (readPlan b)) (readBacks w)
+             ++ concatMap (\c => relAdded (input c) ++ concatMap (\g => relAdded (predBody g)) (guards c)) (writeChanges w) in
+  filter (\q => elem q read) (map (\c => relRefName (target c)) (writeChanges w))
+

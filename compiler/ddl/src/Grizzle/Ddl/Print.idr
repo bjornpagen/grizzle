@@ -337,10 +337,16 @@ resultWords (ResultType t)   = kw KReturns <~> sqlType t
 resultWords (ResultSetOf q)  = kws [KReturns, KSetof] <~> qual q
 resultWords (ResultTable fs) = kws [KReturns, KTable] <~> parens (commaSep (map compositeField (neToList fs)))
 
-returnsWords : FnReturns -> Sql
-returnsWords ReturnsVoid      = kws [KReturns, KVoid]
-returnsWords (Returns t)      = kw KReturns <~> sqlType t
-returnsWords (ReturnsTableOf cs) = kws [KReturns, KTable] <~> parens (commaSep (map (\c => ident c.name <~> sqlType c.type) (forget cs)))
+-- A function's header after its parameters, before `rest`: a load apply's RETURNS TABLE; a write's nothing, its OUT
+-- parameters (outDefs) answering its one row.
+answered : FnReturns -> Sql -> Sql
+answered (ReturnsOuts _) rest = rest
+answered (ReturnsTableOf cs) rest = kws [KReturns, KTable] <~> parens (commaSep (map (\c => ident c.name <~> sqlType c.type) (forget cs))) <~> rest
+
+-- A write function's OUT parameters, each `OUT <name> <type>`, after its parameters; none of a load apply.
+outDefs : FnReturns -> List Sql
+outDefs (ReturnsOuts os) = map (\(v, t) => kw KOut <~> ident v <~> sqlType t) (forget os)
+outDefs (ReturnsTableOf _) = []
 
 export
 signature : QualIdent -> List FnParam -> Sql
@@ -403,9 +409,11 @@ functionSql mode f =
 writeFunctionSql : WriteFunctionObj ev -> NonEmpty Sql
 writeFunctionSql w =
   let sp' = writeSpec w
-      create = kws [KCreate, KFunction] <~> qual sp'.name <+> parens (commaSep (map paramDef (toList sp'.params)))
-        <~> returnsWords (fnReturns sp'.body) <~> kws [KLanguage, KPlpgsql, KVolatile] <~> definerConfig (writeAdvice w) <~> kw KAs
-        <~> esc (EscSql (fnBodySql sp'.binds sp'.body))
+      -- a write's one row is its OUT parameters' (RETURNS record, PostgreSQL's for a function of OUT parameters), a load
+      -- apply's its RETURNS TABLE
+      create = kws [KCreate, KFunction] <~> qual sp'.name <+> parens (commaSep (map paramDef (toList sp'.params) ++ outDefs (fnReturns sp'.body)))
+        <~> answered (fnReturns sp'.body) (kws [KLanguage, KPlpgsql, KVolatile] <~> definerConfig (writeAdvice w) <~> kw KAs
+        <~> esc (EscSql (fnBodySql sp'.binds sp'.body)))
    in functionStatements sp'.name create (signature sp'.name (toList sp'.params)) (DefinerOwnedBy (writeOwner w) (writeAdvice w))
         [writeCaller w]
 

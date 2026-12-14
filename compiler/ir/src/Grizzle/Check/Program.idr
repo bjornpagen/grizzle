@@ -221,6 +221,9 @@ record Env (s : CheckedSchema) where
   ||| rows its read binds, so its let is the value's at this binding (valueLetName), never another read's.
   envRowsAbs : List (String, RowsRef)
   envRowsKey : String
+  ||| The stored relations whose added tuples (`added R`) a program's rule here may read: those a change the rule follows
+  ||| inserts into (a read-back follows every change of its program; a change, none of its own stratum's).
+  envAdded : List (Decl (envOf s) KRelation)
 
 envLayer : {s : CheckedSchema} -> (Env s) -> String
 envLayer e = e.term.layer
@@ -237,7 +240,7 @@ envRowsParams e = e.term.rowsParams
 mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap String (ScalarTy (rosterOf (envOf s))) -> TotalMap String (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
 mkEnv s nt site layer ps rps at =
   MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [])
-        nt site [] [] ""
+        nt site [] [] "" []
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its
 ||| layer's, reading no parameter, at its node.
@@ -380,6 +383,8 @@ atomSubject _ (AtomRel r) = relRefName r
 atomSubject _ (AtomDerived r) = derivedRefName r
 atomSubject layer (AtomRows (RowsOfParam p) _) = MkQualName (MkSchemaName layer) p
 atomSubject layer (AtomRows RowsOfParent _) = MkQualName (MkSchemaName layer) "parent"
+-- the tuples a write added to a relation, named as the relation they are tuples of
+atomSubject _ (AtomRows (RowsAdded q) _) = q
 atomSubject layer (AtomCall fn _ _) = MkQualName (MkSchemaName layer) fn
 atomSubject layer (AtomLet _ _) = MkQualName (MkSchemaName layer) "self"
 atomSubject layer (AtomValues _ _) = MkQualName (MkSchemaName layer) "values"
@@ -466,6 +471,15 @@ atomOf env renv _ (SourceLet n) = case lookupAssoc (nameText n) env.envLets of
     RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
     RowMissing => ice (Missed (LookupMember MRow (SubjectNode env.term.at)))
   Missing => notYet env LetRead
+-- the tuples the program's own change inserted into a stored relation (`added R`), read where a change the rule follows
+-- inserts into it (envAdded: a read-back's are every change's of its program), refused at its node elsewhere: no statement
+-- before the read adds a tuple to it, so it names no rows. Its heading is the relation's own.
+atomOf env _ _ (SourceAdded n) = case lookupName (envNames env) KRelation (nameText n) of
+  Found r =>
+    if any (\a => case decEqDecl a r of { Yes _ => True; No _ => False }) env.envAdded
+      then Done (MkSomeAtom (heading (envOf s) r) (AtomRows (RowsAdded (declName (envOf s) r)) (heading (envOf s) r)))
+      else refuse env (AddedNotInserted (declName (envOf s) r))
+  Missing => refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
 atomOf env renv cenv src = case envSite env of
   ProgramRule _ => notYet env AtomOverOther
   DerivedRule rec _ => wider rec src
@@ -488,7 +502,7 @@ atomOf env renv cenv src = case envSite env of
     wider _ (SourceRelation n) = refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
     wider _ (SourceRelationParam n) = refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
     wider _ (SourceLet _) = notYet env LetRead
-    wider _ (SourceAdded _) = notYet env AddedRead
+    wider _ (SourceAdded n) = refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
     wider _ (SourceSumArm _ _) = notYet env SumArmRows
     -- den's expansion resolves every request source to its relation before the checker reads it
     wider _ (SourceRequest _) = ice (Missed (LookupKind DeclFlow))
@@ -3788,11 +3802,13 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
                  _ => []) (indexed params)
       ps = programParams c nt layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
-    let env = paramsEnv c nt qs layer at params' in
+    let env = paramsEnv c nt qs layer at params'
+        -- a read after every stratum (a read-back, an outcome arm) reads the added tuples of every insert of the program
+        afterAll = { envAdded := insertsOf (neToList strata) } env in
     andThen (strataOf env [] NoLets byStratum) (\(MkBuiltStrata _ fin chain built _) =>
-    andThen (both (both (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) fin r)
+    andThen (both (both (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under afterAll [AtKey "reads", AtIndex j]) fin r)
                                    (indexed reads))
-                        (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) env at (layerOf p) (map (.arm) expecteds) (map (.name) reads) arms))
+                        (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) afterAll at (layerOf p) (map (.arm) expecteds) (map (.name) reads) arms))
                   (gatesOf c nt env at gates)) (\((backs, (ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
@@ -3807,6 +3823,18 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
 
     changesAt : Nat -> JsonPath
     changesAt k = strataAt k ++ [AtKey "changes"]
+
+    -- the stored relations a change of `sts` inserts into (an insert or a put): what a rule following those strata may
+    -- read the added tuples of (a read-back follows every stratum; a stratum's changes, the strata before it)
+    insertsOf : List StratumDesc -> List (Decl (envOf c) KRelation)
+    insertsOf sts = concatMap inserted (concatMap (\st => neToList st.changes) sts)
+      where
+        -- a relation an insert or a put of the change writes; a den request target is expanded to its relation before
+        -- this check (buildChange holds none), so it adds no relation here
+        inserted : ChangeDesc -> List (Decl (envOf c) KRelation)
+        inserted (MkChange ChangeInsert (TargetRelation n) _) = case lookupName nt KRelation n.text of { Found r => [r]; Missing => [] }
+        inserted (MkChange ChangePut (TargetRelation n) _) = case lookupName nt KRelation n.text of { Found r => [r]; Missing => [] }
+        inserted _ = []
 
     -- Whether a change can meet a conflict on a relation's key (it writes rows of it) or on an inclusion out of a child
     -- into a parent (it writes rows of the child, or moves or removes rows of the parent).
@@ -3893,13 +3921,16 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
           then [refuseAt (changesAt k ++ [AtIndex j]) (TwoMembersOneKey (declName (envOf c) r))] else [])
       ++ twice k rest
 
-    -- A stratum's every change at its node `strata[k].changes[j]`, in the description's order, over the lets `ls`.
+    -- A stratum's every change at its node `strata[k].changes[j]`, in the description's order, over the lets `ls`; its
+    -- changes read the added tuples of the strata before it, never their own stratum's.
     stratumOf : Env c -> (ls : List (Heading (rosterOf (envOf c)))) -> (Nat, StratumDesc) -> Outcome (NonEmpty (Decl (envOf c) KRelation, Change (rosterOf (envOf c)) ls))
-    stratumOf env ls (k, st) = case st.changes of
-      MkNonEmpty d ds =>
-        mapOutcome (\(x, xs) => MkNonEmpty x xs)
-          (both (buildChange c nt env ls erasing (changesAt k ++ [AtIndex 0]) d)
-                (gatherAll (\(j, e) => buildChange c nt env ls erasing (changesAt k ++ [AtIndex (S j)]) e) (indexed ds)))
+    stratumOf env ls (k, st) =
+      let senv = { envAdded := insertsOf (take k (neToList strata)) } env in
+      case st.changes of
+        MkNonEmpty d ds =>
+          mapOutcome (\(x, xs) => MkNonEmpty x xs)
+            (both (buildChange c nt senv ls erasing (changesAt k ++ [AtIndex 0]) d)
+                  (gatherAll (\(j, e) => buildChange c nt senv ls erasing (changesAt k ++ [AtIndex (S j)]) e) (indexed ds)))
 
     -- Stratum k and every later one, in order: its lets (at strata[k].lets, each over the lets before it), then its
     -- changes over them; every change then read under every let of the program.

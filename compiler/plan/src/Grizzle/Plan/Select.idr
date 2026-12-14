@@ -101,7 +101,6 @@ data RelReads = OwnOccurrence OccId | ThroughFence Nat
 relReads : RelSource {r} fv -> RelReads
 relReads (TableRel o _ _) = OwnOccurrence o
 relReads (ArrayRows o _) = OwnOccurrence o
-relReads (DeltaRows o _) = OwnOccurrence o
 relReads (BuiltinRows o _) = OwnOccurrence o
 relReads (FencedRel _ f) = ThroughFence (finToNat f)
 relReads (ImportView o _ _ _) = OwnOccurrence o
@@ -188,7 +187,6 @@ problemFaults {r} p sql =
     occurrencesOf rg = concatMap (\rr => case rr.source of
                                           TableRel o _ _ => [o]
                                           ArrayRows o _ => [o]
-                                          DeltaRows o _ => [o]
                                           BuiltinRows o _ => [o]
                                           ImportView o _ _ _ => [o]
                                           FencedRel _ _ => []) (toList rg.rels)

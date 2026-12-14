@@ -559,6 +559,7 @@ atomSig (AtomDerived ref) = "D" ++ (derivedRefName ref).name
 atomSig (AtomLet _ ix) = "L" ++ show (letPos ix)
 atomSig (AtomRows (RowsOfParam p) _) = "W" ++ p
 atomSig (AtomRows RowsOfParent _) = "P"
+atomSig (AtomRows (RowsAdded q) _) = "A" ++ q.name
 atomSig (AtomValues _ rows) = "V" ++ show (length rows)
 atomSig (AtomCall fn _ args) = "C" ++ fn ++ namedSpelling spellR args
 

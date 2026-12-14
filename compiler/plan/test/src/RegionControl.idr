@@ -12,6 +12,8 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
+import Grizzle.Refusal
+import Grizzle.Logical.Sql
 import Grizzle.Sql.Ast
 import Grizzle.Analysis.Index
 import Grizzle.Check.Schema
@@ -41,8 +43,8 @@ Out = MkHeading [] Refl
 
 public export
 Delta : {0 s : CheckedSchema} -> RegionRel {r} (NoIndexes {s}) 0 1
-Delta = MkRegionRel (DeltaRows (MkOccId 0) Column) (MkHeading [] Refl) []
-          (MkNonEmpty (MkAccess DeltaScan noRels (atMost 1) []) [])
+Delta = MkRegionRel (ArrayRows (MkOccId 0) (MkRowsSpell OfConstants (\_, a, _ => Done (FromCte a a)))) (MkHeading [] Refl) []
+          (MkNonEmpty (MkAccess ValuesScan noRels (atMost 1) []) [])
 
 ||| A region of `n` relations, its output Out, no edge, predicate or wanted order.
 public export

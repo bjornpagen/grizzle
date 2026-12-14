@@ -243,6 +243,7 @@ paramText : (StmtParam r) -> String
 paramText (ScalarArg n _) = n
 paramText (RowsField n a) = n ++ "." ++ attrNameText a.attributeName
 paramText (SplitColumn k a) = show k ++ "." ++ attrNameText a.attributeName
+paramText (AddedColumn q a) = "added." ++ q.name ++ "." ++ attrNameText a.attributeName
 paramText (ParentField a) = "parent." ++ attrNameText a.attributeName
 paramText (PageArg PageRows) = "page.rows"
 paramText (PageArg (AnchorPart i _)) = "page.anchor." ++ show i
@@ -289,7 +290,6 @@ stmtText names (ChangeStmt _ access st checks) =
     computedText : WriteAccess {r} p ar -> String
     computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printBody cc.probe.sql) ccs
     computedText _ = ""
-stmtText _ (ReadBackStmt st) = "readback " ++ printBody st.sql
 stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
 stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
 stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name ++ " " ++ printBody st.sql

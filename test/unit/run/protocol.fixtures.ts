@@ -131,7 +131,6 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 			encode: (i) => encodedOf([i.item])
 		}
 	},
-	reads: [],
 	outcome: (rows) => rows[0]?.[0] ?? "",
 	footprint: { fixed: 4, perRow: [] },
 	refusals: [

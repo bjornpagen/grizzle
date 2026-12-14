@@ -71,14 +71,13 @@ derivedName d = tsIdent (derivedText d)
 ||| by body, `n` a row's position in
 ||| it, `documents` a load's documents (`c`, the kit, is TsAst's `EKitArrow`'s alone).
 public export
-data CodecParam = PArm | PBacks | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow
+data CodecParam = PArm | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow
                 | PRows | PText | PValue | PLevel | PIndex | PLevels | PDocuments
 
 ||| A parameter's name, each a name by its literal's proof.
 public export
 param : CodecParam -> TsName
 param PArm     = tsNameLit "a"
-param PBacks   = tsNameLit "backs"
 param PDetail  = tsNameLit "d"
 param PElem    = tsNameLit "e"
 param PFields  = tsNameLit "f"
@@ -101,7 +100,6 @@ param PDocuments = tsNameLit "documents"
 export
 unread : CodecParam -> TsName
 unread PArm     = tsNameLit "_a"
-unread PBacks   = tsNameLit "_backs"
 unread PDetail  = tsNameLit "_d"
 unread PElem    = tsNameLit "_e"
 unread PFields  = tsNameLit "_f"
@@ -1032,14 +1030,13 @@ record RefusalSpec (0 ev : Evidence) (k : Nat) where
   key : List1 (PropKey, Wire)
   violating : ViolatingSpec ev k
 
-||| A write's read-back as its module states it: its field of the write's outcome, its prepared statement (over the
-||| write's whole input, run after the call in the write's transaction, so it reads the write's rows) and its rows'
-||| wires.
+||| A write's read-back as its module states it: its field of the write's outcome and its rows' wires. Its rows are
+||| answered by the write function itself, in the call's one row: each column an array of its values, after the commit
+||| mark and the read-backs before it (Lower.Program), so the module reads its rows from the call's row.
 public export
-record ReadBackSpec (0 ev : Evidence) (k : Nat) where
+record ReadBackSpec where
   constructor MkReadBackSpec
   readKey : PropKey
-  prepared : PreparedSpec ev k WholeInput
   output : List (PropKey, Wire)
 
 ||| A nested read's child as its module states it: its field of its parent's row, its cardinality (a Many child an array
@@ -1083,7 +1080,7 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   PageCase  : PageSpec ev k -> CaseSpec ev k
   ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
   ||| program's `roles`, `CallOf`).
-  WriteCase : List (RefusalSpec ev k) -> List (ReadBackSpec ev k) -> CallFootprint k -> CaseSpec ev k
+  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> CaseSpec ev k
   ||| A load: its COPYs, its refusals and its lock footprint (each role's call of its own apply function is the program's
   ||| `roles`).
   LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> CaseSpec ev k

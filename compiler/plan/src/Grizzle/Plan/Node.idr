@@ -476,9 +476,9 @@ data ImportRead : (0 relation : QualName) -> Type where
   ||| as a whole read's is.
   KeyedDerivedImport : (advice : List AdviceItem) -> ImportRead relation
 
-||| What a region's relation reads: a table, rows read as column arrays (`unnest` of a relation parameter's arrays, as
-||| its statement binds them, or of a values list's constants), or a write function's captured
-||| delta of a relation (`unnest(<variable>)`, Name's delta variable, spelled by the region builder), each a relation
+||| What a region's relation reads: a table, or rows read as column arrays (`unnest` of a relation parameter's arrays, as
+||| its statement binds them, of the tuples a write added, as its function captured them, or of a values list's
+||| constants), each a relation
 ||| occurrence with a statement-unique `occurrence` from which its alias is spelled (Name), so no advice target ever
 ||| needs an occurrence number and none can match a callee's query; or fence `fence` of the problem, one of the `fv`
 ||| fences laid before the region reading it (so no region reads itself or a later fence), beside its signature, the
@@ -487,7 +487,6 @@ public export
 data RelSource : {0 r : Roster} -> (fv : Nat) -> Type where
   TableRel : (occurrence : OccId) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource {r} fv
   ArrayRows : (occurrence : OccId) -> (rows : (RowsSpell r)) -> RelSource {r} fv
-  DeltaRows : (occurrence : OccId) -> (variable : SqlIdent) -> RelSource {r} fv
   FencedRel : (sig : FenceSig) -> (fence : Fin fv) -> RelSource {r} fv
   ||| A set-returning builtin's rows, `ROWS FROM (...) AS g_<occurrence>(columns)` joined below the relations its
   ||| arguments read (its access's `needs`), so it stands only on the inner side of a join below them.
@@ -531,7 +530,7 @@ record TableSeek {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 relation : QualNa
   shape : SeekShape
 
 ||| A relation's scan, by PostgreSQL's plan node, as its source admits it: a table by an index seek of its own, a
-||| column arrays (a relation parameter's or a values list's) or a delta by a values scan, a fence by a CTE or subquery scan of that fence, an import
+||| column arrays (a relation parameter's, a write's added tuples or a values list's) by a values scan, a fence by a CTE or subquery scan of that fence, an import
 ||| by a subquery scan of its view. A sequential scan stands only as a program's declared whole read (WholeScan); every
 ||| other table read is a planned seek, a constant one included (a two-page seek, never chosen from statistics).
 public export
@@ -542,7 +541,6 @@ data ScanFor : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -
   ||| whole read delivering no order is advised SEQ_SCAN, never a walk of an index it would not follow.
   WholeScan : (0 declared : ScanDeclared relation) -> ScanFor {r} ip (TableRel occurrence relation table)
   ValuesScan : ScanFor {r} ip (ArrayRows occurrence rows)
-  DeltaScan : ScanFor {r} ip (DeltaRows occurrence variable)
   FencedScan : ScanFor {r} ip (FencedRel sig fence)
   ||| A builtin's rows, by a function scan of its call under each row of the relations it needs.
   FunctionScan : ScanFor {r} ip (BuiltinRows occurrence call)
@@ -554,7 +552,6 @@ public export
 liftSource : (Fin a -> Fin b) -> RelSource {r} a -> RelSource {r} b
 liftSource _ (TableRel o rg s) = TableRel o rg s
 liftSource _ (ArrayRows o rs) = ArrayRows o rs
-liftSource _ (DeltaRows o v) = DeltaRows o v
 liftSource g (FencedRel sig f) = FencedRel sig (g f)
 liftSource _ (BuiltinRows o c) = BuiltinRows o c
 liftSource _ (ImportView o q v rg) = ImportView o q v rg
@@ -565,7 +562,6 @@ liftScan : (g : Fin a -> Fin b) -> ScanFor {r} ip s -> ScanFor {r} ip (liftSourc
 liftScan _ (IndexScan ts) = IndexScan ts
 liftScan _ (WholeScan d) = WholeScan d
 liftScan _ ValuesScan = ValuesScan
-liftScan _ DeltaScan = DeltaScan
 liftScan _ FencedScan = FencedScan
 liftScan _ FunctionScan = FunctionScan
 liftScan _ ViewScan = ViewScan
@@ -591,7 +587,6 @@ accessGrowth fenceGrowth a =
     FencedScan => fenceGrowth
     FunctionScan => if isBounded a.visits then OConst else OOutputSeek
     ValuesScan => OConst
-    DeltaScan => OConst
     ViewScan => if isBounded a.visits then OConst else OFullScan
     WholeScan _ => OFullScan
     IndexScan ts => case ts.shape of
@@ -608,7 +603,6 @@ fetchesHeap a = case a.scan of
   IndexScan _ => True
   WholeScan _ => True
   ValuesScan => False
-  DeltaScan => False
   FunctionScan => False
   FencedScan => False
   ViewScan => False
@@ -621,7 +615,6 @@ restorable a = case a.scan of
   IndexScan _ => isNone a.needs
   WholeScan _ => False
   ValuesScan => False
-  DeltaScan => False
   FencedScan => False
   ViewScan => False
   FunctionScan => False

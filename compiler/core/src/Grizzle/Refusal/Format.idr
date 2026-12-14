@@ -734,7 +734,6 @@ unimplementedDoc ChangeBranches = "a change of two branches"
 unimplementedDoc LetRead = "a read of an update program's let"
 unimplementedDoc LetReadingNoRelation = "an update program's let reading no stored relation"
 unimplementedDoc WriteOutcome = "lowering an update program's outcome arms"
-unimplementedDoc AddedRead = "a read of the tuples a call added to a relation"
 unimplementedDoc RowsNotLetBound = "rows other than a relation parameter's own bound at a bound query's own atoms or inside rows a reader binds"
 unimplementedDoc RowsBeyondRules = "rows a reader binds stated by a relation expression other than a union of rules"
 unimplementedDoc RowsReadingParameter = "rows a bound query's rules state reading one of its scalar parameters"
@@ -834,7 +833,7 @@ unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> nonScalarDoc 
 unimplementedDoc (CopiedNonScalar k c) = "a COPY of the " <+> nonScalarDoc k <+> " column " <+> Quote (QName c)
 unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-back"
 unimplementedDoc FoundingKeyUnbound = "a write-once group's member written at a key no parameter, claim or input field gives"
-unimplementedDoc WriteReadBack = "a write's read-back"
+unimplementedDoc ArrayColumnReadBack = "a read-back column of an array type"
 unimplementedDoc WriteOverParameterLimit = "a write of more than 100 parameters"
 unimplementedDoc LoadServedByRoute = "a load served by an HTTP route"
 unimplementedDoc SnapshotServedByEndpoint = "a snapshot served by an endpoint"
@@ -1202,6 +1201,8 @@ refusalDoc (OutcomeArmRefused a ArmNotFlat) = "the outcome arm " <+> quoted (use
 refusalDoc (OutcomeArmRefused a ArmNamedCommitted) = "the outcome arm " <+> quoted (userNameText a) <+> " takes the tag of a call that states no arm; name it otherwise"
 refusalDoc (OutcomeArmRefused a (ArmFieldIsReadBack f)) =
   "the outcome arm " <+> quoted (userNameText a) <+> " has a field " <+> quoted (userNameText f) <+> ", which a read-back of this program is named; a call answers both side by side, so name one otherwise"
+refusalDoc (AddedNotInserted r) =
+  "this reads the tuples the call added to " <+> qual r <+> ", but no change before the read inserts into it; read " <+> qual r <+> " itself, or insert into it in an earlier stratum"
 refusalDoc (NotRobust ws) =
   "these writes are not robust against READ COMMITTED (a dangerous cycle in their summary graph): " <+> joinDocs ", " (map qual (neToList ws))
     <+> "; put their relations in one lock group"

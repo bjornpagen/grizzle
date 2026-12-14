@@ -1427,6 +1427,8 @@ inputTerm lets (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (pr
     RowOfAtom (AtomRows (RowsOfParam p) hd) => Found (KeyBatchField p (attrNameText (attributeName (colAttribute hd c))))
     -- a nested read's parent rows feed no write
     RowOfAtom (AtomRows RowsOfParent _) => Missing
+    -- the tuples a write added feed no change of its own stratum
+    RowOfAtom (AtomRows (RowsAdded _) _) => Missing
     RowOfAtom (AtomRel _) => Missing
     RowOfAtom (AtomDerived _) => Missing
     RowOfAtom (AtomLet hd ix) => case lets of

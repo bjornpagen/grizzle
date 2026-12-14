@@ -101,8 +101,8 @@ data RMember : Nat -> Type where
   KitNarrow       : RMember 2
   ||| `R.kit.one(rows, decode)`: the one row of a read of cardinality One.
   KitOne          : RMember 2
-  ||| `R.kit.back(backs, i)`: the rows of a write's read-back `i`, answered in the write's pipeline.
-  KitBack         : RMember 2
+  ||| `R.kit.back(rows, at, width)`: the rows of a write's read-back, its `width` arrays from column `at` of the call's row.
+  KitBack         : RMember 3
   ||| `R.kit.body(levels, name, decode)`: the level of a snapshot's body `name`, answered in the snapshot's pipeline,
   ||| decoded (a body it did not answer is a defect).
   KitBody         : RMember 3
