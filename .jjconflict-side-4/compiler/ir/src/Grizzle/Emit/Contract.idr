@@ -20,13 +20,14 @@ import Grizzle.Program
 ------------------------------------------------------------------------------------------------------------------------
 -- Wire layouts
 
-||| A scalar's wire form: its PostgreSQL type's text input and output. `WSha256` is a bytea of exactly 32 bytes. A
-||| numeric carries its column's typmod, so the encoder refuses a value past the column's precision or scale rather
-||| than letting PostgreSQL's cast round it.
+||| A scalar's wire form: its PostgreSQL type's text input and output. `WSha256` is a bytea of exactly 32 bytes and
+||| `WNatural` an int8 of at least 0, each its column's CHECK stated by the encoder before any call. A numeric carries
+||| its column's typmod, so the encoder refuses a value past the column's precision or scale rather than letting
+||| PostgreSQL's cast round it.
 public export
 data WireScalar
-  = WBool | WInt2 | WInt4 | WInt8 | WFloat4 | WFloat8 | WNumeric NumericPrecision | WTimestamp | WDate | WUuid
-  | WInet | WCidr | WMoney | WSha256
+  = WBool | WInt2 | WInt4 | WInt8 | WNatural | WFloat4 | WFloat8 | WNumeric NumericPrecision | WTimestamp | WDate
+  | WUuid | WInet | WCidr | WMoney | WSha256
 
 ||| Whether an encoder checks a text's NFC form (NFC quick check, ASCII fast path) or the compile proved it.
 public export

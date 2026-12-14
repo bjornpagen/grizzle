@@ -39,8 +39,8 @@ importSpecifier Edge    = "@bjornpagen/grizzle/edge"
 ||| of a declared typmod its precision and scale).
 public export
 data FixedTag
-  = TagBool | TagInt2 | TagInt4 | TagInt8 | TagFloat4 | TagFloat8 | TagNumeric | TagNumericIntegral | TagTimestamp
-  | TagDate | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
+  = TagBool | TagInt2 | TagInt4 | TagInt8 | TagNatural | TagFloat4 | TagFloat8 | TagNumeric | TagNumericIntegral
+  | TagTimestamp | TagDate | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
 
 ||| A wire type's one name in every kit: a fixed scalar, a text, or bytes.
 public export
@@ -52,6 +52,7 @@ fixedName TagBool      = "bool"
 fixedName TagInt2      = "int2"
 fixedName TagInt4      = "int4"
 fixedName TagInt8      = "int8"
+fixedName TagNatural   = "natural"
 fixedName TagFloat4    = "float4"
 fixedName TagFloat8    = "float8"
 fixedName TagNumeric   = "numeric"
@@ -73,8 +74,8 @@ readName ReadBytea = "bytea"
 export
 allFixed : List FixedTag
 allFixed =
-  [ TagBool, TagInt2, TagInt4, TagInt8, TagFloat4, TagFloat8, TagNumeric, TagNumericIntegral, TagTimestamp, TagDate
-  , TagUuid, TagInet, TagCidr, TagMoney, TagSha256 ]
+  [ TagBool, TagInt2, TagInt4, TagInt8, TagNatural, TagFloat4, TagFloat8, TagNumeric, TagNumericIntegral, TagTimestamp
+  , TagDate, TagUuid, TagInet, TagCidr, TagMoney, TagSha256 ]
 
 export
 allRead : List ReadTag
@@ -206,6 +207,7 @@ data BinaryWriter : FixedTag -> Type where
   BinInt2      : BinaryWriter TagInt2
   BinInt4      : BinaryWriter TagInt4
   BinInt8      : BinaryWriter TagInt8
+  BinNatural   : BinaryWriter TagNatural
   BinFloat4    : BinaryWriter TagFloat4
   BinFloat8    : BinaryWriter TagFloat8
   BinNumeric   : BinaryWriter TagNumeric
@@ -227,6 +229,7 @@ binaryWriter TagBool      = Writes BinBool
 binaryWriter TagInt2      = Writes BinInt2
 binaryWriter TagInt4      = Writes BinInt4
 binaryWriter TagInt8      = Writes BinInt8
+binaryWriter TagNatural   = Writes BinNatural
 binaryWriter TagFloat4    = Writes BinFloat4
 binaryWriter TagFloat8    = Writes BinFloat8
 binaryWriter TagNumeric   = Writes BinNumeric

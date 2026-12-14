@@ -162,6 +162,7 @@ export const keyPart = Object.freeze({
 	int2: (value: number): string => String(value),
 	int4: (value: number): string => String(value),
 	int8: (value: bigint): string => value.toString(),
+	natural: (value: bigint): string => value.toString(),
 	float4: floatText,
 	float8: floatText,
 	numeric: (value: string): string => value,
@@ -184,6 +185,8 @@ export interface Checked {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => number
 	readonly int4: (value: number, path: ReadonlyArray<string>) => number
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => bigint
+	/** A natural: an int8 at least 0. */
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly float4: (value: number, path: ReadonlyArray<string>) => number
 	readonly float8: (value: number, path: ReadonlyArray<string>) => number
 	readonly numeric: (
@@ -285,6 +288,8 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			spend(integerIn(-2_147_483_648, 2_147_483_647, "an int4")(value, path), 4, path),
 		int8: (value, path) =>
 			value < -(2n ** 63n) || value >= 2n ** 63n ? refuse(path, "an int8") : spend(value, 8, path),
+		natural: (value, path) =>
+			value < 0n || value >= 2n ** 63n ? refuse(path, "a natural, at least 0") : spend(value, 8, path),
 		float4: (value, path) => spend(value, 4, path),
 		float8: (value, path) => spend(value, 8, path),
 		numeric: (value, precision, scale, path) =>
@@ -319,6 +324,7 @@ export interface Check {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => string
 	readonly int4: (value: number, path: ReadonlyArray<string>) => string
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => string
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => string
 	readonly float4: (value: number, path: ReadonlyArray<string>) => string
 	readonly float8: (value: number, path: ReadonlyArray<string>) => string
 	readonly numeric: (
@@ -473,6 +479,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		int2: (value, path) => keyPart.int2(v.int2(value, path)),
 		int4: (value, path) => keyPart.int4(v.int4(value, path)),
 		int8: (value, path) => keyPart.int8(v.int8(value, path)),
+		natural: (value, path) => keyPart.natural(v.natural(value, path)),
 		float4: (value, path) => keyPart.float4(v.float4(value, path)),
 		float8: (value, path) => keyPart.float8(v.float8(value, path)),
 		numeric: v.numeric,
@@ -562,6 +569,7 @@ export interface CopyCheck {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly int4: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly float4: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly float8: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly numeric: (
@@ -588,6 +596,7 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		int2: (value, path) => wire.writeInt2(v.int2(value, path)),
 		int4: (value, path) => wire.writeInt4(v.int4(value, path)),
 		int8: (value, path) => wire.writeInt8(v.int8(value, path)),
+		natural: (value, path) => wire.writeInt8(v.natural(value, path)),
 		float4: (value, path) => wire.writeFloat4(v.float4(value, path)),
 		float8: (value, path) => wire.writeFloat8(v.float8(value, path)),
 		numeric: (value, precision, scale, path) =>

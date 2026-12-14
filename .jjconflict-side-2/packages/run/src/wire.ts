@@ -74,6 +74,15 @@ export const int4 = (cell: string): number => Number(integerText(cell, "int4"))
 /** An `int8`, exact. */
 export const int8 = (cell: string): bigint => BigInt(integerText(cell, "int8"))
 
+/** A natural: an `int8` of the column's CHECK, at least 0 (a negative cell is unreadable). */
+export const natural = (cell: string): bigint => {
+	const value = int8(cell)
+	if (value < 0n) {
+		throw unreadable(`a natural is at least 0, not ${cell}`)
+	}
+	return value
+}
+
 /** An integral `numeric` (scale 0), exact at any size. */
 export const numericIntegral = (cell: string): bigint => BigInt(integerText(cell, "numeric"))
 

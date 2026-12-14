@@ -128,14 +128,14 @@ nested =
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
        (everyMember input))
 
-||| A positioned page: a seek on an int8 position from the first position or the cursor's, never OFFSET.
+||| A positioned page: a seek on a natural position from the first position or the cursor's, never OFFSET.
 itemsAt : Outcome ProgramSpec
 itemsAt =
   let input = [FieldInput "org" (text 64)] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
-      [("position", Scalar WInt8), ("title", text 128)]
-      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WInt8) Int8Position)) (readers ["reader"]))
+      [("position", Scalar WNatural), ("title", text 128)]
+      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]))
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
        (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
@@ -178,7 +178,7 @@ byKind =
 
 ||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).
 loadInput : List InputMember
-loadInput = [RowsInput "items" "\"qti\".\"t_items\"" [("id", itemIdWire), ("rank", Scalar WInt8)]]
+loadInput = [RowsInput "items" "\"qti\".\"t_items\"" [("id", itemIdWire), ("rank", Scalar WNatural)]]
 
 loadItems : Outcome ProgramSpec
 loadItems =

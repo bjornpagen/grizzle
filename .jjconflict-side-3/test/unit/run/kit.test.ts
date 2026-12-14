@@ -1,15 +1,17 @@
 /**
  * The codec kit's round trips (packages/run/src/kit.ts, wire.ts): a transaction-time timestamp an encoder writes as ISO
  * text reads back, through the timestamp reader, as the same microseconds; a page cursor of key texts reads back as the
- * same texts, whatever quotes, commas, braces and backslashes they hold.
+ * same texts, whatever quotes, commas, braces and backslashes they hold; a natural is an int8 of at least 0 to the
+ * encoder, the JSON reader and the cell reader alike.
  *
  * Oracle: a second implementation each way: the reader against the writer (and the writer's text against
  * JavaScript's Date for the whole-second part).
  *
- * Features: a timestamp before 1970, a leap day, a fraction of a second, a cursor text holding a quote or a comma.
+ * Features: a timestamp before 1970, a leap day, a fraction of a second, a cursor text holding a quote or a comma; a
+ * natural at 0, at 2^63 - 1, below 0 and past 2^63 - 1.
  */
 
-import { kit, wire } from "@bjornpagen/grizzle-run"
+import { json, kit, wire } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
@@ -238,6 +240,55 @@ export const anEnumerationsHandleIsItsLiveCodeAndNoOther = property.explore(rost
 			}
 		}),
 	oracle: { kind: "second-implementation", name: "the roster's live codes as a list of pairs" },
+	kept: [],
+	kills: []
+})
+
+type NaturalFeature = "zero" | "the largest int8" | "a negative" | "past the largest int8"
+
+/** An integer near a natural's edges (0, 2^63) or anywhere in or past the int8 range. */
+const naturalGen: Gen<bigint> = (source) =>
+	source.draw(
+		weighted([
+			[3, (s) => BigInt(s.draw(int(-2, 2)))],
+			[3, (s) => 2n ** 63n + BigInt(s.draw(int(-2, 1)))],
+			[4, (s) => BigInt(s.draw(int(-1_000_000, 1_000_000))) * 2n ** 43n]
+		])
+	)
+
+/**
+ * A natural is an int8 of at least 0: an encoder writes it as its decimal text and refuses a negative or a value past
+ * the int8 range before any call, the JSON reader agrees with the encoder, and a cell reads back as the value, a
+ * negative cell a defect.
+ */
+export const aNaturalIsAnInt8OfAtLeastZeroAndNoOther = property.explore(naturalGen, {
+	needs: {},
+	situations: ["zero", "the largest int8", "a negative", "past the largest int8"] satisfies ReadonlyArray<
+		Reached<NaturalFeature>
+	>,
+	check: (_, c: Case<NaturalFeature>) => (n) =>
+		Effect.sync(() => {
+			const natural = n >= 0n && n <= 9_223_372_036_854_775_807n
+			if (n === 0n) c.note("zero")
+			if (n === 9_223_372_036_854_775_807n) c.note("the largest int8")
+			if (n < 0n) c.note("a negative")
+			if (n > 9_223_372_036_854_775_807n) c.note("past the largest int8")
+			const encoded = kit.encode(64, (k) => k.natural(n, ["n"]))
+			const read = json.decode(64, (k) => k.natural(json.of.natural(n), ["n"]))
+			if (natural) {
+				assert.deepEqual(encoded, { tag: "Encoded", value: n.toString() }, "a natural encodes as its text")
+				assert.deepEqual(read, { tag: "Encoded", value: n }, "the JSON reader takes it")
+				assert.equal(wire.natural(n.toString()), n, "its cell reads back as itself")
+			} else {
+				const refused = { tag: "InputRefused", fault: { path: ["n"], fault: "a natural, at least 0" } }
+				assert.deepEqual(encoded, refused, "the encoder refuses it")
+				assert.deepEqual(read, refused, "the JSON reader refuses it")
+				if (n < 0n) {
+					assert.throws(() => wire.natural(n.toString()), "a negative cell is a defect")
+				}
+			}
+		}),
+	oracle: { kind: "second-implementation", name: "the definition, 0 <= n <= 2^63 - 1, as bigint bounds" },
 	kept: [],
 	kills: []
 })

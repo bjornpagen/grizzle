@@ -33,6 +33,7 @@ export interface JsonCheck {
 	readonly int2: (json: Json, path: Path) => number
 	readonly int4: (json: Json, path: Path) => number
 	readonly int8: (json: Json, path: Path) => bigint
+	readonly natural: (json: Json, path: Path) => bigint
 	readonly float4: (json: Json, path: Path) => number
 	readonly float8: (json: Json, path: Path) => number
 	readonly numeric: (json: Json, precision: number, scale: number, path: Path) => string
@@ -123,6 +124,7 @@ const readerOf = (v: Checked): JsonCheck => {
 		int2: (json, path) => v.int2(integerOf(json, path), path),
 		int4: (json, path) => v.int4(integerOf(json, path), path),
 		int8: (json, path) => v.int8(exactInteger(json, path), path),
+		natural: (json, path) => v.natural(exactInteger(json, path), path),
 		float4: (json, path) => v.float4(Number(numberText(json, path)), path),
 		float8: (json, path) => v.float8(Number(numberText(json, path)), path),
 		numeric: (json, precision, scale, path) =>
@@ -222,6 +224,7 @@ export const of = Object.freeze({
 	int2: (value: number): Json => jsonNumber(String(value)),
 	int4: (value: number): Json => jsonNumber(String(value)),
 	int8: (value: bigint): Json => jsonNumber(value.toString()),
+	natural: (value: bigint): Json => jsonNumber(value.toString()),
 	float4: (value: number): Json => jsonNumber(String(value)),
 	float8: (value: number): Json => jsonNumber(String(value)),
 	numeric: (value: string): Json => jsonNumber(value),

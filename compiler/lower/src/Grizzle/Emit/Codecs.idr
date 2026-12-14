@@ -87,6 +87,7 @@ scalarType WBool      = TBoolean
 scalarType WInt2      = TNumber
 scalarType WInt4      = TNumber
 scalarType WInt8      = TBigint
+scalarType WNatural   = TBigint
 scalarType WFloat4    = TNumber
 scalarType WFloat8    = TNumber
 scalarType (WNumeric NumericIntegral) = TBigint
@@ -174,6 +175,7 @@ fixedOf WBool      = TagBool
 fixedOf WInt2      = TagInt2
 fixedOf WInt4      = TagInt4
 fixedOf WInt8      = TagInt8
+fixedOf WNatural   = TagNatural
 fixedOf WFloat4    = TagFloat4
 fixedOf WFloat8    = TagFloat8
 fixedOf (WNumeric NumericIntegral) = TagNumericIntegral
@@ -501,14 +503,14 @@ export
 keyEncoder : List1 (String, ScalarWire) -> TsExpr
 keyEncoder key = EArrow [param "r"] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local "r") k)) (forget key))])
 
-||| What a positioned page seeks by: an int8 position, or a refinement type over one.
+||| What a positioned page seeks by: a natural position, or a refinement type over one.
 public export
 data PositionWire : ScalarWire -> Type where
-  Int8Position   : PositionWire (ScalarOf WInt8)
+  NaturalPosition : PositionWire (ScalarOf WNatural)
   DomainPosition : PositionWire w -> PositionWire (DomainOf d w)
 
 ||| A positioned page's cursor: the position after the row's, `R.kit.nextPosition(r.position)` (the cursor names the
-||| next position to read); the member is an int8 position by type.
+||| next position to read); the member is a natural position by type.
 export
 positionCursor : (member : String) -> (w : ScalarWire) -> (0 _ : PositionWire w) -> TsExpr
 positionCursor member _ _ = EArrow [param "r"] (ERun KitNextPosition [EProp (local "r") member])
@@ -1017,6 +1019,7 @@ mutual
   paramTextBytes (Scalar WInt2)      = 6
   paramTextBytes (Scalar WInt4)      = 11
   paramTextBytes (Scalar WInt8)      = 20
+  paramTextBytes (Scalar WNatural)   = 19
   paramTextBytes (Scalar WFloat4)    = 15
   paramTextBytes (Scalar WFloat8)    = 24
   paramTextBytes (Scalar (WNumeric _)) = 147457   -- 131072 digits before the point, 16383 after, sign and point

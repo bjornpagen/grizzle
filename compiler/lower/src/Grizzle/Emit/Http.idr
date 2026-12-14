@@ -49,6 +49,7 @@ mutual
   jsonSchema (Scalar WInt2)      = intSchema (-32768) 32767
   jsonSchema (Scalar WInt4)      = intSchema (-2147483648) 2147483647
   jsonSchema (Scalar WInt8)      = intSchema (-9223372036854775808) 9223372036854775807
+  jsonSchema (Scalar WNatural)   = intSchema 0 9223372036854775807
   jsonSchema (Scalar WFloat4)    = obj [("type", JString "number")]
   jsonSchema (Scalar WFloat8)    = obj [("type", JString "number")]
   jsonSchema (Scalar (WNumeric _)) = obj [("type", JString "number")]
