@@ -767,8 +767,7 @@ data Unimplemented : Type where
   PutOfFilledAttribute : Unimplemented
   DeleteBeyondKey : Unimplemented
   LoadWrite : Unimplemented
-  ||| An update program of more than one stratum, a let, or a change of more than one branch (Desc v15 composition).
-  WriteStrata : Unimplemented
+  ||| An update program's let, or a change of more than one branch (Desc v15 composition).
   WriteLet : Unimplemented
   ChangeBranches : Unimplemented
   LetRead : Unimplemented

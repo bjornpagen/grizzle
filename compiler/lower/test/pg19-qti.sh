@@ -666,3 +666,36 @@ if required "$g/shop.ddl.sql"; then
 	fi
 	echo "pg19-qti: products' declared scan reads Product's 40000 rows once, by its advised sequential scan, no node disabled"
 fi
+
+# Two strata (fixtures/strata.desc, lane N-STRATA): addReviewed inserts its products (stratum 0), then a review of `sku`
+# read off Product (stratum 1), which reads the state stratum 0 left: a product the call itself adds is reviewed in the
+# same call (strata reordered, or stratum 1 reading the state before the call, insert no review). A refusal in stratum 1
+# (a review of that key and author already stored with another body: Review__pkey) refuses the whole call, so the
+# product stratum 0 inserted is not stored either.
+g="$here/golden/strata"
+if required "$g/strata.ddl.sql"; then
+	install strata "$g/strata.ddl.sql"
+	call=$(sed -n 1p "$g/strata.statements.sql")
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Strata__till"' -c 'SET ROLE "r__Strata__clerk"' -c "SET plan_cache_mode = force_generic_plan"
+		-c "SET grizzle_r.claims = '{}'")
+	run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('ann', 'good', '{\"Tea\"}', '{\"s1\"}', 's1')" >/dev/null
+	got=$(run "$d" -c 'SELECT "sku", "author", "productName", "body" FROM "Strata"."Review" ORDER BY 1, 2')
+	if [ "$got" != "s1|ann|Tea|good" ]; then
+		printf 'pg19-qti: addReviewed did not review the product its first stratum added:\n%s\n' "$got" >&2
+		exit 1
+	fi
+	echo "pg19-qti: addReviewed's second stratum reads the product its first stratum inserted"
+	run "$d" -c "INSERT INTO \"Strata\".\"Review\" VALUES (now(), 'ann', 'stored', 'Cake', 's2')"
+	refused=$(run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('ann', 'other', '{\"Cake\"}', '{\"s2\"}', 's2')" 2>&1 || true)
+	if ! grep -q 'Review__pkey' <<<"$refused"; then
+		printf 'pg19-qti: addReviewed'"'"'s second stratum was not refused by Review__pkey:\n%s\n' "$refused" >&2
+		exit 1
+	fi
+	left=$(run "$d" -c "SELECT count(*) FROM \"Strata\".\"Product\" WHERE \"sku\" = 's2'")
+	if [ "$left" != "0" ]; then
+		printf 'pg19-qti: a refusal in the second stratum left the first stratum'"'"'s product stored\n' >&2
+		exit 1
+	fi
+	echo "pg19-qti: a refusal in addReviewed's second stratum refuses the whole call: its first stratum's product is not stored"
+fi

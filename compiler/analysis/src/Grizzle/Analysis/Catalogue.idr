@@ -524,20 +524,34 @@ readAccess (MkReadAccess r (PredRead p a)) = MkAccess r (PredSel p a) [] Program
 ||| READ ONLY transaction. A write function (a write, or a load's apply function) is its statements in order,
 ||| each with its own snapshot (READ COMMITTED inside a volatile PL/pgSQL function), the lock statement not among
 ||| them: the lock plan adds it before the first.
-||| A Change's source query run as its own read statement before the function's other statements, its rows kept
-||| for the Change: the read a lock key may draw its values from (`KeyFromRead n` names split read n). It locks
-||| nothing by its type.
+||| A Change's source query run as its own read statement before its stratum's other statements, its rows kept for the
+||| Change. Split reads are numbered across the function, in change order; the first stratum's are its first
+||| statements, the reads a lock key may draw its values from (`KeyFromRead n` names split read n). It locks nothing by
+||| its type.
 public export
 record SplitRead where
   constructor MkSplitRead
   change : Nat
   splitAccesses : NonEmpty ReadAccess
 
+||| One stratum of a write function as it runs: its split reads, then its changes' statements, so its changes read the
+||| state the strata before it left (the first stratum's split reads run before any other statement of the function).
+public export
+record StratumBody where
+  constructor MkStratumBody
+  splitReads : List SplitRead
+  statements : NonEmpty Statement
+
 public export
 data ProgramBody : Type where
   SnapshotRead : (reads : NonEmpty ReadAccess) -> ProgramBody
-  ||| A write function: its split reads (statements 0 to k - 1, in (Change r) order), then its other statements.
-  WriteBody : (splitReads : List SplitRead) -> (statements : NonEmpty Statement) -> ProgramBody
+  ||| A write function: its strata in order, then its closing statements (its read-backs' and its commit-time probes').
+  WriteBody : (strata : NonEmpty StratumBody) -> (closing : List Statement) -> ProgramBody
+
+||| A write function's first split reads: its first stratum's, its statements 0 to k - 1, the ones a lock may follow.
+public export
+leadingSplitReads : NonEmpty StratumBody -> List SplitRead
+leadingSplitReads (MkNonEmpty st _) = st.splitReads
 
 public export
 record ProgramFacts where
@@ -550,12 +564,17 @@ public export
 programStatements : ProgramFacts -> NonEmpty Statement
 programStatements p = case p.body of
   SnapshotRead rs => MkNonEmpty (readStatement rs) []
-  WriteBody rs (MkNonEmpty s ss) => case map (\r => readStatement r.splitAccesses) rs of
-    [] => MkNonEmpty s ss
-    (r :: more) => MkNonEmpty r (more ++ s :: ss)
+  WriteBody (MkNonEmpty st sts) closing =>
+    case stratumStatements st of
+      MkNonEmpty s ss => MkNonEmpty s (ss ++ concatMap (neToList . stratumStatements) sts ++ closing)
   where
     readStatement : NonEmpty ReadAccess -> Statement
     readStatement (MkNonEmpty r rs) = MkStatement (MkNonEmpty (readAccess r) (map readAccess rs))
+    -- a stratum's split reads, then its own statements
+    stratumStatements : StratumBody -> NonEmpty Statement
+    stratumStatements b = case map (\r => readStatement r.splitAccesses) b.splitReads of
+      [] => b.statements
+      (r :: more) => MkNonEmpty r (more ++ neToList b.statements)
 
 ||| A single-snapshot read-only program: its edges never move backward in commit time (Robust's lemma).
 public export
@@ -748,10 +767,15 @@ readAccessJson r = JObject [("op", readOpJson r.readOp), ("relation", relJson r.
 
 bodyJson : ProgramBody -> Json
 bodyJson (SnapshotRead rs) = tagged "snapshotRead" [("reads", JArray (map readAccessJson (neToList rs)))]
-bodyJson (WriteBody rs ss) =
+bodyJson (WriteBody strata closing) =
   tagged "write"
-    [ ("splitReads", JArray (map (\r => JObject [("change", natJson r.change), ("reads", JArray (map readAccessJson (neToList r.splitAccesses)))]) rs))
-    , ("statements", JArray (map (\s => JArray (map accessJson (neToList s.accesses))) (neToList ss))) ]
+    [ ("closing", JArray (map statementJson closing))
+    , ("strata", JArray (map (\b => JObject
+        [ ("splitReads", JArray (map (\r => JObject [("change", natJson r.change), ("reads", JArray (map readAccessJson (neToList r.splitAccesses)))]) b.splitReads))
+        , ("statements", JArray (map statementJson (neToList b.statements))) ]) (neToList strata))) ]
+  where
+    statementJson : Statement -> Json
+    statementJson s = JArray (map accessJson (neToList s.accesses))
 
 programJson : ProgramFacts -> Json
 programJson p = JObject [("body", bodyJson p.body), ("path", pathJson p.path)]
@@ -994,11 +1018,15 @@ readBody j = readThen (field "kind" Found j) pick
     pick : Json -> Lookup ProgramBody
     pick (JString "snapshotRead") = mapLookup SnapshotRead (field "reads" (readNonEmpty readReadAccess) j)
     pick (JString "write") =
-      readThen (field "splitReads" (readEach split) j) (\rs =>
-        mapLookup (WriteBody rs) (field "statements" (readNonEmpty (\x => mapLookup MkStatement (readNonEmpty decodeAccess x))) j))
+      readThen (field "strata" (readNonEmpty stratum) j) (\ss => mapLookup (WriteBody ss) (field "closing" (readEach statement) j))
       where
+        statement : Json -> Lookup Statement
+        statement x = mapLookup MkStatement (readNonEmpty decodeAccess x)
         split : Json -> Lookup SplitRead
         split x = readThen (field "change" readNat x) (\c => mapLookup (MkSplitRead c) (field "reads" (readNonEmpty readReadAccess) x))
+        stratum : Json -> Lookup StratumBody
+        stratum x = readThen (field "splitReads" (readEach split) x) (\rs =>
+          mapLookup (MkStratumBody rs) (field "statements" (readNonEmpty statement) x))
     pick _ = Missing
 
 readProgram : Json -> Lookup ProgramFacts
@@ -1683,41 +1711,27 @@ data ReadBackFacts : Type where
   ReadBackStatement : Statement -> ReadBackFacts
   ReadsNoCatalogue : ReadBackFacts
 
--- The write's statements in order: its changes', its read-backs' one where they read the catalogue, its probes'.
-statementsOf : List Statement -> ReadBackFacts -> List Statement -> List Statement
-statementsOf changes (ReadBackStatement st) probes = changes ++ st :: probes
-statementsOf changes ReadsNoCatalogue probes = changes ++ probes
+-- The write's closing statements in order: its read-backs' one where they read the catalogue, its probes'.
+closingOf : ReadBackFacts -> List Statement -> List Statement
+closingOf (ReadBackStatement st) probes = st :: probes
+closingOf ReadsNoCatalogue probes = probes
 
--- A write function's facts: its split reads (each change whose input or guards read the catalogue, in change order),
--- then one statement per change in strata order (its relation's access, then its native checks), its read-backs'
--- one statement, then the commit-time probes of every set-wise check its writes can break.
+-- A write function's facts: each stratum in order, its split reads (each change whose input or guards read the
+-- catalogue, in change order, numbered across the function) then one statement per change (its relation's access,
+-- then its native checks); then its read-backs' one statement and the commit-time probes of every set-wise check its
+-- writes can break.
 writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> List (SetWiseCheck s) -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
 writeFacts s defs checks w =
-  let changes = writeChanges w in
-  andThen (gatherAll changeReads changes) (\readsPer =>
-     let splits = splitReadsOf 0 0 readsPer
-         probes = concatMap (probeStatement defs) (commitProbesOf defs checks w)
-     in andThen (gatherAll (\(i, c) => changeStatement (rowsOf i splits) c)
-                           (zip [0 .. length changes] changes)) (\changeStmts =>
-        andThen (readBackStatement) (\rb =>
-        case statementsOf changeStmts rb probes of
-          (st :: sts) => Done (MkProgramFacts w.path (WriteBody (map snd splits) (MkNonEmpty st sts)))
-          [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))
+  andThen (stratumBodies 0 0 (strata w)) (\bodies =>
+  andThen readBackStatement (\rb =>
+    let probes = concatMap (probeStatement defs) (commitProbesOf defs checks w) in
+    case bodies of
+      (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf rb probes)))
+      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))
   where
     changeReads : Write.Change (rosterOf (envOf s)) -> Outcome (List ReadAccess)
     changeReads c = readAccesses w.at (termsReads (MkSomeRel [] [] c.inputHeading c.input
                        :: map (\g => MkSomeRel [] [c.inputHeading] (predHeading g) (predBody g)) c.guards))
-
-    -- each change with reads, its split read (numbered from 0), by the change's index
-    splitReadsOf : Nat -> Nat -> List (List ReadAccess) -> List (Nat, SplitRead)
-    splitReadsOf _ _ [] = []
-    splitReadsOf i n ([] :: rest) = splitReadsOf (S i) n rest
-    splitReadsOf i n ((r :: rs) :: rest) = (n, MkSplitRead i (MkNonEmpty r rs)) :: splitReadsOf (S i) (S n) rest
-
-    rowsOf : Nat -> List (Nat, SplitRead) -> InputRows
-    rowsOf i splits = case findFirst (\(_, s) => s.change == i) splits of
-      Found (n, _) => BySplitRead n
-      Missing => ByInput
 
     -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's
     -- checked declaration (found once by the change's target)
@@ -1728,6 +1742,27 @@ writeFacts s defs checks w =
                                       MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
                               (bindingOf s rows c r)
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
+
+    -- change i's split read (split read n) where its input or guards read the catalogue, and its statement, its key
+    -- terms read off that split read's rows
+    changeParts : Nat -> Nat -> Write.Change (rosterOf (envOf s)) -> Outcome (List SplitRead, Statement)
+    changeParts i n c = andThen (changeReads c) (\rs => case rs of
+      [] => mapOutcome (\st => ([], st)) (changeStatement ByInput c)
+      (r :: more) => mapOutcome (\st => ([MkSplitRead i (MkNonEmpty r more)], st)) (changeStatement (BySplitRead n) c))
+
+    -- the changes after a stratum's first, from change i and split read n, with the change and split read after them
+    laterParts : Nat -> Nat -> List (Write.Change (rosterOf (envOf s))) -> Outcome (List SplitRead, List Statement, Nat, Nat)
+    laterParts i n [] = Done ([], [], i, n)
+    laterParts i n (c :: cs) = andThen (changeParts i n c) (\(sp, st) =>
+      mapOutcome (\(sps, sts, i', n') => (sp ++ sps, st :: sts, i', n')) (laterParts (S i) (n + length sp) cs))
+
+    -- each stratum's body, its changes numbered from change i and its split reads from n
+    stratumBodies : Nat -> Nat -> List (Stratum (rosterOf (envOf s))) -> Outcome (List StratumBody)
+    stratumBodies _ _ [] = Done []
+    stratumBodies i n (MkStratum c cs :: rest) =
+      andThen (changeParts i n c) (\(sp, st) =>
+      andThen (laterParts (S i) (n + length sp) cs) (\(sps, sts, i', n') =>
+      mapOutcome (MkStratumBody (sp ++ sps) (MkNonEmpty st sts) ::) (stratumBodies i' n' rest)))
 
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts

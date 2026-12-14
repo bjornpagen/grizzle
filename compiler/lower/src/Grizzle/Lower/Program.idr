@@ -1142,21 +1142,26 @@ lowerWrite cs admitted env root cr rs advice rp w =
       -- split read
       andThen (signatureOf cs ns sent []) (\inputs =>
       andThen (traverseO (\st => andThen (plStmtOf ir.at st) (\own =>
-                 mapOutcome (\(fs, es) => (own ++ fs, es)) (foundingFor {rp} cs env root inputs path ir.at (writeChanges ir) st))) sts) (\parts =>
-      let body = concatMap fst parts in
+                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es)) (foundingFor {rp} cs env root inputs path ir.at (writeChanges ir) st))) sts) (\parts =>
       andThen (checksOf sts probes) (\checks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
           andThen (traverseO (readBackOf members) (zip (writeReadBacks w) (writeReadBackWires u))) (\backs =>
-          andThen (refusalsOf {k = length members} cs env sts probes (concatMap snd parts)) (\refusals =>
+          andThen (refusalsOf {k = length members} cs env sts probes (concatMap (\(_, _, es) => es) parts)) (\refusals =>
           andThen (bindsOf env.speller ns (writeParams w) sent) (\binds =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
-          -- The fills run before the lock statement where the plan locks right after the split reads (a lock key may
+          -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
+          -- stratum's run right before that stratum's first statement, after every statement of the strata before it.
+          let tagged = zip (map (\s => stratumOfChange starts s.change) (writeSplitReads w)) (zip fills filled)
+              leading = map snd (filter (\(k, _) => k == 0) tagged)
+              later = map (\(k, (f, _)) => (k, f)) (filter (\(k, _) => k > 0) tagged)
+              body = placed 0 later (map (\(c, ps, _) => (c, ps)) parts) in
+          -- The leading fills run before the lock statement where the plan locks right after them (a lock key may
           -- read their rows), else first after it.
           andThen (case lockPlacementOf rp (writeProgramIx w) of
-                     AfterSplitReads n => if n == length fills then Done (fills, filled, body)
+                     AfterSplitReads n => if n == length leading then Done (map fst leading, map snd leading, body)
                                           else ice (LengthsDiffer PairSplitReads (SubjectDecl path))
-                     BeforeFirstStatement => Done ([], [], map PlFill fills ++ body)) (\(before, reads, stmts) =>
+                     BeforeFirstStatement => Done ([], [], map (PlFill . fst) leading ++ body)) (\(before, reads, stmts) =>
           andThen (rootParamsOf members wholeRoot sent) (\rps =>
           andThen (signatureOf cs ns sent reads) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
@@ -1170,6 +1175,41 @@ lowerWrite cs admitted env root cr rs advice rp w =
                  (WriteCase refusals backs footprint) roles Ungated, map snd calls))
               (rolesMap (map fst calls))))))))))))))))))
   where
+    -- The change index where each stratum after the first starts, in order.
+    starts : List Nat
+    starts = case (writeIR w).strata of
+      [] => []
+      (st :: sts) => from (length (stratumChanges st)) sts
+      where
+        from : Nat -> List (Stratum (rosterOf (envOf cs))) -> List Nat
+        from _ [] = []
+        from n (s :: ss) = n :: from (n + length (stratumChanges s)) ss
+
+    -- The stratum of change c: how many strata after the first start at or before it.
+    stratumOfChange : List Nat -> Nat -> Nat
+    stratumOfChange ss c = length (filter (\s => s <= c) ss)
+
+    -- The statement a change index stands under, where a planned statement is a change's.
+    changeOf : PlannedStmt {r = rosterOf (envOf cs)} p (length (writeParams w)) -> List Nat
+    changeOf (ChangeStmt i _ _ _) = [i]
+    changeOf (AppendRun i _) = [i]
+    changeOf (AppendCheck i _ _) = [i]
+    changeOf (GuardBeforeEffects _ _) = []
+    changeOf (ReadBackStmt _) = []
+
+    -- The body: each statement's parts in order, each later stratum's fills placed right before the first statement of
+    -- a change of that stratum (or one after it), so that stratum's changes read what the strata before it wrote. A
+    -- fill no statement follows (none: every stratum has a change) closes the body, read for nothing.
+    placed : Nat -> List (Nat, SplitFill (installationEvidence rp) (length (writeParams w)))
+          -> List (List Nat, List (PlStmt (installationEvidence rp) (length (writeParams w))))
+          -> List (PlStmt (installationEvidence rp) (length (writeParams w)))
+    placed _ fills [] = map (PlFill . snd) fills
+    placed k fills ((cs', ps) :: rest) =
+      let k' = foldl max k (map (stratumOfChange starts) cs')
+          now = filter (\(j, _) => j <= k') fills
+          after = filter (\(j, _) => j > k') fills in
+      map (PlFill . snd) now ++ ps ++ placed k' after rest
+
     -- A read-back lowered as a read is: its prepared statement over the write's whole input (run after the call, in the
     -- write's transaction) and its rows' wires, from its result's wire facts recorded at admission.
     readBackOf : (ms : List InputMember) -> (PlannedReadBack {r = rosterOf (envOf cs)} p, List (Attribute (rosterOf (envOf cs)), WireFacts))

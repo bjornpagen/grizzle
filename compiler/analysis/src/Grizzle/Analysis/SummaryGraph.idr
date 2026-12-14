@@ -419,15 +419,16 @@ record AccessClass where
   ||| Every member: its program, and the access there.
   members : List (Nat, Effect)
 
-||| Where a write function can take its locks at the latest: right after its split reads, which lock nothing by
-||| their type, when some lock key draws on one of them (else before its first statement, 0). A key naming a read
-||| past the split reads is unusable at any point, and leaves the other keys' lock point as it is. No lock serializes an access before the lock point.
+||| Where a write function can take its locks at the latest: right after its first stratum's split reads, which lock
+||| nothing by their type, when some lock key draws on one of them (else before its first statement, 0). A key naming a
+||| read past them (a later stratum's, which runs after the lock) is unusable at any point, and leaves the other keys' lock point as it is. No lock serializes an access before the lock point.
 export
 lateLockPoint : ProgramFacts -> Nat
 lateLockPoint p = case p.body of
   SnapshotRead _ => 0
-  WriteBody rs (MkNonEmpty s0 ss) =>
-    let needs = [ keyNeedsRead b.bindKey | st <- s0 :: ss, a <- neToList st.accesses, b <- a.binds ]
+  WriteBody strata _ =>
+    let rs = leadingSplitReads strata
+        needs = [ keyNeedsRead b.bindKey | st <- neToList (programStatements p), a <- neToList st.accesses, b <- a.binds ]
      in if any (\n => andB (n > 0) (n <= length rs)) needs then length rs else 0
 
 ||| A class's targets, indexed as `SerializerAt` and `LockNeed` index them.

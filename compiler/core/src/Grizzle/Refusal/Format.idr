@@ -708,7 +708,6 @@ unimplementedDoc PutBesideOtherConstraint = "a put of a relation another include
 unimplementedDoc PutOfFilledAttribute = "a put with a database-filled attribute"
 unimplementedDoc DeleteBeyondKey = "a delete given a column beyond its key"
 unimplementedDoc LoadWrite = "a load"
-unimplementedDoc WriteStrata = "an update program of two strata"
 unimplementedDoc WriteLet = "an update program's let"
 unimplementedDoc ChangeBranches = "a change of two branches"
 unimplementedDoc LetRead = "a read of an update program's let"

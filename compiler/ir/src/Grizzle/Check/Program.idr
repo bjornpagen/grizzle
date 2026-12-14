@@ -2701,43 +2701,56 @@ orderChanges (MkInclusionOrder incl) cs =
       (before, c :: after) => c :: topo k (before ++ after)
       (_, []) => rest
 
+-- A stratum's changes in statement order (orderChanges, which permutes them: its classes partition the operations, so
+-- it answers none only for none, and the description's order stands there).
+orderStratum : InclusionOrder -> NonEmpty (Change r) -> Stratum r
+orderStratum o (MkNonEmpty c cs) = case orderChanges o (c :: cs) of
+  (x :: xs) => MkStratum x xs
+  [] => MkStratum c cs
+
 ||| An update program of s, checked and built in one walk: its mode, its parameters (relation parameters, each read by a
-||| change), then every change at its node, two changes of one relation refused at the first, every read-back at its
-||| node (a read of the state after the changes, built as a query's body is), and every gate at its node; its
-||| parameters' wire facts recorded beside it.
+||| change), then every stratum in order, each stratum's every change at its node (two changes of one relation in one
+||| stratum refused at the first; a later stratum may change a relation an earlier one changed), every read-back at its
+||| node (a read of the state after the last stratum, built as a query's body is), and every gate at its node; its
+||| parameters' wire facts recorded beside it. Each stratum is one stratum of the IR, its changes in statement order:
+||| its changes read the state the strata before it left, never one another's writes.
 writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
             -> Outcome (w : (WriteIR (rosterOf (envOf c))) ** (ParamFacts w.params, List (List ((Attribute (rosterOf (envOf c))), WireFacts))))
-writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty _ (_ :: _)) _ _ _ _ _) =
-  Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 1]) WriteStrata) [])
-writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty (MkStratumDesc (_ :: _) _) []) _ _ _ _ _) =
-  Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 0, AtKey "lets", AtIndex 0]) WriteLet) [])
 writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ _ _ _ _ _ (_ :: _)) =
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "outcome", AtIndex 0]) WriteOutcome) [])
-writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (MkStratumDesc [] (MkNonEmpty ch chs)) []) reads expecteds gates scans []) =
+writeProgram c nt qs order p at (MkUpdateProgram name mode params strata reads expecteds gates scans []) =
   andThen (scansAt c nt at scans) $ \scans' =>
   let layer = layerOf p
-      changes = ch :: chs
+      byStratum = indexed (neToList strata)
+      changes = concatMap (\st => neToList st.changes) (neToList strata)
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) LoadWrite
       unread = concatMap (\(j, x) => case x.type of
                  ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes then []
                                     else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterNoChangeReads]
                  _ => []) (indexed params)
+      letted = concatMap (\(k, st) => case st.lets of
+                 [] => []
+                 (_ :: _) => [notYetAt (strataAt k ++ [AtKey "lets", AtIndex 0]) WriteLet]) byStratum
       ps = programParams c nt layer at params in
-  closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
+  closeWith (modeGate <+> gathered ps <+> refusing unread <+> refusing letted) (andThen ps (\params' =>
     let env = paramsEnv c nt qs layer at params' in
-    andThen (both (both (gatherAll (\(j, d) => buildChange c nt env erasing (changesAt ++ [AtIndex j]) d) (indexed changes))
+    andThen (both (both (gatherAll (stratumOf env) byStratum)
                         (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
                                    (indexed reads)))
                   (gatesOf c nt env at gates)) (\((built, backs), gs) =>
-      let ordered = orderChanges order (map snd built)
-          w0 = MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) ordered) (map fst backs) gs scans' [] in
+      let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
+          ordered = concatMap stratumChanges strata'
+          w0 = MkWriteIR p at CallMode params'.specs strata' (map fst backs) gs scans' [] in
       andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
-      closeWith (refusing (twice (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) ordered) (map fst backs) (gs ++ igs) scans' es
+      closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
+        (Done (MkWriteIR p at CallMode params'.specs strata' (map fst backs) (gs ++ igs) scans' es
                  ** (params'.facts, map snd backs)))))))
   where
-    changesAt : JsonPath
-    changesAt = at ++ [AtKey "strata", AtIndex 0, AtKey "changes"]
+    strataAt : Nat -> JsonPath
+    strataAt k = at ++ [AtKey "strata", AtIndex k]
+
+    changesAt : Nat -> JsonPath
+    changesAt k = strataAt k ++ [AtKey "changes"]
 
     -- Whether a change can meet a conflict on a relation's key (it writes rows of it) or on an inclusion out of a child
     -- into a parent (it writes rows of the child, or moves or removes rows of the parent).
@@ -2815,13 +2828,21 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (M
                                   Found _ => "erase" ++ (declName (envOf c) g).name == name.text
                                   Missing => False) (declarations (envOf c) KLockGroup)
 
-    -- two changes of one relation: refused at the first
-    twice : List (Nat, (Decl (envOf c) KRelation, (Change r))) -> List Refusal
-    twice [] = []
-    twice ((j, (r, _)) :: rest) =
+    -- two changes of one relation in stratum k: refused at the first
+    twice : Nat -> List (Nat, (Decl (envOf c) KRelation, (Change r))) -> List Refusal
+    twice _ [] = []
+    twice k ((j, (r, _)) :: rest) =
       (if any (\(_, (o, _)) => case decEqDecl o r of { Yes _ => True; No _ => False }) rest
-          then [refuseAt (changesAt ++ [AtIndex j]) (TwoMembersOneKey (declName (envOf c) r))] else [])
-      ++ twice rest
+          then [refuseAt (changesAt k ++ [AtIndex j]) (TwoMembersOneKey (declName (envOf c) r))] else [])
+      ++ twice k rest
+
+    -- A stratum's every change at its node `strata[k].changes[j]`, in the description's order.
+    stratumOf : Env c -> (Nat, StratumDesc) -> Outcome (NonEmpty (Decl (envOf c) KRelation, Change (rosterOf (envOf c))))
+    stratumOf env (k, st) = case st.changes of
+      MkNonEmpty d ds =>
+        mapOutcome (\(x, xs) => MkNonEmpty x xs)
+          (both (buildChange c nt env erasing (changesAt k ++ [AtIndex 0]) d)
+                (gatherAll (\(j, e) => buildChange c nt env erasing (changesAt k ++ [AtIndex (S j)]) e) (indexed ds)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Admission

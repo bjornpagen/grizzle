@@ -626,7 +626,7 @@ programKey : RosterSpell r -> (LogicalProgram r) -> String
 programKey sp (ReadLogical r) = fastConcat (readKey sp "r" r)
 programKey sp (WriteLogical (MkWriteIR p _ md ps strata rbs gs _ es)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap (paramKey sp) ps
-   ++ nk (length strata) :: concatMap (\st => nk (length (stratumChanges st)) :: concatMap (changeKey sp) (stratumChanges st)) strata
+   ++ strataKey strata
    ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey sp plan) rbs
    -- an ungated program's key is its key before gates existed, so its digest (and every contract id over it) stands
    ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling sp) gs })
@@ -635,6 +635,15 @@ programKey sp (WriteLogical (MkWriteIR p _ md ps strata rbs gs _ es)) = fastConc
          [] => []
          (_ :: _) => "e" :: nk (length es) :: concatMap (\e => [tk (userNameText e.arm), nk (finToNat e.constraint.slotIx), nk (length (neToList e.sites))]
                                                           ++ map nk (neToList e.sites)) es))
+  where
+    -- each change marked as one statement
+    changesKey : List (Change r) -> List String
+    changesKey = concatMap (\c => nk 1 :: changeKey sp c)
+    -- a program of one stratum keys as its changes alone, as before strata were admitted, so its digest (and every
+    -- contract id over it) stands; one of more strata states each stratum's count
+    strataKey : List (Stratum r) -> List String
+    strataKey [st] = nk (length (stratumChanges st)) :: changesKey (stratumChanges st)
+    strataKey sts = "S" :: nk (length sts) :: concatMap (\st => nk (length (stratumChanges st)) :: changesKey (stratumChanges st)) sts
 
 ||| A program's digest: the domain-separated SHA-256 of its canonical key. The access proofs and the lowered
 ||| program are indexed by it (taken after optimization, so it names the IR that runs).

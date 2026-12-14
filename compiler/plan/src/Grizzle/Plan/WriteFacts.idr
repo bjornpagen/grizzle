@@ -46,9 +46,10 @@ changeFact (MkStatement (MkNonEmpty a _)) = MkChangeFact a.binds (case a.op of
 export
 writePartsOf : Catalogue -> DeclPath -> Lookup WriteParts
 writePartsOf cat path = case findFirst (\p => p.path == path) cat.programs of
-  Found (MkProgramFacts _ (WriteBody splits stmts)) =>
-    let all = neToList stmts
+  Found (MkProgramFacts _ (WriteBody strata closing)) =>
+    let bodies = neToList strata
+        all = concatMap (\b => neToList b.statements) bodies ++ closing
         changes = filter (\s => not (isProbe s) && isWrite s) all in
-    Found (MkWriteParts (map (.change) splits) (map changeFact changes))
+    Found (MkWriteParts (concatMap (\b => map (.change) b.splitReads) bodies) (map changeFact changes))
   _ => Missing
 

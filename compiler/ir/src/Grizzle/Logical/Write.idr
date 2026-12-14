@@ -12,10 +12,11 @@ import Grizzle.Logical.Scan
 
 %default total
 
--- The logical IR of an update program (a write, or a load: one lowering). A program is a set of changes the builder
--- puts in strata (statement order), each change a typed operation of one relation fed by one input relation; guards
--- are relations under the input row (non-empty: the row passes); read-backs are nested plans over the state after
--- every change. Every change's input and guards read the state before the call; the strata order only the statements.
+-- The logical IR of an update program (a write, or a load: one lowering). A program is its strata in order, each a set
+-- of changes the builder puts in statement order, each change a typed operation of one relation fed by one input
+-- relation; guards are relations under the input row (non-empty: the row passes); read-backs are nested plans over the
+-- state after the last stratum. A stratum's changes' inputs and guards read the state the strata before it left (the
+-- state before the call, for the first), never a write of their own stratum.
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Row predicates
@@ -128,9 +129,10 @@ record Change (0 r : Roster) where
   guards : List (RowPred {r} inputHeading)
   assignment : Assignment {r} [inputHeading] (attributes targetHeading)
 
-||| Changes in statement order: each stratum's changes touch distinct relations and may run in any order among
-||| themselves; a stratum runs after every stratum before it (parents inserted before the rows that include them,
-||| children deleted before their parents), the order Logical.Build computes from the inclusion dependencies.
+||| One stratum of an update program: a transition from the state the strata before it left. Its changes touch
+||| distinct relations and read that state, never one another's writes; they are in statement order (parents inserted
+||| before the rows that include them, children deleted before their parents, Check.Program's orderChanges). A later
+||| stratum reads what every earlier one wrote.
 public export
 record Stratum (0 r : Roster) where
   constructor MkStratum

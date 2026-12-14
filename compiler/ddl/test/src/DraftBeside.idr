@@ -59,7 +59,7 @@ upd r a = MkAccess (MkRelRef (MkQualName sch r)) (KeyUpd OneRow NonKeyColumns (n
 
 writer : String -> (String, String) -> (String, String) -> ProgramFacts
 writer n (a, x) (b, y) = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n))
-  (WriteBody [] (MkNonEmpty (MkStatement (MkNonEmpty (upd a x) [])) [MkStatement (MkNonEmpty (upd b y) [])]))
+  (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty (MkStatement (MkNonEmpty (upd a x) [])) [MkStatement (MkNonEmpty (upd b y) [])])) []) [])
 
 ||| The installed generation updates r1 then r2 in f and r2 then r1 in g, so its plan serializes them by group g.
 oldGeneration : Catalogue

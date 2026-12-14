@@ -340,7 +340,7 @@ planFaults cat plan =
     pointFault facts (p, n) = case lookupMap p facts of
       Missing => [PointPastPrograms p]
       Found f => case f.body of
-        WriteBody rs _ => if andB (n > 0) (n == length rs) then [] else [PointNotAfterSplitReads p n]
+        WriteBody strata _ => if andB (n > 0) (n == length (leadingSplitReads strata)) then [] else [PointNotAfterSplitReads p n]
         SnapshotRead _ => [PointNotAfterSplitReads p n]
 
     heldFault : TotalMap Nat ProgramFacts -> TotalMap Nat Nat -> (Nat, List Held) -> List PlanFault

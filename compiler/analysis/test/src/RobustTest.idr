@@ -63,7 +63,7 @@ stmt : Access -> List Access -> Statement
 stmt a as = MkStatement (MkNonEmpty a as)
 
 writer : String -> Statement -> List Statement -> ProgramFacts
-writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n)) (WriteBody [] (MkNonEmpty s ss))
+writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n)) (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty s ss)) []) [])
 
 reader : String -> ReadAccess -> List ReadAccess -> ProgramFacts
 reader n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch n)) (SnapshotRead (MkNonEmpty r rs))
@@ -453,9 +453,9 @@ expectAcross name old new together = case (planLocks old, planLocks new) of
 factIdentityFromRead : Catalogue
 factIdentityFromRead = MkCatalogue
   [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch "addLearnerFact"))
-      (WriteBody [MkSplitRead 0 (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) [])]
-        (MkNonEmpty (stmt (fromRead (acc "learnerFact" (Ins OneRow KeySlotOnly))) [])
-          [stmt (checkRead "factIdentity" ViolationRead (fromRead (acc "tailPlacement" (PredSel fact noAttrs)))) []]))
+      (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead 0 (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) [])]
+        (MkNonEmpty (stmt (fromRead (acc "learnerFact" (Ins OneRow KeySlotOnly))) []) [])) [])
+          [stmt (checkRead "factIdentity" ViolationRead (fromRead (acc "tailPlacement" (PredSel fact noAttrs)))) []])
   , writer "addTailPlacement"
       (stmt (atKeyOf "factIdentity" "fact" (acc "tailPlacement" (Ins OneRow KeySlotOnly))) [])
       [stmt (checkRead "factIdentity" ViolationRead (atKeyOf "factIdentity" "fact" (acc "learnerFact" (PredSel fact noAttrs)))) []]
@@ -622,8 +622,8 @@ writerOf i s rels n =
   let (s1, as) = accesses n s rels
       stmts = map (\a => MkStatement (MkNonEmpty a [])) as
       body = case stmts of
-               [] => WriteBody [] (MkNonEmpty (MkStatement (MkNonEmpty (accessOf s rels) [])) [])
-               (x :: xs) => WriteBody [] (MkNonEmpty x xs)
+               [] => WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty (MkStatement (MkNonEmpty (accessOf s rels) [])) [])) []) []
+               (x :: xs) => WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty x xs)) []) []
    in (s1, MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName bsch ("w" ++ show i))) body)
 
 readerOf : Nat -> Bits64 -> Nat -> ProgramFacts

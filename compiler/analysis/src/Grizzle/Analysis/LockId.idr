@@ -272,6 +272,6 @@ export
 splitReadsOf : {cat : Catalogue} -> RobustPlan cat -> ProgramIx cat dp -> List Nat
 splitReadsOf _ ix = case indexList (programIndexOf ix) cat.programs of
   Found p => case p.body of
-    WriteBody rs _ => map (\r => r.change) rs
+    WriteBody strata _ => map (\r => r.change) (leadingSplitReads strata)
     SnapshotRead _ => []
   Missing => []
