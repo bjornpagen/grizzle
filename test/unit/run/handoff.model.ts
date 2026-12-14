@@ -408,7 +408,11 @@ class World {
 						`watch ${i} subscribes`,
 						() => {
 							w.subscription = hub.subscribe(
-								{ relation, key: ["id"], keyOf: recordLiteral, holding: () => w.held.size },
+								{
+									dependencies: [{ tag: "Keyed", relation, columns: ["id"] }],
+									keyOf: recordLiteral,
+									holding: () => w.held.size
+								},
 								() => {
 									w.woken = true
 								}

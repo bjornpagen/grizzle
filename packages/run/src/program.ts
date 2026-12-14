@@ -111,15 +111,24 @@ export interface StagingTable<I> {
 }
 
 /**
- * A live read's replication facts: the relation (`schema.table`, in the installation's publication), its key's columns
- * by name in key order, `keyOf`, the key text from those columns' server texts in key order (the same column readers
- * and key parts Watch.keyOf composes, so a changed row and a read row key alike), and `refresh`, the watch's query
- * restricted to `key = ANY($n)` (after the input's parameters), whose parameter is the changed keys as an array literal
- * of key texts.
+ * A relation a live read depends on (`schema.table`, in the installation's publication), and what a change to it
+ * invalidates: `Keyed`, the read's rows whose key is the changed row's `columns` (by name, in the read's key order, each
+ * of the type of the key column it stands for), so the changed row's texts there are a key of the read (keyOf); or
+ * `Whole`, every row of the read, where no columns of the relation say which rows it changes (a projection away from
+ * the read's key, an aggregate, a join on other columns).
+ */
+export type LiveDependency =
+	| { readonly tag: "Keyed"; readonly relation: string; readonly columns: ReadonlyArray<string> }
+	| { readonly tag: "Whole"; readonly relation: string }
+
+/**
+ * A live read's replication facts: every relation its read depends on (LiveDependency), at least one; `keyOf`, the
+ * read's key text from its key's server texts in key order (the same column readers and key parts Watch.keyOf
+ * composes, so a changed row and a read row key alike); and `refresh`, the watch's query restricted to `key = ANY($n)`
+ * (after the input's parameters), whose parameter is the changed keys as an array literal of key texts.
  */
 export interface LiveSpec<I> {
-	readonly relation: string
-	readonly key: ReadonlyArray<string>
+	readonly dependencies: readonly [LiveDependency, ...ReadonlyArray<LiveDependency>]
 	readonly keyOf: (texts: ReadonlyArray<string>) => string
 	readonly refresh: Prepared<{ readonly input: I; readonly keys: ReadonlyArray<string> }>
 }

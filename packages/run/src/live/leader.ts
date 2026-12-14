@@ -34,7 +34,18 @@
  * the compiler's identifiers (Login.live), checked to be plain lower-case identifiers before they are printed.
  */
 import { regex } from "arkregex"
-import { Cause, Context, Data, Deferred, Effect, Layer, Queue, Result, type Scope } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Context,
+	Data,
+	Deferred,
+	Effect,
+	Layer,
+	Queue,
+	Result,
+	type Scope
+} from "effect"
 import * as Pg from "pg"
 import { both as copyBoth } from "pg-copy-streams"
 import {
@@ -206,6 +217,8 @@ interface Control<A> {
 interface Following<A> {
 	/** A transaction decoded whole. */
 	readonly committed: (decoded: Decoded) => void
+	/** A Relation message naming a relation anew, by its old and new `schema.table`. */
+	readonly renamed: (from: string, to: string) => void
 	/** After every message, and once at the start. */
 	readonly heard: (control: Control<A>) => void
 }
@@ -278,7 +291,14 @@ const stream = <A>(
 				control.fail(decoded.failure.at)
 				return
 			}
-			const next = transcribe(state.transcript, decoded.success satisfies Message)
+			const pgoutput: Message = decoded.success
+			if (pgoutput.kind === "relation") {
+				const before = state.transcript.relations.get(pgoutput.relation)
+				if (before !== undefined && before.name !== pgoutput.name) {
+					follow.renamed(before.name, pgoutput.name)
+				}
+			}
+			const next = transcribe(state.transcript, pgoutput)
 			if (Result.isFailure(next)) {
 				control.fail(next.failure)
 				return
@@ -297,7 +317,7 @@ const stream = <A>(
  * The gate, one read at a time: each `review` while `due` takes a read now, or, while one is out, one more after it,
  * so every message is followed by a read taken after it, and reads number the stream's bursts, not its messages. Each
  * read is passed to `decide`; while `due` still holds after it (a transaction still unshown), the next read follows at
- * once (see the header). A read that fails fails the stream.
+ * once (see the header). A read that fails, or a decision that throws, fails the stream: nothing escapes the read.
  */
 const reviewer = <A>(
 	gate: Pg.Client,
@@ -321,7 +341,11 @@ const reviewer = <A>(
 				control.fail(`gate: ${read.failure}`)
 				return
 			}
-			decide(read.success, control)
+			const decided = Result.try(() => decide(read.success, control))
+			if (Result.isFailure(decided)) {
+				control.fail(`gate: ${String(decided.failure)}`)
+				return
+			}
 			if (state.again || due()) {
 				review(control)
 			}
@@ -374,6 +398,7 @@ const arm = (
 		)
 		yield* stream<void>(client, arming, publication, () => 0n, {
 			committed: () => {},
+			renamed: () => {},
 			heard: review
 		})
 		yield* queried(
@@ -394,7 +419,7 @@ const lead = (
 	login: Login<string, unknown>,
 	connection: Pg.ClientConfig,
 	hub: Hub,
-	opened: () => void
+	opened: (published: Effect.Effect<ReadonlySet<string>, LeaderFailed>) => void
 ): Effect.Effect<never, LeaderFailed, Scope.Scope> =>
 	Effect.gen(function* () {
 		const slot = yield* identifier(login.live.slot)
@@ -425,7 +450,16 @@ const lead = (
 				}
 			}
 		)
-		opened()
+		opened(
+			Effect.map(
+				queried(
+					gate,
+					`SELECT schemaname || '.' || tablename FROM pg_catalog.pg_publication_tables WHERE pubname = '${publication}'`,
+					"the publication's tables"
+				),
+				(rows) => new Set(Arr.flatMap(rows, (row) => (typeof row[0] === "string" ? [row[0]] : [])))
+			)
+		)
 		return yield* stream<never>(
 			client,
 			slot,
@@ -445,6 +479,7 @@ const lead = (
 				committed: (decoded) => {
 					state.held.push(decoded)
 				},
+				renamed: (from, to) => hub.renamed(from, to),
 				heard: review
 			}
 		)
@@ -469,9 +504,12 @@ export const LiveLeader = Object.freeze({
 			LiveDb,
 			Effect.gen(function* () {
 				const hub = new Hub()
-				const opened = yield* Deferred.make<void, LeaderFailed>()
-				yield* lead(options.login, options.connection, hub, () => {
-					Deferred.doneUnsafe(opened, Effect.void)
+				const opened = yield* Deferred.make<
+					Effect.Effect<ReadonlySet<string>, LeaderFailed>,
+					LeaderFailed
+				>()
+				yield* lead(options.login, options.connection, hub, (published) => {
+					Deferred.doneUnsafe(opened, Effect.succeed(published))
 				}).pipe(
 					Effect.scoped,
 					Effect.onExit((exit) => {
@@ -484,10 +522,20 @@ export const LiveLeader = Object.freeze({
 					}),
 					Effect.forkScoped
 				)
-				yield* Deferred.await(opened)
+				const published = yield* Deferred.await(opened)
 				const live: Live = {
 					subscribe: (interest) =>
 						Effect.gen(function* () {
+							const tables = yield* published
+							const unpublished = Arr.filter(interest.dependencies, (d) => !tables.has(d.relation))
+							if (Arr.isReadonlyArrayNonEmpty(unpublished)) {
+								return yield* new LeaderFailed({
+									reason: `the watch depends on ${Arr.join(
+										Arr.map(unpublished, (d) => d.relation),
+										", "
+									)}, which the installation's publication does not hold, so no change to it is streamed`
+								})
+							}
 							const wake = yield* Queue.sliding<void>(1)
 							const subscription = yield* Effect.acquireRelease(
 								Effect.sync(() =>

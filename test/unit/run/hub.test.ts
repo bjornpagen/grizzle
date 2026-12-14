@@ -31,8 +31,9 @@ type Feature =
 	| "a timestamptz key"
 	| "a key outside the replica identity"
 	| "a relation whose key column is second"
+	| "an unreadable key"
 
-type Kind = "insert" | "kept" | "moved" | "deleted by key" | "deleted whole"
+type Kind = "insert" | "kept" | "moved" | "deleted by key" | "deleted whole" | "unreadable key"
 
 interface Shape {
 	readonly kind: Kind
@@ -42,7 +43,14 @@ interface Shape {
 
 const shapeGen: Gen<Shape> = (source) => ({
 	kind: source.draw(
-		element(["insert", "kept", "moved", "deleted by key", "deleted whole"] as const)
+		element([
+			"insert",
+			"kept",
+			"moved",
+			"deleted by key",
+			"deleted whole",
+			"unreadable key"
+		] as const)
 	),
 	key: source.draw(element(["at", "title"] as const)),
 	keyFirst: source.draw(element([true, false] as const))
@@ -51,6 +59,8 @@ const shapeGen: Gen<Shape> = (source) => ({
 /** The server's text of the old and the new row's `at`, and their titles. */
 const oldAt = "2026-12-13 10:00:00+00"
 const newAt = "2026-12-13 11:30:00+00"
+/** A text the timestamp reader refuses (wire.timestamp, a fraction it cannot read): its key cannot be named. */
+const unreadableAt = "2026-12-13 10:00:00.x+00"
 
 /** A watch's key text of a timestamptz column's server text, as the generated keyOf composes it. */
 const atKey = (text: string): string => keyText([keyPart.timestamp(wire.timestamp(text))])
@@ -122,6 +132,11 @@ const caseOf = (
 				changes: [row(oldAt, "a")],
 				expected: byKey ? keys(atKey(oldAt)) : keys(titleKey("a"))
 			}
+		case "unreadable key":
+			return {
+				changes: [row(unreadableAt, "b")],
+				expected: byKey ? everything : keys(titleKey("b"))
+			}
 	}
 }
 
@@ -130,11 +145,12 @@ export const aChangeInvalidatesTheWatchsKeysAsTheWatchKeysItsRows = property.exh
 	finite(shapeGen),
 	{
 		needs: {},
-		box: "every change kind, watch key and column order: 20 cases",
+		box: "every change kind, watch key and column order: 24 cases",
 		situations: [
 			"a timestamptz key",
 			"a key outside the replica identity",
-			"a relation whose key column is second"
+			"a relation whose key column is second",
+			"an unreadable key"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (d) =>
 			Effect.sync(() => {
@@ -142,12 +158,14 @@ export const aChangeInvalidatesTheWatchsKeysAsTheWatchKeysItsRows = property.exh
 				if (!d.keyFirst) {
 					c.note("a relation whose key column is second")
 				}
+				if (d.kind === "unreadable key") {
+					c.note("an unreadable key")
+				}
 				const { changes, expected } = caseOf(d)
 				const hub = new Hub()
 				const subscription = hub.subscribe(
 					{
-						relation: "s.t",
-						key: [d.key],
+						dependencies: [{ tag: "Keyed", relation: "s.t", columns: [d.key] }],
 						keyOf: (texts) => (d.key === "at" ? atKey(texts[0] ?? "") : titleKey(texts[0] ?? "")),
 						holding: () => 10
 					},
@@ -165,10 +183,55 @@ export const aChangeInvalidatesTheWatchsKeysAsTheWatchKeysItsRows = property.exh
 		kills: [
 			{
 				file: "packages/run/src/live/handoff.ts",
-				original: '\treturn { tag: "Key", key: interest.keyOf(texts) }',
-				replacement: '	return { tag: "Key", key: Arr.join(texts, ",") }',
+				original: "\tconst key = Result.try(() => keyOf(texts))",
+				replacement: '\tconst key = Result.try(() => Arr.join(texts, ","))',
 				why: "The hub keys a change by the tuple's server text, which a timestamptz key prints as 2026-12-13 10:00:00+00 while the watch holds 2026-12-13 10:00:00.000000: a delete or a key move never matches a held key, so the row is never removed (RED-TEAM against bc0afe8c74)."
+			},
+			{
+				file: "packages/run/src/live/handoff.ts",
+				original: "\tconst key = Result.try(() => keyOf(texts))",
+				replacement: "\tconst key = Result.succeed(keyOf(texts))",
+				why: "A generated reader that refuses a key's text (wire.timestamp on a fractional second) throws out of publish, inside the gate's voided read: the watches after it never hear the key and the leader re-publishes and re-throws at every read (the integrator's C1)."
 			}
 		]
 	}
 )
+
+type RenameFeature = "a watch of the renamed relation" | "a watch of another relation"
+
+const dependsGen: Gen<boolean> = (s) => s.draw(element([true, false] as const))
+
+/**
+ * A relation renamed (a Relation message naming its OID anew) ends every subscription depending on its old name, typed,
+ * since no later change names it so; one depending on another relation goes on.
+ */
+export const aRenamedRelationEndsTheWatchesOfItsOldName = property.exhaust(finite(dependsGen), {
+	needs: {},
+	box: "a watch of the renamed relation or of another: 2 cases",
+	situations: [
+		"a watch of the renamed relation",
+		"a watch of another relation"
+	] satisfies ReadonlyArray<Reached<RenameFeature>>,
+	check: (_, c: Case<RenameFeature>) => (depends) =>
+		Effect.sync(() => {
+			c.note(depends ? "a watch of the renamed relation" : "a watch of another relation")
+			const hub = new Hub()
+			const subscription = hub.subscribe(
+				{
+					dependencies: [{ tag: "Keyed", relation: depends ? "s.t" : "s.other", columns: ["at"] }],
+					keyOf: (texts) => atKey(texts[0] ?? ""),
+					holding: () => 10
+				},
+				() => {}
+			)
+			hub.renamed("s.t", "s.u")
+			assert.equal(
+				subscription.take().tag,
+				depends ? "Ended" : "Clean",
+				"the subscription after the rename"
+			)
+		}),
+	oracle: { kind: "specification", name: "a rename ends exactly the watches of the old name" },
+	kept: [],
+	kills: []
+})

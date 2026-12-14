@@ -11,6 +11,7 @@
 import { regex } from "arkregex"
 import { Array as Arr, Result, String as Str } from "effect"
 import type { Column, Message, OldImage, Tuple } from "#run/live/pgoutput.ts"
+import type { LiveDependency } from "#run/program.ts"
 
 /** A `pg_snapshot` (`xmin:xmax:xip,…`): its 64-bit transaction ids. */
 export interface Snapshot {
@@ -256,14 +257,13 @@ export const transcribe = (
 }
 
 /**
- * What a watch reads of the hub: its relation (`schema.table`), its key's columns by name in key order, `keyOf`, the
- * key text the watch keys its rows by, from those columns' server texts in key order (the generated module's, the
- * same column readers and key parts the watch's own keyOf composes, so a change and a row key alike), and how many
- * rows it holds now (the bound past which it reads its whole answer again rather than its keys).
+ * What a watch reads of the hub: the relations its read depends on (LiveDependency), `keyOf`, the key text the watch
+ * keys its rows by, from its key's server texts in key order (the generated module's, the same column readers and key
+ * parts the watch's own keyOf composes, so a change and a row key alike), and how many rows it holds now (the bound
+ * past which it reads its whole answer again rather than its keys).
  */
 export interface Interest {
-	readonly relation: string
-	readonly key: ReadonlyArray<string>
+	readonly dependencies: ReadonlyArray<LiveDependency>
 	readonly keyOf: (texts: ReadonlyArray<string>) => string
 	readonly holding: () => number
 }
@@ -281,20 +281,22 @@ const clean: Pending = { tag: "Clean" }
 const everything: Invalidation = { tag: "Everything" }
 
 /**
- * The key a change invalidates for `interest`, its texts read at its columns' positions in the relation's tuple; or
- * Everything where the change does not say it: a column of the key the relation does not publish, a key column not
- * sent (TOASTed and unchanged), a key image (KeyImage) or a kept key (Kept) where the watch's key is not within the
- * replica identity's (its old key then unsent), or a TRUNCATE.
+ * The key a change invalidates through a dependency: none but Everything for a Whole one; for a Keyed one, its texts
+ * read at its columns' positions in the relation's tuple, or Everything where the change does not say them: a column
+ * the relation does not publish, a column not sent (TOASTed and unchanged), a key image (KeyImage) or a kept key (Kept)
+ * where the columns are not within the replica identity's (the old row's then unsent), a TRUNCATE, or texts `keyOf`
+ * cannot read (a generated reader that refuses a text): a key it cannot name invalidates every key.
  */
 const keyOfChange = (
 	change: Change,
-	interest: Interest
+	dependency: LiveDependency,
+	keyOf: (texts: ReadonlyArray<string>) => string
 ): { readonly tag: "Key"; readonly key: string } | Invalidation => {
-	if (change.tag === "Truncated") {
+	if (change.tag === "Truncated" || dependency.tag === "Whole") {
 		return everything
 	}
 	const positions: Array<number> = []
-	for (const name of interest.key) {
+	for (const name of dependency.columns) {
 		const position = Arr.findFirstIndex(change.relation.columns, (c) => c.name === name)
 		if (position._tag === "None") {
 			return everything
@@ -315,7 +317,8 @@ const keyOfChange = (
 		}
 		texts.push(cell.text)
 	}
-	return { tag: "Key", key: interest.keyOf(texts) }
+	const key = Result.try(() => keyOf(texts))
+	return Result.isSuccess(key) ? { tag: "Key", key: key.success } : everything
 }
 
 /** What a subscription's take answers: an invalidation, nothing yet, or the leader's end. */
@@ -333,7 +336,8 @@ export interface Subscription {
 interface Subscriber {
 	readonly interest: Interest
 	readonly wake: () => void
-	pending: Pending
+	/** Its pending invalidation, or its own end: a relation it depends on renamed (Hub.renamed). */
+	pending: Pending | { readonly tag: "Ended"; readonly reason: string }
 }
 
 /**
@@ -357,7 +361,9 @@ export class Hub {
 					return this.#state
 				}
 				const taken = subscriber.pending
-				subscriber.pending = clean
+				if (taken.tag !== "Ended") {
+					subscriber.pending = clean
+				}
 				return taken
 			},
 			close: () => {
@@ -366,25 +372,49 @@ export class Hub {
 		}
 	}
 
-	/** Hands a transaction's changes to every subscriber. */
+	/** Hands a transaction's changes to every subscriber: each change through every dependency of its relation. */
 	publish(changes: ReadonlyArray<Change>): void {
 		for (const s of this.#subscribers) {
-			let pending = s.pending
+			if (s.pending.tag === "Ended") {
+				continue
+			}
+			let pending: Pending = s.pending
 			for (const change of changes) {
-				if (pending.tag === "Everything" || change.relation.name !== s.interest.relation) {
-					continue
+				for (const dependency of s.interest.dependencies) {
+					if (pending.tag === "Everything" || dependency.relation !== change.relation.name) {
+						continue
+					}
+					const keyed = keyOfChange(change, dependency, s.interest.keyOf)
+					if (keyed.tag !== "Key") {
+						pending = everything
+						continue
+					}
+					const keys = pending.tag === "Keys" ? new Set(pending.keys) : new Set<string>()
+					keys.add(keyed.key)
+					pending = keys.size > s.interest.holding() ? everything : { tag: "Keys", keys }
 				}
-				const keyed = keyOfChange(change, s.interest)
-				if (keyed.tag !== "Key") {
-					pending = everything
-					continue
-				}
-				const keys = pending.tag === "Keys" ? new Set(pending.keys) : new Set<string>()
-				keys.add(keyed.key)
-				pending = keys.size > s.interest.holding() ? everything : { tag: "Keys", keys }
 			}
 			if (pending !== s.pending) {
 				s.pending = pending
+				s.wake()
+			}
+		}
+	}
+
+	/**
+	 * A relation's Relation message named it anew (ALTER TABLE ... RENAME, or SET SCHEMA): every subscription depending
+	 * on its old name ends with the reason, since no later change names that relation as it does.
+	 */
+	renamed(from: string, to: string): void {
+		for (const s of this.#subscribers) {
+			if (
+				s.pending.tag !== "Ended" &&
+				Arr.some(s.interest.dependencies, (d) => d.relation === from)
+			) {
+				s.pending = {
+					tag: "Ended",
+					reason: `the relation ${from} the watch depends on is now ${to}`
+				}
 				s.wake()
 			}
 		}
