@@ -57,7 +57,18 @@ generatedObjs =
             , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
             , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
             , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
-            , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema ]
+            , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema
+            , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
+            , InstallationState, InstallationContracts, InstallationAdviceMode, LeaseDeployment, LeaseFingerprint
+            , VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, GenerationTable ]
+  ++ concatMap (\t => InternalConstraint t InternalPrimaryKey
+                      :: map (InternalConstraint t . InternalNotNull)
+                           [ HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
+                           , InstallationState, InstallationContracts, InstallationAdviceMode, LeaseDeployment
+                           , LeaseFingerprint, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, CacheProbeCount ])
+       (the (List FixedObj) [MigrationHistoryTable, InstallationTable, BindingLeaseTable, PlanVerdictTable, GenerationTable])
+  ++ [ InternalConstraint GenerationTable (InternalUnique (MkNonEmpty HistoryOrdinal []))
+     , InternalConstraint GenerationTable (InternalUnique (MkNonEmpty HistoryFolder [HistoryContract])) ]
   ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
                        ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u]) users
   ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
@@ -86,6 +97,15 @@ nameChecks : List (String, Bool)
 nameChecks =
   [ ("every generated object reads back as itself", all roundTrips generatedObjs)
   , ("the generated objects' names are distinct and fit", case checkNames generatedObjs of { NamesOk _ => True; _ => False })
+  , ("an internals table's key and a NOT NULL spell as a user table's",
+      andB (identText (spell (InternalConstraint MigrationHistoryTable InternalPrimaryKey)) == "migration_history__pkey")
+           (identText (spell (InternalConstraint InstallationTable (InternalNotNull InstallationAdviceMode))) == "advice_mode__not_null"))
+  , ("an internals UNIQUE spells its table, columns and key",
+      identText (spell (InternalConstraint GenerationTable (InternalUnique (MkNonEmpty HistoryFolder [HistoryContract]))))
+        == "generation__folder__contract__key")
+  , ("one column's NOT NULL in two internals tables is two names (each table's own namespace)",
+      case checkNames [ InternalConstraint InstallationTable (InternalNotNull InstallationId)
+                      , InternalConstraint PlanVerdictTable (InternalNotNull InstallationId) ] of { NamesOk _ => True; _ => False })
   , ("a derived name past 63 bytes is refused",
       case checkNames [Derived IndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))])] of
         NameTooLong _ => True
