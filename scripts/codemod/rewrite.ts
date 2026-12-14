@@ -97,6 +97,8 @@ const gapName = (construct: string, awaits: string): string =>
  */
 const AWAITS: ReadonlyMap<string, string> = new Map([
 	["g.v", "rule_scope"],
+	["g.Bit.of", "R9_host_set_value"],
+	["g.schemaNameOf", "N_SCHEMA3_installation_schema_name"],
 	["g.param", "query_params_in_scope"],
 	["g.unit", "lockGroup_firstInsert_and_retention"],
 	["g.unit.sealed", "lockGroup_firstInsert_and_retention"],
@@ -325,6 +327,12 @@ interface QueryCtx {
 }
 
 const PARAMS_CANDIDATES = ["p", "params", "$p", "$params"] as const
+
+/** v1 members of `g` read as values whose Next spelling differs (N-SURFACE, 14 Dec). */
+const MEMBER_RENAMES: ReadonlyMap<string, string> = new Map([
+	["exactInteger", "integral"],
+	["schema.empty", 'schema("Empty", [], [])']
+])
 
 /** Rewrites one module, read as syntax.ts lays it out. `surface` answers whether Next's API holds a path. */
 export const rewrite = (
@@ -3077,6 +3085,24 @@ export const rewrite = (
 			visitArgs()
 			return true
 		}
+		if (key === "numeric" && args.length === 2) {
+			renameCallee("numericOf")
+			visitArgs()
+			return true
+		}
+		if (key === "Fn.call" && args.length === 2 && args[0] !== undefined && args[1] !== undefined) {
+			const [fn, record] = args
+			visit(fn, scope)
+			visit(record, scope)
+			ms.overwrite(call.start, call.end, `${slice(fn)}.call(${slice(record)})`)
+			return true
+		}
+		if (key === "Uuid.parse" && args.length === 1 && args[0] !== undefined) {
+			const text = args[0]
+			visit(text, scope)
+			ms.overwrite(call.start, call.end, slice(text))
+			return true
+		}
 		if (key === "bit" && args.length === 1 && args[0] !== undefined) {
 			const arg = args[0]
 			visit(arg, scope)
@@ -3574,6 +3600,12 @@ export const rewrite = (
 		}
 		if (n.type === "MemberExpression" && gPath(n)?.join(".") === "instant") {
 			ms.overwrite(n.start, n.end, `${G}.transactionTime`)
+			return
+		}
+		const renamedMember =
+			n.type === "MemberExpression" ? MEMBER_RENAMES.get(gPath(n)?.join(".") ?? "") : undefined
+		if (renamedMember !== undefined) {
+			ms.overwrite(n.start, n.end, `${G}.${renamedMember}`)
 			return
 		}
 		if (n.type === "MemberExpression") {

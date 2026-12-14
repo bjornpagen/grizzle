@@ -573,6 +573,28 @@ export const inlineQueryStarts = (
 			string,
 			{ readonly statement: AstNode; readonly body: string; readonly exported: boolean }
 		>()
+		/** Each module-local read factory (`const useUnder = (gate) => g.query(L).rule(...)`): its parameters and body. */
+		const factories = new Map<
+			string,
+			{
+				readonly statement: AstNode
+				readonly params: ReadonlyArray<string>
+				readonly body: AstNode
+				readonly exported: boolean
+			}
+		>()
+		const chainRoot = (n: AstNode | undefined): AstNode | undefined => {
+			let at = n
+			while (at?.type === "CallExpression") {
+				const callee = child(at, "callee")
+				const object = callee?.type === "MemberExpression" ? child(callee, "object") : undefined
+				if (object?.type !== "CallExpression") {
+					return at
+				}
+				at = object
+			}
+			return at
+		}
 		for (const stmt of childList(tree, "body")) {
 			const declaration = stmt.type === "ExportNamedDeclaration" ? child(stmt, "declaration") : stmt
 			const declarators =
@@ -602,14 +624,61 @@ export const inlineQueryStarts = (
 					body: t.text.slice(body.start, body.end),
 					exported: stmt.type === "ExportNamedDeclaration"
 				})
+				continue
+			}
+			const declaredParams = fn === undefined ? [] : childList(fn, "params")
+			const params = declaredParams.flatMap((p) => {
+				const n = identName(p)
+				return n === undefined ? [] : [n]
+			})
+			const root = chainRoot(body)
+			const rootCallee = root?.type === "CallExpression" ? child(root, "callee") : undefined
+			const rootNs =
+				rootCallee?.type === "MemberExpression" ? identName(child(rootCallee, "object")) : undefined
+			if (
+				name !== undefined &&
+				fn?.type === "ArrowFunctionExpression" &&
+				body !== undefined &&
+				root !== body &&
+				params.length > 0 &&
+				params.length === declaredParams.length &&
+				rootNs !== undefined &&
+				grizzle.includes(rootNs) &&
+				memberName(rootCallee) === "query"
+			) {
+				factories.set(name, {
+					statement: stmt,
+					params,
+					body,
+					exported: stmt.type === "ExportNamedDeclaration"
+				})
 			}
 		}
-		if (starts.size === 0) {
+		if (starts.size === 0 && factories.size === 0) {
 			continue
 		}
 		const ms = editsOf(t.text)
 		const parents = parentsOf(tree)
 		const kept = new Set<string>()
+		/** A factory's body with each parameter read as the call's argument. */
+		const applied = (
+			fct: { readonly params: ReadonlyArray<string>; readonly body: AstNode },
+			args: ReadonlyArray<AstNode>
+		): string => {
+			const inner = editsOf(t.text)
+			const at = new Map(fct.params.map((p, i) => [p, args[i]] as const))
+			const sub = (x: AstNode): void => {
+				const id = x.type === "Identifier" ? identName(x) : undefined
+				const arg = id === undefined ? undefined : at.get(id)
+				if (arg !== undefined && isReference(x, parents)) {
+					inner.overwrite(x.start, x.end, t.text.slice(arg.start, arg.end))
+					return
+				}
+				childrenOf(x).forEach(sub)
+			}
+			sub(fct.body)
+			return inner.slice(fct.body.start, fct.body.end)
+		}
 		const walk = (n: AstNode): void => {
 			const callee = n.type === "CallExpression" ? identName(child(n, "callee")) : undefined
 			const start = callee === undefined ? undefined : starts.get(callee)
@@ -617,7 +686,32 @@ export const inlineQueryStarts = (
 				ms.overwrite(n.start, n.end, start.body)
 				return
 			}
+			const factory = callee === undefined ? undefined : factories.get(callee)
+			const args = n.type === "CallExpression" ? childList(n, "arguments") : []
+			const declarator = parents.get(n)
+			if (
+				factory !== undefined &&
+				args.length === factory.params.length &&
+				args.every((a) => a.type === "Identifier" || a.type === "MemberExpression") &&
+				declarator?.type === "VariableDeclarator" &&
+				child(declarator, "init") === n
+			) {
+				ms.overwrite(n.start, n.end, applied(factory, args))
+				return
+			}
 			const id = n.type === "Identifier" ? identName(n) : undefined
+			if (
+				id !== undefined &&
+				factories.has(id) &&
+				isReference(n, parents) &&
+				!(
+					parents.get(n)?.type === "CallExpression" &&
+					child(parents.get(n) ?? n, "callee") === n &&
+					parents.get(parents.get(n) ?? n)?.type === "VariableDeclarator"
+				)
+			) {
+				kept.add(id)
+			}
 			if (
 				id !== undefined &&
 				starts.has(id) &&
@@ -629,8 +723,17 @@ export const inlineQueryStarts = (
 			childrenOf(n).forEach(walk)
 		}
 		for (const stmt of childList(tree, "body")) {
-			if (![...starts.values()].some((s) => s.statement === stmt)) {
+			if (
+				![...starts.values()].some((s) => s.statement === stmt) &&
+				![...factories.values()].some((s) => s.statement === stmt)
+			) {
 				walk(stmt)
+			}
+		}
+		for (const [name, s] of factories) {
+			if (!s.exported && !kept.has(name)) {
+				const doc: unknown = Reflect.get(s.statement, "docStart")
+				ms.remove(typeof doc === "number" ? doc : s.statement.start, s.statement.end)
 			}
 		}
 		for (const [name, s] of starts) {
