@@ -10,6 +10,8 @@
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
+	drainDeadlines,
+	drainEndsAtItsDeadline,
 	drainRunsEachTaskOnce,
 	drainSizes,
 	tickRuns,
@@ -83,5 +85,29 @@ export const aDrainRunsEachTaskOnceAndEnds = property.exhaust(
 		box: "no task, one, three",
 		kept: [],
 		kills: []
+	}
+)
+
+/** A drain runs until no task is due or its caller's deadline cannot hold one more lease: no count bounds it. */
+export const aDrainEndsAtItsCallersDeadline = property.exhaust(
+	finite((source) => source.draw(element(drainDeadlines))),
+	{
+		needs: {},
+		situations: [],
+		check: () => drainEndsAtItsDeadline,
+		oracle: {
+			kind: "specification",
+			name: "a claim is made only while the deadline holds its whole lease"
+		},
+		box: "a deadline shorter than one lease, and one holding every lease",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/den.ts",
+				original: "if (Duration.toMillis(left) < handler.leaseMillis) return worked",
+				replacement: "if (Duration.toMillis(left) < 0) return worked",
+				why: "A worker would claim a task whose lease outlives its caller's deadline, so the task is held by a run cut off."
+			}
+		]
 	}
 )

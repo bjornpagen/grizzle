@@ -6,7 +6,8 @@
  *
  * - `housekeep` lapses the claims whose lease passed (`expired`, then `lapse` each), admits pending requests and starts
  *   the finishes of settled groups, each once per call; its own cadence, never inside a worker's claiming loop.
- * - `work` takes up to `limit` due tasks of one kind, claims each under a holder minted for that claim (a SHA-256 of
+ * - `work` claims a kind's due tasks one at a time, each the next due task (`next`), until none is due or the caller's
+ *   deadline cannot hold one more lease; it claims each under a holder minted for that claim (a SHA-256 of
  *   32 random bytes: a holder is the claim's, never the worker's), runs its handler under a deadline its lease bounds,
  *   and ends the attempt as the handler's ending says: done or failed through the kind's ends, later or transient as a
  *   requeue, a defect or a deadline passed as spent. A claim another holder holds, a resulted task, or one not yet due
@@ -18,7 +19,7 @@
 
 import { Array as Arr, Clock, DateTime, Duration, Effect, Option, Record as Rec } from "effect"
 import { Hex } from "effect/encoding"
-import { Deadline } from "#run/deadline.ts"
+import { Deadline, remaining } from "#run/deadline.ts"
 import type { CommitUnknown, ReadError, Refused, WriteError } from "#run/errors.ts"
 import type { RefusalKeys } from "#run/errors.ts"
 import type { Principal } from "#run/principal.ts"
@@ -39,6 +40,20 @@ export interface Attempt extends TaskRef {
 export interface DueTask<In> extends TaskRef {
 	readonly input: In
 }
+
+/**
+ * A kind's next due, unclaimed, unresulted task, or that it has none. A worker claims and runs one task at a time, so it
+ * reads exactly the task it claims next: a longer read would be stale by the time the worker reached the rest (other
+ * workers claim them), so no count bounds a pass.
+ */
+export type Next<In> =
+	| { readonly tag: "Due"; readonly task: DueTask<In> }
+	| { readonly tag: "Idle" }
+
+/** The next claim whose lease passed and that no end ended, or that none is left. */
+export type Lapsable =
+	| { readonly tag: "Expired"; readonly attempt: AttemptRef }
+	| { readonly tag: "Clear" }
 
 /**
  * What a claim came to, one arm per outcome den's claim program answers (its read-back channels and its expected
@@ -88,8 +103,8 @@ type Call<R extends string, A, E, Env> = (who: Principal<R>) => Effect.Effect<A,
 
 /** One task kind's programs, as the generated module states them. */
 export interface KindPrograms<R extends string, In, Out, Fail, Env> {
-	/** The kind's due, unclaimed, unresulted tasks, at most `limit`. */
-	readonly due: (limit: number) => Call<R, ReadonlyArray<DueTask<In>>, ReadError, Env>
+	/** The kind's next due task (`Next`). */
+	readonly next: Call<R, Next<In>, ReadError, Env>
 	/** The attempt ended done with `output` (the commit program of its arm). */
 	readonly done: (
 		attempt: Attempt,
@@ -126,7 +141,7 @@ export interface Flow<
 		delayMillis: number
 	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
 	readonly spend: (attempt: Attempt) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
-	readonly expired: (limit: number) => Call<R, ReadonlyArray<AttemptRef>, ReadError, Env>
+	readonly expired: Call<R, Lapsable, ReadError, Env>
 	readonly lapse: (attempt: AttemptRef) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
 	/** Admits pending requests: `seatTaken` when a concurrent admission took a seat first, retried next pass. */
 	readonly admit: Call<R, AdmitOutcome, WriteError<RefusalKeys>, Env>
@@ -172,7 +187,16 @@ export type Handlers<Kinds, S> = {
 }
 
 /** A deadline of `millis` for one program call. */
-const callWithin = (millis: number) => Deadline.within(Duration.millis(millis))
+/**
+ * A deadline for one program call: `millis` from now, or the caller's deadline if it comes first, so no call outlives
+ * the bound its caller holds.
+ */
+const callWithin =
+	(millis: number) =>
+	<A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, Deadline> | Deadline> =>
+		Effect.flatMap(remaining, (left) =>
+			Deadline.within(Duration.min(left, Duration.millis(millis)))(self)
+		)
 
 /** A holder for one claim: 32 random bytes as hex, the claim's own. */
 const mintHolder: Effect.Effect<string> = Effect.map(
@@ -188,7 +212,8 @@ export type Worked =
 	| { readonly tag: "Unknown"; readonly unknown: CommitUnknown }
 
 /**
- * One pass of `kind`: up to `limit` due tasks claimed, run and ended, one after another. A call's failures that are the
+ * Works `kind` until none of its tasks is due: each the next due task (`next`), claimed, run and ended, one after
+ * another, while the caller's deadline holds one more lease (a task it cannot hold is left for the next wake). A call's failures that are the
  * database's (unavailable, stale) fail the pass; a commit whose outcome is unknown is reported, never retried.
  */
 export const work = <R extends string, In, Out, Fail, Env, S>(
@@ -196,68 +221,77 @@ export const work = <R extends string, In, Out, Fail, Env, S>(
 	programs: KindPrograms<R, In, Out, Fail, Env>,
 	handler: Handler<In, Out, Fail, S>,
 	who: Principal<R>,
-	limit: number,
 	callMillis: number
-): Effect.Effect<ReadonlyArray<Worked>, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S> =>
-	Effect.gen(function* () {
-		const due = yield* callWithin(callMillis)(programs.due(limit)(who))
-		return yield* Effect.forEach(due, (task) =>
-			Effect.gen(function* () {
-				const holder = yield* mintHolder
-				const claimed = yield* callWithin(callMillis)(
-					flow.claim(task, holder, handler.leaseMillis)(who)
-				)
-				if (claimed.tag !== "claimed") {
-					return { tag: "Skipped", claim: claimed } satisfies Worked
-				}
-				const attempt: Attempt = {
+): Effect.Effect<
+	ReadonlyArray<Worked>,
+	WriteError<RefusalKeys>,
+	Exclude<Env, Deadline> | Deadline | S
+> => {
+	const one = (task: DueTask<In>) =>
+		Effect.gen(function* () {
+			const holder = yield* mintHolder
+			const claimed = yield* callWithin(callMillis)(
+				flow.claim(task, holder, handler.leaseMillis)(who)
+			)
+			if (claimed.tag !== "claimed") {
+				return { tag: "Skipped", claim: claimed } satisfies Worked
+			}
+			const attempt: Attempt = {
+				root: task.root,
+				task: task.task,
+				attempt: claimed.attempt,
+				holder
+			}
+			const now = yield* Clock.currentTimeMillis
+			const budget = Math.max(0, claimed.untilMillis - handler.headroomMillis - now)
+			const ran = yield* handler
+				.run(task.input, {
 					root: task.root,
 					task: task.task,
 					attempt: claimed.attempt,
-					holder
-				}
-				const now = yield* Clock.currentTimeMillis
-				const budget = Math.max(0, claimed.untilMillis - handler.headroomMillis - now)
-				const ran = yield* handler
-					.run(task.input, {
-						root: task.root,
-						task: task.task,
-						attempt: claimed.attempt,
-						untilMillis: claimed.untilMillis
-					})
-					.pipe(Effect.timeout(Duration.millis(budget)), Effect.exit)
-				const ended = (call: Call<R, EndOutcome, WriteError<RefusalKeys>, Env>) =>
-					callWithin(callMillis)(call(who)).pipe(
-						Effect.map((end): Worked => ({ tag: "Ended", end }))
-					)
-				const outcome =
-					ran._tag === "Failure"
-						? ended(flow.spend(attempt))
-						: ran.value.tag === "Done"
-							? ended(programs.done(attempt, ran.value.output)).pipe(
-									Effect.catchTag("Refused", (refusal) =>
-										callWithin(callMillis)(
-											programs.failed(attempt, handler.refused(refusal))(who)
-										).pipe(Effect.map((end): Worked => ({ tag: "Refused", refusal, end })))
+					untilMillis: claimed.untilMillis
+				})
+				.pipe(Effect.timeout(Duration.millis(budget)), Effect.exit)
+			const ended = (call: Call<R, EndOutcome, WriteError<RefusalKeys>, Env>) =>
+				callWithin(callMillis)(call(who)).pipe(Effect.map((end): Worked => ({ tag: "Ended", end })))
+			const outcome =
+				ran._tag === "Failure"
+					? ended(flow.spend(attempt))
+					: ran.value.tag === "Done"
+						? ended(programs.done(attempt, ran.value.output)).pipe(
+								Effect.catchTag("Refused", (refusal) =>
+									callWithin(callMillis)(
+										programs.failed(attempt, handler.refused(refusal))(who)
+									).pipe(Effect.map((end): Worked => ({ tag: "Refused", refusal, end })))
+								)
+							)
+						: ran.value.tag === "Failed"
+							? ended(programs.failed(attempt, ran.value.failure))
+							: ended(
+									flow.requeue(
+										attempt,
+										ran.value.tag === "Later" ? "later" : "transient",
+										ran.value.delayMillis
 									)
 								)
-							: ran.value.tag === "Failed"
-								? ended(programs.failed(attempt, ran.value.failure))
-								: ended(
-										flow.requeue(
-											attempt,
-											ran.value.tag === "Later" ? "later" : "transient",
-											ran.value.delayMillis
-										)
-									)
-				return yield* outcome.pipe(
-					Effect.catchTag("CommitUnknown", (unknown) =>
-						Effect.succeed<Worked>({ tag: "Unknown", unknown })
-					)
+			return yield* outcome.pipe(
+				Effect.catchTag("CommitUnknown", (unknown) =>
+					Effect.succeed<Worked>({ tag: "Unknown", unknown })
 				)
-			})
-		)
+			)
+		})
+	return Effect.gen(function* () {
+		const worked: Array<Worked> = []
+		for (;;) {
+			const left = yield* remaining
+			if (Duration.toMillis(left) < handler.leaseMillis) return worked
+			const next = yield* callWithin(callMillis)(programs.next(who))
+			if (next.tag === "Idle") return worked
+			const done = yield* one(next.task)
+			worked.push(done)
+		}
 	})
+}
 
 /** What one housekeeping pass came to: each expired claim's lapse, and the admission. */
 export interface Housekept {
@@ -265,7 +299,7 @@ export interface Housekept {
 	readonly admitted: AdmitOutcome
 }
 
-/** One housekeeping pass: lapse up to `limit` expired claims, admit pending requests, start settled finishes. */
+/** One housekeeping pass: lapse every expired claim, one at a time, admit pending requests, start settled finishes. */
 export const housekeep = <
 	R extends string,
 	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
@@ -273,14 +307,16 @@ export const housekeep = <
 >(
 	flow: Flow<R, Kinds, Env>,
 	who: Principal<R>,
-	limit: number,
 	callMillis: number
-): Effect.Effect<Housekept, WriteError<RefusalKeys>, Exclude<Env, Deadline>> =>
+): Effect.Effect<Housekept, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline> =>
 	Effect.gen(function* () {
-		const expired = yield* callWithin(callMillis)(flow.expired(limit)(who))
-		const lapsed = yield* Effect.forEach(expired, (attempt) =>
-			callWithin(callMillis)(flow.lapse(attempt)(who))
-		)
+		const lapsed: Array<EndOutcome> = []
+		for (;;) {
+			const expired = yield* callWithin(callMillis)(flow.expired(who))
+			if (expired.tag === "Clear") break
+			const lapse = yield* callWithin(callMillis)(flow.lapse(expired.attempt)(who))
+			lapsed.push(lapse)
+		}
 		const admitted = yield* callWithin(callMillis)(flow.admit(who))
 		yield* callWithin(callMillis)(flow.finishGroups(who))
 		return { lapsed, admitted }
@@ -411,7 +447,7 @@ export const tick = <R extends string, Env>(
 	who: Principal<R>,
 	minuteMillis: number,
 	callMillis: number
-): Effect.Effect<number, WriteError<RefusalKeys>, Exclude<Env, Deadline>> => {
+): Effect.Effect<number, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline> => {
 	const due: ReadonlyArray<readonly [Schedule<R, Env>, number, string]> = Arr.flatMap(
 		schedules,
 		(s: Schedule<R, Env>): ReadonlyArray<readonly [Schedule<R, Env>, number, string]> => {
@@ -433,14 +469,17 @@ export const tick = <R extends string, Env>(
 	)
 }
 
-/** One kind's programs bound to its handler: a pass of up to `limit` of its due tasks (`work`). */
+/** One kind's programs bound to its handler: a pass of its due tasks (`work`). */
 export interface Worker<R extends string, Env, S> {
 	readonly kind: string
 	readonly pass: (
 		who: Principal<R>,
-		limit: number,
 		callMillis: number
-	) => Effect.Effect<ReadonlyArray<Worked>, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S>
+	) => Effect.Effect<
+		ReadonlyArray<Worked>,
+		WriteError<RefusalKeys>,
+		Exclude<Env, Deadline> | Deadline | S
+	>
 }
 
 /**
@@ -463,10 +502,10 @@ export const workers = <
 ): ReadonlyArray<Worker<R, Env, S>> =>
 	Arr.map(Rec.toEntries(flow.kinds), ([kind, programs]): Worker<R, Env, S> => ({
 		kind,
-		pass: (who, limit, callMillis) =>
+		pass: (who, callMillis) =>
 			Option.match(Rec.get(handlers, kind), {
 				onNone: () => Effect.die(`den: flow kind ${kind} has no handler`),
-				onSome: (handler) => work(flow, programs, handlerOf<S>(handler), who, limit, callMillis)
+				onSome: (handler) => work(flow, programs, handlerOf<S>(handler), who, callMillis)
 			})
 	}))
 
@@ -478,7 +517,8 @@ export interface Drained {
 
 /**
  * Runs `flow` until it has nothing due: each pass housekeeps (lapses, admits, starts settled finishes) and works every
- * kind, and a pass that claims no task and lapses no claim ends the drain. A task due later (a requeue's delay) is left
+ * kind until none is due, and a pass that claims no task and lapses no claim ends the drain, as does the caller's
+ * deadline passing: its bound is that deadline, never a count. A task due later (a requeue's delay) is left
  * for a later drain: den's due is the database's clock, never this one. It runs a flow to its end in one process (a
  * script, a test).
  */
@@ -491,16 +531,17 @@ export const drain = <
 	flow: Flow<R, Kinds, Env>,
 	bound: ReadonlyArray<Worker<R, Env, S>>,
 	who: Principal<R>,
-	limit: number,
 	callMillis: number
-): Effect.Effect<Drained, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S> =>
+): Effect.Effect<Drained, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline | S> =>
 	Effect.gen(function* () {
 		const worked: Array<Worked> = []
 		let passes = 0
 		let busy = true
 		while (busy) {
-			const kept = yield* housekeep(flow, who, limit, callMillis)
-			const passed = yield* Effect.forEach(bound, (w) => w.pass(who, limit, callMillis))
+			const left = yield* remaining
+			if (!Duration.isGreaterThan(left, Duration.zero)) break
+			const kept = yield* housekeep(flow, who, callMillis)
+			const passed = yield* Effect.forEach(bound, (w) => w.pass(who, callMillis))
 			const pass = Arr.flatten(passed)
 			passes += 1
 			worked.push(...pass)
@@ -538,12 +579,11 @@ export const wake = <
 	bound: ReadonlyArray<Worker<R, Env, S>>,
 	who: Principal<R>,
 	minuteMillis: number,
-	limit: number,
 	callMillis: number
-): Effect.Effect<Woken, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S> =>
+): Effect.Effect<Woken, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline | S> =>
 	Effect.gen(function* () {
 		const requested = yield* tick(flow.schedules, who, minuteMillis, callMillis)
-		const drained = yield* drain(flow, bound, who, limit, callMillis)
+		const drained = yield* drain(flow, bound, who, callMillis)
 		return { requested, drained }
 	})
 

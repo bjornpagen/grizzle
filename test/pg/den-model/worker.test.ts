@@ -274,7 +274,9 @@ const exercise = (target: TemplateDatabase, history: History) =>
 					return { tag: "Done", output: input } as const
 				})
 		}
-		const work = den.work(flow, flow.kinds.job, handler, who, 1, callMillis)
+		const work = den
+			.work(flow, flow.kinds.job, handler, who, callMillis)
+			.pipe(Deadline.within(Duration.millis(2 * callMillis)))
 		let finish = Effect.gen(function* () {
 			const batch = yield* work
 			assert.equal(batch.length, 1)

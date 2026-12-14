@@ -6,6 +6,7 @@
 
 import {
 	CommitUnknown,
+	Deadline,
 	den,
 	principal,
 	type Principal,
@@ -16,7 +17,7 @@ import {
 import type { Role } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
-import { Array as Arr, Clock, DateTime, Duration, Effect, Fiber, Result } from "effect"
+import { Array as Arr, Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect"
 import { TestClock } from "effect/testing"
 
 const writer: Role<"writer", { readonly sub: string }> = {
@@ -61,12 +62,17 @@ const leaseMillis = 200
 const hex64 = regex("^[0-9a-f]{64}$")
 
 /**
- * One pass over two due tasks under the case: the programs it called in order, the handler's runs, and what it
+ * One pass over two due tasks under the case, read one at a time: the programs it called in order, the handler's runs, and what it
  * reported per task.
  */
 export const passOf = (c: DenCase) =>
 	Effect.gen(function* () {
 		const seen: Array<Seen> = []
+		const dueTasks: ReadonlyArray<den.DueTask<{ readonly n: number }>> = [
+			{ root: "r", task: "t1", input: { n: 1 } },
+			{ root: "r", task: "t2", input: { n: 2 } }
+		]
+		let taken = 0
 		const runs: Array<string> = []
 		const ended = (holder: string, program: "done" | "failed" | "spend") =>
 			Effect.suspend(() => {
@@ -94,13 +100,15 @@ export const passOf = (c: DenCase) =>
 			den.Bare,
 			never
 		> = {
-			due: () => () =>
+			next: () =>
 				Effect.sync(() => {
 					seen.push({ program: "due" })
-					return [
-						{ root: "r", task: "t1", input: { n: 1 } },
-						{ root: "r", task: "t2", input: { n: 2 } }
-					]
+					const task = Arr.get(dueTasks, taken)
+					taken += 1
+					return Option.match(task, {
+						onNone: (): den.Next<{ readonly n: number }> => ({ tag: "Idle" }),
+						onSome: (t): den.Next<{ readonly n: number }> => ({ tag: "Due", task: t })
+					})
 				}),
 			done: (attempt) => () => ended(attempt.holder, "done"),
 			failed: (attempt) => () => ended(attempt.holder, "failed")
@@ -128,7 +136,7 @@ export const passOf = (c: DenCase) =>
 					return { tag: "ended", how } as const
 				}),
 			spend: (attempt) => () => ended(attempt.holder, "spend"),
-			expired: () => () => Effect.succeed([]),
+			expired: () => Effect.succeed({ tag: "Clear" } as const),
 			lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
 			admit: () => Effect.succeed({ tag: "admitted" } as const),
 			finishGroups: () => Effect.void,
@@ -163,7 +171,9 @@ export const passOf = (c: DenCase) =>
 					}
 				})
 		}
-		const fiber = yield* Effect.forkChild(den.work(flow, flow.kinds.Step, handler, who, 2, 1000))
+		const fiber = yield* Effect.forkChild(
+			den.work(flow, flow.kinds.Step, handler, who, 1000).pipe(Deadline.within("1 day"))
+		)
 		while (fiber.pollUnsafe() === undefined) {
 			yield* TestClock.adjust(Duration.millis(leaseMillis))
 		}
@@ -353,7 +363,7 @@ export const tickRunRequestsEachInstantOnce = (run: (typeof tickRuns)[number]) =
 				latestByMinutes(run.cron, millisOf(tick)),
 				`${run.name}: the latest match at or before ${tick} is the specification's`
 			)
-			yield* den.tick([schedule], who, millisOf(tick), 1000)
+			yield* den.tick([schedule], who, millisOf(tick), 1000).pipe(Deadline.within("1 minute"))
 		}
 		assert.deepEqual(
 			writes,
@@ -368,60 +378,73 @@ export const tickRunRequestsEachInstantOnce = (run: (typeof tickRuns)[number]) =
 /** The tasks a drained flow starts with: none, one, three. */
 export const drainSizes = [[], ["t1"], ["t1", "t2", "t3"]] as const
 
+/** A flow of one kind over `tasks`, each due until it ends done on its first claim, its handler recording each run. */
+const pendingFlow = (tasks: ReadonlyArray<string>) => {
+	const pending = new Set<string>(tasks)
+	const runs: Array<string> = []
+	const kind: den.KindPrograms<
+		"writer",
+		{ readonly n: number },
+		{ readonly n: number },
+		den.Bare,
+		never
+	> = {
+		next: () =>
+			Effect.sync(() =>
+				Option.match(Arr.head(Arr.fromIterable(pending)), {
+					onNone: (): den.Next<{ readonly n: number }> => ({ tag: "Idle" }),
+					onSome: (task): den.Next<{ readonly n: number }> => ({
+						tag: "Due",
+						task: { root: "r", task, input: { n: 1 } }
+					})
+				})
+			),
+		done: (attempt) => () =>
+			Effect.sync(() => {
+				pending.delete(attempt.task)
+				return { tag: "ended", how: "done" } as const
+			}),
+		failed: () => () => Effect.succeed({ tag: "ended", how: "failed" } as const)
+	}
+	const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
+		kinds: { Step: kind },
+		claim: () => () =>
+			Effect.succeed({ tag: "claimed", attempt: "a0", untilMillis: leaseMillis } as const),
+		requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
+		spend: () => () => Effect.succeed({ tag: "ended", how: "spent" } as const),
+		expired: () => Effect.succeed({ tag: "Clear" } as const),
+		lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
+		admit: () => Effect.succeed({ tag: "admitted" } as const),
+		finishGroups: () => Effect.void,
+		schedules: []
+	}
+	const bound = den.workers(flow, {
+		Step: {
+			leaseMillis,
+			headroomMillis: 50,
+			refused: () => den.bare,
+			run: (input, task) =>
+				Effect.sync(() => {
+					runs.push(task.task)
+					return { tag: "Done", output: { n: input.n } } as const
+				})
+		}
+	})
+	return { flow, bound, runs }
+}
+
 /**
  * A wake rung twice for a flow of one kind whose `n` due tasks each end done on their first claim runs each once: the
- * first wake's drain ends after
- * the pass that found nothing (n > 0 takes two passes, none one), and the duplicate wake finds nothing.
+ * first wake's drain ends after the pass that found nothing (n > 0 takes two passes, none one), and the duplicate wake
+ * finds nothing.
  */
 export const drainRunsEachTaskOnce = (tasks: (typeof drainSizes)[number]) =>
 	Effect.gen(function* () {
 		const n = tasks.length
-		const pending = new Set<string>(tasks)
-		const runs: Array<string> = []
-		const kind: den.KindPrograms<
-			"writer",
-			{ readonly n: number },
-			{ readonly n: number },
-			den.Bare,
-			never
-		> = {
-			due: () => () =>
-				Effect.sync(() =>
-					Arr.map(Arr.fromIterable(pending), (task) => ({ root: "r", task, input: { n: 1 } }))
-				),
-			done: (attempt) => () =>
-				Effect.sync(() => {
-					pending.delete(attempt.task)
-					return { tag: "ended", how: "done" } as const
-				}),
-			failed: () => () => Effect.succeed({ tag: "ended", how: "failed" } as const)
-		}
-		const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
-			kinds: { Step: kind },
-			claim: () => () =>
-				Effect.succeed({ tag: "claimed", attempt: "a0", untilMillis: leaseMillis } as const),
-			requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
-			spend: () => () => Effect.succeed({ tag: "ended", how: "spent" } as const),
-			expired: () => () => Effect.succeed([]),
-			lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
-			admit: () => Effect.succeed({ tag: "admitted" } as const),
-			finishGroups: () => Effect.void,
-			schedules: []
-		}
-		const bound = den.workers(flow, {
-			Step: {
-				leaseMillis,
-				headroomMillis: 50,
-				refused: () => den.bare,
-				run: (input, task) =>
-					Effect.sync(() => {
-						runs.push(task.task)
-						return { tag: "Done", output: { n: input.n } } as const
-					})
-			}
-		})
+		const { flow, bound, runs } = pendingFlow(tasks)
 		const bell = den.inProcess({
-			Flow: (minuteMillis: number) => den.wake(flow, bound, who, minuteMillis, 10, 1000)
+			Flow: (minuteMillis: number) =>
+				den.wake(flow, bound, who, minuteMillis, 1000).pipe(Deadline.within("1 day"))
 		})
 		yield* bell.ring({ flow: "Flow", minuteMillis: 0 })
 		yield* bell.ring({ flow: "Flow", minuteMillis: 0 })
@@ -433,4 +456,23 @@ export const drainRunsEachTaskOnce = (tasks: (typeof drainSizes)[number]) =>
 			[n > 0 ? 2 : 1, 1],
 			"the first wake drains to the pass that finds nothing; the duplicate finds nothing at once"
 		)
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+/**
+ * A drain's bound is its caller's deadline, never a count: under a deadline shorter than one lease it claims nothing and
+ * leaves every task due; under one that holds every lease it runs every task.
+ */
+export const drainDeadlines = [
+	{ name: "shorter than one lease", deadlineMillis: leaseMillis - 1, runs: 0 },
+	{ name: "holding every lease", deadlineMillis: leaseMillis * 10, runs: 3 }
+] as const
+
+/** A drain of three due tasks under a case's deadline runs exactly the tasks the deadline holds a lease for. */
+export const drainEndsAtItsDeadline = (c: (typeof drainDeadlines)[number]) =>
+	Effect.gen(function* () {
+		const { flow, bound, runs } = pendingFlow(["t1", "t2", "t3"])
+		yield* den
+			.drain(flow, bound, who, 1000)
+			.pipe(Deadline.within(Duration.millis(c.deadlineMillis)))
+		assert.equal(runs.length, c.runs, `a deadline ${c.name} runs ${String(c.runs)} tasks`)
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
