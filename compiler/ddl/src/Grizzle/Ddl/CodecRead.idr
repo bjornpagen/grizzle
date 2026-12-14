@@ -120,6 +120,18 @@ readConstraint rp v@(JObject ms) = case member "kind" ms of
     plain k = bind (exactly rp ["definition", "kind", "name"] v) (\ms' => part ms' k)
 readConstraint rp _ = refuse rp "an object"
 
+readOwner : List JsonSegment -> Json -> StoredRead StoredOwner
+readOwner rp v@(JObject ms) = case member "kind" ms of
+  Found (JString "own") => bind (exactly rp ["kind"] v) (\_ => StoredIs OwnObject)
+  Found (JString "ownedBy") => bind (exactly rp ["key", "kind"] v) (\ms' => bind (field rp ms' "key" readKey) (StoredIs . OwnedBy))
+  _ => refuse (AtKey "kind" :: rp) "\"own\" or \"ownedBy\""
+readOwner rp _ = refuse rp "an object"
+
+readNaming : List JsonSegment -> Json -> StoredRead StoredNaming
+readNaming _ (JString "author") = StoredIs AuthorNamed
+readNaming _ (JString "content") = StoredIs ContentNamed
+readNaming rp _ = refuse rp "\"author\" or \"content\""
+
 readParts : List JsonSegment -> Json -> StoredRead StoredParts
 readParts rp v@(JObject ms) = case member "kind" ms of
   Found (JString "none") => bind (exactly rp ["kind"] v) (\_ => StoredIs NoParts)
@@ -149,11 +161,13 @@ export
 readStored : JsonPath -> Json -> StoredRead StoredObject
 readStored p v =
   let rp = reverse p in
-  bind (exactly rp ["deps", "drop", "key", "kind", "parts", "statements"] v) (\ms =>
+  bind (exactly rp ["deps", "drop", "key", "kind", "naming", "owner", "parts", "statements"] v) (\ms =>
   bind (field rp ms "deps" (elements readKey)) (\ds =>
   bind (field rp ms "drop" text) (\dr =>
   bind (field rp ms "key" readKey) (\k =>
   bind (field rp ms "kind" (lookupText kindOf "an object kind")) (\kd =>
+  bind (field rp ms "naming" readNaming) (\nm =>
+  bind (field rp ms "owner" readOwner) (\ow =>
   bind (field rp ms "parts" readParts) (\ps =>
   bind (field rp ms "statements" (elements text)) (\ss =>
-  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => StoredIs (MkStoredObject k kd ds ss1 dr ps)))))))))
+  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => StoredIs (MkStoredObject k kd ds ss1 dr ps ow nm)))))))))))

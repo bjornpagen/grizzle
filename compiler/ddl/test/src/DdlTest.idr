@@ -32,7 +32,7 @@ import Grizzle.Ddl.Print
 schemaObject : UserName -> StoredObject
 schemaObject u =
   let i = spell (UserSchema u) in
-  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) NoParts
+  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) NoParts OwnObject AuthorNamed
 
 contract : String -> Digest
 contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
