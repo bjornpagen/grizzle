@@ -51,15 +51,15 @@ data ProblemSpot = TopRegion | FenceRegion Nat
 public export
 data ProblemFault
   = FenceReadCount Nat Nat
-  | PlanNameTwice Bits32
-  | OccurrenceTwice Bits32
+  | PlanNameTwice PlanName
+  | OccurrenceTwice OccId
   | FenceProvidersDiffer ProblemSpot Nat
   | LateralEscapesExists ProblemSpot Nat
   | LocalAboveItsOccurrence ProblemSpot Nat
   | ImportHasSubplans ProblemSpot Nat
   | NoOutputColumns ProblemSpot
-  | ArmLabelsDiffer Bits32
-  | ArmOrdered Bits32
+  | ArmLabelsDiffer PlanName
+  | ArmOrdered PlanName
   | OrderLabelUnknown
 
 ||| Why a statement has no plan. Each is an internal compiler error (the region builder and the analyses hand the
@@ -95,7 +95,7 @@ ordinalsOf : JoinRegion ip fv n -> List Nat
 ordinalsOf r = map (.ord) (concatMap (\e => edgePreds e) r.edges ++ map (.pred) r.locals ++ r.constants)
 
 ||| What a relation reads: an occurrence of its own, or fence `f`.
-data RelReads = OwnOccurrence Bits32 | ThroughFence Nat
+data RelReads = OwnOccurrence OccId | ThroughFence Nat
 
 relReads : RelSource fv -> RelReads
 relReads (TableRel o _ _) = OwnOccurrence o
@@ -194,7 +194,7 @@ problemFaults p sql =
       output = if isNil sql.select then [NoOutputColumns TopRegion] else []
    in fenceFaults ++ topFaults ++ counts ++ twice ++ occTwice ++ output
   where
-    occurrencesOf : {0 lv, w : Nat} -> JoinRegion ip lv w -> List Bits32
+    occurrencesOf : {0 lv, w : Nat} -> JoinRegion ip lv w -> List OccId
     occurrencesOf r = concatMap (\rr => case rr.source of
                                           TableRel o _ _ => [o]
                                           ParamArrays o _ => [o]
@@ -382,7 +382,7 @@ selectPlan p sql d =
 public export
 record ArmInput (0 ip : IndexPlan) (h : Heading) where
   constructor MkArmInput
-  name : Bits32
+  name : PlanName
   problem : Problem ip
   0 outIs : problem.top.output = h
   sql : RegionSql
@@ -431,10 +431,10 @@ selectArms h arms order rk d =
     [] => case planArms arms of
         Left why => Left why
         Right (firstArm ::: restArms) =>
-          let rowsOfArm = \fr : List1 (Bits32, ProblemPlan ip h) => (snd (head fr)).top.rows
+          let rowsOfArm = \fr : List1 (PlanName, ProblemPlan ip h) => (snd (head fr)).top.rows
               bound = foldl (\b, fr => boundSum b (rowsOfArm fr)) (rowsOfArm firstArm) restArms
               combos = foldl extend (map (\np => (np ::: [], (snd np).top.cost)) firstArm) restArms
-              finalCost = \combo : (List1 (Bits32, ProblemPlan ip h), PlanCost) =>
+              finalCost = \combo : (List1 (PlanName, ProblemPlan ip h), PlanCost) =>
                             unionCost (map (\np => (snd np).top.cost) (forget (fst combo))) bound
                               (unionSortOf (unionKind rk) order)
               best = leastOf finalCost combos
@@ -457,19 +457,19 @@ selectArms h arms order rk d =
           ++ (if all (\od => elem (fst od) first) order then [] else [OrderLabelUnknown])
 
     ||| One arm's frontier of plans.
-    planArm : ArmInput ip h -> Either PlanRefusal (List1 (Bits32, ProblemPlan ip h))
+    planArm : ArmInput ip h -> Either PlanRefusal (List1 (PlanName, ProblemPlan ip h))
     planArm a = map (map (\pp => (a.name, replace {p = ProblemPlan ip} a.outIs pp.planned))) (planProblem a.problem a.sql)
 
     ||| Each arm's frontier of plans, in the arms' order.
-    planArms : List1 (ArmInput ip h) -> Either PlanRefusal (List1 (List1 (Bits32, ProblemPlan ip h)))
+    planArms : List1 (ArmInput ip h) -> Either PlanRefusal (List1 (List1 (PlanName, ProblemPlan ip h)))
     planArms (a ::: as) = case planArm a of
       Left why => Left why
       Right p => map (p :::) (traverse planArm as)
 
     ||| The combinations of the arms so far extended by one more arm's frontier, each combination's cost the arms' side
     ||| by side, those another dominates dropped (addArm is monotone, and the union's sort depends only on its rows).
-    extend : List1 (List1 (Bits32, ProblemPlan ip h), PlanCost) -> List1 (Bits32, ProblemPlan ip h)
-          -> List1 (List1 (Bits32, ProblemPlan ip h), PlanCost)
+    extend : List1 (List1 (PlanName, ProblemPlan ip h), PlanCost) -> List1 (PlanName, ProblemPlan ip h)
+          -> List1 (List1 (PlanName, ProblemPlan ip h), PlanCost)
     extend combos arm =
       let (x ::: xs) = map (\cn => (snoc1 (fst (fst cn)) (snd cn), addArm (snd (fst cn)) (snd (snd cn)).top.cost))
                            (combos `cross` arm)
@@ -482,8 +482,8 @@ selectArms h arms order rk d =
         cross (b ::: bs) cs = case map (\c => (b, c)) cs of
           (p ::: ps) => p ::: (ps ++ [ (b', c) | b' <- bs, c <- forget cs ])
 
-        keep : List1 (List1 (Bits32, ProblemPlan ip h), PlanCost) -> (List1 (Bits32, ProblemPlan ip h), PlanCost)
-            -> List1 (List1 (Bits32, ProblemPlan ip h), PlanCost)
+        keep : List1 (List1 (PlanName, ProblemPlan ip h), PlanCost) -> (List1 (PlanName, ProblemPlan ip h), PlanCost)
+            -> List1 (List1 (PlanName, ProblemPlan ip h), PlanCost)
         keep fr x = if any (\y => costDominates (snd y) (snd x)) (forget fr) then fr
                     else x ::: filter (\y => not (costDominates (snd x) (snd y))) (forget fr)
 

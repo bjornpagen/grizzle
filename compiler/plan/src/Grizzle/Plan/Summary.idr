@@ -88,7 +88,7 @@ planSummary e =
     problemLines (arm, pp) =
       let head = case arm of
                    NoArm => []
-                   ArmNamed nm => ["Append arm q_" ++ show nm ++ ":"]
-          fenceLines = concatMap (\t => ("q_" ++ show t.item.fence.name ++ ":") :: planLines t.item.chosen.region "  " t.item.chosen.plan)
+                   ArmNamed nm => ["Append arm q_" ++ show nm.planNumber ++ ":"]
+          fenceLines = concatMap (\t => ("q_" ++ show t.item.fence.name.planNumber ++ ":") :: planLines t.item.chosen.region "  " t.item.chosen.plan)
                                  (teleItems pp.fences)
        in head ++ fenceLines ++ planLines pp.top.region "" pp.top.plan

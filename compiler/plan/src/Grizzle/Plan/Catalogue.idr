@@ -378,7 +378,7 @@ mutual
   occurrencesIn ixp env region (Scan r k) =
     scanned (relAt region r).source (accessAt (relAt region r).accesses k)
     where
-      one : Bits32 -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
+      one : OccId -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
       one occ owner probe = Done [MkOccurrence occ owner probe Unlocked (map MkScanPredicate (scanPredicates region r))]
   
       -- A table is read by its own index seek, by its type.
@@ -1318,7 +1318,7 @@ nativeCheck names sp inc probe =
     Found (ix ** member) =>
       let violation = MkViolation (ViolatesConstraint inc.fkConstraint) name inc.fkChild in
       Done (MkNativeCheck violation
-              (MkOccurrence 0 (OwnRelation inc.fkParent (catTable sp.catalogue inc.fkParent))
+              (MkOccurrence (MkOccId 0) (OwnRelation inc.fkParent (catTable sp.catalogue inc.fkParent))
                  (IndexSeek ix member (nameAt names ix member) KeySeek) KeyShare [])
               (MkNativeProbe violation probe))
 
@@ -1392,7 +1392,7 @@ planInsert names sp sz w params ir ss =
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
         _ => SkipConflict keys in
-  case projectDml statement (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols onKey NoRowsReturned (shapeOf cols ir.arity)) pr.entry of
+  case projectDml statement (DmlInsert (catTable sp.catalogue ir.target) (MkOccId pr.nextFree) cols onKey NoRowsReturned (shapeOf cols ir.arity)) pr.entry of
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
@@ -1423,7 +1423,7 @@ planInsert names sp sz w params ir ss =
         keyTerm : KeySpelling -> Either ProjectionFault (SqlExpr (length params) NotNull)
         keyTerm (WrittenKey p) = case indexList p (forget items) of
           Found e => Right e
-          Missing => Left (ColumnNotExposed (cast p))
+          Missing => Left (WrittenKeyPast p)
         keyTerm (ComputedKey spell') = case spell'.spellOver sp.catalogue itemOf of
           Done e => Right e
           Refused rs => Left (TermRefused rs)
@@ -1473,7 +1473,7 @@ planKeyed names sp sz w params kr ss =
           access = case kr.kind of
             SetColumns _ => UpdateByKey arity NonKeyColumns refusals
             DeleteRows => DeleteByKey arity refusals in
-      case projectDml statement (DmlKeyed (catTable sp.catalogue kr.target) pr.nextFree ix (nameAt names ix member)
+      case projectDml statement (DmlKeyed (catTable sp.catalogue kr.target) (MkOccId pr.nextFree) ix (nameAt names ix member)
                                           member (map col kr.key) change) pr.entry of
         DmlProjected stmt advice adv => Done (ChangeStmt kr.change access (MkStmt stmt advice adv occs kr.fact.binds) [], rest)
         DmlFailed (TermRefused rs) => Refused rs

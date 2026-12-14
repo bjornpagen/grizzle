@@ -576,7 +576,7 @@ record Round {0 ip : IndexPlan} (r : JoinRegion ip fv n) where
 ||| typed by its relation's heading (columns are in the heading's attribute order). A name past PostgreSQL's 63
 ||| bytes refuses the fence.
 exposedAttributes : RegionRel ip fv n -> Either FenceRefusal (List Attribute)
-exposedAttributes rr = traverse (\(col, at) => named (fst col) at) (zip rr.columns rr.heading.attributes)
+exposedAttributes rr = traverse (\(col, at) => named (fst col).occNumber at) (zip rr.columns rr.heading.attributes)
   where
     named : Bits32 -> Attribute -> Either FenceRefusal Attribute
     named occ at = case userName ("o" ++ show occ ++ "_" ++ userNameText at.attributeName) of
@@ -636,7 +636,7 @@ probesOf (Found x :: xs) = mapLookup (x ::) (probesOf xs)
 ||| when its rows are bounded alone (key-bound), lateral when every boundary edge is a keyed probe from outside, else
 ||| materialized with its boundary edges joined in the parent. A lateral fence's providers are recorded in the
 ||| parent's relations.
-buildFence : {n, m, k, lv : Nat} -> JoinRegion ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> (Fin fv -> Fin lv) -> Bits32
+buildFence : {n, m, k, lv : Nat} -> JoinRegion ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> (Fin fv -> Fin lv) -> PlanName
              -> Vect k (Fin n) -> Either FenceRefusal (Built ip lv m)
 buildFence r cl cs lift nm ms =
   case traverse innerRel ms of
@@ -670,7 +670,7 @@ buildFence r cl cs lift nm ms =
       Found j => Right j
       Missing => Left (OutsideItsCluster (finToNat i))
 
-    exposedOf : RegionRel ip lv k -> List (Bits32, SqlIdent)
+    exposedOf : RegionRel ip lv k -> List (OccId, SqlIdent)
     exposedOf rr = rr.columns
 
     edgesNow : List (Edge n)
@@ -745,7 +745,7 @@ record Laid (0 ip : IndexPlan) (start : Nat) (m : Nat) (j : Nat) where
 
 ||| The parent laid out from its clusters, in order, after the `lv` fences `env` (the region's own at `lift`): a cluster
 ||| of one relation keeps it (its accesses landed), a larger one becomes the next fence, read by its position.
-layClusters : {n, m, fv, lv : Nat} -> Bits32 -> (r : JoinRegion ip fv n) -> List (Cluster n) -> Vect m (Cluster n)
+layClusters : {n, m, fv, lv : Nat} -> PlanName -> (r : JoinRegion ip fv n) -> List (Cluster n) -> Vect m (Cluster n)
               -> Vect n (Fin m) -> Tele (Fence ip) lv -> (Fin fv -> Fin lv) -> Vect j (Fin m, Cluster n)
               -> Either FenceRefusal (Laid ip lv m j)
 layClusters _ _ _ _ _ env _ [] = Right (MkLaid env id [] [] [])
@@ -756,7 +756,7 @@ layClusters firstName r cl cs land env lift ((_, Alone i) :: rest) =
       Left why => Left why
       Right kept => Right (MkLaid l.fences l.liftFrom (kept :: l.rels) l.inlined l.lateral)
 layClusters firstName r cl cs land env lift ((pos, Together s) :: rest) =
-  case buildFence r cl cs lift (firstName + fromInteger (natToInteger lv)) (fromList (members s)) of
+  case buildFence r cl cs lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
     Left why => Left why
     Right b => case layClusters firstName r cl cs land (env :< b.fence) (weaken . lift) rest of
       Left why => Left why
@@ -769,7 +769,7 @@ layClusters firstName r cl cs land env lift ((pos, Together s) :: rest) =
 ||| One round over the clusters `cs` of `r`: the region over its clusters, a fence per cluster of two or more
 ||| relations, the edges inside a cluster and those a lateral fence applies leaving the parent, each lateral fence
 ||| joined to its providers.
-roundOver : {n, m, fv : Nat} -> Bits32 -> (r : JoinRegion ip fv n) -> Tele (Fence ip) fv -> List (Cluster n) -> Vect m (Cluster n)
+roundOver : {n, m, fv : Nat} -> PlanName -> (r : JoinRegion ip fv n) -> Tele (Fence ip) fv -> List (Cluster n) -> Vect m (Cluster n)
             -> Either FenceRefusal (Round r)
 roundOver firstName r done cl cs =
   case landingOf cs of
@@ -817,7 +817,7 @@ roundOver firstName r done cl cs =
                                     Together _ => False) cl
 
 ||| One round: the region's clusters fenced (roundOver).
-fenceRound : {n, fv : Nat} -> Bits32 -> (r : JoinRegion ip fv n) -> Tele (Fence ip) fv -> Either FenceRefusal (Round r)
+fenceRound : {n, fv : Nat} -> PlanName -> (r : JoinRegion ip fv n) -> Tele (Fence ip) fv -> Either FenceRefusal (Round r)
 fenceRound firstName r done =
   let cl = clusters joinProblemCap r in roundOver firstName r done cl (fromList cl)
 
@@ -825,7 +825,7 @@ fenceRound firstName r done =
 ||| shrinks the region: the rounds recurse on its width, well-founded, and a round that narrows nothing is refused
 ||| (FencingStalled), never returned. `firstName` is the first plan name ordinal free in the statement.
 export
-partitionFences : {n : Nat} -> (firstName : Bits32) -> (r : JoinRegion ip 0 n) -> FenceResult r
+partitionFences : {n : Nat} -> (firstName : PlanName) -> (r : JoinRegion ip 0 n) -> FenceResult r
 partitionFences firstName r0 = rounds r0 Lin (wellFounded {rel = LT} n)
   where
     carry : {0 a, b, la, lb : Nat} -> {0 r : JoinRegion ip la a} -> {0 r' : JoinRegion ip lb b} -> (0 k : r'.rowsKind = r.rowsKind)

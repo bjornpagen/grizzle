@@ -34,7 +34,7 @@ Column = spell (Alias 0)
 
 public export
 Delta : RegionRel NoIndexes 0 1
-Delta = MkRegionRel (DeltaRows 0 Column) (MkHeading [] Refl) []
+Delta = MkRegionRel (DeltaRows (MkOccId 0) Column) (MkHeading [] Refl) []
           (MkNonEmpty (MkAccess DeltaScan noRels (atMost 1) []) [])
 
 ||| The region over the delta, wanting `want`.
@@ -46,7 +46,7 @@ Wanting want = MkJoinRegion (MkHeading [] Refl) (\_, _ => atMost 1) [Delta] [] [
 ||| A key of order over the delta's column.
 public export
 ByColumn : SortKey 1
-ByColumn = MkSortKey (MkColRef FZ 0 Column) SortAsc
+ByColumn = MkSortKey (MkColRef FZ (MkOccId 0) Column) SortAsc
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A plan states no sort only where its scans deliver the wanted order.

@@ -42,8 +42,12 @@ qn i = MkQualName (MkSchemaName "s") ("t" ++ show i)
 headingOf : Nat -> Heading
 headingOf i = MkHeading [MkAttribute (userNameLit "a") TyInt8] Refl
 
+||| Table i's occurrence.
+occOf : Nat -> OccId
+occOf i = MkOccId (fromInteger (natToInteger i))
+
 colOf : Fin n -> ColRef n
-colOf i = MkColRef i (fromInteger (natToInteger (finToNat i))) (spell (FenceColumn 0))
+colOf i = MkColRef i (occOf (finToNat i)) (spell (FenceColumn 0))
 
 ||| The most tables a fixture region reads (the 12-relation chain).
 tableCount : Nat
@@ -78,11 +82,8 @@ TestPlan : IndexPlan
 TestPlan = fixture.plan
 
 ||| Table i's occurrence, and its spelled name.
-occOf : Nat -> Bits32
-occOf i = fromInteger (natToInteger i)
-
 tableOf : Nat -> QualIdent
-tableOf i = MkQualIdent (spell (SubplanName 0)) (spell (Alias (occOf i)))
+tableOf i = MkQualIdent (spell (SubplanName 0)) (spell (Alias (occOf i).occNumber))
 
 ||| Table i's key-index access, its probes reading the relations `needs` (a parameterized seek when nonempty).
 probeOf : (i : Nat) -> RelSet n -> List (Access TestPlan n (TableRel (occOf i) (qn i) (tableOf i)))
@@ -99,7 +100,7 @@ relNeeding f needs =
   let i = finToNat f in
   case probeOf i needs of
     (a :: as) => Found (MkRegionRel (TableRel (occOf i) (qn i) (tableOf i))
-                                    (headingOf i) [(fromInteger (natToInteger i), spell (FenceColumn 0))] (MkNonEmpty a as))
+                                    (headingOf i) [(occOf i, spell (FenceColumn 0))] (MkNonEmpty a as))
     [] => Missing
 
 ||| Every value found, or Missing.
@@ -125,8 +126,8 @@ regionOf n es = mapLookup (\rels => regionWith rels es) (fixtureRels n)
 ||| Equijoin `k` of relations a and b, spelled once its occurrences are bound (occurrence i is relation i's).
 equiSpell : Nat -> Nat -> Spell
 equiSpell a b =
-  let oa = the Bits32 (fromInteger (natToInteger a))
-      ob = the Bits32 (fromInteger (natToInteger b))
+  let oa = occOf a
+      ob = occOf b
    in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\_, cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
 
 equi : Nat -> Fin n -> Fin n -> Edge n
@@ -430,7 +431,7 @@ chainEdges n = numbered (map (\ab => \k => equi k (fst ab) (snd ab)) (consecutiv
 
 ||| The chain's SQL: its equijoins, and relation 0's column as its output.
 chainSql : Nat -> RegionSql
-chainSql n = MkRegionSql [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\_, cols => cols 0 0))]
+chainSql n = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))]
 
 -- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
 placeholderParam : {0 a : Nat} -> (k : ParamKind) -> Outcome (ParamSql a k)
@@ -448,7 +449,7 @@ printedChain : Nat -> Either String (Nat, String)
 printedChain n =
   case fixtureRels n of
     Missing => Left "no fixture"
-    Found rels => case partitionFences 100 (regionWith rels (chainEdges n)) of
+    Found rels => case partitionFences (MkPlanName 100) (regionWith rels (chainEdges n)) of
       FenceRefused _ => Left "refused by the partitioner"
       Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct} (sym kind) RowsMayRepeat) of
         Left _ => Left "no plan"
@@ -462,7 +463,7 @@ printedChain n =
 ||| Export view `v` read as occurrence o: one column c_0, rows bounded by N.
 importRel : Nat -> String -> RegionRel TestPlan 0 n
 importRel o v =
-  let occ = the Bits32 (fromInteger (natToInteger o))
+  let occ = occOf o
       inner = spell (Alias (fromInteger (natToInteger (200 + o))))
       exporterAdvice = [SeqScanItem (MkAdviceTarget inner Outermost), NoGatherItem (MkAdviceTarget inner Outermost)]
    in (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) exporterAdvice)
@@ -479,7 +480,7 @@ importsRegion anti =
    in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] AllRows BagRows
 
 importsSql : RegionSql
-importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\_, cols => cols 0 0))]
+importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0))]
 
 printedImports : Bool -> Either String String
 printedImports anti =

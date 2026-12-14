@@ -228,6 +228,28 @@ isConstantBound b = andB (isBounded b) (isNil b.arrays)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Columns and orders.
 
+||| A relation occurrence of a statement, its alias `g_<n>` spelled from it; allocated once per statement by the region
+||| builder (Plan.Rel), never taken for a plan name.
+public export
+record OccId where
+  constructor MkOccId
+  occNumber : Bits32
+
+export
+Eq OccId where
+  a == b = a.occNumber == b.occNumber
+
+||| A plan name of a statement, a fence's or a union arm's subquery `q_<n>`; allocated once per statement by the
+||| region builder, past its occurrences.
+public export
+record PlanName where
+  constructor MkPlanName
+  planNumber : Bits32
+
+export
+Eq PlanName where
+  a == b = a.planNumber == b.planNumber
+
 ||| A column `col` of the relation occurrence `occurrence`, read in a region through its relation `rel` (the
 ||| occurrence's own relation, or the fence that exposes it). Fencing changes `rel` only, so a column's identity is
 ||| its occurrence and name.
@@ -235,7 +257,7 @@ public export
 record ColRef (n : Nat) where
   constructor MkColRef
   rel : Fin n
-  occurrence : Bits32
+  occurrence : OccId
   col : SqlIdent
 
 export
@@ -292,8 +314,8 @@ public export
 record FenceSig where
   constructor MkFenceSig
   kind : FenceKind
-  name : Bits32
-  exposes : List (Bits32, SqlIdent)
+  name : PlanName
+  exposes : List (OccId, SqlIdent)
 
 ||| A telescope: item j reads only the j before it, read only by items after it, so a walk into an earlier item recurses on a
 ||| shorter telescope.
@@ -353,15 +375,15 @@ teleMap h (t :< x) = teleMap h t :< h x
 ||| kind, plan name and exposed columns it is read by.
 public export
 data RelSource : (fv : Nat) -> Type where
-  TableRel : (occurrence : Bits32) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource fv
-  ParamArrays : (occurrence : Bits32) -> (rows : RowsSpell) -> RelSource fv
-  DeltaRows : (occurrence : Bits32) -> (variable : SqlIdent) -> RelSource fv
+  TableRel : (occurrence : OccId) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource fv
+  ParamArrays : (occurrence : OccId) -> (rows : RowsSpell) -> RelSource fv
+  DeltaRows : (occurrence : OccId) -> (variable : SqlIdent) -> RelSource fv
   FencedRel : (sig : FenceSig) -> (fence : Fin fv) -> RelSource fv
   ||| Another installation's export `view`, read as `(SELECT * FROM view AS q_<occurrence> OFFSET 0) AS g_<occurrence>`:
   ||| OFFSET 0 keeps it from being pulled up into the consumer's join problem (g_<occurrence> is one relation there), the
   ||| security_barrier view stays a subquery planned under q_<occurrence>, and `advice`, the exporter's advice for the
   ||| view's own query (targets relative to it), is printed re-rooted under q_<occurrence>.
-  ImportView : (occurrence : Bits32) -> (view : QualIdent) -> (advice : List AdviceItem) -> RelSource fv
+  ImportView : (occurrence : OccId) -> (view : QualIdent) -> (advice : List AdviceItem) -> RelSource fv
 
 ||| What an index seek's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows
 ||| are all output (every predicate of the relation is in the seek); a prefix whose rows a residual predicate filters;
@@ -484,7 +506,7 @@ record RegionRel (0 ip : IndexPlan) (fv : Nat) (n : Nat) where
   constructor MkRegionRel
   source : RelSource fv
   heading : Heading
-  columns : List (Bits32, SqlIdent)
+  columns : List (OccId, SqlIdent)
   accesses : NonEmpty (Access ip n source)
 
 ||| A planned access beside the relation it reads.
@@ -516,8 +538,8 @@ Eq JoinType where
 public export
 record Spell where
   constructor MkSpell
-  reads : List (Bits32, List SqlIdent)
-  spelling : {0 a : Nat} -> StatementSpelling a -> (Bits32 -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
+  reads : List (OccId, List SqlIdent)
+  spelling : {0 a : Nat} -> StatementSpelling a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 
 ||| A predicate of a statement where it is applied: its ordinal in the statement (its identity, by which a plan's
 ||| applications are counted) and its SQL. The predicate is held by the edge, local predicate or constant applying it,
@@ -722,11 +744,11 @@ public export
 record Fence (0 ip : IndexPlan) (fv : Nat) where
   constructor MkFence
   kind : FenceKind
-  name : Bits32
+  name : PlanName
   {width : Nat}
   region : JoinRegion ip fv width
   0 fits : LeNat width Grizzle.Plan.Node.joinProblemCap
-  exposes : List (Bits32, SqlIdent)
+  exposes : List (OccId, SqlIdent)
 
 ||| What a region reading a fence knows of it.
 export
@@ -1149,7 +1171,7 @@ record ProblemPlan (0 ip : IndexPlan) (h : Heading) where
 public export
 data PlanNode : (0 ip : IndexPlan) -> Heading -> Type where
   OneProblem : ProblemPlan ip h -> PlanNode ip h
-  UnionArms : (arms : List1 (Bits32, ProblemPlan ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
+  UnionArms : (arms : List1 (PlanName, ProblemPlan ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
               -> PlanNode ip h
   ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
   ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
@@ -1160,7 +1182,7 @@ data PlanNode : (0 ip : IndexPlan) -> Heading -> Type where
 ||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
 ||| arm.
 public export
-data ArmName = NoArm | ArmNamed Bits32
+data ArmName = NoArm | ArmNamed PlanName
 
 export
 problemsOf : PlanNode ip h -> List (ArmName, ProblemPlan ip h)

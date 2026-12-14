@@ -62,7 +62,7 @@ record ScanPredicate where
 public export
 record Occurrence (plan : IndexPlan) where
   constructor MkOccurrence
-  occurrence : Bits32
+  occurrence : OccId
   owner : Owner
   probe : Probe plan
   lock : LockMode

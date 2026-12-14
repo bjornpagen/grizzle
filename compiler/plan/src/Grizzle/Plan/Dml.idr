@@ -37,18 +37,18 @@ data KeyedChange = SetKeyed (List1 SqlIdent) | DeleteKeyed
 public export
 data DmlShape : (0 ip : IndexPlan) -> (ar : Nat) -> Type where
   DmlInsert :
-    (target : QualIdent) -> (targetOccurrence : Bits32) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
+    (target : QualIdent) -> (targetOccurrence : OccId) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
     (returning : (RowsReturning ar)) -> (order : SelectShape ar) -> DmlShape ip ar
   DmlUpdate :
-    (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (target : QualIdent) -> (targetOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
     (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 (SetAssign ar)) ->
-    (guard : List (SqlExpr ar NotNull)) -> (sourceName : Bits32) -> (returning : (ReturningClause ar)) -> DmlShape ip ar
+    (guard : List (SqlExpr ar NotNull)) -> (sourceName : PlanName) -> (returning : (ReturningClause ar)) -> DmlShape ip ar
   DmlDelete :
-    (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (target : QualIdent) -> (targetOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
     (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) ->
-    (guard : List (SqlExpr ar NotNull)) -> (sourceName : Bits32) -> (returning : (RowsReturning ar)) -> DmlShape ip ar
+    (guard : List (SqlExpr ar NotNull)) -> (sourceName : PlanName) -> (returning : (RowsReturning ar)) -> DmlShape ip ar
   DmlKeyed :
-    (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
+    (target : QualIdent) -> (targetOccurrence : OccId) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (key : List1 SqlIdent) -> (change : KeyedChange) -> DmlShape ip ar
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -84,7 +84,7 @@ projectSelect st shape e = case projectPlan st shape e of
 ||| The target and fenced source of an UPDATE or DELETE, joined on the key: the WHERE (key equalities, then the
 ||| lowering's guard) and the outermost problem's advice (the source drives, the target is the plain nested loop's inner
 ||| side, sought by its key index).
-keyedJoin : {0 ar : Nat} -> Bits32 -> Bits32 -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr ar NotNull) ->
+keyedJoin : {0 ar : Nat} -> OccId -> PlanName -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr ar NotNull) ->
             ((DmlWhere ar), List AdviceItem)
 keyedJoin targetOcc sourceName keyIndexIdent key guard =
   let ta = aliasIdent targetOcc
@@ -162,12 +162,12 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
     g : SqlIdent
     g = aliasIdent occ
     qs : SqlIdent
-    qs = fenceIdent (occ + 1)
+    qs = fenceIdent (MkPlanName (occ.occNumber + 1))
     qt : SqlIdent
-    qt = fenceIdent (occ + 2)
+    qt = fenceIdent (MkPlanName (occ.occNumber + 2))
     -- the input's rows as the change reads them, an alias of their own (one alias per scan, as advice targets them)
     qsIn : SqlIdent
-    qsIn = aliasIdent (occ + 3)
+    qsIn = aliasIdent (MkOccId (occ.occNumber + 3))
     conjAll1 : List1 (SqlExpr ar NotNull) -> SqlExpr ar NotNull
     conjAll1 (x ::: xs) = foldl (EBinOp OpAnd) x xs
     keyEq : SqlIdent -> SqlIdent -> SqlExpr ar NotNull

@@ -62,12 +62,12 @@ failing "Mismatch between: \"a\" and \"b\"."
 -- A scan is typed by the relation it reads: a table is read only by an index seek of its own.
 
 ||| A relation parameter's rows read by a values scan.
-valuesOfParameter : {rows : RowsSpell} -> ScanFor PlanA (ParamArrays 0 rows)
+valuesOfParameter : {rows : RowsSpell} -> ScanFor PlanA (ParamArrays (MkOccId 0) rows)
 valuesOfParameter = ValuesScan
 
 -- bug B09 (control valuesOfParameter): a table read with no index seek (a values scan standing for a sequential scan)
-failing "Mismatch between: ParamArrays ?occurrence ?rows and TableRel 0 TableA SpelledA."
-  tableReadByValues : ScanFor PlanA (TableRel 0 TableA SpelledA)
+failing "Mismatch between: ParamArrays ?occurrence ?rows and TableRel (MkOccId 0) TableA SpelledA."
+  tableReadByValues : ScanFor PlanA (TableRel (MkOccId 0) TableA SpelledA)
   tableReadByValues = ValuesScan
 
 -- ---------------------------------------------------------------------------------------------------------------

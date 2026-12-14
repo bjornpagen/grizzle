@@ -143,7 +143,7 @@ atomsReadBy n m = filter (\i => maskHas m (minus n (S i))) (natsBelow n)
 ||| The renderer a region's terms are spelled under once its occurrences are bound: row j below n is atom n - 1 - j
 ||| (atom 0 pushed first, as the rule binds them), read through `cols` at its occurrence; the rows past the region's
 ||| are the statement's own.
-renderBound : {0 ar : Nat} -> SqlRender ar -> Nat -> (Nat -> Bits32) -> (Bits32 -> Nat -> Outcome (SqlExpr ar NotNull)) -> SqlRender ar
+renderBound : {0 ar : Nat} -> SqlRender ar -> Nat -> (Nat -> OccId) -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> SqlRender ar
 renderBound r n occOf cols = MkSqlRender r.catalogue ({ stmtColumn := col } r.statement)
   where
     col : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
@@ -152,7 +152,7 @@ renderBound r n occOf cols = MkSqlRender r.catalogue ({ stmtColumn := col } r.st
 ||| A region term as a Spell: the occurrences it reads (exprMask, exactly), each with its columns' names in its
 ||| heading's order (`atoms`, the region's atoms ascending, each beside its columns), and its SQL once Plan.Project has
 ||| bound them in the region applying it.
-termSpell : CatalogRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Expr ctx tp -> Spell
+termSpell : CatalogRender -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> Expr ctx tp -> Spell
 termSpell cat n occOf atoms e =
   MkSpell (map (\ac => (occOf (fst ac), snd ac)) (filter (\ac => maskHas (exprMask e) (minus n (S (fst ac)))) atoms))
     (\st, cols => exprSql (renderBound (MkSqlRender cat st) n occOf cols) e)
@@ -176,7 +176,7 @@ classesOfAtoms f is = concatMap (\b => case atomAt f b of
 record DraftCol where
   constructor MkDraftCol
   rel : Nat
-  occurrence : Bits32
+  occurrence : OccId
   col : SqlIdent
 
 ||| A planned access, the relations its probes read and the order it delivers by position.
@@ -191,7 +191,7 @@ record DraftRel (0 ip : IndexPlan) where
   constructor MkDraftRel
   source : RelSource 0
   heading : Heading
-  columns : List (Bits32, SqlIdent)
+  columns : List (OccId, SqlIdent)
   accesses : NonEmpty (DraftAccess ip source)
 
 record DraftEdge where
@@ -278,7 +278,7 @@ regionAtWidth (d :: ds) es ls ks = map (\a => (length ds ** a)) (atWidth (d :: d
 export
 tableAccesses :
   PlanInputs ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> Nat
-  -> (rel : QualName) -> Heading -> (occ : Bits32) -> (filtered : Bool)
+  -> (rel : QualName) -> Heading -> (occ : OccId) -> (filtered : Bool)
   -> Either PlanRefusal (List (DraftAccess ip (TableRel occ rel tbl)))
 tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
   traverseE accessFor (probesOf inp.demands inp.seeks region (toB32 atom))
@@ -313,7 +313,7 @@ columnIdent : UserName -> SqlIdent
 columnIdent u = spell (UserColumn u)
 
 ||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a Spell.
-selectList : CatalogRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Heading -> Proj out fs
+selectList : CatalogRender -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> Heading -> Proj out fs
           -> Either PlanRefusal (List (SqlIdent, Spell))
 selectList cat n occOf columnsOf hd p = go hd.attributes p
   where
@@ -356,7 +356,7 @@ record TestsAdded (0 ip : IndexPlan) where
 ||| seeks, test j's region being Analysis.Closure's j + 1, each seek under the outer relations it reads); one over a
 ||| relation parameter that reads none of the region's relations an EXISTS (or NOT EXISTS) over its own rows under its
 ||| own conjuncts, a constant predicate PostgreSQL runs once.
-addTests : PlanInputs ip -> (base : Nat) -> (n : Nat) -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> List (DraftRel ip) -> (predBase : Nat)
+addTests : PlanInputs ip -> (base : Nat) -> (n : Nat) -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> List (DraftRel ip) -> (predBase : Nat)
           -> (relBase : Nat) -> List (RowsTest out) -> Either PlanRefusal (TestsAdded ip)
 addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
   where
@@ -419,7 +419,7 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
           Found rr => mapLookup (\(o, ident) => MkDraftCol atom o ident) (indexList col rr.columns)
           Missing => Missing
         -- An equality of an inner column (row 0) and an outer atom's column: its (outer, inner) key pair.
-        keyOf : Nat -> Bits32 -> List SqlIdent -> Expr (inner :: out) TyBool -> List (DraftCol, DraftCol)
+        keyOf : Nat -> OccId -> List SqlIdent -> Expr (inner :: out) TyBool -> List (DraftCol, DraftCol)
         keyOf ri' o cs c = case columnEquality c of
           Found ((r1, c1), (r2, c2)) =>
             let pair = \outerRow, outerCol, innerCol =>
@@ -443,13 +443,13 @@ record Prepared (0 ip : IndexPlan) (h : Heading) where
 ||| spelled there. A region of no relation is no problem (the enumerator has no plan of it): a rule of no atom is
 ||| planned as OneRow instead.
 export
-finishRegion : {w : Nat} -> (region : JoinRegion ip 0 (S w)) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind)
+finishRegion : {w : Nat} -> (region : JoinRegion ip 0 (S w)) -> RegionSql -> PlanName -> (0 d : RowsDistinct region.rowsKind)
             -> Either PlanRefusal (Prepared ip region.output)
 finishRegion region sqlParts next d =
   case partitionFences next region of
     FenceRefused why => Left (FenceUnbuilt why)
     Fenced p kind out =>
-      Right (MkPrepared (MkArmInput (next + toB32 p.fenceCount) p out sqlParts)
+      Right (MkPrepared (MkArmInput (MkPlanName (next.planNumber + toB32 p.fenceCount)) p out sqlParts)
                (replace {p = RowsDistinct} (sym kind) d))
 
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
@@ -462,7 +462,7 @@ planRegionOf :
 planRegionOf inp base facts hd atoms sel proj sob want limit tests =
   let reads = atomReads atoms
       n = length reads
-   in     let occOf = \i => inp.firstFree + toB32 i
+   in     let occOf = \i => MkOccId (inp.firstFree + toB32 i)
               conjs = concatMap conjuncts sel
               classified = zip (natsBelow (length conjs)) conjs
               locals = concatMap (localOf n) classified
@@ -482,7 +482,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
                         Right added => case selectList inp.catalogue n occOf columnsOf hd proj of
                          Left why => Left why
                          Right select =>
-                            let next = inp.firstFree + toB32 (n + length tests)
+                            let next = MkPlanName (inp.firstFree + toB32 (n + length tests))
                                 sqlParts = MkRegionSql select
                                 allRels = rels ++ added.rels
                                 allEdges = edges ++ added.edges
@@ -583,7 +583,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
          in [MkDraftEdge JoinInner left right (MkPredRef k (sp c)) keyPairs keyed]
       _ => []
 
-    relOf : Facts q at -> Nat -> List AtomRead -> List (Nat, Expr out TyBool, Nat) -> (Nat -> Bits32) ->
+    relOf : Facts q at -> Nat -> List AtomRead -> List (Nat, Expr out TyBool, Nat) -> (Nat -> OccId) ->
             (Nat, AtomRead) -> Either PlanRefusal (DraftRel ip)
     relOf f n reads locals occOf (i, TableRead rel h) =
       let occ = occOf i
@@ -674,7 +674,7 @@ planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned "an order over a term other tha
 oneRow : PlanInputs ip -> (hd : Heading) -> List (Expr out TyBool) -> Proj out (attributes hd) -> RowLimit
       -> Either PlanRefusal (PlannedRel ip hd)
 oneRow inp hd sel proj limit =
-  let occOf = \i => inp.firstFree + toB32 i
+  let occOf = \i => MkOccId (inp.firstFree + toB32 i)
       conjs = concatMap conjuncts sel
       constants = zipWith (\k, c => MkPredRef k (termSpell inp.catalogue 0 occOf [] c)) (natsBelow (length conjs)) conjs in
   map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit) (atMost 1)
@@ -728,7 +728,7 @@ moreArms : PlanInputs ip -> Nat -> List (Rel renv cenv h) -> Either PlanRefusal 
 moreArms inp _ [] = Right ([], inp.firstFree)
 moreArms inp base (q :: qs) = do
   (r, next) <- prepareRegion inp base q
-  (arms, free) <- moreArms ({ firstFree := r.arm.name + 1 } inp) next qs
+  (arms, free) <- moreArms ({ firstFree := r.arm.name.planNumber + 1 } inp) next qs
   Right (r.arm :: arms, free)
 
 unionOrder : (hd : Heading) -> OrderKey (hd :: cenv) -> Either PlanRefusal (SqlIdent, SortDir)
@@ -744,7 +744,7 @@ planUnion inp a b rest keys = case headingOfRel a of
   MkHeadingOf hd => do
     order <- traverseE (unionOrder hd) keys
     (first, next) <- prepareRegion inp 0 a
-    (others, free) <- moreArms ({ firstFree := first.arm.name + 1 } inp) next (b :: rest)
+    (others, free) <- moreArms ({ firstFree := first.arm.name.planNumber + 1 } inp) next (b :: rest)
     entry <- selectArms hd (first.arm ::: others) order RuleSet RowsDeduped
     Right (MkPlannedRel entry free)
 
@@ -762,4 +762,4 @@ planRel inp (OrderLimit (Join hd AtomsNil sel proj _ _) (ExactOrder _ lim) _) = 
 planRel inp q = do
   (MkPrepared (MkArmInput next p out sql) d, _) <- prepareRegion inp 0 q
   entry <- selectPlan p sql d
-  Right (MkPlannedRel (replace {p = PlanEntry ip} out entry) next)
+  Right (MkPlannedRel (replace {p = PlanEntry ip} out entry) next.planNumber)

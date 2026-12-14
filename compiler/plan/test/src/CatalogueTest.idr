@@ -219,7 +219,7 @@ writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ 
 -- literals: occurrence n's target, the join order of occurrences 0 then 1, occurrence 1 nested-loop inner, and
 -- occurrence 1 scanned by index ix.
 target : Bits32 -> AdviceTarget
-target n = MkAdviceTarget (aliasIdent n) Outermost
+target n = MkAdviceTarget (aliasIdent (MkOccId n)) Outermost
 
 joinsZeroThenOne : String
 joinsZeroThenOne = printItem (JoinOrder (OrderRel (target 0) ::: [OrderRel (target 1)]))
@@ -430,7 +430,7 @@ nestedChecks (MkPlannedReads rs names _) =
       (if any (\ix => elem ("own ClassCurrent seek " ++ identText ix.name ++ " prefix at-scan 0") r.occurrences) byCourse
             then [] else [r.name ++ ": ClassCurrent is not sought by its course index: " ++ show r.occurrences])
       ++ (if any (\k => any (\ix => elem (printItem (IndexScanItem (target k) ix)) r.items) byCourse
-                        && any (\it => isPrefixOf "NESTED_LOOP_PLAIN(" it && inner (identText (aliasIdent k)) it) r.items) [0 .. 8]
+                        && any (\it => isPrefixOf "NESTED_LOOP_PLAIN(" it && inner (identText (aliasIdent (MkOccId k))) it) r.items) [0 .. 8]
             then [] else [r.name ++ ": ClassCurrent's course seek is not on the inner side of a nested loop: " ++ r.advice])
     same : String -> String -> List String
     same nested flat = case (filter (\r => r.name == programNamed nested) rs, filter (\r => r.name == programNamed flat) rs) of

@@ -33,7 +33,8 @@ import Grizzle.Plan.Node
 ||| statement's select items (SelectShape) asked of a union of arms, whose items are no one SELECT's.
 public export
 data ProjectionFault
-  = ColumnNotExposed Bits32
+  = ColumnNotExposed OccId
+  | WrittenKeyPast Nat
   | NoOutputColumns
   | TermRefused (NonEmpty Refusal)
   | TermInternal Ice
@@ -89,23 +90,23 @@ append1 (x ::: xs) (y ::: ys) = x ::: (xs ++ (y :: ys))
 -- Names.
 
 export
-fenceIdent : Bits32 -> SqlIdent
-fenceIdent n = spell (SubplanName n)
+fenceIdent : PlanName -> SqlIdent
+fenceIdent n = spell (SubplanName n.planNumber)
 
 export
-aliasIdent : Bits32 -> SqlIdent
-aliasIdent o = spell (Alias o)
+aliasIdent : OccId -> SqlIdent
+aliasIdent o = spell (Alias o.occNumber)
 
 ||| A relation parameter's rows as a FROM item: `unnest(arrays) AS g_<o>(columns)`.
 export
-paramArraysItem : {0 ar : Nat} -> Bits32 -> List1 (SqlExpr ar NotNull) -> List SqlIdent -> FromItem ar
+paramArraysItem : {0 ar : Nat} -> OccId -> List1 (SqlExpr ar NotNull) -> List SqlIdent -> FromItem ar
 paramArraysItem o arrays cols = FromUnnest arrays (aliasIdent o) (FnCols cols)
 
 ||| The plan name an export view read as occurrence `o` is planned under: its alias inside the consumer's fence,
 ||| `q_<o>` (a security_barrier view stays a subquery, so PostgreSQL names its plan by that alias). Occurrences and
 ||| fence plan names are numbered apart (fences from past the last occurrence), so it is statement-unique.
-viewPlanName : Bits32 -> SqlIdent
-viewPlanName o = spell (SubplanName o)
+viewPlanName : OccId -> SqlIdent
+viewPlanName o = spell (SubplanName o.occNumber)
 
 ||| A region enclosing a lateral fence, of its own width: the fence reads its providers there.
 public export
@@ -124,10 +125,10 @@ relAlias rr = case rr.source of
   FencedRel sig _ => Right (fenceIdent sig.name)
   ImportView o _ _ => Right (aliasIdent o)
 
-positionOf : (Bits32, SqlIdent) -> List (Bits32, SqlIdent) -> Lookup Nat
+positionOf : (OccId, SqlIdent) -> List (OccId, SqlIdent) -> Lookup Nat
 positionOf c = go 0
   where
-    go : Nat -> List (Bits32, SqlIdent) -> Lookup Nat
+    go : Nat -> List (OccId, SqlIdent) -> Lookup Nat
     go _ [] = Missing
     go k (x :: xs) = if andB (fst x == fst c) (snd x == snd c) then Found k else go (S k) xs
 
@@ -145,7 +146,7 @@ colExpr r c =
       ImportView o _ _ => own o rr
       DeltaRows o _ => own o rr
   where
-    own : Bits32 -> RegionRel ip fv n -> Out (SqlExpr ar NotNull)
+    own : OccId -> RegionRel ip fv n -> Out (SqlExpr ar NotNull)
     own o rr = if andB (o == c.occurrence) (isFound (positionOf (c.occurrence, c.col) rr.columns))
                  then Right (ECol (aliasIdent o) c.col)
                  else Left (ColumnNotExposed c.occurrence)
@@ -156,7 +157,7 @@ colExpr r c =
 ||| Column `c` of occurrence `o` as the innermost of `regions` holding `o` reaches it: its own relation's `g_o.col`, or
 ||| `q_k.c_n` through the fence exposing it (by name: colExpr); a lateral fence's provider is found in the region
 ||| enclosing the fence (the next of `regions`), which the LATERAL subquery reads by its own alias.
-occurrenceColumn : {0 ar : Nat} -> List (Enclosing ip) -> Bits32 -> SqlIdent -> Out (SqlExpr ar NotNull)
+occurrenceColumn : {0 ar : Nat} -> List (Enclosing ip) -> OccId -> SqlIdent -> Out (SqlExpr ar NotNull)
 occurrenceColumn [] o _ = Left (ColumnNotExposed o)
 occurrenceColumn (MkEnclosing {fv} {width} r :: outer) o c =
   case holderOf (everyRel width) of
@@ -164,7 +165,7 @@ occurrenceColumn (MkEnclosing {fv} {width} r :: outer) o c =
     Right (Found k) => colExpr r (MkColRef k o c)
     Right Missing => occurrenceColumn outer o c
   where
-    exposedBy : RegionRel ip fv width -> Out (List (Bits32, SqlIdent))
+    exposedBy : RegionRel ip fv width -> Out (List (OccId, SqlIdent))
     exposedBy rr = case rr.source of
       FencedRel sig _ => Right sig.exposes
       _ => Right rr.columns
@@ -189,7 +190,7 @@ spellIn st regions sp =
       Internal ice => Left (TermInternal ice)
   where
     -- `reads` names every occurrence the term reads with all its columns, so any other is a compiler bug.
-    cols : List (Bits32, List (SqlExpr ar NotNull)) -> Bits32 -> Nat -> Outcome (SqlExpr ar NotNull)
+    cols : List (OccId, List (SqlExpr ar NotNull)) -> OccId -> Nat -> Outcome (SqlExpr ar NotNull)
     cols bound o p = case findFirst (\b => fst b == o) bound of
       Found (_, cs) => case indexList p cs of
         Found e => Done e
@@ -249,7 +250,7 @@ mutual
                          (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
                          [] NoLimit (if isLateral fp.fence.kind then OffsetFence else NoOffset))
     where
-      exposedItem : {w : Nat} -> JoinRegion ip fv w -> (Nat, (Bits32, SqlIdent)) -> Out (SelectItem ar)
+      exposedItem : {w : Nat} -> JoinRegion ip fv w -> (Nat, (OccId, SqlIdent)) -> Out (SelectItem ar)
       exposedItem r (n, (o, c)) =
         case findFirst (\k => isFound (positionOf (o, c) (index k r.rels).columns)) (everyRel w) of
           Missing => Left (ColumnNotExposed o)
@@ -383,7 +384,7 @@ problemStatement st shape pp offset =
 
 ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
 ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
-armCore : {0 ar : Nat} -> StatementSpelling ar -> (Bits32, ProblemPlan ip h) -> Out (SelectCore ar)
+armCore : {0 ar : Nat} -> StatementSpelling ar -> (PlanName, ProblemPlan ip h) -> Out (SelectCore ar)
 armCore st (nm, pp) =
   case problemStatement st AsPlanned pp OffsetFence of
     Left why => Left why
