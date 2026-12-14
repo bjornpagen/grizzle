@@ -1,7 +1,7 @@
 #!/bin/bash
 # metis's inclusion onto a non-key target on PostgreSQL 19 (InclusionTest). The keyed case's install applies whole and
 # its foreign key holds (a child of no parent is refused, 23503). The native key the non-key inclusion would be is
-# refused (42830), which is why Ddl.Objects refuses that inclusion by name.
+# refused (42830), which is why Ddl.Objects builds no object for that inclusion (its writes probe it at commit).
 # Usage (after the Idris gate built grizzle-ddl-test), with PGHOST/PGPORT naming a PostgreSQL 19 server.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

@@ -1,8 +1,9 @@
 module InclusionTest
 
 -- metis's inclusion onto a non-key target (ItemMode(package, path, root) into Document(package, path, root), whose key
--- is (package, path)): Ddl.Objects refuses it by name at the constraint's node, never as a native foreign key that
--- PostgreSQL refuses at install (42830), and builds the same inclusion onto the key as one native foreign key.
+-- is (package, path)): Ddl.Objects builds no object for it, never a native foreign key that PostgreSQL refuses at
+-- install (42830); the writes that can break it probe it at commit (Plan.Catalogue's commit-time probes). The same
+-- inclusion onto the key is one native foreign key.
 -- `grizzle-ddl-test sql` prints the keyed case's install and then that refused native key, which
 -- compiler/ddl/test/pg19-inclusion.sh runs on PostgreSQL 19.
 
@@ -92,30 +93,20 @@ keyed = objectsOf [("itemModeDocument", ["package", "path"])]
 nonKey : Outcome SchemaObjects
 nonKey = objectsOf [("itemModeDocument", ["package", "path", "root"])]
 
--- Two inclusions onto non-key targets (a superset and a subset of Document's key): each refused at its own node.
+-- Two inclusions onto non-key targets (a superset and a subset of Document's key): neither is an object.
 twoNonKey : Outcome SchemaObjects
 twoNonKey = objectsOf [("itemModeDocument", ["package", "path", "root"]), ("itemModePackage", ["package"])]
 
--- The refusals' nodes and whether each names its constraint, in order.
-refusedAt : Outcome SchemaObjects -> List (Nat, String)
-refusedAt (Refused rs) = concatMap at (neToList rs)
-  where
-    node : Nat -> JsonPath
-    node j = [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex j]
-    at : Refusal -> List (Nat, String)
-    at (MkRefusal (InDescription p) (NotImplemented w)) =
-      if p == node 0 then [(0, w)] else if p == node 1 then [(1, w)] else [(99, w)]
-    at _ = [(99, "")]
-refusedAt _ = []
-
-named : List (Nat, String) -> List (Nat, String) -> Bool
-named want got = map fst want == map fst got && all (\((_, n), (_, w)) => isInfixOf n w) (zip want got)
+-- Built, with no native foreign key and no refusal.
+noForeignKey : Outcome SchemaObjects -> Bool
+noForeignKey (Done os) = null os.foreignKeys
+noForeignKey _ = False
 
 export
 inclusionChecks : List (String, Bool)
 inclusionChecks =
-  [ ("an inclusion onto a non-key target is refused by name at its node", named [(0, "itemModeDocument")] (refusedAt nonKey))
-  , ("two inclusions onto non-key targets are each refused", named [(0, "itemModeDocument"), (1, "itemModePackage")] (refusedAt twoNonKey))
+  [ ("an inclusion onto a non-key target is no native foreign key (its writes' commit probes enforce it)", noForeignKey nonKey)
+  , ("two inclusions onto non-key targets are neither a native foreign key", noForeignKey twoNonKey)
   , ("an inclusion onto a key is one native foreign key", case keyed of
       Done os => length os.foreignKeys == 1
       _ => False)
