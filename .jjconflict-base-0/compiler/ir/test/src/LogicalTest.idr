@@ -8,9 +8,6 @@
 ||| - The one equality: over every pair of a term set (columns, parameters and literals of two types, conjunctions,
 |||   applications), exprEq is structural equality and the interner gives equal tokens exactly to exprEq terms.
 ||| - Renaming: strengthening a weakened term gives the term back; substituting by the identity changes nothing.
-||| - Calls: a declared function called at each site a term can hold one (a selection, an application's or a call's
-|||   argument, a call atom and its arguments, a grouping, an order key, a limit, a dependent join's right side and
-|||   output, a let's binding and body, a fixpoint's arm, a union's third arm) is named by `functionsCalled`, in order.
 ||| Any failure exits 1.
 module LogicalTest
 
@@ -26,7 +23,6 @@ import Grizzle.Desc.Ast
 import Grizzle.Logical.Typing
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
-import Grizzle.Logical.Calls
 import Data.Vect
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -232,55 +228,6 @@ renameFailures = concatMap (\(i, MkAnyExpr _ e) =>
 termCount : Nat
 termCount = sum (map (\cenv => length (regions cenv) + length (composites cenv)) correlations)
 
-------------------------------------------------------------------------------------------------------------------------
--- Calls
-------------------------------------------------------------------------------------------------------------------------
-
-hG : Heading
-hG = MkHeading (qual "G") [MkAttribute "g" TyInt8] Refl
-
-callInt : String -> Expr ctx TyInt8
-callInt fn = ECall fn TyInt8 NamedNil
-
-callBool : String -> Expr ctx TyBool
-callBool fn = ECall fn TyBool NamedNil
-
-plain : Rel renv cenv LogicalTest.hT
-plain = mkJoin hT AtomsNil [] ProjNil SetHead
-
-selecting : String -> Rel renv cenv LogicalTest.hT
-selecting fn = mkJoin hT AtomsNil [callBool fn] ProjNil SetHead
-
--- Each term holds its calls at one site; the names `functionsCalled` must give, in reading order.
-callCases : List (String, List String, List String)
-callCases =
-  [ ("selection", functionsCalled (selecting {renv = []} {cenv = []} "f"), ["f"])
-  , ("application argument", functionsCalled {renv = []} {cenv = []}
-      (mkJoin hT AtomsNil [eqInt8 (callInt "f") (ELit TyInt8 (LitInteger 1))] ProjNil SetHead), ["f"])
-  , ("call argument", functionsCalled {renv = []} {cenv = []}
-      (mkJoin hT AtomsNil [ECall "f" TyBool (NamedCons "x" TyInt8 (callInt "g") NamedNil)] ProjNil SetHead),
-     ["f", "g"])
-  , ("call atom", functionsCalled {renv = []} {cenv = []}
-      (mkJoin hT (AtomsSnoc AtomsNil (AtomCall "f" hQ (NamedCons "x" TyInt8 (callInt "g") NamedNil))) [callBool "h"]
-              ProjNil SetHead), ["f", "g", "h"])
-  , ("grouping", functionsCalled {renv = []} {cenv = []} (mkGroupBy hG (selecting "f") (GroupKey (callInt "g") GroupNil)),
-     ["f", "g"])
-  , ("order and limit", functionsCalled {renv = []} {cenv = []}
-      (mkOrderLimit ExactOrder (selecting "f") (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (callInt "g")) Asc) [])
-                    (LimitTo (callInt "h"))), ["f", "g", "h"])
-  , ("dependent join", functionsCalled {renv = []} {cenv = []}
-      (mkDJoin DInner (selecting "f") (selecting "g") (InnerOut hG (ProjCons (callInt "h") ProjNil))), ["f", "g", "h"])
-  , ("semijoin's right side", functionsCalled {renv = []} {cenv = []} (mkDJoin DSemi plain (selecting "f") SemiOut),
-     ["f"])
-  , ("let", functionsCalled {renv = []} {cenv = []} (mkLet (selecting "f") (selecting "g")), ["f", "g"])
-  , ("fixpoint", functionsCalled {renv = []} {cenv = []} (mkFix (selecting "f") (selecting "g")), ["f", "g"])
-  , ("union", functionsCalled {renv = []} {cenv = []} (mkFacetUnion plain (selecting "f") [plain, selecting "g"]),
-     ["f", "g"])
-  , ("none", functionsCalled {renv = []} {cenv = []} (mkFacetUnion plain plain []), []) ]
-
-callFailures : List Failure
-callFailures = concatMap (\(label, got, want) => failIf (got /= want) "functionsCalled" label) callCases
-
 momentQ : QualName
 momentQ = MkQualName (MkSchemaName "Qti") "Moment"
 
@@ -339,7 +286,7 @@ computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" la
 
 main : IO ()
 main = do
-  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures ++ computeFailures
+  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")
