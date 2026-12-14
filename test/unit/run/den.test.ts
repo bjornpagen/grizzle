@@ -10,6 +10,8 @@
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
+	drainRunsEachTaskOnce,
+	drainSizes,
 	moments,
 	passIsDensContract,
 	tickRequestsMatchingMembers
@@ -44,6 +46,20 @@ export const aTickRequestsEachMatchingScheduleOncePerMember = property.exhaust(
 		check: () => tickRequestsMatchingMembers,
 		oracle: { kind: "specification", name: "a cron's masks over the UTC minute" },
 		box: "matching and non-matching minutes, hours and weekdays, and a year's first minute",
+		kept: [],
+		kills: []
+	}
+)
+
+/** A drain runs each due task once and ends at the first pass that finds nothing due. */
+export const aDrainRunsEachTaskOnceAndEnds = property.exhaust(
+	finite((source) => source.draw(element(drainSizes))),
+	{
+		needs: {},
+		situations: [],
+		check: () => drainRunsEachTaskOnce,
+		oracle: { kind: "specification", name: "den's drain: passes until nothing is due" },
+		box: "no task, one, three",
 		kept: [],
 		kills: []
 	}

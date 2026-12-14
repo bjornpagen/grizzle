@@ -246,3 +246,61 @@ export const tickRequestsMatchingMembers = (moment: (typeof moments)[number]) =>
 		)
 		assert.equal(count, requested.length, "and counted")
 	})
+
+/** The tasks a drained flow starts with: none, one, three. */
+export const drainSizes = [[], ["t1"], ["t1", "t2", "t3"]] as const
+
+/**
+ * A drain of a flow of one kind whose `n` due tasks each end done on their first claim runs each once and ends after
+ * the pass that found nothing: n > 0 takes two passes, none one.
+ */
+export const drainRunsEachTaskOnce = (tasks: (typeof drainSizes)[number]) =>
+	Effect.gen(function* () {
+		const n = tasks.length
+		const pending = new Set<string>(tasks)
+		const runs: Array<string> = []
+		const kind: den.KindPrograms<
+			"writer",
+			{ readonly n: number },
+			{ readonly n: number },
+			den.Bare,
+			never
+		> = {
+			due: () => () =>
+				Effect.sync(() =>
+					Arr.map(Arr.fromIterable(pending), (task) => ({ root: "r", task, input: { n: 1 } }))
+				),
+			done: (attempt) => () =>
+				Effect.sync(() => {
+					pending.delete(attempt.task)
+					return { tag: "Ended", how: "done" } as const
+				}),
+			failed: () => () => Effect.succeed({ tag: "Ended", how: "failed" } as const)
+		}
+		const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
+			kinds: { Step: kind },
+			claim: () => () =>
+				Effect.succeed({ tag: "Claimed", attempt: "a0", untilMillis: leaseMillis } as const),
+			requeue: (_a, how) => () => Effect.succeed({ tag: "Ended", how } as const),
+			spend: () => () => Effect.succeed({ tag: "Ended", how: "spent" } as const),
+			expired: () => () => Effect.succeed([]),
+			lapse: () => () => Effect.succeed({ tag: "LeaseLost" } as const),
+			admit: () => Effect.succeed({ tag: "Admitted" } as const),
+			finishGroups: () => Effect.void
+		}
+		const bound = den.workers(flow, {
+			Step: {
+				leaseMillis,
+				headroomMillis: 50,
+				run: (input, task) =>
+					Effect.sync(() => {
+						runs.push(task.task)
+						return { tag: "Done", output: { n: input.n } } as const
+					})
+			}
+		})
+		const drained = yield* den.drain(flow, bound, who, 10, 1000)
+		assert.equal(runs.length, n, "each task runs once")
+		assert.equal(new Set(runs).size, n, "and no task twice")
+		assert.equal(drained.passes, n > 0 ? 2 : 1, "a drain ends at the pass that finds nothing")
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)

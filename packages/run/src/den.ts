@@ -16,7 +16,7 @@
  * attempt; den's own rows and the app's rows a commit writes through its program are exactly once.
  */
 
-import { Array as Arr, Clock, DateTime, Duration, Effect } from "effect"
+import { Array as Arr, Clock, DateTime, Duration, Effect, Option, Record as Rec } from "effect"
 import { Hex } from "effect/encoding"
 import { Deadline } from "#run/deadline.ts"
 import type { CommitUnknown, ReadError, WriteError } from "#run/errors.ts"
@@ -127,11 +127,11 @@ export interface AttemptRef extends TaskRef {
 	readonly attempt: string
 }
 
-type InOf<K> = K extends KindPrograms<string, infer In, infer _O, infer _F, infer _E> ? In : never
+type InOf<K> = K extends KindPrograms<infer _R, infer In, infer _O, infer _F, infer _E> ? In : never
 type OutOf<K> =
-	K extends KindPrograms<string, infer _I, infer Out, infer _F, infer _E> ? Out : never
+	K extends KindPrograms<infer _R, infer _I, infer Out, infer _F, infer _E> ? Out : never
 type FailOf<K> =
-	K extends KindPrograms<string, infer _I, infer _O, infer Fail, infer _E> ? Fail : never
+	K extends KindPrograms<infer _R, infer _I, infer _O, infer Fail, infer _E> ? Fail : never
 
 /** A kind's handler: its task's input and context to its ending, under the app's services `R`. */
 export interface Handler<In, Out, Fail, S> {
@@ -318,3 +318,79 @@ export const tick = <R extends string, Env>(
 		(requested) => requested.length
 	)
 }
+
+/** One kind's programs bound to its handler: a pass of up to `limit` of its due tasks (`work`). */
+export interface Worker<R extends string, Env, S> {
+	readonly kind: string
+	readonly pass: (
+		who: Principal<R>,
+		limit: number,
+		callMillis: number
+	) => Effect.Effect<ReadonlyArray<Worked>, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S>
+}
+
+/**
+ * A kind's handler as its programs take it. `Handlers<Kinds, S>` maps each kind to the handler of exactly that kind's
+ * input, output and failure, so the handler a kind's key finds is that kind's: the one site this pairing, which
+ * TypeScript cannot follow through a record's entries, is asserted.
+ */
+const handlerOf = <S>(handler: unknown): Handler<unknown, never, never, S> =>
+	handler as Handler<unknown, never, never, S>
+
+/** Each kind of `flow` bound to its handler: one handler a kind, none missing, none twice, each typed by its kind. */
+export const workers = <
+	R extends string,
+	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	Env,
+	S
+>(
+	flow: Flow<R, Kinds, Env>,
+	handlers: Handlers<NoInfer<Kinds>, S>
+): ReadonlyArray<Worker<R, Env, S>> =>
+	Arr.map(Rec.toEntries(flow.kinds), ([kind, programs]): Worker<R, Env, S> => ({
+		kind,
+		pass: (who, limit, callMillis) =>
+			Option.match(Rec.get(handlers, kind), {
+				onNone: () => Effect.die(`den: flow kind ${kind} has no handler`),
+				onSome: (handler) => work(flow, programs, handlerOf<S>(handler), who, limit, callMillis)
+			})
+	}))
+
+/** What a drain came to: how many passes it ran, and every task each pass worked. */
+export interface Drained {
+	readonly passes: number
+	readonly worked: ReadonlyArray<Worked>
+}
+
+/**
+ * Runs `flow` until it has nothing due: each pass housekeeps (lapses, admits, starts settled finishes) and works every
+ * kind, and a pass that claims no task and lapses no claim ends the drain. A task due later (a requeue's delay) is left
+ * for a later drain: den's due is the database's clock, never this one. What v1's in-process `drain` was for: running a
+ * flow to its end in one process (a script, a test).
+ */
+export const drain = <
+	R extends string,
+	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	Env,
+	S
+>(
+	flow: Flow<R, Kinds, Env>,
+	bound: ReadonlyArray<Worker<R, Env, S>>,
+	who: Principal<R>,
+	limit: number,
+	callMillis: number
+): Effect.Effect<Drained, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S> =>
+	Effect.gen(function* () {
+		const worked: Array<Worked> = []
+		let passes = 0
+		let busy = true
+		while (busy) {
+			const kept = yield* housekeep(flow, who, limit, callMillis)
+			const passed = yield* Effect.forEach(bound, (w) => w.pass(who, limit, callMillis))
+			const pass = Arr.flatten(passed)
+			passes += 1
+			worked.push(...pass)
+			busy = kept.lapsed.length > 0 || Arr.some(pass, (w) => w.tag !== "Skipped")
+		}
+		return { passes, worked }
+	})
