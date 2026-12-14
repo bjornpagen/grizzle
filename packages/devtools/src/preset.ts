@@ -247,9 +247,21 @@ export const GENERIC_RULES = {
 		 */
 		"promise/valid-params": "off",
 		"typescript/adjacent-overload-signatures": "error",
+		/**
+		 * A `@ts-expect-error` is a type test's negative, so it stands only with the refusal it states: `// @ts-expect-error
+		 * <refusal>`, or a bug negative's `// @ts-expect-error bug B<n> (control <name>): <refusal>`, the convention of
+		 * grizzle's compile-fail tests (compiler/test/negatives.sh). tsc refuses one that no error follows.
+		 */
 		"typescript/ban-ts-comment": [
 			"error",
-			{ "ts-check": true, "ts-expect-error": true, "ts-ignore": true, "ts-nocheck": true }
+			{
+				"ts-check": true,
+				"ts-expect-error": {
+					descriptionFormat: "^ (bug B\\d+ \\(control [A-Za-z_$][\\w$]*\\): )?[^\\s:].*\\S$"
+				},
+				"ts-ignore": true,
+				"ts-nocheck": true
+			}
 		],
 		"typescript/consistent-type-assertions": ["error", { assertionStyle: "never" }],
 		"typescript/dot-notation": "error",
