@@ -218,6 +218,12 @@ formatRefusalKind (ReservedName (GeneratedProgram n)) = quoted n ++ " is the nam
 formatRefusalKind (ReservedName (SystemColumn c)) = quoted (systemColumnName c) ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 formatRefusalKind (DeclaredTwice k n first) =
   declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
+formatRefusalKind (PositionOwnership r PositionUnowned) =
+  "a position attribute of " ++ qual r ++ " that no dense sequence, sequence or hierarchy written as its position owns; declare its owner"
+formatRefusalKind (PositionOwnership r PositionOwnedTwice) =
+  "a position attribute of " ++ qual r ++ " that two constraints own; keep one"
+formatRefusalKind (PositionOwnership r PositionOwnerOverUnpositioned) =
+  "a dense sequence written as a position over an attribute of " ++ qual r ++ " not written as a position; write the attribute as a position"
 formatRefusalKind (TypeNameShared n first second) =
   declKindWord second ++ " " ++ qual n ++ " would print the PostgreSQL type of the " ++ declKindWord first ++ " "
     ++ qual n ++ " of its schema layer; rename one"

@@ -309,6 +309,22 @@ withRefinementItem = replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},
 withEnumerationTag : String -> String
 withEnumerationTag = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Tag\",\"values\":{\"kind\":\"ordered\",\"values\":[\"a\",\"b\"]}}]"
 
+-- The e2e fixture with a relation Step (item, n), its natural n written `n` (position or caller), before Tag.
+withStep : String -> String -> String
+withStep writing = replaceFirst ",{\"definition\":{\"attributes\":[{\"name\":\"item\""
+  (",{\"definition\":{\"attributes\":[{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\""
+   ++ writing ++ "\"}}],\"key\":[\"item\",\"n\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Step\"},{\"definition\":{\"attributes\":[{\"name\":\"item\"")
+
+-- The fixture's constraints with a dense sequence over Step.n written as its position, named `name`, first.
+withDense : String -> String -> String
+withDense name = replaceFirst "\"constraints\":["
+  ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
+   ++ "\",\"rule\":{\"attribute\":\"n\",\"kind\":\"denseSequence\",\"relation\":\"Step\",\"writing\":{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}}},")
+
+-- Step's attribute n's writing node, Step being the fixture's second relation.
+stepWriting : JsonPath
+stepWriting = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]
+
 refusedOnce : String -> JsonPath -> String -> Bool
 refusedOnce text p code = case refusedAt text of
   Right [(q, c)] => andB (q == p) (c == code)
@@ -357,6 +373,14 @@ main = do
             refusedOnce (withRefinementItem text) (webAt "refinements" 1) "GZ0120")
         , ("an enumeration named as a relation of its layer is refused GZ0120 at the enumeration",
             refusedOnce (withEnumerationTag text) (webAt "enumerations" 0) "GZ0120")
+        , ("a position attribute no constraint owns is refused GZ0236 at its writing",
+            refusedOnce (withStep "position" text) stepWriting "GZ0236")
+        , ("a position attribute two dense sequences own is refused GZ0236 at its writing",
+            refusedOnce (withDense "denseN" (withDense "denseN2" (withStep "position" text))) stepWriting "GZ0236")
+        , ("a dense sequence written as a position over a caller-written attribute is refused GZ0236 at its writing",
+            refusedOnce (withDense "denseN" (withStep "caller" text)) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "writing"]) "GZ0236")
+        , ("control: a position attribute one dense sequence owns is admitted",
+            admitted (withDense "denseN" (withStep "position" text)))
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
             refusedOnce (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
         , ("a publication holds its relation, its projection, the keys it projects whole and its recipients",

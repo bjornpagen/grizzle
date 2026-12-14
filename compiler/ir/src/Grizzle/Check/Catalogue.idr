@@ -2060,8 +2060,8 @@ roleAt _ _ rel _ _ _ _ _ _ _ WritingStamp = ice (Unadmitted (AdmittedRole MColum
 roleAt _ res rel hd st _ name t at _ (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name t (at ++ [AtKey "writing", AtKey "expr"]) e)
 roleAt h _ rel hd st keys name t at owners WritingPosition =
   case owners of
-    [] => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (NotImplemented "a position attribute no dense sequence, sequence or hierarchy owns")) [])
-    (_ :: _ :: _) => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (NotImplemented "a position attribute two constraints own")) [])
+    [] => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionUnowned)) [])
+    (_ :: _ :: _) => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnedTwice)) [])
     [(orderAt, o)] => case slotWhere (\a => attributeName a == name) (attributes hd) of
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
       Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) orderAt o of
@@ -2459,7 +2459,7 @@ checkConstraint layers refs keyed l p k =
         DefinitionBase _ _ attrs => case findFirst (\b => b.name.text == a.text) (neToList attrs) of
           Found b => case b.writing of
             WritingPosition => Done (DDenseSequence rel.name a.text)
-            _ => refuse [refuseAt (rp ++ [AtKey "writing"]) (NotImplemented "a dense sequence written as a position over an attribute written otherwise")]
+            _ => refuse [refuseAt (rp ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnerOverUnpositioned)]
           Missing => refuse [refuseAt (rp ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
         _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a dense sequence over a derived or imported relation")]
     _ => refuse [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]

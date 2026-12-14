@@ -188,6 +188,14 @@ data LiteralFault : Type where
   IntegerOutsideSafeRange : Integer -> LiteralFault
   NotADecimal : String -> LiteralFault
 
+||| What is wrong with who owns a position attribute: no dense sequence, sequence or hierarchy written as its position
+||| owns it; two do; or a dense sequence written as a position names an attribute written otherwise.
+public export
+data PositionFault : Type where
+  PositionUnowned : PositionFault
+  PositionOwnedTwice : PositionFault
+  PositionOwnerOverUnpositioned : PositionFault
+
 ||| What den refuses of a flow, each naming the declaration it is about.
 public export
 data FlowRefusal : Type where
@@ -321,6 +329,9 @@ data RefusalKind : Type where
   ||| Two declarations of different kinds in one layer that would print one PostgreSQL type (a relation's row type, a
   ||| refinement's or an enumeration's domain, a sum's type): refused at the later, naming the kind of the first.
   TypeNameShared : (name : QualName) -> (first : DeclKind) -> (second : DeclKind) -> RefusalKind
+  ||| A position attribute of a relation with no owner, two owners, or an owner over an attribute not written as a
+  ||| position: refused at the attribute's writing (none, two) or at the owner's writing (over another writing).
+  PositionOwnership : (relation : QualName) -> (fault : PositionFault) -> RefusalKind
   ||| A schema layer extending a layer the description does not hold.
   UnknownBaseLayer : (base : String) -> RefusalKind
   ||| A layer the installation lists that its root does not reach through bases.
@@ -527,6 +538,7 @@ data RefusalTag : Type where
   TagUnknownAttribute : RefusalTag
   TagDeclaredTwice : RefusalTag
   TagTypeNameShared : RefusalTag
+  TagPositionOwnership : RefusalTag
   TagUnknownDeclaration : RefusalTag
   TagNameTooLong : RefusalTag
   TagPartialOperation : RefusalTag
@@ -624,6 +636,7 @@ tagCode TagInvalidLiteral = MkBelow32 102 Refl
 tagCode TagUnknownAttribute = MkBelow32 103 Refl
 tagCode TagDeclaredTwice = MkBelow32 104 Refl
 tagCode TagTypeNameShared = MkBelow32 120 Refl
+tagCode TagPositionOwnership = MkBelow32 236 Refl
 tagCode TagUnknownDeclaration = MkBelow32 105 Refl
 tagCode TagNameTooLong = MkBelow32 106 Refl
 tagCode TagPartialOperation = MkBelow32 520 Refl
@@ -778,6 +791,7 @@ codeOwner 221 = OwnedBy TagStampUnreached
 codeOwner 222 = OwnedBy TagStampClockDisagrees
 codeOwner 223 = OwnedBy TagWatchReadsClock
 codeOwner 224 = OwnedBy TagWatchCallsFunction
+codeOwner 236 = OwnedBy TagPositionOwnership
 codeOwner 301 = OwnedBy TagKeyTooWide
 codeOwner 302 = OwnedBy TagUnboundedKeyText
 codeOwner 303 = OwnedBy TagKeyRepeatsAttribute
@@ -824,6 +838,7 @@ codesDistinct TagInvalidLiteral = Refl
 codesDistinct TagUnknownAttribute = Refl
 codesDistinct TagDeclaredTwice = Refl
 codesDistinct TagTypeNameShared = Refl
+codesDistinct TagPositionOwnership = Refl
 codesDistinct TagUnknownDeclaration = Refl
 codesDistinct TagNameTooLong = Refl
 codesDistinct TagPartialOperation = Refl
@@ -925,6 +940,7 @@ outsideCliBand TagInvalidLiteral = Refl
 outsideCliBand TagUnknownAttribute = Refl
 outsideCliBand TagDeclaredTwice = Refl
 outsideCliBand TagTypeNameShared = Refl
+outsideCliBand TagPositionOwnership = Refl
 outsideCliBand TagUnknownDeclaration = Refl
 outsideCliBand TagNameTooLong = Refl
 outsideCliBand TagPartialOperation = Refl
@@ -1022,6 +1038,7 @@ refusalTag (InvalidLiteral _ _) = TagInvalidLiteral
 refusalTag (UnknownAttribute _ _ _) = TagUnknownAttribute
 refusalTag (DeclaredTwice _ _ _) = TagDeclaredTwice
 refusalTag (TypeNameShared _ _ _) = TagTypeNameShared
+refusalTag (PositionOwnership _ _) = TagPositionOwnership
 refusalTag (UnknownDeclaration _ _ _) = TagUnknownDeclaration
 refusalTag (NameTooLong _) = TagNameTooLong
 refusalTag (PartialOperation _ _) = TagPartialOperation
