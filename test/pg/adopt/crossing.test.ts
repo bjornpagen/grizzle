@@ -201,8 +201,8 @@ const nextSchemas = ["TimebackStored", "TimebackLists", `__grizzle__${root}`]
 
 /** The catalogue of Next's schemas: relations and columns, constraints, indexes and functions, sorted. */
 const catalogueSql = `
-SELECT n.nspname || '.' || c.relname || ' ' || c.relkind || ' ' ||
-       coalesce((SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull || ':' || a.attgenerated, ',' ORDER BY a.attnum)
+SELECT n.nspname || '.' || c.relname || ' ' || c.relkind::text || ' ' ||
+       coalesce((SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull::text || ':' || a.attgenerated::text, ',' ORDER BY a.attnum)
                    FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '')
   FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})
@@ -419,6 +419,29 @@ const situations: ReadonlyArray<Reached<Situation>> = [
 	"no fact at all"
 ]
 
+/**
+ * Next's installation in `database` taken down whole, so the next one on the cluster can create its roles again: what
+ * its roles and its installer own there dropped in one statement, then its roles in one (memberships among them hold
+ * each other, so one at a time is refused).
+ */
+const dropNext = (member: PgMember, database: string, installer: string) =>
+	Effect.gen(function* () {
+		const roles = yield* rows(
+			member,
+			database,
+			`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'`
+		)
+		const quoted = Arr.map(roles, (r) => `"${r}"`)
+		yield* rows(
+			member,
+			database,
+			`DROP OWNED BY ${Arr.join([...quoted, `"${installer}"`], ", ")} CASCADE`
+		)
+		if (Arr.isReadonlyArrayNonEmpty(quoted)) {
+			yield* rows(member, database, `DROP ROLE ${Arr.join(quoted, ", ")}`)
+		}
+	})
+
 /** The Next installer's password: a role of the case's own, owning only Next's installation (the owner fence refuses a superuser beside v1). */
 const installerPassword = "next"
 
@@ -530,6 +553,7 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 							const now = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
 							for (const role of Arr.filter(now, (r) => !before.has(r) && !Str.includes(root)(r))) {
 								yield* Effect.ignore(rows(a.member, a.name, `DROP OWNED BY "${role}" CASCADE`))
+								yield* Effect.ignore(rows(b.member, b.name, `DROP OWNED BY "${role}" CASCADE`))
 								yield* Effect.ignore(rows(a.member, a.name, `DROP ROLE "${role}"`))
 							}
 						})
@@ -575,7 +599,6 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						`CREATE ROLE "${installer}" LOGIN CREATEROLE PASSWORD '${installerPassword}'`
 					)
 					yield* installerIn(a.member, a.name, installer)
-					yield* installerIn(b.member, b.name, installer)
 					yield* rows(
 						a.member,
 						a.name,
@@ -596,7 +619,10 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					])
 					yield* run(crossedProject, a.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
 					const crossedImage = yield* imageOf(a.member, a.name)
-					yield* dropRoles(a.member, a.name, root)
+					yield* dropNext(a.member, a.name, installer)
+					// DROP OWNED took the installer's grants on every database with it: the fresh side grants its own.
+					yield* installerIn(a.member, a.name, installer)
+					yield* installerIn(b.member, b.name, installer)
 					// The fresh side: Next alone, the same facts inserted in its own form.
 					const freshProject = yield* Effect.orDie(
 						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-fresh-" })
@@ -620,7 +646,7 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						})
 					)
 					const freshImage = yield* imageOf(b.member, b.name)
-					yield* dropRoles(b.member, b.name, root)
+					yield* dropNext(b.member, b.name, installer)
 					assert.equal(
 						crossedImage,
 						freshImage,

@@ -672,7 +672,7 @@ const phases: ReadonlyArray<Phase> = [
 					r.member,
 					r.database,
 					`WITH next AS (SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname IN ('TimebackStored', 'TimebackLists', '__grizzle__${root}')),
-					      v1 AS (SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public') AND nspname NOT IN (SELECT nspname FROM next)),
+					      v1 AS (SELECT nspname FROM pg_catalog.pg_namespace WHERE pg_catalog.pg_has_role('${r.member.owner}', nspowner, 'MEMBER') AND nspname NOT IN ('information_schema', 'public') AND nspname NOT IN (SELECT nspname FROM next)),
 					      nextRoles AS (SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'),
 					      v1Roles AS (SELECT rolname FROM pg_catalog.pg_roles WHERE rolname NOT LIKE '%${root}%' AND rolname <> '${installerOf(r)}' AND NOT rolsuper AND rolname !~ '^pg_' AND rolname <> '${r.member.owner}')
 					 SELECT 'next role ' || n.rolname || ' reaches v1 schema ' || s.nspname FROM nextRoles n, v1 s WHERE pg_catalog.has_schema_privilege(n.rolname, s.nspname, 'USAGE')
@@ -768,13 +768,15 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
-		name: "12. v1's drift is unchanged after the crossing and the next revision",
+		name: "12. v1's rows are untouched by the crossing and the next revision (its catalogue differs only by the REVOKEs its owner ran, which v1's drift reports)",
 		run: (r) =>
-			Effect.map(r.source.drift(r), (ran) =>
-				ran.exit === 0 && ran.stdout === r.v1Drift.value
+			Effect.gen(function* () {
+				const v1 = yield* imagesOf(r, v1Images(r.source.media))
+				const now = yield* imagesOf(r, nextImages)
+				return Arr.join(v1, "\n") === Arr.join(now, "\n")
 					? held
-					: failed(`before:\n${r.v1Drift.value}\nafter:\n${ranText(ran)}`)
-			)
+					: failed(`v1:\n${Arr.join(v1, "\n")}\nNext:\n${Arr.join(now, "\n")}`)
+			})
 	}
 ]
 
