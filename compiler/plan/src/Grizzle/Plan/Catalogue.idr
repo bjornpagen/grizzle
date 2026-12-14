@@ -40,6 +40,7 @@ import Grizzle.Logical.Write
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
+import Grizzle.Analysis.Cardinality
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
@@ -422,15 +423,17 @@ ready : Dependencies -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (en
 ready deps cs sz pr =
   andThen (optimizeRead (declaredCallBounds cs) sz (provedReadIR pr)) $ \o =>
   case optimizedRead o of
-    ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged _ scans) =>
+    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) Unpaged _ scans premise) =>
+      andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
       mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds WholeRead)
         (demandsOfRel cs deps scans path at root)
-    ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset) _ scans) =>
+    ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset) _ scans premise) =>
+      andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
       mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds KeysetRead)
         (demandsOfRel cs deps scans path at root)
-    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _ _ _ => refuseAt at (NotImplemented PlanNestedRead)
-    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
-    MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ _ => refuseAt at (NotImplemented PlanPositionedPage)
+    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _ _ _ _ => refuseAt at (NotImplemented PlanNestedRead)
+    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
+    MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ _ _ => refuseAt at (NotImplemented PlanPositionedPage)
 
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
@@ -1794,9 +1797,9 @@ record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
 
 readBackReady : Dependencies -> (cs : CheckedSchema) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (ReadBack (rosterOf (envOf cs))) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 readBackReady deps cs sz w (MkReadBack n ty plan) =
-  andThen (optimizeRead (declaredCallBounds cs) sz (MkReadIR w.path w.at Many w.params ty plan Unpaged [] w.scans)) $ \o =>
+  andThen (optimizeRead (declaredCallBounds cs) sz (MkReadIR w.path w.at Many w.params ty plan Unpaged [] w.scans NoPremise)) $ \o =>
   case optimizedRead o of
-    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ =>
+    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ _ =>
       mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps w.scans path at root)
     _ => refuseAt w.at (NotImplemented PlanNestedReadBack)
 

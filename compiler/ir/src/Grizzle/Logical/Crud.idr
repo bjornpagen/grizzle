@@ -105,7 +105,7 @@ listProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (
 listProgram s r = andThen (keyOrder (primaryPositions s r)) (\cols =>
   let byKey = ByColumns cols in
   mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "list") (declAt (envOf s) r) Many []
-      (OutNode (heading (envOf s) r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset) [] (declaredScans [declName (envOf s) r])))
+      (OutNode (heading (envOf s) r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset) [] (declaredScans [declName (envOf s) r]) NoPremise))
     (orderedRoot byKey (wholeRelation s r)))
   where
     col : Nat -> Outcome (ColOrder {r = rosterOf (envOf s)} (heading (envOf s) r))
@@ -133,8 +133,8 @@ getProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (L
 getProgram s r =
   andThen (keyEqualities (heading (envOf s) r) (primaryPositions s r)) (\(sel, ps) =>
       let r0 = mkJoin (heading (envOf s) r) (AtomsSnoc AtomsNil (AtomRel (relRef s r))) sel (identityProj {ctx = []} (heading (envOf s) r)) SetHead in
-      mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "get") (declAt (envOf s) r) One ps
-        (OutNode (heading (envOf s) r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged [] noScans)) (orderedRoot ByResultKey r0))
+      mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName (envOf s) r) "get") (declAt (envOf s) r) Many ps
+        (OutNode (heading (envOf s) r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged [] noScans NoPremise)) (orderedRoot ByResultKey r0))
 
 insertProgram : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (LogicalProgram (rosterOf (envOf s)))
 insertProgram s r =

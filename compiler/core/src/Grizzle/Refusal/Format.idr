@@ -700,7 +700,6 @@ unimplementedDoc TermAsPredicate = "a term as a predicate"
 unimplementedDoc PredicateAsTerm = "a predicate as a term"
 unimplementedDoc AggregationRead = "an aggregation"
 unimplementedDoc AggregateOfPredicate = "an aggregate of a predicate"
-unimplementedDoc QueryOfExactlyOne = "a query of exactly one tuple"
 unimplementedDoc GuardOnDerived = "a guard on a derived relation"
 unimplementedDoc GuardBindingBeyondRowField = "a guard binding other than a row field"
 unimplementedDoc GuardBeyondSemijoin = "a guard other than a single semijoin on row fields"
@@ -929,6 +928,30 @@ unimplementedDoc (DenWriterOutsideLayer w) =
   "den flow writer " <+> Quote (QName w.text) <+> " outside its flow's schema layer"
 
 
+cardinalityClaim : Cardinality -> Doc
+cardinalityClaim One = "exactly one row"
+cardinalityClaim AtLeastOne = "at least one row"
+cardinalityClaim Many = "any number of rows"
+
+cardinalityFaultDoc : CardinalityFault -> Doc
+cardinalityFaultDoc NoPremise =
+  "its parameters are the caller's, which prove no row exists; declare it many, or name the absence as a variant's arm"
+cardinalityFaultDoc (PremiseNotRead r) =
+  "its first atom is no read of " <+> qual r <+> ", the row its call holds; read it first, at its key"
+cardinalityFaultDoc (PremiseKeyUnbound r) =
+  "its parameters do not bind the key of " <+> qual r <+> ", the row its call holds; bind every key attribute to a parameter"
+cardinalityFaultDoc BeyondOneRule =
+  "it is no single rule (a union, an antijoin or semijoin, an aggregate, a nested or a recursive read); read one rule of atoms"
+cardinalityFaultDoc SelectionBeyondEquality =
+  "a conjunct beyond equalities of attributes and parameters may filter every row; state none, or declare it many"
+cardinalityFaultDoc (Unreached r) =
+  "no chain of inclusions from the row its call holds reaches " <+> qual r
+    <+> " at every attribute the read binds it by; declare that inclusion, or read the relation that holds it (a derived relation, or its key) as an atom"
+cardinalityFaultDoc (NotFixed r) =
+  "the key of the row its call holds does not fix a row of " <+> qual r <+> "; bind its key, or declare it non-empty"
+cardinalityFaultDoc NoRowEver =
+  "its equalities contradict each other, so it answers no row"
+
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
 refusalDoc : RefusalKind -> Doc
@@ -1116,6 +1139,8 @@ refusalDoc (KeyTooManyAttributes r n limit _) =
 refusalDoc (UndigestedText r a) =
   "a read binds the text " <+> quoted a <+> " of " <+> qual r <+> " by equality, but it has no byte bound, " <+> qual r
     <+> " declares no digest of it and the read binds no key; declare a SHA-256 digest field beside it and read by it"
+refusalDoc (CardinalityUnproved q c f) =
+  qual q <+> " claims " <+> cardinalityClaim c <+> " but " <+> cardinalityFaultDoc f
 refusalDoc (UndeclaredScan p r) =
   qual p <+> " reads " <+> qual r <+> " whole: it binds no key or index prefix of " <+> qual r <+> ", so every row is read; bind one, or declare "
     <+> qual r <+> " among the program's scans, which states that cost"

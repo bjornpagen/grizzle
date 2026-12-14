@@ -751,7 +751,6 @@ data Unimplemented : Type where
   PredicateAsTerm : Unimplemented
   AggregationRead : Unimplemented
   AggregateOfPredicate : Unimplemented
-  QueryOfExactlyOne : Unimplemented
   GuardOnDerived : Unimplemented
   GuardBindingBeyondRowField : Unimplemented
   GuardBeyondSemijoin : Unimplemented
@@ -1081,6 +1080,28 @@ data CrossFault : Type where
   CrossLoginUnheld : (login : Name) -> CrossFault
 
 ||| Every refusal of an author's schema description.
+||| The half of a read's cardinality the compiler could not prove: at least one rests on a row the call holds
+||| (its premise, read by atom 0 at its key) and a chain of inclusions from it to every other atom; at most one
+||| on that key fixing every atom.
+public export
+data CardinalityFault : Type where
+  ||| The call states no row it holds: its parameters are the caller's, which prove no row exists.
+  NoPremise : CardinalityFault
+  ||| Atom 0 of the read is no read of the relation the call holds.
+  PremiseNotRead : (relation : QualName) -> CardinalityFault
+  ||| The held relation's key is not bound by the read's parameters.
+  PremiseKeyUnbound : (relation : QualName) -> CardinalityFault
+  ||| The read is no single rule: a union, an antijoin or semijoin, an aggregate, a nested or a recursive read.
+  BeyondOneRule : CardinalityFault
+  ||| A conjunct beyond equalities of columns and parameters, or a constant: it may filter every row.
+  SelectionBeyondEquality : CardinalityFault
+  ||| An atom no chain of inclusions from the held row reaches at every column the read binds it by.
+  Unreached : (relation : QualName) -> CardinalityFault
+  ||| At most one: an atom the held row's key does not fix.
+  NotFixed : (relation : QualName) -> CardinalityFault
+  ||| The read's equalities contradict each other: it answers no row.
+  NoRowEver : CardinalityFault
+
 public export
 data RefusalKind : Type where
   -- GZ00xx: the engine's own limits
@@ -1266,6 +1287,8 @@ data RefusalKind : Type where
   ||| that its description does not declare among its scans; the fix is to bind a key or an index prefix of it, or to
   ||| declare the scan, which states the read's cost.
   UndeclaredScan : (program : QualName) -> (relation : QualName) -> RefusalKind
+  ||| A read claiming one row or at least one that the compiler cannot prove so, at the half `fault` names.
+  CardinalityUnproved : (read : QualName) -> (cardinality : Cardinality) -> (fault : CardinalityFault) -> RefusalKind
   -- GZ04xx: constraints
   ||| An inclusion dependency whose referenced side no key or unique constraint covers.
   InclusionDependencyUnindexed : (from : QualName) -> (to : QualName) -> RefusalKind
@@ -1466,6 +1489,7 @@ data RefusalTag : Type where
   TagKeyTooManyAttributes : RefusalTag
   TagUndigestedText : RefusalTag
   TagUndeclaredScan : RefusalTag
+  TagCardinalityUnproved : RefusalTag
   TagInclusionDependencyUnindexed : RefusalTag
   TagInclusionDependencyTypes : RefusalTag
   TagKeyOutsideLockGroup : RefusalTag
@@ -1597,6 +1621,7 @@ tagCode TagTupleRefutedByBody = MkBelow32 308 Refl
 tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
 tagCode TagUndigestedText = MkBelow32 305 Refl
 tagCode TagUndeclaredScan = MkBelow32 307 Refl
+tagCode TagCardinalityUnproved = MkBelow32 318 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
 tagCode TagInclusionDependencyTypes = MkBelow32 402 Refl
 tagCode TagKeyOutsideLockGroup = MkBelow32 403 Refl
@@ -1734,6 +1759,7 @@ codeOwner 305 = OwnedBy TagUndigestedText
 codeOwner 306 = OwnedBy TagDerivedKeyNotImplied
 codeOwner 307 = OwnedBy TagUndeclaredScan
 codeOwner 308 = OwnedBy TagTupleRefutedByBody
+codeOwner 318 = OwnedBy TagCardinalityUnproved
 codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
 codeOwner 403 = OwnedBy TagKeyOutsideLockGroup
@@ -1865,6 +1891,7 @@ codesDistinct TagTupleRefutedByBody = Refl
 codesDistinct TagKeyTooManyAttributes = Refl
 codesDistinct TagUndigestedText = Refl
 codesDistinct TagUndeclaredScan = Refl
+codesDistinct TagCardinalityUnproved = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
 codesDistinct TagInclusionDependencyTypes = Refl
 codesDistinct TagKeyOutsideLockGroup = Refl
@@ -2000,6 +2027,7 @@ outsideCliBand TagTupleRefutedByBody = Refl
 outsideCliBand TagKeyTooManyAttributes = Refl
 outsideCliBand TagUndigestedText = Refl
 outsideCliBand TagUndeclaredScan = Refl
+outsideCliBand TagCardinalityUnproved = Refl
 outsideCliBand TagInclusionDependencyUnindexed = Refl
 outsideCliBand TagInclusionDependencyTypes = Refl
 outsideCliBand TagKeyOutsideLockGroup = Refl
@@ -2132,6 +2160,7 @@ refusalTag (TupleRefutedByBody _ _) = TagTupleRefutedByBody
 refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
 refusalTag (UndigestedText _ _) = TagUndigestedText
 refusalTag (UndeclaredScan _ _) = TagUndeclaredScan
+refusalTag (CardinalityUnproved _ _ _) = TagCardinalityUnproved
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed
 refusalTag (InclusionDependencyTypes _ _ _) = TagInclusionDependencyTypes
 refusalTag (KeyOutsideLockGroup _ _) = TagKeyOutsideLockGroup

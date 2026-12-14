@@ -1103,6 +1103,22 @@ covering
 refusalFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
 refusalFailures pg = refusalFailuresWith pg id
 
+-- A fixture the pipeline must refuse, each expected text in its refusals and no refusal naming any forbidden text: none
+-- when it is refused exactly so.
+covering
+refusedExactly : (0 pg : Pg19Assumed) -> String -> List String -> List String -> IO (List String)
+refusedExactly pg file expected forbidden = do
+  missing <- (refusalFailures pg) file expected
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (missing ++ case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded _ => []
+    Decoded i => case (planned pg) i.description of
+      Refused (MkNonEmpty r rs) =>
+        let texts = map (renderDoc . refusalMessage) (r :: rs) in
+        concatMap (\x => if any (isInfixOf x) texts then [file ++ ": a refusal names " ++ x ++ ": " ++ show texts] else []) forbidden
+      _ => [])
+
 ||| The fixtures' failures, none when every check holds.
 export covering
 catalogueFailures : IO (List String)
@@ -1177,4 +1193,13 @@ catalogueFailures = do
   sc <- (fixtureFailures pg) "fixtures/scan.desc" scanChecks
   su' <- (refusalFailuresWith pg) undeclaredScan "fixtures/scan.desc"
            ["`Shop.products` reads `Shop.Product` whole", "declare `Shop.Product` among the program's scans"]
-  pure (dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
+  -- a read's cardinality proved where it is planned (Analysis.Cardinality): a held row's key and an inclusion chain from
+  -- it admit one row (heldClaim) and at least one (heldSome); a caller's keys, a held relation's key left unbound, and
+  -- an atom no inclusion reaches are refused, each naming the half that fails
+  cd <- (refusedExactly pg) "fixtures/cardinality.desc"
+          [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
+          , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"
+          , "`Cardinality.heldOther` claims exactly one row but no chain of inclusions from the row its call holds reaches `Cardinality.CardOther`"
+          , "`Cardinality.heldOtherSome` claims at least one row but no chain of inclusions" ]
+          ["`Cardinality.heldClaim`", "`Cardinality.heldSome`"]
+  pure (cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')

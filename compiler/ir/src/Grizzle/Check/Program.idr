@@ -1939,8 +1939,8 @@ scansAt c nt at ns = mapOutcome (declaredScans . map (declName (envOf c))) (gath
 ||| beside it. A query's body and each of a snapshot's are built here, one code path.
 readBuilt : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> (at : JsonPath) -> Params (rosterOf (envOf c))
          -> (readAt : JsonPath) -> (bodyAt : List JsonSegment) -> Name -> Cardinality -> RelationExprDesc -> List ExprDesc
-         -> DeclaredScans -> Outcome (BuiltRead (rosterOf (envOf c)))
-readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' =
+         -> DeclaredScans -> ReadPremise -> Outcome (BuiltRead (rosterOf (envOf c)))
+readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' premise =
   let layer = layerOf p
       penv = paramsEnv c nt qs layer at params'
       env = under penv bodyAt in
@@ -1948,9 +1948,9 @@ readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' =
                 (gatesOf c nt penv at gates)) (\(sh, gs) =>
     andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
       MkSomePlan (OutNode h kids) plan =>
-        let ir0 = MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) gs scans' in
+        let ir0 = MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) gs scans' premise in
         andThen (inheritedGatesOf c nt penv (ReadLogical ir0)) (\igs =>
-        mapOutcome (\rf => MkBuiltRead (MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) (gs ++ igs) scans') params'.facts rf)
+        mapOutcome (\rf => MkBuiltRead (MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) (gs ++ igs) scans' premise) params'.facts rf)
           (factsAlong (attributes h) (\a => case authoredAssoc a.attributeName ws of
             Found w => Done w
             Missing => Done NoWireFacts)))))
@@ -1959,28 +1959,32 @@ readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' =
 ||| body (any relation expression) built under the parameters, its gates checked beside it (readBuilt).
 queryProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome (BuiltRead (rosterOf (envOf c)))
 queryProgram c nt qs p at (MkQuery n card params body gates scans premise) =
-  andThen (scansAt c nt at scans) $ \scans' =>
-  let cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { Many => True; _ => False }) QueryOfExactlyOne
-      ps = programParams c nt (layerOf p) at params in
-  closeWith (cardinality <+> gathered ps) (andThen ps (\params' => readBuilt c nt qs p at params' at [AtKey "body"] n card body gates scans'))
+  andThen (both (scansAt c nt at scans) (premiseOf premise)) $ \(scans', held) =>
+  let ps = programParams c nt (layerOf p) at params in
+  closeWith (gathered ps) (andThen ps (\params' => readBuilt c nt qs p at params' at [AtKey "body"] n card body gates scans' held))
+  where
+    -- the row the call holds, by its relation's name resolved at the premise's node (its proof is the planner's)
+    premiseOf : PremiseDesc -> Outcome ReadPremise
+    premiseOf PremiseNone = Done NoPremise
+    premiseOf (PremiseHeld rel) = case lookupName nt KRelation (nameText rel) of
+      Found d => Done (HeldRow (declName (envOf c) d))
+      Missing => Refused (neSingleton (refuseAt (at ++ [AtKey "premise", AtKey "relation"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)))
 
 ||| A snapshot of s, checked and built in one walk: its parameters at their nodes, once, then each body at its node
-||| (`bodies[j]`), its cardinality gated as a query's and its read built as a query's body is (readBuilt) under the
+||| (`bodies[j]`), its read built as a query's body is (readBuilt, its cardinality proved where it is planned) under the
 ||| snapshot's parameters, the body's node its read's; two bodies of one name are refused at the second. Each body's
 ||| read is the snapshot's (its path), so the pipeline proves, plans and lowers it as a read, and the lowering answers
 ||| the bodies together. A snapshot states no gate and declares no scan.
 snapshotProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> SnapshotDesc
                -> Outcome (NonEmpty (UserName, BuiltRead (rosterOf (envOf c))))
 snapshotProgram c nt qs p at (MkSnapshot _ params bodies@(MkNonEmpty b0 bs)) =
-  let indexedBodies = indexed (neToList bodies)
-      bodyAt = \j => at ++ [AtKey "bodies", AtIndex j]
-      cardinalities = concatMap (\(j, b) => gate (bodyAt j ++ [AtKey "cardinality"]) (case b.cardinality of { Many => True; _ => False }) QueryOfExactlyOne) indexedBodies
+  let bodyAt = \j => at ++ [AtKey "bodies", AtIndex j]
       twice = map (\j => refuseAt (bodyAt j ++ [AtKey "name"]) (NotImplemented SnapshotBodiesOfOneName)) (repeatedNames (map (.name.text) (neToList bodies)))
       ps = programParams c nt (layerOf p) at params in
-  closeWith (cardinalities <+> gathered ps <+> refusing twice) (andThen ps (\params' =>
+  closeWith (gathered ps <+> refusing twice) (andThen ps (\params' =>
     let built : (Nat, SnapshotBodyDesc) -> Outcome (UserName, BuiltRead (rosterOf (envOf c)))
         built = \(j, b) => both (attrName (nameText b.name))
-                                (andThen (readBuilt c nt qs p at params' (bodyAt j) [AtKey "bodies", AtIndex j, AtKey "body"] b.name b.cardinality b.body [] noScans)
+                                (andThen (readBuilt c nt qs p at params' (bodyAt j) [AtKey "bodies", AtIndex j, AtKey "body"] b.name b.cardinality b.body [] noScans NoPremise)
                                          (unpaged (bodyAt j ++ [AtKey "body"]))) in
     mapOutcome (\(x, xs) => MkNonEmpty x xs) (both (built (0, b0)) (gatherAll built (map (\(j, b) => (S j, b)) (indexed bs))))))
   where

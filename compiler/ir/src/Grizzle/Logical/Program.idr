@@ -31,6 +31,11 @@ record SomePlan {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r
 
 
 ||| A read program: its nested plan over the state, and its paging.
+||| What a read's call holds (Desc PremiseDesc): nothing (its parameters are the caller's), or a row of the relation,
+||| read by the read's atom 0 at its key, which its parameters bind (a den task's input row, under its claim).
+public export
+data ReadPremise = NoPremise | HeldRow QualName
+
 public export
 record ReadIR (0 r : Roster) where
   constructor MkReadIR
@@ -46,6 +51,8 @@ record ReadIR (0 r : Roster) where
   readGates : List (Expr {r} [] TyBool)
   ||| The relations the read declares it reads whole (Logical.Scan).
   readScans : DeclaredScans
+  ||| The row its call holds, the premise a proof of at least one row rests on (Desc PremiseDesc).
+  readPremise : ReadPremise
 
 public export
 data LogicalProgram : (0 r : Roster) -> Type where
@@ -114,7 +121,7 @@ travChange f (MkChange op th tref ih irel gs asg) = andThen (f irel) (\ir =>
 ||| Every relation of a read replaced by a pass, at every nesting depth: the read stays a read.
 export
 traverseReadRels : Visit r a -> (ReadIR r) -> Outcome ((ReadIR r), List a)
-traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc) = mapOutcome (\pr => (MkReadIR p at card ps ty (Builtin.fst pr) pg gs sc, Builtin.snd pr)) (travPlan f plan)
+traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr) = mapOutcome (\x => (MkReadIR p at card ps ty (Builtin.fst x) pg gs sc pr, Builtin.snd x)) (travPlan f plan)
 
 ||| Every relation of a program replaced by a pass, in `programTerms`' order: a read's plan at every nesting depth, a
 ||| write's inputs and guards, then its read-backs.

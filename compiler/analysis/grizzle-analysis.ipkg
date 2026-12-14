@@ -16,6 +16,7 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Access.Views
         , Grizzle.Analysis.Bounds
         , Grizzle.Analysis.Bounds.Term
+        , Grizzle.Analysis.Cardinality
         , Grizzle.Analysis.Catalogue
         , Grizzle.Analysis.Closure
         , Grizzle.Analysis.Confluence
