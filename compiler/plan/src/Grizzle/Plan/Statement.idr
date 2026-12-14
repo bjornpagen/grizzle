@@ -41,11 +41,13 @@ data Owner : Type where
 ||| position in the index plan is its proof, so the index the DDL creates is the one seeked), in the shape the planner
 ||| chose (a key seek, a prefix seek, a filtered seek, an index walk); or a scan of a relation parameter's rows (its
 ||| arrays, unnested), or of a fence's rows.
+||| A table its program declares it reads whole is read by a sequential scan of it (TableScan).
 public export
 data Probe : {0 r : Roster} -> {0 s : CheckedSchema} -> (plan : IndexPlan s) -> Type where
   IndexSeek : (index : Index s) -> (member : Elem index plan.indexes) -> (spelled : QualIdent) -> (shape : SeekShape)
            -> Probe {r} plan
   RowsScan : Probe {r} plan
+  TableScan : Probe {r} plan
 
 ||| The row lock an occurrence's statement takes on what it touches: none (a read, or a plain probe), a locking read's
 ||| mode, or a write's (FOR NO KEY UPDATE where no key column changes, FOR UPDATE otherwise; an insert locks its new

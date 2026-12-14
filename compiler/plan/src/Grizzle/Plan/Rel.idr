@@ -454,10 +454,21 @@ tableAccesses {r} {fv} inp region atom visitsOf outerRels atomRel i rel occ filt
                       ExactPrefix => if orB fromAnchor (not (isNil ranged)) then (if plain then RangeSeek else FilteredSeek)
                                      else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
                                      else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
-         in Right (map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel ident dir shape))
+            walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
+            walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel ident dir shape))
                                  needs (visitsOf (map columnAt d.eqCols))
                                  (map (\c => (colRef c, columnDir c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols))))
-                     (restrictionsOf cs inp.scans d))
+                        (restrictionsOf cs inp.scans d)
+         in case shape == IndexWalk of
+              -- a declared whole read: its sequential scan, delivering no order, first, and the walk of its index,
+              -- delivering the index's order, after it. PostgreSQL builds a full index path only where its order is
+              -- used, and the walk costs no less than the scan but where it saves a sort (Select's sortedGrowth), so
+              -- a plan walks the index only where its order is the statement's, and every tie (an arm ordering
+              -- nothing, an order no index serves) falls to the scan, the earlier access (PlanKey's tie-break)
+              True => Right (case scanDecision inp.scans rel of
+                Declared declared => MkDraftAccess (WholeScan declared) needs (visitsOf (map columnAt d.eqCols)) [] :: walks
+                Undeclared => [])
+              False => Right walks
 
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by
 ||| Grizzle.Name's one rule for a column, the rule the catalogue spells its own attributes by (Logical.Build.baseRender),
@@ -825,6 +836,11 @@ addTests {r} {fv} inp base sizes n occOf columnsOf predBase relBase tests =
                     Right [] => Left (SeekNotPlanned nx.occ)
                     Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
                       Right ({ probes := [MkConstProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell)] } noTests, nx')
+                    -- a declared whole read offers its sequential scan first and its index walk after it: a constant
+                    -- probe (one EXISTS, run once, its order unused) seeks by the walk
+                    Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
+                      Right ({ probes := [MkConstProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell)] } noTests, nx')
+                    Right (MkDraftAccess (WholeScan _) _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
               InnerRows param h =>
                 let cols = map (\a => columnIdent a.attributeName) h.attributes
                     test = MkConstTest nx.pred (probedBy t.kind) occ (\st0 =>

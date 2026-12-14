@@ -136,6 +136,7 @@ scansOf rg (Scan rel k) = scanned (relAt rg rel).source (accessAt (relAt rg rel)
     scanned : (source : RelSource {r} fv) -> Access {r} ip n source -> List ScanFacts
     scanned (TableRel _ q _) acc = case acc.scan of
       IndexScan ts => [MkScanFacts q.name (map columnAt (neToList ts.index.indexCols)) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+      WholeScan _ => [MkScanFacts q.name [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
     scanned _ acc = [MkScanFacts "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
 
 problemFacts : ProblemPlan {r} ip h -> ProblemFacts
@@ -231,6 +232,7 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
     probe : Probe {r} p -> String
     probe (IndexSeek ix _ q sh) = "seek " ++ identText q.name ++ " " ++ shape sh
     probe RowsScan = "scan"
+    probe TableScan = "whole"
 
 paramText : (StmtParam r) -> String
 paramText (ScalarArg n _) = n
@@ -489,7 +491,7 @@ checks (MkPlannedReads rs names ws) =
 
 -- The residual fixture's checks (N-KEYS): A (id its key, body a text of no byte bound) joined to B on B.aid = A.id under
 -- A.body = $p. The text is never a seek column, so it is A's residual whatever A's access: A's occurrence is a filtered
--- seek with a scan predicate, and both legal access paths stand. bodyJoin walks A under its residual and probes B by
+-- seek or its declared sequential scan with a scan predicate, and both legal access paths stand. bodyJoin reads A whole under its residual and probes B by
 -- aid; bodyJoinKeyed, B sought by its key, probes A by its key from B. Every expectation is spelled by the planner's
 -- own rule (aliasIdent, the plan's index names, printItem), never a literal.
 residualChecks : Planned -> List String
@@ -506,7 +508,7 @@ residualChecks (MkPlannedReads rs names _) =
     scans n ixs = map (\ix => printItem (IndexScanItem (target n) ix)) ixs
 
     filteredA : Read -> Bool
-    filteredA rg = any (\e => isPrefixOf "own A seek " e && not (isSuffixOf " at-scan 0" e)) rg.occurrences
+    filteredA rg = any (\e => (isPrefixOf "own A seek " e || isPrefixOf "own A whole " e) && not (isSuffixOf " at-scan 0" e)) rg.occurrences
 
     check : Read -> List String
     check rg =
@@ -1321,11 +1323,13 @@ reversedAttributes d = either (const d) id (stackLayers (neMap schema (layerList
 -- Keyed restriction (metis's PlanetScale triage, 14 Dec: the cutover loader read 581 million rows to answer a few
 -- hundred keys, up to 43 s a call). The bound first: a read restricted by its keys costs O(keys * log n + rows
 -- returned), one btree descent per key; a read binding no column of a table costs n, every row. fixtures/scan.desc:
--- products declares its scan of Product and plans as one walk of Product's key index, its class a full read
+-- products declares its scan of Product and plans as one sequential scan of it, advised SEQ_SCAN and no index scan
+-- (its order, name then sku, is no index's: PostgreSQL builds no full index path for it, so an advised walk of the key
+-- index would come back "matched, failed" as a disabled Seq Scan), delivering no order, its class a full read
 -- (OFullScan), bound by no other relation; reviewsOfSkus is the loader's shape, a set of keys (its rows parameter)
 -- against a table: Review is read by one prefix seek of its key (sku, author) per key, bound by the rows (a
--- parameterized probe, never a walk), its class O(log n) per probe. A plan walking Review, or a declared scan planned
--- as anything but a walk, fails it.
+-- parameterized probe, never a walk), its class O(log n) per probe. A plan walking Review, or a declared scan planned or
+-- advised as an index scan, fails it.
 scanChecks : Planned -> List String
 scanChecks (MkPlannedReads rs _ _) = one "products" declared ++ one "reviewsOfSkus" keyed
   where
@@ -1340,7 +1344,9 @@ scanChecks (MkPlannedReads rs _ _) = one "products" declared ++ one "reviewsOfSk
     declared : Read -> List String
     declared rg = case tables rg of
       [s] => (if s.relation == "Product" then [] else ["products scans " ++ s.relation])
-             ++ (if s.shape == Found IndexWalk then [] else ["products' declared scan is not a walk of an index"])
+             ++ (if s.shape == Missing then [] else ["products' declared scan is planned as an index seek, not its sequential scan"])
+             ++ (if isInfixOf "SEQ_SCAN(" rg.advice && not (isInfixOf "INDEX_SCAN(" rg.advice) then [] else ["products' declared scan is not advised SEQ_SCAN alone: " ++ rg.advice])
+             ++ (if s.ordered == 0 then [] else ["products' declared scan claims an order a sequential scan does not deliver"])
              ++ (if s.growth == OFullScan then [] else ["products' declared scan is not costed as a full read"])
              ++ (if s.bound then ["products' declared scan is bound by another relation"] else [])
       ss => ["products scans " ++ show (length ss) ++ " tables"]
@@ -1352,6 +1358,21 @@ scanChecks (MkPlannedReads rs _ _) = one "products" declared ++ one "reviewsOfSk
              ++ (if s.bound then [] else ["reviewsOfSkus' seek of Review is not one probe per key of its rows"])
              ++ (if growthRank s.growth < growthRank OFullScan then [] else ["reviewsOfSkus reads Review whole"])
       ss => ["reviewsOfSkus scans " ++ show (length ss) ++ " tables"]
+
+-- A declared whole read under unordered arms (R4-MULTI's case, d74eacb5): fixtures/owner-whole.desc is owner-meets with
+-- ownerUnmet's hasOwner binding dropped and LiveEntry declared among its scans, so it reads every live entry, its owner
+-- filter's disjunction split into unordered union arms. PostgreSQL builds no index path for an arm that orders nothing,
+-- so an arm advised INDEX_SCAN on LiveEntry's key comes back "matched, failed": every arm must read LiveEntry by its
+-- declared sequential scan (planned as one, advised SEQ_SCAN), none by a walk of an index.
+ownerWholeChecks : Planned -> List String
+ownerWholeChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "ownerUnmet") rs of
+  [rg] =>
+    let entries = filter (\s => s.relation == "LiveEntry") (concatMap (.scans) rg.plan) in
+    (if isNil entries then ["ownerUnmet reads no LiveEntry"] else [])
+    ++ (if all (\s => s.shape == Missing) entries then [] else ["ownerUnmet reads LiveEntry by an index, not its declared sequential scan"])
+    ++ (if isInfixOf "SEQ_SCAN(" rg.advice then [] else ["ownerUnmet's declared scan is not advised SEQ_SCAN: " ++ rg.advice])
+    ++ (if isInfixOf "LiveEntry__pkey" rg.advice then ["ownerUnmet advises a walk of LiveEntry's key: " ++ rg.advice] else [])
+  _ => ["ownerUnmet is not planned once"]
 
 -- scan.desc with products' declared scan removed: the same whole read, undeclared.
 undeclaredScan : SemanticDesc -> SemanticDesc
@@ -1499,6 +1520,7 @@ catalogueFailures = do
   -- QTI's owner filter, a disjunction of existence tests: disjoint arms, each test a keyed probe under its outer row
   oe <- (fixtureFailures pg) "fixtures/or-exists.desc" orExistsChecks
   om <- (fixtureFailures pg) "fixtures/owner-meets.desc" ownerMeetsChecks
+  ow <- (fixtureFailures pg) "fixtures/owner-whole.desc" ownerWholeChecks
   -- the owner read paged by keyset: each page one seek from its anchor, at most its rows, no sort
   zp <- (fixtureFailures pg) "fixtures/liveowner-page.desc" (pageChecks "pageOwnerIdentifierAsc" "g__0.\"identifier\"" "g__0.\"identifier\" > $5")
   -- descending: the same index read backward from its anchor, no sort
@@ -1535,4 +1557,4 @@ catalogueFailures = do
   ok <- (fixtureFailures pg) "fixtures/owned-kind.desc"
           (\p => ownedKindChecks "firstOwnedOfKind" p ++ ownedKindChecks "firstVisible" p ++ sameStatementChecks p
                   ++ flaggedChecks p)
-  pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
+  pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

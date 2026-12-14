@@ -614,18 +614,19 @@ if required "$g/shop.ddl.sql"; then
 	as=(-c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan")
 	plan=$(run "$d" "${as[@]}" -c "$keyed" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $kname($skus)")
 	rows=$(run "$d" "${as[@]}" -c "$keyed" -c "EXECUTE $kname($skus)" | wc -l)
-	if grep -q "Seq Scan" <<<"$plan" || ! grep -q "Index.*Scan using \"\{0,1\}Review__pkey\"\{0,1\} .*loops=$asked)" <<<"$plan" \
+	if grep -q "Seq Scan\|Disabled: true" <<<"$plan" || ! grep -q "Index.*Scan using \"\{0,1\}Review__pkey\"\{0,1\} .*loops=$asked)" <<<"$plan" \
 		|| [ "$rows" != $((asked * 5)) ]; then
 		printf 'pg19-qti: reviewsOfSkus over %s skus is not one seek of Review__pkey per sku (%s rows):\n%s\n' "$asked" "$rows" "$plan" >&2
 		exit 1
 	fi
 	echo "pg19-qti: reviewsOfSkus seeks Review__pkey once per key ($asked keys, $rows rows), no sequential scan"
 	plan=$(run "$d" "${as[@]}" -c "$whole" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $wname")
-	# Its cost is the one it states: Product's 40,000 rows read once. (The plan's advised walk of Product__pkey is no
-	# path PostgreSQL builds for an order the index does not serve, so it runs as a sequential scan; R4 has it.)
-	if ! grep -q "Scan.* on \"Product\" .*(actual rows=40000.00 loops=1)" <<<"$plan"; then
-		printf 'pg19-qti: products'"'"' declared scan does not read Product once, whole:\n%s\n' "$plan" >&2
+	# Its cost is the one it states: Product's 40,000 rows read once, by the sequential scan its advice names. Its order
+	# (name, sku) is no index's, so PostgreSQL builds no full index path for it: an advised walk of Product__pkey came back
+	# disabled, a Seq Scan PostgreSQL could not avoid. No node of either plan is disabled: each is advised as it runs.
+	if grep -q "Disabled: true" <<<"$plan" || ! grep -q "Seq Scan on \"Product\" .*(actual rows=40000.00 loops=1)" <<<"$plan"; then
+		printf 'pg19-qti: products'"'"' declared scan is not one advised sequential scan of Product:\n%s\n' "$plan" >&2
 		exit 1
 	fi
-	echo "pg19-qti: products' declared scan reads Product's 40000 rows once"
+	echo "pg19-qti: products' declared scan reads Product's 40000 rows once, by its advised sequential scan, no node disabled"
 fi

@@ -677,6 +677,7 @@ mutual
       scanned (FencedRel _ f) _ = fenceOccurrences ixp env f
       scanned (TableRel occ rel spelled) acc = case acc.scan of
         IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
+        WholeScan _ => one occ (OwnRelation rel spelled) TableScan
       scanned (ArrayRows occ _) _ = one occ StatementRows RowsScan
       scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
       scanned (BuiltinRows occ _) _ = one occ StatementRows RowsScan

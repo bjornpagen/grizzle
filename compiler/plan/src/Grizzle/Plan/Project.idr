@@ -832,6 +832,7 @@ nodeItems {r} rg tgt (Scan k ak) =
     importItems _ _ = []
     scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]
+    scanItem t (WholeScan _) = [SeqScanItem t]
     scanItem _ ValuesScan = []
     scanItem _ DeltaScan = []
     scanItem _ FunctionScan = []

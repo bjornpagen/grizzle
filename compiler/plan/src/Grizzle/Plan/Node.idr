@@ -504,11 +504,15 @@ record TableSeek {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 relation : QualNa
 
 ||| A relation's scan, by PostgreSQL's plan node, as its source admits it: a table by an index seek of its own, a
 ||| column arrays (a relation parameter's or a values list's) or a delta by a values scan, a fence by a CTE or subquery scan of that fence, an import
-||| by a subquery scan of its view. No sequential scan stands: every table is read through a planned seek, a constant
-||| one included (a two-page seek, never chosen from statistics).
+||| by a subquery scan of its view. A sequential scan stands only as a program's declared whole read (WholeScan); every
+||| other table read is a planned seek, a constant one included (a two-page seek, never chosen from statistics).
 public export
 data ScanFor : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (0 source : RelSource {r} fv) -> Type where
   IndexScan : TableSeek ip relation -> ScanFor {r} ip (TableRel occurrence relation table)
+  ||| A table read whole by a sequential scan, only under its program's declared scan of it (Logical.Scan): the read of
+  ||| all n rows the program states. PostgreSQL builds a full index path only for an order the statement uses, so a
+  ||| whole read delivering no order is advised SEQ_SCAN, never a walk of an index it would not follow.
+  WholeScan : (0 declared : ScanDeclared relation) -> ScanFor {r} ip (TableRel occurrence relation table)
   ValuesScan : ScanFor {r} ip (ArrayRows occurrence rows)
   DeltaScan : ScanFor {r} ip (DeltaRows occurrence variable)
   FencedScan : ScanFor {r} ip (FencedRel sig fence)
@@ -531,6 +535,7 @@ liftSource _ (ImportView o q v rg) = ImportView o q v rg
 export
 liftScan : (g : Fin a -> Fin b) -> ScanFor {r} ip s -> ScanFor {r} ip (liftSource g s)
 liftScan _ (IndexScan ts) = IndexScan ts
+liftScan _ (WholeScan d) = WholeScan d
 liftScan _ ValuesScan = ValuesScan
 liftScan _ DeltaScan = DeltaScan
 liftScan _ FencedScan = FencedScan
@@ -560,6 +565,7 @@ accessGrowth fenceGrowth a =
     ValuesScan => OConst
     DeltaScan => OConst
     ViewScan => if isBounded a.visits then OConst else OFullScan
+    WholeScan _ => OFullScan
     IndexScan ts => case ts.shape of
       KeySeek => OLogSeek
       PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
@@ -572,6 +578,7 @@ export
 fetchesHeap : Access {r} ip n source -> Bool
 fetchesHeap a = case a.scan of
   IndexScan _ => True
+  WholeScan _ => True
   ValuesScan => False
   DeltaScan => False
   FunctionScan => False
@@ -584,6 +591,7 @@ export
 restorable : Access {r} ip n source -> Bool
 restorable a = case a.scan of
   IndexScan _ => isNone a.needs
+  WholeScan _ => False
   ValuesScan => False
   DeltaScan => False
   FencedScan => False
