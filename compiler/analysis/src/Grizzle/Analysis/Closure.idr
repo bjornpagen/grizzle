@@ -152,11 +152,12 @@ data AtomSize : Type where
   LetRows : (position : Nat) -> AtomSize
   DeclaredRows : (fn : String) -> AtomSize
 
-||| What an atom reads: a base or stored relation's table, a let binding (by its environment position), a rows
+||| What an atom reads: a stored relation's table, a derived relation (by its name: no table holds its rows), a let binding (by its environment position), a rows
 ||| parameter (by name), a constant relation (by its rows) or a call (by its function and its arguments' keys).
 public export
 data AtomSource : Type where
   Table : QualName -> AtomSource
+  Derived : QualName -> AtomSource
   LetBound : Nat -> AtomSource
   RowsParam : String -> AtomSource
   ConstantRows : List (List Literal) -> AtomSource
@@ -168,9 +169,11 @@ sourceTag (LetBound _) = 1
 sourceTag (RowsParam _) = 2
 sourceTag (ConstantRows _) = 3
 sourceTag (CallRows _ _) = 4
+sourceTag (Derived _) = 5
 
 sourceCompare : AtomSource -> AtomSource -> Ordering
 sourceCompare (Table q) (Table r) = compare q r
+sourceCompare (Derived q) (Derived r) = compare q r
 sourceCompare (LetBound n) (LetBound m) = compare n m
 sourceCompare (RowsParam p) (RowsParam q) = compare p q
 sourceCompare (ConstantRows a) (ConstantRows b) = compare a b
@@ -765,7 +768,7 @@ wholeHeading (S n) = [MkNonEmpty 0 (map cast32 (from 1 n))]
     from _ Z = []
     from i (S m) = i :: from (S i) m
 ||| A view atom as the closure's atom: a relation's rows are distinct (it has a key) and number at most
-||| its table's; a rows parameter is a set by construction, so its rows are distinct, keyed by its whole heading, and
+||| its table's (a derived relation's, its body's); a rows parameter is a set by construction, so its rows are distinct, keyed by its whole heading, and
 ||| number its length; a VALUES list's may repeat (nothing compares them) and number exactly the rows it lists; a let
 ||| binding's without a key and a call's may repeat, sized by their bindings and declarations.
 atomOfView : ViewAtom -> RegionAtom
@@ -773,6 +776,7 @@ atomOfView v =
   let keys = map (neMap cast32) v.declaredKeys
    in case v.identity of
         OfRelation q => MkRegionAtom (Table q) (cast32 v.arity) keys Distinct Unbounded
+        OfDerived q => MkRegionAtom (Derived q) (cast32 v.arity) keys Distinct Unbounded
         OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
                                 (LetRows n)
         OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)

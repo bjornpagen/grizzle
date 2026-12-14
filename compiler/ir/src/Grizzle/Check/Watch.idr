@@ -181,6 +181,7 @@ regionScans atoms sel p =
   let rv = regionView atoms sel p in
   concatMap (\(i, va) => case va.identity of
                 OfRelation q => [(q, atomBindings i rv.equalities)]
+                OfDerived q => [(q, atomBindings i rv.equalities)]
                 _ => []) (zip (iota (length rv.viewAtoms)) rv.viewAtoms)
   where
     iota : Nat -> List Nat

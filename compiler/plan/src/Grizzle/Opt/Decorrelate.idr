@@ -81,6 +81,7 @@ data Lifted : Type -> Type where
 
 liftAtom : Atom renv (l :: cenv) x -> Lifted (Atom (l :: renv) cenv x)
 liftAtom (AtomRel ref)         = LiftedTo (AtomRel ref)
+liftAtom (AtomDerived ref)     = LiftedTo (AtomDerived ref)
 liftAtom (AtomLet hd ix)       = LiftedTo (AtomLet hd (letThin (Drop ThinId) ix))
 liftAtom (AtomRows p hd)       = LiftedTo (AtomRows p hd)
 liftAtom (AtomValues hd rows)  = LiftedTo (AtomValues hd rows)

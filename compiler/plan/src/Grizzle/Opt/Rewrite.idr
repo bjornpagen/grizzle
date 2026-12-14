@@ -278,6 +278,7 @@ alsoRaise MayRaise _ = MayRaise
 public export
 atomGrade : Atom renv cenv h -> RaiseGrade
 atomGrade (AtomRel _)      = Total
+atomGrade (AtomDerived _)  = Total
 atomGrade (AtomLet _ _)    = MayRaise
 atomGrade (AtomRows _ _)   = Total
 atomGrade (AtomValues _ _) = Total

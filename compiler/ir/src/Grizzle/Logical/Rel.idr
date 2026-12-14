@@ -39,7 +39,7 @@ export
 letPos : LetIx renv h -> Nat
 letPos (MkLetIx p _) = p
 
-||| A relation of the catalogue, base or derived alike: its name, its heading and its keys (each a non-empty list of
+||| A relation of the catalogue: its name, its heading and its keys (each a non-empty list of
 ||| attribute positions; the primary key first, then every other key). The builder reads all three from the checked
 ||| schema, so a reference agrees with its declaration.
 public export
@@ -54,6 +54,16 @@ export
 relRefKeys : RelRef h -> NonEmpty (NonEmpty Nat)
 relRefKeys (MkRelRef _ _ ks) = ks
 
+||| A derived relation of the catalogue: its name, its heading and its keys. No table holds its rows: it is no RelRef,
+||| so nothing that reads a table by name (Plan.Rel's TableRead holds a RelRef) can be given one.
+public export
+data DerivedRef : Heading -> Type where
+  MkDerivedRef : (rel : QualName) -> (hd : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> DerivedRef hd
+
+export
+derivedRefName : DerivedRef h -> QualName
+derivedRefName (MkDerivedRef q _ _) = q
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Match regions
 ------------------------------------------------------------------------------------------------------------------------
@@ -62,8 +72,12 @@ relRefKeys (MkRelRef _ _ ks) = ks
 ||| query over independent inputs (correlation between inputs is a dependent join, `DJoin`).
 public export
 data Atom : List Heading -> List Heading -> Heading -> Type where
-  ||| A relation of the catalogue (base or derived).
+  ||| A stored relation of the catalogue: a table the installation creates (base or imported), read by its name.
   AtomRel : RelRef h -> Atom renv cenv h
+  ||| A derived relation: no table holds its rows, so it is read only through its definition (a program reads its
+  ||| body unfolded into its own rule; a definition reading another reads it here, through Logical.Definitions). The
+  ||| planner never reads it by name: Plan.Rel refuses it, never a TableRead.
+  AtomDerived : DerivedRef h -> Atom renv cenv h
   ||| A relation an enclosing `Let` or `Fix` binds (the recursion's own rows are `Fix`'s binding).
   AtomLet : (hd : Heading) -> LetIx renv hd -> Atom renv cenv hd
   ||| A rows parameter of the program (a load reads the rows COPY wrote).
@@ -547,6 +561,8 @@ mutual
 public export
 data AtomIdentity : Type where
   OfRelation : QualName -> AtomIdentity
+  ||| A derived relation, by its name (two reads of one derived relation have one identity).
+  OfDerived : QualName -> AtomIdentity
   OfLet : Nat -> AtomIdentity
   OfRows : String -> AtomIdentity
   ||| A constant relation, by its rows (two equal constant relations are one); its row count is their length.
@@ -636,6 +652,7 @@ record RegionView where
 export
 viewAtom : Atom renv cenv h -> ViewAtom
 viewAtom (AtomRel (MkRelRef q hd ks)) = MkViewAtom (OfRelation q) (length (attributes hd)) (neToList ks)
+viewAtom (AtomDerived (MkDerivedRef q hd ks)) = MkViewAtom (OfDerived q) (length (attributes hd)) (neToList ks)
 viewAtom (AtomLet hd ix) = MkViewAtom (OfLet (letPos ix)) (length (attributes hd)) []
 viewAtom (AtomRows p hd) = MkViewAtom (OfRows p) (length (attributes hd)) []
 viewAtom (AtomValues hd rows) = MkViewAtom (OfValues (map litRowLiterals rows)) (length (attributes hd)) []
@@ -716,6 +733,7 @@ regionView atoms sel p =
 
 thinAtom : Thin c c' -> Atom renv c h -> Atom renv c' h
 thinAtom _ (AtomRel ref) = AtomRel ref
+thinAtom _ (AtomDerived ref) = AtomDerived ref
 thinAtom _ (AtomLet hd ix) = AtomLet hd ix
 thinAtom _ (AtomRows p hd) = AtomRows p hd
 thinAtom _ (AtomValues hd rows) = AtomValues hd rows
@@ -783,6 +801,7 @@ data StrongAtomR : List Heading -> List Heading -> Heading -> Type where
 
 strengthenAtom : Thin c c' -> Atom renv c' h -> StrongAtomR renv c h
 strengthenAtom _ (AtomRel ref) = StrongAtom (AtomRel ref)
+strengthenAtom _ (AtomDerived ref) = StrongAtom (AtomDerived ref)
 strengthenAtom _ (AtomLet hd ix) = StrongAtom (AtomLet hd ix)
 strengthenAtom _ (AtomRows p hd) = StrongAtom (AtomRows p hd)
 strengthenAtom _ (AtomValues hd rows) = StrongAtom (AtomValues hd rows)
@@ -922,6 +941,7 @@ letUnthin t (MkLetIx p prf) = case unthinRow t (MkRowIx p prf) of
 letsAtom : Thin r r' -> Atom r c h -> Atom r' c h
 letsAtom t (AtomLet hd ix) = AtomLet hd (letThin t ix)
 letsAtom _ (AtomRel ref) = AtomRel ref
+letsAtom _ (AtomDerived ref) = AtomDerived ref
 letsAtom _ (AtomRows p hd) = AtomRows p hd
 letsAtom _ (AtomValues hd rows) = AtomValues hd rows
 letsAtom _ (AtomCall fn hd args) = AtomCall fn hd args
@@ -935,6 +955,7 @@ letsAtoms t (AtomsSnoc rest a) = AtomsSnoc (letsAtoms t rest) (letsAtom t a)
 0 letsAtomMask : (t : Thin r r') -> (a : Atom r c h) -> atomMask (letsAtom t a) = atomMask a
 letsAtomMask _ (AtomLet _ _) = Refl
 letsAtomMask _ (AtomRel _) = Refl
+letsAtomMask _ (AtomDerived _) = Refl
 letsAtomMask _ (AtomRows _ _) = Refl
 letsAtomMask _ (AtomValues _ _) = Refl
 letsAtomMask _ (AtomCall _ _ _) = Refl
@@ -1000,6 +1021,7 @@ unletsAtom t (AtomLet hd ix) = case letUnthin t ix of
   Found ix' => Found (AtomLet hd ix')
   Missing => Missing
 unletsAtom _ (AtomRel ref) = Found (AtomRel ref)
+unletsAtom _ (AtomDerived ref) = Found (AtomDerived ref)
 unletsAtom _ (AtomRows p hd) = Found (AtomRows p hd)
 unletsAtom _ (AtomValues hd rows) = Found (AtomValues hd rows)
 unletsAtom _ (AtomCall fn hd args) = Found (AtomCall fn hd args)
@@ -1125,6 +1147,7 @@ letSubAtom s (AtomLet hd ix) = case letSubIx s ix of
   StillLet ix' => AtomLet hd ix'
   ByAtom a => a
 letSubAtom _ (AtomRel ref) = AtomRel ref
+letSubAtom _ (AtomDerived ref) = AtomDerived ref
 letSubAtom _ (AtomRows p hd) = AtomRows p hd
 letSubAtom _ (AtomValues hd rows) = AtomValues hd rows
 letSubAtom _ (AtomCall fn hd args) = AtomCall fn hd args
@@ -1177,6 +1200,7 @@ replaceLetAtomRows = letSubRows (LetSubHere a) body
 atomsRead : Atoms renv cenv out -> List QualName -> List QualName
 atomsRead AtomsNil acc = acc
 atomsRead (AtomsSnoc rest (AtomRel ref)) acc = atomsRead rest (relRefName ref :: acc)
+atomsRead (AtomsSnoc rest (AtomDerived ref)) acc = atomsRead rest (derivedRefName ref :: acc)
 atomsRead (AtomsSnoc rest _) acc = atomsRead rest acc
 
 mutual
@@ -1220,10 +1244,18 @@ data HeadingOf : Heading -> Type where
 export
 atomHeadingOf : Atom renv cenv h -> HeadingOf h
 atomHeadingOf (AtomRel (MkRelRef _ hd _)) = MkHeadingOf hd
+atomHeadingOf (AtomDerived (MkDerivedRef _ hd _)) = MkHeadingOf hd
 atomHeadingOf (AtomLet hd _) = MkHeadingOf hd
 atomHeadingOf (AtomRows _ hd) = MkHeadingOf hd
 atomHeadingOf (AtomValues hd _) = MkHeadingOf hd
 atomHeadingOf (AtomCall _ hd _) = MkHeadingOf hd
+
+||| The catalogue relation an atom reads by its name, stored or derived, with its heading; Missing for any other atom.
+export
+namedRead : Atom renv cenv h -> Lookup (QualName, HeadingOf h)
+namedRead (AtomRel (MkRelRef q hd _)) = Found (q, MkHeadingOf hd)
+namedRead (AtomDerived (MkDerivedRef q hd _)) = Found (q, MkHeadingOf hd)
+namedRead _ = Missing
 
 mutual
   ||| A term's heading, read from the node that states it.

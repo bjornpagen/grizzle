@@ -345,6 +345,7 @@ record SomeAtoms (renv : List Heading) (cenv : List Heading) where
 -- recursion's own rows and a constant relation by their names in the rule's layer.
 atomSubject : String -> Atom renv cenv h -> QualName
 atomSubject _ (AtomRel r) = relRefName r
+atomSubject _ (AtomDerived r) = derivedRefName r
 atomSubject layer (AtomRows p _) = MkQualName (MkSchemaName layer) p
 atomSubject layer (AtomCall fn _ _) = MkQualName (MkSchemaName layer) fn
 atomSubject layer (AtomLet _ _) = MkQualName (MkSchemaName layer) "self"
@@ -394,7 +395,10 @@ atomOf env _ _ (SourceRelation n) = case lookupDecl (envCat env) DeclRelation (n
   Found r => case definition r of
     -- a read of an imported relation waits on the barrier views and the plan's read of one
     ImportedFrom _ => notYet env "a read of an imported relation"
-    _ => Done (MkSomeAtom (heading r) (AtomRel (relRef r)))
+    -- no table holds a derived relation's rows: it is read through its definition
+    DerivedBody _ => Done (MkSomeAtom (heading r) (AtomDerived (MkDerivedRef (declName r) (heading r) (keyPositions r))))
+    BaseInsertOnly _ => Done (MkSomeAtom (heading r) (AtomRel (relRef r)))
+    BaseMutable _ _ => Done (MkSomeAtom (heading r) (AtomRel (relRef r)))
   Missing => refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
 atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsParams env) of
   Found h => Done (MkSomeAtom h (AtomRows (nameText n) h))

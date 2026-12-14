@@ -222,6 +222,7 @@ atomsAt s v eqs used i (AtomsSnoc rest a) =
   where
     one : Atom renv cenv h -> Outcome Reading
     one (AtomRel (MkRelRef q hd _)) = occurrence s v eqs used i q hd
+    one (AtomDerived (MkDerivedRef q hd _)) = occurrence s v eqs used i q hd
     one (AtomCall _ _ _) = notYet s callRefused
     -- a let binding, a rows parameter and a VALUES list read no relation of the catalogue: their rows are the
     -- program's own (a let's bound relation is read where it is bound)

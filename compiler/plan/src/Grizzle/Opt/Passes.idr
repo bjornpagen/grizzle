@@ -59,6 +59,7 @@ both x y = MkCost (x.measure + y.measure) (x.weight + y.weight)
 public export
 atomWeight : Atom renv cenv h -> Nat
 atomWeight (AtomRel _)            = 1
+atomWeight (AtomDerived _)        = 1
 atomWeight (AtomLet _ _)          = 1
 atomWeight (AtomRows _ _)         = 1
 atomWeight (AtomValues _ [])      = 0
@@ -583,6 +584,7 @@ mutual
   atomCalls AtomsNil                            = []
   atomCalls (AtomsSnoc rest (AtomCall fn _ _))  = fn :: atomCalls rest
   atomCalls (AtomsSnoc rest (AtomRel _))        = atomCalls rest
+  atomCalls (AtomsSnoc rest (AtomDerived _))    = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomLet _ _))      = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomRows _ _))     = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomValues _ _))   = atomCalls rest

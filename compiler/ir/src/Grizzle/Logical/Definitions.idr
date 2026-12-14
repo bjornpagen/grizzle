@@ -91,11 +91,13 @@ mutual
   readsAtoms f d s (AtomsSnoc rest a) = readsAtoms f d s rest ++ readsAtom f d s a
 
   readsAtom : Nat -> Definitions -> ReadHow -> Atom renv c h -> List (QualName, ReadHow)
-  readsAtom f d s (AtomRel (MkRelRef q _ _)) = case lookupMap q d of
-    Missing => [(q, s)]
-    Found def => case f of
-      Z => [(q, ReadsOpaquely)]
-      S f' => readsRel f' d s def.defBody
+  readsAtom _ _ s (AtomRel (MkRelRef q _ _)) = [(q, s)]
+  -- a derived relation Logical.Build built no definition of, or one read through more definitions than there are,
+  -- is read opaquely
+  readsAtom Z _ _ (AtomDerived (MkDerivedRef q _ _)) = [(q, ReadsOpaquely)]
+  readsAtom (S f) d s (AtomDerived (MkDerivedRef q _ _)) = case lookupMap q d of
+    Found def => readsRel f d s def.defBody
+    Missing => [(q, ReadsOpaquely)]
   readsAtom _ _ _ _ = []
 
 ||| The relations a term reads, each with how (a relation read twice is listed twice), through the definition of every
@@ -169,11 +171,13 @@ mutual
     in (n'', AtomsSnoc rest' a')
 
   replaceAtom : QualName -> (hq : Heading) -> Nat -> Nat -> LetIx renv hq -> Bool -> Atom renv c h -> (Nat, Atom renv c h)
-  replaceAtom q hq target n ix True (AtomRel ref@(MkRelRef r hd _)) =
-    if r == q
-      then (S n, if n == target then (case decEq hq hd of { Yes Refl => AtomLet hq ix; No _ => AtomRel ref }) else AtomRel ref)
-      else (n, AtomRel ref)
-  replaceAtom _ _ _ n _ _ a = (n, a)
+  replaceAtom q hq target n ix True a = case namedRead a of
+    Found (r, MkHeadingOf hd) =>
+      if r == q
+        then (S n, if n == target then (case decEq hq hd of { Yes Refl => AtomLet hq ix; No _ => a }) else a)
+        else (n, a)
+    Missing => (n, a)
+  replaceAtom _ _ _ n _ False a = (n, a)
 
 -- How many positive reads of `q` a term makes directly (not through a definition).
 positiveReads : QualName -> (hq : Heading) -> Rel [] [] h -> Nat

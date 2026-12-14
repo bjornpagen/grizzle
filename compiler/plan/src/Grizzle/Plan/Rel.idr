@@ -76,13 +76,20 @@ record PlannedRel (0 ip : IndexPlan) (h : Heading) where
   entry : PlanEntry ip h
   nextFree : Bits32
 
-||| What one atom of a region reads, for this slice.
+||| What one atom of a region reads, for this slice: a table, by its stored relation's reference (a derived relation's
+||| is a DerivedRef, never one: no table holds its rows), a rows parameter, or a form this slice does not plan.
 public export
-data AtomRead = TableRead QualName Heading | RowsRead String Heading | OtherRead String
+data AtomRead : Type where
+  TableRead : RelRef hd -> AtomRead
+  RowsRead : String -> Heading -> AtomRead
+  OtherRead : String -> AtomRead
 
 export
 atomRead : Atom renv cenv h -> AtomRead
-atomRead (AtomRel (MkRelRef q hd _)) = TableRead q hd
+atomRead (AtomRel ref) = TableRead ref
+-- a derived relation has no table: a program reads its body unfolded into its own rule (Check.Unfold), so one read by
+-- name here is refused, never printed as a table
+atomRead (AtomDerived _) = OtherRead "a derived relation read by its name"
 atomRead (AtomRows p hd) = RowsRead p hd
 atomRead (AtomLet _ _) = OtherRead "a let binding's rows"
 atomRead (AtomValues _ _) = OtherRead "a VALUES list"
@@ -95,7 +102,7 @@ atomReads (AtomsSnoc rest a) = atomReads rest ++ [atomRead a]
 
 export
 headingOfRead : AtomRead -> Lookup Heading
-headingOfRead (TableRead _ hd) = Found hd
+headingOfRead (TableRead (MkRelRef _ hd _)) = Found hd
 headingOfRead (RowsRead _ hd) = Found hd
 headingOfRead (OtherRead _) = Missing
 
@@ -653,7 +660,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
 
     relOf : Facts q at -> Nat -> List AtomRead -> List (Nat, Expr out TyBool, Nat) -> (Nat -> OccId) ->
             (Nat, AtomRead) -> Either PlanRefusal (DraftRel ip)
-    relOf f n reads locals occOf (i, TableRead rel h) =
+    relOf f n reads locals occOf (i, TableRead (MkRelRef rel h _)) =
       let occ = occOf i
           filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
           cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes

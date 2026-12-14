@@ -579,13 +579,17 @@ readsBaseTable sizes atom = case atom.atomSource of
                _ => False
   _ => False
 
+-- A catalogue relation's rows, by its extent: a table's at most its own, a derived relation's its body's.
+extentSize : QualName -> Extent -> Size
+extentSize q BaseRows = Proved (MkCertified (MkCardBound 1 [] exponentOne) [TableRows q])
+extentSize _ (DerivedRows (Unknown r)) = Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnsizedInput r) [])
+extentSize _ (DerivedRows s) = s
+extentSize q NotCatalogued = Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncataloguedRelation q) [])
+
 atomSize : AtomSizes -> RegionAtom -> Size
 atomSize sizes atom = case (atom.atomSource, atom.size) of
-  (Table q, _) => case sizes.relationRows q of
-    BaseRows => Proved (MkCertified (MkCardBound 1 [] exponentOne) [TableRows q])
-    DerivedRows (Unknown r) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnsizedInput r) [])
-    DerivedRows s => s
-    NotCatalogued => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncataloguedRelation q) [])
+  (Table q, _) => extentSize q (sizes.relationRows q)
+  (Derived q, _) => extentSize q (sizes.relationRows q)
   (_, Rows n) => literalRows n
   (_, ParamRows p) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
   (ConstantRows rows, _) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncountedValues rows) [])
