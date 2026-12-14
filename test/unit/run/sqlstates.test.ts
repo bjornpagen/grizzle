@@ -11,6 +11,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
+import { callClassOf } from "#run/run.ts"
 import { refusalSqlStates, SqlStateCode } from "#run/sqlstate.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 
@@ -78,9 +79,43 @@ export const everyCodeGrizzlesSqlRaisesIsTheRuntimesUnderItsConditionsName = pro
 			},
 			{
 				file: "packages/run/src/sqlstate.ts",
-				original: "\tSqlStateCode.ExclusionViolation\n] as const\n",
-				replacement: "] as const\n",
+				original: "\tSqlStateCode.ExclusionViolation,\n",
+				replacement: "",
 				why: "A temporal key's exclusion violation (23P01) is no refusal a generated program can name."
+			}
+		]
+	}
+)
+
+/**
+ * A deadlock is its own class, and no other code is: a call that meets 40P01 has broken the lock plan's proof
+ * (Analysis.Robust's DeadlockFree), which the runtime answers as a defect, never as an integrity refusal, a deadline or
+ * a server's error a caller retries.
+ */
+export const onlyADeadlockIsADeadlock = property.exhaust(
+	finite((source) =>
+		source.draw(element([SqlStateCode.DeadlockDetected, ...Rec.values(SqlStateCode)]))
+	),
+	{
+		box: "callClassOf over every SQLSTATE the runtime names",
+		needs: {},
+		situations: [],
+		check: () => (code) =>
+			Effect.sync(() => {
+				assert.equal(
+					callClassOf({ tag: code }) === "Deadlock",
+					code === SqlStateCode.DeadlockDetected,
+					`${code} is a deadlock exactly when it is 40P01`
+				)
+			}),
+		oracle: { kind: "specification", name: "PostgreSQL 19's Appendix A: 40P01 deadlock_detected" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original: '\t\tcase SqlStateCode.DeadlockDetected:\n\t\t\treturn "Deadlock"\n',
+				replacement: '\t\tcase SqlStateCode.DeadlockDetected:\n\t\t\treturn "Server"\n',
+				why: "A deadlock would read as the server's own error, a retry-safe Unavailable, hiding a broken lock plan."
 			}
 		]
 	}

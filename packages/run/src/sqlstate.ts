@@ -31,6 +31,7 @@ export const SqlStateCode = {
 	InvalidAuthorizationSpecification: "28000",
 	InvalidPassword: "28P01",
 	InvalidSchemaName: "3F000",
+	DeadlockDetected: "40P01",
 	UndefinedColumn: "42703",
 	UndefinedFunction: "42883",
 	UndefinedTable: "42P01",

@@ -140,9 +140,12 @@ const waitWithin = <A, E>(
  * What a SQLSTATE means to a call: the fence's code (the binding's check, with its constraint), a catalog changed under
  * the client (docs/generated-module.md section 5.5), an integrity violation no refusal of the call claims (an update
  * or delete by key's unheld key, P0002, and doubled key, 21000, among them), a deadline
- * the server enforced (statement_timeout or lock_timeout, transaction_timeout), or the server's own error.
+ * the server enforced (statement_timeout or lock_timeout, transaction_timeout), a deadlock, or the server's own error.
+ * A deadlock (40P01) is no outcome a call can meet: every write function takes its locks in one canonical order the
+ * compiler proved deadlock free (Analysis.Robust's DeadlockFree), reads take none a write's wait could cycle through,
+ * and only grizzle's programs write. One met is that proof broken, a defect, never a refusal or a retry.
  */
-export type CallClass = "Fence" | "Drift" | "Integrity" | "Timeout" | "Server"
+export type CallClass = "Fence" | "Drift" | "Integrity" | "Timeout" | "Deadlock" | "Server"
 
 export const callClassOf = (code: SqlState): CallClass => {
 	switch (code.tag) {
@@ -166,6 +169,8 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.CheckViolation:
 		case SqlStateCode.ExclusionViolation:
 			return "Integrity"
+		case SqlStateCode.DeadlockDetected:
+			return "Deadlock"
 		case SqlStateCode.QueryCanceled:
 		case SqlStateCode.LockNotAvailable:
 		case SqlStateCode.TransactionTimeout:
@@ -200,6 +205,7 @@ const fenced = (session: Session, failure: Failure): boolean => {
 			return true
 		case "Integrity":
 		case "Timeout":
+		case "Deadlock":
 		case "Server":
 			return false
 	}
@@ -280,6 +286,13 @@ const unclaimed = (
 	const callClass = callClassOf(code)
 	if (fenced(session, failure) || callClass === "Integrity") {
 		return diagnose(session)
+	}
+	if (callClass === "Deadlock") {
+		return Effect.die(
+			new Error(
+				`a call met a deadlock, which the lock plan proves impossible (DeadlockFree): ${failure.message}`
+			)
+		)
 	}
 	const detail = `${sqlStateText(code)}: ${failure.message}`
 	return Effect.fail(unavailable(callClass === "Timeout" ? "deadline" : "server", detail))

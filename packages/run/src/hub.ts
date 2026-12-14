@@ -149,6 +149,7 @@ const failed = (failure: Failure): HubError => {
 			return unavailable("deadline", detail)
 		case "Fence":
 		case "Integrity":
+		case "Deadlock":
 		case "Server":
 			return unavailable("server", detail)
 	}
