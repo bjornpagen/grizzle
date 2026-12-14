@@ -98,6 +98,14 @@ mintAdmin n ps r fits owner (AdminRead q) ls =
 mintAdmin n ps r fits owner (AdminWrite b) ls =
   MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource b) (map roleIdent ls)
 
+||| A lock group's stamp function (Ddl.Instant): VOLATILE SQL, SECURITY DEFINER owned by the internals role (it alone
+||| writes the group's instant head), callable by the writer roles whose write functions stamp.
+export
+mintStamp : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
+         -> RoleRef InternalsRole -> SelectStmt -> List (RoleRef WriterRole) -> FunctionObj
+mintStamp n ps r fits owner q ws =
+  MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q)) (map roleIdent ws)
+
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export
 data DeclaredVolatility = DeclaredStable | DeclaredImmutable

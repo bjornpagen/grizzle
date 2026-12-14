@@ -167,7 +167,9 @@ export interface Schema {
 
 /**
  * The types an attribute, a parameter or a literal has. A scalar kind is PostgreSQL's type of that name, but `natural`
- * is an int8 at least 0, `timestamp` a timestamptz in microseconds and `sha256` a 32-byte digest. `text` matches every
+ * is an int8 at least 0, `timestamp` a timestamptz in microseconds, `sha256` a 32-byte digest and `instant` a stamped
+ * instant: microseconds since the Unix epoch (an int8), comparable only with instants, never with a timestamp or an
+ * int8, and stated by no literal. `text` matches every
  * pattern and holds at most `bytes` UTF-8 bytes, NFC always. `bytea` holds at most `bytes` bytes (PostgreSQL's
  * octet_length CHECK), stored exactly as given, its content any bytes or valid UTF-8. `range` is a range over its
  * endpoint type, `vector` vector(dimensions), `search` a text search document. Named types (refinement, sum, enum, set)
@@ -200,7 +202,8 @@ export const scalarKinds = [
 	"uuid",
 	"sha256",
 	"inet",
-	"cidr"
+	"cidr",
+	"instant"
 ] as const
 export type ScalarKind = (typeof scalarKinds)[number]
 
@@ -317,12 +320,16 @@ export interface BaseAttribute {
 }
 
 /**
- * How a base attribute is written: by the update program's caller; as the transaction-time timestamp; computed from the
- * tuple's own attributes; or as a position, one past its group's greatest, by the insert that adds the tuple.
+ * How a base attribute is written: by the update program's caller; as the transaction-time timestamp (the time the
+ * writing transaction began on the database clock, a timestamp); as an instant stamped once per call at each key of
+ * `lockGroup`, greatest(the transaction's reading, the key's last instant + 1), so instants at one key are unique and
+ * rise in commit order (an `instant` in the relation's key after the group's key, which the key leads with); computed
+ * from the tuple's own attributes; or as a position, one past its group's greatest, by the insert that adds the tuple.
  */
 export type Writing =
 	| { readonly kind: "caller" }
 	| { readonly kind: "transactionTime" }
+	| { readonly kind: "instant"; readonly lockGroup: string }
 	| { readonly kind: "computed"; readonly expr: Expr }
 	| { readonly kind: "position"; readonly order: PositionOrder }
 

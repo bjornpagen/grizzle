@@ -50,6 +50,7 @@ sqlTypeOf _ TyBytea = TyBuiltin TBytea
 sqlTypeOf _ TySha256 = TyBuiltin TBytea
 sqlTypeOf _ TyInet = TyBuiltin TInet
 sqlTypeOf _ TyCidr = TyBuiltin TCidr
+sqlTypeOf _ TyInstant = TyBuiltin TInt8
 sqlTypeOf _ (TyNumeric NumericAny) = TyBuiltin TNumeric
 sqlTypeOf _ (TyNumeric NumericIntegral) = TyBuiltin TNumeric
 sqlTypeOf _ (TyNumeric (NumericFixed p s)) = TyNumeric p s

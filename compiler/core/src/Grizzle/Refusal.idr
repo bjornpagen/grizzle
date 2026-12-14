@@ -298,6 +298,8 @@ data RefusalKind : Type where
   VectorDimensionsOutOfRange : (dimensions : Bits32) -> RefusalKind
   ||| The database can fill a transaction-time attribute only at type timestamp.
   TransactionTimeType : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A stamped instant's attribute has type instant (microseconds since the Unix epoch, comparable only with instants).
+  InstantType : (relation : QualName) -> (attribute : String) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -312,6 +314,11 @@ data RefusalKind : Type where
   UndigestedText : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A key over a float, whose equality holds -0 equal to 0; the fix is a numeric or an integer.
   KeyOverFloat : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A stamped instant whose relation's key does not lead with its lock group's key and then hold the instant, so a
+  ||| write could restamp a stored row or two rows could share a key; the fix is the key (group key, ..., instant, ...).
+  InstantOutsideKey : (relation : QualName) -> (attribute : String) -> (lockGroup : String) -> RefusalKind
+  ||| A stamped instant's relation holds an attribute of its lock group's key at another type than the group's.
+  InstantKeyType : (relation : QualName) -> (attribute : String) -> (lockGroup : String) -> RefusalKind
   -- GZ04xx: constraints
   ||| An inclusion dependency whose referenced side no key or unique constraint covers.
   InclusionDependencyUnindexed : (from : QualName) -> (to : QualName) -> RefusalKind
@@ -443,12 +450,15 @@ refusalCodeNumber (PatternRefused _ _) = MkBelow32 208 Refl
 refusalCodeNumber (NumericTypmodOutOfRange _ _) = MkBelow32 209 Refl
 refusalCodeNumber (VectorDimensionsOutOfRange _) = MkBelow32 210 Refl
 refusalCodeNumber (TransactionTimeType _ _) = MkBelow32 211 Refl
+refusalCodeNumber (InstantType _ _) = MkBelow32 212 Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = MkBelow32 301 Refl
 refusalCodeNumber (UnboundedKeyText _ _) = MkBelow32 302 Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = MkBelow32 303 Refl
 refusalCodeNumber (KeyTooManyAttributes _ _ _ _) = MkBelow32 304 Refl
 refusalCodeNumber (UndigestedText _ _) = MkBelow32 305 Refl
 refusalCodeNumber (KeyOverFloat _ _) = MkBelow32 306 Refl
+refusalCodeNumber (InstantOutsideKey _ _ _) = MkBelow32 307 Refl
+refusalCodeNumber (InstantKeyType _ _ _) = MkBelow32 308 Refl
 refusalCodeNumber (InclusionDependencyUnindexed _ _) = MkBelow32 401 Refl
 refusalCodeNumber (InclusionDependencyTypes _ _ _) = MkBelow32 402 Refl
 refusalCodeNumber (KeyOutsideLockGroup _ _) = MkBelow32 403 Refl

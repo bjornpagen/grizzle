@@ -353,7 +353,7 @@ data FixedObj
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
   | HelperUtf8Bytes | HelperUtf8Text | HelperFrame | HelperShardOf | HelperPlusMillis | HelperUtcHour
-  | ExtensionsSchema
+  | ExtensionsSchema | InstantColumn
 
 export
 fixedText : FixedObj -> String
@@ -394,6 +394,8 @@ fixedText HelperUtcHour = "utc_hour"
 -- the one database-wide schema of the extensions grizzle uses (pgvector): an extension exists once per database, so
 -- every installation in it shares this schema, which no uninstall drops
 fixedText ExtensionsSchema = "grizzle_extensions"
+-- a instant head's last instant at its key (its stamper is XactColumn)
+fixedText InstantColumn = "__instant"
 
 allFixed : List FixedObj
 allFixed =
@@ -402,7 +404,7 @@ allFixed =
   , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
   , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperFrame, HelperShardOf, HelperPlusMillis
-  , HelperUtcHour, ExtensionsSchema ]
+  , HelperUtcHour, ExtensionsSchema, InstantColumn ]
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -440,6 +442,7 @@ fixedTag HelperShardOf = 31
 fixedTag HelperPlusMillis = 32
 fixedTag HelperUtcHour = 33
 fixedTag ExtensionsSchema = 34
+fixedTag InstantColumn = 35
 
 export
 Eq FixedObj where
@@ -492,20 +495,33 @@ Eq ContentTable where
   StoredTableOf == StoredTableOf = True
   _ == _ = False
 
+||| What a name on a instant head is derived from: key columns (none: the head itself), or its instant or xact column.
+public export
+data HeadPart = HeadKey (List UserName) | HeadInstant | HeadXact
+
 ||| What a derived name is derived from: an author's table (or domain) and the columns (or a tuple constraint's name),
 ||| or a content-addressed table and the ordinal of the constraint or index on it (its columns' names would not fit).
+||| or a lock group's instant head and the columns (spelled `__h_<group>_...`, which no author's name can be).
 public export
 data DerivedOn = OnUser UserName (List UserName) | OnContent ContentTable ContentName Bits32
+  | OnInstantHead UserName HeadPart
 
 eqUserNames : List UserName -> List UserName -> Bool
 eqUserNames [] [] = True
 eqUserNames (a :: as) (b :: bs) = andB (a == b) (eqUserNames as bs)
 eqUserNames _ _ = False
 
+samePart : HeadPart -> HeadPart -> Bool
+samePart (HeadKey cs) (HeadKey ds) = eqUserNames cs ds
+samePart HeadInstant HeadInstant = True
+samePart HeadXact HeadXact = True
+samePart _ _ = False
+
 export
 Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
   OnContent k n i == OnContent l m j = andB (k == l) (andB (n == m) (i == j))
+  OnInstantHead g a == OnInstantHead h b = andB (g == h) (samePart a b)
   _ == _ = False
 
 ||| Which claims setting a claim accessor reads: the read role's `grizzle_r.claims` (set by the prologue) or the writer
@@ -580,6 +596,10 @@ data Obj : Type where
   DeltaOf : DeltaSign -> Bits32 -> Obj
   ||| The installation's publication of watched relations and its logical replication slot: `grizzle_<root>`, each
   ||| uppercase letter of the root written `_` and its lowercase (slot names admit only [a-z0-9_]).
+  ||| A lock group's instant head, in the internals schema: the last instant stamped at each of its keys (`h_<group>`).
+  InstantHead : UserName -> Obj
+  ||| A lock group's stamp function, in the internals schema (`i_<group>`).
+  InstantStamp : UserName -> Obj
   Publication : RootName -> Obj
   ReplicationSlot : RootName -> Obj
 
@@ -607,6 +627,8 @@ Eq Obj where
   LowerAlias a == LowerAlias b = a == b
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   DeltaOf s r == DeltaOf t q = andB (s == t) (r == q)
+  InstantHead a == InstantHead b = a == b
+  InstantStamp a == InstantStamp b = a == b
   Publication a == Publication b = a == b
   ReplicationSlot a == ReplicationSlot b = a == b
   _ == _ = False
@@ -675,6 +697,7 @@ fixedSpace HelperShardOf = InternalFunctionSpace
 fixedSpace HelperPlusMillis = InternalFunctionSpace
 fixedSpace HelperUtcHour = InternalFunctionSpace
 fixedSpace ExtensionsSchema = SchemaSpace
+fixedSpace InstantColumn = ColumnSpace
 
 contentSpace : ContentKind -> Space
 contentSpace WriteFn = InternalFunctionSpace
@@ -720,6 +743,8 @@ spaceOf (FenceColumn _) = LocalSpace
 spaceOf (LowerAlias _) = LocalSpace
 spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (DeltaOf _ _) = LocalSpace
+spaceOf (InstantHead _) = InternalRelationSpace
+spaceOf (InstantStamp _) = InternalFunctionSpace
 spaceOf (Publication _) = PublicationSpace
 spaceOf (ReplicationSlot _) = SlotSpace
 
@@ -732,10 +757,14 @@ underscored = joinBy "_"
 derivedOnText : DerivedOn -> String
 derivedOnText (OnUser t cs) = underscored (userNameText t :: map userNameText cs)
 derivedOnText (OnContent k n i) = underscored [contentPrefix (contentTableKind k), contentText n, show i]
+derivedOnText (OnInstantHead g (HeadKey cs)) = underscored ("" :: "" :: "h" :: userNameText g :: map userNameText cs)
+derivedOnText (OnInstantHead g HeadInstant) = underscored ["", "", "h", userNameText g, "", "instant"]
+derivedOnText (OnInstantHead g HeadXact) = underscored ["", "", "h", userNameText g, "", "xact"]
 
 derivedQuoting : DerivedOn -> Quoting
 derivedQuoting (OnUser _ _) = Quoted
 derivedQuoting (OnContent _ _ _) = Bare
+derivedQuoting (OnInstantHead _ _) = Quoted
 
 -- A root in [a-z0-9_]: each uppercase letter as `_` and its lowercase. Injective, since an author's name has no `_`;
 -- `unlowered` reads only that form back (an uppercase letter is never one `lowered` writes).
@@ -785,6 +814,8 @@ spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored ["cr", userName
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored ["cw", userNameText c, userNameText f])
 spelling (DeltaOf DeltaMinus n) = (Bare, "dm_" ++ show n)
 spelling (DeltaOf DeltaPlus n) = (Bare, "dp_" ++ show n)
+spelling (InstantHead g) = (Quoted, "h_" ++ userNameText g)
+spelling (InstantStamp g) = (Quoted, "i_" ++ userNameText g)
 spelling (Publication r) = (Bare, "grizzle_" ++ lowered r)
 spelling (ReplicationSlot r) = (Bare, "grizzle_" ++ lowered r)
 
@@ -884,6 +915,11 @@ contentTableOf StoredTable = Found StoredTableOf
 contentTableOf _ = Missing
 
 derivedOn : List String -> Lookup DerivedOn
+derivedOn ["", "", "h", g, "", "instant"] = mapLookup (\u => OnInstantHead u HeadInstant) (userSeg g)
+derivedOn ["", "", "h", g, "", "xact"] = mapLookup (\u => OnInstantHead u HeadXact) (userSeg g)
+derivedOn ("" :: "" :: "h" :: g :: cs) = case (userSeg g, userSegs cs) of
+  (Found u, Found us) => Found (OnInstantHead u (HeadKey us))
+  _ => Missing
 derivedOn [p, b, i] = case (kindOfPrefix p, parseContent b, parseBits32 i) of
   (Found k, Found n, Found j) => case contentTableOf k of
     Found t => Found (OnContent t n j)
@@ -924,6 +960,11 @@ localIn ["dm", n] = mapLookup (DeltaOf DeltaMinus) (parseBits32 n)
 localIn ["dp", n] = mapLookup (DeltaOf DeltaPlus) (parseBits32 n)
 localIn _ = Missing
 
+-- A instant head's or stamp function's name: its prefix and the lock group's name (one segment: no author's name has `_`).
+instantIn : String -> (UserName -> Obj) -> List String -> Lookup Obj
+instantIn p k [q, g] = if q == p then mapLookup k (userSeg g) else Missing
+instantIn _ _ _ = Missing
+
 accessorIn : List String -> Lookup Obj
 accessorIn ["cr", c, f] = case (userSeg c, userSeg f) of
   (Found cu, Found fu) => Found (ClaimAccessor ReaderClaims cu fu)
@@ -955,11 +996,13 @@ parse RoleSpace t = case segments t of
       (Found a, Found b) => Found (k a b)
       _ => Missing
 parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
-parse InternalRelationSpace t = firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t)]
+parse InternalRelationSpace t =
+  firstFound id [fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), instantIn "h" InstantHead (segments t)]
 parse ConstraintSpace t = firstFound id [fixedIn ConstraintSpace t, derivedIn ConstraintSpace (segments t)]
 parse FunctionSpace t = mapLookup UserFunction (userSeg t)
 parse InternalFunctionSpace t =
-  firstFound id [fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t)]
+  firstFound id [fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t),
+                 instantIn "i" InstantStamp (segments t)]
 parse ColumnSpace t = firstFound id [fixedIn ColumnSpace t, mapLookup UserColumn (userSeg t)]
 parse LocalSpace t = localIn (segments t)
 parse StatementSpace t = contentIn StatementSpace (segments t)

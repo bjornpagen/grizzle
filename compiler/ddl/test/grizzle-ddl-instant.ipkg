@@ -1,0 +1,10 @@
+package grizzle-ddl-instant
+
+-- Stamped instants' driver: `build/exec/grizzle-ddl-instant` runs the checker's decisions on them (exit 1 on any
+-- failure); `build/exec/grizzle-ddl-instant sql` prints the installation instant/instant.sh applies to PostgreSQL 19.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = InstantDdl
+executable = grizzle-ddl-instant
+modules = InstantDdl

@@ -222,6 +222,7 @@ const relation = rec({
 					writing: sum({
 						caller: {},
 						transactionTime: {},
+						instant: { lockGroup: str },
 						computed: { expr },
 						position: { order: sum({ unordered: {}, by: { attribute: str } }) }
 					})

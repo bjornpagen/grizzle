@@ -196,6 +196,7 @@ mutual
   scalarDatum ScalarSha256 = Datum 36 Align4
   scalarDatum ScalarInet = Datum 23 Align4
   scalarDatum ScalarCidr = Datum 23 Align4
+  scalarDatum ScalarInstant = Datum 8 Align8
 
   -- A text: its stated bound, or the bound its patterns prove, with its varlena header.
   textDatum : List PatternDesc -> ByteBoundDesc -> KeyDatum
@@ -317,51 +318,6 @@ keyRefusals rs rel p attrs key =
   in unknown ++ repeated ++ tooMany ++ floats ++ sizing ++ tooWide
 
 --------------------------------------------------------------------------------
--- Relations
---------------------------------------------------------------------------------
-
-attributeRefusals : QualName -> JsonPath -> List BaseAttributeDesc -> List Refusal
-attributeRefusals rel p attrs =
-  concatMap (\(j, a) => if length (filter (\b => b.name.text == a.name.text) attrs) > 1
-               then [refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (DuplicateAttribute rel a.name.text)]
-               else []) (indexed attrs)
-
-lockGroupRefusals : List Declared -> List LockGroupDesc -> QualName -> JsonPath -> NonEmpty Name -> Name -> List Refusal
-lockGroupRefusals ds groups rel p key g =
-  case findFirst (\l => l.name.text == g.text) groups of
-    Missing => [refuseAt (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"])
-                         (UnknownDeclaration DeclLockGroup g.text NoNearest)]
-    Found l =>
-      let lead = map (.name.text) (neToList l.key)
-          keyed = map (.text) (neToList key)
-      in if isPrefixOf lead keyed then [] else [refuseAt (p ++ [AtKey "key"]) (KeyOutsideLockGroup rel g.text)]
-
-relationRefusals : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
-                -> List Refusal
-relationRefusals ds rs groups layer p r =
-  let rel = MkQualName layer r.name.text in
-  case r.definition of
-    DefinitionBase mode attrs =>
-      let as = neToList attrs in
-      attributeRefusals rel p as
-      ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
-                   (indexed as)
-      ++ keyRefusals rs rel p as r.key
-      ++ concatMap (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
-                     case a.writing of
-                       WritingCaller => []
-                       WritingTransactionTime => case a.type of
-                         TypeScalar ScalarTimestamp => []
-                         _ => [refuseAt at (TransactionTimeType rel a.name.text)]
-                       WritingComputed _ => [refuseAt at (NotImplemented "a computed attribute")]
-                       WritingPosition _ => [refuseAt at (NotImplemented "a position attribute")])
-                   (indexed as)
-      ++ (case mode of
-            WriteInsertOnly => []
-            WriteMutable g => lockGroupRefusals ds groups rel p r.key g)
-    DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "definition"]) (NotImplemented "a derived relation")]
-
---------------------------------------------------------------------------------
 -- Types, compared structurally (a refinement type by its name)
 --------------------------------------------------------------------------------
 
@@ -396,6 +352,79 @@ mutual
   boundEq BytesUnbounded BytesUnbounded = True
   boundEq (BytesAtMost a) (BytesAtMost b) = a == b
   boundEq _ _ = False
+
+--------------------------------------------------------------------------------
+-- Relations
+--------------------------------------------------------------------------------
+
+attributeRefusals : QualName -> JsonPath -> List BaseAttributeDesc -> List Refusal
+attributeRefusals rel p attrs =
+  concatMap (\(j, a) => if length (filter (\b => b.name.text == a.name.text) attrs) > 1
+               then [refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (DuplicateAttribute rel a.name.text)]
+               else []) (indexed attrs)
+
+lockGroupRefusals : List Declared -> List LockGroupDesc -> QualName -> JsonPath -> NonEmpty Name -> Name -> List Refusal
+lockGroupRefusals ds groups rel p key g =
+  case findFirst (\l => l.name.text == g.text) groups of
+    Missing => [refuseAt (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"])
+                         (UnknownDeclaration DeclLockGroup g.text NoNearest)]
+    Found l =>
+      let lead = map (.name.text) (neToList l.key)
+          keyed = map (.text) (neToList key)
+      in if isPrefixOf lead keyed then [] else [refuseAt (p ++ [AtKey "key"]) (KeyOutsideLockGroup rel g.text)]
+
+-- A stamped instant `a` of `rel` over the lock group `g`: `g` is declared; `a` is of type instant (microseconds since
+-- the Unix epoch); the key leads with g's key, each of those attributes at g's type, and holds `a` after them. In the key, a
+-- stored row's instant is never rewritten (an update or put sets no key attribute), and one call's rows at one key
+-- of the group, which share one stamp, differ by the key's other attributes.
+instantRefusals : List LockGroupDesc -> QualName -> JsonPath -> List BaseAttributeDesc -> NonEmpty Name -> BaseAttributeDesc
+               -> Name -> List Refusal
+instantRefusals groups rel at as key a g =
+  case findFirst (\l => l.name.text == g.text) groups of
+    Missing => [refuseAt at (UnknownDeclaration DeclLockGroup g.text NoNearest)]
+    Found l =>
+      let lead = map (.name.text) (neToList l.key)
+          keyed = map (.text) (neToList key)
+      in typed ++ placed lead keyed ++ concatMap keyTyped (neToList l.key)
+  where
+    typed : List Refusal
+    typed = case a.type of
+      TypeScalar ScalarInstant => []
+      _ => [refuseAt at (InstantType rel a.name.text)]
+    placed : List String -> List String -> List Refusal
+    placed lead keyed =
+      if andB (isPrefixOf lead keyed) (elem a.name.text (drop (length lead) keyed)) then []
+      else [refuseAt at (InstantOutsideKey rel a.name.text g.text)]
+    keyTyped : AttributeDesc -> List Refusal
+    keyTyped (MkAttribute n t) = case findFirst (\b => b.name.text == n.text) as of
+      Found b => if typeEq b.type t then [] else [refuseAt at (InstantKeyType rel n.text g.text)]
+      Missing => []
+
+relationRefusals : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
+                -> List Refusal
+relationRefusals ds rs groups layer p r =
+  let rel = MkQualName layer r.name.text in
+  case r.definition of
+    DefinitionBase mode attrs =>
+      let as = neToList attrs in
+      attributeRefusals rel p as
+      ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
+                   (indexed as)
+      ++ keyRefusals rs rel p as r.key
+      ++ concatMap (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
+                     case a.writing of
+                       WritingCaller => []
+                       WritingTransactionTime => case a.type of
+                         TypeScalar ScalarTimestamp => []
+                         _ => [refuseAt at (TransactionTimeType rel a.name.text)]
+                       WritingInstant g => instantRefusals groups rel (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) as r.key a g
+                       WritingComputed _ => [refuseAt at (NotImplemented "a computed attribute")]
+                       WritingPosition _ => [refuseAt at (NotImplemented "a position attribute")])
+                   (indexed as)
+      ++ (case mode of
+            WriteInsertOnly => []
+            WriteMutable g => lockGroupRefusals ds groups rel p r.key g)
+    DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "definition"]) (NotImplemented "a derived relation")]
 
 --------------------------------------------------------------------------------
 -- Constraints (this slice: keys and inclusion dependencies over attributes)

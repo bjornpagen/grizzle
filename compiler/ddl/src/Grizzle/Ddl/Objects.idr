@@ -58,6 +58,7 @@ layerPath i = [AtKey "schemas", AtIndex i]
 -- Types ---------------------------------------------------------------------------------------------------------------
 
 -- A type on a table: its base type, the checks it states (tag, predicate) and where they come from.
+public export
 record Resolved where
   constructor MkResolved
   base   : SqlType
@@ -76,6 +77,7 @@ scalarType _ ScalarTimestamp = Done (TyBuiltin TTimestamptz)
 scalarType _ ScalarUuid      = Done (TyBuiltin TUuid)
 scalarType _ ScalarInet      = Done (TyBuiltin TInet)
 scalarType _ ScalarCidr      = Done (TyBuiltin TCidr)
+scalarType _ ScalarInstant   = Done (TyBuiltin TInt8)
 scalarType p k               = notYet p ("the scalar type " ++ scalarKindText k)
 
 -- Text is NFC always; its byte bound, when it has one, is a CHECK too.
@@ -89,6 +91,7 @@ byteaChecks BytesUnbounded  = []
 byteaChecks (BytesAtMost n) = [("bytes", ByteBoundCheck (integerToNat n.value))]
 
 -- Every refinement type by name: its layer and its own path.
+public export
 Refinements : Type
 Refinements = TotalMap String (String, JsonPath, RefinementDesc)
 
@@ -116,6 +119,7 @@ refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellI
 
 -- An attribute's type. A refinement resolves through its declaration; if its declaration is refused (domainOf
 -- refuses it at its own node) the attribute adds no refusal of its own, so each fault is reported once.
+export
 resolve : Refinements -> JsonPath -> TypeDesc -> Outcome Resolved
 resolve rs p (TypeRefinement n) = case lookupMap n.text rs of
   Found (layer, rp, r) => case (r.check, resolveBase (rp ++ [AtKey "base"]) r.base) of
@@ -161,6 +165,7 @@ columnOf rs t p a =
     case a.writing of
       WritingCaller          => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
       WritingTransactionTime => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
+      WritingInstant _       => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
       WritingComputed _      => notYet (p ++ [AtKey "writing"]) "a computed attribute"
       WritingPosition _      => notYet (p ++ [AtKey "writing"]) "a position attribute"))
 
@@ -324,12 +329,20 @@ layerObjects cs tc sp rs (i, s) =
   andThen (both unbuiltO (both domainsO relsO)) (\(_, ds, rels) =>
     mapOutcome (\l => ([spell (UserSchema l)], ds, concatMap fst rels, concatMap snd rels)) (userAt (p ++ [AtKey "name"]) s.name.text))
 
+||| Every refinement type of the schema by name: its layer, its own path and its declaration.
+export
+refinementsOf : CheckedSchema -> Refinements
+refinementsOf cs =
+  mapFromList (concatMap (\(i, s) => map (\(j, r) => (r.name.text, (s.name.text, layerPath i ++ [AtKey "refinements", AtIndex j], r)))
+                                         (indexed s.refinements))
+                         (indexed (neToList (checkedDesc cs).schemas)))
+
 ||| Every DDL object of the schema itself, typed by kind; a construct not built yet is refused at its node.
 export
 schemaObjects : CheckedSchema -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
 schemaObjects cs tc ip sp =
   let layers = indexed (neToList (checkedDesc cs).schemas)
-      rs = mapFromList (concatMap (\(i, s) => map (\(j, r) => (r.name.text, (s.name.text, layerPath i ++ [AtKey "refinements", AtIndex j], r))) (indexed s.refinements)) layers) in
+      rs = refinementsOf cs in
   andThen (gather (map (\l => mapOutcome (\x => [x]) (layerObjects cs tc sp rs l)) layers)) (\parts =>
   mapOutcome (\ixs => MkSchemaObjects (concatMap (\(a, _, _, _) => a) parts) (concatMap (\(_, b, _, _) => b) parts)
                         (concatMap (\(_, _, c, _) => c) parts) (concatMap (\(_, _, _, d) => d) parts) (concat ixs))

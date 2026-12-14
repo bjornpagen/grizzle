@@ -200,14 +200,14 @@ Eq ProjectPath where
 public export
 data ScalarKind
   = ScalarBool | ScalarInt2 | ScalarInt4 | ScalarInt8 | ScalarNatural | ScalarFloat4 | ScalarFloat8 | ScalarMoney
-  | ScalarDate | ScalarTimestamp | ScalarUuid | ScalarSha256 | ScalarInet | ScalarCidr
+  | ScalarDate | ScalarTimestamp | ScalarUuid | ScalarSha256 | ScalarInet | ScalarCidr | ScalarInstant
 
 ||| Every scalar kind, in packages/schema's desc.ts order.
 public export
 scalarKinds : List ScalarKind
 scalarKinds =
   [ ScalarBool, ScalarInt2, ScalarInt4, ScalarInt8, ScalarNatural, ScalarFloat4, ScalarFloat8, ScalarMoney
-  , ScalarDate, ScalarTimestamp, ScalarUuid, ScalarSha256, ScalarInet, ScalarCidr ]
+  , ScalarDate, ScalarTimestamp, ScalarUuid, ScalarSha256, ScalarInet, ScalarCidr, ScalarInstant ]
 
 public export
 scalarKindText : ScalarKind -> String
@@ -225,6 +225,7 @@ scalarKindText ScalarUuid = "uuid"
 scalarKindText ScalarSha256 = "sha256"
 scalarKindText ScalarInet = "inet"
 scalarKindText ScalarCidr = "cidr"
+scalarKindText ScalarInstant = "instant"
 
 ||| A numeric's precision: none (every numeric value), integral (integers of any size), or a typmod as the author
 ||| states it (checked by the checker).
@@ -670,7 +671,15 @@ data PositionOrderDesc = PositionUnordered | PositionBy Name
 public export
 data WritingDesc : Type where
   WritingCaller : WritingDesc
+  ||| The time the writing transaction began on the database clock (a timestamp, one value per transaction).
   WritingTransactionTime : WritingDesc
+  ||| A stamped instant, a different thing from the transaction time: of type instant (microseconds since the Unix
+  ||| epoch, comparable only with instants), stamped once per call at each key of the lock group `lockGroup` as
+  ||| greatest(the transaction's reading, the key's last instant + 1), so the instants at one key are unique and rise
+  ||| in commit order. Every instant attribute of one call at one key of the group takes that one stamp. The relation's key
+  ||| leads with the group's key and holds the instant after it. An instant the caller writes (a copy of a read one)
+  ||| is an attribute of type instant written by the caller.
+  WritingInstant : (lockGroup : Name) -> WritingDesc
   WritingComputed : (expr : ExprDesc) -> WritingDesc
   WritingPosition : (order : PositionOrderDesc) -> WritingDesc
 

@@ -134,6 +134,7 @@ sendBase ty e = case ty of
   TyInt4 => Found (FixedWidth (EFnCall (Catalog FnInt4Send) [e]))
   TyInt8 => Found (FixedWidth (EFnCall (Catalog FnInt8Send) [e]))
   TyNatural => Found (FixedWidth (EFnCall (Catalog FnInt8Send) [e]))
+  TyInstant => Found (FixedWidth (EFnCall (Catalog FnInt8Send) [e]))
   TyNumeric _ => Found (VarWidth (EFnCall (Catalog FnNumericSend) [EFnCall (Catalog FnTrimScale) [e]]))
   TyText => Found (VarWidth (EFnCall (Catalog FnConvertTo) [e, ELit (LitText "UTF8" Refl)]))
   TyBytea => Found (VarWidth e)

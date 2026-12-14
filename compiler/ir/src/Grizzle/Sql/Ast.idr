@@ -210,7 +210,7 @@ data CatalogFn
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnTransactionTimestamp | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
-  | FnTimestamptzSend
+  | FnTimestamptzSend | FnExtract
 
 export
 catalogFnName : CatalogFn -> String
@@ -264,6 +264,8 @@ catalogFnName FnIsNormalized = "is_normalized"
 catalogFnName FnPgSnapshotXmin = "pg_snapshot_xmin"
 catalogFnName FnPgVisibleInSnapshot = "pg_visible_in_snapshot"
 catalogFnName FnTransactionTimestamp = "transaction_timestamp"
+-- extract(field, timestamptz): numeric, exact (PostgreSQL 14+), so the epoch's microseconds are a whole number
+catalogFnName FnExtract = "extract"
 catalogFnName FnRight = "right"
 catalogFnName FnConvertTo = "convert_to"
 catalogFnName FnDiv = "div"

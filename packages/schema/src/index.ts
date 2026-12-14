@@ -8,7 +8,7 @@
 import type { Regex } from "arkregex"
 import * as D from "#schema/desc.ts"
 import type { Readable } from "#schema/query.ts"
-import type { Columns, Program, Route, Tool } from "#schema/schema.ts"
+import type { Columns, LockGroup, Program, Route, Tool } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -306,6 +306,25 @@ export interface ComputedRow {
 	readonly field: (name: string) => Expr<Free>
 }
 const computedRow: ComputedRow = { field: (name) => freeLeaf({ kind: "field", attribute: name }) }
+
+/**
+ * An instant's type: microseconds since the Unix epoch on the database clock, comparable only with instants (never with
+ * a timestamp, an int8 or a clocked reading), stated by no literal. An attribute of it that the caller writes holds an
+ * instant the caller read: a stored instant.
+ */
+export const instant: FieldType<readonly ["prim", "instant"]> = {
+	ty: ["prim", "instant"],
+	type: () => ({ kind: "instant" }),
+	refusals: []
+}
+
+/**
+ * An instant the database stamps once per call at each key of `group`: greatest(the transaction's reading, the key's
+ * last instant + 1), so the instants at one key are unique and rise in commit order. The relation's key leads with the
+ * group's key and holds the instant after it.
+ */
+export const stamped = <S extends string>(group: LockGroup<S>): BaseField<readonly ["prim", "instant"]> =>
+	written(instant, (l) => ({ kind: "instant", lockGroup: l.ref(group) }), [])
 
 /** A position: one past its group's greatest, stamped by the insert that adds the tuple. */
 export const position = (order: D.PositionOrder): BaseField<readonly ["prim", "natural"]> =>

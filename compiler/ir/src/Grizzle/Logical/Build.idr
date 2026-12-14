@@ -163,6 +163,7 @@ mutual
   kindTy ScalarSha256 = TySha256
   kindTy ScalarInet = TyInet
   kindTy ScalarCidr = TyCidr
+  kindTy ScalarInstant = TyInstant
 
 ||| A sum type's qualified name.
 sumQual : Catalog -> String -> Outcome QualName
@@ -173,6 +174,7 @@ sumQual cat n = andThen (typeEntry cat n) (\te => case te of
 writingMode : WritingDesc -> FieldMode
 writingMode WritingCaller = Caller
 writingMode WritingTransactionTime = TransactionTimestamp
+writingMode (WritingInstant g) = StampedInstant g.text
 writingMode (WritingComputed _) = Computed
 writingMode (WritingPosition _) = Position
 

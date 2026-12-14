@@ -149,6 +149,10 @@ data ScalarTy : Type where
   TySha256 : ScalarTy
   TyInet : ScalarTy
   TyCidr : ScalarTy
+  ||| A stamped instant: microseconds since the Unix epoch (an `int8` of at least 0) on the database clock, unique and
+  ||| rising in commit order at its lock group's key. Only instants compare with instants: never a timestamp, an int8 or a
+  ||| clocked reading, whatever its unit.
+  TyInstant : ScalarTy
   TyNumeric : NumericPrecision -> ScalarTy
   TyText : ScalarTy
   ||| A range over its endpoint type.
@@ -198,6 +202,7 @@ eqScalarTy TyTimestamp TyTimestamp = True
 eqScalarTy TyUuid TyUuid = True
 eqScalarTy TyBytea TyBytea = True
 eqScalarTy TySha256 TySha256 = True
+eqScalarTy TyInstant TyInstant = True
 eqScalarTy TyInet TyInet = True
 eqScalarTy TyCidr TyCidr = True
 eqScalarTy (TyNumeric a) (TyNumeric b) = eqNumericPrecision a b
@@ -257,6 +262,7 @@ scalarTyKey TyBytea = "bytea"
 scalarTyKey TySha256 = "sha256"
 scalarTyKey TyInet = "inet"
 scalarTyKey TyCidr = "cidr"
+scalarTyKey TyInstant = "instant"
 scalarTyKey (TyNumeric NumericAny) = "numeric"
 scalarTyKey (TyNumeric NumericIntegral) = "numeric(integral)"
 scalarTyKey (TyNumeric (NumericFixed p s)) = "numeric(" ++ show p ++ "," ++ show s ++ ")"
@@ -340,6 +346,7 @@ readTy (S f) cs =
         "sha256" => ReadTy TySha256 rest
         "inet" => ReadTy TyInet rest
         "cidr" => ReadTy TyCidr rest
+        "instant" => ReadTy TyInstant rest
         "text" => ReadTy TyText rest
         "numeric" => case rest of
           '(' :: 'i' :: 'n' :: 't' :: 'e' :: 'g' :: 'r' :: 'a' :: 'l' :: ')' :: r1 => ReadTy (TyNumeric NumericIntegral) r1
@@ -422,6 +429,7 @@ sameScalarTy TyBytea TyBytea = ScalarTysEqual Refl
 sameScalarTy TySha256 TySha256 = ScalarTysEqual Refl
 sameScalarTy TyInet TyInet = ScalarTysEqual Refl
 sameScalarTy TyCidr TyCidr = ScalarTysEqual Refl
+sameScalarTy TyInstant TyInstant = ScalarTysEqual Refl
 sameScalarTy (TyNumeric a) (TyNumeric b) = case sameNumeric a b of
   NumericEqual prf => lift1 {f = TyNumeric} prf
   NumericDiffer => ScalarTysDiffer
@@ -462,6 +470,9 @@ data FieldMode : Type where
   Caller : FieldMode
   ||| The transaction-time timestamp of the writing transaction.
   TransactionTimestamp : FieldMode
+  ||| A stamped instant, stamped by the database once per call at each key of the lock group `lockGroup` (never the
+  ||| transaction time: microseconds since the Unix epoch, unique and rising in commit order at one key).
+  StampedInstant : (lockGroup : String) -> FieldMode
   ||| A computed attribute: an expression over the row's other attributes.
   Computed : FieldMode
   ||| Kept by the update program's delta rules.
@@ -475,6 +486,7 @@ export
 eqFieldMode : FieldMode -> FieldMode -> Bool
 eqFieldMode Caller Caller = True
 eqFieldMode TransactionTimestamp TransactionTimestamp = True
+eqFieldMode (StampedInstant a) (StampedInstant b) = a == b
 eqFieldMode Computed Computed = True
 eqFieldMode Maintained Maintained = True
 eqFieldMode MaintainedAggregate MaintainedAggregate = True
@@ -490,6 +502,7 @@ public export
 callerWrites : FieldMode -> Bool
 callerWrites Caller = True
 callerWrites TransactionTimestamp = False
+callerWrites (StampedInstant _) = False
 callerWrites Computed = False
 callerWrites Maintained = False
 callerWrites MaintainedAggregate = False

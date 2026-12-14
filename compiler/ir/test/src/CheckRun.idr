@@ -55,6 +55,7 @@ kindListed ScalarUuid = There (There (There (There (There (There (There (There (
 kindListed ScalarSha256 = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
 kindListed ScalarInet = There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
 kindListed ScalarCidr = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
+kindListed ScalarInstant = There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))
 
 -- A description can pair a transaction-time stamp with any type. Only timestamp is admissible; a text is refused
 -- like every other non-timestamp type, at the attribute's writing, as GZ0211.

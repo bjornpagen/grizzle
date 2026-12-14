@@ -272,6 +272,14 @@ formatRefusalKind (NumericTypmodOutOfRange p s) =
 formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
 formatRefusalKind (TransactionTimeType r a) =
   "the attribute " ++ quoted a ++ " of " ++ qual r ++ " takes the transaction time and must have type " ++ quoted "timestamp"
+formatRefusalKind (InstantType r a) =
+  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " is a stamped instant and must have type " ++ quoted "instant"
+formatRefusalKind (InstantOutsideKey r a g) =
+  "the stamped instant " ++ quoted a ++ " of " ++ qual r ++ " must stand in its key after the key of its lock group " ++ quoted g
+    ++ ", which the key must lead with; key it (" ++ g ++ "'s key, ..., " ++ a ++ ", ...)"
+formatRefusalKind (InstantKeyType r a g) =
+  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " has another type than the same attribute of the key of " ++ quoted g
+    ++ ", the lock group its instants are stamped in"
 formatRefusalKind (KeyTooWide r a bytes limit _) =
   "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit
     ++ " because of " ++ quoted a ++ "; bound its bytes, or key by an explicit SHA-256 digest of it"

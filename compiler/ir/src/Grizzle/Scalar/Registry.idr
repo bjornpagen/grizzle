@@ -156,6 +156,7 @@ isOrderedTy TyBytea = True
 isOrderedTy TySha256 = True
 isOrderedTy TyInet = True
 isOrderedTy TyCidr = True
+isOrderedTy TyInstant = True
 isOrderedTy (TyNumeric _) = True
 isOrderedTy TyText = True
 isOrderedTy (TyRange _) = False
@@ -671,6 +672,7 @@ leakproofCmp TyDate = True
 leakproofCmp TyTimestamp = True
 leakproofCmp TyInet = True
 leakproofCmp TyCidr = True
+leakproofCmp TyInstant = True
 leakproofCmp (TyEnum _ _) = True
 leakproofCmp _ = False
 
