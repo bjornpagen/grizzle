@@ -824,15 +824,64 @@ preorderRels p = go p []
     go (Scan rel _) acc = rel :: acc
     go (Join _ _ _ o i) acc = go o (go i acc)
 
-||| A plan's structural code: every scan's relation and access, every join's method and shape, in preorder with the
-||| join marked, so two plans have one code exactly when they are one plan (the last tie-break).
+||| A plan's structural key, the last tie-break between equal costs: a scan by its relation and access, a fenced scan
+||| beside the key of the fence plan it reads, a join by its method and shape and its two sides, a union by its arms'
+||| keys in order. Ordered as the preorder code it replaces (scan before join, fields in order, a key before any it is
+||| a prefix of), so the plan chosen among equal costs is unchanged.
+public export
+data PlanKey : Type where
+  ScanKey : (rel : Nat) -> (access : Nat) -> PlanKey
+  FencedKey : (rel : Nat) -> (access : Nat) -> (fence : PlanKey) -> PlanKey
+  JoinKey : (method : Nat) -> (shape : Nat) -> (outer : PlanKey) -> (inner : PlanKey) -> PlanKey
+  ArmsKey : List PlanKey -> PlanKey
+
+thenOrd : Ordering -> Lazy Ordering -> Ordering
+thenOrd EQ o = o
+thenOrd o _ = o
+
+mutual
+  export
+  compareKey : PlanKey -> PlanKey -> Ordering
+  compareKey (ScanKey r a) (ScanKey r' a') = thenOrd (compare r r') (compare a a')
+  compareKey (ScanKey r a) (FencedKey r' a' _) = thenOrd (compare r r') (thenOrd (compare a a') LT)
+  compareKey (FencedKey r a _) (ScanKey r' a') = thenOrd (compare r r') (thenOrd (compare a a') GT)
+  compareKey (FencedKey r a f) (FencedKey r' a' f') = thenOrd (compare r r') (thenOrd (compare a a') (compareKey f f'))
+  compareKey (JoinKey m s o i) (JoinKey m' s' o' i') =
+    thenOrd (compare m m') (thenOrd (compare s s') (thenOrd (compareKey o o') (compareKey i i')))
+  compareKey (ArmsKey xs) (ArmsKey ys) = compareKeys xs ys
+  compareKey (JoinKey _ _ _ _) (ScanKey _ _) = GT
+  compareKey (JoinKey _ _ _ _) (FencedKey _ _ _) = GT
+  compareKey (ScanKey _ _) (JoinKey _ _ _ _) = LT
+  compareKey (FencedKey _ _ _) (JoinKey _ _ _ _) = LT
+  compareKey (ArmsKey _) _ = GT
+  compareKey _ (ArmsKey _) = LT
+
+  compareKeys : List PlanKey -> List PlanKey -> Ordering
+  compareKeys [] [] = EQ
+  compareKeys [] (_ :: _) = LT
+  compareKeys (_ :: _) [] = GT
+  compareKeys (x :: xs) (y :: ys) = thenOrd (compareKey x y) (compareKeys xs ys)
+
 export
-planCode : JoinPlan r -> List Nat
-planCode p = go p []
-  where
-    go : JoinPlan r -> List Nat -> List Nat
-    go (Scan rel k) acc = 0 :: finToNat rel :: accessNumber k :: acc
-    go (Join m sh _ o i) acc = 1 :: methodCost m :: shapeCode sh :: go o (go i acc)
+Eq PlanKey where
+  a == b = compareKey a b == EQ
+
+export
+Ord PlanKey where
+  compare = compareKey
+
+||| Two arms' keys side by side, in order.
+export
+armsKey : PlanKey -> PlanKey -> PlanKey
+armsKey (ArmsKey xs) k = ArmsKey (xs ++ [k])
+armsKey k k' = ArmsKey [k, k']
+
+||| A plan's structural key: every scan's relation and access, every join's method and shape, so two plans have one key
+||| exactly when they are one plan.
+export
+planKey : JoinPlan r -> PlanKey
+planKey (Scan rel k) = ScanKey (finToNat rel) (accessNumber k)
+planKey (Join m sh _ o i) = JoinKey (methodCost m) (shapeCode sh) (planKey o) (planKey i)
 
 ||| PlanCost, compared lexicographically: the asymptotic class; the largest worst-case row bound of any input or
 ||| intermediate result (by compareBound, so N^(3/2) beats N^2 within one class); the passes over unbounded inputs;
@@ -849,15 +898,7 @@ record PlanCost where
   heapFetches : Nat
   materializations : Nat
   methodRank : Nat
-  tieBreak : List Nat
-
-compareNats : List Nat -> List Nat -> Ordering
-compareNats [] [] = EQ
-compareNats [] (_ :: _) = LT
-compareNats (_ :: _) [] = GT
-compareNats (x :: xs) (y :: ys) = case compare x y of
-  EQ => compareNats xs ys
-  o => o
+  tieBreak : PlanKey
 
 
 export
@@ -866,9 +907,9 @@ compareCost a b =
   thenCompare (compare (growthRank a.growth) (growthRank b.growth))
     (thenCompare (compareBound a.worstRows b.worstRows)
       (thenCompare
-        (compareNats [a.unboundedPasses, a.cappedWork, a.heapFetches, a.materializations, a.methodRank]
-                     [b.unboundedPasses, b.cappedWork, b.heapFetches, b.materializations, b.methodRank])
-        (compareNats a.tieBreak b.tieBreak)))
+        (compare (the (List Nat) [a.unboundedPasses, a.cappedWork, a.heapFetches, a.materializations, a.methodRank])
+                 (the (List Nat) [b.unboundedPasses, b.cappedWork, b.heapFetches, b.materializations, b.methodRank]))
+        (compareKey a.tieBreak b.tieBreak)))
 
 ||| The larger of two bounds by compareBound.
 export

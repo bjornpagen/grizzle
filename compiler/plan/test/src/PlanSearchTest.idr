@@ -196,7 +196,7 @@ crossFree r (Join _ _ _ o i) =
 
 ||| Less under the root comparison without the structural code.
 costBelow : PlanCost -> PlanCost -> Bool
-costBelow a b = compareCost ({ tieBreak := [] } a) ({ tieBreak := [] } b) == LT
+costBelow a b = compareCost ({ tieBreak := ArmsKey [] } a) ({ tieBreak := ArmsKey [] } b) == LT
 
 -- An observer of merge input order independent of Plan.Node (methodViable, deliveredOrder, inKeyOrderOf): the order a
 -- plan delivers recomputed from the plan alone, and every merge join checked against it.

@@ -387,7 +387,7 @@ addArm : PlanCost -> PlanCost -> PlanCost
 addArm a b =
   MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows)
     (a.unboundedPasses + b.unboundedPasses) (a.cappedWork + b.cappedWork) (a.heapFetches + b.heapFetches)
-    (a.materializations + b.materializations) (a.methodRank + b.methodRank) (a.tieBreak ++ b.tieBreak)
+    (a.materializations + b.materializations) (a.methodRank + b.methodRank) (armsKey a.tieBreak b.tieBreak)
 
 ||| Whether a union is sorted above its arms: to remove duplicates or to deliver a wanted order, or not at all.
 data UnionSort = SortedUnion | AppendedUnion
@@ -402,7 +402,7 @@ unionSortOf UnionAll [] = AppendedUnion
 ||| wanted order above it (n log n over unbounded rows).
 unionCost : List PlanCost -> CardBound -> UnionSort -> PlanCost
 unionCost cs rows how =
-  let base = foldl addArm (MkPlanCost OConst rows 0 0 0 0 0 []) cs
+  let base = foldl addArm (MkPlanCost OConst rows 0 0 0 0 0 (ArmsKey [])) cs
    in case (how, rowsClass rows) of
         (SortedUnion, UnboundedRows) =>
           { growth := maxGrowth base.growth ONLogN, unboundedPasses := S base.unboundedPasses
@@ -516,14 +516,14 @@ widenProblem : String -> Problem ip -> Problem ip
 widenProblem a p = MkProblem (widenRegion a p.top) p.topFits (teleMap (\f => MkFence f.kind f.name (widenRegion a f.region) f.fits f.exposes) p.fences)
 
 ||| An entry's plans' structural codes (each fence's and the top's, with what runs above each).
-codeOf : PlanEntry ip h -> List Nat
+codeOf : PlanEntry ip h -> List (PlanKey, Bool)
 codeOf e = concatMap (\ap => concatMap (\t => regionCode t.item.chosen) (teleItems (snd ap).fences) ++ regionCode (snd ap).top)
                      (problemsOf e.node)
   where
-    regionCode : {0 w : Nat} -> RegionPlan ip fv w -> List Nat
-    regionCode rp = planCode rp.plan ++ (case rp.sort of
-                                           Unsorted _ => [0]
-                                           SortTo _ => [1])
+    regionCode : {0 w : Nat} -> RegionPlan ip fv w -> List (PlanKey, Bool)
+    regionCode rp = [(planKey rp.plan, case rp.sort of
+                                         Unsorted _ => False
+                                         SortTo _ => True)]
 
 ||| A statement's plans: at a switch point, the narrow plan (the array's length a parameter factor) and the wide plan
 ||| (its length a table's size), split only when they differ; one plan otherwise, reporting the wide view's cost, the

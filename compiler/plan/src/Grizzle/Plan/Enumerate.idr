@@ -179,8 +179,8 @@ rowsOfCand r s p c = r.rowsOf (without s c) p
 ||| A fenced scan's cost under a fence alternative of cost `fc`: the fence's plan run once (materialized) or once per
 ||| probe (lateral), its worst rows at least the scan's, its code the scan's followed by the fence plan's (both
 ||| prefix-free, so two alternatives never tie).
-fencedCost : CardBound -> JoinPlan r -> PlanCost -> PlanCost
-fencedCost rows plan fc = { worstRows := largerBound fc.worstRows rows, tieBreak := planCode plan ++ fc.tieBreak } fc
+fencedCost : CardBound -> Fin n -> AccessRef as -> PlanCost -> PlanCost
+fencedCost rows i k fc = { worstRows := largerBound fc.worstRows rows, tieBreak := FencedKey (finToNat i) (accessNumber k) fc.tieBreak } fc
 
 ||| The candidates scanning relation `i` by its access number `k`: one, or for a fenced scan one per alternative of
 ||| its fence's frontier (`fenceAlts`, one per fence the region may read).
@@ -193,11 +193,11 @@ leafCand r fenceAlts i k =
       mk = \c, ch => MkCand plan (single i) a.needs noRels rows a.order c ch
    in case ra.rel.source of
         FencedRel _ f => let fcs = index f fenceAlts in
-          zipWith (\j, fc => mk (fencedCost rows plan fc) [(finToNat f, j)]) (natsBelow (length fcs)) fcs
+          zipWith (\j, fc => mk (fencedCost rows i k fc) [(finToNat f, j)]) (natsBelow (length fcs)) fcs
         _ =>
           let g = accessGrowth OConst a
            in [mk (MkPlanCost g (largerBound a.visits rows) (if g == OFullScan then 1 else 0) 0
-                     (if fetchesHeap a then 1 else 0) 0 0 (planCode plan)) []]
+                     (if fetchesHeap a then 1 else 0) 0 0 (planKey plan)) []]
 
 ||| The scan candidates of relation `i`: one per planned access and fence alternative.
 leafCands : (r : JoinRegion ip fv n) -> Vect fv (List PlanCost) -> Fin n -> List (Cand r)
@@ -253,7 +253,7 @@ joinCost plan m sh probed rows o i =
     (o.cost.heapFetches + i.cost.heapFetches)
     (o.cost.materializations + i.cost.materializations + materializes m + (if madeUnique sh then 1 else 0))
     (o.cost.methodRank + i.cost.methodRank + methodCost m)
-    (planCode plan)
+    (planKey plan)
 
 ascending : List (ColRef n) -> List (SortKey n)
 ascending = map (\c => MkSortKey c SortAsc)
@@ -363,14 +363,6 @@ substitutes r ints a b =
       (andB (all (\k => elem k (orderTag ints a)) (orderTag ints b))
         (orB (not (restorableInner r b.plan)) (restorableInner r a.plan))))
 
-compareNats' : List Nat -> List Nat -> Ordering
-compareNats' [] [] = EQ
-compareNats' [] (_ :: _) = LT
-compareNats' (_ :: _) [] = GT
-compareNats' (p :: ps) (q :: qs) = case compare p q of
-  EQ => compareNats' ps qs
-  o => o
-
 ||| Cost `x` dominates cost `y` (of a plan `x`'s plan substitutes for): in every parent context the parent over `a` costs no more at the root.
 ||| Growth and worst rows are combined by monotone maxima (joinGrowthOf, checked case by case in PlanSearchTest, and
 ||| largerBound under compareBound), so `a` must be no worse in each; the counts (passes, capped work, heap fetches,
@@ -385,10 +377,10 @@ costDominates : PlanCost -> PlanCost -> Bool
 costDominates x y =
   andB (growthRank x.growth <= growthRank y.growth)
     (andB (not (compareBound x.worstRows y.worstRows == GT))
-      (case compareNats' (tail x) (tail y) of
+      (case compare (tail x) (tail y) of
          LT => True
          GT => False
-         EQ => not (compareNats' x.tieBreak y.tieBreak == GT)))
+         EQ => not (compareKey x.tieBreak y.tieBreak == GT)))
   where
     tail : PlanCost -> List Nat
     tail c = [c.unboundedPasses, c.cappedWork, c.heapFetches, c.materializations, c.methodRank]
