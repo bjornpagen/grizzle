@@ -30,9 +30,9 @@ import Data.Vect
 ||| text only (the domain CHECK's `~`); a pattern over another base is the caller's ICE.
 refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
 refinementAlias (d, base) = case (pattern d, textBase base) of
-  (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) (TRun TyPattern [TLitString src]))
+  (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) [] (TRun TyPattern [TLitString src]))
   (Pattern _,   False) => Internal (MkIce ("Emit.Dts: refinement type " ++ name d ++ " has a pattern over a base that is no text"))
-  (NoPattern,   _)     => Done (DTypeAlias (tsIdent (name d)) (wireType base))
+  (NoPattern,   _)     => Done (DTypeAlias (tsIdent (name d)) [] (wireType base))
   where
     textBase : Wire -> Bool
     textBase (Text _)     = True
@@ -45,8 +45,8 @@ refinementAlias (d, base) = case (pattern d, textBase base) of
 ||| A named record type: an interface, or, with no member, the exact empty record (`Readonly<Record<string, never>>`),
 ||| since an empty interface is `{}` and admits every value.
 namedRecord : TsName -> List TsField -> TsDecl
-namedRecord n [] = DTypeAlias n (TRecord [])
-namedRecord n fs = DInterface n fs
+namedRecord n [] = DTypeAlias n [] (TRecord [])
+namedRecord n fs = DInterface n [] fs
 
 programInterfaces : ProgramSpec -> List TsDecl
 programInterfaces p =

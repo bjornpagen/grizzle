@@ -214,10 +214,14 @@ data Binds : Type where
 
 bindsOf : TsDecl -> Binds
 bindsOf (DImport i)        = BindsImport (importAlias i) (importSpecifier i)
-bindsOf (DTypeAlias n _)   = BindsType (tsNameText n)
-bindsOf (DInterface n _)   = BindsType (tsNameText n)
-bindsOf (DConst n _ _)     = BindsValue (tsNameText n)
-bindsOf (DLocal n _)       = BindsLocal (tsNameText n)
+bindsOf (DTypeAlias n _ _)       = BindsType (tsNameText n)
+bindsOf (DInterface n _ _)       = BindsType (tsNameText n)
+bindsOf (DConst n _ _)           = BindsValue (tsNameText n)
+bindsOf (DLocal n _)             = BindsLocal (tsNameText n)
+bindsOf (DCells n _)             = BindsType (tsNameText n)
+bindsOf (DFunction n _ _ _ _)    = BindsValue (tsNameText n)
+bindsOf (DTaggedError n _)       = BindsValue (tsNameText n)
+bindsOf (DService n _ _)         = BindsValue (tsNameText n)
 
 boundName : Binds -> String
 boundName (BindsImport a _) = a

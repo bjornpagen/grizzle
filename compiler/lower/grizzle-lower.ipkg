@@ -17,4 +17,5 @@ modules = Grizzle.Emit.Codecs
         , Grizzle.Emit.Http
         , Grizzle.Emit.Mcp
         , Grizzle.Emit.OpenApi
+        , Grizzle.Emit.Host
         , Grizzle.Lower.Locks
