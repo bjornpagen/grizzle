@@ -23,6 +23,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
+import Grizzle.Check.Schema.Temporal
 import Grizzle.Check.Schema.KeySize
 
 %default total
@@ -251,7 +252,12 @@ declaredKey rs rule derivedKey side =
       rowsAndTerms = case (side.rows, side.terms) of
         (AllRows, AttributesOnly) => []
         (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented "a key over selected rows (a partial unique index)")]
-        (AllRows, WithOverlap _) => [refuseAt termsAt (NotImplemented "a key over overlap terms (an exclusion constraint)")]
+        -- PostgreSQL holds one overlap term, last, after at least one equality column (WITHOUT OVERLAPS)
+        (AllRows, WithOverlap t) => case (t.overlaps, length names) of
+          (MkNonEmpty o [], S (S n)) => if o == S n then gistless termsAt (take (S n) (indexedCols 0 names side.columns))
+            else [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented "a key's overlap term before its last term")]
+          (MkNonEmpty _ [], _) => [refuseAt termsAt (NotImplemented "a key of its overlap term alone")]
+          (MkNonEmpty _ (o :: _), _) => [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented "a key of two overlap terms")]
         (AllRows, WithPredecessor _) => [refuseAt termsAt (NotImplemented "a key over predecessor terms")]
       overDerived = case derivedKey of
         Found own => if all (\k => elem k names) (neToList own) then []
@@ -260,3 +266,17 @@ declaredKey rs rule derivedKey side =
   in case sizing ++ rowsAndTerms ++ overDerived of
        [] => Accepted side.columns
        (x :: xs) => Declined (MkNonEmpty x xs)
+  where
+    -- WITHOUT OVERLAPS holds its equality columns in its GiST index: a range has a GiST operator class of its own,
+    -- every other type only btree_gist's, which no installation installs (an owner's decision, pending)
+    gistless : JsonPath -> List (Nat, SideColumn) -> List Refusal
+    gistless termsAt = concatMap (\(j, c) => case c.type of
+      TypeRange _ => []
+      _ => [refuseAt (termsAt ++ [AtIndex j]) (NotImplemented ("a WITHOUT OVERLAPS key over " ++ c.attribute
+                                                                 ++ " (its GiST operator class is btree_gist's, which no installation installs)"))])
+    indexedCols : Nat -> List String -> NonEmpty SideColumn -> List (Nat, SideColumn)
+    indexedCols i _ (MkNonEmpty c cs) = go i (c :: cs)
+      where
+        go : Nat -> List SideColumn -> List (Nat, SideColumn)
+        go _ [] = []
+        go k (x :: xs) = (k, x) :: go (S k) xs

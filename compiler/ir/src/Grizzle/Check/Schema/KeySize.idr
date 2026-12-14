@@ -91,13 +91,23 @@ mutual
   plainDatum (TypeText patterns bytes) = textDatum patterns bytes
   plainDatum (TypeRefinement _) = Unsized "a refinement type over a refinement type"
   plainDatum (TypeEnum _ _) = Datum 4 Align4
-  plainDatum (TypeRange _) = Unsized "a range"
+  plainDatum (TypeRange e) = rangeDatum e
   plainDatum (TypeVector _) = Unsized "a vector"
   plainDatum (TypeBytea (BytesAtMost n) _) = Datum (4 + cast n.value) Align4
   plainDatum (TypeBytea BytesUnbounded _) = Unsized "a bytea of no byte bound"
   plainDatum (TypeSearch _) = Unsized "a text search document"
   plainDatum (TypeSum _) = Unsized "a sum type"
   plainDatum (TypeSet _) = Unsized "a set"
+
+  -- A built-in range at its widest (both bounds finite): its varlena header, its type's OID, its two bounds and its
+  -- flags byte (rangetypes.c range_serialize; PostgreSQL 19's pg_column_size of [1,5)::int8range is 25), aligned as
+  -- the range type is (int8range and tstzrange `d`, int4range and daterange `i`).
+  rangeDatum : TypeDesc -> KeyDatum
+  rangeDatum (TypeScalar ScalarInt4) = Datum 17 Align4
+  rangeDatum (TypeScalar ScalarDate) = Datum 17 Align4
+  rangeDatum (TypeScalar ScalarInt8) = Datum 25 Align8
+  rangeDatum (TypeScalar ScalarTimestamp) = Datum 25 Align8
+  rangeDatum _ = Unsized "a range of no fixed-width endpoint"
 
   scalarDatum : ScalarKind -> KeyDatum
   scalarDatum ScalarBool = Datum 1 Align1
@@ -128,6 +138,9 @@ export
 keyDatum : List RefinementDesc -> TypeDesc -> KeyDatum
 keyDatum rs (TypeRefinement n) = case refinementNamed n.text rs of
   Found r => plainDatum r.base
+  Missing => Unresolved
+keyDatum rs (TypeRange (TypeRefinement n)) = case refinementNamed n.text rs of
+  Found r => plainDatum (TypeRange r.base)
   Missing => Unresolved
 keyDatum _ t = plainDatum t
 

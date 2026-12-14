@@ -65,21 +65,6 @@ linesFrom lead text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => joinBy "; " (map (\r => refusalCode r) (neToList rs))
     Internal (MkIce m) => "internal: " ++ m
 
--- A CREATE TABLE line's clauses: its columns and constraints, split at the commas between its parentheses (none inside
--- a quoted literal or a nested parenthesis).
-clauses : String -> List String
-clauses line = map (trim . pack . reverse) (go (unpack line) Z False [] [])
-  where
-    go : List Char -> Nat -> Bool -> List Char -> List (List Char) -> List (List Char)
-    go [] _ _ cur acc = reverse (cur :: acc)
-    go ('\'' :: cs) d q cur acc = go cs d (not q) ('\'' :: cur) acc
-    go ('(' :: cs) Z False _ acc = go cs (S Z) False [] acc
-    go ('(' :: cs) d False cur acc = go cs (S d) False ('(' :: cur) acc
-    go (')' :: cs) (S Z) False cur acc = reverse (cur :: acc)
-    go (')' :: cs) (S d) False cur acc = go cs d False (')' :: cur) acc
-    go (',' :: cs) (S Z) False cur acc = go cs (S Z) False [] (cur :: acc)
-    go (c :: cs) d q cur acc = go cs d q (c :: cur) acc
-
 -- The column `col` of Item's table, and its constraints.
 itemColumn : String -> String -> String
 itemColumn col text = joinBy ", " (filter (\x => isPrefixOf ("\"" ++ col ++ "\"") x || isPrefixOf ("CONSTRAINT \"" ++ col ++ "__") x)

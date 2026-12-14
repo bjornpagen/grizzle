@@ -124,11 +124,14 @@ crossTerms ps atoms =
 ||| - `LockGroupBarrier`: any other cross term; the check's reads stay in the summary graph as reads, and the
 |||   robustness proof's lock plan serializes the programs that form it.
 ||| PostgreSQL's own enforcement of a native constraint: a unique index (an insert waits on a concurrent insert of
-||| its key, `_bt_check_unique`), a foreign key (its RI trigger's probe `FOR KEY SHARE` on the referenced row), or
-||| a CHECK (tuple-local: it reads the row's final version alone).
+||| its key, `_bt_check_unique`), an exclusion (a WITHOUT OVERLAPS key's GiST index: an insert waits on a concurrent
+||| insert overlapping it, `check_exclusion_or_unique_constraint`, AxExclusionArbitration), a foreign key (its RI
+||| trigger's probe `FOR KEY SHARE` on the referenced row), or a CHECK (tuple-local: it reads the row's final version
+||| alone).
 public export
 data NativeMechanism : Type where
   UniqueIndexWait : NativeMechanism
+  ExclusionWait : NativeMechanism
   ForeignKeyProbe : NativeMechanism
   TupleCheck : NativeMechanism
 
@@ -219,6 +222,7 @@ rowLockFit ps c atoms (KeyedInclusion child parent) ts =
 decideConstraint : (cat : Catalogue) -> ConstraintFacts -> ConstraintDecision cat
 decideConstraint cat (MkConstraintFacts c cls) = case cls of
   NativeKey => Decided c (HeldNatively UniqueIndexWait)
+  NativeExclusion => Decided c (HeldNatively ExclusionWait)
   NativeInclusion => Decided c (HeldNatively ForeignKeyProbe)
   NativeTuple => Decided c (HeldNatively TupleCheck)
   SetWise (MkNonEmpty a as) shape =>
@@ -299,6 +303,7 @@ graphAccess co probeRows a = case a.origin of
     Missing => InGraph a
     Found (NativePgLocked TupleCheck) => OutOfGraph a
     Found (NativePgLocked UniqueIndexWait) => InGraph a
+    Found (NativePgLocked ExclusionWait) => InGraph a
     Found (NativePgLocked ForeignKeyProbe) => InGraph a
     Found IConfluent => InGraph a
     Found (RowLockEPQ m _) => case role of

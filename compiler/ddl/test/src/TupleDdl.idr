@@ -75,6 +75,22 @@ tables what i =
         (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
     HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))))))
 
+||| A CREATE TABLE line's clauses: its columns and constraints, split at the commas between its parentheses (none inside
+||| a quoted literal or a nested parenthesis).
+export
+clauses : String -> List String
+clauses line = map (trim . pack . reverse) (go (unpack line) Z False [] [])
+  where
+    go : List Char -> Nat -> Bool -> List Char -> List (List Char) -> List (List Char)
+    go [] _ _ cur acc = reverse (cur :: acc)
+    go ('\'' :: cs) d q cur acc = go cs d (not q) ('\'' :: cur) acc
+    go ('(' :: cs) Z False _ acc = go cs (S Z) False [] acc
+    go ('(' :: cs) d False cur acc = go cs (S d) False ('(' :: cur) acc
+    go (')' :: cs) (S Z) False cur acc = reverse (cur :: acc)
+    go (')' :: cs) (S d) False cur acc = go cs d False (')' :: cur) acc
+    go (',' :: cs) (S Z) False cur acc = go cs (S Z) False [] (cur :: acc)
+    go (c :: cs) d q cur acc = go cs d q (c :: cur) acc
+
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
   where

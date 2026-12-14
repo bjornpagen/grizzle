@@ -331,6 +331,8 @@ formatRefusalKind (PatternTooCostly pat (PastCompileBudget ns b)) =
 formatRefusalKind (RefinementNotValueLocal r reads) =
   "the refinement type " ++ qual r ++ "'s predicate reads " ++ rowForeign reads
     ++ ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
+formatRefusalKind (OverlapNotRange r a) =
+  "the overlap term " ++ quoted a ++ " of " ++ qual r ++ " reads an attribute that is no range; only a range's values overlap"
 formatRefusalKind (RangeOverNonInterval r) =
   "a range of " ++ qual r ++ " holds every value between its bounds, but " ++ qual r ++ "'s predicate is no interval"
     ++ " of its value; state it as bounds on its value (<, <=, >, >=, = or between a literal), joined by and"

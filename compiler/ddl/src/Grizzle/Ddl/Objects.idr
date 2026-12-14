@@ -315,6 +315,11 @@ domainOf render d =
 
 -- Tables --------------------------------------------------------------------------------------------------------------
 
+temporalShape : List SqlIdent -> SqlIdent -> Outcome KeyShape
+temporalShape cs p with ((S (length cs) <= 32)) proof prf
+  _ | True  = Done (TemporalKey cs p prf)
+  _ | False = ice "an overlap key of more than 32 columns"
+
 keyShape : List SqlIdent -> Outcome KeyShape
 keyShape [] = ice "a key of no columns"
 keyShape (c :: cs) with ((neLength (MkNonEmpty c cs) <= 32)) proof p
@@ -392,9 +397,19 @@ constraintsOf : {s : CheckedSchema} -> TupleChecks -> (r : Decl s DeclRelation) 
              -> Outcome (List TableConstraint, List ForeignKeyObj)
 constraintsOf tc r t tq =
   andThen (traverseO (uniqueConstraint r) (relationUniques r)) (\us =>
+  andThen (traverseO overlapConstraint (overlapKeys r)) (\os =>
   andThen (traverseO tupleCheck (tupleConstraints r)) (\cks =>
-  mapOutcome (\fks => (us ++ cks, concat fks)) (traverseO (foreignKeysOf t tq) (inclusionsOut r))))
+  mapOutcome (\fks => (us ++ os ++ cks, concat fks)) (traverseO (foreignKeysOf t tq) (inclusionsOut r)))))
   where
+    -- A key whose last term is an overlap: UNIQUE (<equality columns>, <range> WITHOUT OVERLAPS), its GiST index
+    -- named by its constraint.
+    overlapConstraint : OverlapKeyEntry s r -> Outcome TableConstraint
+    overlapConstraint k =
+      andThen (columnIdents k.equal) (\cs =>
+      andThen (mapOutcome (spell . UserColumn) (user (columnName k.period))) (\p =>
+      andThen (temporalShape cs p) (\shape =>
+      mapOutcome (\n => UniqueKey n shape) (overlapKeyIdent r k))))
+
     tupleCheck : (Decl s DeclConstraint, a) -> Outcome TableConstraint
     tupleCheck (k, _) = case lookupMap (declKey (declPath k)) tc of
       Found sql => mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (user (declName k).name)

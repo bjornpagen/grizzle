@@ -352,6 +352,14 @@ data RawDefinition : Counts -> Nat -> Type where
   ||| A derived relation, as Check.Schema.Derived admitted it.
   RDerived : DerivedRelation -> RawDefinition c n
 
+||| A declared key whose last term is an overlap: its declaration, its equality columns and its range column.
+public export
+record OverlapKeyed c d where
+  constructor MkOverlapKeyed
+  decl : d
+  equal : NonEmpty c
+  period : c
+
 record RelEntry (hd : Header) where
   constructor MkRelEntry
   heading : Heading
@@ -364,6 +372,10 @@ record RelEntry (hd : Header) where
   primary : NonEmpty (Fin (Arity heading))
   ||| The declared keys, each with the index that enforces it (Keys.enforcersOf), in declaration order.
   declared : List (Keyed (Fin (Arity heading)) (Fin hd.counts.nConstraints), Enforcer (Fin hd.counts.nConstraints))
+  ||| The declared keys whose last term is an overlap (WITHOUT OVERLAPS, a GiST exclusion), apart from `declared`: no
+  ||| two rows share their equality columns with overlapping ranges, but the columns do not determine a row, so no
+  ||| equality-key reader (an enforcer, an index plan, a proof that a key determines its row) ever reads one.
+  overlapKeys : List (OverlapKeyed (Fin (Arity heading)) (Fin hd.counts.nConstraints))
   definition : RawDefinition hd.counts (Arity heading)
 
 -- The parent's slots of a pairing, in the pairs' order.
@@ -406,6 +418,7 @@ data RawInclusion : (h : Header) -> (rels : Vect h.counts.nRelations (RelEntry h
 
 data RawConstraint : (h : Header) -> (rels : Vect h.counts.nRelations (RelEntry h)) -> PerRel h rels -> Type where
   RKey : (r : Fin h.counts.nRelations) -> (k : Fin (length (index r rels).declared)) -> RawConstraint h rels us
+  ROverlapKey : (r : Fin h.counts.nRelations) -> (k : Fin (length (index r rels).overlapKeys)) -> RawConstraint h rels us
   RInclusion : RawInclusion h rels us -> RawConstraint h rels us
   ||| A tuple constraint over a base relation, its predicate typed once over the relation's heading.
   RTuple : (r : Fin h.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
@@ -790,6 +803,24 @@ export
 keys : (r : Decl s DeclRelation) -> NonEmpty (KeyEntry s r)
 keys r = MkNonEmpty (MkKeyEntry r (MkRawKey (relEntry r).primary PrimaryIndex)) (map (declaredEntry r) (relEntry r).declared)
 
+||| A key of a relation whose last term is an overlap (PRIMARY KEY/UNIQUE ... WITHOUT OVERLAPS): its declaration, its
+||| equality columns and its range column. It determines no row: rows sharing the equality columns differ in the range.
+public export
+record OverlapKeyEntry (s : CheckedSchema) (r : Decl s DeclRelation) where
+  constructor MkOverlapKeyEntry
+  decl : Decl s DeclConstraint
+  equal : NonEmpty (Column s r)
+  period : Column s r
+
+overlapEntry : (r : Decl s DeclRelation) -> OverlapKeyed (Fin (Arity (relEntry r).heading)) (Fin s.header.counts.nConstraints)
+            -> OverlapKeyEntry s r
+overlapEntry r k = MkOverlapKeyEntry (sibling r DeclConstraint k.decl) (columnsFrom r k.equal) (MkColumn r k.period)
+
+||| The relation's declared keys whose last term is an overlap, in declaration order.
+export
+overlapKeys : (r : Decl s DeclRelation) -> List (OverlapKeyEntry s r)
+overlapKeys r = map (overlapEntry r) (relEntry r).overlapKeys
+
 ||| The relation's primary key columns, in the key's order.
 export
 primaryKey : (r : Decl s DeclRelation) -> NonEmpty (Column s r)
@@ -1009,6 +1040,8 @@ inclusionOf s k (RSetWise c p sw) = SetWise sw
 public export
 data ConstraintRole : CheckedSchema -> Type where
   KeyOf : (r : Decl s DeclRelation) -> KeyEntry s r -> ConstraintRole s
+  ||| A key whose last term is an overlap: violated as 23P01, an exclusion, under its own name.
+  OverlapKeyOf : (r : Decl s DeclRelation) -> OverlapKeyEntry s r -> ConstraintRole s
   InclusionOf : (child : Decl s DeclRelation) -> CheckedInclusion s -> ConstraintRole s
   TupleOf : (r : Decl s DeclRelation) -> TupleCheck (heading r) -> ConstraintRole s
 
@@ -1016,6 +1049,7 @@ export
 constraintRole : Decl s DeclConstraint -> ConstraintRole s
 constraintRole d@(MkDecl s DeclConstraint i) = case (index i s.constraints).role of
   RKey r k => KeyOf (MkDecl s DeclRelation r) (declaredEntry (MkDecl s DeclRelation r) (atSlot (index r s.relations).declared k))
+  ROverlapKey r k => OverlapKeyOf (MkDecl s DeclRelation r) (overlapEntry (MkDecl s DeclRelation r) (atSlot (index r s.relations).overlapKeys k))
   RInclusion inc@(RNative c _ _ _ _) => InclusionOf (MkDecl s DeclRelation c) (inclusionOf s i inc)
   RInclusion inc@(RSetWise c _ _) => InclusionOf (MkDecl s DeclRelation c) (inclusionOf s i inc)
   RTuple r t => TupleOf (MkDecl s DeclRelation r) t
@@ -1039,6 +1073,7 @@ allInclusions s = concatMap one (toList (zip (allSlots s.header.counts.nConstrai
       RInclusion inc@(RNative c p _ _ _) => [(c, p, inclusionOf s k inc)]
       RInclusion inc@(RSetWise c p _) => [(c, p, inclusionOf s k inc)]
       RKey _ _ => []
+      ROverlapKey _ _ => []
       RTuple _ _ => []
 
 ||| Inclusion dependencies out of the relation (it is the child), in declaration order.
@@ -2074,12 +2109,25 @@ zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 -- admitted construct is refused until its typed payload lands.
 data Decided : Type where
   DKey : (relation : String) -> (columns : NonEmpty String) -> Decided
+  ||| A declared key whose last term is an overlap: its equality columns and its range column.
+  DOverlapKey : (relation : String) -> (equal : NonEmpty String) -> (period : String) -> Decided
   DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> Decided
   ||| A set-wise inclusion, as Check.Schema.SetWise admitted it.
   DSetWise : (child : String) -> (parent : String) -> SetWiseInclusion -> Decided
   ||| A tuple constraint over a base relation, its predicate row-local, typed over the relation's heading once its
   ||| slots exist.
   DTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> Decided
+
+-- A list of at least two as its first ones and its last, or a list of one.
+data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
+
+splitLast : NonEmpty a -> LastSplit a
+splitLast (MkNonEmpty _ []) = NoSplit
+splitLast (MkNonEmpty x (y :: ys)) = let (front, l) = go y ys in SplitAt (MkNonEmpty x front) l
+  where
+    go : a -> List a -> (List a, a)
+    go z [] = ([], z)
+    go z (w :: ws) = let (front, l) = go w ws in (z :: front, l)
 
 -- A derived relation's own key's attributes (a declared key over it must hold them); none for a base relation.
 ownKey : RelationDesc -> Lookup (NonEmpty String)
@@ -2095,7 +2143,11 @@ checkKeyConstraint layers refs c p s =
     SideRefused [] => ice "a side refused with no refusal"
     SideRefused (x :: xs) => Refused (MkNonEmpty x xs)
     SideOk side => case declaredKey refs rp (ownKey side.desc) side of
-      Accepted cols => Done (DKey side.relation.name (neMap (.attribute) cols))
+      Accepted cols => case side.terms of
+        WithOverlap _ => case splitLast (neMap (.attribute) cols) of
+          SplitAt eq p => Done (DOverlapKey side.relation.name eq p)
+          NoSplit => ice "an overlap key of one column Keys admitted"
+        _ => Done (DKey side.relation.name (neMap (.attribute) cols))
       Declined rs => Refused rs
 
 ||| An inclusion dependency's two sides agree: as many attributes, and each child attribute's values within its parent
@@ -2313,6 +2365,16 @@ declaredOf h decided name d =
        DKey r cols => if r == name then [mapOutcome (\cs => MkKeyed x.slot cs) (slotsOfNames d.heading cols)] else []
        _ => []) decided))
 
+-- A relation's declared keys whose last term is an overlap, over its slots, in declaration order.
+overlapKeysOf : (h : Header) -> List (DecidedAt h) -> (name : String) -> (d : RelDraft h)
+             -> Outcome (List (OverlapKeyed (Fin (Arity d.heading)) (Fin h.counts.nConstraints)))
+overlapKeysOf h decided name d =
+  outcomes (concatMap (\x => case x.decided of
+    DOverlapKey r eq p => if r == name
+      then [andThen (slotsOfNames d.heading eq) (\es => mapOutcome (MkOverlapKeyed x.slot es) (slotOf d.heading p))]
+      else []
+    _ => []) decided)
+
 -- The native inclusions over the relations' slots.
 nativesOf : (h : Header) -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
          -> Outcome (List (NativeAt h rels))
@@ -2330,6 +2392,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
     one : DecidedAt h -> List (Outcome (NativeAt h rels))
     one x = case x.decided of
       DKey _ _ => []
+      DOverlapKey _ _ _ => []
       DSetWise _ _ _ => []
       DTuple _ _ _ _ => []
       DNative c p pairs unique =>
@@ -2347,6 +2410,10 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         case slotWhere (\(kd, _) => kd.decl == x.slot) (index ri rels).declared of
           Found ki => Done (MkConstraintEntry (RKey ri ki) x.disclosure)
           Missing => ice ("declared key " ++ r ++ " not among its relation's keys"))
+      DOverlapKey r _ _ => andThen (relationSlot h ds r) (\ri =>
+        case slotWhere (\k => k.decl == x.slot) (index ri rels).overlapKeys of
+          Found ki => Done (MkConstraintEntry (ROverlapKey ri ki) x.disclosure)
+          Missing => ice ("overlap key " ++ r ++ " not among its relation's overlap keys"))
       DNative _ _ _ _ => case findFirst (\n => n.constraint == x.slot) natives of
         Found n => Done (MkConstraintEntry (RInclusion (nativeRaw rels us n)) x.disclosure)
         Missing => ice "a native inclusion without its slots"
@@ -2454,8 +2521,9 @@ namedOf xs nm = map (\x => MkNamed (MkQualName x.lLayer (nm x.lDesc).text) x.lPa
 -- The relations as one vector over the header, each with its declared keys.
 relationsOf : (h : Header) -> List (DecidedAt h) -> List (String, RelDraft h) -> Outcome (Vect h.counts.nRelations (RelEntry h))
 relationsOf h decided drafts =
-  andThen (outcomes (map (\(n, d) => mapOutcome (\ks => MkRelEntry d.heading d.stored d.cols d.inhabited d.written d.primary ks d.definition)
-                                                 (declaredOf h decided n d)) drafts))
+  andThen (outcomes (map (\(n, d) => andThen (declaredOf h decided n d) (\ks =>
+                                      mapOutcome (\os => MkRelEntry d.heading d.stored d.cols d.inhabited d.written d.primary ks os d.definition)
+                                                 (overlapKeysOf h decided n d))) drafts))
           (vectOfLength h.counts.nRelations)
 
 -- Every declaration typed by the resolver's own decision; one that does not type was refused at its node, so here it

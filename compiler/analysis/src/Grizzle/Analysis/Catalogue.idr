@@ -449,6 +449,8 @@ data CheckShape : Type where
 public export
 data ConstraintClass : Type where
   NativeKey : ConstraintClass
+  ||| A key whose last term is an overlap, held by its exclusion (WITHOUT OVERLAPS) index.
+  NativeExclusion : ConstraintClass
   NativeInclusion : ConstraintClass
   NativeTuple : ConstraintClass
   SetWise : (atoms : NonEmpty Atom) -> (shape : CheckShape) -> ConstraintClass
@@ -800,6 +802,7 @@ readShape j = readThen (kindOf j) pick
 
 classJson : ConstraintClass -> Json
 classJson NativeKey = tagged "nativeKey" []
+classJson NativeExclusion = tagged "nativeExclusion" []
 classJson NativeInclusion = tagged "nativeInclusion" []
 classJson NativeTuple = tagged "nativeTuple" []
 classJson (SetWise as sh) = tagged "setWise" [("atoms", JArray (map atomJson (neToList as))), ("shape", shapeJson sh)]
@@ -809,6 +812,7 @@ readClass j = readThen (kindOf j) pick
   where
     pick : String -> Lookup ConstraintClass
     pick "nativeKey" = Found NativeKey
+    pick "nativeExclusion" = Found NativeExclusion
     pick "nativeInclusion" = Found NativeInclusion
     pick "nativeTuple" = Found NativeTuple
     pick "setWise" = readThen (field "atoms" (readNonEmpty readAtom) j) (\as => mapLookup (SetWise as) (field "shape" readShape j))
@@ -989,6 +993,7 @@ nativeAtCommit k = case constraintRole (checkPath k) of
   InclusionOf _ (NativeInclusion _) => True
   InclusionOf _ (SetWise _) => False
   KeyOf _ _ => False
+  OverlapKeyOf _ _ => False
   TupleOf _ _ => False
 
 -- A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones.
@@ -1007,6 +1012,7 @@ constraintsOfSchema s rels checks =
       decls = declarations s DeclConstraint
       declared = concatMap (\k => case constraintRole k of
                    KeyOf _ _ => [MkConstraintFacts (constraintRefOf (declPath k)) NativeKey]
+                   OverlapKeyOf _ _ => [MkConstraintFacts (constraintRefOf (declPath k)) NativeExclusion]
                    InclusionOf _ _ => []
                    TupleOf _ _ => []) decls
       natives = concatMap (\k => case constraintRole k of
@@ -1015,11 +1021,13 @@ constraintsOfSchema s rels checks =
                     AtCommit => map setWiseFacts (filter (\c => declPath (checkPath c) == declPath k) checks)
                   InclusionOf _ (SetWise _) => []
                   KeyOf _ _ => []
+                  OverlapKeyOf _ _ => []
                   TupleOf _ _ => []) decls
       setWise = map setWiseFacts (filter (not . nativeAtCommit) checks)
       tuples = concatMap (\k => case constraintRole k of
                  TupleOf _ _ => [MkConstraintFacts (constraintRefOf (declPath k)) NativeTuple]
                  KeyOf _ _ => []
+                 OverlapKeyOf _ _ => []
                  InclusionOf _ _ => []) decls
   in keys ++ declared ++ natives ++ setWise ++ tuples
 
@@ -1251,6 +1259,7 @@ foreignKeyChecks s c = concatMap check (declarations s DeclConstraint)
         AtCommit => []
       InclusionOf _ (SetWise _) => []
       KeyOf _ _ => []
+      OverlapKeyOf _ _ => []
       TupleOf _ _ => []
 
 -- The parent positions every native inclusion dependency lands on, by its parent (a unique index or a reference reads
@@ -1264,6 +1273,7 @@ nativeReferences s = concatMap one (declarations s DeclConstraint)
         [(declName (nativeParent i), map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i)))]
       InclusionOf _ (SetWise _) => []
       KeyOf _ _ => []
+      OverlapKeyOf _ _ => []
       TupleOf _ _ => []
 
 -- The relations whose declared keys hold unique indexes beside their primary key's.
@@ -1273,6 +1283,8 @@ secondaryKeyed s = concatMap one (declarations s DeclConstraint)
     one : Decl s DeclConstraint -> List QualName
     one k = case constraintRole k of
       KeyOf r _ => [declName r]
+      -- an exclusion's GiST index is no unique index beside the primary key's
+      OverlapKeyOf _ _ => []
       InclusionOf _ _ => []
       TupleOf _ _ => []
 

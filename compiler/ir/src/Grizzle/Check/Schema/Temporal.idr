@@ -26,6 +26,54 @@ export
 sideColumns : TemporalSide -> NonEmpty SideColumn
 sideColumns = (.columns)
 
+-- The relation's attributes, each with its position in the heading's order and its type.
+positioned : RelationDesc -> List (String, (Bits32, TypeDesc))
+positioned r = go 0 (heading r)
+  where
+    go : Bits32 -> List (String, TypeDesc) -> List (String, (Bits32, TypeDesc))
+    go _ [] = []
+    go j ((n, t) :: rest) = (n, (j, t)) :: go (j + 1) rest
+
+    heading : RelationDesc -> List (String, TypeDesc)
+    heading x = case x.definition of
+      DefinitionBase _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
+      DefinitionDerived hd _ => map (\a => (a.name.text, a.type)) (neToList hd)
+
+-- One term of a temporal side: an attribute, or an overlap term over a range attribute (each at its own node), its
+-- column and whether it reads for overlap.
+termAt : QualName -> List (String, (Bits32, TypeDesc)) -> JsonPath -> (Nat, TermDesc) -> Verdict (SideColumn, Bool)
+termAt rel cols at (j, t) = case t of
+  TermAttribute a => column a.text (\_ => False)
+  TermOverlap a => case lookupAssoc a.text cols of
+    Found (_, TypeRange _) => column a.text (\_ => True)
+    Found _ => declinedAt (at ++ [AtIndex j]) (OverlapNotRange rel a.text)
+    Missing => column a.text (\_ => True)
+  TermPred _ => declinedAt (at ++ [AtIndex j]) (NotImplemented "a predecessor term beside an overlap term")
+  where
+    column : String -> (() -> Bool) -> Verdict (SideColumn, Bool)
+    column a overlap = case lookupAssoc a cols of
+      Found (k, ty) => Accepted (MkSideColumn a k ty, overlap ())
+      Missing => declinedAt (at ++ [AtIndex j]) (UnknownAttribute rel a NoNearest)
+
+||| A side holding an overlap term: each term's column in the side's order, and the indices of its overlap terms (each
+||| over a range attribute; any other term an attribute). Refused at each term that names no attribute, reads for
+||| overlap an attribute that is no range, or is a predecessor.
 export
 checkTemporalTerms : (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty TermDesc -> Verdict TemporalSide
-checkTemporalTerms _ _ at _ = declinedAt at (NotImplemented "a temporal (overlap) term")
+checkTemporalTerms rel r at ts =
+  case allAccepted (numbered ts) of
+    Declined rs => Declined rs
+    Accepted cs => case overlapsOf 0 (neToList cs) of
+      (o :: os) => Accepted (MkTemporalSide (neMap fst cs) (MkNonEmpty o os))
+      [] => declinedAt at (NotImplemented "a temporal side with no overlap term")
+  where
+    numbered : NonEmpty TermDesc -> NonEmpty (Verdict (SideColumn, Bool))
+    numbered (MkNonEmpty t rest) = MkNonEmpty (termAt rel (positioned r) at (0, t)) (go 1 rest)
+      where
+        go : Nat -> List TermDesc -> List (Verdict (SideColumn, Bool))
+        go _ [] = []
+        go j (x :: xs) = termAt rel (positioned r) at (j, x) :: go (S j) xs
+
+    overlapsOf : Nat -> List (SideColumn, Bool) -> List Nat
+    overlapsOf _ [] = []
+    overlapsOf i ((_, o) :: rest) = (if o then [i] else []) ++ overlapsOf (S i) rest

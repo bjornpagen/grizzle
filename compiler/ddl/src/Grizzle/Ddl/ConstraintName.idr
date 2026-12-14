@@ -75,6 +75,20 @@ export
 uniqueOf : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> UniqueEntry (Column s r) (Decl s DeclConstraint) -> Outcome SqlIdent
 uniqueOf r u = andThen (user (declName r).name) (\t => mapOutcome (uniqueIdent t) (user (declName (uniqueName u)).name))
 
+||| A key whose last term is an overlap: its UNIQUE ... WITHOUT OVERLAPS constraint, and the GiST index PostgreSQL
+||| names after it, `<table>__<columns>__excl` (Derived ExclusionName over its equality columns then its range column),
+||| the name a write that overlaps a row reports under 23P01.
+export
+overlapKeyIdent : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> OverlapKeyEntry s r -> Outcome SqlIdent
+overlapKeyIdent r k =
+  andThen (user (declName r).name) (\t =>
+  andThen (traverseUser (map columnName (neToList k.equal ++ [k.period]))) (\cs =>
+  Done (spell (Derived ExclusionName (OnUser t cs)))))
+  where
+    traverseUser : List String -> Outcome (List UserName)
+    traverseUser [] = Done []
+    traverseUser (x :: xs) = andThen (user x) (\u => mapOutcome (u ::) (traverseUser xs))
+
 -- The UNIQUE of the relation a declared key's index is: the one whose sources hold the key's declaration.
 uniqueHolding : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> Decl s DeclConstraint -> Lookup (UniqueEntry (Column s r) (Decl s DeclConstraint))
 uniqueHolding r d = findFirst (\u => any holds (neToList u.sources)) (relationUniques r)
@@ -97,6 +111,7 @@ constraintIdent d = case constraintRole d of
       ImpliedByPrimary => primaryKeyOf r
       OwnUnique => enforcedBy r d
       ImpliedBy o => enforcedBy r o
+    OverlapKeyOf r k => overlapKeyIdent r k
     InclusionOf child _ => andThen (user (declName child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName d).name))
     TupleOf r _ => andThen (user (declName r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName d).name))
   where

@@ -150,4 +150,5 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations s DeclConstrain
                                          (nativePairs i) ProbeArrivals]
         Immediate _ => Done []
       KeyOf _ _ => Done []
+      OverlapKeyOf _ _ => Done []
       TupleOf _ _ => Done []
