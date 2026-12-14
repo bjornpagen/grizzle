@@ -318,6 +318,10 @@ formatRefusalKind (StampUnreached r a) =
   "the stamp " ++ quoted a ++ " of " ++ qual r ++ " is carried by inclusions that reach no one parent stamp at one key (none, two clocks or keys, or a cycle)"
 formatRefusalKind (StampClockDisagrees r a) =
   "the stamp " ++ quoted a ++ " of " ++ qual r ++ " is of a clock another stamp holds at another domain or key types"
+formatRefusalKind (WatchReadsClock w) =
+  "the watch " ++ qual w ++ " reads the transaction time: time passing is no change a write makes, so no change would wake it; watch a read of stored rows"
+formatRefusalKind (WatchCallsFunction w f) =
+  "the watch " ++ qual w ++ " calls the function " ++ quoted f ++ ", whose body reads relations its plan does not show; watch a read that states them"
 formatRefusalKind (PatternTooCostly pat (PastStackFloor d l)) =
   "the pattern " ++ shown pat ++ " compiles along a path of " ++ show d ++ " repeated items, past the " ++ show l
     ++ " a write compiles at PostgreSQL's smallest stack setting; lower its counts"

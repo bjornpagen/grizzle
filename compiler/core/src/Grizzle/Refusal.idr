@@ -359,6 +359,10 @@ data RefusalKind : Type where
   StampUnreached : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A declared stamp whose clock another stamp holds at another domain or key types.
   StampClockDisagrees : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A watch of a read over the transaction time: time passing is no change a write makes.
+  WatchReadsClock : (watch : QualName) -> RefusalKind
+  ||| A watch of a read calling a declared function, whose body's reads are not in the read's plan.
+  WatchCallsFunction : (watch : QualName) -> (function : String) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
@@ -563,6 +567,8 @@ refusalCodes =
   , (220, "StampChildless")
   , (221, "StampUnreached")
   , (222, "StampClockDisagrees")
+  , (223, "WatchReadsClock")
+  , (224, "WatchCallsFunction")
   , (301, "KeyTooWide")
   , (302, "UnboundedKeyText")
   , (303, "KeyRepeatsAttribute")
@@ -689,6 +695,8 @@ refusalCodeNumber (StampOutsideKey _ _) = coded 219 "StampOutsideKey" Refl Refl
 refusalCodeNumber (StampChildless _ _) = coded 220 "StampChildless" Refl Refl
 refusalCodeNumber (StampUnreached _ _) = coded 221 "StampUnreached" Refl Refl
 refusalCodeNumber (StampClockDisagrees _ _) = coded 222 "StampClockDisagrees" Refl Refl
+refusalCodeNumber (WatchReadsClock _) = coded 223 "WatchReadsClock" Refl Refl
+refusalCodeNumber (WatchCallsFunction _ _) = coded 224 "WatchCallsFunction" Refl Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
 refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl
