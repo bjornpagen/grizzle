@@ -78,6 +78,9 @@ data StmtParam : Type where
   ScalarArg : (param : String) -> ScalarTy -> StmtParam
   RowsField : (param : String) -> (field : Attribute) -> StmtParam
   SplitColumn : (splitRead : Nat) -> (column : Attribute) -> StmtParam
+  ||| One column of a nested read's parent rows (Logical.Rel's RowsOfParent): an array of the parent result's cells of
+  ||| that column, one per parent row in the parent's order.
+  ParentField : (field : Attribute) -> StmtParam
   ||| A keyset page statement's own parameter (Logical.Sql's PageParam): its rows, or a part of its anchor.
   PageArg : PageParam -> StmtParam
 

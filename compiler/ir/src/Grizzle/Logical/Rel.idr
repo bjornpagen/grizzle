@@ -94,6 +94,24 @@ derivedRefName (MkDerivedRef q _ _) = q
 
 ||| One atom of a match region. Atoms read only the correlation context, never each other: a region is a conjunctive
 ||| query over independent inputs (correlation between inputs is a dependent join, `DJoin`).
+||| Where a rows atom's rows come from: a relation parameter of the program, by its name; or the parent rows a nested
+||| read's child statement reads, one entry per row of its parent's result, which no author's parameter can be.
+public export
+data RowsSource = RowsOfParam String | RowsOfParent
+
+export
+Eq RowsSource where
+  RowsOfParam a == RowsOfParam b = a == b
+  RowsOfParent == RowsOfParent = True
+  _ == _ = False
+
+export
+Ord RowsSource where
+  compare RowsOfParent RowsOfParent = EQ
+  compare RowsOfParent (RowsOfParam _) = LT
+  compare (RowsOfParam _) RowsOfParent = GT
+  compare (RowsOfParam a) (RowsOfParam b) = compare a b
+
 public export
 data Atom : List Heading -> List Heading -> Heading -> Type where
   ||| A stored relation of the catalogue: a table the installation creates (base or imported), read by its name.
@@ -104,8 +122,9 @@ data Atom : List Heading -> List Heading -> Heading -> Type where
   AtomDerived : DerivedRef h -> Atom renv cenv h
   ||| A relation an enclosing `Let` or `Fix` binds (the recursion's own rows are `Fix`'s binding).
   AtomLet : (hd : Heading) -> LetIx renv hd -> Atom renv cenv hd
-  ||| A rows parameter of the program (a load reads the rows COPY wrote).
-  AtomRows : (param : String) -> (hd : Heading) -> Atom renv cenv hd
+  ||| Rows a statement binds as arrays: a rows parameter of the program (a load reads the rows COPY wrote), or a nested
+  ||| read's parent rows (RowsSource).
+  AtomRows : (source : RowsSource) -> (hd : Heading) -> Atom renv cenv hd
   ||| A constant relation written inline: its rows, one literal per attribute in the heading's order.
   AtomValues : (hd : Heading) -> List (LitRow (attributes hd)) -> Atom renv cenv hd
   ||| A declared set-returning function, its arguments over the correlation context.
@@ -588,7 +607,7 @@ data AtomIdentity : Type where
   ||| A derived relation, by its name (two reads of one derived relation have one identity).
   OfDerived : QualName -> AtomIdentity
   OfLet : Nat -> AtomIdentity
-  OfRows : String -> AtomIdentity
+  OfRows : RowsSource -> AtomIdentity
   ||| A constant relation, by its rows (two equal constant relations are one); its row count is their length.
   OfValues : List (List Literal) -> AtomIdentity
   ||| A call, by its function and its arguments' keys.
@@ -1141,7 +1160,7 @@ dropLetRows eq with (unlets (Drop ThinId) body) proof e
 public export
 data ClosedAtom : Heading -> Type where
   ClosedRel : RelRef h -> ClosedAtom h
-  ClosedRows : (param : String) -> (hd : Heading) -> ClosedAtom hd
+  ClosedRows : (source : RowsSource) -> (hd : Heading) -> ClosedAtom hd
   ClosedValues : (hd : Heading) -> List (LitRow (attributes hd)) -> ClosedAtom hd
 
 closedAtom : ClosedAtom h -> Atom renv cenv h

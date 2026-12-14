@@ -330,12 +330,13 @@ inputOf env at ps = traverseO one ps
     one (ScalarWire n ty w) = mapOutcome (FieldInput (propKey n)) (wireOf env at (MkWireType ty (wireBytes w) (wireContent w)))
     one (RowsWire n aws) = mapOutcome (RowsInput (propKey n)) (headingWires env at aws)
 
-||| A statement parameter its caller sends: a scalar argument, one field of a relation parameter (one array) or a page's
-||| own; never a split read's column, which a write function fills itself.
+||| A statement parameter its caller sends: a scalar argument, one field of a relation parameter (one array), a page's
+||| own or one column of a nested read child's parent rows (one array); never a split read's column, which a write function fills itself.
 data Sent : StmtParam -> Type where
   SentScalar : Sent (ScalarArg n t)
   SentField : Sent (RowsField n a)
   SentPage : Sent (PageArg pp)
+  SentParent : Sent (ParentField a)
 
 ||| A sent statement parameter, with its proof.
 SentParam : Type
@@ -346,6 +347,7 @@ sentOrFilled : (p : StmtParam) -> Either (Nat, Attribute) (Sent p)
 sentOrFilled (ScalarArg _ _) = Right SentScalar
 sentOrFilled (RowsField _ _) = Right SentField
 sentOrFilled (PageArg _) = Right SentPage
+sentOrFilled (ParentField _) = Right SentParent
 sentOrFilled (SplitColumn n a) = Left (n, a)
 
 -- A list beside each element's position.
@@ -368,21 +370,25 @@ stmtParamType ns (ScalarArg _ t ** SentScalar) = sqlTypeOf ns t
 stmtParamType ns (RowsField _ a ** SentField) = TyArray (sqlTypeOf ns a.attributeTy)
 stmtParamType ns (PageArg PageRows ** SentPage) = sqlTypeOf ns TyInt8
 stmtParamType ns (PageArg (AnchorPart _ t) ** SentPage) = sqlTypeOf ns t
+stmtParamType ns (ParentField a ** SentParent) = TyArray (sqlTypeOf ns a.attributeTy)
 
 ||| An input member by name, with its position.
 memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
 memberAt [] _ = Missing
 memberAt (m :: ms) n = if keyText (memberName m) == n then Found FZ else mapLookup FS (memberAt ms n)
 
-||| Sent parameters as they bind: a scalar argument, one relation parameter's run of field arrays, or a page's own, each
-||| sent one its `p_k`.
-data Bound = BoundScalar String SqlIdent | BoundRun String (List1 (UserName, SqlIdent)) | BoundPage PageParam
+||| Sent parameters as they bind: a scalar argument, one relation parameter's run of field arrays, a page's own, each
+||| sent one its `p_k`, or a child's run of parent-row arrays.
+data Bound = BoundScalar String SqlIdent | BoundRun String (List1 (UserName, SqlIdent)) | BoundPage PageParam | BoundParents
 
 ||| Sent parameters grouped into runs: each relation parameter's consecutive field arrays one run.
 runsOf : List (Fin n, SentParam) -> List Bound
 runsOf [] = []
 runsOf ((k, (ScalarArg n _ ** SentScalar)) :: rest) = BoundScalar n (paramIdent k) :: runsOf rest
 runsOf ((_, (PageArg pp ** SentPage)) :: rest) = BoundPage pp :: runsOf rest
+runsOf ((_, (ParentField _ ** SentParent)) :: rest) = case runsOf rest of
+  BoundParents :: more => BoundParents :: more
+  gs => BoundParents :: gs
 runsOf ((k, (RowsField n a ** SentField)) :: rest) = join (runsOf rest)
   where
     join : List Bound -> List Bound
@@ -401,7 +407,7 @@ record OwnParams (k : Nat) (root : InputRoot) where
 ||| Sent parameters as the input members they read, each once, in the order they bind: a scalar argument its field
 ||| member, a relation parameter's run of field arrays its relation member (every field, in its heading's order;
 ||| anything else is an internal error, the planner having bound them so), a page's own and a child's parent rows
-||| (Plan.Catalogue's `parentRows` run) as `own` binds them.
+||| (its run of `ParentField`s) as `own` binds them.
 rootParamsOf : (ms : List InputMember) -> (own : OwnParams (length ms) root) -> List (Fin n, SentParam)
             -> Outcome (List (RootParam (length ms) root))
 rootParamsOf ms own ps = traverseO one (runsOf ps)
@@ -412,16 +418,15 @@ rootParamsOf ms own ps = traverseO one (runsOf ps)
         FieldInput _ _ => Done (FromInput i)
         RowsInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
-    one (BoundRun n names) =
-      if n == parentRows then own.parents
-      else case memberAt ms n of
-        Found i => case index' ms i of
-          RowsInput _ fs =>
-            if map (keyText . fst) fs == map (userNameText . fst) (forget names) then Done (FromInput i)
-            else ice (LengthsDiffer PairFieldArrays WholeInstallation)
-          FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
-        Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+    one (BoundRun n names) = case memberAt ms n of
+      Found i => case index' ms i of
+        RowsInput _ fs =>
+          if map (keyText . fst) fs == map (userNameText . fst) (forget names) then Done (FromInput i)
+          else ice (LengthsDiffer PairFieldArrays WholeInstallation)
+        FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
+      Missing => ice (Missed (LookupMember MParameter WholeInstallation))
     one (BoundPage pp) = own.page pp
+    one BoundParents = own.parents
 
 -- A parameter a statement's root has none of: the planner's error.
 noOwn : Outcome (RootParam k root)
@@ -883,6 +888,7 @@ signatureOf cs ns ps reads =
     one : Bound -> Outcome (String, InputAt)
     one (BoundScalar n v) = mapOutcome (\t => (n, ScalarParam v t)) (scalarTy n)
     one (BoundPage _) = ice (Missed (LookupMember MParameter WholeInstallation))
+    one BoundParents = ice (Missed (LookupMember MParameter WholeInstallation))
     one (BoundRun n (f ::: fs)) =
       andThen (field f) (\x => mapOutcome (\xs => (n, RowsArrays (x ::: xs))) (traverseO field fs))
       where

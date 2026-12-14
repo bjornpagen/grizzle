@@ -147,7 +147,7 @@ data Distinctness : Type where
 public export
 data AtomSize : Type where
   Rows : Nat -> AtomSize
-  ParamRows : (param : String) -> AtomSize
+  ParamRows : (source : RowsSource) -> AtomSize
   Unbounded : AtomSize
   LetRows : (position : Nat) -> AtomSize
   DeclaredRows : (fn : String) -> AtomSize
@@ -159,7 +159,7 @@ data AtomSource : Type where
   Table : QualName -> AtomSource
   Derived : QualName -> AtomSource
   LetBound : Nat -> AtomSource
-  RowsParam : String -> AtomSource
+  RowsParam : RowsSource -> AtomSource
   ConstantRows : List (List Literal) -> AtomSource
   CallRows : (fn : String) -> List NamedKey -> AtomSource
 
@@ -779,7 +779,9 @@ atomOfView v =
         OfDerived q => MkRegionAtom (Derived q) (cast32 v.arity) keys Distinct Unbounded
         OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
                                 (LetRows n)
-        OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)
+        OfRows p@(RowsOfParam _) => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)
+        -- a nested read's parent rows: one entry per parent row, so a column subset may repeat
+        OfRows RowsOfParent => MkRegionAtom (RowsParam RowsOfParent) (cast32 v.arity) keys Duplicates (ParamRows RowsOfParent)
         OfValues rows => MkRegionAtom (ConstantRows rows) (cast32 v.arity) keys Duplicates (Rows (length rows))
         OfCall fn args => MkRegionAtom (CallRows fn args) (cast32 v.arity) keys Duplicates (DeclaredRows fn)
 

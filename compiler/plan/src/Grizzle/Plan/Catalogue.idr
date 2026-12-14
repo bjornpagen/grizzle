@@ -91,16 +91,9 @@ record Spelling where
   ||| (Ddl.ConstraintName.computedCheckIdent): the name a write raises 23514 under.
   computedCheckIdent : QualName -> UserName -> Outcome SqlIdent
 
-||| The relation parameter a nested read's child statement reads its parent's rows from: one array per column of the
-||| child's `parent` heading, an entry per parent row in the parent's row order (never deduplicated), named by a rows
-||| name no author's parameter can spell (`#` is no name character), as SplitRows' are. Lower binds each field from the
-||| parent's result cells at the child's `parentPositions`.
-export
-parentRows : String
-parentRows = "#parent"
-
-||| A child statement's leading column: the 1-based ordinal of the parent row (in `parentRows`' order) each child row
-||| belongs to, int8 (`unnest(...) WITH ORDINALITY`). The runtime groups the child's rows by it and strips it.
+||| A child statement's leading column: the 1-based ordinal of the parent row (in the order its parent rows are sent,
+||| Logical.Rel's RowsOfParent) each child row belongs to, int8 (`unnest(...) WITH ORDINALITY`). The runtime groups the
+||| child's rows by it and strips it.
 export
 nestOrdinal : SqlIdent
 nestOrdinal = spell (Fixed NestOrdinal)
@@ -108,9 +101,10 @@ nestOrdinal = spell (Fixed NestOrdinal)
 ||| One child of a nested read planned as its own statement, driven by its parent's rows: its name and cardinality (the
 ||| OutChild's), the parent's result columns it reads (`parent`, in heading order) and their positions in the parent's
 ||| result heading (the read's root heading for a child, its parent child's `chosenHead` for a grandchild), its
-||| parameters (the read's own, then `parentRows`' fields), its printed statement (leading `nestOrdinal`, then
-||| `chosenHead`'s columns, ordered by the ordinal then the child's result order), its occurrences and its chosen plan, and
-||| its own children, each driven by this child's rows. Public, so a lowering recurses on `children` structurally.
+||| parameters (the read's own, then a `ParentField` per `parent` column), its printed statement (leading
+||| `nestOrdinal`, then `chosenHead`'s columns, ordered by the ordinal then the child's result order), its occurrences
+||| and its chosen plan, and its own children, each driven by this child's rows. Public, so a lowering recurses on
+||| `children` structurally.
 public export
 record PlannedChild (plan : IndexPlan) where
   constructor MkPlannedChild
@@ -454,13 +448,13 @@ Show SplitRows where
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
 -- program's own, typed by the same check that made its parameters.
 export
-paramAt : (ps : List StmtParam) -> String -> (k : ParamKind) -> Outcome (ParamSql (length ps) k)
-paramAt ps n (ParamScalar t) = mapOutcome EParam (go ps)
+paramAt : (ps : List StmtParam) -> ParamKey -> (k : ParamKind) -> Outcome (ParamSql (length ps) k)
+paramAt ps key (ParamScalar t) = mapOutcome EParam (go ps)
   where
     go : (qs : List StmtParam) -> Outcome (Fin (length qs))
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
     go (ScalarArg m t' :: rest) =
-      if m == n
+      if ByName m == key
         then if t' == t then Done FZ else Internal (MkIce InPlanCatalogue (Mistyping (TermType (spellTy t) (spellTy t'))))
         else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
@@ -470,7 +464,7 @@ paramAt ps _ (ParamPage pp) = mapOutcome EParam (go ps)
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
     go (PageArg pp' :: rest) = if pp' == pp then Done FZ else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
-paramAt ps n (ParamRows h) = case go ps of
+paramAt ps key (ParamRows h) = case go ps of
   (f :: fs) => if map fst (f :: fs) == h.attributes
                  then Done (map (EParam . snd) (f ::: fs))
                  else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
@@ -478,8 +472,9 @@ paramAt ps n (ParamRows h) = case go ps of
   where
     go : (qs : List StmtParam) -> List (Attribute, Fin (length qs))
     go [] = []
-    go (RowsField m a :: rest) = if m == n then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
-    go (SplitColumn r a :: rest) = if show (MkSplitRows r) == n then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (RowsField m a :: rest) = if ByName m == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (SplitColumn r a :: rest) = if ByName (show (MkSplitRows r)) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (ParentField a :: rest) = if ParentKey == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (_ :: rest) = map (map FS) (go rest)
 
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
@@ -1590,7 +1585,7 @@ splitChanges deps w split cs = go 0 0 cs
       else case guards of
         (_ :: _) => refuseAt w.at (NotImplemented GuardedChangeFromStoredRows)
         [] =>
-          let fed = mkJoin ih (AtomsSnoc AtomsNil (AtomRows (show (MkSplitRows n)) ih)) [] (identityProj {ctx = []} ih) BagHead in
+          let fed = mkJoin ih (AtomsSnoc AtomsNil (AtomRows (RowsOfParam (show (MkSplitRows n))) ih)) [] (identityProj {ctx = []} ih) BagHead in
           andThen (demandsOfRel deps w.path w.at input) $ \ds =>
           mapOutcome (\(ss, cs') => (MkSplitReady i (MkProbeTerm ih input ds) :: ss, MkChange op th target ih fed [] asg :: cs'))
             (go (S i) (S n) rest)

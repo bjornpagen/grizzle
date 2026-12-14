@@ -141,7 +141,7 @@ insertProgram s r =
   andThen (columnModes s r) (\modes =>
   andThen (headingNamed (MkQualName (declName (envOf s) r).schema (rel ++ "Rows")) (filter (callerWritten modes) (attributes (heading (envOf s) r))))
     (\hin =>
-      let input = mkJoin hin (AtomsSnoc AtomsNil (AtomRows "rows" hin)) [] (identityProj {ctx = []} hin) BagHead in
+      let input = mkJoin hin (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "rows") hin)) [] (identityProj {ctx = []} hin) BagHead in
       mapOutcome (\asg => WriteLogical (MkWriteIR (programAt DeclUpdateProgram (declName (envOf s) r) "insert") (declAt (envOf s) r) CallMode
           [RowsParam "rows" hin] [MkStratum (MkChange op (heading (envOf s) r) (relRef s r) hin input [] asg) []] [] []))
         (assignmentAt (declAt (envOf s) r) (declName (envOf s) r) InsertingChange [] modes hin (attributes (heading (envOf s) r)))))

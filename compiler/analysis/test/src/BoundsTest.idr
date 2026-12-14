@@ -82,7 +82,7 @@ atomOfQ : QAtom -> Atom [] [] H
 atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 [1]) []) [])
 atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 []) []) [])
 atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 1 []) []) [])
-atomOfQ (MkQAtom Param r) = AtomRows r H
+atomOfQ (MkQAtom Param r) = AtomRows (RowsOfParam r) H
 atomOfQ (MkQAtom Lit _) = AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]
 
 numbered : List a -> List (Nat, a)
@@ -260,7 +260,7 @@ checkQuery t q = case sizeOfQuery noCalls q of
         tallyOne : Tally -> List (String, List Tuple) -> Tally
         tallyOne acc db =
           let actual = count q db
-              limit = evalBound b (tableRows q.atoms db) (\p => length (relOf db p))
+              limit = evalBound b (tableRows q.atoms db) (\p => case p of { RowsOfParam n => length (relOf db n); RowsOfParent => 0 })
            in if actual > limit
                 then { violations $= (("under-bound " ++ show actual ++ " > " ++ show limit ++ " on " ++ show q
                                        ++ " db " ++ show db) ::) } acc

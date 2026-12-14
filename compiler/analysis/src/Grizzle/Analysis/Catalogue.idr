@@ -1043,7 +1043,7 @@ data AtomSource : Type where
   ||| A catalogue relation (base or derived), its heading.
   FromRelation : QualName -> Heading -> AtomSource
   ||| A rows parameter of the program, its heading.
-  FromRows : (param : String) -> Heading -> AtomSource
+  FromRows : (source : RowsSource) -> Heading -> AtomSource
   ||| A let binding or a constant relation: nothing of the catalogue.
   FromNothing : AtomSource
   ||| A declared function: its body's reads are not known here.
@@ -1277,7 +1277,9 @@ inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt 
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
   SourceCol r c => case atomAtRow atoms r of
-    AtomRows p hd => Found (KeyBatchField p (userNameText (attributeName (colAttribute hd c))))
+    AtomRows (RowsOfParam p) hd => Found (KeyBatchField p (userNameText (attributeName (colAttribute hd c))))
+    -- a nested read's parent rows feed no write
+    AtomRows RowsOfParent _ => Missing
     AtomRel _ => Missing
     AtomDerived _ => Missing
     AtomLet _ _ => Missing

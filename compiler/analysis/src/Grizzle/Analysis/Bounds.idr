@@ -152,7 +152,7 @@ public export
 record CardBound where
   constructor MkCardBound
   factor : Nat
-  arrays : List String
+  arrays : List RowsSource
   tables : Exponent
 
 ||| The value of exactly `n` rows at most, independent of every table and array.
@@ -192,10 +192,10 @@ boundSum x y =
                      (concatMap (\(a, n) => replicate n a) (mapToList (unionCounts (counts x.arrays) (counts y.arrays))))
                      (maxExponent x.tables y.tables)
   where
-    counts : List String -> TotalMap String Nat
+    counts : List RowsSource -> TotalMap RowsSource Nat
     counts = foldl (\m, a => insertWithMap (+) a 1 m) emptyMap
 
-    unionCounts : TotalMap String Nat -> TotalMap String Nat -> TotalMap String Nat
+    unionCounts : TotalMap RowsSource Nat -> TotalMap RowsSource Nat -> TotalMap RowsSource Nat
     unionCounts m n = foldl (\acc, (a, k) => insertWithMap max a k acc) m (mapToList n)
 
 ||| The tighter of two values on one relation, by `compareBound`.
@@ -214,7 +214,7 @@ constantCap b = if b.tables.num == 0 && isNil b.arrays then Found b.factor else 
 ||| parameters have the given lengths: factor * prod (max 1 length) * ceil (N ^ (num / den)), N = max 1 tableRows. It is
 ||| at least the value's real number (the root is rounded up), which the exhaustive bound tests compare with a count.
 export
-evalBound : CardBound -> (tableRows : Nat) -> (arrayLength : String -> Nat) -> Nat
+evalBound : CardBound -> (tableRows : Nat) -> (arrayLength : RowsSource -> Nat) -> Nat
 evalBound (MkCardBound f as (MkExponent p q _)) tableRows arrayLength =
   let n = max 1 tableRows
       lens = foldl (\acc, a => acc * max 1 (arrayLength a)) 1 as
@@ -247,9 +247,9 @@ data Basis : Type where
   TableRows : (relation : QualName) -> Basis
   KeyOf : (relation : QualName) -> (key : NonEmpty Bits32) -> Basis
   LiteralRows : Nat -> Basis
-  ParamLength : (param : String) -> Basis
+  ParamLength : (source : RowsSource) -> Basis
   ||| A rows parameter is a set: its rows agreeing on every column are one.
-  SetParam : (param : String) -> Basis
+  SetParam : (source : RowsSource) -> Basis
   LimitRows : Nat -> Basis
   OneGroup : Basis
   DistinctConstants : Basis

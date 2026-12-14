@@ -330,7 +330,8 @@ record SomeAtoms (renv : List Heading) (cenv : List Heading) where
 atomSubject : String -> Atom renv cenv h -> QualName
 atomSubject _ (AtomRel r) = relRefName r
 atomSubject _ (AtomDerived r) = derivedRefName r
-atomSubject layer (AtomRows p _) = MkQualName (MkSchemaName layer) p
+atomSubject layer (AtomRows (RowsOfParam p) _) = MkQualName (MkSchemaName layer) p
+atomSubject layer (AtomRows RowsOfParent _) = MkQualName (MkSchemaName layer) "parent"
 atomSubject layer (AtomCall fn _ _) = MkQualName (MkSchemaName layer) fn
 atomSubject layer (AtomLet _ _) = MkQualName (MkSchemaName layer) "self"
 atomSubject layer (AtomValues _ _) = MkQualName (MkSchemaName layer) "values"
@@ -388,7 +389,7 @@ atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (na
     BaseMutable _ _ => Done (MkSomeAtom (heading (envOf (envCat env)) r) (AtomRel (relRef (envCat env) r)))
   Missing => refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
 atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsParams env) of
-  Found h => Done (MkSomeAtom h (AtomRows (nameText n) h))
+  Found h => Done (MkSomeAtom h (AtomRows (RowsOfParam (nameText n)) h))
   Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
 atomOf env renv cenv src = case envSite env of
   ProgramRule _ => notYet env AtomOverOther
@@ -1690,7 +1691,7 @@ assignmentAt at rel kind key modes input fs =
 -- parameter.
 rowsOf : Env -> JsonPath -> Name -> Outcome (RelOut [] [])
 rowsOf env at p = case lookupMap (nameText p) (envRowsParams env) of
-  Found h => Done (MkRelOut h (mkJoin h (AtomsSnoc AtomsNil (AtomRows (nameText p) h)) [] (identityProj {ctx = []} h) BagHead))
+  Found h => Done (MkRelOut h (mkJoin h (AtomsSnoc AtomsNil (AtomRows (RowsOfParam (nameText p)) h)) [] (identityProj {ctx = []} h) BagHead))
   Missing => Refused (MkNonEmpty (refuseAt at (UnknownDeclaration DeclUpdateProgram (nameText p) NoNearest)) [])
 
 -- The relation parameters a change reads: its tuples' parameter, or each its relation expression reads as an atom or as

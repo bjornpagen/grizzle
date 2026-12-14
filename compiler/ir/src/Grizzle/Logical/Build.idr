@@ -450,7 +450,8 @@ atomKey : Atom renv cenv h -> List String
 atomKey (AtomRel (MkRelRef q hd _ _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]
 atomKey (AtomDerived (MkDerivedRef q hd _)) = ["D", tk (qualNameKey q), tk (headingKey hd)]
 atomKey (AtomLet hd ix) = ["L", nk (letPos ix), tk (headingKey hd)]
-atomKey (AtomRows p hd) = ["W", tk p, tk (headingKey hd)]
+atomKey (AtomRows (RowsOfParam p) hd) = ["W", tk p, tk (headingKey hd)]
+atomKey (AtomRows RowsOfParent hd) = ["P", tk (headingKey hd)]
 atomKey (AtomValues hd rows) = "V" :: tk (headingKey hd) :: nk (length rows) :: map (tk . rowSpelling . litRowLiterals) rows
 atomKey (AtomCall fn hd args) = ["C", tk fn, tk (headingKey hd), tk (namedSpelling args)]
 

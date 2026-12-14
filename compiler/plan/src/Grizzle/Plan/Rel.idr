@@ -93,7 +93,7 @@ record PlannedRel (0 ip : IndexPlan) (h : Heading) where
 public export
 data AtomRead : Type where
   TableRead : RelRef hd -> AtomRead
-  RowsRead : String -> Heading -> AtomRead
+  RowsRead : RowsSource -> Heading -> AtomRead
   OtherRead : String -> AtomRead
 
 export
@@ -399,7 +399,7 @@ negateTest MustNotExist = MustExist
 
 ||| An existence test's inner side: one relation parameter's rows, or one relation's (a set-wise check's probed parent).
 public export
-data TestSide = TestRows String | TestTable QualName
+data TestSide = TestRows RowsSource | TestTable QualName
 
 ||| An existence test a region carries: a semijoin or antijoin whose inner side is one relation parameter's rows or one
 ||| relation's, its conjuncts over that row and the region's row context (the inner row first), the rows one scan
@@ -483,12 +483,12 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
                  let spell = MkSpell [] (\st, _ =>
                                let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                                   else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
-                               andThen (st.stmtParam param (ParamRows t.inner)) (\arrays =>
+                               andThen (st.stmtParam (rowsKey param) (ParamRows t.inner)) (\arrays =>
                                  mapOutcome (\ws => testExpr t.kind (existsBody (paramRowsItem (sqlNames inp.catalogue) t.inner arrays (aliasIdent occ) cols) ws))
                                    (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj))) in
                  map (\rest => { constants := MkPredRef k spell :: rest.constants } rest) (go (S j) ri ts)
                (o :: os, _) =>
-                 let rel = MkDraftRel (ParamArrays occ (MkRowsSpell (\st, al, cs => mapOutcome (\arrays => paramRowsItem (sqlNames inp.catalogue) t.inner arrays al cs) (st.stmtParam param (ParamRows t.inner))))) t.inner (map (\c => (occ, c)) cols)
+                 let rel = MkDraftRel (ParamArrays occ (MkRowsSpell (\st, al, cs => mapOutcome (\arrays => paramRowsItem (sqlNames inp.catalogue) t.inner arrays al cs) (st.stmtParam (rowsKey param) (ParamRows t.inner))))) t.inner (map (\c => (occ, c)) cols)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] t.visits []) [])
                      keys = concatMap (keyOf ri occ cols) t.conj
                      keysOnly = length keys == length t.conj
@@ -692,7 +692,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
               parts = zip (natsBelow (length (forget cs))) (forget cs)
               partOf : {0 ar : Nat} -> StatementSpelling ar -> (Nat, Bits32) -> Outcome (SqlExpr ar NotNull)
               partOf st (j, c) = case indexList (toNat c) h.attributes of
-                Found at => st.stmtParam "" (ParamPage (AnchorPart j at.attributeTy))
+                Found at => st.stmtParam PageKey (ParamPage (AnchorPart j at.attributeTy))
                 Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn (SubjectRelation rel)))
               spell = MkSpell [(occ, names)] (\st, cols =>
                         andThen (gatherAll (\c => cols occ (toNat c)) (forget cs)) (\lhs =>
@@ -770,7 +770,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
     relOf f n reads locals occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-       in map (\names => MkDraftRel (ParamArrays occ (MkRowsSpell (\st, al, cs => mapOutcome (\arrays => paramRowsItem (sqlNames inp.catalogue) h arrays al cs) (st.stmtParam p (ParamRows h))))) h (map (\c => (occ, c)) names)
+       in map (\names => MkDraftRel (ParamArrays occ (MkRowsSpell (\st, al, cs => mapOutcome (\arrays => paramRowsItem (sqlNames inp.catalogue) h arrays al cs) (st.stmtParam (rowsKey p) (ParamRows h))))) h (map (\c => (occ, c)) names)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
               (paramColumns h)
     relOf _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
@@ -1051,8 +1051,8 @@ oneRow inp hd sel proj limit =
 ||| PageRows, the page's size + 1, so the runtime learns whether a next page exists) for a page.
 pageLimit : PageStmt -> RowLimit
 pageLimit WholeResult = AllRows
-pageLimit FirstPage = FirstRows (MkSpell [] (\st, _ => st.stmtParam "" (ParamPage PageRows)))
-pageLimit AfterAnchor = FirstRows (MkSpell [] (\st, _ => st.stmtParam "" (ParamPage PageRows)))
+pageLimit FirstPage = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
+pageLimit AfterAnchor = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
 
 ||| One arm or standalone rule, its rows wanted in `want` (Analysis.Closure's wanted order of its first region, the one
 ||| its demands asked an index for). The binding region and its tests share a base probe offset.
