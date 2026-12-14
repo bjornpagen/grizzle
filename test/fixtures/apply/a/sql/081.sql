@@ -1,1 +1,1 @@
-GRANT SELECT ("path") ON TABLE "TimebackStored"."ModulePath" TO "r__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT (n) ON TABLE "__grizzle__TimebackLists".cache_probe TO "l__TimebackLists__timeback_reader_app";

@@ -1,1 +1,1 @@
-ALTER TABLE "TimebackStored"."MediaUrl" ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaAbsent" TO "w__TimebackLists__timeback_writer_app_writer";

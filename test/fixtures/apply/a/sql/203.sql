@@ -1,1 +1,1 @@
-CREATE POLICY "timeback_reader_app_reader__select__policy" ON "TimebackStored"."MediaAbsent" AS PERMISSIVE FOR SELECT TO "r__TimebackLists__timeback_reader_app_reader" USING (true);
+GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaContentName" TO "w__TimebackLists__timeback_writer_app_writer";

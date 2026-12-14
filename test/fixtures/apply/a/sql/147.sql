@@ -1,1 +1,1 @@
-GRANT SELECT ("status") ON TABLE "TimebackStored"."MediaAbsent" TO "w__TimebackLists__timeback_reader_app_reader";
+GRANT INSERT ("configDigest") ON TABLE "TimebackStored"."ModulePath" TO "w__TimebackLists__timeback_loader_app_loader";

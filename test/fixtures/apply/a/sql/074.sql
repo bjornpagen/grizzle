@@ -1,1 +1,1 @@
-GRANT SELECT ("extension") ON TABLE "TimebackStored"."MediaFile" TO "r__TimebackLists__timeback_loader_app_loader";
+GRANT UPDATE (notes) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";

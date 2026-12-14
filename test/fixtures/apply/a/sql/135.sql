@@ -1,1 +1,1 @@
-GRANT SELECT ("verdict") ON TABLE "TimebackStored"."MediaAddress" TO "w__TimebackLists__timeback_loader_app_loader";
+GRANT INSERT ("status") ON TABLE "TimebackStored"."MediaAbsent" TO "w__TimebackLists__timeback_loader_app_loader";

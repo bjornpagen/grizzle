@@ -1,1 +1,1 @@
-CREATE DOMAIN "TimebackStored"."MediaAbsentStatus" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0, 1, 2, 3, 4, 5, 6, 7]::int2[]));
+GRANT "r__TimebackLists__timeback_writer_app_writer" TO "l__TimebackLists__timeback_writer_app" WITH INHERIT FALSE, SET TRUE;

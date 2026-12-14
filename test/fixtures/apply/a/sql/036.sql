@@ -1,1 +1,1 @@
-ALTER TABLE "__grizzle__TimebackLists".accepted_contract ADD CONSTRAINT accepted_contract__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__TimebackLists".contract (id);
+ALTER TABLE "TimebackStored"."MediaContentName" ADD CONSTRAINT "TimebackStored_in_MediaContentName_110" FOREIGN KEY ("urlDigest") REFERENCES "TimebackStored"."MediaAddress" ("urlDigest");

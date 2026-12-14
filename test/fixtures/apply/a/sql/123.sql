@@ -1,1 +1,1 @@
-GRANT INSERT ("extension") ON TABLE "TimebackStored"."MediaFile" TO "w__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT ("verdict") ON TABLE "TimebackStored"."MediaAddress" TO "r__TimebackLists__timeback_writer_app_writer";

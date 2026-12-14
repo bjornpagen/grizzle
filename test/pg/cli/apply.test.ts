@@ -2,18 +2,18 @@
  * `grizzle migrate` (packages/cli/src/apply.ts), run as the command line runs it (bin.ts from the checkout, its
  * PostgreSQL environment naming a fresh database of stock PostgreSQL 19), over gate one's QTI project
  * (test/fixtures/next-gate) and the folders and snapshots grizzle generated for it (test/fixtures/apply: release a,
- * `grizzle migrate new grizzle.config.ts init` of the project, 247 files and its version 3 snapshot; release b,
+ * `grizzle migrate new grizzle.config.ts init` of the project, 266 files and its version 3 snapshot; release b,
  * `grizzle migrate new grizzle.config.ts sla` after the reader's login deadline moved from 16_929 to 16_931 ms in
  * qti/TimebackLists.schema.ts, a restamp whose folder holds no file, its snapshot alone, accepting only its own
  * contract; the generated admin module's history statements, `admin.history` of `grizzle generate`'s
  * admin/TimebackLists.ts), in one sequence:
  *
- * - a fresh installation of a (no internals yet, so no lock): every file run whole, one receipt each numbered 0 to 246,
+ * - a fresh installation of a (no internals yet, so no lock): every file run whole, one receipt each numbered 0 to 265,
  *   generation 0 under a's contract, Ready under the snapshot's advice mode; and its repeat, a no-op;
  * - b's snapshot with its empty folder lost, as git keeps none: refused at once, the history untouched;
  * - b's folder (its restamp, given one no-op file of the test's so its receipt is numbered after a's) refused while a
  *   deployment leases a member no contract b accepts holds (GZ0918, naming it), and applied once only a lease of the
- *   reader's member under b's contract stands (generation 1, b's contract alone accepted, its receipt 247); its repeat a
+ *   reader's member under b's contract stands (generation 1, b's contract alone accepted, its receipt 266); its repeat a
  *   no-op;
  * - a repeat over a database the snapshot does not state (its advice mode and accepted contracts changed) refused,
  *   naming both, and a no-op once restored;
@@ -56,9 +56,9 @@ const root = "TimebackLists"
 const internals = `"__grizzle__${root}"`
 
 /** a's contract, b's, and the reader's member b's contract holds. */
-const contractA = "708bc03dd3fcdac14d5daac97aaa638759c66b0dd052381e98e5b422907798c9"
-const contractB = "5440d7668b56d67dc7418ee472b9c60faa3e79dc8882d20885a23f73f92f6bc8"
-const readerB = "ace1f6bde4ee1a53ad4d0baf48f4ebf00453f063562a3a157bc9d726b9e319c8"
+const contractA = "58e8fc4de357001596a3861c14be5ab197579fb08153af90a8697f5bede2f77d"
+const contractB = "e38c3b8383545f279cbadca1ff4c31490c55832f33cde21bc56bd929790b4974"
+const readerB = "9b45664a60a6db703505904bdf92db42272270fb51ef9a45ddb008c4ab4f1154"
 const reader = `l__${root}__timeback_reader_app`
 
 /** A member no contract holds. */
@@ -108,7 +108,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.deepEqual([fresh.status, ...fresh.lines], [0, `${a1} applied`], "a fresh install")
 			yield* holds(
 				`SELECT count(*), min(ordinal), max(ordinal) FROM ${internals}.migration_history`,
-				["247|0|246"],
+				["266|0|265"],
 				"one receipt a file, numbered from the history's first"
 			)
 			yield* holds(
@@ -168,7 +168,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			yield* holds(
 				`SELECT ordinal, file FROM ${internals}.migration_history WHERE folder = '2_b'`,
-				["247|001.sql"],
+				["266|001.sql"],
 				"a later folder's receipts numbered after every earlier one"
 			)
 			yield* holds(
@@ -238,7 +238,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[changed.status, ...changed.lines],
 				[
 					1,
-					`${a1} GZ0917 applied with other files than it holds now: its 247 receipts are not its 247 files'`
+					`${a1} GZ0917 applied with other files than it holds now: its 266 receipts are not its 266 files'`
 				],
 				"a committed file changed after it was applied"
 			)

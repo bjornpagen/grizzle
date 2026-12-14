@@ -1,1 +1,1 @@
-GRANT SELECT (contract) ON TABLE "__grizzle__TimebackLists".generation TO "TimebackLists__internals";
+GRANT INSERT (verdict) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";

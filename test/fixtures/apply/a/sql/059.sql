@@ -1,1 +1,1 @@
-GRANT UPDATE (state) ON TABLE "__grizzle__TimebackLists".installation TO "TimebackLists__internals";
+GRANT SELECT (login) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";

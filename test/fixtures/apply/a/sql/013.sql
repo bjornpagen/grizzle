@@ -1,1 +1,1 @@
-CREATE ROLE "w__TimebackLists__timeback_writer_app_writer" NOLOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE "w__TimebackLists__timeback_reader_app_reader" NOLOGIN NOINHERIT NOBYPASSRLS;

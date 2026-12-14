@@ -1,1 +1,1 @@
-GRANT SELECT ("module") ON TABLE "TimebackStored"."ModulePath" TO "r__TimebackLists__timeback_writer_app_writer";
+GRANT SELECT ("mediaDigest") ON TABLE "TimebackStored"."MediaUrl" TO "r__TimebackLists__timeback_reader_app_reader";

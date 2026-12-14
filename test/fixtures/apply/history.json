@@ -1,4 +1,16 @@
 {
+	"ownerForeign": {
+		"name": "s__e4glr5opkwljmsnotnjnyy4x2ywk6sjcyotksmlz6yzuostiqxsa",
+		"text": "SELECT g__0.g__1 AS g__1 FROM (SELECT __ns.nspname FROM pg_catalog.pg_namespace AS __ns WHERE pg_catalog.pg_has_role(CURRENT_USER, __ns.nspowner, 'MEMBER') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND __ns.nspname <> 'public' AND NOT EXISTS (SELECT FROM pg_catalog.pg_extension AS __e WHERE __e.extnamespace = __ns.oid) AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 2615 AND __d.objid = __ns.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_class AS __c JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __c.relnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __c.relowner, 'MEMBER') AND __c.relkind NOT IN ('i', 'I', 't') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1259 AND __d.objid = __c.oid AND __d.deptype IN ('e', 'i', 'a')) UNION SELECT __ns.nspname FROM pg_catalog.pg_proc AS __p JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __p.pronamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __p.proowner, 'MEMBER') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1255 AND __d.objid = __p.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_type AS __t JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __t.typnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __t.typowner, 'MEMBER') AND __t.typrelid = 0 AND __t.typelem = 0 AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1247 AND __d.objid = __t.oid AND __d.deptype IN ('e', 'i', 'a'))) AS g__0(g__1) ORDER BY g__0.g__1",
+		"advice": "",
+		"params": [],
+		"columns": [
+			{
+				"name": "g__1",
+				"type": "text"
+			}
+		]
+	},
 	"lock": {
 		"utility": "LOCK TABLE \"__grizzle__TimebackLists\".migration_history, \"__grizzle__TimebackLists\".generation, \"__grizzle__TimebackLists\".contract, \"__grizzle__TimebackLists\".contract_member, \"__grizzle__TimebackLists\".installation, \"__grizzle__TimebackLists\".accepted_contract, \"__grizzle__TimebackLists\".binding_lease IN SHARE ROW EXCLUSIVE MODE NOWAIT"
 	},
@@ -8,23 +20,39 @@
 		"advice": "",
 		"params": [],
 		"columns": [
-			{ "name": "folder", "type": "text" },
-			{ "name": "file", "type": "text" },
-			{ "name": "digest", "type": "bytea" }
+			{
+				"name": "folder",
+				"type": "text"
+			},
+			{
+				"name": "file",
+				"type": "text"
+			},
+			{
+				"name": "digest",
+				"type": "bytea"
+			}
 		]
 	},
 	"receipt": {
 		"name": "s__3js2fvldfy7oevjhdwelityn3mbjaq6jdyjj2uezj35t55sxev6q",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".migration_history AS g__0 (ordinal, folder, file, digest) VALUES ($1::int8, $2::text, $3::text, $4::bytea)",
 		"advice": "",
-		"params": ["int8", "text", "text", "bytea"],
+		"params": [
+			"int8",
+			"text",
+			"text",
+			"bytea"
+		],
 		"columns": []
 	},
 	"install": {
-		"name": "s__gskitg756vascp6xuwscdgijjx55o242ttk4gzndlyzpz5kvdxdq",
-		"text": "INSERT INTO \"__grizzle__TimebackLists\".installation AS g__0 (id, state, advice_mode) VALUES (true, E'ready', $1::text)",
+		"name": "s__ryrdmfzzhpi4woibuao4voee337y7obdnq4d7kelsbsihgth657q",
+		"text": "WITH q__1 AS (INSERT INTO \"__grizzle__TimebackLists\".cache_probe AS g__0 (id, n) VALUES (true, 0)) INSERT INTO \"__grizzle__TimebackLists\".installation AS g__0 (id, state, advice_mode) VALUES (true, E'ready', $1::text)",
 		"advice": "",
-		"params": ["text"],
+		"params": [
+			"text"
+		],
 		"columns": []
 	},
 	"fence": {
@@ -32,34 +60,56 @@
 		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'ready', E'migrating')",
 		"advice": "",
 		"params": [],
-		"columns": [{ "name": "transition", "type": "bool" }]
+		"columns": [
+			{
+				"name": "transition",
+				"type": "bool"
+			}
+		]
 	},
 	"rollback": {
 		"name": "s__2mymhit626b5z73u3mthece37wywuthlrev3pl3kh2qi3wtooz5q",
 		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'migrating', E'ready')",
 		"advice": "",
 		"params": [],
-		"columns": [{ "name": "transition", "type": "bool" }]
+		"columns": [
+			{
+				"name": "transition",
+				"type": "bool"
+			}
+		]
 	},
 	"serveFromReady": {
 		"name": "s__buwa2t5nmaulfz77z2ocjpekpukmf2ocgzi3k57yddz44ug5xo5q",
 		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'ready', E'ready')",
 		"advice": "",
 		"params": [],
-		"columns": [{ "name": "transition", "type": "bool" }]
+		"columns": [
+			{
+				"name": "transition",
+				"type": "bool"
+			}
+		]
 	},
 	"serveRetry": {
 		"name": "s__2mymhit626b5z73u3mthece37wywuthlrev3pl3kh2qi3wtooz5q",
 		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'migrating', E'ready')",
 		"advice": "",
 		"params": [],
-		"columns": [{ "name": "transition", "type": "bool" }]
+		"columns": [
+			{
+				"name": "transition",
+				"type": "bool"
+			}
+		]
 	},
 	"adviceMode": {
 		"name": "s__pdy5h2kjgkfgidllcjj2rruo6l5gwwswvmmwchugh65dezhcphwa",
 		"text": "UPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET advice_mode = $1::text",
 		"advice": "",
-		"params": ["text"],
+		"params": [
+			"text"
+		],
 		"columns": []
 	},
 	"withdraw": {
@@ -73,28 +123,40 @@
 		"name": "s__ighwl6awrphbwyrv2d4kdzh7v6wnlfejsqhul3ietuln4yykotha",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".accepted_contract AS g__0 (contract) VALUES ($1::bytea) ON CONFLICT (contract) DO NOTHING",
 		"advice": "",
-		"params": ["bytea"],
+		"params": [
+			"bytea"
+		],
 		"columns": []
 	},
 	"contract": {
 		"name": "s__hqryuld7ev3zumfn6g2qshbbjgjraf4wogig47roeg6ypt6fk7sq",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".contract AS g__0 (id) VALUES ($1::bytea) ON CONFLICT (id) DO NOTHING",
 		"advice": "",
-		"params": ["bytea"],
+		"params": [
+			"bytea"
+		],
 		"columns": []
 	},
 	"member": {
 		"name": "s__7e7omvncnkapn6csm44mlogctnyd6wslt6dmvwoh2qvvyewnia2a",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".contract_member AS g__0 (contract, login, member) VALUES ($1::bytea, $2::text, $3::bytea) ON CONFLICT (contract, login) DO NOTHING",
 		"advice": "",
-		"params": ["bytea", "text", "bytea"],
+		"params": [
+			"bytea",
+			"text",
+			"bytea"
+		],
 		"columns": []
 	},
 	"generation": {
 		"name": "s__tylxrbtgiw3jfx2ltsp5royjkgllaycys2t3ge24haa4b3kc5b5q",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".generation AS g__0 (ordinal, folder, contract) VALUES ($1::int8, $2::text, $3::bytea)",
 		"advice": "",
-		"params": ["int8", "text", "bytea"],
+		"params": [
+			"int8",
+			"text",
+			"bytea"
+		],
 		"columns": []
 	},
 	"live": {
@@ -103,16 +165,27 @@
 		"advice": "",
 		"params": [],
 		"columns": [
-			{ "name": "deployment", "type": "text" },
-			{ "name": "login", "type": "text" },
-			{ "name": "member", "type": "bytea" }
+			{
+				"name": "deployment",
+				"type": "text"
+			},
+			{
+				"name": "login",
+				"type": "text"
+			},
+			{
+				"name": "member",
+				"type": "bytea"
+			}
 		]
 	},
 	"drain": {
 		"name": "s__224y34jtzjnhrl762776uxhu57ub427wlhbrmducdg2e53wdnyrq",
 		"text": "DELETE FROM \"__grizzle__TimebackLists\".binding_lease AS g__0 WHERE g__0.deployment = $1::text",
 		"advice": "",
-		"params": ["text"],
+		"params": [
+			"text"
+		],
 		"columns": []
 	},
 	"connectGrantable": {
@@ -120,7 +193,12 @@
 		"text": "SELECT pg_catalog.has_database_privilege(pg_catalog.current_database(), E'CONNECT WITH GRANT OPTION') AS g__0",
 		"advice": "",
 		"params": [],
-		"columns": [{ "name": "g__0", "type": "bool" }]
+		"columns": [
+			{
+				"name": "g__0",
+				"type": "bool"
+			}
+		]
 	},
 	"installation": {
 		"name": "s__klkgmymdqjez75pntpx5zp4ecb25c3qajhcx4okrj3jgszjyijya",
@@ -128,8 +206,14 @@
 		"advice": "",
 		"params": [],
 		"columns": [
-			{ "name": "state", "type": "text" },
-			{ "name": "advice_mode", "type": "text" }
+			{
+				"name": "state",
+				"type": "text"
+			},
+			{
+				"name": "advice_mode",
+				"type": "text"
+			}
 		]
 	},
 	"accepted": {
@@ -137,7 +221,12 @@
 		"text": "SELECT g__0.contract AS contract FROM \"__grizzle__TimebackLists\".accepted_contract AS g__0 ORDER BY g__0.contract",
 		"advice": "",
 		"params": [],
-		"columns": [{ "name": "contract", "type": "bytea" }]
+		"columns": [
+			{
+				"name": "contract",
+				"type": "bytea"
+			}
+		]
 	},
 	"generations": {
 		"name": "s__hazhcde4fv4443yxt3zmvbatt2akvyhnqardv2632geqo7fctc7q",
@@ -145,9 +234,38 @@
 		"advice": "",
 		"params": [],
 		"columns": [
-			{ "name": "contract", "type": "bytea" },
-			{ "name": "folder", "type": "text" },
-			{ "name": "ordinal", "type": "int8" }
+			{
+				"name": "contract",
+				"type": "bytea"
+			},
+			{
+				"name": "folder",
+				"type": "text"
+			},
+			{
+				"name": "ordinal",
+				"type": "int8"
+			}
+		]
+	},
+	"members": {
+		"name": "s__ep3adthdyfs5ns3l3f5q7bah77he4gzsy2u2j32v2syetjaleo2q",
+		"text": "SELECT g__0.contract AS contract, g__0.login AS login, g__0.member AS member FROM \"__grizzle__TimebackLists\".contract_member AS g__0 ORDER BY g__0.contract, g__0.login",
+		"advice": "",
+		"params": [],
+		"columns": [
+			{
+				"name": "contract",
+				"type": "bytea"
+			},
+			{
+				"name": "login",
+				"type": "text"
+			},
+			{
+				"name": "member",
+				"type": "bytea"
+			}
 		]
 	}
 }

@@ -1,1 +1,1 @@
-GRANT "r__TimebackLists__timeback_reader_app_reader" TO "l__TimebackLists__timeback_reader_app" WITH INHERIT FALSE, SET TRUE;
+GRANT "r__TimebackLists__timeback_loader_app_loader" TO "l__TimebackLists__timeback_loader_app" WITH INHERIT FALSE, SET TRUE;

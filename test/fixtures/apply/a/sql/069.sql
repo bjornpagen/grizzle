@@ -1,1 +1,1 @@
-GRANT SELECT ("url") ON TABLE "TimebackStored"."MediaAddress" TO "r__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT (notes) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";

@@ -1,1 +1,1 @@
-GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "TimebackLists__internals";
+GRANT SELECT (member) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";

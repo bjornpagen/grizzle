@@ -1,1 +1,1 @@
-GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "l__TimebackLists__timeback_writer_app";
+GRANT SELECT (advice_mode) ON TABLE "__grizzle__TimebackLists".installation TO "TimebackLists__internals";
