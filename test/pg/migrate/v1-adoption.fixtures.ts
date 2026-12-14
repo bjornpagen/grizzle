@@ -110,16 +110,65 @@ export const loginRenames: ReadonlyArray<string> = Arr.flatMap(timebackLogins, (
  * two above it are named as PS-1280's are, by words of their own, short enough that each login's role under an
  * allocated prefix (`<prefix>__lists__<login>`) fits PostgreSQL's 63 bytes.
  */
-export const levelsOf = (key: string) => ({ root: key, traits: "traits", lists: "lists" }) as const
+export const levelsOf = (key: string): Levels => ({ root: key, traits: "traits", lists: "lists" })
+
+/** An installation's three levels by their declared names. */
+export interface Levels {
+	readonly root: string
+	readonly traits: string
+	readonly lists: string
+}
+
+/**
+ * How the installation's levels are named across the adoption: `kept`, the same declared names at the pin and at V1
+ * (levelsOf); or `approved map`, PS-1280's shape under QTI-V1-NAMES, each level renamed by a declared rename
+ * (`--rename %Old=%New`, levelRenames): the root, the key at the pin, as `content` (Qti to Content, `qti` to
+ * `qti_content`); `<key>_traits` as `traits` (QtiTraits to Traits, whose schema `<key>_traits` is the same name before
+ * and after); and `timeback_lists` as `lists` (TimebackLists to Lists, `timeback_lists` to `<key>_lists`).
+ */
+export const namings = ["kept", "approved map"] as const
+
+/** A naming of namings. */
+export type Naming = (typeof namings)[number]
+
+/** The levels' declared names at the pin, under `naming`. */
+export const pinnedLevels = (key: string, naming: Naming): Levels => {
+	switch (naming) {
+		case "kept":
+			return levelsOf(key)
+		case "approved map":
+			return { root: key, traits: `${key}_traits`, lists: "timeback_lists" }
+	}
+}
+
+/** The levels' declared names at V1, under `naming`. */
+export const adoptedLevels = (key: string, naming: Naming): Levels => {
+	switch (naming) {
+		case "kept":
+			return levelsOf(key)
+		case "approved map":
+			return { root: "content", traits: "traits", lists: "lists" }
+	}
+}
+
+/** The declared level renames `naming` takes (`--rename %<pin>=%<V1>`), none where a level keeps its name. */
+export const levelRenames = (key: string, naming: Naming): ReadonlyArray<string> => {
+	const before = pinnedLevels(key, naming)
+	const after = adoptedLevels(key, naming)
+	return Arr.flatMap(["root", "traits", "lists"] as const, (level) =>
+		before[level] === after[level] ? [] : ["--rename", `%${before[level]}=%${after[level]}`]
+	)
+}
 
 /**
  * The model's schema module under `key` as every keylessPins commit spells it, under PS-1280's login names: it exports
  * `installations`, the top level and the five logins, as writeTreeConfig's configuration reads it. adoptedModel is the
  * same model as this grizzle states it, under V1's login names.
  */
-export const pinnedText = (key: string): string => {
-	const levels = levelsOf(key)
-	return `import * as g from "@bjornpagen/grizzle"
+export const pinnedText = (key: string): string => pinnedTextOf(levelsOf(key))
+
+/** The model's schema module (pinnedText) with its levels declared as `levels`. */
+export const pinnedTextOf = (levels: Levels): string => `import * as g from "@bjornpagen/grizzle"
 const ItemId = g.str.regex("^it_[a-z0-9]{1,32}$")
 export const Kind = g.closed.unordered("Kind", ["choice", "text"])
 export const Item = g.relation(
@@ -170,18 +219,19 @@ ${Arr.join(
 	"\n"
 )}
 export const installations = { schemas: [top], logins: [${Arr.join(
-		Arr.map(timebackLogins, (l) => l.role),
-		", "
-	)}] }
+	Arr.map(timebackLogins, (l) => l.role),
+	", "
+)}] }
 `
-}
 
 /**
  * The model under `key` as this grizzle states it (pinnedText's, under V1's login names): the module of the
  * installation of `key`, its top level and its five logins.
  */
-export const adoptedModel = (key: string): InstallationModule => {
-	const levels = levelsOf(key)
+export const adoptedModel = (key: string): InstallationModule => adoptedModelOf(levelsOf(key))
+
+/** The model as this grizzle states it (adoptedModel) with its levels declared as `levels`. */
+export const adoptedModelOf = (levels: Levels): InstallationModule => {
 	const ItemId = str.regex("^it_[a-z0-9]{1,32}$")
 	const Kind = closed.unordered("Kind", ["choice", "text"])
 	const Item = relation(
@@ -402,6 +452,10 @@ export const letterKey = (label: string) =>
  * type the pin gave its column; a kind by its code in the roster's order).
  */
 export const installedAtPin = (pin: KeylessPin, population: Population) =>
+	installedAtPinNamed(pin, population, "kept")
+
+/** The installation (installedAtPin) with its levels declared as `naming` names them at the pin (pinnedLevels). */
+export const installedAtPinNamed = (pin: KeylessPin, population: Population, naming: Naming) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const caFile = substrate.cluster.tls.caFile
@@ -409,10 +463,11 @@ export const installedAtPin = (pin: KeylessPin, population: Population) =>
 		const prefix = yield* substrate.schema({ create: false, label: "prefix" })
 		const tree = yield* treeAt(pin, pinnedMembers(prefix))
 		const ws = yield* treeWorkspace(tree, "adopt")
-		yield* writeTreeConfig(tree, ws, specOn(key, substrate), pinnedText(key))
+		const levels = pinnedLevels(key, naming)
+		yield* writeTreeConfig(tree, ws, specOn(key, substrate), pinnedTextOf(levels))
 		yield* ranOk(tree.root, ws, ["generate"], `at ${pin}`, caFile)
 		yield* ranOk(tree.root, ws, ["migrate"], `at ${pin}`, caFile)
-		yield* populated(key, population)
+		yield* populated(levels, population)
 		const installed: InstalledAtPin = {
 			pin,
 			key,
@@ -453,10 +508,9 @@ const tableOf = (schema: string, name: string) =>
 	})
 
 /** Writes `population` into the installation of `key` as it stands at its pin. */
-const populated = (key: string, population: Population) =>
+const populated = (levels: Levels, population: Population) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const levels = levelsOf(key)
 		const { items, notes } = rowsOf[population]
 		if (items.length === 0) {
 			return
@@ -491,6 +545,13 @@ const populated = (key: string, population: Population) =>
 export const adoptedWorkspace = (
 	key: string,
 	migrations: { readonly kind: "copied"; readonly from: string } | { readonly kind: "empty" }
+) => adoptedWorkspaceNamed(key, migrations, "kept")
+
+/** The workspace (adoptedWorkspace) with the levels declared as `naming` names them at V1 (adoptedLevels). */
+export const adoptedWorkspaceNamed = (
+	key: string,
+	migrations: { readonly kind: "copied"; readonly from: string } | { readonly kind: "empty" },
+	naming: Naming
 ): Effect.Effect<
 	string,
 	PlatformError.PlatformError,
@@ -503,7 +564,7 @@ export const adoptedWorkspace = (
 		yield* fs.writeFileString(`${ws}/grizzle.spec.json`, jsonText(specOn(key, substrate)))
 		yield* fs.writeFileString(
 			`${ws}/schema.ts`,
-			`import { adoptedModel } from ${jsonText(`${repoRoot}test/pg/migrate/v1-adoption.fixtures.ts`)}\nexport const installation = adoptedModel(${jsonText(key)})\n`
+			`import { adoptedLevels, adoptedModelOf } from ${jsonText(`${repoRoot}test/pg/migrate/v1-adoption.fixtures.ts`)}\nexport const installation = adoptedModelOf(adoptedLevels(${jsonText(key)}, ${jsonText(naming)}))\n`
 		)
 		yield* fs.writeFileString(
 			`${ws}/${configName}`,
@@ -629,13 +690,18 @@ export const rolesLedBy = (lead: string) =>
 
 /**
  * Every schema of the installation of `key` the database holds, before or after keys: each level's schema as its pin
- * named it (levelsOf) or as V1 does, `<key>_<level>`, each whole-view schema of one (`__<schema>_<digest>`), and its
+ * named it under either naming (pinnedLevels) or as V1 does, `<key>_<level>`, each whole-view schema of one (`__<schema>_<digest>`), and its
  * internals schema, `__grizzle_<key>`.
  */
 export const schemasOf = (key: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const levels = Rec.values(levelsOf(key))
+		const levels = Arr.dedupe(
+			Arr.flatMap(namings, (naming) => [
+				...Rec.values(pinnedLevels(key, naming)),
+				...Rec.values(adoptedLevels(key, naming))
+			])
+		)
 		const rows = yield* substrate.admin.queryValues(
 			`SELECT n.nspname::pg_catalog.text FROM pg_catalog.pg_namespace AS n WHERE n.nspname = ANY ($1::pg_catalog.text[]) OR starts_with(n.nspname, $2 || '_') OR n.nspname = '__grizzle_' || $2 OR EXISTS (SELECT FROM pg_catalog.unnest($1::pg_catalog.text[] || ARRAY[$2]) AS l(name) WHERE starts_with(n.nspname, '__' || l.name || '_')) ORDER BY 1`,
 			[levels, key]

@@ -15,6 +15,9 @@
  *   table's rows are that installation's (support.ts sameCatalog).
  * - **At rest.** `migrate` run again applies nothing: no DDL command runs (a ddl_command_start event trigger records
  *   none), the ledger holds the rows it held, and the catalog, every name, OID, owner, privilege and row, is unchanged.
+ * - **Declared level renames.** Under the approved map's shape (QTI-V1-NAMES: Qti to Content, QtiTraits to Traits,
+ *   TimebackLists to Lists, each declared `--rename %Old=%New`), every level's schema the pin installed stands, by
+ *   OID, as `<key>_<level>`: the root renamed, `<key>_traits` under the name it had, `timeback_lists` renamed.
  * - **No ownership by directory.** A committed directory whose name is not the key its record's root names (the pin's
  *   history copied under another key) is refused by `generate` naming both, and nothing changes: not the directory, not
  *   the database.
@@ -26,13 +29,26 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, FileSystem, Order, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Order,
+	Record as Rec,
+	String as Str
+} from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
-	adoptedModel,
+	adoptedLevels,
+	adoptedModelOf,
 	adoptedWorkspace,
-	installedAtPin,
+	adoptedWorkspaceNamed,
+	installedAtPinNamed,
+	levelRenames,
+	type Naming,
+	pinnedLevels,
 	letterKey,
 	type KeylessPin,
 	keylessPins,
@@ -60,8 +76,15 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 /** How a case meets V1 after the pin installed its installation. */
 const paths = [
 	"adopted, then migrated again at rest",
+	"adopted under the approved map's level renames, then migrated again at rest",
 	"a directory not named by its record's root, refused"
 ] as const
+
+/** How a path names the installation's levels (v1-adoption.fixtures.ts namings). */
+const namingOf = (path: AdoptionPath): Naming =>
+	path === "adopted under the approved map's level renames, then migrated again at rest"
+		? "approved map"
+		: "kept"
 
 type AdoptionPath = (typeof paths)[number]
 
@@ -73,9 +96,9 @@ const factsOf = (population: Population) => ({
 	Note: Arr.map(rowsOf[population].notes, (n) => ({ ...n }))
 })
 
-/** This grizzle's plan of the model under `key` (adoptedModel), drafted from nothing. */
-const planOf = (key: string) => {
-	const { schema, logins } = adoptedModel(key)
+/** This grizzle's plan of the model under `key` with its levels as `naming` names them at V1, drafted from nothing. */
+const planOf = (key: string, naming: Naming) => {
+	const { schema, logins } = adoptedModelOf(adoptedLevels(key, naming))
 	return Effect.map(
 		generatedDrafting(
 			{ schema, logins, declarations: noDeclarations },
@@ -176,12 +199,14 @@ const adoptionCase = (
 		const substrate = yield* Substrate
 		const fs = yield* FileSystem.FileSystem
 		const caFile = substrate.cluster.tls.caFile
-		const old = yield* installedAtPin(pin, population)
+		const naming = namingOf(path)
+		const old = yield* installedAtPinNamed(pin, population, naming)
+		const pinnedTop = pinnedLevels(old.key, naming).lists
 		const committed = `${old.workspace}/migrations/${old.key}`
 		const oldRoles = yield* rolesLedBy(old.prefix)
 		for (const name of Arr.flatMap(timebackLogins, (l) => [l.before, l.role])) {
 			assert.ok(
-				Arr.contains(oldRoles, `${old.prefix}__lists__${name}`),
+				Arr.contains(oldRoles, `${old.prefix}__${pinnedTop}__${name}`),
 				`the pin installed ${name} under the prefix: ${Arr.join(oldRoles, ", ")}`
 			)
 		}
@@ -217,10 +242,11 @@ const adoptionCase = (
 			return
 		}
 
-		const ws = yield* adoptedWorkspace(old.key, {
-			kind: "copied",
-			from: `${old.workspace}/migrations`
-		})
+		const ws = yield* adoptedWorkspaceNamed(
+			old.key,
+			{ kind: "copied", from: `${old.workspace}/migrations` },
+			naming
+		)
 		const copied = yield* fs.readDirectory(`${ws}/migrations`)
 		const pinned = yield* fs.readDirectory(`${old.workspace}/migrations`)
 		assert.deepEqual(
@@ -233,7 +259,13 @@ const adoptionCase = (
 			[old.key],
 			"the pin committed its history under its root's schema, which is the key its record names"
 		)
-		yield* ranOk(repoRoot, ws, ["generate", ...loginRenames], "adopting", caFile)
+		yield* ranOk(
+			repoRoot,
+			ws,
+			["generate", ...loginRenames, ...levelRenames(old.key, naming)],
+			"adopting",
+			caFile
+		)
 		for (const command of ["check", "migrate", "drift"]) {
 			yield* ranOk(repoRoot, ws, [command], "adopting", caFile)
 		}
@@ -243,6 +275,22 @@ const adoptionCase = (
 		const newSchemas = yield* schemasOf(old.key)
 		const after = yield* standing(newSchemas, newRoles)
 		carriedInPlace(before, after)
+		/** Each level's schema the pin installed, by OID, stands under the name V1 gives its level, `<key>_<level>`. */
+		const pinnedNames = pinnedLevels(old.key, naming)
+		const adoptedNames = adoptedLevels(old.key, naming)
+		for (const level of ["root", "traits", "lists"] as const) {
+			const was = Arr.findFirst(
+				before.held,
+				(h) => h.kind === "schema" && h.name === pinnedNames[level]
+			)
+			assert.ok(Option.isSome(was), `the pin installed the schema ${pinnedNames[level]}`)
+			const now = Arr.findFirst(after.held, (h) => h.oid === was.value.oid)
+			assert.deepEqual(
+				Option.map(now, (h) => h.name),
+				Option.some(`${old.key}_${adoptedNames[level]}`),
+				`the schema ${pinnedNames[level]} (OID ${was.value.oid}) stands as ${old.key}_${adoptedNames[level]}`
+			)
+		}
 		for (const login of timebackLogins) {
 			assert.ok(
 				Arr.some(after.held, (h) => h.kind === "role" && Str.endsWith(`__${login.after}`)(h.name)),
@@ -250,12 +298,12 @@ const adoptionCase = (
 			)
 		}
 
-		const adoptedPlan = yield* planOf(old.key)
+		const adoptedPlan = yield* planOf(old.key, naming)
 		const freshKey = yield* letterKey("fresh")
-		const freshWs = yield* adoptedWorkspace(freshKey, { kind: "empty" })
+		const freshWs = yield* adoptedWorkspaceNamed(freshKey, { kind: "empty" }, naming)
 		yield* ranOk(repoRoot, freshWs, ["generate"], "fresh", caFile)
 		yield* ranOk(repoRoot, freshWs, ["migrate"], "fresh", caFile)
-		const freshPlan = yield* planOf(freshKey)
+		const freshPlan = yield* planOf(freshKey, naming)
 		yield* Effect.flatMap(
 			fromEngine(factStatements(freshPlan, factsOf(population))),
 			(statements) => transaction(substrate.admin, statements)
@@ -312,7 +360,7 @@ export const v1AdoptsAKeylessInstallationHoldingDataInPlaceToAFreshInstallations
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 			situations: [...keylessPins, ...populations, ...paths],
-			box: "an installation at 2248ec04 or 11b84f98, empty or holding rows in every level, adopted then migrated at rest, or committed under a directory its record's root does not name",
+			box: "an installation at 2248ec04 or 11b84f98, empty or holding rows in every level, adopted then migrated at rest with its levels kept or renamed by the approved map, or committed under a directory its record's root does not name",
 			check:
 				({ caseSubstrate }, c: Case<AdoptionFeature>) =>
 				({
