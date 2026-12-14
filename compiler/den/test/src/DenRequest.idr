@@ -25,6 +25,8 @@ import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
 import Grizzle.Check.Installation
 import Grizzle.Lower.Program
+import Grizzle.Ddl.Function
+import Grizzle.Lower.Locks
 import Grizzle.Analysis.LockId
 
 import Den.Flow
@@ -138,13 +140,13 @@ filesOf pg i0 = case expandFlows i0.description of
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
                  , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
-    case (checkInstallation pg) Fresh ({ description := e.description } i0) of
-      Done c => case lower c of
+    case (checkInstallation pg) Fresh (unspanned e.description i0.emit) of
+      Done c => case lower AdviceOff c noBundleImports of
         -- admitted and lowered: the installation's DDL, one statement per object in creation order, what a PG19
         -- proof installs
         Done lp => Right (("checked.txt", unlines (declared e.description)) :: ("installation.sql", unlines (installationDdl (loweredObjects lp))) :: common)
         Refused rs => Right (("checked.txt", unlines (declared e.description)) :: ("lowering.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
-        Internal m => Left ("ICE in the lowering: " ++ (formatIce m))
+        Internal m => Left ("ICE in the lowering: " ++ (renderDoc (iceDoc m)))
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
       Internal m => Left ("ICE in the check: " ++ (renderDoc (iceDoc m)))
   where
