@@ -399,17 +399,17 @@ topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relati
 data ReadPaging = WholeRead | KeysetRead
 
 -- A nested read's child made ready to plan as its own statement: its name and cardinality, the heading of the parent
--- rows it is sent (its parent's whole result heading), its term (those rows dependently joined to its relation,
+-- columns it is sent (those it reads) and their positions in its parent's result, its term (those rows dependently joined to its relation,
 -- ordered by its result order, then optimized, so lateral decorrelation fuses the join into one region and each parent
 -- row drives the child's keyed reads), the term's demands and its own children, each over its rows.
 data ReadyChild : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
-  MkReadyChild : String -> Cardinality -> (parent : Heading r) -> (head : Heading r) -> Rel {r} [] [] head
+  MkReadyChild : String -> Cardinality -> (sent : Heading r) -> (positions : List Nat) -> (head : Heading r) -> Rel {r} [] [] head
               -> List (SeekDemand s) -> List (ReadyChild {r} s) -> ReadyChild {r} s
 
 -- Every demand of children and their children, each child's own, then its children's, in order.
 childDemands : List (ReadyChild {r} s) -> List (SeekDemand s)
 childDemands [] = []
-childDemands (MkReadyChild _ _ _ _ _ ds kids :: more) = ds ++ (childDemands kids ++ childDemands more)
+childDemands (MkReadyChild _ _ _ _ _ _ ds kids :: more) = ds ++ (childDemands kids ++ childDemands more)
 
 -- A read made ready to plan: optimized (its root as Logical.Build ordered it), its root's keyed reads, its children,
 -- its node and the proofs of every principal serving it.
@@ -440,22 +440,62 @@ dropAll (_ :: rows) = Drop (dropAll rows)
 parentRowsRel : (p : Heading r) -> Rel {r} [] [] p
 parentRowsRel p = mkJoin p (AtomsSnoc AtomsNil (AtomRows RowsOfParent p)) [] (identityProj {ctx = []} p) BagHead
 
+-- The heading of `p`'s attributes at the positions `keep` names.
+keptHeading : (p : Heading r) -> List Nat -> Outcome (Heading r)
+keptHeading p keep =
+  case mkHeading (map snd (filter (\(i, _) => elem i keep) (zip (natsBelow (length p.attributes)) p.attributes))) of
+    HeadingOk h _ => Done h
+    AttributeTwice _ => Internal (MkIce InPlanCatalogue (Rejected PlanFailed WholeInstallation))
+
+-- A column of `p` as the column of its name in `p'` (a heading of some of `p`'s attributes), where `p'` keeps it.
+keptCol : {p : Heading r} -> (p' : Heading r) -> {0 tp : ScalarTy r} -> ColIx p tp -> Lookup (ColIx p' tp)
+keptCol {p} p' (MkColIx pos tp _) = case indexList pos p.attributes of
+  Found a => case lookupColNamed p' a.attributeName of
+    ColFound t c => case decEq t tp of
+      Yes Refl => Found c
+      No _ => Missing
+    ColMissing => Missing
+  Missing => Missing
+
+-- The positions of the columns of its parent row a child reads: a column is read when the child does not move to its
+-- parent row without it. A child reading none is sent its parent rows' first column, whose length numbers them.
+columnsRead : (p : Heading r) -> Rel {r} [] [p] ch -> Outcome (List Nat)
+columnsRead p own =
+  let every = natsBelow (length p.attributes) in
+  andThen (gatherAll (\i => mapOutcome (\without => readWithout i without) (keptHeading p (filter (/= i) every))) every) $ \reads =>
+  Done (case the (List Nat) (concat reads) of
+          [] => take 1 every
+          is => is)
+  where
+    -- column `i` when the child does not move to its parent row without it
+    readWithout : Nat -> Heading r -> List Nat
+    readWithout i without = case strengthenRel (Narrow (keptCol without) (Thinned ThinId)) own of
+      StrongRel _ => Prelude.Nil
+      RelReadsDropped => [i]
+
 -- Each child of a parent of heading `p` made ready, `above` the rows over that parent: the child's relation reads its
--- parent's row as correlation row 0, so dependently joined to the parent rows it is a relation of its own; one reading
--- a row above its parent (which its parent rows do not carry) is not planned yet.
+-- parent's row as correlation row 0, so dependently joined to the parent rows it is a relation of its own. It is sent
+-- only the parent columns it reads (its correlation row narrowed to them, `sent`, at their positions `read` in the
+-- parent's result); one reading a row above its parent (which its parent rows do not carry) is not planned yet.
 readyChildren : (cs : CheckedSchema) -> {kids : List (OutChild (rosterOf (envOf cs)))} -> Dependencies -> DeclaredScans -> SizeEnv -> DeclPath -> JsonPath -> (p : Heading (rosterOf (envOf cs)))
              -> (above : List (Heading (rosterOf (envOf cs)))) -> Children {r = rosterOf (envOf cs)} [] (p :: above) kids -> Outcome (List (ReadyChild {r = rosterOf (envOf cs)} cs))
 readyChildren _ _ _ _ _ _ _ _ NoChildren = Done []
 readyChildren cs deps scans sz path at p above (Child n card (MkNestedPlan {h = ch} root order grand) more) =
-  case strengthenRel (Keep (dropAll above)) root of
+  case strengthenRel (Thinned (Keep (dropAll above))) root of
     RelReadsDropped => refuseAt at (NotImplemented PlanChildReadsAncestor)
-    StrongRel own =>
-      andThen (orderedRoot order (mkDJoin DInner (parentRowsRel p) own (InnerOut ch (identityProj {ctx = [p]} ch)))) $ \joined =>
-      andThen (optimizeRel sz joined) $ \o =>
-      let term = optimizedTerm o in
-      andThen (demandsOfRel cs deps scans path at term) $ \ds =>
-      andThen (readyChildren cs deps scans sz path at ch (p :: above) grand) $ \grandkids =>
-      mapOutcome (\others => MkReadyChild n card p ch term ds grandkids :: others) (readyChildren cs deps scans sz path at p above more)
+    StrongRel whole =>
+      andThen (columnsRead p whole) $ \read =>
+      andThen (keptHeading p read) $ \sent =>
+      case strengthenRel (Narrow (keptCol sent) (Thinned ThinId)) whole of
+        RelReadsDropped => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
+        StrongRel own =>
+          andThen (orderedRoot order (mkDJoin DInner (parentRowsRel sent) own (InnerOut ch (identityProj {ctx = [sent]} ch)))) $ \joined =>
+          andThen (optimizeRel sz joined) $ \o =>
+          let term = optimizedTerm o in
+          andThen (demandsOfRel cs deps scans path at term) $ \ds =>
+          andThen (readyChildren cs deps scans sz path at ch (p :: above) grand) $ \grandkids =>
+          mapOutcome (\others => MkReadyChild n card sent read ch term ds grandkids :: others)
+            (readyChildren cs deps scans sz path at p above more)
 
 -- One proved read made ready: optimized (Opt.Passes), an unpaged root and its children or a flat keyset page, its
 -- demands read off the terms that run (so the installation's index plan serves exactly what runs). Its proofs are its
@@ -656,7 +696,7 @@ planReady names sp iv rd seeks =
     planChildren : TotalMap QualName ImportTarget -> (kids : List (ReadyChild {r = rosterOf (envOf cs)} cs)) -> Seeks ixp (childDemands kids)
                 -> Outcome (List (PlannedChild {r = rosterOf (envOf cs)} ixp))
     planChildren _ [] _ = Done []
-    planChildren imports (MkReadyChild n card p ch term ds grand :: more) ss =
+    planChildren imports (MkReadyChild n card p positions ch term ds grand :: more) ss =
       let (mine, rest1) = splitSeeks {xs = ds} ss
           (theirs, rest) = splitSeeks {xs = childDemands grand} rest1
           ps = stmtParamsOf rd.ir.readParams ++ map ParentField p.attributes
@@ -666,7 +706,7 @@ planReady names sp iv rd seeks =
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       andThen (projected rd.at statement UnderParents pr.entry) $ \printed =>
       andThen (planChildren imports grand theirs) $ \grandkids =>
-      mapOutcome (\others => MkPlannedChild n card p (natsBelow (length p.attributes)) ps printed occs ch pr.entry grandkids :: others)
+      mapOutcome (\others => MkPlannedChild n card p positions ps printed occs ch pr.entry grandkids :: others)
         (planChildren imports more rest)
     planOne : TotalMap QualName ImportTarget -> (ps : List (StmtParam (rosterOf (envOf cs)))) -> PageStmt
            -> Outcome (PrintedSelect (length ps), List ((Occurrence {r = rosterOf (envOf cs)}) ixp), PlannedRel {r = rosterOf (envOf cs)} ixp rd.head)

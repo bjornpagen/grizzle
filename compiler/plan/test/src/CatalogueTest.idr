@@ -505,7 +505,7 @@ residualChecks (MkPlannedReads rs names _) =
 -- unnest(...) WITH ORDINALITY driving a nested loop whose inner side seeks the child's relation by the parent's
 -- columns, O(log n) a parent row and output-sensitive, never a scan, its rows led and ordered by the parent-row number.
 -- It fails on a child not planned, its relation read other than by a key or prefix seek on a nested loop's inner side,
--- its parameters other than the read's then its parent's columns, or its rows not numbered and ordered by their parent.
+-- its parameters other than the read's then the parent columns it reads, or its rows not numbered and ordered by their parent.
 nestedChecks : Planned -> List String
 nestedChecks (MkPlannedReads rs names _) =
   (if sort (map (\rg => rg.name) rs) == sort (map programNamed (["gradeCourses", "courseClassesNested", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
@@ -582,10 +582,10 @@ nestedChecks (MkPlannedReads rs names _) =
     attached = case filter (\rg => rg.name == programNamed "courseClassesNested") rs of
       [rg] => case rg.children of
         [e] => child "enrollments" "Enrollment" (indexesOf names "Enrollment" (\f => take 1 f.cols == [0]))
-                 ["course", "parent.class", "parent.school"] e
+                 ["course", "parent.class"] e
                ++ (case childKids e of
                      [g] => child "begins" "EnrollmentBegin" (indexesOf names "EnrollmentBegin" isKey)
-                              ["course", "parent.enrollment", "parent.learner", "parent.status"] g
+                              ["course", "parent.enrollment", "parent.learner"] g
                      ks => ["courseClassesNested's enrollments have children " ++ show (map childName ks)])
         cs => ["courseClassesNested has children " ++ show (map childName cs)]
       _ => ["courseClassesNested is not planned once"]

@@ -741,6 +741,40 @@ mutual
   thinArms _ [] = []
   thinArms t (a :: as) = thinArm t a :: thinArms t as
 
+||| A narrowing of a row context: a thinning (`Thinned`), kept under a binder (`NKeep`), or one row kept with fewer
+||| columns (`Narrow`, `keep` answering where a column of the larger row stands in the smaller one, or that it is not
+||| kept). A term moves along it into the smaller context when it reads only the rows and columns it keeps (a nested
+||| read's child receives only the columns of its parent row it reads).
+public export
+data Narrowing : List (Heading r) -> List (Heading r) -> Type where
+  Thinned : Thin xs ys -> Narrowing xs ys
+  NKeep : Narrowing xs ys -> Narrowing (x :: xs) (x :: ys)
+  Narrow : (keep : {0 tp : ScalarTy r} -> ColIx x tp -> Lookup (ColIx x' tp)) -> Narrowing xs ys -> Narrowing (x' :: xs) (x :: ys)
+
+public export
+data ColPre : List (Heading r) -> (ScalarTy r) -> Type where
+  PreCol : RowIx xs h -> ColIx h tp -> ColPre xs tp
+  ColNotInImage : ColPre xs tp
+
+-- A preimage moved under one more row.
+shiftPre : ColPre xs tp -> ColPre (x :: xs) tp
+shiftPre (PreCol (MkRowIx m p) c) = PreCol (MkRowIx (S m) p) c
+shiftPre ColNotInImage = ColNotInImage
+
+||| A column read through a narrowing: the row and column it is in the smaller context, or none (a dropped row, or a
+||| column its narrowed row does not keep).
+export
+unnarrowCol : Narrowing xs ys -> RowIx ys h -> ColIx h tp -> ColPre xs tp
+unnarrowCol (Thinned t) r c = case unthinRow t r of
+  Pre r' => PreCol r' c
+  NotInImage => ColNotInImage
+unnarrowCol (NKeep _) (MkRowIx Z prf) c = PreCol (MkRowIx Z prf) c
+unnarrowCol (NKeep n) (MkRowIx (S k) prf) c = shiftPre (unnarrowCol n (MkRowIx k prf) c)
+unnarrowCol (Narrow keep _) (MkRowIx Z Refl) c = case keep c of
+  Found c' => PreCol (MkRowIx Z Refl) c'
+  Missing => ColNotInImage
+unnarrowCol (Narrow _ n) (MkRowIx (S k) prf) c = shiftPre (unnarrowCol n (MkRowIx k prf) c)
+
 public export
 data Strengthened : List (Heading r) -> (ScalarTy r) -> Type where
   Strong : Expr xs tp -> Strengthened xs tp
@@ -770,13 +804,13 @@ data StrongArmsR : List (Heading r) -> (ScalarTy r) -> Type where
   ArmsReadDropped : StrongArmsR xs tp
 
 mutual
-  ||| A term moved into a smaller context, when it reads only rows the thinning keeps (decorrelation and
-  ||| predicate pushdown move terms this way).
+  ||| A term moved into a smaller context, when it reads only the rows and columns the narrowing keeps (decorrelation
+  ||| and predicate pushdown move terms along a thinning this way).
   export
-  strengthenExpr : Thin xs ys -> Expr ys tp -> Strengthened xs tp
-  strengthenExpr t (ECol r c) = case unthinRow t r of
-    Pre r' => Strong (ECol r' c)
-    NotInImage => ReadsDropped
+  strengthenExpr : Narrowing xs ys -> Expr ys tp -> Strengthened xs tp
+  strengthenExpr t (ECol r c) = case unnarrowCol t r c of
+    PreCol r' c' => Strong (ECol r' c')
+    ColNotInImage => ReadsDropped
   strengthenExpr _ (EParam n tp) = Strong (EParam n tp)
   strengthenExpr _ (EClaim c) = Strong (EClaim c)
   strengthenExpr _ (ELit tp v) = Strong (ELit tp v)
@@ -819,7 +853,7 @@ mutual
     _ => ReadsDropped
 
 
-  strengthenArgs : Thin xs ys -> Args ys ts -> StrongArgsR xs ts
+  strengthenArgs : Narrowing xs ys -> Args ys ts -> StrongArgsR xs ts
   strengthenArgs _ ArgNil = StrongArgs ArgNil
   strengthenArgs t (ArgCons x rest) = case (strengthenExpr t x, strengthenArgs t rest) of
     (Strong x', StrongArgs rest') => StrongArgs (ArgCons x' rest')
@@ -827,7 +861,7 @@ mutual
 
 
   export
-  strengthenNamed : Thin xs ys -> NamedArgs ys -> StrongNamedR xs
+  strengthenNamed : Narrowing xs ys -> NamedArgs ys -> StrongNamedR xs
   strengthenNamed _ NamedNil = StrongNamed NamedNil
   strengthenNamed t (NamedCons n tp x rest) = case (strengthenExpr t x, strengthenNamed t rest) of
     (Strong x', StrongNamed rest') => StrongNamed (NamedCons n tp x' rest')
@@ -835,20 +869,20 @@ mutual
 
 
   export
-  strengthenList : Thin xs ys -> List (Expr ys tp) -> StrongListR xs tp
+  strengthenList : Narrowing xs ys -> List (Expr ys tp) -> StrongListR xs tp
   strengthenList _ [] = StrongList []
   strengthenList t (x :: rest) = case (strengthenExpr t x, strengthenList t rest) of
     (Strong x', StrongList rest') => StrongList (x' :: rest')
     _ => ListReadDropped
 
 
-  strengthenArm : Thin xs ys -> CaseArm ys tp -> StrongArmR xs tp
+  strengthenArm : Narrowing xs ys -> CaseArm ys tp -> StrongArmR xs tp
   strengthenArm t (MkCaseArm h x) = case strengthenExpr t x of
     Strong x' => StrongArm (MkCaseArm h x')
     ReadsDropped => ArmReadDropped
 
 
-  strengthenArms : Thin xs ys -> List (CaseArm ys tp) -> StrongArmsR xs tp
+  strengthenArms : Narrowing xs ys -> List (CaseArm ys tp) -> StrongArmsR xs tp
   strengthenArms _ [] = StrongArms []
   strengthenArms t (a :: rest) = case (strengthenArm t a, strengthenArms t rest) of
     (StrongArm a', StrongArms rest') => StrongArms (a' :: rest')
@@ -895,7 +929,7 @@ data StrongProjR : List (Heading r) -> List (Attribute r) -> Type where
   ProjReadsDropped : StrongProjR xs fs
 
 export
-strengthenProj : Thin xs ys -> Proj ys fs -> StrongProjR xs fs
+strengthenProj : Narrowing xs ys -> Proj ys fs -> StrongProjR xs fs
 strengthenProj _ ProjNil = StrongProj ProjNil
 strengthenProj t (ProjCons e rest) = case (strengthenExpr t e, strengthenProj t rest) of
   (Strong e', StrongProj rest') => StrongProj (ProjCons e' rest')

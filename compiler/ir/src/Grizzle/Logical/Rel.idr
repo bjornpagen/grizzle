@@ -222,9 +222,9 @@ data StrongBuiltinR : List (Heading r) -> BuiltinFn -> Type where
   StrongBuiltin : Builtin xs h -> StrongBuiltinR xs h
   BuiltinReadsDropped : StrongBuiltinR xs h
 
-||| A builtin moved to a smaller context, where its arguments read none of the rows the thinning drops.
+||| A builtin moved to a smaller context, where its arguments read none of the rows and columns the narrowing drops.
 export
-strengthenBuiltin : Thin xs ys -> Builtin ys h -> StrongBuiltinR xs h
+strengthenBuiltin : Narrowing xs ys -> Builtin ys h -> StrongBuiltinR xs h
 strengthenBuiltin t (BRest a b) = case (strengthenExpr t a, strengthenExpr t b) of
   (Strong a', Strong b') => StrongBuiltin (BRest a' b')
   _ => BuiltinReadsDropped
@@ -1022,7 +1022,7 @@ data StrongAtomR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type w
   StrongAtom : Atom renv c h -> StrongAtomR renv c h
   AtomReadsDropped : StrongAtomR renv c h
 
-strengthenAtom : Thin c c' -> Atom renv c' h -> StrongAtomR renv c h
+strengthenAtom : Narrowing c c' -> Atom renv c' h -> StrongAtomR renv c h
 strengthenAtom _ (AtomRel ref) = StrongAtom (AtomRel ref)
 strengthenAtom _ (AtomDerived ref) = StrongAtom (AtomDerived ref)
 strengthenAtom _ (AtomLet hd ix) = StrongAtom (AtomLet hd ix)
@@ -1034,17 +1034,17 @@ strengthenAtom t (AtomCall fn hd args) = case strengthenNamed t args of
 
 -- A region's atoms moved to a smaller correlation context: the thinning lifted over the region's own rows.
 data StrongAtomsR : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
-  StrongAtoms : Atoms renv c out -> Thin out out' -> StrongAtomsR renv c out'
+  StrongAtoms : Atoms renv c out -> Narrowing out out' -> StrongAtomsR renv c out'
   AtomsReadDropped : StrongAtomsR renv c out'
 
-strengthenAtoms : Thin c c' -> Atoms renv c' out' -> StrongAtomsR renv c out'
+strengthenAtoms : Narrowing c c' -> Atoms renv c' out' -> StrongAtomsR renv c out'
 strengthenAtoms t AtomsNil = StrongAtoms AtomsNil t
 strengthenAtoms t (AtomsSnoc rest a) = case (strengthenAtoms t rest, strengthenAtom t a) of
-  (StrongAtoms rest' tl, StrongAtom a') => StrongAtoms (AtomsSnoc rest' a') (Keep tl)
+  (StrongAtoms rest' tl, StrongAtom a') => StrongAtoms (AtomsSnoc rest' a') (NKeep tl)
   _ => AtomsReadDropped
 strengthenAtoms t (AtomsBuiltin rest b hd) = case strengthenAtoms t rest of
   StrongAtoms rest' tl => case strengthenBuiltin tl b of
-    StrongBuiltin b' => StrongAtoms (AtomsBuiltin rest' b' hd) (Keep tl)
+    StrongBuiltin b' => StrongAtoms (AtomsBuiltin rest' b' hd) (NKeep tl)
     BuiltinReadsDropped => AtomsReadDropped
   AtomsReadDropped => AtomsReadDropped
 
@@ -1052,7 +1052,7 @@ data StrongGroupingR : List (Heading r) -> List (Attribute r) -> Type where
   StrongGrouping : Grouping xs fs -> StrongGroupingR xs fs
   GroupingReadsDropped : StrongGroupingR xs fs
 
-strengthenGrouping : Thin xs ys -> Grouping ys fs -> StrongGroupingR xs fs
+strengthenGrouping : Narrowing xs ys -> Grouping ys fs -> StrongGroupingR xs fs
 strengthenGrouping _ GroupNil = StrongGrouping GroupNil
 strengthenGrouping t (GroupKey e rest) = case (strengthenExpr t e, strengthenGrouping t rest) of
   (Strong e', StrongGrouping rest') => StrongGrouping (GroupKey e' rest')
@@ -1065,7 +1065,7 @@ data StrongOrderR : List (Heading r) -> Type where
   StrongOrder : OrderBy xs -> StrongOrderR xs
   OrderReadsDropped : StrongOrderR xs
 
-strengthenOrder : Thin xs ys -> OrderBy ys -> StrongOrderR xs
+strengthenOrder : Narrowing xs ys -> OrderBy ys -> StrongOrderR xs
 strengthenOrder t (MkOrderBy k ks) = case (key k, keys ks) of
     (Found k', Found ks') => StrongOrder (MkOrderBy k' ks')
     _ => OrderReadsDropped
@@ -1084,7 +1084,7 @@ data StrongLimitR : List (Heading r) -> Type where
   StrongLimit : Limit xs -> StrongLimitR xs
   LimitReadsDropped : StrongLimitR xs
 
-strengthenLimit : Thin xs ys -> Limit ys -> StrongLimitR xs
+strengthenLimit : Narrowing xs ys -> Limit ys -> StrongLimitR xs
 strengthenLimit _ Unlimited = StrongLimit Unlimited
 strengthenLimit t (LimitTo e) = case strengthenExpr t e of
   Strong e' => StrongLimit (LimitTo e')
@@ -1094,11 +1094,11 @@ data StrongSpecR : List (Heading r) -> (Heading r) -> Type where
   StrongSpec : OrderSpec xs h -> StrongSpecR xs h
   SpecReadsDropped : StrongSpecR xs h
 
-strengthenSpec : Thin xs ys -> OrderSpec ys h -> StrongSpecR xs h
-strengthenSpec t (ExactOrder o lim) = case (strengthenOrder (Keep t) o, strengthenLimit t lim) of
+strengthenSpec : Narrowing xs ys -> OrderSpec ys h -> StrongSpecR xs h
+strengthenSpec t (ExactOrder o lim) = case (strengthenOrder (NKeep t) o, strengthenLimit t lim) of
   (StrongOrder o', StrongLimit lim') => StrongSpec (ExactOrder o' lim')
   _ => SpecReadsDropped
-strengthenSpec t (NearestFirst o n) = case (strengthenOrder (Keep t) o, strengthenExpr t n) of
+strengthenSpec t (NearestFirst o n) = case (strengthenOrder (NKeep t) o, strengthenExpr t n) of
   (StrongOrder o', Strong n') => StrongSpec (NearestFirst o' n')
   _ => SpecReadsDropped
 
@@ -1106,24 +1106,25 @@ data StrongDOutR : DKind -> List (Heading r) -> (Heading r) -> (Heading r) -> (H
   StrongDOut : DOut k c l rh h -> StrongDOutR k c l rh h
   DOutReadsDropped : StrongDOutR k c l rh h
 
-strengthenDOut : Thin c c' -> DOut k c' l rh h -> StrongDOutR k c l rh h
+strengthenDOut : Narrowing c c' -> DOut k c' l rh h -> StrongDOutR k c l rh h
 strengthenDOut _ SemiOut = StrongDOut SemiOut
 strengthenDOut _ AntiOut = StrongDOut AntiOut
-strengthenDOut t (InnerOut hd p) = case strengthenProj (Keep (Keep t)) p of
+strengthenDOut t (InnerOut hd p) = case strengthenProj (NKeep (NKeep t)) p of
   StrongProj p' => StrongDOut (InnerOut hd p')
   ProjReadsDropped => DOutReadsDropped
 
 mutual
-  ||| A term moved to a smaller correlation context, when it reads only rows the thinning keeps (decorrelating a
-  ||| dependent join whose right side reads nothing of the left row is `strengthenRel (Drop ThinId) right`).
+  ||| A term moved to a smaller correlation context, when it reads only the rows and columns the narrowing keeps
+  ||| (decorrelating a dependent join whose right side reads nothing of the left row is
+  ||| `strengthenRel (Thinned (Drop ThinId)) right`).
   export
-  strengthenRel : Thin c c' -> Rel renv c' h -> StrongRelR renv c h
+  strengthenRel : Narrowing c c' -> Rel renv c' h -> StrongRelR renv c h
   strengthenRel t (Join hd atoms sel p sb _) = case strengthenAtoms t atoms of
     AtomsReadDropped => RelReadsDropped
     StrongAtoms atoms' tl => case (strengthenList tl sel, strengthenProj tl p) of
       (StrongList sel', StrongProj p') => StrongRel (mkJoin hd atoms' sel' p' sb)
       _ => RelReadsDropped
-  strengthenRel t (GroupBy hd input g _) = case (strengthenRel t input, strengthenGrouping (Keep t) g) of
+  strengthenRel t (GroupBy hd input g _) = case (strengthenRel t input, strengthenGrouping (NKeep t) g) of
     (StrongRel input', StrongGrouping g') => StrongRel (mkGroupBy hd input' g')
     _ => RelReadsDropped
   strengthenRel t (OrderLimit input spec _) =
@@ -1140,11 +1141,11 @@ mutual
     (StrongRel bound', StrongRel body') => StrongRel (mkLet bound' body')
     _ => RelReadsDropped
   strengthenRel t (DJoin k left right out _) =
-    case (strengthenRel t left, strengthenRel (Keep t) right, strengthenDOut t out) of
+    case (strengthenRel t left, strengthenRel (NKeep t) right, strengthenDOut t out) of
       (StrongRel left', StrongRel right', StrongDOut out') => StrongRel (mkDJoin k left' right' out')
       _ => RelReadsDropped
 
-  strengthenRels : Thin c c' -> List (Rel renv c' h) -> Lookup (List (Rel renv c h))
+  strengthenRels : Narrowing c c' -> List (Rel renv c' h) -> Lookup (List (Rel renv c h))
   strengthenRels _ [] = Found []
   strengthenRels t (r :: rs) = case (strengthenRel t r, strengthenRels t rs) of
     (StrongRel r', Found rs') => Found (r' :: rs')

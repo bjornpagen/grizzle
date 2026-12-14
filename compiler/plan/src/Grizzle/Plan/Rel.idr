@@ -881,7 +881,7 @@ data ArmLit : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
 -- The test of an arm's inner side under its region of no relation (the arm's region `reg`, the inner side's after it):
 -- the one-row region has no column, so the inner side reads only the binding's row.
 underOneRow : TestKind -> Nat -> Rel {r} renv (l :: b :: cenv) rg -> Either PlanRefusal (ArmLit {r} cenv b)
-underOneRow k reg inner = case strengthenRel (Drop ThinId) inner of
+underOneRow k reg inner = case strengthenRel (Thinned (Drop ThinId)) inner of
   StrongRel inner' => map ArmTest (innerTest k (S reg) inner')
   RelReadsDropped => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
 

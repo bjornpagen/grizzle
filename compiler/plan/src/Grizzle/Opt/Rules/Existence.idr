@@ -183,7 +183,7 @@ data GateSplit : {0 cenv, out : List (Heading r)} -> Thin {r} cenv out -> List (
 
 partitionGates : (t : Thin {r} cenv out) -> (sel : List (Expr out TyBool)) -> GateSplit t sel
 partitionGates _ [] = NoGates
-partitionGates t (e :: es) = case (strengthenExpr t e, partitionGates t es) of
+partitionGates t (e :: es) = case (strengthenExpr (Thinned t) e, partitionGates t es) of
   (Strong g, NoGates)                => HasGates g [] es Refl
   (Strong g, HasGates g1 gs ks n)    => HasGates g (g1 :: gs) ks (cong S n)
   (ReadsDropped, NoGates)            => NoGates

@@ -60,7 +60,7 @@ export
 decorrelateIndependent : (q : Rel {r} renv cenv h) -> Contract DecorrelateIndependent q
 decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) =
   case (graded (relGrade left), graded (relGrade right)) of
-    (IsTotal l, IsTotal rt) => case strengthenRel (Drop ThinId) right of
+    (IsTotal l, IsTotal rt) => case strengthenRel (Thinned (Drop ThinId)) right of
       StrongRel right' =>
         linked (independentPair hd (headingOfRel left) (headingOfRel right') left right' p) (IndependentSidesTotal l rt)
                    (SameRows (pairIsBag hd (headingOfRel left) (headingOfRel right') left right' p)) (EntailedKeys Refl)
@@ -85,7 +85,7 @@ liftAtom (AtomDerived ref)     = LiftedTo (AtomDerived ref)
 liftAtom (AtomLet hd ix)       = LiftedTo (AtomLet hd (letThin (Drop ThinId) ix))
 liftAtom (AtomRows p hd)       = LiftedTo (AtomRows p hd)
 liftAtom (AtomValues hd rows)  = LiftedTo (AtomValues hd rows)
-liftAtom (AtomCall fn hd args) = case strengthenNamed (Drop ThinId) args of
+liftAtom (AtomCall fn hd args) = case strengthenNamed (Thinned (Drop ThinId)) args of
   StrongNamed args' => LiftedTo (AtomCall fn hd args')
   NamedReadDropped  => CallReadsLeft
 
