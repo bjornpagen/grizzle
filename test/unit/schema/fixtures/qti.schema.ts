@@ -8,15 +8,15 @@ export const ItemId = g.refinement("ItemId", g.str.matching(g.regex("^i_[0-9a-z]
 export const StandardId = g.refinement("StandardId", g.str.matching(g.regex("^[A-Z0-9.]{1,64}$")))
 
 /** The standards the fixture's constant relation fixes, its literals checked against StandardId's pattern by tsc. */
-const Featured = g.constant(
-	"Featured",
-	{ standard: StandardId },
-	(r) => [r.standard],
-	[{ standard: StandardId.of("CCSS.MATH.1") }, { standard: StandardId.of("NGSS.2") }]
-)
+const Featured = g.constant("Featured", { standard: StandardId }, (r) => [r.standard], [
+	{ standard: StandardId.of("CCSS.MATH.1") },
+	{ standard: StandardId.of("NGSS.2") }
+])
 
 /** An item, keyed by its id; an item's alignment to a standard, keyed by both. */
-const Item = g.relation("Item", { id: ItemId, title: g.str.bytes(200), author: UserId }, (r) => [r.id])
+const Item = g.relation("Item", { id: ItemId, title: g.str.bytes(200), author: UserId }, (r) => [
+	r.id
+])
 const Alignment = g.relation("Alignment", { item: ItemId, standard: StandardId }, (r) => [
 	r.item,
 	r.standard
@@ -92,7 +92,15 @@ export const align = g
 		[g.expected(alignedItem, "unknownItem")]
 	)
 
-export const author = g.principal("author", Qti, [Session, Staff], [itemsByStandard], [align], [], [])
+export const author = g.principal(
+	"author",
+	Qti,
+	[Session, Staff],
+	[itemsByStandard],
+	[align],
+	[],
+	[]
+)
 export const policies = [
 	g.readPolicy(author, Item, (i) => [i.id, i.title], g.allTuples),
 	g.readPolicy(author, Alignment, (a) => [a.item, a.standard], g.allTuples),
@@ -118,16 +126,10 @@ export const QtiMcp = g.mcp(
 			align,
 			"Align an item",
 			g.elicit("Align this item to the standard?", [
-				{
-					kind: "choice",
-					name: "reason",
-					title: "Reason",
-					description: "Why the item is aligned",
-					options: [
-						{ value: "teaches", title: "It teaches the standard" },
-						{ value: "assesses", title: "It assesses the standard" }
-					]
-				}
+				g.choiceField("reason", "Reason", "Why the item is aligned", [
+					{ value: "teaches", title: "It teaches the standard" },
+					{ value: "assesses", title: "It assesses the standard" }
+				])
 			]),
 			g.noView
 		)

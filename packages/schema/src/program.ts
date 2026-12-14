@@ -757,47 +757,130 @@ export interface Apps {
 export const appsRead: Apps = { apps: "reads" }
 export const appsReadAndWrite: Apps = { apps: "readsAndWrites" }
 
+/** Who may call a tool: the model, the endpoint's app views, or both. */
+export interface Visibility {
+	readonly visibility: D.Visibility
+}
+export const forModel: Visibility = { visibility: "model" }
+export const forApp: Visibility = { visibility: "app" }
+export const forModelAndApp: Visibility = { visibility: "both" }
+
+/** Whether an app view draws its host's border around itself. */
+export interface Border {
+	readonly border: "prefers" | "none"
+}
+export const prefersBorder: Border = { border: "prefers" }
+export const borderless: Border = { border: "none" }
+
+/** An MCP text resource: its name and its text. */
+export interface TextResource {
+	readonly text: { readonly kind: "text"; readonly name: string; readonly text: string }
+}
+
+/** `g.textResource("guide", "...")`. */
+export const textResource = (name: string, text: string): TextResource => ({
+	text: { kind: "text", name, text }
+})
+
+/** An MCP App view (SEP-1865): its name, its HTML document, its content security policy and its border. */
+export interface AppResource {
+	readonly app: Extract<D.McpResource, { readonly kind: "app" }>
+}
+
+/** `g.appResource("align", html, { connect: [], resource: [], frame: [], baseUri: [] }, g.prefersBorder)`. */
+export const appResource = (
+	name: string,
+	html: string,
+	csp: D.Csp,
+	border: Border
+): AppResource => ({
+	app: { kind: "app", name, html, csp, border: border.border }
+})
+
+/** What a tool shows: nothing, an app view of a resource the tool names by its value, or no view but a visibility. */
+export type View =
+	| { readonly kind: "none" }
+	| { readonly kind: "app"; readonly resource: AppResource; readonly visibility: Visibility }
+	| { readonly kind: "viewless"; readonly visibility: Visibility }
+
+export const noView: View = { kind: "none" }
+export const appView = (resource: AppResource, visibility: Visibility): View => ({
+	kind: "app",
+	resource,
+	visibility
+})
+export const viewless = (visibility: Visibility): View => ({ kind: "viewless", visibility })
+
+/** A field a confirmation form asks, every one required. */
+export interface ConfirmField {
+	readonly field: D.ConfirmField
+}
+
+/** A yes or no. */
+export const yesNoField = (name: string, title: string, description: string): ConfirmField => ({
+	field: { kind: "boolean", name, title, description }
+})
+
+/** A text. */
+export const textField = (name: string, title: string, description: string): ConfirmField => ({
+	field: { kind: "text", name, title, description }
+})
+
+/** One of its options, each the value it answers and its title. */
+export const choiceField = (
+	name: string,
+	title: string,
+	description: string,
+	options: D.NonEmpty<D.ConfirmOption>
+): ConfirmField => ({ field: { kind: "choice", name, title, description, options } })
+
+/** Whether a person confirms each call of a tool before it runs. */
+export interface Unconfirmed {
+	readonly confirm: { readonly kind: "none" }
+}
+export interface Elicited {
+	readonly confirm: Extract<D.Confirm, { readonly kind: "elicit" }>
+}
+
+/** A tool whose calls run unconfirmed. */
+export const unconfirmed: Unconfirmed = { confirm: { kind: "none" } }
+
+/**
+ * A write tool whose every call a person confirms first, over MCP's form elicitation: its message and its fields. A
+ * query's tool takes none (tsc refuses it: `g.tool`'s confirmation of a query is `Unconfirmed`).
+ */
+export const elicit = (message: string, fields: ReadonlyArray<ConfirmField>): Elicited => ({
+	confirm: { kind: "elicit", message, fields: fields.map((f) => f.field) }
+})
+
 /** An MCP tool: a program and the view it shows. */
 export interface Tool {
 	readonly program: AnyProgram
 	readonly title: string
 	readonly confirm: D.Confirm
-	readonly ui: D.Tool["ui"]
+	readonly view: View
 }
 
-export const tool = (
-	program: AnyProgram,
+/** `g.tool(align, "Align an item", g.elicit(...), g.noView)`: a query's calls are never confirmed. */
+export const tool = <Pr extends AnyProgram>(
+	program: Pr,
 	title: string,
-	confirm: D.Confirm,
-	ui: D.Tool["ui"]
+	confirm: Pr extends AnyQueryProgram ? Unconfirmed : Unconfirmed | Elicited,
+	view: View
 ): Tool => ({
 	program,
 	title,
-	confirm,
-	ui
+	confirm: confirm.confirm,
+	view
 })
 
-/** A tool whose calls run unconfirmed. */
-export const unconfirmed: D.Confirm = { kind: "none" }
+/** A resource's name. */
+const resourceName = (r: D.McpResource): string => r.name
 
-/** A write tool whose every call a person confirms first, over MCP's form elicitation: its message and its fields. */
-export const elicit = (message: string, fields: ReadonlyArray<D.ConfirmField>): D.Confirm => ({
-	kind: "elicit",
-	message,
-	fields
-})
-export const noView: D.Tool["ui"] = { kind: "none" }
-export const appView = (resource: string, visibility: D.Visibility): D.Tool["ui"] => ({
-	kind: "app",
-	resource,
-	visibility
-})
-export const viewless = (visibility: D.Visibility): D.Tool["ui"] => ({
-	kind: "viewless",
-	visibility
-})
-
-/** `g.mcp("qti", Qti, "QTI items", Web, Author, "...", g.appsReadAndWrite, tools, resources)`. */
+/**
+ * `g.mcp("qti", Qti, "QTI items", Web, Author, "...", g.appsReadAndWrite, tools, texts)`: its resources are its text
+ * resources and the app views its tools show (each once, by value), so no tool names a view the endpoint lacks.
+ */
 export const mcp = (
 	name: string,
 	layer: ReadLayer<string>,
@@ -807,9 +890,24 @@ export const mcp = (
 	description: string,
 	apps: Apps,
 	tools: readonly [Tool, ...Array<Tool>],
-	resources: ReadonlyArray<D.McpResource>
+	texts: ReadonlyArray<TextResource>
 ): Endpoint => {
 	const span = here()
+	const views = tools.flatMap((t) => (t.view.kind === "app" ? [t.view.resource] : []))
+	const distinctViews = views.filter((v, i) => views.indexOf(v) === i)
+	const resources: ReadonlyArray<D.McpResource> = [
+		...texts.map((t) => t.text),
+		...distinctViews.map((v) => v.app)
+	]
+	const names = resources.map(resourceName)
+	const nameRefusals = names.flatMap((n, i) =>
+		refusedWhen(
+			names.indexOf(n) < i,
+			"GZ0104",
+			span,
+			`endpoint ${name} holds two resources named ${JSON.stringify(n)}`
+		)
+	)
 	const confirmRefusals = tools.flatMap((t) => {
 		const fields = t.confirm.kind === "elicit" ? t.confirm.fields : []
 		return [
@@ -847,13 +945,19 @@ export const mcp = (
 			layer.info,
 			name,
 			span,
-			confirmRefusals,
+			[...nameRefusals, ...confirmRefusals],
 			lowers((l) => {
+				const uiOf = (v: View): D.Tool["ui"] =>
+					v.kind === "none"
+						? { kind: "none" }
+						: v.kind === "app"
+							? { kind: "app", resource: v.resource.app.name, visibility: v.visibility.visibility }
+							: { kind: "viewless", visibility: v.visibility.visibility }
 				const toolOf = (t: Tool): D.Tool => ({
 					program: l.ref(t.program),
 					title: t.title,
 					confirm: t.confirm,
-					ui: t.ui
+					ui: uiOf(t.view)
 				})
 				return {
 					kind: "endpoint",

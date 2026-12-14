@@ -148,3 +148,37 @@ export const sumsAndConstantsRefused = {
 		"o.currency"
 	>
 }
+
+declare const aQuery: g.QueryProgram<g.NoParams>
+declare const aWrite: g.Program<g.NoParams>
+const alignView = g.appResource(
+	"align",
+	"<html></html>",
+	{ connect: [], resource: [], frame: [], baseUri: [] },
+	g.prefersBorder
+)
+const reason = g.choiceField("reason", "Reason", "Why", [{ value: "teaches", title: "It teaches" }])
+
+export const tools = {
+	read: g.tool(aQuery, "Read", g.unconfirmed, g.viewless(g.forModel)),
+	write: g.tool(
+		aWrite,
+		"Write",
+		g.elicit("Sure?", [reason, g.yesNoField("ok", "OK", "Go on")]),
+		g.noView
+	),
+	shown: g.tool(aWrite, "Shown", g.unconfirmed, g.appView(alignView, g.forModelAndApp))
+}
+
+export const toolsRefused = {
+	// @ts-expect-error a query's calls are never confirmed
+	confirmedRead: g.tool(aQuery, "Read", g.elicit("Sure?", []), g.noView),
+	// @ts-expect-error a view names its resource by value, not by its name
+	viewByName: g.tool(aQuery, "Read", g.unconfirmed, g.appView("align", g.forApp)),
+	// @ts-expect-error a visibility is a value, not a string
+	visibilityText: g.viewless("model"),
+	// @ts-expect-error a confirmation field is made by its constructor
+	rawField: g.elicit("Sure?", [{ kind: "text", name: "n", title: "N", description: "D" }]),
+	// @ts-expect-error a text resource is no app view
+	textAsView: g.appView(g.textResource("guide", "text"), g.forApp)
+}
