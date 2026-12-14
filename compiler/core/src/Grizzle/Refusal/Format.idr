@@ -670,7 +670,6 @@ unimplementedDoc (ComputedUnprovedPrecondition fn) =
 unimplementedDoc (ComputedCallingHelper h) = "a computed attribute calling the installed helper " <+> Quote (QName h)
 unimplementedDoc (ComputedTypeInDerived a) = "the type of the computed attribute " <+> Quote (QName a) <+> " of a derived relation"
 unimplementedDoc SumTypedValue = "a sum-typed value"
-unimplementedDoc SumArmCheck = "a sum arm's check"
 unimplementedDoc Utf8ByteaUnbounded = "a UTF-8 bytea without a byte bound"
 unimplementedDoc (Utf8ByteaBoundOutside most) = "a UTF-8 bytea with a byte bound outside 1.." <+> numNat most
 unimplementedDoc NestedRefinement = "a refinement type over a refinement type"
@@ -1114,6 +1113,9 @@ refusalDoc (PositionRefused r a rule) = "the position " <+> quoted a <+> " of " 
 refusalDoc (ComputedNotRowLocal r a reads) =
   "the computed attribute " <+> quoted a <+> " of " <+> qual r <+> " reads " <+> foreignReadDoc reads
     <+> ", which its row's stored attributes do not hold; a computed attribute is an immutable term over its own row's other attributes"
+refusalDoc (ArmCheckNotRowLocal s a reads) =
+  "the check of the arm " <+> quoted a.text <+> " of the sum " <+> qual s <+> " reads " <+> foreignReadDoc reads
+    <+> ", which its arm does not hold; an arm's check is an immutable predicate over its own fields"
 refusalDoc (TupleNotRowLocal c reads) =
   "the tuple constraint " <+> qual c <+> " reads " <+> foreignReadDoc reads
     <+> ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
