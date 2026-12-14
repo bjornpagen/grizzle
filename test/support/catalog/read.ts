@@ -351,7 +351,7 @@ export interface CatalogPublishedTable {
 /**
  * The catalog of one schema, or the schema's absence: a schema the database does not hold is a state, never a defect.
  */
-export type InstalledCatalog =
+type InstalledCatalog =
 	| { readonly kind: "absent"; readonly schema: string }
 	| { readonly kind: "present"; readonly catalog: Catalog }
 
