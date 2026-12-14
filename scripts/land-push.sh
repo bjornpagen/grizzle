@@ -300,7 +300,7 @@ checked() {
 				while IFS= read -r r; do
 					[ -n "$r" ] || continue
 					if ! reviewed "$c" "$r"; then
-						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md, Status: exhausted, Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
+						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md: first line Status: exhausted, then Question: <the question its calls asked>, Calls: <the calls and how each ended>, and Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
 						exit 1
 					fi
 				done <<< "$reviews"
