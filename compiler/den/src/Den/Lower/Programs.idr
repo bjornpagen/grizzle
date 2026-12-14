@@ -48,8 +48,9 @@ pHow = word "how"
 pDelay = word "delay"
 pHolder = word "holder"
 
-aRoot, aTask, aAttempt, aDue, aNext, aUntil, aAt, aHow, aOutcome, aHolder, aSpent : Name
+aRoot, aTask, aAttempt, aDue, aNext, aUntil, aAt, aHow, aOutcome, aHolder, aSpent, aKind : Name
 aSpent = word "spent"
+aKind = word "kind"
 aRoot = word "root"
 aTask = word "task"
 aAttempt = word "attempt"
@@ -191,16 +192,122 @@ passed = cmp CompareLt (own aUntil) now
 
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease. The Result is guarded by its own
 ||| absence alone; if the attempt was already ended otherwise, its ResultOfEnd is the expected conflict AlreadyEnded.
-resultProgram : FlowNames -> DenProgram -> How -> UpdateProgramDesc
-resultProgram ns p h =
+resultChanges : FlowNames -> How -> NonEmpty ChangeDesc
+resultChanges ns h =
   let outcome = ExprLiteral (howValue ns h)
       result = MkRule [atom ns RClaim heldAttempt] [holds, unresulted ns]
                  (MkNonEmpty (col aRoot (param pRoot))
                    [col aTask (param pTask), col aAttempt (param pAttempt), col aOutcome outcome]) in
-  MkUpdateProgram (ns.program p) ModeCall (paramsOf ByHolder)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome))) [insert ns RResult (one result)])
-    [endedBack ns]
+  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome))) [insert ns RResult (one result)]
+
+resultProgram : FlowNames -> DenProgram -> How -> UpdateProgramDesc
+resultProgram ns p h =
+  MkUpdateProgram (ns.program p) ModeCall (paramsOf ByHolder) (resultChanges ns h) [endedBack ns]
     [MkExpected (ns.constraint CResultOfEnd) alreadyEnded]
+
+-- A kind's commit ---------------------------------------------------------------------------------------------------
+
+||| A term of an edge's bind over a commit: the committing task's input (its Input row, atom 1), its output (the
+||| commit's own parameter of that name), a literal, or a total computation of these. An edge's bind reaches no element
+||| and no arm in this slice (its type, `Proj True NoElement`, admits nothing else).
+edgeTerm : Proj True NoElement -> ExprDesc
+edgeTerm (FromInput n) = ExprAttribute 1 n
+edgeTerm (FromOutput n) = param n
+edgeTerm (Literal v) = ExprLiteral v
+edgeTerm (Computed fn ps) = ExprCompute fn (assert_total (map edgeTerm ps))
+
+||| A spawned task: named by its parent task, the edge and the spawn's position, so a commit replayed spawns nothing new.
+childId : Name -> Nat -> ExprDesc
+childId edge i = ExprCompute FnFramedSha256
+  [param pTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), ExprLiteral (ValueTyped natural (show i))]
+
+||| The done end of kind `k`, `<stem>Commit<k>(root, task, attempt, holder, o1..on)`: AttemptEnd(done) and Result(done)
+||| under the holder's lease, its output row (each field its parameter), and each edge leaving `k`: every EdgeOne spawn
+||| a Task row of the edge's target kind and, for a target of input fields, its Input row, bound from the committing
+||| task's input and output. A spawn of each of a sequence, by arm, or of a group is refused by name.
+commitProgram : JsonPath -> FlowNames -> Flow -> List TaskInput -> List TaskOutput -> Name -> Outcome UpdateProgramDesc
+commitProgram at ns f inputs outputs k =
+  mintCommit at f.stem k `andThen` \name =>
+  let output = findFirst (\o => o.kind == k) outputs
+      outFields = lookupElim [] (.fields) output
+      claim = atom ns RClaim heldAttempt
+      atoms = claim :: lookupElim [] (\i => [MkAtom (SourceRelation i.relation) theTask]) (findFirst (\i => i.task == k) inputs)
+      guards = [holds, unresulted ns]
+      outRow = lookupElim [] (outputChange claim guards) output in
+  gatherAll (edgeArms atoms guards) (filter (\e => e.from == k) f.edges) `andThen` \arms =>
+  let tasks = concatMap fst arms
+      ins = concatMap snd arms
+      taskChange = case tasks of { [] => []; (t :: ts) => [MkChange ChangeInsert (ns.relation RTask) (TuplesExpr (RelRules (MkNonEmpty t ts))) []] }
+      inChanges = concatMap (\ti => case map snd (filter (\x => fst x == ti.relation) ins) of
+                    [] => []
+                    (x :: xs) => [MkChange ChangeInsert ti.relation (TuplesExpr (RelRules (MkNonEmpty x xs))) []]) inputs
+      MkNonEmpty c cs = resultChanges ns Done_ in
+  Done (MkUpdateProgram name ModeCall (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields)
+    (MkNonEmpty c (cs ++ outRow ++ taskChange ++ inChanges)) [endedBack ns]
+    [MkExpected (ns.constraint CResultOfEnd) alreadyEnded])
+  where
+    refuseAt : String -> Outcome b
+    refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
+
+    outputChange : AtomDesc -> List ExprDesc -> TaskOutput -> List ChangeDesc
+    outputChange claim guards o =
+      [MkChange ChangeInsert o.relation (TuplesExpr (RelRules (one (MkRule [claim] guards
+        (MkNonEmpty (col aRoot (param pRoot)) (col aTask (param pTask) :: map (\fd => col fd.name (param fd.name)) o.fields)))))) []]
+
+    boundTo : List (Bind True NoElement) -> Name -> Lookup ExprDesc
+    boundTo bs n = mapLookup (\b => edgeTerm b.value) (findFirst (\b => b.field == n) bs)
+
+    spawnArms : List AtomDesc -> List ExprDesc -> Edge -> Nat -> List EdgeSpawn -> Outcome (List RuleDesc, List (Name, RuleDesc))
+    spawnArms _ _ _ _ [] = Done ([], [])
+    spawnArms atoms guards e i (EdgeOne bs :: rest) = case nodeIn f.tasks f.groups e.to of
+      Missing => Internal (MkIce ("den edge " ++ e.name.text ++ " targets no kind of its flow"))
+      Found (GroupNode _) => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of the group " ++ e.to.text)
+      Found (TaskNode t) =>
+        let row = \ps => MkRule atoms guards ps
+            kindLit = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) t.name.text)
+            due = case t.due of
+              AtSpawn => Done now
+              AfterMillis ms _ => Done (ExprCompute FnPlusMillis [now, literalNatural (show ms)])
+              AtAttribute n => case boundTo bs n of
+                Found x => Done x
+                Missing => Internal (MkIce ("den task " ++ t.name.text ++ "'s due field is bound by no spawn")) in
+        both due (spawnArms atoms guards e (S i) rest) `andThen` \(d, (ts, is)) =>
+        let task = row (MkNonEmpty (col aRoot (param pRoot)) [col aTask (childId e.name i), col aKind kindLit, col aDue d])
+            input = case findFirst (\x => x.task == t.name) inputs of
+              Missing => Done []
+              Found ti => gatherAll (\fd => case boundTo bs fd.name of
+                  Found x => Done (col fd.name x)
+                  Missing => Internal (MkIce ("den task " ++ t.name.text ++ "'s input field " ++ fd.name.text ++ " is bound by no spawn")))
+                ti.fields `andThen` \cols =>
+                Done [(ti.relation, row (MkNonEmpty (col aRoot (param pRoot)) (col aTask (childId e.name i) :: cols)))] in
+        input `andThen` \ir => Done (task :: ts, ir ++ is)
+    spawnArms _ _ e _ (EdgeEach _ _ _ _ :: _) = refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of a sequence")
+    spawnArms _ _ e _ (EdgeByArm _ _ :: _) = refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm")
+
+    edgeArms : List AtomDesc -> List ExprDesc -> Edge -> Outcome (List RuleDesc, List (Name, RuleDesc))
+    edgeArms atoms guards e = spawnArms atoms guards e 0 (neToList e.spawns)
+
+||| Every kind's commit program: each task kind's, each group's and each root's finish's.
+commitPrograms : JsonPath -> FlowNames -> Flow -> List TaskInput -> List TaskOutput -> Outcome (List UpdateProgramDesc)
+commitPrograms at ns f inputs outputs = gatherAll (commitProgram at ns f inputs outputs . fst) (outputKinds f)
+
+-- A root's finish ---------------------------------------------------------------------------------------------------
+
+||| `<stem>FinishRoots`: each root of no unfinished task (Unfinished) whose finish is not yet spawned gets its finish
+||| task, named framedSha256(root, finish kind), due at once; one arm a root kind. A root of no start is finishable as
+||| soon as it is admitted, so its finish is this program's like every other's.
+finishProgram : FlowNames -> Flow -> UpdateProgramDesc
+finishProgram ns f =
+  let arm = \r =>
+        let fk = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) r.finish.kind.text)
+            rk = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ERootKind) SubsetEvery) r.name.text)
+            fid = ExprCompute FnFramedSha256 [own aRoot, fk] in
+        MkRule [MkAtom (SourceRelation (ns.relation RRoot)) [bind aKind rk]]
+          [ absent ns RUnfinished [bind aRoot (own aRoot)]
+          , absent ns RTask [bind aRoot (own aRoot), bind aTask fid] ]
+          (MkNonEmpty (col aRoot (own aRoot)) [col aTask fid, col aKind fk, col aDue now])
+      MkNonEmpty r rs = f.roots in
+  MkUpdateProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (MkNonEmpty (arm r) (map arm rs)))) [] []
 
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names.
 requeueing : FlowNames -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
@@ -274,7 +381,7 @@ attemptPrograms : DenModule f -> NonEmpty (DenProgram, UpdateProgramDesc)
 attemptPrograms m =
   let ns = moduleNames m in
   MkNonEmpty (PClaim, claimProgram ns)
-    [ (PCommit, resultProgram ns PCommit Done_), (PFail, resultProgram ns PFail Failed_)
+    [ (PFail, resultProgram ns PFail Failed_)
     , (PSpend, spendProgram ns), (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ]
 
 -- lowerFlows ---------------------------------------------------------------------------------------------------------
@@ -362,17 +469,25 @@ distinctNames at stem ns = case twice ns of
     twice [] = Missing
     twice (n :: rest) = if any (\m => caseless m.text == caseless n.text) rest then Found n else twice rest
 
+||| What a flow's writer is granted on each relation den declares: inserting and reading every attribute of a base
+||| relation (so a key conflict of any den write discloses no row the writer cannot read), reading a derived one.
+grantsOf : Name -> RelationDesc -> List PolicyDesc
+grantsOf w r = case r.definition of
+  DefinitionBase _ as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
+  DefinitionDerived h _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
+
 flowDecls : JsonPath -> CheckedFlow -> Outcome FlowDecls
 flowDecls at c = lowerAttempts at c `andThen` \m =>
-  let ns = moduleNames m in
-  both (requestsOf at ns c.flow) (taskInputsOf at ns c.flow) `andThen` \(rs, inputs) =>
-  admissionOf at ns c.flow inputs rs `andThen` \(admit, grants) =>
-  let relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputs
-      programs = map (.program) rs ++ admit in
-  distinctNames at c.flow.stem (map (.name) relations ++ map (.name) programs) `andThen` \_ =>
-  Done (MkFlowDecls at (layerOf at) c.flow.writer (moduleEnumerations m) relations
-    (moduleConstraints m ++ map (.inclusion) inputs) programs (concatMap (.policies) rs ++ grants))
-
+  let ns = moduleNames m
+      f = c.flow in
+  both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
+  both (admissionOf at ns f inputs rs) (commitPrograms at ns f inputs outputs) `andThen` \(admit, commits) =>
+  let relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputs ++ map (.declared) outputs
+      programs = map snd (neToList (attemptPrograms m)) ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit in
+  distinctNames at f.stem (map (.name) relations ++ map (.name) programs) `andThen` \_ =>
+  Done (MkFlowDecls at (layerOf at) f.writer (moduleEnumerations m) relations
+    (moduleConstraints m ++ map (.inclusion) inputs ++ map (.inclusion) outputs) programs
+    (concatMap (grantsOf f.writer) relations))
 
 ||| The `n` indices from `k`.
 rangeFrom : Nat -> Nat -> List Nat

@@ -48,7 +48,9 @@ cases =
   , MkCase "fixtures/admit-idle.desc" "golden/admit-idle/" "jobs"
   , MkCase "fixtures/admit-start.desc" "golden/admit-start/" "jobs"
   , MkCase "fixtures/start-input.desc" "golden/start-input/" "jobs"
-  , MkCase "fixtures/task-input-sequence.desc" "golden/task-input-sequence/" "jobs" ]
+  , MkCase "fixtures/task-input-sequence.desc" "golden/task-input-sequence/" "jobs"
+  , MkCase "fixtures/edge-output.desc" "golden/edge-output/" "jobs"
+  , MkCase "fixtures/output-sequence.desc" "golden/output-sequence/" "jobs" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

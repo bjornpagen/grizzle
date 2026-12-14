@@ -8,6 +8,7 @@
 |||   <P>Result(root, task, attempt, outcome)     key (root, task)          in DenRoot: a task has one result
 |||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor and
 |||                                               its due; next = framedSha256(attempt), computed in the row
+|||   <P>Unfinished(root)                         key (root)                derived: a root with a task of no result
 |||   <P>Admission(root, outcome, at)             key (root)                insert-only: what admission decided of a
 |||                                               requested root (Admission); every Root is admitted (RootAdmitted)
 |||   <P>Spent(root, task, spent)                 key (every attribute)     derived: the task's spent ends already
@@ -177,6 +178,11 @@ relations ns =
         MkBaseAttribute aNext sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aAttempt]))])
   , MkRelation (ns.relation RAdmission) rootKey (DefinitionBase WriteInsertOnly
       (MkNonEmpty root [caller aOutcome (enum EAdmission), stamped aAt]))
+  , MkRelation (ns.relation RUnfinished) rootKey (DefinitionDerived (MkNonEmpty (MkAttribute aRoot sha256) [])
+      (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation (ns.relation RTask)) []]
+        [ExprAntijoin (SourceRelation (ns.relation RResult))
+           [MkBinding aRoot (ExprAttribute 0 aRoot), MkBinding aTask (ExprAttribute 0 aTask)]]
+        (MkNonEmpty (MkProjected aRoot (HeadTerm (ExprAttribute 0 aRoot))) [])) [])))
   , MkRelation (ns.relation RSpent) (MkNonEmpty aRoot [aTask, aSpent]) (DefinitionDerived
       (MkNonEmpty (MkAttribute aRoot sha256) [MkAttribute aTask sha256, MkAttribute aSpent natural])
       (RelRules (MkNonEmpty (MkRule

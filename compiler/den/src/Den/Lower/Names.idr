@@ -23,11 +23,11 @@ import Grizzle.Types
 ||| (derived, the retry ladder's input). Relations and programs share
 ||| the namespace `ProgramsAndRelations`, so relation words are nouns and program words are verbs.
 public export
-data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission
+data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RUnfinished
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RUnfinished]
 
 public export
 relationWord : DenRelation -> String
@@ -39,6 +39,7 @@ relationWord RResult = "Result"
 relationWord RRequeue = "Requeue"
 relationWord RSpent = "Spent"
 relationWord RAdmission = "Admission"
+relationWord RUnfinished = "Unfinished"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
@@ -80,25 +81,26 @@ constraintWord CRequeueOfEnd = "RequeueOfEnd"
 constraintWord CRequeueNext = "RequeueNext"
 constraintWord CRootAdmitted = "RootAdmitted"
 
-||| den's programs of a flow's attempts: claim a task's next attempt, end the claimed attempt with a result (done or
-||| failed) or requeued: spent (due at the retry ladder's rung), or transient, later or fenced (due after the delay
-||| asked); and lapse an attempt whose lease ran out.
+||| den's fixed programs of a flow: claim a task's next attempt, fail the claimed attempt, requeue it: spent (due at
+||| the retry ladder's rung), or transient, later or fenced (due after the delay asked); lapse an attempt whose lease
+||| ran out; admit pending requests; and spawn each root's finish once nothing of it is unfinished. A done end is each
+||| task kind's own commit (`mintCommit`), which records its output and spawns its edges.
 public export
-data DenProgram = PClaim | PCommit | PFail | PSpend | PRequeue | PLapse | PAdmit
+data DenProgram = PClaim | PFail | PSpend | PRequeue | PLapse | PAdmit | PFinish
 
 public export
 denPrograms : List DenProgram
-denPrograms = [PClaim, PCommit, PFail, PSpend, PRequeue, PLapse, PAdmit]
+denPrograms = [PClaim, PFail, PSpend, PRequeue, PLapse, PAdmit, PFinish]
 
 public export
 programWord : DenProgram -> String
 programWord PClaim = "ClaimAttempt"
-programWord PCommit = "CommitAttempt"
 programWord PFail = "FailAttempt"
 programWord PSpend = "SpendAttempt"
 programWord PRequeue = "RequeueAttempt"
 programWord PLapse = "LapseAttempt"
 programWord PAdmit = "AdmitRoots"
+programWord PFinish = "FinishRoots"
 
 ||| Every word of a list distinct, ignoring case, as PostgreSQL compares an unquoted identifier.
 ||| A word as PostgreSQL compares an unquoted identifier: ASCII letters in lower case.
@@ -127,6 +129,7 @@ inRelations RResult = There (There (There (There Here)))
 inRelations RRequeue = There (There (There (There (There Here))))
 inRelations RSpent = There (There (There (There (There (There Here)))))
 inRelations RAdmission = There (There (There (There (There (There (There Here))))))
+inRelations RUnfinished = There (There (There (There (There (There (There (There Here)))))))
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
@@ -150,12 +153,12 @@ inConstraints CRootAdmitted = There (There (There (There (There (There (There (T
 export
 inPrograms : (p : DenProgram) -> Elem p Names.denPrograms
 inPrograms PClaim = Here
-inPrograms PCommit = There Here
-inPrograms PFail = There (There Here)
-inPrograms PSpend = There (There (There Here))
-inPrograms PRequeue = There (There (There (There Here)))
-inPrograms PLapse = There (There (There (There (There Here))))
-inPrograms PAdmit = There (There (There (There (There (There Here)))))
+inPrograms PFail = There Here
+inPrograms PSpend = There (There Here)
+inPrograms PRequeue = There (There (There Here))
+inPrograms PLapse = There (There (There (There Here)))
+inPrograms PAdmit = There (There (There (There (There Here))))
+inPrograms PFinish = There (There (There (There (There (There Here)))))
 
 -- The census: relations and programs share a namespace, so their words together are distinct.
 export
@@ -205,9 +208,10 @@ record FlowNames where
 relationNames : JsonPath -> Name -> Outcome (DenRelation -> Name)
 relationNames at s =
   let m = \r => mint at s (relationWord r) in
-  both (both (m RRoot) (m RTask)) (both (both (m RClaim) (m RAttemptEnd)) (both (m RResult) (both (m RRequeue) (both (m RSpent) (m RAdmission)))))
-  `andThen` \((a, b), ((c, d), (e, (f, (g, h))))) => Done (\r => case r of
-    RRoot => a; RTask => b; RClaim => c; RAttemptEnd => d; RResult => e; RRequeue => f; RSpent => g; RAdmission => h)
+  both (both (m RRoot) (m RTask)) (both (both (m RClaim) (m RAttemptEnd)) (both (m RResult) (both (m RRequeue) (both (m RSpent) (both (m RAdmission) (m RUnfinished))))))
+  `andThen` \((a, b), ((c, d), (e, (f, (g, (h, i)))))) => Done (\r => case r of
+    RRoot => a; RTask => b; RClaim => c; RAttemptEnd => d; RResult => e; RRequeue => f; RSpent => g; RAdmission => h
+    RUnfinished => i)
 
 enumerationNames : JsonPath -> Name -> Outcome (DenEnumeration -> Name)
 enumerationNames at s =
@@ -227,9 +231,9 @@ constraintNames at s =
 programNames : JsonPath -> Name -> Outcome (DenProgram -> Name)
 programNames at s =
   let m = \p => mint at s (programWord p) in
-  both (both (m PClaim) (m PCommit)) (both (both (m PFail) (m PSpend)) (both (m PRequeue) (both (m PLapse) (m PAdmit))))
+  both (both (m PClaim) (m PFinish)) (both (both (m PFail) (m PSpend)) (both (m PRequeue) (both (m PLapse) (m PAdmit))))
   `andThen` \((a, b), ((c, s), (d, (e, g)))) => Done (\p => case p of
-    PClaim => a; PCommit => b; PFail => c; PSpend => s; PRequeue => d; PLapse => e; PAdmit => g)
+    PClaim => a; PFinish => b; PFail => c; PSpend => s; PRequeue => d; PLapse => e; PAdmit => g)
 
 export
 mintNames : (at : JsonPath) -> (stem : Name) -> Outcome FlowNames
@@ -283,3 +287,13 @@ mintRequestRelation at stem root = mint at stem (root.text ++ requestWord)
 export
 mintTaskInput : (at : JsonPath) -> (stem : Name) -> (task : Name) -> Outcome (Name, Name)
 mintTaskInput at stem task = both (mint at stem (task.text ++ "Input")) (mint at stem (task.text ++ "InputOfTask"))
+
+||| A task kind's output relation's name, `<stem><Kind>Output`, and its inclusion's, `<stem><Kind>OutputOfResult`.
+export
+mintTaskOutput : (at : JsonPath) -> (stem : Name) -> (kind : Name) -> Outcome (Name, Name)
+mintTaskOutput at stem k = both (mint at stem (k.text ++ "Output")) (mint at stem (k.text ++ "OutputOfResult"))
+
+||| A task kind's commit program's name, `<stem>Commit<Kind>`: the end that records its output and spawns its edges.
+export
+mintCommit : (at : JsonPath) -> (stem : Name) -> (kind : Name) -> Outcome Name
+mintCommit at stem k = mint at stem ("Commit" ++ k.text)

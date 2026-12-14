@@ -7,7 +7,7 @@
 ||| Gates lowered here: the root kind's window (the UTC hour of the call's instant in `[opens, closes)`). The exclusive
 ||| seat (h5, h6) and the Idle precondition (h7) are refused by name until a consumer needs them. A root's start spawns
 ||| each task it names (task framedSha256(root, kind, position), due as the kind says, its input row bound field by
-||| field), and a root of no start spawns its finish, due at once; a start of a group, or of each of a sequence, is
+||| field); a root's finish is FinishRoots' (Programs), once nothing of it is unfinished. A start of a group, or of each of a sequence, is
 ||| refused by name until it lands.
 module Den.Lower.Admit
 
@@ -52,7 +52,7 @@ windowGuards (UtcHours opens closes _) =
   let hour = ExprCompute FnUtcHour [ExprTransactionTime] in
   [ExprCompare CompareGe hour (int4 opens), ExprCompare CompareLt hour (int4 closes)]
 
-||| One request's arms: of Root, of Admission, of Task (each start spawn, or the finish for a root of no start), and of
+||| One request's arms: of Root, of Admission, of Task (each start spawn), and of
 ||| each spawned task kind's input relation (by the relation's name).
 record Arms where
   constructor MkArms
@@ -84,14 +84,12 @@ armsOf at ns f inputs q =
           rule = \ps => MkRule [pending] guards ps
           taskKind = \k => ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) k.text)
           rootKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ERootKind) SubsetEvery) r.name.text)
-          taskId = \k, i => ExprCompute FnFramedSha256 [own aRoot, taskKind k, natural i]
-          finish = rule (MkNonEmpty (col aRoot (own aRoot))
-                     [col aTask (taskId r.finish.kind 0), col aKind (taskKind r.finish.kind), col aDue ExprTransactionTime]) in
+          taskId = \k, i => ExprCompute FnFramedSha256 [own aRoot, taskKind k, natural i] in
       spawns rule taskKind taskId 0 r.start `andThen` \(ts, is) =>
       Done (MkArms
         (rule (MkNonEmpty (col aRoot (own aRoot)) [col aKind rootKind]))
         (rule (MkNonEmpty (col aRoot (own aRoot)) [col aOutcome (ExprLiteral (admissionValue ns Admitted))]))
-        (case r.start of { [] => [finish]; _ => ts }) is)
+        ts is)
   where
     boundTo : List (Bind False NoElement) -> Name -> Lookup ExprDesc
     boundTo bs n = mapLookup (\b => projOf b.value) (findFirst (\b => b.field == n) bs)
@@ -129,26 +127,20 @@ armsOf at ns f inputs q =
 insert : FlowNames -> DenRelation -> NonEmpty RuleDesc -> ChangeDesc
 insert ns r arms = MkChange ChangeInsert (ns.relation r) (TuplesExpr (RelRules arms)) []
 
-||| The flow's admission program, if it has a commanded root; its writer's grants on the relations it writes.
+||| The flow's admission program, if it has a commanded root.
 export
-admissionOf : JsonPath -> FlowNames -> Flow -> List TaskInput -> List Request -> Outcome (List UpdateProgramDesc, List PolicyDesc)
-admissionOf _ _ _ _ [] = Done ([], [])
+admissionOf : JsonPath -> FlowNames -> Flow -> List TaskInput -> List Request -> Outcome (List UpdateProgramDesc)
+admissionOf _ _ _ _ [] = Done []
 admissionOf at ns f inputs (q :: qs) = gatherAll (armsOf at ns f inputs) (q :: qs) `andThen` \as => case as of
   [] => Internal (MkIce "den's admission lost its requests")
-  (a :: rest) => case concatMap (.tasks) (a :: rest) of
-    [] => Internal (MkIce "den's admission spawns no task")
-    (t :: ts) =>
-      let arms = \sel => MkNonEmpty (sel a) (map sel rest)
-          inputArms = concatMap (.inputs) (a :: rest)
-          inputChanges = concatMap (\ti => case map snd (filter (\x => fst x == ti.relation) inputArms) of
-                           [] => []
-                           (x :: xs) => [MkChange ChangeInsert ti.relation (TuplesExpr (RelRules (MkNonEmpty x xs))) []])
-                         inputs
-          program = MkUpdateProgram (ns.program PAdmit) ModeCall []
-            (MkNonEmpty (insert ns RRoot (arms (.root)))
-              ([insert ns RAdmission (arms (.admission)), insert ns RTask (MkNonEmpty t ts)] ++ inputChanges)) [] []
-          grant = \r, seen => [ MkPolicy f.writer r (RuleInsert PolicyAll), MkPolicy f.writer r (RuleRead seen PolicyAll) ] in
-      Done ([program], grant (ns.relation RRoot) (MkNonEmpty aRoot [aKind, aAt])
-                       ++ grant (ns.relation RAdmission) (MkNonEmpty aRoot [aOutcome, aAt])
-                       ++ grant (ns.relation RTask) (MkNonEmpty aRoot [aTask, aKind, aDue])
-                       ++ concatMap (\ti => grant ti.relation (MkNonEmpty aRoot (aTask :: map (.name) ti.fields))) inputs)
+  (a :: rest) =>
+    let arms = \sel => MkNonEmpty (sel a) (map sel rest)
+        tasks = concatMap (.tasks) (a :: rest)
+        inputArms = concatMap (.inputs) (a :: rest)
+        taskChange = case tasks of { [] => []; (t :: ts) => [insert ns RTask (MkNonEmpty t ts)] }
+        inputChanges = concatMap (\ti => case map snd (filter (\x => fst x == ti.relation) inputArms) of
+                         [] => []
+                         (x :: xs) => [MkChange ChangeInsert ti.relation (TuplesExpr (RelRules (MkNonEmpty x xs))) []])
+                       inputs in
+    Done [MkUpdateProgram (ns.program PAdmit) ModeCall []
+      (MkNonEmpty (insert ns RRoot (arms (.root))) ([insert ns RAdmission (arms (.admission))] ++ taskChange ++ inputChanges)) [] []]

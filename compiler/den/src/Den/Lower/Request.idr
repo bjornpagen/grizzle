@@ -33,15 +33,13 @@ aKey = word "key"
 aKind = word "kind"
 pRequests = word "requests"
 
-||| One commanded root kind's request: its relation, its program, and what its flow's writer is granted on the relation
-||| (inserting, and reading every attribute, so a request's key conflict discloses no row the writer cannot read).
+||| One commanded root kind's request: its relation and its program (its writer's grants are the flow's, Programs).
 public export
 record Request where
   constructor MkRequest
   rootKind : RootKind
   relation : RelationDesc
   program  : UpdateProgramDesc
-  policies : List PolicyDesc
 
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
@@ -130,6 +128,4 @@ requestsOf at ns f = gatherAll one (filter commanded (neToList f.roots))
            ++ filter (\x => any (\f => f.name == x) h.identity) [aRoot, aKind] of
         (x :: _) => Refused (MkNonEmpty (denRefusal at f.stem (DTwice "request attribute" x)) [])
         [] => both (mintRequestRelation at f.stem r.name) (mintRequest at f.stem r.name) `andThen` \(rel, p) =>
-          let heading = MkNonEmpty aRoot (aKind :: map (.name) fs) in
-          Done (MkRequest r (requestRelation ns rel r h) (requestProgram ns p rel r fs)
-            [ MkPolicy f.writer rel (RuleInsert PolicyAll), MkPolicy f.writer rel (RuleRead heading PolicyAll) ])
+          Done (MkRequest r (requestRelation ns rel r h) (requestProgram ns p rel r fs))
