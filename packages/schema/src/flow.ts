@@ -118,8 +118,11 @@ export const values = <const Vs extends D.NonEmpty<string>>(...vs: Vs): Values<V
 	}
 }
 
-/** A den attribute's type: a field type of the schema, or a values union. */
-export type FlowTypeOf = FieldType<Ty> | Values<D.NonEmpty<string>>
+/**
+ * A den attribute's type: a field type of the schema, or a values union, read by its tag and its values (a values
+ * union's literal maker takes only its own values, so no wider `Values` type holds every union).
+ */
+export type FlowTypeOf = FieldType<Ty> | { readonly ty: Ty; readonly values: D.NonEmpty<string> }
 
 /** An attribute type's tag. */
 export type TyOf<F extends FlowTypeOf> = F["ty"]

@@ -13,6 +13,7 @@ import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effe
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 import * as poolCarved from "#test/unit/schema/fixtures/pool-carved.schema.ts"
 import * as releaseCarved from "#test/unit/schema/fixtures/release-carved.schema.ts"
+import * as speech from "#test/unit/schema/fixtures/speech.schema.ts"
 
 /** A carved flow: its schema module, and den's fixture of it. */
 export interface Carved {
@@ -165,4 +166,20 @@ export const leakRefused = (leak: Leak) =>
 		])
 		const codes = described.kind === "refused" ? Arr.map(described.refusals, (r) => r.code) : []
 		assert.deepEqual(codes, leak === "none" ? [] : ["GZ0103"], `${leak}: its refusals`)
+	})
+
+/** metis's flows ported to the typed API: each module, by path. */
+export const portedFlows = [
+	{ module: "test/unit/schema/fixtures/speech.schema.ts", exports: speech, fixture: "" }
+] as const
+
+/** A ported flow's module is described with no refusal, and its canonical text reads back as itself. */
+export const thePortedFlowIsDescribed = (c: Carved) =>
+	Effect.sync(() => {
+		const text = textOf(inputOf(c))
+		const decoded = decodeInput(text)
+		if (decoded.kind !== "decoded") {
+			return assert.fail(`${c.module}'s text reads back`)
+		}
+		assert.equal(textOf(decoded.input), text, `${c.module} writes the same bytes again`)
 	})

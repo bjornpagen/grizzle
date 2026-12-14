@@ -11,6 +11,8 @@ import {
 	carvedFlows,
 	leakRefused,
 	leaks,
+	portedFlows,
+	thePortedFlowIsDescribed,
 	theModuleWritesDensFixture
 } from "#test/unit/schema/flow.fixtures.ts"
 
@@ -40,6 +42,20 @@ export const aFlowTermReadsOnlyItsOwnContext = property.exhaust(
 			name: "den's projection language: a context reads its own payloads"
 		},
 		box: "every leak: a start's handle, an each's element, a relation's attribute; and none",
+		kept: [],
+		kills: []
+	}
+)
+
+/** metis's flows ported to the typed API are described, and read back as themselves. */
+export const thePortedFlowsAreDescribed = property.exhaust(
+	finite((source) => source.draw(element(portedFlows))),
+	{
+		needs: {},
+		situations: [],
+		check: () => thePortedFlowIsDescribed,
+		oracle: { kind: "specification", name: "the description's reader, against the writer's text" },
+		box: "every ported flow: speech",
 		kept: [],
 		kills: []
 	}
