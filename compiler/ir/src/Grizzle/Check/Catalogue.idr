@@ -432,7 +432,7 @@ record EnumEntry where
 public export
 data GroupRetention : Type where
   GroupKept : GroupRetention
-  GroupErasable : (identity : QualName) -> (at : Nat) -> (by : String) -> GroupRetention
+  GroupErasable : (identity : QualName) -> (at : Nat) -> (by : Name) -> GroupRetention
 
 public export
 record LockGroupEntry where
@@ -2005,8 +2005,8 @@ record ErasableGroup where
   group : QualName
   groupName : Name
   identity : QualName
-  identityColumn : String
-  groupKeyNames : NonEmpty String
+  identityColumn : Name
+  groupKeyNames : NonEmpty Name
 
 -- Every erasable group of the installation whose identity names a declared refinement typing one key column (a group
 -- breaking that is refused at the group, lockGroupOf).
@@ -2023,7 +2023,7 @@ erasableGroups sc = concatMap one
       RetentionErasable identity _ => case lookupKind DeclRefinement identity.text sc.declared of
         Missing => []
         Found d => case List.filter (\a : AttributeDesc => typeHolds identity a.type) (neToList g.key) of
-          [a] => [MkErasableGroup (MkQualName layer g.name.text) g.name (MkQualName d.dLayer identity.text) a.name.text (neMap (\k => k.name.text) g.key)]
+          [a] => [MkErasableGroup (MkQualName layer g.name.text) g.name (MkQualName d.dLayer identity.text) a.name (neMap (.name) g.key)]
           _ => []
 
 
@@ -2064,8 +2064,8 @@ inclusionErasureRefusals sc groups rels cons = concatMap one cons
     groupOf : NonEmpty BaseAttributeDesc -> List ErasableGroup
     groupOf attrs = filter (\e => any (\a => heldBy sc a.type e) (neToList attrs)) groups
 
-    names : NonEmpty TermDesc -> List String
-    names ts = map (\t => case t of { TermAttribute n => n.text; TermOverlap n => n.text; TermPred n => n.text }) (neToList ts)
+    names : NonEmpty TermDesc -> List Name
+    names ts = map (\t => case t of { TermAttribute n => n; TermOverlap n => n; TermPred n => n }) (neToList ts)
 
     one : Layered ConstraintDesc -> List Refusal
     one (MkLayered layer p c) = case c.rule of
@@ -2073,7 +2073,7 @@ inclusionErasureRefusals sc groups rels cons = concatMap one cons
         (Found (ckey, cattrs), Found (pkey, pattrs)) => concatMap (\e =>
             let n = length (neToList e.groupKeyNames)
                 pairs = zip (names from.terms) (names to.terms)
-                equated = all (\(c, pk) => elem (c, pk) pairs) (zip (take n (map (.text) (neToList ckey))) (take n (map (.text) (neToList pkey)))) in
+                equated = all (\(c, pk) => elem (c, pk) pairs) (zip (take n (neToList ckey)) (take n (neToList pkey))) in
             if any (\g => g.group == e.group) (groupOf cattrs) && equated then []
             else [refuseAt (p ++ [AtKey "rule"]) (ErasureRefused (InclusionIntoGroup (MkQualName layer c.name.text) e.group))])
           (groupOf pattrs)
@@ -2088,7 +2088,7 @@ erasureRefusals : TypeNames -> List ErasableGroup -> QualName -> JsonPath -> Wri
 erasureRefusals sc groups rel p mode attrs key =
   case nubBy (\a, b => a.group == b.group) (map snd held) of
     [] => []
-    [e] => concatMap (\(j, a) => if belongs e a.name.text then [] else [outside j a.name.text e]) (filter (\(_, a) => heldBy sc a.type e) (indexed attrs))
+    [e] => concatMap (\(j, a) => if belongs e a.name then [] else [outside j e]) (filter (\(_, a) => heldBy sc a.type e) (indexed attrs))
     (e1 :: e2 :: _) => [refuseAt (p ++ [AtKey "definition", AtKey "attributes"]) (ErasureRefused (HeldByTwoGroups rel e1.group e2.group))]
   where
     held : List ((Nat, BaseAttributeDesc), ErasableGroup)
@@ -2101,11 +2101,11 @@ erasureRefusals sc groups rel p mode attrs key =
       WriteInsertOnly ClockOwnRows => False
 
     -- the attribute is the key column at the group's identity position (the key leads with the group's key by name)
-    belongs : ErasableGroup -> String -> Bool
-    belongs e a = underGroup e && elem a (map (.text) (neToList key)) && a == e.identityColumn
+    belongs : ErasableGroup -> Name -> Bool
+    belongs e a = underGroup e && elem a (neToList key) && a == e.identityColumn
 
-    outside : Nat -> String -> ErasableGroup -> Refusal
-    outside j a e = refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (ErasureRefused (HeldOutsideGroup rel a e.group))
+    outside : Nat -> ErasableGroup -> Refusal
+    outside j e = refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (ErasureRefused (HeldOutsideGroup rel e.group))
 
 -- The locking prefix must be known before the stamp is taken. Matching names
 -- alone cannot establish that the group's key and the row have the same type.
@@ -2854,7 +2854,7 @@ enumEntryOf e = case e.values of
 lockGroupOf : TypeNames -> Layered LockGroupDesc -> Outcome LockGroupEntry
 lockGroupOf sc (MkLayered layer p g) =
   andThen (typedKey (neIndexedNe g.key)) $ \tys =>
-  mapOutcome (\rt => MkLockGroupEntry tys g.firstInsert g.locking rt) (retentionOf tys g.retention)
+  mapOutcome (\rt => MkLockGroupEntry tys g.firstInsert g.locking rt) (retentionOf (map snd (neToList tys)) g.retention)
   where
     groupName : QualName
     groupName = MkQualName layer g.name.text
@@ -2862,17 +2862,17 @@ lockGroupOf sc (MkLayered layer p g) =
     refuseErasure : ErasureFault -> Outcome a
     refuseErasure f = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "retention"]) (ErasureRefused f)) [])
 
-    retentionOf : NonEmpty (String, ScalarTy) -> RetentionDesc -> Outcome GroupRetention
+    retentionOf : List ScalarTy -> RetentionDesc -> Outcome GroupRetention
     retentionOf _ RetentionKept = Done GroupKept
     retentionOf tys (RetentionErasable identity by) =
       andThen (known sc (p ++ [AtKey "retention", AtKey "identity"]) DeclRefinement identity) $ \d =>
       andThen (known sc (p ++ [AtKey "retention", AtKey "by"]) DeclPrincipal by) $ \_ =>
       let q = MkQualName d.dLayer identity.text
-          typed = filter (\(_, (_, t)) => t == TyRefinement q) (zip [0 .. length (neToList tys)] (neToList tys)) in
+          typed = filter (== TyRefinement q) tys in
       case (g.firstInsert, typed) of
         (FirstInsertWriteOnce, _) => refuseErasure (ErasableWriteOnce groupName)
         -- until its erase program lands (erasure step b2), an erasable group is refused here, after its rules
-        (_, [(at, _)]) => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "retention"]) (NotImplemented "the erase program of an erasable lock group")) [])
+        (_, [_]) => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "retention"]) (NotImplemented "the erase program of an erasable lock group")) [])
         _ => refuseErasure (IdentityNotOneKeyColumn groupName q)
 
     typedAt : (Nat, AttributeDesc) -> Outcome (String, ScalarTy)

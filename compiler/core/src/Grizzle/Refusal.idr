@@ -214,7 +214,8 @@ data ErasureFault : Type where
   GroupKeyHoldsIdentity : (group : QualName) -> (other : QualName) -> ErasureFault
   ||| A relation holding the group's identity that does not belong to the group: not written under it (mutable or
   ||| clocked under it), its key not led by the group's key, or the identity outside that lead.
-  HeldOutsideGroup : (relation : QualName) -> (attribute : String) -> (group : QualName) -> ErasureFault
+  ||| (The refusal's path names the attribute.)
+  HeldOutsideGroup : (relation : QualName) -> (group : QualName) -> ErasureFault
   ||| A relation holding the identities of two erasable groups.
   HeldByTwoGroups : (relation : QualName) -> (first : QualName) -> (second : QualName) -> ErasureFault
   ||| An inclusion into a member of the group from a relation outside it, or not equating the group's key.

@@ -517,27 +517,24 @@ formatRefusalKind (TupleNotRowLocal c reads) =
     ++ ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
 formatRefusalKind (KeyOutsideLockGroup r g) =
   "the key of " ++ qual r ++ " does not lead with the key of its lock group " ++ quoted g ++ "; lead the key with the lock group's key"
-formatRefusalKind (ErasureRefused f) = erasureFault f
-  where
-    erasureFault : ErasureFault -> String
-    erasureFault (IdentityNotOneKeyColumn g i) =
-      "the erasable lock group " ++ qual g ++ " names " ++ qual i ++ " its identity, which types no column of its key or more than one; type exactly one key column by it"
-    erasureFault (IdentityClaimedTwice i a b) =
-      "the erasable lock groups " ++ qual a ++ " and " ++ qual b ++ " both name " ++ qual i ++ " their identity; declare a refinement for each"
-    erasureFault (ErasableWriteOnce g) =
-      "the erasable lock group " ++ qual g ++ " is written once: an erase frees its key, so its first insert cannot be its only one; make it any"
-    erasureFault (GroupKeyHoldsIdentity g o) =
-      "the key of the lock group " ++ qual g ++ " holds the identity of the erasable lock group " ++ qual o ++ "; key it without that identity"
-    erasureFault (HeldOutsideGroup r a g) =
-      "the attribute " ++ quoted a ++ " of " ++ qual r ++ " holds the identity of the erasable lock group " ++ qual g
-        ++ ", which " ++ qual r ++ " does not belong to; write it under " ++ qual g ++ ", its key led by the group's key with the identity in that lead"
-    erasureFault (HeldByTwoGroups r a b) =
-      qual r ++ " holds the identities of the erasable lock groups " ++ qual a ++ " and " ++ qual b ++ "; split it so each relation belongs to one"
-    erasureFault (InclusionIntoGroup c g) =
-      "the inclusion " ++ qual c ++ " reaches a relation of the erasable lock group " ++ qual g
-        ++ " from outside it or off its key; include a relation of the group, equating the group's key"
-    erasureFault (IdentityWidened g) =
-      "a term widens the identity of the erasable lock group " ++ qual g ++ " to its base type; compare it as itself"
+formatRefusalKind (ErasureRefused (IdentityNotOneKeyColumn g i)) =
+  "the erasable lock group " ++ qual g ++ " names " ++ qual i ++ " its identity, which types no column of its key or more than one; type exactly one key column by it"
+formatRefusalKind (ErasureRefused (IdentityClaimedTwice i a b)) =
+  "the erasable lock groups " ++ qual a ++ " and " ++ qual b ++ " both name " ++ qual i ++ " their identity; declare a refinement for each"
+formatRefusalKind (ErasureRefused (ErasableWriteOnce g)) =
+  "the erasable lock group " ++ qual g ++ " is written once: an erase frees its key, so its first insert cannot be its only one; make it any"
+formatRefusalKind (ErasureRefused (GroupKeyHoldsIdentity g o)) =
+  "the key of the lock group " ++ qual g ++ " holds the identity of the erasable lock group " ++ qual o ++ "; key it without that identity"
+formatRefusalKind (ErasureRefused (HeldOutsideGroup r g)) =
+  "this attribute of " ++ qual r ++ " holds the identity of the erasable lock group " ++ qual g ++ ", which " ++ qual r
+    ++ " does not belong to; write it under " ++ qual g ++ ", its key led by the group's key with the identity in that lead"
+formatRefusalKind (ErasureRefused (HeldByTwoGroups r a b)) =
+  qual r ++ " holds the identities of the erasable lock groups " ++ qual a ++ " and " ++ qual b ++ "; split it so each relation belongs to one"
+formatRefusalKind (ErasureRefused (InclusionIntoGroup c g)) =
+  "the inclusion " ++ qual c ++ " reaches a relation of the erasable lock group " ++ qual g
+    ++ " from outside it or off its key; include a relation of the group, equating the group's key"
+formatRefusalKind (ErasureRefused (IdentityWidened g)) =
+  "a term widens the identity of the erasable lock group " ++ qual g ++ " to its base type; compare it as itself"
 formatRefusalKind (TwoMembersOneKey r) = "two members of this write write " ++ qual r ++ " by its key; make them one"
 formatRefusalKind (NotRobust ws) =
   "these writes are not robust against READ COMMITTED (a dangerous cycle in their summary graph): " ++ joinWith ", " (map qual (neToList ws))
