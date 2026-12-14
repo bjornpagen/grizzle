@@ -10,6 +10,7 @@ import {
 	compareText,
 	type EngineRefusal,
 	type HistoryText,
+	type Installed,
 	type NonEmpty,
 	readCanonical
 } from "@bjornpagen/grizzle-engine/protocol"
@@ -81,7 +82,7 @@ export const installationsOf = (
 	})
 
 /** Reads one installation's history: none yet, or its committed snapshot, which must be one canonical JSON text. */
-export const historyOf = (
+const historyOf = (
 	project: Project,
 	root: string
 ): Effect.Effect<HistoryText, CliError, FileSystem.FileSystem | Path.Path> =>
@@ -170,3 +171,16 @@ export const refusedLines = (
 			? yield* internal("refused with no refusal")
 			: yield* cliError(new Refused({ diagnostics: [first, ...rest] }))
 	})
+
+/** Each installation as every request carries it (Installed): its input's text, its history and the plan-advice switch. */
+export const installedOf = (
+	project: Project,
+	installations: Arr.NonEmptyReadonlyArray<Installation>
+): Effect.Effect<Arr.NonEmptyReadonlyArray<Installed>, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.forEach(installations, (i) =>
+		Effect.map(historyOf(project, i.root), (history) => ({
+			input: i.text,
+			history,
+			planAdvice: project.config.planAdvice
+		}))
+	)

@@ -4,21 +4,24 @@
  *
  *     import type * as g from "@bjornpagen/grizzle"
  *
- *     export default { modules: ["src/qti.schema.ts"] } satisfies g.Config
+ *     export default { modules: ["src/qti.schema.ts"], planAdvice: "off" } satisfies g.Config
  *
  * - `modules`: the schema modules, each a `*.schema.ts` path inside the configuration's directory, at least one, each
  *   once. `grizzle generate` runs them, and only them.
+ * - `planAdvice`: the plan-advice switch, `"off"` or `"on"`: whether the server's pg_plan_advice holds every generated
+ *   statement's plan. Stated, never defaulted.
  *
  * The configuration's directory is the project root: every path the command line reads or writes, and every path a
  * span or a generated file names, is from there. Its migrations are `migrations/` there, fixed, so the key of the
  * Turbo task that reads them is fixed too.
  */
 
-import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
+import { jsonString, type PlanAdvice } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
 
 export interface Config {
 	readonly modules: Arr.NonEmptyReadonlyArray<string>
+	readonly planAdvice: PlanAdvice
 }
 
 /** What is wrong with a configuration's default export, naming the setting. */
@@ -33,7 +36,7 @@ export type ConfigRead =
 	| { readonly kind: "read"; readonly config: Config }
 	| { readonly kind: "refused"; readonly fault: ConfigFault }
 
-const settings: ReadonlyArray<keyof Config> = ["modules"]
+const settings: ReadonlyArray<keyof Config> = ["modules", "planAdvice"]
 
 const refused = (fault: ConfigFault): ConfigRead => ({ kind: "refused", fault })
 
@@ -121,7 +124,11 @@ export const readConfig = (namespace: unknown): ConfigRead => {
 	if (modules.kind === "refused") {
 		return modules
 	}
-	return { kind: "read", config: { modules: modules.modules } }
+	const planAdvice = value["planAdvice"]
+	if (planAdvice !== "off" && planAdvice !== "on") {
+		return refused({ kind: "malformedSetting", setting: "planAdvice", detail: 'neither "off" nor "on"' })
+	}
+	return { kind: "read", config: { modules: modules.modules, planAdvice } }
 }
 
 /** A fault's text, naming the setting. */

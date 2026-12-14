@@ -19,6 +19,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
+import Grizzle.Ddl.Snapshot
 
 %default total
 
@@ -33,7 +34,8 @@ data History : Type where
   Installed : (snapshot : Json) -> History
 
 ||| One installation of a request, at its position in the request's sequence: its CompileInput as
-||| Grizzle.Desc.Decode read it, and the path of that input in the request line.
+||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history (its committed snapshot holds
+||| the codebook every generated codec prints) and the project's plan-advice switch, stated, never defaulted.
 public export
 record Installation where
   constructor MkInstallation
@@ -41,31 +43,23 @@ record Installation where
   inputAt : JsonPath
   input   : CompileInput
   locateNodes : List JsonPath -> List (Lookup Nat)
+  history : History
+  advice  : AdviceMode
 
-||| An installation of `migrateNew`: its history and the folder its draft is written as (`<n>_<name>`).
+||| An installation of `migrateNew`: the installation and the folder its draft is written as (`<n>_<name>`).
 public export
 record Drafting where
   constructor MkDrafting
   installation : Installation
-  history      : History
   folder       : String
 
-||| An installation of `plan`: its history.
-public export
-record Planning where
-  constructor MkPlanning
-  installation : Installation
-  history      : History
-
-||| What the author declares that no schema can state, request-wide, for `migrateNew` and `plan`: renames, drops and
-||| fills (an attribute's value for the tuples a relation already holds; the value a Desc Value's canonical value).
-||| Each a set in canonical order.
+||| What the author declares that no schema can state, request-wide, for `migrateNew` and `plan`: the request's
+||| `authorization` member, its sets in canonical order (checked here), decoded once by Migrate.Auth.decodeAuthorization,
+||| whose refusals stand at their paths in it.
 public export
 record Authorization where
   constructor MkAuthorization
-  renames : List (String, String)
-  drops   : List String
-  fills   : List (String, Json)
+  value : Json
 
 ||| A request: `generate` (every installation's input), `migrateNew` (each with its history and folder) or `plan`
 ||| (each with its history), the latter two with the request's authorization; every installation of the project,
@@ -74,7 +68,7 @@ public export
 data Request : Type where
   Generate   : NonEmpty Installation -> Request
   MigrateNew : NonEmpty Drafting -> Authorization -> Request
-  Plan       : NonEmpty Planning -> Authorization -> Request
+  Plan       : NonEmpty Installation -> Authorization -> Request
 
 ||| A request line read: the request, or the first reason it is no request of this version.
 public export
@@ -182,25 +176,16 @@ setOf at one (JArray (x :: xs)) = do
       each (S i) here ys (v :: acc)
 setOf at _ _ = nonCanonical at "not an array"
 
-rename : JsonPath -> Json -> Reading (String, String)
-rename at (JObject [("from", f), ("to", t)]) = do
-  from <- readText (at ++ [AtKey "from"]) f
-  to <- readText (at ++ [AtKey "to"]) t
-  Ok (from, to)
-rename at _ = nonCanonical at "not a rename: {from, to}"
-
-fill : JsonPath -> Json -> Reading (String, Json)
-fill at (JObject [("column", c), ("value", v)]) = do
-  column <- readText (at ++ [AtKey "column"]) c
-  Ok (column, v)
-fill at _ = nonCanonical at "not a fill: {column, value}"
+-- A set of canonical texts: its elements in ascending order of their canonical texts, each once.
+canonicalSet : JsonPath -> Json -> Reading ()
+canonicalSet at j = map (const ()) (setOf at (\_, _ => Ok ()) j)
 
 authorization : JsonPath -> Json -> Reading Authorization
-authorization at (JObject [("drops", d), ("fills", f), ("renames", r)]) = do
-  drops <- setOf (at ++ [AtKey "drops"]) readText d
-  fills <- setOf (at ++ [AtKey "fills"]) fill f
-  renames <- setOf (at ++ [AtKey "renames"]) rename r
-  Ok (MkAuthorization renames drops fills)
+authorization at j@(JObject [("drops", d), ("fills", f), ("renames", r)]) = do
+  canonicalSet (at ++ [AtKey "drops"]) d
+  canonicalSet (at ++ [AtKey "fills"]) f
+  canonicalSet (at ++ [AtKey "renames"]) r
+  Ok (MkAuthorization j)
 authorization at _ = nonCanonical at "not an authorization: {drops, fills, renames}"
 
 -- Where the installations' order stands: before the first, no root to follow; after one, its root.
@@ -225,8 +210,8 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> Json -> Reading Installation
-readInput after i at raw@(JObject ms) = do
+readInput : After -> Nat -> JsonPath -> History -> AdviceMode -> Json -> Reading Installation
+readInput after i at hist advice raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -237,8 +222,8 @@ readInput after i at raw@(JObject ms) = do
     NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
     Decoded decoded => do
       src <- required at descriptionMember ms
-      Ok (MkInstallation i at decoded (sourceNodes src))
-readInput _ _ at _ = nonCanonical at "not a compile input: an object"
+      Ok (MkInstallation i at decoded (sourceNodes src) hist advice)
+readInput _ _ at _ _ _ = nonCanonical at "not a compile input: an object"
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
 -- its path), each after the one before it by root.
@@ -258,20 +243,28 @@ sequenceOf at installationOf one (JArray (x :: xs)) = do
 sequenceOf at _ _ (JArray []) = nonCanonical at "no installation"
 sequenceOf at _ _ _           = nonCanonical at "not an array"
 
+-- The plan-advice switch: "off" or "on".
+readAdvice : JsonPath -> Json -> Reading AdviceMode
+readAdvice _ (JString "off") = Ok AdviceOff
+readAdvice _ (JString "on")  = Ok AdviceOn
+readAdvice at _ = nonCanonical at "not a plan-advice switch: \"off\" or \"on\""
+
+-- An installation as every request kind carries it: its history, its input and the plan-advice switch.
+installed : After -> Nat -> JsonPath -> Json -> Reading Installation
+installed after i at (JObject [("history", h), ("input", raw), ("planAdvice", p)]) = do
+  hist <- readHistory (at ++ [AtKey "history"]) h
+  advice <- readAdvice (at ++ [AtKey "planAdvice"]) p
+  readInput after i (at ++ [AtKey "input"]) hist advice raw
+installed _ _ at _ = nonCanonical at "not an installation: {history, input, planAdvice}"
+
 drafting : After -> Nat -> JsonPath -> Json -> Reading Drafting
-drafting after i at (JObject [("folder", f), ("history", h), ("input", raw)]) = do
+drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("planAdvice", p)]) = do
   folder <- readText (at ++ [AtKey "folder"]) f
   hist <- readHistory (at ++ [AtKey "history"]) h
-  inst <- readInput after i (at ++ [AtKey "input"]) raw
-  Ok (MkDrafting inst hist folder)
-drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input}"
-
-planning : After -> Nat -> JsonPath -> Json -> Reading Planning
-planning after i at (JObject [("history", h), ("input", raw)]) = do
-  hist <- readHistory (at ++ [AtKey "history"]) h
-  inst <- readInput after i (at ++ [AtKey "input"]) raw
-  Ok (MkPlanning inst hist)
-planning _ _ at _ = nonCanonical at "not an installation: {history, input}"
+  advice <- readAdvice (at ++ [AtKey "planAdvice"]) p
+  inst <- readInput after i (at ++ [AtKey "input"]) hist advice raw
+  Ok (MkDrafting inst folder)
+drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, planAdvice}"
 
 -- The request's body, by its kind (read first: it decides the body's other members).
 body : Json -> Reading Request
@@ -280,9 +273,9 @@ body (JObject ms) = do
   kind <- required at "kind" ms
   case kind of
     JString "generate" => case ms of
-      [("inputs", is), ("kind", _)] =>
-        map Generate (sequenceOf (at ++ [AtKey "inputs"]) id readInput is)
-      _ => nonCanonical at "not a generate request: {inputs, kind}"
+      [("installations", is), ("kind", _)] =>
+        map Generate (sequenceOf (at ++ [AtKey "installations"]) id installed is)
+      _ => nonCanonical at "not a generate request: {installations, kind}"
     JString "migrateNew" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
@@ -292,7 +285,7 @@ body (JObject ms) = do
     JString "plan" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
-        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) planning is
+        insts <- sequenceOf (at ++ [AtKey "installations"]) id installed is
         Ok (Plan insts auth)
       _ => nonCanonical at "not a plan request: {authorization, installations, kind}"
     _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate, migrateNew or plan)"

@@ -20,7 +20,7 @@ import { type Engine, exchange } from "#cli/engine.ts"
 import { Breaking, type CliError, cliError } from "#cli/errors.ts"
 import {
 	fileFault,
-	historyOf,
+	installedOf,
 	type Installation,
 	installationsOf,
 	internal,
@@ -181,11 +181,9 @@ export const migrateNew = (
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const installations = yield* installationsOf(project)
-		const drafted = yield* Effect.forEach(installations, (i) =>
-			Effect.all({
-				history: historyOf(project, i.root),
-				folder: nextFolder(project, i.root, name)
-			}).pipe(Effect.map((d) => ({ input: i.text, history: d.history, folder: d.folder })))
+		const installed = yield* installedOf(project, installations)
+		const drafted = yield* Effect.forEach(Arr.zip(installations, installed), ([i, inst]) =>
+			Effect.map(nextFolder(project, i.root, name), (folder) => ({ installed: inst, folder }))
 		)
 		const request = requestLine({
 			kind: "migrateNew",
@@ -224,7 +222,7 @@ export const migrateNew = (
 			changed.push({
 				root: m.root,
 				folder: d.folder,
-				fresh: d.history.kind === "fresh",
+				fresh: d.installed.history.kind === "fresh",
 				change: m.change
 			})
 		}
@@ -242,9 +240,7 @@ export const plan = (
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
-		const planned = yield* Effect.forEach(installations, (i) =>
-			Effect.map(historyOf(project, i.root), (history) => ({ input: i.text, history }))
-		)
+		const planned = yield* installedOf(project, installations)
 		const request = requestLine({
 			kind: "plan",
 			installations: planned,

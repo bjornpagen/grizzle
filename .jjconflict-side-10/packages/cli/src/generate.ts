@@ -23,6 +23,7 @@ import { type Engine, exchange } from "#cli/engine.ts"
 import { type CliError, cliError, Stale, type Staleness } from "#cli/errors.ts"
 import {
 	fileFault,
+	installedOf,
 	installationsOf,
 	internal,
 	refusedAt,
@@ -112,10 +113,9 @@ const compile = (
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
 		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
-		const [first, ...rest] = Arr.map(installations, (i) => i.text)
 		const answer = yield* exchange(
 			engine,
-			requestLine({ kind: "generate", inputs: [first, ...rest] })
+			requestLine({ kind: "generate", installations: yield* installedOf(project, installations) })
 		)
 		switch (answer.kind) {
 			case "ice":

@@ -33,7 +33,10 @@ const refusedRequest = (): string => {
 	}
 	const written = encodeInput(input)
 	return written.kind === "text"
-		? requestLine({ kind: "generate", inputs: [written.text] })
+		? requestLine({
+			kind: "generate",
+			installations: [{ input: written.text, history: { kind: "fresh" }, planAdvice: "off" }]
+		})
 		: assert.fail(written.refusal.message)
 }
 

@@ -74,6 +74,20 @@ record Outputs where
   ||| By installation root and report name: the text of `reports/<root>/<name>`.
   reports   : TotalMap (String, String) String
 
+||| An installation's interface record after a folder: the `grizzle.interface` record's value, or none when it exports
+||| nothing.
+public export
+data Published : Type where
+  Exports   : (interfaceRecord : Json) -> Published
+  NoExports : Published
+
+||| One installation's draft: unchanged, or a new folder: its files by path (each one path segment, so the map holds each
+||| once, ascending), the snapshot after it and its interface record.
+public export
+data Change : Type where
+  Unchanged : Change
+  Folder    : (files : TotalMap String String) -> (snapshot : Json) -> Published -> Change
+
 ||| Where a refusal stands: a node of an installation's description, by its preorder index (the index of its `{` among
 ||| every object's in the description's canonical text); a node of an installation's history snapshot, by its path; or
 ||| an entry of the request's authorization, by its path, which belongs to the whole request.
@@ -94,6 +108,7 @@ record Located where
 public export
 data Answer : Type where
   AnswerGenerated  : Outputs -> Answer
+  AnswerMigrations : NonEmpty (String, Change) -> Answer
   AnswerRefused    : NonEmpty Located -> Answer
   AnswerUnreadable : Unreadable -> Answer
   AnswerIce        : Ice -> Answer
@@ -129,6 +144,18 @@ adminJson (r, t) = JObject [("root", JString r), ("text", JString t)]
 reportJson : ((String, String), String) -> Json
 reportJson ((r, n), t) = JObject [("name", JString n), ("root", JString r), ("text", JString t)]
 
+publishedJson : Published -> Json
+publishedJson (Exports r) = JObject [("kind", JString "exports"), ("record", r)]
+publishedJson NoExports   = JObject [("kind", JString "none")]
+
+changeJson : Change -> Json
+changeJson Unchanged = JObject [("kind", JString "unchanged")]
+changeJson (Folder fs snap pub) =
+  JObject [ ("files", JArray (map (\(p, t) => JObject [("path", JString p), ("text", JString t)]) (mapToList fs)))
+          , ("interface", publishedJson pub)
+          , ("kind", JString "folder")
+          , ("snapshot", snap) ]
+
 answerJson : Answer -> Json
 answerJson (AnswerGenerated (MkOutputs ms ds as rs)) =
   JObject [ ("admin", JArray (map adminJson (mapToList as)))
@@ -136,6 +163,9 @@ answerJson (AnswerGenerated (MkOutputs ms ds as rs)) =
           , ("kind", JString "generated")
           , ("modules", JArray (map moduleJson (mapToList ms)))
           , ("reports", JArray (map reportJson (mapToList rs))) ]
+answerJson (AnswerMigrations (MkNonEmpty m ms)) =
+  JObject [ ("kind", JString "migrations")
+          , ("migrations", JArray (map (\(r, c) => JObject [("change", changeJson c), ("root", JString r)]) (m :: ms))) ]
 answerJson (AnswerRefused (MkNonEmpty r rs)) =
   JObject [("kind", JString "refused"), ("refusals", JArray (map locatedJson (r :: rs)))]
 answerJson (AnswerUnreadable (MkUnreadable code path message)) =

@@ -2,4 +2,4 @@
 
 import type * as g from "@bjornpagen/grizzle"
 
-export default { modules: ["shop.schema.ts"] } satisfies g.Config
+export default { modules: ["shop.schema.ts"], planAdvice: "off" } satisfies g.Config

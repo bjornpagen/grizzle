@@ -30,6 +30,13 @@ import Grizzle.Emit.Js
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.TsAst
 import Grizzle.Lower.Program
+import Grizzle.Migrate.Draft
+import Grizzle.Migrate.Auth
+import Grizzle.Ddl.Snapshot
+import Grizzle.Desc.Encode
+import Grizzle.Sql.PlPgSql
+import Grizzle.Program
+import Grizzle.Analysis.Robust
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
 
@@ -43,12 +50,12 @@ record Described where
   refusal : Refusal
   0 atPath : refusal.at = InDescription path
 
--- A refusal of the description, at its path. The checkers refuse only nodes of the description, which is all this stub
--- reads; a refusal anywhere else is an internal error.
-describedAt : Refusal -> Either Ice Described
-describedAt r with (r.at) proof atPath
-  _ | InDescription p = Right (MkDescribed p r atPath)
-  _ | _ = Left (MkIce "Compile.Pipeline: a checker's refusal stands outside the description")
+-- A refusal of the description, at its path; none for a refusal standing elsewhere (the history's snapshot, the
+-- authorization).
+descriptionOf : Refusal -> List Described
+descriptionOf r with (r.at) proof atPath
+  _ | InDescription p = [MkDescribed p r atPath]
+  _ | _ = []
 
 ||| What generate emits from the one lowering of a checked installation (Lower.Program.lower, lane N-EMIT): its
 ||| lowered programs and its logins.
@@ -60,7 +67,7 @@ record Lowered where
 
 export
 loweredOf : CheckedInstallation -> Outcome Lowered
-loweredOf c = mapOutcome (\lp => MkLowered lp.programs lp.logins) (lower c)
+loweredOf c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp)) (lower c)
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -170,8 +177,37 @@ generatedOf i =
     (both (modulesOf i.input.emit.exports lw)
           (both (adminOf i) (both (documentsOf i c) (exportsComputed i c lw))))))
 
--- A migrateNew's draft (N-MIGRATE's Migrate.Draft) or a plan's verdict, after the one check: not computed yet, refused
--- at the description, so its outcome holds no value.
+-- What an installation held before this migration: nothing, or its committed snapshot, read once (Ddl.Snapshot's
+-- readSnapshot); a snapshot that does not read is refused at its failing node there (GZ1013).
+previousOf : Installation -> Outcome Previous
+previousOf i = case i.history of
+  Fresh => Done FreshInstallation
+  Installed j => case readSnapshot j of
+    SnapshotIs s => Done (Installed s)
+    SnapshotUnreadable p why => Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
+
+-- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
+-- an installation publishes nothing by construction: its interface record is none.
+changeOf : {0 prior : Previous} -> {0 goal : Target lockEv} -> Draft prior goal -> Change
+changeOf Unchanged = Unchanged
+changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
+changeOf d@(Drafted _ _ next) =
+  Folder (mapFromList (map (\f => (folderFileName f, folderFileText f)) (draftFiles d))) (snapshotJson next) NoExports
+
+-- An installation's next migration (Migrate.Draft), from its one check and its one lowering: its target is the
+-- objects, catalogue and lock plan the lowering installs, the contracts its logins serve, its description's digest and
+-- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
+draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Change
+draftedOf pg auth i =
+  andThen (checkInstallation i.input) (\c =>
+  andThen (lower c) (\lp =>
+  andThen (previousOf i) (\prev =>
+  let target = MkTarget i.input.description.root (descDigest i.input.description) i.advice
+                 (map (\l => l.login.contractId) (loweredLogins lp)) (loweredObjects lp) (loweredCatalogue lp)
+                 (loweredRobust lp).plan in
+  mapOutcome changeOf (draft pg prev target auth))))
+
+-- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
 checkedThen : String -> Installation -> Outcome Void
 checkedThen construct i = andThen (checkInstallation i.input) (\_ => refuseNotYet [] construct)
 
@@ -198,6 +234,35 @@ locate i (MkNonEmpty r rs) = do
       (ls, rest) <- many ys after
       Right (l :: ls, rest)
 
+-- Each refusal where it stands, in order: one of the description at its node (locate, one walk for all of them), one of
+-- the installation's committed snapshot at its path there, one of the request's authorization at its path there. A
+-- refusal of a declaration of an Idris program has no place in a request: an internal error.
+placed : Installation -> NonEmpty Refusal -> Either Ice (NonEmpty Located)
+placed i (MkNonEmpty r rs) = do
+  located <- case concatMap descriptionOf (r :: rs) of
+    []        => Right []
+    (d :: ds) => map (\(MkNonEmpty l ls) => l :: ls) (locate i (MkNonEmpty d ds))
+  (first, after) <- one r located
+  (others, rest) <- many rs after
+  case rest of
+    [] => Right (MkNonEmpty first others)
+    _  => Left (MkIce "Compile.Pipeline: more located refusals than refusals of the description")
+  where
+    one : Refusal -> List Located -> Either Ice (Located, List Located)
+    one x ls = case x.at of
+      InDescription _ => case ls of
+        (l :: more) => Right (l, more)
+        []          => Left (MkIce "Compile.Pipeline: fewer located refusals than refusals of the description")
+      InSnapshot p    => Right (MkLocated (AtSnapshot (installationRoot i) p) x, ls)
+      InAuthorization p => Right (MkLocated (AtAuthorization p) x, ls)
+      InDeclaration _ => Left (MkIce "Compile.Pipeline: a refusal of an Idris program's declaration in a request")
+    many : List Refusal -> List Located -> Either Ice (List Located, List Located)
+    many []        ls = Right ([], ls)
+    many (y :: ys) ls = do
+      (l, after) <- one y ls
+      (more, rest) <- many ys after
+      Right (l :: more, rest)
+
 -- One installation's outcome: its value, or its refusals each at its node.
 data Decided : Type -> Type where
   Computed : a -> Decided a
@@ -207,10 +272,7 @@ decide : (Installation -> Outcome a) -> Installation -> Either Ice (Decided a)
 decide f i = case f i of
   Done x => Right (Computed x)
   Internal ice => Left ice
-  Refused (MkNonEmpty r rs) => do
-    first <- describedAt r
-    rest <- traverse describedAt rs
-    map Refusing (locate i (MkNonEmpty first rest))
+  Refused rs => map Refusing (placed i rs)
 
 -- Every installation's outcome, in the request's order: every refusal of every installation when any refuses, else each
 -- one's value.
@@ -271,5 +333,17 @@ answer _ (Generate is) = case decideAll generatedOf is of
   Left ice => AnswerIce ice
   Right (Left rs) => AnswerRefused rs
   Right (Right es) => either AnswerIce AnswerGenerated (outputsOf es)
-answer _ (MigrateNew ds _) = refusedOnly (checkedThen "grizzle migrate new (drafting a migration)") (neMap (.installation) ds)
-answer _ (Plan ps _) = refusedOnly (checkedThen "grizzle plan (deciding the drafts against the running bindings)") (neMap (.installation) ps)
+answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
+  Internal ice => AnswerIce ice
+  Refused rs   => case traverse (\x => case x.at of
+                                        InAuthorization p => Right (MkLocated (AtAuthorization p) x)
+                                        _ => Left (MkIce "Compile.Pipeline: an authorization's refusal stands outside it")) (neToList rs) of
+    Left ice        => AnswerIce ice
+    Right []        => AnswerIce (MkIce "Compile.Pipeline: an authorization refused with no refusal")
+    Right (l :: ls) => AnswerRefused (MkNonEmpty l ls)
+  Done ma      => case decideAll (draftedOf pg ma) (neMap (.installation) ds) of
+    Left ice => AnswerIce ice
+    Right (Left rs) => AnswerRefused rs
+    Right (Right drafted) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) drafted)
+
+answer _ (Plan ps _) = refusedOnly (checkedThen "grizzle plan (deciding the drafts against the running bindings)") ps
