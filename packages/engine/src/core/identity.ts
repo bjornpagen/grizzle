@@ -1123,10 +1123,37 @@ const hashedStem = (name: string, lead: string): string | undefined => {
 export const stemOf = (identifier: string): string =>
 	hashedStem(identifier, hashedLead) ?? hashedStem(identifier, "") ?? identifier
 
+/**
+ * A login's or role's stem, `<key>__<conversion>`: its installation's key and its declared name's conversion joined by
+ * their one `__`, the one spelling loginOf and roleOf mint and readRoleStem reads back.
+ */
+const roleStemText = (key: InstallationKey, conversion: string): string => `${key}__${conversion}`
+
+/** A stem read back (readRoleStem): its key and its name's conversion, or `none` for a text of no stem's shape. */
+type ReadRoleStem =
+	| { readonly kind: "stem"; readonly key: InstallationKey; readonly conversion: string }
+	| { readonly kind: "none" }
+
+/**
+ * The inverse of roleStemText: the key a stem leads with, by the key's own rule (parseInstallationKey), which holds no
+ * `_`, so the first `__` ends it; then the declared name's conversion. Never the conversion rule for the key: a key
+ * with a letter-digit boundary (`qti2`, a test's `gz108ao`) is no conversion of itself, and is a key.
+ */
+const readRoleStem = (stem: string): ReadRoleStem => {
+	const at = stem.indexOf("__")
+	if (at <= 0) {
+		return { kind: "none" }
+	}
+	const key = parseInstallationKey(stem.slice(0, at))
+	const conversion = stem.slice(at + 2)
+	return key.ok && isConversion(conversion)
+		? { kind: "stem", key: key.value, conversion }
+		: { kind: "none" }
+}
+
 /** The form `name` names a role of the installation in, or undefined for any other text. */
 export const roleNameForm = (name: string): RoleNameForm | undefined => {
-	const at = name.indexOf("__")
-	if (at > 0 && isConversion(name.slice(0, at)) && isConversion(name.slice(at + 2))) {
+	if (readRoleStem(name).kind === "stem") {
 		return "stem"
 	}
 	const lead = hashedStem(name, hashedLead)
@@ -1158,8 +1185,8 @@ const namespaceStem = (
 		return undefined
 	}
 	const stem = role.slice(lead.length)
-	const at = stem.indexOf("__")
-	return at > 0 && stem.slice(0, at) === key && isConversion(stem.slice(at + 2)) ? stem : undefined
+	const read = readRoleStem(stem)
+	return read.kind === "stem" && read.key === key ? stem : undefined
 }
 
 /**
@@ -3484,7 +3511,7 @@ const loginOf = (key: InstallationKey, name: DeclaredName): Identity<"login"> =>
 		[key, name],
 		[key, ...segments],
 		`login ${name} of installation ${key}`,
-		readable(`${key}__${joined(segments)}`)
+		readable(roleStemText(key, joined(segments)))
 	)
 }
 
@@ -3499,7 +3526,7 @@ const roleOf = (key: InstallationKey, name: DeclaredName): Identity<"role"> => {
 		[key, name],
 		[key, ...segments],
 		`role ${name} of installation ${key}`,
-		readable(`${key}__${joined(segments)}`)
+		readable(roleStemText(key, joined(segments)))
 	)
 }
 

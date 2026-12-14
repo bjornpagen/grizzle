@@ -9,6 +9,7 @@ import {
 	constant,
 	element,
 	type Gen,
+	int,
 	map,
 	option,
 	string
@@ -17,12 +18,18 @@ import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
-import { identifierOf, identity, parseRolePrefix, type RoleSpace } from "#compiler/core/identity.ts"
+import {
+	identifierOf,
+	identity,
+	type InstallationKey,
+	parseRolePrefix,
+	type RoleSpace
+} from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
 import { defineConfig } from "#index.ts"
-import { parsedKey, testKey } from "#test/support/kernel/key.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
 import { shopV1 } from "#test/support/pg/cli/fixture.ts"
 import { cliOver, configName, offlineOwner, workspace } from "#test/support/pg/cli/support.ts"
 
@@ -49,6 +56,7 @@ const wordsGen: Gen<string> = (source) => {
 }
 
 interface Drafting {
+	readonly key: InstallationKey
 	readonly schema: string
 	readonly prefix: Option.Option<string>
 	readonly database: string
@@ -58,13 +66,22 @@ interface Drafting {
 /** A word of lowercase letters. */
 const wordGen: Gen<string> = string(codePoint(0x61, 0x7a), { min: 1, max: 5 })
 
+/**
+ * An installation key's text: `k` and a word, or that and a number and a word after it, so a letter-digit boundary
+ * (`qti2`, a harness's `gz108ao`), which no conversion of the key spells, is drawn as often as none.
+ */
+const keyTextGen: Gen<string> = (source) =>
+	source.draw(element([false, true]))
+		? `k${source.draw(wordGen)}${source.draw(int(0, 999))}${source.draw(string(codePoint(0x61, 0x7a), { min: 0, max: 3 }))}`
+		: `k${source.draw(wordGen)}`
+
 /** A variable's name as `kind` draws it. */
 const variableGen =
 	(kind: VariableKind): Gen<string> =>
 	(source) => {
 		switch (kind) {
 			case "stem":
-				return `${source.draw(wordGen)}__${source.draw(wordGen)}`
+				return `${source.draw(keyTextGen)}__${source.draw(wordGen)}`
 			case "aside":
 				return identity.roleAside(
 					`${source.draw(wordGen)}__${Arr.join(source.draw(array(wordGen, { min: 1, max: 14 })), "_")}`
@@ -89,6 +106,7 @@ const variableGen =
 	}
 
 const draftingGen: Gen<Drafting> = (source) => ({
+	key: parsedKey(source.draw(keyTextGen)),
 	schema: source.draw(wordsGen),
 	prefix: Option.map(source.draw(option(wordsGen)), Str.toLowerCase),
 	database: source.draw(string(codePoint(0x61, 0x7a), { min: 1, max: 12 })),
@@ -122,6 +140,7 @@ const draftingWith =
 	(source) => {
 		const drawn = source.draw(draftingGen)
 		return {
+			key: drawn.key,
 			schema: over.schema === undefined ? drawn.schema : source.draw(over.schema),
 			prefix: over.prefix === undefined ? drawn.prefix : source.draw(over.prefix),
 			database: drawn.database,
@@ -206,12 +225,26 @@ const roleFeatures = (name: string): ReadonlyArray<DraftFeature> =>
 		? ["a stem variable"]
 		: [isAside(name) ? "an aside variable" : "a live source variable"]
 
-/** Whether a variable's name is a stem by the specification: two conversions joined by `__`. */
+/** An installation key by the specification: a lowercase letter, then lowercase letters and digits. */
+const keyText = regex("^[a-z][a-z0-9]*$")
+
+/**
+ * Whether a variable's name is a stem by the specification: an installation key (not `pg` or `grizzle`, at most 53
+ * bytes so `__grizzle_<key>` fits 63) and a conversion, joined by `__`.
+ */
 const isStem = (name: string): boolean =>
 	Option.match(Str.indexOf("__")(name), {
 		onNone: () => false,
-		onSome: (at) =>
-			at > 0 && conversion.test(Str.slice(0, at)(name)) && conversion.test(Str.slice(at + 2)(name))
+		onSome: (at) => {
+			const key = Str.slice(0, at)(name)
+			return (
+				keyText.test(key) &&
+				key !== "pg" &&
+				key !== "grizzle" &&
+				key.length <= 53 &&
+				conversion.test(Str.slice(at + 2)(name))
+			)
+		}
 	})
 
 /** `statement` with each variable `:"<name>"` spelled as `spell` spells its name: psql's interpolation of it. */
@@ -242,7 +275,9 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 			const shop = shopV1(d.schema, "full")
 			const dir = yield* workspace("variables")
 			const config = defineConfig({
-				installations: { t: () => Promise.resolve({ schema: shop.schema, logins: [shop.server] }) },
+				installations: {
+					[d.key]: () => Promise.resolve({ schema: shop.schema, logins: [shop.server] })
+				},
 				migrations: "migrations",
 				rolePrefixBytes: 0,
 				planAdvice: "pinned",
@@ -253,7 +288,7 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 			if (d.schema !== Str.toLowerCase(d.schema)) {
 				c.note("a capitalized schema spelling")
 			}
-			const root = `${dir}/migrations/${testKey}`
+			const root = `${dir}/migrations/${d.key}`
 			const entries = yield* fs.readDirectory(root)
 			const statements: Array<string> = []
 			for (const folder of Arr.filter(entries, (f) => folderName.test(f))) {
@@ -302,9 +337,9 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 				[
 					...Arr.map(
 						[shop.server, shop.reader, shop.writer],
-						(w) => `:${quoteIdent(roleNameOf(w, testKey, { kind: "stems" }))}`
+						(w) => `:${quoteIdent(roleNameOf(w, d.key, { kind: "stems" }))}`
 					),
-					`:${quoteIdent(identifierOf(identity.liveSource(testKey)))}`
+					`:${quoteIdent(identifierOf(identity.liveSource(d.key)))}`
 				],
 				"every CREATE ROLE names a stem of the login or its roles, or the decoder login, by its variable"
 			)
