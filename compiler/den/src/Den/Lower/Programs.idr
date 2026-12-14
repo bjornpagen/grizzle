@@ -35,6 +35,7 @@ import Den.Lower.Request
 import Den.Lower.Admit
 import Den.Lower.Payload
 import Den.Lower.Spawn
+import Den.Lower.Reads
 
 %default total
 
@@ -323,22 +324,21 @@ commitProgram at ns f app inputs end output k arm =
   where
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
-    -- only: a failure writes nothing of the app's). A task's reads, a clock-bound parameter, a load, a program the
-    -- layer does not declare, and a parameter named as one of the end's are refused by name.
+    -- only: a failure writes nothing of the app's). A clock-bound parameter, a load, a program the layer does not
+    -- declare, and a parameter named as one of the end's are refused by name.
     unlowered : Outcome (List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc)
     unlowered =
       let refuse' = \what => the (Outcome (List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc))
                                 (Refused (one (MkRefusal (InDescription at) (NotImplemented what))))
           commitOf = case (findFirst (\t => t.name == k) f.tasks, findFirst (\g => g.finish.kind == k) f.groups,
                            findFirst (\r => r.finish.kind == k) (neToList f.roots)) of
-            (Found t, _, _) => (t.commit, length t.reads)
-            (_, Found g, _) => (g.finish.commit, 0)
-            (_, _, Found r) => (r.finish.commit, 0)
-            _ => (CommitsNothing, 0) in
+            (Found t, _, _) => t.commit
+            (_, Found g, _) => g.finish.commit
+            (_, _, Found r) => r.finish.commit
+            _ => CommitsNothing in
       case commitOf of
-        (_, S _) => refuse' ("den task " ++ k.text ++ "'s reads")
-        (CommitsNothing, Z) => Done ([], [], [], [])
-        (Through u clock, Z) => case end of
+        CommitsNothing => Done ([], [], [], [])
+        Through u clock => case end of
           Fails => Done ([], [], [], [])
           Commits => case (clock, findFirst (\p => p.name == u) app) of
             (c :: _, _) => refuse' ("den kind " ++ k.text ++ "'s commit binding " ++ c.param.text ++ " to the clock")
@@ -617,6 +617,7 @@ record FlowDecls where
   relations    : List RelationDesc
   constraints  : List ConstraintDesc
   programs     : List UpdateProgramDesc
+  queries      : List QueryDesc
   policies     : List PolicyDesc
 
 ||| The layer index of a flow's path `schemas[i].flows[j]`.
@@ -643,8 +644,8 @@ grantsOf w r = case r.definition of
   DefinitionBase _ as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
   DefinitionDerived h _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
 
-flowDecls : List UpdateProgramDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
-flowDecls appPrograms at c = lowerAttempts at c `andThen` \m =>
+flowDecls : List UpdateProgramDesc -> List QueryDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
+flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m
       f = c.flow in
   both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
@@ -652,9 +653,10 @@ flowDecls appPrograms at c = lowerAttempts at c `andThen` \m =>
   let relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputs ++ concatMap (.relations) outputs
       programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputs in
-  distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations) `andThen` \_ =>
+  readsOf at f appQueries inputs `andThen` \reads =>
+  distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads) `andThen` \_ =>
   Done (MkFlowDecls at (layerOf at) f.writer enumerations relations
-    (moduleConstraints m ++ map (.inclusion) inputs ++ concatMap (.constraints) outputs) programs
+    (moduleConstraints m ++ map (.inclusion) inputs ++ concatMap (.constraints) outputs) programs reads
     (concatMap (grantsOf f.writer) relations))
 
 ||| `xs` appended after `base` at `schemas[i].<set>`, each appended node's path paired with its flow's.
@@ -677,17 +679,20 @@ expandLayer i s (f :: fs) =
       (rs, o2) = appended i "relations" s.relations (map (\d => (d.at, d.relations)) ds) (++)
       (cs, o3) = appended i "constraints" s.constraints (map (\d => (d.at, d.constraints)) ds) (++)
       (ps, o4) = appended i "updatePrograms" s.updatePrograms (map (\d => (d.at, d.programs)) ds) (++)
+      (qrs, o7) = appended i "queries" s.queries (map (\d => (d.at, d.queries)) ds) (++)
       (qs, o5) = appended i "policies" s.policies (map (\d => (d.at, d.policies)) ds) (++)
       (ls, o6) = appended i "lockGroups" s.lockGroups [(f.at, [rootLockGroupDesc])] (++) in
   grant s.principals ds `andThen` \pr =>
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
-        , lockGroups := ls, principals := pr } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6)
+        , lockGroups := ls, principals := pr, queries := qrs } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7)
   where
     grant : List PrincipalDesc -> List FlowDecls -> Outcome (List PrincipalDesc)
     grant prs [] = Done prs
     grant prs (d :: rest) =
       if any (\p => p.name == d.writer) prs
-        then grant (map (\p => if p.name == d.writer then { updates := p.updates ++ map (.name) d.programs } p else p) prs) rest
+        then grant (map (\p => if p.name == d.writer
+                           then { updates := p.updates ++ map (.name) d.programs, reads := p.reads ++ map (.name) d.queries } p
+                           else p) prs) rest
         else Refused (one (MkRefusal (InDescription d.at)
                (NotImplemented ("den flow writer " ++ d.writer.text ++ " outside its flow's schema layer"))))
 
@@ -698,19 +703,23 @@ expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
   [] => Done (MkExpanded d (MkOrigin []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
-    gatherAll (\(at, c) => flowDecls (layerPrograms (layerOf at)) at c) (zip (map fst (p :: ps)) cs.flows) `andThen` \fds =>
+    gatherAll (\(at, c) => flowDecls (layerPrograms (layerOf at)) (layerQueries (layerOf at)) at c) (zip (map fst (p :: ps)) cs.flows) `andThen` \fds =>
     layers 0 (neToList d.schemas) fds `andThen` \(ss, origin) => case ss of
       [] => Internal (MkIce "den's expansion lost every schema layer")
       (s :: rest) => Done (MkExpanded ({ schemas := MkNonEmpty s rest } d) (MkOrigin origin) [])
   where
     -- The update programs of the layer a flow is declared in: those its commits may run through.
+    layerAt : Nat -> List SchemaDesc -> Lookup SchemaDesc
+    layerAt _ [] = Missing
+    layerAt Z (s :: _) = Found s
+    layerAt (S j) (_ :: rest) = layerAt j rest
+
     layerPrograms : Nat -> List UpdateProgramDesc
-    layerPrograms i = go i (neToList d.schemas)
-      where
-        go : Nat -> List SchemaDesc -> List UpdateProgramDesc
-        go _ [] = []
-        go Z (s :: _) = s.updatePrograms
-        go (S j) (_ :: rest) = go j rest
+    layerPrograms i = lookupElim [] (.updatePrograms) (layerAt i (neToList d.schemas))
+
+    -- The queries of the layer a flow is declared in: those its tasks may read.
+    layerQueries : Nat -> List QueryDesc
+    layerQueries i = lookupElim [] (.queries) (layerAt i (neToList d.schemas))
 
     layers : Nat -> List SchemaDesc -> List FlowDecls -> Outcome (List SchemaDesc, List (JsonPath, JsonPath))
     layers _ [] _ = Done ([], [])

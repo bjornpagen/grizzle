@@ -19,5 +19,6 @@ modules = Den.Flow
         , Den.Lower.Request
         , Den.Lower.Payload
         , Den.Lower.Spawn
+        , Den.Lower.Reads
         , Den.Lower.Admit
         , Den.Lower.Programs

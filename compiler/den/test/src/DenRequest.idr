@@ -60,6 +60,7 @@ cases =
   , MkCase "fixtures/commit-through-unknown.desc" "golden/commit-through-unknown/" "jobs"
   , MkCase "fixtures/commit-clock.desc" "golden/commit-clock/" "jobs"
   , MkCase "fixtures/task-reads.desc" "golden/task-reads/" "jobs"
+  , MkCase "fixtures/task-reads-unknown.desc" "golden/task-reads-unknown/" "jobs"
   , MkCase "fixtures/each-draft.desc" "golden/each-draft/" "jobs" ]
 
 refusalLine : Refusal -> String
