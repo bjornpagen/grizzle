@@ -434,11 +434,20 @@ mutual
                                (lowerSecond (costOf p a) (costOf p a) (costArms p as') (costArms p as)
                                  (noHigherRefl (costOf p a)) lr))
 
-||| The fixed sequence: simplify; collapse existence tests (their selections then simplify); unnest dependent joins (the
-||| regions they leave then fuse); merge atoms and read keyed aggregations (on the fused regions), then simplify again.
+||| The rounds of unnesting: each unnests dependent joins, then simplifies (the regions they leave fuse), and another
+||| round runs while the last lowered the number of inner dependent joins and left some: a join nested inside a
+||| query's right side becomes a region only once the join below it is unnested and fused, so two levels of row-bound
+||| queries take two rounds.
 public export
-passSequence : List PassId
-passSequence = [Simplify, Existence, Simplify, Decorrelation, Simplify, Keys, Simplify]
+data Rounds : List PassId -> Type where
+  LastRound : Rounds [Decorrelation, Simplify]
+  MoreRound : Rounds rs -> Rounds (Decorrelation :: Simplify :: rs)
+
+||| The schedule: simplify; collapse existence tests (their selections then simplify); the rounds of unnesting; merge
+||| atoms and read keyed aggregations (on the fused regions), then simplify again.
+public export
+data Scheduled : List PassId -> Type where
+  MkScheduled : Rounds rs -> Scheduled ([Simplify, Existence, Simplify] ++ rs ++ [Keys, Simplify])
 
 ||| The passes a relation went through, indexed by the schedule they ran: each its derivation under that pass's
 ||| environment over the installation's call bounds and the proof (erased) that its result is the pass's fixed point
@@ -471,21 +480,27 @@ replayPassed calls q d = replayFrom q Refl d
       (Element y prf, here) => case replayFrom y prf rest of
         (result, later) => (result, here ++ later)
 
-||| A relation optimized: the term and the passes of the whole sequence that made it, the one record of what fired
-||| where. Only this module builds one.
+||| A relation optimized: the term and the passes of its schedule that made it, the one record of what fired where.
+||| Only this module builds one.
 export
 data Optimizing : (rowBounds : SizeEnv) -> Rel [] cenv h -> Type where
-  MkOptimizing : (q' : Rel [] cenv h) -> (d : Passed rowBounds Passes.passSequence q q') -> Optimizing rowBounds q
+  MkOptimizing : (q' : Rel [] cenv h) -> (ps : List PassId) -> (0 sched : Scheduled ps) -> (d : Passed rowBounds ps q q')
+              -> Optimizing rowBounds q
 
 ||| The optimized term.
 export
 optimizedTerm : Optimizing {cenv} {h} rowBounds q -> Rel [] cenv h
-optimizedTerm (MkOptimizing q' _) = q'
+optimizedTerm (MkOptimizing q' _ _ _) = q'
+
+||| The schedule that made it.
+export
+optimizedSchedule : Optimizing rowBounds q -> List PassId
+optimizedSchedule (MkOptimizing _ ps _ _) = ps
 
 ||| The passes that made it.
 export
-optimizedPasses : (o : Optimizing rowBounds q) -> Passed rowBounds Passes.passSequence q (optimizedTerm o)
-optimizedPasses (MkOptimizing _ d) = d
+optimizedPasses : (o : Optimizing rowBounds q) -> Passed rowBounds (optimizedSchedule o) q (optimizedTerm o)
+optimizedPasses (MkOptimizing _ _ _ d) = d
 
 ||| One pass's result: the term, its derivation under the pass's environment, and the proof (erased) that a sweep of
 ||| it keeps it.
@@ -512,16 +527,39 @@ runPass p env q (Access rec) = settle (sweep p env q) Refl
 data Through : SizeEnv -> List PassId -> Rel [] cenv h -> Type where
   MkThrough : (q' : Rel [] cenv h) -> Passed calls ps q q' -> Through calls ps q
 
-||| Every pass of the sequence over one relation: the result and the passes that made it.
+||| Two records of passes in sequence.
+appendPassed : Passed calls ps q q' -> Passed calls ps' q' q'' -> Passed calls (ps ++ ps') q q''
+appendPassed NoPass e = e
+appendPassed (ThenPass p d fixed rest) e = ThenPass p d fixed (appendPassed rest e)
+
+||| A term after its rounds of unnesting, and their record.
+data Unnested : SizeEnv -> Rel [] cenv h -> Type where
+  MkUnnested : (q' : Rel [] cenv h) -> (rs : List PassId) -> (0 rounds : Rounds rs) -> Passed calls rs q q' -> Unnested calls q
+
+||| Every pass of the schedule over one relation: the result and the passes that made it. The rounds of unnesting
+||| recurse on the number of inner dependent joins (well-founded on `<`, the proof erased): another round only where
+||| the last lowered it and left some.
 export
 optimizeRel : (calls : SizeEnv) -> (q : Rel [] cenv h) -> Outcome (Optimizing calls q)
-optimizeRel calls q0 = mapOutcome (\(MkThrough q' d) => MkOptimizing q' d) (go passSequence q0)
+optimizeRel calls q0 =
+  andThen (go [Simplify, Existence, Simplify] q0) (\(MkThrough q1 d1) =>
+  andThen (unnest q1 (wellFounded (measureOf Decorrelation q1))) (\(MkUnnested q2 rs rounds d2) =>
+  mapOutcome (\(MkThrough q3 d3) =>
+                MkOptimizing q3 ([Simplify, Existence, Simplify] ++ rs ++ [Keys, Simplify]) (MkScheduled rounds) (appendPassed d1 (appendPassed d2 d3)))
+             (go [Keys, Simplify] q2)))
   where
     go : (ps : List PassId) -> (q : Rel [] cenv h) -> Outcome (Through calls ps q)
     go [] q = Done (MkThrough q NoPass)
     go (p :: ps) q =
       andThen (runPass p (passEnv calls p) q (wellFounded (measureOf p q))) (\(MkPassResult q' d fixed) =>
         mapOutcome (\(MkThrough q'' rest) => MkThrough q'' (ThenPass p d fixed rest)) (go ps q'))
+
+    unnest : (q : Rel [] cenv h) -> (0 _ : Accessible LT (measureOf Decorrelation q)) -> Outcome (Unnested calls q)
+    unnest q (Access rec) = andThen (go [Decorrelation, Simplify] q) (\(MkThrough q' d) =>
+      case (isLT (measureOf Decorrelation q') (measureOf Decorrelation q), measureOf Decorrelation q') of
+        (Yes lower, S _) => mapOutcome (\(MkUnnested q'' rs rounds d') => MkUnnested q'' (Decorrelation :: Simplify :: rs) (MoreRound rounds) (appendPassed d d'))
+                                       (unnest q' (rec (measureOf Decorrelation q') lower))
+        _ => Done (MkUnnested q' [Decorrelation, Simplify] LastRound d))
 
 --------------------------------------------------------------------------------------------------------------------
 -- Programs
@@ -579,7 +617,9 @@ record OptimizedRel (sizes : SizeEnv) where
   0 relHead : Heading
   original  : Rel [] relCenv relHead
   0 result  : Rel [] relCenv relHead
-  script    : Passed sizes Passes.passSequence original result
+  schedule  : List PassId
+  0 scheduled : Scheduled schedule
+  script    : Passed sizes schedule original result
 
 ||| A relation's original term, the passes replayed from it (provably its result), and the instances they met.
 export
@@ -623,5 +663,5 @@ optimizeRead : CallBounds -> (catalogue : List CatalogueExtent) -> ReadIR -> Out
 optimizeRead cb catalogue r =
   andThen (callsFor cb (ReadLogical r)) (\calls => let sizes = catalogueSizes calls catalogue in
     mapOutcome (\(r', rels) => MkOptimizedRead sizes r' rels)
-      (traverseReadRels (\q => mapOutcome (\(MkOptimizing q' d) => (q', [MkOptimizedRel _ _ q q' d]))
+      (traverseReadRels (\q => mapOutcome (\(MkOptimizing q' ps sched d) => (q', [MkOptimizedRel _ _ q q' ps sched d]))
                                            (optimizeRel sizes q)) r))
