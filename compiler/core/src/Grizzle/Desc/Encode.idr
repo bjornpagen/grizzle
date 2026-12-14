@@ -4,6 +4,7 @@
 module Grizzle.Desc.Encode
 
 import Data.List
+import Data.Fin
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Desc.Ast
@@ -142,61 +143,15 @@ descDigestHex d = digestHex (descDigest d)
 
 ||| A span's node: its members in canonical order.
 public export
-nodeSpanJson : NodeSpan -> Json
-nodeSpanJson n =
-  JObject [ ("column", JInt (natToInteger n.column)), ("file", JInt (natToInteger n.file)), ("line", JInt (natToInteger n.line))
-          , ("node", JInt (natToInteger n.node)) ]
+nodeSpanJson : NodeSpan n f -> Json
+nodeSpanJson s =
+  JObject [ ("column", JInt s.column.value), ("file", JInt (natToInteger (finToNat s.file))), ("line", JInt s.line.value)
+          , ("node", JInt (natToInteger (finToNat s.node))) ]
 
-||| Whether spans ascend strictly by node.
-public export
-nodesAscend : Lookup Nat -> List NodeSpan -> Bool
-nodesAscend _ [] = True
-nodesAscend Missing (s :: rest) = nodesAscend (Found s.node) rest
-nodesAscend (Found p) (s :: rest) = if p < s.node then nodesAscend (Found s.node) rest else False
-
-||| The files as their set writes them.
-public export
-fileTexts : List ProjectPath -> List Json
-fileTexts = encodeOutList encodeKnot (SLeaf LProjectPath)
-
-||| The span table, sorted: files ascending, each once, every span's file moved with it, spans ascending by node.
-sortedTable : SpanTable -> Json
-sortedTable t =
-  let texts = map (\f => printJson (str f.text)) t.files
-      unique = dedupe (sortBy (\x, y => compareNames (fst x) (fst y)) (zip texts (map (.text) t.files)))
-      moved = map (\n => MkNodeSpan n.node (movedFile texts (map fst unique) n.file) n.line n.column n.lineFromOne n.columnFromOne) t.spans
-  in obj [ ("files", JArray (map (\f => str (snd f)) unique))
-         , ("spans", JArray (map nodeSpan (sortBy (\x, y => compare x.node y.node) moved))) ]
-  where
-    nodeSpan : NodeSpan -> Json
-    nodeSpan = nodeSpanJson
-    dedupe : List (String, String) -> List (String, String)
-    dedupe [] = []
-    dedupe [x] = [x]
-    dedupe (x :: y :: rest) = if fst x == fst y then dedupe (y :: rest) else x :: dedupe (y :: rest)
-    position : String -> Nat -> List String -> Lookup Nat
-    position _ _ [] = Missing
-    position x i (y :: ys) = if x == y then Found i else position x (S i) ys
-    textAt : Nat -> List String -> Lookup String
-    textAt _ [] = Missing
-    textAt Z (x :: _) = Found x
-    textAt (S n) (_ :: xs) = textAt n xs
-    ||| The index of a span's file among the written files; an index naming no file stays as it is (refused).
-    movedFile : List String -> List String -> Nat -> Nat
-    movedFile ts us i = case textAt i ts of
-      Found x => case position x 0 us of
-        Found j => j
-        Missing => i
-      Missing => i
-
-||| The span table: `files` a set (sorted by text, each once), every span's `file` moved with its file, and `spans`
-||| in their one order, ascending by node (the reader refuses two spans of one node): as it is when already so.
-||| Otherwise O(f log f + s f + s log s).
+||| The span table: its files and spans, each already in its one order.
 export
-spanTable : SpanTable -> Json
-spanTable t = case andB (ascendingFrom AtFirst (fileTexts t.files)) (nodesAscend Missing t.spans) of
-  True => JObject [("files", JArray (fileTexts t.files)), ("spans", JArray (map nodeSpanJson t.spans))]
-  False => sortedTable t
+spanTable : SpanTable n -> Json
+spanTable t = JObject [("files", JArray (fileNodes t.files)), ("spans", JArray (map nodeSpanJson t.spans))]
 
 
 export
@@ -363,11 +318,10 @@ export
 0 emitAs : (e : EmitMap) -> emitMap e = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.emitMapObj) e
 emitAs e = Refl
 
-||| A span table already in its one order is written as it is.
+||| The span table is its files and spans as they stand.
 export
-0 spanTableFast : (t : SpanTable) -> andB (ascendingFrom AtFirst (fileTexts t.files)) (nodesAscend Missing t.spans) = True
-               -> spanTable t = JObject [("files", JArray (fileTexts t.files)), ("spans", JArray (map Grizzle.Desc.Encode.nodeSpanJson t.spans))]
-spanTableFast t prf = rewrite prf in Refl
+0 spanTableAs : (t : SpanTable n) -> spanTable t = JObject [("files", JArray (fileNodes t.files)), ("spans", JArray (map Grizzle.Desc.Encode.nodeSpanJson t.spans))]
+spanTableAs t = Refl
 
 ||| The compile input is its members in canonical order.
 export
@@ -375,3 +329,9 @@ export
          = JObject [ ("description", encodeDescJson i.description), ("emit", emitMap i.emit), ("format", JString Grizzle.Desc.Ast.formatName)
                    , ("spans", spanTable i.spans), ("version", JInt Grizzle.Desc.Ast.formatVersion) ]
 inputAs i = Refl
+
+||| A compile input of no span (a description the Idris writer or a snapshot states): its span table indexed by the
+||| description's count of nodes, erased, so never counted.
+public export
+unspanned : SemanticDesc -> EmitMap -> CompileInput
+unspanned d e = MkCompileInput d (objectCount (encodeDescJson d)) noSpans e

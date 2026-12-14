@@ -41,6 +41,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Name
 import Grizzle.Json
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
@@ -242,7 +243,7 @@ isKey ix = case ix.indexKind of
 -- Every pipeline check in order, the first refusal ending it.
 planned : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome Planned
 planned pg d =
-  andThen ((checkSchema pg) (MkCompileInput d (MkSpanTable [] []) (MkEmitMap []))) $ \(cs ** adm) =>
+  andThen ((checkSchema pg) (unspanned d (MkEmitMap []))) $ \(cs ** adm) =>
   andThen (checkPolicies cs adm) $ \cp =>
   andThen (admitPrograms cs adm) $ \ap =>
   andThen (checkBindings adm cp ap) $ \cb =>
@@ -259,7 +260,7 @@ constraintName (MkDeclPath _ q) = q.name
 -- Each write's proved error channels: the constraint names its refusals may carry, every principal's.
 channelsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
 channelsOf pg d =
-  andThen ((checkSchema pg) (MkCompileInput d (MkSpanTable [] []) (MkEmitMap []))) $ \(cs ** adm) =>
+  andThen ((checkSchema pg) (unspanned d (MkEmitMap []))) $ \(cs ** adm) =>
   andThen (checkPolicies cs adm) $ \cp =>
   andThen (admitPrograms cs adm) $ \ap =>
   andThen (checkBindings adm cp ap) $ \cb =>
@@ -437,7 +438,7 @@ mediaChecks (MkPlannedReads _ _ ws) = case ws of
 -- foreign keys out of a relation the catalogue lacks are an ICE (never "none", which would drop their checks), and a
 -- parameter a statement does not bind is an ICE (never a name PostgreSQL is left to refuse); a bound one is its $n.
 lookupChecks : (0 pg : Pg19Assumed) -> SemanticDesc -> List String
-lookupChecks pg d = case (checkSchema pg) (MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])) of
+lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
   Done (cs ** _) =>
     let shop = MkSchemaName "Shop" in
     (case nativeFksOf cs (MkQualName shop "Absent") of

@@ -9,6 +9,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
 
 %default total
@@ -68,7 +69,7 @@ describe r = describeAll [r]
 
 -- A description as the check's input, with no spans and no exports.
 inputOf : SemanticDesc -> CompileInput
-inputOf d = MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])
+inputOf d = unspanned d (MkEmitMap [])
 
 sumKinds : (0 pg : Pg19Assumed) -> SumTypeDesc -> List RefusalKind
 sumKinds pg s = case (checkSchema pg) (inputOf (describeSum s)) of

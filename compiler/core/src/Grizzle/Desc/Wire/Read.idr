@@ -190,7 +190,7 @@ decodeLeaf LPatternFlags h j = decodeFlags h j
 
 ||| Whether an element comes next in a set: strictly after the element before it.
 public export
-setStep : After -> Here -> Json -> Reading ()
+setStep : SetPlace -> Here -> Json -> Reading ()
 setStep AtFirst _ _ = Got ()
 setStep (AfterNode p) h j = case compareCanonical p j of
   LT => Got ()
@@ -249,7 +249,7 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
     decodeSeq s h i (j :: js) = bindR (decode s (AtIndex i :: h) j) (\x => mapR (x ::) (decodeSeq s h (S i) js))
 
     public export
-    decodeSet : Spec v a -> Here -> Nat -> After -> List Json -> Reading (List a)
+    decodeSet : Spec v a -> Here -> Nat -> SetPlace -> List Json -> Reading (List a)
     decodeSet _ _ _ _ [] = Got []
     decodeSet s h i prev (j :: js) =
       bindR (setStep prev (AtIndex i :: h) j) (\_ =>

@@ -12,6 +12,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Verdict
@@ -86,7 +87,7 @@ describe cs =
 
 -- A description as the check's input, with no spans and no exports.
 inputOf : SemanticDesc -> CompileInput
-inputOf d = MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])
+inputOf d = unspanned d (MkEmitMap [])
 
 -- Whether each admitted native inclusion is checked at once (a native FOREIGN KEY on an index) or at commit.
 nativeImmediate : (0 pg : Pg19Assumed) -> List ConstraintDesc -> List Bool

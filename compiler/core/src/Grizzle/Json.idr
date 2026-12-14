@@ -507,3 +507,22 @@ compareChars (x :: xs) (y :: ys) = case compare (ord x) (ord y) of
 export
 compareCanonical : Json -> Json -> Ordering
 compareCanonical a b = compareChars (canonicalChars a) (canonicalChars b)
+
+------------------------------------------------------------------------------------------------------------------------
+-- A set's order
+------------------------------------------------------------------------------------------------------------------------
+
+||| Where a set stands: at its first element, or after this element (the schema description orders its sets by their elements' canonical
+||| texts, compared without printing them: compareCanonical).
+public export
+data SetPlace = AtFirst | AfterNode Json
+
+||| Whether elements follow on from `prev` each strictly after the one before it: the reader's check of a set, and
+||| the writer's test that a set is already in its one order.
+public export
+ascendingFrom : SetPlace -> List Json -> Bool
+ascendingFrom _ [] = True
+ascendingFrom AtFirst (j :: js) = ascendingFrom (AfterNode j) js
+ascendingFrom (AfterNode p) (j :: js) = case compareCanonical p j of
+  LT => ascendingFrom (AfterNode j) js
+  _ => False

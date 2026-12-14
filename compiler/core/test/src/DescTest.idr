@@ -15,6 +15,7 @@
 module DescTest
 
 import Data.List
+import Data.Fin
 import Data.Vect
 import Data.String
 import System
@@ -271,15 +272,12 @@ rSchema s =
       ValuesUnordered vs => MkEnumeration e.name (ValuesUnordered (revNE vs))
       v => e
 
-||| The compile input with every set reversed (and `schemas`, whose order the writer computes).
+||| The compile input with every set of the description and the emit map reversed (and `schemas`, whose order the
+||| writer computes). The span table is typed in its one order, so it stands as it is.
 permuted : CompileInput -> CompileInput
 permuted i =
-  MkCompileInput (MkSemanticDesc i.description.root (revNE (mapNE rSchema i.description.schemas)))
-                 (MkSpanTable (reverse i.spans.files) (map flipFile i.spans.spans)) (MkEmitMap (reverse i.emit.exports))
-  where
-    ||| A span's file index into the reversed files.
-    flipFile : NodeSpan -> NodeSpan
-    flipFile n = MkNodeSpan n.node (minus (minus (length i.spans.files) 1) n.file) n.line n.column n.lineFromOne n.columnFromOne
+  MkCompileInput (MkSemanticDesc i.description.root (revNE (mapNE rSchema i.description.schemas))) i.nodes i.spans
+                 (MkEmitMap (reverse i.emit.exports))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The checks
@@ -353,11 +351,11 @@ roundTrip file text digest t =
           t3 = check (file ++ ": every set reversed writes the same text" ++ firstDiff (encodeInput p) text) (encodeInput p == text) t2
           t4 = check (file ++ ": every set reversed has the same digest")
                      (descDigestHex p.description == descDigestHex i.description) t3
-          bare = MkCompileInput i.description (MkSpanTable [] []) (MkEmitMap [])
+          bare = unspanned i.description (MkEmitMap [])
           t5 = check (file ++ ": the sidecars are never hashed")
                      (andB (descDigestHex bare.description == descDigestHex i.description)
                            (encodeDesc bare.description == encodeDesc i.description)) t4
-          spanned = map (\s => s.node) i.spans.spans
+          spanned = map (\s => finToNat s.node) i.spans.spans
           t6 = check (file ++ ": every span names a node nodeIndex reaches") (all (< objectCount (encodeDescJson i.description)) spanned) t5
       in t6
 
@@ -674,11 +672,21 @@ schema n bases =
     [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]
 
 ||| Two layers, the base after its extension in the list (the writer orders them), every arm in each.
+||| The sink's spans: two files, in their one order, and two spans, of nodes 0 and 3 (the sink has more).
+sinkSpans : (n : Nat) -> SpanTable n
+sinkSpans n =
+  let files = paths ["../x/a.ts", "src/b.ts"] in
+  case (finBelow n 0, finBelow n 3, finBelow (length files) 0, finBelow (length files) 1) of
+    (Found a, Found b, Found f0, Found f1) => case mkSpanTable files [MkNodeSpan a f0 (pos 1) (pos 1), MkNodeSpan b f1 (pos 9) (pos 2)] of
+      IsSpanTable t => t
+      _ => noSpans
+    _ => noSpans
+
 sink : CompileInput
 sink =
-  MkCompileInput (MkSemanticDesc (nm "Top") (ne (schema "Top" ["Base"]) [schema "Base" []]))
-    (MkSpanTable (paths ["src/b.ts", "../x/a.ts"]) [MkNodeSpan 0 1 1 1 Refl Refl, MkNodeSpan 3 0 9 2 Refl Refl])
-    (MkEmitMap (concatMap exports (paths ["src/a.ts"])))
+  let d = MkSemanticDesc (nm "Top") (ne (schema "Top" ["Base"]) [schema "Base" []])
+      n = objectCount (encodeDescJson d) in
+  MkCompileInput d n (sinkSpans n) (MkEmitMap (concatMap exports (paths ["src/a.ts"])))
   where
     ex : String -> (k : DeclKind) -> (0 _ : isExportKind k = True) -> ProjectPath -> Export
     ex n k p m = MkExport k p (nm n) m (nm ("X" ++ n))

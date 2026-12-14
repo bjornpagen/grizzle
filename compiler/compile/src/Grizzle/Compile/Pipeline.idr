@@ -222,7 +222,7 @@ changeOf d@(Drafted _ _ _ next) =
 committedOf : (0 pg : Pg19Assumed) -> History Snapshot -> Outcome Committed
 committedOf _ Fresh = Done NothingCommitted
 committedOf pg (Installed s) =
-  case checkInstallation pg (Installed (snapshotCodebook s)) (MkCompileInput (snapshotDesc s) (MkSpanTable [] []) (MkEmitMap [])) of
+  case checkInstallation pg (Installed (snapshotCodebook s)) (unspanned (snapshotDesc s) (MkEmitMap [])) of
     Done c => case lower c of
       Done lp => Done (CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
       Refused _ => unplanned

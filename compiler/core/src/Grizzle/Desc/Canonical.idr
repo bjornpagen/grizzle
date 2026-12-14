@@ -31,9 +31,6 @@ record PrimLaws where
 
 Uninhabited (Bad p e = Got x) where
   uninhabited Refl impossible
-Uninhabited (Missing = Found x) where
-  uninhabited Refl impossible
-
 
 gotInjective : Got x = Got y -> x = y
 gotInjective Refl = Refl
@@ -215,7 +212,7 @@ canonLeaf l LPatternFlags h j x prf = flagsGot l h j x prf
 ------------------------------------------------------------------------------------------------------------------------
 
 ||| An element the set's reading admitted follows on from where the set stood.
-stepAscends : (prev : After) -> (h : Here) -> (j : Json) -> (js : List Json) -> setStep prev h j = Got ()
+stepAscends : (prev : SetPlace) -> (h : Here) -> (j : Json) -> (js : List Json) -> setStep prev h j = Got ()
            -> ascendingFrom (AfterNode j) js = True -> ascendingFrom prev (j :: js) = True
 stepAscends AtFirst h j js _ rest = rest
 stepAscends (AfterNode p) h j js prf rest with (compareCanonical p j)
@@ -310,7 +307,7 @@ mutual
         (xs ** (seqGot, Refl)) = mapGot (decodeSeq KnotArms Grizzle.Desc.Spec.knotShape s h (S i) js) (x ::) rest in
     rewrite canonIn l s (AtIndex i :: h) j x got in rewrite canonSeq l s h (S i) js xs seqGot in Refl
 
-  canonSet : PrimLaws -> (s : Spec Inner a) -> (h : Here) -> (i : Nat) -> (prev : After) -> (js : List Json) -> (xs : List a)
+  canonSet : PrimLaws -> (s : Spec Inner a) -> (h : Here) -> (i : Nat) -> (prev : SetPlace) -> (js : List Json) -> (xs : List a)
             -> decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h i prev js = Got xs -> (encodeInList s xs = js, ascendingFrom prev js = True)
   canonSet l s h i prev [] [] Refl = (Refl, Refl)
   canonSet l s h i prev (j :: js) _ prf =
@@ -503,7 +500,7 @@ mutual
       canonSeqOut l s h i (j :: js) _ prf | Got x | Bad _ _ = absurd prf
     canonSeqOut l s h i (j :: js) _ prf | Bad _ _ = absurd prf
 
-  0 canonSetOut : PrimLaws -> (s : Spec Outer a) -> (h : Here) -> (i : Nat) -> (prev : After) -> (js : List Json) -> (xs : List a)
+  0 canonSetOut : PrimLaws -> (s : Spec Outer a) -> (h : Here) -> (i : Nat) -> (prev : SetPlace) -> (js : List Json) -> (xs : List a)
                -> decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h i prev js = Got xs
                -> (encodeOutList Grizzle.Desc.Spec.encodeKnot s xs = js, ascendingFrom prev js = True)
   canonSetOut l s h i prev [] [] Refl = (Refl, Refl)
@@ -616,9 +613,6 @@ holdsInjective Refl = Refl
 pairFst : {0 a, c : Type} -> {0 x, z : a} -> {0 y, w : c} -> (x, y) = (z, w) -> x = z
 pairFst Refl = Refl
 
-Uninhabited (Fails p e = Holds x) where
-  uninhabited Refl impossible
-
 ||| What a checked reading that succeeded was bound to: its first part held, and the continuation on it held.
 record BoundHolds (r : Checked a) (f : a -> Checked b) (x : b) where
   constructor MkBoundHolds
@@ -634,82 +628,72 @@ readingHolds : (r : Reading a) -> fromReading r = Holds x -> r = Got x
 readingHolds (Got y) Refl = Refl
 readingHolds (Bad _ _) prf = absurd prf
 
-||| Spans the reader admitted ascend by node.
-0 spansAscend : (nodes, files, i : Nat) -> (prev : Lookup Nat) -> (ss : List NodeSpan) -> spansFrom nodes files i prev ss = Holds ()
-             -> nodesAscend prev ss = True
-spansAscend nodes files i prev [] _ = Refl
-spansAscend nodes files i prev (s :: rest) prf with (s.node >= nodes)
-  spansAscend nodes files i prev (s :: rest) prf | True = absurd prf
-  spansAscend nodes files i prev (s :: rest) prf | False with (s.file >= files)
-    spansAscend nodes files i prev (s :: rest) prf | False | True = absurd prf
-    spansAscend nodes files i Missing (s :: rest) prf | False | False = spansAscend nodes files (S i) (Found s.node) rest prf
-    spansAscend nodes files i (Found p) (s :: rest) prf | False | False with (p < s.node)
-      spansAscend nodes files i (Found p) (s :: rest) prf | False | False | True = spansAscend nodes files (S i) (Found s.node) rest prf
-      spansAscend nodes files i (Found p) (s :: rest) prf | False | False | False = absurd prf
-
-||| A span checked from its written members is written as them.
-0 spanWritten : (h : Here) -> (r : RawSpan) -> (s : NodeSpan) -> nodeSpan h r = Holds s
-             -> nodeSpanJson s = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) r
-spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) s prf with (checkBool (1 <= l))
-  spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) s prf | IsTrue lp with (checkBool (1 <= c))
-    spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) _ Refl | IsTrue lp | IsTrue cp = Refl
-    spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) s prf | IsTrue lp | IsFalse _ = absurd prf
-  spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) s prf | IsFalse _ = absurd prf
-
-0 spansWritten : (h : Here) -> (i : Nat) -> (rs : List RawSpan) -> (ss : List NodeSpan) -> spanList h i rs = Holds ss
+||| Spans checked from their written members are written as them.
+0 spansWritten : (nodes, files, i : Nat) -> (prev : Lookup Nat) -> (rs : List RawSpan) -> (ss : List (NodeSpan nodes files))
+              -> spanList nodes files i prev rs = Holds ss
               -> map Grizzle.Desc.Encode.nodeSpanJson ss = encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) rs
-spansWritten h i [] [] Refl = Refl
-spansWritten h i (r :: rs) ss prf with (nodeSpan (AtIndex i :: h) r) proof held
-  spansWritten h i (r :: rs) ss prf | Holds s with (spanList h (S i) rs) proof more
-    spansWritten h i (r :: rs) _ Refl | Holds s | Holds ss' =
-      cong2 (::) (spanWritten (AtIndex i :: h) r s held) (spansWritten h (S i) rs ss' more)
-    spansWritten h i (r :: rs) ss prf | Holds s | Fails _ _ = absurd prf
-  spansWritten h i (r :: rs) ss prf | Fails _ _ = absurd prf
+spansWritten nodes files i prev [] [] Refl = Refl
+spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf with (finBelow nodes n.value) proof en
+  spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Missing = absurd prf
+  spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node with (finBelow files f.value) proof ef
+    spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Missing = absurd prf
+    spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Found file with (spanFollows prev n.value)
+      spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | False = absurd prf
+      spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | True with (spanList nodes files (S i) (Found n.value) rest) proof more
+        spansWritten nodes files i prev (MkRawSpan c f l n :: rest) _ Refl | Found node | Found file | True | Holds ss' =
+          rewrite finBelowIs nodes n.value node en in rewrite finBelowIs files f.value file ef in
+          cong (encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) (MkRawSpan c f l n) ::)
+               (spansWritten nodes files (S i) (Found n.value) rest ss' more)
+        spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | True | Fails _ _ = absurd prf
+
+||| The files as their set's writer writes them.
+0 fileNodesOut : (fs : List ProjectPath) -> fileNodes fs = encodeOutList Grizzle.Desc.Spec.encodeKnot (SLeaf LProjectPath) fs
+fileNodesOut [] = Refl
+fileNodesOut (f :: fs) = cong (JString f.text ::) (fileNodesOut fs)
 
 ||| A span table's files and spans, as read, written back.
-0 filesSpans : PrimLaws -> (h : Here) -> (fs, ss : Json) -> (files : List ProjectPath)
-            -> decode KnotArms Grizzle.Desc.Spec.knotShape {v = Outer} (SList Set (SLeaf LProjectPath)) (AtKey "files" :: h) fs = Got files
-            -> (raws : List RawSpan) -> decode KnotArms Grizzle.Desc.Spec.knotShape (SList Sequence (SObj Grizzle.Desc.Decode.rawSpanObj)) (AtKey "spans" :: h) ss = Got raws
-            -> (spans : List NodeSpan) -> spanList (AtKey "spans" :: h) 0 raws = Holds spans
-            -> nodesAscend Missing spans = True
-            -> Encode.spanTable (MkSpanTable files spans) = JObject [("files", fs), ("spans", ss)]
-filesSpans l h (JArray fjs) (JArray sjs) files fg raws rg spans sg nasc =
-  let (fileEq, fileAsc) = canonSetOut l (SLeaf LProjectPath) (AtKey "files" :: h) 0 AtFirst fjs files fg
-      rawEq = canonSeqOut l (SObj Grizzle.Desc.Decode.rawSpanObj) (AtKey "spans" :: h) 0 sjs raws rg
-      cond = andBIntro (trans (cong (ascendingFrom AtFirst) fileEq) fileAsc) nasc in
-  trans (spanTableFast (MkSpanTable files spans) cond)
-        (cong2 (\a, b => JObject [("files", JArray a), ("spans", JArray b)]) fileEq
-               (trans (spansWritten (AtKey "spans" :: h) 0 raws spans sg) rawEq))
-filesSpans l h (JArray _) (JObject _) _ _ _ rg _ _ _ = absurd rg
-filesSpans l h (JArray _) (JString _) _ _ _ rg _ _ _ = absurd rg
-filesSpans l h (JArray _) (JInt _) _ _ _ rg _ _ _ = absurd rg
-filesSpans l h (JArray _) (JBool _) _ _ _ rg _ _ _ = absurd rg
-filesSpans l h (JObject _) _ _ fg _ _ _ _ _ = absurd fg
-filesSpans l h (JString _) _ _ fg _ _ _ _ _ = absurd fg
-filesSpans l h (JInt _) _ _ fg _ _ _ _ _ = absurd fg
-filesSpans l h (JBool _) _ _ fg _ _ _ _ _ = absurd fg
+0 spansOfWritten : PrimLaws -> (nodes : Nat) -> (h : Here) -> (fs, ss : Json) -> (files : List ProjectPath)
+                -> decode KnotArms Grizzle.Desc.Spec.knotShape {v = Outer} (SList Set (SLeaf LProjectPath)) (AtKey "files" :: h) fs = Got files
+                -> (raws : List RawSpan) -> decode KnotArms Grizzle.Desc.Spec.knotShape (SList Sequence (SObj Grizzle.Desc.Decode.rawSpanObj)) (AtKey "spans" :: h) ss = Got raws
+                -> (t : SpanTable nodes) -> spansOf nodes h files raws = Holds t
+                -> Encode.spanTable t = JObject [("files", fs), ("spans", ss)]
+spansOfWritten l nodes h (JArray fjs) (JArray sjs) files fg raws rg t prf with (spanList nodes (length files) 0 Missing raws) proof e
+  spansOfWritten l nodes h (JArray fjs) (JArray sjs) files fg raws rg t prf | Fails _ _ = absurd prf
+  spansOfWritten l nodes h (JArray fjs) (JArray sjs) files fg raws rg t prf | Holds spans with (checkBool (ascendingFrom AtFirst (fileNodes files)))
+    spansOfWritten l nodes h (JArray fjs) (JArray sjs) files fg raws rg _ Refl | Holds spans | IsTrue ordered =
+      let (fileEq, _) = canonSetOut l (SLeaf LProjectPath) (AtKey "files" :: h) 0 AtFirst fjs files fg
+          rawEq = canonSeqOut l (SObj Grizzle.Desc.Decode.rawSpanObj) (AtKey "spans" :: h) 0 sjs raws rg in
+      trans (spanTableAs _) $ cong2 (\a, b => JObject [("files", JArray a), ("spans", JArray b)]) (trans (fileNodesOut files) fileEq)
+            (trans (spansWritten nodes (length files) 0 Missing raws spans e) rawEq)
+    spansOfWritten l nodes h (JArray fjs) (JArray sjs) files fg raws rg t prf | Holds spans | IsFalse _ = absurd prf
+spansOfWritten l nodes h (JArray _) (JObject _) _ _ _ rg _ _ = absurd rg
+spansOfWritten l nodes h (JArray _) (JString _) _ _ _ rg _ _ = absurd rg
+spansOfWritten l nodes h (JArray _) (JInt _) _ _ _ rg _ _ = absurd rg
+spansOfWritten l nodes h (JArray _) (JBool _) _ _ _ rg _ _ = absurd rg
+spansOfWritten l nodes h (JObject _) _ _ fg _ _ _ _ = absurd fg
+spansOfWritten l nodes h (JString _) _ _ fg _ _ _ _ = absurd fg
+spansOfWritten l nodes h (JInt _) _ _ fg _ _ _ _ = absurd fg
+spansOfWritten l nodes h (JBool _) _ _ fg _ _ _ _ = absurd fg
 
-||| A span table the reader read and whose spans ascend is written as it was read.
-0 spanTableWritten : PrimLaws -> (h : Here) -> (j : Json) -> (t : SpanTable) -> Decode.spanTable h j = Holds t
-                  -> nodesAscend Missing t.spans = True -> Encode.spanTable t = j
-spanTableWritten l h (JObject [(k1, fs), (k2, ss)]) t prf asc with (k1 == "files") proof e1
-  spanTableWritten l h (JObject [(k1, fs), (k2, ss)]) t prf asc | True with (k2 == "spans") proof e2
-    spanTableWritten l h (JObject [(k1, fs), (k2, ss)]) t prf asc | True | True =
+||| A span table the reader read is written as it was read.
+0 spanTableWritten : PrimLaws -> (nodes : Nat) -> (h : Here) -> (j : Json) -> (t : SpanTable nodes) -> Decode.spanTable nodes h j = Holds t
+                  -> Encode.spanTable t = j
+spanTableWritten l nodes h (JObject [(k1, fs), (k2, ss)]) t prf with (k1 == "files") proof e1
+  spanTableWritten l nodes h (JObject [(k1, fs), (k2, ss)]) t prf | True with (k2 == "spans") proof e2
+    spanTableWritten l nodes h (JObject [(k1, fs), (k2, ss)]) t prf | True | True =
       let MkBoundHolds files filesHold rest = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Outer} (SList Set (SLeaf LProjectPath)) (AtKey "files" :: h) fs)) _ prf
-          MkBoundHolds raws rawsHold rest' = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SList Sequence (SObj Grizzle.Desc.Decode.rawSpanObj)) (AtKey "spans" :: h) ss)) _ rest
-          MkBoundHolds spans spansHold tIs = bindHolds (spanList (AtKey "spans" :: h) 0 raws) _ rest'
-          asc' = replace {p = \u => nodesAscend Missing u.spans = True} (sym (holdsInjective tIs)) asc in
-      rewrite sym (holdsInjective tIs) in rewrite l.textEq k1 "files" e1 in rewrite l.textEq k2 "spans" e2 in
-      filesSpans l h fs ss files (readingHolds _ filesHold) raws (readingHolds _ rawsHold) spans spansHold asc'
-    spanTableWritten l h (JObject [(k1, fs), (k2, ss)]) t prf asc | True | False = absurd prf
-  spanTableWritten l h (JObject [(k1, fs), (k2, ss)]) t prf asc | False = absurd prf
-spanTableWritten l h (JObject []) t prf asc = absurd prf
-spanTableWritten l h (JObject [(_, _)]) t prf asc = absurd prf
-spanTableWritten l h (JObject ((_, _) :: (_, _) :: (_, _) :: _)) t prf asc = absurd prf
-spanTableWritten l h (JArray _) t prf asc = absurd prf
-spanTableWritten l h (JString _) t prf asc = absurd prf
-spanTableWritten l h (JInt _) t prf asc = absurd prf
-spanTableWritten l h (JBool _) t prf asc = absurd prf
+          MkBoundHolds raws rawsHold built = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SList Sequence (SObj Grizzle.Desc.Decode.rawSpanObj)) (AtKey "spans" :: h) ss)) _ rest in
+      rewrite l.textEq k1 "files" e1 in rewrite l.textEq k2 "spans" e2 in
+      spansOfWritten l nodes h fs ss files (readingHolds _ filesHold) raws (readingHolds _ rawsHold) t built
+    spanTableWritten l nodes h (JObject [(k1, fs), (k2, ss)]) t prf | True | False = absurd prf
+  spanTableWritten l nodes h (JObject [(k1, fs), (k2, ss)]) t prf | False = absurd prf
+spanTableWritten l nodes h (JObject []) t prf = absurd prf
+spanTableWritten l nodes h (JObject [(_, _)]) t prf = absurd prf
+spanTableWritten l nodes h (JObject ((_, _) :: (_, _) :: (_, _) :: _)) t prf = absurd prf
+spanTableWritten l nodes h (JArray _) t prf = absurd prf
+spanTableWritten l nodes h (JString _) t prf = absurd prf
+spanTableWritten l nodes h (JInt _) t prf = absurd prf
+spanTableWritten l nodes h (JBool _) t prf = absurd prf
 
 ||| Layers the reader found in their one order are in it.
 0 inOrder : (d : SemanticDesc) -> layerOrder d = Holds () -> inLayerOrder d.schemas = True
@@ -726,36 +710,35 @@ record MembersWritten (ms : List (String, Json)) (i : CompileInput) where
   members : ms = [ ("description", encodeDescJson i.description), ("emit", emitMap i.emit), ("format", formatJson)
                  , ("spans", Encode.spanTable i.spans), ("version", versionJson) ]
 
-0 inputWritten : PrimLaws -> (ms : List (String, Json)) -> (i : CompileInput) -> (src : Json) -> input ms = Holds (i, src)
-              -> layerOrder i.description = Holds () -> nodesAscend Missing i.spans.spans = True -> MembersWritten ms i
-inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i src prf ord asc
+0 inputWritten : PrimLaws -> (ms : List (String, Json)) -> (i : CompileInput) -> input ms = Holds i
+              -> layerOrder i.description = Holds () -> MembersWritten ms i
+inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf ord
   with (andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version"))))) proof keys
-  inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i src prf ord asc | True =
+  inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf ord | True =
     let MkBoundHolds d dHold rest = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj)) _ prf
         MkBoundHolds e eHold rest' = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.emitMapObj) [AtKey "emit"] ej)) _ rest
-        MkBoundHolds t tHold built = bindHolds (spanTable [AtKey "spans"] sj) _ rest'
+        MkBoundHolds t tHold built = bindHolds (spanTable (objectCount dj) [AtKey "spans"] sj) _ rest'
         iIs = holdsInjective built
         dWritten = canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj d (readingHolds _ dHold)
         eWritten = canonOut l (SObj Grizzle.Desc.Spec.emitMapObj) [AtKey "emit"] ej e (readingHolds _ eHold)
-        ord' = replace {p = \u => layerOrder u.description = Holds ()} (sym (pairFst iIs)) ord
-        asc' = replace {p = \u => nodesAscend Missing u.spans.spans = True} (sym (pairFst iIs)) asc
-        tWritten = spanTableWritten l [AtKey "spans"] sj t tHold asc'
+        ord' = replace {p = \u => layerOrder u.description = Holds ()} (sym iIs) ord
+        tWritten = spanTableWritten l (objectCount dj) [AtKey "spans"] sj t tHold
         k1Is = l.textEq k1 "description" (andBLeft keys)
         k2Is = l.textEq k2 "emit" (andBLeft (andBRight keys))
         k3Is = l.textEq k3 "format" (andBLeft (andBRight (andBRight keys)))
         k4Is = l.textEq k4 "spans" (andBLeft (andBRight (andBRight (andBRight keys))))
         k5Is = l.textEq k5 "version" (andBRight (andBRight (andBRight (andBRight keys)))) in
-    replace {p = MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)]} (pairFst iIs)
-      (the (MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] (MkCompileInput d t e)) $ MkMembersWritten fj vj
+    replace {p = MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)]} iIs
+      (the (MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] (MkCompileInput d (objectCount dj) t e)) $ MkMembersWritten fj vj
         (rewrite k1Is in rewrite k2Is in rewrite k3Is in rewrite k4Is in rewrite k5Is in
          rewrite trans (descKept d (inOrder d ord')) dWritten in rewrite trans (emitAs e) eWritten in rewrite tWritten in Refl))
-  inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i src prf ord asc | False = absurd prf
-inputWritten l [] i src prf ord asc = absurd prf
-inputWritten l [(_, _)] i src prf ord asc = absurd prf
-inputWritten l [(_, _), (_, _)] i src prf ord asc = absurd prf
-inputWritten l [(_, _), (_, _), (_, _)] i src prf ord asc = absurd prf
-inputWritten l [(_, _), (_, _), (_, _), (_, _)] i src prf ord asc = absurd prf
-inputWritten l ((_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: _) i src prf ord asc = absurd prf
+  inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf ord | False = absurd prf
+inputWritten l [] i prf ord = absurd prf
+inputWritten l [(_, _)] i prf ord = absurd prf
+inputWritten l [(_, _), (_, _)] i prf ord = absurd prf
+inputWritten l [(_, _), (_, _), (_, _)] i prf ord = absurd prf
+inputWritten l [(_, _), (_, _), (_, _), (_, _)] i prf ord = absurd prf
+inputWritten l ((_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: _) i prf ord = absurd prf
 
 foundInjective : Found x = Found y -> x = y
 foundInjective Refl = Refl
@@ -781,23 +764,21 @@ canonical l (JObject ms) i prf with (memberNamed "format" ms) proof ef
       canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) with (isSafeInteger n)
         canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True with (n /= formatVersion) proof nv
           canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False with (input ms) proof ip
-            canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds (i0, src) with (layers i0.description)
-              canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds (i0, src) | Holds () with (layerOrder i0.description) proof lo
-                canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds (i0, src) | Holds () | Holds () with (spansFrom (objectCount src) (length i0.spans.files) 0 Missing i0.spans.spans) proof sv
-                  canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds (i0, src) | Holds () | Holds () | Holds () =
-                    let w = inputWritten l ms i0 src ip lo (spansAscend (objectCount src) (length i0.spans.files) 0 Missing i0.spans.spans sv)
-                        (fm, vm) = envelope ms i0 w
-                        fIs = trans (foundInjective (trans (sym fm) ef)) (cong JString (notEqual l f formatName nf))
-                        vIs = trans (foundInjective (trans (sym vm) ev)) (cong JInt (notEqualInteger l n formatVersion nv)) in
-                    rewrite sym (decodedInjective prf) in
-                    trans (inputAs i0)
-                          (trans (cong2 (\a, b => JObject [ ("description", encodeDescJson i0.description), ("emit", emitMap i0.emit), ("format", a)
-                                                           , ("spans", Encode.spanTable i0.spans), ("version", b) ])
-                                        (sym fIs) (sym vIs))
-                                 (cong JObject (sym w.members)))
-                  canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds (i0, src) | Holds () | Holds () | Fails p e = void (refusedIsNot {p} {f = e} prf)
-                canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds (i0, src) | Holds () | Fails p e = void (refusedIsNot {p} {f = e} prf)
-              canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds (i0, src) | Fails p e = void (refusedIsNot {p} {f = e} prf)
+            canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 with (layers i0.description)
+              canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 | Holds () with (layerOrder i0.description) proof lo
+                canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 | Holds () | Holds () =
+                  let w = inputWritten l ms i0 ip lo
+                      (fm, vm) = envelope ms i0 w
+                      fIs = trans (foundInjective (trans (sym fm) ef)) (cong JString (notEqual l f formatName nf))
+                      vIs = trans (foundInjective (trans (sym vm) ev)) (cong JInt (notEqualInteger l n formatVersion nv)) in
+                  rewrite sym (decodedInjective prf) in
+                  trans (inputAs i0)
+                        (trans (cong2 (\a, b => JObject [ ("description", encodeDescJson i0.description), ("emit", emitMap i0.emit), ("format", a)
+                                                         , ("spans", Encode.spanTable i0.spans), ("version", b) ])
+                                      (sym fIs) (sym vIs))
+                               (cong JObject (sym w.members)))
+                canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 | Holds () | Fails p e = void (refusedIsNot {p} {f = e} prf)
+              canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 | Fails p e = void (refusedIsNot {p} {f = e} prf)
             canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Fails p e = void (refusedIsNot {p} {f = e} prf)
           canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | True = void (refusedIsNot prf)
         canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | False = void (refusedIsNot prf)

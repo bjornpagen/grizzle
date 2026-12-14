@@ -6,6 +6,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
 import Grizzle.Check.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
@@ -54,7 +55,7 @@ agrees hd fs name expected = case lookupColNamed hd name of
       NotUnique _ => not expected
 
 holds : (0 pg : Pg19Assumed) -> List Name -> List Name -> Bool
-holds pg left right = case andThen (mapOutcome fst ((checkSchema pg) (MkCompileInput (description left right) (MkSpanTable [] []) (MkEmitMap []))))
+holds pg left right = case andThen (mapOutcome fst ((checkSchema pg) (unspanned (description left right) (MkEmitMap []))))
                                  (\cs => relRefOf cs "Entry") of
   -- A key over a selection is declined by the check (no partial unique index enforces one yet), so it is never a
   -- fact of the closure: a description holding one is refused, never admitted with that key unconditional.

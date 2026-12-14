@@ -11,10 +11,12 @@
 module Grizzle.Desc.Ast
 
 import Data.List
+import Data.Fin
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
+import Grizzle.Json
 
 %default total
 
@@ -1600,30 +1602,66 @@ record EmitMap where
   ||| A set.
   exports : List Export
 
-||| Where one node was built: its preorder index in the description, its file's index in `files`,
-||| and a 1-based line and column.
+||| Where one node was built, in a description of `nodes` nodes and a span table of `files` files: the node's preorder
+||| index, its file, and a 1-based line and column.
 public export
-record NodeSpan where
+record NodeSpan (nodes : Nat) (files : Nat) where
   constructor MkNodeSpan
-  node : Nat
-  file : Nat
-  line : Nat
-  column : Nat
-  0 lineFromOne : (1 <= line) = True
-  0 columnFromOne : (1 <= column) = True
+  node : Fin nodes
+  file : Fin files
+  line : PositiveInt
+  column : PositiveInt
+
+||| Whether spans ascend strictly by node, after the node `previous`.
+public export
+spansAscend : Lookup Nat -> List (NodeSpan n f) -> Bool
+spansAscend _ [] = True
+spansAscend Missing (MkNodeSpan node _ _ _ :: rest) = spansAscend (Found (finToNat node)) rest
+spansAscend (Found p) (MkNodeSpan node _ _ _ :: rest) = if p < finToNat node then spansAscend (Found (finToNat node)) rest else False
+
+||| The files of a span table as their set writes them.
+public export
+fileNodes : List ProjectPath -> List Json
+fileNodes [] = []
+fileNodes (f :: fs) = JString f.text :: fileNodes fs
+
+||| Where a description of `nodes` nodes was written: its files (a set, held in its one order: ascending by their
+||| canonical texts, each once) and its spans (a sequence, ascending by node, each node once), each span naming a node
+||| of the description and a file of `files`.
+public export
+record SpanTable (nodes : Nat) where
+  constructor MkSpanTable
+  files : List ProjectPath
+  spans : List (NodeSpan nodes (length files))
+  0 filesInOrder : ascendingFrom AtFirst (fileNodes files) = True
+  0 spansInOrder : spansAscend Missing spans = True
+
+||| A span table of no file and no span, for a description of any count of nodes.
+public export
+noSpans : SpanTable nodes
+noSpans = MkSpanTable [] [] Refl Refl
+
+||| A span table from its files and spans, as a builder states them: refused when the files are not in their one order
+||| (ascending by canonical text, each once) or the spans do not ascend by node.
+public export
+data SpanTableCheck : Nat -> Type where
+  IsSpanTable : SpanTable n -> SpanTableCheck n
+  FilesOutOfOrder : SpanTableCheck n
+  SpansOutOfOrder : SpanTableCheck n
 
 public export
-record SpanTable where
-  constructor MkSpanTable
-  ||| A set.
-  files : List ProjectPath
-  ||| A sequence, ascending by `node`, each node once.
-  spans : List NodeSpan
+mkSpanTable : (files : List ProjectPath) -> List (NodeSpan n (length files)) -> SpanTableCheck n
+mkSpanTable files spans = case (checkBool (ascendingFrom AtFirst (fileNodes files)), checkBool (spansAscend Missing spans)) of
+  (IsTrue fo, IsTrue so) => IsSpanTable (MkSpanTable files spans fo so)
+  (IsFalse _, _) => FilesOutOfOrder
+  (_, IsFalse _) => SpansOutOfOrder
 
-||| One installation's compile input: the description, alone hashed, and its two sidecars.
+||| One installation's compile input: the description, alone hashed, and its two sidecars, its span table indexed by
+||| the description's count of nodes (its objects in preorder).
 public export
 record CompileInput where
   constructor MkCompileInput
   description : SemanticDesc
-  spans : SpanTable
+  0 nodes : Nat
+  spans : SpanTable nodes
   emit : EmitMap
