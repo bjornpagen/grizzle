@@ -21,7 +21,12 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
-import { Database, type PgMember, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
+import {
+	Database,
+	type PgMember,
+	Template,
+	type TemplateDatabase
+} from "@bjornpagen/testing/resources"
 import {
 	Array as Arr,
 	Duration,
@@ -41,11 +46,18 @@ import {
 import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
 import { type DenLine, DenLineJson } from "#test/pg/run/den-lease.instance.ts"
-import { endedCount, installUrl, outputCount, seedOf, seedRootsOf } from "#test/pg/run/den-lease.job.ts"
+import {
+	endedCount,
+	installUrl,
+	outputCount,
+	seedOf,
+	seedRootsOf
+} from "#test/pg/run/den-lease.job.ts"
 
 const templateBudgetMillis = 30_000
 
-const webInstall = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url).pathname
+const webInstall = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url)
+	.pathname
 
 const instanceFile = new URL("./den-lease.instance.ts", import.meta.url).pathname
 
@@ -70,7 +82,10 @@ const installed = Template.database({
 			})
 			yield* Effect.acquireUseRelease(
 				Effect.promise(() => client.connect()),
-				() => Effect.promise(() => client.query(web)).pipe(Effect.andThen(Effect.promise(() => client.query(job)))),
+				() =>
+					Effect.promise(() => client.query(web)).pipe(
+						Effect.andThen(Effect.promise(() => client.query(job)))
+					),
 				() => Effect.promise(() => client.end())
 			)
 		})
@@ -94,10 +109,16 @@ interface Instance {
 	readonly index: number
 	readonly signal: (signal: "SIGSTOP" | "SIGCONT" | "SIGKILL") => Effect.Effect<void>
 	/**
-	 * Sends a pass: `scope`'s tasks (`root:<root>` or `every`), at most `limit` of them, each program call within
-	 * `call`, its handler's outside work `outside`, its claims' lease `lease`.
+	 * Sends a pass: `scope`'s tasks (`root:<root>` or `every`), worked until none is due or `deadline` cannot hold one
+	 * more lease, each program call within `call`, its handler's outside work `outside`, its claims' lease `lease`.
 	 */
-	readonly send: (scope: string, limit: number, call: number, outside: number, lease: number) => Effect.Effect<void>
+	readonly send: (
+		scope: string,
+		deadline: number,
+		call: number,
+		outside: number,
+		lease: number
+	) => Effect.Effect<void>
 	/** The next pass's answer; a pass of an instance that exited answers Failed with its exit and its standard error. */
 	readonly answer: Effect.Effect<Passed>
 }
@@ -130,20 +151,31 @@ const heldText = (held: ReadonlyArray<Held>): string =>
 
 /** The role's sessions the server holds now, of the application_names `apps` (every one when empty). */
 const sessionsOf = (c: Case, apps: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<Held>> =>
-	Semaphore.withPermit(c.adminTurn)(Effect.promise(() =>
-		c.admin.query<{ pid: number; state: string; app: string }>(
-			"SELECT pid, coalesce(state, '') AS state, application_name AS app FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND (cardinality($2::text[]) = 0 OR application_name = ANY ($2::text[])) ORDER BY pid",
-			[c.role, [...apps]]
+	Semaphore.withPermit(c.adminTurn)(
+		Effect.promise(() =>
+			c.admin.query<{ pid: number; state: string; app: string }>(
+				"SELECT pid, coalesce(state, '') AS state, application_name AS app FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND (cardinality($2::text[]) = 0 OR application_name = ANY ($2::text[])) ORDER BY pid",
+				[c.role, [...apps]]
+			)
 		)
-	)).pipe(Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state, app: row.app }))))
+	).pipe(
+		Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state, app: row.app })))
+	)
 
 /**
  * The sessions once every ended one has left the server: polled until none remains or `within` passes (a backend leaves
  * pg_stat_activity just after its client's Terminate), answering the last look.
  */
-const settled = (c: Case, apps: ReadonlyArray<string>, within: number): Effect.Effect<ReadonlyArray<Held>> =>
+const settled = (
+	c: Case,
+	apps: ReadonlyArray<string>,
+	within: number
+): Effect.Effect<ReadonlyArray<Held>> =>
 	sessionsOf(c, apps).pipe(
-		Effect.repeat({ schedule: Schedule.spaced(Duration.millis(10)), until: (held) => held.length === 0 }),
+		Effect.repeat({
+			schedule: Schedule.spaced(Duration.millis(10)),
+			until: (held) => held.length === 0
+		}),
 		Effect.timeoutOrElse({ duration: Duration.millis(within), orElse: () => sessionsOf(c, apps) })
 	)
 
@@ -169,7 +201,12 @@ const started = (c: Case, index: number, outsideMillis: number) =>
 		)
 		const lines = yield* Queue.unbounded<string>()
 		const answers = yield* Queue.unbounded<Passed>()
-		yield* Stream.fromQueue(lines).pipe(Stream.encodeText, Stream.run(handle.stdin), Effect.orDie, Effect.forkScoped)
+		yield* Stream.fromQueue(lines).pipe(
+			Stream.encodeText,
+			Stream.run(handle.stdin),
+			Effect.orDie,
+			Effect.forkScoped
+		)
 		yield* handle.stdout.pipe(
 			Stream.decodeText,
 			Stream.splitLines,
@@ -190,30 +227,32 @@ const started = (c: Case, index: number, outsideMillis: number) =>
 		)
 		const exited = handle.exitCode.pipe(
 			Effect.orDie,
-			Effect.map(
-				(code): Passed => ({
-					_tag: "Failed",
-					instance: index,
-					role: c.role,
-					detail: `the instance exited ${String(code)}: ${Arr.join(errors, "")}`
-				})
-			)
+			Effect.map((code): Passed => ({
+				_tag: "Failed",
+				instance: index,
+				role: c.role,
+				detail: `the instance exited ${String(code)}: ${Arr.join(errors, "")}`
+			}))
 		)
 		return {
 			index,
 			// A signal, not a kill: ChildProcessHandle.kill waits for an exit a stopped process never makes.
 			signal: (signal) => Effect.sync(() => process.kill(handle.pid, signal)),
-			send: (scope, limit, call, outside, lease) =>
+			send: (scope, deadline, call, outside, lease) =>
 				Queue.offer(
 					lines,
-					`${scope} ${String(limit)} ${String(call)} ${String(outside)} ${String(lease)} ${String(headroomMillis)}\n`
+					`${scope} ${String(deadline)} ${String(call)} ${String(outside)} ${String(lease)} ${String(headroomMillis)}\n`
 				).pipe(Effect.asVoid),
 			answer: Effect.raceFirst(Queue.take(answers), exited)
 		} satisfies Instance
 	})
 
 /** A case: a login role of `limit` connections made for it (dropped after), its seeding run as a superuser. */
-const caseOf = (clone: { readonly name: string; readonly member: PgMember }, limit: number, seed: string) =>
+const caseOf = (
+	clone: { readonly name: string; readonly member: PgMember },
+	limit: number,
+	seed: string
+) =>
 	Effect.gen(function* () {
 		const member = clone.member
 		assert.equal(member.tls.kind, "tls", "the test cluster serves TLS")
@@ -267,7 +306,9 @@ const caseOf = (clone: { readonly name: string; readonly member: PgMember }, lim
 
 /** The rows den_job.ended holds as done. */
 const doneCount = (c: Case): Effect.Effect<number> =>
-	Semaphore.withPermit(c.adminTurn)(Effect.promise(() => c.admin.query<{ n: number }>(endedCount))).pipe(Effect.map((r) => r.rows[0]?.n ?? -1))
+	Semaphore.withPermit(c.adminTurn)(
+		Effect.promise(() => c.admin.query<{ n: number }>(endedCount))
+	).pipe(Effect.map((r) => r.rows[0]?.n ?? -1))
 
 /** A pass's text as a failure names it. */
 const passedText = (p: Passed): string =>
@@ -298,14 +339,32 @@ const noneOutside = (c: Case, what: string): void => {
 
 /** Holds that the role holds no session. */
 const noneHeld = (held: ReadonlyArray<Held>, c: Case, what: string): void => {
-	assert.equal(held.length, 0, `${what}: role ${c.role} holds no session, but holds ${heldText(held)}`)
+	assert.equal(
+		held.length,
+		0,
+		`${what}: role ${c.role} holds no session, but holds ${heldText(held)}`
+	)
 }
 
-/** Every instance's pass at once over its own member: their answers. */
-const passes = (instances: ReadonlyArray<Instance>, outside: number, lease: number) =>
+/** A pass's deadline: one lease and the calls around it. */
+const passDeadline = (lease: number): number => lease + callMillis
+
+/** Instance `index`'s member for round `round`, one task: a pass works its scope until none is due. */
+const roundRoot = (index: number, round: number): string => `r${String(index)}_${String(round)}`
+
+/** Every instance's pass at once over its own member of round `round`: their answers. */
+const passes = (
+	instances: ReadonlyArray<Instance>,
+	round: number,
+	outside: number,
+	lease: number
+) =>
 	Effect.forEach(
 		instances,
-		(i) => i.send(`root:r${String(i.index)}`, 1, callMillis, outside, lease).pipe(Effect.andThen(i.answer)),
+		(i) =>
+			i
+				.send(`root:${roundRoot(i.index, round)}`, passDeadline(lease), callMillis, outside, lease)
+				.pipe(Effect.andThen(i.answer)),
 		{ concurrency: "unbounded" }
 	)
 
@@ -344,7 +403,9 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 					Effect.gen(function* () {
 						const clone = yield* db
 						const seed = Arr.join(
-							Arr.map(Arr.range(0, shape.instances - 1), (i) => `${seedOf(`r${String(i)}`, 3, 1)};`),
+							Arr.flatMap(Arr.range(0, shape.instances - 1), (i) =>
+								Arr.map(Arr.range(0, 2), (round) => `${seedOf(roundRoot(i, round), 1, 1)};`)
+							),
 							" "
 						)
 						const c = yield* caseOf(clone, shape.limit, seed)
@@ -352,7 +413,7 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 							started(c, index, frozenOutside)
 						)
 						const settle = callMillis
-						const atOnce = yield* passes(instances, frozenOutside, frozenLease)
+						const atOnce = yield* passes(instances, 0, frozenOutside, frozenLease)
 						allDone(atOnce, "all at once")
 						const idle = yield* settled(c, [], settle)
 						noneHeld(idle, c, "no pass in flight")
@@ -361,12 +422,12 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGSTOP"), { discard: true })
 						const whileFrozen = yield* settled(c, [], settle)
 						noneHeld(whileFrozen, c, "frozen instances")
-						const beside = yield* passes(live, frozenOutside, frozenLease)
+						const beside = yield* passes(live, 1, frozenOutside, frozenLease)
 						allDone(beside, "live beside frozen")
-						const besideAgain = yield* passes(live, frozenOutside, frozenLease)
+						const besideAgain = yield* passes(live, 2, frozenOutside, frozenLease)
 						allDone(besideAgain, "live beside frozen, again")
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGCONT"), { discard: true })
-						const thawed = yield* passes(frozen, frozenOutside, frozenLease)
+						const thawed = yield* passes(frozen, 1, frozenOutside, frozenLease)
 						allDone(thawed, "thawed")
 						const after = yield* settled(c, [], settle)
 						noneHeld(after, c, "after every pass")
@@ -379,7 +440,11 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 							`${shape.why}: one look per pass's outside work`
 						)
 						const done = yield* doneCount(c)
-						assert.equal(done, shape.instances * 2 + live.length, `${shape.why}: each task ends done exactly once`)
+						assert.equal(
+							done,
+							shape.instances * 2 + live.length,
+							`${shape.why}: each task ends done exactly once`
+						)
 					})
 				),
 		show: (shape) =>
@@ -412,109 +477,156 @@ const longOutside = 3_000
 type WorkerCase = "lostWorker" | "staleHolder" | "duplicateWake"
 
 /** Each worker case: a lost worker retried, a stale holder refused, a duplicate wake run once. */
-export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWake = property.exhaust(
-	finite((source) => source.draw(element<WorkerCase>(["lostWorker", "staleHolder", "duplicateWake"]))),
-	{
-		needs: { db: Database.fresh(installed) },
-		situations: [],
-		check:
-			({ db }) =>
-			(which) =>
-				Effect.scoped(
-					Effect.gen(function* () {
-						const clone = yield* db
-						const c = yield* caseOf(clone, 2, `${seedOf(oneTask, 1, 1)};`)
-						const [a, b] = yield* Effect.forEach([0, 1], (index) => started(c, index, frozenOutside))
-						if (a === undefined || b === undefined) {
-							return assert.fail("two workers")
-						}
-						/** Waits until worker `index`'s handler has started. */
-						const inHandlerThenPastLease = (index: number) =>
-							Effect.sync(() => Arr.some(c.inHandler, (h) => h.instance === index)).pipe(
-								Effect.repeat({ schedule: Schedule.spaced(Duration.millis(5)), until: (seen) => seen }),
-								Effect.timeout(Duration.millis(callMillis)),
-								Effect.orDie
+export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWake =
+	property.exhaust(
+		finite((source) =>
+			source.draw(element<WorkerCase>(["lostWorker", "staleHolder", "duplicateWake"]))
+		),
+		{
+			needs: { db: Database.fresh(installed) },
+			situations: [],
+			check:
+				({ db }) =>
+				(which) =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const clone = yield* db
+							const c = yield* caseOf(clone, 2, `${seedOf(oneTask, 1, 1)};`)
+							const [a, b] = yield* Effect.forEach([0, 1], (index) =>
+								started(c, index, frozenOutside)
 							)
-						switch (which) {
-							case "lostWorker": {
-								yield* a.send(`root:${oneTask}`, 1, callMillis, longOutside, shortLease)
-								yield* inHandlerThenPastLease(0)
-								yield* a.signal("SIGKILL")
-								yield* Effect.sleep(Duration.millis(shortLease))
-								yield* b.send(`root:${oneTask}`, 1, callMillis, frozenOutside, frozenLease)
-								const retried = yield* b.answer
-								assert.ok(
-									retried._tag === "Worked" && retried.ended[0] === "done",
-									`a lost worker's claim expires and another completes the task: ${passedText(retried)}`
-								)
-								break
+							if (a === undefined || b === undefined) {
+								return assert.fail("two workers")
 							}
-							case "staleHolder": {
-								yield* a.send(`root:${oneTask}`, 1, callMillis, longOutside, shortLease)
-								yield* inHandlerThenPastLease(0)
-								yield* a.signal("SIGSTOP")
-								yield* Effect.sleep(Duration.millis(shortLease))
-								yield* b.send(`root:${oneTask}`, 1, callMillis, longOutside, frozenLease)
-								yield* inHandlerThenPastLease(1)
-								yield* a.signal("SIGCONT")
-								const stale = yield* a.answer
-								const holder = yield* b.answer
-								assert.ok(
-									stale._tag === "Worked" && stale.ended[0] === "lease lost",
-									`a stale holder's end changes nothing: ${passedText(stale)}`
+							/** Waits until worker `index`'s handler has started. */
+							const inHandlerThenPastLease = (index: number) =>
+								Effect.sync(() => Arr.some(c.inHandler, (h) => h.instance === index)).pipe(
+									Effect.repeat({
+										schedule: Schedule.spaced(Duration.millis(5)),
+										until: (seen) => seen
+									}),
+									Effect.timeout(Duration.millis(callMillis)),
+									Effect.orDie
 								)
-								assert.ok(
-									holder._tag === "Worked" && holder.ended[0] === "done",
-									`the holder's end stands: ${passedText(holder)}`
-								)
-								break
+							switch (which) {
+								case "lostWorker": {
+									yield* a.send(
+										`root:${oneTask}`,
+										passDeadline(shortLease),
+										callMillis,
+										longOutside,
+										shortLease
+									)
+									yield* inHandlerThenPastLease(0)
+									yield* a.signal("SIGKILL")
+									yield* Effect.sleep(Duration.millis(shortLease))
+									yield* b.send(
+										`root:${oneTask}`,
+										passDeadline(frozenLease),
+										callMillis,
+										frozenOutside,
+										frozenLease
+									)
+									const retried = yield* b.answer
+									assert.ok(
+										retried._tag === "Worked" && retried.ended[0] === "done",
+										`a lost worker's claim expires and another completes the task: ${passedText(retried)}`
+									)
+									break
+								}
+								case "staleHolder": {
+									yield* a.send(
+										`root:${oneTask}`,
+										passDeadline(shortLease),
+										callMillis,
+										longOutside,
+										shortLease
+									)
+									yield* inHandlerThenPastLease(0)
+									yield* a.signal("SIGSTOP")
+									yield* Effect.sleep(Duration.millis(shortLease))
+									yield* b.send(
+										`root:${oneTask}`,
+										passDeadline(frozenLease),
+										callMillis,
+										longOutside,
+										frozenLease
+									)
+									yield* inHandlerThenPastLease(1)
+									yield* a.signal("SIGCONT")
+									const stale = yield* a.answer
+									const holder = yield* b.answer
+									assert.ok(
+										stale._tag === "Worked" && stale.ended[0] === "lease lost",
+										`a stale holder's end changes nothing: ${passedText(stale)}`
+									)
+									assert.ok(
+										holder._tag === "Worked" && holder.ended[0] === "done",
+										`the holder's end stands: ${passedText(holder)}`
+									)
+									break
+								}
+								case "duplicateWake": {
+									const woken = yield* Effect.forEach(
+										[a, b],
+										(i) =>
+											i
+												.send(
+													`root:${oneTask}`,
+													passDeadline(frozenLease),
+													callMillis,
+													frozenOutside,
+													frozenLease
+												)
+												.pipe(Effect.andThen(i.answer)),
+										{ concurrency: "unbounded" }
+									)
+									const runs = Arr.filter(c.inHandler, (h) => h.task === "t0001").length
+									assert.equal(
+										runs,
+										1,
+										`two wakes of one task run it once: ${Arr.join(Arr.map(woken, passedText), "; ")}`
+									)
+									break
+								}
 							}
-							case "duplicateWake": {
-								const woken = yield* Effect.forEach(
-									[a, b],
-									(i) => i.send(`root:${oneTask}`, 1, callMillis, frozenOutside, frozenLease).pipe(Effect.andThen(i.answer)),
-									{ concurrency: "unbounded" }
-								)
-								const runs = Arr.filter(c.inHandler, (h) => h.task === "t0001").length
-								assert.equal(runs, 1, `two wakes of one task run it once: ${Arr.join(Arr.map(woken, passedText), "; ")}`)
-								break
-							}
-						}
-						const done = yield* doneCount(c)
-						assert.equal(done, 1, `${which}: the task ends done exactly once`)
-					})
-				),
-		show: (which) => which,
-		oracle: {
-			kind: "specification",
-			name: "den's claim contract (packages/run/src/den.ts): a claim holds until its lease passes, only its holder ends it, and a task ends once"
-		},
-		box: "den.ts's work over the flow's claim and end programs, two processes on PostgreSQL 19",
-		kept: [],
-		kills: [
-			{
-				file: "test/pg/run/den-job.flow.ts",
-				original:
-					"WHERE t.root = $1 AND t.task = $2 AND t.claimed_until < ${nowMillis} AND NOT EXISTS",
-				replacement: "WHERE t.root = $1 AND t.task = $2 AND t.attempt = 0 AND NOT EXISTS",
-				why: "A claim would never expire: a lost worker's task would never be retried."
+							const done = yield* doneCount(c)
+							assert.equal(done, 1, `${which}: the task ends done exactly once`)
+						})
+					),
+			show: (which) => which,
+			oracle: {
+				kind: "specification",
+				name: "den's claim contract (packages/run/src/den.ts): a claim holds until its lease passes, only its holder ends it, and a task ends once"
 			},
-			{
-				file: "test/pg/run/den-job.flow.ts",
-				original: "WHERE t.root = $1 AND t.task = $2 AND t.attempt = $3::int8 AND t.holder = $4 ON CONFLICT",
-				replacement: "WHERE t.root = $1 AND t.task = $2 AND $3::int8 = $3::int8 AND $4 = $4 ON CONFLICT",
-				why: "A stale holder's end would stand over the task's holder."
-			},
-			{
-				file: "test/pg/run/den-job.flow.ts",
-				original:
-					"WHERE t.root = $1 AND t.task = $2 AND t.claimed_until < ${nowMillis} AND NOT EXISTS",
-				replacement: "WHERE t.root = $1 AND t.task = $2 AND NOT EXISTS",
-				why: "A second wake would claim a task another worker holds and run it twice."
-			}
-		]
-	}
-)
+			box: "den.ts's work over the flow's claim and end programs, two processes on PostgreSQL 19",
+			kept: [],
+			kills: [
+				{
+					file: "test/pg/run/den-job.flow.ts",
+					original:
+						"WHERE t.root = $1 AND t.task = $2 AND t.claimed_until < ${nowMillis} AND NOT EXISTS",
+					replacement: "WHERE t.root = $1 AND t.task = $2 AND t.attempt = 0 AND NOT EXISTS",
+					why: "A claim would never expire: a lost worker's task would never be retried."
+				},
+				{
+					file: "test/pg/run/den-job.flow.ts",
+					original:
+						"WHERE t.root = $1 AND t.task = $2 AND t.attempt = $3::int8 AND t.holder = $4 ON CONFLICT",
+					replacement:
+						"WHERE t.root = $1 AND t.task = $2 AND $3::int8 = $3::int8 AND $4 = $4 ON CONFLICT",
+					why: "A stale holder's end would stand over the task's holder."
+				},
+				{
+					file: "test/pg/run/den-job.flow.ts",
+					original:
+						"WHERE t.root = $1 AND t.task = $2 AND t.claimed_until < ${nowMillis} AND NOT EXISTS",
+					replacement: "WHERE t.root = $1 AND t.task = $2 AND NOT EXISTS",
+					why: "A second wake would claim a task another worker holds and run it twice."
+				}
+			]
+		}
+	)
 
 /** The load: many small roots, and roots each committing a LoadStandards release, all at once. */
 const smallRoots = 1_000
@@ -529,20 +641,23 @@ const loadLimit = 8
 const loadWorkers = 24
 /** The workers frozen (SIGSTOP) after their first request, as a platform freezes an instance between requests. */
 const loadFrozen = 8
-/** The tasks one pass takes at most. */
-const loadPass = 4
 /** A load call's bound: past a release's commit. */
 const loadCall = 120_000
-/** A load task's outside work (a post), and its claim's lease (past its commit). */
+/** A load task's outside work (a post), its claim's lease (past its commit), and a pass's deadline (past the load). */
 const loadOutside = 20
-const loadLease = 300_000
+const loadLease = 30_000
+const loadDeadline = 600_000
 /** The calibration's tasks, one worker alone: each claim's wait is a session's opening, uncontended. */
 const calibrationTasks = 5
 
 /** The `p`-th fraction of `xs` (nearest rank), or zero of none. */
 const quantile = (xs: ReadonlyArray<number>, p: number): number => {
 	const sorted = Arr.sort(xs, Order.Number)
-	return sorted[Num.clamp(Math.ceil(p * sorted.length) - 1, { minimum: 0, maximum: sorted.length - 1 })] ?? 0
+	return (
+		sorted[
+			Num.clamp(Math.ceil(p * sorted.length) - 1, { minimum: 0, maximum: sorted.length - 1 })
+		] ?? 0
+	)
 }
 
 /** The largest of `xs`, or zero of none (every measure here is a duration, at least zero). */
@@ -601,7 +716,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							return assert.fail("a worker")
 						}
 						const calibration = yield* first
-							.send("root:cal", calibrationTasks, loadCall, loadOutside, loadLease)
+							.send("root:cal", loadDeadline, loadCall, loadOutside, loadLease)
 							.pipe(Effect.andThen(first.answer))
 						assert.ok(
 							calibration._tag === "Worked" && calibration.ended.length === calibrationTasks,
@@ -620,7 +735,13 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							instances,
 							(i) =>
 								i
-									.send(`root:w${Str.padStart(4, "0")(String(i.index + 1))}`, 1, loadCall, loadOutside, loadLease)
+									.send(
+										`root:w${Str.padStart(4, "0")(String(i.index + 1))}`,
+										loadDeadline,
+										loadCall,
+										loadOutside,
+										loadLease
+									)
 									.pipe(Effect.andThen(i.answer)),
 							{ concurrency: "unbounded" }
 						)
@@ -643,14 +764,17 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 									samples.push({ app: row.app, state: row.state, stateMillis: row.ms })
 								}
 							}),
-							Effect.repeat({ schedule: Schedule.spaced(Duration.millis(20)), while: () => loading }),
+							Effect.repeat({
+								schedule: Schedule.spaced(Duration.millis(20)),
+								while: () => loading
+							}),
 							Effect.forkScoped
 						)
 						const worked: Array<Passed> = []
 						yield* Effect.forEach(
 							live,
 							(i) =>
-								i.send("every", loadPass, loadCall, loadOutside, loadLease).pipe(
+								i.send("every", loadDeadline, loadCall, loadOutside, loadLease).pipe(
 									Effect.andThen(i.answer),
 									Effect.tap((p) => Effect.sync(() => worked.push(p))),
 									Effect.repeat({ until: (p) => p._tag === "Failed" || p.ended.length === 0 })
@@ -661,7 +785,8 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 						yield* Fiber.join(sampler)
 						for (const p of worked) {
 							assert.ok(
-								p._tag === "Worked" && Arr.every(p.ended, (e) => e === "done" || e === "skipped held"),
+								p._tag === "Worked" &&
+									Arr.every(p.ended, (e) => e === "done" || e === "skipped held"),
 								`every load pass ends its tasks done or skips one another worker holds: ${passedText(p)}`
 							)
 						}
@@ -701,7 +826,11 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							holdMaxMillis: holdMax,
 							claimWaitBoundMillis: bound,
 							claims: claims.length,
-							claimWaitMillis: { p50: quantile(waits, 0.5), p99: quantile(waits, 0.99), max: largest(waits) },
+							claimWaitMillis: {
+								p50: quantile(waits, 0.5),
+								p99: quantile(waits, 0.99),
+								max: largest(waits)
+							},
 							claimLatencyMillis: {
 								p50: quantile(latencies, 0.5),
 								p99: quantile(latencies, 0.99),
@@ -713,7 +842,9 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 						const fs = yield* FileSystem.FileSystem
 						yield* Effect.orDie(fs.makeDirectory(`${repoRoot}out`, { recursive: true }))
 						const reportText = yield* Effect.orDie(encodeReport(report))
-						yield* Effect.orDie(fs.writeFileString(`${repoRoot}out/den-load.json`, `${reportText}\n`))
+						yield* Effect.orDie(
+							fs.writeFileString(`${repoRoot}out/den-load.json`, `${reportText}\n`)
+						)
 						for (const k of claims) {
 							assert.ok(
 								k.waitMillis <= bound,
@@ -759,7 +890,8 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 			},
 			{
 				file: "test/pg/run/den-job.flow.ts",
-				original: "WHERE t.root = $1 AND t.task = $2 AND t.claimed_until < ${nowMillis} AND NOT EXISTS",
+				original:
+					"WHERE t.root = $1 AND t.task = $2 AND t.claimed_until < ${nowMillis} AND NOT EXISTS",
 				replacement: "WHERE t.root = $1 AND t.task = $2 AND NOT EXISTS",
 				why: "Two workers would claim one task at once, so a task would run twice and its second end be lost."
 			}

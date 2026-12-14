@@ -9,7 +9,7 @@
  * The stand-in for the Flow module Den.Emit generates for a real flow, which replaces it through den-lease.job.ts.
  */
 import { type den, Deadline, QueryDb, Unavailable } from "@bjornpagen/grizzle-run"
-import { Array as Arr, Clock, Duration, Effect, Exit } from "effect"
+import { Clock, Duration, Effect, Exit } from "effect"
 
 /** The calls' environment: a session's service and the call's deadline. */
 type Env = QueryDb | Deadline
@@ -18,7 +18,11 @@ type Env = QueryDb | Deadline
 type Writer = "author"
 
 /** The kind's programs and the flow's. */
-export type JobFlow = den.Flow<Writer, { readonly job: den.KindPrograms<Writer, string, string, den.Bare, Env> }, Env>
+export type JobFlow = den.Flow<
+	Writer,
+	{ readonly job: den.KindPrograms<Writer, string, string, den.Bare, Env> },
+	Env
+>
 
 /** Whose tasks a worker's flow works: one member's (a root), or every root's. */
 export type Scope = { readonly tag: "Root"; readonly root: string } | { readonly tag: "Every" }
@@ -67,7 +71,11 @@ const calledBy =
 						duration: within,
 						orElse: () =>
 							Effect.fail(
-								new Unavailable({ retry: "safe", phase: "deadline", detail: "no session by the deadline" })
+								new Unavailable({
+									retry: "safe",
+									phase: "deadline",
+									detail: "no session by the deadline"
+								})
 							)
 					}),
 					Effect.zipWith(monotonicMillis, (lease, leasedAt) => ({ lease, leasedAt }))
@@ -91,7 +99,10 @@ const calledBy =
 const nowMillis = "(extract(epoch FROM clock_timestamp()) * 1000)::int8"
 
 /** The flow over `scope`'s tasks, each call's wait and hold handed to `observe`. */
-export const flowOf = (scope: Scope, observe: (timed: CallTimed) => Effect.Effect<void>): JobFlow => {
+export const flowOf = (
+	scope: Scope,
+	observe: (timed: CallTimed) => Effect.Effect<void>
+): JobFlow => {
 	const called = calledBy(observe)
 	/**
 	 * An attempt ended `how`, when its holder still holds it, its rows committed with a done ending in the same
@@ -107,27 +118,35 @@ export const flowOf = (scope: Scope, observe: (timed: CallTimed) => Effect.Effec
 				`WITH e AS (INSERT INTO den_job.ended (root, task, how) SELECT t.root, t.task, $5 FROM den_job.task t WHERE t.root = $1 AND t.task = $2 AND t.attempt = $3::int8 AND t.holder = $4 ON CONFLICT (root, task) DO NOTHING RETURNING root, task, how), o AS (INSERT INTO den_job.output (root, task, n, body) SELECT e.root, e.task, n, 'standard ' || n FROM e JOIN den_job.task t ON t.root = e.root AND t.task = e.task CROSS JOIN generate_series(1, t.rows) AS n WHERE e.how = 'done' RETURNING 1) SELECT count(*)::text FROM e`,
 				[attempt.root, attempt.task, attempt.attempt, attempt.holder, how]
 			),
-			(rows): den.EndOutcome => (rows[0]?.[0] === "1" ? { tag: "ended", how } : { tag: "leaseLost" })
+			(rows): den.EndOutcome =>
+				rows[0]?.[0] === "1" ? { tag: "ended", how } : { tag: "leaseLost" }
 		)
-	const due = (limit: number) =>
+	/** The scope's next due task: one row, the one a worker claims next (den reads exactly that, never a count). */
+	const due =
 		scope.tag === "Root"
 			? called(
 					"due",
-					`SELECT t.root, t.task, t.input FROM den_job.task t WHERE t.root = $1 AND t.claimed_until < ${nowMillis} AND NOT EXISTS (SELECT 1 FROM den_job.ended e WHERE e.root = t.root AND e.task = t.task) ORDER BY t.task LIMIT $2::int8`,
-					[scope.root, String(limit)]
+					`SELECT t.root, t.task, t.input FROM den_job.task t WHERE t.root = $1 AND t.claimed_until < ${nowMillis} AND NOT EXISTS (SELECT 1 FROM den_job.ended e WHERE e.root = t.root AND e.task = t.task) ORDER BY t.task LIMIT 1`,
+					[scope.root]
 				)
 			: called(
 					"due",
-					`SELECT t.root, t.task, t.input FROM den_job.task t WHERE t.claimed_until < ${nowMillis} AND NOT EXISTS (SELECT 1 FROM den_job.ended e WHERE e.root = t.root AND e.task = t.task) ORDER BY random() LIMIT $1::int8`,
-					[String(limit)]
+					`SELECT t.root, t.task, t.input FROM den_job.task t WHERE t.claimed_until < ${nowMillis} AND NOT EXISTS (SELECT 1 FROM den_job.ended e WHERE e.root = t.root AND e.task = t.task) ORDER BY random() LIMIT 1`,
+					[]
 				)
 	return {
 		kinds: {
 			job: {
-				due: (limit) => () =>
-					Effect.map(due(limit), (rows) =>
-						Arr.map(rows, ([r = "", task = "", input = ""]) => ({ root: r, task, input }))
-					),
+				next: () =>
+					Effect.map(due, (rows): den.Next<string> => {
+						const [row] = rows
+						return row === undefined
+							? { tag: "Idle" }
+							: {
+									tag: "Due",
+									task: { root: row[0] ?? "", task: row[1] ?? "", input: row[2] ?? "" }
+								}
+					}),
 				done: (attempt) => () => ending(attempt, "done"),
 				failed: (attempt) => () => ending(attempt, "failed")
 			}
@@ -156,7 +175,7 @@ export const flowOf = (scope: Scope, observe: (timed: CallTimed) => Effect.Effec
 				(rows): den.EndOutcome => (rows.length === 1 ? { tag: "ended", how } : { tag: "leaseLost" })
 			),
 		spend: (attempt) => () => ending(attempt, "spent"),
-		expired: () => () => Effect.succeed([]),
+		expired: () => Effect.succeed({ tag: "Clear" }),
 		lapse: () => () => Effect.succeed({ tag: "ended", how: "lapsed" }),
 		admit: () => Effect.succeed({ tag: "admitted" }),
 		finishGroups: () => Effect.void,
