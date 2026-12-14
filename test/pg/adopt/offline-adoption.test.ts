@@ -627,6 +627,40 @@ const phases: ReadonlyArray<Phase> = [
 			)
 	},
 	{
+		name: "5b. a populated v1 relation the crossing has no mapping for (RawXmlBytes) refuses the crossing in its transaction, naming it, and leaves no row",
+		run: (r) =>
+			Effect.gen(function* () {
+				const bytes = `convert_to('<a/>', 'UTF8')`
+				const seeded = yield* asOwner(
+					r.member,
+					r.database,
+					`INSERT INTO ${r.source.media}.raw_xml_bytes (bytes, raw_xml_digest) VALUES (${bytes}, pg_catalog.sha256(${bytes}))`
+				)
+				if (Option.isSome(seeded)) {
+					return failed(`seeding raw_xml_bytes: ${seeded.value}`)
+				}
+				const refused = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+				const left = yield* rows(
+					r.member,
+					r.database,
+					`SELECT count(*) FROM "TimebackStored"."MediaAddress"`
+				)
+				// test setup only: v1's row taken back under the replica role, so v1's own triggers stand aside
+				yield* rows(
+					r.member,
+					r.database,
+					`DO $$ BEGIN SET LOCAL session_replication_role = replica; DELETE FROM ${r.source.media}.raw_xml_bytes; END $$`
+				)
+				const text = Arr.join(refused.lines, "\n")
+				return refused.status !== 0 &&
+					Str.includes("raw_xml_bytes")(text) &&
+					Str.includes("holds rows")(text) &&
+					Arr.join(left, "") === "0"
+					? held
+					: failed(`migrate: ${linesText(refused)}; MediaAddress rows: ${Arr.join(left, "")}`)
+			})
+	},
+	{
 		name: "6. grizzle migrate refuses the crossing while v1's replaced logins reach the moved tables, naming the REVOKEs; run as v1's owner, the crossing applies",
 		run: (r) =>
 			Effect.gen(function* () {
