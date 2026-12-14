@@ -86,7 +86,7 @@ export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 					}
 					const text = textOf({
 						format: "grizzle.snapshot",
-						version: 4,
+						version: 5,
 						root: description.root,
 						generation: { ordinal: 0 },
 						description: { ...description, schemas: [{ ...layer, relations }] },

@@ -84,8 +84,12 @@ export const readSnapshot = (
 		return read
 	}
 	const top = read.value
-	if (!isNode(top) || top["format"] !== "grizzle.snapshot" || top["version"] !== 4) {
-		return { kind: "misplaced", detail: "expected a version 4 grizzle snapshot" }
+	if (!isNode(top) || top["format"] !== "grizzle.snapshot" || top["version"] !== 5) {
+		return {
+			kind: "misplaced",
+			detail:
+				"expected a version 5 grizzle snapshot (an older one: purge and regenerate at the pin that wrote it)"
+		}
 	}
 	const description = top["description"]
 	const written = canonical(descShape, description, "$.description")

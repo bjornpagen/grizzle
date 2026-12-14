@@ -361,7 +361,7 @@ interface Contract {
 }
 
 /**
- * What the installation's committed snapshot (`migrations/<root>/<n>_<name>/snapshot.json`, the engine's format, version 4) says a
+ * What the installation's committed snapshot (`migrations/<root>/<n>_<name>/snapshot.json`, the engine's format, version 5) says a
  * pending folder serves: its generation (the ordinal of the folder that wrote it and the contract it serves), every
  * contract it accepts, and the advice mode its plans were made under, as the installation table holds it (Off, On).
  */

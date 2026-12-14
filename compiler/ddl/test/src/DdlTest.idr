@@ -129,6 +129,8 @@ snapshotChecks q z a = case built q [z, a] of
         refused (withMember "accepted" (withMembers (JArray [memberJson "l__q__app" (contract "z")]) (JArray (map contractJson (snapshotAccepted s)))) j))
     , ("a contract of no member is refused",
         refused (withMember "accepted" (withMembers (JArray []) (JArray (map contractJson (snapshotAccepted s)))) j))
+    , ("a version 4 snapshot (no window) is refused at its version, naming its regeneration",
+        refusedAtVersion (case j of { JObject ms => withMember "version" (JInt 4) (JObject (filter (\(k, _) => k /= "window") ms)); _ => j }))
     , ("a version 2 snapshot is refused at its version, naming its regeneration", refusedAtVersion (asVersion2 j))
     , ("a version 1 snapshot is refused at its version, naming its regeneration", refusedAtVersion (withMember "version" (JInt 1) (asVersion2 j)))
     , ("a description that is no description is refused", refused (withMember "description" (JString "abcd") j))

@@ -2,7 +2,7 @@
  * `grizzle migrate` (packages/cli/src/apply.ts), run as the command line runs it (bin.ts from the checkout, its
  * PostgreSQL environment naming a fresh database of stock PostgreSQL 19), over gate one's QTI project
  * (test/fixtures/next-gate) and the folders and snapshots grizzle generated for it (test/fixtures/apply: release a,
- * `grizzle migrate new grizzle.config.ts init` of the project, 269 files and its version 4 snapshot; release b,
+ * `grizzle migrate new grizzle.config.ts init` of the project, 269 files and its version 5 snapshot; release b,
  * `grizzle migrate new grizzle.config.ts sla` after the reader's login deadline moved from 16_929 to 16_931 ms in
  * qti/TimebackLists.schema.ts, a restamp whose folder holds no file, its snapshot alone, accepting only its own
  * contract; the generated admin module's history statements, `admin.history` of `grizzle generate`'s
@@ -104,7 +104,10 @@ const migrate = (checkoutRoot: string, dir: string, member: PgMember, database: 
 		asSuperuser
 	)
 
-/** Both releases serve one contract. A restamp changes only the generation and its accepted contracts. */
+/**
+ * A release's own contract: the one its generation serves, among the ones it accepts (b's window keeps a's beside it).
+ * A restamp changes only the generation and its accepted contracts.
+ */
 const release = (text: string) => {
 	const parsed = readCanonical(text)
 	if (parsed.kind === "malformed") {
@@ -115,22 +118,43 @@ const release = (text: string) => {
 		!Predicate.isObject(s) ||
 		!Predicate.hasProperty(s, "accepted") ||
 		!Arr.isArray(s.accepted) ||
-		s.accepted.length !== 1 ||
-		!Predicate.isObject(s.accepted[0])
+		!Predicate.hasProperty(s, "generation") ||
+		!Predicate.isObject(s.generation) ||
+		!Predicate.hasProperty(s.generation, "contract")
 	) {
-		return assert.fail("expected a single contract in the fixture")
+		return assert.fail("expected the fixture's accepted contracts and generation")
 	}
-	const own = s.accepted[0]
-	if (!Predicate.hasProperty(own, "id") || !Predicate.isString(own.id) || !Predicate.hasProperty(own, "members") || !Arr.isArray(own.members)) {
+	const serving = s.generation.contract
+	const own = Option.getOrElse(
+		Arr.findFirst(
+			s.accepted,
+			(c) => Predicate.isObject(c) && Predicate.hasProperty(c, "id") && c.id === serving
+		),
+		() => assert.fail("expected the contract the generation serves among the accepted ones")
+	)
+	if (!Predicate.isObject(own)) {
+		return assert.fail("expected the contract the generation serves")
+	}
+	if (
+		!Predicate.hasProperty(own, "id") ||
+		!Predicate.isString(own.id) ||
+		!Predicate.hasProperty(own, "members") ||
+		!Arr.isArray(own.members)
+	) {
 		return assert.fail("expected the contract's id and members")
 	}
 	const members = own.members
 	const id = own.id
 	/** The member the contract holds for `login`. */
 	const memberOf = (login: string): string => {
-		const found = Arr.findFirst(members, (m) => Predicate.isObject(m) && Predicate.hasProperty(m, "login") && m.login === login)
+		const found = Arr.findFirst(
+			members,
+			(m) => Predicate.isObject(m) && Predicate.hasProperty(m, "login") && m.login === login
+		)
 		const m = Option.getOrUndefined(found)
-		return Predicate.isObject(m) && Predicate.hasProperty(m, "member") && Predicate.isString(m.member)
+		return Predicate.isObject(m) &&
+			Predicate.hasProperty(m, "member") &&
+			Predicate.isString(m.member)
 			? m.member
 			: assert.fail(`expected ${login}'s member`)
 	}
@@ -159,13 +183,27 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const contractB = bRelease.id
 			const readerB = bRelease.memberOf(reader)
 			/** a's and b's contracts as a snapshot accepts them, ascending by id, and the same two out of that order. */
-			const beside = Arr.sort([aRelease.own, bRelease.own], Order.mapInput(Str.Order, (c: { readonly id: string }) => c.id))
+			const beside = Arr.sort(
+				[aRelease.own, bRelease.own],
+				Order.mapInput(Str.Order, (c: { readonly id: string }) => c.id)
+			)
 			const [low, high] = beside
 			const reversed = [high, low]
 			/** a's and b's contracts as the database lists them, ascending. */
 			const both = Arr.sort([contractA, contractB], Str.Order)
+			/** a restamped at `ordinal` accepting `accepted`, its window the one they state: adjacent to the other contract, or alone. */
 			const restamped = (ordinal: number, accepted: ReadonlyArray<unknown>) =>
-				textOf({ ...aRelease.snapshot, generation: { ordinal, contract: contractA }, accepted })
+				textOf({
+					...aRelease.snapshot,
+					generation: { ordinal, contract: contractA },
+					accepted,
+					window:
+						accepted.length === 2
+							? { kind: "adjacent", previous: contractB }
+							: ordinal === 0
+								? { kind: "alone", why: "initial" }
+								: { kind: "alone", why: "same" }
+				})
 			const invalid = (folder: string, text: string) =>
 				Effect.gen(function* () {
 					yield* fs.writeFileString(`${folders}/${folder}/snapshot.json`, text)
@@ -287,8 +325,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			yield* holds(
 				`SELECT encode(contract, 'hex') FROM ${internals}.accepted_contract ORDER BY 1`,
-				[contractB],
-				"b's accepted contracts"
+				both,
+				"b's accepted contracts: its own and a's, its window adjacent"
 			)
 			yield* holds(`SELECT state FROM ${internals}.installation`, ["ready"], "the retry serves b")
 			yield* q(`SELECT ${internals}.transition('ready', 'migrating')`)
