@@ -25,7 +25,9 @@
 		"compiler/lower/test/golden/boundary/boundary.schema.g.js",
 		"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
 		"scripts/pack.ts",
-		"scripts/boundary.ts"
+		"scripts/boundary.ts",
+		// The erasure lint, an oxlint plugin oxlint loads by its path (lintGenerated's configuration).
+		"scripts/boundary/lint.ts"
 	],
 	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
 	"ignoreDependencies": ["grizzle:config", "grizzle:schemas"],

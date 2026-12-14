@@ -209,7 +209,13 @@
 						}
 					},
 					{
-						"include": ["scripts/pack.ts", "scripts/boundary.ts"],
+						"include": [
+							"scripts/pack.ts",
+							"scripts/boundary.ts",
+							"scripts/boundary/lint.ts",
+							"scripts/boundary/proxy.ts",
+							"scripts/boundary/controls.ts"
+						],
 						"options": {
 							"diagnosticSeverity": {
 								"nodeBuiltinImport": "off",

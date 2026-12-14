@@ -34,6 +34,7 @@ import {
 	String as Str
 } from "effect"
 import { blueprintPhases } from "#test/e2e/blueprint.ts"
+import { erasurePhases } from "#test/e2e/erasure.ts"
 import {
 	basePhases,
 	exec,
@@ -55,7 +56,8 @@ type Outcome =
 const phasesOf = (run: Run, target: string): ReadonlyArray<Phase> => [
 	...basePhases(run, target),
 	...shopPhases(run),
-	...blueprintPhases(run)
+	...blueprintPhases(run),
+	...erasurePhases(run)
 ]
 
 /**
