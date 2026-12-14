@@ -15,6 +15,8 @@ import Grizzle.Base.Bytes
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Types
+import Data.Fin
+import Den.Flow
 
 %default total
 
@@ -488,7 +490,7 @@ export
 (.program) : FlowNames -> DenProgram -> Name
 (.program) = programOf
 
--- Requests ------------------------------------------------------------------------------------------------------------
+-- Composed names ------------------------------------------------------------------------------------------------------
 
 ||| The word a root kind's request program begins with, after the stem: `<stem>Request<Root>`, one per commanded root.
 public export
@@ -503,32 +505,90 @@ requestWordFresh : all (\w => not (isPrefixOf (unpack (Names.caseless Names.requ
                        (map Names.relationWord Names.denRelations ++ map Names.programWord Names.denPrograms) = True
 requestWordFresh = Refl
 
-||| A commanded root kind's request program's name, `<stem>Request<Root>`, refused past 63 bytes at the flow's node.
-export
-mintRequest : (at : JsonPath) -> (stem : Name) -> (root : Name) -> Outcome Name
-mintRequest at stem root = mint at stem (requestWord ++ root.text)
+||| A kind's own end: its done end, which writes its output and spawns its edges, or its typed failure, which writes
+||| its error value and spawns nothing.
+public export
+data End = Commits | Fails
 
-||| A commanded root kind's request relation's name, `<stem><Root>Request`, refused past 63 bytes at the flow's node.
-export
-mintRequestRelation : (at : JsonPath) -> (stem : Name) -> (root : Name) -> Outcome Name
-mintRequestRelation at stem root = mint at stem (root.text ++ requestWord)
+||| The declaration an input relation names: the relation, its inclusion in its owner (`...InputOf<Task|Group>`), its
+||| owner's inclusion in it (`...InputHeld`).
+public export
+data InputPart = InputRelation | InputOfOwner | InputHeld
 
+||| The declaration a value's owner relation names: the relation, its inclusion in the results (`...OfResult`), the
+||| results' inclusion in it (`...Held`).
+public export
+data ValuePart = ValueRelation | ValueOfResult | ValueHeld
 
+||| The declaration a sequence field names: its relation, within its owner (`...Of`), dense (`...Dense`), its prior
+||| (`...Prior`).
+public export
+data SeqPart = SeqRelation | SeqOf | SeqDense | SeqPrior
 
+||| The declaration a tagged field's arm names: its relation, its tag (`...Tag`), within its owner (`...Of`), held by
+||| its owner (`...Held`).
+public export
+data ArmPart = ArmRelation | ArmTag | ArmOf | ArmHeld
+
+||| Which arm of its value an end writes: the whole of an untagged value, or the arm of the tagged field named.
+public export
+data EndArm = WholeValue | ArmNamed Name
+
+||| Every name den composes for a flow from its kinds' and an author's names, by what it names: a commanded root's
+||| request relation and request program; a node's input declarations; a kind's value (output or typed failure), its
+||| sequence fields', its tagged field's enumeration and arms' declarations; a kind's end; a task's read. A name is
+||| spelt by `composedWord` alone, from the kind's name the signatures hold at its index.
+public export
+data ComposedName : (0 s : FlowSigs) -> Type where
+  RequestRelation : Fin (S s.nExtraRoots) -> ComposedName s
+  RequestProgram : Fin (S s.nExtraRoots) -> ComposedName s
+  InputDecl : NodeIx s -> InputPart -> ComposedName s
+  ValueDecl : KindIx s -> PayloadRole -> ValuePart -> ComposedName s
+  SeqDecl : KindIx s -> PayloadRole -> (field : Name) -> SeqPart -> ComposedName s
+  TagEnumeration : KindIx s -> PayloadRole -> (field : Name) -> ComposedName s
+  ArmDecl : KindIx s -> PayloadRole -> (field : Name) -> (tag : Name) -> ArmPart -> ComposedName s
+  EndProgram : KindIx s -> End -> EndArm -> ComposedName s
+  ReadQuery : Fin s.nTasks -> (read : Name) -> ComposedName s
 
 ||| A camelCase field name with its first letter upper-cased, so it composes into a PascalCase name.
-export
 capitalised : Name -> String
 capitalised n = case unpack n.text of
   [] => ""
   (c :: cs) => pack (toUpper c :: cs)
 
-||| A name den composes for a flow from an author's kind, field, tag or read (inputs, outputs, arms, sequences, commits,
-||| reads, tagged fields' enumerations and every constraint of these), `<stem><parts>`, refused past 63 bytes at the
-||| flow's node. Composition is not injective (no separator, PascalCase boundaries shift), so injectivity is not claimed
-||| here: every name of a flow, fixed or composed, passes its namespace's census (Programs.distinctNames: relations,
-||| programs, queries and enumerations in one, as PostgreSQL's types and relations share pg_type; constraints in
-||| another), compared as PostgreSQL compares unquoted identifiers, two that meet refused as Twice.
+||| The word of a value's role in the names of its declarations.
+roleName : PayloadRole -> Name
+roleName PayloadOutput = MkName "Output" Refl
+roleName PayloadError = MkName "Error" Refl
+
+||| The one spelling of a composed name, after the stem.
+composedWord : (s : FlowSigs) -> ComposedName s -> String
+composedWord s (RequestRelation i) = (rootAt s i).name.text ++ requestWord
+composedWord s (RequestProgram i) = requestWord ++ (rootAt s i).name.text
+composedWord s (InputDecl n p) =
+  (nodeName s n).text ++ case p of
+    InputRelation => "Input"
+    InputOfOwner => "InputOf" ++ (case n of { TaskIx _ => "Task"; GroupIx _ => "Group" })
+    InputHeld => "InputHeld"
+composedWord s (ValueDecl k r p) =
+  (kindName s k).text ++ (roleName r).text ++ case p of { ValueRelation => ""; ValueOfResult => "OfResult"; ValueHeld => "Held" }
+composedWord s (SeqDecl k r f p) =
+  (kindName s k).text ++ (roleName r).text ++ capitalised f
+    ++ case p of { SeqRelation => ""; SeqOf => "Of"; SeqDense => "Dense"; SeqPrior => "Prior" }
+composedWord s (TagEnumeration k r f) = (kindName s k).text ++ (roleName r).text ++ capitalised f
+composedWord s (ArmDecl k r f t p) =
+  (kindName s k).text ++ (roleName r).text ++ capitalised f ++ t.text
+    ++ case p of { ArmRelation => ""; ArmTag => "Tag"; ArmOf => "Of"; ArmHeld => "Held" }
+composedWord s (EndProgram k e a) =
+  (case e of { Commits => "Commit"; Fails => "Fail" }) ++ (kindName s k).text
+    ++ case a of { WholeValue => ""; ArmNamed t => t.text }
+composedWord s (ReadQuery i r) = "Read" ++ (taskAt s i).name.text ++ capitalised r
+
+||| A name den composes for a flow, `<stem><word>`, refused past 63 bytes at the flow's node. Composition is not
+||| injective (no separator, PascalCase boundaries shift), so injectivity is not claimed here: every name of a flow,
+||| fixed or composed, passes its namespace's census (Programs.distinctNames: relations, programs, queries and
+||| enumerations in one, as PostgreSQL's types and relations share pg_type; constraints in another), compared as
+||| PostgreSQL compares unquoted identifiers, two that meet refused as Twice.
 export
-mintComposed : (at : JsonPath) -> (stem : Name) -> (parts : String) -> Outcome Name
-mintComposed at stem parts = mint at stem parts
+mintComposed : (at : JsonPath) -> (stem : Name) -> (s : FlowSigs) -> ComposedName s -> Outcome Name
+mintComposed at stem s c = mint at stem (composedWord s c)

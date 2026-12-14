@@ -143,5 +143,5 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
       case findFirst (\x => any (\a => caseless a.text == caseless x.text) (authors h))
                      (map colName (neToList (composedCols (requestShape h)))) of
         Found x => Refused (MkNonEmpty (denRefusal at f.stem (Twice ItemRequestAttribute x)) [])
-        Missing => both (mintRequestRelation at f.stem r.name) (mintRequest at f.stem r.name) `andThen` \(rel, p) =>
+        Missing => both (mintComposed at f.stem f.sigs (RequestRelation i)) (mintComposed at f.stem f.sigs (RequestProgram i)) `andThen` \(rel, p) =>
           Done (MkRequest i r h (requestRelation ns rel r h) (requestProgram ns p rel r h))

@@ -223,14 +223,6 @@ childId edge i extra = ExprCompute FnFramedSha256
 ||| One end of kind `k`: which arm of its tagged value it writes, if its value has a tagged field.
 data CommitArm = Untagged | ArmOf OutputTag OutputArm
 
-||| A kind's own end: its done end, which writes its output and spawns its edges, or its typed failure, which writes
-||| its error value and spawns nothing.
-data End = Commits | Fails
-
-endWord : End -> String
-endWord Commits = "Commit"
-endWord Fails = "Fail"
-
 endHow : End -> OutcomeHow
 endHow Commits = Done_
 endHow Fails = Failed_
@@ -244,7 +236,7 @@ commitProgram : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc ->
              -> KindIx f.sigs -> CommitArm -> Outcome UpdateProgramDesc
 commitProgram at ns f app inputs end output ix arm =
   unlowered `andThen` \through =>
-  mintComposed at f.stem (endWord end ++ k.text ++ armWord arm) `andThen` \name =>
+  mintComposed at f.stem f.sigs (EndProgram ix end (endArm arm)) `andThen` \name =>
   let outFields = lookupElim [] (.fields) output
       armFields' = case arm of { Untagged => []; ArmOf _ a => armFields a }
       claim = atom ns RClaim heldAttempt
@@ -295,9 +287,9 @@ commitProgram at ns f app inputs end output ix arm =
                                        ++ q.name.text ++ " is one of the end's own")
                   [] => Done (p.params, neToList p.changes, p.reads, p.expected)
 
-    armWord : CommitArm -> String
-    armWord Untagged = ""
-    armWord (ArmOf _ a) = (armTag a).text
+    endArm : CommitArm -> EndArm
+    endArm Untagged = WholeValue
+    endArm (ArmOf _ a) = ArmNamed (armTag a)
 
     refuseAt : String -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))

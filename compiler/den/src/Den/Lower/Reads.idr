@@ -38,11 +38,11 @@ inputAtoms (HasInput i) = ([inputAtom i (param PRoot) (param PTask)], [typed sha
 inputAtoms NoInput = ([], [], safeNat 0)
 
 ||| One read of task kind `t`, as a query of den's.
-readQuery : JsonPath -> Name -> List QueryDesc -> NodeInput o v -> TaskKind -> Read -> Outcome QueryDesc
-readQuery at stem app input t r = case findFirst (\q => q.name == r.query) app of
+readQuery : JsonPath -> Name -> (s : FlowSigs) -> Fin s.nTasks -> List QueryDesc -> NodeInput o v -> Read -> Outcome QueryDesc
+readQuery at stem s i app input r = let t = taskAt s i in case findFirst (\q => q.name == r.query) app of
   Missing => Refused (MkNonEmpty (MkRefusal (InDescription at) (UnknownDeclaration DeclQuery r.query.text NoNearest)) [])
   Found q => headingOf at t.name q `andThen` \heading =>
-    mintComposed at stem ("Read" ++ t.name.text ++ capitalised r.name) `andThen` \name =>
+    mintComposed at stem s (ReadQuery i r.name) `andThen` \name =>
     let args = map (\b => MkArgument b.field (lowerProj readLeaf b.value)) r.binds
         (atoms, params, qAt) = inputAtoms input
         rule = MkRule (atoms ++ [MkAtom (SourceQuery r.query args) []]) []
@@ -58,4 +58,4 @@ readQuery at stem app input t r = case findFirst (\q => q.name == r.query) app o
 export
 readsOf : JsonPath -> (f : Flow) -> List QueryDesc -> FlowInputs f.sigs -> Outcome (List QueryDesc)
 readsOf at f app inputs =
-  gatherAll (\i => let t = taskAt f.sigs i in gatherAll (readQuery at f.stem app (inputAt inputs (TaskIx i)) t) t.reads) (taskIxs f.sigs) `andThen` \qs => Done (concat qs)
+  gatherAll (\i => gatherAll (readQuery at f.stem f.sigs i app (inputAt inputs (TaskIx i))) (taskAt f.sigs i).reads) (taskIxs f.sigs) `andThen` \qs => Done (concat qs)
