@@ -84,9 +84,10 @@ export interface SocketReach {
 /**
  * PostgreSQL itself over the network (PlanetScale's direct endpoint, port 5432, its branch named by `routing`): a host
  * and port under the TLS policy, verified against `ca` (PEM texts, at least one) naming `servername`. A session is the
- * server's own, never one a transaction pooler lends: PlanetScale's PgBouncer (6432) refuses the policy's handshake
- * (TLS 1.3 with X25519MLKEM768 alone), and a session a pooler lends would carry what an SQL tool's statement set to
- * another client. The sessions a freezable host holds are bounded by per-call leasing (lessor.ts), not by a pooler.
+ * server's own, never one a transaction pooler lends: per-call leasing (lessor.ts) already bounds the sessions a
+ * freezable host holds, and a pooler's semantics (what a session sets outliving its transaction, prepared statements
+ * kept at the protocol level and re-prepared on another session) are what a call would otherwise have to guard
+ * against. Its cost, a session open per leased call, is held by test/pg/run/connect-cost.test.ts.
  */
 export interface NetworkReach {
 	readonly tag: "Network"
