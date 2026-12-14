@@ -30,6 +30,7 @@ import Grizzle.Scalar.Registry
 import public Grizzle.Desc.History
 import public Grizzle.Ddl.Function
 import Grizzle.Check.Codebook
+import Grizzle.Analysis.Robust
 import Data.List1
 
 %default total
@@ -173,6 +174,9 @@ record Snapshot where
   selected : Selected generation.contract accepted
   objects : List StoredObject
   0 objectsOrdered : KeysIncreasing objects
+  ||| The generation as its deployed write functions take their locks (Analysis.Robust.RecordedGeneration): what the
+  ||| next generation is checked beside while this one is retained, never re-planned.
+  recorded : RecordedGeneration
   codebook : Codebook
 
 ||| The installed generation's codebook: the codes every stored enumeration value holds.
@@ -209,6 +213,11 @@ export
 snapshotAccepted : Snapshot -> List InstallationContract
 snapshotAccepted = accepted
 
+||| The generation as its deployed write functions take their locks.
+export
+snapshotRecorded : Snapshot -> RecordedGeneration
+snapshotRecorded = recorded
+
 ||| Every installed object, in increasing key order.
 export
 snapshotObjects : Snapshot -> List StoredObject
@@ -232,15 +241,15 @@ nextOrdinal : Snapshot -> Snapshot
 nextOrdinal s =
   let Serving own _ eq = s.selected in
   MkSnapshot s.root s.description s.adviceMode (MkFolderGeneration (S s.generation.ordinal) s.generation.contract)
-             [own] Refl (Serving own Here eq) s.objects s.objectsOrdered s.codebook
+             [own] Refl (Serving own Here eq) s.objects s.objectsOrdered s.recorded s.codebook
 
 ||| A snapshot of this generation (its ordinal, its own installation contract), the contracts it retains besides its own,
 ||| and these objects, each put in order; a repeat (the generation's own contract among the retained ones included) is
 ||| refused, never dropped.
 export
 mkSnapshot : RootName -> SemanticDesc -> AdviceMode -> (ordinal : Nat) -> (own : InstallationContract)
-          -> (retained : List InstallationContract) -> List StoredObject -> Codebook -> SnapshotBuild
-mkSnapshot r d m n own retained os cb =
+          -> (retained : List InstallationContract) -> List StoredObject -> RecordedGeneration -> Codebook -> SnapshotBuild
+mkSnapshot r d m n own retained os rg cb =
   let cs = sortBy (\a, b => compareDigest (contractId a) (contractId b)) (own :: retained) in
   case orderOf contractBelow cs of
     NotBelowNext c => DuplicateContract (contractId c)
@@ -248,7 +257,7 @@ mkSnapshot r d m n own retained os cb =
       Missing => DuplicateContract (contractId own)
       Found ga => case orderOf keyBelow (sortBy (\a, b => compare a.key b.key) os) of
         NotBelowNext o => DuplicateObject o.key
-        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga _ op cb)
+        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga _ op rg cb)
 
 -- Writing -----------------------------------------------------------------------------------------------------------
 
@@ -265,7 +274,7 @@ contractJson c =
 
 ||| The snapshot's members, one table: the writer states each of them, the reader holds exactly them.
 public export
-data SnapshotField = FAccepted | FAdviceMode | FCodebook | FDescription | FFormat | FGeneration | FObjects | FRoot | FVersion
+data SnapshotField = FAccepted | FAdviceMode | FCodebook | FDescription | FFormat | FGeneration | FObjects | FRecorded | FRoot | FVersion
 
 public export
 fieldText : SnapshotField -> String
@@ -276,13 +285,14 @@ fieldText FDescription = "description"
 fieldText FFormat = "format"
 fieldText FGeneration = "generation"
 fieldText FObjects = "objects"
+fieldText FRecorded = "recorded"
 fieldText FRoot = "root"
 fieldText FVersion = "version"
 
 ||| Every member, in name order.
 public export
 snapshotFields : List SnapshotField
-snapshotFields = [FAccepted, FAdviceMode, FCodebook, FDescription, FFormat, FGeneration, FObjects, FRoot, FVersion]
+snapshotFields = [FAccepted, FAdviceMode, FCodebook, FDescription, FFormat, FGeneration, FObjects, FRecorded, FRoot, FVersion]
 
 -- Every member is in the table, once each in name order (a member added to the sum and not the list fails to build).
 0 fieldListed : (f : SnapshotField) -> Elem f Grizzle.Ddl.Snapshot.snapshotFields
@@ -293,11 +303,12 @@ fieldListed FDescription = There (There (There Here))
 fieldListed FFormat = There (There (There (There Here)))
 fieldListed FGeneration = There (There (There (There (There Here))))
 fieldListed FObjects = There (There (There (There (There (There Here)))))
-fieldListed FRoot = There (There (There (There (There (There (There Here))))))
-fieldListed FVersion = There (There (There (There (There (There (There (There Here)))))))
+fieldListed FRecorded = There (There (There (There (There (There (There Here))))))
+fieldListed FRoot = There (There (There (There (There (There (There (There Here)))))))
+fieldListed FVersion = There (There (There (There (There (There (There (There (There Here))))))))
 
 0 fieldsInNameOrder : map Grizzle.Ddl.Snapshot.fieldText Grizzle.Ddl.Snapshot.snapshotFields
-                      = ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "root", "version"]
+                      = ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "recorded", "root", "version"]
 fieldsInNameOrder = Refl
 
 ||| The snapshot's format and version, as written and as read.
@@ -329,6 +340,7 @@ fieldJson s FFormat = snapshotFormat
 fieldJson s FGeneration =
   JObject [("contract", JString (digestHex s.generation.contract)), ("ordinal", JInt (natToInteger s.generation.ordinal))]
 fieldJson s FObjects = JArray (map storedJson s.objects)
+fieldJson s FRecorded = recordedGenerationJson s.recorded
 fieldJson s FRoot = JString (userNameText s.root)
 fieldJson s FVersion = JInt snapshotVersion
 
@@ -401,6 +413,14 @@ readDesc rp v = case decodeDescription v of
   Right d => StoredIs d
   Left (p, what) => refuse (reverse p ++ rp) what
 
+-- The recorded generation's own reader (Analysis.Robust): a plan that is not its catalogue's is refused at the member.
+readRecorded : List JsonSegment -> Json -> StoredRead RecordedGeneration
+readRecorded rp v = case recordedGenerationFromJson v of
+  Right g => StoredIs g
+  Left NotRecorded => refuse rp "a recorded generation: its catalogue, holdings and lock points"
+  Left (ProgramTwice p) => refuse rp ("a recorded generation stating program " ++ show p ++ " once")
+  Left (NotItsPlan f) => refuse rp ("a recorded generation whose plan is its catalogue's: " ++ planFaultText f)
+
 -- The codebook's own reader (Check.Codebook.readCodebook) names its failing node below the member.
 readBook : List JsonSegment -> Json -> StoredRead Codebook
 readBook rp v = case readCodebook v of
@@ -451,8 +471,9 @@ readSnapshot v =
         bind (generationAccepted g cs) (\ga =>
         bind (field rp ms (fieldText FDescription) readDesc) (\d =>
         bind (field rp ms (fieldText FObjects) readObjects) (\(Element os op) =>
+        bind (field rp ms (fieldText FRecorded) readRecorded) (\rg =>
         bind (field rp ms (fieldText FCodebook) readBook) (\cb =>
-        bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op cb))))))))))))) in
+        bind (field rp ms (fieldText FRoot) readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op rg cb)))))))))))))) in
   case read of
     StoredIs s => SnapshotIs s
     StoredUnreadable p msg => SnapshotUnreadable p msg

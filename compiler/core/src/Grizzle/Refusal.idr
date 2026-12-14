@@ -874,7 +874,6 @@ data Unimplemented : Type where
   WriteServedByGet : Unimplemented
   -- the pipeline and migrations
   LoweringExport : (exported : DeclPath) -> Unimplemented
-  LiveWindowChange : Unimplemented
   MigrationWithoutLoginContract : Unimplemented
   LoginRepeated : (login : String) -> Unimplemented
   ||| A bundle whose installations' next reads do not resolve against their publishers' next publications.

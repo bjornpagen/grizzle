@@ -59,17 +59,9 @@ import Grizzle.Migrate.Sequencing
 -- The inputs --------------------------------------------------------------------------------------------------------
 
 ||| What the accepted schema compiles to: the installation's root, the digest of its description, the plan-advice mode,
-||| its installation contract (every login's member), the prior contracts it keeps accepting (the rollback-eligible ones),
-||| every object it installs, its program catalogue, the lock plan proved for it (Analysis.Robust), the committed
-||| generation's lock plan (re-planned from the description its snapshot holds; none for a fresh installation) and its
-||| codebook (the checked installation's).
-||| The committed generation's lock plan with its catalogue, re-planned from the description the committed snapshot
-||| holds (Compile.Pipeline lowers it again), or none: a fresh installation serves no write function yet.
-public export
-data Committed : Type where
-  NothingCommitted : Committed
-  CommittedPlan : (cat : Catalogue) -> RobustPlan cat -> Committed
-
+||| its installation contract (every login's member), the window it keeps accepting beside it (`windowOf`: the
+||| committed generation's contract when this one serves another, none otherwise), every object it installs, its
+||| program catalogue, the lock plan proved for it (Analysis.Robust) and its codebook (the checked installation's).
 public export
 record Target (0 ev : Evidence) where
   constructor MkTarget
@@ -81,7 +73,6 @@ record Target (0 ev : Evidence) where
   objects     : List (DbObject ev)
   catalogue   : Catalogue
   locks       : RobustPlan catalogue
-  committed   : Committed
   codebook    : Codebook
 
 ||| The schema's own objects (Ddl.Objects) as the objects an installation holds: its schemas, domains, tables, foreign
@@ -173,20 +164,28 @@ export
 nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++ retainedOf prior next
 
-||| Whether a plan's write functions may serve beside the committed generation's (Analysis.Robust.checkAcross: the
-||| union of both generations' programs, each under its own locks, has no dangerous cycle and a row order).
-public export
-Beside : {cat : Catalogue} -> Committed -> RobustPlan cat -> Type
-Beside NothingCommitted _ = Void
-Beside (CommittedPlan _ op) np = checkAcross (recordGeneration op) np = RunsTogether
-
 ||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
-||| installed one's committed plan runs together with the target's, so activating the new generation while bindings
-||| of the old one still serve can neither lose READ COMMITTED robustness nor deadlock.
+||| installed one's recorded generation (the locks its deployed write functions take, stored in its snapshot, never
+||| re-planned) runs together with the target's plan (Analysis.Robust.checkAcross), so activating the new generation
+||| while bindings of the old one still serve can neither lose READ COMMITTED robustness nor deadlock.
 public export
 RunsBeside : History Snapshot -> Target ev -> Type
 RunsBeside Fresh _ = ()
-RunsBeside (Installed _) t = Beside t.committed t.locks
+RunsBeside (Installed s) t = checkAcross (snapshotRecorded s) t.locks = RunsTogether
+
+||| The window a generation that writes a folder keeps accepting beside its own contract: its immediate predecessor's
+||| (the committed generation's current contract) when that is another contract, else none. Two adjacent generations
+||| per installation, never more: the predecessor's own predecessor retires (a data-only A -> B -> B retires A).
+export
+windowOf : History Snapshot -> InstallationContract -> List InstallationContract
+windowOf Fresh _ = []
+windowOf (Installed s) own = if contractId (snapshotCurrent s) == contractId own then [] else [snapshotCurrent s]
+
+-- The window a target keeps when it changes nothing: the committed one exactly (an unchanged installation keeps its
+-- window even while a neighbour advances).
+keptWindow : History Snapshot -> Target ev -> List InstallationContract
+keptWindow Fresh t = t.retained
+keptWindow (Installed s) t = filter (`=> contractId c /= contractId t.contract) (snapshotAccepted s)
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
@@ -364,9 +363,9 @@ changes drops creates alters =
   map createChange creates ++ alters ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
 -- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
-snapshotAt : Nat -> History Snapshot -> Target ev -> Outcome Snapshot
-snapshotAt n prior t =
-  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.codebook of
+snapshotAt : Nat -> List InstallationContract -> History Snapshot -> Target ev -> Outcome Snapshot
+snapshotAt n window prior t =
+  case mkSnapshot t.root t.description t.adviceMode n t.contract window (nextObjects prior t) (recordGeneration t.locks) t.codebook of
     Built s => Done s
     DuplicateContract _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceContract WholeInstallation))
     DuplicateObject k => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
@@ -388,13 +387,13 @@ nextOf (SnapshotAdvanced s) = s
 -- one's (Snapshot holds no other equality).
 nextSnapshot : History Snapshot -> Target ev -> Outcome NextSnapshot
 nextSnapshot prior t =
-  andThen (snapshotAt (committedOrdinal prior) prior t) (\same =>
+  andThen (snapshotAt (committedOrdinal prior) (keptWindow prior t) prior t) (\same =>
     case prior of
       Fresh => Done (SnapshotAdvanced same)
       Installed s =>
         if printJson (snapshotJson s) == printJson (snapshotJson same)
           then Done (SnapshotUnchanged same)
-          else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) prior t))
+          else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) t.retained prior t))
 
 refusedOr : List Refusal -> Outcome a -> Outcome a
 refusedOr [] o = o
@@ -436,16 +435,12 @@ besideRefusal c =
   notYet (InDescription []) (GenerationBesideCommitted (besideConflict c))
 
 -- The decision of Beside over a committed plan.
-besideOf : {cat : Catalogue} -> (c : Committed) -> (np : RobustPlan cat) -> Outcome (Beside c np)
-besideOf NothingCommitted _ = Internal (MkIce InMigrateDraft (Unproduced ShapeUncommittedTarget WholeInstallation))
-besideOf (CommittedPlan _ op) np with (checkAcross (recordGeneration op) np) proof eq
-  _ | RunsTogether = Done Refl
-  _ | Conflicts (MkNonEmpty c cs) = Refused (MkNonEmpty (besideRefusal c) (map besideRefusal cs))
-
 -- The decision of RunsBeside: its proof, or why the two generations cannot serve side by side.
 beside : (prior : History Snapshot) -> (t : Target ev) -> Outcome (RunsBeside prior t)
 beside Fresh _ = Done ()
-beside (Installed _) t = besideOf t.committed t.locks
+beside (Installed s) t with (checkAcross (snapshotRecorded s) t.locks) proof eq
+  _ | RunsTogether = Done Refl
+  _ | Conflicts (MkNonEmpty c cs) = Refused (MkNonEmpty (besideRefusal c) (map besideRefusal cs))
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization. O((n + m) log (n + m)) in the previous and next objects, plus the

@@ -68,7 +68,7 @@ book : Codebook
 book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") "Mode") Ordered [Live "draft", Retired, Live "live"]]
 
 built : UserName -> List StoredObject -> SnapshotBuild
-built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") [installed "a"] os book
+built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") [installed "a"] os emptyRecorded book
 
 -- The accepted contracts' JSON with the first one's members replaced.
 withMembers : Json -> Json -> Json
@@ -130,7 +130,7 @@ snapshotChecks q z a = case built q [z, a] of
     , ("a version 2 snapshot is refused at its version, naming its regeneration", refusedAtVersion (asVersion2 j))
     , ("a version 1 snapshot is refused at its version, naming its regeneration", refusedAtVersion (withMember "version" (JInt 1) (asVersion2 j)))
     , ("a description that is no description is refused", refused (withMember "description" (JString "abcd") j))
-    , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 0 (installed "a") [installed "a"] [z] emptyCodebook of
+    , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 0 (installed "a") [installed "a"] [z] emptyRecorded emptyCodebook of
         DuplicateContract _ => True
         _ => False)
     , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))

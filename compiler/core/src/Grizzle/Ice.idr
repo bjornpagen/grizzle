@@ -165,8 +165,6 @@ data IceShape : Type where
   ShapeExistsWithoutRegion : IceShape
   ShapeSplitRead : IceShape
   ShapeNoStatement : IceShape
-  ||| An installed generation's migration target stating no committed lock plan.
-  ShapeUncommittedTarget : IceShape
   ShapeNestedRead : IceShape
   ShapeRecursionOutside : IceShape
   ShapeRefusalOutside : IceShape
@@ -465,7 +463,6 @@ shapeDoc ShapeBag = "a bag of another shape"
 shapeDoc ShapeExistsWithoutRegion = "an existence test without its region"
 shapeDoc ShapeSplitRead = "a split read's column"
 shapeDoc ShapeNoStatement = "a statement that is no query and no data-changing statement"
-shapeDoc ShapeUncommittedTarget = "a migration target over an installed generation stating no committed lock plan"
 shapeDoc ShapeNestedRead = "a nested or paged relation where a flat one is read"
 shapeDoc ShapeRecursionOutside = "a recursion's own rows outside its recursive relation"
 shapeDoc ShapeRefusalOutside = "a refusal outside the node that refused"

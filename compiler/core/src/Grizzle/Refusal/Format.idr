@@ -809,7 +809,6 @@ unimplementedDoc LoadAuditingSqlTool = "a load auditing an SQL tool"
 unimplementedDoc PageServedByGet = "a page served by a GET route"
 unimplementedDoc WriteServedByGet = "a write served by a GET route"
 unimplementedDoc (LoweringExport d) = "lowering the " <+> KindWord d.declKind <+> " " <+> Quote (QName d.declName.name)
-unimplementedDoc LiveWindowChange = "changing a live rollback window without a coordinated plan"
 unimplementedDoc MigrationWithoutLoginContract = "migration without a login contract"
 unimplementedDoc (LoginRepeated n) = "repeated login " <+> Quote (QName n)
 unimplementedDoc BundleReadsUnresolved = "a coordinated migration whose installations' reads do not resolve against their publishers' next publications"
