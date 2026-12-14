@@ -143,6 +143,16 @@ export interface Admin {
 	readonly text: string
 }
 
+/**
+ * An installation's publications, the file `publications/<root>.json`: each publication it serves with its relation and
+ * the digest of its definition (Check.Installation publicationDefinition, the one GZ1110 compares), which an importing
+ * installation pins. Answered only for an installation that publishes.
+ */
+export interface Publications {
+	readonly root: string
+	readonly text: string
+}
+
 /** One report of an installation (plans, locks, indexes, policy review), the file `reports/<root>/<name>`. */
 export interface Report {
 	readonly root: string
@@ -201,7 +211,7 @@ export type Verdict =
 /**
  * An answer:
  * - generated: every output of a generate run, each list ascending and each member once (modules by module, documents
- *   by kind, root and name, admin by root, reports by root and name); every path is built from a root the request
+ *   by kind, root and name, admin and publications by root, reports by root and name); every path is built from a root the request
  *   holds, so two installations cannot answer one file;
  * - migrations, plans: one member per installation of the request, in its order;
  * - refused: the author's mistakes; nothing is written;
@@ -215,6 +225,7 @@ export type Answer =
 			readonly modules: ReadonlyArray<ModuleOutput>
 			readonly documents: ReadonlyArray<Document>
 			readonly admin: ReadonlyArray<Admin>
+			readonly publications: ReadonlyArray<Publications>
 			readonly reports: ReadonlyArray<Report>
 	  }
 	| {
@@ -507,16 +518,19 @@ const readRefusal = (v: unknown): Read<EngineRefusal> => {
 		: malformed("a refusal's members are malformed")
 }
 
-const readAdmin = (v: unknown): Read<Admin> => {
-	const r = exactly(v, ["root", "text"], "an admin module")
-	if (r.kind === "malformed") {
-		return r
+/** An installation's one file of the answer, by its root: its admin module, or its publications. */
+const readRootFile =
+	(what: string) =>
+	(v: unknown): Read<{ readonly root: string; readonly text: string }> => {
+		const r = exactly(v, ["root", "text"], what)
+		if (r.kind === "malformed") {
+			return r
+		}
+		const { root, text } = r.value
+		return isSegment(root) && typeof text === "string"
+			? read({ root, text })
+			: malformed(`${what}'s members are no strings`)
 	}
-	const { root, text } = r.value
-	return isSegment(root) && typeof text === "string"
-		? read({ root, text })
-		: malformed("an admin module's members are no strings")
-}
 
 const readReport = (v: unknown): Read<Report> => {
 	const r = exactly(v, ["name", "root", "text"], "a report")
@@ -530,7 +544,11 @@ const readReport = (v: unknown): Read<Report> => {
 }
 
 const readGenerated = (v: JsonRecord): Read<Answer> => {
-	const r = exactly(v, ["admin", "documents", "kind", "modules", "reports"], "generated")
+	const r = exactly(
+		v,
+		["admin", "documents", "kind", "modules", "publications", "reports"],
+		"generated"
+	)
 	if (r.kind === "malformed") {
 		return r
 	}
@@ -546,9 +564,18 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 	if (documents.kind === "malformed") {
 		return documents
 	}
-	const admin = readSeq(r.value["admin"], "admin", readAdmin, (a) => [a.root])
+	const admin = readSeq(r.value["admin"], "admin", readRootFile("an admin module"), (a) => [a.root])
 	if (admin.kind === "malformed") {
 		return admin
+	}
+	const publications = readSeq(
+		r.value["publications"],
+		"publications",
+		readRootFile("an installation's publications"),
+		(p) => [p.root]
+	)
+	if (publications.kind === "malformed") {
+		return publications
 	}
 	const reports = readSeq(r.value["reports"], "reports", readReport, (p) => [p.root, p.name])
 	if (reports.kind === "malformed") {
@@ -559,6 +586,7 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 		modules: modules.value,
 		documents: documents.value,
 		admin: admin.value,
+		publications: publications.value,
 		reports: reports.value
 	})
 }

@@ -136,6 +136,14 @@ const filesOf = (
 			}
 			files.push({ path: `admin/${a.root}.ts`, text: a.text })
 		}
+		for (const p of answer.publications) {
+			if (!inputs.has(p.root)) {
+				return yield* internal(
+					`the engine answered publications/${p.root}.json, which names no installation`
+				)
+			}
+			files.push({ path: `publications/${p.root}.json`, text: p.text })
+		}
 		for (const r of answer.reports) {
 			if (!inputs.has(r.root) || !isOwnedSegment(r.name)) {
 				return yield* internal(

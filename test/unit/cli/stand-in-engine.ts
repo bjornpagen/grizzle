@@ -142,6 +142,7 @@ const answerTo = (requestText: string, mode: string): string => {
 	const emitters = new Map<string, Array<string>>()
 	const documents: Array<string> = []
 	const admin: Array<string> = []
+	const publications: Array<string> = []
 	for (const input of inputs) {
 		const root = text(field(field(input, "description"), "root"))
 		for (const e of items(field(field(input, "emit"), "exports"))) {
@@ -150,6 +151,9 @@ const answerTo = (requestText: string, mode: string): string => {
 		}
 		admin.push(
 			`{"root":${jsonString(root)},"text":${jsonString(`export const root = ${jsonString(root)}\n`)}}`
+		)
+		publications.push(
+			`{"root":${jsonString(mode === "publish-unknown" ? "Nowhere" : root)},"text":${jsonString(`{"format":"grizzle.publications","publications":[],"root":${jsonString(root)},"version":1}\n`)}}`
 		)
 		documents.push(
 			`{"kind":"mcp","name":"web","root":${jsonString(root)},"text":${jsonString(`{"root":${jsonString(root)}}\n`)}}`
@@ -160,7 +164,7 @@ const answerTo = (requestText: string, mode: string): string => {
 		return `{"dts":${jsonString(`export declare const roots: string\n`)},"js":${jsonString(`export const roots = ${jsonString(roots)}\n`)},"module":${jsonString(module)}}`
 	})
 	return line(
-		`{"admin":[${Arr.join(admin, ",")}],"documents":[${Arr.join(documents, ",")}],"kind":"generated","modules":[${Arr.join(modules, ",")}],"reports":[]}`
+		`{"admin":[${Arr.join(admin, ",")}],"documents":[${Arr.join(documents, ",")}],"kind":"generated","modules":[${Arr.join(modules, ",")}],"publications":[${Arr.join(publications, ",")}],"reports":[]}`
 	)
 }
 

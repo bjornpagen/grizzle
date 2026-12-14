@@ -71,6 +71,18 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 				original: '\t\t\tif (present) {\n\t\t\t\tfound.push({ kind: "delete", path: p })',
 				replacement: '\t\t\tif (true) {\n\t\t\t\tfound.push({ kind: "delete", path: p })',
 				why: "A check that reports a recorded file already gone names a file no one can delete."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original: "\t\t\tfiles.push({ path: `publications/",
+				replacement: "\t\t\tvoid ({ path: `publications/",
+				why: "A generate that drops the publications leaves an importer nothing to pin (GAP-PUBPIN)."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original: "\t\t\tif (!inputs.has(p.root)) {",
+				replacement: "\t\t\tif (false) {",
+				why: "Publications of a root no installation holds are written as if the project published them."
 			}
 		]
 	}
