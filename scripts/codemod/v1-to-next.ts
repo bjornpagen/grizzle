@@ -24,6 +24,7 @@ import { type Substitute, splitSchema } from "#scripts/codemod/schema-split.ts"
 import {
 	importRelationsByName,
 	inlineQueryStarts,
+	specializeInModule,
 	specializeLevels
 } from "#scripts/codemod/specialize.ts"
 import { nextSurface } from "#scripts/codemod/surface.ts"
@@ -98,6 +99,21 @@ const run = (
 		isLedger
 	)
 	for (const [file, text] of specialized.texts) {
+		writeFileSync(file, text)
+	}
+	const inModule = specializeInModule(
+		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
+		ported,
+		isLedger
+	)
+	for (const [file, text] of inModule) {
+		writeFileSync(file, text)
+	}
+	const levelRelations = importRelationsByName(
+		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
+		ported
+	)
+	for (const [file, text] of levelRelations) {
 		writeFileSync(file, text)
 	}
 	const rewritten = new Set([...files, ...specialized.texts.keys()])

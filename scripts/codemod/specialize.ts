@@ -810,9 +810,601 @@ export const importRelationsByName = (
 			})
 			ms.overwrite(stmt.start, stmt.end, lines.join("\n"))
 		}
+		const own = new Set<string>()
+		for (const stmt of childList(tree, "body")) {
+			if (stmt.type === "ImportDeclaration") {
+				childList(stmt, "specifiers").forEach((x) => own.add(identName(child(x, "local")) ?? ""))
+				continue
+			}
+			const declaration = stmt.type === "ExportNamedDeclaration" ? child(stmt, "declaration") : stmt
+			for (const d of declaration?.type === "VariableDeclaration"
+				? childList(declaration, "declarations")
+				: []) {
+				patternNames(child(d, "id")).forEach((n) => own.add(n))
+			}
+		}
+		const added = new Map<string, string>()
+		const walk = (n: AstNode): void => {
+			const object = n.type === "MemberExpression" ? child(n, "object") : undefined
+			const level =
+				object?.type === "MemberExpression" && memberName(object) === "relations"
+					? identName(child(object, "object"))
+					: undefined
+			const key = level === undefined ? undefined : memberName(n)
+			const from = key === undefined ? undefined : exporters.get(key)
+			const file = from?.length === 1 ? from[0] : undefined
+			if (
+				key !== undefined &&
+				file !== undefined &&
+				file !== t.file &&
+				(!own.has(key) || added.has(key)) &&
+				Reflect.get(n, "computed") === false
+			) {
+				ms.overwrite(n.start, n.end, key)
+				const path = relative(dirname(t.file), file)
+				added.set(
+					key,
+					`import { ${key} } from ${JSON.stringify(path.startsWith(".") ? path : `./${path}`)}`
+				)
+				return
+			}
+			if (key !== undefined && file === t.file) {
+				ms.overwrite(n.start, n.end, key)
+				return
+			}
+			childrenOf(n).forEach(walk)
+		}
+		childList(tree, "body").forEach((stmt) => {
+			if (stmt.type !== "ImportDeclaration") {
+				walk(stmt)
+			}
+		})
+		const lastImport = childList(tree, "body")
+			.filter((x) => x.type === "ImportDeclaration")
+			.at(-1)
+		if (added.size > 0) {
+			ms.appendLeft(lastImport?.end ?? 0, `\n${[...added.values()].join("\n")}`)
+		}
 		if (ms.hasChanged()) {
 			texts.set(t.file, ms.toString())
 		}
 	}
 	return texts
+}
+
+/** An argument a level function is called with, as its body reads it: a name, or a record of names. */
+type ArgText =
+	| { readonly kind: "name"; readonly text: string }
+	| { readonly kind: "record"; readonly text: string; readonly fields: ReadonlyMap<string, string> }
+
+/**
+ * The level functions a consumer calls on levels it declares itself (metis's `registryOf(Rubrics, roster)`,
+ * `deliveryOf(ledgerOf(Registry))`), specialized into the consumer module itself (the lead's ruling (a), 14 Dec): a
+ * separate module would import the consumer's level while the consumer imports it back, an ESM cycle. Each local the
+ * body declares becomes a top-level declaration before the statement that calls it, under its own name where the module
+ * has none of it (so every relation, `CompileVerdict` among them, is a named export); a record the function returns
+ * becomes a record of those declarations; a parameter read whole is its argument, a record argument's member its
+ * field. A body's \`<param>.relations\` destructuring reads each relation by name: a declaration this specialization
+ * made, or the module of the run that exports it. A call whose argument is such a call is specialized on its result.
+ */
+export const specializeInModule = (
+	trees: ReadonlyArray<ModuleTree>,
+	rewritten: ReadonlySet<string>,
+	isLibrary: (file: string) => boolean
+): ReadonlyMap<string, string> => {
+	const libraries = new Map<string, Library>()
+	const exporters = new Map<string, Array<string>>()
+	const exportsNeeded = new Map<string, Set<string>>()
+	for (const t of trees) {
+		const lib = isLibrary(t.file) ? libraryOf(t) : undefined
+		if (lib !== undefined) {
+			libraries.set(t.file, lib)
+		}
+		for (const stmt of t.tree === undefined ? [] : childList(t.tree, "body")) {
+			const declaration =
+				stmt.type === "ExportNamedDeclaration" ? child(stmt, "declaration") : undefined
+			for (const d of declaration?.type === "VariableDeclaration"
+				? childList(declaration, "declarations")
+				: []) {
+				const n = identName(child(d, "id"))
+				if (n !== undefined) {
+					exporters.set(n, [...(exporters.get(n) ?? []), t.file])
+				}
+			}
+		}
+	}
+	const fnOf = (
+		lib: Library,
+		name: string
+	):
+		| {
+				readonly lib: Library
+				readonly name: string
+				readonly params: ReadonlyArray<string>
+				readonly fn: AstNode
+		  }
+		| undefined => {
+		const local = bare(lib.bindings.get(name)?.init)
+		const params = local?.type === "ArrowFunctionExpression" ? childList(local, "params") : []
+		const names = params.flatMap((p) => {
+			const n = identName(p)
+			return n === undefined ? [] : [n]
+		})
+		if (
+			local?.type === "ArrowFunctionExpression" &&
+			params.length > 0 &&
+			names.length === params.length
+		) {
+			return { lib, name, params: names, fn: local }
+		}
+		const i = lib.imports.get(name)
+		const from =
+			i === undefined || i.namespace || i.resolved === undefined
+				? undefined
+				: libraries.get(i.resolved)
+		return from === undefined || i === undefined ? undefined : fnOf(from, i.imported)
+	}
+	const texts = new Map<string, string>()
+	for (const t of trees) {
+		const tree = t.tree
+		const consumer =
+			tree === undefined || !rewritten.has(t.file) || isLibrary(t.file) ? undefined : libraryOf(t)
+		if (tree === undefined || consumer === undefined) {
+			continue
+		}
+		const taken = new Set<string>([...consumer.bindings.keys(), ...consumer.imports.keys()])
+		for (const stmt of childList(tree, "body")) {
+			const declaration = stmt.type === "ExportNamedDeclaration" ? child(stmt, "declaration") : stmt
+			for (const d of declaration?.type === "VariableDeclaration"
+				? childList(declaration, "declarations")
+				: []) {
+				patternNames(child(d, "id")).forEach((n) => taken.add(n))
+			}
+		}
+		const fresh = (base: string, prefix: string): string => {
+			const first = taken.has(base) ? `${prefix}${upper(base)}` : base
+			let name = first
+			for (let i = 2; taken.has(name); i++) {
+				name = `${first}${String(i)}`
+			}
+			taken.add(name)
+			return name
+		}
+		const imports = new Set<string>()
+		/** Each relation or local a specialization declared, by its own name: what a `.relations` destructuring reads. */
+		const named = new Map<string, string>()
+		const specs = new Map<
+			string,
+			{ readonly name: string; readonly fields: ReadonlyMap<string, string> | undefined } | "failed"
+		>()
+		let pending: Array<string> = []
+		/** Each specialized layer's relations and laws, by its declaration: what a `...X.relations` spread lists. */
+		const layers = new Map<
+			string,
+			{ readonly relations: ReadonlyArray<string>; readonly laws: ReadonlyArray<string> }
+		>()
+
+		const importFrom = (lib: Library, id: string): string | undefined => {
+			const i = lib.imports.get(id)
+			if (i !== undefined) {
+				const spec =
+					i.specifier.startsWith(".") || i.specifier.startsWith("#")
+						? i.resolved === undefined
+							? i.specifier
+							: relativeSpecifier(t.file, i.resolved)
+						: i.specifier
+				imports.add(
+					i.namespace
+						? `import * as ${id} from ${JSON.stringify(spec)}`
+						: `import { ${i.imported === id ? id : `${i.imported} as ${id}`} } from ${JSON.stringify(spec)}`
+				)
+				return id
+			}
+			if (lib.bindings.has(id)) {
+				exportsNeeded.set(lib.file, (exportsNeeded.get(lib.file) ?? new Set()).add(id))
+				imports.add(`import { ${id} } from ${JSON.stringify(relativeSpecifier(t.file, lib.file))}`)
+				return id
+			}
+			return undefined
+		}
+
+		const specialize = (
+			target: {
+				readonly lib: Library
+				readonly name: string
+				readonly params: ReadonlyArray<string>
+				readonly fn: AstNode
+			},
+			args: ReadonlyArray<ArgText>
+		):
+			| { readonly name: string; readonly fields: ReadonlyMap<string, string> | undefined }
+			| "failed" => {
+			const { lib, name, params, fn } = target
+			const key = `${lib.file}\u0000${name}\u0000${args.map((a) => a.text).join("\u0001")}`
+			const had = specs.get(key)
+			if (had !== undefined) {
+				return had
+			}
+			specs.set(key, "failed")
+			const prefix = `${lower(args[0]?.text ?? "level")}${upper(name)}`
+			const body = child(fn, "body")
+			const statements = body?.type === "BlockStatement" ? childList(body, "body") : []
+			const last = statements.at(-1)
+			const returned =
+				body?.type === "BlockStatement"
+					? last?.type === "ReturnStatement"
+						? child(last, "argument")
+						: undefined
+					: body
+			if (body === undefined || returned === undefined || args.length !== params.length) {
+				return "failed"
+			}
+			const byParam = new Map(params.map((p, i) => [p, args[i]] as const))
+			const locals = new Map<string, string>()
+			const records = new Map<string, ReadonlyMap<string, string>>()
+			const mine: Array<string> = []
+			const textOf = (n: AstNode): string | undefined => {
+				const ms = editsOf(lib.text)
+				const shadowed = declaredIn(n)
+				const walk = (x: AstNode): boolean => {
+					const object = x.type === "MemberExpression" ? child(x, "object") : undefined
+					const objectName = identName(object)
+					const field = memberName(x)
+					const record =
+						objectName === undefined || shadowed.has(objectName)
+							? undefined
+							: records.get(objectName)
+					const arg =
+						objectName === undefined || shadowed.has(objectName)
+							? undefined
+							: byParam.get(objectName)
+					if (field !== undefined && Reflect.get(x, "computed") === false) {
+						const target0 =
+							record?.get(field) ?? (arg?.kind === "record" ? arg.fields.get(field) : undefined)
+						if (target0 !== undefined) {
+							ms.overwrite(x.start, x.end, target0)
+							return true
+						}
+						if (record !== undefined) {
+							return false
+						}
+					}
+					const spread = x.type === "SpreadElement" ? child(x, "argument") : undefined
+					const spreadOf =
+						spread?.type === "MemberExpression" ? identName(child(spread, "object")) : undefined
+					const spreadField = spread?.type === "MemberExpression" ? memberName(spread) : undefined
+					const spreadLayer =
+						spreadOf === undefined || shadowed.has(spreadOf)
+							? undefined
+							: layers.get(locals.get(spreadOf) ?? byParam.get(spreadOf)?.text ?? "")
+					if (
+						spreadLayer !== undefined &&
+						(spreadField === "relations" || spreadField === "laws")
+					) {
+						const items = spreadField === "relations" ? spreadLayer.relations : spreadLayer.laws
+						ms.overwrite(x.start, x.end, items.length === 0 ? "...[]" : items.join(", "))
+						return true
+					}
+					const call = x.type === "CallExpression" ? nestedCall(x, shadowed) : undefined
+					if (call !== undefined) {
+						const inner = specialize(call.target, call.args)
+						if (inner === "failed") {
+							return false
+						}
+						ms.overwrite(x.start, x.end, inner.name)
+						return true
+					}
+					const id = x.type === "Identifier" ? identName(x) : undefined
+					if (id !== undefined && isReference(x, lib.parents) && !shadowed.has(id)) {
+						const p = lib.parents.get(x)
+						const shorthand = p?.type === "Property" && Reflect.get(p, "shorthand") === true
+						const replaced = byParam.get(id)?.text ?? locals.get(id) ?? importFrom(lib, id)
+						if (replaced !== undefined && replaced !== id) {
+							ms.overwrite(x.start, x.end, shorthand ? `${id}: ${replaced}` : replaced)
+						}
+						return true
+					}
+					return childrenOf(x).every(walk)
+				}
+				return walk(n) ? ms.slice(n.start, n.end) : undefined
+			}
+			/** A call in the body of another level function on this one's parameters. */
+			const nestedCall = (
+				x: AstNode,
+				shadowed: ReadonlySet<string>
+			):
+				| {
+						readonly target: NonNullable<ReturnType<typeof fnOf>>
+						readonly args: ReadonlyArray<ArgText>
+				  }
+				| undefined => {
+				const callee = identName(child(x, "callee"))
+				const callArgs = childList(x, "arguments")
+				const target0 = callee === undefined || shadowed.has(callee) ? undefined : fnOf(lib, callee)
+				const mapped = callArgs.map((a): ArgText | undefined => {
+					const id = identName(a) ?? ""
+					const local = shadowed.has(id) ? undefined : locals.get(id)
+					return (
+						byParam.get(id) ?? (local === undefined ? undefined : { kind: "name", text: local })
+					)
+				})
+				return target0 === undefined || mapped.length === 0 || mapped.some((m) => m === undefined)
+					? undefined
+					: { target: target0, args: mapped.flatMap((m) => (m === undefined ? [] : [m])) }
+			}
+			for (const stmt of statements.slice(0, -1)) {
+				if (stmt.type === "TypeAliasDeclaration") {
+					mine.push(lib.text.slice(stmt.start, stmt.end))
+					continue
+				}
+				const declarators =
+					stmt.type === "VariableDeclaration" ? childList(stmt, "declarations") : undefined
+				if (declarators === undefined) {
+					return "failed"
+				}
+				for (const d of declarators) {
+					const id = child(d, "id")
+					const init = child(d, "init")
+					const local = identName(id)
+					const relationsOf =
+						init?.type === "MemberExpression" && memberName(init) === "relations"
+							? identName(child(init, "object"))
+							: undefined
+					if (
+						relationsOf !== undefined &&
+						(byParam.has(relationsOf) || locals.has(relationsOf)) &&
+						id?.type === "ObjectPattern"
+					) {
+						for (const p of childList(id, "properties")) {
+							const k = identName(child(p, "key"))
+							const v = identName(child(p, "value"))
+							const own = k === undefined ? undefined : named.get(k)
+							const all = k === undefined ? [] : (exporters.get(k) ?? [])
+							const near = all.filter((e) => e.startsWith(libraryScope(lib.file)))
+							const from = all.length === 1 ? all : near
+							if (k === undefined || v === undefined) {
+								return "failed"
+							}
+							if (own !== undefined) {
+								locals.set(v, own)
+								continue
+							}
+							if (from.length !== 1 || from[0] === undefined) {
+								return "failed"
+							}
+							imports.add(
+								`import { ${k} } from ${JSON.stringify(relativeSpecifier(t.file, from[0]))}`
+							)
+							locals.set(v, k)
+						}
+						continue
+					}
+					const call = init?.type === "CallExpression" ? nestedCall(init, new Set()) : undefined
+					const inner = call === undefined ? undefined : specialize(call.target, call.args)
+					if (inner === "failed") {
+						return "failed"
+					}
+					if (local !== undefined && inner !== undefined) {
+						locals.set(local, inner.name)
+						if (inner.fields !== undefined) {
+							records.set(local, inner.fields)
+						}
+						continue
+					}
+					if (inner?.fields !== undefined && id?.type === "ObjectPattern") {
+						for (const p of childList(id, "properties")) {
+							const k = identName(child(p, "key"))
+							const v = identName(child(p, "value"))
+							const target0 = k === undefined ? undefined : inner.fields.get(k)
+							if (v === undefined || target0 === undefined) {
+								return "failed"
+							}
+							locals.set(v, target0)
+						}
+						continue
+					}
+					const text = init === undefined ? undefined : textOf(init)
+					if (text === undefined || id === undefined) {
+						return "failed"
+					}
+					if (local !== undefined) {
+						const declared = fresh(local, prefix)
+						locals.set(local, declared)
+						named.set(local, declared)
+						mine.push(`export const ${declared} = ${text}`)
+						continue
+					}
+					if (
+						id.type !== "ObjectPattern" ||
+						childList(id, "properties").some((p) => identName(child(p, "value")) === undefined)
+					) {
+						return "failed"
+					}
+					const keyed = childList(id, "properties").map((p) => {
+						const k = identName(child(p, "key")) ?? stringValue(child(p, "key")) ?? ""
+						const v = identName(child(p, "value")) ?? k
+						const declared = fresh(v, prefix)
+						locals.set(v, declared)
+						named.set(v, declared)
+						return `${k}: ${declared}`
+					})
+					mine.push(`export const { ${keyed.join(", ")} } = ${text}`)
+				}
+			}
+			const result = bare(returned)
+			if (result?.type === "ObjectExpression") {
+				const fields = new Map<string, string>()
+				for (const p of childList(result, "properties")) {
+					const k = identName(child(p, "key")) ?? stringValue(child(p, "key"))
+					const v = child(p, "value")
+					const local = identName(v)
+					if (p.type !== "Property" || k === undefined || v === undefined) {
+						return "failed"
+					}
+					if (local !== undefined && locals.has(local)) {
+						fields.set(k, locals.get(local) ?? local)
+						continue
+					}
+					const text = textOf(v)
+					if (text === undefined) {
+						return "failed"
+					}
+					const declared = fresh(k, prefix)
+					mine.push(`export const ${declared} = ${text}`)
+					fields.set(k, declared)
+				}
+				const specName = fresh(prefix, prefix)
+				mine.push(
+					`export const ${specName} = { ${[...fields].map(([k, v]) => (k === v ? k : `${k}: ${v}`)).join(", ")} }`
+				)
+				const spec = { name: specName, fields }
+				specs.set(key, spec)
+				pending = [...pending, ...mine]
+				return spec
+			}
+			const text = textOf(returned)
+			if (text === undefined) {
+				return "failed"
+			}
+			const specName = fresh(prefix, prefix)
+			mine.push(`export const ${specName} = ${text}`)
+			const layerArgs = result?.type === "CallExpression" ? childList(result, "arguments") : []
+			const [relationsArg, lawsArg] = layerArgs.slice(-2)
+			const listed = (a: AstNode | undefined): ReadonlyArray<string> | undefined =>
+				a?.type === "ArrayExpression"
+					? childList(a, "elements").flatMap((e) => {
+							const t0 = textOf(e)
+							return t0 === undefined ? [] : [t0]
+						})
+					: undefined
+			const relationsList = listed(relationsArg)
+			const lawsList = listed(lawsArg)
+			if (relationsList !== undefined && lawsList !== undefined) {
+				layers.set(specName, { relations: relationsList, laws: lawsList })
+			}
+			const spec = { name: specName, fields: undefined }
+			specs.set(key, spec)
+			pending = [...pending, ...mine]
+			return spec
+		}
+
+		const ms = editsOf(t.text)
+		/** A consumer call's argument as a specialization reads it, or undefined where it is none it takes. */
+		const argOf = (a: AstNode): ArgText | undefined => {
+			const name = identName(a)
+			if (
+				name !== undefined &&
+				(consumer.bindings.has(name) || consumer.imports.has(name) || taken.has(name))
+			) {
+				return { kind: "name", text: name }
+			}
+			if (a.type === "ObjectExpression") {
+				const fields = new Map<string, string>()
+				for (const p of childList(a, "properties")) {
+					const k = identName(child(p, "key"))
+					const v = identName(child(p, "value"))
+					if (k === undefined || v === undefined) {
+						return undefined
+					}
+					fields.set(k, v)
+				}
+				return { kind: "record", text: t.text.slice(a.start, a.end), fields }
+			}
+			return undefined
+		}
+		/** Specializes the calls in a consumer node, innermost first: the spec name a call becomes, where it does. */
+		const visit = (n: AstNode): string | undefined => {
+			if (n.type !== "CallExpression") {
+				childrenOf(n).forEach(visit)
+				return undefined
+			}
+			const callArgs = childList(n, "arguments")
+			const innerNames = callArgs.map((a) => (a.type === "CallExpression" ? visit(a) : undefined))
+			const callee = identName(child(n, "callee"))
+			const fnImport = callee === undefined ? undefined : consumer.imports.get(callee)
+			const lib = fnImport?.resolved === undefined ? undefined : libraries.get(fnImport.resolved)
+			const target =
+				lib === undefined || fnImport === undefined ? undefined : fnOf(lib, fnImport.imported)
+			const args = callArgs.map((a, i) => {
+				const inner = innerNames[i]
+				return inner === undefined ? argOf(a) : ({ kind: "name", text: inner } as const)
+			})
+			const local = args.some(
+				(a) => a?.kind === "record" || (a?.kind === "name" && !consumer.imports.has(a.text))
+			)
+			if (target === undefined || !local || args.some((a) => a === undefined)) {
+				callArgs.forEach((a, i) => {
+					if (innerNames[i] === undefined) {
+						visit(a)
+					}
+				})
+				return undefined
+			}
+			const spec = specialize(
+				target,
+				args.flatMap((a) => (a === undefined ? [] : [a]))
+			)
+			if (spec === "failed") {
+				return undefined
+			}
+			ms.overwrite(n.start, n.end, spec.name)
+			return spec.name
+		}
+		for (const stmt of childList(tree, "body")) {
+			if (stmt.type === "ImportDeclaration") {
+				continue
+			}
+			pending = []
+			visit(stmt)
+			if (pending.length > 0) {
+				const doc: unknown = Reflect.get(stmt, "docStart")
+				ms.appendLeft(typeof doc === "number" ? doc : stmt.start, `${pending.join("\n\n")}\n\n`)
+			}
+		}
+		if (!ms.hasChanged()) {
+			continue
+		}
+		const lastImport = childList(tree, "body")
+			.filter((s) => s.type === "ImportDeclaration")
+			.at(-1)
+		const own = new Set(
+			childList(tree, "body")
+				.filter((s) => s.type === "ImportDeclaration")
+				.map((s) => t.text.slice(s.start, s.end))
+		)
+		const added = [...imports].filter((i) => !own.has(i))
+		if (added.length > 0) {
+			ms.appendLeft(lastImport?.end ?? 0, `\n${added.join("\n")}`)
+		}
+		texts.set(t.file, ms.toString())
+	}
+	for (const [file, names] of exportsNeeded) {
+		const lib = libraries.get(file)
+		if (lib === undefined) {
+			continue
+		}
+		const ms = editsOf(lib.text)
+		for (const name of names) {
+			const statement = lib.bindings.get(name)?.statement
+			if (statement !== undefined && statement.type !== "ExportNamedDeclaration") {
+				ms.appendLeft(statement.start, "export ")
+			}
+		}
+		if (ms.hasChanged()) {
+			texts.set(file, ms.toString())
+		}
+	}
+	return texts
+}
+
+/** The packages directory a library stands in (qti-pie's), where a relation it reads by name is declared. */
+const libraryScope = (file: string): string => {
+	const at = file.indexOf("/packages/")
+	return at < 0 ? file : file.slice(0, at + "/packages/".length)
+}
+
+/** A relative import specifier from one module to another. */
+const relativeSpecifier = (from: string, to: string): string => {
+	const path = relative(dirname(from), to)
+	return path.startsWith(".") ? path : `./${path}`
 }
