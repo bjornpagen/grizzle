@@ -62,20 +62,6 @@ shown t = pack ('"' :: escape (unpack t))
           else '\\' :: 'u' :: '{' :: hexDigit (n `div` 1048576) :: hexDigit ((n `div` 65536) `mod` 16) :: hex4 (n `mod` 65536) ++ '}' :: escape cs
 
 public export
-resourceText : ResourceKind -> String
-resourceText IdentifierBytes = "bytes of an identifier"
-resourceText TableColumns = "columns of a table"
-resourceText ResultColumns = "columns of a result row"
-resourceText FunctionArguments = "arguments of a function"
-resourceText StatementParameters = "parameters of a statement"
-resourceText IndexEntryBytes = "bytes of an index entry"
-resourceText RegexCompileSpace = "states of a compiled pattern"
-resourceText LocksPerTransaction = "locks in one transaction"
-resourceText WireBytes = "bytes on the wire"
-resourceText HeldBytes = "bytes held in memory"
-resourceText ArrayElements = "elements of an array"
-
-public export
 preconditionText : PartialPrecondition -> String
 preconditionText NonZero = "the operand is not zero"
 preconditionText NonNegative = "the operand is at least zero"
@@ -83,14 +69,6 @@ preconditionText Positive = "the operand is above zero"
 preconditionText Finite = "the operand is finite"
 preconditionText (Within lo hi) = "the operand is within " ++ lo ++ " and " ++ hi
 preconditionText (LexicalForm t) = "the text is of the lexical form of " ++ scalarTyKey t
-
-public export
-aggregateKindText : AggregateKind -> String
-aggregateKindText AggregateCount = "count"
-aggregateKindText AggregateSum = "sum"
-aggregateKindText AggregateMean = "mean"
-aggregateKindText AggregateMin = "min"
-aggregateKindText AggregateMax = "max"
 
 public export
 nearest : Nearest -> String
@@ -166,7 +144,6 @@ accessText (ImageOutside r (UpdatedRow OldImage) conds) = "updates rows of " ++ 
 accessText (ImageOutside r (UpdatedRow NewImage) conds) = "updates rows of " ++ qual r ++ " into a state the policy does not admit: it lacks " ++ conditions conds ++ widen
 accessText (AttributesOutside r InsertAttributes cols) = "inserts the attributes " ++ quotedNames cols ++ " of " ++ qual r ++ ", which the policy does not cover" ++ widen
 accessText (AttributesOutside r UpdateAttributes cols) = "updates the attributes " ++ quotedNames cols ++ " of " ++ qual r ++ ", which the policy does not cover" ++ widen
-accessText (CascadeOutside p c conds) = "cascades from " ++ qual p ++ " into rows of " ++ qual c ++ " the role may not write: they lack " ++ conditions conds ++ widen
 accessText (ExistenceChannel con r) =
   "would learn whether hidden rows of " ++ qual r ++ " exist when " ++ decl con
     ++ " refuses it; key the relation by a claim-bound attribute, by an explicit SHA-256 digest over a claim, or declare the disclosure"
@@ -174,8 +151,6 @@ accessText (ConflictSelectUnsafe con SelectDisclosed) = "reads the conflicting r
 accessText (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the conflicting row of " ++ decl con ++ " outside its lock group; put the relations in one lock group"
 accessText (AppToolWrites tool) =
   "writes, and " ++ decl tool ++ " lets its apps call it, but its apps may call only reads; declare apps `readsAndWrites`, or drop the tool from the apps"
-accessText (UndeclaredRelease r) = "reads " ++ qual r ++ ", whose rows the role's views of its inputs do not determine; declare the release"
-accessText (UnguardedRelease r) = "could probe hidden rows through the release of " ++ qual r ++ ", whose inputs it writes; make the release interactive, or drop the role's writes of its inputs"
 
 public export
 flowText : FlowRefusal -> String
@@ -235,22 +210,8 @@ formatRefusalKind (InvalidLiteral what (NotADecimal t)) =
 formatRefusalKind (InclusionDependencyArity from to) =
   "the sides of this inclusion dependency name " ++ show from ++ " and " ++ show to ++ " attributes; they need one arity"
 formatRefusalKind (UnknownDeclaration k n near) = "no " ++ declKindWord k ++ " is named " ++ quoted n ++ nearest near
-formatRefusalKind (IdentifierCollision ident a b) =
-  decl a ++ " and " ++ decl b ++ " both convert to the PostgreSQL identifier " ++ quoted ident ++ "; rename one"
-formatRefusalKind (ResourceBound kind subject actual limit _) =
-  subject ++ " takes " ++ show actual ++ " " ++ resourceText kind ++ ", past the bound of " ++ show limit ++ "; split it or shrink it"
 formatRefusalKind (PartialOperation op pre) =
   quoted op ++ " is defined only where " ++ preconditionText pre ++ ", which nothing here proves; guard the operand, or give it a type that holds it"
-formatRefusalKind (UnstatedKey r order) =
-  "the order " ++ (if null order then "(none)" else "(" ++ quotedList order ++ ")") ++ " over " ++ qual r
-    ++ " names no key of it, so rows it ties come back in no stated order; end the order with a key's attributes"
-formatRefusalKind (MissingDiscriminant DiscriminantUnbound) =
-  "the union's arms have different headings and no attribute is bound to a literal in every head; bind one, a literal per arm"
-formatRefusalKind (MissingDiscriminant (DiscriminantAlike as)) =
-  "the union's arms have different headings and their literal attributes (" ++ quotedNames as ++ ") take one literal in two arms; give each arm its own"
-formatRefusalKind (AggregateOverProjection agg src key) =
-  "a " ++ aggregateKindText agg ++ " reads each fact it matches once, by its key, and this match of " ++ qual src
-    ++ " binds none of its keys: bind (" ++ quotedNames key ++ ") in the match, or aggregate a query of the distinct values"
 formatRefusalKind (NameTooLong n) =
   quoted n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
 formatRefusalKind (ReservedName n GeneratedProgram) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
@@ -291,8 +252,6 @@ formatRefusalKind (UnknownAttribute r a near) = qual r ++ " has no attribute " +
 formatRefusalKind (DuplicateAttribute r a) = qual r ++ " names the attribute " ++ quoted a ++ " twice; drop the second"
 formatRefusalKind (AttributeNotCallerWritten r a) =
   "the attribute " ++ quoted a ++ " of " ++ qual r ++ " is not the caller's to give: the engine fills it; drop it from the write"
-formatRefusalKind (AttributeNotUpdatable r a) =
-  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " cannot be updated: it is part of the key or not the caller's; drop it from the update"
 formatRefusalKind (RelationNotMutable r) =
   qual r ++ " is not mutable, so its rows cannot be updated or deleted; declare it mutable, or write new rows"
 formatRefusalKind (TypeMismatch expected found) =
@@ -357,15 +316,10 @@ formatRefusalKind (KeyTooManyAttributes r n limit _) =
 formatRefusalKind (UndigestedText r a) =
   "a read binds the text " ++ quoted a ++ " of " ++ qual r ++ " by equality, but it has no byte bound, " ++ qual r
     ++ " declares no digest of it and the read binds no key; declare a SHA-256 digest field beside it and read by it"
-formatRefusalKind (KeyOverFloat r a) =
-  quoted a ++ " of " ++ qual r ++ " is a float, whose = holds -0 equal to 0, so it cannot be a key; key by a numeric or an integer"
 formatRefusalKind (InclusionDependencyUnindexed from to) =
   "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " names attributes no key of " ++ qual to ++ " covers; declare that key"
 formatRefusalKind (InclusionDependencyTypes from to a) =
   "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " pairs " ++ quoted a ++ " with an attribute of another type; give both one type"
-formatRefusalKind (ConstraintCheckScans c program rels) =
-  decl program ++ " would check " ++ qual c ++ " by reading " ++ joinWith ", " (map qual (neToList rels))
-    ++ " at no attribute of its changed rows; give them an index from the changed rows, or store the relation the check reads"
 formatRefusalKind (ConstraintCheckNotIncremental c program) =
   decl program ++ " cannot check " ++ qual c ++ " incrementally: its violation query has no delta in this program; restate the constraint"
 formatRefusalKind (PositionRefused r a rule) =
@@ -378,13 +332,6 @@ formatRefusalKind (TupleNotRowLocal c reads) =
     ++ ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
 formatRefusalKind (KeyOutsideLockGroup r g) =
   "the key of " ++ qual r ++ " does not lead with the key of its lock group " ++ quoted g ++ "; lead the key with the lock group's key"
-formatRefusalKind (NotStratified cyc) =
-  "these relations depend on each other through negation, so no stratification exists: " ++ joinWith " -> " (map qual (neToList cyc))
-    ++ "; break the cycle through the antijoin"
-formatRefusalKind (NotExactlyOne q) =
-  qual q ++ " is declared to yield exactly one row, which the engine cannot prove; declare it to yield many, or key the read"
-formatRefusalKind (EmptyGroup q) =
-  qual q ++ " aggregates a group the engine cannot prove non-empty"
 formatRefusalKind (TwoMembersOneKey r) = "two members of this write write " ++ qual r ++ " by its key; make them one"
 formatRefusalKind (NotRobust ws) =
   "these writes are not robust against READ COMMITTED (a dangerous cycle in their summary graph): " ++ joinWith ", " (map qual (neToList ws))
@@ -393,7 +340,6 @@ formatRefusalKind (AccessRefused role program reason) = decl program ++ " of " +
 formatRefusalKind (ClaimNotDeclared c claim) = "the claims " ++ quoted c ++ " hold no claim " ++ quoted claim ++ "; declare it in " ++ quoted c
 formatRefusalKind (ClaimsNotHeld holder c) =
   decl holder ++ " reads the claims " ++ qual c ++ ", which it does not hold; name them in its principal's claims, or read claims it holds"
-formatRefusalKind (EndpointPathTwice p) = "two endpoints are at the path " ++ quoted p ++ "; give each its own path"
 formatRefusalKind (EndpointProgramOutsidePrincipal e pr p) =
   decl e ++ " calls " ++ decl p ++ ", which its principal " ++ decl pr ++ " does not name; name it in the principal's reads or updates, or call another"
 formatRefusalKind (EndpointPrincipalNotInLogin e pr l) =
@@ -403,11 +349,8 @@ formatRefusalKind (DropNotAuthorized r WholeRelation) =
   "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"
 formatRefusalKind (DropNotAuthorized r (Attribute a)) =
   "the next snapshot loses the attribute " ++ quoted a ++ " of " ++ qual r ++ "; name it with --drop to drop it"
-formatRefusalKind (RenameUnused from to) = "--rename " ++ from ++ "=" ++ to ++ " names no rename of this migration; drop the flag"
 formatRefusalKind (DropUnused n) = "--drop " ++ n ++ " names nothing this migration drops; drop the flag"
 formatRefusalKind (FillUnused c) = "--fill " ++ c ++ " names no attribute this migration adds; drop the flag"
-formatRefusalKind (AttributeNeedsFill r a) =
-  "the attribute " ++ quoted a ++ " added to " ++ qual r ++ " needs a value for the rows it holds: give it a constant, a computed value, or --fill"
 formatRefusalKind (AuthorizationNameTwice m n) = quoted n ++ " is given twice among the " ++ m ++ "; give it once"
 formatRefusalKind (AuthorizationConflict n) = quoted n ++ " is both renamed and dropped or filled; give it one of them"
 formatRefusalKind (RenameToItself n) = "--rename renames " ++ quoted n ++ " to itself; drop it"
@@ -416,8 +359,6 @@ formatRefusalKind (SnapshotUnreadable e) =
   "the committed snapshot does not read here: expected " ++ e ++ "; restore it from the migration that wrote it"
 formatRefusalKind (FillNotScalar c) = "--fill " ++ c ++ " gives an object or an array; a fill is one string, integer or boolean"
 formatRefusalKind (RenameAcrossClasses from to) = "--rename " ++ from ++ "=" ++ to ++ " renames across classes (a relation and an attribute); rename within one class"
-formatRefusalKind (ChangeNotOnline r a change) =
-  "changing " ++ quoted a ++ " of " ++ qual r ++ " (" ++ change ++ ") rewrites the table under ACCESS EXCLUSIVE; add a new attribute and fill it instead"
 
 ||| A refusal's message.
 public export

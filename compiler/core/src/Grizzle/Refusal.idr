@@ -164,19 +164,12 @@ data AccessReason : Type where
   ||| A write whose row image leaves the policy.
   ImageOutside : (relation : QualName) -> (image : WriteImage) -> (missingConditions : NonEmpty String) -> AccessReason
   AttributesOutside : (relation : QualName) -> (write : AttributeWrite) -> (attributes : NonEmpty String) -> AccessReason
-  ||| A cascade from a parent the role may write into a child it may not.
-  CascadeOutside : (parent : QualName) -> (child : QualName) -> (missingConditions : NonEmpty String) -> AccessReason
   ||| A constraint whose refusal discloses a row's existence the role may not read. The fixes: a key leading with a
   ||| claim-bound attribute, an explicit SHA-256 digest over a claim, or declaring the disclosure.
   ExistenceChannel : (constraint : DeclPath) -> (relation : QualName) -> AccessReason
   ConflictSelectUnsafe : (constraint : DeclPath) -> (reason : ConflictSelectReason) -> AccessReason
   ||| An MCP endpoint whose apps may call only reads, with an app-callable tool whose program writes.
   AppToolWrites : (tool : DeclPath) -> AccessReason
-  ||| A read policy on a derived relation reveals rows the role's base views do not determine, and the schema
-  ||| declares no release.
-  UndeclaredRelease : (relation : QualName) -> AccessReason
-  ||| A declared, non-interactive release whose inputs the role writes: it could probe hidden rows.
-  UnguardedRelease : (relation : QualName) -> AccessReason
 
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.
@@ -246,33 +239,6 @@ data PartialPrecondition : Type where
   ||| A text of the target's lexical form (a cast from text).
   LexicalForm : (target : ScalarTy) -> PartialPrecondition
 
-||| What a resource bound counts.
-public export
-data ResourceKind : Type where
-  IdentifierBytes : ResourceKind
-  TableColumns : ResourceKind
-  ResultColumns : ResourceKind
-  FunctionArguments : ResourceKind
-  StatementParameters : ResourceKind
-  IndexEntryBytes : ResourceKind
-  RegexCompileSpace : ResourceKind
-  LocksPerTransaction : ResourceKind
-  WireBytes : ResourceKind
-  HeldBytes : ResourceKind
-  ArrayElements : ResourceKind
-
-||| How a union's arms of different headings fail to name their arm.
-public export
-data DiscriminantFault : Type where
-  ||| No attribute is bound to a literal in every arm's head.
-  DiscriminantUnbound : DiscriminantFault
-  ||| The attributes bound to literals in every head take one literal in two arms.
-  DiscriminantAlike : (attributes : NonEmpty String) -> DiscriminantFault
-
-||| The aggregate an aggregation over a projection names.
-public export
-data AggregateKind = AggregateCount | AggregateSum | AggregateMean | AggregateMin | AggregateMax
-
 ||| Every refusal of an author's schema description.
 public export
 data RefusalKind : Type where
@@ -288,18 +254,8 @@ data RefusalKind : Type where
   UnknownDeclaration : (kind : DeclKind) -> (name : String) -> (nearest : Nearest) -> RefusalKind
   ||| A name PostgreSQL cannot hold as an identifier: past NAMEDATALEN - 1 bytes.
   NameTooLong : (name : String) -> RefusalKind
-  ||| Two declarations whose names convert to one PostgreSQL identifier.
-  IdentifierCollision : (identifier : String) -> (first : DeclPath) -> (second : DeclPath) -> RefusalKind
-  ||| A count past a PostgreSQL or engine bound: what is counted, of what, how many, and the bound.
-  ResourceBound : (kind : ResourceKind) -> (subject : String) -> (actual : Nat) -> (limit : Nat) -> (0 past : LtNat limit actual) -> RefusalKind
   ||| A partial operation whose precondition nothing in the read proves.
   PartialOperation : (operation : String) -> (precondition : PartialPrecondition) -> RefusalKind
-  ||| An order over a relation whose attributes name none of its keys, so rows it ties come back in no stated order.
-  UnstatedKey : (relation : QualName) -> (order : List String) -> RefusalKind
-  ||| A union of arms of different headings that no literal attribute tells apart.
-  MissingDiscriminant : (fault : DiscriminantFault) -> RefusalKind
-  ||| An aggregate over a match that binds none of its source's keys, so a fact matched twice counts twice.
-  AggregateOverProjection : (aggregate : AggregateKind) -> (source : QualName) -> (key : NonEmpty String) -> RefusalKind
   ||| A name the engine makes itself: spelt like one of its identifiers, or the name of a program it generates from a
   ||| policy. The engine never overwrites or renames the author's declaration.
   ReservedName : (name : String) -> (reserved : Reserved) -> RefusalKind
@@ -332,8 +288,6 @@ data RefusalKind : Type where
   DuplicateAttribute : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| An attribute a write gives that the caller does not write (computed, stamped, maintained or a position).
   AttributeNotCallerWritten : (relation : QualName) -> (attribute : String) -> RefusalKind
-  ||| An attribute an update sets that is part of the key or not the caller's.
-  AttributeNotUpdatable : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| An update or delete of an insert-only or derived relation.
   RelationNotMutable : (relation : QualName) -> RefusalKind
   ||| An expression of one type where another is required.
@@ -406,8 +360,6 @@ data RefusalKind : Type where
   ||| A read that binds a text of no byte bound by equality, binds no key, and whose relation declares no digest of
   ||| the text to seek by; the fix is a SHA-256 digest field beside it, read by it.
   UndigestedText : (relation : QualName) -> (attribute : String) -> RefusalKind
-  ||| A key over a float, whose equality holds -0 equal to 0; the fix is a numeric or an integer.
-  KeyOverFloat : (relation : QualName) -> (attribute : String) -> RefusalKind
   -- GZ04xx: constraints
   ||| An inclusion dependency whose referenced side no key or unique constraint covers.
   InclusionDependencyUnindexed : (from : QualName) -> (to : QualName) -> RefusalKind
@@ -415,9 +367,6 @@ data RefusalKind : Type where
   InclusionDependencyTypes : (from : QualName) -> (to : QualName) -> (attribute : String) -> RefusalKind
   ||| An inclusion dependency whose two sides name different numbers of attributes.
   InclusionDependencyArity : (from : Nat) -> (to : Nat) -> RefusalKind
-  ||| A write program whose check of the constraint would read these relations at no attribute of its changed rows:
-  ||| they need an index from the changed rows, or a stored relation.
-  ConstraintCheckScans : (constraint : QualName) -> (program : DeclPath) -> (relations : NonEmpty QualName) -> RefusalKind
   ||| A constraint whose violation query has no incremental form in the program (a recursion that loses rows).
   ConstraintCheckNotIncremental : (constraint : QualName) -> (program : DeclPath) -> RefusalKind
   ||| A tuple constraint's predicate reading what its own row does not hold.
@@ -425,12 +374,6 @@ data RefusalKind : Type where
   ||| A mutable relation's key that does not lead with its lock group's key.
   KeyOutsideLockGroup : (relation : QualName) -> (lockGroup : String) -> RefusalKind
   -- GZ05xx: queries
-  ||| A rule whose negation reaches its own relation: no stratification exists.
-  NotStratified : (cycle : NonEmpty QualName) -> RefusalKind
-  ||| A query declared to yield exactly one row the engine cannot prove yields one.
-  NotExactlyOne : (query : QualName) -> RefusalKind
-  ||| An aggregation over a group the engine cannot prove non-empty, where the result requires one.
-  EmptyGroup : (query : QualName) -> RefusalKind
   -- GZ06xx: writes
   ||| Two members of one write over one relation's key.
   TwoMembersOneKey : (relation : QualName) -> RefusalKind
@@ -446,8 +389,6 @@ data RefusalKind : Type where
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
   FlowRefused : (flow : String) -> (refusal : FlowRefusal) -> RefusalKind
-  ||| Two endpoints at one path.
-  EndpointPathTwice : (path : String) -> RefusalKind
   ||| A route or tool calling a program its endpoint's principal does not name (no read or update entry of it).
   EndpointProgramOutsidePrincipal : (endpoint : DeclPath) -> (principal : DeclPath) -> (program : DeclPath) -> RefusalKind
   ||| An endpoint whose login role does not hold its principal.
@@ -455,18 +396,12 @@ data RefusalKind : Type where
   -- GZ10xx: migrations
   ||| A relation or attribute the next snapshot loses that no `--drop` names.
   DropNotAuthorized : (relation : QualName) -> (part : AttributePart) -> RefusalKind
-  ||| A `--rename` the plan never used.
-  RenameUnused : (from : String) -> (to : String) -> RefusalKind
   ||| A `--drop` the plan never used.
   DropUnused : (name : String) -> RefusalKind
   ||| A `--fill` the plan never used.
   FillUnused : (attribute : String) -> RefusalKind
-  ||| An attribute added to a relation that holds rows, with no constant, computed value or `--fill`.
-  AttributeNeedsFill : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A rename between names of different classes (a relation to an attribute, or back).
   RenameAcrossClasses : (from : String) -> (to : String) -> RefusalKind
-  ||| A change with no online schedule (PostgreSQL rewrites the table under ACCESS EXCLUSIVE).
-  ChangeNotOnline : (relation : QualName) -> (attribute : String) -> (change : String) -> RefusalKind
   ||| A name given twice among the renames, drops or fills.
   AuthorizationNameTwice : (member : String) -> (name : String) -> RefusalKind
   ||| A name both renamed and dropped, or renamed and filled.
@@ -523,12 +458,7 @@ data RefusalTag : Type where
   TagDeclaredTwice : RefusalTag
   TagUnknownDeclaration : RefusalTag
   TagNameTooLong : RefusalTag
-  TagIdentifierCollision : RefusalTag
-  TagResourceBound : RefusalTag
   TagPartialOperation : RefusalTag
-  TagUnstatedKey : RefusalTag
-  TagMissingDiscriminant : RefusalTag
-  TagAggregateOverProjection : RefusalTag
   TagReservedName : RefusalTag
   TagUnknownBaseLayer : RefusalTag
   TagLayerCycle : RefusalTag
@@ -541,7 +471,6 @@ data RefusalTag : Type where
   TagDerivedNameTooLong : RefusalTag
   TagDuplicateAttribute : RefusalTag
   TagAttributeNotCallerWritten : RefusalTag
-  TagAttributeNotUpdatable : RefusalTag
   TagRelationNotMutable : RefusalTag
   TagTypeMismatch : RefusalTag
   TagLiteralOutsideRefinement : RefusalTag
@@ -575,17 +504,12 @@ data RefusalTag : Type where
   TagKeyRepeatsAttribute : RefusalTag
   TagKeyTooManyAttributes : RefusalTag
   TagUndigestedText : RefusalTag
-  TagKeyOverFloat : RefusalTag
   TagInclusionDependencyUnindexed : RefusalTag
   TagInclusionDependencyTypes : RefusalTag
   TagKeyOutsideLockGroup : RefusalTag
   TagInclusionDependencyArity : RefusalTag
-  TagConstraintCheckScans : RefusalTag
   TagConstraintCheckNotIncremental : RefusalTag
   TagTupleNotRowLocal : RefusalTag
-  TagNotStratified : RefusalTag
-  TagNotExactlyOne : RefusalTag
-  TagEmptyGroup : RefusalTag
   TagTwoMembersOneKey : RefusalTag
   TagNotRobust : RefusalTag
   TagReadOutsideView : RefusalTag
@@ -593,25 +517,18 @@ data RefusalTag : Type where
   TagNoWritePolicy : RefusalTag
   TagImageOutside : RefusalTag
   TagAttributesOutside : RefusalTag
-  TagCascadeOutside : RefusalTag
   TagExistenceChannel : RefusalTag
   TagConflictSelectUnsafe : RefusalTag
   TagAppToolWrites : RefusalTag
-  TagUndeclaredRelease : RefusalTag
-  TagUnguardedRelease : RefusalTag
   TagClaimNotDeclared : RefusalTag
   TagClaimsNotHeld : RefusalTag
-  TagEndpointPathTwice : RefusalTag
   TagEndpointProgramOutsidePrincipal : RefusalTag
   TagEndpointPrincipalNotInLogin : RefusalTag
   TagFlowRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
-  TagRenameUnused : RefusalTag
   TagDropUnused : RefusalTag
   TagFillUnused : RefusalTag
-  TagAttributeNeedsFill : RefusalTag
   TagRenameAcrossClasses : RefusalTag
-  TagChangeNotOnline : RefusalTag
   TagFillNotScalar : RefusalTag
   TagAuthorizationNameTwice : RefusalTag
   TagAuthorizationConflict : RefusalTag
@@ -629,12 +546,7 @@ tagCode TagUnknownAttribute = MkBelow32 103 Refl
 tagCode TagDeclaredTwice = MkBelow32 104 Refl
 tagCode TagUnknownDeclaration = MkBelow32 105 Refl
 tagCode TagNameTooLong = MkBelow32 106 Refl
-tagCode TagIdentifierCollision = MkBelow32 120 Refl
-tagCode TagResourceBound = MkBelow32 91 Refl
 tagCode TagPartialOperation = MkBelow32 520 Refl
-tagCode TagUnstatedKey = MkBelow32 521 Refl
-tagCode TagMissingDiscriminant = MkBelow32 522 Refl
-tagCode TagAggregateOverProjection = MkBelow32 523 Refl
 tagCode TagReservedName = MkBelow32 107 Refl
 tagCode TagUnknownBaseLayer = MkBelow32 108 Refl
 tagCode TagLayerCycle = MkBelow32 109 Refl
@@ -647,7 +559,6 @@ tagCode TagPublishedKeyUnused = MkBelow32 904 Refl
 tagCode TagDerivedNameTooLong = MkBelow32 112 Refl
 tagCode TagDuplicateAttribute = MkBelow32 201 Refl
 tagCode TagAttributeNotCallerWritten = MkBelow32 202 Refl
-tagCode TagAttributeNotUpdatable = MkBelow32 203 Refl
 tagCode TagRelationNotMutable = MkBelow32 204 Refl
 tagCode TagTypeMismatch = MkBelow32 205 Refl
 tagCode TagLiteralOutsideRefinement = MkBelow32 206 Refl
@@ -681,17 +592,12 @@ tagCode TagUnboundedKeyText = MkBelow32 302 Refl
 tagCode TagKeyRepeatsAttribute = MkBelow32 303 Refl
 tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
 tagCode TagUndigestedText = MkBelow32 305 Refl
-tagCode TagKeyOverFloat = MkBelow32 306 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
 tagCode TagInclusionDependencyTypes = MkBelow32 402 Refl
 tagCode TagKeyOutsideLockGroup = MkBelow32 403 Refl
 tagCode TagInclusionDependencyArity = MkBelow32 404 Refl
-tagCode TagConstraintCheckScans = MkBelow32 405 Refl
 tagCode TagConstraintCheckNotIncremental = MkBelow32 406 Refl
 tagCode TagTupleNotRowLocal = MkBelow32 407 Refl
-tagCode TagNotStratified = MkBelow32 501 Refl
-tagCode TagNotExactlyOne = MkBelow32 502 Refl
-tagCode TagEmptyGroup = MkBelow32 503 Refl
 tagCode TagTwoMembersOneKey = MkBelow32 601 Refl
 tagCode TagNotRobust = MkBelow32 602 Refl
 tagCode TagReadOutsideView = MkBelow32 701 Refl
@@ -699,25 +605,18 @@ tagCode TagNoReadPolicy = MkBelow32 702 Refl
 tagCode TagNoWritePolicy = MkBelow32 703 Refl
 tagCode TagImageOutside = MkBelow32 704 Refl
 tagCode TagAttributesOutside = MkBelow32 705 Refl
-tagCode TagCascadeOutside = MkBelow32 706 Refl
 tagCode TagExistenceChannel = MkBelow32 707 Refl
 tagCode TagConflictSelectUnsafe = MkBelow32 708 Refl
 tagCode TagAppToolWrites = MkBelow32 709 Refl
-tagCode TagUndeclaredRelease = MkBelow32 710 Refl
-tagCode TagUnguardedRelease = MkBelow32 711 Refl
 tagCode TagClaimNotDeclared = MkBelow32 712 Refl
 tagCode TagClaimsNotHeld = MkBelow32 713 Refl
-tagCode TagEndpointPathTwice = MkBelow32 801 Refl
 tagCode TagEndpointProgramOutsidePrincipal = MkBelow32 802 Refl
 tagCode TagEndpointPrincipalNotInLogin = MkBelow32 803 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
-tagCode TagRenameUnused = MkBelow32 1002 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
 tagCode TagFillUnused = MkBelow32 1004 Refl
-tagCode TagAttributeNeedsFill = MkBelow32 1005 Refl
 tagCode TagRenameAcrossClasses = MkBelow32 1006 Refl
-tagCode TagChangeNotOnline = MkBelow32 1007 Refl
 tagCode TagFillNotScalar = MkBelow32 1008 Refl
 tagCode TagAuthorizationNameTwice = MkBelow32 1009 Refl
 tagCode TagAuthorizationConflict = MkBelow32 1010 Refl
@@ -741,12 +640,7 @@ codeOwner 103 = OwnedBy TagUnknownAttribute
 codeOwner 104 = OwnedBy TagDeclaredTwice
 codeOwner 105 = OwnedBy TagUnknownDeclaration
 codeOwner 106 = OwnedBy TagNameTooLong
-codeOwner 120 = OwnedBy TagIdentifierCollision
-codeOwner 91 = OwnedBy TagResourceBound
 codeOwner 520 = OwnedBy TagPartialOperation
-codeOwner 521 = OwnedBy TagUnstatedKey
-codeOwner 522 = OwnedBy TagMissingDiscriminant
-codeOwner 523 = OwnedBy TagAggregateOverProjection
 codeOwner 107 = OwnedBy TagReservedName
 codeOwner 108 = OwnedBy TagUnknownBaseLayer
 codeOwner 109 = OwnedBy TagLayerCycle
@@ -759,7 +653,6 @@ codeOwner 904 = OwnedBy TagPublishedKeyUnused
 codeOwner 112 = OwnedBy TagDerivedNameTooLong
 codeOwner 201 = OwnedBy TagDuplicateAttribute
 codeOwner 202 = OwnedBy TagAttributeNotCallerWritten
-codeOwner 203 = OwnedBy TagAttributeNotUpdatable
 codeOwner 204 = OwnedBy TagRelationNotMutable
 codeOwner 205 = OwnedBy TagTypeMismatch
 codeOwner 206 = OwnedBy TagLiteralOutsideRefinement
@@ -793,17 +686,12 @@ codeOwner 302 = OwnedBy TagUnboundedKeyText
 codeOwner 303 = OwnedBy TagKeyRepeatsAttribute
 codeOwner 304 = OwnedBy TagKeyTooManyAttributes
 codeOwner 305 = OwnedBy TagUndigestedText
-codeOwner 306 = OwnedBy TagKeyOverFloat
 codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
 codeOwner 403 = OwnedBy TagKeyOutsideLockGroup
 codeOwner 404 = OwnedBy TagInclusionDependencyArity
-codeOwner 405 = OwnedBy TagConstraintCheckScans
 codeOwner 406 = OwnedBy TagConstraintCheckNotIncremental
 codeOwner 407 = OwnedBy TagTupleNotRowLocal
-codeOwner 501 = OwnedBy TagNotStratified
-codeOwner 502 = OwnedBy TagNotExactlyOne
-codeOwner 503 = OwnedBy TagEmptyGroup
 codeOwner 601 = OwnedBy TagTwoMembersOneKey
 codeOwner 602 = OwnedBy TagNotRobust
 codeOwner 701 = OwnedBy TagReadOutsideView
@@ -811,25 +699,18 @@ codeOwner 702 = OwnedBy TagNoReadPolicy
 codeOwner 703 = OwnedBy TagNoWritePolicy
 codeOwner 704 = OwnedBy TagImageOutside
 codeOwner 705 = OwnedBy TagAttributesOutside
-codeOwner 706 = OwnedBy TagCascadeOutside
 codeOwner 707 = OwnedBy TagExistenceChannel
 codeOwner 708 = OwnedBy TagConflictSelectUnsafe
 codeOwner 709 = OwnedBy TagAppToolWrites
-codeOwner 710 = OwnedBy TagUndeclaredRelease
-codeOwner 711 = OwnedBy TagUnguardedRelease
 codeOwner 712 = OwnedBy TagClaimNotDeclared
 codeOwner 713 = OwnedBy TagClaimsNotHeld
-codeOwner 801 = OwnedBy TagEndpointPathTwice
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 810 = OwnedBy TagFlowRefused
 codeOwner 1001 = OwnedBy TagDropNotAuthorized
-codeOwner 1002 = OwnedBy TagRenameUnused
 codeOwner 1003 = OwnedBy TagDropUnused
 codeOwner 1004 = OwnedBy TagFillUnused
-codeOwner 1005 = OwnedBy TagAttributeNeedsFill
 codeOwner 1006 = OwnedBy TagRenameAcrossClasses
-codeOwner 1007 = OwnedBy TagChangeNotOnline
 codeOwner 1008 = OwnedBy TagFillNotScalar
 codeOwner 1009 = OwnedBy TagAuthorizationNameTwice
 codeOwner 1010 = OwnedBy TagAuthorizationConflict
@@ -847,12 +728,7 @@ codesDistinct TagUnknownAttribute = Refl
 codesDistinct TagDeclaredTwice = Refl
 codesDistinct TagUnknownDeclaration = Refl
 codesDistinct TagNameTooLong = Refl
-codesDistinct TagIdentifierCollision = Refl
-codesDistinct TagResourceBound = Refl
 codesDistinct TagPartialOperation = Refl
-codesDistinct TagUnstatedKey = Refl
-codesDistinct TagMissingDiscriminant = Refl
-codesDistinct TagAggregateOverProjection = Refl
 codesDistinct TagReservedName = Refl
 codesDistinct TagUnknownBaseLayer = Refl
 codesDistinct TagLayerCycle = Refl
@@ -865,7 +741,6 @@ codesDistinct TagPublishedKeyUnused = Refl
 codesDistinct TagDerivedNameTooLong = Refl
 codesDistinct TagDuplicateAttribute = Refl
 codesDistinct TagAttributeNotCallerWritten = Refl
-codesDistinct TagAttributeNotUpdatable = Refl
 codesDistinct TagRelationNotMutable = Refl
 codesDistinct TagTypeMismatch = Refl
 codesDistinct TagLiteralOutsideRefinement = Refl
@@ -899,17 +774,12 @@ codesDistinct TagUnboundedKeyText = Refl
 codesDistinct TagKeyRepeatsAttribute = Refl
 codesDistinct TagKeyTooManyAttributes = Refl
 codesDistinct TagUndigestedText = Refl
-codesDistinct TagKeyOverFloat = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
 codesDistinct TagInclusionDependencyTypes = Refl
 codesDistinct TagKeyOutsideLockGroup = Refl
 codesDistinct TagInclusionDependencyArity = Refl
-codesDistinct TagConstraintCheckScans = Refl
 codesDistinct TagConstraintCheckNotIncremental = Refl
 codesDistinct TagTupleNotRowLocal = Refl
-codesDistinct TagNotStratified = Refl
-codesDistinct TagNotExactlyOne = Refl
-codesDistinct TagEmptyGroup = Refl
 codesDistinct TagTwoMembersOneKey = Refl
 codesDistinct TagNotRobust = Refl
 codesDistinct TagReadOutsideView = Refl
@@ -917,25 +787,18 @@ codesDistinct TagNoReadPolicy = Refl
 codesDistinct TagNoWritePolicy = Refl
 codesDistinct TagImageOutside = Refl
 codesDistinct TagAttributesOutside = Refl
-codesDistinct TagCascadeOutside = Refl
 codesDistinct TagExistenceChannel = Refl
 codesDistinct TagConflictSelectUnsafe = Refl
 codesDistinct TagAppToolWrites = Refl
-codesDistinct TagUndeclaredRelease = Refl
-codesDistinct TagUnguardedRelease = Refl
 codesDistinct TagClaimNotDeclared = Refl
 codesDistinct TagClaimsNotHeld = Refl
-codesDistinct TagEndpointPathTwice = Refl
 codesDistinct TagEndpointProgramOutsidePrincipal = Refl
 codesDistinct TagEndpointPrincipalNotInLogin = Refl
 codesDistinct TagFlowRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
-codesDistinct TagRenameUnused = Refl
 codesDistinct TagDropUnused = Refl
 codesDistinct TagFillUnused = Refl
-codesDistinct TagAttributeNeedsFill = Refl
 codesDistinct TagRenameAcrossClasses = Refl
-codesDistinct TagChangeNotOnline = Refl
 codesDistinct TagFillNotScalar = Refl
 codesDistinct TagAuthorizationNameTwice = Refl
 codesDistinct TagAuthorizationConflict = Refl
@@ -953,12 +816,7 @@ refusalTag (UnknownAttribute _ _ _) = TagUnknownAttribute
 refusalTag (DeclaredTwice _ _ _) = TagDeclaredTwice
 refusalTag (UnknownDeclaration _ _ _) = TagUnknownDeclaration
 refusalTag (NameTooLong _) = TagNameTooLong
-refusalTag (IdentifierCollision _ _ _) = TagIdentifierCollision
-refusalTag (ResourceBound _ _ _ _ _) = TagResourceBound
 refusalTag (PartialOperation _ _) = TagPartialOperation
-refusalTag (UnstatedKey _ _) = TagUnstatedKey
-refusalTag (MissingDiscriminant _) = TagMissingDiscriminant
-refusalTag (AggregateOverProjection _ _ _) = TagAggregateOverProjection
 refusalTag (ReservedName _ _) = TagReservedName
 refusalTag (UnknownBaseLayer _) = TagUnknownBaseLayer
 refusalTag (LayerCycle _) = TagLayerCycle
@@ -971,7 +829,6 @@ refusalTag (PublishedKeyUnused _ _ _) = TagPublishedKeyUnused
 refusalTag (DerivedNameTooLong _ _) = TagDerivedNameTooLong
 refusalTag (DuplicateAttribute _ _) = TagDuplicateAttribute
 refusalTag (AttributeNotCallerWritten _ _) = TagAttributeNotCallerWritten
-refusalTag (AttributeNotUpdatable _ _) = TagAttributeNotUpdatable
 refusalTag (RelationNotMutable _) = TagRelationNotMutable
 refusalTag (TypeMismatch _ _) = TagTypeMismatch
 refusalTag (LiteralOutsideRefinement _ _) = TagLiteralOutsideRefinement
@@ -1005,17 +862,12 @@ refusalTag (UnboundedKeyText _ _) = TagUnboundedKeyText
 refusalTag (KeyRepeatsAttribute _ _) = TagKeyRepeatsAttribute
 refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
 refusalTag (UndigestedText _ _) = TagUndigestedText
-refusalTag (KeyOverFloat _ _) = TagKeyOverFloat
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed
 refusalTag (InclusionDependencyTypes _ _ _) = TagInclusionDependencyTypes
 refusalTag (KeyOutsideLockGroup _ _) = TagKeyOutsideLockGroup
 refusalTag (InclusionDependencyArity _ _) = TagInclusionDependencyArity
-refusalTag (ConstraintCheckScans _ _ _) = TagConstraintCheckScans
 refusalTag (ConstraintCheckNotIncremental _ _) = TagConstraintCheckNotIncremental
 refusalTag (TupleNotRowLocal _ _) = TagTupleNotRowLocal
-refusalTag (NotStratified _) = TagNotStratified
-refusalTag (NotExactlyOne _) = TagNotExactlyOne
-refusalTag (EmptyGroup _) = TagEmptyGroup
 refusalTag (TwoMembersOneKey _) = TagTwoMembersOneKey
 refusalTag (NotRobust _) = TagNotRobust
 refusalTag (AccessRefused _ _ (ReadOutsideView _ _ _)) = TagReadOutsideView
@@ -1023,25 +875,18 @@ refusalTag (AccessRefused _ _ (NoReadPolicy _)) = TagNoReadPolicy
 refusalTag (AccessRefused _ _ (NoWritePolicy _ _)) = TagNoWritePolicy
 refusalTag (AccessRefused _ _ (ImageOutside _ _ _)) = TagImageOutside
 refusalTag (AccessRefused _ _ (AttributesOutside _ _ _)) = TagAttributesOutside
-refusalTag (AccessRefused _ _ (CascadeOutside _ _ _)) = TagCascadeOutside
 refusalTag (AccessRefused _ _ (ExistenceChannel _ _)) = TagExistenceChannel
 refusalTag (AccessRefused _ _ (ConflictSelectUnsafe _ _)) = TagConflictSelectUnsafe
 refusalTag (AccessRefused _ _ (AppToolWrites _)) = TagAppToolWrites
-refusalTag (AccessRefused _ _ (UndeclaredRelease _)) = TagUndeclaredRelease
-refusalTag (AccessRefused _ _ (UnguardedRelease _)) = TagUnguardedRelease
 refusalTag (ClaimNotDeclared _ _) = TagClaimNotDeclared
 refusalTag (ClaimsNotHeld _ _) = TagClaimsNotHeld
-refusalTag (EndpointPathTwice _) = TagEndpointPathTwice
 refusalTag (EndpointProgramOutsidePrincipal _ _ _) = TagEndpointProgramOutsidePrincipal
 refusalTag (EndpointPrincipalNotInLogin _ _ _) = TagEndpointPrincipalNotInLogin
 refusalTag (FlowRefused _ _) = TagFlowRefused
 refusalTag (DropNotAuthorized _ _) = TagDropNotAuthorized
-refusalTag (RenameUnused _ _) = TagRenameUnused
 refusalTag (DropUnused _) = TagDropUnused
 refusalTag (FillUnused _) = TagFillUnused
-refusalTag (AttributeNeedsFill _ _) = TagAttributeNeedsFill
 refusalTag (RenameAcrossClasses _ _) = TagRenameAcrossClasses
-refusalTag (ChangeNotOnline _ _ _) = TagChangeNotOnline
 refusalTag (FillNotScalar _) = TagFillNotScalar
 refusalTag (AuthorizationNameTwice _ _) = TagAuthorizationNameTwice
 refusalTag (AuthorizationConflict _) = TagAuthorizationConflict
