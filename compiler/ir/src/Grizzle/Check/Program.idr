@@ -372,9 +372,9 @@ data Target : Type where
   Into : QualName -> (into : Heading) -> Target
 
 -- The type a target demands of a head of a name: its declared or written-into heading's attribute's, where it has one.
-expectedAt : Target -> String -> Lookup Attribute
-expectedAt (Declared _ hd) n = findFirst (\f => userNameText (attributeName f) == n) (attributes hd)
-expectedAt (Into _ hd) n = findFirst (\f => userNameText (attributeName f) == n) (attributes hd)
+expectedAt : Target -> UserName -> Lookup Attribute
+expectedAt (Declared _ hd) n = findFirst (\f => attributeName f == n) (attributes hd)
+expectedAt (Into _ hd) n = findFirst (\f => attributeName f == n) (attributes hd)
 expectedAt (Inferred _) _ = Missing
 
 ||| The relation a rule's head is the heading of, as a refusal names it.
@@ -536,7 +536,7 @@ data HeadItem : List Heading -> Type where
 -- it, so a text literal into an enumeration's attribute is that enumeration's handle, never a text), a term of another
 -- type refused at the head; with no such attribute the term keeps its own type.
 headTerm : Env -> Target -> UserName -> Term ctx -> Outcome (AnyExpr ctx)
-headTerm env target n x = case expectedAt target (userNameText n) of
+headTerm env target n x = case expectedAt target n of
   Found f => mapOutcome (MkAnyExpr (attributeTy f)) (termFor env.term (attributeTy f) x)
   Missing => Done (termAny env.term.resolver x)
 
@@ -560,8 +560,8 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
       _ => t
     baseOf t = t
     -- a declared heading's attribute takes the aggregate at its own type, refused at the head where it differs
-    declaredAt : ScalarTy -> Outcome ()
-    declaredAt r = case expectedAt target (nameText n) of
+    declaredAt : UserName -> ScalarTy -> Outcome ()
+    declaredAt u r = case expectedAt target u of
       Found f => if attributeTy f == r then Done () else refuse at.term (TypeMismatch (spellTy (attributeTy f)) (spellTy r))
       Missing => Done ()
     item : UserName -> RuleSite -> HeadDesc -> Outcome (HeadItem out)
@@ -573,12 +573,12 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     item u (ProgramRule _) _ = notYet at "an aggregation"
     item u _ (HeadTerm v) = let vat = under at [AtKey "value"] in
       mapOutcome (KeyItem u) (andThen (inferRaw vat.term out v) (headTerm vat target u))
-    item u _ HeadCount = mapOutcome (\_ => CountItem u) (declaredAt TyInt8)
+    item u _ HeadCount = mapOutcome (\_ => CountItem u) (declaredAt u TyInt8)
     item u _ (HeadAggregate fn a) =
       let aat = under at [AtKey "arg"] in
       andThen (inferRaw aat.term out a) (\x => andThen (argOf fn x) (\x' => case termAny env.term.resolver x' of
         MkAnyExpr t e => case aggTypingOf (aggOf fn) t (baseOf t) of
-          AggDefined r typing => andThen (declaredAt r) (\_ => Done (AggItem u (aggOf fn) r e typing))
+          AggDefined r typing => andThen (declaredAt u r) (\_ => Done (AggItem u (aggOf fn) r e typing))
           AggUndefined => refuse aat.term (ComputeAtTypes (aggregateFnText fn) [spellTy t])))
 
 -- A program's projection names each attribute once: each repeat refused at its node.
