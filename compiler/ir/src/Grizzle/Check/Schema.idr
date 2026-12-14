@@ -347,8 +347,18 @@ lockGroupRefusals ds groups rel p key g =
 -- What a definition reads: the relations and queries its sources, semijoins and constant lookups name
 --------------------------------------------------------------------------------
 
+||| A definition a definition reads, by its namespace: a relation and a query of one name are two definitions.
+public export
+data DefRef = RefRelation String | RefQuery String
+
+public export
+Eq DefRef where
+  RefRelation a == RefRelation b = a == b
+  RefQuery a == RefQuery b = a == b
+  _ == _ = False
+
 mutual
-  readsOfExpr : ExprDesc -> List String
+  readsOfExpr : ExprDesc -> List DefRef
   readsOfExpr (ExprCompute _ args) = readsOfExprs args
   readsOfExpr (ExprCompare _ l r) = readsOfExpr l ++ readsOfExpr r
   readsOfExpr (ExprAnd (MkNonEmpty x xs)) = readsOfExpr x ++ readsOfExprs xs
@@ -361,49 +371,49 @@ mutual
   readsOfExpr (ExprSemijoin src bs) = readsOfSource src ++ readsOfBindings bs
   readsOfExpr (ExprAntijoin src bs) = readsOfSource src ++ readsOfBindings bs
   readsOfExpr (ExprCall _ args) = readsOfArgs args
-  readsOfExpr (ExprConstantAt r _ (MkNonEmpty x xs)) = r.text :: readsOfExpr x ++ readsOfExprs xs
-  readsOfExpr (ExprConstantHas r (MkNonEmpty x xs)) = r.text :: readsOfExpr x ++ readsOfExprs xs
+  readsOfExpr (ExprConstantAt r _ (MkNonEmpty x xs)) = RefRelation r.text :: readsOfExpr x ++ readsOfExprs xs
+  readsOfExpr (ExprConstantHas r (MkNonEmpty x xs)) = RefRelation r.text :: readsOfExpr x ++ readsOfExprs xs
   readsOfExpr (ExprSumTag x) = readsOfExpr x
   readsOfExpr (ExprSumAttribute x _ _) = readsOfExpr x
   readsOfExpr (ExprSumMake _ _ args) = readsOfArgs args
   readsOfExpr (ExprCases x (MkNonEmpty a as)) = readsOfExpr x ++ readsOfArm a ++ readsOfArms as
   readsOfExpr _ = []
 
-  readsOfExprs : List ExprDesc -> List String
+  readsOfExprs : List ExprDesc -> List DefRef
   readsOfExprs [] = []
   readsOfExprs (x :: xs) = readsOfExpr x ++ readsOfExprs xs
 
-  readsOfArgs : List ArgumentDesc -> List String
+  readsOfArgs : List ArgumentDesc -> List DefRef
   readsOfArgs [] = []
   readsOfArgs (MkArgument _ v :: xs) = readsOfExpr v ++ readsOfArgs xs
 
-  readsOfBindings : List BindingDesc -> List String
+  readsOfBindings : List BindingDesc -> List DefRef
   readsOfBindings [] = []
   readsOfBindings (MkBinding _ v :: xs) = readsOfExpr v ++ readsOfBindings xs
 
-  readsOfArm : CaseArmDesc -> List String
+  readsOfArm : CaseArmDesc -> List DefRef
   readsOfArm (MkCaseArm _ v) = readsOfExpr v
 
-  readsOfArms : List CaseArmDesc -> List String
+  readsOfArms : List CaseArmDesc -> List DefRef
   readsOfArms [] = []
   readsOfArms (a :: as) = readsOfArm a ++ readsOfArms as
 
-  readsOfSource : SourceDesc -> List String
-  readsOfSource (SourceRelation n) = [n.text]
-  readsOfSource (SourceQuery n args) = n.text :: readsOfArgs args
+  readsOfSource : SourceDesc -> List DefRef
+  readsOfSource (SourceRelation n) = [RefRelation n.text]
+  readsOfSource (SourceQuery n args) = RefQuery n.text :: readsOfArgs args
   readsOfSource (SourceCall _ args) = readsOfArgs args
   readsOfSource _ = []
 
-readsOfHead : HeadDesc -> List String
+readsOfHead : HeadDesc -> List DefRef
 readsOfHead (HeadTerm v) = readsOfExpr v
 readsOfHead HeadCount = []
 readsOfHead (HeadAggregate _ v) = readsOfExpr v
 
-readsOfRule : RuleDesc -> List String
+readsOfRule : RuleDesc -> List DefRef
 readsOfRule r = concatMap (\a => readsOfSource a.source ++ readsOfBindings a.bindings) r.atoms
                 ++ readsOfExprs r.selection ++ concatMap (\p => readsOfHead p.head) (neToList r.projection)
 
-readsOfRelExpr : RelationExprDesc -> List String
+readsOfRelExpr : RelationExprDesc -> List DefRef
 readsOfRelExpr (RelRules arms) = concatMap readsOfRule (neToList arms)
 readsOfRelExpr (RelValues _ _) = []
 readsOfRelExpr (RelRecursive _ b i) = concatMap readsOfRule (neToList b) ++ concatMap readsOfRule (neToList i)
@@ -413,24 +423,25 @@ readsOfRelExpr (RelTake x _) = readsOfRelExpr x
 readsOfRelExpr (RelNearest x _ _) = readsOfRelExpr x
 readsOfRelExpr (RelPage x _ _) = readsOfRelExpr x
 
--- Every definition that can take part in a cycle, by name: each derived relation and each query, with what it reads
--- (a relation reading itself by name is its own fixpoint, as storage orders it, and no edge here).
-definitionGraph : List (Nat, SchemaDesc) -> List (String, List String)
+-- Every definition that can take part in a cycle: each derived relation and each query, with what it reads. A derived
+-- relation reading itself by name is its own fixpoint, as storage orders it, and no edge here; a query has no such
+-- fixpoint (its recursion is a recursive relation's `self`), so its every read is an edge.
+definitionGraph : List (Nat, SchemaDesc) -> List (DefRef, List DefRef)
 definitionGraph layers =
   concatMap (\(_, s) => concatMap (\r => case r.definition of
-                 DefinitionDerived _ body => [(r.name.text, filter (/= r.name.text) (readsOfRelExpr body))]
+                 DefinitionDerived _ body => [(RefRelation r.name.text, filter (/= RefRelation r.name.text) (readsOfRelExpr body))]
                  DefinitionBase _ _ => []) s.relations
-               ++ map (\q => (q.name.text, filter (/= q.name.text) (readsOfRelExpr q.body))) s.queries) layers
+               ++ map (\q => (RefQuery q.name.text, readsOfRelExpr q.body)) s.queries) layers
 
--- Whether a definition reaches itself through another: a breadth-first walk bounded by the definitions' count, each
--- round adding at least one new definition or stopping.
+||| Whether a definition reaches itself: a breadth-first walk bounded by the definitions' count, each round adding at
+||| least one new definition or stopping. A definition only reaching a cycle is not in it.
 export
-inCycle : List (String, List String) -> String -> Bool
+inCycle : Eq a => List (a, List a) -> a -> Bool
 inCycle g n = go (length g) (succs n) []
   where
-    succs : String -> List String
-    succs m = case lookupAssoc m g of { Found xs => xs; Missing => [] }
-    go : Nat -> List String -> List String -> Bool
+    succs : a -> List a
+    succs m = concatMap snd (filter (\(k, _) => k == m) g)
+    go : Nat -> List a -> List a -> Bool
     go _ [] _ = False
     go Z _ _ = False
     go (S k) frontier seen =
@@ -438,6 +449,31 @@ inCycle g n = go (length g) (succs n) []
       else let seen' = seen ++ frontier
                next = filter (\m => not (elem m seen')) (concatMap succs frontier)
            in go k (nub next) seen'
+
+-- A base relation attribute's type: a sum is admitted there (stored as its tag beside one relation per arm with fields,
+-- NULL-free), wherever else a sum-typed value stays refused (typeRefusals).
+attributeTypeRefusals : List Declared -> JsonPath -> TypeDesc -> List Refusal
+attributeTypeRefusals ds p (TypeSum n) = known ds p DeclSum n
+attributeTypeRefusals ds p t = typeRefusals ds p t
+
+-- A sum type's declaration: each tag once, each arm's fields once each and of types that resolve (a sum nested in an
+-- arm is refused as a sum-typed value), and no arm predicate yet.
+sumRefusals : List Declared -> SchemaName -> JsonPath -> SumTypeDesc -> List Refusal
+sumRefusals ds layer p sd =
+  let q = MkQualName layer sd.name.text
+      arms = neToList sd.arms
+  in concatMap (\(j, arm) =>
+       let ap = p ++ [AtKey "arms", AtIndex j]
+       in (if any (\b => b.tag.text == arm.tag.text) (take j arms) then [refuseAt ap (DuplicateAttribute q arm.tag.text)] else [])
+          ++ concatMap (\(k, a) =>
+               let fp = ap ++ [AtKey "attributes", AtIndex k]
+               in (if any (\b => b.name.text == a.name.text) (take k arm.attributes)
+                     then [refuseAt fp (DuplicateAttribute q a.name.text)] else [])
+                  ++ typeRefusals ds (fp ++ [AtKey "type"]) a.type) (indexed arm.attributes)
+          ++ (case arm.check of
+                CheckNone => []
+                CheckPredicate _ => [refuseAt (ap ++ [AtKey "check"]) (NotImplemented "a sum arm's predicate")]))
+     (indexed arms)
 
 relationRefusals : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
                 -> List Refusal
@@ -447,7 +483,7 @@ relationRefusals ds rs groups layer p r =
     DefinitionBase mode attrs =>
       let as = neToList attrs in
       attributeRefusals rel p as
-      ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
+      ++ concatMap (\(j, a) => attributeTypeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
                    (indexed as)
       ++ keyRefusals rs rel p "attributes" (map (\a => MkAttribute a.name a.type) as) r.key
       ++ concatMap (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
@@ -817,6 +853,8 @@ checkConstraint layers l p k =
         in
         if not (andB (insertOnlyBase frel) (insertOnlyBase trel))
           then ConstraintRefused [refuseAt rp (NotImplemented "an inclusion dependency over a mutable or derived relation (a set-wise check)")]
+        else if any isSum (fts ++ tts)
+          then ConstraintRefused [refuseAt rp (NotImplemented "an inclusion dependency over a sum-typed attribute")]
         else if length fts /= length tts
           then ConstraintRefused [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
         else case concatMap (\(fa, (ft, tt)) => if typeWithin refs ft tt then [] else [refuseAt rp (InclusionDependencyTypes fr tr fa)])
@@ -844,6 +882,10 @@ checkConstraint layers l p k =
   where
     refs : List RefinementDesc
     refs = concatMap (\(_, s) => s.refinements) layers
+
+    isSum : TypeDesc -> Bool
+    isSum (TypeSum _) = True
+    isSum _ = False
 
     -- A native FOREIGN KEY holds every child tuple to a parent key: only an unselected dependency onto the key is one.
     enforcement : Bool -> Selection -> Selection -> InclusionEnforcement
@@ -937,11 +979,16 @@ checkSchema d =
              (indexed s.relations)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, r) => case r.definition of
              DefinitionDerived _ _ =>
-               if inCycle graph r.name.text
+               if inCycle graph (RefRelation r.name.text)
                  then [refuseAt (layerPath i ++ [AtKey "relations", AtIndex j, AtKey "definition"])
                          (NotImplemented ("mutual recursion through " ++ r.name.text ++ " (state the fixpoint as one recursive relation)"))]
                  else []
              DefinitionBase _ _ => []) (indexed s.relations)) layers
+        ++ concatMap (\(i, s) => concatMap (\(j, q) =>
+             if inCycle graph (RefQuery q.name.text)
+               then [refuseAt (layerPath i ++ [AtKey "queries", AtIndex j])
+                       (NotImplemented ("a query reading itself through " ++ q.name.text ++ " (state the fixpoint as one recursive relation)"))]
+               else []) (indexed s.queries)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
              typeRefusals ds (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "base"]) r.base)
              (indexed s.refinements)) layers
@@ -949,8 +996,8 @@ checkSchema d =
              CheckNone => []
              CheckPredicate _ => [refuseAt (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "check"]) (NotImplemented "a refinement type's predicate")])
              (indexed s.refinements)) layers
-        ++ concatMap (\(i, s) => map (\(j, _) =>
-             refuseAt (layerPath i ++ [AtKey "sums", AtIndex j]) (NotImplemented "a sum type")) (indexed s.sums)) layers
+        ++ concatMap (\(i, s) => concatMap (\(j, sd) =>
+             sumRefusals ds (MkSchemaName s.name.text) (layerPath i ++ [AtKey "sums", AtIndex j]) sd) (indexed s.sums)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, g) => concatMap (\(k, a) =>
              typeRefusals ds (layerPath i ++ [AtKey "lockGroups", AtIndex j, AtKey "key", AtIndex k, AtKey "type"]) a.type)
              (neIndexed g.key)) (indexed s.lockGroups)) layers

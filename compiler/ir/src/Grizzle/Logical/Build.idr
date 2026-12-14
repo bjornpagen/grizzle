@@ -527,7 +527,11 @@ eqIdentity _ TyFloat8 = False
 eqIdentity _ (TyRange _) = False
 eqIdentity _ (TyVector _) = False
 eqIdentity _ (TySearch _) = False
-eqIdentity _ (TySum _) = False
+-- A sum's `=` is its tag's when no arm has fields (the tag is the value); with fields it compares the arms' relations,
+-- a join the lowering does not build yet.
+eqIdentity cat (TySum q) = case lookupMap (qualText q) (catTypes cat) of
+  Found (SumEntry _ arms) => all (\(_, as) => null as) arms
+  _ => False
 eqIdentity _ (TySet _) = False
 eqIdentity cat (TyRefinement q) = case lookupMap (qualText q) (catTypes cat) of
   Found (RefinementEntry _ identity) => identity
