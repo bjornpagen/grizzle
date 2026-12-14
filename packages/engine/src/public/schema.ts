@@ -70,6 +70,7 @@ export {
 	type InstallationKey,
 	type InstallationKeyFault,
 	installationKeyFaultText,
+	internalsSchemaNameOf,
 	type NameFault,
 	nameFaultText,
 	parseDeclaredName,

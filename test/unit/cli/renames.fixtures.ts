@@ -111,6 +111,8 @@ const handleCharacters = [
 	"=",
 	"#",
 	"@",
+	"%",
+	"!",
 	".",
 	"-",
 	"é",
@@ -145,7 +147,9 @@ const formsOf = (
 	name,
 	(source) => `${source.draw(name)}.${source.draw(name)}`,
 	(source) => `${source.draw(name)}#${source.draw(handle)}`,
-	(source) => `@${source.draw(name)}`
+	(source) => `@${source.draw(name)}`,
+	(source) => `%${source.draw(name)}`,
+	(source) => `!${source.draw(name)}.${source.draw(handle)}`
 ]
 
 /** The forms of a side over every token. */
@@ -234,7 +238,9 @@ const around = (text: string, sign: string): readonly [string, string] | undefin
 		: [Arr.join(Arr.take(units, at), ""), Arr.join(Arr.drop(units, at + 1), "")]
 }
 
-/** A side's text read as D9 reads it, or none: a `#` makes a handle, a leading `@` a login, a `.` a field. */
+/** A side's text read as D9 reads it, or none: a `#` makes a handle, a leading `@` a login, a leading `%` a level, a
+ * leading `!` a retired table, `<schema>.<table>` split at its first `.`, each a PostgreSQL name, a `.` a field; a
+ * retired table is a drop's alone, so no rename reads one. */
 export const sideOf = (text: string): Named | undefined => {
 	const handle = around(text, "#")
 	if (handle !== undefined) {
@@ -243,11 +249,25 @@ export const sideOf = (text: string): Named | undefined => {
 			? { kind: "handle", roster: parsedName(roster), handle: h }
 			: undefined
 	}
+	const retired = around(text, "!")
+	if (retired !== undefined && Str.isEmpty(retired[0])) {
+		const dotted = around(retired[1], ".")
+		return dotted !== undefined && isHandle(dotted[0]) && isHandle(dotted[1])
+			? { kind: "retired", schema: dotted[0], table: dotted[1] }
+			: undefined
+	}
 	const login = around(text, "@")
 	if (login !== undefined) {
 		const [before, name] = login
 		return Str.isEmpty(before) && isName(name)
 			? { kind: "login", login: parsedName(name) }
+			: undefined
+	}
+	const level = around(text, "%")
+	if (level !== undefined) {
+		const [before, name] = level
+		return Str.isEmpty(before) && isName(name)
+			? { kind: "level", level: parsedName(name) }
 			: undefined
 	}
 	const field = around(text, ".")
@@ -275,6 +295,10 @@ export const sameSide = (a: Named, b: Named): boolean => {
 			return b.kind === "handle" && declaredAlike(a.roster, b.roster) && a.handle === b.handle
 		case "login":
 			return b.kind === "login" && declaredAlike(a.login, b.login)
+		case "level":
+			return b.kind === "level" && declaredAlike(a.level, b.level)
+		case "retired":
+			return b.kind === "retired" && a.schema === b.schema && a.table === b.table
 	}
 }
 
@@ -288,7 +312,10 @@ export const readingsOf = (text: string): ReadonlyArray<Rename> => {
 		}
 		const from = sideOf(Arr.join(Arr.take(units, at), ""))
 		const to = sideOf(Arr.join(Arr.drop(units, at + 1), ""))
-		const rename = from === undefined || to === undefined ? undefined : renameOf(from, to)
+		const rename =
+			from === undefined || to === undefined || from.kind === "retired" || to.kind === "retired"
+				? undefined
+				: renameOf(from, to)
 		if (rename !== undefined) {
 			readings.push(rename)
 		}
@@ -312,6 +339,7 @@ const repeats = (sides: ReadonlyArray<Named>): boolean => repeatsBy(sides, sameS
 export type Spelled =
 	| "a parsed rename"
 	| "a parsed login rename"
+	| "a parsed level rename"
 	| "a parsed handle rename"
 	| "a refused rename"
 	| "an ambiguous rename"
@@ -322,6 +350,8 @@ export type Spelled =
 export type Dropped =
 	| "a parsed drop"
 	| "a parsed login drop"
+	| "a parsed level drop"
+	| "a parsed retired drop"
 	| "a parsed handle drop"
 	| "a refused drop"
 
@@ -346,7 +376,7 @@ const alikeOf =
 			{ onNone: () => name, onSome: (group) => source.draw(element(group)) }
 		)
 
-/** A side's spelling from its name and its second part: a relation, a field, a handle or a login. */
+/** A side's spelling from its name and its second part: a relation, a field, a handle, a login or a level. */
 type PoolForm = (name: string, second: string) => string
 
 /** The forms a pool's sides take, the second part a field's name or a handle's text. */
@@ -354,7 +384,9 @@ const poolForms: Arr.NonEmptyReadonlyArray<PoolForm> = [
 	(name) => name,
 	(name, second) => `${name}.${second}`,
 	(name, second) => `${name}#${second}`,
-	(name) => `@${name}`
+	(name) => `@${name}`,
+	(name) => `%${name}`,
+	(name, second) => `!${name}.${second}`
 ]
 
 /** A pooled side: its declared name and its second part, a field's name or a handle's text. */
