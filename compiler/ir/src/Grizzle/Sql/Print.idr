@@ -901,7 +901,7 @@ fnRef : FnRef -> Sql
 fnRef (Catalog FnLeast) = kw KLeast
 fnRef (Catalog FnGreatest) = kw KGreatest
 fnRef (Catalog f) = kw KPgCatalog <+> pu PDot <+> catalogFn f
-fnRef (Installed q) = qual q
+fnRef (Installed q) = qual (objIdent q)
 
 
 -- ` WITH ORDINALITY`, when a FROM function's rows carry their ordinal.
@@ -1223,7 +1223,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     -- FROM lists and SELECT blocks
 
     fromItem : FromItem p -> Sql
-    fromItem (FromTable t a) = qual t <~> kw KAs <~> ident a
+    fromItem (FromTable t a) = qual (objIdent t) <~> kw KAs <~> ident a
     fromItem (FromCte c a) = ident c <~> kw KAs <~> ident a
     fromItem (FromSubquery l q a) = lateral l <+> parens (selectWith q) <~> kw KAs <~> ident a
     fromItem (FromUnnest as a cs) =
@@ -1238,7 +1238,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
               <~> kw KFrom <~> pgCatalog KPgLargeobjectMetadata <~> kw KAs <~> local LocalA)
         <~> kw KAs <~> ident a <+> parens (commaSep [ident i, ident o])
     fromItem (FromInstalled f as a cs) =
-      qual f <+> parens (commaSep (args as)) <+> ordinality cs <~> kw KAs <~> ident a
+      qual (objIdent f) <+> parens (commaSep (args as)) <+> ordinality cs <~> kw KAs <~> ident a
         <+> colAliases (fnAliases cs)
     fromItem (FromJoin k l r) = fromItem l <+> joinSql k (joinRight r)
 
@@ -1350,17 +1350,17 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
 
     insertWith : InsertStmt p -> Sql
     insertWith (MkInsertStmt cs t a cols src oc ret) =
-      withSql cs <+> kws [KInsert, KInto] <~> qual t <~> kw KAs <~> ident a <~> parens (identList (forget cols))
+      withSql cs <+> kws [KInsert, KInto] <~> qual (objIdent t) <~> kw KAs <~> ident a <~> parens (identList (forget cols))
         <~> source src <+> onConflict oc <+> rowsReturning ret
 
     updateWith : UpdateStmt p -> Sql
     updateWith (MkUpdateStmt cs t a ss fr wh ret) =
-      withSql cs <+> kw KUpdate <~> qual t <~> kw KAs <~> ident a <~> kw KSet
+      withSql cs <+> kw KUpdate <~> qual (objIdent t) <~> kw KAs <~> ident a <~> kw KSet
         <~> commaSep (sets1 ss) <+> fromSql KFrom fr <+> dmlWhere wh <+> returning ret
 
     deleteWith : DeleteStmt p -> Sql
     deleteWith (MkDeleteStmt cs t a us wh ret) =
-      withSql cs <+> kws [KDelete, KFrom] <~> qual t <~> kw KAs <~> ident a <+> fromSql KUsing us
+      withSql cs <+> kws [KDelete, KFrom] <~> qual (objIdent t) <~> kw KAs <~> ident a <+> fromSql KUsing us
         <+> dmlWhere wh <+> rowsReturning ret
 
     selectWith : SelectStmt p -> Sql

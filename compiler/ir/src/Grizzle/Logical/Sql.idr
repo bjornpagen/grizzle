@@ -212,7 +212,7 @@ mutual
   exprSql r (ELit t v) = sqlLit (sqlNames (catalogue r)) t v
   exprSql r ETransactionTime = stmtTransactionTime (statement r)
   exprSql r (EStamp k _ as) =
-    mapOutcome (\(t, xs) => EFnCall (Installed (spellIn (InternalsSchema (root (sqlNames (catalogue r)))) (ClockStamp k))) (t :: xs))
+    mapOutcome (\(t, xs) => EFnCall (Installed (Internals (root (sqlNames (catalogue r))) (ClockStamp k))) (t :: xs))
       (both (stmtTransactionTime (statement r)) (argsSql r as))
   exprSql r (EApply f as) = andThen (argsSql r as) (\xs => case listVect (fnArity f) xs of
     Found v => Done (scalarSql (sqlNames (catalogue r)) f v)

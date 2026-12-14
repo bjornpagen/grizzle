@@ -198,7 +198,7 @@ projectDml : StatementSpelling ar -> DmlShape ip ar -> PlanEntry ip h -> DmlProj
 projectDml st (DmlInsert target occ cols conflict returning order) e =
   case (statementOf st order NoOffset e, adviceUnder Outermost e) of
     (Right q, Right items) =>
-      DmlProjected (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
+      DmlProjected (StmtInsert (MkInsertStmt [] (Named target) (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
                    (MkAdvice items) FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
@@ -217,7 +217,7 @@ projectDml st (DmlUpdate target occ _ keyIdent _ key sets guard srcName returnin
   case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
+       in DmlProjected (StmtUpdate (MkUpdateStmt [] (Named target) (aliasIdent occ) sets
                                      [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
                        (MkAdvice (items ++ outer)) FromItsPlan
     (Left why, _) => DmlFailed why
@@ -226,7 +226,7 @@ projectDml st (DmlDelete target occ _ keyIdent _ key guard srcName returning) e 
   case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)
+       in DmlProjected (StmtDelete (MkDeleteStmt [] (Named target) (aliasIdent occ)
                                      [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
                        (MkAdvice (items ++ outer)) FromItsPlan
     (Left why, _) => DmlFailed why
@@ -267,10 +267,10 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
     returning = map (\k => SelectExpr (ECol g k) (Labelled k)) key
     touched : SqlBody ar
     touched = case change of
-      SetKeyed sets => BodyUpdate (MkUpdateStmt [] target g (map (\c => MkSetAssign c (ECol qsIn c)) sets)
+      SetKeyed sets => BodyUpdate (MkUpdateStmt [] (Named target) g (map (\c => MkSetAssign c (ECol qsIn c)) sets)
                          [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningItems DefaultReturningAliases returning))
-      DeleteKeyed => BodyDelete (MkDeleteStmt [] target g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
-      DeleteUnderKeyed => BodyDelete (MkDeleteStmt [] target g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
+      DeleteKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
+      DeleteUnderKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
     changeAdvice : List AdviceItem
     changeAdvice =
       let srcT = MkAdviceTarget qsIn (Subplan qt)
@@ -353,7 +353,7 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
     -- the owner of r's group whose count r's position continues: none for a member of no owner, or of a gap
     continued : SelectStmt ar
     continued = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map (\(_, k) => SelectExpr (ECol g k) (Labelled k)) group)
-                  [FromTable owner g]
+                  [FromTable (Named owner) g]
                   (WhereExpr (EBinOp OpAnd (conjAll1 (map (\(_, k) => EBinOp OpEq (ECol g k) (ECol qd k)) group))
                                (EBinOp OpAnd (EBinOp OpGte (ECol r position) (ECol g count))
                                   (EBinOp OpLt (ECol r position) (EBinOp OpAdd (ECol g count) (ECol qd nLabel))))))

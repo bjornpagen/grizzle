@@ -428,7 +428,7 @@ baseRender cat names =
     call fnDecls schemas fnIdents f _ named =
       let (layer, order) = lookupMapOr ("", []) f fnDecls
           ordered = concatMap (argNamed named) order in
-      EFnCall (Installed (MkQualIdent (ident schemas layer) (ident fnIdents f))) ordered
+      EFnCall (Installed (Named (MkQualIdent (ident schemas layer) (ident fnIdents f)))) ordered
 
 ------------------------------------------------------------------------------------------------------------------------
 -- A program's digest

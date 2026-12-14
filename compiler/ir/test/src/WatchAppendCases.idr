@@ -64,11 +64,11 @@ build app tagRel tagCol itemCol =
       keyLabelled = SelectExpr (ECol a itemC) (Labelled (spell (FenceColumn 0)))
       keyedUpdate = \ct =>
         let (route, append) = appendReading keyedNames ct qt (OldAndNew oldA newA) 1
-         in keyed append (BodyUpdate (MkUpdateStmt [] table a (MkSetAssign tagC (ECol sa (spell (FenceColumn 1))) ::: []) [FromCte qs sa] byKey
+         in keyed append (BodyUpdate (MkUpdateStmt [] (Named table) a (MkSetAssign tagC (ECol sa (spell (FenceColumn 1))) ::: []) [FromCte qs sa] byKey
               (ReturningItems (CustomReturningAliases oldA newA) (keyLabelled ::: forget route))))
       keyedDelete = \ct =>
         let (route, append) = appendReading keyedNames ct qt (Changed a) 1
-         in keyed append (BodyDelete (MkDeleteStmt [] table a [FromCte qs sa] byKey (ReturningRows (keyLabelled ::: forget route))))
+         in keyed append (BodyDelete (MkDeleteStmt [] (Named table) a [FromCte qs sa] byKey (ReturningRows (keyLabelled ::: forget route))))
       advised = MkAdvice [SeqScanItem (MkAdviceTarget a Outermost), NoGatherItem (MkAdviceTarget a (Subplan (spell (SubplanName 3))))]
    in ( [ ("insert", printed routed insert)
         , ("insertReturning", printed routed insertBack)

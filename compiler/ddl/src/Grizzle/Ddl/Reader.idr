@@ -183,7 +183,7 @@ guardFunction root cat =
 -- filter), before the entry reads any row.
 export
 guardCall : {0 p : Nat} -> RootName -> SqlExpr p NotNull
-guardCall root = EFnCall (Installed (guardName root)) []
+guardCall root = EFnCall (Installed (Named (guardName root))) []
 
 -- An entry's argument: `p_<n>` (Name's parameter form, which no author's column can be), typed as its claim is
 -- declared.
@@ -228,7 +228,7 @@ entrySelect root cat e =
   let alias = catAlias cat 0
       items = neMap (\a => SelectExpr (col alias (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
   in andThen (whereOf alias e.rows) (\w =>
-     Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (catTable cat (relationName e.relation)) alias]
+     Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (Named (catTable cat (relationName e.relation))) alias]
                                                              w [] NoHaving))
                         [] NoLimit NoOffset))
   where

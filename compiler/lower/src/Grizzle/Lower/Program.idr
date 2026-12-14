@@ -497,6 +497,11 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
         cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _) = Done card
         cardOf _ = notYet [] PageOfImport
 
+-- A planned statement's advice under the installation's evidence (Lower.Locks.installationEvidence; Plan.Dml's
+-- PlanAdvised proves it the plan's once the planner states it).
+advisedByPlan : (a : Advice) -> Advised (installationEvidence rp) b
+advisedByPlan a = Planned a ()
+
 ||| A gate's SQL: its claims its side's accessors (a read's the read side the prologue sets; a write function's the
 ||| writer side it copies the prologue's claims into), its literals the catalogue's. A gate's context is empty, so it
 ||| names no column; a parameter is not read by a gate yet.
@@ -546,7 +551,7 @@ lowerRead cs admitted env root cr pr =
       andThen (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt g) (\x =>
       mapOutcome (\xs =>
         let conj = foldl (EBinOp OpAnd) x xs
-            call = EFnCall (Installed (spellIn (InternalsSchema root) (Fixed GateFn))) [conj] in
+            call = EFnCall (Installed (Internals root (Fixed GateFn))) [conj] in
         GatedBy (mkStmt (selectOnly (SelectExpr call DerivedLabel ::: [])) (advisedByPlan noAdvice) []
                    [MkColumn (fixedColumn GateFn) (TyBuiltin TBool)]))
         (traverseO (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt) gs))
@@ -1042,15 +1047,9 @@ lowerWrite cs admitted env root cr rs advice rp w =
                               ++ joinBy "," (toList (map (\p => printType p.type) fps)) ++ "\n" ++ printFnBody binds fbody))
                   name = spellIn (InternalsSchema root) (Content WriteFn content)
                   spec = MkFnSpec WriteFunction (writeRef w).path name fps fits binds fbody
-                  callSelect = selectOnly (SelectExpr (EFnCall (Installed name) (map EParam (finsBelow args))) DerivedLabel ::: []) in
-              andThen (internalAdvice InLowerProgram root (BodySelect callSelect)) $ \advised =>
+                  call = internalCallStmt root (Content WriteFn content) (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)] in
               mapOutcome (\prepared => ((principal.declName.name, prepared), fnObject spec writerRole readRole advice))
-                (preparedOf (mkStmt callSelect advised (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)]) members rps)
-      where
-        -- `$1 .. $n`, each of n parameters once, in order.
-        finsBelow : (n : Nat) -> List (Fin n)
-        finsBelow Z = []
-        finsBelow (S k) = FZ :: map FS (finsBelow k)
+                (preparedOf call members rps)
     -- A gate's SQL in the write function: its claims the writer side's accessors (the function copied the
     -- prologue's claims into grizzle_w.claims first), its literals the catalogue's. A gate's context is empty, so it
     -- names no column; a parameter is not read by a gate yet.

@@ -100,7 +100,7 @@ helperName ns h = spellIn (InternalsSchema (root ns)) (Fixed h)
 
 -- A call of an installed helper on rendered arguments: the one site a helper call is made at.
 helpOver : {0 ar : Nat} -> FixedObj -> List (Rendered ar) -> Rendered ar
-helpOver h as = MkRendered (h :: concatMap (.helpers) as) (\ns => EFnCall (Installed (helperName ns h)) (map (\a => a.render ns) as))
+helpOver h as = MkRendered (h :: concatMap (.helpers) as) (\ns => EFnCall (Installed (Named (helperName ns h))) (map (\a => a.render ns) as))
 
 -- A call of an installed helper on plain arguments.
 help : {0 ar : Nat} -> FixedObj -> List (SqlExpr ar NotNull) -> Rendered ar

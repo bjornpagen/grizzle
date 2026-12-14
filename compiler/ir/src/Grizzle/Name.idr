@@ -736,7 +736,7 @@ data HandshakeFact
   | HandshakeMaxLocksPerTransaction
 
 ||| Every handshake fact, in the result's column order.
-export
+public export
 allHandshakeFacts : List1 HandshakeFact
 allHandshakeFacts =
   HandshakeMode ::: [ HandshakeRecorded, HandshakeServerVersionNum, HandshakePlanCacheMode, HandshakeJit, HandshakeGeqo

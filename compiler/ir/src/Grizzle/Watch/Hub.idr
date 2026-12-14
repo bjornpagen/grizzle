@@ -107,7 +107,7 @@ scanCores k a (MkPolledScan t bs) =
       subs = FromUnnest (EVar (param k) ::: map (\(j, _) => EVar (param (k + 1 + j))) (numbered 0 bs)) sa
                (FnCols (label 0 :: map (\(j, _) => label (1 + j)) (numbered 0 bs)))
       routeEq = map (\(j, b) => EBinOp OpEq (ECol ca b.name) (ECol sa (label (1 + j)))) (numbered 0 bs)
-      changed = FromTable t.table ca
+      changed = FromTable (Named t.table) ca
       onRoute = \from => case routeEq of
         [] => FromJoin CrossJoin subs from
         (e :: es) => FromJoin (InnerJoin (conjoin (e :: es))) subs from
@@ -130,7 +130,7 @@ watchPoll ty floor scans =
       cores = concatMap (\(i, (k, sc)) => scanCores k (cast (10 * i)) sc) (numbered 1 firsts)
       fa = alias 1
       exceeded = EExists (selectOf (BodySingle (core (SelectExpr (ELit (LitBool True)) DerivedLabel ::: [])
-                   [FromTable floor.table fa] (EBinOp OpLt (fn FnPgSnapshotXmin [s1]) (ECol fa floor.column)))))
+                   [FromTable (Named floor.table) fa] (EBinOp OpLt (fn FnPgSnapshotXmin [s1]) (ECol fa floor.column)))))
       result = ResultTable (MkNonEmpty (MkCompositeField (label 0) (TyBuiltin TPgSnapshot))
                  [ MkCompositeField (label 1) (TyBuiltin TBool)
                  , MkCompositeField (label 2) (TyArray (TyBuiltin TInt8))
@@ -184,14 +184,14 @@ watchGc : Floor -> List (ChangeTable s) -> HubFunction
 watchGc floor tables =
   let fa = alias 1
       raisedName = spell (SubplanName 1)
-      raised = MkUpdateStmt [] floor.table fa
+      raised = MkUpdateStmt [] (Named floor.table) fa
                  (MkSetAssign floor.column (fn FnGreatest [EUnqualCol floor.column,
                     fn FnLeast [fn FnPgSnapshotXmin [s2], EVar (param 0)]]) ::: [])
                  [] DmlNoWhere (ReturningItems DefaultReturningAliases (SelectExpr (ECol fa floor.column) (Labelled (label 0)) ::: []))
       deleteOf = \(i, t) =>
         let ca = alias (cast (10 + i))
             fr = alias (cast (11 + i))
-         in MkDeleteStmt [] t.table ca [FromCte raisedName fr] (DmlWhereExpr (EBinOp OpLt (ECol ca t.xidColumn) (ECol fr (label 0)))) NoRowsReturned
+         in MkDeleteStmt [] (Named t.table) ca [FromCte raisedName fr] (DmlWhereExpr (EBinOp OpLt (ECol ca t.xidColumn) (ECol fr (label 0)))) NoRowsReturned
       deletes = map deleteOf (numbered 0 tables)
       raisedCte = MkCte raisedName [] CteDefault (BodyUpdate raised)
       body = case deletes of

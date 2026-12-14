@@ -171,7 +171,7 @@ keyValueExpr ref sig ty term = case term of
     Found _ => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   KeyClaim name => case lookupAssoc name sig.claims of
-    Found (accessor, cty) => slot cty (EFnCall (Installed accessor) [])
+    Found (accessor, cty) => slot cty (EFnCall (Installed (Named accessor)) [])
     Missing => Left (lockIce ref (Missed . LookupMember MBinding))
   KeyFromRead n col => case lookupAssoc n sig.reads of
     Found fs => fieldTerm (map fst (forget fs)) col
@@ -208,7 +208,7 @@ keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
     cols <- traverse (\(f, _) => colIdent ref f.attributeName) (forget fs)
     Right ([FromUnnest (map (\(_, p) => EVar p) fs) rowsAlias (FnCols cols)], NoWhere)
   Found (StagingTableRows t _) =>
-    Right ( [FromTable t rowsAlias]
+    Right ( [FromTable (Named t) rowsAlias]
           , WhereExpr (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))
                                    (EFnCall (Catalog FnPgCurrentXactId) [])) )
   _ => Left (lockIce ref (Missed . LookupMember MParameter))

@@ -279,7 +279,7 @@ probeExpr st p = case p.pred.spell.spelling st (\_, _ => Internal (MkIce InPlanR
   Done w =>
     let seek = MkSelectStmt []
                  (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-                                [FromTable p.table (aliasIdent p.occurrence)] (whereOf [w]) [] NoHaving))
+                                [FromTable (Named p.table) (aliasIdent p.occurrence)] (whereOf [w]) [] NoHaving))
                  [] NoLimit OffsetFence
         body = existsBody (FromSubquery NonLateral seek (viewPlanName p.occurrence)) []
      in Right (case p.probed of
@@ -327,8 +327,12 @@ mutual
   relItem st env sql outer r k =
     let rr = index k r.rels in
       case rr.source of
-        TableRel o _ q => Right (FromTable q (aliasIdent o))
-        ImportView o v _ => Right (FromTable v (aliasIdent o))
+        TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
+        ImportView o v _ =>
+          Right (FromSubquery NonLateral
+                   (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable (Named v) (viewPlanName o)] NoWhere [] NoHaving))
+                      [] NoLimit OffsetFence)
+                   (aliasIdent o))
         ParamArrays o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
         DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
         FencedRel sig f => case sig.kind of

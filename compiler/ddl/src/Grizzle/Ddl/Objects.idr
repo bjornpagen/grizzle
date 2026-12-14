@@ -783,7 +783,7 @@ clockObjects cs names render owner authority advice =
                     ++ [now, xact]))
           advanced = ECase ((EBinOp OpEq (ECol h xactC) xact, ECol h headC) ::: [])
                        (EFnCall (Catalog FnGreatest) [EExcluded headC, EBinOp OpAdd (ECol h headC) (ELit (LitInt 1))])
-          body = BodyInsert (MkInsertStmt [] headQ h (k0 ::: (ks ++ [headC, xactC])) (InsertValues (values ::: []))
+          body = BodyInsert (MkInsertStmt [] (Named headQ) h (k0 ::: (ks ++ [headC, xactC])) (InsertValues (values ::: []))
                    (ConflictUpdate (ConflictCols (k0 ::: ks)) (MkSetAssign headC advanced ::: [MkSetAssign xactC xact]) NoWhere)
                    (ReturningRows (SelectExpr (ECol h headC) DerivedLabel ::: []))) in
       minted params body

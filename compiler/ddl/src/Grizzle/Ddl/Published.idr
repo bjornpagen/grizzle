@@ -54,7 +54,7 @@ projecting : SqlIdent -> QualIdent -> NonEmpty UserName -> SelectStmt 0
 projecting g source columns =
   let item = \c => SelectExpr (ECol g (spell (UserColumn c))) (Labelled (spell (UserColumn c)))
       MkNonEmpty c cs = columns in
-  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item c ::: map item cs) [FromTable source g] NoWhere [] NoHaving))
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item c ::: map item cs) [FromTable (Named source) g] NoWhere [] NoHaving))
     [] NoLimit NoOffset
 
 -- SELECT on each of a relation's columns, and USAGE on its schema, to one role. A role reading several relations of

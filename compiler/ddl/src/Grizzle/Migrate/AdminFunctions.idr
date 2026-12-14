@@ -67,7 +67,7 @@ col : SqlIdent -> InternalColumn -> SqlExpr 0 NotNull
 col a c = ECol a (colOf c)
 
 from : RootName -> InternalTable -> SqlIdent -> FromItem 0
-from r t a = FromTable (tableOf r t) a
+from r t a = FromTable (tableRef r t) a
 
 selectWhere : List1 (SelectItem 0) -> List (FromItem 0) -> WhereClause 0 -> SelectStmt 0
 selectWhere items fs w = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items fs w [] NoHaving)) [] NoLimit NoOffset
@@ -154,7 +154,7 @@ transition : RootName -> InternalFn
 transition r =
   MkInternalFn TransitionFn [param 0 text, param 1 text] (ResultType bool) Refl
     (Refuses TransitionRefused (Moved
-      (MkUpdateStmt [] (tableOf r TableInstallation) g0 (MkSetAssign (colOf ColState) (var 1) ::: []) []
+      (MkUpdateStmt [] (tableRef r TableInstallation) g0 (MkSetAssign (colOf ColState) (var 1) ::: []) []
         (DmlWhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (var 0))
                                     (EBinOp OpOr (EBinOp OpEq (var 0) (stateLit Ready)) (EBinOp OpEq (var 1) (stateLit Ready)))))
         NoReturning))) False
@@ -166,7 +166,7 @@ export
 cacheProbeBump : RootName -> InternalFn
 cacheProbeBump r =
   MkInternalFn CacheProbeBumpFn [] (ResultType (TyBuiltin TInt8)) Refl
-    (Writes (BodyUpdate (MkUpdateStmt [] (tableOf r TableCacheProbe) g0
+    (Writes (BodyUpdate (MkUpdateStmt [] (tableRef r TableCacheProbe) g0
       (MkSetAssign (colOf ColCount) (EBinOp OpAdd (col g0 ColCount) (ELit (LitInt 1))) ::: []) [] DmlNoWhere
       (ReturningItems DefaultReturningAliases (SelectExpr (col g0 ColCount) (Labelled (colOf ColCount)) ::: []))))) True
 
@@ -178,7 +178,7 @@ recordPlanVerdict r =
   let replaced : InternalColumn -> SetAssign 0
       replaced c = MkSetAssign (colOf c) (EExcluded (colOf c)) in
   MkInternalFn RecordPlanVerdictFn [param 0 text, param 1 text, param 2 text, param 3 (TyArray text)] (ResultType bool) Refl
-    (Writes (BodyInsert (MkInsertStmt [] (tableOf r TablePlanVerdict) g0 (map colOf (ColMode ::: [ColStatement, ColVerdict, ColNotes]))
+    (Writes (BodyInsert (MkInsertStmt [] (tableRef r TablePlanVerdict) g0 (map colOf (ColMode ::: [ColStatement, ColVerdict, ColNotes]))
       (InsertValues ((var 0 ::: [var 1, var 2, var 3]) ::: []))
       (ConflictUpdate (ConflictCols (map colOf (ColMode ::: [ColStatement]))) (replaced ColVerdict ::: [replaced ColNotes]) NoWhere)
       (ReturningRows (trueItem ::: []))))) True

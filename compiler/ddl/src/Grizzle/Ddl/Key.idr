@@ -437,7 +437,7 @@ litRefs _                 acc = acc
 -- pg_catalog's functions are PostgreSQL's own; an installed one is an object of the install.
 fnRefKeys : FnRef -> Acc
 fnRefKeys (Catalog _)   acc = acc
-fnRefKeys (Installed q) acc = OnObject (fnKey q) :: acc
+fnRefKeys (Installed q) acc = OnObject (fnKey (objIdent q)) :: acc
 
 -- The relations, functions and types a statement names; CTE names are local and name nothing. Every recursion is
 -- on a direct subterm (a non-empty list is matched, never converted), so it is structural.
@@ -550,7 +550,7 @@ mutual
   fromsRefs (f :: fs) acc = fromRefs f (fromsRefs fs acc)
 
   fromRefs : FromItem ar -> Acc
-  fromRefs (FromTable t _)                  acc = OnObject (typeRelKey t) :: acc
+  fromRefs (FromTable t _)                  acc = OnObject (typeRelKey (objIdent t)) :: acc
   fromRefs (FromCte _ _)                    acc = acc
   fromRefs (FromSubquery _ q _)             acc = selectRefs q acc
   fromRefs (FromUnnest (a ::: as) _ _)      acc = exprRefs a (exprsRefs as acc)
@@ -558,7 +558,7 @@ mutual
   fromRefs (FromOwnedOutside _ _ _)         acc = acc
   fromRefs (FromExtensionsAbsent _ _ _ _)   acc = acc
   fromRefs (FromLargeObjects _ _ _)          acc = acc
-  fromRefs (FromInstalled f as _ _)         acc = OnObject (fnKey f) :: exprsRefs as acc
+  fromRefs (FromInstalled f as _ _)         acc = OnObject (fnKey (objIdent f)) :: exprsRefs as acc
   fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
   fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)
 
@@ -591,15 +591,15 @@ mutual
 
   insertRefs : InsertStmt ar -> Acc
   insertRefs (MkInsertStmt ctes t _ _ (InsertValues (r ::: rs)) oc ret) acc =
-    ctesRefs ctes (OnObject (typeRelKey t) :: rowRefs r (rowsRefs rs (conflictRefs oc (rowsReturningRefs ret acc))))
+    ctesRefs ctes (OnObject (typeRelKey (objIdent t)) :: rowRefs r (rowsRefs rs (conflictRefs oc (rowsReturningRefs ret acc))))
   insertRefs (MkInsertStmt ctes t _ _ (InsertSelect q) oc ret) acc =
-    ctesRefs ctes (OnObject (typeRelKey t) :: selectRefs q (conflictRefs oc (rowsReturningRefs ret acc)))
+    ctesRefs ctes (OnObject (typeRelKey (objIdent t)) :: selectRefs q (conflictRefs oc (rowsReturningRefs ret acc)))
 
   updateRefs : UpdateStmt ar -> Acc
   updateRefs (MkUpdateStmt ctes t _ (MkSetAssign _ e ::: ss) from w ret) acc =
-    ctesRefs ctes (OnObject (typeRelKey t) :: exprRefs e (setsRefs ss (fromsRefs from (dmlWhereRefs w (returningRefs ret acc)))))
+    ctesRefs ctes (OnObject (typeRelKey (objIdent t)) :: exprRefs e (setsRefs ss (fromsRefs from (dmlWhereRefs w (returningRefs ret acc)))))
 
   deleteRefs : DeleteStmt ar -> Acc
   deleteRefs (MkDeleteStmt ctes t _ us w ret) acc =
-    ctesRefs ctes (OnObject (typeRelKey t) :: fromsRefs us (dmlWhereRefs w (rowsReturningRefs ret acc)))
+    ctesRefs ctes (OnObject (typeRelKey (objIdent t)) :: fromsRefs us (dmlWhereRefs w (rowsReturningRefs ret acc)))
 

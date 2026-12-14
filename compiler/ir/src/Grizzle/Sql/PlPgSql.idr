@@ -55,25 +55,19 @@ public export
 NoBodies : Evidence
 NoBodies = MkEvidence (\_, _, _ => ()) (\_, _ => ())
 
-||| Every relation and installed function `b` names lies in `root`'s internals schema: a statement over the
-||| installation's own fixed tables, which grizzle writes and never plans a choice for. Decided through every FROM item,
-||| CTE, subquery and call, so a CTE or a subquery over a user relation does not pass.
-public export
-readsInternalsOnly : RootName -> SqlBody ar -> Bool
-readsInternalsOnly root b = all (\q => q.schema == spell (InternalsSchema root)) (relationsNamed b)
-
 ||| A statement's advice, with why it is that statement's: its plan's (`Planned`, the planner's evidence alone mints
-||| it), or none, for a statement over the installation's internals alone (`Internal`, decided over the statement).
+||| it), or none, for a statement naming no object but the installation's internals (`Internal`, its form's: every object it
+||| names, through every FROM item, CTE, subquery and call, is an `Internals` reference, proved by reducing the walk).
 public export
 data Advised : (0 ev : Evidence) -> SqlBody ar -> Type where
   Planned : (a : Advice) -> (0 by : ev.advice b a) -> Advised ev b
-  Internal : (root : RootName) -> (0 only : readsInternalsOnly root b = True) -> Advised ev b
+  Internal : (0 only : relationsNamed b = []) -> Advised ev b
 
 ||| The advice an Advised statement runs under.
 public export
 adviceOf : Advised ev b -> Advice
 adviceOf (Planned a _) = a
-adviceOf (Internal _ _) = noAdvice
+adviceOf (Internal _) = noAdvice
 
 ||| Where a body statement's rows go.
 public export

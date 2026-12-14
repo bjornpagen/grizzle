@@ -284,7 +284,7 @@ generatedOf b (MkChecked i _ c _) =
   andThen (loweredOf i.advice (importsOf b) c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
-          (both (andThen (fenceOf b root) (\own => adminText root (publishersOf b root) own lw.extensions)) (both (documentsOf i lw) (exportsComputed c lw)))))
+          (both (mapOutcome (\own => adminText root (publishersOf b root) own lw.extensions) (fenceOf b root)) (both (documentsOf i lw) (exportsComputed c lw)))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.

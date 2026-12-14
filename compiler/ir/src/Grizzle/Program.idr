@@ -5,11 +5,9 @@ import Data.List1
 import Data.Fin
 import Data.Vect
 import Data.String
-import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
-import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.PgAxiom
 import Grizzle.Encoding.Sha256
@@ -235,26 +233,32 @@ param = EParam
 setConfig : {0 ar : Nat} -> (s : Setting) -> (0 ok : Assignable s) -> SqlExpr ar NotNull -> SelectItem ar
 setConfig s ok v = SelectExpr (ESetConfig s ok v) DerivedLabel
 
-||| A fixed internals statement's advice: none, every relation and function its body names being the installation's
-||| internals (decided over the body; any other it names is an internal error of `pass`).
-export
-internalAdvice : Pass -> (root : RootName) -> (b : SqlBody n) -> Outcome (Advised ev b)
-internalAdvice pass root b = case decEq (readsInternalsOnly root b) True of
-  Yes only => Done (Grizzle.Sql.PlPgSql.Internal root only)
-  No _ => Grizzle.Refusal.Internal (MkIce pass (Rejected InternalsReadOutside WholeInstallation))
+-- A login's fixed statement: a SELECT of the login's own protocol over the installation's internals alone (proved by
+-- its form), no program's, so under no planner's evidence (NoBodies) and advised by none.
+fixedStmt : {n : Nat} -> RootName -> (q : SelectStmt n) -> {auto 0 only : relationsNamed (BodySelect q) = []} -> Vect n SqlType
+         -> List Column -> Stmt NoBodies
+fixedStmt _ q params columns = mkStmt q (Internal only) params columns
 
--- A login's fixed statement: a SELECT of the login's own protocol, no program's, so under no planner's evidence
--- (NoBodies) and no advice.
-fixedStmt : {n : Nat} -> RootName -> (q : SelectStmt n) -> Vect n SqlType -> List Column -> Stmt NoBodies
-fixedStmt _ q params columns = mkStmt q (Planned noAdvice ()) params columns
 
 ||| A SELECT of items alone, from no relation.
 export
 selectOnly : {0 ar : Nat} -> List1 (SelectItem ar) -> SelectStmt ar
 selectOnly is = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
+||| A call of an internals function on `$1 .. $n`, as a prepared statement: advised by none, its body naming the
+||| internals alone (paramsWalkNone).
+export
+internalCallStmt : {n : Nat} -> RootName -> Obj -> Vect n SqlType -> List Column -> Stmt ev
+internalCallStmt root fn types columns =
+  mkStmt (selectOnly (SelectExpr (EFnCall (Installed (Internals root fn)) (paramExprs (finsBelow n))) DerivedLabel ::: []))
+    (Internal (rewrite paramsWalkNone {p = n} (finsBelow n) in Refl)) types columns
+  where
+    finsBelow : (k : Nat) -> List (Fin k)
+    finsBelow Z = []
+    finsBelow (S k) = FZ :: map FS (finsBelow k)
+
 internalFn : RootName -> FixedObj -> FnRef
-internalFn root f = Installed (spellIn (InternalsSchema root) (Fixed f))
+internalFn root f = Installed (Internals root (Fixed f))
 
 ||| The prologue: the one SELECT after BEGIN of every call, run as the login: `$1` the role (SET ROLE into its read
 ||| role), `$2` the remaining deadline in whole milliseconds (statement and lock timeouts: no transaction_timeout,
@@ -311,17 +315,26 @@ fact HandshakeFromCollapseLimit = (ECast (ECurrentSetting FromCollapseLimit) (Ty
 fact HandshakeStash = (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText (pgText ""))), text)
 fact HandshakeMaxLocksPerTransaction = (ECast (ECurrentSetting MaxLocksPerTransaction) (TyBuiltin TInt4), TyBuiltin TInt4)
 
+-- Each fact selected under its column's name, in order (a walk the statement's proof reduces through).
+projected : List1 HandshakeFact -> List1 (SelectItem 0)
+projected (f ::: fs) = project f ::: go fs
+  where
+    project : HandshakeFact -> SelectItem 0
+    project g = SelectExpr (fst (fact g)) (Labelled (spell (HandshakeColumn g)))
+    go : List HandshakeFact -> List (SelectItem 0)
+    go [] = []
+    go (g :: gs) = project g :: go gs
+
 ||| The handshake's one row, every column one of allHandshakeFacts in its order, from one list: the projection and the
 ||| wire columns cannot differ. The session's settings are read as the calling session; the recorded advice mode is the
 ||| internals `handshake()` function's one column.
 export
 handshakeStmt : RootName -> Stmt NoBodies
 handshakeStmt root =
-  let project = \f => SelectExpr (fst (fact {ar = 0} f)) (Labelled (spell (HandshakeColumn f)))
-      column = \f => MkColumn (handshakeText f) (snd (fact {ar = 0} f)) in
+  let column = \f => MkColumn (handshakeText f) (snd (fact {ar = 0} f)) in
   fixedStmt root
-    (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map project allHandshakeFacts)
-      [FromInstalled (spellIn (InternalsSchema root) (Fixed HandshakeFn)) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))
+    (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (projected allHandshakeFacts)
+      [FromInstalled (Internals root (Fixed HandshakeFn)) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))
       [] NoLimit NoOffset)
     [] (map column (forget allHandshakeFacts))
 
@@ -332,7 +345,7 @@ cacheProbeReadStmt root =
   let g = spell (Alias 0) in
   fixedStmt root
     (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol g (spell (Fixed CacheProbeCount))) DerivedLabel ::: [])
-      [FromTable (spellIn (InternalsSchema root) (Fixed CacheProbeTable)) g] NoWhere [] NoHaving)) [] NoLimit NoOffset)
+      [FromTable (Internals root (Fixed CacheProbeTable)) g] NoWhere [] NoHaving)) [] NoLimit NoOffset)
     [] [MkColumn (fixedColumn CacheProbeCount) (TyBuiltin TInt8)]
 
 export

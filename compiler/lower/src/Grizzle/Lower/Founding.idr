@@ -59,13 +59,13 @@ foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& r
       -- the keys the change writes at, each once
       keys : SelectStmt ar
       keys = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll labelled items filter [] NoHaving)) [] NoLimit NoOffset
-      found = MkInsertStmt [] table f (appendLast cols1 founder)
+      found = MkInsertStmt [] (Named table) f (appendLast cols1 founder)
                 (InsertSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll
                    (appendLast labelled (SelectExpr thisTransaction (Labelled founder))) items filter [] NoHaving))
                    [] NoLimit NoOffset))
                 (ConflictNothing (ConflictCols cols1)) NoRowsReturned
       violation = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map (\c => SelectExpr (ECol f c) (Labelled c)) cols1)
-                    [FromTable table f, FromSubquery NonLateral keys nw]
+                    [FromTable (Named table) f, FromSubquery NonLateral keys nw]
                     (WhereExpr (EBinOp OpAnd (keyJoin f nw columns) (EBinOp OpNeq (ECol f founder) thisTransaction))) [] NoHaving))
                     [] NoLimit NoOffset
   Right [ PlRun noAdvice (BodyInsert found) NoCapture

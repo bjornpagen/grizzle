@@ -45,6 +45,8 @@ record AdminStmt where
   params    : Vect arity SqlType
   statement : SqlBody arity
   columns   : List Column
+  ||| It names no object but the installation's internals (proved by its form, so it is advised by none).
+  {auto 0 internalsOnly : relationsNamed statement = []}
 
 ||| `grizzle migrate`'s statements over the installation's internals tables.
 public export
@@ -153,6 +155,11 @@ internalsOf = InternalsSchema
 export
 tableOf : RootName -> InternalTable -> QualIdent
 tableOf r t = spellIn (internalsOf r) (Fixed (internalTable t))
+
+||| An internals table as a statement names it: an internals object of the installation, never a checked relation.
+export
+tableRef : RootName -> InternalTable -> ObjRef
+tableRef r t = Internals r (Fixed (internalTable t))
 
 export
 colOf : InternalColumn -> SqlIdent
@@ -291,19 +298,19 @@ select items from w order = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll 
 readOf : RootName -> InternalTable -> List1 (InternalColumn, SqlType) -> List (OrderItem 0) -> AdminStmt
 readOf r t cols order =
   MkAdminStmt []
-    (BodySelect (select (map (\(c, _) => item alias c) cols) [FromTable (tableOf r t) alias] NoWhere order))
+    (BodySelect (select (map (\(c, _) => item alias c) cols) [FromTable (tableRef r t) alias] NoWhere order))
     (map (\(c, ty) => MkColumn (identText (colOf c)) ty) (forget cols))
 
 ascBy : {0 ar : Nat} -> InternalColumn -> OrderItem ar
 ascBy c = MkOrderItem (ECol alias (colOf c)) SortAsc
 
 insertOf : {0 ar : Nat} -> RootName -> InternalTable -> List1 InternalColumn -> List1 (SqlExpr ar NotNull) -> InsertStmt ar
-insertOf r t cs vs = MkInsertStmt [] (tableOf r t) alias (map colOf cs) (InsertValues (vs ::: [])) NoConflict NoRowsReturned
+insertOf r t cs vs = MkInsertStmt [] (tableRef r t) alias (map colOf cs) (InsertValues (vs ::: [])) NoConflict NoRowsReturned
 
 -- An insert that leaves a row already standing under the key `k` as it is.
 insertKept : {0 ar : Nat} -> RootName -> InternalTable -> List1 InternalColumn -> List1 (SqlExpr ar NotNull) -> (k : List1 InternalColumn) -> InsertStmt ar
 insertKept r t cs vs k =
-  MkInsertStmt [] (tableOf r t) alias (map colOf cs) (InsertValues (vs ::: [])) (ConflictNothing (ConflictCols (map colOf k))) NoRowsReturned
+  MkInsertStmt [] (tableRef r t) alias (map colOf cs) (InsertValues (vs ::: [])) (ConflictNothing (ConflictCols (map colOf k))) NoRowsReturned
 
 ||| LOCK every internals table the folder reads or writes SHARE ROW EXCLUSIVE NOWAIT, in one statement and one order: a
 ||| held lock answers 55P03 at once (the CLI retries in a fresh transaction until its bounded wait ends), and a lease's
@@ -334,7 +341,7 @@ historyInstall : RootName -> AdminStmt
 historyInstall r =
   let probe = MkCte (spell (SubplanName 1)) [] CteDefault
                 (BodyInsert (insertOf r TableCacheProbe (ColId ::: [ColCount]) (ELit (LitBool True) ::: [ELit (LitInt 0)]))) in
-  MkAdminStmt [text] (BodyInsert (MkInsertStmt [probe] (tableOf r TableInstallation) alias (map colOf (ColId ::: [ColState, ColAdviceMode]))
+  MkAdminStmt [text] (BodyInsert (MkInsertStmt [probe] (tableRef r TableInstallation) alias (map colOf (ColId ::: [ColState, ColAdviceMode]))
     (InsertValues ((ELit (LitBool True) ::: [stateLit Ready, EParam 0]) ::: [])) NoConflict NoRowsReturned))
     []
 
@@ -342,7 +349,7 @@ historyInstall r =
 moveCall : {from, to : InstallationState} -> RootName -> Move from to -> AdminStmt
 moveCall r _ =
   MkAdminStmt []
-    (BodySelect (select (SelectExpr (EFnCall (Installed (spellIn (internalsOf r) (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
+    (BodySelect (select (SelectExpr (EFnCall (Installed (Internals r (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
                         [] NoWhere []))
     [MkColumn (identText (spell (Fixed TransitionFn))) (TyBuiltin TBool)]
 
@@ -367,13 +374,13 @@ export
 historyAdviceMode : RootName -> AdminStmt
 historyAdviceMode r =
   MkAdminStmt [text]
-    (BodyUpdate (MkUpdateStmt [] (tableOf r TableInstallation) alias (MkSetAssign (colOf ColAdviceMode) (EParam 0) ::: []) [] DmlNoWhere NoReturning))
+    (BodyUpdate (MkUpdateStmt [] (tableRef r TableInstallation) alias (MkSetAssign (colOf ColAdviceMode) (EParam 0) ::: []) [] DmlNoWhere NoReturning))
     []
 
 ||| Every accepted contract withdrawn, before the folder accepts its set.
 export
 historyWithdraw : RootName -> AdminStmt
-historyWithdraw r = MkAdminStmt [] (BodyDelete (MkDeleteStmt [] (tableOf r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) []
+historyWithdraw r = MkAdminStmt [] (BodyDelete (MkDeleteStmt [] (tableRef r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) []
 
 ||| One installation contract ($1, its id) accepted; one the internals hold. Accepting it again changes nothing.
 export
@@ -410,7 +417,7 @@ export
 historyDrain : RootName -> AdminStmt
 historyDrain r =
   MkAdminStmt [text]
-    (BodyDelete (MkDeleteStmt [] (tableOf r TableBindingLease) alias []
+    (BodyDelete (MkDeleteStmt [] (tableRef r TableBindingLease) alias []
        (DmlWhereExpr (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
     []
 

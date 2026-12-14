@@ -72,19 +72,19 @@ data Write : (ar : Nat) -> Type where
 export
 plainWrite : {0 ar : Nat} -> Write ar -> SqlStmt ar
 plainWrite (WriteInsert cs t a cols src oc ret) =
-  StmtInsert (MkInsertStmt cs t a cols src oc (rowsReturning ret))
+  StmtInsert (MkInsertStmt cs (Named t) a cols src oc (rowsReturning ret))
   where
     rowsReturning : List (SqlExpr ar NotNull) -> RowsReturning ar
     rowsReturning [] = NoRowsReturned
     rowsReturning (e :: es) = ReturningRows (map (\x => SelectExpr x DerivedLabel) (e ::: es))
 plainWrite (WriteUpdate cs t a sets from wh ret) =
-  StmtUpdate (MkUpdateStmt cs t a sets from wh (updateReturning ret))
+  StmtUpdate (MkUpdateStmt cs (Named t) a sets from wh (updateReturning ret))
   where
     updateReturning : List (SqlExpr ar NotNull) -> ReturningClause ar
     updateReturning [] = NoReturning
     updateReturning (e :: es) = ReturningItems DefaultReturningAliases (map (\x => SelectExpr x DerivedLabel) (e ::: es))
 plainWrite (WriteDelete cs t a us wh ret) =
-  StmtDelete (MkDeleteStmt cs t a us wh (rowsReturning ret))
+  StmtDelete (MkDeleteStmt cs (Named t) a us wh (rowsReturning ret))
   where
     rowsReturning : List (SqlExpr ar NotNull) -> RowsReturning ar
     rowsReturning [] = NoRowsReturned
@@ -172,7 +172,7 @@ appendInsert names ct source routed =
       changeRows = case routed of
         RoutedRows labelAt => appendRows ct (rows names) (map labelAt at) source
         RoutedOldNew oldAt newAt => oldAndNew names ct (map oldAt at) (map newAt at) source
-   in MkInsertStmt [] (changeTable ct) (appendAlias names) (xidColumn ct ::: map fst (route ct)) (InsertSelect changeRows)
+   in MkInsertStmt [] (Named (changeTable ct)) (appendAlias names) (xidColumn ct ::: map fst (route ct)) (InsertSelect changeRows)
         NoConflict NoRowsReturned
 
 ||| How a write's data-changing CTE reads the rows it changed in its RETURNING: an UPDATE by its RETURNING WITH's old
@@ -225,13 +225,13 @@ writtenBody names ct w =
    in case w of
         WriteInsert cs t a cols src oc ret =>
           let (route, routed) = routeItems names ct (Changed a) p
-           in (BodyInsert (MkInsertStmt [] t a cols src oc (rowsReturning (programItems ret ++ forget route))), cs, routed)
+           in (BodyInsert (MkInsertStmt [] (Named t) a cols src oc (rowsReturning (programItems ret ++ forget route))), cs, routed)
         WriteDelete cs t a us wh ret =>
           let (route, routed) = routeItems names ct (Changed a) p
-           in (BodyDelete (MkDeleteStmt [] t a us wh (rowsReturning (programItems ret ++ forget route))), cs, routed)
+           in (BodyDelete (MkDeleteStmt [] (Named t) a us wh (rowsReturning (programItems ret ++ forget route))), cs, routed)
         WriteUpdate cs t a sets from wh ret =>
           let (route, routed) = routeItems names ct (OldAndNew (oldRow names) (newRow names)) p
-           in (BodyUpdate (MkUpdateStmt [] t a sets from wh (updateReturning (programItems ret ++ forget route))), cs, routed)
+           in (BodyUpdate (MkUpdateStmt [] (Named t) a sets from wh (updateReturning (programItems ret ++ forget route))), cs, routed)
   where
     programCount : Write ar -> Nat
     programCount (WriteInsert _ _ _ _ _ _ ret) = length ret

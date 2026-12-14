@@ -258,8 +258,6 @@ data IceVerdict : Type where
   ||| The planner failed a read, or a selected plan does not project.
   PlanFailed : IceVerdict
   PlanNotProjecting : IceVerdict
-  ||| A fixed internals statement names a relation or function outside the installation's internals schema.
-  InternalsReadOutside : IceVerdict
   ||| The lock plan left a dangerous cycle, took row locks out of rank order, or is malformed.
   DangerousCycleLeft : IceVerdict
   RowLocksUnordered : IceVerdict
@@ -533,7 +531,6 @@ verdictDoc SnapshotsDoNotDiff = "the committed snapshot and the next one do not 
 verdictDoc ProgramRole = "a program run as a role that may not run it"
 verdictDoc PlanFailed = "the planner failed a read"
 verdictDoc PlanNotProjecting = "a selected plan does not project"
-verdictDoc InternalsReadOutside = "a fixed internals statement names a relation outside the internals schema"
 verdictDoc DangerousCycleLeft = "the lock plan left a dangerous cycle"
 verdictDoc RowLocksUnordered = "the lock plan takes exposed row locks out of rank order"
 verdictDoc LockPlanMalformed = "the lock plan holds a lock twice, past its programs, or under a snapshot read"

@@ -432,12 +432,23 @@ catalogFnName FnJsonbExtractPathText = "jsonb_extract_path_text"
 catalogFnName FnRecordImageNe = "record_image_ne"
 catalogFnName FnNumNulls = "num_nulls"
 
+||| An object a statement names: the checked schema's, spelled (`Named`), or the installation's own, an object of its
+||| root's internals schema (`Internals`). A statement over the internals alone names no `Named` object, by its form.
+public export
+data ObjRef = Named QualIdent | Internals RootName Obj
+
+||| The qualified name an object reference prints as.
+public export
+objIdent : ObjRef -> QualIdent
+objIdent (Named q) = q
+objIdent (Internals r o) = spellIn (InternalsSchema r) o
+
 ||| A function a statement calls: a pg_catalog one (bare; pg_catalog is searched first) or an installed one, qualified
 ||| (grizzle's own functions, each NOT NULL on NOT NULL arguments by its definition).
 public export
 data FnRef : Type where
   Catalog : CatalogFn -> FnRef
-  Installed : QualIdent -> FnRef
+  Installed : ObjRef -> FnRef
 
 ||| Whether a FROM subquery may read the FROM items before it (`LATERAL`). A FROM function always may (PostgreSQL reads a
 ||| function call in FROM as lateral), so only a subquery states it.
@@ -627,7 +638,7 @@ mutual
   ||| exact.
   public export
   data FromItem : (p : Nat) -> Type where
-    FromTable : (table : QualIdent) -> (alias : SqlIdent) -> FromItem p
+    FromTable : (table : ObjRef) -> (alias : SqlIdent) -> FromItem p
     FromCte : (cte : SqlIdent) -> (alias : SqlIdent) -> FromItem p
     FromSubquery : LateralMode -> (query : SelectStmt p) -> (alias : SqlIdent) -> FromItem p
     ||| `unnest(a, …)`: its arrays read together, row by row (at least one: `unnest()` is no call PostgreSQL has).
@@ -648,7 +659,7 @@ mutual
     FromExtensionsAbsent : (needed : List Extension) -> (alias : SqlIdent) -> (name : SqlIdent) -> (schema : SqlIdent)
                         -> FromItem p
     ||| An installed function returning rows.
-    FromInstalled : (fn : QualIdent) -> (args : List (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
+    FromInstalled : (fn : ObjRef) -> (args : List (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
                  -> FromItem p
     FromJoin : (kind : JoinKind p) -> (lhs : FromItem p) -> (rhs : FromItem p) -> FromItem p
 
@@ -713,7 +724,7 @@ mutual
 
   public export
   data InsertStmt : (p : Nat) -> Type where
-    MkInsertStmt : (ctes : List (Cte p)) -> (table : QualIdent) -> (alias : SqlIdent) -> (cols : List1 SqlIdent)
+    MkInsertStmt : (ctes : List (Cte p)) -> (table : ObjRef) -> (alias : SqlIdent) -> (cols : List1 SqlIdent)
                 -> (source : InsertSource p) -> (onConflict : OnConflict p) -> (returning : RowsReturning p)
                 -> InsertStmt p
 
@@ -725,13 +736,13 @@ mutual
 
   public export
   data UpdateStmt : (p : Nat) -> Type where
-    MkUpdateStmt : (ctes : List (Cte p)) -> (table : QualIdent) -> (alias : SqlIdent) -> (sets : List1 (SetAssign p))
+    MkUpdateStmt : (ctes : List (Cte p)) -> (table : ObjRef) -> (alias : SqlIdent) -> (sets : List1 (SetAssign p))
                 -> (from : List (FromItem p)) -> (whereClause : DmlWhere p) -> (returning : ReturningClause p)
                 -> UpdateStmt p
 
   public export
   data DeleteStmt : (p : Nat) -> Type where
-    MkDeleteStmt : (ctes : List (Cte p)) -> (table : QualIdent) -> (alias : SqlIdent) -> (usingItems : List (FromItem p))
+    MkDeleteStmt : (ctes : List (Cte p)) -> (table : ObjRef) -> (alias : SqlIdent) -> (usingItems : List (FromItem p))
                 -> (whereClause : DmlWhere p) -> (returning : RowsReturning p) -> DeleteStmt p
 
 ||| A top statement, indexed by the parameters its text binds: a query or data-changing statement its own, every other
@@ -780,36 +791,46 @@ data WithinLimitsResult : SqlStmt p -> Type where
 
 -- One walk gathers what a statement's tree states beyond its parameters (its index): the widest call, the widest row,
 -- and every relation and installed function it names (read or written), in tree order.
+public export
 record Walk where
   constructor MkWalk
   fnArgs : Nat
   columns : Nat
   relations : List QualIdent
 
+public export
 widths : Nat -> Nat -> Walk
 widths a c = MkWalk a c []
 
+public export
 none : Walk
 none = widths 0 0
 
-named : QualIdent -> Walk
-named q = MkWalk 0 0 [q]
+public export
+named : ObjRef -> Walk
+named (Named q) = MkWalk 0 0 [q]
+named (Internals _ _) = widths 0 0
 
+public export
 join : Walk -> Walk -> Walk
 join (MkWalk b c rs) (MkWalk y z qs) = MkWalk (max b y) (max c z) (rs ++ qs)
 
+public export
 listLength1 : List1 a -> Nat
 listLength1 (_ ::: xs) = S (length xs)
 
+public export
 fnColumnCount : FnColumns -> Nat
 fnColumnCount (FnCols cs) = length cs
 fnColumnCount (FnColsOrdinal cs _) = S (listLength1 cs)
 
+public export
 fnNamed : FnRef -> Walk
 fnNamed (Catalog _) = none
-fnNamed (Installed q) = named q
+fnNamed (Installed o) = named o
 
 mutual
+  public export
   wExpr : SqlExpr p n -> Walk
   wExpr (ELit _) = none
   wExpr (EParam _) = none
@@ -847,45 +868,56 @@ mutual
   wExpr (ERunning a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
   wExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
 
+  public export
   wRunning : RunningAgg p -> Walk
   wRunning RunCount = none
   wRunning (RunSum e) = join (widths 1 0) (wExpr e)
   wRunning (RunMax e) = join (widths 1 0) (wExpr e)
 
+  public export
   wExprs : List (SqlExpr p NotNull) -> Walk
   wExprs [] = none
   wExprs (e :: es) = join (wExpr e) (wExprs es)
 
+  public export
   wPairs : List (SqlExpr p NotNull, SqlExpr p NotNull) -> Walk
   wPairs [] = none
   wPairs ((a, b) :: rest) = join (join (wExpr a) (wExpr b)) (wPairs rest)
 
+  public export
   wOrder : List (OrderItem p) -> Walk
   wOrder [] = none
   wOrder (MkOrderItem e _ :: rest) = join (wExpr e) (wOrder rest)
 
+  public export
   wAgg : AggCall p -> Walk
   wAgg (AggUnary _ _ a os) = join (widths 1 0) (join (wExpr a) (wOrder os))
 
+  public export
   wWhere : WhereClause p -> Walk
   wWhere NoWhere = none
   wWhere (WhereExpr e) = wExpr e
 
+  public export
   wItem : SelectItem p -> Walk
   wItem (SelectExpr e _) = wExpr e
   wItem SelectStar = none
 
+  public export
   wItems : List (SelectItem p) -> Walk
   wItems [] = none
   wItems (i :: rest) = join (wItem i) (wItems rest)
 
+  public export
   wRow : List1 (SqlExpr p NotNull) -> Walk
   wRow (e ::: es) = join (widths 0 (S (length es))) (join (wExpr e) (wExprs es))
 
+  public export
   wRows : List (List1 (SqlExpr p NotNull)) -> Walk
   wRows [] = none
   wRows (r :: rs) = join (wRow r) (wRows rs)
 
+  public export
   wFrom : FromItem p -> Walk
   wFrom (FromTable t _) = named t
   wFrom (FromCte _ _) = none
@@ -900,88 +932,109 @@ mutual
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)
 
+  public export
   wFroms : List (FromItem p) -> Walk
   wFroms [] = none
   wFroms (f :: fs) = join (wFrom f) (wFroms fs)
 
+  public export
   wCore : SelectCore p -> Walk
   wCore (MkSelectCore _ (i ::: is) fr wh gb hv) =
     join (widths 0 (S (length is)))
       (join (wItem i) (join (wItems is) (join (wFroms fr) (join (wWhere wh) (join (wExprs gb) (wHaving hv))))))
 
+  public export
   wHaving : HavingClause p -> Walk
   wHaving NoHaving = none
   wHaving (HavingExpr e) = wExpr e
 
+  public export
   wCores : List (SelectCore p) -> Walk
   wCores [] = none
   wCores (c :: cs) = join (wCore c) (wCores cs)
 
+  public export
   wSelectBody : SelectBody p -> Walk
   wSelectBody (BodySingle c) = wCore c
   wSelectBody (BodyUnion _ c (d ::: ds)) = join (wCore c) (join (wCore d) (wCores ds))
 
+  public export
   wLimit : LimitClause p -> Walk
   wLimit NoLimit = none
   wLimit (LimitExpr e) = wExpr e
 
+  public export
   wCtes : List (Cte p) -> Walk
   wCtes [] = none
   wCtes (MkCte _ cols _ b :: cs) = join (widths 0 (length cols)) (join (wBody b) (wCtes cs))
 
+  public export
   wBody : SqlBody p -> Walk
   wBody (BodySelect q) = wSelect q
   wBody (BodyInsert q) = wInsert q
   wBody (BodyUpdate q) = wUpdate q
   wBody (BodyDelete q) = wDelete q
 
+  public export
   wSelect : SelectStmt p -> Walk
   wSelect (MkSelectStmt cs b os l _) = join (wCtes cs) (join (wSelectBody b) (join (wOrder os) (wLimit l)))
 
+  public export
   wSets : List (SetAssign p) -> Walk
   wSets [] = none
   wSets (MkSetAssign _ e :: rest) = join (wExpr e) (wSets rest)
 
+  public export
   wSets1 : List1 (SetAssign p) -> Walk
   wSets1 (MkSetAssign _ e ::: rest) = join (widths 0 (S (length rest))) (join (wExpr e) (wSets rest))
 
+  public export
   wReturning : ReturningClause p -> Walk
   wReturning NoReturning = none
   wReturning (ReturningItems _ (i ::: is)) = join (widths 0 (S (length is))) (join (wItem i) (wItems is))
 
+  public export
   wConflict : OnConflict p -> Walk
   wConflict (ConflictUpdate t ss wh) = join (wTarget t) (join (wSets1 ss) (wWhere wh))
   wConflict NoConflict = none
   wConflict (ConflictNothing t) = wTarget t
   wConflict (ConflictDoSelect t _) = wTarget t
 
+  public export
   wTarget : ConflictTarget -> Walk
   wTarget (ConflictCols cs) = widths 0 (listLength1 cs)
   wTarget (ConflictConstraint _) = none
 
+  public export
   wRowsReturning : RowsReturning p -> Walk
   wRowsReturning NoRowsReturned = none
   wRowsReturning (ReturningRows (i ::: is)) = join (widths 0 (S (length is))) (join (wItem i) (wItems is))
 
+  public export
   wDml : DmlWhere p -> Walk
   wDml (DmlWhereExpr e) = wExpr e
   wDml DmlNoWhere = none
 
+  public export
   wInsert : InsertStmt p -> Walk
   wInsert (MkInsertStmt cs t _ cols src oc ret) =
     join (named t) $ join (wCtes cs) (join (widths 0 (listLength1 cols)) (join (wSource src) (join (wConflict oc) (wRowsReturning ret))))
 
+  public export
   wSource : InsertSource p -> Walk
   wSource (InsertValues (r ::: rs)) = join (wRow r) (wRows rs)
   wSource (InsertSelect q) = wSelect q
 
+  public export
   wUpdate : UpdateStmt p -> Walk
   wUpdate (MkUpdateStmt cs t _ ss fr wh ret) =
     join (named t) $ join (wCtes cs) (join (wSets1 ss) (join (wFroms fr) (join (wDml wh) (wReturning ret))))
 
+  public export
   wDelete : DeleteStmt p -> Walk
   wDelete (MkDeleteStmt cs t _ us wh ret) = join (named t) $ join (wCtes cs) (join (wFroms us) (join (wDml wh) (wRowsReturning ret)))
 
+public export
 wStmt : SqlStmt p -> Walk
 wStmt (StmtSelect q) = wSelect q
 wStmt (StmtInsert q) = wInsert q
@@ -998,9 +1051,21 @@ wStmt (StmtLockTable ts _ _) = none
 
 ||| Every relation and installed function a statement body names, read or written, through every FROM item, CTE,
 ||| subquery and call, in tree order.
-export
+public export
 relationsNamed : SqlBody p -> List QualIdent
 relationsNamed b = (wBody b).relations
+
+||| `$n` for each parameter listed, in order.
+public export
+paramExprs : List (Fin p) -> List (SqlExpr p NotNull)
+paramExprs [] = []
+paramExprs (f :: fs) = EParam f :: paramExprs fs
+
+||| Parameters name no object and call nothing: a list of `$n`s walks to nothing.
+public export
+paramsWalkNone : (fs : List (Fin p)) -> wExprs (paramExprs fs) = MkWalk 0 0 []
+paramsWalkNone [] = Refl
+paramsWalkNone (_ :: fs) = rewrite paramsWalkNone fs in Refl
 
 -- The Bind parameters a statement's execution passes: its own, or, for PREPARE and EXECUTE, the prepared body's (one
 -- type, or one literal, each).
