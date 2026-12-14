@@ -55,6 +55,62 @@ data AdviceItem
   | SemijoinNonUniqueItem InnerSide
   | NoGatherItem AdviceTarget
 
+mutual
+  orderTargets : JoinOrderItem -> List AdviceTarget
+  orderTargets (OrderRel t) = [t]
+  orderTargets (OrderFixed (x ::: xs)) = orderTargets x ++ ordersTargets xs
+  orderTargets (OrderFree ts) = forget ts
+
+  ordersTargets : List JoinOrderItem -> List AdviceTarget
+  ordersTargets [] = []
+  ordersTargets (x :: xs) = orderTargets x ++ ordersTargets xs
+
+innerTargets : InnerSide -> List AdviceTarget
+innerTargets (InnerRel t) = [t]
+innerTargets (InnerSet ts) = forget ts
+
+||| Every target an item names, in every position (a join order's members at any depth, an inner set's every member):
+||| the one traversal every check of an item's targets reads.
+export
+adviceTargets : AdviceItem -> List AdviceTarget
+adviceTargets (JoinOrder (x ::: xs)) = orderTargets x ++ ordersTargets xs
+adviceTargets (JoinMethodItem _ s) = innerTargets s
+adviceTargets (IndexScanItem t _) = [t]
+adviceTargets (IndexOnlyScanItem t _) = [t]
+adviceTargets (SeqScanItem t) = [t]
+adviceTargets (TidScanItem t) = [t]
+adviceTargets (SemijoinUniqueItem s) = innerTargets s
+adviceTargets (SemijoinNonUniqueItem s) = innerTargets s
+adviceTargets (NoGatherItem t) = [t]
+
+mutual
+  mapOrder : (AdviceTarget -> AdviceTarget) -> JoinOrderItem -> JoinOrderItem
+  mapOrder f (OrderRel t) = OrderRel (f t)
+  mapOrder f (OrderFixed (x ::: xs)) = OrderFixed (mapOrder f x ::: mapOrders f xs)
+  mapOrder f (OrderFree ts) = OrderFree (map f ts)
+
+  mapOrders : (AdviceTarget -> AdviceTarget) -> List JoinOrderItem -> List JoinOrderItem
+  mapOrders _ [] = []
+  mapOrders f (x :: xs) = mapOrder f x :: mapOrders f xs
+
+mapInner : (AdviceTarget -> AdviceTarget) -> InnerSide -> InnerSide
+mapInner f (InnerRel t) = InnerRel (f t)
+mapInner f (InnerSet ts) = InnerSet (map f ts)
+
+||| An item with every target it names rewritten by `f`, in every position: the one traversal every rewrite of an
+||| item's targets uses.
+export
+mapAdviceTargets : (AdviceTarget -> AdviceTarget) -> AdviceItem -> AdviceItem
+mapAdviceTargets f (JoinOrder (x ::: xs)) = JoinOrder (mapOrder f x ::: mapOrders f xs)
+mapAdviceTargets f (JoinMethodItem m s) = JoinMethodItem m (mapInner f s)
+mapAdviceTargets f (IndexScanItem t q) = IndexScanItem (f t) q
+mapAdviceTargets f (IndexOnlyScanItem t q) = IndexOnlyScanItem (f t) q
+mapAdviceTargets f (SeqScanItem t) = SeqScanItem (f t)
+mapAdviceTargets f (TidScanItem t) = TidScanItem (f t)
+mapAdviceTargets f (SemijoinUniqueItem s) = SemijoinUniqueItem (mapInner f s)
+mapAdviceTargets f (SemijoinNonUniqueItem s) = SemijoinNonUniqueItem (mapInner f s)
+mapAdviceTargets f (NoGatherItem t) = NoGatherItem (f t)
+
 ||| A statement's whole advice, items in the order its plan states them. The empty list is "plans no choice".
 public export
 record Advice where

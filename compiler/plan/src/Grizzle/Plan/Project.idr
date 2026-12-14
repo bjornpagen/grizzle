@@ -422,34 +422,10 @@ rerootTarget : SqlIdent -> AdviceTarget -> AdviceTarget
 rerootTarget p (MkAdviceTarget a Outermost) = MkAdviceTarget a (Subplan p)
 rerootTarget _ t = t
 
-mutual
-  rerootOrder : SqlIdent -> JoinOrderItem -> JoinOrderItem
-  rerootOrder p (OrderRel t) = OrderRel (rerootTarget p t)
-  rerootOrder p (OrderFixed (x ::: xs)) = OrderFixed (rerootOrder p x ::: rerootOrders p xs)
-  rerootOrder p (OrderFree ts) = OrderFree (map (rerootTarget p) ts)
-
-  rerootOrders : SqlIdent -> List JoinOrderItem -> List JoinOrderItem
-  rerootOrders _ [] = []
-  rerootOrders p (x :: xs) = rerootOrder p x :: rerootOrders p xs
-
-rerootSide : SqlIdent -> InnerSide -> InnerSide
-rerootSide p (InnerRel t) = InnerRel (rerootTarget p t)
-rerootSide p (InnerSet ts) = InnerSet (map (rerootTarget p) ts)
-
-||| An export view's advice re-rooted under the plan name `p` the consumer reads it by.
+||| An export view's advice re-rooted under the plan name `p` the consumer reads it by (Sql.Advice.mapAdviceTargets,
+||| every position).
 rerooted : SqlIdent -> List AdviceItem -> List AdviceItem
-rerooted p = map item
-  where
-    item : AdviceItem -> AdviceItem
-    item (JoinOrder (x ::: xs)) = JoinOrder (rerootOrder p x ::: rerootOrders p xs)
-    item (JoinMethodItem m s) = JoinMethodItem m (rerootSide p s)
-    item (IndexScanItem t q) = IndexScanItem (rerootTarget p t) q
-    item (IndexOnlyScanItem t q) = IndexOnlyScanItem (rerootTarget p t) q
-    item (SeqScanItem t) = SeqScanItem (rerootTarget p t)
-    item (TidScanItem t) = TidScanItem (rerootTarget p t)
-    item (SemijoinUniqueItem s) = SemijoinUniqueItem (rerootSide p s)
-    item (SemijoinNonUniqueItem s) = SemijoinNonUniqueItem (rerootSide p s)
-    item (NoGatherItem t) = NoGatherItem (rerootTarget p t)
+rerooted p = map (mapAdviceTargets (rerootTarget p))
 
 ||| The export views a region reads: each view's own relation in the consumer's fence (NO_GATHER, as for every relation),
 ||| and its exporter's advice re-rooted under the view's plan name.

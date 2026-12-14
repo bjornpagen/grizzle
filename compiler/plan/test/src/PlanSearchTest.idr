@@ -413,8 +413,48 @@ importOrderChecked = all (\i => check i Outermost && check i (Subplan (spell (Su
             (Subplan _, Left (ProblemMalformed (ImportHasSubplans TopRegion 0 ::: []))) => True
             _ => False
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- Sql.Advice's one target traversal: every arm of AdviceItem, each with its targets numbered, read back in full by
+-- adviceTargets and rewritten in full by mapAdviceTargets (the oracle: the numbers each item was built with).
+
+targetN : Nat -> AdviceTarget
+targetN n = MkAdviceTarget (spell (Alias (fromInteger (natToInteger n)))) Outermost
+
+||| One item of every arm, with the target numbers each holds.
+everyArm : List (AdviceItem, List Nat)
+everyArm =
+  [ (JoinOrder (OrderRel (targetN 1) ::: [OrderFixed (OrderRel (targetN 2) ::: [OrderFree (targetN 3 ::: [targetN 4])])]), [1, 2, 3, 4])
+  , (JoinMethodItem HashJoinTag (InnerSet (targetN 5 ::: [targetN 6])), [5, 6])
+  , (IndexScanItem (targetN 7) (MkQualIdent (spell (Alias 0)) (spell (Alias 0))), [7])
+  , (IndexOnlyScanItem (targetN 8) (MkQualIdent (spell (Alias 0)) (spell (Alias 0))), [8])
+  , (SeqScanItem (targetN 9), [9])
+  , (TidScanItem (targetN 10), [10])
+  , (SemijoinUniqueItem (InnerRel (targetN 11)), [11])
+  , (SemijoinNonUniqueItem (InnerSet (targetN 12 ::: [targetN 13])), [12, 13])
+  , (NoGatherItem (targetN 14), [14]) ]
+
+||| Every arm's targets are read back exactly, and every one is rewritten (each moved into a subplan).
+adviceTraversalWhole : Bool
+adviceTraversalWhole = all whole everyArm
+  where
+    moved : AdviceTarget -> AdviceTarget
+    moved t = { planOf := Subplan (spell (SubplanName 0)) } t
+
+    inSubplan : AdviceTarget -> Bool
+    inSubplan t = case t.planOf of
+      Subplan _ => True
+      Outermost => False
+
+    whole : (AdviceItem, List Nat) -> Bool
+    whole (item, ns) =
+      andB (map (\t => t.alias) (adviceTargets item) == map (\n => (targetN n).alias) ns)
+           (all inSubplan (adviceTargets (mapAdviceTargets moved item)))
+
 main : IO ()
 main = do
+  if adviceTraversalWhole then putStrLn "advice traversal reads and rewrites every arm: PASS"
+    else do putStrLn "advice traversal reads and rewrites every arm: FAIL"
+            exitWith (ExitFailure 1)
   if importOrderChecked then putStrLn "imported join orders: PASS"
     else do putStrLn "imported join orders: FAIL"
             exitWith (ExitFailure 1)

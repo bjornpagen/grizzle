@@ -132,31 +132,9 @@ regionFaults fs spot below r sql =
       Outermost => False
       Subplan _ => True
 
-    sideTargets : InnerSide -> List AdviceTarget
-    sideTargets (InnerRel t) = [t]
-    sideTargets (InnerSet ts) = forget ts
-
-    mutual
-      orderSubplan : JoinOrderItem -> Bool
-      orderSubplan (OrderRel t) = subplanTarget t
-      orderSubplan (OrderFree ts) = any subplanTarget (forget ts)
-      orderSubplan (OrderFixed (x ::: xs)) = orderSubplan x || ordersSubplan xs
-
-      ordersSubplan : List JoinOrderItem -> Bool
-      ordersSubplan [] = False
-      ordersSubplan (x :: xs) = orderSubplan x || ordersSubplan xs
-
-    ||| Any target an item names with a plan name (a join order's members included).
+    ||| Any target an item names with a plan name, in any position (Sql.Advice.adviceTargets).
     namesSubplan : AdviceItem -> Bool
-    namesSubplan (JoinOrder (x ::: xs)) = orderSubplan x || ordersSubplan xs
-    namesSubplan (JoinMethodItem _ s) = any subplanTarget (sideTargets s)
-    namesSubplan (IndexScanItem t _) = subplanTarget t
-    namesSubplan (IndexOnlyScanItem t _) = subplanTarget t
-    namesSubplan (SeqScanItem t) = subplanTarget t
-    namesSubplan (TidScanItem t) = subplanTarget t
-    namesSubplan (SemijoinUniqueItem s) = any subplanTarget (sideTargets s)
-    namesSubplan (SemijoinNonUniqueItem s) = any subplanTarget (sideTargets s)
-    namesSubplan (NoGatherItem t) = subplanTarget t
+    namesSubplan item = any subplanTarget (adviceTargets item)
 
     importSubplans : (Nat, RegionRel) -> List ProblemFault
     importSubplans (k, rr) = case rr.source of
