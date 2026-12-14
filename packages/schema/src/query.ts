@@ -40,8 +40,8 @@ export interface Readable<S extends string, H extends Heading> extends Decl {
 const declaredParam: unique symbol = Symbol("relationParam")
 
 /**
- * A relation parameter as a rule reads it: the handle q.relationParam returns, which atom and atomOn read like a
- * relation. Its declaration (the parameter's name, a frozen copy of its heading as declared, the program declaring it)
+ * A relation parameter declared once in its program and read by atoms or submitted changes.
+ * Its declaration (the parameter's name, a frozen copy of its heading as declared, the program declaring it)
  * sits under a key only this module holds, so no object built or changed elsewhere reads as one.
  */
 export interface RelationParam<H extends Heading> {
@@ -140,11 +140,8 @@ const isAggregate = (v: HeadValue): v is Aggregate => "aggregate" in v
 /** Parameters a program declares, by name: one type each. */
 export interface Params {
 	readonly add: (name: string, type: (l: Lower) => D.ParamType, span: SourceSpan) => void
-	/**
-	 * Takes `name` for a parameter whose own declaration is refused (a relation parameter of no attribute): the name is
-	 * checked like any declaration's, and nothing is lowered for it.
-	 */
-	readonly claim: (name: string, span: SourceSpan) => void
+	readonly relationParam: <H extends Heading>(name: string, heading: H) => RelationParam<H>
+	readonly use: (rows: RelationParam<Heading>, at: SourceSpan) => string
 	readonly lower: (l: Lower) => ReadonlyArray<D.Param>
 	readonly refusals: () => ReadonlyArray<Refusal>
 }
@@ -178,16 +175,42 @@ export const paramsOf = (admits: "parameters" | "none"): Params => {
 		])
 		return !declared.has(name)
 	}
-	return {
+	const params: Params = {
 		add: (name, type, span) => {
 			if (take(name, span)) {
 				declared.set(name, { kind: "typed", type, span })
 			}
 		},
-		claim: (name, span) => {
-			if (take(name, span)) {
+		relationParam: (name, heading) => {
+			const at = here()
+			const h = headingOf(heading, at, `the relation parameter ${name}`)
+			if (h.entries.kind === "nonEmpty") {
+				const items = h.entries.items
+				params.add(name, (l) => ({ kind: "relation", heading: attributesOf(items, l) }), at)
+			} else if (take(name, at)) {
 				declared.set(name, { kind: "refused" })
 			}
+			appendAll(refusals, h.refusals)
+			return {
+				[declaredParam]: Object.freeze({
+					name,
+					heading: Object.freeze({ ...heading }),
+					owner: params
+				})
+			}
+		},
+		use: (rows, at) => {
+			const { name, owner } = rows[declaredParam]
+			appendAll(
+				refusals,
+				refusedWhen(
+					owner !== params,
+					"GZ0103",
+					at,
+					`the relation parameter ${JSON.stringify(name)} is another program's`
+				)
+			)
+			return name
 		},
 		lower: (l) =>
 			[...declared].flatMap(([name, p]) =>
@@ -195,6 +218,7 @@ export const paramsOf = (admits: "parameters" | "none"): Params => {
 			),
 		refusals: () => refusals
 	}
+	return params
 }
 
 const bool: Bool = ["prim", "bool"]
@@ -270,7 +294,7 @@ export interface RuleBuilder<S extends string> extends Lookups<S> {
 	 * The program's relation parameter `name` of heading `heading`, a set of tuples the caller sends, declared once; `atom`
 	 * and `atomOn` read it like a relation, as often as the rule (or a nested rule) needs.
 	 */
-	readonly relationParam: <H extends Heading>(name: string, heading: H) => RelationParam<H>
+	readonly relationParam: Params["relationParam"]
 	readonly count: () => Aggregate
 	readonly sum: (arg: Expr<Ty>) => Aggregate
 	readonly mean: (arg: Expr<Ty>) => Aggregate
@@ -340,21 +364,12 @@ export const ruleExpr = <S extends string>(
 		const heading = isRelationParam(r) ? r[declaredParam].heading : r.heading
 		const f = filtered(heading, filter)
 		if (isRelationParam(r)) {
-			const declared = r[declaredParam]
+			const name = params.use(r, at)
 			atoms.push({
 				span: at,
-				source: () => ({ kind: "relationParam", name: declared.name }),
+				source: () => ({ kind: "relationParam", name }),
 				bindings: f.bindings
 			})
-			appendAll(
-				refusals,
-				refusedWhen(
-					declared.owner !== params,
-					"GZ0103",
-					at,
-					`the relation parameter ${JSON.stringify(declared.name)} is another program's`
-				)
-			)
 		} else {
 			atoms.push({
 				span: at,
@@ -416,24 +431,7 @@ export const ruleExpr = <S extends string>(
 			selection.push({ span: here(), predicate })
 			appendAll(refusals, predicate.refusals)
 		},
-		relationParam: (name, heading) => {
-			const at = here()
-			const h = headingOf(heading, at, `the relation parameter ${name}`)
-			if (h.entries.kind === "nonEmpty") {
-				const items = h.entries.items
-				params.add(name, (l) => ({ kind: "relation", heading: attributesOf(items, l) }), at)
-			} else {
-				params.claim(name, at)
-			}
-			appendAll(refusals, h.refusals)
-			return {
-				[declaredParam]: Object.freeze({
-					name,
-					heading: Object.freeze({ ...heading }),
-					owner: params
-				})
-			}
-		},
+		relationParam: params.relationParam,
 		param: (name, type) => {
 			params.add(name, (l) => ({ kind: "scalar", type: type.type(l) }), here())
 			appendAll(refusals, type.refusals)

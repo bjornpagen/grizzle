@@ -13,6 +13,7 @@ import {
 	paramsOf,
 	type Projection,
 	type Readable,
+	type RelationParam,
 	type RuleBuilder,
 	ruleExpr,
 	type Lookups,
@@ -187,8 +188,8 @@ export interface ReadBack<S extends string> {
 }
 
 export interface ChangeTuples<S extends string, H extends Heading> {
-	/** Tuples the caller passes as the relation parameter `name`: the relation's caller-written attributes (its key's, to delete). */
-	readonly fromInput: (name: string) => GuardedChange<S, H>
+	/** A name declares the caller-written fields. A handle reuses the rows already declared in this program. */
+	readonly fromInput: (input: string | RelationParam<H>) => GuardedChange<S, H>
 	/** Tuples of a rule. */
 	readonly fromQuery: (body: (q: RuleBuilder<S>) => Projection) => GuardedChange<S, H>
 }
@@ -199,6 +200,8 @@ export interface GuardedChange<S extends string, H extends Heading> extends Chan
 }
 
 export interface UpdateBuilder<S extends string> extends Lookups<S> {
+	/** Declare one set of rows for all changes that use it. */
+	readonly relationParam: RuleBuilder<S>["relationParam"]
 	readonly insert: <H extends Heading>(
 		r: Relation<S, H, "insertOnly" | "mutable">
 	) => ChangeTuples<S, H>
@@ -1480,18 +1483,11 @@ const updateBuilder = <S extends string>(
 					])
 			})
 			return {
-				fromInput: (n) => {
-					const heading = callerAttributes(r, op)
-					const h = headingOf(heading, here(), `the relation parameter ${n}`)
-					if (h.entries.kind === "nonEmpty") {
-						const items = h.entries.items
-						params.add(n, (l) => ({ kind: "relation", heading: attributesOf(items, l) }), here())
-					}
-					return guarded(
-						{ kind: "lowers", lower: () => ({ kind: "param", name: n }) },
-						h.refusals,
-						[]
-					)
+				fromInput: (input) => {
+					const rows =
+						typeof input === "string" ? params.relationParam(input, callerAttributes(r, op)) : input
+					const name = params.use(rows, here())
+					return guarded({ kind: "lowers", lower: () => ({ kind: "param", name }) }, [], [])
 				},
 				fromQuery: (body) => {
 					const e = ruleExpr<S>(here(), params, body)
@@ -1505,6 +1501,7 @@ const updateBuilder = <S extends string>(
 		}
 	return {
 		...lookupsOf<S>(),
+		relationParam: params.relationParam,
 		insert: changeTuples("insert"),
 		put: changeTuples("put"),
 		update: changeTuples("update"),

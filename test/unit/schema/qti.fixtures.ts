@@ -123,7 +123,10 @@ export const relationParamCases = [
 	"in a derived relation",
 	"of an empty heading in a derived relation",
 	"read by another program",
-	"filtered on an attribute it lacks"
+	"filtered on an attribute it lacks",
+	"one handle written by two changes",
+	"a handle and a name alike in one program",
+	"another program's handle written by a change"
 ] as const
 type RelationParamCase = (typeof relationParamCases)[number]
 
@@ -141,7 +144,10 @@ const expectedCodes: Readonly<Record<RelationParamCase, ReadonlyArray<string>>> 
 	"in a derived relation": ["GZ0102"],
 	"of an empty heading in a derived relation": ["GZ0101", "GZ0102"],
 	"read by another program": ["GZ0103"],
-	"filtered on an attribute it lacks": ["GZ0103"]
+	"filtered on an attribute it lacks": ["GZ0103"],
+	"one handle written by two changes": [],
+	"a handle and a name alike in one program": ["GZ0104"],
+	"another program's handle written by a change": ["GZ0103"]
 }
 
 /** The case's layer: R(k) and the programs the case states. */
@@ -149,6 +155,7 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 	const L = g.schema("L")
 	const R = L.relation("R", { k: g.sha256, v: g.sha256 }, ["k"])
 	const keys = { k: g.sha256 }
+	const rows = { k: g.sha256, v: g.sha256 }
 	const one = (body: Parameters<typeof L.query>[1]) => ({ L, R, q: L.query("q", body) })
 	switch (c) {
 		case "read once":
@@ -240,6 +247,59 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 				}))
 			}
 		}
+		case "one handle written by two changes": {
+			const S = L.relation("S", { k: g.sha256, v: g.sha256 }, ["k"])
+			return {
+				L,
+				R,
+				S,
+				u: L.updateProgram(
+					"u",
+					"call",
+					(u) => {
+						const p = u.relationParam("p", rows)
+						return [u.insert(R).fromInput(p), u.insert(S).fromInput(p)]
+					},
+					[]
+				)
+			}
+		}
+		case "a handle and a name alike in one program": {
+			const S = L.relation("S", { k: g.sha256, v: g.sha256 }, ["k"])
+			return {
+				L,
+				R,
+				S,
+				u: L.updateProgram(
+					"u",
+					"call",
+					(u) => [u.insert(R).fromInput(u.relationParam("p", rows)), u.insert(S).fromInput("p")],
+					[]
+				)
+			}
+		}
+		case "another program's handle written by a change": {
+			const leaked: Array<RelationParam<typeof rows>> = []
+			return {
+				L,
+				R,
+				q1: L.query("q1", (q) => {
+					const p = q.relationParam("p", rows)
+					leaked.push(p)
+					return { k: q.atom(p).k }
+				}),
+				u: L.updateProgram(
+					"u",
+					"call",
+					(u) => [
+						u
+							.insert(R)
+							.fromInput(Option.getOrElse(Arr.head(leaked), () => assert.fail("q1's parameter")))
+					],
+					[]
+				)
+			}
+		}
 		case "filtered on an attribute it lacks":
 			return one((q) => {
 				const r = q.atom(R)
@@ -300,6 +360,32 @@ export const theWriterChecks = (c: RelationParamCase) =>
 				assert.fail("one installation")
 			)
 			for (const schema of input.description.schemas) {
+				for (const program of schema.updatePrograms) {
+					assert.deepEqual(
+						program.params,
+						[
+							{
+								name: "p",
+								type: {
+									kind: "relation",
+									heading: [
+										{ name: "k", type: { kind: "sha256" } },
+										{ name: "v", type: { kind: "sha256" } }
+									]
+								}
+							}
+						],
+						"one parameter p, declared once by its handle"
+					)
+					assert.deepEqual(
+						Arr.map(program.changes, (c) => c.tuples),
+						[
+							{ kind: "param", name: "p" },
+							{ kind: "param", name: "p" }
+						],
+						"each change writes the one declared p"
+					)
+				}
 				for (const query of schema.queries) {
 					const relationParams = Arr.filter(query.params, (p) => p.type.kind === "relation")
 					assert.deepEqual(
