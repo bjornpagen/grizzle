@@ -2,15 +2,7 @@
  * The admin module's types: what a generated `admin/<root>.ts` holds for the deploy verbs, every statement the
  * engine's, run by the command line over a non-pipelined client.
  */
-import type { Statement } from "#run/program.ts"
-
-/**
- * A utility statement: its text alone, run as itself (`utility`), never prepared, since PostgreSQL cannot PREPARE it
- * (42601). It has no name, no parameter and no columns, so it cannot be passed where a Statement is run.
- */
-export interface UtilityStatement {
-	readonly utility: string
-}
+import type { Statement, UtilityStatement } from "#run/program.ts"
 
 /** `grizzle migrate`'s statements over the installation's internals tables. */
 export interface AdminHistory {

@@ -72,6 +72,7 @@ export const login: Login<"web", { readonly author: typeof author }> = {
 		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
 	},
 	domains: [{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" }],
+	callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
 	prologue: statement("s_prologue", "SELECT prologue($1, $2, $3, $4, $5)", ""),
 	cacheProbe: {
 		read: statement("s_probe_read", "SELECT n FROM probe", ""),
@@ -218,7 +219,9 @@ export const ordinary = (sent: Sent): Reply => {
 						? "COMMIT"
 						: Str.startsWith("BEGIN")(sent.text)
 							? "BEGIN"
-							: "SELECT",
+							: Str.startsWith("LOCK TABLE")(sent.text)
+								? "LOCK"
+								: "SELECT",
 				rows: []
 			}
 		default:

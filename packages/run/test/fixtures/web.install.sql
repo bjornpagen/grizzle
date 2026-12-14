@@ -56,6 +56,7 @@ CREATE TABLE "__grizzle_qti".installation (
 INSERT INTO "__grizzle_qti".installation VALUES (true, 'ready', ARRAY['ae0441790229890a6f78821490becdd1792035b06232752c2c0b7b55035bb2e7'],
 	CASE WHEN EXISTS (SELECT FROM pg_settings WHERE name = 'pg_plan_advice.feedback_warnings' AND vartype = 'bool') THEN 'On' ELSE 'Off' END);
 CREATE TABLE "__grizzle_qti".cache_probe (n int8 NOT NULL);
+CREATE VIEW "__grizzle_qti".call_gate AS SELECT FROM "__grizzle_qti".installation WHERE false;
 INSERT INTO "__grizzle_qti".cache_probe VALUES (0);
 CREATE TABLE "__grizzle_qti".binding_lease (deployment text, fingerprint text, renewed timestamp NOT NULL, PRIMARY KEY (deployment, fingerprint));
 CREATE TABLE "__grizzle_qti".plan_verdict (mode text, statement text, verdict text NOT NULL, notes text[] NOT NULL, PRIMARY KEY (mode, statement));
@@ -134,6 +135,7 @@ END $$ SECURITY DEFINER SET search_path = pg_catalog;
 ALTER FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() OWNER TO w_qti_author;
 
 GRANT USAGE ON SCHEMA qti, "__grizzle_qti" TO r_qti_author, w_qti_author, l_qti_web;
+GRANT SELECT ON "__grizzle_qti".call_gate TO l_qti_web;
 GRANT USAGE ON TYPE "__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa TO r_qti_author;
 GRANT SELECT ON qti."Item", qti."Alignment", qti."Course", qti."Unit", qti."UnitLead" TO r_qti_author;
 GRANT INSERT ON qti."Alignment", qti."Item" TO w_qti_author;

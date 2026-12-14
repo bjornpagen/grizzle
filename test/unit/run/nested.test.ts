@@ -113,7 +113,13 @@ const runTree = (units: ReadonlyArray<number>) =>
 				utility: (text) => {
 					note("", text)
 					const command =
-						text === "COMMIT" ? "COMMIT" : Str.startsWith("BEGIN")(text) ? "BEGIN" : "SELECT"
+						text === "COMMIT"
+							? "COMMIT"
+							: Str.startsWith("BEGIN")(text)
+								? "BEGIN"
+								: Str.startsWith("LOCK TABLE")(text)
+									? "LOCK"
+									: "SELECT"
 					return Promise.resolve<Answer>({ command, rows: [] })
 				},
 				copyIn: () => Effect.void,

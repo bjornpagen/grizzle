@@ -67,6 +67,7 @@ export const web = Object.freeze({
 		{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" },
 		{ schema: "qti", domain: "StandardId", constraint: "StandardId_check" }
 	]),
+	callGate: Object.freeze({ utility: 'LOCK TABLE "__grizzle_qti".call_gate IN ACCESS SHARE MODE' }),
 	prologue: Object.freeze({
 		name: "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
 		text: "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)",

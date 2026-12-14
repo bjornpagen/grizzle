@@ -42,13 +42,14 @@ import type { Scope } from "effect"
 import { Deadline } from "#run/deadline.ts"
 import { type ReadError, Stale, Unavailable } from "#run/errors.ts"
 import type { Failure } from "#run/pg.ts"
-import type { Param, Principal, Read, Statement } from "#run/program.ts"
+import type { Param, Principal, Read, Statement, UtilityStatement } from "#run/program.ts"
 import {
 	answered,
-	beginOf,
 	callClassOf,
 	sessionGone,
 	currentSnapshot,
+	openCall,
+	opens,
 	exchanged,
 	leased,
 	NotAnswered,
@@ -72,6 +73,8 @@ export interface PolledScan {
  * scans in the poll's order.
  */
 export interface Hub {
+	/** The call gate, every round's and collection's first statement after BEGIN (run.ts openCall). */
+	readonly callGate: UtilityStatement
 	readonly poll: Statement
 	readonly gc: Statement
 	readonly scans: ReadonlyArray<PolledScan>
@@ -190,15 +193,6 @@ const commanded = (
 			)
 }
 
-/** The one cell of the `i`th answer's one row. */
-const cellOf = (ran: Ran & { readonly tag: "Answered" }, i: number, what: string): string => {
-	const cell = ran.answers[i]?.rows[0]?.[0]
-	if (cell === undefined) {
-		throw wire.unreadable(`${what} answers one row`)
-	}
-	return cell
-}
-
 /** A snapshot's xmin (`pg_snapshot`'s text is xmin:xmax:xip,...). */
 const xminOf = (snapshot: string): bigint => wire.int8(Arr.headNonEmpty(Str.split(snapshot, ":")))
 
@@ -236,14 +230,19 @@ const roundOf = (
 	leased(session, (lease) =>
 		Effect.gen(function* () {
 			const c = lease.connection
-			const opened = yield* exchanged(session, c, [
-				c.utility(beginOf.snapshot),
-				c.utility(currentSnapshot)
-			]).pipe(
+			const opening = openCall(c, hub.callGate, "snapshot")
+			const snapshotRead = c.utility(currentSnapshot)
+			yield* exchanged(session, c, [opening.begin, opening.gate, snapshotRead]).pipe(
 				Effect.flatMap(answered),
-				Effect.flatMap((ran) => commanded(ran, 0, "BEGIN"))
+				Effect.andThen(opens(opening))
 			)
-			const s2 = wire.text(cellOf(opened, 1, "pg_current_snapshot()"))
+			const snapshotRows = (yield* Effect.promise(() => snapshotRead)).rows
+			const [snapshotRow] = snapshotRows
+			const [snapshotCell] = snapshotRow ?? []
+			if (snapshotCell === undefined) {
+				throw wire.unreadable("pg_current_snapshot() answers one row")
+			}
+			const s2 = wire.text(snapshotCell)
 			const state = yield* Ref.get(registry)
 			const copy = state.tag === "Serving" ? Arr.fromIterable(state.subscribers) : []
 			const everyone = Arr.map(copy, ([, subscriber]) => subscriber)
@@ -277,14 +276,16 @@ const roundOf = (
 					)
 			const window = xminOf(s2)
 			if (window > collected) {
+				const collecting = openCall(c, hub.callGate, "write")
 				yield* exchanged(session, c, [
-					c.utility(beginOf.write),
+					collecting.begin,
+					collecting.gate,
 					c.statement(hub.gc.name, hub.gc.text, [String(window)]),
 					c.utility("COMMIT")
 				]).pipe(
 					Effect.flatMap(answered),
-					Effect.flatMap((ran) => commanded(ran, 0, "BEGIN")),
-					Effect.flatMap((ran) => commanded(ran, 2, "COMMIT"))
+					Effect.tap(() => opens(collecting)),
+					Effect.flatMap((ran) => commanded(ran, 3, "COMMIT"))
 				)
 			}
 			return {

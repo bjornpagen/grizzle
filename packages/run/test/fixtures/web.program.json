@@ -17,6 +17,7 @@
 				"text": "SELECT g_0.n FROM \"__grizzle_qti\".cache_probe AS g_0"
 			}
 		},
+		"callGate": { "utility": "LOCK TABLE \"__grizzle_qti\".call_gate IN ACCESS SHARE MODE" },
 		"connections": 2,
 		"contractId": "ae0441790229890a6f78821490becdd1792035b06232752c2c0b7b55035bb2e7",
 		"domains": [

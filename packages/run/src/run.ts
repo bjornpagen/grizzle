@@ -56,6 +56,7 @@ import {
 	type RefusalOf,
 	type RoleRead,
 	type Statement,
+	type UtilityStatement,
 	type StaleReason,
 	type Prepared,
 	type Write
@@ -620,14 +621,65 @@ export const protocolViolation = (message: string): Failure => ({
  * (REPEATABLE READ, read only), whose pipeline reads `pg_current_snapshot()` after the statement and before COMMIT,
  * so the rows and the snapshot come from one snapshot and no transaction commits between them.
  */
-type TxForm = "write" | "read" | "snapshot"
+export type TxForm = "write" | "read" | "snapshot"
 
-/** Each form's BEGIN. */
-export const beginOf: { readonly [F in TxForm]: string } = {
+/** Each form's BEGIN, sent only by openCall. */
+const beginOf: { readonly [F in TxForm]: string } = {
 	write: "BEGIN",
 	read: "BEGIN READ ONLY",
 	snapshot: "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
 }
+
+/**
+ * A call transaction's opening: its form's BEGIN and then the call gate's lock (`LOCK TABLE <internals>.call_gate IN
+ * ACCESS SHARE MODE`), queued together in one pipeline before any other statement. openCall is the one way a call
+ * transaction begins, so no call, retry or hub round takes its snapshot before the gate: a contract's retirement that
+ * committed first is seen and fenced (GZ001) under READ COMMITTED and REPEATABLE READ alike, and a retirement asked
+ * while a call holds the gate is refused by its NOWAIT.
+ */
+export interface Opening {
+	readonly begin: Promise<Answer>
+	readonly gate: Promise<Answer>
+}
+
+/** Opens a call transaction of `form` on `connection` under `callGate`. */
+export const openCall = (
+	connection: Connection,
+	callGate: UtilityStatement,
+	form: TxForm
+): Opening => ({
+	begin: connection.utility(beginOf[form]),
+	gate: connection.utility(callGate.utility)
+})
+
+/** What an opening's two answers say: the transaction opened, or the command one of them answered instead. */
+export type Opened =
+	| { readonly tag: "Opened" }
+	| { readonly tag: "Violated"; readonly detail: string }
+
+/** An opening's answers read: BEGIN then LOCK TABLE, else a protocol violation before anything after them ran. */
+export const openedOf = (begin: Answer, gate: Answer): Opened =>
+	begin.command !== "BEGIN"
+		? { tag: "Violated", detail: `BEGIN answered ${begin.command}` }
+		: gate.command !== "LOCK"
+			? { tag: "Violated", detail: `the call gate answered ${gate.command}` }
+			: { tag: "Opened" }
+
+/** Fails NotAnswered with a protocol violation unless an answered opening opened. */
+export const opens = (opening: Opening): Effect.Effect<void, NotAnswered> =>
+	Effect.flatMap(
+		Effect.all([Effect.promise(() => opening.begin), Effect.promise(() => opening.gate)]),
+		([begin, gate]) => {
+			const opened = openedOf(begin, gate)
+			return opened.tag === "Opened"
+				? Effect.void
+				: Effect.fail(
+						new NotAnswered({
+							ran: { tag: "Failed", failure: protocolViolation(opened.detail), at: 0 }
+						})
+					)
+		}
+	)
 
 /** The snapshot's text, read in a snapshot read's transaction after its statement (and in a watch hub's round, first). */
 export const currentSnapshot = "SELECT pg_catalog.pg_current_snapshot()::text"
@@ -690,8 +742,8 @@ export const transact = (
 				const c = lease.connection
 				const p = session.login.prologue
 				const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
-				const messages = [
-					c.utility(beginOf[form]),
+				const opening = openCall(c, session.login.callGate, form)
+				const body = [
 					c.statement(p.name, p.text, prologue),
 					...(gate.tag === "Gated"
 						? [c.statement(gate.statement.name, gate.statement.text, [])]
@@ -705,26 +757,43 @@ export const transact = (
 						: c.statement(statement.name, statement.text, params),
 					...Arr.map(after, (a) => c.statement(a.statement.name, a.statement.text, a.params)),
 					...(form === "snapshot" ? [c.utility(currentSnapshot)] : []),
-					...(end === "Measure" ? [c.utility(tableCounters)] : []),
-					c.utility(last)
+					...(end === "Measure" ? [c.utility(tableCounters)] : [])
 				]
-				const checked = (ran: Ran): Ran => {
-					if (ran.tag !== "Answered") {
-						return ran
-					}
-					const b = ran.answers[0]
-					const commit = ran.answers[messages.length - 1]
-					const ended =
-						b?.command !== "BEGIN"
-							? `BEGIN answered ${b?.command ?? "nothing"}`
-							: commit?.command !== last
-								? `${last} answered ${commit?.command ?? "nothing"}`
-								: ""
-					return ended === ""
-						? ungatedAnswers(ran, gate)
-						: { tag: "Failed", failure: protocolViolation(ended), at: 0 }
-				}
-				return exchanged(session, c, messages).pipe(Effect.map(checked), Effect.flatMap(answered))
+				/** Sent last, after every message before it: COMMIT or ROLLBACK. */
+				const closing = c.utility(last)
+				const messages = [opening.begin, opening.gate, ...body, closing]
+				/**
+				 * The transaction as its readers number it, the call gate's message dropped (BEGIN, the prologue, then the call's
+				 * own): an answered one's opening and close checked; a failure at the gate is the opening's, at 0.
+				 */
+				const checked = (ran: Ran): Effect.Effect<Ran> =>
+					ran.tag === "Failed"
+						? Effect.succeed({ ...ran, at: ran.at > 1 ? ran.at - 1 : 0 })
+						: ran.tag === "Silent"
+							? Effect.succeed(ran)
+							: Effect.map(
+									Effect.all([
+										Effect.promise(() => opening.begin),
+										Effect.promise(() => opening.gate),
+										Effect.promise(() => closing)
+									]),
+									([b, g, closed]): Ran => {
+										const opened = openedOf(b, g)
+										return opened.tag === "Violated"
+											? { tag: "Failed", failure: protocolViolation(opened.detail), at: 0 }
+											: closed.command !== last
+												? {
+														tag: "Failed",
+														failure: protocolViolation(`${last} answered ${closed.command}`),
+														at: 0
+													}
+												: ungatedAnswers({ ...ran, answers: Arr.remove(ran.answers, 1) }, gate)
+									}
+								)
+				return exchanged(session, c, messages).pipe(
+					Effect.flatMap(checked),
+					Effect.flatMap(answered)
+				)
 			})
 		),
 		Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
@@ -889,10 +958,12 @@ const readForest = <I>(
 					Effect.flatMap(exchanged(session, c, messages), answered)
 				const answerOf = (m: Promise<Answer>) => Effect.promise(() => m)
 				const p = session.login.prologue
-				const begin = c.utility(
-					depth > 0 || snapshot || roots.length > 1 ? beginOf.snapshot : beginOf.read
+				const opening = openCall(
+					c,
+					session.login.callGate,
+					depth > 0 || snapshot || roots.length > 1 ? "snapshot" : "read"
 				)
-				const opened = c.statement(p.name, p.text, prologue)
+				const prologued = c.statement(p.name, p.text, prologue)
 				const gated =
 					gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []
 				const sentRoots = Arr.map(bound, ({ root, values }, k) => {
@@ -904,21 +975,14 @@ const readForest = <I>(
 				})
 				let closed = depth === 0 ? closing() : []
 				yield* round([
-					begin,
-					opened,
+					opening.begin,
+					opening.gate,
+					prologued,
 					...gated,
 					...Arr.flatMap(sentRoots, (x) => [...x.advised, x.sent.answer]),
 					...closed
 				])
-				if ((yield* answerOf(begin)).command !== "BEGIN") {
-					return yield* new NotAnswered({
-						ran: {
-							tag: "Failed",
-							failure: protocolViolation("BEGIN answered another command"),
-							at: 0
-						}
-					})
-				}
+				yield* opens(opening)
 				const filled = yield* Effect.forEach(sentRoots, ({ sent }) =>
 					Effect.map(answerOf(sent.answer), (a) => ({
 						root: sent.of,
@@ -1367,9 +1431,13 @@ export const load = <I, O, Ks extends RefusalKeys, R extends string>(
 							: ran.failure.tag !== "Server"
 								? Effect.fail(unavailable("connection", sessionGone(ran.failure)))
 								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
-				const [begun] = yield* Effect.flatMap(awaited(c.utility("BEGIN")), beforeCommit)
-				if (begun?.command !== "BEGIN") {
-					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
+				const opening = openCall(c, session.login.callGate, "write")
+				yield* Effect.flatMap(waitAll([opening.begin, opening.gate], Duration.zero), beforeCommit)
+				const begun = yield* Effect.promise(() => opening.begin)
+				const gated = yield* Effect.promise(() => opening.gate)
+				const opened = openedOf(begun, gated)
+				if (opened.tag === "Violated") {
+					return yield* unavailable("server", opened.detail)
 				}
 				yield* Effect.flatMap(
 					awaited(c.statement(session.login.prologue.name, session.login.prologue.text, prologue)),

@@ -83,6 +83,7 @@ const loginOf = (role: string) => {
 		slaMillis: 1,
 		fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: none },
 		domains: [],
+		callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
 		prologue: none,
 		cacheProbe: { read: none, bump: none },
 		handshake: none,
@@ -106,7 +107,8 @@ const call = (
 			session.transport.acquire.pipe(
 				Effect.timeoutOrElse({
 					duration: Duration.millis(deadline),
-					orElse: () => Effect.fail({ phase: "deadline", detail: `no session within ${String(deadline)} ms` })
+					orElse: () =>
+						Effect.fail({ phase: "deadline", detail: `no session within ${String(deadline)} ms` })
 				})
 			)
 		)
@@ -134,7 +136,13 @@ const call = (
 		yield* lease.release(Exit.isSuccess(ran) ? "clean" : "destroy")
 		return Exit.isSuccess(ran)
 			? ({ _tag: "Ran", instance, role, slot, leaseMillis } satisfies Answered)
-			: ({ _tag: "Failed", instance, role, slot, detail: "the call's transaction failed" } satisfies Answered)
+			: ({
+					_tag: "Failed",
+					instance,
+					role,
+					slot,
+					detail: "the call's transaction failed"
+				} satisfies Answered)
 	})
 
 /** The instance: its layer built once, then each call of its standard input answered in order on its output. */

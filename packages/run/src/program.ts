@@ -47,6 +47,14 @@ export type Gate =
 /** The gate of a call that states none: a write's gates run inside its function. */
 export const ungated: Gate = { tag: "Ungated" }
 
+/**
+ * A utility statement: its text alone, run as itself (`utility`), never prepared, since PostgreSQL cannot PREPARE it
+ * (42601). It has no name, no parameter and no columns, so it cannot be passed where a Statement is run.
+ */
+export interface UtilityStatement {
+	readonly utility: string
+}
+
 /** A list of at least one. */
 export type NonEmpty<A> = readonly [A, ...ReadonlyArray<A>]
 
@@ -443,6 +451,12 @@ export interface Login<Name extends string, Roles> {
 	 * JSON for `grizzle_r.claims`, `$4` the statement's advice, `$5` the contract id the fence checks.
 	 */
 	readonly prologue: Statement
+	/**
+	 * The call gate: `LOCK TABLE <internals>.call_gate IN ACCESS SHARE MODE`, every call transaction's first statement,
+	 * sent right after its BEGIN in the same pipeline, so the transaction's snapshot is taken after any retirement of a
+	 * contract committed and a just-retired binding is fenced (GZ001) under every isolation.
+	 */
+	readonly callGate: UtilityStatement
 	/**
 	 * The Hyperdrive cache probe: `read` answers one cacheable row of a counter, `bump` changes it. Run read, bump, read
 	 * once per isolate: the same answer twice means the binding caches reads, which grizzle refuses.

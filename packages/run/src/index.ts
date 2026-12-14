@@ -46,7 +46,16 @@ export {
 	SqlStateCode,
 	sqlStateText
 } from "#run/sqlstate.ts"
-export { load, lockShare, page, probeCacheOf as probeCache, read, readAtSnapshot, snapshot, write } from "#run/run.ts"
+export {
+	load,
+	lockShare,
+	page,
+	probeCacheOf as probeCache,
+	read,
+	readAtSnapshot,
+	snapshot,
+	write
+} from "#run/run.ts"
 export { admit, entriesOf, pack } from "#run/locks.ts"
 export {
 	type CallMeasure,
@@ -73,7 +82,7 @@ export * as kit from "#run/kit.ts"
 export * as den from "#run/den.ts"
 export * as denQueue from "#run/den-queue.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
-export type { Admin, AdminHistory, UtilityStatement } from "#run/admin.ts"
+export type { Admin, AdminHistory } from "#run/admin.ts"
 export * as json from "#run/json.ts"
 export { Decimal } from "@bjornpagen/grizzle-text/decimal"
 export { Sha256 } from "@bjornpagen/grizzle-text/digest"

@@ -57,7 +57,13 @@ import {
 import * as Pg from "pg"
 import { author, loadItems, titles, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
-import { hubLogin, hubSetup, hubTeardown, printedHub } from "#test/pg/watch/hub.fixtures.ts"
+import {
+	hubCallGate,
+	hubLogin,
+	hubSetup,
+	hubTeardown,
+	printedHub
+} from "#test/pg/watch/hub.fixtures.ts"
 
 const templateBudgetMillis = 30_000
 
@@ -97,6 +103,7 @@ const itemAppends = (database: string): ReadonlyArray<string> => [
 
 /** The printed poll's scans in order: Tag by tag, Item whole, Tag whole. */
 const hubProgram = {
+	callGate: hubCallGate,
 	poll: {
 		name: "hub_poll",
 		text: `SELECT c__0, c__1, c__2, c__3 FROM "__grizzle__Web".watch_poll($1::pg_snapshot, $2::int8[], $3::text[], $4::int8[], $5::int8[])`,

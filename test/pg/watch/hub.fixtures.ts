@@ -41,6 +41,8 @@ export const hubSetup = (
 		`CREATE TABLE ${schema}."ch__Web__Item" (__xact xid8 NOT NULL)`,
 		`CREATE INDEX "ch__Web__Item__xid" ON ${schema}."ch__Web__Item" (__xact)`,
 		`ALTER TABLE ${schema}.installation OWNER TO ${internals}`,
+		`CREATE VIEW ${schema}.call_gate AS SELECT FROM ${schema}.installation WHERE false`,
+		`ALTER VIEW ${schema}.call_gate OWNER TO ${internals}`,
 		`ALTER TABLE ${schema}."ch__Web__Tag" OWNER TO ${internals}`,
 		`ALTER TABLE ${schema}."ch__Web__Item" OWNER TO ${internals}`,
 		`CREATE FUNCTION ${pollSignature} LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog BEGIN ATOMIC ${poll.body}; END`,
@@ -51,7 +53,8 @@ export const hubSetup = (
 		`REVOKE ALL ON FUNCTION ${schema}.watch_gc FROM PUBLIC`,
 		`GRANT USAGE ON SCHEMA ${schema} TO ${hub}`,
 		`GRANT EXECUTE ON FUNCTION ${schema}.watch_poll TO ${hub}`,
-		`GRANT EXECUTE ON FUNCTION ${schema}.watch_gc TO ${hub}`
+		`GRANT EXECUTE ON FUNCTION ${schema}.watch_gc TO ${hub}`,
+		`GRANT SELECT ON ${schema}.call_gate TO ${hub}`
 	]
 }
 
@@ -63,6 +66,11 @@ export const hubTeardown = (database: string): ReadonlyArray<string> => [
 ]
 
 /** The hub's login of the installation in `database`. */
+/** The hub's call gate: the lock every round takes on the hub schema's call_gate view right after BEGIN. */
+export const hubCallGate = {
+	utility: `LOCK TABLE ${schema}.call_gate IN ACCESS SHARE MODE`
+} as const
+
 export const hubLogin = (database: string): string => `${database}_hub`
 
 const watchTest = new URL(

@@ -1,0 +1,21 @@
+{
+	"roots": { "small": 1000, "release": 4, "releaseRows": 276818 },
+	"workers": { "live": 16, "frozen": 8 },
+	"limit": 8,
+	"tOpenMillis": 6.757667064666748,
+	"holdMaxMillis": 1011.688413977623,
+	"claimWaitBoundMillis": 4080.5419912338257,
+	"claims": 1107,
+	"claimWaitMillis": {
+		"p50": 5.222785949707031,
+		"p99": 13.486992001533508,
+		"max": 17.790982007980347
+	},
+	"claimLatencyMillis": {
+		"p50": 6.404206991195679,
+		"p99": 14.58294403553009,
+		"max": 18.8544180393219
+	},
+	"idleMaxMillis": 4.023,
+	"samples": 378
+}

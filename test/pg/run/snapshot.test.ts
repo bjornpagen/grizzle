@@ -164,8 +164,8 @@ export const aSnapshotsBodiesReadOneSnapshot = property.exhaust(
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: "depth > 0 || snapshot || roots.length > 1 ? beginOf.snapshot : beginOf.read",
-				replacement: "beginOf.read",
+				original: 'depth > 0 || snapshot || roots.length > 1 ? "snapshot" : "read"',
+				replacement: '"read"',
 				why: "The bodies run READ COMMITTED: each body's statement takes its own snapshot and sees the course committed between them."
 			}
 		]

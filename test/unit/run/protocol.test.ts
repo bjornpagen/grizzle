@@ -99,7 +99,7 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 				const pipeline = Arr.map(
 					Arr.take(
 						Arr.filter(record.sent, (s) => s.name !== "s_handshake" && s.name !== "s_lease"),
-						4
+						5
 					),
 					(s) => (s.name === "" ? s.text : s.name)
 				)
@@ -108,11 +108,12 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 					pipeline,
 					[
 						drawing.call === "read" ? "BEGIN READ ONLY" : "BEGIN",
+						login.callGate.utility,
 						"s_prologue",
 						statement,
 						"COMMIT"
 					],
-					"one pipeline: BEGIN, the prologue, the statement, COMMIT"
+					"one pipeline: BEGIN, the call gate, the prologue, the statement, COMMIT"
 				)
 				assert.equal(
 					record.releases[1] ?? "none",
@@ -132,6 +133,14 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 		box: "a read and a write, each with its pipeline answered ordinarily or with one failure (each server error, a lost connection or silence) at one of its four messages",
 		kept: [],
 		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					"\tbegin: connection.utility(beginOf[form]),\n\tgate: connection.utility(callGate.utility)\n",
+				replacement:
+					"\tgate: connection.utility(callGate.utility),\n\tbegin: connection.utility(beginOf[form])\n",
+				why: "The call gate's lock is sent before BEGIN: it runs in its own implicit transaction and is released before the call's snapshot, so a retirement committing in between is never fenced."
+			},
 			{
 				file: "packages/run/src/run.ts",
 				original:
@@ -280,6 +289,7 @@ export const aReadAtItsSnapshotReadsTheSnapshotInItsOwnTransaction = property.ex
 					pipeline,
 					[
 						"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+						login.callGate.utility,
 						"s_prologue",
 						"s_titles",
 						"SELECT pg_catalog.pg_current_snapshot()::text",
