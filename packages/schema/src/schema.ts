@@ -200,6 +200,16 @@ export interface Sum<N extends string, G extends TagTy, A extends Readonly<Recor
 		subject: Expr<readonly ["sum", N, G], V>,
 		arms: { readonly [K in keyof A & string]: (arm: ArmTerms<A[K], V>) => Expr<T, W> }
 	) => Expr<T, V | W>
+	/**
+	 * A cell's arm, read as a source (v1's `Variant.arm`): `QtiValue.arm(c.value, "float")` holds one tuple, the arm's
+	 * attributes, where the cell is of that arm, and none where it is of another, so a rule reading it matches only
+	 * rows of the arm (`r.vars({ f: QtiValue.arm(c.value, "float") })`, `r.atom(QtiValue.arm(c.value, "float"), { value:
+	 * f.value })`). The cell's terms are read by the atom, so the rule binds them before it.
+	 */
+	readonly arm: <K extends keyof A & string, V extends string>(
+		cell: Expr<readonly ["sum", N, G], V>,
+		tag: K
+	) => Source<never, A[K], V>
 }
 
 const refinementOf = <const N extends string, B extends Ty, V>(
@@ -589,6 +599,21 @@ export const sum = <
 			Object.fromEntries(Object.entries(heads).map(([tag, fields]) => [tag, make(tag, fields)]))
 		),
 		cases: (subject, bodies) => resultAs(cases(subject, bodies)),
+		arm: (cell, tag) => {
+			const span = here()
+			const fields = heads[tag]
+			return recordAs({
+				relations: [],
+				heading: fields ?? {},
+				reads: [cell],
+				origins: cell.origins,
+				refusals: [
+					...cell.refusals,
+					...refusedWhen(fields === undefined, "GZ0103", span, `${name} has no arm ${tag}`)
+				],
+				source: (l: Lower): D.Source => ({ kind: "sumArm", cell: cell.expr(l), tag })
+			})
+		},
 		tag: recordAs(tags.value)
 	}
 }
