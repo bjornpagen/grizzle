@@ -4,8 +4,9 @@
  * by `tag`, its change table `__grizzle__app."Tag"(__xact xid8, tag)`. An INSERT appends its new rows' distinct route
  * tuples and an identical replay (ON CONFLICT DO NOTHING, inside the write) appends nothing; an UPDATE appends its old
  * and its new tuples; a DELETE its removed rows'; a write returning its program's items returns them by position; a
- * relation no scan binds appends one row when its write changed any and none when it changed none. Every change row
- * carries its writer's transaction.
+ * relation no scan binds appends one row when its write changed any and none when it changed none. A keyed UPDATE or
+ * DELETE that already stands as its own CTE (N-PLANAUTH's planKeyed) gains only the append reading it (appendReading).
+ * Every change row carries its writer's transaction.
  *
  * Oracle: the relation's rows before and after each write: the distinct route tuples of the rows it wrote, changed or
  * removed.
@@ -130,7 +131,11 @@ const scenarioNames = [
 	"update",
 	"delete",
 	"updateWhole",
-	"insertWhole"
+	"insertWhole",
+	"keyedUpdate",
+	"keyedDelete",
+	"keyedDeleteWhole",
+	"keyedUpdateWhole"
 ] as const
 
 type ScenarioName = (typeof scenarioNames)[number]
@@ -222,6 +227,70 @@ const scenarios: Readonly<Record<ScenarioName, Scenario>> = {
 				yield* run(client, "BEGIN")
 				yield* rows(client, sql, ["7", "70"])
 				yield* rows(client, sql, ["7", "70"])
+				const appended = yield* changesOfThisTransaction(client, false)
+				assertThat(appended, multisetOf(["changed"]))
+				yield* run(client, "COMMIT")
+			})
+	},
+	keyedUpdate: {
+		what: "a keyed UPDATE standing as its own CTE appends its old and new route tuples and returns its key",
+		statement: "keyedUpdate",
+		routed: true,
+		check: (client, sql) =>
+			Effect.gen(function* () {
+				yield* seeded(client)
+				yield* run(client, "BEGIN")
+				const returned = yield* rows(client, sql, ["3", "40"])
+				assert.deepEqual(returned, [["3"]], "the write's key, as its own SELECT reads it")
+				const appended = yield* changesOfThisTransaction(client, true)
+				assertThat(appended, multisetOf(["20", "40"]))
+				yield* run(client, "COMMIT")
+			})
+	},
+	keyedDelete: {
+		what: "a keyed DELETE standing as its own CTE appends its removed row's route tuple",
+		statement: "keyedDelete",
+		routed: true,
+		check: (client, sql) =>
+			Effect.gen(function* () {
+				yield* seeded(client)
+				yield* run(client, "BEGIN")
+				yield* rows(client, sql, ["1", "0"])
+				const appended = yield* changesOfThisTransaction(client, true)
+				assertThat(appended, multisetOf(["10"]))
+				yield* run(client, "COMMIT")
+			})
+	},
+	keyedDeleteWhole: {
+		what: "a keyed DELETE of a relation no scan binds appends one row when it removed one, none when it removed none",
+		statement: "keyedDeleteWhole",
+		routed: false,
+		check: (client, sql) =>
+			Effect.gen(function* () {
+				yield* seeded(client)
+				yield* run(client, "BEGIN")
+				yield* rows(client, sql, ["99", "0"])
+				const unchanged = yield* allChanges(client)
+				assert.equal(unchanged, "0", "a delete that removed no row appends nothing")
+				yield* rows(client, sql, ["2", "0"])
+				const appended = yield* changesOfThisTransaction(client, false)
+				assertThat(appended, multisetOf(["changed"]))
+				yield* run(client, "COMMIT")
+			})
+	},
+	keyedUpdateWhole: {
+		what: "a keyed UPDATE of a relation no scan binds appends one row when it changed one, none when it changed none",
+		statement: "keyedUpdateWhole",
+		routed: false,
+		check: (client, sql) =>
+			Effect.gen(function* () {
+				yield* seeded(client)
+				yield* run(client, "BEGIN")
+				yield* rows(client, sql, ["99", "40"])
+				const unchanged = yield* allChanges(client)
+				assert.equal(unchanged, "0", "an update that changed no row appends nothing")
+				const returned = yield* rows(client, sql, ["3", "40"])
+				assert.deepEqual(returned, [["3"]], "the write's key, as its own SELECT reads it")
 				const appended = yield* changesOfThisTransaction(client, false)
 				assertThat(appended, multisetOf(["changed"]))
 				yield* run(client, "COMMIT")

@@ -6,6 +6,7 @@ module Grizzle.Watch.Append
 
 import Data.List
 import Data.List1
+import Data.Fin
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
@@ -20,6 +21,15 @@ record ChangeTarget where
   changeTable : QualIdent
   xidColumn : SqlIdent
   route : List (SqlIdent, SqlIdent)
+
+||| Where a write's data-changing CTE returns a watched relation's route, by the label each route column of
+||| `ChangeTarget.route` (by its position) takes in the CTE's RETURNING: once per changed row (an INSERT's new rows, a
+||| DELETE's removed ones), or old and new (an UPDATE's RETURNING WITH (OLD, NEW)). A relation with no route columns
+||| has no position, and its append reads the CTE's rows alone: one change row when the write changed any. Only
+||| `routeItems` states one, beside the items it labels, so no label names an item the RETURNING does not carry.
+data Routed : ChangeTarget -> Type where
+  RoutedRows : (labelAt : Fin (length ct.route) -> SqlIdent) -> Routed ct
+  RoutedOldNew : (oldAt : Fin (length ct.route) -> SqlIdent) -> (newAt : Fin (length ct.route) -> SqlIdent) -> Routed ct
 
 ||| The statement-local names an append adds, each in a class no table, alias or column of the write can take:
 ||| `written` the write's CTE (its plan name, so its advice moves under it), `appended` the append's CTE, `appendAlias`
@@ -145,37 +155,83 @@ appendRows ct alias cols source =
   selectOf (BodySingle (selectCore SelectDistinctAll
     (SelectExpr xactId DerivedLabel ::: map (\c => SelectExpr (ECol alias c) DerivedLabel) cols) [source]))
 
-||| The write as the CTE `written`'s body, and the change rows it appends.
-writtenBody : AppendNames -> ChangeTarget -> Write -> (SqlBody, List Cte, SelectStmt)
+||| An UPDATE changes a row's route values from old to new: both route to subscriptions, so the change rows are the
+||| distinct route tuples of the old rows and of the new ones, read as one UNION ALL of the two.
+oldAndNew : AppendNames -> ChangeTarget -> List SqlIdent -> List SqlIdent -> FromItem -> SelectStmt
+oldAndNew names ct olds news source = case (numbered 0 olds, numbered 0 news) of
+  (o :: os, n :: ns) =>
+    let core = \cols => selectCore SelectAll (map (\(i, c) => labelled names i (ECol (rows names) c)) cols) [source]
+     in appendRows ct (rows names) (map (\(i, _) => label names i) (o :: os))
+          (FromSubquery False (selectOf (BodyUnion UnionAll (core (o ::: os)) (core (n ::: ns) ::: []))) (rows names))
+  _ => appendRows ct (rows names) [] source
+
+||| The append of the change rows `source` (the write's rows, by `rows`) routes, as `routed` labels them.
+appendInsert : AppendNames -> (ct : ChangeTarget) -> FromItem -> Routed ct -> InsertStmt
+appendInsert names ct source routed =
+  let at = List.allFins (length (route ct))
+      changeRows = case routed of
+        RoutedRows labelAt => appendRows ct (rows names) (map labelAt at) source
+        RoutedOldNew oldAt newAt => oldAndNew names ct (map oldAt at) (map newAt at) source
+   in MkInsertStmt [] (changeTable ct) (appendAlias names) (xidColumn ct ::: map fst (route ct)) (InsertSelect changeRows)
+        NoConflict NoRowsReturned
+
+||| How a write's data-changing CTE reads the rows it changed in its RETURNING: an UPDATE by its RETURNING WITH's old
+||| and new names, an INSERT or a DELETE by its target's alias.
+public export
+data ChangedRows : Type where
+  OldAndNew : (oldRow : SqlIdent) -> (newRow : SqlIdent) -> ChangedRows
+  Changed : (alias : SqlIdent) -> ChangedRows
+
+||| The label of the RETURNING item at `i` of a route whose items start at `k`.
+labelAt : AppendNames -> Nat -> Fin n -> SqlIdent
+labelAt names k i = label names (k + finToNat i)
+
+||| The RETURNING items that carry `ct`'s route, labelled from `first` on, and where they carry it: each route column of
+||| the changed rows (an UPDATE's old ones, then its new ones), or, for a relation with no route columns, one constant,
+||| since a data-changing CTE is read only through its RETURNING: one row per changed row, so the append sees whether
+||| the write changed any. Never empty.
+routeItems : AppendNames -> (ct : ChangeTarget) -> ChangedRows -> (first : Nat) -> (List1 SelectItem, Routed ct)
+routeItems names ct changed first =
+  let r = length (route ct)
+      routeOf = \k, row => map (\(i, (_, col)) => labelled names (k + i) (ECol row col)) (numbered 0 (route ct))
+      items = case changed of
+        OldAndNew o n => routeOf first o ++ routeOf (first + r) n
+        Changed a => routeOf first a
+      routed = case changed of
+        OldAndNew _ _ => RoutedOldNew (labelAt names first) (labelAt names (first + r))
+        Changed _ => RoutedRows (labelAt names first)
+   in case items of
+        [] => (labelled names first (ELit (LitBool True)) ::: [], routed)
+        (i :: is) => (i ::: is, routed)
+
+||| The append of a keyed write that already stands as its own data-changing CTE `target` (N-PLANAUTH's q_t): the items
+||| the CTE adds to its RETURNING after its own `first` items (each labelled `label names i`, so `first` is how many it
+||| returns already), and the CTE `appended`, `INSERT INTO <change table> SELECT DISTINCT pg_current_xact_id(), <route>
+||| FROM target`, which reads exactly those items. The caller adds the items to its RETURNING and the CTE to its
+||| statement's outermost WITH after `target` (PostgreSQL takes a data-changing CTE only there, and a WITH reads only
+||| what precedes it), wrapping nothing; PostgreSQL runs every data-changing CTE to completion whether or not it is
+||| read (queries/with.sgml).
+export
+appendReading : AppendNames -> ChangeTarget -> (target : SqlIdent) -> ChangedRows -> (first : Nat) -> (List1 SelectItem, Cte)
+appendReading names ct target changed first =
+  let (items, routed) = routeItems names ct changed first
+   in (items, MkCte (appended names) [] CteDefault (BodyInsert (appendInsert names ct (FromCte target (rows names)) routed)))
+
+||| The write as the CTE `written`'s body, its hoisted CTEs, and where its RETURNING carries the route.
+writtenBody : AppendNames -> (ct : ChangeTarget) -> Write -> (SqlBody, List Cte, Routed ct)
 writtenBody names ct w =
   let p = programCount w
-      r = length (route ct)
-      routeLabels = map (\(i, _) => label names (p + i)) (numbered 0 (route ct))
-      newLabels = map (\(i, _) => label names (p + r + i)) (numbered 0 (route ct))
-      fromWritten = FromCte (written names) (rows names)
    in case w of
         WriteInsert cs t a cols src oc ret =>
-          let items = programItems ret ++ routed p a
-           in (BodyInsert (MkInsertStmt [] t a cols src oc (rowsReturning items)), cs,
-               appendRows ct (rows names) routeLabels fromWritten)
+          let (route, routed) = routeItems names ct (Changed a) p
+           in (BodyInsert (MkInsertStmt [] t a cols src oc (rowsReturning (programItems ret ++ forget route))), cs, routed)
         WriteDelete cs t a us wh ret =>
-          let items = programItems ret ++ routed p a
-           in (BodyDelete (MkDeleteStmt [] t a us wh (rowsReturning items)), cs,
-               appendRows ct (rows names) routeLabels fromWritten)
+          let (route, routed) = routeItems names ct (Changed a) p
+           in (BodyDelete (MkDeleteStmt [] t a us wh (rowsReturning (programItems ret ++ forget route))), cs, routed)
         WriteUpdate cs t a sets from wh ret =>
-          let news = map (\(i, (_, col)) => labelled names (p + r + i) (ECol (newRow names) col)) (numbered 0 (route ct))
-              items = programItems ret ++ routed p (oldRow names) ++ news
-           in (BodyUpdate (MkUpdateStmt [] t a sets from wh (updateReturning items)), cs,
-               updateRows routeLabels newLabels fromWritten)
+          let (route, routed) = routeItems names ct (OldAndNew (oldRow names) (newRow names)) p
+           in (BodyUpdate (MkUpdateStmt [] t a sets from wh (updateReturning (programItems ret ++ forget route))), cs, routed)
   where
-    ||| The route values of the row `row` names, at labels p.. ; a relation with no route columns returns one constant,
-    ||| since a data-changing CTE is read only through its RETURNING: one row per changed row, so the append sees
-    ||| whether the write changed any.
-    routed : Nat -> SqlIdent -> List SelectItem
-    routed p row = case route ct of
-      [] => [labelled names p (ELit (LitBool True))]
-      cols => map (\(i, (_, col)) => labelled names (p + i) (ECol row col)) (numbered 0 cols)
-
     programCount : Write -> Nat
     programCount (WriteInsert _ _ _ _ _ _ ret) = length ret
     programCount (WriteUpdate _ _ _ _ _ _ ret) = length ret
@@ -192,16 +248,6 @@ writtenBody names ct w =
     updateReturning [] = NoReturning
     updateReturning (i :: is) = ReturningItems (CustomReturningAliases (oldRow names) (newRow names)) (i ::: is)
 
-    ||| An UPDATE changes a row's route values from old to new: both route to subscriptions, so the change rows are the
-    ||| distinct route tuples of the old rows and of the new ones, read as one UNION ALL of the two.
-    updateRows : List SqlIdent -> List SqlIdent -> FromItem -> SelectStmt
-    updateRows olds news source = case (numbered 0 olds, numbered 0 news) of
-      (o :: os, n :: ns) =>
-        let core = \cols => selectCore SelectAll (map (\(i, c) => labelled names i (ECol (rows names) c)) cols) [source]
-         in appendRows ct (rows names) (map (\(i, _) => label names i) (o :: os))
-              (FromSubquery False (selectOf (BodyUnion UnionAll (core (o ::: os)) (core (n ::: ns) ::: []))) (rows names))
-      _ => appendRows ct (rows names) [] source
-
 ||| The write with its changes appended to `ct`'s change table, and its advice under the CTE `written`.
 ||| With items to return, the statement is `WITH <the write's CTEs>, written AS (<write> RETURNING …), appended AS
 ||| (INSERT INTO <change table> SELECT DISTINCT pg_current_xact_id(), <route> FROM written) SELECT <its items> FROM
@@ -210,10 +256,9 @@ writtenBody names ct w =
 export
 appendChanges : AppendNames -> ChangeTarget -> Write -> Advice -> (SqlStmt, Advice)
 appendChanges names ct w advice =
-  let (body, hoisted, changeRows) = writtenBody names ct w
+  let (body, hoisted, routed) = writtenBody names ct w
       writtenCte = MkCte (written names) [] CteDefault body
-      cols = xidColumn ct ::: map fst (route ct)
-      append = MkInsertStmt [] (changeTable ct) (appendAlias names) cols (InsertSelect changeRows) NoConflict NoRowsReturned
+      append = appendInsert names ct (FromCte (written names) (rows names)) routed
       adv = adviceUnderWritten names advice
    in case returnedOf w of
         [] => (StmtInsert ({ ctes := hoisted ++ [writtenCte] } append), adv)
