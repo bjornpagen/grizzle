@@ -16,6 +16,7 @@ import type { MonoidName } from "#compiler/core/writings.ts"
 import { integerRanges, MoneyText } from "#compiler/ir/carriers.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import type { AggregateFn } from "#compiler/ir/rel.ts"
 import { baseOf, naturalName, type ScalarType } from "#compiler/ir/scalar.ts"
 
 /** The associative operations a plane accumulates by, each total over the carriers its monoid admits: an exact sum, a
@@ -343,3 +344,31 @@ export const monoidSpecs: { readonly [M in MonoidName]: MonoidSpec } = Object.fr
 	max,
 	concat
 })
+
+/**
+ * An aggregate's value over no row of its input, its identity, where it has one: count's zero and an exact sum's, the
+ * identities of the count and sum monoids at its result type; none for a sum of a float or of money, nor for a mean, a
+ * least, a greatest or a boolean fold, whose value over no row is no value of its type. A total fold
+ * (ir/rel.ts FoldOver) holds one for each of its aggregates.
+ */
+export const aggregateIdentity = (
+	fn: AggregateFn,
+	result: ScalarType
+): readonly [] | readonly [TypedLiteral] => {
+	const identity = (m: MonoidSpec): readonly [] | readonly [TypedLiteral] => {
+		const found = m.identityOf(result)
+		return found === undefined ? [] : [found[0]]
+	}
+	switch (fn) {
+		case "count":
+			return identity(count)
+		case "sum":
+			return identity(sum)
+		case "avg":
+		case "min":
+		case "max":
+		case "boolAnd":
+		case "boolOr":
+			return []
+	}
+}

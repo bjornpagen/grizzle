@@ -263,6 +263,7 @@ export const foldsByOccurrence = (first: 0 | 1, second: 0 | 1) => {
 	const fold = (by: 0 | 1) =>
 		q.node({
 			kind: "Group",
+			over: { kind: "groups" },
 			input: region,
 			bound: {
 				columns: [statedFieldName("a"), statedFieldName("x"), statedFieldName("b")],

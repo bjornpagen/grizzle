@@ -1148,6 +1148,7 @@ class GraphQueryBuilder {
 			loc: undefined,
 			meta: conservativeMeta,
 			kind: "Group",
+			over: { kind: "groups" },
 			input: input.node,
 			bound: fold,
 			keys,

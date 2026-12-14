@@ -451,6 +451,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 	})
 	const totals = b.node({
 		kind: "Group",
+		over: { kind: "groups" },
 		input: match,
 		bound: foldInputOf(
 			match,

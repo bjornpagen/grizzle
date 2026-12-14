@@ -596,7 +596,16 @@ const reflexiveOne = (attach: NodeOf<"Attach">, parent: Props, child: RelNode): 
 const rowsNode = (node: RelNode): RelNode => (node.kind === "Attach" ? rowsNode(node.parent) : node)
 
 /**
- * The proof that a child holds a row at every parent row, and the context it rests on: a reflexive self-match of an
+ * Whether a child is a total fold (ir/rel.ts FoldOver), through the projection that renames its columns: one row at
+ * every evaluation, so at every parent row, by construction.
+ */
+const totalFold = (child: RelNode): boolean =>
+	child.kind === "ProjectSet"
+		? totalFold(child.input)
+		: child.kind === "Group" && child.over.kind === "total"
+
+/**
+ * The proof that a child holds a row at every parent row, and the context it rests on: a total fold (totalFold); a reflexive self-match of an
  * aggregate (reflexiveOne), immediate where it holds; else its arms cover the parent (partitionCover), a union's arms
  * or the child alone.
  */
@@ -606,7 +615,7 @@ const coverOf = (
 	child: RelNode,
 	env: AttachEnv
 ): EvidenceContext | undefined =>
-	reflexiveOne(attach, parent, child)
+	totalFold(child) || reflexiveOne(attach, parent, child)
 		? "queryLocal"
 		: partitionCover(
 				attach,

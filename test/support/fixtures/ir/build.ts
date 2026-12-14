@@ -758,6 +758,7 @@ export class Ir {
 		})
 		return this.b.node({
 			kind: "Group",
+			over: { kind: "groups" },
 			input,
 			bound: foldInputOf(
 				input,
