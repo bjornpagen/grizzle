@@ -97,9 +97,10 @@ wholeRelation (MkRelEntry hd _ ks _ _ _) =
 
 listProgram : RelEntry -> Outcome LogicalProgram
 listProgram e@(MkRelEntry hd _ _ _ _ at) =
+  let byKey = ByColumns (map (\k => (k, Asc)) (primaryKey e)) in
   mapOutcome (\r => ReadLogical (MkReadIR (programAtLayer DeclQuery hd "list") at Many []
-      (OutNode hd []) (MkNestedPlan r ByResultKey NoChildren) (Paged (map (\k => (k, Asc)) (primaryKey e)) PageKeyset)))
-    (andThen (wholeRelation e) (orderedRoot ByResultKey))
+      (OutNode hd []) (MkNestedPlan r byKey NoChildren) (Paged PageKeyset)))
+    (andThen (wholeRelation e) (orderedRoot byKey))
 
 -- `attribute = parameter` for each primary key attribute (the parameter named as the attribute).
 keyEqualities : (hd : Heading) -> List Nat -> Outcome (List (Expr [hd] TyBool), List ParamSpec)

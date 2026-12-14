@@ -1027,11 +1027,12 @@ buildRule env renv cenv target (MkRule ads selection projection) sb =
 -- Relation expressions: nested-relational normal form
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A read's paging: none, or a page form over its stated order.
+||| A read's paging: none, or a page form. A page's key is its root's ResultOrder (the order its rows leave the
+||| database in), stated once on the root's NestedPlan, so the page and the result can never order differently.
 public export
 data PageSpec : Type where
   Unpaged : PageSpec
-  Paged : List (Nat, Logical.Rel.Direction) -> PageForm -> PageSpec
+  Paged : PageForm -> PageSpec
 
 ||| A nested plan with its result type.
 public export
@@ -1181,7 +1182,7 @@ mutual
             (orderByOf {cenv = cenv} (shHeading sh) cols))))
   buildRelExpr env renv cenv target (RelPage input by form) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      mapOutcome (\cols => { shOrder := ByColumns cols, shPage := Paged cols form } sh)
+      mapOutcome (\cols => { shOrder := ByColumns cols, shPage := Paged form } sh)
         (orderCols (shHeading sh) (neToList by)))
 
   headingFor : Env -> Target -> NonEmpty AttributeDesc -> Outcome Heading
@@ -1898,7 +1899,7 @@ paramKey (RowsParam n h) = ["r", tk n, tk (headingKey h)]
 
 pageKey : PageSpec -> List String
 pageKey Unpaged = ["u"]
-pageKey (Paged cs f) = "p" :: tk (pageFormText f) :: resultOrderKey (ByColumns cs)
+pageKey (Paged f) = ["p", tk (pageFormText f)]
 
 assignmentKey : Assignment ctx fs -> List String
 assignmentKey AssignNil = ["."]
