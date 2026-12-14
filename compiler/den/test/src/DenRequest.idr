@@ -67,6 +67,7 @@ cases =
   , MkCase "fixtures/given-sequence.desc" "golden/given-sequence/" "jobs"
   , MkCase "fixtures/given-handles.desc" "golden/given-handles/" "jobs"
   , MkCase "fixtures/reserved-field.desc" "golden/reserved-field/" "jobs"
+  , MkCase "fixtures/given-key-field.desc" "golden/given-key-field/" "jobs"
   , MkCase "fixtures/request-names-meet.desc" "golden/request-names-meet/" "jobs"
   , MkCase "fixtures/app-request.desc" "golden/app-request/" "jobs" ]
 
