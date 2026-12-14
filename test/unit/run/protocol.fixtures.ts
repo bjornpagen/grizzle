@@ -95,6 +95,7 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "web", 
 	name: "titles",
 	logins: ["web"],
 	roles: ["author"],
+	patterns: [],
 	gate: { tag: "Ungated" },
 	prepared: {
 		statement: statement(
@@ -123,6 +124,7 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 	name: "align",
 	logins: ["web"],
 	roles: ["author"],
+	patterns: [],
 	calls: {
 		author: {
 			statement: statement("s_align", "SELECT * FROM w_align($1)", ""),

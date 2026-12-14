@@ -256,7 +256,7 @@ plainWire _ _ (MkWireType TySha256 _ _) = Done (Scalar WSha256)
 plainWire _ _ (MkWireType TyInet _ _) = Done (Scalar WInet)
 plainWire _ _ (MkWireType TyCidr _ _) = Done (Scalar WCidr)
 plainWire _ _ (MkWireType (TyNumeric pr) _ _) = Done (Scalar (WNumeric pr))
-plainWire _ _ (MkWireType TyText b _) = Done (Text (MkTextFacts (boundOfBytes b) CheckNfc))
+plainWire _ _ (MkWireType TyText b _) = Done (Text (MkTextFacts (boundOfBytes b) CheckNfc PlainText))
 plainWire _ _ (MkWireType TyBytea b ContentOpaque) = Done (Bytea (boundOfBytes b) ContentOpaque)
 plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
   NoByteBound => notYet p Utf8ByteaUnbounded
@@ -272,7 +272,7 @@ plainWire env _ (MkWireType (TyEnum d) _ _) = let q = env.speller.slotName d in 
 plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p NestedRefinement
 -- a caller pattern travels as its source's text (NFC, of no byte bound): the write function admits it, a read's statement
 -- compiles it under its mode
-plainWire _ _ (MkWireType (TyPattern _) _ _) = Done (Text (MkTextFacts (boundOfBytes NoByteBound) CheckNfc))
+plainWire _ _ (MkWireType (TyPattern _) _ _) = Done (Text (MkTextFacts (boundOfBytes NoByteBound) CheckNfc PatternSource))
 plainWire _ p _ = notYet p TypeWireUnlowered
 
 ||| A refinement type's wire: a domain over its base's wire (a refinement over a refinement is not built).

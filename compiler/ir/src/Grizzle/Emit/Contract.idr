@@ -38,12 +38,19 @@ data WireScalar
 public export
 data NfcFacts = CheckNfc | ProvedNfc
 
-||| A text's facts the encoder checks: its byte bound and its NFC form.
+||| What a text is to its program: a value, or a caller pattern's source (a regular expression the program compiles
+||| under its mode, refused as the call's input where PostgreSQL's ARE refuses it, the generated module stating which
+||| input is one).
+public export
+data TextRole = PlainText | PatternSource
+
+||| A text's facts the encoder checks: its byte bound and its NFC form, and what it is to its program.
 public export
 record TextFacts where
   constructor MkTextFacts
   maxBytes : Bits64
   nfc : NfcFacts
+  role : TextRole
 
 ||| A domain's pattern, the source text common to ECMAScript and PostgreSQL (its TypeScript type is arkregex's), or
 ||| none. PostgreSQL's domain CHECK alone checks values.

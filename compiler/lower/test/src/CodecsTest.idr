@@ -16,7 +16,7 @@ import Grizzle.Base.Collections
 
 ||| A text the compiler did not prove NFC checks NFC and its byte bound (`c.text`).
 0 textChecksNfcAndBound :
-  writeParam AsParam (Text (MkTextFacts 64 CheckNfc)) (local PValue) (Static ["x"])
+  writeParam AsParam (Text (MkTextFacts 64 CheckNfc PlainText)) (local PValue) (Static ["x"])
     = EKit {k = EncodeKit} MText [local PValue, EInteger 64, EArray [EString "x"]]
 textChecksNfcAndBound = Refl
 

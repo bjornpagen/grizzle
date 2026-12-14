@@ -183,6 +183,16 @@ export interface Child<I> {
 }
 
 /**
+ * A caller pattern a program takes (a pattern parameter, or a relation parameter's pattern column): the constraint its
+ * write function refuses a source under (23514, `pattern <param>`, `pattern <param>.<attribute>`), and its path in the
+ * program's input. A source PostgreSQL's regular expressions refuse is the call's input refused, never a server fault.
+ */
+export interface PatternInput {
+	readonly constraint: string
+	readonly path: NonEmpty<string>
+}
+
+/**
  * A read: its statement, then each depth of its children's statements (each child of one depth in one round trip,
  * after the rows of its parents), in one READ ONLY transaction, REPEATABLE READ when it has children so every
  * statement reads one snapshot. Needs QueryDb. `R` names the roles that may run it. `decode` reads the rows into the
@@ -195,6 +205,8 @@ export interface Read<I, O, L extends string, R extends string> {
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
 	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
+	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
+	readonly patterns: ReadonlyArray<PatternInput>
 	readonly prepared: Prepared<I>
 	readonly gate: Gate
 	readonly cardinality: Cardinality
@@ -212,6 +224,8 @@ export interface RoleRead<I, O, L extends string, R extends string> {
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
 	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
+	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
+	readonly patterns: ReadonlyArray<PatternInput>
 	readonly calls: { readonly [K in R]: Prepared<I> }
 	readonly gate: Gate
 	readonly cardinality: Cardinality
@@ -243,6 +257,8 @@ export interface Snapshot<I, O, L extends string, R extends string> {
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
 	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
+	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
+	readonly patterns: ReadonlyArray<PatternInput>
 	readonly bodies: NonEmpty<Body<I>>
 	readonly decode: (levels: Levels) => O
 }
@@ -316,6 +332,8 @@ export interface Page<I, Row, F extends PageFormTag, L extends string, R extends
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
 	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
+	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
+	readonly patterns: ReadonlyArray<PatternInput>
 	readonly form: Extract<PageForm<I>, { readonly tag: F }>
 	readonly gate: Gate
 	readonly decode: (cells: Cells) => Row
@@ -340,6 +358,8 @@ export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
 	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
+	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
+	readonly patterns: ReadonlyArray<PatternInput>
 	/** Each role's call: each role's writer role owns its own function, with that role's row security. */
 	readonly calls: RoleCalls<I, R>
 	/** Its read-backs, in order: each a read over the write's input, run after the call in its transaction. */
@@ -382,6 +402,8 @@ export interface Load<I, O, Ks extends RefusalKeys, L extends string, R extends 
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
 	readonly logins: NonEmpty<L>
 	readonly roles: ReadonlyArray<R>
+	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
+	readonly patterns: ReadonlyArray<PatternInput>
 	readonly stagingTables: NonEmpty<StagingTable<I>>
 	/** Each role's apply call. */
 	readonly calls: RoleCalls<I, R>

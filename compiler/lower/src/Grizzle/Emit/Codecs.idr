@@ -408,8 +408,8 @@ data ScalarCall : Kit -> Type where
 
 public export
 scalarCall : ScalarWire -> ScalarCall k
-scalarCall (TextOf (MkTextFacts bytes CheckNfc))  = Bounded MText bytes
-scalarCall (TextOf (MkTextFacts bytes ProvedNfc)) = Bounded MTextNfc bytes
+scalarCall (TextOf (MkTextFacts bytes CheckNfc _))  = Bounded MText bytes
+scalarCall (TextOf (MkTextFacts bytes ProvedNfc _)) = Bounded MTextNfc bytes
 scalarCall (ByteaOf bytes content) = BytesCall bytes content
 scalarCall (ScalarOf (WNumeric (NumericFixed p sc _))) = NumericCall p sc
 scalarCall (ScalarOf s)    = FixedCall (fixedOf s)
@@ -754,7 +754,7 @@ mutual
 ||| since a verified token's claims are bound as no statement's domain parameter (a body's texts are checked by PostgreSQL
 ||| when the call binds them: the domain CHECK, DomainRefused).
 claimRead : ScalarWire -> TsExpr -> List PropKey -> TsExpr
-claimRead (TextOf (MkTextFacts bytes _)) v p = EKit {k = JsonKit} MText [v, bits64Expr bytes, keyStrings p]
+claimRead (TextOf (MkTextFacts bytes _ _)) v p = EKit {k = JsonKit} MText [v, bits64Expr bytes, keyStrings p]
 claimRead (DomainOf d w) v p = case pattern d of
   Pattern _ => ERun KitNarrow [claimRead w v p, EName (guardName d)]
   NoPattern => claimRead w v p
@@ -1128,6 +1128,21 @@ record ProgramSpec (0 ev : Evidence) where
   shape : CaseSpec ev (length input)
   roles : TotalMap String (CallOf shape)
   gate : CallGate ev
+
+||| Each caller pattern of an input (a member, or a relation member's field, whose wire is a pattern's source), in
+||| input order: its constraint as the write function's pattern guard raises it (`pattern <param>`, `pattern
+||| <param>.<attribute>`), and its path in the input.
+export
+inputPatterns : List InputMember -> List (String, List1 String)
+inputPatterns = concatMap one
+  where
+    isPattern : Wire -> Bool
+    isPattern (Text f) = case f.role of { PatternSource => True; PlainText => False }
+    isPattern _ = False
+    one : InputMember -> List (String, List1 String)
+    one (FieldInput n w) = if isPattern w then [("pattern " ++ keyText n, keyText n ::: [])] else []
+    one (RowsInput n fs) =
+      concatMap (\(a, w) => if isPattern w then [("pattern " ++ keyText n ++ "." ++ keyText a, keyText n ::: [keyText a])] else []) fs
 
 ||| A program's name: its declaration's.
 export

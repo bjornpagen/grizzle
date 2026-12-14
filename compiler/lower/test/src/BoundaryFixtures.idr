@@ -50,7 +50,7 @@ path : DeclKind -> String -> DeclPath
 path k n = MkDeclPath k (MkQualName (MkSchemaName "qti") n)
 
 text : Bits64 -> Wire
-text n = Text (MkTextFacts n CheckNfc)
+text n = Text (MkTextFacts n CheckNfc PlainText)
 
 column : String -> String -> Json
 column n t = JObject [("name", JString n), ("type", JString t)]
@@ -224,8 +224,8 @@ web =
                    (spell (Content VerifyPrepared (contentOf VerifyPrepared (bytesFromUtf8 "nested"))))
                    (JObject [("Node Type", JString "Index Scan")])]
                 [au, rd]))) $ \l =>
-      let sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))
-          org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))
+      let sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc PlainText))
+          org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc PlainText))
           claimsOf : RoleBinding -> RoleClaimSet
           claimsOf r = ProductRole (if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub) in
       Done (MkLoginSpec l (claimsPerRole l.roles claimsOf))

@@ -101,7 +101,8 @@ programValue p logins = valueOf (shape p) (roles p)
     out = output p
 
     common : String -> List (PropKey, TsExpr)
-    common tag = [("tag", str tag), ("name", str prog), ("logins", strs (forget logins)), ("roles", strs (roleNames p))]
+    common tag = [("tag", str tag), ("name", str prog), ("logins", strs (forget logins)), ("roles", strs (roleNames p))
+                 , ("patterns", EArray (map (\(c, path) => EObject [("constraint", str c), ("path", strs (forget path))]) (inputPatterns (input p))))]
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
     ms : List InputMember
