@@ -535,11 +535,14 @@ const isSeparator = (text: string): boolean => {
 
 /** A v1 builtin source as Desc's, its arguments terms over the atoms before it; a separator Desc cannot hold is a gap. */
 const builtinOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<BuiltinSource> => {
-	const args = at(source, "args")
-	const term = (name: string) => exprOf(g, leaves, at(args, name))
 	if (kindOf(source) === "series") {
-		return Option.some({ kind: "series", low: term("low"), high: term("high") })
+		return Option.some({
+			kind: "series",
+			low: exprOf(g, leaves, at(source, "low")),
+			high: exprOf(g, leaves, at(source, "high"))
+		})
 	}
+	const term = (name: string) => exprOf(g, leaves, at(at(source, "args"), name))
 	const split = at(source, "split")
 	const separated = (kind: "split" | "splitLast"): Option.Option<BuiltinSource> => {
 		const separator = textAt(split, "separator")

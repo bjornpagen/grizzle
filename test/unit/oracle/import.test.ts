@@ -552,7 +552,7 @@ const builtinCases = [
 	},
 	{
 		name: "series",
-		v1: `{"kind":"series","args":{"low":{"kind":"var","var":"x"},"high":{"kind":"var","var":"x"}}}`,
+		v1: `{"kind":"series","low":{"kind":"var","var":"x"},"high":{"kind":"var","var":"x"}}`,
 		binds: "at",
 		desc: { kind: "series", low: { kind: "attribute", atom: 0, attribute: "a" }, high: { kind: "attribute", atom: 0, attribute: "a" } }
 	},
@@ -622,6 +622,12 @@ export const aSetReturningBuiltinIsDescsBuiltinSource = property.exhaust(
 				original: "return scalars.length === 1 &&",
 				replacement: "return scalars.length >= 1 &&",
 				why: "A separator of two characters is carried, which Desc refuses at its reader."
+			},
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: 'low: exprOf(g, leaves, at(source, "low"))',
+				replacement: 'low: exprOf(g, leaves, at(at(source, "args"), "low"))',
+				why: "A series' ends are read where v1 holds a split's arguments, not on the source itself."
 			}
 		]
 	}
