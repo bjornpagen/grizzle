@@ -27,6 +27,7 @@ import type {
 	RolesReason,
 	UninstallReason
 } from "#adapter/migrate/errors.ts"
+import type { StatedFormerSpace } from "#adapter/migrate/former-roles.ts"
 import { type CommittedTarget, committedInput } from "#adapter/migrate/input.ts"
 import { type ReindexReport, reindexTargets } from "#adapter/migrate/reindex.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
@@ -194,9 +195,13 @@ const checkedMigration = Effect.fn("checkedMigration")(function* (
  * session opens it prints each schema's verdict line, as `grizzle plan` does (planMigrations), so the line stands
  * before any statement runs. The runner applies exactly the texts checkedMigration read.
  */
-const appliedMigration = (checked: CheckedMigration, lockWait: LockWait) =>
+const appliedMigration = (
+	checked: CheckedMigration,
+	lockWait: LockWait,
+	formerRoles: StatedFormerSpace
+) =>
 	Effect.gen(function* () {
-		const input = { connection: checked.connection, targets: checked.targets }
+		const input = { connection: checked.connection, targets: checked.targets, formerRoles }
 		const verdicts = yield* planMigrations(input)
 		yield* Effect.forEach(renderVerdicts(verdicts), (line) => Console.log(line), { discard: true })
 		return yield* applyMigrations(input, lockWait)
@@ -229,19 +234,21 @@ const anyBreaking = (verdicts: ReadonlyArray<SchemaVerdict>): boolean =>
 
 /**
  * `grizzle migrate` over `deployment`'s installation of key `key`: its committed files checked (checkedMigration), then
- * applied (appliedMigration).
+ * applied (appliedMigration), a crossing binding its former roles under the space `formerRoles` states, or the
+ * connection's alone where it states none (adapter/migrate/former-roles.ts StatedFormerSpace).
  */
 export const migrate = (
 	deployment: Deployment,
 	key: InstallationKey,
-	lockWait: LockWait
+	lockWait: LockWait,
+	formerRoles: StatedFormerSpace
 ): Effect.Effect<
 	ReadonlyArray<SchemaApplyReport>,
 	DeploymentError<ApplyReason>,
 	FileSystem.FileSystem | Path.Path
 > =>
 	Effect.flatMap(checkedMigration(deployment, key), (checked) =>
-		appliedMigration(checked, lockWait)
+		appliedMigration(checked, lockWait, formerRoles)
 	)
 
 /** An installation whose catalog matched its snapshot, by its key. */
@@ -450,8 +457,10 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 		case "migrate": {
 			const checked = yield* Effect.forEach(keys, (key) => checkedMigration(config, key))
 			const applied = yield* Effect.forEach(checked, (c) =>
-				Effect.catchTag(appliedMigration(c, command.lockWait), "MigrateError", (error) =>
-					refused(new MigrateStopped({ error }))
+				Effect.catchTag(
+					appliedMigration(c, command.lockWait, command.formerRoles),
+					"MigrateError",
+					(error) => refused(new MigrateStopped({ error }))
 				)
 			)
 			return ran(exitCodes.ok, renderApply(Arr.flatten(applied)), [])

@@ -29,9 +29,10 @@ export const helpText = `Usage:
       generated, resolved and untampered? (offline)
   grizzle plan <config> [--installation <key>]
       what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING)
-  grizzle migrate <config> --lock-wait <seconds> [--installation <key>]
+  grizzle migrate <config> --lock-wait <seconds> [--installation <key>] [--former-role-prefix <prefix>]
       apply pending migrations, waiting at most <seconds> for a folder's locks taken at once, then check the
-      database against the snapshot as drift does
+      database against the snapshot as drift does; --former-role-prefix names the role prefix the roles a
+      crossing renames stand under, where it is not the connection's
   grizzle drift <config> [--installation <key>]
       does the database match the snapshot? (applies nothing; migrate ends with this check)
   grizzle vacuum-analyze <config> [--installation <key>]

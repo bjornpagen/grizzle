@@ -1,6 +1,8 @@
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { Array as Arr, Option, Result, String as Str } from "effect"
+import { toResult } from "#adapter/engine.ts"
 import type { LockWait } from "#adapter/migrate/apply.ts"
+import type { StatedFormerSpace } from "#adapter/migrate/former-roles.ts"
 import {
 	ArgumentsRefused,
 	type CliError,
@@ -9,6 +11,7 @@ import {
 	type DraftingCommand,
 	commandFlags,
 	commandNames,
+	formerRolePrefixFlag,
 	lockWaitFlag,
 	MigrationNameRefused,
 	type RepeatedFlag,
@@ -17,7 +20,7 @@ import {
 } from "#cli/errors.ts"
 import { DeclarationRefused, parseDeclarations } from "#cli/renames.ts"
 import { helpAsked } from "#cli/usage.ts"
-import { noDeclarations, parseMigrationName } from "#compiler/plan/migrate.ts"
+import { noDeclarations, parseMigrationName, prefixedSpaceOf } from "#compiler/plan/migrate.ts"
 import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/migration.ts"
 
 /**
@@ -30,7 +33,7 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  *     grizzle generate <config> --custom --name <name> [--installation <key>] [--phases]
  *     grizzle draft-key <config> [generate's flags]
  *     grizzle check <config> [--phases]
- *     grizzle migrate <config> --lock-wait <seconds> [--installation <key>]
+ *     grizzle migrate <config> --lock-wait <seconds> [--installation <key>] [--former-role-prefix <prefix>]
  *     grizzle drift <config> [--installation <key>]
  *     grizzle vacuum-analyze <config> [--installation <key>]
  *     grizzle reindex <config> [--installation <key>]
@@ -108,6 +111,11 @@ export type DeployCommand =
 			readonly installation: InstallationChoice
 			/** `--lock-wait <seconds>`: how long the run waits for a folder's locks taken at once (apply.ts LockWait). */
 			readonly lockWait: LockWait
+			/**
+			 * `--former-role-prefix <prefix>`: the role space the crossing's former roles stand under, stated, or
+			 * unstated where it is not given (adapter/migrate/former-roles.ts StatedFormerSpace), never a default.
+			 */
+			readonly formerRoles: StatedFormerSpace
 	  }
 
 /** A command that connects, whose refusal by the database its report names: every command over the committed files but
@@ -381,29 +389,48 @@ const parseDeploy = (
 		command: { kind: command, installation: installationChoice(scanned) }
 	}))
 
-/** `grizzle migrate`'s arguments: a deploy command's, and its required `--lock-wait`, whole seconds (LockWait). */
+/** The value of the valued flag `flag` a scan read, where it was given. */
+const valueOf = (scanned: Scanned, flag: ValuedFlag): Option.Option<string> =>
+	Arr.findFirst(scanned.given, (g) =>
+		g.kind === "valued" && g.flag === flag ? Option.some(g.value) : Option.none()
+	)
+
+/**
+ * `--former-role-prefix`'s statement of the space the crossing's former roles stand under: `stated`, the prefixed space
+ * of the prefix it gives (prefixedSpaceOf), refused where the rule refuses the prefix; `unstated` where it is not given.
+ */
+const formerRolesOf = (scanned: Scanned): Result.Result<StatedFormerSpace, CliError> =>
+	Option.match(valueOf(scanned, formerRolePrefixFlag), {
+		onNone: () => Result.succeed<StatedFormerSpace>({ kind: "unstated" }),
+		onSome: (value) =>
+			Result.match(toResult(prefixedSpaceOf(value)), {
+				onSuccess: (space) => Result.succeed<StatedFormerSpace>({ kind: "stated", space }),
+				onFailure: (fault) => malformed({ kind: "badFormerRolePrefix", value, fault })
+			})
+	})
+
+/**
+ * `grizzle migrate`'s arguments: a deploy command's, its required `--lock-wait`, whole seconds (LockWait), and its
+ * `--former-role-prefix` where given (formerRolesOf).
+ */
 const parseMigrate = (rest: ReadonlyArray<string>): Result.Result<CommandLine, CliError> =>
 	Result.flatMap(scan("migrate", rest), (scanned) =>
-		Option.match(
-			Arr.findFirst(scanned.given, (g) =>
-				g.kind === "valued" && g.flag === lockWaitFlag ? Option.some(g.value) : Option.none()
-			),
-			{
-				onNone: () => malformed({ kind: "noLockWait" }),
-				onSome: (value) =>
-					value.length > 0 && isAsciiDigits(value, 0, value.length)
-						? Result.succeed<CommandLine>({
-								kind: "deploy",
-								config: scanned.config,
-								command: {
-									kind: "migrate",
-									installation: installationChoice(scanned),
-									lockWait: { millis: Number(value) * 1000 }
-								}
-							})
-						: malformed({ kind: "badLockWait", value })
-			}
-		)
+		Option.match(valueOf(scanned, lockWaitFlag), {
+			onNone: () => malformed({ kind: "noLockWait" }),
+			onSome: (value) =>
+				value.length > 0 && isAsciiDigits(value, 0, value.length)
+					? Result.map(formerRolesOf(scanned), (formerRoles): CommandLine => ({
+							kind: "deploy",
+							config: scanned.config,
+							command: {
+								kind: "migrate",
+								installation: installationChoice(scanned),
+								lockWait: { millis: Number(value) * 1000 },
+								formerRoles
+							}
+						}))
+					: malformed({ kind: "badLockWait", value })
+		})
 	)
 
 /** How each command's arguments read, keyed by the command, so every command is read, and one way. */

@@ -1193,19 +1193,19 @@ Import each entry as a namespace (`import * as g from "@bjornpagen/grizzle"`, `g
 ### Commands
 
 ```text
-grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...
+grizzle generate <config> [--name <name>] [--installation <key>] [--rename <old>=<new>]... [--drop <old>]...
                  [--writes <Relation>(<field>, ...)]... [--phases]
-grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
+grizzle generate <config> --custom --name <name> [--installation <key>] [--phases]
 grizzle draft-key <config> [generate's options]
 grizzle check <config> [--phases]
-grizzle plan <config> [--schema <schema>]
-grizzle migrate <config> --lock-wait <seconds> [--schema <schema>]
-grizzle drift <config> [--schema <schema>]
-grizzle vacuum-analyze <config> [--schema <schema>]
-grizzle reindex <config> [--schema <schema>]
-grizzle names <config> [--schema <schema>]
-grizzle roles <config> [--schema <schema>]
-grizzle uninstall <config> [--schema <schema>]
+grizzle plan <config> [--installation <key>]
+grizzle migrate <config> --lock-wait <seconds> [--installation <key>] [--former-role-prefix <prefix>]
+grizzle drift <config> [--installation <key>]
+grizzle vacuum-analyze <config> [--installation <key>]
+grizzle reindex <config> [--installation <key>]
+grizzle names <config> [--installation <key>]
+grizzle roles <config> [--installation <key>]
+grizzle uninstall <config> [--installation <key>]
 ```
 
 | Command | What it does |
@@ -1219,7 +1219,7 @@ grizzle uninstall <config> [--schema <schema>]
 | `reindex` | Rebuilds every index of the installation's tables as the migration identity, one `REINDEX TABLE` per table, packing the B-trees a bulk load's concurrent writers left half full: a load runs it once, after its last phase and before `vacuum-analyze`, with no other session connected. |
 | `names` | Maps each hashed PostgreSQL identifier back to its declared meaning. |
 | `roles` | Lists the installation's PostgreSQL roles in the cluster. |
-| `uninstall` | Drops one installation's schemas (and all data) plus its PostgreSQL roles: `--schema` names it where the migrations directory commits several. |
+| `uninstall` | Drops one installation's schemas (and all data) plus its PostgreSQL roles: `--installation <key>` names it where the migrations directory commits several. |
 
 `generate` never guesses renames or silently drops data: declare them explicitly (`--rename Post.body=Post.text`,
 `--drop Post.legacy`), declare referenced columns rewritten by custom data steps (`--writes`), and fill any

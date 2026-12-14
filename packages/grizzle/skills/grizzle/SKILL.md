@@ -319,7 +319,8 @@ Commands: `grizzle generate <config> [--name <name>] [--installation <key>] [--r
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
 output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle plan <config>` (one line a schema, COMPATIBLE or BREAKING, before
 anything is applied; exit 3 on BREAKING), `grizzle migrate
-<config>`, `grizzle drift <config>`, `grizzle vacuum-analyze <config>` (VACUUMs and ANALYZEs every table of the installation, an
+<config> --lock-wait <seconds> [--former-role-prefix <prefix>]` (the prefix the roles a crossing renames stand under,
+where it is not the connection's), `grizzle drift <config>`, `grizzle vacuum-analyze <config>` (VACUUMs and ANALYZEs every table of the installation, an
 immutable relation's rows frozen, once a load's rows have committed), `grizzle reindex <config>` (rebuilds every index of
 the installation's tables, packed, once a bulk load's last phase has committed and before vacuum-analyze, with no other
 session connected), `grizzle names <config>`, `grizzle roles <config>` (the installation's roles in
@@ -766,6 +767,7 @@ by what it found: a read the server refused and a lost connection stop at one st
 | edited | restore the applied files from git; put new steps in a new migration |
 | order | restore the migrations directory from git, then run grizzle check |
 | history | run grizzle migrate with the configuration and migrations directory of the installation whose history the database's ledger holds, or against a database of this installation's own; an installation's key and history are its identity, so no ledger is started afresh or forked |
+| formerRoles | the database holds the crossing's former roles under no one role space grizzle may bind: pass the prefix they stand under with --former-role-prefix (or none, if they stand under this connection's), or create or rename the roles the refusal lists as lacking, then run grizzle migrate again |
 | marker | resolve the markers, delete the marker lines, then run grizzle check |
 | locks | have the server's operator raise max_locks_per_transaction (a restart) or max_connections to what the refusal names, then run grizzle migrate again |
 | read | the server refused a read the command makes before any folder runs, as its SQLSTATE says: fix what it names, such as a privilege the connecting role lacks, then run the command again |

@@ -26,10 +26,12 @@ import {
 	planAdvices,
 	recordedFormatText,
 	refusalSite,
+	rolePrefixFaultText,
 	siteText,
 	snapshotFileName
 } from "#compiler/plan/migrate.ts"
 import type { UnservedReason } from "#compiler/plan/migration.ts"
+import type { RolePrefixFault } from "#compiler/plan/runtime.ts"
 import type { LiveGap } from "#compiler/plan/serve.ts"
 
 /**
@@ -239,7 +241,15 @@ export const generateFlags = {
 export type SwitchFlag = (typeof generateFlags.switches)[number]
 /** The valued flag only `grizzle migrate` takes: `--lock-wait <seconds>`, the run's lock wait (apply.ts LockWait). */
 export const lockWaitFlag = "lock-wait"
-export type ValuedFlag = (typeof generateFlags.valued)[number] | typeof lockWaitFlag
+/**
+ * The other valued flag only `grizzle migrate` takes: `--former-role-prefix <prefix>`, the role prefix the crossing's
+ * former roles stand under where it is not the connection's (adapter/migrate/former-roles.ts StatedFormerSpace).
+ */
+export const formerRolePrefixFlag = "former-role-prefix"
+export type ValuedFlag =
+	| (typeof generateFlags.valued)[number]
+	| typeof lockWaitFlag
+	| typeof formerRolePrefixFlag
 export type RepeatedFlag = (typeof generateFlags.repeated)[number]
 type Flag = SwitchFlag | ValuedFlag
 
@@ -263,7 +273,11 @@ export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	"draft-key": generateFlags,
 	check: { switches: ["phases"], valued: [], repeated: [] },
 	plan: deployFlags,
-	migrate: { switches: [], valued: ["installation", lockWaitFlag], repeated: [] },
+	migrate: {
+		switches: [],
+		valued: ["installation", lockWaitFlag, formerRolePrefixFlag],
+		repeated: []
+	},
 	drift: deployFlags,
 	"vacuum-analyze": deployFlags,
 	reindex: deployFlags,
@@ -302,6 +316,11 @@ type ArgumentFault =
 	| { readonly kind: "unnamedCustom"; readonly command: DraftingCommand }
 	| { readonly kind: "noLockWait" }
 	| { readonly kind: "badLockWait"; readonly value: string }
+	| {
+			readonly kind: "badFormerRolePrefix"
+			readonly value: string
+			readonly fault: RolePrefixFault
+	  }
 
 /** The command line does not parse, for `fault` (args.ts). */
 export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
@@ -337,6 +356,8 @@ export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
 				return `grizzle migrate needs --lock-wait <seconds>: how long it waits for the locks a folder takes at once, the window the run may hold the installation's writers off`
 			case "badLockWait":
 				return `--lock-wait takes a whole number of seconds, 0 or more, not ${Formatter.format(fault.value)}`
+			case "badFormerRolePrefix":
+				return `--former-role-prefix takes a role prefix, not ${Formatter.format(fault.value)}: ${rolePrefixFaultText(fault.fault)}`
 		}
 	}
 }

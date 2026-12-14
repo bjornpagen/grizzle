@@ -83,6 +83,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "LedgerDamaged":
 		case "AppliedEdited":
 		case "HistoryRefused":
+		case "FormerRolesUnbound":
 		case "FolderRefused":
 		case "SnapshotUnreached":
 		case "StatementFailed":

@@ -227,6 +227,8 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 		"grizzle could not compile its own ledger statements for the schema, as the refusal says: fix what it names, then run the command again",
 	edited: "restore the applied files from git; put new steps in a new migration",
 	order: "restore the migrations directory from git, then run grizzle check",
+	formerRoles:
+		"the database holds the crossing's former roles under no one role space grizzle may bind: pass the prefix they stand under with --former-role-prefix (or none, if they stand under this connection's), or create or rename the roles the refusal lists as lacking, then run grizzle migrate again",
 	history:
 		"run grizzle migrate with the configuration and migrations directory of the installation whose history the database's ledger holds, or against a database of this installation's own; an installation's key and history are its identity, so no ledger is started afresh or forked",
 	marker: "resolve the markers, delete the marker lines, then run grizzle check",
