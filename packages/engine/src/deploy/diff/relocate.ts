@@ -21,18 +21,25 @@
  *
  * An object is carried where the record holds it under a name the target holds nothing of its kind under, and the
  * target holds one of its kind in the internals schema under the same name or the one its former name leads
- * (internalNameOfFormer): a table (its indexes, constraints, triggers, row security and storage with it, as PostgreSQL
+ * (internalNameOfFormer), or, a stored derived relation's table, under the name the target's record of the same
+ * relation gives it (storedTablePairs): a table (its indexes, constraints, triggers, row security and storage with it, as PostgreSQL
  * moves them, each keeping its name, since a name bound to a table keeps its lead), a domain, a composite type or a
  * function. A record whose every such object stands where and as the target names it carries nothing.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { crossingRecreates } from "#compiler/core/errors.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
-import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { identifierOf, identity, internalNameOfFormer } from "#compiler/core/identity.ts"
+import {
+	identifierDigest,
+	identifierOf,
+	identity,
+	internalNameOfFormer
+} from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import type { InPlaceRenames } from "#compiler/deploy/diff/renamed.ts"
 import { installed } from "#compiler/deploy/snapshot/objects.ts"
 import {
 	functionHeader,
@@ -41,7 +48,6 @@ import {
 	replacesInPlace,
 	transformRecorded
 } from "#compiler/deploy/snapshot/recorded.ts"
-import type { InPlaceRenames } from "#compiler/deploy/diff/renamed.ts"
 import type { InstallationState, SnapshotContent } from "#compiler/deploy/snapshot/types.ts"
 import { oldColourGuard, sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import {
@@ -65,13 +71,13 @@ import {
 	type StoredTableColumn,
 	type TerminateLogins
 } from "#compiler/sql/ast.ts"
+import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import {
 	type AstHooks,
 	identityHooks,
 	type NameSpace,
 	transformStatements
 } from "#compiler/sql/transform.ts"
-import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { refusalFunctionName } from "#compiler/write/refusal.ts"
 
@@ -200,9 +206,11 @@ export const relocated = (
 	const previous = typedStoredTables(original, target)
 	const roles = renames.roles
 	/** A schema's name once the crossing's renames in place ran (deploy/diff/renamed.ts InPlaceRenames). */
-	const schemaAfter = (name: string): string => renames.schemas.get(name) ?? renames.wholeViews.get(name) ?? name
+	const schemaAfter = (name: string): string =>
+		renames.schemas.get(name) ?? renames.wholeViews.get(name) ?? name
 	const nameAfter = (q: ObjectName): ObjectName => ({ ...q, schema: schemaAfter(q.schema) })
 	const targetIdents = new Set(target.manifest.objects.map((o) => o.ident))
+	const storedPairs = storedTablePairs(previous, target, internals, targetIdents)
 	/** Each carried object's name before it is carried, by the namespaces a statement names it in, to its name after. */
 	const moved: Record<"relation" | "type" | "function", Map<NameKey, ObjectName>> = {
 		relation: new Map(),
@@ -228,9 +236,12 @@ export const relocated = (
 			continue
 		}
 		const kind = g.kind
-		const name = [g.name, internalNameOfFormer(g.name)].find(
-			(n) => n !== undefined && targetIdents.has(qualifiedIdent(kind, internals, n))
-		)
+		const stored = kind === "table" ? storedPairs.get(g.name) : undefined
+		const name =
+			stored ??
+			[g.name, internalNameOfFormer(g.name)].find(
+				(n) => n !== undefined && targetIdents.has(qualifiedIdent(kind, internals, n))
+			)
 		if (name === undefined) {
 			continue
 		}
@@ -242,7 +253,10 @@ export const relocated = (
 			to,
 			move: g.schema === internals ? [] : [moveOf(o, kind, from, internals)],
 			rename: name === g.name ? [] : [renameOf(o, kind, { schema: internals, name: g.name }, name)],
-			notNulls: kind === "table" && name !== g.name ? notNullRenames(o, g.name, { schema: internals, name }) : []
+			notNulls:
+				kind === "table" && name !== g.name
+					? notNullRenames(o, g.name, { schema: internals, name })
+					: []
 		})
 		switch (kind) {
 			case "table":
@@ -434,7 +448,12 @@ export const relocated = (
 		}
 		restated.set(o.ident, {
 			object: { ...recordedObject(now), unnamed: o.unnamed.map(ident).toSorted() },
-			replace: { kind: "dropTrigger", name: create.name, table: nameAfter(create.table), ifExists: false },
+			replace: {
+				kind: "dropTrigger",
+				name: create.name,
+				table: nameAfter(at("relation", create.table)),
+				ifExists: false
+			},
 			create: now.ddl,
 			held: [create.table]
 		})
@@ -524,7 +543,9 @@ export const relocated = (
 	 * target's grants, never more.
 	 * None where the internals schema stood already, its grants with it.
 	 */
-	const usageTo: ReadonlySet<string> = creates ? internalsUsage(previous, target, internals, roles) : new Set()
+	const usageTo: ReadonlySet<string> = creates
+		? internalsUsage(previous, target, internals, roles)
+		: new Set()
 	const usageOn = (o: RecordedObject): ReadonlyArray<Grant> => {
 		const g = parseIdent(o.ident)
 		return installed(o).kind === "privileges" && g.kind === "privileges" && usageTo.has(g.name)
@@ -673,7 +694,10 @@ const untypedColumn = (columns: ReadonlyArray<StoredTableColumn>): StoredTableCo
  * at a pin after e40af629, which created it of its typed columns. Each is matched to the target's by its table's name,
  * which no rename of a schema moves.
  */
-const typedStoredTables = (previous: InstallationState, target: SnapshotContent): InstallationState => {
+const typedStoredTables = (
+	previous: InstallationState,
+	target: SnapshotContent
+): InstallationState => {
 	const crossed = previous.manifest.objects.filter((o) => o.ddl[0]?.kind === "crossedStoredTable")
 	if (crossed.length === 0) {
 		return previous
@@ -693,7 +717,11 @@ const typedStoredTables = (previous: InstallationState, target: SnapshotContent)
 			const now = targetStored.get(was.name.name)
 			const [create] = now?.ddl ?? []
 			const name = `${was.name.schema}.${was.name.name}`
-			if (now === undefined || create?.kind !== "createStoredTable" || untypedColumn(create.columns) !== undefined) {
+			if (
+				now === undefined ||
+				create?.kind !== "createStoredTable" ||
+				untypedColumn(create.columns) !== undefined
+			) {
 				throw new Refusal(
 					crossingRecreates(
 						SourceLoc(`grizzle generate of installation ${previous.key}`, [name]),
@@ -718,6 +746,43 @@ const typedStoredTables = (previous: InstallationState, target: SnapshotContent)
 		}
 	}
 }
+
+/**
+ * Each stored derived relation's table, by the name the record `previous` installed it under to the name the target
+ * gives it in the internals schema `internals`, paired by the relation both records hold it for (snapshot/types.ts
+ * SnapshotRelation `derived`, keyed by the relation's declared name, its `ident` its table's installed name), never by
+ * a name: a stored table's hashed name leads its digest with a stem the target may spell otherwise (`__stored_<d>`
+ * then, `stored_<stem>_<d>` now), so no name the record holds says which of the target's tables is its own, and the
+ * two records' pairing does. Each pair is checked against the target's own manifest, which holds the table, and the
+ * digest both names end with (core/identity.ts identifierDigest), the identity's own, which a stem does not change: one
+ * that disagrees is a record of another relation's table, a defect, never a table carried under another's name.
+ */
+const storedTablePairs = (
+	previous: InstallationState,
+	target: SnapshotContent,
+	internals: string,
+	targetIdents: ReadonlySet<string>
+): ReadonlyMap<string, string> =>
+	new Map(
+		Object.entries(previous.theory.relations).flatMap(([name, r]) => {
+			const now = target.theory.relations[name]
+			if (r.kind !== "derived" || now?.kind !== "derived" || r.ident === now.ident) {
+				return []
+			}
+			if (!targetIdents.has(qualifiedIdent("table", internals, now.ident))) {
+				return defect(
+					`the target's stored derived relation ${name}, its table ${now.ident} not its manifest's`
+				)
+			}
+			const before = identifierDigest(r.ident)
+			const after = identifierDigest(now.ident)
+			return before.kind === "hashed" && after.kind === "hashed" && before.digest === after.digest
+				? [[r.ident, now.ident] as const]
+				: defect(
+						`the stored derived relation ${name}, its table ${r.ident} before and ${now.ident} after of two digests`
+					)
+		})
+	)
 
 /**
  * The record's relations, each stored derived relation whose table the relocation renames (`renamed`, by the table's
@@ -812,7 +877,10 @@ const objectName = (name1: string, name2: string, label: string): string => {
  * each objectName(table, column, `not_null`), and where that name is taken already by one before it, the label numbered
  * from 1 (`not_null1`, …) until it is free.
  */
-export const notNullNames = (table: string, columns: ReadonlyArray<string>): ReadonlyArray<string> => {
+export const notNullNames = (
+	table: string,
+	columns: ReadonlyArray<string>
+): ReadonlyArray<string> => {
 	const taken = new Set<string>()
 	return columns.map((column) => {
 		let pass = 0
@@ -872,7 +940,11 @@ const notNullColumns = (o: RecordedObject): ReadonlyArray<string> => {
  * it renames each whose name the two differ in, ALTER TABLE ... RENAME CONSTRAINT, after the table's own rename, so the
  * catalog the crossing leaves is a fresh installation's to the constraint's name.
  */
-const notNullRenames = (o: RecordedObject, former: string, to: ObjectName): ReadonlyArray<RenameConstraint> => {
+const notNullRenames = (
+	o: RecordedObject,
+	former: string,
+	to: ObjectName
+): ReadonlyArray<RenameConstraint> => {
 	const columns = notNullColumns(o)
 	const before = notNullNames(former, columns)
 	const after = notNullNames(to.name, columns)

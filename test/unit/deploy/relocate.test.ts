@@ -16,16 +16,18 @@
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, int, type Space } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
-import { formerInternalName } from "#compiler/core/identity.ts"
+import { contentDigest, formerInternalName } from "#compiler/core/identity.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { manifestUnderRoles } from "#compiler/deploy/diff/declared.ts"
-import type { InPlaceRenames } from "#compiler/deploy/diff/renamed.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { relocated } from "#compiler/deploy/diff/relocate.ts"
+import type { InPlaceRenames } from "#compiler/deploy/diff/renamed.ts"
 import { carriesFormerLedger, type FormerLedger } from "#compiler/deploy/ledger/ledger.ts"
 import { splitFolderName } from "#compiler/deploy/ledger/ordinal.ts"
 import { planMigration } from "#compiler/deploy/render/generate.ts"
@@ -45,12 +47,16 @@ import { int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { nameKey, type ObjectName, type SqlStatement } from "#compiler/sql/ast.ts"
+import {
+	col as sqlColumn,
+	provedSelect,
+	table as sqlTable,
+	target as sqlTarget
+} from "#compiler/sql/build.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { type AstHooks, identityHooks, transformStatements } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { col as sqlColumn, provedSelect, table as sqlTable, target as sqlTarget } from "#compiler/sql/build.ts"
-import type { TypeRef } from "#compiler/core/literal.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { servedOver } from "#test/support/compiled-served.ts"
@@ -173,7 +179,10 @@ const inFormerLayout = (
 								ident: ident(o.ident),
 								ddl: Arr.map(transformRecorded(o.ddl, hooks), (s) =>
 									s.kind === "createConstraintTrigger" &&
-									Arr.some(o.ddl, (d) => d.kind === "createJudgeMarker" && d.table.schema === internals) &&
+									Arr.some(
+										o.ddl,
+										(d) => d.kind === "createJudgeMarker" && d.table.schema === internals
+									) &&
 									!Str.startsWith("__")(s.name)
 										? { ...s, name: formerInternalName(s.name) }
 										: s
@@ -306,23 +315,38 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 		]
 	})
 
+/** How the target names a stored derived relation's table its record named under the former lead: the name of no
+ * lead, or a hashed name whose stem the target spells otherwise before the same digest (`__stored_<d>` then,
+ * `stored_<stem>_<d>` now, V1-LAYOUT). */
+type StoredNaming = "its name kept" | "a stem before its digest"
+
 /** A whole view over a stored derived relation's table of the internals schema, its record restated in the rooted
- * layout, where its table and its alias stand under the former lead. */
+ * layout, where its table and its alias stand under the former lead, and the target names the table as the record did
+ * or under another stem before its digest: the table is carried to the name the target's record of its relation gives,
+ * paired by the relation both records hold, never by a name. */
 export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.exhaust(
-	finite((source) => source.draw(element(["a rooted record"] as const))),
+	finite((source): StoredNaming =>
+		source.draw(element(["its name kept", "a stem before its digest"] as const))
+	),
 	{
-		box: "Item(id, weight, step), a rule over Steep judged, the served login holding Item whole; a stored table of the internals schema and its whole view standing in for a stored derived relation's; the record restated in the rooted layout",
+		box: "Item(id, weight, step), a rule over Steep judged, the served login holding Item whole; a stored table of the internals schema and its whole view standing in for a stored derived relation's; the record restated in the rooted layout, its table named as the target names it or under another stem before one digest",
 		needs: {},
-		situations: [],
-		check: () => () =>
+		situations: ["its name kept", "a stem before its digest"] satisfies ReadonlyArray<
+			Reached<StoredNaming>
+		>,
+		check: (_, c: Case<StoredNaming>) => (naming) =>
 			Effect.sync(() => {
+				c.note(naming)
 				const Item = relation("Item", { id: int4, weight: int4, step: int4 }, ["id"])
 				const base = schema("Steeped", [Item], [])
 				const Steep = derived(
 					"Steep",
 					query(base).rule((r) => {
 						const { id, weight, step } = v(Item, "item")
-						return r.match(Item, { id, weight, step }).where(Logic.ge(weight, step)).find({ id, weight })
+						return r
+							.match(Item, { id, weight, step })
+							.where(Logic.ge(weight, step))
+							.find({ id, weight })
 					})
 				)
 				const s = schema.extend(
@@ -354,9 +378,10 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 				const item = Arr.findFirst(compiled.manifest.objects, (o) =>
 					Arr.some(o.ddl, (st) => st.kind === "createView" && st.name.name === "item")
 				).pipe(Option.getOrUndefined)
-				const sessions = Arr.findFirst(compiled.manifest.objects, (o) => o.kind === "sessions").pipe(
-					Option.getOrUndefined
-				)
+				const sessions = Arr.findFirst(
+					compiled.manifest.objects,
+					(o) => o.kind === "sessions"
+				).pipe(Option.getOrUndefined)
 				const [itemView] = item?.ddl ?? []
 				const [sessionsTable] = sessions?.ddl ?? []
 				if (
@@ -365,9 +390,21 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 					itemView?.kind !== "createView" ||
 					sessionsTable?.kind !== "createTable"
 				) {
-					return assert.fail("the installation holds Item's whole view and the sealed sessions' table")
+					return assert.fail(
+						"the installation holds Item's whole view and the sealed sessions' table"
+					)
 				}
-				const stored: ObjectName = { schema: internals, name: "stored_steep" }
+				/** The stored table's name in the target, and in the record before the crossing: one name, or one
+				 * digest under two stems (core/identity.ts contentDigest, a hashed name's digest). */
+				const digest = contentDigest("view(steep)")
+				const stored: ObjectName = {
+					schema: internals,
+					name: naming === "its name kept" ? `stored_${digest}` : `stored_steep_${digest}`
+				}
+				const recorded: ObjectName = {
+					...stored,
+					name: naming === "its name kept" ? stored.name : `stored_${digest}`
+				}
 				const itemTable = Arr.findFirst(compiled.manifest.objects, (o) => o.kind === "table").pipe(
 					Option.getOrUndefined
 				)
@@ -376,27 +413,68 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 					return assert.fail("the installation holds Item's table")
 				}
 				const itemAlias = String(wholeViewAlias(itemCreate.table))
-				const storedAlias = String(wholeViewAlias(stored))
-				const standIn: AstHooks = {
-					...identityHooks,
-					objectName: (q) =>
-						nameKey(q) === nameKey(sessionsTable.table) || nameKey(q) === nameKey(itemCreate.table)
-							? stored
-							: nameKey(q) === nameKey(itemView.name)
-								? { ...q, name: stored.name }
-								: q,
-					fromSource: (src) => (src.kind === "table" && src.alias === itemAlias ? { ...src, alias: storedAlias } : src),
-					expr: (e) => (e.kind === "column" && e.table === itemAlias ? { ...e, table: storedAlias } : e)
+				/** The stand-in under the table's name `table`, its whole view named as the target names it. */
+				const standInAt = (table: ObjectName): AstHooks => {
+					const alias = String(wholeViewAlias(table))
+					return {
+						...identityHooks,
+						objectName: (q) =>
+							nameKey(q) === nameKey(sessionsTable.table) ||
+							nameKey(q) === nameKey(itemCreate.table)
+								? table
+								: nameKey(q) === nameKey(itemView.name)
+									? { ...q, name: stored.name }
+									: q,
+						fromSource: (src) =>
+							src.kind === "table" && src.alias === itemAlias ? { ...src, alias } : src,
+						expr: (e) => (e.kind === "column" && e.table === itemAlias ? { ...e, table: alias } : e)
+					}
 				}
+				const standIn = standInAt(stored)
+				const recordedStandIn = standInAt(recorded)
 				const viewIdent = qualifiedIdent("view", itemView.name.schema, stored.name)
 				const tableIdent = qualifiedIdent("table", internals, stored.name)
-				/** Steep, the stored derived relation the stand-in table stores, identified by its table's name: the record's
-				 * relation is the target's, its meaning one digest whatever the layout. */
-				const steep = {
-					kind: "derived",
-					ident: stored.name,
-					meaning: "steep"
-				} as unknown as (typeof compiled.theory.relations)[string]
+				/** Steep, the stored derived relation the stand-in table stores, identified by its table's name, in the
+				 * record by the name it installed it under: the record's relation is the target's, its meaning one digest
+				 * whatever the layout. */
+				const steepAt = (table: ObjectName) =>
+					({
+						kind: "derived",
+						ident: table.name,
+						meaning: "steep"
+					}) as unknown as (typeof compiled.theory.relations)[string]
+				const steep = steepAt(stored)
+				/**
+				 * A capture on the stored table (physical/ddl/rules.ts heldCapture), its twin a function of the internals
+				 * schema the crossing carries: the crossing drops it where its table stands once carried, under the
+				 * table's name after its move and rename, and creates the target's.
+				 */
+				const twin = Arr.findFirst(compiled.manifest.objects, (o) => {
+					const [f] = o.ddl
+					return f?.kind === "createFunction" && f.name.schema === internals
+				}).pipe(
+					Option.flatMap((o) => Option.fromNullishOr(o.ddl[0])),
+					Option.getOrUndefined
+				)
+				if (twin?.kind !== "createFunction") {
+					return assert.fail("the installation holds a function of its internals schema")
+				}
+				const captureAt = (table: ObjectName) => ({
+					...sessions,
+					kind: "lawTrigger" as const,
+					ident: innerIdent("trigger", internals, table.name, "capture_steep"),
+					ddl: [
+						{
+							kind: "createTransitionTrigger" as const,
+							name: "capture_steep",
+							table,
+							event: "insert" as const,
+							function: twin.name,
+							twin: { kind: "twin" as const, function: twin.name }
+						}
+					],
+					unnamed: []
+				})
 				const content = {
 					...compiled,
 					theory: {
@@ -408,31 +486,44 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 						objects: [
 							...compiled.manifest.objects,
 							{ ...sessions, ident: tableIdent, ddl: transformStatements(sessions.ddl, standIn) },
-							{ ...item, ident: viewIdent, ddl: transformStatements(item.ddl, standIn) }
+							{ ...item, ident: viewIdent, ddl: transformStatements(item.ddl, standIn) },
+							captureAt(stored)
 						]
 					}
 				}
-				const recordOf = (ident: string, to: string) => {
+				const recordOf = (ident: string, to: string, hooks: AstHooks) => {
 					const o = defined(
 						Arr.findFirst(compiledState.manifest.objects, (x) => x.ident === ident).pipe(
 							Option.getOrUndefined
 						),
 						ident
 					)
-					return { ...o, ident: to, ddl: transformRecorded(o.ddl, standIn), unnamed: [] }
+					return { ...o, ident: to, ddl: transformRecorded(o.ddl, hooks), unnamed: [] }
 				}
+				/** The target's own record of the whole view, which the relocated record's must equal. */
+				const targetView = recordOf(item.ident, viewIdent, standIn)
+				/** The record before the crossing, of this grizzle's layout but the stored table under its recorded name,
+				 * the former lead given by inFormerLayout: its relation identified by that name. */
 				const state: InstallationState = {
 					...compiledState,
 					theory: {
 						...compiledState.theory,
-						relations: { ...compiledState.theory.relations, SteepStored: steep }
+						relations: {
+							...compiledState.theory.relations,
+							SteepStored: steepAt(recorded)
+						}
 					},
 					manifest: {
 						...compiledState.manifest,
 						objects: [
 							...compiledState.manifest.objects,
-							recordOf(sessions.ident, tableIdent),
-							recordOf(item.ident, viewIdent)
+							recordOf(
+								sessions.ident,
+								qualifiedIdent("table", internals, recorded.name),
+								recordedStandIn
+							),
+							recordOf(item.ident, viewIdent, recordedStandIn),
+							captureAt(recorded) as unknown as InstallationState["manifest"]["objects"][number]
 						]
 					}
 				}
@@ -458,8 +549,30 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 				)
 				assert.ok(
 					Arr.some(
+						carried.carried,
+						(st) =>
+							st.kind === "rename" &&
+							st.object === "TABLE" &&
+							st.name.name === formerInternalName(recorded.name) &&
+							st.to === stored.name
+					),
+					`the crossing renames the stored table ${formerInternalName(recorded.name)} to the target's ${stored.name}, its OID and rows kept`
+				)
+				assert.ok(
+					Arr.some(
 						carried.restated,
-						(st) => st.kind === "dropTrigger" && st.table.name === "judge_marker" && st.name === "__judge"
+						(st) =>
+							st.kind === "dropTrigger" &&
+							st.name === "capture_steep" &&
+							nameKey(st.table) === nameKey(stored)
+					),
+					`the crossing drops the stored table's capture on ${stored.name}, where the table stands once carried, never under its former name`
+				)
+				assert.ok(
+					Arr.some(
+						carried.restated,
+						(st) =>
+							st.kind === "dropTrigger" && st.table.name === "judge_marker" && st.name === "__judge"
 					) &&
 						Arr.every(
 							[...carried.carried, ...carried.restated],
@@ -473,14 +586,13 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 					"the stored derived relation whose table the crossing renames is the target's, so the diff after it keeps its table and every view over it"
 				)
 				for (const view of overInternals) {
-					const got = Arr.findFirst(carried.previous.manifest.objects, (o) => o.ident === view.ident).pipe(
-						Option.getOrUndefined
-					)
+					const got = Arr.findFirst(
+						carried.previous.manifest.objects,
+						(o) => o.ident === view.ident
+					).pipe(Option.getOrUndefined)
 					assert.deepEqual(
 						got?.ddl,
-						Arr.findFirst(state.manifest.objects, (o) => o.ident === view.ident).pipe(
-							Option.getOrUndefined
-						)?.ddl,
+						targetView.ddl,
 						`${view.ident} reads its carried table under the alias its new name gives, as the target's does, so the folder after the crossing drafts no statement of it`
 					)
 				}
@@ -496,6 +608,18 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 				original: "\t\t\t\t\taliases.set(wholeViewAlias(from), wholeViewAlias(to))\n",
 				replacement: "",
 				why: "A whole view over a carried table keeps the alias its former name gave (`__STORED_…`): the diff after the crossing drops it and creates it again, its OID lost (QTI's live_owner among ten)."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/relocate.ts",
+				original: '\t\tconst stored = kind === "table" ? storedPairs.get(g.name) : undefined\n',
+				replacement: "\t\tconst stored = undefined\n",
+				why: "A stored table whose stem the target spells otherwise is matched by name alone: no name the target holds is its own, so it is not carried, and the diff after the crossing drops it and its views and builds them again, its rows and OIDs lost (V1-LAYOUT's stemmed stored tables)."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/relocate.ts",
+				original: '\t\t\t\ttable: nameAfter(at("relation", create.table)),\n',
+				replacement: "\t\t\t\ttable: nameAfter(create.table),\n",
+				why: "A capture on a carried table is dropped under the table's name before the crossing moved and renamed it: 42P01, the crossing refused (a98971ef finding 3)."
 			}
 		]
 	}
@@ -513,15 +637,14 @@ type StoredTyping = "builtins alone" | "a domain"
  * a domain, the crossing is refused CrossingRecreates `untyped`, naming the table, since PostgreSQL retypes no column
  * under a view.
  */
-export const aStoredTableCreatedByItsDefinitionIsCarriedWhereItsColumnsAreProvablyTheTargets = property.exhaust(
-	finite((source): StoredTyping => source.draw(element(["builtins alone", "a domain"] as const))),
-	{
-		box: "Item(id, weight, step); a stored table `steep` of Item's columns, its record its definition alone, the target typing it by int4 alone or its id by a domain",
-		needs: {},
-		situations: ["builtins alone", "a domain"],
-		check:
-			(_, c: Case<StoredTyping>) =>
-			(typing: StoredTyping) =>
+export const aStoredTableCreatedByItsDefinitionIsCarriedWhereItsColumnsAreProvablyTheTargets =
+	property.exhaust(
+		finite((source): StoredTyping => source.draw(element(["builtins alone", "a domain"] as const))),
+		{
+			box: "Item(id, weight, step); a stored table `steep` of Item's columns, its record its definition alone, the target typing it by int4 alone or its id by a domain",
+			needs: {},
+			situations: ["builtins alone", "a domain"],
+			check: (_, c: Case<StoredTyping>) => (typing: StoredTyping) =>
 				Effect.sync(() => {
 					c.note(typing)
 					const Item = relation("Item", { id: int4, weight: int4, step: int4 }, ["id"])
@@ -620,7 +743,11 @@ export const aStoredTableCreatedByItsDefinitionIsCarriedWhereItsColumnsAreProvab
 							carried.ok
 								? ["carried"]
 								: carried.error.reason._tag === "CrossingRecreates"
-									? [carried.error.reason.object, carried.error.reason.name, carried.error.reason.arm]
+									? [
+											carried.error.reason.object,
+											carried.error.reason.name,
+											carried.error.reason.arm
+										]
 									: [carried.error.reason._tag],
 							["table", `${name.schema}.${name.name}`, "untyped"],
 							"a stored table the target types by a domain is refused CrossingRecreates `untyped`, naming it"
@@ -629,9 +756,10 @@ export const aStoredTableCreatedByItsDefinitionIsCarriedWhereItsColumnsAreProvab
 					}
 					assert.ok(carried.ok, "a stored table of builtin columns is carried")
 					if (carried.ok) {
-						const got = Arr.findFirst(carried.value.previous.manifest.objects, (o) => o.ident === ident).pipe(
-							Option.getOrUndefined
-						)
+						const got = Arr.findFirst(
+							carried.value.previous.manifest.objects,
+							(o) => o.ident === ident
+						).pipe(Option.getOrUndefined)
 						assert.deepEqual<unknown>(
 							got?.ddl[0],
 							{
@@ -647,21 +775,21 @@ export const aStoredTableCreatedByItsDefinitionIsCarriedWhereItsColumnsAreProvab
 						)
 					}
 				}),
-		oracle: {
-			kind: "specification",
-			name: "CREATE TABLE AS types a column by its builtin alone; PostgreSQL retypes no column under a view"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/deploy/diff/relocate.ts",
-				original: "\tconst previous = typedStoredTables(original, target)\n",
-				replacement: "\tconst previous = original\n",
-				why: "A stored table recorded by its definition alone stays so: the folder after the crossing drops it and creates it again, and every view over it (95f9bdfb's Steep)."
-			}
-		]
-	}
-)
+			oracle: {
+				kind: "specification",
+				name: "CREATE TABLE AS types a column by its builtin alone; PostgreSQL retypes no column under a view"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/deploy/diff/relocate.ts",
+					original: "\tconst previous = typedStoredTables(original, target)\n",
+					replacement: "\tconst previous = original\n",
+					why: "A stored table recorded by its definition alone stays so: the folder after the crossing drops it and creates it again, and every view over it (95f9bdfb's Steep)."
+				}
+			]
+		}
+	)
 
 /** The box of the crossing's split: T read by its id first; then also by its b, which builds T's index of b
  * concurrently, outside a transaction, T a relation that may hold rows. */
@@ -782,9 +910,7 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					)
 					assertThat(
 						Arr.flatMap(crossingStatements, (s) => usage(s, internals)),
-						multisetOf<string>(
-							Arr.dedupe(Arr.filter(targetUsage, (r) => heldRoles.has(r)))
-						),
+						multisetOf<string>(Arr.dedupe(Arr.filter(targetUsage, (r) => heldRoles.has(r)))),
 						"the crossing grants USAGE on the internals schema to each role the target grants it to that the record holds, once"
 					)
 					/** A role the record holds, holding the login's privileges, its USAGE on the levels' schemas among them, that
@@ -810,7 +936,12 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					}
 					/** The relocation alone: the crossing refuses the retired role's undeclared drop after it (renamed.ts
 					 * refuseRecreation), which is no concern of its grants. */
-					const retiring = relocated(installedState(withRetired), targetContent, internals, noRenames)
+					const retiring = relocated(
+						installedState(withRetired),
+						targetContent,
+						internals,
+						noRenames
+					)
 					const retiringUsage = Arr.flatMap([...retiring.carried, ...retiring.restated], (s) =>
 						usage(s, internals)
 					)
@@ -825,9 +956,7 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					/** The record with every role under a name the target does not hold, as a record before its roles' renames: the
 					 * crossing grants USAGE to each by its target name, after the renames (`restated`), and the statements before
 					 * the renames (`carried`) name no role the record does not hold. */
-					const formerRoles = new Map(
-						Arr.map([...heldRoles], (r) => [r, `former_${r}`] as const)
-					)
+					const formerRoles = new Map(Arr.map([...heldRoles], (r) => [r, `former_${r}`] as const))
 					const renamedRecord = relocated(
 						{
 							...installedState(rooted),
@@ -904,7 +1033,8 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 				},
 				{
 					file: "packages/engine/src/deploy/diff/relocate.ts",
-					original: "\treturn new Set([...held].filter((role) => granted.has(roles.get(role) ?? role)))\n",
+					original:
+						"\treturn new Set([...held].filter((role) => granted.has(roles.get(role) ?? role)))\n",
 					replacement: "\treturn new Set([...held].filter((role) => granted.has(role)))\n",
 					why: "A role the crossing renames after its grants is matched by its old name against the target's new one and granted nothing: QTI's crossing (every role renamed, timeback_lists__reader to qti__reader) creates its internals schema with no USAGE on it, and every login's Db meets 42501 until the next folder grants it."
 				},
@@ -913,7 +1043,7 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					original:
 						"\tconst usageTo: ReadonlySet<string> = creates ? internalsUsage(previous, target, internals, roles) : new Set()\n",
 					replacement:
-						"\tconst usageTo: ReadonlySet<string> = creates ? new Set(previous.manifest.objects.flatMap((o) => { const g = parseIdent(o.ident); return g.kind === \"role\" ? [g.name] : [] })) : new Set()\n",
+						'\tconst usageTo: ReadonlySet<string> = creates ? new Set(previous.manifest.objects.flatMap((o) => { const g = parseIdent(o.ident); return g.kind === "role" ? [g.name] : [] })) : new Set()\n',
 					why: "Every role the record holds gets USAGE on the whole internals schema, a role the target retires among them, from the crossing's commit until the next folder revokes it, and for good where that folder never runs."
 				},
 				{
