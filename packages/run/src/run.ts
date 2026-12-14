@@ -110,7 +110,7 @@ const waitAll = (
 const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =>
 	new Unavailable({ retry: "safe", phase, detail })
 
-const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
+export const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 	e.tag === "Encoded" ? Effect.succeed(e.value) : Effect.fail(new InputRefused({ fault: e.fault }))
 
 /** Runs `use` on a leased connection, returned clean only when `use` succeeded, destroyed otherwise. */
@@ -600,12 +600,25 @@ export const answered = (
 ): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered> =>
 	ran.tag === "Answered" ? Effect.succeed(ran) : Effect.fail(new NotAnswered({ ran }))
 
-const transact = (
+/**
+ * How a call's transaction ends: `Commit`, a call's own; `Measure`, the call run whole and then the transaction's own
+ * table counters (pg_stat_xact_user_tables) and each of its indexes' searches (pg_stat_get_xact_numscans; PostgreSQL 19 keeps no per-transaction index view) read and rolled back; `Explain`, the
+ * statement run as EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON), its executed plan the answer, and rolled back. A measured
+ * or explained call changes nothing.
+ */
+export type TxEnd = "Commit" | "Measure" | "Explain"
+
+/** The transaction's counters of every user table and index the call touched, in (schema, name) order. */
+export const tableCounters =
+	"SELECT schemaname, relname, n_tup_ins::text, n_tup_upd::text, n_tup_del::text, seq_scan::text, (SELECT coalesce(json_agg(json_build_array(c.relname, pg_catalog.pg_stat_get_xact_numscans(c.oid)) ORDER BY c.relname), '[]') FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid WHERE i.indrelid = t.relid AND pg_catalog.pg_stat_get_xact_numscans(c.oid) > 0)::text FROM pg_catalog.pg_stat_xact_user_tables AS t WHERE n_tup_ins + n_tup_upd + n_tup_del + seq_scan + coalesce(idx_scan, 0) > 0 ORDER BY schemaname, relname"
+
+export const transact = (
 	session: Session,
 	who: Principal<string>,
 	form: TxForm,
 	statement: Statement,
-	params: ReadonlyArray<Param>
+	params: ReadonlyArray<Param>,
+	end: TxEnd
 ): Effect.Effect<Ran, Stale | Unavailable, Deadline> =>
 	Effect.zip(factsOf(session), prologueParams(session, who, statement.advice)).pipe(
 		Effect.tap(() => notPast),
@@ -613,12 +626,20 @@ const transact = (
 			leased(session, (lease) => {
 				const c = lease.connection
 				const p = session.login.prologue
+				const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
 				const messages = [
 					c.utility(beginOf[form]),
 					c.statement(p.name, p.text, prologue),
-					c.statement(statement.name, statement.text, params),
+					end === "Explain"
+						? c.statement(
+								`${statement.name}_explained`,
+								`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement.text}`,
+								params
+							)
+						: c.statement(statement.name, statement.text, params),
 					...(form === "snapshot" ? [c.utility(currentSnapshot)] : []),
-					c.utility("COMMIT")
+					...(end === "Measure" ? [c.utility(tableCounters)] : []),
+					c.utility(last)
 				]
 				const checked = (ran: Ran): Ran => {
 					if (ran.tag !== "Answered") {
@@ -629,8 +650,8 @@ const transact = (
 					const ended =
 						b?.command !== "BEGIN"
 							? `BEGIN answered ${b?.command ?? "nothing"}`
-							: commit?.command !== "COMMIT"
-								? `COMMIT answered ${commit?.command ?? "nothing"}`
+							: commit?.command !== last
+								? `${last} answered ${commit?.command ?? "nothing"}`
 								: ""
 					return ended === "" ? ran : { tag: "Failed", failure: protocolViolation(ended), at: 0 }
 				}
@@ -641,14 +662,15 @@ const transact = (
 	)
 
 /** A read transaction's answers, or the read's error: a failure no refusal claims, or silence past the deadline. */
-const readAnswers = (
+export const readAnswers = (
 	session: Session,
 	who: Principal<string>,
 	form: "read" | "snapshot",
 	statement: Statement,
-	params: ReadonlyArray<Param>
+	params: ReadonlyArray<Param>,
+	end: TxEnd
 ): Effect.Effect<ReadonlyArray<Answer>, DomainRefused | Stale | Unavailable, Deadline> =>
-	Effect.flatMap(transact(session, who, form, statement, params), (ran) => {
+	Effect.flatMap(transact(session, who, form, statement, params, end), (ran) => {
 		switch (ran.tag) {
 			case "Answered":
 				return Effect.succeed(ran.answers)
@@ -673,7 +695,7 @@ const readRows = (
 	Deadline
 > =>
 	Effect.map(
-		readAnswers(session, who, "read", statement, params),
+		readAnswers(session, who, "read", statement, params, "Commit"),
 		(answers) => answers[2]?.rows ?? []
 	)
 
@@ -688,7 +710,7 @@ const snapshotRows = (
 	DomainRefused | Stale | Unavailable,
 	Deadline
 > =>
-	Effect.flatMap(readAnswers(session, who, "snapshot", statement, params), (answers) => {
+	Effect.flatMap(readAnswers(session, who, "snapshot", statement, params, "Commit"), (answers) => {
 		const cell = answers[3]?.rows[0]?.[0]
 		return cell === undefined
 			? Effect.die(wire.unreadable("pg_current_snapshot() answers one row"))
@@ -701,7 +723,7 @@ class GeneratedModuleDefect extends Data.TaggedError("GeneratedModuleDefect")<{
 }> {}
 
 /** Decodes with a generated decoder; a decoder's throw is a defect of the generated module. */
-const decoded = <A>(decode: () => A): Effect.Effect<A> =>
+export const decoded = <A>(decode: () => A): Effect.Effect<A> =>
 	Effect.try({
 		try: decode,
 		catch: (cause) => new GeneratedModuleDefect({ cause: String(cause) })
@@ -831,7 +853,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 }
 
 /** A write's or load's failure: its refusal with its violating, or what no refusal claims. */
-const failedWrite = <I, Ks extends RefusalKeys>(
+export const failedWrite = <I, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string>,
 	refusals: ReadonlyArray<RefusalOf<I, Ks>>,
@@ -871,7 +893,7 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 		const session = yield* QueryDb
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
-		const ran = yield* transact(session, who, "write", call.statement, params)
+		const ran = yield* transact(session, who, "write", call.statement, params, "Commit")
 		switch (ran.tag) {
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []

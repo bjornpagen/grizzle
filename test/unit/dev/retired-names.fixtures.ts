@@ -434,6 +434,8 @@ const allowances: ReadonlyArray<Allowance> = [
 		phrase: "level",
 		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, quoted as the statement it sends, never a schema layer"
 	},
+	{ file: "test/pg/run/measure.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/run/measure.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/reach.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/run/reach.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/watch.test.ts", phrase: "scope", why: scopeWord },
