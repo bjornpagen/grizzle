@@ -62,12 +62,12 @@ kindTable t KSnapshot = t.snapshots
 
 
 
-||| A declaration's identity: its qualified name and where it was written (the print and refusal boundary).
+||| A declaration's identity: its qualified name (the print boundary). Where it was written is its place, the env's
+||| (Schema.Env.declPlace).
 public export
 record Named where
   constructor MkNamed
   namedName : QualName
-  namedAt : JsonPath
 
 
 ||| A roster with every declaration's name: what spelling a type reads.

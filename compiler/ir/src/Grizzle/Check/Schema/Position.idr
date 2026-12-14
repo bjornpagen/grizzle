@@ -16,6 +16,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -57,16 +58,15 @@ posOf h n = go 0 (attributes h)
 
 ||| The verdict of a position column (heading position `column`) of `relation`: `keys` its keys as heading positions,
 ||| the primary key first, then each declared key; `at` its `writing` node; `o` the order its owning constraint states,
-||| at `orderAt` (that constraint's `writing` node).
+||| at its place `orderAt` (in that constraint's `writing`).
 export
 checkPosition : (relation : QualName) -> (heading : (Heading r)) -> (keys : NonEmpty (NonEmpty Nat)) -> (column : Nat)
-             -> (at : JsonPath) -> (orderAt : JsonPath) -> PositionOrderDesc -> Verdict PositionAt
-checkPosition relation heading keys column at orderAt o =
+             -> (at : At w) -> (o : PositionOrderDesc) -> (orderAt : At o) -> Verdict PositionAt
+checkPosition relation heading keys column at o orderAt =
   let name = case colAt heading column of { Found a => attrNameText (attributeName a); Missing => show column }
       primary = neHead keys
       natural = case colAt heading column of { Found a => attributeTy a == TyNatural; Missing => False }
-      refused = \rule => the (Verdict PositionAt) (declinedAt at (PositionRefused relation name rule))
-      byAt = orderAt ++ [AtKey "order", AtKey "attribute"] in
+      refused = \rule => the (Verdict PositionAt) (declinedAt at (PositionRefused relation name rule)) in
   if not (elem column (neToList primary)) then refused PositionOutsideKey
   else case initLast primary of
     (group, lastCol) =>
@@ -74,21 +74,22 @@ checkPosition relation heading keys column at orderAt o =
       else if not natural then refused PositionNotNatural
       else case group of
         [] => refused PositionGroupless
-        (g :: gs) => case o of
-          PositionUnordered => Accepted (MkPositionAt (MkNonEmpty g gs) UnorderedAt)
-          PositionBy b => case posOf heading b.text of
-            Missing => declinedAt byAt (UnknownAttribute relation b.text NoNearest)
-            Found bp =>
-              if bp == column then declinedAt byAt (PositionRefused relation name PositionByItself)
-              else let within = bp :: g :: gs in
-                if any (\k => all (\kc => elem kc within) (neToList k)) (neToList keys)
-                  then Accepted (MkPositionAt (MkNonEmpty g gs) (OrderedAt bp))
-                  else declinedAt (orderAt ++ [AtKey "order"])
-                         (PositionRefused relation name (PositionByUnkeyed (MkNonEmpty (nameAt g) (map nameAt gs ++ [b.text]))))
+        (g :: gs) => ordered o orderAt name g gs
   where
     nameAt : Nat -> String
     nameAt p = case colAt heading p of { Found a => attrNameText (attributeName a); Missing => show p }
 
+    ordered : (o' : PositionOrderDesc) -> At o' -> String -> Nat -> List Nat -> Verdict PositionAt
+    ordered PositionUnordered _ _ g gs = Accepted (MkPositionAt (MkNonEmpty g gs) UnorderedAt)
+    ordered (PositionBy b) oa name g gs = case posOf heading b.text of
+      Missing => declinedAt (positionByAttribute oa) (UnknownAttribute relation b.text NoNearest)
+      Found bp =>
+        if bp == column then declinedAt (positionByAttribute oa) (PositionRefused relation name PositionByItself)
+        else let within = bp :: g :: gs in
+          if any (\k => all (\kc => elem kc within) (neToList k)) (neToList keys)
+            then Accepted (MkPositionAt (MkNonEmpty g gs) (OrderedAt bp))
+            else declinedAt oa
+                   (PositionRefused relation name (PositionByUnkeyed (MkNonEmpty (nameAt g) (map nameAt gs ++ [b.text]))))
 ------------------------------------------------------------------------------------------------------------------------
 -- The stamp
 ------------------------------------------------------------------------------------------------------------------------

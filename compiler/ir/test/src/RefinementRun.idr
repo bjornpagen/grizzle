@@ -9,6 +9,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Desc.Located
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Json
@@ -75,6 +76,7 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkSchema pg) i of
     Done _ => "admitted"
     Refused rs => joinBy "; " (map (\r => case r of
+                    MkRefusal (InPlace pl) _ => refusalCode r ++ " " ++ pathText (placedPath pl)
                     MkRefusal (InDescription p) _ => refusalCode r ++ " " ++ pathText p
                     MkRefusal _ _ => refusalCode r) (neToList rs))
     Internal m => "internal: " ++ (renderDoc (iceDoc m))

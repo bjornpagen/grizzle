@@ -50,7 +50,7 @@ claimJson sp c = JObject
 rowsJson : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> {0 r : Decl (envOf s) KRelation} -> CheckedRows s p r -> Json
 rowsJson s rows = case rowsView rows of
   AllOf => JObject [("kind", str "all")]
-  Restricted _ e hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec s) hs))]
+  Restricted e _ hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec s) hs))]
 
 columnJson : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> Json
 columnJson s c = str (userNameText (columnName s c))

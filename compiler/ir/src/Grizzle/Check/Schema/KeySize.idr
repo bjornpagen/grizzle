@@ -9,6 +9,7 @@ import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Regex.Product
@@ -234,7 +235,7 @@ record FloatKeyColumn where
 
 ||| A key's column over a float (or a refinement type over one), `at` its node in the key.
 export
-floatKeyColumn : (relation : QualName) -> (at : JsonPath) -> (attribute : String) -> (index : Nat) -> Verdict FloatKeyColumn
+floatKeyColumn : (relation : QualName) -> (at : At x) -> (attribute : String) -> (index : Nat) -> Verdict FloatKeyColumn
 floatKeyColumn _ at a _ = declinedAt at (NotImplemented (KeyOverFloat a))
 
 ||| What a key's sizing decided: its refusals, and the float columns floatKeyColumn admitted.
@@ -245,44 +246,44 @@ record KeyCheck where
   floatKeys : List FloatKeyColumn
 
 ||| A key of the relation, `at` its node: each column by name with its type, Missing when the relation holds no such
-||| attribute; each column's refusals at `at ++ [AtIndex j]`.
+||| attribute, and its place; each column's refusals at its place.
 export
-keyCheck : (0 _ : KeyLimits) -> List RefinementDesc -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> KeyCheck
+keyCheck : (0 _ : KeyLimits) -> List RefinementDesc -> QualName -> (at : At ks) -> {0 c : Type} -> NonEmpty ((x : c ** At x), String, Lookup TypeDesc) -> KeyCheck
 keyCheck _ rs rel at key =
   let found = indexed (neToList key)
-      unknown = concatMap (\(j, k, l) => case l of
+      unknown = concatMap (\(_, (_ ** a), k, l) => case l of
                   Found _ => []
-                  Missing => [refuseAt (at ++ [AtIndex j]) (UnknownAttribute rel k NoNearest)]) found
-      repeated = concatMap (\(j, k, _) => if length (filter (\(x, _) => x == k) (neToList key)) > 1
-                   then [refuseAt (at ++ [AtIndex j]) (KeyRepeatsAttribute rel k)] else []) found
+                  Missing => [refusePlaced a (UnknownAttribute rel k NoNearest)]) found
+      repeated = concatMap (\(_, (_ ** a), k, _) => if length (filter (\(_, x, _) => x == k) (neToList key)) > 1
+                   then [refusePlaced a (KeyRepeatsAttribute rel k)] else []) found
       count = neLength key
       tooMany = case checkBool (pgIndexMaxKeys < saturate count) of
-                  IsTrue past => [refuseAt at (KeyTooManyAttributes rel (saturate count) pgIndexMaxKeys past)]
+                  IsTrue past => [refusePlaced at (KeyTooManyAttributes rel (saturate count) pgIndexMaxKeys past)]
                   IsFalse _ => []
-      datums = concatMap (\(j, k, l) => case l of
-                 Found t => [(j, k, keyDatum rs t)]
+      datums = concatMap (\(_, xa, k, l) => case l of
+                 Found t => [(xa, k, keyDatum rs t)]
                  Missing => []) found
-      floatVerdicts = concatMap (\(j, k, l) => case l of
-                        Found t => if isFloatBased rs t then [floatKeyColumn rel (at ++ [AtIndex j]) k j] else []
+      floatVerdicts = concatMap (\(j, (_ ** a), k, l) => case l of
+                        Found t => if isFloatBased rs t then [floatKeyColumn rel a k j] else []
                         Missing => []) found
       floats = concatMap verdictRefusals floatVerdicts
-      sizing = concatMap (\(j, k, d) => case d of
-                 UnboundedText => [refuseAt (at ++ [AtIndex j]) (UnboundedKeyText rel k)]
-                 Unsized what => [refuseAt (at ++ [AtIndex j]) (NotImplemented what)]
+      sizing = concatMap (\((_ ** a), k, d) => case d of
+                 UnboundedText => [refusePlaced a (UnboundedKeyText rel k)]
+                 Unsized what => [refusePlaced a (NotImplemented what)]
                  Datum _ _ => []
                  Unresolved => []) datums
       sized = concatMap (\(_, k, d) => case d of { Datum b a => [(k, b, a)]; _ => [] }) datums
       bytes = entryBytes (map (\(_, b, a) => (b, a)) sized)
       tooWide = if null sizing
                   then (case checkBool (pgBtreeMaxItemBytes < saturate bytes) of
-                          IsTrue past => [refuseAt at (KeyTooWide rel (widestName sized) (saturate bytes) pgBtreeMaxItemBytes past)]
+                          IsTrue past => [refusePlaced at (KeyTooWide rel (widestName sized) (saturate bytes) pgBtreeMaxItemBytes past)]
                           IsFalse _ => [])
                   else []
   in MkKeyCheck (unknown ++ repeated ++ tooMany ++ floats ++ sizing ++ tooWide) (concatMap acceptedOf floatVerdicts)
 
 ||| A key's refusals (keyCheck's).
 export
-keyRefusals : (0 kl : KeyLimits) -> List RefinementDesc -> QualName -> (at : JsonPath) -> NonEmpty (String, Lookup TypeDesc) -> List Refusal
+keyRefusals : (0 kl : KeyLimits) -> List RefinementDesc -> QualName -> (at : At ks) -> {0 c : Type} -> NonEmpty ((x : c ** At x), String, Lookup TypeDesc) -> List Refusal
 keyRefusals kl rs rel at key = (keyCheck kl rs rel at key).refusals
 
 ||| Whether an index leading with the target's attributes can exist: their btree entry fits, so the inclusion is checked

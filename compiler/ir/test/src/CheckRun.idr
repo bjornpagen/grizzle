@@ -20,6 +20,7 @@ import Grizzle.Desc.Interface
 import Grizzle.Check.Published
 import Grizzle.Check.Projection
 import Grizzle.Check.Schema.Resolved
+import Grizzle.Check.Place
 import Grizzle.Check.Schema.Publication
 import Grizzle.TypeSpelling
 import ElabRun
@@ -86,7 +87,7 @@ readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "met
 -- do not).
 resolvedBy : RootName -> List PublishedRelation -> Occurrence -> (Verdict ResolvedRead -> Bool) -> Bool
 resolvedBy root ps o f = case targetCatalog root ps of
-  Right c => f (resolveRead [] c o)
+  Right c => f (resolveRead (Spliced {x = ()} []) c o)
   Left _ => False
 
 resolves : Verdict ResolvedRead -> Bool
@@ -155,19 +156,42 @@ publishedChecks = case names of
     , ("a catalog offering one publication twice to one recipient is no catalog",
         case targetCatalog ns.qti (v1 ++ v1) of { Left _ => True; Right _ => False }) ]
 
--- A plain side of a mutable relation (what SetWise receives): its columns, each a name and a type.
-mutableSide : String -> NonEmpty (String, TypeDesc) -> ResolvedSide
-mutableSide rel cols =
-  let attr : (String, TypeDesc) -> BaseAttributeDesc
-      attr (a, t) = MkBaseAttribute (nameOf a) t WritingCaller
-      r = MkRelation (nameOf rel) (DefinitionBase (neMap (\(a, _) => nameOf a) cols) (WriteMutable (nameOf "G")) (neMap attr cols))
-  in MkResolvedSide (MkQualName (MkSchemaName "s") rel) r
-       (neMap (\(a, t) => MkSideColumn a 0 t) cols) AllRows AttributesOnly
+-- A mutable relation of these columns, each a name and a type.
+mutableRelation : String -> NonEmpty (String, TypeDesc) -> RelationDesc
+mutableRelation rel cols =
+  MkRelation (nameOf rel) (DefinitionBase (neMap (\(a, _) => nameOf a) cols) (WriteMutable (nameOf "G")) (neMap attr cols))
   where
     nameOf : String -> Name
     nameOf n = case mkName n of
       IsName x => x
       EmptyName => MkName "x" Refl
+    attr : (String, TypeDesc) -> BaseAttributeDesc
+    attr (a, t) = MkBaseAttribute (nameOf a) t WritingCaller
+
+-- An inclusion C(cols) into P(cols) of two mutable relations, as one layer, its two plain sides resolved at their places
+-- (what SetWise receives), and the alignment's refusals at the rule.
+sidesAlign : NonEmpty (String, TypeDesc) -> NonEmpty (String, TypeDesc) -> Lookup (List Refusal)
+sidesAlign cs ps =
+  let sideOf : String -> NonEmpty (String, TypeDesc) -> SideDesc
+      sideOf r xs = MkSide (nameOf r) (neMap (\(a, _) => TermAttribute (nameOf a)) xs) []
+      d = oneLayer (MkSchema (nameOf "s") noNames [] [] [] [mutableRelation "C" cs, mutableRelation "P" ps]
+                     [MkConstraint (nameOf "I") Hidden (RuleInclusion (sideOf "C" cs) (sideOf "P" ps))] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+  in case withPlaces1 _ (places1 (descriptionSchemas (rootAt d))) of
+       MkNonEmpty (s ** sa) _ => case (withPlaces s.relations (places (schemaRelations sa)), withPlaces s.constraints (places (schemaConstraints sa))) of
+         ([(c ** ca), (p ** pa)], [(k ** ka)]) => aligned c ca p pa k.rule (constraintRuleAt ka)
+         _ => Missing
+  where
+    nameOf : String -> Name
+    nameOf n = case mkName n of
+      IsName x => x
+      EmptyName => MkName "x" Refl
+    resolved : (r : RelationDesc) -> At r -> (sd : SideDesc) -> At sd -> NonEmpty (String, TypeDesc) -> ResolvedSide
+    resolved r ra sd sda cols = MkResolvedSide (MkQualName (MkSchemaName "s") r.name.text) r ra sd sda
+                                  (neMap (\(a, t) => MkSideColumn a 0 t) cols) AllRows AttributesOnly
+    aligned : (c : RelationDesc) -> At c -> (p : RelationDesc) -> At p -> (rule : ConstraintRuleDesc) -> At rule -> Lookup (List Refusal)
+    aligned c ca p pa (RuleInclusion f t) ra =
+      Found (sidesAlignRefusals [] ra (resolved c ca f (ruleInclusionFrom ra) cs) (resolved p pa t (ruleInclusionTo ra) ps))
+    aligned _ _ _ _ _ _ = Missing
 
 int8 : TypeDesc
 int8 = TypeScalar ScalarInt8
@@ -176,6 +200,11 @@ int8 = TypeScalar ScalarInt8
 oneOf : (RefusalKind -> Bool) -> List Refusal -> Bool
 oneOf f [MkRefusal _ k] = f k
 oneOf _ _ = False
+
+-- Whether the sides resolved and their refusals are exactly one, of the kind the predicate names.
+maybeOne : (RefusalKind -> Bool) -> Lookup (List Refusal) -> Bool
+maybeOne f (Found rs) = oneOf f rs
+maybeOne _ Missing = False
 
 isArity : RefusalKind -> Bool
 isArity (InclusionDependencyArity 2 1) = True
@@ -189,10 +218,10 @@ isTypes _ = False
 setWiseAlignChecks : List (String, Bool)
 setWiseAlignChecks =
   [ ("a set-wise inclusion of two attributes into one is refused by its arity",
-      oneOf isArity (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", int8) [("b", int8)])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
+      maybeOne isArity (sidesAlign (MkNonEmpty ("a", int8) [("b", int8)]) (MkNonEmpty ("k", int8) [])))
   , ("a set-wise inclusion of a text into an int8 is refused by its types",
-      oneOf isTypes (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", TypeText [] BytesUnbounded) [])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
-  , ("aligned set-wise sides pass", null (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", int8) [])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
+      maybeOne isTypes (sidesAlign (MkNonEmpty ("a", TypeText [] BytesUnbounded) []) (MkNonEmpty ("k", int8) [])))
+  , ("aligned set-wise sides pass", case sidesAlign (MkNonEmpty ("a", int8) []) (MkNonEmpty ("k", int8) []) of { Found [] => True; _ => False })
   , ("a natural lies within an int8 (checks' PullDone.tests into TestTally.n)", typeWithin [] (TypeScalar ScalarNatural) int8)
   , ("an int8 does not lie within a natural", not (typeWithin [] int8 (TypeScalar ScalarNatural)))
   , ("a natural does not lie within a predicated refinement of int8 (read as itself, never as its base)",
@@ -231,11 +260,14 @@ codes = MkQualName (MkSchemaName "S") "Codes"
 -- The key's refusals over its columns in order: a text first, then `rest`.
 keyRefused : (0 pg : Pg19Assumed) -> TypeDesc -> List TypeDesc -> List Refusal
 keyRefused pg text rest =
-  keyRefusals (keyLimits pg) [] codes [] (MkNonEmpty ("code", Found text) (named 0 rest))
+  keyRefusals (keyLimits pg) [] codes (rootAt d) (MkNonEmpty ((d ** rootAt d), "code", Found text) (named 0 rest))
   where
-    named : Nat -> List TypeDesc -> List (String, Lookup TypeDesc)
+    -- the kinds are what these checks read; every column stands at the one description's root
+    d : SemanticDesc
+    d = oneLayer (MkSchema (MkName "S" Refl) noNames [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+    named : Nat -> List TypeDesc -> List ((x : SemanticDesc ** At x), String, Lookup TypeDesc)
     named _ [] = []
-    named j (ty :: tys) = ("f" ++ show j, Found ty) :: named (S j) tys
+    named j (ty :: tys) = ((d ** rootAt d), "f" ++ show j, Found ty) :: named (S j) tys
 
 tooWide : Refusal -> Bool
 tooWide r = case r.kind of

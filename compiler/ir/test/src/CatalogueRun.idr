@@ -25,6 +25,7 @@ import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Place
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
 import Grizzle.Nfc
@@ -89,13 +90,13 @@ failing "MkHolds"
 
 -- Control: a vector type admitted under the entry's type-limit axiom.
 vectorUnderAssumption : (0 pg : Pg19Assumed) -> Outcome (ScalarTy r)
-vectorUnderAssumption pg = vectorAt (axiomHolds pg AxTypeLimits) [] 3
+vectorUnderAssumption pg = vectorAt (axiomHolds pg AxTypeLimits) (Spliced {x = ()} []) 3
 
 -- bug B28 (control vectorUnderAssumption): a declared numeric typmod or vector dimension admitted against PostgreSQL's
 -- and pgvector's bounds with no witness that they hold (fixedAt and vectorAt read 1000 and 16000 as bare literals).
 failing "MkHolds"
   vectorUnassumed : Outcome (ScalarTy r)
-  vectorUnassumed = vectorAt MkHolds [] 3
+  vectorUnassumed = vectorAt MkHolds (Spliced {x = ()} []) 3
 
 -- Control: patterns proved NFC under the entry's axiom that is_normalized is UAX #15.
 nfcUnderAssumption : (0 pg : Pg19Assumed) -> NfcDecision []
@@ -159,6 +160,7 @@ shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (re
 
 pathsOf : NonEmpty Refusal -> List (JsonPath, String)
 pathsOf rs = map (\r => case r of
+  MkRefusal (InPlace pl) _ => (placedPath pl, refusalCode r)
   MkRefusal (InDescription p) _ => (p, refusalCode r)
   MkRefusal _ _ => ([], refusalCode r)) (neToList rs)
 

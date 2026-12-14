@@ -14,6 +14,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Check.Place
 import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
@@ -33,8 +34,6 @@ decided : Dec a -> Bool
 decided (Yes _) = True
 decided (No _) = False
 
-refuseAt : JsonPath -> RefusalKind -> Refusal
-refuseAt p k = MkRefusal (InDescription p) k
 
 refused : List Refusal -> Outcome a -> Outcome a
 refused [] o = o
@@ -63,18 +62,18 @@ data CheckedRows : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> Decl (env
   EveryRow : CheckedRows s p r
   ||| STUB (its predicate's typing): held at its node with the claims it reads until N-CONSTR's Logical.Typing types it
   ||| here, once; Logical.Build types it today, reading exactly these claims (Check.Claims.heldTermClaims).
-  RowsWhere : (at : JsonPath) -> ExprDesc -> List (HeldClaim s p) -> CheckedRows s p r
+  RowsWhere : (e : ExprDesc) -> At e -> List (HeldClaim s p) -> CheckedRows s p r
 
 ||| A CheckedRows as its readers take it apart (they cannot build one).
 public export
 data RowsView : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> Type where
   AllOf : RowsView s p
-  Restricted : (at : JsonPath) -> ExprDesc -> (claims : List (HeldClaim s p)) -> RowsView s p
+  Restricted : (e : ExprDesc) -> At e -> (claims : List (HeldClaim s p)) -> RowsView s p
 
 export
 rowsView : CheckedRows s p r -> RowsView s p
 rowsView EveryRow = AllOf
-rowsView (RowsWhere at e hs) = Restricted at e hs
+rowsView (RowsWhere e at hs) = Restricted e at hs
 
 ||| One checked policy: the rows of r its principal p reaches, for every operation its programs make, at its node. It
 ||| states rows alone: the operations and attributes p's roles hold are derived from the programs p's logins serve.
@@ -83,7 +82,7 @@ export
 record Policy (s : CheckedSchema) (p : Decl (envOf s) KPrincipal) (r : Decl (envOf s) KRelation) where
   constructor MkPolicy
   rows : CheckedRows s p r
-  at : JsonPath
+  place : (d : PolicyDesc ** At d)
 
 export
 policyRows : Policy s p r -> CheckedRows s p r
@@ -91,8 +90,13 @@ policyRows = (.rows)
 
 ||| The policy's node (a dead policy is refused there).
 export
+policyPlace : Policy s p r -> (d : PolicyDesc ** At d)
+policyPlace = (.place)
+
+||| The policy's node as a path, for the packages that still refuse at paths.
+export
 policyAt : Policy s p r -> JsonPath
-policyAt = (.at)
+policyAt pol = placedPath (placed (snd pol.place))
 
 ||| A policy with its indices.
 public export
@@ -118,7 +122,7 @@ record Scope (s : CheckedSchema) (p : Decl (envOf s) KPrincipal) where
   refinement : Decl (envOf s) KRefinement
   claim : HeldClaim s p
   through : CheckedThrough s
-  at : JsonPath
+  place : (d : ScopeDesc ** At d)
 
 export
 scopeRefinement : Scope s p -> Decl (envOf s) KRefinement
@@ -133,8 +137,13 @@ scopeThrough : Scope s p -> CheckedThrough s
 scopeThrough = (.through)
 
 export
+scopePlace : Scope s p -> (d : ScopeDesc ** At d)
+scopePlace = (.place)
+
+||| The scope rule's node as a path, for the packages that still refuse at paths.
+export
 scopeAt : Scope s p -> JsonPath
-scopeAt = (.at)
+scopeAt sc = placedPath (placed (snd sc.place))
 
 public export
 record SomeScope (s : CheckedSchema) where
@@ -149,7 +158,12 @@ record Opened (s : CheckedSchema) where
   constructor MkOpened
   principal : Decl (envOf s) KPrincipal
   layer : String
-  at : JsonPath
+  place : (n : Name ** At n)
+
+||| An opened layer's node as a path, for the packages that still refuse at paths.
+export
+openedAt : Opened s -> JsonPath
+openedAt o = placedPath (placed (snd o.place))
 
 ||| Every policy, scope rule and opened layer of s checked: at most one policy a (principal, relation) and one scope a
 ||| (principal, refinement); no policy and no opened layer over a relation a scope of its principal covers.
@@ -191,60 +205,60 @@ columnsOfRefinement s n r = filter (\c => columnType s c == TyRefinement n.declS
 -- A rule's condition over r's row and the claims p holds: each claim leaf resolved to a HeldClaim of p (Check.Claims),
 -- one not declared, not held or lacking its field refused at its node.
 rowsOf : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation)
-      -> JsonPath -> PolicyTuplesDesc -> Outcome (CheckedRows s p r)
-rowsOf _ _ _ _ _ PolicyAll = Done EveryRow
-rowsOf s nt p r at (PolicyWhere e) = let here = at ++ [AtKey "predicate"] in mapOutcome (RowsWhere here e) (heldBy s nt p here e)
+      -> (u : PolicyTuplesDesc) -> At u -> Outcome (CheckedRows s p r)
+rowsOf _ _ _ _ PolicyAll _ = Done EveryRow
+rowsOf s nt p r (PolicyWhere e) ua = let here = policyWherePredicate ua in mapOutcome (RowsWhere e here) (heldBy s nt p e here)
 
 -- One policy node checked: its principal and relation declared, an imported relation refused (it is read through its
 -- barrier views, never by a policy), its rows over the relation's row and the principal's claims.
-checkPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> (JsonPath, PolicyDesc) -> Outcome (SomePolicy s)
-checkPolicy s nt (at, pol) =
+checkPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> (p : PolicyDesc ** At p) -> Outcome (SomePolicy s)
+checkPolicy s nt (pol ** at) =
   case (lookupName nt KPrincipal pol.principal.text, lookupName nt KRelation pol.relation.text) of
     (Found p, Found r) => case definition s r of
-      ImportedFrom _ => Refused (neSingleton (refuseAt (at ++ [AtKey "relation"]) (NotImplemented ReadOfImported)))
-      _ => mapOutcome (\rows => MkSomePolicy p r (MkPolicy rows at)) (rowsOf s nt p r (at ++ [AtKey "rows"]) pol.rows)
+      ImportedFrom _ => Refused (neSingleton (refusePlaced (policyRelation at) (NotImplemented ReadOfImported)))
+      _ => mapOutcome (\rows => MkSomePolicy p r (MkPolicy rows (pol ** at))) (rowsOf s nt p r pol.rows (policyRowsAt at))
     (Missing, Missing) => Refused (MkNonEmpty noPrincipal [noRelation])
     (Missing, Found _) => Refused (MkNonEmpty noPrincipal [])
     (Found _, Missing) => Refused (MkNonEmpty noRelation [])
   where
     noPrincipal : Refusal
-    noPrincipal = refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal pol.principal.text NoNearest)
+    noPrincipal = refusePlaced (policyPrincipal at) (UnknownDeclaration DeclPrincipal pol.principal.text NoNearest)
     noRelation : Refusal
-    noRelation = refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pol.relation.text NoNearest)
+    noRelation = refusePlaced (policyRelation at) (UnknownDeclaration DeclRelation pol.relation.text NoNearest)
 
 -- One scope rule of p checked: its refinement declared, its claim held by p; through a mapping, the mapping declared,
 -- its source its whole key and of the claim's type, its target of the refinement; directly, the claim of the refinement.
-checkScope : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (JsonPath, ScopeDesc) -> Outcome (SomeScope s)
-checkScope s nt p (at, sc) =
+checkScope : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (sc : ScopeDesc ** At sc) -> Outcome (SomeScope s)
+checkScope s nt p (sc ** at) =
   case lookupName nt KRefinement sc.refinement.text of
-    Missing => refuse (at ++ [AtKey "refinement"]) (UnknownDeclaration DeclRefinement sc.refinement.text NoNearest)
+    Missing => refuse (Grizzle.Desc.Located.scopeRefinement at) (UnknownDeclaration DeclRefinement sc.refinement.text NoNearest)
     Found n => case holdClaim s nt p sc.claims.text sc.attribute.text of
-      Left k => refuse (at ++ [AtKey "claims"]) k
+      Left k => refuse (scopeClaims at) k
       Right h =>
         let claimTy = claimType (heldSpec s h) in
-        mapOutcome (\t => MkSomeScope p (MkScope n h t at)) (through n claimTy sc.through)
+        mapOutcome (\t => MkSomeScope p (MkScope n h t (sc ** at))) (through n claimTy sc.through (Grizzle.Desc.Located.scopeThrough at))
   where
-    refuse : JsonPath -> RefusalKind -> Outcome a
-    refuse w k = Refused (neSingleton (refuseAt w k))
+    refuse : At y -> RefusalKind -> Outcome a
+    refuse w k = Refused (neSingleton (refusePlaced w k))
     mismatch : Decl (envOf s) KRefinement -> QualName -> String -> Outcome a
     mismatch n rel what = refuse at (PolicyRefused (declPath (envOf s) p) rel (ScopeTypeMismatch (declName (envOf s) n) what))
-    namedColumn : (m : Decl (envOf s) KRelation) -> JsonPath -> Name -> Outcome (Column s m)
+    namedColumn : (m : Decl (envOf s) KRelation) -> At y -> Name -> Outcome (Column s m)
     namedColumn m w a = case userName a.text of
       NotUserName _ _ => refuse w (UnknownAttribute (declName (envOf s) m) a.text NoNearest)
       IsUserName u => case column s m u of
         Found c => Done c
         Missing => refuse w (UnknownAttribute (declName (envOf s) m) a.text NoNearest)
-    through : Decl (envOf s) KRefinement -> ScalarTy (rosterOf (envOf s)) -> ScopeThroughDesc -> Outcome (CheckedThrough s)
-    through n claimTy ThroughClaim =
+    through : Decl (envOf s) KRefinement -> ScalarTy (rosterOf (envOf s)) -> (t : ScopeThroughDesc) -> At t -> Outcome (CheckedThrough s)
+    through n claimTy ThroughClaim _ =
       if claimTy == TyRefinement n.declSlot then Done ClaimDirect
       else mismatch n (declName (envOf s) n) (sc.claims.text ++ "." ++ sc.attribute.text)
-    through n claimTy (ThroughMapping rel src tgt) = case lookupName nt KRelation rel.text of
-      Missing => refuse (at ++ [AtKey "through", AtKey "relation"]) (UnknownDeclaration DeclRelation rel.text NoNearest)
+    through n claimTy (ThroughMapping rel src tgt) ta = case lookupName nt KRelation rel.text of
+      Missing => refuse (throughRelation ta) (UnknownDeclaration DeclRelation rel.text NoNearest)
       Found m =>
-        andThen (namedColumn m (at ++ [AtKey "through", AtKey "source"]) src) $ \sc' =>
-        andThen (namedColumn m (at ++ [AtKey "through", AtKey "target"]) tgt) $ \tc =>
+        andThen (namedColumn m (throughSource ta) src) $ \sc' =>
+        andThen (namedColumn m (throughTarget ta) tgt) $ \tc =>
         case decEq (map Catalogue.columnPos (neToList (primaryKey s m))) [columnPos sc'] of
-          No _ => refuse (at ++ [AtKey "through", AtKey "source"])
+          No _ => refuse (throughSource ta)
                     (PolicyRefused (declPath (envOf s) p) (declName (envOf s) m) (ScopeSourceNotKey (declName (envOf s) m) src.text))
           Yes isKey =>
             if columnType s sc' /= claimTy then mismatch n (declName (envOf s) m) src.text
@@ -252,10 +266,10 @@ checkScope s nt p (at, sc) =
             else Done (MappedBy m sc' tc isKey)
 
 -- One opened layer of p checked: a layer of the installation.
-checkOpen : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (JsonPath, Name) -> Outcome (Opened s)
-checkOpen s nt p (at, l) = case lookupName nt KLayer l.text of
-  Found _ => Done (MkOpened p l.text at)
-  Missing => Refused (neSingleton (refuseAt at (UnknownDeclaration DeclSchema l.text NoNearest)))
+checkOpen : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (l : Name ** At l) -> Outcome (Opened s)
+checkOpen s nt p (l ** at) = case lookupName nt KLayer l.text of
+  Found _ => Done (MkOpened p l.text (l ** at))
+  Missing => Refused (neSingleton (refusePlaced at (UnknownDeclaration DeclSchema l.text NoNearest)))
 
 -- A second policy of one (principal, relation), refused at the later one.
 twice : (s : CheckedSchema) -> List (SomePolicy s) -> List Refusal
@@ -266,7 +280,7 @@ twice s = go []
     go : List (SomePolicy s) -> List (SomePolicy s) -> List Refusal
     go _ [] = []
     go seen (x :: rest) = case findFirst (same x) seen of
-      Found first => refuseAt (policyAt x.policy) (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
+      Found first => refusePlaced (snd (policyPlace x.policy)) (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
                                     ((declName (envOf s) x.principal).name ++ " on " ++ (declName (envOf s) x.relation).name))
                                     (declName (envOf s) first.principal).schema)
                      :: go seen rest
@@ -281,7 +295,7 @@ twiceScoped s = go []
     go : List (SomeScope s) -> List (SomeScope s) -> List Refusal
     go _ [] = []
     go seen (x :: rest) = case findFirst (same x) seen of
-      Found first => refuseAt (scopeAt x.scope) (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
+      Found first => refusePlaced (snd (scopePlace x.scope)) (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
                                     ((declName (envOf s) x.principal).name ++ " scoping " ++ (declName (envOf s) x.scope.refinement).name))
                                     (declName (envOf s) first.principal).schema)
                      :: go seen rest
@@ -294,7 +308,7 @@ besideScope s scs pol = concatMap one scs
   where
     one : SomeScope s -> List Refusal
     one sc = if decided (decEqDecl sc.principal pol.principal) && not (null (columnsOfRefinement s sc.scope.refinement pol.relation))
-      then [refuseAt (policyAt pol.policy) (PolicyRefused (declPath (envOf s) pol.principal) (declName (envOf s) pol.relation)
+      then [refusePlaced (snd (policyPlace pol.policy)) (PolicyRefused (declPath (envOf s) pol.principal) (declName (envOf s) pol.relation)
               (BesideScope (declName (envOf s) sc.scope.refinement)))]
       else []
 
@@ -306,7 +320,7 @@ openBesideScope s scs o = concatMap one scs
     inLayer r = (declName (envOf s) r).schema == MkSchemaName o.layer
     one : SomeScope s -> List Refusal
     one sc = if not (decided (decEqDecl sc.principal o.principal)) then [] else
-      map (\r => refuseAt o.at (PolicyRefused (declPath (envOf s) o.principal) (declName (envOf s) r)
+      map (\r => refusePlaced (snd o.place) (PolicyRefused (declPath (envOf s) o.principal) (declName (envOf s) r)
                    (OpenBesideScope o.layer (declName (envOf s) sc.scope.refinement))))
           (filter (\r => inLayer r && not (null (columnsOfRefinement s sc.scope.refinement r))) (declarations (envOf s) KRelation))
 
@@ -317,10 +331,10 @@ checkPolicies : (s : CheckedSchema) -> Admission s -> Outcome (CheckedPolicies s
 checkPolicies s adm =
   let nt = admissionNames adm
       ps = declarations (envOf s) KPrincipal
-      scopeNodes = \p => let (at, d) = principalNode adm p in
-                         map (\(j, x) => (p, (at ++ [AtKey "scopes", AtIndex j], x))) (numberedList d.scopes)
-      openNodes = \p => let (at, d) = principalNode adm p in
-                        map (\(j, x) => (p, (at ++ [AtKey "opens", AtIndex j], x))) (numberedList d.opens) in
+      scopeNodes = \p => let (d ** da) = principalNode adm p in
+                         map (\x => (p, x)) (withPlaces d.scopes (places (principalScopes da)))
+      openNodes = \p => let (d ** da) = principalNode adm p in
+                        map (\x => (p, x)) (withPlaces d.opens (places (principalOpens da))) in
   andThen (gatherAll (checkPolicy s nt) (policyNodes adm)) $ \pols =>
   andThen (gatherAll (\(p, n) => checkScope s nt p n) (concatMap scopeNodes ps)) $ \scs =>
   andThen (gatherAll (\(p, n) => checkOpen s nt p n) (concatMap openNodes ps)) $ \ops =>
@@ -647,7 +661,7 @@ principalBindings s pol progs p =
     bind : BoundProgram s progs -> Outcome (Binding s pol progs)
     bind bp = case covered (programClaimsOf bp) (principalClaims s p) of
       Right ok => Done (MkBinding p bp ok)
-      Left c => Refused (neSingleton (refuseAt (declAt (envOf s) p) (ClaimsNotHeld (declPath (envOf s) p) (declName (envOf s) c))))
+      Left c => Refused (neSingleton (refusePlaced (declPlace (envOf s) p).at (ClaimsNotHeld (declPath (envOf s) p) (declName (envOf s) c))))
     -- a read of a relation is a policy's, no program's; a snapshot's bodies read no claim (a read's slice types none)
     queryOf : ReadTarget s -> List (Decl (envOf s) KQuery)
     queryOf (ReadsQuery q) = [q]
@@ -718,24 +732,9 @@ checkEndpoint : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs :
              -> List (Binding s pol progs) -> Decl (envOf s) KEndpoint
              -> Outcome (CheckedEndpoint s pol progs)
 checkEndpoint s adm bs e =
-  let (at, desc) = endpointNode adm e
+  let (desc ** ea) = endpointNode adm e
       epath = declPath (envOf s) e in
-  case desc of
-    EndpointHttp _ login principal routes =>
-      case (lookupName nt KPrincipal principal.text, lookupName nt KLogin login.text) of
-        (Missing, _) => Refused (neSingleton (refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal principal.text NoNearest)))
-        (_, Missing) => Refused (neSingleton (refuseAt (at ++ [AtKey "loginRole"]) (UnknownDeclaration DeclLoginRole login.text NoNearest)))
-        (Found p, Found l) =>
-          let ppath = declPath (envOf s) p
-              held = if holdsPrincipal s l p then [] else [refuseAt (at ++ [AtKey "loginRole"]) (EndpointPrincipalNotInLogin epath ppath (declPath (envOf s) l))] in
-          refused held $ mapOutcome (MkCheckedEndpoint e . HttpBody l) (gatherNE (route epath ppath p at) (numbered routes))
-    EndpointMcp nm ttl dsc apps tools sqls rs =>
-      andThen (both (gatherNE (\(j, t) => mapOutcome (MkMcpTool (toolUse t.ui)) (served epath (at ++ [AtKey "tools", AtIndex j, AtKey "program"]) t.program))
-                              (numbered tools))
-                    (gatherAll (sqlTool epath at (map (.program) (neToList tools)) (map (.login) sqls)) (zip [0 .. length sqls] sqls))) $ \(ts, qs) =>
-        let body = McpBody (EndpointMcp nm ttl dsc apps tools sqls rs) ItIsMcp ts qs
-            door = MkCheckedEndpoint e body in
-        refused (twoLogins epath at door) (Done door)
+  bodyOf epath desc ea
   where
     nt : NameTable (envOf s)
     nt = admissionNames adm
@@ -754,8 +753,8 @@ checkEndpoint s adm bs e =
     isDecl Missing _ = False
     -- A program an endpoint names: resolved by the name table, then found among the principal's bindings by its
     -- declaration.
-    member : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> (JsonPath, Name, EndpointUse) -> Outcome (Binding s pol progs, EndpointUse)
-    member epath ppath p (mat, n, use) =
+    member : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> At x -> Name -> EndpointUse -> Outcome (Binding s pol progs, EndpointUse)
+    member epath ppath p mat n use =
       let q = lookupName nt KQuery n.text
           u = lookupName nt KUpdate n.text
           mine = filter (\b => b.principal == p) bs
@@ -765,15 +764,15 @@ checkEndpoint s adm bs e =
       case findFirst named mine of
         Found b => Done (b, use)
         Missing => case (q, u) of
-          (Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
-          (Found d, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
-          (_, Found d) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
+          (Missing, Missing) => Refused (neSingleton (refusePlaced mat (UnknownDeclaration DeclQuery n.text NoNearest)))
+          (Found d, _) => Refused (neSingleton (refusePlaced mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
+          (_, Found d) => Refused (neSingleton (refusePlaced mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
     -- A route's path over its program's parameters: each segment a literal or one of its scalar parameters, a GET
     -- binding every parameter exactly once, a POST each it names at most once.
-    pathOf : DeclPath -> DeclPath -> JsonPath -> Method -> (ps : List (ParamSpec r)) -> NonEmpty PathSegmentDesc
+    pathOf : DeclPath -> DeclPath -> Method -> (ps : List (ParamSpec r)) -> (segs : NonEmpty PathSegmentDesc) -> At segs
           -> Outcome (CheckedPath ps)
-    pathOf epath prog pat m ps segs =
-      andThen (gatherNE segment (numbered segs)) $ \checked =>
+    pathOf epath prog m ps segs pat =
+      andThen (gatherNE segment (withPlaces1 segs (places1 pat))) $ \checked =>
         case onceView (boundBy (neToList checked)) of
           BindsTwice i => named i PathParamTwice
           Once once => case m of
@@ -782,30 +781,28 @@ checkEndpoint s adm bs e =
               Every every => Done (GetPath checked once every)
               LeavesUnbound i => named i GetParamUnbound
       where
-        refuse : JsonPath -> PathFault -> Outcome a
-        refuse sat f = Refused (neSingleton (refuseAt sat (RoutePath epath prog f)))
+        refuse : At y -> PathFault -> Outcome a
+        refuse sat f = Refused (neSingleton (refusePlaced sat (RoutePath epath prog f)))
         -- A fault naming a parameter by position, by the name admission gave it.
         named : Fin (length ps) -> (Name -> PathFault) -> Outcome a
         named i f = case paramNameOf (index' ps i) of
           IsName nm => refuse pat (f nm)
           EmptyName => Internal (MkIce InCheckAccess (Unadmitted (AdmittedName (SubjectDecl prog))))
-        segment : (Nat, PathSegmentDesc) -> Outcome (PathSegment ps)
-        segment (_, PathLiteral t) = Done (PathText t)
-        segment (j, PathParam n) =
-          let sat = pat ++ [AtIndex j] in
+        segment : (g : PathSegmentDesc ** At g) -> Outcome (PathSegment ps)
+        segment (PathLiteral t ** _) = Done (PathText t)
+        segment (PathParam n ** sat) =
           case paramAt ps n of
             Missing => refuse sat (PathParamUnknown n)
             Found i => case scalarView (index' ps i) of
               IsScalar sc => Done (PathBinds i sc)
               IsRows => refuse sat (PathParamNotScalar n)
-    route : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> JsonPath -> (Nat, RouteDesc) -> Outcome (CheckedRoute s pol progs)
-    route epath ppath p at (j, r) =
-      let rat = at ++ [AtKey "routes", AtIndex j] in
-      andThen (member epath ppath p (rat ++ [AtKey "program"], r.program, RouteUse)) $ \(b, _) =>
+    route : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> (r : RouteDesc ** At r) -> Outcome (CheckedRoute s pol progs)
+    route epath ppath p (r ** rat) =
+      andThen (member epath ppath p (routeProgram rat) r.program RouteUse) $ \(b, _) =>
         mapOutcome (MkCheckedRoute b)
-          (pathOf epath (programPath b.program) (rat ++ [AtKey "path"]) r.method (boundParams b.program) r.path)
+          (pathOf epath (programPath b.program) r.method (boundParams b.program) r.path (routePath rat))
     -- The bindings of a door's program: every principal serving it on every login that holds that principal.
-    served : DeclPath -> JsonPath -> Name -> Outcome (NonEmpty (Served s pol progs))
+    served : DeclPath -> At x -> Name -> Outcome (NonEmpty (Served s pol progs))
     served epath mat n =
       let q = lookupName nt KQuery n.text
           u = lookupName nt KUpdate n.text
@@ -818,10 +815,10 @@ checkEndpoint s adm bs e =
       case concatMap on (filter named bs) of
         (x :: xs) => Done (MkNonEmpty x xs)
         [] => case (q, u) of
-          (Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
-          _ => Refused (neSingleton (refuseAt mat (McpRefused epath (ToolUnserved n))))
+          (Missing, Missing) => Refused (neSingleton (refusePlaced mat (UnknownDeclaration DeclQuery n.text NoNearest)))
+          _ => Refused (neSingleton (refusePlaced mat (McpRefused epath (ToolUnserved n))))
     -- A door's principal served under two of its logins: a caller's claims choose the principal, never the login.
-    twoLogins : DeclPath -> JsonPath -> CheckedEndpoint s pol progs -> List Refusal
+    twoLogins : DeclPath -> At x -> CheckedEndpoint s pol progs -> List Refusal
     twoLogins epath at door = go [] (concatMap (\(b, _) => [b]) (neToList (endpointMembers door))) (servedAll door)
       where
         servedAll : CheckedEndpoint s pol progs -> List (Served s pol progs)
@@ -833,23 +830,38 @@ checkEndpoint s adm bs e =
         go seen bsx (sv :: rest) =
           let p = bindingPrincipal sv.binding in
           case findFirst (\(q, l) => q == p && l /= sv.login) seen of
-            Found (_, other) => [refuseAt (at ++ [AtKey "tools"]) (McpRefused epath (PrincipalTwoLogins (declPath (envOf s) p) (declPath (envOf s) other) (declPath (envOf s) sv.login)))]
+            Found (_, other) => [refusePlaced at (McpRefused epath (PrincipalTwoLogins (declPath (envOf s) p) (declPath (envOf s) other) (declPath (envOf s) sv.login)))]
             Missing => go ((p, sv.login) :: seen) bsx rest
     -- An SQL tool: its name, its login's, no other tool's (a program tool's, or another SQL tool's), its login a
     -- declared psql login, its audit an update program taking the call's statements, served as a tool is.
-    sqlTool : DeclPath -> JsonPath -> List Name -> List Name -> (Nat, SqlToolDesc) -> Outcome (CheckedSqlTool s pol progs)
-    sqlTool epath at programs others (j, q) =
-      let qat = at ++ [AtKey "sqlTools", AtIndex j]
-          twice = elem q.login programs || count (== q.login) others > 1 in
-      if twice then Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (SqlToolRefused epath q.login SqlToolNamedTwice)))
+    sqlTool : DeclPath -> List Name -> List Name -> (q : SqlToolDesc ** At q) -> Outcome (CheckedSqlTool s pol progs)
+    sqlTool epath programs others (q ** qat) =
+      let twice = elem q.login programs || count (== q.login) others > 1 in
+      if twice then Refused (neSingleton (refusePlaced (sqlToolLogin qat) (SqlToolRefused epath q.login SqlToolNamedTwice)))
       else case lookupName nt KPsqlLogin q.login.text of
-        Missing => Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (UnknownDeclaration DeclPsqlLogin q.login.text NoNearest)))
-        Found l => andThen (served epath (qat ++ [AtKey "audit"]) q.audit) $ \svs@(MkNonEmpty sv _) =>
+        Missing => Refused (neSingleton (refusePlaced (sqlToolLogin qat) (UnknownDeclaration DeclPsqlLogin q.login.text NoNearest)))
+        Found l => andThen (served epath (sqlToolAudit qat) q.audit) $ \svs@(MkNonEmpty sv _) =>
           let prog = sv.binding.program in
           case decEq (auditShaped prog) True of
             Yes shaped => Done (MkCheckedSqlTool l q.budget prog shaped svs)
-            No _ => Refused (neSingleton (refuseAt (qat ++ [AtKey "audit"])
+            No _ => Refused (neSingleton (refusePlaced (sqlToolAudit qat)
                       (SqlToolRefused epath q.login (SqlToolAuditUnshaped (programPath prog)))))
+    bodyOf : DeclPath -> (desc : EndpointDesc) -> At desc -> Outcome (CheckedEndpoint s pol progs)
+    bodyOf epath (EndpointHttp n login principal routes) ea =
+      case (lookupName nt KPrincipal principal.text, lookupName nt KLogin login.text) of
+        (Missing, _) => Refused (neSingleton (refusePlaced (endpointHttpPrincipal ea) (UnknownDeclaration DeclPrincipal principal.text NoNearest)))
+        (_, Missing) => Refused (neSingleton (refusePlaced (endpointHttpLoginRole ea) (UnknownDeclaration DeclLoginRole login.text NoNearest)))
+        (Found p, Found l) =>
+          let ppath = declPath (envOf s) p
+              held = if holdsPrincipal s l p then [] else [refusePlaced (endpointHttpLoginRole ea) (EndpointPrincipalNotInLogin epath ppath (declPath (envOf s) l))] in
+          refused held $ mapOutcome (MkCheckedEndpoint e . HttpBody l) (gatherNE (route epath ppath p) (withPlaces1 routes (places1 (endpointHttpRoutes ea))))
+    bodyOf epath (EndpointMcp nm ttl dsc apps tools sqls rs) ea =
+      andThen (both (gatherNE (\(t ** ta) => mapOutcome (MkMcpTool (toolUse t.ui)) (served epath (toolProgram ta) t.program))
+                              (withPlaces1 tools (places1 (endpointMcpTools ea))))
+                    (gatherAll (sqlTool epath (map (.program) (neToList tools)) (map (.login) sqls)) (withPlaces sqls (places (endpointMcpSqlTools ea))))) $ \(ts, qs) =>
+        let body = McpBody (EndpointMcp nm ttl dsc apps tools sqls rs) ItIsMcp ts qs
+            door = MkCheckedEndpoint e body in
+        refused (twoLogins epath (endpointMcpTools ea) door) (Done door)
 
 -- Two confirmations alike: one message and one form, field by field.
 sameConfirm : ConfirmDesc -> ConfirmDesc -> Bool
@@ -876,23 +888,24 @@ sameConfirm _ _ = False
 confirmsOnly : (s : CheckedSchema) -> Admission s -> List Refusal
 confirmsOnly s adm = concatMap confirmed tools
   where
-    nodes : List (DeclPath, JsonPath, EndpointDesc)
-    nodes = map (\e => let (at, d) = endpointNode adm e in (declPath (envOf s) e, at, d)) (declarations (envOf s) KEndpoint)
-    tools : List (DeclPath, JsonPath, Nat, ToolDesc)
-    tools = concatMap (\(e, at, d) => case d of
-              EndpointMcp _ _ _ _ ts _ _ => map (\(j, t) => (e, at, j, t)) (neToList (numbered ts))
-              EndpointHttp _ _ _ _ => []) nodes
+    nodes : List (DeclPath, (d : EndpointDesc ** At d))
+    nodes = map (\e => (declPath (envOf s) e, endpointNode adm e)) (declarations (envOf s) KEndpoint)
+    tools : List (DeclPath, (t : ToolDesc ** At t))
+    tools = concatMap toolsOf nodes
+      where
+        toolsOf : (DeclPath, (d : EndpointDesc ** At d)) -> List (DeclPath, (t : ToolDesc ** At t))
+        toolsOf (e, (EndpointMcp _ _ _ _ ts _ _ ** at)) = map (\tp => (e, tp)) (neToList (withPlaces1 ts (places1 (endpointMcpTools at))))
+        toolsOf (_, (EndpointHttp _ _ _ _ ** _)) = []
     routes : List (DeclPath, Nat, Name)
-    routes = concatMap (\(e, _, d) => case d of
+    routes = concatMap (\(e, (d ** _)) => case d of
                EndpointHttp _ _ _ rs => map (\(j, r) => (e, j, r.program)) (neToList (numbered rs))
                EndpointMcp _ _ _ _ _ _ _ => []) nodes
-    confirmed : (DeclPath, JsonPath, Nat, ToolDesc) -> List Refusal
-    confirmed (_, _, _, MkTool _ _ ConfirmNone _) = []
-    confirmed (e, at, j, t) =
-      let tat = at ++ [AtKey "tools", AtIndex j, AtKey "confirm"] in
-      map (\(on, k, _) => refuseAt tat (McpRefused e (ConfirmedRouted t.program on k))) (filter (\(_, _, p) => p.text == t.program.text) routes)
-      ++ map (\(on, _, _, _) => refuseAt tat (McpRefused e (ConfirmDiffers t.program on)))
-           (filter (\(_, _, _, u) => u.program.text == t.program.text && not (sameConfirm u.confirm t.confirm)) tools)
+    confirmed : (DeclPath, (t : ToolDesc ** At t)) -> List Refusal
+    confirmed (_, (MkTool _ _ ConfirmNone _ ** _)) = []
+    confirmed (e, (t ** tat)) =
+      map (\(on, k, _) => refusePlaced (toolConfirm tat) (McpRefused e (ConfirmedRouted t.program on k))) (filter (\(_, _, p) => p.text == t.program.text) routes)
+      ++ map (\(on, _) => refusePlaced (toolConfirm tat) (McpRefused e (ConfirmDiffers t.program on)))
+           (filter (\(_, (u ** _)) => u.program.text == t.program.text && not (sameConfirm u.confirm t.confirm)) tools)
 
 ||| Every principal bound to each admitted program it serves and every endpoint checked, or every refusal gathered
 ||| (Admission s: only checkInstallation runs this).

@@ -11,6 +11,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Desc.Located
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
@@ -57,6 +58,7 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   where
     shown : NonEmpty Refusal -> List (JsonPath, String)
     shown rs = map (\r => case r of
+      MkRefusal (InPlace pl) _ => (placedPath pl, renderDoc (refusalMessage r))
       MkRefusal (InDescription p) _ => (p, renderDoc (refusalMessage r))
       MkRefusal _ _ => ([], renderDoc (refusalMessage r))) (neToList rs)
 

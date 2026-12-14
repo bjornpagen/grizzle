@@ -16,6 +16,7 @@ import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Name
 import Grizzle.Refusal
+import Grizzle.Desc.Located
 import Grizzle.Refusal.Format
 import Grizzle.Json
 import Grizzle.Desc.Ast
@@ -89,6 +90,7 @@ refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done _ => Left "admitted"
     Refused rs => Right (map (\r => case r of
+                    MkRefusal (InPlace pl) _ => (printJsonPath (placedPath pl), refusalCode r)
                     MkRefusal (InDescription p) _ => (printJsonPath p, refusalCode r)
                     MkRefusal _ _ => ("", refusalCode r)) (neToList rs))
     Internal m => Left ("internal: " ++ (renderDoc (iceDoc m)))

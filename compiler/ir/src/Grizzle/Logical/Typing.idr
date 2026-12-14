@@ -13,6 +13,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
+import Grizzle.Check.Place
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
 import Grizzle.Scalar.Registry
@@ -67,8 +68,8 @@ data ConstantOf : (0 r : Roster) -> Type where
 public export
 record TypeResolver (0 r : Roster) where
   constructor MkTypeResolver
-  ||| A declared type as a scalar type (a refinement, enumeration, set or sum by its checked name).
-  scalarOf : TypeDesc -> Outcome (ScalarTy r)
+  ||| A declared type as a scalar type (a refinement, enumeration, set or sum by its checked name), refused at its place.
+  scalarOf : (t : TypeDesc) -> TermAt t -> Outcome (ScalarTy r)
   ||| A declared type name's entry.
   typeEntry : String -> Lookup (TypeEntry r)
   ||| A declared function by its name.
@@ -144,9 +145,8 @@ record TermEnv (0 r : Roster) where
   value : Lookup Nat
   params : TotalMap String (ScalarTy r)
   rowsParams : TotalMap String (Heading r)
-  at : JsonPath
-  ||| The nodes where a claim some arms carry only may stand: one side of an `=` conjunct of the conjunction being typed
-  ||| (Check.Claims.armSafeLeaves), none outside one. Any other such claim is refused at its node.
+  ||| The places where a claim some arms carry only may stand, by path: one side of an `=` conjunct of the conjunction
+  ||| being typed (Check.Claims.armSafeLeaves), none outside one. Any other such claim is refused at its place.
   armSafe : List JsonPath
 
 
@@ -159,34 +159,29 @@ qualText q = q.name
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalTyping f)
 
-||| An author's term refused, at the node the environment points at.
+||| An author's term refused, at its place.
 export
-refuse : (TermEnv r) -> RefusalKind -> Outcome a
-refuse env k = Refused (MkNonEmpty (MkRefusal (InDescription env.at) k) [])
+refuse : TermAt x -> RefusalKind -> Outcome a
+refuse at k = Refused (MkNonEmpty (refuseTerm at k) [])
 
 ||| A construct of the author's the typer does not lower yet: refused at its node (GZ0090), never guessed.
 export
-notYet : (TermEnv r) -> Unimplemented -> Outcome a
-notYet env c = refuse env (NotImplemented c)
+notYet : TermAt x -> Unimplemented -> Outcome a
+notYet at c = refuse at (NotImplemented c)
 
 ||| A leaf reading what its context does not hold, in any scope: refused as its construct says on a row or a value; in
 ||| a program, a leaf the checker refused at its node, so one reaching the typer is a construct not lowered.
-foreign : (TermEnv r) -> ({0 s : LocalScope} -> ForeignRead s) -> Outcome a
-foreign env f = case env.context of
-  OnRow _ _ faults => refuse env (faults.foreignLeaf f)
-  InProgram _ => notYet env TermReadingUnheld
+foreign : (TermEnv r) -> TermAt x -> ({0 s : LocalScope} -> ForeignRead s) -> Outcome a
+foreign env at f = case env.context of
+  OnRow _ _ faults => refuse at (faults.foreignLeaf f)
+  InProgram _ => notYet at TermReadingUnheld
 
 ||| A leaf naming a declaration of kind `k` by `n`: read foreign as `read` says of its qualified name, or refused as no
 ||| declaration.
-foreignNamed : (TermEnv r) -> DeclKind -> Name -> (QualName -> {0 s : LocalScope} -> ForeignRead s) -> Outcome a
-foreignNamed env k n read = case env.resolver.declaredName k n of
-  Found q => foreign env (read q)
-  Missing => refuse env (UnknownDeclaration k n.text NoNearest)
-
-||| The environment at a node below its own: its refusals point there.
-export
-under : (TermEnv r) -> List JsonSegment -> (TermEnv r)
-under env segs = { at := env.at ++ segs } env
+foreignNamed : (TermEnv r) -> TermAt x -> DeclKind -> Name -> (QualName -> {0 s : LocalScope} -> ForeignRead s) -> Outcome a
+foreignNamed env at k n read = case env.resolver.declaredName k n of
+  Found q => foreign env at (read q)
+  Missing => refuse at (UnknownDeclaration k n.text NoNearest)
 
 shiftPos : Nat -> Lookup Nat -> Lookup Nat
 shiftPos k (Found p) = Found (k + p)
@@ -369,25 +364,25 @@ candidate sums fn args =
         _ => Missing
       _ => Missing
 
-shardCountOf : (TermEnv r) -> Integer -> Outcome (n : Bits32 ** (1 <= n && n <= 2147483647) = True)
-shardCountOf env v =
+shardCountOf : TermAt x -> Integer -> Outcome (n : Bits32 ** (1 <= n && n <= 2147483647) = True)
+shardCountOf at v =
   if 1 <= v && v <= 2147483647
     then let n : Bits32 = cast v in case decEqBool (1 <= n && n <= 2147483647) of
       Yes p => Done (n ** p)
-      No _ => ice (Unadmitted (AdmittedRange (SubjectNode env.at)))
-    else refuse env (ShardCountOutOfRange v)
+      No _ => ice (Unadmitted (AdmittedRange (SubjectNode (termPath at))))
+    else refuse at (ShardCountOutOfRange v)
   where
     decEqBool : (b : Bool) -> Dec (b = True)
     decEqBool True = Yes Refl
     decEqBool False = No absurd
 
 -- A shard's count: an integer literal, bare or typed int4, in 1..2147483647, with its range proved.
-shardCount : (TermEnv r) -> ExprDesc -> Outcome (n : Bits32 ** (1 <= n && n <= 2147483647) = True)
-shardCount env (ExprLiteral (ValueInteger i)) = shardCountOf env (cast i.text)
-shardCount env (ExprLiteral (ValueTyped (TypeScalar ScalarInt4) s)) = case parseInteger s of
-  Just v => shardCountOf env v
-  Nothing => refuse env ShardCountNotLiteral
-shardCount env _ = refuse env ShardCountNotLiteral
+shardCount : (e : ExprDesc) -> TermAt e -> Outcome (n : Bits32 ** (1 <= n && n <= 2147483647) = True)
+shardCount (ExprLiteral (ValueInteger i)) at = shardCountOf at (cast i.text)
+shardCount (ExprLiteral (ValueTyped (TypeScalar ScalarInt4) s)) at = case parseInteger s of
+  Just v => shardCountOf at v
+  Nothing => refuse at ShardCountNotLiteral
+shardCount _ at = refuse at ShardCountNotLiteral
 
 ||| The registry's function a Desc compute applies to arguments of these types, or Missing when the registry has none
 ||| for them (the checker refuses it at the compute's node). The one typing of a Desc compute.
@@ -401,16 +396,16 @@ resolveCompute sp sums fn args = case candidate sums fn args of
 
 -- What a semijoin's or antijoin's source reads from a row of `rel`: a declared relation's or query's rows, the row's
 -- own relation (`self`), a relation parameter, or a declared function.
-sourceRead : (TermEnv r) -> QualName -> SourceDesc -> Outcome a
-sourceRead env _ (SourceRelation n) = foreignNamed env DeclRelation n (\q => ReadsRelation q)
-sourceRead env _ (SourceQuery n _ _) = foreignNamed env DeclQuery n (\q => ReadsRelation q)
-sourceRead env _ (SourceRelationParam _) = foreign env ReadsParameter
-sourceRead env _ (SourceLet _) = foreign env ReadsParameter
-sourceRead env _ (SourceAdded r) = foreignNamed env DeclRelation r (\q => ReadsRelation q)
-sourceRead env rel SourceSelf = foreign env (ReadsRelation rel)
-sourceRead env _ (SourceCall n _) = foreignNamed env DeclFunction n (\q => CallsFunction q)
-sourceRead env _ (SourceBuiltin _) = notYet env ExistenceOverBuiltin
-sourceRead env _ (SourceSumArm _ _) = notYet env SumArmRows
+sourceRead : (TermEnv r) -> TermAt x -> QualName -> SourceDesc -> Outcome a
+sourceRead env at _ (SourceRelation n) = foreignNamed env at DeclRelation n (\q => ReadsRelation q)
+sourceRead env at _ (SourceQuery n _ _) = foreignNamed env at DeclQuery n (\q => ReadsRelation q)
+sourceRead env at _ (SourceRelationParam _) = foreign env at ReadsParameter
+sourceRead env at _ (SourceLet _) = foreign env at ReadsParameter
+sourceRead env at _ (SourceAdded r) = foreignNamed env at DeclRelation r (\q => ReadsRelation q)
+sourceRead env at rel SourceSelf = foreign env at (ReadsRelation rel)
+sourceRead env at _ (SourceCall n _) = foreignNamed env at DeclFunction n (\q => CallsFunction q)
+sourceRead env at _ (SourceBuiltin _) = notYet at ExistenceOverBuiltin
+sourceRead env at _ (SourceSumArm _ _) = notYet at SumArmRows
 
 ||| A sum type's qualified name.
 sumQual : TypeResolver r -> String -> Outcome (Slot r KSum)
@@ -556,12 +551,12 @@ numericInto _ _ = Missing
 ||| A term at a type its author's context demands: one of another type is refused at the environment's node.
 ||| (A numeric fitting it is cast to it, numericInto.)
 export
-termFor : (TermEnv r) -> (t : (ScalarTy r)) -> Term {r} ctx -> Outcome (Expr ctx t)
-termFor env t x = let found = termTy (env.resolver) x in case x of
-  Untyped v => if litFits v t then termAt t x else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell found))
+termFor : (TermEnv r) -> TermAt p -> (t : (ScalarTy r)) -> Term {r} ctx -> Outcome (Expr ctx t)
+termFor env at t x = let found = termTy (env.resolver) x in case x of
+  Untyped v => if litFits v t then termAt t x else refuse at (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell found))
   Typed a => if anyTy a == t then termAt t x else case numericInto t a of
     Found e => e
-    Missing => refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell found))
+    Missing => refuse at (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell found))
 
 export
 termAny : (TypeResolver r) -> Term {r} ctx -> AnyExpr ctx
@@ -570,13 +565,13 @@ termAny cat (Untyped v) = MkAnyExpr (defaultTy cat v) (ELit (defaultTy cat v) (u
 
 ||| A term at its refinement's base, when it is of a refinement type (FnAtBase); any other term as it is.
 export
-atBase : (TermEnv r) -> Term {r} ctx -> Outcome (Term ctx)
-atBase env t@(Typed (MkAnyExpr (TyRefinement q) _)) = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
+atBase : (TermEnv r) -> TermAt p -> Term {r} ctx -> Outcome (Term ctx)
+atBase env at t@(Typed (MkAnyExpr (TyRefinement q) _)) = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
   Found (RefinementType _ _ b Widens) => let f = FnAtBase q b in
     mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [t])
-  Found (RefinementType _ _ _ (ErasedWith g)) => refuse env (ErasureRefused (IdentityWidened g))
+  Found (RefinementType _ _ _ (ErasedWith g)) => refuse at (ErasureRefused (IdentityWidened g))
   _ => Done t
-atBase _ t = Done t
+atBase _ _ t = Done t
 
 export
 cmpOf : CompareOp -> CmpOp
@@ -639,11 +634,11 @@ isEquality _ = False
 ||| two typmods meet at numeric of no typmod: PostgreSQL has one numeric `=` and `<`), where `=` is identity for an equality, and where PostgreSQL defines the ordering (Scalar.Registry's `fnDefined`, the one rule);
 ||| a literal operand must fit it.
 export
-comparedAt : (TermEnv r) -> CmpOp -> Term {r} ctx -> Term ctx -> Outcome (ScalarTy r)
-comparedAt env op l rt = case (l, rt) of
+comparedAt : (TermEnv r) -> TermAt p -> CmpOp -> Term {r} ctx -> Term ctx -> Outcome (ScalarTy r)
+comparedAt env at op l rt = case (l, rt) of
     (Typed a, Typed b) => case comparisonMeet (anyTy a) (anyTy b) of
       Found t => decide t
-      Missing => notYet env ComparisonOfTwoTypes
+      Missing => notYet at ComparisonOfTwoTypes
     _ => let t = unifyTy (env.resolver) [l, rt] in andThen (fits t l) (\_ => andThen (fits t rt) (\_ => decide t))
   where
     -- A refinement is ordered as its base is: its domain keeps its base's operators (a stamp's time, an int8 under its
@@ -656,10 +651,10 @@ comparedAt env op l rt = case (l, rt) of
 
     decide : (ScalarTy r) -> Outcome (ScalarTy r)
     decide t = if isEquality op
-      then (if eqIdentity (env.resolver) t then Done t else notYet env EqualityOfType)
-      else (if ordered t then Done t else notYet env OrderingOfType)
+      then (if eqIdentity (env.resolver) t then Done t else notYet at EqualityOfType)
+      else (if ordered t then Done t else notYet at OrderingOfType)
     fits : (ScalarTy r) -> Term {r} ctx -> Outcome ()
-    fits t (Untyped v) = if litFits v t then Done () else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell (defaultTy (env.resolver) v)))
+    fits t (Untyped v) = if litFits v t then Done () else refuse at (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell (defaultTy (env.resolver) v)))
     fits _ (Typed _) = Done ()
 
 fitting : (ScalarTy r) -> UntypedLit -> Outcome Literal
@@ -667,13 +662,13 @@ fitting t v = if litFits v t then Done (untypedLiteral v) else ice (Mistyping (L
 
 -- A list element of `in` at the tested term's type: an untyped literal that fits it, or a typed one of that type.
 export
-valueAt : (TypeResolver r) -> (ScalarTy r) -> ValueDesc -> Outcome Literal
-valueAt res t (ValueTyped ty s) = andThen (res.scalarOf ty) (\u =>
+valueAt : (TypeResolver r) -> (ScalarTy r) -> (v : ValueDesc) -> TermAt v -> Outcome Literal
+valueAt res t (ValueTyped ty s) a = andThen (res.scalarOf ty (step typedValueType [AtKey "type"] a)) (\u =>
   if u == t then Done (LitTyped s) else ice (Mistyping (TermType (icedTy t) (icedTy u))))
-valueAt _ t (ValueText x) = fitting t (UText x)
-valueAt _ t (ValueInteger (MkIntegerText x _)) = fitting t (UInteger (cast x))
-valueAt _ t (ValueDecimal (MkDecimalText x _)) = fitting t (UDecimal x)
-valueAt _ t (ValueBoolean b) = fitting t (UBool b)
+valueAt _ t (ValueText x) _ = fitting t (UText x)
+valueAt _ t (ValueInteger (MkIntegerText x _)) _ = fitting t (UInteger (cast x))
+valueAt _ t (ValueDecimal (MkDecimalText x _)) _ = fitting t (UDecimal x)
+valueAt _ t (ValueBoolean b) _ = fitting t (UBool b)
 
 -- The attribute of a row of the context, by name.
 export
@@ -691,46 +686,46 @@ colNamedAt ctx row a = andThen (attrName a) (colAt ctx row . Authored)
 
 ||| Atom i's attribute a, and its position j in the atom's heading: refused at the term's node when the rule has no
 ||| atom i, or its atom (the relation it reads) lacks the attribute.
-atomAttr : (TermEnv r) -> List (QualName, (Heading r)) -> Nat -> String -> Outcome (UserName, Nat)
-atomAttr env hs i a = case indexList i hs of
-  Missing => notYet env AttributeOfUnheldAtom
+atomAttr : TermAt p -> List (QualName, (Heading r)) -> Nat -> String -> Outcome (UserName, Nat)
+atomAttr at hs i a = case indexList i hs of
+  Missing => notYet at AttributeOfUnheldAtom
   Found (q, h) => case userName a of
     IsUserName u => case positionOf u Z (attributes h) of
       Found j => Done (u, j)
-      Missing => refuse env (UnknownAttribute q a NoNearest)
-    NotUserName _ _ => refuse env (UnknownAttribute q a NoNearest)
+      Missing => refuse at (UnknownAttribute q a NoNearest)
+    NotUserName _ _ => refuse at (UnknownAttribute q a NoNearest)
   where
     positionOf : UserName -> Nat -> List (Attribute r) -> Lookup Nat
     positionOf _ _ [] = Missing
     positionOf u j (f :: fs) = if isAuthored u (attributeName f) then Found j else positionOf u (S j) fs
 
 export
-attrRef : TermEnv r -> (ctx : List (Heading r)) -> Nat -> String -> Outcome (AnyExpr {r} ctx)
-attrRef env ctx i a = case env.context of
-  OnRow _ _ _ => foreign env ReadsRuleTerm
+attrRef : TermEnv r -> TermAt p -> (ctx : List (Heading r)) -> Nat -> String -> Outcome (AnyExpr {r} ctx)
+attrRef env pl ctx i a = case env.context of
+  OnRow _ _ _ => foreign env pl ReadsRuleTerm
   InProgram _ => at env.atoms i
   where
     -- atom i of the innermost scope holding it; a leaf past a scope's atoms reads the scope beyond, that many fewer
     at : AttrAt r -> Nat -> Outcome (AnyExpr ctx)
     at (RegionAtoms n b hs beyond) j = case (j < n, beyond) of
-      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus (length hs) j) 1) (Authored u))
+      (False, NoAtoms) => andThen (atomAttr pl hs j a) (\(u, _) => colAt ctx (b + minus (minus (length hs) j) 1) (Authored u))
       (False, _) => at beyond (minus j n)
-      (True, _) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus (length hs) j) 1) (Authored u))
+      (True, _) => andThen (atomAttr pl hs j a) (\(u, _) => colAt ctx (b + minus (minus (length hs) j) 1) (Authored u))
     at (BindingRow row hs beyond) j = case (j < length hs, beyond) of
-      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(_, c) => colAt ctx row (Positional j c))
+      (False, NoAtoms) => andThen (atomAttr pl hs j a) (\(_, c) => colAt ctx row (Positional j c))
       (False, _) => at beyond (minus j (length hs))
-      (True, _) => andThen (atomAttr env hs j a) (\(_, c) => colAt ctx row (Positional j c))
-    at NoAtoms _ = foreign env ReadsRuleTerm
+      (True, _) => andThen (atomAttr pl hs j a) (\(_, c) => colAt ctx row (Positional j c))
+    at NoAtoms _ = foreign env pl ReadsRuleTerm
 
 
 export
-sumArmAttrs : (TermEnv r) -> (ScalarTy r) -> String -> Outcome (List (String, (ScalarTy r)))
-sumArmAttrs env (TySum q) tag = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
+sumArmAttrs : (TermEnv r) -> TermAt p -> (ScalarTy r) -> String -> Outcome (List (String, (ScalarTy r)))
+sumArmAttrs env at (TySum q) tag = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
   Found (SumType _ _ arms) => case filter (\(t, _) => t == tag) arms of
     ((_, as) :: _) => Done as
-    [] => refuse env (ArmNotDeclared (env.resolver.spell.slotName q) tag)
+    [] => refuse at (ArmNotDeclared (env.resolver.spell.slotName q) tag)
   _ => ice (Missed (LookupDecl (MkDeclPath DeclSum (env.resolver.spell.slotName q))))
-sumArmAttrs env t _ = refuse env (NotASum (spellIn env.resolver.spell t))
+sumArmAttrs env at t _ = refuse at (NotASum (spellIn env.resolver.spell t))
 
 attrTyIn : (TypeResolver r) -> List (String, (ScalarTy r)) -> String -> Outcome (ScalarTy r)
 attrTyIn _ as a = case lookupAssoc a as of
@@ -759,32 +754,37 @@ argTypes cat ts = map one ts
       Found t => t
       Missing => defaultTy cat v
 
+-- A case arm's tag.
+armTag : CaseArmDesc -> String
+armTag (MkCaseArm t _) = t.text
+
 -- The case's arms over its subject's sum, each the sum's arm once, in the sum's order; else each unknown and repeated
--- arm refused at its node, and the missing ones at the case's.
-exactArms : (TermEnv r) -> (TermEnv r) -> (ScalarTy r) -> List (CaseArmDesc, Term {r} ctx) -> Outcome (List (CaseArmDesc, Term ctx))
-exactArms env armsEnv (TySum q) arms = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
+-- arm refused at its place, and the missing ones at the case's.
+exactArms : (TermEnv r) -> TermAt p -> (ScalarTy r) -> List ((c : CaseArmDesc ** TermAt c), Term {r} ctx) -> Outcome (List ((c : CaseArmDesc ** TermAt c), Term ctx))
+exactArms env at (TySum q) arms = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
   Found (SumType _ _ sumArms) =>
     let declared = map fst sumArms
-        tags = map (\(MkCaseArm tag _, _) => tag.text) arms
-        indexed = zip [0 .. length tags] tags
-        unknown = concatMap (\(i, tag) => if elem tag declared then [] else [atArm i (UnknownArm tag)]) indexed
-        repeated = concatMap (\(i, tag) => if elem tag (take i tags) then [atArm i (RepeatedArm tag)] else []) indexed
+        tags = map (\((c ** _), _) => armTag c) arms
+        placed = map (\((c ** ca), _) => (armTag c, the (c : CaseArmDesc ** TermAt c) (c ** ca))) arms
+        indexed = zip [0 .. length tags] placed
+        unknown = concatMap (\(i, tag, a) => if elem tag declared then [] else [atArm a (UnknownArm tag)]) indexed
+        repeated = concatMap (\(i, tag, a) => if elem tag (take i tags) then [atArm a (RepeatedArm tag)] else []) indexed
         missing = case filter (\d => not (elem d tags)) declared of
           [] => []
-          (m :: ms) => [MkRefusal (InDescription env.at) (CaseArmsMismatch (env.resolver.spell.slotName q) (MissingArms (MkNonEmpty m ms)))]
+          (m :: ms) => [refuseTerm at (CaseArmsMismatch (env.resolver.spell.slotName q) (MissingArms (MkNonEmpty m ms)))]
     in case unknown ++ repeated ++ missing of
          (r :: rs) => Refused (MkNonEmpty r rs)
-         [] => Done (concatMap (\d => filter (\(MkCaseArm tag _, _) => tag.text == d) arms) declared)
+         [] => Done (concatMap (\d => filter (\((c ** _), _) => armTag c == d) arms) declared)
   _ => ice (Missed (LookupDecl (MkDeclPath DeclSum (env.resolver.spell.slotName q))))
   where
-    atArm : Nat -> CaseArmFault -> Refusal
-    atArm i f = MkRefusal (InDescription (armsEnv.at ++ [AtIndex i])) (CaseArmsMismatch (env.resolver.spell.slotName q) f)
-exactArms env _ t _ = refuse env (NotASum (spellIn env.resolver.spell t))
+    atArm : (c : CaseArmDesc ** TermAt c) -> CaseArmFault -> Refusal
+    atArm (_ ** a) f = refuseTerm a (CaseArmsMismatch (env.resolver.spell.slotName q) f)
+exactArms env at t _ = refuse at (NotASum (spellIn env.resolver.spell t))
 
--- Each arm at the case's type; an arm of another type is refused at its node.
-armsFor : (TermEnv r) -> (t : (ScalarTy r)) -> List (CaseArmDesc, Term {r} ctx) -> Outcome (List (CaseArm ctx t))
-armsFor _ _ [] = Done []
-armsFor env t ((MkCaseArm tag _, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag.text e ::) (armsFor env t rest))
+-- Each arm at the case's type; an arm of another type is refused at the case's arms.
+armsFor : (TermEnv r) -> TermAt p -> (t : (ScalarTy r)) -> List ((c : CaseArmDesc ** TermAt c), Term {r} ctx) -> Outcome (List (CaseArm ctx t))
+armsFor _ _ _ [] = Done []
+armsFor env at t (((c ** _), v) :: rest) = andThen (termFor env at t v) (\e => mapOutcome (MkCaseArm (armTag c) e ::) (armsFor env at t rest))
 
 ||| Named arguments at their declared parameters' types.
 typedNamed : (TypeResolver r) -> List (String, (ScalarTy r)) -> List (String, Term {r} ctx) -> Outcome (NamedArgs ctx)
@@ -848,11 +848,11 @@ constantHolds ks tuples = andThen (outcomeList (tupleHolds ks) tuples) (\ps => c
   (p :: rest) => Done (disjoin (MkNonEmpty p rest)))
 
 -- The constant a lookup names, or its refusal: a declared relation that is no constant (GZ0235), or no declared one.
-constantNamed : (TermEnv r) -> Name -> Outcome (ConstantEntry r)
-constantNamed env r = case env.resolver.constantOf r of
+constantNamed : (TermEnv r) -> TermAt p -> Name -> Outcome (ConstantEntry r)
+constantNamed env at r = case env.resolver.constantOf r of
   IsConstant c => Done c
-  NotConstant q => refuse env (ConstantLookup q NotAConstant)
-  Undeclared => refuse env (UnknownDeclaration DeclRelation r.text NoNearest)
+  NotConstant q => refuse at (ConstantLookup q NotAConstant)
+  Undeclared => refuse at (UnknownDeclaration DeclRelation r.text NoNearest)
 
 ||| The slot of a heading's attribute by its name.
 export
@@ -884,41 +884,41 @@ boundByAtom env c (MkNonEmpty x xs) = case x of
 mutual
   ||| A Desc term in a row context, at its own type (a literal stays untyped until its context types it).
   export
-  inferRaw : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Term {r} ctx)
-  inferRaw env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i.value (nameText a))
-  inferRaw env ctx (ExprOuter a) = case (env.context, env.outer) of
-    (OnRow _ _ _, _) => foreign env ReadsRuleTerm
-    (InProgram _,Found row) => mapOutcome Typed (colNamedAt ctx row (nameText a))
-    (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode env.at))
-  inferRaw env ctx (ExprParam n) = case env.context of
-   OnRow _ _ _ => foreign env ReadsParameter
+  inferRaw : (TermEnv r) -> (ctx : List (Heading r)) -> (e : ExprDesc) -> TermAt e -> Outcome (Term {r} ctx)
+  inferRaw env ctx (ExprAttribute i n) a = mapOutcome Typed (attrRef env a ctx i.value (nameText n))
+  inferRaw env ctx (ExprOuter n) a = case (env.context, env.outer) of
+    (OnRow _ _ _, _) => foreign env a ReadsRuleTerm
+    (InProgram _,Found row) => mapOutcome Typed (colNamedAt ctx row (nameText n))
+    (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode (termPath a)))
+  inferRaw env ctx (ExprParam n) a = case env.context of
+   OnRow _ _ _ => foreign env a ReadsParameter
    InProgram _ => case lookupMap (nameText n) (env.params) of
     Found t => Done (Typed (MkAnyExpr t (EParam (nameText n) t)))
     Missing => case lookupMap (nameText n) (env.rowsParams) of
-      Found _ => notYet env ParameterAsTerm
-      Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
-  inferRaw env ctx (ExprClaim c a) = case env.context of
-   OnRow _ _ _ => foreign env ReadsClaim
-   InProgram ReadsNoClaim => notYet env ClaimReadByProgram
-   InProgram (HeldClaims held) => case held (nameText c) (nameText a) of
+      Found _ => notYet a ParameterAsTerm
+      Missing => refuse a (UnknownDeclaration DeclQuery (nameText n) NoNearest)
+  inferRaw env ctx (ExprClaim c n) a = case env.context of
+   OnRow _ _ _ => foreign env a ReadsClaim
+   InProgram ReadsNoClaim => notYet a ClaimReadByProgram
+   InProgram (HeldClaims held) => case held (nameText c) (nameText n) of
     ClaimHeld spec => case claimPresence spec of
       InEveryArm => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
       ArmName => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
-      InArms _ => if elem env.at env.armSafe then Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
-                    else refuse env (ArmClaimOutsideConjunct (nameText c) (nameText a))
-    ClaimRefused k => refuse env k
-  inferRaw env ctx (ExprField a) = rowAttr env ctx (nameText a)
-  inferRaw env ctx (ExprRow a) = rowAttr env ctx (nameText a)
-  inferRaw env ctx (ExprLiteral (ValueTyped t s)) =
-    mapOutcome (\ty => Typed (MkAnyExpr ty (ELit ty (LitTyped s)))) (env.resolver.scalarOf t)
-  inferRaw env ctx (ExprLiteral (ValueText s)) = Done (Untyped (UText s))
-  inferRaw env ctx (ExprLiteral (ValueInteger (MkIntegerText t _))) = Done (Untyped (UInteger (cast t)))
-  inferRaw env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) = Done (Untyped (UDecimal d))
-  inferRaw env ctx (ExprLiteral (ValueBoolean b)) = Done (Untyped (UBool b))
-  inferRaw env _ ExprTransactionTime = case env.context of
-    OnRow _ _ _ => foreign env ReadsTransactionTime
+      InArms _ => if elem (termPath a) env.armSafe then Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
+                    else refuse a (ArmClaimOutsideConjunct (nameText c) (nameText n))
+    ClaimRefused k => refuse a k
+  inferRaw env ctx (ExprField n) a = rowAttr (step fieldAttribute [AtKey "attribute"] a) a env ctx (nameText n)
+  inferRaw env ctx (ExprRow n) a = rowAttr (step rowAttribute [AtKey "attribute"] a) a env ctx (nameText n)
+  inferRaw env ctx (ExprLiteral (ValueTyped t s)) a =
+    mapOutcome (\ty => Typed (MkAnyExpr ty (ELit ty (LitTyped s)))) (env.resolver.scalarOf t (step typedValueType [AtKey "type"] (step literalValue [AtKey "value"] a)))
+  inferRaw env ctx (ExprLiteral (ValueText s)) a = Done (Untyped (UText s))
+  inferRaw env ctx (ExprLiteral (ValueInteger (MkIntegerText t _))) a = Done (Untyped (UInteger (cast t)))
+  inferRaw env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) a = Done (Untyped (UDecimal d))
+  inferRaw env ctx (ExprLiteral (ValueBoolean b)) a = Done (Untyped (UBool b))
+  inferRaw env _ ExprTransactionTime a = case env.context of
+    OnRow _ _ _ => foreign env a ReadsTransactionTime
     InProgram _ => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
-  inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
+  inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) a = shardTerm env (step computeArgs [AtKey "args"] a) ctx args (termPlaces (step computeArgs [AtKey "args"] a))
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
   -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. No arithmetic or ordering is
   -- defined at a refinement itself (fnDefined), so add of two Moments is its base's, an int8 (greatest and least of one
@@ -926,7 +926,7 @@ mutual
   -- bound keeps the refinement (upper of a range of Moments is a Moment). Failing both, a binary arithmetic of two
   -- numeric types resolves at their join (Scalar.Registry.joinOf), each argument widened to it, as PostgreSQL's
   -- operator resolution over its implicit casts does: add of a natural and an int8 is int8's.
-  inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
+  inferRaw env ctx (ExprCompute fn args) a = andThen (inferList env ctx args (termPlaces (step computeArgs [AtKey "args"] a))) (\ts =>
     case (extremum fn, ts) of
       -- greatest and least of more than two are the binary one folded from the left, each step resolved as two are
       (True, x :: y :: z :: more) => andThen (computeOf [x, y]) (\xy => folded xy (z :: more))
@@ -973,193 +973,194 @@ mutual
        Found f => applied f ts
        Missing => case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) ts) of
           Found f => applied f ts
-          Missing => andThen (gatherAll (atBase env) ts) (\bs =>
+          Missing => andThen (gatherAll (atBase env a) ts) (\bs =>
             case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) bs) of
               Found f => applied f bs
               Missing => case joined bs of
                 Found (f, oxs) => andThen oxs (applied f)
-                Missing => refuse env (ComputeAtTypes (wireWord computeWords fn) (map (spellIn env.resolver.spell) (argTypes (env.resolver) ts))))
+                Missing => refuse a (ComputeAtTypes (wireWord computeWords fn) (map (spellIn env.resolver.spell) (argTypes (env.resolver) ts))))
 
       folded : Term {r} ctx -> List (Term ctx) -> Outcome (Term ctx)
       folded acc [] = Done acc
       folded acc (x :: more) = andThen (computeOf [acc, x]) (\next => folded next more)
-  inferRaw env ctx (ExprCompare op l r) =
-    andThen (both (inferRaw (under env [AtKey "left"]) ctx l) (inferRaw (under env [AtKey "right"]) ctx r)) (\(l', r') =>
-      andThen (comparedAt env (cmpOf op) l' r') (\t => mapOutcome (Typed . MkAnyExpr TyBool) (compareAtTy (cmpOf op) t l' r')))
-  inferRaw env ctx (ExprAnd (MkNonEmpty x xs)) =
-    let at = under env [AtKey "args"] in
-    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (conjoin (x' :: xs')))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
-  inferRaw env ctx (ExprOr (MkNonEmpty x xs)) =
-    let at = under env [AtKey "args"] in
-    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (disjoin (MkNonEmpty x' xs')))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
-  inferRaw env ctx (ExprNot x) = mapOutcome (\x' => Typed (MkAnyExpr TyBool (ENot x'))) (boolTerm (under env [AtKey "arg"]) ctx x)
+  inferRaw env ctx (ExprCompare op l r) a =
+    andThen (both (inferRaw env ctx l (step compareLeft [AtKey "left"] a)) (inferRaw env ctx r (step compareRight [AtKey "right"] a))) (\(l', r') =>
+      andThen (comparedAt env a (cmpOf op) l' r') (\t => mapOutcome (Typed . MkAnyExpr TyBool) (compareAtTy (cmpOf op) t l' r')))
+  inferRaw env ctx (ExprAnd xs) a =
+    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (conjoin (x' :: xs')))) (bool1 env ctx xs (termPlaces1 (step andArgs [AtKey "args"] a)))
+  inferRaw env ctx (ExprOr xs) a =
+    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (disjoin (MkNonEmpty x' xs')))) (bool1 env ctx xs (termPlaces1 (step orArgs [AtKey "args"] a)))
+  inferRaw env ctx (ExprNot x) a = mapOutcome (\x' => Typed (MkAnyExpr TyBool (ENot x'))) (boolTerm env ctx x (step notArg [AtKey "arg"] a))
   -- Each arm is read where its guard holds (the condition where it is taken, Computed.guardsOf): an integer arm whose
   -- values there all lie within the other's integer type is narrowed to it (`position - 1` where `position` is not 0 is
   -- a natural); an arm of any other type is refused at its node.
-  inferRaw env ctx (ExprCond p a b) =
-    andThen (both (boolTerm (under env [AtKey "pred"]) ctx p) (both (inferRaw (under env [AtKey "whenTrue"]) ctx a) (inferRaw (under env [AtKey "whenFalse"]) ctx b))) (\(p', a', b') =>
+  inferRaw env ctx (ExprCond p t f) a =
+    andThen (both (boolTerm env ctx p (step condPred [AtKey "pred"] a)) (both (inferRaw env ctx t (step condWhenTrue [AtKey "whenTrue"] a)) (inferRaw env ctx f (step condWhenFalse [AtKey "whenFalse"] a)))) (\(p', a', b') =>
       let (holds, fails) = guardsOf p'
-          t = condTy (env.resolver) holds fails a' b' in
-      andThen (armAt (under env [AtKey "whenTrue"]) holds t a') (\x =>
-        mapOutcome (\y => Typed (MkAnyExpr t (ECond p' x y))) (armAt (under env [AtKey "whenFalse"]) fails t b')))
-  inferRaw env ctx (ExprBetween x lo hi) =
-    andThen (both (inferRaw (under env [AtKey "arg"]) ctx x)
-                  (both (inferRaw (under env [AtKey "low"]) ctx lo) (inferRaw (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
-      andThen (both (comparedAt (under env [AtKey "low"]) CmpGe x' lo') (comparedAt (under env [AtKey "high"]) CmpLe x' hi')) (\(tl, th) =>
-      andThen (compareAtTy CmpGe tl x' lo') (\a =>
-        mapOutcome (\b => Typed (MkAnyExpr TyBool (EAnd a b []))) (compareAtTy CmpLe th x' hi'))))
-  inferRaw env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
+          ty = condTy (env.resolver) holds fails a' b' in
+      andThen (armAt env (step condWhenTrue [AtKey "whenTrue"] a) holds ty a') (\x =>
+        mapOutcome (\y => Typed (MkAnyExpr ty (ECond p' x y))) (armAt env (step condWhenFalse [AtKey "whenFalse"] a) fails ty b')))
+  inferRaw env ctx (ExprBetween x lo hi) a =
+    andThen (both (inferRaw env ctx x (step betweenArg [AtKey "arg"] a))
+                  (both (inferRaw env ctx lo (step betweenLow [AtKey "low"] a)) (inferRaw env ctx hi (step betweenHigh [AtKey "high"] a)))) (\(x', lo', hi') =>
+      andThen (both (comparedAt env (step betweenLow [AtKey "low"] a) CmpGe x' lo') (comparedAt env (step betweenHigh [AtKey "high"] a) CmpLe x' hi')) (\(tl, th) =>
+      andThen (compareAtTy CmpGe tl x' lo') (\ge =>
+        mapOutcome (\le => Typed (MkAnyExpr TyBool (EAnd ge le []))) (compareAtTy CmpLe th x' hi'))))
+  inferRaw env ctx (ExprIn x vs) a = andThen (inferRaw env ctx x (step inArg [AtKey "arg"] a)) (\x' =>
     let t = termTy (env.resolver) x' in
-    andThen (termAt t x') (\e => andThen (valueAt (env.resolver) t v) (\l =>
-      mapOutcome (\ls => Typed (MkAnyExpr TyBool (EIn e l ls))) (outcomeList (valueAt (env.resolver) t) vs))))
-  inferRaw env ctx (ExprCast to x) = andThen (both (inferRaw (under env [AtKey "arg"]) ctx x) (env.resolver.scalarOf to)) (\(x', target) =>
+    andThen (termAt t x') (\e => case withTermPlaces1 vs (termPlaces1 (step inValues [AtKey "values"] a)) of
+      MkNonEmpty (v ** va) more => andThen (valueAt (env.resolver) t v va) (\l =>
+        mapOutcome (\ls => Typed (MkAnyExpr TyBool (EIn e l ls))) (outcomeList (\(w ** wa) => valueAt (env.resolver) t w wa) more))))
+  inferRaw env ctx (ExprCast to x) a = andThen (both (inferRaw env ctx x (step castArg [AtKey "arg"] a)) (env.resolver.scalarOf to (step castTo [AtKey "to"] a))) (\(x', target) =>
     let from = termTy (env.resolver) x'
         f = FnCast from target in
     case (from, target == from) of
       -- an erasable group's identity is cast to nothing else (its value would leave the group, unerased)
       (TyRefinement q, False) => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
-        Found (RefinementType _ _ _ (ErasedWith g)) => refuse env (ErasureRefused (IdentityWidened g))
+        Found (RefinementType _ _ _ (ErasedWith g)) => refuse a (ErasureRefused (IdentityWidened g))
         _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x'])
       _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x']))
-  inferRaw env ctx (ExprCall fn args) = case env.context of
-   OnRow _ _ _ => foreignNamed env DeclFunction fn (\q => CallsFunction q)
-   InProgram _ => andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed (under env [AtKey "args"]) 0 ctx args)) (\(fd, raw) =>
+  inferRaw env ctx (ExprCall fn args) a = case env.context of
+   OnRow _ _ _ => foreignNamed env a DeclFunction fn (\q => CallsFunction q)
+   InProgram _ => andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed env ctx args (termPlaces (step callArgs [AtKey "args"] a)))) (\(fd, raw) =>
     case fd of
       MkFunctionSig params (ReturnsScalarTy t) =>
         mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed (env.resolver) params raw)
-      _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
-  inferRaw env ctx (ExprSumTag x) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
+      _ => ice (Mistyping (ReturnKindDiffers (SubjectNode (termPath a)))))
+  inferRaw env ctx (ExprSumTag x) a = andThen (inferRaw env ctx x (step sumTagArg [AtKey "arg"] a)) (\x' => case termTy (env.resolver) x' of
     TySum q => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
       Found (SumType _ tagTy _) => mapOutcome (\e => Typed (MkAnyExpr tagTy (ESumTag tagTy e))) (termAt (TySum q) x')
       _ => ice (Missed (LookupDecl (MkDeclPath DeclSum (env.resolver.spell.slotName q))))
-    t => refuse (under env [AtKey "arg"]) (NotASum (spellIn env.resolver.spell t)))
-  inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
+    t => refuse (step sumTagArg [AtKey "arg"] a) (NotASum (spellIn env.resolver.spell t)))
+  inferRaw env ctx (ExprSumAttribute x tag n) a = andThen (inferRaw env ctx x (step sumAttributeArg [AtKey "arg"] a)) (\x' =>
     let st = termTy (env.resolver) x' in
-    andThen (sumArmAttrs env st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
-      mapOutcome (\e => Typed (MkAnyExpr t (ESumField e (nameText tag) (nameText a) t))) (termAt st x'))))
-  inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
-    andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
+    andThen (sumArmAttrs env a st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText n)) (\t =>
+      mapOutcome (\e => Typed (MkAnyExpr t (ESumField e (nameText tag) (nameText n) t))) (termAt st x'))))
+  inferRaw env ctx (ExprSumMake s tag args) a = andThen (both (sumQual env.resolver (nameText s)) (inferNamed env ctx args (termPlaces (step sumMakeAttributes [AtKey "attributes"] a)))) (\(q, raw) =>
+    andThen (sumArmAttrs env a (TySum q) (nameText tag)) (\as =>
       mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) (nameText tag) na))) (typedNamed (env.resolver) as raw)))
   -- A case over a sum names each of the sum's arms exactly once (an unknown, a repeated or a missing arm is refused
   -- GZ0234), and its arms are held in the sum's own order, so lowering's last arm (its ELSE) is the sum's last arm and
   -- never stands for one the case left out.
-  inferRaw env ctx (ExprCases x (MkNonEmpty a as)) =
-    let armsEnv = under env [AtKey "arms"] in
-    andThen (both (inferRaw (under env [AtKey "subject"]) ctx x) (both (armTerm armsEnv 0 ctx a) (armTerms armsEnv 1 ctx as))) (\(x', arm0, arms0) =>
-    let arms = arm0 :: arms0 in
+  inferRaw env ctx (ExprCases x cs) a =
+    andThen (both (inferRaw env ctx x (step casesSubject [AtKey "subject"] a)) (armTerms1 env ctx cs (termPlaces1 (step casesArms [AtKey "arms"] a)))) (\(x', arms) =>
     let st = termTy (env.resolver) x' in
     andThen (termAt st x') (\subject =>
-    andThen (exactArms env armsEnv st arms) (\ordered =>
+    andThen (exactArms env a st arms) (\ordered =>
       let t = unifyTy (env.resolver) (map snd ordered) in
-      andThen (armsFor armsEnv t ordered) (\arms' => case arms' of
+      andThen (armsFor env (step casesArms [AtKey "arms"] a) t ordered) (\arms' => case arms' of
         (first :: rest) => Done (Typed (MkAnyExpr t (ECases subject first rest)))
-        [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at))))))
-  inferRaw env _ (ExprSemijoin src _) = case env.context of
-    OnRow rel _ _ => sourceRead env rel src
-    InProgram _ => notYet env SemijoinInScalar
-  inferRaw env _ (ExprAntijoin src _) = case env.context of
-    OnRow rel _ _ => sourceRead env rel src
-    InProgram _ => notYet env AntijoinInScalar
+        [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode (termPath a)))))))
+  inferRaw env _ (ExprSemijoin src _) a = case env.context of
+    OnRow rel _ _ => sourceRead env a rel src
+    InProgram _ => notYet a SemijoinInScalar
+  inferRaw env _ (ExprAntijoin src _) a = case env.context of
+    OnRow rel _ _ => sourceRead env a rel src
+    InProgram _ => notYet a AntijoinInScalar
   -- The attribute of the constant's one tuple of a key, accepted only where the key is proved held (GZ0235 else): a
   -- literal key is matched against the constant's tuples here (the tuple's value is the term), and a key bound by one
   -- atom over the constant reads that atom's attribute.
-  inferRaw env ctx (ExprConstantAt r a key@(MkNonEmpty k0 ks0)) = case env.context of
-    OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
-    InProgram _ => andThen (constantNamed env r) (\c =>
-      case slotNamed (attributes c.heading) a of
-        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute c.constantName (nameText a) NoNearest)
-        Found j => andThen (keyTerms env ctx c k0 ks0) (\ks =>
+  inferRaw env ctx (ExprConstantAt r n key) a = case env.context of
+    OnRow _ _ _ => foreignNamed env a DeclRelation r (\q => ReadsRelation q)
+    InProgram _ => andThen (constantNamed env a r) (\c =>
+      case slotNamed (attributes c.heading) n of
+        Missing => refuse (step constantAtAttribute [AtKey "attribute"] a) (UnknownAttribute c.constantName (nameText n) NoNearest)
+        Found j => andThen (keyTerms env ctx c key (step constantAtKey [AtKey "key"] a)) (\ks =>
           let t = attributeTy (index' (attributes c.heading) j) in
           case literalKey ks of
             Found lits => case heldTuple lits c.tuples of
               Found tuple => Done (Typed (MkAnyExpr t (ELit t (litAt tuple j))))
-              Missing => refuse env (ConstantLookup c.constantName KeyAbsent)
+              Missing => refuse a (ConstantLookup c.constantName KeyAbsent)
             Missing => case boundByAtom env c key of
-              Found i => mapOutcome Typed (attrRef env ctx i (nameText a))
-              Missing => refuse env (ConstantLookup c.constantName KeyUnproved)))
+              Found i => mapOutcome Typed (attrRef env a ctx i (nameText n))
+              Missing => refuse a (ConstantLookup c.constantName KeyUnproved)))
   -- Whether the constant holds a tuple of a key: a boolean over the constant's tuples, needing no proof.
-  inferRaw env ctx (ExprConstantHas r (MkNonEmpty k0 ks0)) = case env.context of
-    OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
-    InProgram _ => andThen (constantNamed env r) (\c =>
-      andThen (keyTerms env ctx c k0 ks0) (\ks =>
+  inferRaw env ctx (ExprConstantHas r key) a = case env.context of
+    OnRow _ _ _ => foreignNamed env a DeclRelation r (\q => ReadsRelation q)
+    InProgram _ => andThen (constantNamed env a r) (\c =>
+      andThen (keyTerms env ctx c key (step constantHasKey [AtKey "key"] a)) (\ks =>
         mapOutcome (Typed . MkAnyExpr TyBool) (constantHolds ks c.tuples)))
-  inferRaw env ctx ExprValue = case env.value of
+  inferRaw env ctx ExprValue a = case env.value of
     Found row => mapOutcome Typed (colAt ctx row (Authored valueName))
     Missing => case env.context of
-      OnRow _ RowScope faults => refuse env (faults.foreignLeaf ReadsRefinementValue)
-      OnRow _ StoredRowScope faults => refuse env (faults.foreignLeaf ReadsRefinementValue)
+      OnRow _ RowScope faults => refuse a (faults.foreignLeaf ReadsRefinementValue)
+      OnRow _ StoredRowScope faults => refuse a (faults.foreignLeaf ReadsRefinementValue)
       -- a value scope holds its value (typeValuePredicate's row 0)
-      OnRow _ ValueScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
-      InProgram _ => notYet env TermReadingUnheld
-  inferRaw env _ (ExprInput _) = foreign env ReadsFlowTerm
-  inferRaw env _ (ExprOutput _) = foreign env ReadsFlowTerm
-  inferRaw env _ ExprElement = foreign env ReadsFlowTerm
-  inferRaw env _ (ExprElementAttribute _) = foreign env ReadsFlowTerm
+      OnRow _ ValueScope _ => ice (Missed (LookupMember MRow (SubjectNode (termPath a))))
+      InProgram _ => notYet a TermReadingUnheld
+  inferRaw env _ (ExprInput _) a = foreign env a ReadsFlowTerm
+  inferRaw env _ (ExprOutput _) a = foreign env a ReadsFlowTerm
+  inferRaw env _ ExprElement a = foreign env a ReadsFlowTerm
+  inferRaw env _ (ExprElementAttribute _) a = foreign env a ReadsFlowTerm
 
-  rowAttr : (TermEnv r) -> (ctx : List (Heading r)) -> String -> Outcome (Term {r} ctx)
-  rowAttr env ctx a = case env.row of
+  rowAttr : (leaf : TermAt l) -> (term : TermAt p) -> (TermEnv r) -> (ctx : List (Heading r)) -> String -> Outcome (Term {r} ctx)
+  rowAttr leaf a env ctx n = case env.row of
     Found row => case env.context of
-      InProgram _ => mapOutcome Typed (colNamedAt ctx row a)
+      InProgram _ => mapOutcome Typed (colNamedAt ctx row n)
       OnRow _ _ faults => case lookupRow ctx row of
-        RowFound h _ => if elem a (map (attrNameText . attributeName) (attributes h)) then mapOutcome Typed (colNamedAt ctx row a)
-                        else refuse (under env [AtKey "attribute"]) (faults.unknownAttribute a)
-        RowMissing => ice (PastItsEnd MRow (SubjectNode env.at))
+        RowFound h _ => if elem n (map (attrNameText . attributeName) (attributes h)) then mapOutcome Typed (colNamedAt ctx row n)
+                        else refuse leaf (faults.unknownAttribute n)
+        RowMissing => ice (PastItsEnd MRow (SubjectNode (termPath a)))
     Missing => case env.context of
       -- a term on a refinement's value holds no row: its attribute is the row it reads
-      OnRow _ ValueScope faults => refuse env (faults.foreignLeaf (ReadsRowAttribute a))
+      OnRow _ ValueScope faults => refuse a (faults.foreignLeaf (ReadsRowAttribute n))
       -- a row scope holds its row (rowEnv's row 0)
-      OnRow _ RowScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
-      OnRow _ StoredRowScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
-      InProgram _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
+      OnRow _ RowScope _ => ice (Missed (LookupMember MRow (SubjectNode (termPath a))))
+      OnRow _ StoredRowScope _ => ice (Missed (LookupMember MRow (SubjectNode (termPath a))))
+      InProgram _ => ice (Missed (LookupMember MRow (SubjectNode (termPath a))))
 
-  export
-  ||| Terms at positions i, i + 1, ... below a node.
   -- `shard(count, args)`: the count, its first argument, is read as the function's own (an integer literal in
   -- 1..2147483647, never a parameter); only the arguments after it are typed and passed.
-  shardTerm : (TermEnv r) -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (Term {r} ctx)
-  shardTerm env _ [] = refuse env ShardCountNotLiteral
-  shardTerm env ctx (c :: rest) = andThen (shardCount (under env [AtIndex 0]) c) (\(n ** inRange) =>
-    andThen (inferList env 1 ctx rest) (\ts => case argTypes (env.resolver) ts of
-      [] => refuse env ShardNothingToShard
+  shardTerm : (TermEnv r) -> TermAt p -> (ctx : List (Heading r)) -> (xs : List ExprDesc) -> TermPlaces xs -> Outcome (Term {r} ctx)
+  shardTerm env a _ [] TNil = refuse a ShardCountNotLiteral
+  shardTerm env a ctx (c :: rest) (TCons ca restAt) = andThen (shardCount c ca) (\(n ** inRange) =>
+    andThen (inferList env ctx rest restAt) (\ts => case argTypes (env.resolver) ts of
+      [] => refuse a ShardNothingToShard
       tys => case sendTys env.resolver.sumLayout tys of
         Found ss => let f = Scalar.Registry.FnShard n inRange ss in
           mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts)
         -- a refinement-typed argument shards at its base, as a compute resolves at its arguments' bases
-        Missing => andThen (gatherAll (atBase env) ts) (\bs => case sendTys env.resolver.sumLayout (argTypes (env.resolver) bs) of
+        Missing => andThen (gatherAll (atBase env a) ts) (\bs => case sendTys env.resolver.sumLayout (argTypes (env.resolver) bs) of
           Found ss => let f = Scalar.Registry.FnShard n inRange ss in
             mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) bs)
-          Missing => refuse env (ComputeAtTypes "shard" (map (spellIn env.resolver.spell) tys)))))
+          Missing => refuse a (ComputeAtTypes "shard" (map (spellIn env.resolver.spell) tys)))))
 
-  -- A constant lookup's key terms, each at its key attribute's type (a term of another type is refused at its node), as
-  -- many as the key has attributes (GZ0235 else), each by an equality that is value identity.
-  keyTerms : (TermEnv r) -> (ctx : List (Heading r)) -> (c : (ConstantEntry r)) -> ExprDesc -> List ExprDesc
+  -- A constant lookup's key terms (at the key's place), each at its key attribute's type (a term of another type is
+  -- refused at its place), as many as the key has attributes (GZ0235 else), each by an equality that is value identity.
+  keyTerms : (TermEnv r) -> (ctx : List (Heading r)) -> (c : (ConstantEntry r)) -> (key : NonEmpty ExprDesc) -> TermAt key
           -> Outcome (List (KeyedTerm (attributes c.heading) ctx))
-  keyTerms env ctx c x xs =
+  keyTerms env ctx c key ka =
     let expected = length (neToList c.key)
-        stated = S (length xs) in
-    if expected /= stated then refuse (under env [AtKey "key"]) (ConstantLookup c.constantName (KeyArity expected stated))
-    else mapOutcome (\(k, ks) => k :: ks) (both (keyTermAt env 0 ctx c.key.neHead x) (keyTermsAt env 1 ctx c.key.neTail xs))
+        stated = length (neToList key) in
+    if expected /= stated then refuse ka (ConstantLookup c.constantName (KeyArity expected stated))
+    else keyTerms1 env ctx c key (termPlaces1 ka)
 
-  -- The key term at position j, of the key attribute at a slot.
-  keyTermAt : {fs : List (Attribute r)} -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> Fin (length fs) -> ExprDesc
+  keyTerms1 : (TermEnv r) -> (ctx : List (Heading r)) -> (c : (ConstantEntry r)) -> (key : NonEmpty ExprDesc) -> TermPlaces1 key
+           -> Outcome (List (KeyedTerm (attributes c.heading) ctx))
+  keyTerms1 env ctx c (MkNonEmpty x xs) (TFirst xa rest) =
+    mapOutcome (\(k, ks) => k :: ks) (both (keyTermAt env ctx c.key.neHead x xa) (keyTermsAt env ctx c.key.neTail xs rest))
+
+  -- The key term at its place, of the key attribute at a slot.
+  keyTermAt : {fs : List (Attribute r)} -> (TermEnv r) -> (ctx : List (Heading r)) -> Fin (length fs) -> (x : ExprDesc) -> TermAt x
            -> Outcome (KeyedTerm fs ctx)
-  keyTermAt env j ctx slot x =
-    let at = under env [AtKey "key", AtIndex j]
-        t = attributeTy (index' fs slot) in
+  keyTermAt env ctx slot x xa =
+    let t = attributeTy (index' fs slot) in
     if eqIdentity (env.resolver) t
-      then andThen (inferRaw at ctx x) (\x' => mapOutcome (MkKeyedTerm slot) (termFor at (attributeTy (index' fs slot)) x'))
-      else notYet at ConstantLookupBeyondValueIdentity
+      then andThen (inferRaw env ctx x xa) (\x' => mapOutcome (MkKeyedTerm slot) (termFor env xa (attributeTy (index' fs slot)) x'))
+      else notYet xa ConstantLookupBeyondValueIdentity
 
-  keyTermsAt : {fs : List (Attribute r)} -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List (Fin (length fs)) -> List ExprDesc
-            -> Outcome (List (KeyedTerm fs ctx))
-  keyTermsAt env j ctx (k :: ks) (x :: xs) =
-    mapOutcome (\(k', ks') => k' :: ks') (both (keyTermAt env j ctx k x) (keyTermsAt env (S j) ctx ks xs))
+  keyTermsAt : {fs : List (Attribute r)} -> (TermEnv r) -> (ctx : List (Heading r)) -> List (Fin (length fs)) -> (xs : List ExprDesc)
+            -> TermPlaces xs -> Outcome (List (KeyedTerm fs ctx))
+  keyTermsAt env ctx (k :: ks) (x :: xs) (TCons xa rest) =
+    mapOutcome (\(k', ks') => k' :: ks') (both (keyTermAt env ctx k x xa) (keyTermsAt env ctx ks xs rest))
   keyTermsAt _ _ _ _ _ = Done []
 
-  inferList : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (List (Term {r} ctx))
-  inferList _ _ _ [] = Done []
-  inferList env i ctx (x :: xs) =
-    mapOutcome (\(x', xs') => x' :: xs') (both (inferRaw (under env [AtIndex i]) ctx x) (inferList env (S i) ctx xs))
+  ||| Terms each at its place.
+  export
+  inferList : (TermEnv r) -> (ctx : List (Heading r)) -> (xs : List ExprDesc) -> TermPlaces xs -> Outcome (List (Term {r} ctx))
+  inferList _ _ [] TNil = Done []
+  inferList env ctx (x :: xs) (TCons a rest) =
+    mapOutcome (\(x', xs') => x' :: xs') (both (inferRaw env ctx x a) (inferList env ctx xs rest))
 
   -- A cond's type: of two integer arms, the narrower arm's type where the other's values under its guard all lie
   -- within it (so cond(0 < position, position - 1, 0) is a natural), else the arms' unified type.
@@ -1176,118 +1177,175 @@ mutual
   condTy res _ _ a b = unifyTy res [a, b]
 
   -- A cond's arm at the cond's type, read under its guards.
-  armAt : (TermEnv r) -> Guards -> (t : (ScalarTy r)) -> Term {r} ctx -> Outcome (Expr ctx t)
-  armAt env g t x@(Typed (MkAnyExpr ty e)) =
+  armAt : (TermEnv r) -> TermAt p -> Guards -> (t : (ScalarTy r)) -> Term {r} ctx -> Outcome (Expr ctx t)
+  armAt env a g t x@(Typed (MkAnyExpr ty e)) =
     if ty == t then termAt t x
     else if relabels ty t then andThen (carriedTo t x) (termAt t)
     else if integral ty && integral t && within (intervalUnder g e) (tyInterval t)
       then let f = FnCast ty t in
            andThen (argsAt (paramList (scalarSig f)) [x]) (\as => termAt t (Typed (MkAnyExpr _ (EApply f as))))
-      else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell ty))
-  armAt env _ t x@(Untyped v) = if litFits v t then termAt t x else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell (termTy env.resolver x)))
+      else refuse a (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell ty))
+  armAt env a _ t x@(Untyped v) = if litFits v t then termAt t x else refuse a (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell (termTy env.resolver x)))
 
+  ||| A predicate at its place.
   export
-  boolTerm : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Expr {r} ctx TyBool)
-  boolTerm env ctx x = andThen (inferRaw env ctx x) (termFor env TyBool)
+  boolTerm : (TermEnv r) -> (ctx : List (Heading r)) -> (x : ExprDesc) -> TermAt x -> Outcome (Expr {r} ctx TyBool)
+  boolTerm env ctx x a = andThen (inferRaw env ctx x a) (termFor env a TyBool)
 
-  ||| Predicates at positions j, j + 1, ... below a node.
-  boolList : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (List (Expr {r} ctx TyBool))
-  boolList _ _ _ [] = Done []
-  boolList env j ctx (x :: xs) =
-    mapOutcome (\(x', xs') => x' :: xs') (both (boolTerm (under env [AtIndex j]) ctx x) (boolList env (S j) ctx xs))
+  ||| Predicates each at its place.
+  export
+  boolList : (TermEnv r) -> (ctx : List (Heading r)) -> (xs : List ExprDesc) -> TermPlaces xs -> Outcome (List (Expr {r} ctx TyBool))
+  boolList _ _ [] TNil = Done []
+  boolList env ctx (x :: xs) (TCons a rest) =
+    mapOutcome (\(x', xs') => x' :: xs') (both (boolTerm env ctx x a) (boolList env ctx xs rest))
 
-  ||| Named arguments at positions i, i + 1, ... below a node, each term at its `value`.
-  inferNamed : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ArgumentDesc -> Outcome (List (String, Term {r} ctx))
-  inferNamed _ _ _ [] = Done []
-  inferNamed env i ctx (MkArgument n v :: rest) =
+  -- The first predicate of a connective's arguments and the rest.
+  bool1 : (TermEnv r) -> (ctx : List (Heading r)) -> (xs : NonEmpty ExprDesc) -> TermPlaces1 xs -> Outcome (Expr {r} ctx TyBool, List (Expr ctx TyBool))
+  bool1 env ctx (MkNonEmpty x xs) (TFirst a rest) = both (boolTerm env ctx x a) (boolList env ctx xs rest)
+
+  ||| Named arguments each at its place, each term at its `value`.
+  inferNamed : (TermEnv r) -> (ctx : List (Heading r)) -> (as : List ArgumentDesc) -> TermPlaces as -> Outcome (List (String, Term {r} ctx))
+  inferNamed _ _ [] TNil = Done []
+  inferNamed env ctx (MkArgument n v :: rest) (TCons a more) =
     mapOutcome (\(v', rest') => (nameText n, v') :: rest')
-      (both (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v) (inferNamed env (S i) ctx rest))
+      (both (inferRaw env ctx v (step argumentValue [AtKey "value"] a)) (inferNamed env ctx rest more))
 
-  ||| A case arm at position i below its `arms` node, its term at its `value`.
-  armTerm : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> CaseArmDesc -> Outcome (CaseArmDesc, Term {r} ctx)
-  armTerm env i ctx (MkCaseArm tag v) = mapOutcome (\v' => (MkCaseArm tag v, v')) (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v)
+  ||| A case's arms each at its place, its term at its `value`.
+  armTerms : (TermEnv r) -> (ctx : List (Heading r)) -> (as : List CaseArmDesc) -> TermPlaces as -> Outcome (List ((c : CaseArmDesc ** TermAt c), Term {r} ctx))
+  armTerms _ _ [] TNil = Done []
+  armTerms env ctx (MkCaseArm tag v :: rest) (TCons a more) =
+    mapOutcome (\(v', rest') => ((MkCaseArm tag v ** a), v') :: rest') (both (inferRaw env ctx v (step caseArmValue [AtKey "value"] a)) (armTerms env ctx rest more))
 
-  armTerms : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List CaseArmDesc -> Outcome (List (CaseArmDesc, Term {r} ctx))
-  armTerms _ _ _ [] = Done []
-  armTerms env i ctx (a :: rest) = mapOutcome (\(a', rest') => a' :: rest') (both (armTerm env i ctx a) (armTerms env (S i) ctx rest))
+  armTerms1 : (TermEnv r) -> (ctx : List (Heading r)) -> (as : NonEmpty CaseArmDesc) -> TermPlaces1 as -> Outcome (List ((c : CaseArmDesc ** TermAt c), Term {r} ctx))
+  armTerms1 env ctx (MkNonEmpty (MkCaseArm tag v) xs) (TFirst a rest) =
+    mapOutcome (\(v', rest') => ((MkCaseArm tag v ** a), v') :: rest') (both (inferRaw env ctx v (step caseArmValue [AtKey "value"] a)) (armTerms env ctx xs rest))
 
--- `namedArgs` for atoms' arguments (a call's): inferred, then typed at the parameters.
+-- `namedArgs` for atoms' arguments (a call's, at their place): inferred, then typed at the parameters.
 export
-namedArgs : (TermEnv r) -> (ctx : List (Heading r)) -> List (String, (ScalarTy r)) -> List ArgumentDesc -> Outcome (NamedArgs {r} ctx)
-namedArgs env ctx ps args = andThen (inferNamed (under env [AtKey "args"]) 0 ctx args) (typedNamed (env.resolver) ps)
+namedArgs : (TermEnv r) -> (ctx : List (Heading r)) -> List (String, (ScalarTy r)) -> (args : List ArgumentDesc) -> TermAt args -> Outcome (NamedArgs {r} ctx)
+namedArgs env ctx ps args a = andThen (inferNamed env ctx args (termPlaces a)) (typedNamed (env.resolver) ps)
 
-||| A Desc term at a demanded type, refused at its node when it has another.
+||| A Desc term at a demanded type, refused at its place when it has another.
 export
-typeTerm : (TermEnv r) -> (ctx : List (Heading r)) -> (t : (ScalarTy r)) -> ExprDesc -> Outcome (Expr {r} ctx t)
-typeTerm env ctx t x = andThen (inferRaw env ctx x) (termFor env t)
+typeTerm : (TermEnv r) -> (ctx : List (Heading r)) -> (t : (ScalarTy r)) -> (x : ExprDesc) -> TermAt x -> Outcome (Expr {r} ctx t)
+typeTerm env ctx t x a = andThen (inferRaw env ctx x a) (termFor env a t)
 
 ||| A term at its own type (a literal typed by its default).
 export
-inferTerm : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (AnyExpr {r} ctx)
-inferTerm env ctx x = mapOutcome (termAny env.resolver) (inferRaw env ctx x)
+inferTerm : (TermEnv r) -> (ctx : List (Heading r)) -> (x : ExprDesc) -> TermAt x -> Outcome (AnyExpr {r} ctx)
+inferTerm env ctx x a = mapOutcome (termAny env.resolver) (inferRaw env ctx x a)
 
 -- A term over one row (position 0 of [h]) of relation `rel` at scope `s`: nothing else is read.
-rowEnv : (TypeResolver r) -> (s : LocalScope) -> TermFaults s -> QualName -> JsonPath -> (TermEnv r)
-rowEnv res s f rel at = MkTermEnv (OnRow rel s f) res (schemaText rel.schema) NoAtoms Missing (Found 0) Missing emptyMap emptyMap at []
+rowEnv : (TypeResolver r) -> (s : LocalScope) -> TermFaults s -> QualName -> (TermEnv r)
+rowEnv res s f rel = MkTermEnv (OnRow rel s f) res (schemaText rel.schema) NoAtoms Missing (Found 0) Missing emptyMap emptyMap []
 
 -- What a term that is not local reads, refused at `at` as its construct says. A call of a declared function is
 -- refused at its node by the typer on a row (ExprCall), so a typed row term holding one is no shape the typer makes.
-notLocal : RosterSpell r -> TermFaults s -> JsonPath -> NotLocal {rr = r} s -> Outcome a
-notLocal _ f at (ReadsForeign why) = Refused (MkNonEmpty (MkRefusal (InDescription at) (f.foreignLeaf why)) [])
-notLocal sp f at (CallsStableCast c) = Refused (MkNonEmpty (MkRefusal (InDescription at) (f.foreignLeaf (CallsStable (stableBuiltin sp c)))) [])
-notLocal _ _ at CallsDeclared = ice (Unproduced ShapeRowPredicate (SubjectNode at))
+notLocal : RosterSpell r -> TermFaults s -> TermAt p -> NotLocal {rr = r} s -> Outcome a
+notLocal _ f at (ReadsForeign why) = Refused (MkNonEmpty (refuseTerm at (f.foreignLeaf why)) [])
+notLocal sp f at (CallsStableCast c) = Refused (MkNonEmpty (refuseTerm at (f.foreignLeaf (CallsStable (stableBuiltin sp c)))) [])
+notLocal _ _ at CallsDeclared = ice (Unproduced ShapeRowPredicate (SubjectNode (termPath at)))
 
 -- A row-local term as its proof, or its foreign leaf refused as its construct says.
-rowLocalAt : RosterSpell r -> TermFaults s -> JsonPath -> (e : Expr {r} ctx t) -> Outcome (RowLocal e)
+rowLocalAt : RosterSpell r -> TermFaults s -> TermAt p -> (e : Expr {r} ctx t) -> Outcome (RowLocal e)
 rowLocalAt sp f at e = case localEither (rowLocal e) of
   Right local => Done local
   Left why => notLocal sp f at why
 
-||| A row predicate as its description holds it, so the node of each term is read off the shape, never stated beside it:
-||| one term at its own node (a tuple constraint's `predicate`), or a conjunct array at its node, conjunct j at index j
-||| below it (a side's or a conditional key's selection).
+||| A row predicate as its description holds it, each term at its place, never stated beside it: one term at its own
+||| place (a tuple constraint's `predicate`), or a conjunct array at its place, each conjunct at its own (a side's or a
+||| conditional key's selection).
 public export
 data RowPredicateAt : Type where
-  PredicateNode : (at : JsonPath) -> ExprDesc -> RowPredicateAt
-  ConjunctArray : (at : JsonPath) -> NonEmpty ExprDesc -> RowPredicateAt
+  PredicateNode : (x : ExprDesc) -> TermAt x -> RowPredicateAt
+  ConjunctArray : (x : ExprDesc) -> (xs : List ExprDesc) -> TermAt (x :: xs) -> RowPredicateAt
 
--- The node the whole predicate stands at, and each term with the node it stands at.
-predicateTerms : RowPredicateAt -> (JsonPath, NonEmpty (JsonPath, ExprDesc))
-predicateTerms (PredicateNode at x) = (at, MkNonEmpty (at, x) [])
-predicateTerms (ConjunctArray at (MkNonEmpty x xs)) =
-  (at, MkNonEmpty (at ++ [AtIndex 0], x) (zipWith (\i, d => (at ++ [AtIndex i], d)) [1 .. length xs] xs))
+-- Each term of a predicate, with its place.
+predicateTerms : RowPredicateAt -> NonEmpty (e : ExprDesc ** TermAt e)
+predicateTerms (PredicateNode x at) = MkNonEmpty (x ** at) []
+predicateTerms (ConjunctArray x xs at) = case termPlaces at of
+  TCons a rest => MkNonEmpty (x ** a) (withTermPlaces xs rest)
+
+-- The whole predicate's refusal (a stable built-in its conjunction calls) at its place.
+predicateNotLocal : RosterSpell r -> TermFaults s -> RowPredicateAt -> NotLocal {rr = r} s -> Outcome a
+predicateNotLocal sp f (PredicateNode _ at) why = notLocal sp f at why
+predicateNotLocal sp f (ConjunctArray _ _ at) why = notLocal sp f at why
 
 ||| A predicate over one row of `h` (a tuple constraint's, a side's selection conjuncts, a conditional key's
-||| selection, a derived relation's tuple constraint): each term typed at Boolean at the node its shape gives it,
-||| their conjunction's RowLocal proof decided here once (a stable built-in refused by the construct's foreignLeaf, at
-||| the predicate's node).
+||| selection, a derived relation's tuple constraint): each term typed at Boolean at its place, their conjunction's
+||| RowLocal proof decided here once (a stable built-in refused by the construct's foreignLeaf, at the predicate's
+||| place).
 export
 typeRowPredicate : (TypeResolver r) -> TermFaults RowScope -> (rel : QualName) -> (h : (Heading r)) -> (constraint : DeclPath)
                 -> RowPredicateAt -> Outcome (TupleCheck h)
 typeRowPredicate res f rel h c shape =
-  let (at, MkNonEmpty x xs) = predicateTerms shape
-      conj : (JsonPath, ExprDesc) -> Outcome (Expr {r} [h] TyBool)
-      conj (p, d) = typeTerm (rowEnv res RowScope f rel p) [h] TyBool d
+  let MkNonEmpty x xs = predicateTerms shape
+      conj : (e : ExprDesc ** TermAt e) -> Outcome (Expr {r} [h] TyBool)
+      conj (d ** p) = typeTerm (rowEnv res RowScope f rel) [h] TyBool d p
   in andThen (both (conj x) (outcomeList conj xs)) (\(p, ps) =>
-       case tupleCheck c at (conjoin (p :: ps)) of
+       case tupleCheck c (conjoin (p :: ps)) of
          Right tc => Done tc
-         Left why => notLocal res.spell f at why)
+         Left why => predicateNotLocal res.spell f shape why)
 
-||| A refinement's predicate over its checked value, `[value : base]`: N-TEMPORAL's RefinementIR check, the same proof.
+||| A refinement's predicate over its checked value, `[value : base]`, at its place: N-TEMPORAL's RefinementIR check,
+||| the same proof.
 export
 typeValuePredicate : (TypeResolver r) -> TermFaults ValueScope -> (refinement : QualName) -> (base : (ScalarTy r))
-                  -> (at : JsonPath) -> ExprDesc -> Outcome (TupleCheck (valueHeading base))
-typeValuePredicate res f q base at x =
-  let env = { value := Found 0, row := Missing } (rowEnv res ValueScope f q at) in
-  andThen (typeTerm env [valueHeading base] TyBool x) (\p =>
-    case tupleCheck (MkDeclPath DeclRefinement q) at p of
+                  -> (x : ExprDesc) -> TermAt x -> Outcome (TupleCheck (valueHeading base))
+typeValuePredicate res f q base x at =
+  let env = { value := Found 0, row := Missing } (rowEnv res ValueScope f q) in
+  andThen (typeTerm env [valueHeading base] TyBool x at) (\p =>
+    case tupleCheck (MkDeclPath DeclRefinement q) p of
       Right tc => Done tc
       Left why => notLocal res.spell f at why)
 
-||| A computed attribute's term over one stored row of `h`, at its attribute's type, row-local: N-COMPUTED's
-||| ComputedColumn input.
+||| A computed attribute's term over one stored row of `h`, at its attribute's type and its place, row-local:
+||| N-COMPUTED's ComputedColumn input.
 export
 typeRowTerm : (TypeResolver r) -> TermFaults StoredRowScope -> (rel : QualName) -> (h : (Heading r)) -> (t : (ScalarTy r))
-           -> (at : JsonPath) -> ExprDesc -> Outcome (e : Expr [h] t ** RowLocal e)
-typeRowTerm res f rel h t at x =
-  andThen (typeTerm (rowEnv res StoredRowScope f rel at) [h] t x) (\e => mapOutcome (\local => (e ** local)) (rowLocalAt res.spell f at e))
+           -> (x : ExprDesc) -> TermAt x -> Outcome (e : Expr [h] t ** RowLocal e)
+typeRowTerm res f rel h t x at =
+  andThen (typeTerm (rowEnv res StoredRowScope f rel) [h] t x at) (\e => mapOutcome (\local => (e ** local)) (rowLocalAt res.spell f at e))
+
+-- A value of the description as a term, at its place: a typed value at its type, any other literal untyped until its
+-- context types it (as a literal term is, inferRaw's ExprLiteral).
+valueTerm : (TypeResolver r) -> (v : ValueDesc) -> At v -> Outcome (Term {r} ctx)
+valueTerm res (ValueTyped t s) a = mapOutcome (\ty => Typed (MkAnyExpr ty (ELit ty (LitTyped s)))) (res.scalarOf t (OnNode (typedValueType a)))
+valueTerm _ (ValueText s) _ = Done (Untyped (UText s))
+valueTerm _ (ValueInteger (MkIntegerText t _)) _ = Done (Untyped (UInteger (cast t)))
+valueTerm _ (ValueDecimal (MkDecimalText d _)) _ = Done (Untyped (UDecimal d))
+valueTerm _ (ValueBoolean b) _ = Done (Untyped (UBool b))
+
+||| Membership in a constant parent over one row of `h`: one of the parent's rows (each value at its place) equal, at
+||| each pair, to the row's attribute, at that attribute's type (the inclusion's sides were aligned before, so a value
+||| that does not fit is an internal error). No term of it is the author's, so it refuses nothing.
+export
+typeMembership : (TypeResolver r) -> (h : Heading r) -> NonEmpty (String, Nat) -> List (List (v : ValueDesc ** At v))
+              -> Outcome (Expr {r} [h] TyBool)
+typeMembership res h pairs rows = mapOutcome orRows (outcomeList row rows)
+  where
+    orRows : List (Expr {r} [h] TyBool) -> Expr [h] TyBool
+    orRows [] = ELit TyBool (LitBool False)
+    orRows (x :: xs) = disjoin (MkNonEmpty x xs)
+    eq : List (v : ValueDesc ** At v) -> (String, Nat) -> Outcome (Expr {r} [h] TyBool)
+    eq vs (a, i) = andThen (colNamedAt [h] 0 a) (\col => case indexList i vs of
+      Found (v ** va) => andThen (valueTerm res v va) (\t => compareAtTy CmpEq (anyTy col) (Typed col) t)
+      Missing => ice (Missed (LookupMember MAttribute WholeInstallation)))
+    row : List (v : ValueDesc ** At v) -> Outcome (Expr {r} [h] TyBool)
+    row vs = mapOutcome conjoin (outcomeList (eq vs) (neToList pairs))
+
+||| A child's CHECK of membership in a constant parent, its RowLocal proof decided here: every row of the child.
+export
+memberCheck : (constraint : DeclPath) -> Expr {r} [h] TyBool -> Outcome (TupleCheck h)
+memberCheck c member = case tupleCheck {s = RowScope} c member of
+  Right tc => Done tc
+  Left _ => ice (Unproduced ShapeRowPredicate WholeInstallation)
+
+||| A child's CHECK of membership in a constant parent under its selection (typed at its place, its refusals there): a
+||| row the selection does not pick holds.
+export
+memberCheckUnder : (TypeResolver r) -> TermFaults RowScope -> (rel : QualName) -> (h : Heading r) -> (constraint : DeclPath)
+                -> Expr {r} [h] TyBool -> RowPredicateAt -> Outcome (TupleCheck h)
+memberCheckUnder res f rel h c member selection =
+  andThen (typeRowPredicate res f rel h c selection) (\sel =>
+    memberCheck c (disjoin (MkNonEmpty (ENot (tupleCheckPred sel)) [member])))

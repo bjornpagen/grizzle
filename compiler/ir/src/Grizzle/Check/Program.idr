@@ -38,6 +38,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
+import Grizzle.Check.Place
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Reads
@@ -211,6 +212,9 @@ record Env (s : CheckedSchema) where
   ||| The rows a program's rule binds a bound query's relation parameter to, each a let around the rules that read it:
   ||| its name (the node of the value it binds), its position in the relation environment and its heading.
   envLets : List (String, Nat, Heading (rosterOf (envOf s)))
+  ||| The path of the node the rule's terms stand under: a program's rules are Check.Unfold's splices, no nodes of the
+  ||| description, until ONE-WALK (R3) types each bound query once at its own declaration (Typing's TermAt).
+  envAt : JsonPath
 
 envLayer : {s : CheckedSchema} -> (Env s) -> String
 envLayer e = e.term.layer
@@ -226,8 +230,8 @@ envRowsParams e = e.term.rowsParams
 
 mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap String (ScalarTy (rosterOf (envOf s))) -> TotalMap String (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
 mkEnv s nt site layer ps rps at =
-  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [])
-        nt site []
+  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps [])
+        nt site [] at
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its
 ||| layer's, reading no parameter, at its node.
@@ -267,18 +271,26 @@ recursiveArm (ProgramRule qs) = DerivedRule (RecursiveArm 0) qs
 recursiveArm (DerivedRule _ qs) = DerivedRule (RecursiveArm 0) qs
 recursiveArm RowRule = DerivedRule (RecursiveArm 0) (MkProgramQueries (const Missing) Z nothingStored)
 
+||| Where the environment's terms stand: a spliced term's path.
+here : {s : CheckedSchema} -> {0 a : Type} -> {0 x : a} -> (Env s) -> TermAt x
+here env = Spliced env.envAt
+
+||| Where the environment points, for a refusal of no one term.
+hereAny : {s : CheckedSchema} -> (Env s) -> TermAt ()
+hereAny env = Spliced env.envAt
+
 ||| An author's term refused, at the node the environment points at.
 refuse : {s : CheckedSchema} -> (Env s) -> RefusalKind -> Outcome a
-refuse env k = Typing.refuse env.term k
+refuse env k = Typing.refuse (here {x = ()} env) k
 
 ||| A construct of the author's this builder does not lower yet: refused at its node (GZ0090), never guessed.
 notYet : {s : CheckedSchema} -> (Env s) -> Unimplemented -> Outcome a
-notYet env c = Typing.notYet env.term c
+notYet env c = Typing.notYet (here {x = ()} env) c
 
 ||| The environment at a node below its own: its refusals point there.
 export
 under : {s : CheckedSchema} -> (Env s) -> List JsonSegment -> (Env s)
-under env segs = { term := Typing.under env.term segs } env
+under env segs = { envAt := env.envAt ++ segs } env
 
 ------------------------------------------------------------------------------------------------------------------------
 -- A program's terms: the slice
@@ -298,60 +310,61 @@ data SliceTerm : List (Heading r) -> Type where
   SlicePredicate : Expr {r} ctx TyBool -> SliceTerm ctx
 
 mutual
-  sliceTerm : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (SliceTerm {r} ctx)
-  sliceTerm env ctx x@(ExprAttribute _ _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprParam _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprClaim _ _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprOuter _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprLiteral _) = mapOutcome (SliceOperand LiteralOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprCompute _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprCond _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprCast _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@ExprTransactionTime = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprSumTag _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprSumAttribute _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprSumMake _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
-  sliceTerm env ctx x@(ExprCases _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
-  sliceTerm env ctx (ExprCompare op l r) =
-    andThen (both (sliceTerm (under env [AtKey "left"]) ctx l) (sliceTerm (under env [AtKey "right"]) ctx r)) (\lr =>
+  sliceTerm : (TermEnv r) -> (ctx : List (Heading r)) -> (e : ExprDesc) -> TermAt e -> Outcome (SliceTerm {r} ctx)
+  sliceTerm env ctx x@(ExprAttribute _ _) a = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprParam _) a = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprClaim _ _) a = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprOuter _) a = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprLiteral _) a = mapOutcome (SliceOperand LiteralOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprCompute _ _) a = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprCond _ _ _) a = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprCast _ _) a = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@ExprTransactionTime a = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprSumTag _) a = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprSumAttribute _ _ _) a = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprSumMake _ _ _) a = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx x@(ExprCases _ _) a = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x a)
+  sliceTerm env ctx (ExprCompare op l r) a =
+    andThen (both (sliceTerm env ctx l (step compareLeft [AtKey "left"] a)) (sliceTerm env ctx r (step compareRight [AtKey "right"] a))) (\lr =>
       case lr of
-        (SliceOperand _ a, SliceOperand _ b) =>
-          andThen (comparedAt env (cmpOf op) a b) (\t => mapOutcome SlicePredicate (compareAtTy (cmpOf op) t a b))
-        _ => Typing.notYet env ComparisonOfPredicates)
-  sliceTerm env ctx (ExprBetween x lo hi) =
-    andThen (both (sliceTerm (under env [AtKey "arg"]) ctx x)
-                  (both (sliceTerm (under env [AtKey "low"]) ctx lo) (sliceTerm (under env [AtKey "high"]) ctx hi))) (\xlh =>
+        (SliceOperand _ x, SliceOperand _ y) =>
+          andThen (comparedAt env a (cmpOf op) x y) (\t => mapOutcome SlicePredicate (compareAtTy (cmpOf op) t x y))
+        _ => Typing.notYet a ComparisonOfPredicates)
+  sliceTerm env ctx (ExprBetween x lo hi) a =
+    andThen (both (sliceTerm env ctx x (step betweenArg [AtKey "arg"] a))
+                  (both (sliceTerm env ctx lo (step betweenLow [AtKey "low"] a)) (sliceTerm env ctx hi (step betweenHigh [AtKey "high"] a)))) (\xlh =>
       case xlh of
-        (SliceOperand _ a, SliceOperand _ l, SliceOperand _ h) =>
-          andThen (both (comparedAt (under env [AtKey "low"]) CmpGe a l) (comparedAt (under env [AtKey "high"]) CmpLe a h)) (\(tl, th) =>
-          andThen (compareAtTy CmpGe tl a l) (\ge =>
-          mapOutcome (\le => SlicePredicate (conjoin [ge, le])) (compareAtTy CmpLe th a h)))
-        _ => Typing.notYet env ComparisonOfPredicates)
-  sliceTerm env ctx (ExprAnd (MkNonEmpty x xs)) =
-    let at = under env [AtKey "args"] in
-    mapOutcome (\(x', xs') => SlicePredicate (conjoin (x' :: xs'))) (both (conjunct (under at [AtIndex 0]) ctx x) (conjuncts at 1 ctx xs))
-  sliceTerm env ctx (ExprOr (MkNonEmpty x xs)) =
-    let at = under env [AtKey "args"] in
-    mapOutcome (\(x', xs') => SlicePredicate (disjoin (MkNonEmpty x' xs'))) (both (conjunct (under at [AtIndex 0]) ctx x) (conjuncts at 1 ctx xs))
-  sliceTerm env ctx (ExprNot x) = andThen (sliceTerm (under env [AtKey "arg"]) ctx x) (\x' => case x' of
+        (SliceOperand _ y, SliceOperand _ l, SliceOperand _ h) =>
+          andThen (both (comparedAt env (step betweenLow [AtKey "low"] a) CmpGe y l) (comparedAt env (step betweenHigh [AtKey "high"] a) CmpLe y h)) (\(tl, th) =>
+          andThen (compareAtTy CmpGe tl y l) (\ge =>
+          mapOutcome (\le => SlicePredicate (conjoin [ge, le])) (compareAtTy CmpLe th y h)))
+        _ => Typing.notYet a ComparisonOfPredicates)
+  sliceTerm env ctx (ExprAnd xs) a =
+    mapOutcome (\(x', xs') => SlicePredicate (conjoin (x' :: xs'))) (conjuncts1 env ctx xs (termPlaces1 (step andArgs [AtKey "args"] a)))
+  sliceTerm env ctx (ExprOr xs) a =
+    mapOutcome (\(x', xs') => SlicePredicate (disjoin (MkNonEmpty x' xs'))) (conjuncts1 env ctx xs (termPlaces1 (step orArgs [AtKey "args"] a)))
+  sliceTerm env ctx (ExprNot x) a = andThen (sliceTerm env ctx x (step notArg [AtKey "arg"] a)) (\x' => case x' of
     SlicePredicate p => Done (SlicePredicate (ENot p))
     -- an operand of Boolean type (a leaf, a literal or a computed term) is a predicate
-    SliceOperand _ t => mapOutcome (SlicePredicate . ENot) (termFor (under env [AtKey "arg"]) TyBool t))
-  sliceTerm env _ (ExprSemijoin _ _) = Typing.notYet env SemijoinInPredicate
-  sliceTerm env _ (ExprAntijoin _ _) = Typing.notYet env AntijoinInPredicate
-  sliceTerm env _ _ = Typing.notYet env ExpressionUnchecked
+    SliceOperand _ t => mapOutcome (SlicePredicate . ENot) (termFor env (step notArg [AtKey "arg"] a) TyBool t))
+  sliceTerm env _ (ExprSemijoin _ _) a = Typing.notYet a SemijoinInPredicate
+  sliceTerm env _ (ExprAntijoin _ _) a = Typing.notYet a AntijoinInPredicate
+  sliceTerm env _ _ a = Typing.notYet a ExpressionUnchecked
 
   -- A conjunct of a conjunction or disjunction: a predicate; an operand there is refused at its node.
-  conjunct : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Expr {r} ctx TyBool)
-  conjunct env ctx x = andThen (sliceTerm env ctx x) (\t => case t of
+  conjunct : (TermEnv r) -> (ctx : List (Heading r)) -> (e : ExprDesc) -> TermAt e -> Outcome (Expr {r} ctx TyBool)
+  conjunct env ctx x a = andThen (sliceTerm env ctx x a) (\t => case t of
     SlicePredicate p => Done p
     -- an operand of Boolean type is a predicate
-    SliceOperand _ o => termFor env TyBool o)
+    SliceOperand _ o => termFor env a TyBool o)
 
-  conjuncts : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (List (Expr {r} ctx TyBool))
-  conjuncts _ _ _ [] = Done []
-  conjuncts env j ctx (x :: xs) =
-    mapOutcome (\(x', xs') => x' :: xs') (both (conjunct (under env [AtIndex j]) ctx x) (conjuncts env (S j) ctx xs))
+  conjuncts : (TermEnv r) -> (ctx : List (Heading r)) -> (xs : List ExprDesc) -> TermPlaces xs -> Outcome (List (Expr {r} ctx TyBool))
+  conjuncts _ _ [] TNil = Done []
+  conjuncts env ctx (x :: xs) (TCons a rest) =
+    mapOutcome (\(x', xs') => x' :: xs') (both (conjunct env ctx x a) (conjuncts env ctx xs rest))
+
+  conjuncts1 : (TermEnv r) -> (ctx : List (Heading r)) -> (xs : NonEmpty ExprDesc) -> TermPlaces1 xs -> Outcome (Expr {r} ctx TyBool, List (Expr ctx TyBool))
+  conjuncts1 env ctx (MkNonEmpty x xs) (TFirst a rest) = both (conjunct env ctx x a) (conjuncts env ctx xs rest)
 
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -450,7 +463,7 @@ atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsPar
 atomOf env renv _ (SourceLet n) = case lookupAssoc (nameText n) env.envLets of
   Found (p, _) => case lookupRow renv p of
     RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
-    RowMissing => ice (Missed (LookupMember MRow (SubjectNode env.term.at)))
+    RowMissing => ice (Missed (LookupMember MRow (SubjectNode env.envAt)))
   Missing => notYet env LetRead
 atomOf env renv cenv src = case envSite env of
   ProgramRule _ => notYet env AtomOverOther
@@ -460,12 +473,12 @@ atomOf env renv cenv src = case envSite env of
     wider : Recursion -> SourceDesc -> Outcome (SomeAtom {r = rosterOf (envOf s)} renv cenv)
     wider (RecursiveArm p) SourceSelf = case lookupRow renv p of
       RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
-      RowMissing => ice (Unproduced ShapeRecursionOutside (SubjectNode env.term.at))
+      RowMissing => ice (Unproduced ShapeRecursionOutside (SubjectNode env.envAt))
     wider NotRecursive SourceSelf = notYet env OwnRowsOutsideRecursion
     wider _ (SourceCall fn args) = case lookupName (envNames env) KFunction (nameText fn) of
       Found d => case fnSig (envOf s) d of
         MkFunctionSig ps (ReturnsRows h) =>
-          mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)
+          mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args (Spliced (env.envAt ++ [AtKey "args"])))
         MkFunctionSig _ (ReturnsScalarTy _) => notYet env (ScalarFunctionAsRows fn)
       Missing => refuse env (UnknownDeclaration DeclFunction (nameText fn) NoNearest)
     wider _ (SourceQuery n _ _) = notYet env (NamedQueryAsAtom n)
@@ -489,14 +502,14 @@ builtinArg : {s : CheckedSchema} -> Env s -> (ctx : List (Heading (rosterOf (env
           -> Outcome (Expr ctx t)
 builtinArg env ctx key t v =
   let at = under env [AtKey key] in
-  andThen (operand at) (\x => andThen (atBase at.term x) (termFor at.term t))
+  andThen (operand at) (\x => andThen (atBase at.term (hereAny at) x) (termFor at.term (hereAny at) t))
   where
     operand : Env s -> Outcome (Term {r = (rosterOf (envOf s))} ctx)
     operand at = case envSite at of
-      ProgramRule _ => andThen (sliceTerm at.term ctx v) (\sl => case sl of
+      ProgramRule _ => andThen (sliceTerm at.term ctx v (here at)) (\sl => case sl of
         SliceOperand _ x => Done x
         SlicePredicate _ => notYet at BindingToPredicate)
-      _ => inferRaw at.term ctx v
+      _ => inferRaw at.term ctx v (here at)
 
 -- A sum's arm read as rows over `ctx`, the rows of the atoms before it: its cell a term over them (a program's a slice
 -- operand), a value of a sum that declares the arm `tag` (NotASum, ArmNotDeclared at its node); its heading the arm's
@@ -506,24 +519,24 @@ sumArmOf env ctx c tag =
   let at = under env [AtKey "cell"] in
   andThen (operand at) (\x =>
     let ty = termTy at.term.resolver x in
-    andThen (sumArmAttrs (under env [AtKey "tag"]).term ty (nameText tag)) (\fs =>
-    andThen (termFor at.term ty x) (\cell =>
+    andThen (sumArmAttrs (under env [AtKey "tag"]).term (here {x = tag} (under env [AtKey "tag"])) ty (nameText tag)) (\fs =>
+    andThen (termFor at.term (hereAny at) ty x) (\cell =>
     andThen (armHeading fs) (\h => Done (MkSomeBuiltin (FSumArm h) (BSumArm ty cell (nameText tag) h))))))
   where
     operand : Env s -> Outcome (Term {r = (rosterOf (envOf s))} ctx)
     operand a = case envSite a of
-      ProgramRule _ => andThen (sliceTerm a.term ctx c) (\sl => case sl of
+      ProgramRule _ => andThen (sliceTerm a.term ctx c (here a)) (\sl => case sl of
         SliceOperand _ x => Done x
         SlicePredicate _ => notYet a BindingToPredicate)
-      _ => inferRaw a.term ctx c
+      _ => inferRaw a.term ctx c (here a)
     -- The arm's fields as a heading (the checker admitted each field's name as a user name, and none twice).
     armHeading : List (String, ScalarTy (rosterOf (envOf s))) -> Outcome (Heading (rosterOf (envOf s)))
     armHeading fs = andThen (gatherAll (\(n, t) => case userName n of
         IsUserName u => Done (MkAttribute (Authored u) t)
-        NotUserName _ _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.term.at))))) fs) (\as =>
+        NotUserName _ _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.envAt))))) fs) (\as =>
       case mkHeading as of
         HeadingOk h _ => Done h
-        AttributeTwice _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.term.at)))))
+        AttributeTwice _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.envAt)))))
 
 -- A builtin over `ctx`, the rows of the atoms before it: each argument typed at its parameter (texts for rest, split,
 -- splitLast and tokens, int8 for series), its heading its function's.
@@ -540,19 +553,19 @@ builtinOf env ctx (BuiltinSeries l h) =
 -- node); any other rule's, any term.
 bindingValue : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (rosterOf (envOf s)))) -> ExprDesc -> Outcome (Term {r = rosterOf (envOf s)} out)
 bindingValue at out v = case envSite at of
-  ProgramRule _ => andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
+  ProgramRule _ => andThen (sliceTerm (under at [AtKey "value"]).term out v (here (under at [AtKey "value"]))) (\t => case t of
     SliceOperand _ x => Done x
     SlicePredicate _ => notYet at BindingToPredicate)
-  _ => inferRaw (under at [AtKey "value"]).term out v
+  _ => inferRaw (under at [AtKey "value"]).term out v (here (under at [AtKey "value"]))
 
 -- A binding as an equality of an attribute and a term (two numerics of two typmods at numeric of no typmod): one of two types, at a type whose `=` is not identity, or to a
 -- literal that does not fit, is refused at the binding's node (`comparedAt`, as a selection's equality).
 bindingEquality : {s : CheckedSchema} -> {0 out : List (Heading (rosterOf (envOf s)))} -> Env s -> AnyExpr out -> Term out -> Outcome (Expr out TyBool)
 bindingEquality at lhs rhs =
   let bound = case rhs of
-                Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then comparedAt at.term CmpEq (Typed lhs) rhs
+                Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then comparedAt at.term (hereAny at) CmpEq (Typed lhs) rhs
                            else notYet at BindingOfTwoTypes
-                Untyped _ => comparedAt at.term CmpEq (Typed lhs) rhs in
+                Untyped _ => comparedAt at.term (hereAny at) CmpEq (Typed lhs) rhs in
   andThen bound (\t => compareAtTy CmpEq t (Typed lhs) rhs)
 
 -- Each atom's bindings as equality conjuncts over the region (the environment reads the rule's atoms), each at its
@@ -561,7 +574,7 @@ bindingConjuncts : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (roste
 bindingConjuncts env out ds = go Z ds
   where
     one : (Env s) -> Nat -> String -> ExprDesc -> Outcome (Expr {r = rosterOf (envOf s)} out TyBool)
-    one at i a v = andThen (both (attrRef at.term out i a) (bindingValue at out v)) (\(lhs, rhs) => bindingEquality at lhs rhs)
+    one at i a v = andThen (both (attrRef at.term (hereAny at) out i a) (bindingValue at out v)) (\(lhs, rhs) => bindingEquality at lhs rhs)
     binds : Nat -> Nat -> List BindingDesc -> Outcome (List (Expr {r = rosterOf (envOf s)} out TyBool))
     binds _ _ [] = Done []
     binds i k (MkBinding a v :: rest) =
@@ -711,7 +724,7 @@ mutual
     [DisjunctTest t] => Done (MkParts [] [OneTest t])
     [DisjunctAll ps (t ::: ts)] => Done (MkParts ps (map OneTest (t :: ts)))
     (d :: d' :: rest) => Done (MkParts [] [AnyOf d d' rest])
-    _ => ice (Unproduced ShapeExistsWithoutRegion (SubjectNode (env.term.at ++ at)))
+    _ => ice (Unproduced ShapeExistsWithoutRegion (SubjectNode (env.envAt ++ at)))
 
 -- A selection split once: its plain conjuncts and its correlated ones, each conjunct at its own node, every refusal
 -- gathered.
@@ -727,10 +740,10 @@ selectionAt es = map (\(j, e) => ([AtKey "selection", AtIndex j], e)) (indexed e
 -- rule's a Boolean term.
 predicate : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (rosterOf (envOf s)))) -> ExprDesc -> Outcome (Expr {r = rosterOf (envOf s)} out TyBool)
 predicate at out e = case envSite at of
-  ProgramRule _ => andThen (sliceTerm at.term out e) (\t => case t of
+  ProgramRule _ => andThen (sliceTerm at.term out e (here at)) (\t => case t of
     SlicePredicate p => Done p
-    SliceOperand _ o => termFor at.term TyBool o)
-  _ => boolTerm at.term out e
+    SliceOperand _ o => termFor at.term (here {x = e} at) TyBool o)
+  _ => boolTerm at.term out e (here at)
 
 -- A plain conjunct as a predicate at its own node, under its polarity.
 plainPredicate : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (rosterOf (envOf s)))) -> PlainConjunct -> Outcome (Expr {r = rosterOf (envOf s)} out TyBool)
@@ -740,7 +753,7 @@ plainPredicate env out c = mapOutcome polar (predicate armed out c.plainTerm)
     -- one may not (its negation would be true there)
     armed : Env s
     armed = let here = under env c.plainAt in case c.plainPolarity of
-      AsWritten => { term.armSafe := armSafeLeaves here.term.at c.plainTerm } here
+      AsWritten => { term.armSafe := armSafeLeaves here.envAt c.plainTerm } here
       Negated => { term.armSafe := [] } here
     polar : Expr {r = rosterOf (envOf s)} out TyBool -> Expr out TyBool
     polar x = case c.plainPolarity of
@@ -789,7 +802,7 @@ data HeadItem : List (Heading r) -> Type where
 -- type refused at the head; with no such attribute the term keeps its own type.
 headTerm : {s : CheckedSchema} -> {0 ctx : List (Heading (rosterOf (envOf s)))} -> Env s -> Target (rosterOf (envOf s)) -> UserName -> Term ctx -> Outcome (AnyExpr ctx)
 headTerm env target n x = andThen (case expectedAt target n of
-    Found f => mapOutcome (MkAnyExpr (attributeTy f)) (termFor env.term (attributeTy f) x)
+    Found f => mapOutcome (MkAnyExpr (attributeTy f)) (termFor env.term (hereAny env) (attributeTy f) x)
     Missing => Done (termAny env.term.resolver x))
   projected
   where
@@ -818,8 +831,8 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     at = under env [AtKey "projection", AtIndex j, AtKey "head"]
     -- a sum or a mean of a refinement's values is a new value, read at the refinement's base
     argOf : AggregateFn -> Term {r = rosterOf (envOf s)} out -> Outcome (Term out)
-    argOf AggregateSum x = atBase at.term x
-    argOf AggregateMean x = atBase at.term x
+    argOf AggregateSum x = atBase at.term (hereAny at) x
+    argOf AggregateMean x = atBase at.term (hereAny at) x
     argOf _ x = Done x
     -- a refinement's base type, which orders its min and max
     baseOf : (ScalarTy (rosterOf (envOf s))) -> (ScalarTy (rosterOf (envOf s)))
@@ -830,36 +843,36 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     -- a declared heading's attribute takes the aggregate at its own type, refused at the head where it differs
     declaredAt : UserName -> (ScalarTy (rosterOf (envOf s))) -> Outcome ()
     declaredAt u r = case expectedAt target u of
-      Found f => if attributeTy f == r then Done () else refuse at.term (TypeMismatch (spellTy (envOf s) (attributeTy f)) (spellTy (envOf s) r))
+      Found f => if attributeTy f == r then Done () else refuse at (TypeMismatch (spellTy (envOf s) (attributeTy f)) (spellTy (envOf s) r))
       Missing => Done ()
     item : UserName -> RuleSite -> HeadDesc -> Outcome (HeadItem {r = rosterOf (envOf s)} out)
     -- every operand is a head (an attribute, a parameter, a literal its own type types, a computed term); a predicate
     -- is not a term
-    item u (ProgramRule _) (HeadTerm v) = andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
+    item u (ProgramRule _) (HeadTerm v) = andThen (sliceTerm (under at [AtKey "value"]).term out v (here (under at [AtKey "value"]))) (\t => case t of
       SliceOperand _ x => mapOutcome (KeyItem u) (headTerm (under at [AtKey "value"]) target u x)
       SlicePredicate _ => notYet at PredicateAsTerm)
     item u _ (HeadTerm v) = let vat = under at [AtKey "value"] in
-      mapOutcome (KeyItem u) (andThen (inferRaw vat.term out v) (headTerm vat target u))
+      mapOutcome (KeyItem u) (andThen (inferRaw vat.term out v (here vat)) (headTerm vat target u))
     item u _ HeadCount = mapOutcome (\_ => CountItem u) (declaredAt u TyInt8)
     item u site (HeadAggregate fn a) =
       let aat = under at [AtKey "arg"] in
       andThen (argument site aat) (\x => andThen (argOf fn x) (\x' => case termAny env.term.resolver x' of
         MkAnyExpr t e => case aggTypingOf env.term.resolver.spell (aggOf fn) t (baseOf t) of
           AggDefined r typing => andThen (declaredAt u r) (\_ => Done (AggItem u (aggOf fn) r e typing))
-          AggUndefined => refuse aat.term (ComputeAtTypes (wireWord aggregateWords fn) [spellTy (envOf s) t])))
+          AggUndefined => refuse aat (ComputeAtTypes (wireWord aggregateWords fn) [spellTy (envOf s) t])))
       where
         -- an aggregate's argument: a program's a slice operand (a predicate there is refused at the argument), any
         -- other rule's any term
         argument : RuleSite -> (Env s) -> Outcome (Term {r = rosterOf (envOf s)} out)
-        argument (ProgramRule _) aat = andThen (sliceTerm aat.term out a) (\t => case t of
+        argument (ProgramRule _) aat = andThen (sliceTerm aat.term out a (here aat)) (\t => case t of
           SliceOperand _ x => Done x
           SlicePredicate _ => notYet aat AggregateOfPredicate)
-        argument _ aat = inferRaw aat.term out a
+        argument _ aat = inferRaw aat.term out a (here aat)
 
 -- A program's projection names each attribute once: each repeat refused at its node.
 projectionNames : {s : CheckedSchema} -> (Env s) -> List ProjectedDesc -> Outcome ()
 projectionNames env ps = case envSite env of
-  ProgramRule _ => case map (\j => notYetAt (env.term.at ++ [AtKey "projection", AtIndex j]) ProjectionNamesTwice)
+  ProgramRule _ => case map (\j => notYetAt (env.envAt ++ [AtKey "projection", AtIndex j]) ProjectionNamesTwice)
                          (repeatedNames (map (.name.text) ps)) of
     [] => Done ()
     (r :: rs) => Refused (MkNonEmpty r rs)
@@ -1546,10 +1559,10 @@ calleeParamsOf c nt q = mapOutcome (\ps => (concatMap fst ps, concatMap snd ps))
   where
     one : (Nat, ParamDesc) -> Outcome (List (String, ScalarTy (rosterOf (envOf c))), List (String, Heading (rosterOf (envOf c))))
     one (j, MkParam n (ParamScalar ty)) =
-      mapOutcome (\t => ([(nameText n, t)], [])) (typeIn c nt (q.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) ty)
+      mapOutcome (\t => ([(nameText n, t)], [])) (typeIn c nt ty (Spliced (q.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"])))
     one (j, MkParam n (ParamRelation h)) =
       let hp = q.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "heading"] in
-      andThen (outcomeList (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (MkAttribute (Authored u)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
+      andThen (outcomeList (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (MkAttribute (Authored u)) (typeIn c nt a.type (Spliced (hp ++ [AtIndex k, AtKey "type"])))))
                            (indexed (neToList h)))
         (\fs => mapOutcome (\hd => ([], [(nameText n, hd)])) (headingNamed (MkQualName q.layer (nameText n)) fs))
 
@@ -1796,7 +1809,7 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
                          (UnknownDeclaration DeclQuery (nameText p) NoNearest)
           Found (SourceLet l, names) => case lookupAssoc (nameText l) at.envLets of
             Found (_, h) => Done (RefLet (nameText l), h, names)
-            Missing => ice (Missed (LookupMember MRow (SubjectNode valueAt.term.at)))
+            Missing => ice (Missed (LookupMember MRow (SubjectNode valueAt.envAt)))
           Found (_, _) => notYet valueAt RowsNotLetBound
           Missing => case lookupAssoc (letName v') at.envLets of
             Found (_, h) => Done (RefLet (letName v'), h, map (.text) (neToList (valueNames v')))
@@ -1815,8 +1828,8 @@ rowsArgsOf env renv = gatherAll one
     one (p, RefLet l) = case lookupAssoc l env.envLets of
       Found (pos, _) => case lookupRow renv pos of
         RowFound h (MkRowIx q prf) => Done (MkRowsArg p h (RowsOfLet (MkLetIx q prf)))
-        RowMissing => ice (Missed (LookupMember MRow (SubjectNode env.term.at)))
-      Missing => ice (Missed (LookupMember MRow (SubjectNode env.term.at)))
+        RowMissing => ice (Missed (LookupMember MRow (SubjectNode env.envAt)))
+      Missing => ice (Missed (LookupMember MRow (SubjectNode env.envAt)))
 
 ||| A reader's scalar arguments of a callee, each with its parameter's declared type, its index among the arguments
 ||| and its term (a stray one was refused, calleeChecked).
@@ -1873,10 +1886,10 @@ record SomeRegion {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading
 -- A term at an argument's node: a program's a slice operand (a predicate there refused at its node).
 operandAt : {s : CheckedSchema} -> Env s -> (ctx : List (Heading (rosterOf (envOf s)))) -> ExprDesc -> Outcome (Term {r = rosterOf (envOf s)} ctx)
 operandAt at ctx v = case envSite at of
-  ProgramRule _ => andThen (sliceTerm at.term ctx v) (\sl => case sl of
+  ProgramRule _ => andThen (sliceTerm at.term ctx v (here at)) (\sl => case sl of
     SliceOperand _ x => Done x
     SlicePredicate _ => notYet at BindingToPredicate)
-  _ => inferRaw at.term ctx v
+  _ => inferRaw at.term ctx v (here at)
 
 ||| A derived relation's definition's environment at its arms' node (`definition.body.arms`), reading what its reader
 ||| reads (its site, its claims and its lets): its arms are typed there, at their own nodes, and placed into the reader.
@@ -1892,7 +1905,7 @@ argAt : {s : CheckedSchema} -> Env s -> (ctx : List (Heading (rosterOf (envOf s)
      -> Outcome (Name, AnyExpr {r = rosterOf (envOf s)} ctx)
 argAt at ctx (p, t, i, v) =
   let vat = under at [AtKey "bind", AtIndex i, AtKey "value"] in
-  andThen (operandAt vat ctx v) (\x => mapOutcome (\e => (p, MkAnyExpr t e)) (termFor vat.term t x))
+  andThen (operandAt vat ctx v) (\x => mapOutcome (\e => (p, MkAnyExpr t e)) (termFor vat.term (hereAny vat) t x))
 
 ||| A head reading each attribute of a slot's heading `hq` (the row at 0) as itself.
 slotItems : (hq : Heading r) -> List (HeadItem {r} (hq :: ctx))
@@ -1959,7 +1972,7 @@ mutual
     andThen (testedCallee src t reads) (\c =>
       andThen (calleeArmsOf c) (\(MkCalleeArms hq arms ps rows n subject) =>
       andThen (both (gatherAll (argAt src (b :: cenv)) ps) (testBindings at cenv b subject hq bindings)) (\(args, conj) =>
-        let slot = MkSlot arms args rows src.term.at n subject in
+        let slot = MkSlot arms args rows src.envAt n subject in
         andThen (expandAll src (b :: cenv) 1 (MkTypedRegion (hq :: b :: cenv) (RSlot RNil hq slot) [conj] [] (OverRegion (slotItems hq)))) (\regions =>
           andThen (neGather (finishRegion src renv (b :: cenv) (Declared (MkQualName (MkSchemaName (envLayer at)) (nameText (testedName t))) hq)) regions)
             (\(MkNonEmpty (MkSetOut h first) rest) =>
@@ -2202,7 +2215,7 @@ mutual
       folded (MkSomeRegion n out as) (SlotAt at c :: rest) =
         andThen (gatherAll (argAt (before (regionCount as) out at as) out) c.calleeParams) (\args =>
           folded (MkSomeRegion (S n) (c.calleeHeading :: out)
-                    (RSlot as c.calleeHeading (MkSlot c.calleeArms args c.calleeRows at.term.at c.calleeName c.calleeSubject))) rest)
+                    (RSlot as c.calleeHeading (MkSlot c.calleeArms args c.calleeRows at.envAt c.calleeName c.calleeSubject))) rest)
 
   ||| A callee a rule places at its atom, at the atom's source node, typed at its own: a bound query checked against its
   ||| binding and typed in its own environment (queryCallee); a derived relation's arms at its definition's node and
@@ -2296,7 +2309,7 @@ orderCols at q h j (MkOrdering a d :: rest) = case userName (nameText a) of
   NotUserName _ _ => unknown
   where
     unknown : Outcome (List (ColOrder {r = rosterOf (envOf s)} h))
-    unknown = refuse (under at [AtIndex j, AtKey "attribute"]).term (UnknownAttribute q (nameText a) NoNearest)
+    unknown = refuse (under at [AtIndex j, AtKey "attribute"]) (UnknownAttribute q (nameText a) NoNearest)
 
 -- An ordering's columns, at least one (the description's own).
 orderColsOf : {s : CheckedSchema} -> (Env s) -> QualName -> (h : (Heading (rosterOf (envOf s)))) -> NonEmpty OrderingDesc -> Outcome (NonEmpty (ColOrder {r = rosterOf (envOf s)} h))
@@ -2383,7 +2396,7 @@ countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
 countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
   Found TyInt8 => Done (EParam (nameText p) TyInt8)
   Found t => ice (Mistyping (TermType SpellInt8 (icedTy t)))
-  Missing => ice (Missed (LookupMember MParameter (SubjectNode env.term.at)))
+  Missing => ice (Missed (LookupMember MParameter (SubjectNode env.envAt)))
 
 
 -- The union of a rule set's arms, each paired with its index: every rule at the first rule's heading, each built at its
@@ -2404,7 +2417,7 @@ letBound : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (en
         -> Outcome (RelOut renv cenv)
 letBound env renv cenv [] body = body env renv
 letBound env renv cenv (MkStatedRows name valueNode q p v :: rest) body =
-  let at = { term.atoms := NoAtoms, term.at := valueNode } env in
+  let at = { term.atoms := NoAtoms, envAt := valueNode } env in
   case v of
     RelRules arms =>
       andThen (unionOf (under at [AtKey "arms"]) renv cenv (Inferred (MkQualName (MkSchemaName (envLayer env)) (nameText p))) (numberedArms arms))
@@ -2423,7 +2436,7 @@ buildArms env renv cenv target arms = case envSite env of
   _ => case filter (\(_, r) => not (null (ruleTerms (const []) letOf r))) (indexed (neToList arms)) of
     (j, _) :: _ => notYet (under env [AtIndex j]) LetRead
     [] => let numbered = numberedArms arms in
-          letBound env renv cenv (statedLets env.term.at [] numbered) (\env', renv' =>
+          letBound env renv cenv (statedLets env.envAt [] numbered) (\env', renv' =>
             letBound env' renv' cenv (calleeStated env' (map (\(n, _, _) => n) env'.envLets) numbered)
               (\env'', renv'' => unionOf env'' renv'' cenv target numbered))
 
@@ -2432,7 +2445,7 @@ headingOf : (cat : CheckedSchema) -> QualName -> List AttributeDesc -> Outcome (
 headingOf cat q as = andThen (outcomeList field as) (headingNamed q)
   where
     field : AttributeDesc -> Outcome (Attribute (rosterOf (envOf cat)))
-    field (Desc.Ast.MkAttribute n t) = andThen (attrName (nameText n)) (\u => mapOutcome (MkAttribute (Authored u)) ((typeResolver cat).scalarOf t))
+    field (Desc.Ast.MkAttribute n t) = andThen (attrName (nameText n)) (\u => mapOutcome (MkAttribute (Authored u)) ((typeResolver cat).scalarOf t (Spliced [])))
 
 shiftPos : Nat -> Lookup Nat -> Lookup Nat
 shiftPos k (Found p) = Found (k + p)
@@ -2479,7 +2492,7 @@ mutual
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       case lookupNamed (shHeading sh) (nameText by) of
-        ColMissing => refuse (under env [AtKey "by"]).term (UnknownAttribute (targetName target) (nameText by) NoNearest)
+        ColMissing => refuse (under env [AtKey "by"]) (UnknownAttribute (targetName target) (nameText by) NoNearest)
         ColFound _ c => let cols = MkNonEmpty (MkColOrder c Asc) [] in
           mapOutcome (\n => { shRel := mkOrderLimit (shRel sh) (NearestFirst (orderByOf (shHeading sh) cols) n),
                               shOrder := ByColumns cols } sh)
@@ -2616,7 +2629,7 @@ record Params (0 r : Roster) where
 paramOf : (c : CheckedSchema) -> NameTable (envOf c) -> SchemaName -> JsonPath -> ParamDesc -> Outcome (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)
 paramOf c nt layer at (MkParam n t) = case t of
   ParamScalar ty =>
-    mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire c ty)) (typeIn c nt (at ++ [AtKey "type", AtKey "type"]) ty)
+    mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire c ty)) (typeIn c nt ty (Spliced (at ++ [AtKey "type", AtKey "type"])))
   ParamRelation heading => relation heading
   where
     relation : NonEmpty AttributeDesc -> Outcome (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)
@@ -2624,7 +2637,7 @@ paramOf c nt layer at (MkParam n t) = case t of
         let hp = at ++ [AtKey "type", AtKey "heading"]
             as = neToList heading
             twice = map (\k => notYetAt (hp ++ [AtIndex k]) HeadingNamesTwice) (repeatedNames (map (.name.text) as))
-            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute (Authored u) ty, declaredWire c a.type)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
+            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute (Authored u) ty, declaredWire c a.type)) (typeIn c nt a.type (Spliced (hp ++ [AtIndex k, AtKey "type"])))))
                               (indexed as)
             -- each attribute's declared facts, read at its own position of the heading the names sort into
             factOf : List (Attribute (rosterOf (envOf c)), WireFacts) -> Attribute (rosterOf (envOf c)) -> Outcome WireFacts
@@ -2747,7 +2760,7 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
 
     stated : NonEmpty AttributeDesc -> Outcome (List (UserName, (ResultFact (rosterOf (envOf cs)))))
     stated h = gatherAll (\(MkAttribute an t) => andThen (attrName an.text) (\u =>
-      mapOutcome (\ty => (u, Stated ty (declaredWire cs t))) (typeIn cs nt [] t))) (neToList h)
+      mapOutcome (\ty => (u, Stated ty (declaredWire cs t))) (typeIn cs nt t (Spliced [])))) (neToList h)
 
     bodyFacts : RelationExprDesc -> Outcome (List (UserName, (ResultFact (rosterOf (envOf cs)))))
     bodyFacts (RelRules (MkNonEmpty r0 rs)) = andThen (arm r0) (\first => foldlOutcome first rs)
@@ -2874,8 +2887,8 @@ gatesOf c nt env at gates = gatherAll gateOf (indexed gates)
   where
     gateOf : (Nat, ExprDesc) -> Outcome (Expr {r = rosterOf (envOf c)} [] TyBool)
     gateOf (j, g) =
-      typeTerm ({ context := InProgram (programTermClaims c nt), atoms := NoAtoms, row := Missing, outer := Missing
-                , at := at ++ [AtKey "gates", AtIndex j] } env.term) [] TyBool g
+      typeTerm ({ context := InProgram (programTermClaims c nt), atoms := NoAtoms, row := Missing, outer := Missing } env.term) [] TyBool g
+               (Spliced (at ++ [AtKey "gates", AtIndex j]))
 
 ||| The gates a program inherits (inheritedGates), each typed at its derived relation's `definition.gates[j]` as a
 ||| program's own are.
@@ -2902,7 +2915,7 @@ releaseClaimRefusals c nt = concatMap principal (declarations (envOf c) KPrincip
     lacking p = filter (\cl => case elemOfClaims cl (principalClaims c p) of { Found _ => False; Missing => True })
     principal : Decl (envOf c) KPrincipal -> List Refusal
     principal p =
-      concatMap (\(r, _) => map (\cl => refuseAt (declAt (envOf c) p) (ClaimsNotHeld (declPath (envOf c) p) (declName (envOf c) cl)))
+      concatMap (\(r, _) => map (\cl => refusePlaced (declPlace (envOf c) p).at (ClaimsNotHeld (declPath (envOf c) p) (declName (envOf c) cl)))
                                  (lacking p (programClaimsRead c nt (concatMap snd (relationGates c r)))))
         (principalReleases c p)
 
@@ -3115,10 +3128,10 @@ inputOf : {s : CheckedSchema} -> (Env s) -> (at : JsonPath) -> (into : (Heading 
 inputOf env at _ _ (TuplesParam p) = rowsOf env at p
 inputOf _ at _ _ (TuplesLet _) = Refused (MkNonEmpty (notYetAt at LetRead) [])
 inputOf env at into InsertingChange (TuplesExpr e) =
-  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
+  andThen (buildRelExpr ({ envAt := at ++ [AtKey "body"] } env) [] []
             (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
 inputOf env at into DeletingChange (TuplesExpr e) =
-  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
+  andThen (buildRelExpr ({ envAt := at ++ [AtKey "body"] } env) [] []
             (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
 inputOf _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at UpdateOfExpression) [])
 
@@ -3683,7 +3696,7 @@ programQueries : (c : CheckedSchema) -> Admission c -> StoragePlan -> ProgramQue
 programQueries c adm sp = MkProgramQueries called (declarationCount (envOf c) KQuery) sp
   where
     called : Name -> Lookup CalledQuery
-    called n = mapLookup (\d => let (p, q) = queryNode adm d in MkCalledQuery (layerOf (declPath (envOf c) d)) p q)
+    called n = mapLookup (\d => let (q ** qa) = queryNode adm d; p = placedPath (placed qa) in MkCalledQuery (layerOf (declPath (envOf c) d)) p q)
                          (lookupName (admissionNames adm) KQuery (nameText n))
 
 ||| Every program refusal of s, or its admitted programs: each declared query and update program checked and built
@@ -3695,11 +3708,11 @@ admitPrograms c dens adm sp =
   let nt = admissionNames adm
       order = inclusionOrderOf c
       called = programQueries c adm sp
-      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ exprClaims q.body ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
+      qs = gatherAll (\d => let (q ** qa) = queryNode adm d; p = placedPath (placed qa) in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ exprClaims q.body ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
                      (declarations (envOf c) KQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** f) => MkAdmittedWrite d x f (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (writerAt dens p) (declPath (envOf c) d) p w))
+      ws = gatherAll (\d => let (w ** wa) = updateNode adm d; p = placedPath (placed wa) in mapOutcome (\(x ** f) => MkAdmittedWrite d x f (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (writerAt dens p) (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate)
-      ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
+      ss = gatherAll (\d => let (x ** xa) = snapshotNode adm d; p = placedPath (placed xa) in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in
   closeWith (refusing (releaseClaimRefusals c nt))
     (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readAsAtoms nt)) (both qs (both ws ss)))
@@ -3708,8 +3721,8 @@ admitPrograms c dens adm sp =
     readAsAtoms nt = concatMap (\n => case lookupName nt KQuery (nameText n) of
                                          Found q => [declPath (envOf c) q]
                                          Missing => [])
-                               (concatMap (\d => atomQueries (snd (queryNode adm d)).body) (declarations (envOf c) KQuery)
-                                ++ concatMap (\d => concatMap (atomQueries . (.body)) (neToList (snd (snapshotNode adm d)).bodies))
+                               (concatMap (\d => atomQueries (DPair.fst (queryNode adm d)).body) (declarations (envOf c) KQuery)
+                                ++ concatMap (\d => concatMap (atomQueries . (.body)) (neToList (DPair.fst (snapshotNode adm d)).bodies))
                                              (declarations (envOf c) KSnapshot)
                                 -- a query a derived relation's definition reads as an atom is built into the definition
                                 ++ concatMap (\d => case definition c d of { DerivedBody dr => atomQueries dr.body; _ => [] })

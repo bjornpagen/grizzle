@@ -35,6 +35,7 @@ import Grizzle.Scalar.Send
 import Grizzle.Scalar.Image
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Typing
+import Grizzle.Check.Place
 import Grizzle.Schema.Env
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -373,9 +374,9 @@ sumRow = MkHeading [MkAttribute (Authored (userNameLit "s")) (TySum sumSlot)] Re
 sumResolver : TypeResolver R
 sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_, _ => Missing) spellR layoutR
   where
-    scalar : TypeDesc -> Outcome (ScalarTy R)
-    scalar (TypeScalar ScalarInt8) = Done TyInt8
-    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
+    scalar : (t : TypeDesc) -> TermAt t -> Outcome (ScalarTy R)
+    scalar (TypeScalar ScalarInt8) _ = Done TyInt8
+    scalar _ _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
     entry : String -> Lookup (TypeEntry R)
     entry n = if n == sumQ.name then Found (SumType sumSlot (TyEnum tagSlot) [("a", []), ("b", [])]) else Missing
 
@@ -390,7 +391,7 @@ casesOver [] = "no arm"
 casesOver (t :: ts) =
   let arm = \x => MkCaseArm (nameOf x) (ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1"))
       faults = MkTermFaults (\a => UnknownAttribute (qual "R") a NoNearest) (ComputedNotRowLocal (qual "R") "c") in
-  case typeRowTerm sumResolver faults (qual "R") sumRow TyInt8 [] (ExprCases (ExprField (nameOf "s")) (MkNonEmpty (arm t) (map arm ts))) of
+  case typeRowTerm sumResolver faults (qual "R") sumRow TyInt8 (ExprCases (ExprField (nameOf "s")) (MkNonEmpty (arm t) (map arm ts))) (Spliced []) of
     Done _ => "admitted"
     Refused rs => joinBy " " (map refusalCode (neToList rs))
     Internal e => "internal: " ++ renderDoc (iceDoc e)
@@ -415,9 +416,9 @@ ratesOver q = MkHeading [MkAttribute (Authored "code") TyText, MkAttribute (Auth
 constantResolver : TypeResolver R
 constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant (\_, _ => Missing) spellR layoutR
   where
-    scalar : TypeDesc -> Outcome (ScalarTy R)
-    scalar (TypeScalar ScalarInt8) = Done TyInt8
-    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
+    scalar : (t : TypeDesc) -> TermAt t -> Outcome (ScalarTy R)
+    scalar (TypeScalar ScalarInt8) _ = Done TyInt8
+    scalar _ _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
     constant : Name -> ConstantOf R
     constant n = if n.text == ratesQ.name
       then IsConstant (MkConstantEntry ratesQ (ratesOver ratesQ) (MkNonEmpty FZ [])
@@ -429,8 +430,8 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
 inProgram : QualName -> ExprDesc -> String
 inProgram atom x =
   let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)] NoAtoms)
-              Missing Missing Missing (singletonMap "p" TyText) emptyMap [] [] in
-  case inferRaw env [ratesOver atom] x of
+              Missing Missing Missing (singletonMap "p" TyText) emptyMap [] in
+  case inferRaw env [ratesOver atom] x (Spliced []) of
     Done (Typed (MkAnyExpr _ (ELit _ (LitTyped t)))) => "literal " ++ t
     Done (Typed (MkAnyExpr _ (ECol _ _))) => "column"
     Done (Typed (MkAnyExpr TyBool _)) => "boolean"

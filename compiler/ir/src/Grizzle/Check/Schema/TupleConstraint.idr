@@ -18,14 +18,15 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.DerivedKey
 
 %default total
 
--- An attribute the predicate reads: one its row holds.
-rowAttribute : QualName -> List String -> JsonPath -> Name -> List Refusal
-rowAttribute rel hd p a = if elem a.text hd then [] else [refuseAt (p ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
+-- An attribute the predicate reads, at its leaf `a`: one its row holds.
+rowRead : QualName -> List String -> At n -> Name -> List Refusal
+rowRead rel hd a n = if elem n.text hd then [] else [refusePlaced a (UnknownAttribute rel n.text NoNearest)]
 
 ||| The declarations a term names, by kind and name, each qualified by the layer that declares it.
 public export
@@ -33,87 +34,87 @@ DeclaredNames : Type
 DeclaredNames = DeclKind -> Name -> Lookup QualName
 
 -- A leaf naming a declaration of kind `k` by `n`, refused at `p` as constraint `c` reading it, or as no declaration.
-namedRead : DeclaredNames -> QualName -> JsonPath -> DeclKind -> Name -> (QualName -> ForeignRead RowScope) -> Refusal
+namedRead : DeclaredNames -> QualName -> At x -> DeclKind -> Name -> (QualName -> ForeignRead RowScope) -> Refusal
 namedRead named c p k n read = case named k n of
-  Found q => refuseAt p (TupleNotRowLocal c (read q))
-  Missing => refuseAt p (UnknownDeclaration k n.text NoNearest)
+  Found q => refusePlaced p (TupleNotRowLocal c (read q))
+  Missing => refusePlaced p (UnknownDeclaration k n.text NoNearest)
 
 -- What a source reads from the row of `rel` (`self` is the constraint's own relation), refused at `p`.
-sourceRead : DeclaredNames -> QualName -> QualName -> JsonPath -> SourceDesc -> Refusal
+sourceRead : DeclaredNames -> QualName -> QualName -> At x -> SourceDesc -> Refusal
 sourceRead named c _ p (SourceRelation n) = namedRead named c p DeclRelation n ReadsRelation
 sourceRead named c _ p (SourceQuery n _ _) = namedRead named c p DeclQuery n ReadsRelation
-sourceRead _ c _ p (SourceRelationParam _) = refuseAt p (TupleNotRowLocal c ReadsParameter)
-sourceRead _ c _ p (SourceLet _) = refuseAt p (TupleNotRowLocal c ReadsParameter)
+sourceRead _ c _ p (SourceRelationParam _) = refusePlaced p (TupleNotRowLocal c ReadsParameter)
+sourceRead _ c _ p (SourceLet _) = refusePlaced p (TupleNotRowLocal c ReadsParameter)
 sourceRead named c _ p (SourceAdded n) = namedRead named c p DeclRelation n ReadsRelation
-sourceRead _ c rel p SourceSelf = refuseAt p (TupleNotRowLocal c (ReadsRelation rel))
+sourceRead _ c rel p SourceSelf = refusePlaced p (TupleNotRowLocal c (ReadsRelation rel))
 sourceRead named c _ p (SourceCall n _) = namedRead named c p DeclFunction n CallsFunction
-sourceRead _ _ _ p (SourceBuiltin _) = refuseAt p (NotImplemented ExistenceOverBuiltin)
-sourceRead _ _ _ p (SourceSumArm _ _) = refuseAt p (NotImplemented SumArmRows)
+sourceRead _ _ _ p (SourceBuiltin _) = refusePlaced p (NotImplemented ExistenceOverBuiltin)
+sourceRead _ _ _ p (SourceSumArm _ _) = refusePlaced p (NotImplemented SumArmRows)
 
 mutual
   ||| The refusals of a predicate that is not row-local over `rel`'s row of attributes `heading`, each at its node and
   ||| naming the constraint `c` it belongs to; none when it is row-local.
   export
-  rowLocalRefusals : DeclaredNames -> (c : QualName) -> (rel : QualName) -> (heading : List String) -> JsonPath -> ExprDesc
+  rowLocalRefusals : DeclaredNames -> (c : QualName) -> (rel : QualName) -> (heading : List String) -> (e : ExprDesc) -> At e
                   -> List Refusal
-  rowLocalRefusals named c rel hd p (ExprField a) = rowAttribute rel hd p a
-  rowLocalRefusals named c rel hd p (ExprRow a) = rowAttribute rel hd p a
-  rowLocalRefusals named c rel hd p (ExprLiteral _) = []
-  rowLocalRefusals named c rel hd p (ExprParam _) = [refuseAt p (TupleNotRowLocal c ReadsParameter)]
-  rowLocalRefusals named c rel hd p (ExprClaim _ _) = [refuseAt p (TupleNotRowLocal c ReadsClaim)]
-  rowLocalRefusals named c rel hd p ExprTransactionTime = [refuseAt p (TupleNotRowLocal c ReadsTransactionTime)]
-  rowLocalRefusals named c rel hd p (ExprAttribute _ _) = [refuseAt p (TupleNotRowLocal c ReadsRuleTerm)]
-  rowLocalRefusals named c rel hd p (ExprOuter _) = [refuseAt p (TupleNotRowLocal c ReadsRuleTerm)]
-  rowLocalRefusals named c rel hd p ExprValue = [refuseAt p (TupleNotRowLocal c ReadsRefinementValue)]
-  rowLocalRefusals named c rel hd p (ExprInput _) = [refuseAt p (TupleNotRowLocal c ReadsFlowTerm)]
-  rowLocalRefusals named c rel hd p (ExprOutput _) = [refuseAt p (TupleNotRowLocal c ReadsFlowTerm)]
-  rowLocalRefusals named c rel hd p ExprElement = [refuseAt p (TupleNotRowLocal c ReadsFlowTerm)]
-  rowLocalRefusals named c rel hd p (ExprElementAttribute _) = [refuseAt p (TupleNotRowLocal c ReadsFlowTerm)]
-  rowLocalRefusals named c rel hd p (ExprCall f _) = [namedRead named c p DeclFunction f CallsFunction]
-  rowLocalRefusals named c rel hd p (ExprSemijoin src _) = [sourceRead named c rel p src]
-  rowLocalRefusals named c rel hd p (ExprAntijoin src _) = [sourceRead named c rel p src]
-  rowLocalRefusals named c rel hd p (ExprCompute _ args) = rowLocalList named c rel hd (p ++ [AtKey "args"]) 0 args
-  rowLocalRefusals named c rel hd p (ExprCompare _ l r) =
-    rowLocalRefusals named c rel hd (p ++ [AtKey "left"]) l ++ rowLocalRefusals named c rel hd (p ++ [AtKey "right"]) r
-  rowLocalRefusals named c rel hd p (ExprAnd (MkNonEmpty x xs)) =
-    rowLocalRefusals named c rel hd (p ++ [AtKey "args", AtIndex 0]) x ++ rowLocalList named c rel hd (p ++ [AtKey "args"]) 1 xs
-  rowLocalRefusals named c rel hd p (ExprOr (MkNonEmpty x xs)) =
-    rowLocalRefusals named c rel hd (p ++ [AtKey "args", AtIndex 0]) x ++ rowLocalList named c rel hd (p ++ [AtKey "args"]) 1 xs
-  rowLocalRefusals named c rel hd p (ExprNot x) = rowLocalRefusals named c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals named c rel hd p (ExprCond x a b) =
-    rowLocalRefusals named c rel hd (p ++ [AtKey "pred"]) x ++ rowLocalRefusals named c rel hd (p ++ [AtKey "whenTrue"]) a
-      ++ rowLocalRefusals named c rel hd (p ++ [AtKey "whenFalse"]) b
-  rowLocalRefusals named c rel hd p (ExprBetween x lo hi) =
-    rowLocalRefusals named c rel hd (p ++ [AtKey "arg"]) x ++ rowLocalRefusals named c rel hd (p ++ [AtKey "low"]) lo
-      ++ rowLocalRefusals named c rel hd (p ++ [AtKey "high"]) hi
-  rowLocalRefusals named c rel hd p (ExprIn x _) = rowLocalRefusals named c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals named c rel hd p (ExprCast _ x) = rowLocalRefusals named c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals named c rel hd p (ExprConstantAt _ _ (MkNonEmpty x xs)) =
-    rowLocalRefusals named c rel hd (p ++ [AtKey "key", AtIndex 0]) x ++ rowLocalList named c rel hd (p ++ [AtKey "key"]) 1 xs
-  rowLocalRefusals named c rel hd p (ExprConstantHas _ (MkNonEmpty x xs)) =
-    rowLocalRefusals named c rel hd (p ++ [AtKey "key", AtIndex 0]) x ++ rowLocalList named c rel hd (p ++ [AtKey "key"]) 1 xs
-  rowLocalRefusals named c rel hd p (ExprSumTag x) = rowLocalRefusals named c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals named c rel hd p (ExprSumAttribute x _ _) = rowLocalRefusals named c rel hd (p ++ [AtKey "arg"]) x
-  rowLocalRefusals named c rel hd p (ExprSumMake _ _ args) = rowLocalArgs named c rel hd (p ++ [AtKey "attributes"]) 0 args
-  rowLocalRefusals named c rel hd p (ExprCases x (MkNonEmpty a as)) =
-    rowLocalRefusals named c rel hd (p ++ [AtKey "subject"]) x ++ rowLocalArm named c rel hd (p ++ [AtKey "arms"]) 0 a
-      ++ rowLocalArms named c rel hd (p ++ [AtKey "arms"]) 1 as
+  rowLocalRefusals named c rel hd (ExprField a) p = rowRead rel hd (fieldAttribute p) a
+  rowLocalRefusals named c rel hd (ExprRow a) p = rowRead rel hd (rowAttribute p) a
+  rowLocalRefusals named c rel hd (ExprLiteral _) p = []
+  rowLocalRefusals named c rel hd (ExprParam _) p = [refusePlaced p (TupleNotRowLocal c ReadsParameter)]
+  rowLocalRefusals named c rel hd (ExprClaim _ _) p = [refusePlaced p (TupleNotRowLocal c ReadsClaim)]
+  rowLocalRefusals named c rel hd ExprTransactionTime p = [refusePlaced p (TupleNotRowLocal c ReadsTransactionTime)]
+  rowLocalRefusals named c rel hd (ExprAttribute _ _) p = [refusePlaced p (TupleNotRowLocal c ReadsRuleTerm)]
+  rowLocalRefusals named c rel hd (ExprOuter _) p = [refusePlaced p (TupleNotRowLocal c ReadsRuleTerm)]
+  rowLocalRefusals named c rel hd ExprValue p = [refusePlaced p (TupleNotRowLocal c ReadsRefinementValue)]
+  rowLocalRefusals named c rel hd (ExprInput _) p = [refusePlaced p (TupleNotRowLocal c ReadsFlowTerm)]
+  rowLocalRefusals named c rel hd (ExprOutput _) p = [refusePlaced p (TupleNotRowLocal c ReadsFlowTerm)]
+  rowLocalRefusals named c rel hd ExprElement p = [refusePlaced p (TupleNotRowLocal c ReadsFlowTerm)]
+  rowLocalRefusals named c rel hd (ExprElementAttribute _) p = [refusePlaced p (TupleNotRowLocal c ReadsFlowTerm)]
+  rowLocalRefusals named c rel hd (ExprCall f _) p = [namedRead named c p DeclFunction f CallsFunction]
+  rowLocalRefusals named c rel hd (ExprSemijoin src _) p = [sourceRead named c rel p src]
+  rowLocalRefusals named c rel hd (ExprAntijoin src _) p = [sourceRead named c rel p src]
+  rowLocalRefusals named c rel hd (ExprCompute fn args) p = rowLocalList named c rel hd args (places (computeArgs p))
+  rowLocalRefusals named c rel hd (ExprCompare op l r) p =
+    rowLocalRefusals named c rel hd l (compareLeft p) ++ rowLocalRefusals named c rel hd r (compareRight p)
+  rowLocalRefusals named c rel hd (ExprAnd xs) p = rowLocal1 named c rel hd xs (places1 (andArgs p))
+  rowLocalRefusals named c rel hd (ExprOr xs) p = rowLocal1 named c rel hd xs (places1 (orArgs p))
+  rowLocalRefusals named c rel hd (ExprNot x) p = rowLocalRefusals named c rel hd x (notArg p)
+  rowLocalRefusals named c rel hd (ExprCond x a b) p =
+    rowLocalRefusals named c rel hd x (condPred p) ++ rowLocalRefusals named c rel hd a (condWhenTrue p)
+      ++ rowLocalRefusals named c rel hd b (condWhenFalse p)
+  rowLocalRefusals named c rel hd (ExprBetween x lo hi) p =
+    rowLocalRefusals named c rel hd x (betweenArg p) ++ rowLocalRefusals named c rel hd lo (betweenLow p)
+      ++ rowLocalRefusals named c rel hd hi (betweenHigh p)
+  rowLocalRefusals named c rel hd (ExprIn x vs) p = rowLocalRefusals named c rel hd x (inArg p)
+  rowLocalRefusals named c rel hd (ExprCast t x) p = rowLocalRefusals named c rel hd x (castArg p)
+  rowLocalRefusals named c rel hd (ExprConstantAt r a ks) p = rowLocal1 named c rel hd ks (places1 (constantAtKey p))
+  rowLocalRefusals named c rel hd (ExprConstantHas r ks) p = rowLocal1 named c rel hd ks (places1 (constantHasKey p))
+  rowLocalRefusals named c rel hd (ExprSumTag x) p = rowLocalRefusals named c rel hd x (sumTagArg p)
+  rowLocalRefusals named c rel hd (ExprSumAttribute x t n) p = rowLocalRefusals named c rel hd x (sumAttributeArg p)
+  rowLocalRefusals named c rel hd (ExprSumMake s t args) p = rowLocalArgs named c rel hd args (places (sumMakeAttributes p))
+  rowLocalRefusals named c rel hd (ExprCases x arms) p =
+    rowLocalRefusals named c rel hd x (casesSubject p) ++ rowLocalArms1 named c rel hd arms (places1 (casesArms p))
 
-  rowLocalList : DeclaredNames -> QualName -> QualName -> List String -> JsonPath -> Nat -> List ExprDesc -> List Refusal
-  rowLocalList _ _ _ _ _ _ [] = []
-  rowLocalList named c rel hd p i (x :: xs) = rowLocalRefusals named c rel hd (p ++ [AtIndex i]) x ++ rowLocalList named c rel hd p (S i) xs
+  rowLocalList : DeclaredNames -> QualName -> QualName -> List String -> (xs : List ExprDesc) -> Places xs -> List Refusal
+  rowLocalList _ _ _ _ [] PNil = []
+  rowLocalList named c rel hd (x :: xs) (PCons a rest) = rowLocalRefusals named c rel hd x a ++ rowLocalList named c rel hd xs rest
 
-  rowLocalArgs : DeclaredNames -> QualName -> QualName -> List String -> JsonPath -> Nat -> List ArgumentDesc -> List Refusal
-  rowLocalArgs _ _ _ _ _ _ [] = []
-  rowLocalArgs named c rel hd p i (MkArgument _ v :: xs) =
-    rowLocalRefusals named c rel hd (p ++ [AtIndex i, AtKey "value"]) v ++ rowLocalArgs named c rel hd p (S i) xs
+  rowLocal1 : DeclaredNames -> QualName -> QualName -> List String -> (xs : NonEmpty ExprDesc) -> Places1 xs -> List Refusal
+  rowLocal1 named c rel hd (MkNonEmpty x xs) (PFirst a rest) = rowLocalRefusals named c rel hd x a ++ rowLocalList named c rel hd xs rest
 
-  rowLocalArms : DeclaredNames -> QualName -> QualName -> List String -> JsonPath -> Nat -> List CaseArmDesc -> List Refusal
-  rowLocalArms _ _ _ _ _ _ [] = []
-  rowLocalArms named c rel hd p i (x :: xs) = rowLocalArm named c rel hd p i x ++ rowLocalArms named c rel hd p (S i) xs
+  rowLocalArgs : DeclaredNames -> QualName -> QualName -> List String -> (xs : List ArgumentDesc) -> Places xs -> List Refusal
+  rowLocalArgs _ _ _ _ [] PNil = []
+  rowLocalArgs named c rel hd (MkArgument n v :: xs) (PCons a rest) =
+    rowLocalRefusals named c rel hd v (argumentValue a) ++ rowLocalArgs named c rel hd xs rest
 
-  rowLocalArm : DeclaredNames -> QualName -> QualName -> List String -> JsonPath -> Nat -> CaseArmDesc -> List Refusal
-  rowLocalArm named c rel hd p i (MkCaseArm _ v) = rowLocalRefusals named c rel hd (p ++ [AtIndex i, AtKey "value"]) v
+  rowLocalArms : DeclaredNames -> QualName -> QualName -> List String -> (xs : List CaseArmDesc) -> Places xs -> List Refusal
+  rowLocalArms _ _ _ _ [] PNil = []
+  rowLocalArms named c rel hd (MkCaseArm t v :: xs) (PCons a rest) =
+    rowLocalRefusals named c rel hd v (caseArmValue a) ++ rowLocalArms named c rel hd xs rest
+
+  rowLocalArms1 : DeclaredNames -> QualName -> QualName -> List String -> (xs : NonEmpty CaseArmDesc) -> Places1 xs -> List Refusal
+  rowLocalArms1 named c rel hd (MkNonEmpty (MkCaseArm t v) xs) (PFirst a rest) =
+    rowLocalRefusals named c rel hd v (caseArmValue a) ++ rowLocalArms named c rel hd xs rest
 
 mutual
   -- Every attribute of the row a term reads, in read order, repeats kept.
@@ -189,9 +190,9 @@ data RowPredicateCheck = IsRowPredicate RowPredicate | NotRowLocal (NonEmpty Ref
 
 ||| The term as a row-local predicate of constraint `c` over `rel`'s row of attributes `heading`, or its refusals.
 export
-rowPredicate : DeclaredNames -> (c : QualName) -> (rel : QualName) -> (heading : List String) -> JsonPath -> ExprDesc
+rowPredicate : DeclaredNames -> (c : QualName) -> (rel : QualName) -> (heading : List String) -> (e : ExprDesc) -> At e
             -> RowPredicateCheck
-rowPredicate named c rel hd p e = case rowLocalRefusals named c rel hd p e of
+rowPredicate named c rel hd e p = case rowLocalRefusals named c rel hd e p of
   [] => IsRowPredicate (MkRowPredicate e (nub (readsOf e)))
   (r :: rs) => NotRowLocal (MkNonEmpty r rs)
 
@@ -421,9 +422,9 @@ data DerivedTuple = ProvedByBody | ProbedAtCommit
 ||| of constant rows does not prove is refuted (no write changes those rows, so it never holds).
 export
 checkDerivedTuple : DeclaredNames -> Relations -> (constraint : DeclPath) -> (relation : QualName) -> (hd : NonEmpty AttributeDesc)
-                 -> RelationExprDesc -> (rule : JsonPath) -> ExprDesc -> Verdict DerivedTuple
-checkDerivedTuple named rels c rel hd body rule p =
-  case rowLocalRefusals named c.declName rel (map (\a => a.name.text) (neToList hd)) (rule ++ [AtKey "predicate"]) p of
+                 -> RelationExprDesc -> {rn : Name} -> (p : ExprDesc) -> (rule : At (RuleTuple rn p)) -> Verdict DerivedTuple
+checkDerivedTuple named rels c rel hd body p rule =
+  case rowLocalRefusals named c.declName rel (map (\a => a.name.text) (neToList hd)) p (ruleTuplePredicate rule) of
     (x :: xs) => Declined (MkNonEmpty x xs)
     [] => if bodyProves rels p body then Accepted ProvedByBody
             else if constantBody rels body then declinedAt rule (TupleRefutedByBody c.declName rel)

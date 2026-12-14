@@ -176,7 +176,6 @@ export
 record TupleCheck {0 r : Roster} (h : Heading r) where
   constructor MkTupleCheck
   checkPath : DeclPath
-  checkAt : JsonPath
   checkPred : Expr {r} [h] TyBool
   0 checkLocal : RowLocal {rr = r} checkPred
 
@@ -192,9 +191,9 @@ tupleCheckPred = (.checkPred)
 
 ||| A tuple constraint's predicate as a TupleCheck, or what it reads that its row does not hold.
 export
-tupleCheck : {0 s : LocalScope} -> DeclPath -> JsonPath -> (p : Expr {r} [h] TyBool) -> Either (NotLocal {rr = r} s) (TupleCheck h)
-tupleCheck path at p = case localEither (rowLocal p) of
-  Right local => Right (MkTupleCheck path at p local)
+tupleCheck : {0 s : LocalScope} -> DeclPath -> (p : Expr {r} [h] TyBool) -> Either (NotLocal {rr = r} s) (TupleCheck h)
+tupleCheck path p = case localEither (rowLocal p) of
+  Right local => Right (MkTupleCheck path p local)
   Left why => Left why
 
 -- What a RowLocal term never reads (a position past its row, another row, a parameter, a claim, the stamp): reached,

@@ -71,15 +71,16 @@ planStorage pg d s adm =
 
 ||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the
 ||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and
-||| the logical IR follow only when all three hold.
+||| the logical IR follow only when all three hold. Each admission pass's refusal is carried back to the
+||| author's node (Catalogue.admitted: the check reads the description its erasures expanded).
 export
 checkInstallation : (0 pg : Pg19Assumed) -> History Codebook -> DenNodes -> CompileInput -> Outcome CheckedInstallation
 checkInstallation pg h dens i = andThen (checkSchema pg i) (\(s ** adm) =>
-  let pol = checkPolicies s adm
+  let pol = admitted adm (checkPolicies s adm)
       codes = nextCodebook (previousCodebook h) s
-  in andThen (planStorage pg i.description s adm) (\(rels, sp) =>
-     andThen (both pol (both (admitPrograms s dens adm sp) codes)) (\(cp, (ap, book)) =>
-       andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s adm rels sp cp ap cb) (\ls =>
+  in andThen (admitted adm (planStorage pg i.description s adm)) (\(rels, sp) =>
+     andThen (both pol (both (admitted adm (admitPrograms s dens adm sp)) codes)) (\(cp, (ap, book)) =>
+       andThen (admitted adm (checkBindings adm cp ap)) (\cb => andThen (admitted adm (buildLogical s adm rels sp cp ap cb)) (\ls =>
          mapOutcome (\st => MkCheckedInstallation ls st book) (checkStamps (schemaOf ls)))))))
 
 export

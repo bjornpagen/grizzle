@@ -13,6 +13,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Check.Place
 import Grizzle.Name
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
@@ -136,20 +137,24 @@ record ResolvedRead where
   0 fields : changedDomains published (neToList occurrence.attributes) = []
   0 keyed : bindsKey published occurrence.binding = True
 
-resolveOffer : JsonPath -> (c : TargetCatalog) -> (o : Occurrence) ->
+-- A verdict of one refusal where a read stands (a program's reads are Check.Unfold's splices, Place.TermAt).
+declinedTerm : TermAt x -> RefusalKind -> Verdict a
+declinedTerm p k = Declined (neSingleton (refuseTerm p k))
+
+resolveOffer : TermAt x -> (c : TargetCatalog) -> (o : Occurrence) ->
                (0 owner : (c.publisher == o.publisher) = True) -> Verdict ResolvedRead
 resolveOffer at c o owner with (lookupMap (o.relation, o.readerRoot, o.principal) c.offers) proof grant
-  _ | Missing = declinedAt at (NotARecipient (userNameText o.readerRoot) (userNameText o.principal)
+  _ | Missing = declinedTerm at (NotARecipient (userNameText o.readerRoot) (userNameText o.principal)
                                            (userNameText o.publisher) o.relation)
   _ | Found p with (changedDomains p (neToList o.attributes)) proof fields
-    _ | (w :: ws) = Declined (neMap (\x => refuseAt at (PublishedDomainChanged (userNameText o.readerRoot)
+    _ | (w :: ws) = Declined (neMap (\x => refuseTerm at (PublishedDomainChanged (userNameText o.readerRoot)
                                    (userNameText o.publisher) o.relation (attrNameText x.columnName))) (MkNonEmpty w ws))
     _ | [] = case checkBool (bindsKey p o.binding) of
       IsTrue ok => Accepted (MkResolvedRead o p c owner grant fields ok)
-      IsFalse _ => declinedAt at (PublishedKeyUnused (userNameText o.readerRoot) (userNameText o.publisher) o.relation)
+      IsFalse _ => declinedTerm at (PublishedKeyUnused (userNameText o.readerRoot) (userNameText o.publisher) o.relation)
 
 export
-resolveRead : JsonPath -> TargetCatalog -> Occurrence -> Verdict ResolvedRead
+resolveRead : TermAt x -> TargetCatalog -> Occurrence -> Verdict ResolvedRead
 resolveRead at c o = case checkBool (c.publisher == o.publisher) of
   IsFalse _ => privateRead
   IsTrue owner => case offersOf c o.relation of
@@ -157,7 +162,7 @@ resolveRead at c o = case checkBool (c.publisher == o.publisher) of
     _ => resolveOffer at c o owner
   where
     privateRead : Verdict ResolvedRead
-    privateRead = declinedAt at (PrivateAcrossInstallations (userNameText o.readerRoot) (userNameText o.publisher) o.relation)
+    privateRead = declinedTerm at (PrivateAcrossInstallations (userNameText o.readerRoot) (userNameText o.publisher) o.relation)
 
 --------------------------------------------------------------------------------
 -- The bundle
@@ -355,6 +360,24 @@ catalogOf i = case installationPublishes i of
     mapCatalog (Right c) = Right c
     mapCatalog (Left p) = Left (MkIce InCheckPublished (TwoWhereOne TwiceContract (SubjectRelation (publishedName p))))
 
+-- Where an import's refusal stands: a member of its source, its key, or an attribute of its heading by name.
+data ImportSite = SiteInstallation | SitePublication | SiteDefinition | SiteKey | SiteHeading String
+
+-- A refusal of an imported relation at its site, from the relation's place.
+importRefusal : DeclPlace KRelation -> ImportSite -> RefusalKind -> Refusal
+importRefusal (MkDeclPlace rd ra) site k = on rd.definition (relationDefinition ra)
+  where
+    on : (df : DefinitionDesc) -> At df -> Refusal
+    on (DefinitionImported key src hd) da = case site of
+      SiteInstallation => refusePlaced (importSourceInstallation (definitionImportedSource da)) k
+      SitePublication => refusePlaced (importSourcePublication (definitionImportedSource da)) k
+      SiteDefinition => refusePlaced (importSourceDefinition (definitionImportedSource da)) k
+      SiteKey => refusePlaced (definitionImportedKey da) k
+      SiteHeading n => case findFirst (\(MkAttribute an _ ** _) => an.text == n) (neToList (withPlaces1 hd (places1 (definitionImportedHeading da)))) of
+        Found (_ ** aa) => refusePlaced aa k
+        Missing => refusePlaced (definitionImportedHeading da) k
+    on _ da = refusePlaced da k
+
 -- One import of `consumer` resolved against the request's catalogs: its contract, or its refusals at its nodes.
 -- The import's own heading as published columns, and its key as their positions.
 contractWith : List TargetCatalog -> (e : SchemaEnv) -> Decl e KRelation -> ImportSource
@@ -365,19 +388,18 @@ contractWith catalogs e r src wanted key =
       publisher = MkSchemaName (userNameText src.installation)
       readerText = userNameText consumer
       publisherText = userNameText src.installation
-      at = declAt e r ++ [AtKey "definition"]
-      refused : JsonPath -> RefusalKind -> Either (NonEmpty Refusal) ImportContract
-      refused p k = Left (neSingleton (refuseAt p k)) in
+      refused : ImportSite -> RefusalKind -> Either (NonEmpty Refusal) ImportContract
+      refused site k = Left (neSingleton (importRefusal (declPlace e r) site k)) in
   case findFirst (\c => c.publisher == src.installation) catalogs of
-    Missing => refused (at ++ [AtKey "source", AtKey "installation"]) (PublisherNotInRequest reader publisher)
+    Missing => refused SiteInstallation (PublisherNotInRequest reader publisher)
     Found c => case filter (\p => fst (publishedTo p) == consumer) (offersOf c src.publication) of
-      [] => refused (at ++ [AtKey "source", AtKey "publication"]) (PrivateAcrossInstallations readerText publisherText src.publication)
+      [] => refused SitePublication (PrivateAcrossInstallations readerText publisherText src.publication)
       (p :: ps) => case undeclared (p :: ps) of
-        Found u => refused (at ++ [AtKey "source", AtKey "publication"])
+        Found u => refused SitePublication
                           (UnknownDeclaration DeclPrincipal (userNameText u) NoNearest)
         Missing =>
           let badColumn : String -> Either (NonEmpty Refusal) ImportContract
-              badColumn name = refused (at ++ [AtKey "heading", AtIndex (positionOf name wanted)])
+              badColumn name = refused (SiteHeading name)
                                  (PublishedDomainChanged readerText publisherText src.publication name)
           in case grants (\u => requirement consumer u src.definition src.publication wanted key) (p :: ps) of
             Fits prf => Right (MkImportContract consumer (declName e r) src.installation
@@ -385,10 +407,10 @@ contractWith catalogs e r src wanted key =
                                    src.definition (MkNonEmpty (beneficiary p) (map beneficiary ps)) key (p :: ps) prf)
             Differs (_, MissingColumn name) => badColumn name
             Differs (_, ChangedType name _ _) => badColumn name
-            Differs (_, ChangedKeys) => refused (at ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
-            Differs (offer, ChangedDefinition) => refused (at ++ [AtKey "source", AtKey "definition"])
+            Differs (_, ChangedKeys) => refused SiteKey (PublishedKeyUnused readerText publisherText src.publication)
+            Differs (offer, ChangedDefinition) => refused SiteDefinition
                                           (PublishedDefinitionChanged reader publisher src.publication src.definition (publishedDefinition offer))
-            Differs (offer, WrongRecipient) => refused (at ++ [AtKey "source", AtKey "publication"])
+            Differs (offer, WrongRecipient) => refused SitePublication
                                         (NotARecipient readerText (userNameText (beneficiary offer)) publisherText src.publication)
   where
     -- An offer names a remote principal. Only the importing schema can resolve that name.

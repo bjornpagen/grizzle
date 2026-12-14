@@ -16,6 +16,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Schema.Env
 import Grizzle.Refusal
+import Grizzle.Check.Place
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
@@ -133,10 +134,27 @@ childDesc = relation child key (field key text) [field pid text, field kind enum
 inT : DeclKind -> Name -> Lookup QualName
 inT _ n = Found (MkQualName (MkSchemaName "T") n.text)
 
--- A selection of Child, checked directly.
+-- A selection of Child, checked directly at its place: the child side's `where` of an inclusion Sel into Parent.
 selectionOf : List ExprDesc -> Verdict Selection
-selectionOf [] = Declined (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented SetWiseSelectionReadsNothing)) [])
-selectionOf (w :: ws) = checkSelection inT childRel childRel childDesc [] (MkNonEmpty w ws)
+selectionOf ws =
+  let d = describe [inclusion (MkName "Sel" Refl) (side child [pid] ws) (side parent [key] [])] in
+  case withPlaces1 _ (places1 (descriptionSchemas (rootAt d))) of
+    MkNonEmpty (s ** sa) _ => case withPlaces s.constraints (places (schemaConstraints sa)) of
+      ((c ** ca) :: _) => fromRule c.rule (constraintRuleAt ca)
+      [] => none
+  where
+    none : Verdict Selection
+    none = Declined (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented SetWiseSelectionReadsNothing)) [])
+    fromWhere : (xs : List ExprDesc) -> At xs -> Verdict Selection
+    fromWhere [] _ = none
+    fromWhere (w :: rest) wa = checkSelection inT childRel childRel childDesc w rest wa
+    fromRule : (r : ConstraintRuleDesc) -> At r -> Verdict Selection
+    fromRule (RuleInclusion f t) ra = fromWhere f.whereConjuncts (sideWhere (ruleInclusionFrom ra))
+    fromRule _ _ = none
+
+-- Where the selection's conjuncts stand.
+selectionWhere : JsonPath
+selectionWhere = [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "from", AtKey "where"]
 
 pinned : List ExprDesc -> Lookup String
 pinned ws = case selectionOf ws of
@@ -159,10 +177,10 @@ rowHeading = case mkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, Mk
 scalarsOnly : TypeResolver EmptyRoster
 scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undeclared) inT emptySpell noSums
   where
-    scalar : TypeDesc -> Outcome (ScalarTy EmptyRoster)
-    scalar (TypeScalar ScalarInt8) = Done TyInt8
-    scalar (TypeScalar ScalarBool) = Done TyBool
-    scalar _ = Internal (MkIce InTestDriver (Missed (LookupKind DeclRefinement)))
+    scalar : (t : TypeDesc) -> TermAt t -> Outcome (ScalarTy EmptyRoster)
+    scalar (TypeScalar ScalarInt8) _ = Done TyInt8
+    scalar (TypeScalar ScalarBool) _ = Done TyBool
+    scalar _ _ = Internal (MkIce InTestDriver (Missed (LookupKind DeclRefinement)))
 
 rowFaults : TermFaults RowScope
 rowFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (TupleNotRowLocal (MkQualName (MkSchemaName "T") "C"))
@@ -176,6 +194,11 @@ refinementFaults = MkTermFaults (\x => RefinementNotValueLocal rowQ (ReadsRowAtt
 root : JsonPath
 root = [AtKey "root"]
 
+-- A term the typer reads outside any description (these row terms are built here, no node of one): its refusals
+-- stand under `root`, as a term Check.Unfold spliced does (Place.TermAt).
+under : TermAt x
+under = Spliced root
+
 -- The one refusal of an outcome: where it stands and what it is.
 oneRefusal : Outcome x -> Lookup (JsonPath, RefusalKind)
 oneRefusal (Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])) = Found (p, k)
@@ -183,12 +206,12 @@ oneRefusal _ = Missing
 
 rowTermAt : ExprDesc -> Lookup (JsonPath, RefusalKind)
 rowTermAt x = case rowHeading of
-  Found h => oneRefusal (typeRowTerm scalarsOnly computedFaults rowQ h TyInt8 root x)
+  Found h => oneRefusal (typeRowTerm scalarsOnly computedFaults rowQ h TyInt8 x under)
   Missing => Missing
 
 rowTermDone : ExprDesc -> Bool
 rowTermDone x = case rowHeading of
-  Found h => case typeRowTerm scalarsOnly computedFaults rowQ h TyInt8 root x of
+  Found h => case typeRowTerm scalarsOnly computedFaults rowQ h TyInt8 x under of
     Done _ => True
     _ => False
   Missing => False
@@ -224,7 +247,7 @@ fzz = ExprField (MkName "zz" Refl)
 
 -- A tuple constraint's one predicate, typed at its own node: the shape names where each term stands.
 tupleTypedAtItsNode : (h : Heading EmptyRoster) -> Outcome (TupleCheck h)
-tupleTypedAtItsNode h = typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) (PredicateNode root fa)
+tupleTypedAtItsNode h = typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) (PredicateNode fa under)
 
 -- bug B23 (control tupleTypedAtItsNode): a tuple constraint's one predicate passed as a one-conjunct list beside a
 -- path, so its terms were typed at predicate[0], a path naming no node of the description, and the pipeline answered
@@ -245,31 +268,31 @@ typingChecks =
   , ("a rule term on a row is refused even when the row's environment carries atoms (OnRow decides, never atoms)",
       case rowHeading of
         Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
-                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
-                                   [h] TyInt8 (ExprAttribute (safeNat 0) a)))
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap []))
+                                   [h] TyInt8 (ExprAttribute (safeNat 0) a) under))
                      root
         Missing => False)
   , ("a function call on a row is refused at its node as calling a function",
       isForeign callsF (rowTermAt (ExprCall (MkName "f" Refl) [])) root)
   , ("a row predicate's second conjunct reading a claim is refused at that conjunct's `right`",
-      isForeign readsClaim (predicateAt (ConjunctArray root (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareEq fa (ExprClaim a b)])))
+      isForeign readsClaim (predicateAt (ConjunctArray (ExprCompare CompareEq fa fa) [ExprCompare CompareEq fa (ExprClaim a b)] under))
         (root ++ [AtIndex 1, AtKey "right"]))
   , ("a tuple constraint's one predicate is typed at its own node: an `or` whose first arg reads a claim is refused at args[0].right, never below an index of the predicate (B23)",
-      isForeign readsClaim (predicateAt (PredicateNode root (ExprOr (MkNonEmpty (ExprCompare CompareEq fa (ExprClaim a b)) [ExprCompare CompareLt fa fa]))))
+      isForeign readsClaim (predicateAt (PredicateNode (ExprOr (MkNonEmpty (ExprCompare CompareEq fa (ExprClaim a b)) [ExprCompare CompareLt fa fa])) under))
         (root ++ [AtKey "args", AtIndex 0, AtKey "right"]))
   , ("negative control: a row predicate of two row-local conjuncts is admitted",
       case rowHeading of
         Found h => case typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ)
-                          (ConjunctArray root (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareLt fa fa])) of
+                          (ConjunctArray (ExprCompare CompareEq fa fa) [ExprCompare CompareLt fa fa] under) of
           Done _ => True
           _ => False
         Missing => False)
   , ("a refinement's predicate reads its value, and a row attribute there is a foreign leaf reading that attribute, never an internal error",
-      (case typeValuePredicate scalarsOnly refinementFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue ExprValue) of
+      (case typeValuePredicate scalarsOnly refinementFaults rowQ TyInt8 (ExprCompare CompareGt ExprValue ExprValue) under of
          Done _ => True
          _ => False)
       && isForeign (\w => case w of { ReadsRowAttribute _ => True; _ => False })
-           (oneRefusal (typeValuePredicate scalarsOnly refinementFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue fa)))
+           (oneRefusal (typeValuePredicate scalarsOnly refinementFaults rowQ TyInt8 (ExprCompare CompareGt ExprValue fa) under))
            (root ++ [AtKey "right"])) ]
 
 check : String -> Bool -> IO Bool
@@ -318,7 +341,7 @@ sideChecks = do
              _ => False)
   s11 <- check "a selection whose second conjunct reads a parameter is refused at that conjunct alone"
           (case selectionOf [isTrue flag, ExprCompare CompareEq (ExprField kind) (ExprParam a)] of
-             Declined (MkNonEmpty (MkRefusal (InDescription (AtIndex 1 :: _)) (TupleNotRowLocal _ ReadsParameter)) []) => True
+             Declined (MkNonEmpty (MkRefusal (InPlace p) (TupleNotRowLocal _ ReadsParameter)) []) => isPrefixOf (selectionWhere ++ [AtIndex 1]) (placedPath p)
              _ => False)
   s12 <- check "an admitted inclusion's child waits for its parent in the write order, read off the checked schema"
           (case (checkSchema pg) (inputOf (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])])) of
@@ -340,7 +363,7 @@ sideChecks = do
           (let cs = [inclusion (MkName "BadWhere" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprLiteral (ValueBoolean True))]) (side parent [key] [])] in
            case ((checkSchema pg) (inputOf (describe cs)), (logicalOf pg) cs) of
              (Done _, Refused (MkNonEmpty q [])) => case q.at of
-               InDescription pth => pth == [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "from", AtKey "where", AtIndex 0]
+               InPlace p => placedPath p == [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "from", AtKey "where", AtIndex 0]
                _ => False
              _ => False)
   s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"

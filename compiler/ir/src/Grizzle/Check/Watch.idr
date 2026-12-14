@@ -23,6 +23,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Check.Place
+import Grizzle.Desc.Ast
 import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
@@ -346,12 +348,12 @@ FunctionVolatility = String -> Lookup Desc.Ast.Volatility
 
 -- An immutable function reads only its arguments. A stable or volatile body may read relations or the clock.
 refusalsOf : (s : CheckedSchema) -> FunctionVolatility -> Decl (envOf s) KWatch -> Foreign -> Outcome (List Refusal)
-refusalsOf s _ w ImportedRows = Done [MkRefusal (InDescription (declAt (envOf s) w)) (NotImplemented ReadOfImported)]
-refusalsOf s _ w AtClock = Done [MkRefusal (InDescription (declAt (envOf s) w)) (WatchReadsClock (declName (envOf s) w))]
+refusalsOf s _ w ImportedRows = Done [refusePlaced (declPlace (envOf s) w).at (NotImplemented ReadOfImported)]
+refusalsOf s _ w AtClock = Done [refusePlaced (declPlace (envOf s) w).at (WatchReadsClock (declName (envOf s) w))]
 refusalsOf s vol w (Calls f) = case vol f of
   Found VolatilityImmutable => Done []
-  Found VolatilityStable => Done [MkRefusal (InDescription (declAt (envOf s) w)) (WatchCallsFunction (declName (envOf s) w) f)]
-  Found VolatilityVolatile => Done [MkRefusal (InDescription (declAt (envOf s) w)) (WatchCallsFunction (declName (envOf s) w) f)]
+  Found VolatilityStable => Done [refusePlaced (declPlace (envOf s) w).at (WatchCallsFunction (declName (envOf s) w) f)]
+  Found VolatilityVolatile => Done [refusePlaced (declPlace (envOf s) w).at (WatchCallsFunction (declName (envOf s) w) f)]
   Missing => Internal (MkIce InCheckWatch (Missed (LookupKind DeclFunction)))
 
 ||| A watch of `read` (the checked read its declaration names), decided: its footprint, or refused at the watch.

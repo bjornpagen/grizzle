@@ -20,27 +20,26 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.TupleConstraint
 
 %default total
 
-||| An admitted selection: its `where` node (conjunct j at index j below it) and the conjuncts that pick the side's
-||| rows, each row-local over the side's relation.
+||| An admitted selection: the conjuncts that pick the side's rows, each row-local over the side's relation, and the side's
+||| `where` as the description holds it, at its place (what a selection typed later reads each conjunct's place from).
 public export
 record Selection where
   constructor MkSelection
-  at : JsonPath
   conjuncts : NonEmpty RowPredicate
+  first : ExprDesc
+  rest : List ExprDesc
+  at : At (first :: rest)
 
 ||| The attributes a selection reads, each once, in first-read order.
 export
 selectionReads : Selection -> List String
 selectionReads s = nub (concatMap rowReads (neToList s.conjuncts))
-
-numbered : Nat -> List a -> List (Nat, a)
-numbered _ [] = []
-numbered n (x :: xs) = (n, x) :: numbered (S n) xs
 
 -- The attributes of a relation's row.
 rowAttributes : RelationDesc -> List String
@@ -49,19 +48,24 @@ rowAttributes r = case r.definition of
   DefinitionDerived _ heading _ _ => map (\a => a.name.text) (neToList heading)
   DefinitionImported _ _ heading => map (\a => a.name.text) (neToList heading)
 
-||| A side's selection over its relation, `at` the side's `where` node, as constraint `c` states it: every conjunct
+-- A where's conjuncts, each with its place.
+placesOf : (x : ExprDesc) -> (xs : List ExprDesc) -> Places (x :: xs) -> NonEmpty (e : ExprDesc ** At e)
+placesOf x xs (PCons a rest) = MkNonEmpty (x ** a) (withPlaces xs rest)
+
+||| A side's selection over its relation, its conjuncts each at its place, as constraint `c` states it: every conjunct
 ||| row-local, or every refusal of those that are not.
 export
-checkSelection : DeclaredNames -> (c : QualName) -> (relation : QualName) -> RelationDesc -> (at : JsonPath)
-              -> NonEmpty ExprDesc -> Verdict Selection
-checkSelection named c rel r at (MkNonEmpty x xs) =
+checkSelection : DeclaredNames -> (c : QualName) -> (relation : QualName) -> RelationDesc -> (x : ExprDesc) -> (xs : List ExprDesc)
+              -> At (x :: xs) -> Verdict Selection
+checkSelection named c rel r x xs wa =
   let hd = rowAttributes r
-      one : (Nat, ExprDesc) -> Verdict RowPredicate
-      one (j, e) = case rowPredicate named c rel hd (at ++ [AtIndex j]) e of
+      MkNonEmpty (x0 ** xa) rest = placesOf x xs (places wa)
+      one : (e : ExprDesc) -> At e -> Verdict RowPredicate
+      one e a = case rowPredicate named c rel hd e a of
         IsRowPredicate p => Accepted p
         NotRowLocal rs => Declined rs
-  in case allAccepted (MkNonEmpty (one (0, x)) (map one (numbered 1 xs))) of
-       Accepted ps => Accepted (MkSelection at ps)
+  in case allAccepted (MkNonEmpty (one x0 xa) (map (\(e ** a) => one e a) rest)) of
+       Accepted ps => Accepted (MkSelection ps x xs wa)
        Declined rs => Declined rs
 
 -- The attribute of the row a term reads, when it is one.

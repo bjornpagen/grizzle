@@ -13,6 +13,8 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Desc.Ast
+import Grizzle.Check.Place
+import Grizzle.Check.Reads
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Typing
 import Grizzle.Roster
@@ -112,90 +114,87 @@ principalSlice s p = case slice s p (principalClaims s p) id of
   (h :: hs) => Authenticated (MkNonEmpty h hs)
 
 mutual
-  ||| Every claim leaf of a term, at its node: `(path, claims, field)`.
+  ||| Every claim leaf of a term, at its place: the leaf, its claims and its field.
   export
-  claimLeaves : JsonPath -> ExprDesc -> List (JsonPath, Name, Name)
-  claimLeaves p (ExprClaim c a) = [(p, c, a)]
-  claimLeaves p (ExprCompute _ args) = leavesList (p ++ [AtKey "args"]) 0 args
-  claimLeaves p (ExprCompare _ l r) = claimLeaves (p ++ [AtKey "left"]) l ++ claimLeaves (p ++ [AtKey "right"]) r
-  claimLeaves p (ExprAnd (MkNonEmpty x xs)) = claimLeaves (p ++ [AtKey "args", AtIndex 0]) x ++ leavesList (p ++ [AtKey "args"]) 1 xs
-  claimLeaves p (ExprOr (MkNonEmpty x xs)) = claimLeaves (p ++ [AtKey "args", AtIndex 0]) x ++ leavesList (p ++ [AtKey "args"]) 1 xs
-  claimLeaves p (ExprNot x) = claimLeaves (p ++ [AtKey "arg"]) x
-  claimLeaves p (ExprCond x a b) =
-    claimLeaves (p ++ [AtKey "pred"]) x ++ claimLeaves (p ++ [AtKey "whenTrue"]) a ++ claimLeaves (p ++ [AtKey "whenFalse"]) b
-  claimLeaves p (ExprBetween x lo hi) =
-    claimLeaves (p ++ [AtKey "arg"]) x ++ claimLeaves (p ++ [AtKey "low"]) lo ++ claimLeaves (p ++ [AtKey "high"]) hi
-  claimLeaves p (ExprIn x _) = claimLeaves (p ++ [AtKey "arg"]) x
-  claimLeaves p (ExprCast _ x) = claimLeaves (p ++ [AtKey "arg"]) x
-  claimLeaves p (ExprSemijoin src bs) = sourceLeaves (p ++ [AtKey "source"]) src ++ bindingLeaves (p ++ [AtKey "bindings"]) 0 bs
-  claimLeaves p (ExprAntijoin src bs) = sourceLeaves (p ++ [AtKey "source"]) src ++ bindingLeaves (p ++ [AtKey "bindings"]) 0 bs
-  claimLeaves p (ExprCall _ args) = argLeaves (p ++ [AtKey "args"]) 0 args
-  claimLeaves p (ExprConstantAt _ _ (MkNonEmpty x xs)) = claimLeaves (p ++ [AtKey "key", AtIndex 0]) x ++ leavesList (p ++ [AtKey "key"]) 1 xs
-  claimLeaves p (ExprConstantHas _ (MkNonEmpty x xs)) = claimLeaves (p ++ [AtKey "key", AtIndex 0]) x ++ leavesList (p ++ [AtKey "key"]) 1 xs
-  claimLeaves p (ExprSumTag x) = claimLeaves (p ++ [AtKey "arg"]) x
-  claimLeaves p (ExprSumAttribute x _ _) = claimLeaves (p ++ [AtKey "arg"]) x
-  claimLeaves p (ExprSumMake _ _ args) = argLeaves (p ++ [AtKey "attributes"]) 0 args
-  claimLeaves p (ExprCases x (MkNonEmpty a as)) =
-    claimLeaves (p ++ [AtKey "subject"]) x ++ armLeaf (p ++ [AtKey "arms"]) 0 a ++ armLeaves (p ++ [AtKey "arms"]) 1 as
-  claimLeaves _ (ExprAttribute _ _) = []
-  claimLeaves _ (ExprOuter _) = []
-  claimLeaves _ (ExprParam _) = []
-  claimLeaves _ ExprValue = []
-  claimLeaves _ (ExprField _) = []
-  claimLeaves _ (ExprRow _) = []
-  claimLeaves _ (ExprInput _) = []
-  claimLeaves _ (ExprOutput _) = []
-  claimLeaves _ ExprElement = []
-  claimLeaves _ (ExprElementAttribute _) = []
-  claimLeaves _ ExprTransactionTime = []
-  claimLeaves _ (ExprLiteral _) = []
+  claimLeaves : (e : ExprDesc) -> At e -> List ((x : ExprDesc ** At x), Name, Name)
+  claimLeaves (ExprClaim c a) p = [((ExprClaim c a ** p), c, a)]
+  claimLeaves (ExprCompute fn args) p = leavesList args (places (computeArgs p))
+  claimLeaves (ExprCompare op l r) p = claimLeaves l (compareLeft p) ++ claimLeaves r (compareRight p)
+  claimLeaves (ExprAnd xs) p = leaves1 xs (places1 (andArgs p))
+  claimLeaves (ExprOr xs) p = leaves1 xs (places1 (orArgs p))
+  claimLeaves (ExprNot x) p = claimLeaves x (notArg p)
+  claimLeaves (ExprCond x a b) p = claimLeaves x (condPred p) ++ claimLeaves a (condWhenTrue p) ++ claimLeaves b (condWhenFalse p)
+  claimLeaves (ExprBetween x lo hi) p = claimLeaves x (betweenArg p) ++ claimLeaves lo (betweenLow p) ++ claimLeaves hi (betweenHigh p)
+  claimLeaves (ExprIn x vs) p = claimLeaves x (inArg p)
+  claimLeaves (ExprCast t x) p = claimLeaves x (castArg p)
+  claimLeaves (ExprSemijoin src bs) p = sourceLeaves src (semijoinSource p) ++ bindingLeaves bs (places (semijoinBindings p))
+  claimLeaves (ExprAntijoin src bs) p = sourceLeaves src (antijoinSource p) ++ bindingLeaves bs (places (antijoinBindings p))
+  claimLeaves (ExprCall f args) p = argLeaves args (places (callArgs p))
+  claimLeaves (ExprConstantAt r a ks) p = leaves1 ks (places1 (constantAtKey p))
+  claimLeaves (ExprConstantHas r ks) p = leaves1 ks (places1 (constantHasKey p))
+  claimLeaves (ExprSumTag x) p = claimLeaves x (sumTagArg p)
+  claimLeaves (ExprSumAttribute x t a) p = claimLeaves x (sumAttributeArg p)
+  claimLeaves (ExprSumMake s t args) p = argLeaves args (places (sumMakeAttributes p))
+  claimLeaves (ExprCases x arms) p = claimLeaves x (casesSubject p) ++ arms1Leaves arms (places1 (casesArms p))
+  claimLeaves (ExprAttribute _ _) _ = []
+  claimLeaves (ExprOuter _) _ = []
+  claimLeaves (ExprParam _) _ = []
+  claimLeaves ExprValue _ = []
+  claimLeaves (ExprField _) _ = []
+  claimLeaves (ExprRow _) _ = []
+  claimLeaves (ExprInput _) _ = []
+  claimLeaves (ExprOutput _) _ = []
+  claimLeaves ExprElement _ = []
+  claimLeaves (ExprElementAttribute _) _ = []
+  claimLeaves ExprTransactionTime _ = []
+  claimLeaves (ExprLiteral _) _ = []
 
-  leavesList : JsonPath -> Nat -> List ExprDesc -> List (JsonPath, Name, Name)
-  leavesList _ _ [] = []
-  leavesList p i (x :: xs) = claimLeaves (p ++ [AtIndex i]) x ++ leavesList p (S i) xs
+  leavesList : (xs : List ExprDesc) -> Places xs -> List ((x : ExprDesc ** At x), Name, Name)
+  leavesList [] PNil = []
+  leavesList (x :: xs) (PCons a rest) = claimLeaves x a ++ leavesList xs rest
 
-  argLeaves : JsonPath -> Nat -> List ArgumentDesc -> List (JsonPath, Name, Name)
-  argLeaves _ _ [] = []
-  argLeaves p i (MkArgument _ v :: xs) = claimLeaves (p ++ [AtIndex i, AtKey "value"]) v ++ argLeaves p (S i) xs
+  leaves1 : (xs : NonEmpty ExprDesc) -> Places1 xs -> List ((x : ExprDesc ** At x), Name, Name)
+  leaves1 (MkNonEmpty x xs) (PFirst a rest) = claimLeaves x a ++ leavesList xs rest
 
-  bindingLeaves : JsonPath -> Nat -> List BindingDesc -> List (JsonPath, Name, Name)
-  bindingLeaves _ _ [] = []
-  bindingLeaves p i (MkBinding _ v :: xs) = claimLeaves (p ++ [AtIndex i, AtKey "value"]) v ++ bindingLeaves p (S i) xs
+  argLeaves : (as : List ArgumentDesc) -> Places as -> List ((x : ExprDesc ** At x), Name, Name)
+  argLeaves [] PNil = []
+  argLeaves (MkArgument n v :: xs) (PCons a rest) = claimLeaves v (argumentValue a) ++ argLeaves xs rest
 
-  armLeaves : JsonPath -> Nat -> List CaseArmDesc -> List (JsonPath, Name, Name)
-  armLeaves _ _ [] = []
-  armLeaves p i (x :: xs) = armLeaf p i x ++ armLeaves p (S i) xs
+  bindingLeaves : (bs : List BindingDesc) -> Places bs -> List ((x : ExprDesc ** At x), Name, Name)
+  bindingLeaves [] PNil = []
+  bindingLeaves (MkBinding n v :: xs) (PCons a rest) = claimLeaves v (bindingValue a) ++ bindingLeaves xs rest
 
-  armLeaf : JsonPath -> Nat -> CaseArmDesc -> List (JsonPath, Name, Name)
-  armLeaf p i (MkCaseArm _ v) = claimLeaves (p ++ [AtIndex i, AtKey "value"]) v
+  armLeaves : (as : List CaseArmDesc) -> Places as -> List ((x : ExprDesc ** At x), Name, Name)
+  armLeaves [] PNil = []
+  armLeaves (MkCaseArm t v :: xs) (PCons a rest) = claimLeaves v (caseArmValue a) ++ armLeaves xs rest
 
-  sourceLeaves : JsonPath -> SourceDesc -> List (JsonPath, Name, Name)
-  sourceLeaves p (SourceQuery _ bind _) = argLeaves (p ++ [AtKey "bind"]) 0 bind
-  sourceLeaves p (SourceCall _ args) = argLeaves (p ++ [AtKey "args"]) 0 args
-  sourceLeaves _ (SourceRelation _) = []
-  sourceLeaves _ (SourceRelationParam _) = []
-  sourceLeaves _ (SourceLet _) = []
-  sourceLeaves _ (SourceAdded _) = []
-  sourceLeaves _ SourceSelf = []
-  sourceLeaves p (SourceBuiltin c) = builtinLeaves p c
-  sourceLeaves p (SourceSumArm c _) = claimLeaves (p ++ [AtKey "cell"]) c
+  arms1Leaves : (as : NonEmpty CaseArmDesc) -> Places1 as -> List ((x : ExprDesc ** At x), Name, Name)
+  arms1Leaves (MkNonEmpty (MkCaseArm t v) xs) (PFirst a rest) = claimLeaves v (caseArmValue a) ++ armLeaves xs rest
 
-  builtinLeaves : JsonPath -> BuiltinDesc -> List (JsonPath, Name, Name)
-  builtinLeaves p (BuiltinRest t x) = claimLeaves (p ++ [AtKey "text"]) t ++ claimLeaves (p ++ [AtKey "prefix"]) x
-  builtinLeaves p (BuiltinSplit t _) = claimLeaves (p ++ [AtKey "text"]) t
-  builtinLeaves p (BuiltinSplitLast t _) = claimLeaves (p ++ [AtKey "text"]) t
-  builtinLeaves p (BuiltinTokens t) = claimLeaves (p ++ [AtKey "text"]) t
-  builtinLeaves p (BuiltinSeries l h) = claimLeaves (p ++ [AtKey "low"]) l ++ claimLeaves (p ++ [AtKey "high"]) h
+  sourceLeaves : (s : SourceDesc) -> At s -> List ((x : ExprDesc ** At x), Name, Name)
+  sourceLeaves (SourceQuery n bind rs) p = argLeaves bind (places (sourceQueryBind p))
+  sourceLeaves (SourceCall f args) p = argLeaves args (places (sourceCallArgs p))
+  sourceLeaves (SourceRelation _) _ = []
+  sourceLeaves (SourceRelationParam _) _ = []
+  sourceLeaves (SourceLet _) _ = []
+  sourceLeaves (SourceAdded _) _ = []
+  sourceLeaves SourceSelf _ = []
+  sourceLeaves (SourceSumArm c t) p = claimLeaves c (sourceSumArmCell p)
+  sourceLeaves (SourceBuiltin (BuiltinRest t x)) p = claimLeaves t (restText p) ++ claimLeaves x (restPrefix p)
+  sourceLeaves (SourceBuiltin (BuiltinSplit t sep)) p = claimLeaves t (splitText p)
+  sourceLeaves (SourceBuiltin (BuiltinSplitLast t sep)) p = claimLeaves t (splitLastText p)
+  sourceLeaves (SourceBuiltin (BuiltinTokens t)) p = claimLeaves t (tokensText p)
+  sourceLeaves (SourceBuiltin (BuiltinSeries l h)) p = claimLeaves l (seriesLow p) ++ claimLeaves h (seriesHigh p)
 
 ||| Every claim a term of p's policy reads, each held by p, or every leaf's refusal at its node. One HeldClaim a
 ||| distinct (claims, field), in first-read order.
 export
-heldBy : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> JsonPath -> ExprDesc -> Outcome (List (HeldClaim s p))
-heldBy s nt p at e =
-  let leaves = claimLeaves at e
-      decided = map (\(q, c, f) => case holdClaim s nt p c.text f.text of
+heldBy : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (e : ExprDesc) -> At e -> Outcome (List (HeldClaim s p))
+heldBy s nt p e at =
+  let leaves = claimLeaves e at
+      decided = map (\((_ ** q), c, f) => case holdClaim s nt p c.text f.text of
                        Right h => Done h
-                       Left k => Refused (MkNonEmpty (MkRefusal (InDescription q) k) [])) leaves
+                       Left k => Refused (MkNonEmpty (refusePlaced q k) [])) leaves
   in mapOutcome distinct (gather decided)
   where
     gather : List (Outcome a) -> Outcome (List a)
@@ -254,11 +253,15 @@ programTermClaims s nt = HeldClaims (\c, f => case programClaim s nt c f of
 export
 programClaimsRead : (s : CheckedSchema) -> NameTable (envOf s) -> List ExprDesc -> List (Decl (envOf s) KClaims)
 programClaimsRead s nt es =
-  reverse (foldl (\acc, (_, c, f) => case programClaim s nt c.text f.text of
+  reverse (foldl (\acc, (c, f) => case programClaim s nt c.text f.text of
                       Left _ => acc
                       Right (d, _) => case elemOfClaims d acc of
                         Found _ => acc
-                        Missing => d :: acc) [] (concatMap (claimLeaves []) es))
+                        Missing => d :: acc) [] (concatMap (leafReads claimOf) es))
+  where
+    claimOf : ExprDesc -> List (Name, Name)
+    claimOf (ExprClaim c a) = [(c, a)]
+    claimOf _ = []
 
 ||| The paths of `e`'s claim leaves that stand as one side of an `=` conjunct of it: the top-level conjunction's (its
 ||| `and`s flattened) equalities, each side a claim leaf, or one under lowerAscii or lowercase (strict builtins: a side

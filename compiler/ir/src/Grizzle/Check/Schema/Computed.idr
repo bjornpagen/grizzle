@@ -57,7 +57,7 @@ faultsOf relation heading column = MkTermFaults unknown (ComputedNotRowLocal rel
                   else UnknownAttribute relation a NoNearest
 
 -- Proved total, or every unproved precondition refused at the term's node.
-proving : {stored : Heading r} -> {t : ScalarTy r} -> RosterSpell r -> JsonPath
+proving : {stored : Heading r} -> {t : ScalarTy r} -> RosterSpell r -> TermAt x
        -> (e : Expr [stored] t) -> (0 local : RowLocal e) -> Outcome (RowTerm stored t)
 proving sp at e local with (unprovedOf e) proof allProved
   _ | [] = Done (CheckedTerm e local allProved)
@@ -67,23 +67,23 @@ proving sp at e local with (unprovedOf e) proof allProved
 ||| (else GZ0090 naming the helper), then every precondition proved (else each refused, PartialOperation where it
 ||| names an operand's bound). checkComputed's second half, exported so it is executed on typed terms directly.
 export
-admitTyped : {stored : Heading r} -> {t : ScalarTy r} -> RosterSpell r -> (at : JsonPath) -> (e : Expr {r} [stored] t) -> (0 local : RowLocal e)
+admitTyped : {stored : Heading r} -> {t : ScalarTy r} -> RosterSpell r -> (at : TermAt x) -> (e : Expr {r} [stored] t) -> (0 local : RowLocal e)
           -> Outcome (RowTerm stored t)
 admitTyped sp at e local = case undefinedHelpersOf e of
     [] => proving sp at e local
     (h :: hs) => Refused (MkNonEmpty (helperRefusal h) (map helperRefusal hs))
   where
     helperRefusal : FixedObj -> Refusal
-    helperRefusal h = refuseAt at (NotImplemented (ComputedCallingHelper (fixedText h)))
+    helperRefusal h = refuseTerm at (NotImplemented (ComputedCallingHelper (fixedText h)))
 
 ||| The verdict of a computed column `column` of `relation` (whose full heading is `heading`, whose stored heading is
 ||| `stored`): its term (at its `writing.expr` node `at`) typed once at exactly the column's type `t` over the stored
 ||| heading, row-local, then admitted (admitTyped); or every refusal of it (an internal error of the typer stays one).
 export
 checkComputed : (TypeResolver r) -> (relation : QualName) -> (heading : (Heading r)) -> (stored : (Heading r)) -> (column : String)
-             -> (t : (ScalarTy r)) -> (at : JsonPath) -> ExprDesc -> Outcome (RowTerm stored t)
-checkComputed resolver relation heading stored column t at term =
-  andThen (typeRowTerm resolver (faultsOf relation heading column) relation stored t at term) (\(e ** local) => admitTyped resolver.spell at e local)
+             -> (t : (ScalarTy r)) -> (term : ExprDesc) -> At term -> Outcome (RowTerm stored t)
+checkComputed resolver relation heading stored column t term at =
+  andThen (typeRowTerm resolver (faultsOf relation heading column) relation stored t term (OnNode at)) (\(e ** local) => admitTyped resolver.spell (OnNode at) e local)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Functions of the typed term

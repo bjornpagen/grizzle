@@ -11,6 +11,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Desc.Located
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
@@ -158,8 +159,8 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
           Found read => case watchNamed (schemaOf (installationLogical c)) "itemsByTag" of
             Missing => "missing watch"
             Found w => case checkWatch (schemaOf (installationLogical c)) (volatilityOf i) w read of
-              Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented ReadOfImported)) []) =>
-                if at == declAt (envOf (schemaOf (installationLogical c))) w then "refused at watch" else "refused elsewhere"
+              Refused (MkNonEmpty (MkRefusal (InPlace pl) (NotImplemented ReadOfImported)) []) =>
+                if placedPath pl == declAt (envOf (schemaOf (installationLogical c))) w then "refused at watch" else "refused elsewhere"
               Refused rs => joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))
               Internal err => renderDoc (iceDoc err)
               Done _ => "admitted"

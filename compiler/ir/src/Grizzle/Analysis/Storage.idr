@@ -23,6 +23,7 @@ import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Storage.Shape
 import Grizzle.Analysis.Storage.Input
 import Grizzle.Analysis.Storage.Decide
+import Grizzle.Desc.Located
 
 %default total
 
@@ -144,10 +145,10 @@ updateReads u =
 -- Each reader's reads: every query, snapshot body, update program and derived definition, by its path.
 allReads : (s : CheckedSchema) -> Admission s -> List (DeclPath, RuleRead)
 allReads s adm =
-  concatMap (\d => tagged d (exprReads False (snd (queryNode adm d)).body)) (declarations (envOf s) KQuery)
-  ++ concatMap (\d => tagged d (concatMap (\b => exprReads False b.body) (neToList (snd (snapshotNode adm d)).bodies)))
+  concatMap (\d => tagged d (exprReads False (fst (queryNode adm d)).body)) (declarations (envOf s) KQuery)
+  ++ concatMap (\d => tagged d (concatMap (\b => exprReads False b.body) (neToList (fst (snapshotNode adm d)).bodies)))
                (declarations (envOf s) KSnapshot)
-  ++ concatMap (\d => tagged d (updateReads (snd (updateNode adm d)))) (declarations (envOf s) KUpdate)
+  ++ concatMap (\d => tagged d (updateReads (fst (updateNode adm d)))) (declarations (envOf s) KUpdate)
   ++ concatMap (\d => case definition s d of
                         DerivedBody dr => tagged d (exprReads False dr.body)
                         _ => []) (declarations (envOf s) KRelation)
@@ -216,7 +217,7 @@ changeEffects s nt ch = case lookupName nt KRelation ch.relation.text of
 -- An update program's effects: each change of each stratum, by relation.
 programInput : (s : CheckedSchema) -> Admission s -> Decl (envOf s) KUpdate -> ProgramInput
 programInput s adm d =
-  let u = snd (updateNode adm d)
+  let u = fst (updateNode adm d)
       effects = concatMap (\st => concatMap (changeEffects s (admissionNames adm)) (neToList st.changes)) (neToList u.strata) in
   MkProgramInput (declPath (envOf s) d) (MkEffects (foldl (\m, (q, es) => insertWithMap (++) q es m) emptyMap effects))
 

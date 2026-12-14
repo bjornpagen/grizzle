@@ -7,6 +7,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import public Grizzle.Check.Place
 
 %default total
 
@@ -17,15 +18,10 @@ data Verdict : Type -> Type where
   ||| The construct refused, each refusal at its node.
   Declined : NonEmpty Refusal -> Verdict a
 
-||| A refusal at a node under `description`.
+||| A verdict of one refusal at a place of the description.
 export
-refuseAt : JsonPath -> RefusalKind -> Refusal
-refuseAt p k = MkRefusal (InDescription p) k
-
-||| A verdict of one refusal at the node.
-export
-declinedAt : JsonPath -> RefusalKind -> Verdict a
-declinedAt p k = Declined (MkNonEmpty (refuseAt p k) [])
+declinedAt : At x -> RefusalKind -> Verdict a
+declinedAt p k = Declined (MkNonEmpty (refusePlaced p k) [])
 
 export
 verdictRefusals : Verdict a -> List Refusal

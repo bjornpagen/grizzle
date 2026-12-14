@@ -5,6 +5,7 @@ module Grizzle.Check.Schema.Resolved
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Temporal
@@ -26,6 +27,11 @@ record ResolvedSide where
   constructor MkResolvedSide
   relation : QualName
   desc : RelationDesc
+  ||| The relation's place.
+  relAt : At desc
+  ||| The side as its constraint states it, and its place.
+  side : SideDesc
+  at : At side
   ||| The side's columns, in the side's order.
   columns : NonEmpty SideColumn
   rows : SideRows

@@ -64,6 +64,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
+import Grizzle.Desc.Wire.Spec
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Predecessor
@@ -189,7 +191,7 @@ record SetWiseInclusion where
   probes : Probes
 
 -- What the writes the schema allows can do to a side's rows; a derived side's, as its definition's relations change.
-rowChange : JsonPath -> RelationDesc -> Verdict RowChange
+rowChange : At x -> RelationDesc -> Verdict RowChange
 rowChange rule r = case r.definition of
   DefinitionBase _ (WriteInsertOnly _) _ => Accepted OnlyArrive
   DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
@@ -208,7 +210,7 @@ indexDemandOf : QualName -> NonEmpty Bits32 -> IndexDemand
 indexDemandOf rel ps = MkIndexDemand rel (positionSet ps)
 
 -- A side's demand: its columns lead an index, refused at the side where their btree entry cannot fit.
-demandOf : (0 kl : KeyLimits) -> List RefinementDesc -> JsonPath -> (child : QualName) -> (parent : QualName) -> ResolvedSide
+demandOf : (0 kl : KeyLimits) -> List RefinementDesc -> At x -> (child : QualName) -> (parent : QualName) -> ResolvedSide
         -> Verdict IndexDemand
 demandOf kl refs at c p s =
   if probeIndexFits kl refs (map (.type) (neToList s.columns))
@@ -255,14 +257,14 @@ declaredPositions r = case r.definition of
 
 -- Which rows of a side the set-wise check names (Side admitted its selection row-local), refused at the side's `where`
 -- where the selection reads none of its attributes.
-sideFilter : JsonPath -> ResolvedSide -> Verdict SideFilter
-sideFilter at s = case s.rows of
+sideFilter : ResolvedSide -> Verdict SideFilter
+sideFilter s = case s.rows of
   AllRows => Accepted EveryRowOf
   SelectedRows sel =>
     let names = selectionReads sel in
     case filter (\(n, _) => elem n names) (declaredPositions s.desc) of
       (r :: rs) => Accepted (Filtered sel (MkNonEmpty r rs))
-      [] => declinedAt (at ++ [AtKey "where"]) (NotImplemented SetWiseSelectionReadsNothing)
+      [] => declinedAt (sideWhere s.at) (NotImplemented SetWiseSelectionReadsNothing)
 
 -- The lock a probe of the parent takes: KEY SHARE only where every write that can move a row away from the probe takes
 -- FOR UPDATE: the paired columns within the primary key, and every row the side's (a selection's columns may be updated
@@ -294,28 +296,28 @@ readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; AsValue => 
 ||| value the reading gives, a key equality like any other); a predecessor over a derived side is refused, its probes
 ||| being its definition's deltas.
 export
-checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
+checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : At x) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
 checkSetWise kl k refs rule c p =
   case both (rowChange rule c.desc) (rowChange rule p.desc) of
     Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
     Accepted (cc, pc) => case (sideReads c, sideReads p) of
       -- an overlap term first (the child's, then the parent's)
-      (OverlapSide, _) => overlapAt "from"
-      (_, OverlapSide) => overlapAt "to"
+      (OverlapSide, _) => overlapAt c
+      (_, OverlapSide) => overlapAt p
       (ReadsOf cr, ReadsOf pr) =>
         let derived = orB (cc == AsDefined) (pc == AsDefined)
             predecessorRefusals : List Refusal
             predecessorRefusals = if derived
-              then (if readsAPredecessor cr then [predecessorAt "from"] else []) ++ (if readsAPredecessor pr then [predecessorAt "to"] else [])
+              then (if readsAPredecessor cr then [predecessorAt c] else []) ++ (if readsAPredecessor pr then [predecessorAt p] else [])
               else []
             ownDemand = indexDemandOf p.relation (neMap (.position) p.columns)
-            parentDemand = if derived then Accepted ownDemand else demandOf kl refs (rule ++ [AtKey "to"]) c.relation p.relation p
+            parentDemand = if derived then Accepted ownDemand else demandOf kl refs p.at c.relation p.relation p
             childDemand = case pc of
               OnlyArrive => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
-              ArriveAndLeave => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
+              ArriveAndLeave => demandOf kl refs c.at c.relation p.relation c
               AsDefined => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
-            filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
+            filters = both (sideFilter c) (sideFilter p)
             paired = zipNe (zipNe (neMap (.attribute) c.columns) cr) (zipNe (neMap (.attribute) p.columns) pr)
         in case predecessorRefusals of
              (x :: xs) => Declined (MkNonEmpty x xs)
@@ -328,10 +330,10 @@ checkSetWise kl k refs rule c p =
                              cf pf cc pc (if derived then ProbeDefinitions else probesOfChange pc (parentLock p) pd cd))
                Declined rs => Declined rs
   where
-    overlapAt : String -> Verdict SetWiseInclusion
-    overlapAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented SetWiseOverlapTerm)
-    predecessorAt : String -> Refusal
-    predecessorAt side = refuseAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented PredecessorOverDerivedSide)
+    overlapAt : ResolvedSide -> Verdict SetWiseInclusion
+    overlapAt side = declinedAt (sideTerms side.at) (NotImplemented SetWiseOverlapTerm)
+    predecessorAt : ResolvedSide -> Refusal
+    predecessorAt side = refusePlaced (sideTerms side.at) (NotImplemented PredecessorOverDerivedSide)
 
 -- One conjunct, or the conjunction of several (a conjunction of one is its operand).
 conjunction : NonEmpty ExprDesc -> ExprDesc
@@ -345,21 +347,31 @@ disjunction [x] = x
 disjunction (x :: xs) = ExprOr (MkNonEmpty x xs)
 
 ||| An inclusion into a constant parent (a derived relation whose definition is a VALUES list, every row named) out of
-||| a base child, as the child's row predicate: its paired attributes equal those of one of the parent's rows, under the
-||| child's selection where it has one (a row it does not pick holds). Its members are known at compile time, so the
-||| check is the child's own CHECK, enforced by PostgreSQL at each row written, and no probe runs. Missing where the
-||| sides are of another kind (a selected parent, an overlap or predecessor term, a derived or imported child).
+||| a base child, as the child's row predicate: its paired attributes, each with the parent's column it equals, the
+||| parent's rows (each value at its place), and the child's rows (under its selection, a row it does not pick holds).
+||| Its members are known at compile time, so the check is the child's own CHECK, enforced by PostgreSQL at each row
+||| written, and no probe runs; it is typed over the child's heading as it stands, never written as a term of the
+||| description (it is no node of it).
+public export
+record ConstantMember where
+  constructor MkConstantMember
+  ||| Each child attribute paired, with the index of the parent's column it equals.
+  pairs : NonEmpty (String, Nat)
+  ||| The parent's rows, each value at its place.
+  rows : List (List (v : ValueDesc ** At v))
+  childRows : SideRows
+
+||| The inclusion as membership in a constant parent; Missing where the sides are of another kind (a selected parent,
+||| an overlap or predecessor term, a derived or imported child).
 export
-memberOfConstant : (from : ResolvedSide) -> (to : ResolvedSide) -> Lookup ExprDesc
+memberOfConstant : (from : ResolvedSide) -> (to : ResolvedSide) -> Lookup ConstantMember
 memberOfConstant c p =
   if not (plainSide p) then Missing
   else case c.terms of
     WithOverlap _ => Missing
     WithPredecessor _ => Missing
     AttributesOnly => case c.desc.definition of
-      DefinitionBase _ _ attrs => case p.desc.definition of
-        DefinitionDerived _ _ (RelValues hd _ tuples) _ => valuesRows attrs hd (map toList tuples)
-        _ => Missing
+      DefinitionBase _ _ attrs => valuesOf attrs p.desc.definition (relationDefinition p.relAt)
       _ => Missing
   where
     allFound : (x -> Lookup y) -> List x -> Lookup (List y)
@@ -367,22 +379,15 @@ memberOfConstant c p =
     allFound f (x :: xs) = case (f x, allFound f xs) of
       (Found v, Found vs) => Found (v :: vs)
       _ => Missing
-    -- one parent row as `a1 = v1 and .. and an = vn` over the child's paired attributes
-    rowOf : List Name -> List Nat -> List ValueDesc -> Lookup ExprDesc
-    rowOf names ixs tuple = case allFound (\(n, i) => mapLookup (\v => ExprCompare CompareEq (ExprField n) (ExprLiteral v)) (indexList i tuple)) (zip names ixs) of
-      Found (e :: es) => Found (conjunction (MkNonEmpty e es))
-      _ => Missing
-    guarded : ExprDesc -> ExprDesc
-    guarded member = case c.rows of
-      AllRows => member
-      SelectedRows sel => ExprOr (MkNonEmpty (ExprNot (conjunction (neMap rowTerm sel.conjuncts))) [member])
-    valuesRows : NonEmpty BaseAttributeDesc -> NonEmpty AttributeDesc -> List (List ValueDesc) -> Lookup ExprDesc
-    valuesRows attrs hd tuples =
+    tupleRow : (t : Vect n ValueDesc ** At t) -> List (v : ValueDesc ** At v)
+    tupleRow (t ** ta) = withPlaces (toList t) (tupleValues ta)
+    valuesOf : NonEmpty BaseAttributeDesc -> (df : DefinitionDesc) -> At df -> Lookup ConstantMember
+    valuesOf attrs (DefinitionDerived k h0 (RelValues hd o tuples) g) da =
       let columns = zip (neToList c.columns) (neToList p.columns)
-          names = allFound (\(cc, _) => mapLookup (.name) (findFirst (\a => a.name.text == cc.attribute) (neToList attrs))) columns
+          names = allFound (\(cc, _) => mapLookup (\a => a.name.text) (findFirst (\a => a.name.text == cc.attribute) (neToList attrs))) columns
           ixs = allFound (\(_, pc) => indexWhere (\a => a.name.text == pc.attribute) (neToList hd)) columns
-      in case names of
-           Found ns@(_ :: _) => case ixs of
-             Found is => mapLookup (\rows => guarded (disjunction rows)) (allFound (rowOf ns is) tuples)
-             Missing => Missing
+          rows = map tupleRow (withPlaces tuples (places (relValuesTuples (relValuesBody (definitionDerivedBody da)))))
+      in case (names, ixs) of
+           (Found (n :: ns), Found (i :: is)) => Found (MkConstantMember (MkNonEmpty (n, i) (zip ns is)) rows c.rows)
            _ => Missing
+    valuesOf _ _ _ = Missing

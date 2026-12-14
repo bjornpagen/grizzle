@@ -14,6 +14,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Desc.Located
 import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
@@ -159,6 +160,7 @@ failing "MkImportContract is private"
 refusedOnce : Either String BundleCheck -> String -> JsonPath -> String -> Bool
 refusedOnce (Right (BundleRefused (MkNonEmpty r []))) root p code =
   andB (userNameText r.installation == root) (andB (refusalCode r.refusal == code) (case r.refusal of
+    MkRefusal (InPlace pl) _ => placedPath pl == p
     MkRefusal (InDescription q) _ => q == p
     _ => False))
 refusedOnce _ _ _ _ = False

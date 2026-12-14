@@ -21,6 +21,8 @@ import Grizzle.Types
 import Grizzle.TypeSpelling
 import public Grizzle.Roster
 import public Grizzle.Schema.Names
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Name
 import Grizzle.UserName
 import Grizzle.Logical.Claim
@@ -136,6 +138,85 @@ export
 boundName : LayerRoot layers -> RootName
 boundName (MkLayerRoot root _) = root
 
+||| The description value a declaration of each kind is.
+public export
+DescOf : SlotKind -> Type
+DescOf KLayer = SchemaDesc
+DescOf KRefinement = RefinementDesc
+DescOf KEnum = EnumerationDesc
+DescOf KSum = SumTypeDesc
+DescOf KRelation = RelationDesc
+DescOf KConstraint = ConstraintDesc
+DescOf KLockGroup = LockGroupDesc
+DescOf KFunction = FnDesc
+DescOf KClaims = ClaimsDesc
+DescOf KQuery = QueryDesc
+DescOf KUpdate = UpdateProgramDesc
+DescOf KPrincipal = PrincipalDesc
+DescOf KLogin = LoginRoleDesc
+DescOf KEndpoint = EndpointDesc
+DescOf KFlow = FlowDesc
+DescOf KPsqlLogin = PsqlLoginDesc
+DescOf KWatch = WatchDesc
+DescOf KPublication = PublicationDesc
+DescOf KSnapshot = SnapshotDesc
+
+||| A declaration's description value at its place in the description the check walked (Grizzle.Desc.Located), captured
+||| once by the check's walk of the layers: a refusal of the declaration stands there, one of a member of it at that
+||| member's step from there.
+public export
+record DeclPlace (k : SlotKind) where
+  constructor MkDeclPlace
+  desc : DescOf k
+  at : At desc
+
+||| Each slotted kind's declarations' places, each table as long as its kind's count.
+public export
+record KindPlaces (c : Counts) where
+  constructor MkKindPlaces
+  layers : Vect c.nLayers (DeclPlace KLayer)
+  refinements : Vect c.nRefinements (DeclPlace KRefinement)
+  enumerations : Vect c.nEnumerations (DeclPlace KEnum)
+  sums : Vect c.nSums (DeclPlace KSum)
+  relations : Vect c.nRelations (DeclPlace KRelation)
+  constraints : Vect c.nConstraints (DeclPlace KConstraint)
+  lockGroups : Vect c.nLockGroups (DeclPlace KLockGroup)
+  functions : Vect c.nFunctions (DeclPlace KFunction)
+  claims : Vect c.nClaims (DeclPlace KClaims)
+  queries : Vect c.nQueries (DeclPlace KQuery)
+  updates : Vect c.nUpdates (DeclPlace KUpdate)
+  principals : Vect c.nPrincipals (DeclPlace KPrincipal)
+  logins : Vect c.nLogins (DeclPlace KLogin)
+  endpoints : Vect c.nEndpoints (DeclPlace KEndpoint)
+  flows : Vect c.nFlows (DeclPlace KFlow)
+  psqlLogins : Vect c.nPsqlLogins (DeclPlace KPsqlLogin)
+  watches : Vect c.nWatches (DeclPlace KWatch)
+  publications : Vect c.nPublications (DeclPlace KPublication)
+  snapshots : Vect c.nSnapshots (DeclPlace KSnapshot)
+
+||| A kind's places.
+public export
+kindPlaces : KindPlaces c -> (k : SlotKind) -> Vect (countOf c k) (DeclPlace k)
+kindPlaces t KLayer = t.layers
+kindPlaces t KRefinement = t.refinements
+kindPlaces t KEnum = t.enumerations
+kindPlaces t KSum = t.sums
+kindPlaces t KRelation = t.relations
+kindPlaces t KConstraint = t.constraints
+kindPlaces t KLockGroup = t.lockGroups
+kindPlaces t KFunction = t.functions
+kindPlaces t KClaims = t.claims
+kindPlaces t KQuery = t.queries
+kindPlaces t KUpdate = t.updates
+kindPlaces t KPrincipal = t.principals
+kindPlaces t KLogin = t.logins
+kindPlaces t KEndpoint = t.endpoints
+kindPlaces t KFlow = t.flows
+kindPlaces t KPsqlLogin = t.psqlLogins
+kindPlaces t KWatch = t.watches
+kindPlaces t KPublication = t.publications
+kindPlaces t KSnapshot = t.snapshots
+
 ||| Every signature but the relations': decided first (passes 0 and 1a), the base every later entry is typed over.
 public export
 record EnvBase where
@@ -143,6 +224,8 @@ record EnvBase where
   roster : Roster
   names : KindTables roster.counts Named
   top : LayerRoot names.layers
+  ||| Each declaration's description value at its place, captured once by the check's walk of the layers.
+  places : KindPlaces roster.counts
   labels : PerVect (\m => Vect (S m.labelsLess) String) roster.enums
   refinements : Vect roster.counts.nRefinements (RefinementSig roster)
   functions : Vect roster.counts.nFunctions (FunctionSig roster)
@@ -244,10 +327,16 @@ public export
 declName : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> QualName
 declName e d = (named e d).namedName
 
-||| Where a declaration was written.
+||| Where a declaration stands in the description the check walked: its description value at its place.
+export
+declPlace : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> DeclPlace k
+declPlace e (MkDecl (MkSlot i)) = index i (kindPlaces e.base.places k)
+
+||| Where a declaration was written, as a path: for the packages that still refuse at paths (plan, analysis, ddl,
+||| lower, compile) until they carry places.
 export
 declAt : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> JsonPath
-declAt e d = (named e d).namedAt
+declAt e d = placedPath (placed (declPlace e d).at)
 
 ||| A declaration's path (its kind and qualified name).
 export

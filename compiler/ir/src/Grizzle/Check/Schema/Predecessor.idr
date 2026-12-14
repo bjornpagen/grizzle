@@ -14,6 +14,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Check.Schema.Verdict
 
 %default total
@@ -79,10 +80,9 @@ headingOf r = case r.definition of
   DefinitionImported _ _ heading => map (\a => (a.name.text, a.type)) (neToList heading)
 
 -- One term resolved to its column.
-termColumn : QualName -> List (String, TypeDesc) -> JsonPath -> (Nat, TermDesc)
+termColumn : QualName -> List (String, TypeDesc) -> (t : TermDesc) -> At t
           -> Verdict PredecessorColumn
-termColumn rel hd p (k, t) =
-  let at = p ++ [AtIndex k] in
+termColumn rel hd t at =
   case t of
     TermAttribute a => case positionIn hd a.text of
       Found (i, ty) => Accepted (ReadsItself (MkSideColumn a.text i ty))
@@ -93,13 +93,6 @@ termColumn rel hd p (k, t) =
       Missing => declinedAt at (UnknownAttribute rel a.text NoNearest)
     TermOverlap _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
 
-indexedNe : NonEmpty a -> NonEmpty (Nat, a)
-indexedNe (MkNonEmpty x xs) = MkNonEmpty (0, x) (go 1 xs)
-  where
-    go : Nat -> List a -> List (Nat, a)
-    go _ [] = []
-    go n (y :: ys) = (n, y) :: go (S n) ys
-
 -- The side, with the proof one of its columns reads a predecessor.
 withPredecessor : (cols : NonEmpty PredecessorColumn) -> Lookup PredecessorSide
 withPredecessor cols with (any Predecessor.isPredecessor (neToList cols)) proof reads
@@ -109,10 +102,10 @@ withPredecessor cols with (any Predecessor.isPredecessor (neToList cols)) proof 
 ||| Resolves a side's terms when one reads a predecessor: each attribute known, each predecessor's type natural, refused at
 ||| its term otherwise.
 export
-checkPredecessorTerms : (relation : QualName) -> RelationDesc -> (at : JsonPath)
-                     -> NonEmpty TermDesc -> Verdict PredecessorSide
-checkPredecessorTerms rel r at ts =
-  case allAccepted (neMap (termColumn rel (headingOf r) at) (indexedNe ts)) of
+checkPredecessorTerms : (relation : QualName) -> RelationDesc -> {ts : NonEmpty TermDesc}
+                     -> (at : At ts) -> Verdict PredecessorSide
+checkPredecessorTerms rel r at =
+  case allAccepted (neMap (\(t ** a) => termColumn rel (headingOf r) t a) (withPlaces1 ts (places1 at))) of
     Declined rs => Declined rs
     Accepted cols => case withPredecessor cols of
       Found side => Accepted side

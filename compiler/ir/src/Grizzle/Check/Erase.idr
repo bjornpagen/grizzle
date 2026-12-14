@@ -118,3 +118,9 @@ eraseExports ls es = concatMap one es
           Missing => []
         else []
       _ => []
+
+||| How many delete policies an erasable group of the installation's layers `all` adds with its erase program (Found, in
+||| the order expandLayer appends them), or Missing where it adds no program.
+export
+addedPolicies : List SchemaDesc -> LockGroupDesc -> Lookup Nat
+addedPolicies all g = mapLookup (\a => length a.policies) (addedOf all g)

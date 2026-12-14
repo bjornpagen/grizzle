@@ -13,6 +13,7 @@ import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
+import Grizzle.Check.Place
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Interval
 import Grizzle.Scalar.Helpers
@@ -268,8 +269,8 @@ partialOf _ _ = Missing
 ||| An unproved precondition as the refusal at a term's node: what the operand must be, or NotImplemented where no
 ||| refusal names it.
 export
-unprovedRefusal : RosterSpell r -> JsonPath -> Unproved r -> Refusal
-unprovedRefusal sp at (MkUnproved fn pre) = MkRefusal (InDescription at) (case partialOf sp pre of
+unprovedRefusal : RosterSpell r -> TermAt x -> Unproved r -> Refusal
+unprovedRefusal sp at (MkUnproved fn pre) = refuseTerm at (case partialOf sp pre of
   Found p => PartialOperation (fnKey sp fn) p
   Missing => NotImplemented (ComputedUnprovedPrecondition (fnKey sp fn)))
 

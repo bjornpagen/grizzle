@@ -23,6 +23,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Temporal
@@ -240,17 +241,21 @@ nativeIndexOf pk us side = case exactTarget (neToList pk) (neToList side) of
     Found (u ** (e, t)) => Found (ViaUnique u e t)
     Missing => Missing
 
-||| A declared key's check: its columns as the side resolved them, sized as a primary key is, or its refusals. `rule` is
-||| the key rule's node (the side's terms at `rule ++ [side, terms]`); `derivedKey` is the derived relation's own key's
+-- Each column beside its term's place (a side has a column per term, in its order).
+columnsAt : NonEmpty (t : TermDesc ** At t) -> NonEmpty SideColumn -> NonEmpty ((t : TermDesc ** At t), String, Lookup TypeDesc)
+columnsAt (MkNonEmpty a as) (MkNonEmpty c cs) = MkNonEmpty (a, c.attribute, Found c.type) (zipWith (\x, y => (x, y.attribute, Found y.type)) as cs)
+
+||| A declared key's check: its columns as the side resolved them, sized as a primary key is, or its refusals, each at its
+||| place in the side (the side's own place, which it carries); `derivedKey` is the derived relation's own key's
 ||| attributes (Found), or Missing for a base relation.
 export
-declaredKey : (0 kl : KeyLimits) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (derivedKey : Lookup (NonEmpty String))
+declaredKey : (0 kl : KeyLimits) -> (refinements : List RefinementDesc) -> (derivedKey : Lookup (NonEmpty String))
            -> ResolvedSide -> Verdict (NonEmpty SideColumn)
-declaredKey kl rs rule derivedKey side =
-  let sideAt = rule ++ [AtKey "side"]
-      termsAt = sideAt ++ [AtKey "terms"]
+declaredKey kl rs derivedKey side =
+  let termsAt = sideTerms side.at
+      termPlaces = withPlaces1 side.side.terms (places1 termsAt)
       names = map (.attribute) (neToList side.columns)
-      sizing = (keyCheck kl rs side.relation termsAt (neMap (\c => (c.attribute, Found c.type)) side.columns)).refusals
+      sizing = (keyCheck kl rs side.relation termsAt (columnsAt termPlaces side.columns)).refusals
       rowsAndTerms = case (side.rows, side.terms) of
         (AllRows, AttributesOnly) => []
         -- a key over selected rows of a base relation: a partial unique index over its columns WHERE its selection holds
@@ -258,20 +263,20 @@ declaredKey kl rs rule derivedKey side =
         -- predecessor term, no index states it yet
         (SelectedRows _, AttributesOnly) => case derivedKey of
           Missing => []
-          Found _ => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
-        (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
+          Found _ => [refusePlaced (sideWhere side.at) (NotImplemented KeyOverSelectedRows)]
+        (SelectedRows _, _) => [refusePlaced (sideWhere side.at) (NotImplemented KeyOverSelectedRows)]
         -- PostgreSQL holds one overlap term, last, after at least one equality column (WITHOUT OVERLAPS); its GiST index
         -- holds a non-range equality column by btree_gist's operator class, which every installation installs (Ddl.Alter
         -- InstallExtensions)
         (AllRows, WithOverlap t) => case (t.overlaps, length names) of
-          (MkNonEmpty o [], S (S n)) => if o == S n then []
-            else [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented KeyOverlapBeforeLast)]
-          (MkNonEmpty _ [], _) => [refuseAt termsAt (NotImplemented KeyOfOverlapAlone)]
-          (MkNonEmpty _ (o :: _), _) => [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented KeyOfTwoOverlaps)]
-        (AllRows, WithPredecessor _) => [refuseAt termsAt (NotImplemented KeyOverPredecessors)]
+          (MkNonEmpty (o, (_ ** oa)) [], S (S n)) => if o == S n then []
+            else [refusePlaced oa (NotImplemented KeyOverlapBeforeLast)]
+          (MkNonEmpty _ [], _) => [refusePlaced termsAt (NotImplemented KeyOfOverlapAlone)]
+          (MkNonEmpty _ ((_, (_ ** oa)) :: _), _) => [refusePlaced oa (NotImplemented KeyOfTwoOverlaps)]
+        (AllRows, WithPredecessor _) => [refusePlaced termsAt (NotImplemented KeyOverPredecessors)]
       overDerived = case derivedKey of
         Found own => if all (\k => elem k names) (neToList own) then []
-                     else [refuseAt termsAt (NotImplemented DerivedKeyBeyondOwn)]
+                     else [refusePlaced termsAt (NotImplemented DerivedKeyBeyondOwn)]
         Missing => []
   in case sizing ++ rowsAndTerms ++ overDerived of
        [] => Accepted side.columns

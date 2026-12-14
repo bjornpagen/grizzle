@@ -17,6 +17,7 @@ import Grizzle.Schema.Names
 import Grizzle.Check.Resolve
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Place
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Derived
 import Grizzle.Check.Schema.TupleConstraint
@@ -147,8 +148,8 @@ buildPolicy s nt p =
       rows cr = case rowsView cr of
         AllOf => Done AllRows
         -- typed reading exactly the claims its admission resolved, each p's own
-        Restricted w pr hs => mapOutcome RowsWhere
-          (buildRowPred (withClaims (heldTermClaims s hs) (declEnv s nt RowRule (declName (envOf s) p.principal).schema w)) h pr) in
+        Restricted pr w hs => mapOutcome RowsWhere
+          (buildRowPred (withClaims (heldTermClaims s hs) (declEnv s nt RowRule (declName (envOf s) p.principal).schema (placedPath (placed w)))) h pr) in
   mapOutcome (\rs => MkBuiltPolicy (declPath (envOf s) p.principal) (declName (envOf s) p.relation) h rs (policyAt p.policy) FromPolicy)
     (rows (policyRows p.policy))
 
@@ -190,7 +191,7 @@ scopePolicies s (MkSomeScope p sc) = concatMap one (filter (isBase s) (declarati
 ||| every row (a scoped relation in an opened layer is refused by the check, so none is here).
 openPolicies : (s : CheckedSchema) -> List (BuiltPolicy (rosterOf (envOf s))) -> Opened s -> List (BuiltPolicy (rosterOf (envOf s)))
 openPolicies s covered o =
-  map (\r => MkBuiltPolicy (declPath (envOf s) o.principal) (declName (envOf s) r) (heading (envOf s) r) AllRows o.at FromOpen)
+  map (\r => MkBuiltPolicy (declPath (envOf s) o.principal) (declName (envOf s) r) (heading (envOf s) r) AllRows (openedAt o) FromOpen)
       (filter (\r => isBase s r && (declName (envOf s) r).schema == MkSchemaName o.layer && not (reached r)) (declarations (envOf s) KRelation))
   where
     reached : Decl (envOf s) KRelation -> Bool
@@ -295,7 +296,7 @@ buildSideRows : (cat : CheckedSchema) -> DeclPath -> (rel : QualName) -> (h : He
 buildSideRows _ _ _ _ EveryRowOf = Done EveryRowIR
 buildSideRows cat c rel h (Filtered sel _) =
   mapOutcome SelectedIR
-    (typeRowPredicate (typeResolver cat) faults rel h c (ConjunctArray sel.at (neMap rowTerm sel.conjuncts)))
+    (typeRowPredicate (typeResolver cat) faults rel h c (ConjunctArray sel.first sel.rest (OnNode sel.at)))
   where
     faults : TermFaults RowScope
     faults = MkTermFaults (\a => UnknownAttribute rel a NoNearest) (TupleNotRowLocal c.declName)

@@ -15,6 +15,7 @@ import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Check.Schema.Verdict
 
 %default total
@@ -233,10 +234,10 @@ isAccumulated _ = False
 ||| them checks continue its owner's count, or as its position), and its count a natural written as accumulated from 0.
 export
 checkSequence : (sameType : TypeDesc -> TypeDesc -> Bool) -> List (Nat, SchemaDesc) -> (constraint : QualName)
-             -> (rule : JsonPath) -> SideDesc -> SlotsDesc -> SequenceWritingDesc -> Verdict SequenceAt
-checkSequence sameType layers c rp m slots w = case (relationNamed layers m.relation.text, relationNamed layers slots.owner.text) of
-    (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "relation"]) (UnknownDeclaration DeclRelation m.relation.text NoNearest)
-    (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "owner"]) (UnknownDeclaration DeclRelation slots.owner.text NoNearest)
+             -> (m : SideDesc) -> (slots : SlotsDesc) -> (w : SequenceWritingDesc) -> (rule : At (RuleSequence m slots w)) -> Verdict SequenceAt
+checkSequence sameType layers c m slots w rp = case (relationNamed layers m.relation.text, relationNamed layers slots.owner.text) of
+    (Missing, _) => declinedAt (sideRelation (ruleSequenceMember rp)) (UnknownDeclaration DeclRelation m.relation.text NoNearest)
+    (_, Missing) => declinedAt (slotsOwner (ruleSequenceSlots rp)) (UnknownDeclaration DeclRelation slots.owner.text NoNearest)
     (Found (mq, md), Found (oq, od)) => case (baseAttributes md, baseAttributes od, plainTerms m) of
       (Found (_, mas), Found (okey, oas), Found ts) =>
         let (gs, pos) = initLast ts in
@@ -245,8 +246,8 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
           Found pairs =>
             if not (all (typed mas oas) (neToList pairs)) then refused SequenceGroupNotOwnerKey
             else case (attributeNamed mas pos.text, attributeNamed oas slots.count.text) of
-              (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "terms"]) (UnknownAttribute mq pos.text NoNearest)
-              (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute oq slots.count.text NoNearest)
+              (Missing, _) => declinedAt (sideTerms (ruleSequenceMember rp)) (UnknownAttribute mq pos.text NoNearest)
+              (_, Missing) => declinedAt (slotsCount (ruleSequenceSlots rp)) (UnknownAttribute oq slots.count.text NoNearest)
               (Found p, Found n) => case (positionWritten w p.writing, p.type, n.type, startOf n.writing) of
                 (True, TypeScalar ScalarNatural, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs (PositionAt pos.text) slots.count.text)
                 _ => refused SequenceSlotsMiswritten
@@ -271,14 +272,14 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
 
 -- An accumulator's refusals against its plane: none where it is of the plane's type, written as accumulated, from
 -- the monoid's identity. A plane is a built-in integer type (planeType), so its spelling names no slot.
-accumulatorRefusals : (fold : QualName) -> JsonPath -> (plane : (ScalarTy r)) -> Carries {r} m plane -> List BaseAttributeDesc
+accumulatorRefusals : (fold : QualName) -> At x -> (plane : (ScalarTy r)) -> Carries {r} m plane -> List BaseAttributeDesc
                    -> Name -> List Refusal
 accumulatorRefusals f rp plane admits as a = case attributeNamed as a.text of
-  Missing => [refuseAt rp (FamilyRefused f (FoldNotAccumulated a))]
+  Missing => [refusePlaced rp (FamilyRefused f (FoldNotAccumulated a))]
   Found b =>
-    if not (case planeType b.type of { Found t => t == plane; Missing => False }) then [refuseAt rp (FamilyRefused f (FoldPlaneType a (spellIn slotSpeller plane)))]
-    else if not (isAccumulated b.writing) then [refuseAt rp (FamilyRefused f (FoldNotAccumulated a))]
-    else if not (case startOf b.writing of { Found v => v == identity admits; Missing => False }) then [refuseAt rp (FamilyRefused f (FoldStartNotIdentity a))]
+    if not (case planeType b.type of { Found t => t == plane; Missing => False }) then [refusePlaced rp (FamilyRefused f (FoldPlaneType a (spellIn slotSpeller plane)))]
+    else if not (isAccumulated b.writing) then [refusePlaced rp (FamilyRefused f (FoldNotAccumulated a))]
+    else if not (case startOf b.writing of { Found v => v == identity admits; Missing => False }) then [refusePlaced rp (FamilyRefused f (FoldStartNotIdentity a))]
     else []
 
 -- What a fold's step names after its group: the step (count's one, or a value) and the pair, at its monoid.
@@ -304,11 +305,11 @@ stepShape m rest = case readsValue m of
 ||| monoid's identity.
 export
 checkFold : List (Nat, SchemaDesc) -> (sequences : List (String, Lookup SequenceAt)) -> (fold : QualName)
-         -> (rule : JsonPath) -> (family : Name) -> (monoid : MonoidDesc) -> (step : SideDesc) -> (end : SideDesc)
+         -> (family : Name) -> (monoid : MonoidDesc) -> (step : SideDesc) -> (end : SideDesc) -> (rule : At (RuleFold family monoid step end))
          -> Verdict (FoldAt r)
-checkFold layers sequences f rp family m step end = case lookupAssoc family.text sequences of
-  Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyNotSequence family))
-  Found Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyRefused family))
+checkFold layers sequences f family m step end rp = case lookupAssoc family.text sequences of
+  Missing => declinedAt (ruleFoldFamily rp) (FamilyRefused f (FoldFamilyNotSequence family))
+  Found Missing => declinedAt (ruleFoldFamily rp) (FamilyRefused f (FoldFamilyRefused family))
   Found (Found sq) =>
     if step.relation.text /= sq.member.name then refused FoldStepNotMember
     else if end.relation.text /= sq.owner.name then refused FoldEndNotOwner
@@ -377,10 +378,10 @@ accumulatorsNamed _ = []
 ||| as accumulated from 0. Its members are unordered: no position.
 export
 checkCounted : (sameType : TypeDesc -> TypeDesc -> Bool) -> List (Nat, SchemaDesc) -> (constraint : QualName)
-            -> (rule : JsonPath) -> SideDesc -> SlotsDesc -> Verdict SequenceAt
-checkCounted sameType layers c rp m slots = case (relationNamed layers m.relation.text, relationNamed layers slots.owner.text) of
-    (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "relation"]) (UnknownDeclaration DeclRelation m.relation.text NoNearest)
-    (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "owner"]) (UnknownDeclaration DeclRelation slots.owner.text NoNearest)
+            -> (m : SideDesc) -> (slots : SlotsDesc) -> (rule : At (RuleCounted m slots)) -> Verdict SequenceAt
+checkCounted sameType layers c m slots rp = case (relationNamed layers m.relation.text, relationNamed layers slots.owner.text) of
+    (Missing, _) => declinedAt (sideRelation (ruleCountedMember rp)) (UnknownDeclaration DeclRelation m.relation.text NoNearest)
+    (_, Missing) => declinedAt (slotsOwner (ruleCountedSlots rp)) (UnknownDeclaration DeclRelation slots.owner.text NoNearest)
     (Found (mq, md), Found (oq, od)) => case (baseAttributes md, baseAttributes od, plainTerms m) of
       (Found (_, mas), Found (okey, oas), Found ts) =>
         let key = map (.text) (neToList okey)
@@ -389,7 +390,7 @@ checkCounted sameType layers c rp m slots = case (relationNamed layers m.relatio
           (g :: gs', k :: ks) =>
             if length gs' /= length ks || not (all (typed mas oas) (zip (g :: gs') (k :: ks))) then refused SequenceGroupNotOwnerKey
             else case attributeNamed oas slots.count.text of
-              Missing => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute oq slots.count.text NoNearest)
+              Missing => declinedAt (slotsCount (ruleCountedSlots rp)) (UnknownAttribute oq slots.count.text NoNearest)
               Found n => case (n.type, startOf n.writing) of
                 (TypeScalar ScalarNatural, Found 0) =>
                   Accepted (MkSequenceAt mq oq (MkNonEmpty (g, k) (zip gs' ks)) CountedAt slots.count.text)

@@ -29,6 +29,8 @@ import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Desc.Ast
+import Grizzle.Check.Place
 import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Logical.Write
@@ -448,8 +450,16 @@ notElemClock (_ :: rest) none (There e) = notElemClock rest (\(h' ** e') => none
 
 -- A refusal at a stamped column.
 refuseColumn : {s : CheckedSchema} -> (r : Decl (envOf s) KRelation) -> Column s r -> RefusalKind -> Refusal
-refuseColumn r c k =
-  MkRefusal (InDescription (declAt (envOf s) r ++ [AtKey "definition", AtKey "attributes", AtIndex (columnPos c)])) k
+refuseColumn r c k = case declPlace (envOf s) r of
+    MkDeclPlace rd ra => columnAt rd.definition (relationDefinition ra)
+  where
+    -- the stamped column's attribute, by its name (a base relation's: every stamped column is one)
+    columnAt : (df : DefinitionDesc) -> At df -> Refusal
+    columnAt (DefinitionBase key m attrs) da =
+      case findFirst (\(a ** _) => a.name.text == userNameText (columnName s c)) (neToList (withPlaces1 attrs (places1 (definitionBaseAttributes da)))) of
+        Found (_ ** aa) => refusePlaced aa k
+        Missing => refusePlaced da k
+    columnAt _ da = refusePlaced da k
 
 -- The carriers a decision follows at most: the catalogue's column count, past which a chain of references repeats a
 -- column (a cycle, which reaches no clock).

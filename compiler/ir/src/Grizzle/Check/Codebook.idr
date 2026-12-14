@@ -18,6 +18,8 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Refusal
+import Grizzle.Desc.Ast
+import Grizzle.Check.Place
 import Grizzle.Desc.History
 import Grizzle.Roster
 import Grizzle.Schema.Env
@@ -87,8 +89,8 @@ enumCodeOf cb q h = case enumCodesOf cb q of
 maxSlots : Nat
 maxSlots = 32768
 
-refuseAt : JsonPath -> RefusalKind -> Outcome a
-refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
+refusedPlaced : At x -> RefusalKind -> Outcome a
+refusedPlaced p k = Refused (neSingleton (refusePlaced p k))
 
 -- An enumeration's declared labels and whether their order is meaningful: an ordered one's in declaration order, an
 -- unordered one's in canonical order.
@@ -100,7 +102,7 @@ declared e d = case enumOrder e d of
 ||| The enumerated type of one enumeration at this version, carried from its previous enumerated type: every previous code kept, a handle
 ||| no longer declared retired, each new handle appended in the enumeration's order. An ordered enumeration that
 ||| declares a new handle before a kept one, reorders kept ones, or changes its order state, is refused at its node.
-nextEnumCodes : (e : SchemaEnv) -> JsonPath -> QualName -> Lookup EnumCodes -> Decl e KEnum -> Outcome EnumCodes
+nextEnumCodes : (e : SchemaEnv) -> At x -> QualName -> Lookup EnumCodes -> Decl e KEnum -> Outcome EnumCodes
 nextEnumCodes env at q prev e =
   let (st, hs) = declared env e in
   case prev of
@@ -116,17 +118,17 @@ nextEnumCodes env at q prev e =
       case (st, r.order) of
         (Ordered, Ordered) =>
           if keptNow /= filter (\h => elem h hs) kept
-            then refuseAt at (NotImplemented (ReorderingKeptHandles q))
+            then refusedPlaced at (NotImplemented (ReorderingKeptHandles q))
             else if not (suffixOfDeclared hs new)
-              then refuseAt at (NotImplemented (HandleBeforeKept q))
+              then refusedPlaced at (NotImplemented (HandleBeforeKept q))
               else fits (MkEnumCodes q st (slots ++ map Live new))
         (Unordered, Unordered) => fits (MkEnumCodes q st (slots ++ map Live new))
-        _ => refuseAt at (NotImplemented (ChangingOrderedness q))
+        _ => refusedPlaced at (NotImplemented (ChangingOrderedness q))
   where
     -- A code is a smallint, never reused: an enumeration's slots, retired ones included, number at most 32768.
     fits : EnumCodes -> Outcome EnumCodes
     fits r = if length r.slots <= maxSlots then Done r
-               else refuseAt at (NotImplemented (EnumerationPastCodes q))
+               else refusedPlaced at (NotImplemented (EnumerationPastCodes q))
     -- Every new handle stands after every kept one in the declared order: the new ones are a suffix of it.
     suffixOfDeclared : List String -> List String -> Bool
     suffixOfDeclared hs new = drop (minus (length hs) (length new)) hs == new
@@ -137,7 +139,7 @@ nextEnumCodes env at q prev e =
 export
 nextCodebook : Codebook -> (s : CheckedSchema) -> Outcome Codebook
 nextCodebook prev s =
-  mapOutcome MkCodebook (gatherAll (\d => nextEnumCodes (envOf s) (declAt (envOf s) d) (declName (envOf s) d)
+  mapOutcome MkCodebook (gatherAll (\d => nextEnumCodes (envOf s) (declPlace (envOf s) d).at (declName (envOf s) d)
                                                       (enumCodesOf prev (declName (envOf s) d)) d)
                                    (declarations (envOf s) KEnum))
 

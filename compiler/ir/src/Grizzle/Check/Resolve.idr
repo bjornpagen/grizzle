@@ -12,6 +12,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Schema.Env
 import Grizzle.Check.Schema.Verdict
+import Grizzle.Check.Place
 
 %default total
 
@@ -107,9 +108,10 @@ export
 lookupName : NameTable e -> (k : SlotKind) -> String -> Lookup (Decl e k)
 lookupName t k n = lookupMap n (slots t k)
 
-||| A declaration of a kind by its name, refused at `p` as an unknown declaration where the env declares none.
+||| A declaration of a kind by its name, refused at the name's place `p` as an unknown declaration where the env declares
+||| none.
 export
-resolve : NameTable e -> (k : SlotKind) -> JsonPath -> String -> Outcome (Decl e k)
+resolve : NameTable e -> (k : SlotKind) -> TermAt x -> String -> Outcome (Decl e k)
 resolve t k p n = case lookupName t k n of
   Found d => Done d
-  Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration (slotDeclKind k) n NoNearest)) [])
+  Missing => Refused (MkNonEmpty (refuseTerm p (UnknownDeclaration (slotDeclKind k) n NoNearest)) [])

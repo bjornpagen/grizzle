@@ -14,6 +14,7 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Desc.Located
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
@@ -254,6 +255,7 @@ derivedChecks = do
                      (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText "timeback"))) [yIs True])))] in
            case (checkSchema pg) (inputOf d) of
              Refused rs => all (\q => case q.at of
+                                       InPlace pl => nodeIndex d (placedPath pl) == Found (placedNode pl)
                                        InDescription p => case nodeIndex d p of { Found _ => True; Missing => False }
                                        _ => False) (neToList rs)
              _ => False)
