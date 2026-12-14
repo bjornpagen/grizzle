@@ -610,7 +610,9 @@ const ruleOf = (
 					equalities.push(gate.expr)
 					break
 				case "claims":
-					gates.push(...gate.conjuncts)
+					for (const conjunct of gate.conjuncts) {
+						gates.push(conjunct)
+					}
 					break
 				case "gapped":
 					break

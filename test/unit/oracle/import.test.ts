@@ -402,8 +402,8 @@ export const aClaimGateIsItsProgramsGate = property.exhaust(
 		kills: [
 			{
 				file: "packages/oracle/src/import/desc.ts",
-				original: "\t\t\t\t\tgates.push(...gate.conjuncts)",
-				replacement: "\t\t\t\t\tequalities.push(...gate.conjuncts)",
+				original: "\t\t\t\t\t\tgates.push(conjunct)",
+				replacement: "\t\t\t\t\t\tequalities.push(conjunct)",
 				why: "A gate over claims is a selection of its change, so a refused caller writes nothing where v1 and v2 refuse the call (NotPermitted), and the engine refuses its claim leaves."
 			}
 		]
