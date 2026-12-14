@@ -654,3 +654,9 @@ rootsIndexed s = toList (zip (indices (S s.nExtraRoots)) s.roots)
 export
 rootsOf : FlowSigs -> NonEmpty RootKind
 rootsOf s = let (r :: rs) = s.roots in MkNonEmpty r (toList rs)
+
+||| A pair as a vector of two, for a two-column VALUES tuple (here, beside Data.Vect, so no module writing List literals
+||| imports Vect).
+export
+vect2 : a -> a -> Vect 2 a
+vect2 x y = [x, y]

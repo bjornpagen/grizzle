@@ -62,14 +62,23 @@ dueQuery at ns f ins k = mintComposed at f.stem f.sigs (DueQuery k) `andThen` \n
       theTask : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> List (BindingOf s)
       theTask = [Bind ColRoot (task ColRoot), Bind ColTask (task ColTask)]
       ofKind = atom ns RTask [Bind ColKind (kindValue ns TaskKinds (kindName f.sigs k))]
+      -- a kind using a paused target is not due (ClaimAttempt would not claim it)
+      unpaused : List ExprDesc
+      unpaused = (case pausingOf f of
+          Unpausable => []
+          Pausable _ => [absent ns RPausedKind [Bind ColKind (task ColKind)]])
+        -- nor a task awaiting a fact
+        ++ (case awaitingOf f of
+          Unawaited => []
+          Awaits => [absent ns RAwaiting theTask])
       first = MkRule (ofKind :: inAtoms)
-                [ExprCompare CompareLe (task ColDue) now, absent ns RClaim theTask, absent ns RResult theTask]
+                ([ExprCompare CompareLe (task ColDue) now, absent ns RClaim theTask, absent ns RResult theTask] ++ unpaused)
                 (MkNonEmpty (den ColRoot (task ColRoot)) (den ColTask (task ColTask) :: den ColDue (task ColDue) :: inCols))
       requeue : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RRequeue) c} -> ExprDesc
       requeue c = attrOf (Fixed RRequeue) requeueAt c
       again = MkRule (ofKind :: inAtoms ++ [atom ns RRequeue theTask])
-                [ ExprCompare CompareLe (requeue ColDue) now
-                , absent ns RClaim (theTask ++ [Bind ColAttempt (requeue ColNext)]), absent ns RResult theTask ]
+                ([ ExprCompare CompareLe (requeue ColDue) now
+                , absent ns RClaim (theTask ++ [Bind ColAttempt (requeue ColNext)]), absent ns RResult theTask ] ++ unpaused)
                 (MkNonEmpty (den ColRoot (task ColRoot)) (den ColTask (task ColTask) :: den ColDue (requeue ColDue) :: inCols)) in
   Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty first [again]) ColDue) [] [])
 

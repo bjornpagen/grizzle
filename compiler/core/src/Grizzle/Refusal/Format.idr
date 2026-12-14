@@ -865,6 +865,12 @@ unimplementedDoc (DenSeatFieldUnheld r n) =
     <+> ", a field its request does not hold (a derived root's seat reads its key fields)"
 unimplementedDoc (DenIdleAtAdmission r) =
   "den root " <+> Quote (QName r.text) <+> "'s idle precondition at admission"
+unimplementedDoc (DenRetryOnce k) =
+  "den kind " <+> Quote (QName k.text) <+> "'s retry once (a spent attempt ending the task)"
+unimplementedDoc (DenWaitsOnce k) =
+  "den kind " <+> Quote (QName k.text) <+> "'s waits once"
+unimplementedDoc (DenResourceSeats k r) =
+  "den kind " <+> Quote (QName k.text) <+> "'s seat of the resource " <+> Quote (QName r.text) <+> " (its concurrency bound)"
 unimplementedDoc (DenReadOfNonUnion t q) =
   "den task " <+> Quote (QName t.text) <+> "'s read of the query " <+> Quote (QName q.text) <+> ", whose body is no union of rules"
 unimplementedDoc (DenSpawnEachOfMissing e sq) =

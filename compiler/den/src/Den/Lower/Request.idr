@@ -12,7 +12,7 @@
 ||| request program's relation parameter of the same heading), so a missing, extra or mistyped field is no row. A
 ||| request of a key already requested with the same input is the planner's identical replay (accepted, nothing
 ||| written); the same key with another given input is another row under the stored root, refused whole by the
-||| relation's key (v1's RequestedWith). Admission (the root's row, its exclusive seat, its precondition, its start) is den's, from these
+||| relation's key. Admission (the root's row, its exclusive seat, its precondition, its start) is den's, from these
 ||| rows, under the root's lock, so a request decides nothing a concurrent request could contradict.
 module Den.Lower.Request
 
@@ -32,7 +32,7 @@ import Den.Lower.Payload
 %default total
 
 ||| A commanded root kind's request heading: the fields its identity digests, then the fields it only carries. A given
-||| root is named by its request's key, den's own column `key`, a text the caller chooses (v1's key: the same key asked
+||| root is named by its request's key, den's own column `key`, a text the caller chooses (the same key asked
 ||| again is the same root), and carries its input; a derived root is named by its declared key fields and carries
 ||| nothing (its input is its query's).
 public export

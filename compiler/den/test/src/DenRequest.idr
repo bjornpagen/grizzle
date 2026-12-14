@@ -88,6 +88,7 @@ cases =
   , MkCase "fixtures/commit-through.desc" "golden/commit-through/"
   , MkCase "fixtures/commit-through-unknown.desc" "golden/commit-through-unknown/"
   , MkCase "fixtures/commit-clock.desc" "golden/commit-clock/"
+  , MkCase "fixtures/retry-once.desc" "golden/retry-once/"
   , MkCase "fixtures/task-reads.desc" "golden/task-reads/"
   , MkCase "fixtures/task-reads-unknown.desc" "golden/task-reads-unknown/"
   , MkCase "fixtures/each-draft.desc" "golden/each-draft/"

@@ -22,6 +22,7 @@
 module Den.Lower.Programs
 
 import Data.List
+import Data.Fin
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -39,6 +40,7 @@ import Den.Lower.Payload
 import Den.Lower.Spawn
 import Den.Lower.Reads
 import Den.Lower.Due
+import Den.Lower.Forms
 import Den.Lower.Manifest
 
 %default total
@@ -90,8 +92,8 @@ ofTheTask cs = MkNonEmpty (Out ColRoot (param PRoot)) (Out ColTask (param PTask)
 
 -- Claim -------------------------------------------------------------------------------------------------------------
 
-claimProgram : FlowNames -> UpdateProgramDesc
-claimProgram ns =
+claimProgram : FlowNames -> Pausing -> Awaiting -> UpdateProgramDesc
+claimProgram ns pausing awaiting =
   oneStratumProgram (ns.program PClaim) ModeCall
     [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
     (one (insert ns RClaim (MkNonEmpty first [again])))
@@ -103,15 +105,25 @@ claimProgram ns =
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
+    -- a kind using a paused target is not claimed (its claims already held run on)
+    unpaused : ExprDesc -> List ExprDesc
+    unpaused kind = (case pausing of
+        Unpausable => []
+        Pausable _ => [absent ns RPausedKind [Bind ColKind kind]])
+      -- nor a task whose awaited fact does not exist yet
+      ++ (case awaiting of
+        Unawaited => []
+        Awaits => [absent ns RAwaiting theTask])
     first : RuleOf (Fixed RClaim)
     first = into RClaim [atom ns RTask theTask]
-              [cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns]
+              ([cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns] ++ unpaused (own RTask ColKind))
               (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColHolder (param PHolder)
                          , Out ColUntil until ])
     again : RuleOf (Fixed RClaim)
-    again = into RClaim [atom ns RRequeue theTask]
-              [ cmp CompareLe (own RRequeue ColDue) now
+    again = into RClaim [atom ns RRequeue theTask, atom ns RTask theTask]
+              ([ cmp CompareLe (own RRequeue ColDue) now
               , absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)]), unresulted ns ]
+              ++ unpaused (attrOf (Fixed RTask) (safeNat 1) ColKind))
               (ofTheTask [Out ColAttempt (own RRequeue ColNext), Out ColHolder (param PHolder), Out ColUntil until])
     mine : RuleDesc
     mine = MkRule [atom ns RClaim (withTask [Bind ColHolder (param PHolder)])]
@@ -589,11 +601,58 @@ lapseProgram ns = requeueing ns PLapse ByAnyone [] passed (ExprLiteral (howValue
 
 ||| Every attempt program of a flow's module, each by the program it is.
 export
-attemptPrograms : DenModule f -> NonEmpty (DenProgram, UpdateProgramDesc)
-attemptPrograms m =
+||| <P>Awaiting(root, task): a task of a kind that awaits facts while any of them is absent, each fact the row of an app
+||| relation at the key the task's input names (Den.Flow.Await): one rule per await, over the task's row of that kind and
+||| its input row (atom 1), the fact's absence a keyed antijoin. No claim takes, and no Due lists, an awaiting task.
+awaitingDecls : FlowNames -> (f : Flow) -> FlowInputs f.sigs -> List RelationDesc
+awaitingDecls ns f ins = case awaitingOf f of
+  Unawaited => []
+  Awaits => case concatMap rulesOf (taskIxs f.sigs) of
+    [] => []
+    (r :: rs) => [MkRelation (ns.relation RAwaiting) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColRoot) [colName ColTask]))
+                    (MkNonEmpty (MkAttribute (colName ColRoot) sha256) [MkAttribute (colName ColTask) sha256])
+                    (RelRules (MkNonEmpty r rs)) [])]
+  where
+    task : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RTask) c} -> ExprDesc
+    task c = attrOf (Fixed RTask) (safeNat 0) c
+    rulesOf : Fin f.sigs.nTasks -> List RuleDesc
+    rulesOf i = let t = taskAt f.sigs i in case heldInput (inputAt ins (TaskIx i)) of
+      [ti] => map (\a => MkRule [ atom ns RTask [Bind ColKind (kindValue ns TaskKinds t.name)], inputAtom ti (task ColRoot) (task ColTask) ]
+                       [ExprAntijoin (SourceRelation a.relation) (map (\b => MkBinding b.keyField (ExprAttribute (safeNat 1) b.inputField)) (neToList a.key))]
+                       (MkNonEmpty (MkProjected (colName ColRoot) (HeadTerm (task ColRoot))) [MkProjected (colName ColTask) (HeadTerm (task ColTask))]))
+                  t.awaits
+      _ => []
+
+||| An operator's pause and resume of a pause target (a resource or a pause handle), `<stem>Pause(target)` and
+||| `<stem>Resume(target)`: a pause takes the target's first turn where it has none, else the turn its latest resumption
+||| names (`next`); a resume ends the latest pausing. Each is a no-op where the target already is paused, or is not.
+pausePrograms : FlowNames -> Pausing -> List (DenProgram, UpdateProgramDesc)
+pausePrograms _ Unpausable = []
+pausePrograms ns (Pausable _) =
+  [ (PPause, oneStratumProgram (ns.program PPause) ModeCall [targetParam]
+      (one (insert ns RPausing (MkNonEmpty
+        (into RPausing [] [absent ns RPausing [Bind ColTarget (param PTarget), Bind ColTurn firstTurn]]
+          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn firstTurn]))
+        [into RPausing [atom ns RPausingTip [Bind ColTarget (param PTarget)], atom ns RResumption [Bind ColTarget (param PTarget), Bind ColTurn tipTurn]] []
+          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn (attrOf (Fixed RResumption) (safeNat 1) ColNext)])])))
+      [] [] [])
+  , (PResume, oneStratumProgram (ns.program PResume) ModeCall [targetParam]
+      (one (insert ns RResumption (one
+        (into RResumption [atom ns RPausingTip [Bind ColTarget (param PTarget)]]
+          [absent ns RResumption [Bind ColTarget (param PTarget), Bind ColTurn tipTurn]]
+          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn tipTurn, Out ColNext (turnAfter tipTurn)])))))
+      [] [] []) ]
+  where
+    targetParam : ParamDesc
+    targetParam = typed (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery) PTarget
+    tipTurn : ExprDesc
+    tipTurn = attrOf (Fixed RPausingTip) (safeNat 0) ColTurn
+
+attemptPrograms : DenModule f -> Pausing -> Awaiting -> NonEmpty (DenProgram, UpdateProgramDesc)
+attemptPrograms m pausing awaiting =
   let ns = moduleNames m in
-  MkNonEmpty (PClaim, claimProgram ns)
-    [ (PSpend, spendProgram ns), (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ]
+  MkNonEmpty (PClaim, claimProgram ns pausing awaiting)
+    ([ (PSpend, spendProgram ns), (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ] ++ pausePrograms ns pausing)
 
 -- Expansion ---------------------------------------------------------------------------------------------------------
 
@@ -699,7 +758,7 @@ grantsOf w r = case r.definition of
   DefinitionImported _ _ _ => []
 
 flowDecls : List UpdateProgramDesc -> List QueryDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
-flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
+flowDecls appPrograms appQueries at c = unlowerable `andThen` \() => lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m
       f = c.flow in
   both (requestsOf at ns f) (both (taskInputsOf at ns f) (taskOutputsOf at ns f)) `andThen` \(rs, (inputs, outputs)) =>
@@ -707,8 +766,8 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   `andThen` \(admit, (commits, manifest)) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
-      relations = moduleRelations m ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
-      programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+      relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
+      programs = map snd (neToList (attemptPrograms m (pausingOf f) (awaitingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (expiredQuery at ns f))
@@ -720,6 +779,12 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
        (distinctNames at f.stem (map (.name) constraints)) `andThen` \_ =>
   Done (MkFlowDecls at f.writer enumerations relations constraints programs reads
     (concatMap (grantsOf f.writer) relations) manifest)
+  where
+    -- every form of the flow the lowering does not lower yet, refused by name at the flow (Den.Lower.Forms), never dropped
+    unlowerable : Outcome ()
+    unlowerable = case formsOf c.flow of
+      [] => Done ()
+      (x :: xs) => Refused (neMap (\y => MkRefusal (InDescription at) (NotImplemented (refusalOf y))) (MkNonEmpty x xs))
 
 ||| `xs` appended after `base` at layer `i`'s set `sec`, each appended node's path paired with its flow's.
 appended : Nat -> Section -> List a -> List (JsonPath, List a) -> (List a, List (JsonPath, JsonPath))

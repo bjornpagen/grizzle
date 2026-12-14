@@ -35,6 +35,7 @@ import Data.List
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
+import Grizzle.Json
 import Grizzle.Types
 import Grizzle.Refusal
 import Den.Flow
@@ -473,6 +474,18 @@ taskKinds f =
 groupKindNames : Flow -> NonEmpty Name
 groupKindNames f = neMap (groupKindName f.sigs) (groupKinds f.sigs)
 
+||| Whether a flow can be paused: it declares no pause target (no resource and no pause handle), or these, each a
+||| value of <P>PauseTarget an operator pauses by name.
+public export
+data Pausing = Unpausable | Pausable (NonEmpty Name)
+
+||| A flow's pausing, from its resources and pause handles (Den.Check holds the targets distinct).
+export
+pausingOf : Flow -> Pausing
+pausingOf f = case map (.name) f.resources ++ f.pauseHandles of
+  [] => Unpausable
+  (t :: ts) => Pausable (MkNonEmpty t ts)
+
 enumerations : FlowNames -> Flow -> List EnumerationDesc
 enumerations ns f =
   [ MkEnumeration (ns.enumeration ETaskKind) (ValuesUnordered (taskKinds f))
@@ -480,6 +493,9 @@ enumerations ns f =
   , MkEnumeration (ns.enumeration EHow) (ValuesUnordered (neMap howName hows))
   , MkEnumeration (ns.enumeration EAdmission) (ValuesUnordered (neMap admissionName admissions))
   , MkEnumeration (ns.enumeration EGroupKind) (ValuesUnordered (groupKindNames f)) ]
+  ++ case pausingOf f of
+       Unpausable => []
+       Pausable ts => [MkEnumeration (ns.enumeration EPauseTarget) (ValuesUnordered ts)]
 
 ||| Root and task: a task's key, and the leading columns of every relation of a task's graph.
 export
@@ -647,6 +663,89 @@ seatConstraints ns =
       (ExprCompare CompareGe (cell r ColTurn) firstTurn) [ExprCompare CompareEq (cell r ColNext) (turnAfter (cell r ColTurn))])))
   , c CReleaseNextKey (RuleKey (side ns RSeatRelease (MkNonEmpty (MkCol ColKind) [MkCol ColSeat, MkCol ColNext]) whole)) ]
 
+-- Awaits ----------------------------------------------------------------------------------------------------------------
+
+||| Whether a flow's tasks await facts: none does, or one does (and <P>Awaiting is declared).
+public export
+data Awaiting = Unawaited | Awaits
+
+||| A flow's awaiting, from its task kinds.
+export
+awaitingOf : Flow -> Awaiting
+awaitingOf f = if any (\t => not (isNil t.awaits)) (taskList f.sigs) then Awaits else Unawaited
+
+-- Pausing ---------------------------------------------------------------------------------------------------------------
+
+
+||| What a kind uses, as pause targets: its resources and its pause handles.
+export
+kindTargets : (s : FlowSigs) -> KindIx s -> List Name
+kindTargets s k = let u = usesOf k in u.resources ++ u.handles
+  where
+    usesOf : KindIx s -> Uses
+    usesOf (TaskKindIx i) = (taskAt s i).uses
+    usesOf (GroupFinishIx i) = (groupAt s i).finish.uses
+    usesOf (RootFinishIx i) = (rootAt s i).finish.uses
+
+||| A pause target as a value of its enumeration.
+export
+targetValue : FlowNames -> Name -> ValueDesc
+targetValue ns t = ValueTyped (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery) t.text
+
+||| A pause is a chain of turns per target, as a seat is (Seat, SeatRelease):
+|||
+|||   <P>Pausing(target, turn, at)            key (target, turn); a turn past 0 only after the one before it was
+|||                                           resumed (PausingAfterResumption)
+|||   <P>Resumption(target, turn, next, at)   key (target, turn), a pausing's (ResumptionOfPausing); next = turn + 1
+|||                                           (ResumptionNext), a key of its own (ResumptionNextKey)
+|||   <P>PausingTip(target, turn)             derived: each target's latest pausing (its MAX)
+|||   <P>Paused(target)                       derived: a target whose latest pausing is not resumed
+|||   <P>KindUses(kind, target)               derived, constant: each kind and each target it uses
+|||   <P>PausedKind(kind)                     derived: a kind using a paused target, which no claim takes
+export
+pauseRelations : FlowNames -> Flow -> List RelationDesc
+pauseRelations ns f =
+  let target : {0 s : RelShape} -> ColSpec s
+      target = Caller (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)
+      targetTy = TypeEnum (ns.enumeration EPauseTarget) SubsetEvery
+      kindTy = TypeEnum (ns.enumeration ETaskKind) SubsetEvery
+      uses = concatMap (\k => map (\t => (kindName f.sigs k, t)) (kindTargets f.sigs k)) (kinds f.sigs) in
+  [ base ns RPausing (MkNonEmpty (MkCol ColTarget) [MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
+      (MkHeading target (Caller turnType :+ Stamped :+ HNil))
+  , base ns RResumption (MkNonEmpty (MkCol ColTarget) [MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
+      (MkHeading target (Caller turnType :+ Caller turnType :+ Stamped :+ HNil))
+  , derived ns RPausingTip (MkNonEmpty (MkCol ColTarget) []) (MkHeading targetTy (turnType :+ HNil))
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RPausing)) []] []
+        (MkNonEmpty (Out ColTarget (attrOf (Fixed RPausing) (safeNat 0) ColTarget))
+          [OutAggregate ColTurn AggregateMax (attrOf (Fixed RPausing) (safeNat 0) ColTurn)])) [])
+  , derived ns RPaused (MkNonEmpty (MkCol ColTarget) []) (MkHeading targetTy HNil)
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RPausingTip)) []]
+        [absent ns RResumption [ Bind ColTarget (attrOf (Fixed RPausingTip) (safeNat 0) ColTarget)
+                               , Bind ColTurn (attrOf (Fixed RPausingTip) (safeNat 0) ColTurn) ]]
+        (MkNonEmpty (Out ColTarget (attrOf (Fixed RPausingTip) (safeNat 0) ColTarget)) [])) [])
+  , MkRelation (ns.relation RKindUses) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColKind) [colName ColTarget]))
+      (MkNonEmpty (MkAttribute (colName ColKind) kindTy) [MkAttribute (colName ColTarget) targetTy])
+      (RelValues (MkNonEmpty (MkAttribute (colName ColKind) kindTy) [MkAttribute (colName ColTarget) targetTy]) Refl
+        (map (\(k, t) => vect2 (ValueTyped kindTy k.text) (ValueTyped targetTy t.text)) uses)) [])
+  , derived ns RPausedKind (MkNonEmpty (MkCol ColKind) []) (MkHeading kindTy HNil)
+      (MkNonEmpty (rule [ MkAtom (SourceRelation (ns.relation RKindUses)) []
+                        , atom ns RPaused [Bind ColTarget (attrOf (Fixed RKindUses) (safeNat 0) ColTarget)] ] []
+        (MkNonEmpty (Out ColKind (attrOf (Fixed RKindUses) (safeNat 0) ColKind)) [])) []) ]
+
+export
+pauseConstraints : FlowNames -> List ConstraintDesc
+pauseConstraints ns =
+  let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule
+      turnKey : {s : RelShape} -> {auto 0 t : HasCol s ColTarget} -> {auto 0 u : HasCol s ColTurn} -> NonEmpty (ColOf s)
+      turnKey = MkNonEmpty (MkCol ColTarget) [MkCol ColTurn] in
+  [ c CResumptionOfPausing (RuleInclusion (side ns RResumption turnKey whole) (side ns RPausing turnKey whole))
+  , c CPausingAfterResumption (RuleInclusion
+      (side ns RPausing turnKey (\r => [ExprCompare CompareNe (cell r ColTurn) firstTurn]))
+      (side ns RResumption (MkNonEmpty (MkCol ColTarget) [MkCol ColNext]) whole))
+  , c CResumptionNext (tupleOn (Fixed RResumption) (ns.relation RResumption) (\r => ExprAnd (MkNonEmpty
+      (ExprCompare CompareGe (cell r ColTurn) firstTurn) [ExprCompare CompareEq (cell r ColNext) (turnAfter (cell r ColTurn))])))
+  , c CResumptionNextKey (RuleKey (side ns RResumption (MkNonEmpty (MkCol ColTarget) [MkCol ColNext]) whole)) ]
+
 -- The module ----------------------------------------------------------------------------------------------------------
 
 ||| A flow's attempts as declarations, indexed by the flow they lower. Its constructor is private: only
@@ -663,8 +762,13 @@ record DenModule (f : Flow) where
 export
 lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
 lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns =>
-  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns)) (constraints ns ++ seated (seatConstraints ns)))
+  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pausable (pauseRelations ns c.flow))
+    (constraints ns ++ seated (seatConstraints ns) ++ pausable (pauseConstraints ns)))
   where
+    pausable : List a -> List a
+    pausable xs = case pausingOf c.flow of
+      Unpausable => []
+      Pausable _ => xs
     seated : List a -> List a
     seated xs = case seatingOf c.flow of
       Unseated => []
