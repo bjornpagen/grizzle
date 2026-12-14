@@ -3,6 +3,7 @@ module DdlTest
 -- grizzle-ddl's checks: the committed snapshot is read back as itself, and its reader refuses every text that is
 -- not one snapshot's canonical form.
 
+import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
 import Data.String
@@ -276,14 +277,14 @@ authChecks =
   [ ("dropping a relation another is renamed to, a column of that one renamed, is no conflict",
      case decodeAuthorization auth of { Done _ => True; _ => False }) ]
 
-runChecks : IO ()
-runChecks = do
-  let all = checks ++ inclusionChecks ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks ++ authChecks
+runChecks : (0 pg : Pg19Assumed) -> IO ()
+runChecks pg = do
+  let all = checks ++ (inclusionChecks pg) ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks ++ authChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do
       traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs
-      traverse_ (\e => putStrLn ("  case: " ++ e)) explainCases
+      traverse_ (\e => putStrLn ("  case: " ++ e)) (explainCases pg)
       exitFailure
 
 ||| The probes as test/pg/migrate/probes.test.ts reads them: golden/migrate.probes.json, exactly what `probes` prints.
@@ -303,36 +304,37 @@ checkProbesGolden = do
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   args <- getArgs
   case drop 1 args of
     ["probes"] => putStrLn probesJson
     ["login", n] => case userName n of
       IsUserName u => traverse_ putStrLn (loginDdl u)
       _ => exitFailure
-    ["enum-sql"] => case enumSql of
+    ["enum-sql"] => case (enumSql pg) of
       Done ss => traverse_ putStrLn ss
       _ => do
-        putStrLn ("FAILED: the enumeration install does not build: " ++ explain enumSomeObjects)
+        putStrLn ("FAILED: the enumeration install does not build: " ++ explain (enumSomeObjects pg))
         exitFailure
-    ["utf8-sql"] => case utf8Sql of
+    ["utf8-sql"] => case (utf8Sql pg) of
       Done ss => traverse_ putStrLn ss
       _ => do
-        putStrLn ("FAILED: the UTF-8 install does not build: " ++ explain utf8Objects)
+        putStrLn ("FAILED: the UTF-8 install does not build: " ++ explain (utf8Objects pg))
         exitFailure
-    ["digest-sql"] => case digestSql of
+    ["digest-sql"] => case (digestSql pg) of
       Done ss => traverse_ putStrLn ss
       _ => do
         putStrLn "FAILED: the digest install does not build"
         exitFailure
-    ["sql"] => case installSql of
+    ["sql"] => case (installSql pg) of
       Done ss => traverse_ putStrLn ss
       _ => do
         putStrLn "FAILED: the keyed install does not build"
         exitFailure
     _ => do
-      checkConditionalKeys
+      (checkConditionalKeys pg)
       checkProbesGolden
-      runChecks
+      (runChecks pg)
       checkInstallations
       checkPublished
       checkPublicationNames

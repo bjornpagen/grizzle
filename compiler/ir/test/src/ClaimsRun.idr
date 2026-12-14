@@ -4,6 +4,7 @@
 ||| check, and one principal's claims are no other's.
 module ClaimsRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import Data.String
@@ -79,18 +80,18 @@ shownRefusals : NonEmpty Refusal -> String
 shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
 
 -- Every refusal of a description's installation, by path and code.
-refusedAt : String -> Either String (List (String, String))
-refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
+refusedAt : (0 pg : Pg19Assumed) -> String -> Either String (List (String, String))
+refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done _ => Left "admitted"
     Refused rs => Right (map (\r => case r of
                     MkRefusal (InDescription p) _ => (printJsonPath p, refusalCode r)
                     MkRefusal _ _ => ("", refusalCode r)) (neToList rs))
     Internal m => Left ("internal: " ++ (formatIce m))
 
-refusedOnce : String -> String -> String -> Either String ()
-refusedOnce text p code = case refusedAt text of
+refusedOnce : (0 pg : Pg19Assumed) -> String -> String -> String -> Either String ()
+refusedOnce pg text p code = case (refusedAt pg) text of
   Right [(q, c)] => if q == p && c == code then Right () else Left ("refused " ++ c ++ " at " ++ q)
   Right rs => Left ("refused " ++ show (length rs) ++ " times: " ++ joinBy ", " (map (\(q, c) => c ++ " at " ++ q) rs))
   Left e => Left e
@@ -126,10 +127,10 @@ policyClaims s cp who = concatMap one (policies cp)
     one (MkSomePolicy p _ _ pol) = if (declName p).name /= who then [] else [ruleText (policyRule pol)]
 
 -- The fixture's checks: its principals' slices and its policies' held claims, and the whole installation admitted.
-fixtureChecks : String -> List (String, Either String ())
-fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
+fixtureChecks : (0 pg : Pg19Assumed) -> String -> List (String, Either String ())
+fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => [("the fixture decodes", Left (printJsonPath u.path ++ " " ++ u.message))]
-  Decoded i => case checkSchema i of
+  Decoded i => case (checkSchema pg) i of
     Refused rs => [("the fixture is admitted", Left (shownRefusals rs))]
     Internal m => [("the fixture is admitted", Left (formatIce m))]
     Done (s ** adm) =>
@@ -145,16 +146,16 @@ fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
             Done cp => is "read Session__sub | insert Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
             Refused rs => Left (shownRefusals rs)
             Internal m => Left (formatIce m))
-      , ("the installation is checked through the logical IR", case checkInstallation Fresh i of
+      , ("the installation is checked through the logical IR", case (checkInstallation pg) Fresh i of
           Done _ => Right ()
           Refused rs => Left (shownRefusals rs)
           Internal m => Left (formatIce m)) ]
 
 -- A principal's contract as checked from a description, or why there is none.
-contractOf : String -> String -> Either String String
-contractOf who text = case decodeInputBytes (bytesFromUtf8 text) of
+contractOf : (0 pg : Pg19Assumed) -> String -> String -> Either String String
+contractOf pg who text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
-  Decoded i => case checkSchema i of
+  Decoded i => case (checkSchema pg) i of
     Done (s ** adm) => case (checkPolicies s adm, lookupDecl s DeclPrincipal who) of
       (Done cp, Found p) => Right (printJson (principalContract cp p))
       (Done _, Missing) => Left ("no principal " ++ who)
@@ -183,8 +184,8 @@ insertNodes : List String
 insertNodes = map (\j => "$.schemas[0].policies[1].rule.check.predicate.args[" ++ show j ++ "].right") [0, 1]
 
 -- Every refusal of a description, exactly these (path, code), in order.
-refusedExactly : String -> List (String, String) -> Either String ()
-refusedExactly text want = case refusedAt text of
+refusedExactly : (0 pg : Pg19Assumed) -> String -> List (String, String) -> Either String ()
+refusedExactly pg text want = case (refusedAt pg) text of
   Right got => if got == want then Right () else Left ("refused " ++ joinBy ", " (map (\(q, c) => c ++ " at " ++ q) got))
   Left e => Left e
 
@@ -197,17 +198,18 @@ decodes text = case decodeInputBytes (bytesFromUtf8 text) of
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   Right text <- readFile "claims/claims.desc"
     | Left e => do putStrLn ("FAIL the claims fixture is unreadable: " ++ show e); exitFailure
   let edits =
         [ ("claims a principal does not hold are refused GZ0713 at the claim, never read as no restriction",
-            refusedOnce (replaceFirst readsSub (readsClaim "Attest" "member") text) claimNode "GZ0713")
+            (refusedOnce pg) (replaceFirst readsSub (readsClaim "Attest" "member") text) claimNode "GZ0713")
         , ("a field its claims lack is refused GZ0712 at the claim",
-            refusedOnce (replaceFirst readsSub (readsClaim "Session" "nope") text) claimNode "GZ0712")
+            (refusedOnce pg) (replaceFirst readsSub (readsClaim "Session" "nope") text) claimNode "GZ0712")
         , ("claims not declared are refused GZ0105 at the claim",
-            refusedOnce (replaceFirst readsSub (readsClaim "Ghost" "x") text) claimNode "GZ0105")
+            (refusedOnce pg) (replaceFirst readsSub (readsClaim "Ghost" "x") text) claimNode "GZ0105")
         , ("an anonymous principal's every claim leaf is refused GZ0713 at its node",
-            refusedExactly (replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[]" text)
+            (refusedExactly pg) (replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[]" text)
                            (map (\p => (p, "GZ0713")) (claimNode :: insertNodes)))
         , ("a claims field named twice is no description: the reader refuses the repeat, its set not canonical",
             let twice = replaceFirst sessionFields "[{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}},{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}]" text in
@@ -216,26 +218,26 @@ main = do
             let twice = replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[\"Org\",\"Session\",\"Session\"]" text in
             if decodes twice == "not decoded at $.description.schemas[0].principals[0].claims[2]" then Right () else Left (decodes twice))
         , ("a claim's type changing changes its principal's contract, its policies the same",
-            case (contractOf "member" text, contractOf "member" (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
+            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}"
                                                                           "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}" text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("a policy moved from Session.sub to Org.id changes its principal's contract, its claims held the same",
-            case (contractOf "member" text, contractOf "member" (replaceFirst readsSub (readsClaim "Org" "id") text)) of
+            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst readsSub (readsClaim "Org" "id") text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("a claim's origin moving from the payload to a token claim changes the contract, its policies the same",
-            case (contractOf "member" text, contractOf "member" (replaceFirst "\"name\":\"Session\",\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
+            case ((contractOf pg) "member" text, (contractOf pg) "member" (replaceFirst "\"name\":\"Session\",\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
               (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
               (Left e, _) => Left e
               (_, Left e) => Left e)
         , ("the contract of one description is one text, and another principal's is another",
-            case (contractOf "member" text, contractOf "member" text, contractOf "visitor" text) of
+            case ((contractOf pg) "member" text, (contractOf pg) "member" text, (contractOf pg) "visitor" text) of
               (Right a, Right b, Right v) => if a == b && a /= v then Right () else Left "not deterministic, or not the principal's"
               _ => Left "a contract is refused") ]
-      results = fixtureChecks text ++ edits
+      results = (fixtureChecks pg) text ++ edits
   traverse_ (\(l, r) => putStrLn (case r of { Right () => "ok   " ++ l; Left e => "FAIL " ++ l ++ ": " ++ e })) results
   if all (\(_, r) => case r of { Right () => True; Left _ => False }) results
     then putStrLn (show (length results) ++ " claims checks hold") else exitFailure

@@ -1,5 +1,6 @@
 module RefinementDdl
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.String
 import Data.List1
@@ -57,55 +58,56 @@ even = "{\"kind\":\"check\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"args
        ++ "],\"fn\":\"mod\",\"kind\":\"compute\"},\"op\":\"eq\",\"right\":" ++ literal "0" ++ "}}"
 
 -- The printed install's lines that start with `lead`, or its refusals.
-linesFrom : String -> String -> String
-linesFrom lead text = case decodeInputBytes (bytesFromUtf8 text) of
+linesFrom : (0 pg : Pg19Assumed) -> String -> String -> String
+linesFrom pg lead text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case tables WholeInstall i of
+  Decoded i => case (tables pg) WholeInstall i of
     Done ls => joinBy "\n" (filter (isPrefixOf lead) ls)
     Refused rs => joinBy "; " (map (\r => refusalCode r) (neToList rs))
     Internal m => "internal: " ++ (formatIce m)
 
 -- The column `col` of Item's table, and its constraints.
-itemColumn : String -> String -> String
-itemColumn col text = joinBy ", " (filter (\x => isPrefixOf ("\"" ++ col ++ "\"") x || isPrefixOf ("CONSTRAINT \"" ++ col ++ "__") x)
-                                     (clauses (linesFrom "CREATE TABLE \"Web\".\"Item\"" text)))
+itemColumn : (0 pg : Pg19Assumed) -> String -> String -> String
+itemColumn pg col text = joinBy ", " (filter (\x => isPrefixOf ("\"" ++ col ++ "\"") x || isPrefixOf ("CONSTRAINT \"" ++ col ++ "__") x)
+                                     (clauses ((linesFrom pg) "CREATE TABLE \"Web\".\"Item\"" text)))
 
 -- The CHECK constraints of Item's table that name `at`.
-atChecks : String -> String
-atChecks text = joinBy ", " (filter (isPrefixOf "CONSTRAINT \"at__") (clauses (linesFrom "CREATE TABLE \"Web\".\"Item\"" text)))
+atChecks : (0 pg : Pg19Assumed) -> String -> String
+atChecks pg text = joinBy ", " (filter (isPrefixOf "CONSTRAINT \"at__") (clauses ((linesFrom pg) "CREATE TABLE \"Web\".\"Item\"" text)))
 
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
   let cases =
         [ ("a refinement's predicate is its domain's CHECK over VALUE, tagged predicate",
-            linesFrom "CREATE DOMAIN \"Web\".\"Micros\"" (withMicros documentTime text),
+            (linesFrom pg) "CREATE DOMAIN \"Web\".\"Micros\"" (withMicros documentTime text),
             "CREATE DOMAIN \"Web\".\"Micros\" AS int8 NOT NULL CONSTRAINT \"predicate__check\" CHECK (VALUE >= 0::int8 AND VALUE <= 253402300799999999::int8);")
         , ("a column of the refinement restates the predicate as its table's CHECK, VALUE read as the column",
-            atChecks (withMicros documentTime text),
+            (atChecks pg) (withMicros documentTime text),
             "CONSTRAINT \"at__predicate__check\" CHECK (\"at\" >= 0::int8 AND \"at\" <= 253402300799999999::int8)")
         , ("negative control: a refinement of every value states no CHECK",
-            linesFrom "CREATE DOMAIN \"Web\".\"Micros\"" (withMicros "{\"kind\":\"none\"}" text),
+            (linesFrom pg) "CREATE DOMAIN \"Web\".\"Micros\"" (withMicros "{\"kind\":\"none\"}" text),
             "CREATE DOMAIN \"Web\".\"Micros\" AS int8 NOT NULL;")
         , ("a predicate reading a row attribute is refused GZ0212, never a domain",
-            linesFrom "CREATE DOMAIN" (withMicros "{\"kind\":\"check\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"x\",\"kind\":\"field\"},\"op\":\"ge\",\"right\":{\"kind\":\"value\"}}}" text),
+            (linesFrom pg) "CREATE DOMAIN" (withMicros "{\"kind\":\"check\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"x\",\"kind\":\"field\"},\"op\":\"ge\",\"right\":{\"kind\":\"value\"}}}" text),
             "GZ0212")
         , ("a range over a built-in endpoint is PostgreSQL's canonical range of it",
-            itemColumn "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"int8\"}" text),
+            (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"int8\"}" text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL")
         , ("a range over a refinement is its base's range, within each bound of the refinement's interval",
-            itemColumn "during" (withDuring documentTime micros text),
+            (itemColumn pg) "during" (withDuring documentTime micros text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__predicate__check\" CHECK (\"during\" <@ E'[0,)'::int8range AND \"during\" <@ E'(,253402300799999999]'::int8range)")
         , ("negative control: a range over a refinement of every value states no CHECK",
-            itemColumn "during" (withDuring "{\"kind\":\"none\"}" micros text),
+            (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" micros text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL")
         , ("a range over a type PostgreSQL ranges no built-in range type over (text) is refused GZ0233 at its endpoint",
-            linesFrom "CREATE DOMAIN" (withDuring "{\"kind\":\"none\"}" "{\"bytes\":{\"bytes\":8,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}" text),
+            (linesFrom pg) "CREATE DOMAIN" (withDuring "{\"kind\":\"none\"}" "{\"bytes\":{\"bytes\":8,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}" text),
             "GZ0233")
         , ("a range over a refinement whose predicate is no interval is refused GZ0231",
-            linesFrom "CREATE DOMAIN" (withDuring even micros text),
+            (linesFrom pg) "CREATE DOMAIN" (withDuring even micros text),
             "GZ0231") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want

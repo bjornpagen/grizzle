@@ -3,6 +3,7 @@
 ||| each answer checked: admitted, or refused at the term's node with the refusal the type makes.
 module ElabRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.String
 import System.File
@@ -37,10 +38,10 @@ replaceFirst old new s = pack (go (unpack s))
 -- What the checker and the elaborator answer: admitted, or each refusal as its path and message.
 data Answer = Admitted | RefusedWith (List (JsonPath, String)) | Failed String
 
-answer : String -> Answer
-answer text = case decodeInputBytes (bytesFromUtf8 text) of
+answer : (0 pg : Pg19Assumed) -> String -> Answer
+answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Failed "the description does not decode"
-  Decoded i => case checkSchema i of
+  Decoded i => case (checkSchema pg) i of
     Refused rs => RefusedWith (shown rs)
     Internal _ => Failed "the schema check failed internally"
     Done (cs ** adm) => case (checkPolicies cs adm, admitPrograms cs adm) of
@@ -236,20 +237,21 @@ refusedSomeAt _ _ _ = False
 export covering
 elabChecks : IO Bool
 elabChecks = do
+  pg <- assumePg19
   Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); pure False
   results <- traverse (\c => do
-      let a = answer (replaceFirst c.replaced c.replacement text)
+      let a = (answer pg) (replaceFirst c.replaced c.replacement text)
           ok = holds a c.expected
       putStrLn ((if ok then "ok   " else "FAIL ") ++ c.label ++ " (" ++ describe a ++ ")")
       pure ok) cases
   wholes <- traverse (\(label, text, expected) => do
-      let a = answer text
+      let a = (answer pg) text
           ok = holds a expected
       putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
       pure ok) wholeCases
   imports <- traverse (\(label, edit, p, t) => do
-      let a = answer (edit text)
+      let a = (answer pg) (edit text)
           ok = refusedSomeAt a p t
       putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
       pure ok) importCases

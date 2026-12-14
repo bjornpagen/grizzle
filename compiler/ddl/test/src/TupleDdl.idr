@@ -1,5 +1,6 @@
 module TupleDdl
 
+import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
 import Data.String
@@ -61,9 +62,9 @@ printed WholeInstall os = map (++ ";") (concatMap (neToList . printDdl {lockEv =
 
 ||| The schema's objects, printed; or the refusals, each `GZ<code> <path> <message>`.
 export
-tables : Printed -> CompileInput -> Outcome (List String)
-tables what i =
-  andThen (checkSchema i) (\(cs ** adm) =>
+tables : (0 pg : Pg19Assumed) -> Printed -> CompileInput -> Outcome (List String)
+tables pg what i =
+  andThen ((checkSchema pg) i) (\(cs ** adm) =>
   andThen (checkPolicies cs adm) (\cp =>
   andThen (admitPrograms cs adm) (\ap =>
   andThen (checkBindings adm cp ap) (\cb =>
@@ -106,6 +107,7 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   (what, path) <- case !getArgs of
     [_, path] => pure (TablesAlone, path)
     [_, "install", path] => pure (WholeInstall, path)
@@ -114,7 +116,7 @@ main = do
     | Left e => do putStrLn ("unreadable: " ++ show e); exitFailure
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn ("not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); exitFailure
-    Decoded i => case tables what i of
+    Decoded i => case (tables pg) what i of
       Done ts => traverse_ putStrLn ts
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
       Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

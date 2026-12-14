@@ -348,8 +348,8 @@ data AreFit : Type where
   AreTooCostly : (compileNs : Integer) -> (0 past : (compileNs > Grizzle.PgAxiom.pgAreCompileBudgetNs) = True) -> AreFit
 
 export
-areFit : Regex -> AreFit
-areFit r = deep (areCost r)
+areFit : (0 _ : Holds AxAreCompileLimits) -> Regex -> AreFit
+areFit _ r = deep (areCost r)
   where
     budget : Integer -> AreFit
     budget ns with (ns > pgAreCompileBudgetNs) proof past
@@ -377,18 +377,18 @@ optionals : Count -> Regex
 optionals k = Seq [Bol, Repeat (Alt [Eps, Chars (csSingle 0x61)]) k (UpTo k), Eol]
 
 -- The chain family at the stack floor's edge: 1847 fits, 1848 is too deep.
-0 chainAtEdge : areFit (chain 1847) = AreFits
-chainAtEdge = Refl
+0 chainAtEdge : (0 h : Holds AxAreCompileLimits) -> areFit h (chain 1847) = AreFits
+chainAtEdge _ = Refl
 
-0 chainPastEdge : areFit (chain 1848) = AreTooDeep 1848 Refl
-chainPastEdge = Refl
+0 chainPastEdge : (0 h : Holds AxAreCompileLimits) -> areFit h (chain 1848) = AreTooDeep 1848 Refl
+chainPastEdge _ = Refl
 
 -- The empty-run family at the compile budget's edge: 64 fits, 65 costs past it.
-0 optionalsAtEdge : areFit (optionals 64) = AreFits
-optionalsAtEdge = Refl
+0 optionalsAtEdge : (0 h : Holds AxAreCompileLimits) -> areFit h (optionals 64) = AreFits
+optionalsAtEdge _ = Refl
 
-0 optionalsPastEdge : areFit (optionals 65) = AreTooCostly 1566480 Refl
-optionalsPastEdge = Refl
+0 optionalsPastEdge : (0 h : Holds AxAreCompileLimits) -> areFit h (optionals 65) = AreTooCostly 1566480 Refl
+optionalsPastEdge _ = Refl
 
 --------------------------------------------------------------------------------
 -- A checked pattern: the one way to a pattern CHECK
@@ -403,7 +403,8 @@ record CheckedPattern where
   source : String
   flags : PatternFlags
   regex : Regex
-  0 fits : areFit regex = AreFits
+  0 compiles : Holds AxAreCompileLimits
+  0 fits : areFit compiles regex = AreFits
   are : AsciiText
 
 ||| The source as the author wrote it.
@@ -433,13 +434,13 @@ data PatternVerdict : Type where
 
 ||| Parses, fits and prints a pattern once.
 export
-checkPattern : PatternDesc -> PatternVerdict
-checkPattern pat = case parseRegex pat.flags pat.source of
+checkPattern : (0 ax : Holds AxAreCompileLimits) -> PatternDesc -> PatternVerdict
+checkPattern ax pat = case parseRegex pat.flags pat.source of
   RefusedPattern f => PatternMalformed f
   ParsedRegex r => fitted r
   where
     fitted : Regex -> PatternVerdict
-    fitted r with (areFit r) proof fit
+    fitted r with (areFit ax r) proof fit
       _ | AreTooDeep d past = PatternTooDeep d past
       _ | AreTooCostly n past = PatternTooCostly n past
-      _ | AreFits = PatternAdmitted (MkCheckedPattern pat.source pat.flags r fit (printAre r))
+      _ | AreFits = PatternAdmitted (MkCheckedPattern pat.source pat.flags r ax fit (printAre r))

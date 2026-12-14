@@ -10,6 +10,7 @@ module InclusionTest
 -- references it. constraintIdent names each as the built object is named. `grizzle-ddl-test sql` prints the superkey
 -- case's install, which compiler/ddl/test/pg19-inclusion.sh runs on PostgreSQL 19.
 
+import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
 import Data.String
@@ -80,30 +81,30 @@ desc ks =
     ++ relation "Document" ["package", "path", "root", "slug"] ["package", "path"]
     ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":8}"
 
-checkedOf : List Decl -> Outcome CheckedSchema
-checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
+checkedOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome CheckedSchema
+checkedOf pg ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
   NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
-  Decoded i => mapOutcome fst (checkSchema i)
+  Decoded i => mapOutcome fst ((checkSchema pg) i)
 
 -- The installation's names under its root.
 names : RootName -> Codebook -> SqlNames
 names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
 
 -- A described schema's objects, built over its checked catalogue as Pipeline builds them.
-inputObjects : String -> String -> Outcome SchemaObjects
-inputObjects what input = case decodeInputBytes (bytesFromUtf8 input) of
+inputObjects : (0 pg : Pg19Assumed) -> String -> String -> Outcome SchemaObjects
+inputObjects pg what input = case decodeInputBytes (bytesFromUtf8 input) of
   NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
-  Decoded i => andThen (mapOutcome fst (checkSchema i)) (\s => case sumFree s of
+  Decoded i => andThen (mapOutcome fst ((checkSchema pg) i)) (\s => case sumFree s of
     SumFree free => andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot s) book) (NoSums free)) (\render =>
       schemaObjects s book render emptyMap (MkIndexPlan []) (MkStoragePlan [] [])))
     HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
 
-objectsOf : List Decl -> Outcome SchemaObjects
-objectsOf ks = inputObjects "inclusion" (desc ks)
+objectsOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome SchemaObjects
+objectsOf pg ks = (inputObjects pg) "inclusion" (desc ks)
 
 -- The name constraintIdent gives a declaration and the name its built object carries, side by side.
-identOf : List Decl -> DeclKind -> String -> Outcome SqlIdent
-identOf ks k n = andThen (checkedOf ks) (\s => case k of
+identOf : (0 pg : Pg19Assumed) -> List Decl -> DeclKind -> String -> Outcome SqlIdent
+identOf pg ks k n = andThen ((checkedOf pg) ks) (\s => case k of
   DeclRelation => case lookupDecl s DeclRelation n of
     Found r => primaryKeyOf r
     Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclRelation)))
@@ -127,18 +128,18 @@ builtPk : Outcome SqlIdent -> Outcome SchemaObjects -> Bool
 builtPk (Done n) (Done os) = any (\t => fst t.primaryKey == n) os.tables
 builtPk _ _ = False
 
-keyed : Outcome SchemaObjects
-keyed = objectsOf [Incl "itemModeDocument" ["package", "path"]]
+keyed : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
+keyed pg = (objectsOf pg) [Incl "itemModeDocument" ["package", "path"]]
 
 superkey : List Decl
 superkey = [Key "documentSlug" ["slug"], Incl "itemModeDocument" ["package", "path", "root"]]
 
-superkeyed : Outcome SchemaObjects
-superkeyed = objectsOf superkey
+superkeyed : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
+superkeyed pg = (objectsOf pg) superkey
 
 -- Two inclusions onto non-key targets (subsets of Document's key): neither is an object.
-twoNonKey : Outcome SchemaObjects
-twoNonKey = objectsOf [Incl "itemModeDocument" ["package"], Incl "itemModePackage" ["path"]]
+twoNonKey : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
+twoNonKey pg = (objectsOf pg) [Incl "itemModeDocument" ["package"], Incl "itemModePackage" ["path"]]
 
 -- Whether Document's UNIQUE constraints are exactly the ones named for the declarations, in order (uniqueIdent's
 -- spelling, `<T>__<decl>__key`).
@@ -174,8 +175,8 @@ digestInput =
     ++ "{\"name\":\"note\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"digest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Blob\"}"
     ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":8}"
 
-digestObjects : Outcome SchemaObjects
-digestObjects = inputObjects "digest" digestInput
+digestObjects : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
+digestObjects pg = (inputObjects pg) "digest" digestInput
 
 -- QTI's byte strings (Codex's control, d0705): a UTF-8 domain of four bytes, three UTF-8 columns at their real bounds
 -- (the widest a source's or a raw XML's bytes may be) and one opaque column.
@@ -194,8 +195,8 @@ utf8Input =
       ++ "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"" ++ n ++ "\"}"
 
 export
-utf8Objects : Outcome SchemaObjects
-utf8Objects = inputObjects "UTF-8 bytea" utf8Input
+utf8Objects : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
+utf8Objects pg = (inputObjects pg) "UTF-8 bytea" utf8Input
 
 -- A UTF-8 column carries exactly one CHECK, its validity, and the opaque one none; the domain one.
 utf8IsOneCheck : Outcome SchemaObjects -> Bool
@@ -206,8 +207,8 @@ utf8IsOneCheck (Done os) =
 utf8IsOneCheck _ = False
 
 -- A UTF-8 bytea of no byte bound is refused, never left unchecked.
-utf8Unbounded : Outcome SchemaObjects
-utf8Unbounded = inputObjects "unbounded UTF-8" (pack (replaceUtf8 (unpack utf8Input)))
+utf8Unbounded : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
+utf8Unbounded pg = (inputObjects pg) "unbounded UTF-8" (pack (replaceUtf8 (unpack utf8Input)))
   where
     -- The first bound of four bytes (the domain's), made unbounded.
     replaceUtf8 : List Char -> List Char
@@ -247,13 +248,13 @@ enumInput only =
     ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":8}"
 
 export
-enumObjects : Outcome SchemaObjects
-enumObjects = inputObjects "enumeration" (enumInput "{\"kind\":\"every\"}")
+enumObjects : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
+enumObjects pg = (inputObjects pg) "enumeration" (enumInput "{\"kind\":\"every\"}")
 
 -- Item.mode admits only draft and gone: codes 0 and 2 of Mode (ordered: draft 0, live 1, gone 2).
 export
-enumSomeObjects : Outcome SchemaObjects
-enumSomeObjects = inputObjects "enumeration subset" (enumInput "{\"kind\":\"some\",\"values\":[\"draft\",\"gone\"]}")
+enumSomeObjects : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
+enumSomeObjects pg = (inputObjects pg) "enumeration subset" (enumInput "{\"kind\":\"some\",\"values\":[\"draft\",\"gone\"]}")
 
 -- Item.mode's one CHECK, `only`, over exactly codes 0 and 2.
 enumSomeIsOnly : Outcome SchemaObjects -> Bool
@@ -280,16 +281,16 @@ enumIsDomain (Done os) =
 enumIsDomain _ = False
 
 export
-enumSql : Outcome (List String)
-enumSql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
-                                (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables)) enumSomeObjects
+enumSql : (0 pg : Pg19Assumed) -> Outcome (List String)
+enumSql pg = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+                                (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables)) (enumSomeObjects pg)
 
 -- MediaFile.extension's checked text, and its parameter domain: built twice it is one domain (its name the content of
 -- its checks' body), over text, with exactly the column's checks (textChecks), each check named apart.
-parameterDomainHolds : Bool
-parameterDomainHolds = case decodeInputBytes (bytesFromUtf8 mediaFileInput) of
+parameterDomainHolds : (0 pg : Pg19Assumed) -> Bool
+parameterDomainHolds pg = case decodeInputBytes (bytesFromUtf8 mediaFileInput) of
   NotDecoded _ => False
-  Decoded i => case checkSchema i of
+  Decoded i => case (checkSchema pg) i of
     Done (s ** _) => case lookupDecl s DeclRelation "MediaFile" of
       Found r => case filter (\c => columnName c == "extension") (neToList (columns r)) of
         [c] => case columnFacts c of
@@ -306,9 +307,9 @@ parameterDomainHolds = case decodeInputBytes (bytesFromUtf8 mediaFileInput) of
     _ => False
 
 export
-utf8Sql : Outcome (List String)
-utf8Sql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
-                                (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables)) utf8Objects
+utf8Sql : (0 pg : Pg19Assumed) -> Outcome (List String)
+utf8Sql pg = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+                                (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables)) (utf8Objects pg)
 
 -- Blob's digest column is a bytea, and exactly it carries a CHECK of the digest's exact 32-byte width.
 digestIsExactBytea : Outcome SchemaObjects -> Bool
@@ -323,49 +324,49 @@ digestIsExactBytea (Done os) = case os.tables of
 digestIsExactBytea _ = False
 
 export
-inclusionChecks : List (String, Bool)
-inclusionChecks =
-  [ ("a SHA-256 column is a bytea of exactly 32 bytes (CHECK octet_length = 32), never refused", digestIsExactBytea digestObjects)
-  , ("a UTF-8 bytea is one validity CHECK, on its domain and on each column; an opaque bytea has none", utf8IsOneCheck utf8Objects)
-  , ("a UTF-8 bytea of no byte bound is refused", case utf8Unbounded of { Refused _ => True; _ => False })
-  , ("an enumeration is its codebook's domain, and a column of it is of that domain", enumIsDomain enumObjects)
+inclusionChecks : (0 pg : Pg19Assumed) -> List (String, Bool)
+inclusionChecks pg =
+  [ ("a SHA-256 column is a bytea of exactly 32 bytes (CHECK octet_length = 32), never refused", digestIsExactBytea (digestObjects pg))
+  , ("a UTF-8 bytea is one validity CHECK, on its domain and on each column; an opaque bytea has none", utf8IsOneCheck (utf8Objects pg))
+  , ("a UTF-8 bytea of no byte bound is refused", case (utf8Unbounded pg) of { Refused _ => True; _ => False })
+  , ("an enumeration is its codebook's domain, and a column of it is of that domain", enumIsDomain (enumObjects pg))
   , ("a column admitting only some of an enumeration's handles carries a CHECK of exactly their codes, never widened",
-      enumSomeIsOnly enumSomeObjects)
+      enumSomeIsOnly (enumSomeObjects pg))
   , ("a typed parameter's domain is one per text type, over text, with exactly its column's checks, each named apart",
-      parameterDomainHolds)
+      (parameterDomainHolds pg))
   , ("a text pattern some text fails is its column's CHECK, and a natural is an int8 with its floor",
-      mediaFileChecks (inputObjects "media file" mediaFileInput))
-  , ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey (objectsOf [Incl "itemModeDocument" ["package"]]))
-  , ("two inclusions onto non-key targets are neither a native foreign key", noForeignKey twoNonKey)
-  , ("an inclusion onto a key is one native foreign key, and needs no UNIQUE", case keyed of
-      Done os => andB (length os.foreignKeys == 1) (hasUniques keyed [])
+      mediaFileChecks ((inputObjects pg) "media file" mediaFileInput))
+  , ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey ((objectsOf pg) [Incl "itemModeDocument" ["package"]]))
+  , ("two inclusions onto non-key targets are neither a native foreign key", noForeignKey (twoNonKey pg))
+  , ("an inclusion onto a key is one native foreign key, and needs no UNIQUE", case (keyed pg) of
+      Done os => andB (length os.foreignKeys == 1) (hasUniques (keyed pg) [])
       _ => False)
   , ("constraintIdent names an inclusion onto a key as its built foreign key is named",
-      sameIdent (identOf [Incl "itemModeDocument" ["package", "path"]] DeclConstraint "itemModeDocument") (builtFk keyed))
+      sameIdent ((identOf pg) [Incl "itemModeDocument" ["package", "path"]] DeclConstraint "itemModeDocument") (builtFk (keyed pg)))
   , ("an inclusion onto a superkey is one native foreign key onto a UNIQUE on exactly its columns, beside the declared key's",
-      case superkeyed of
-        Done os => andB (length os.foreignKeys == 1) (hasUniques superkeyed ["documentSlug", "itemModeDocument"])
+      case (superkeyed pg) of
+        Done os => andB (length os.foreignKeys == 1) (hasUniques (superkeyed pg) ["documentSlug", "itemModeDocument"])
         _ => False)
   , ("constraintIdent names an inclusion onto a superkey as its built foreign key is named",
-      sameIdent (identOf superkey DeclConstraint "itemModeDocument") (builtFk superkeyed))
+      sameIdent ((identOf pg) superkey DeclConstraint "itemModeDocument") (builtFk (superkeyed pg)))
   , ("constraintIdent names a declared key as its built UNIQUE is named",
-      namedAs (identOf superkey DeclConstraint "documentSlug") "documentSlug")
+      namedAs ((identOf pg) superkey DeclConstraint "documentSlug") "documentSlug")
   , ("a declared key holding the primary key's columns emits no UNIQUE, and constraintIdent names it the primary key",
       let ks = [Key "documentRoot" ["root", "path", "package"]] in
-      andB (hasUniques (objectsOf ks) []) (sameIdent (identOf ks DeclConstraint "documentRoot") (identOf ks DeclRelation "Document")))
+      andB (hasUniques ((objectsOf pg) ks) []) (sameIdent ((identOf pg) ks DeclConstraint "documentRoot") ((identOf pg) ks DeclRelation "Document")))
   , ("a referenced implied key is one UNIQUE, named by its reference; constraintIdent still names the primary key",
       let ks = [Key "documentRoot" ["package", "path", "root"], Incl "itemModeDocument" ["root", "path", "package"]] in
-      andB (hasUniques (objectsOf ks) ["itemModeDocument"])
-           (sameIdent (identOf ks DeclConstraint "documentRoot") (identOf ks DeclRelation "Document")))
+      andB (hasUniques ((objectsOf pg) ks) ["itemModeDocument"])
+           (sameIdent ((identOf pg) ks DeclConstraint "documentRoot") ((identOf pg) ks DeclRelation "Document")))
   , ("constraintIdent names a relation's primary key as its built table's is named",
-      builtPk (identOf [Incl "itemModeDocument" ["package", "path"]] DeclRelation "Document") keyed) ]
+      builtPk ((identOf pg) [Incl "itemModeDocument" ["package", "path"]] DeclRelation "Document") (keyed pg)) ]
 
 -- The superkey case's install: schemas, tables (their UNIQUE constraints inline), then the foreign key; after a
 -- `-- names` line, the declared key's constraint name (constraintIdent's) and the superkey UNIQUE's.
 export
-installSql : Outcome (List String)
-installSql = andThen superkeyed (\os =>
-  andThen (identOf superkey DeclConstraint "documentSlug") (\slug =>
+installSql : (0 pg : Pg19Assumed) -> Outcome (List String)
+installSql pg = andThen (superkeyed pg) (\os =>
+  andThen ((identOf pg) superkey DeclConstraint "documentSlug") (\slug =>
   case (userName "Document", userName "itemModeDocument") of
     (IsUserName t, IsUserName i) =>
       Done (concatMap (neToList . printDdl {lockEv = \_, _ => ()})
@@ -375,9 +376,9 @@ installSql = andThen superkeyed (\os =>
 
 -- The digest case's install: its schema and its table, as Ddl.Print prints them.
 export
-digestSql : Outcome (List String)
-digestSql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
-                                  (map DbSchema os.schemas ++ map DbTable os.tables)) digestObjects
+digestSql : (0 pg : Pg19Assumed) -> Outcome (List String)
+digestSql pg = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+                                  (map DbSchema os.schemas ++ map DbTable os.tables)) (digestObjects pg)
 
 -- Why an outcome is not the objects, for a failing run.
 export
@@ -389,5 +390,5 @@ explain (Refused rs) = joinBy "; " (map (\r => case r of
   MkRefusal _ k => formatRefusalKind k) (neToList rs))
 
 export
-explainCases : List String
-explainCases = [explain keyed, explain superkeyed, explain twoNonKey, explain digestObjects]
+explainCases : (0 pg : Pg19Assumed) -> List String
+explainCases pg = [explain (keyed pg), explain (superkeyed pg), explain (twoNonKey pg), explain (digestObjects pg)]

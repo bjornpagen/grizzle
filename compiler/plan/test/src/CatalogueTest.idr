@@ -22,6 +22,7 @@
 ||| antijoin and the parent's inside it.
 module CatalogueTest
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import Data.String
@@ -187,9 +188,9 @@ isKey ix = case ix.indexKind of
   PlannedIndex _ => False
 
 -- Every pipeline check in order, the first refusal ending it.
-planned : SemanticDesc -> Outcome Planned
-planned d =
-  andThen (checkSchema (MkCompileInput d (MkSpanTable [] []) (MkEmitMap []))) $ \(cs ** adm) =>
+planned : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome Planned
+planned pg d =
+  andThen ((checkSchema pg) (MkCompileInput d (MkSpanTable [] []) (MkEmitMap []))) $ \(cs ** adm) =>
   andThen (checkPolicies cs adm) $ \cp =>
   andThen (admitPrograms cs adm) $ \ap =>
   andThen (checkBindings adm cp ap) $ \cb =>
@@ -204,9 +205,9 @@ constraintName : DeclPath -> String
 constraintName (MkDeclPath _ q) = q.name
 
 -- Each write's proved error channels: the constraint names its refusals may carry, every principal's.
-channelsOf : SemanticDesc -> Outcome (List String)
-channelsOf d =
-  andThen (checkSchema (MkCompileInput d (MkSpanTable [] []) (MkEmitMap []))) $ \(cs ** adm) =>
+channelsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
+channelsOf pg d =
+  andThen ((checkSchema pg) (MkCompileInput d (MkSpanTable [] []) (MkEmitMap []))) $ \(cs ** adm) =>
   andThen (checkPolicies cs adm) $ \cp =>
   andThen (admitPrograms cs adm) $ \ap =>
   andThen (checkBindings adm cp ap) $ \cb =>
@@ -218,13 +219,13 @@ channelsOf d =
 
 -- The fixture's write channels name every constraint in `expected`.
 covering
-channelFailures : String -> List String -> IO (List String)
-channelFailures file expected = do
+channelFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
+channelFailures pg file expected = do
   Right text <- readFile file
     | Left e => pure [file ++ ": " ++ show e]
   pure (case decodeInputBytes (bytesFromUtf8 text) of
     NotDecoded u => [file ++ ": not decoded: " ++ u.message]
-    Decoded i => case channelsOf i.description of
+    Decoded i => case (channelsOf pg) i.description of
       Done names => concatMap (\e => if elem e names then [] else [file ++ ": no error channel names " ++ e ++ ": " ++ show names]) expected
       Refused (MkNonEmpty r rs) => [file ++ " refused: " ++ show (map formatRefusal (r :: rs))]
       Internal ice => ["internal: " ++ formatIce ice])
@@ -383,8 +384,8 @@ mediaChecks (MkPlannedReads _ _ ws) = case ws of
 -- The planner's lookups over probe.desc's checked schema answer evidence or an internal error, never a default: the
 -- foreign keys out of a relation the catalogue lacks are an ICE (never "none", which would drop their checks), and a
 -- parameter a statement does not bind is an ICE (never a name PostgreSQL is left to refuse); a bound one is its $n.
-lookupChecks : SemanticDesc -> List String
-lookupChecks d = case checkSchema (MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])) of
+lookupChecks : (0 pg : Pg19Assumed) -> SemanticDesc -> List String
+lookupChecks pg d = case (checkSchema pg) (MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])) of
   Done (cs ** _) =>
     let shop = MkSchemaName "Shop" in
     (case nativeFksOf cs (MkQualName shop "Absent") of
@@ -419,13 +420,13 @@ countedOwnerChecks (MkPlannedReads _ _ ws) = case lookup "refresh" ws of
 
 -- One fixture's failures under its checks.
 covering
-fixtureFailures : String -> (Planned -> List String) -> IO (List String)
-fixtureFailures file checksOf = do
+fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
+fixtureFailures pg file checksOf = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
   pure (case decodeInputBytes (bytesFromUtf8 text) of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
-    Decoded i => case planned i.description of
+    Decoded i => case (planned pg) i.description of
       Done rs => checksOf rs
       Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
       Internal ice => ["internal: " ++ formatIce ice])
@@ -564,13 +565,13 @@ reversedAttributes d = { schemas := neMap schema d.schemas } d
 
 -- One fixture's failures under its checks, its description first transformed.
 covering
-fixtureFailuresWith : (SemanticDesc -> SemanticDesc) -> String -> (Planned -> List String) -> IO (List String)
-fixtureFailuresWith t file checksOf = do
+fixtureFailuresWith : (0 pg : Pg19Assumed) -> (SemanticDesc -> SemanticDesc) -> String -> (Planned -> List String) -> IO (List String)
+fixtureFailuresWith pg t file checksOf = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
   pure (case decodeInputBytes (bytesFromUtf8 text) of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
-    Decoded i => case planned (t i.description) of
+    Decoded i => case (planned pg) (t i.description) of
       Done rs => checksOf rs
       Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
       Internal ice => ["internal: " ++ formatIce ice])
@@ -587,13 +588,13 @@ descFailures file checksOf = do
 
 -- A fixture the pipeline must refuse, each expected text in its refusals: none when it is refused so.
 covering
-refusalFailures : String -> List String -> IO (List String)
-refusalFailures file expected = do
+refusalFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
+refusalFailures pg file expected = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
   pure (case decodeInputBytes (bytesFromUtf8 text) of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
-    Decoded i => case planned i.description of
+    Decoded i => case (planned pg) i.description of
       Done _ => [file ++ " is planned, expected refused: " ++ show expected]
       Refused (MkNonEmpty r rs) =>
         let texts = map formatRefusal (r :: rs) in
@@ -604,40 +605,41 @@ refusalFailures file expected = do
 export covering
 catalogueFailures : IO (List String)
 catalogueFailures = do
-  a <- fixtureFailures "fixtures/modulePathsOf.desc" checks
-  b <- fixtureFailures "fixtures/semijoin.desc" testedChecks
-  c <- fixtureFailures "fixtures/residual.desc" residualChecks
-  d <- fixtureFailures "fixtures/probe.desc" probeChecks
-  e <- fixtureFailures "fixtures/media.desc" mediaChecks
+  pg <- assumePg19
+  a <- (fixtureFailures pg) "fixtures/modulePathsOf.desc" checks
+  b <- (fixtureFailures pg) "fixtures/semijoin.desc" testedChecks
+  c <- (fixtureFailures pg) "fixtures/residual.desc" residualChecks
+  d <- (fixtureFailures pg) "fixtures/probe.desc" probeChecks
+  e <- (fixtureFailures pg) "fixtures/media.desc" mediaChecks
   -- Review's insert compares a stored row's productName (its replay probe), which the clerk's read does not grant: the
   -- write function, run as the clerk's writer role, could not read it (42501), so the write is refused at compile
-  f <- refusalFailures "fixtures/probe-unread.desc" ["productName"]
-  g <- fixtureFailuresWith reversedAttributes "fixtures/probe.desc" writtenOrderChecks
-  h <- fixtureFailures "fixtures/probe-stamped.desc" stampedChecks
-  i <- fixtureFailures "fixtures/guard.desc" guardChecks
-  j <- fixtureFailures "fixtures/union.desc" unionChecks
-  k <- fixtureFailures "fixtures/keyed.desc" keyedChecks
-  l <- fixtureFailures "fixtures/put.desc" putChecks
-  m <- refusalFailures "fixtures/put-unguarded.desc" ["a put without its target's full key in the guard"]
-  n <- descFailures "fixtures/probe.desc" lookupChecks
+  f <- (refusalFailures pg) "fixtures/probe-unread.desc" ["productName"]
+  g <- (fixtureFailuresWith pg) reversedAttributes "fixtures/probe.desc" writtenOrderChecks
+  h <- (fixtureFailures pg) "fixtures/probe-stamped.desc" stampedChecks
+  i <- (fixtureFailures pg) "fixtures/guard.desc" guardChecks
+  j <- (fixtureFailures pg) "fixtures/union.desc" unionChecks
+  k <- (fixtureFailures pg) "fixtures/keyed.desc" keyedChecks
+  l <- (fixtureFailures pg) "fixtures/put.desc" putChecks
+  m <- (refusalFailures pg) "fixtures/put-unguarded.desc" ["a put without its target's full key in the guard"]
+  n <- descFailures "fixtures/probe.desc" (lookupChecks pg)
   -- Slot's overlap key SlotsApart (span, during WITHOUT OVERLAPS, violated as 23P01) reveals whether a stored Slot
   -- agrees with the written one on span with an overlapping during: addSlots plans, and its proved channels name it
-  x <- fixtureFailures "fixtures/exclusion.desc" (\_ => [])
-  y <- channelFailures "fixtures/exclusion.desc" ["SlotsApart"]
-  o <- fixtureFailures "fixtures/clocked.desc" clockedChecks
-  p <- fixtureFailures "fixtures/clocked-key.desc" clockedKeyChecks
+  x <- (fixtureFailures pg) "fixtures/exclusion.desc" (\_ => [])
+  y <- (channelFailures pg) "fixtures/exclusion.desc" ["SlotsApart"]
+  o <- (fixtureFailures pg) "fixtures/clocked.desc" clockedChecks
+  p <- (fixtureFailures pg) "fixtures/clocked-key.desc" clockedKeyChecks
   -- addReviews as a relation expression over scalar parameters (den's write shape): a Review from the Product its sku
   -- names, guarded by the absence of its own key, admitted at the program level; its planning, a split read of
   -- Product and Review taken before the change, is the next cut
-  q <- refusalFailures "fixtures/ruled.desc" ["a split read other than"]
+  q <- (refusalFailures pg) "fixtures/ruled.desc" ["a split read other than"]
   -- a Read policy on a derived relation (Reviewer, over Review) is implied by the clerk's Review grant, which reads all its
   -- body reads, so the clerk's reviewers query plans; without author in the Review grant the derived grant is refused,
   -- naming the column its body reads outside the base view
-  dr <- fixtureFailures "fixtures/derived-read.desc" (\_ => [])
-  dh <- refusalFailures "fixtures/derived-read-hidden.desc" ["relation `Shop.Reviewer` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
+  dr <- (fixtureFailures pg) "fixtures/derived-read.desc" (\_ => [])
+  dh <- (refusalFailures pg) "fixtures/derived-read-hidden.desc" ["relation `Shop.Reviewer` of principal `Shop.clerk` reads `Shop.Review` outside every view"]
   -- metis analytics (v1 refused it OutsideRole): refreshWriter, granted inserts into CourseBalance and CourseCohortMember
   -- alone, inserts both; CourseCohort, the count and first and last entry of a course cohort's members, is derived from
   -- the members (keyed by its whole heading: a key of fewer attributes is not implemented yet), so the write plans and
   -- is proved with no grant on CourseCohort and no UPDATE statement at all
-  co <- fixtureFailures "fixtures/counted-owner.desc" countedOwnerChecks
+  co <- (fixtureFailures pg) "fixtures/counted-owner.desc" countedOwnerChecks
   pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co)

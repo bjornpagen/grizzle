@@ -185,16 +185,16 @@ historyOf i = case i.history of
 
 -- The installation's one check, under the codebook its history holds, with that history. A history that does not
 -- read hides none of the description's refusals: the check runs beside it, under no codes, and both are answered.
-checkedOf : Installation -> Outcome (History Snapshot, CheckedInstallation)
-checkedOf i = case historyOf i of
-  Done h => mapOutcome (\c => (h, c)) (checkInstallation (map snapshotCodebook h) i.input)
-  unread => both unread (checkInstallation Fresh i.input)
+checkedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome (History Snapshot, CheckedInstallation)
+checkedOf pg i = case historyOf i of
+  Done h => mapOutcome (\c => (h, c)) (checkInstallation pg (map snapshotCodebook h) i.input)
+  unread => both unread (checkInstallation pg Fresh i.input)
 
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module,
 -- the documents and every export's value, each decided on its own so every refusal is answered together.
-generatedOf : Installation -> Outcome Emitted
-generatedOf i =
-  andThen (checkedOf i) (\(_, c) =>
+generatedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome Emitted
+generatedOf pg i =
+  andThen (checkedOf pg i) (\(_, c) =>
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
@@ -211,10 +211,10 @@ changeOf d@(Drafted _ _ _ next) =
 -- The committed generation's lock plan, re-planned from the description its snapshot holds: checked under its own
 -- codebook and lowered again, so a new generation's write functions are checked against the ones still serving
 -- (Migrate.Draft.RunsBeside). A description this compiler no longer checks or lowers is refused at the snapshot.
-committedOf : History Snapshot -> Outcome Committed
-committedOf Fresh = Done NothingCommitted
-committedOf (Installed s) =
-  case checkInstallation (Installed (snapshotCodebook s)) (MkCompileInput (snapshotDesc s) (MkSpanTable [] []) (MkEmitMap [])) of
+committedOf : (0 pg : Pg19Assumed) -> History Snapshot -> Outcome Committed
+committedOf _ Fresh = Done NothingCommitted
+committedOf pg (Installed s) =
+  case checkInstallation pg (Installed (snapshotCodebook s)) (MkCompileInput (snapshotDesc s) (MkSpanTable [] []) (MkEmitMap [])) of
     Done c => case lower c of
       Done lp => Done (CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
       Refused _ => unplanned
@@ -247,9 +247,9 @@ windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window witho
 -- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
 draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Change
 draftedOf pg auth i =
-  andThen (checkedOf i) (\(prev, c) =>
+  andThen (checkedOf pg i) (\(prev, c) =>
   andThen (lower c) (\lp =>
-  andThen (committedOf prev) (\committed =>
+  andThen (committedOf pg prev) (\committed =>
   case map (\l => MkMember (identText l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] "migration without a login contract"
     m :: ms => case mkContract (m ::: ms) of
@@ -264,8 +264,8 @@ draftedOf pg auth i =
           ManagedAdministrator => refuseNotYet [] "managed installer policy")))
 
 -- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
-checkedThen : String -> Installation -> Outcome Void
-checkedThen construct i = andThen (checkedOf i) (\_ => refuseNotYet [] construct)
+checkedThen : (0 pg : Pg19Assumed) -> String -> Installation -> Outcome Void
+checkedThen pg construct i = andThen (checkedOf pg i) (\_ => refuseNotYet [] construct)
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
@@ -385,7 +385,7 @@ refusedOnly f is = case decideAll f is of
 ||| declaration or description.
 export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
-answer _ (Generate is) = case decideAll generatedOf is of
+answer pg (Generate is) = case decideAll (generatedOf pg) is of
   Left ice => AnswerIce ice
   Right (Left rs) => AnswerRefused rs
   Right (Right es) => either AnswerIce AnswerGenerated (outputsOf es)
@@ -402,4 +402,4 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
     Right (Left rs) => AnswerRefused rs
     Right (Right drafted) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) drafted)
 
-answer _ (Plan ps _) = refusedOnly (checkedThen "grizzle plan (deciding the drafts against the running bindings)") ps
+answer pg (Plan ps _) = refusedOnly (checkedThen pg "grizzle plan (deciding the drafts against the running bindings)") ps

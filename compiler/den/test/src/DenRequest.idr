@@ -6,6 +6,7 @@
 ||| anywhere fails the case, printed, each refusal at the author's path (Den's origin map).
 module DenRequest
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.String
 import System
@@ -106,14 +107,14 @@ plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ fo
 ||| `refusals.txt` alone. Expanded: the expanded description (`expanded.desc.json`, canonical), every node den inserted
 ||| with the author's node it stands for (`origin.txt`), and the check's verdict, its refusals (`refusals.txt`, each at
 ||| the author's node, with the inserted node it was raised at) or the declarations it admitted (`checked.txt`).
-filesOf : CompileInput -> Either String (List (String, String))
-filesOf i0 = case expandFlows i0.description of
+filesOf : (0 pg : Pg19Assumed) -> CompileInput -> Either String (List (String, String))
+filesOf pg i0 = case expandFlows i0.description of
   Refused rs => Right [("refusals.txt", unlines (map plainLine (neToList rs)))]
   Internal m => Left ("ICE in den's expansion: " ++ (formatIce m))
   Done e =>
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin))) ] in
-    case checkInstallation Fresh ({ description := e.description } i0) of
+    case (checkInstallation pg) Fresh ({ description := e.description } i0) of
       Done _ => Right (("checked.txt", unlines (declared e.description)) :: common)
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
       Internal m => Left ("ICE in the check: " ++ (formatIce m))
@@ -138,11 +139,11 @@ inputOf file = do
 ||| any other file there, so no stale golden survives a verdict that moved). An ICE, an unreadable fixture or a failed
 ||| write fails the case in both modes.
 covering
-runCase : Bool -> Case -> IO Nat
-runCase write c = do
+runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat
+runCase pg write c = do
   Right i <- inputOf c.fixture
     | Left m => do putStrLn m; pure 1
-  case filesOf i of
+  case (filesOf pg) i of
     Left m => do putStrLn (c.fixture ++ ": " ++ m); pure 1
     Right fs => do
       Right present <- listDir c.golden
@@ -175,25 +176,26 @@ runCase write c = do
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   args <- getArgs
   case drop 1 args of
-    [] => runAll False
-    ["write"] => runAll True
-    ["check", file] => checkOne file
+    [] => runAll pg False
+    ["write"] => runAll pg True
+    ["check", file] => checkOne pg file
     _ => do putStrLn "usage: grizzle-den-request [write | check <file>]"; exitWith (ExitFailure 2)
   where
     -- `check <file>`: one description's verdict, printed (den's refusals or the check's, or what it admitted), for a
     -- repro sent to another lane; exit 1 unless the description is read and given a verdict.
-    checkOne : String -> IO ()
-    checkOne file = do
+    checkOne : (0 pg : Pg19Assumed) -> String -> IO ()
+    checkOne pg file = do
       Right i <- inputOf file
         | Left m => do putStrLn m; exitWith (ExitFailure 1)
-      case filesOf i of
+      case (filesOf pg) i of
         Left m => do putStrLn m; exitWith (ExitFailure 1)
         Right fs => traverse_ (\(n, t) => if n == "refusals.txt" || n == "checked.txt" then putStr t else pure ()) fs
 
-    runAll : Bool -> IO ()
-    runAll write = do
-      fails <- traverse (runCase write) cases
+    runAll : (0 pg : Pg19Assumed) -> Bool -> IO ()
+    runAll pg write = do
+      fails <- traverse ((runCase pg) write) cases
       let n = foldl (+) 0 fails
       if n == 0 then putStrLn "grizzle-den-request: every case holds" else do putStrLn ("grizzle-den-request: " ++ show n ++ " failed"); exitWith (ExitFailure 1)

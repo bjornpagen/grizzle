@@ -73,9 +73,9 @@ names : RootName -> Codebook -> SqlNames
 names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
 
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
-schemaOf : Codebook -> CompileInput -> Outcome (RootName, Codebook, SchemaObjects)
-schemaOf prior i =
-  andThen (checkSchema i) (\(cs ** adm) =>
+schemaOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (RootName, Codebook, SchemaObjects)
+schemaOf pg prior i =
+  andThen ((checkSchema pg) i) (\(cs ** adm) =>
   andThen (checkPolicies cs adm) (\cp =>
   andThen (admitPrograms cs adm) (\ap =>
   andThen (checkBindings adm cp ap) (\cb =>
@@ -93,10 +93,10 @@ schemaOf prior i =
 
 -- The draft's target over the prior codes: the schema's objects, no program (an empty catalogue, its coarse lock plan), no
 -- contract.
-targetOf : Codebook -> CompileInput -> Outcome (Target NoLocks)
-targetOf prior i = mapOutcome (\(r, book, os) =>
+targetOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (Target NoLocks)
+targetOf pg prior i = mapOutcome (\(r, book, os) =>
   let cat = MkCatalogue [] [] in
-  MkTarget r i.description AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book) (schemaOf prior i)
+  MkTarget r i.description AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book) ((schemaOf pg) prior i)
 
 -- Whether a JSON value holds a string of `ns`.
 mutual
@@ -234,7 +234,7 @@ priorCodes Fresh = emptyCodebook
 priorCodes (Installed s) = snapshotCodebook s
 
 draftOf : (0 pg : Pg19Assumed) -> History Snapshot -> CompileInput -> MigrationAuth -> Outcome Written
-draftOf pg prev i auth = andThen (targetOf (priorCodes prev) i) (\t => mapOutcome written (draft pg prev t auth))
+draftOf pg prev i auth = andThen ((targetOf pg) (priorCodes prev) i) (\t => mapOutcome written (draft pg prev t auth))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
@@ -429,7 +429,7 @@ main = do
       putStrLn (printJson (standIn (without (rels ++ accepted) raw)))
     ["install", desc] => do
       i <- inputOf desc
-      case andThen (targetOf emptyCodebook i) installText of
+      case andThen ((targetOf pg) emptyCodebook i) installText of
         Done ss => traverse_ putStrLn ss
         Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
         Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

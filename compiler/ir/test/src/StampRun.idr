@@ -1,5 +1,6 @@
 module StampRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List.Elem
 import Data.String
@@ -164,10 +165,10 @@ headText (sc ** h) = clockText sc ++ " keyed " ++ show (map (\k => spellingText 
                      ++ " of " ++ spellingText (spellTy (headDomainTy h))
 
 -- What checkStamps answers on the edited fixture: its stamps and heads, or its refusals' codes.
-answer : String -> String
-answer text = case decodeInputBytes (bytesFromUtf8 text) of
+answer : (0 pg : Pg19Assumed) -> String -> String
+answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message ++ " at " ++ show (map (\x => case x of { AtKey k => k; AtIndex i => show i }) u.path)
-  Decoded i => case checkSchema i of
+  Decoded i => case (checkSchema pg) i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
     Internal m => "internal: " ++ (formatIce m)
     Done (s ** _) => case checkStamps s of
@@ -176,19 +177,19 @@ answer text = case decodeInputBytes (bytesFromUtf8 text) of
       Internal m => "internal: " ++ (formatIce m)
 
 -- The checked installation's clock heads, or its refusals' codes.
-installed : String -> String
-installed text = case decodeInputBytes (bytesFromUtf8 text) of
+installed : (0 pg : Pg19Assumed) -> String -> String
+installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done c => joinBy "; " (map headText (installationClockHeads c))
     Refused rs => "refused " ++ shownRefusals rs
     Internal m => "internal: " ++ (formatIce m)
 
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
-written : String -> String -> String -> String
-written relation column text = case decodeInputBytes (bytesFromUtf8 text) of
+written : (0 pg : Pg19Assumed) -> String -> String -> String -> String
+written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkSchema i of
+  Decoded i => case (checkSchema pg) i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
     Internal m => "internal: " ++ (formatIce m)
     Done (s ** _) => case lookupDecl s DeclRelation relation of
@@ -206,10 +207,10 @@ written relation column text = case decodeInputBytes (bytesFromUtf8 text) of
     clockName (ChildClockName r c) = "child " ++ r.schema.schemaText ++ "." ++ r.name ++ "." ++ c
 
 -- The installation's stamps, each as its clock and the columns holding its key, or the refusals' codes.
-stampsOf : String -> String
-stampsOf text = case decodeInputBytes (bytesFromUtf8 text) of
+stampsOf : (0 pg : Pg19Assumed) -> String -> String
+stampsOf pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map columnName (neToList (stampKey st))))
                                  (installationStamps c))
     Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
@@ -248,44 +249,45 @@ fixtureCases =
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
   fixtures <- traverse (\(f, l, want) => do
                   Right t <- readFile ("stamp/" ++ f ++ ".desc")
                     | Left e => pure (l, "unreadable: " ++ show e, want)
-                  pure (l, stampsOf t, want)) fixtureCases
+                  pure (l, (stampsOf pg) t, want)) fixtureCases
   Right accounts <- readFile "stamp/checked-heads.desc"
     | Left e => do putStrLn ("FAIL the checked-heads fixture is unreadable: " ++ show e); exitFailure
   let cases =
-        [ ("no stamp declared: no stamp, no head", answer (edits [] text), " | heads: ")
+        [ ("no stamp declared: no stamp, no head", (answer pg) (edits [] text), " | heads: ")
         , ("a stamp after the key's columns is a clock ordering its own child",
-            answer (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text),
+            (answer pg) (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text),
             "Tag.when: clock in child Tag.when at [\"item\", \"tag\"] | heads: child Tag.when keyed [\"refinement(3:Web6:ItemId)\", \"text\"] of int8")
         , ("a stamp no inclusion carries, outside the key, is refused GZ0219",
-            answer (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+            (answer pg) (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
         , ("a stamp of a relation under a lock group is a clock of the group, keyed by the group's key",
-            answer (edits [itemsGroup, tagInGroup "" "[\"item\",\"tag\",\"when\"]"] text),
+            (answer pg) (edits [itemsGroup, tagInGroup "" "[\"item\",\"tag\",\"when\"]"] text),
             "Tag.when: clock in group Items at [\"item\"] | heads: group Items keyed [\"refinement(3:Web6:ItemId)\"] of int8")
         , ("two stamps of one clock at two domains are refused GZ0222",
-            answer (edits [micros, itemsGroup, tagInGroup zwhenMicros "[\"item\",\"tag\",\"when\",\"zwhen\"]"] text), "refused GZ0222")
+            (answer pg) (edits [micros, itemsGroup, tagInGroup zwhenMicros "[\"item\",\"tag\",\"when\",\"zwhen\"]"] text), "refused GZ0222")
         , ("the checked installation decides its stamps once and holds each clock's one head",
-            installed (edits [itemsGroup, tagInGroup "" "[\"item\",\"tag\",\"when\"]"] text), "group Items keyed [\"refinement(3:Web6:ItemId)\"] of int8")
+            (installed pg) (edits [itemsGroup, tagInGroup "" "[\"item\",\"tag\",\"when\"]"] text), "group Items keyed [\"refinement(3:Web6:ItemId)\"] of int8")
         , ("a stamp no inclusion carries, first in the key, is refused GZ0220",
-            answer (edits [tagWhen "[\"when\",\"item\",\"tag\"]"] text), "refused GZ0220")
+            (answer pg) (edits [tagWhen "[\"when\",\"item\",\"tag\"]"] text), "refused GZ0220")
         , ("a stamp an inclusion carries into a parent's clock is a reference at the key it carries",
-            answer (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
+            (answer pg) (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
             "Item.at: clock in child Item.at at [\"id\"]; Tag.when: reference to Item.at (clock) in child Item.at at [\"item\"] | heads: child Item.at keyed [\"refinement(3:Web6:ItemId)\"] of int8")
         , ("a stamp carried into a parent stamp that is no clock reaches nothing: both refused",
-            answer (edits ([itemAt, tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text), "refused GZ0219 GZ0221")
+            (answer pg) (edits ([itemAt, tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text), "refused GZ0219 GZ0221")
         , ("the builder writes a clock from its own clock's head at the row's child",
-            written "Tag" "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
+            (written pg) "Tag" "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
         , ("the builder writes a reference from its parent clock's head at the key its inclusion carries",
-            written "Tag" "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
+            (written pg) "Tag" "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
             "stamped at child Web.Item.at by [\"item\"]")
         , ("the builder refuses a stamp the stamp check refuses, as it refuses it",
-            written "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+            (written pg) "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
         , ("Codex 09:53: the installation holds two heads, one per clock (Independent.at's and AccountKey's, which the two stamped relations share)",
-            installed accounts, "child Independent.at keyed [\"int4\", \"int8\", \"int8\"] of int8; group AccountKey keyed [\"int4\", \"int8\"] of int8") ] ++ fixtures
+            (installed pg) accounts, "child Independent.at keyed [\"int4\", \"int8\", \"int8\"] of int8; group AccountKey keyed [\"int4\", \"int8\"] of int8") ] ++ fixtures
   results <- traverse (\(l, t, want) => do
                let got = t
                let ok = got == want

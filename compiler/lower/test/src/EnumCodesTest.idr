@@ -6,6 +6,7 @@
 ||| states that same domain: the lowering reads the checked installation's codes.
 module EnumCodesTest
 
+import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
 import Data.String
@@ -53,10 +54,10 @@ withVerdict shop hs =
     at _ _ [] = Missing
     at needle i cs@(_ :: rest) = if isPrefixOf (unpack needle) cs then Found i else at needle (S i) rest
 
-codebookOf : String -> Codebook -> List String -> Either String Codebook
-codebookOf shop prev hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
+codebookOf : (0 pg : Pg19Assumed) -> String -> Codebook -> List String -> Either String Codebook
+codebookOf pg shop prev hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
   NotDecoded u => Left ("not a compile input: " ++ u.message)
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done ci => case nextCodebook prev (installationSchema ci) of
       Done cb => Right cb
       _ => Left "nextCodebook refused"
@@ -82,10 +83,10 @@ enumJson n hs =
 
 -- The Verdict domain of the installation lowered over these handles, checked against `h`'s codes: the DDL generate
 -- installs, so the lowering's codes are the installation's, never a fresh install's.
-loweredDomain : String -> History Codebook -> List String -> Either String String
-loweredDomain shop h hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
+loweredDomain : (0 pg : Pg19Assumed) -> String -> History Codebook -> List String -> Either String String
+loweredDomain pg shop h hs = case decodeInputBytes (bytesFromUtf8 (trim (withVerdict shop hs))) of
   NotDecoded u => Left ("not decoded: " ++ u.message)
-  Decoded i => case checkInstallation h i of
+  Decoded i => case (checkInstallation pg) h i of
     Done ci => case lower ci of
       Done lp => case filter (isPrefixOf "CREATE DOMAIN \"Shop\".\"Verdict\"") (installationDdl (loweredObjects lp)) of
         [d] => Right d
@@ -98,16 +99,16 @@ refusedBy j = case readCodebook j of
   Right _ => "read"
   Left u => u.expected
 
-checksOf : String -> Either String (List (String, String, String))
-checksOf shop = do
-  fresh <- codebookOf shop emptyCodebook ["x", "y"]
-  v1 <- codebookOf shop emptyCodebook ["a", "b", "c", "d"]
-  v2 <- codebookOf shop v1 ["b", "d"]
+checksOf : (0 pg : Pg19Assumed) -> String -> Either String (List (String, String, String))
+checksOf pg shop = do
+  fresh <- (codebookOf pg) shop emptyCodebook ["x", "y"]
+  v1 <- (codebookOf pg) shop emptyCodebook ["a", "b", "c", "d"]
+  v2 <- (codebookOf pg) shop v1 ["b", "d"]
   back <- the (Either String Codebook) (case readCodebook (codebookJson v2) of
                                           Right cb => Right cb
                                           Left u => Left ("readCodebook: " ++ u.expected))
-  v3 <- codebookOf shop back ["b", "d", "e"]
-  installed <- loweredDomain shop (Installed v1) ["b", "d"]
+  v3 <- (codebookOf pg) shop back ["b", "d", "e"]
+  installed <- (loweredDomain pg) shop (Installed v1) ["b", "d"]
   Right [ ("a fresh install codes x and y 0 and 1", showCodes (codes fresh ["x", "y"]), "x=0 y=1")
         , ("the next version keeps b at 1 and d at 3, a and c retired", showCodes (codes v2 ["a", "b", "c", "d"]), "a=- b=1 c=- d=3")
         , ("its domain admits exactly 1 and 3", domainText v2, "CREATE DOMAIN \"Shop\".\"Verdict\" AS int2 NOT NULL CONSTRAINT \"live__check\" CHECK (VALUE = ANY (ARRAY[1, 3]::int2[]))")
@@ -121,9 +122,10 @@ checksOf shop = do
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   Right shop <- readFile "fixtures/shop.desc"
     | Left e => do putStrLn ("grizzle-lower-enum: fixtures/shop.desc: " ++ show e); exitFailure
-  let results = checksOf shop
+  let results = (checksOf pg) shop
   case results of
     Left why => do putStrLn ("grizzle-lower-enum: " ++ why); exitFailure
     Right checks => do

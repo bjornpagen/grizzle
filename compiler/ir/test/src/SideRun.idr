@@ -4,6 +4,7 @@
 ||| `a = 'v'` pins a to v, and only it does.
 module SideRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -87,8 +88,8 @@ inputOf : SemanticDesc -> CompileInput
 inputOf d = MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])
 
 -- Whether each admitted native inclusion is checked at once (a native FOREIGN KEY on an index) or at commit.
-nativeImmediate : List ConstraintDesc -> List Bool
-nativeImmediate cs = case checkSchema (inputOf (describe cs)) of
+nativeImmediate : (0 pg : Pg19Assumed) -> List ConstraintDesc -> List Bool
+nativeImmediate pg cs = case (checkSchema pg) (inputOf (describe cs)) of
   Done (s ** _) => concatMap immediate (allInclusionsOf s)
   _ => []
   where
@@ -96,8 +97,8 @@ nativeImmediate cs = case checkSchema (inputOf (describe cs)) of
     immediate (NativeInclusion i) = [case nativeEnforcement i of { Immediate _ => True; AtCommit => False }]
     immediate (SetWise _) = []
 
-refusals : List ConstraintDesc -> List RefusalKind
-refusals cs = case checkSchema (inputOf (describe cs)) of
+refusals : (0 pg : Pg19Assumed) -> List ConstraintDesc -> List RefusalKind
+refusals pg cs = case (checkSchema pg) (inputOf (describe cs)) of
   Refused (MkNonEmpty r rs) => map (.kind) (r :: rs)
   _ => []
 
@@ -241,22 +242,23 @@ check what ok = do
 export
 sideChecks : IO Bool
 sideChecks = do
+  pg <- assumePg19
   s1 <- check "an unselected inclusion onto the parent's key is a native key (immediate)"
-          (nativeImmediate [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])] == [True])
+          ((nativeImmediate pg) [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])] == [True])
   s2 <- check "a child selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
-          (let ks = refusals [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] in
+          (let ks = (refusals pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] in
            not (any (notImplemented selectionText) ks) && not (any notRowLocal ks))
   s3 <- check "a parent selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
-          (let ks = refusals [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag])] in
+          (let ks = (refusals pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag])] in
            not (any (notImplemented selectionText) ks) && not (any notRowLocal ks))
   s4 <- check "a selection reading a parameter is refused as not row-local"
-          (any notRowLocal (refusals [inclusion (MkName "Param" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)]) (side parent [key] [])]))
+          (any notRowLocal ((refusals pg) [inclusion (MkName "Param" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)]) (side parent [key] [])]))
   s5 <- check "a selection naming no attribute of its row is refused as unknown"
-          (case refusals [inclusion (MkName "Unknown" Refl) (side child [pid] [isTrue (MkName "missing" Refl)]) (side parent [key] [])] of
+          (case (refusals pg) [inclusion (MkName "Unknown" Refl) (side child [pid] [isTrue (MkName "missing" Refl)]) (side parent [key] [])] of
              [UnknownAttribute _ "missing" _] => True
              _ => False)
   s6 <- check "a key over a selection is refused"
-          (not (isNil (refusals [keyOver (side child [pid] [isTrue flag])])))
+          (not (isNil ((refusals pg) [keyOver (side child [pid] [isTrue flag])])))
   s7 <- check "a selection reads its attributes, each once"
           (case selectionOf [eqText kind a, isTrue flag, eqText kind b] of
              Accepted s => selectionReads s == ["kind", "flag"]
@@ -280,15 +282,15 @@ sideChecks = do
              Declined (MkNonEmpty (MkRefusal (InDescription (AtIndex 1 :: _)) (TupleNotRowLocal _ ReadsParameter)) []) => True
              _ => False)
   s12 <- check "an admitted inclusion's child waits for its parent in the write order, read off the checked schema"
-          (case checkSchema (inputOf (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])])) of
+          (case (checkSchema pg) (inputOf (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])])) of
              Done (c ** _) => waitsFor (inclusionOrderOf c) == [("Child", "Parent")]
              _ => False)
   s13 <- check "negative control: no inclusion, no order"
-          (case checkSchema (inputOf (describe [])) of
+          (case (checkSchema pg) (inputOf (describe [])) of
              Done (c ** _) => isNil (waitsFor (inclusionOrderOf c))
              _ => False)
   s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
-          (case logicalOf [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
+          (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) of
                Found sides => case (sides.childRows, sides.parentRows) of
                  (SelectedIR _, EveryRowIR) => True
@@ -297,13 +299,13 @@ sideChecks = do
              _ => False)
   s15 <- check "negative control: a selection comparing an enumeration with a Boolean is refused at its conjunct, once checked"
           (let cs = [inclusion (MkName "BadWhere" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprLiteral (ValueBoolean True))]) (side parent [key] [])] in
-           case (checkSchema (inputOf (describe cs)), logicalOf cs) of
+           case ((checkSchema pg) (inputOf (describe cs)), (logicalOf pg) cs) of
              (Done _, Refused (MkNonEmpty q [])) => case q.at of
                InDescription pth => pth == [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "from", AtKey "where", AtIndex 0]
                _ => False
              _ => False)
   s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"
-          (case logicalOf [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
+          (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) of
                Found sides => case (sides.childRows, sides.parentRows) of
                  (EveryRowIR, SelectedIR _) => (relation sides.parentHeading).name == "Parent" && (relation sides.childHeading).name == "Child"
@@ -312,13 +314,13 @@ sideChecks = do
              _ => False)
   s17 <- check "both sides refused together: each side's typing refusal is kept"
           (let bad = ExprCompare CompareEq (ExprField kind) (ExprLiteral (ValueBoolean True)) in
-           case logicalOf [inclusion (MkName "BothBad" Refl) (side child [pid] [bad]) (side parent [key] [isTrue flag, bad])] of
+           case (logicalOf pg) [inclusion (MkName "BothBad" Refl) (side child [pid] [bad]) (side parent [key] [isTrue flag, bad])] of
              Refused rs => length (neToList rs) == 2
              _ => False)
   ty <- traverse (\(what, ok) => check what ok) typingChecks
   pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17] ++ ty))
   where
-    logicalOf : List ConstraintDesc -> Outcome LogicalSet
-    logicalOf cs = andThen (checkSchema (inputOf (describe cs))) (\(c ** adm) =>
+    logicalOf : (0 pg : Pg19Assumed) -> List ConstraintDesc -> Outcome LogicalSet
+    logicalOf pg cs = andThen ((checkSchema pg) (inputOf (describe cs))) (\(c ** adm) =>
                      andThen (checkPolicies c adm) (\cp => andThen (admitPrograms c adm) (\ap =>
                        andThen (checkBindings adm cp ap) (\cb => buildLogical c cp ap cb))))

@@ -7,6 +7,7 @@ module ClaimsDdl
 -- one a line (`build/exec/grizzle-ddl-claims <file.desc>`). test/pg/claims/claims.test.ts installs the DDL on
 -- PostgreSQL 19 and reads and writes under each role with its claims set.
 
+import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
 import Data.String
@@ -74,9 +75,9 @@ grizzleRoles s = gatherAll one (declarations s DeclPrincipal)
       IsUserName u => Done (MkGrizzleRole (declPath p) (spell (ReadRole (schemaRoot s) u)) (spell (WriterRole (schemaRoot s) u)))
       NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName (SubjectDecl (declPath p)))))
 
-ddl : CompileInput -> Outcome (List String)
-ddl i =
-  andThen (checkInstallation Fresh i) (\c =>
+ddl : (0 pg : Pg19Assumed) -> CompileInput -> Outcome (List String)
+ddl pg i =
+  andThen ((checkInstallation pg) Fresh i) (\c =>
   let s = installationSchema c
       ls = installationLogical c
       r = schemaRoot s in
@@ -112,13 +113,14 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   [_, path] <- getArgs
     | _ => do putStrLn "usage: grizzle-ddl-claims <file.desc>"; exitFailure
   Right text <- readFile path
     | Left e => do putStrLn ("unreadable: " ++ show e); exitFailure
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn ("not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); exitFailure
-    Decoded i => case ddl i of
+    Decoded i => case (ddl pg) i of
       Done ss => traverse_ putStrLn ss
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
       Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

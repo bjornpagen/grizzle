@@ -5,6 +5,7 @@
 ||| catalogues are written by hand from the descriptions, never from catalogueOf's output.
 module CatalogueOfTest
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.String
 import System
@@ -27,11 +28,11 @@ import Grizzle.Logical.SetWiseCheck
 %default total
 
 -- The catalogue of a description, or why there is none.
-catalogueOfText : String -> Either String Catalogue
-catalogueOfText text = case decodeInputBytes (bytesFromUtf8 text) of
+catalogueOfText : (0 pg : Pg19Assumed) -> String -> Either String Catalogue
+catalogueOfText pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i =>
-    phase "the installation check" (checkInstallation Fresh i) (\c =>
+    phase "the installation check" ((checkInstallation pg) Fresh i) (\c =>
     phase "catalogueOf" (andThen (orderedChecks (installationSchema c)) (\ks => catalogueOf (installationSchema c) ks (installationLogical c))) Right)
   where
     phase : String -> Outcome a -> (a -> Either String b) -> Either String b
@@ -60,13 +61,13 @@ cases =
   ]
 
 covering
-runCase : Case -> IO Bool
-runCase c = do
+runCase : (0 pg : Pg19Assumed) -> Case -> IO Bool
+runCase pg c = do
   Right desc <- readFile c.description
     | Left _ => do putStrLn ("FAIL " ++ c.label ++ ": cannot read " ++ c.description); pure False
   Right want <- readFile c.expected
     | Left _ => do putStrLn ("FAIL " ++ c.label ++ ": cannot read " ++ c.expected); pure False
-  case (catalogueOfText (trim desc), expectedText (trim want)) of
+  case ((catalogueOfText pg) (trim desc), expectedText (trim want)) of
     (Right got, Right w) =>
       let g = printJson (catalogueJson got) in
       if g == w then case planLocks got of
@@ -80,5 +81,6 @@ runCase c = do
 covering
 main : IO ()
 main = do
-  oks <- traverse runCase cases
+  pg <- assumePg19
+  oks <- traverse (runCase pg) cases
   if all id oks then exitSuccess else exitFailure

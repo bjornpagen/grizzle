@@ -3,6 +3,7 @@
 ||| either refused at the consumer's node with its code, or the bundle's one contract read back.
 module BundleRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.String
 import System
@@ -55,17 +56,17 @@ idInt4 : String
 idInt4 = "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}"
 
 -- An installation checked alone, or what refused it.
-installation : String -> Either String CheckedInstallation
-installation text = case decodeInputBytes (bytesFromUtf8 text) of
+installation : (0 pg : Pg19Assumed) -> String -> Either String CheckedInstallation
+installation pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "does not decode"
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done c => Right c
     Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
     Internal ice => Left (formatIce ice)
 
 -- The bundle of the texts, each checked alone first.
-bundle : List String -> Either String BundleCheck
-bundle texts = case traverse installation texts of
+bundle : (0 pg : Pg19Assumed) -> List String -> Either String BundleCheck
+bundle pg texts = case traverse (installation pg) texts of
   Left e => Left e
   Right [] => Left "no installation"
   Right (c :: cs) => Right (checkBundle (MkNonEmpty c cs))
@@ -99,23 +100,24 @@ zoneAt rest = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 2] ++ rest
 export covering
 bundleChecks : IO Bool
 bundleChecks = do
+  pg <- assumePg19
   Right e2e <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); pure False
   let web = consumer idInt4 "id" e2e
       results =
         [ ("an import of a publication offered to its principal is one contract, keyed by the publication's key",
-            contractText (bundle [publisher "Web", web]) == "Web Web.Zone <- Qti Qti.items to visitor by id")
+            contractText ((bundle pg) [publisher "Web", web]) == "Web Web.Zone <- Qti Qti.items to visitor by id")
         , ("an import whose publisher the request does not hold is refused GZ1109 at its source's installation",
-            refusedOnce (bundle [web]) "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1109")
+            refusedOnce ((bundle pg) [web]) "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1109")
         , ("an import of a publication offered to another installation is refused GZ1101 at its source's publication",
-            refusedOnce (bundle [publisher "Other", web]) "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "publication"]) "GZ1101")
+            refusedOnce ((bundle pg) [publisher "Other", web]) "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "publication"]) "GZ1101")
         , ("an import reading an attribute at another domain than its publication's is refused GZ1103 at that attribute",
-            refusedOnce (bundle [publisher "Web", consumer "{\"name\":\"id\",\"type\":{\"kind\":\"int8\"}}" "id" e2e])
+            refusedOnce ((bundle pg) [publisher "Web", consumer "{\"name\":\"id\",\"type\":{\"kind\":\"int8\"}}" "id" e2e])
                         "Web" (zoneAt [AtKey "definition", AtKey "heading", AtIndex 0]) "GZ1103")
         , ("an import keyed by no key of its publication is refused GZ1104 at its key",
-            refusedOnce (bundle [publisher "Web", consumer (idInt4 ++ ",{\"name\":\"title\",\"type\":{\"kind\":\"int4\"}}") "title" e2e])
+            refusedOnce ((bundle pg) [publisher "Web", consumer (idInt4 ++ ",{\"name\":\"title\",\"type\":{\"kind\":\"int4\"}}") "title" e2e])
                         "Web" (zoneAt [AtKey "key"]) "GZ1104")
         , ("a request holding two installations of one root is the request's own bug",
-            case bundle [publisher "Web", publisher "Web"] of { Right (BundleIce _) => True; _ => False }) ]
+            case (bundle pg) [publisher "Web", publisher "Web"] of { Right (BundleIce _) => True; _ => False }) ]
   oks <- traverse (\(l, ok) => do putStrLn ((if ok then "ok   " else "FAIL ") ++ l); pure ok) results
   pure (all id oks)

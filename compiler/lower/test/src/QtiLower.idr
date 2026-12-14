@@ -7,6 +7,7 @@
 ||| an ICE anywhere fails the case, printed.
 module QtiLower
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.String
 import System
@@ -104,8 +105,8 @@ prepares ps = nub (concatMap prepare ps)
     prepare _ = []
 
 ||| Every golden file of a case, or why it has none.
-filesOf : Case -> CompileInput -> Either (List String) (List (String, String))
-filesOf c i = case checkInstallation Fresh i of
+filesOf : (0 pg : Pg19Assumed) -> Case -> CompileInput -> Either (List String) (List (String, String))
+filesOf pg c i = case (checkInstallation pg) Fresh i of
   Done ci => case lower ci of
     Done lp =>
       let moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>
@@ -121,13 +122,13 @@ filesOf c i = case checkInstallation Fresh i of
   other => Left (failure other)
 
 covering
-runCase : Bool -> Case -> IO Nat
-runCase write c = do
+runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat
+runCase pg write c = do
   Right text <- readFile c.fixture
     | Left e => do putStrLn (c.fixture ++ ": " ++ show e); pure 1
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
-    Decoded i => case filesOf c i of
+    Decoded i => case (filesOf pg) c i of
       Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
       Right fs => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
                   else check fs 0
@@ -143,13 +144,13 @@ runCase write c = do
 ||| `survey <file>...`: each carved program's verdict on one line, `<file>\tlowered` or `<file>\t<each refusal>`
 ||| (tab-separated), for counting what the lowering still refuses across a consumer's programs.
 covering
-survey : String -> IO ()
-survey f = do
+survey : (0 pg : Pg19Assumed) -> String -> IO ()
+survey pg f = do
   Right text <- readFile f
     | Left e => putStrLn (f ++ "\tunreadable " ++ show e)
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => putStrLn (f ++ "\tnot decoded " ++ printJsonPath u.path ++ " " ++ u.message)
-    Decoded i => case filesOf (MkCase f "" "m") i of
+    Decoded i => case (filesOf pg) (MkCase f "" "m") i of
       Right _ => putStrLn (f ++ "\tlowered")
       Left lines => putStrLn (f ++ "\t" ++ joinBy "\t" lines)
 
@@ -159,13 +160,13 @@ refusedCases : List (String, String)
 refusedCases = [("fixtures/wide.desc", "GZ0091 $.schemas[0].queries[0] a statement of this program takes 1802 columns of a result row")]
 
 covering
-runRefused : (String, String) -> IO Nat
-runRefused (fixture, word) = do
+runRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat
+runRefused pg (fixture, word) = do
   Right text <- readFile fixture
     | Left e => do putStrLn (fixture ++ ": " ++ show e); pure 1
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn (fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
-    Decoded i => case filesOf (MkCase fixture "" "m") i of
+    Decoded i => case (filesOf pg) (MkCase fixture "" "m") i of
       Left lines => if any (isInfixOf word) lines then pure 0
                     else do putStrLn (fixture ++ ": refused, but not " ++ word); traverse_ putStrLn lines; pure 1
       Right _ => do putStrLn (fixture ++ ": lowered, but must be refused " ++ word); pure 1
@@ -173,10 +174,11 @@ runRefused (fixture, word) = do
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   args <- getArgs
   case drop 1 args of
-    ("survey" :: files) => traverse_ survey files
+    ("survey" :: files) => traverse_ (survey pg) files
     rest => do
-      bad <- traverse (runCase (rest == ["write"])) cases
-      refused <- traverse runRefused refusedCases
+      bad <- traverse ((runCase pg) (rest == ["write"])) cases
+      refused <- traverse (runRefused pg) refusedCases
       if sum bad + sum refused == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused) ++ " QTI lowering checks failed")

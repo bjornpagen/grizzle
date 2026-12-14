@@ -1,5 +1,6 @@
 module WatchRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.Nat
 import Data.String
@@ -101,10 +102,10 @@ volatilityOf i f = findVol (concatMap (\sc => sc.functions) (neToList i.descript
 
 -- A watch of the query `q` on the installation the description checks to: its footprint and the watched relations,
 -- or its refusals' codes.
-watched : String -> String -> String
-watched q text = case decodeInputBytes (bytesFromUtf8 text) of
+watched : (0 pg : Pg19Assumed) -> String -> String -> String
+watched pg q text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Refused rs => "the installation refused: " ++ joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
     Internal m => "internal: " ++ (formatIce m)
     Done c => case readNamed q (logicalPrograms (installationLogical c)) of
@@ -124,10 +125,10 @@ nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "nowRe
   (OutNode nowHeading []) (MkNestedPlan (mkJoin nowHeading AtomsNil [] (ProjCons ETransactionTime ProjNil) BagHead)
                                          ByResultKey NoChildren) Unpaged
 
-clockWatched : String -> String
-clockWatched text = case decodeInputBytes (bytesFromUtf8 text) of
+clockWatched : (0 pg : Pg19Assumed) -> String -> String
+clockWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done c => case checkedWatch (installationSchema c) (volatilityOf i) "nowRead" nowRead of
       Done _ => "admitted"
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
@@ -184,10 +185,10 @@ echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echo
   (OutNode echo []) (MkNestedPlan (mkJoin echo (AtomsSnoc AtomsNil (AtomCall "echo" echo (NamedCons "t" TyText (EParam "t" TyText) NamedNil))) []
                                         (ProjCons (ECol (MkRowIx Z Refl) (MkColIx Z TyText Refl)) ProjNil) BagHead) ByResultKey NoChildren) Unpaged
 
-callWatched : String -> String -> String
-callWatched vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of
+callWatched : (0 pg : Pg19Assumed) -> String -> String -> String
+callWatched pg vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done c => case checkedWatch (installationSchema c) (volatilityOf i) "echoRead" echoRead of
       Done w => footprintText (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map changeText (watchedRelations [w]))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
@@ -196,10 +197,10 @@ callWatched vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"fun
     Internal m => "internal: " ++ (formatIce m)
 
 -- The change relations of two watches together: itemsByTag and copies.
-bothWatched : String -> String
-bothWatched text = case decodeInputBytes (bytesFromUtf8 text) of
+bothWatched : (0 pg : Pg19Assumed) -> String -> String
+bothWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
@@ -212,9 +213,9 @@ bothWatched text = case decodeInputBytes (bytesFromUtf8 text) of
 
 ||| The change tables of the two watches, in the root `Web`: each named in the internals schema, its route columns
 ||| and its index.
-tablesWatched : String -> String
-tablesWatched text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web") of
-  (Decoded i, IsUserName root) => case checkInstallation Fresh i of
+tablesWatched : (0 pg : Pg19Assumed) -> String -> String
+tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web") of
+  (Decoded i, IsUserName root) => case (checkInstallation pg) Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
@@ -231,9 +232,9 @@ tablesWatched text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web"
 ||| The hub's two functions over the two e2e watches (itemsByTag routed by tag, copies whole), in the root `Web`:
 ||| `poll`, `gc` lines of name, parameters, result and body, which test/pg/watch/hub runs on PostgreSQL 19. The
 ||| floor stands in a `"watchFloor"` column of the internals installation table; route columns are text (Tag.tag).
-hubPrinted : String -> Either String (List String)
-hubPrinted text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web", userName "watchFloor") of
-  (Decoded i, IsUserName root, IsUserName floorName) => case checkInstallation Fresh i of
+hubPrinted : (0 pg : Pg19Assumed) -> String -> Either String (List String)
+hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web", userName "watchFloor") of
+  (Decoded i, IsUserName root, IsUserName floorName) => case (checkInstallation pg) Fresh i of
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
@@ -256,6 +257,7 @@ hubPrinted text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web", u
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   args <- getArgs
   case (drop 1 args, appendStatements) of
     (["print-appends"], Right ss) => do
@@ -267,7 +269,7 @@ main = do
     (["print-hub"], _) => do
       Right t <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
         | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
-      case hubPrinted (withCopies (withWatches t)) of
+      case (hubPrinted pg) (withCopies (withWatches t)) of
         Right ls => do traverse_ putStrLn ls; exitSuccess
         Left why => do putStrLn ("FAIL " ++ why); exitFailure
     _ => pure ()
@@ -276,17 +278,17 @@ main = do
   let text = withWatches raw
   let cases =
         [ ("a watch of itemsByTag scans Tag by its tag parameter and Item whole; the change relations follow",
-            watched "itemsByTag" text, "Tag by tag = param tag; Item whole | watched: Tag(tag), Item()")
+            (watched pg) "itemsByTag" text, "Tag by tag = param tag; Item whole | watched: Tag(tag), Item()")
         , ("a watch two derived relations deep (TagCopy2 over TagCopy over Tag) scans Tag whole",
-            watched "copies" (withCopies text), "Tag whole | watched: Tag()")
+            (watched pg) "copies" (withCopies text), "Tag whole | watched: Tag()")
         , ("two watches, one scanning Tag by tag and one whole: Tag's change relation holds tag, Item's none",
-            bothWatched (withCopies text), "Tag(tag), Item()")
+            (bothWatched pg) (withCopies text), "Tag(tag), Item()")
         , ("a watch of a read calling an immutable function (built here: no description builds one yet) reads no relation",
-            callWatched "immutable" text, "closed rows only | watched: ")
-        , ("a watch of a read calling a stable function (built here) is refused GZ0224", callWatched "stable" text, "refused GZ0224")
-        , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", clockWatched text, "refused GZ0223")
+            (callWatched pg) "immutable" text, "closed rows only | watched: ")
+        , ("a watch of a read calling a stable function (built here) is refused GZ0224", (callWatched pg) "stable" text, "refused GZ0224")
+        , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", (clockWatched pg) text, "refused GZ0223")
         , ("each watched relation's change table is named in the internals schema, its route columns its own, its index on the transaction",
-            tablesWatched (withCopies text), "\"__grizzle__Web\".\"ch__Web__Tag\"(__xact, \"tag\") index \"ch__Web__Tag__xid\"; \"__grizzle__Web\".\"ch__Web__Item\"(__xact) index \"ch__Web__Item__xid\"") ] ++ appendCases
+            (tablesWatched pg) (withCopies text), "\"__grizzle__Web\".\"ch__Web__Tag\"(__xact, \"tag\") index \"ch__Web__Tag__xid\"; \"__grizzle__Web\".\"ch__Web__Item\"(__xact) index \"ch__Web__Item__xid\"") ] ++ appendCases
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

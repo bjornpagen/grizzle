@@ -5,6 +5,7 @@ module Grizzle.Check.Installation
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
@@ -41,8 +42,8 @@ previousCodebook (Installed c) = c
 ||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and
 ||| the logical IR follow only when all three hold.
 export
-checkInstallation : History Codebook -> CompileInput -> Outcome CheckedInstallation
-checkInstallation h i = andThen (checkSchema i) (\(s ** adm) =>
+checkInstallation : (0 pg : Pg19Assumed) -> History Codebook -> CompileInput -> Outcome CheckedInstallation
+checkInstallation pg h i = andThen (checkSchema pg i) (\(s ** adm) =>
   let pol = checkPolicies s adm
       progs = admitPrograms s adm
       codes = nextCodebook (previousCodebook h) s

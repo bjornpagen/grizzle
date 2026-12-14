@@ -7,6 +7,7 @@ module ReaderDdl
 -- the installer the installation states). test/pg/reader/psql-reader.test.ts installs the DDL on PostgreSQL 19 and
 -- reads through the declared psql login.
 
+import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
 import Data.String
@@ -67,9 +68,9 @@ statements o = map (++ ";") (neToList (printDdl o))
 data CatalogInstaller = Named InstallerPrivilege | Unnamed
 
 -- The installation's DDL: its schema objects, then its read-only psql surface, by the installer it states.
-ddl : InstallerPrivilege -> CompileInput -> Outcome (List String)
-ddl installer i =
-  andThen (checkInstallation Fresh i) (\c =>
+ddl : (0 pg : Pg19Assumed) -> InstallerPrivilege -> CompileInput -> Outcome (List String)
+ddl pg installer i =
+  andThen ((checkInstallation pg) Fresh i) (\c =>
   let s = installationSchema c
       ls = installationLogical c
       r = schemaRoot s in
@@ -106,6 +107,7 @@ installerNamed _ = Unnamed
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   [_, who, path] <- getArgs
     | _ => do putStrLn "usage: grizzle-ddl-reader <superuser|managed> <file.desc>"; exitFailure
   Named installer <- pure (installerNamed who)
@@ -114,7 +116,7 @@ main = do
     | Left e => do putStrLn ("unreadable: " ++ show e); exitFailure
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn ("not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); exitFailure
-    Decoded i => case ddl installer i of
+    Decoded i => case (ddl pg) installer i of
       Done ss => traverse_ putStrLn ss
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
       Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

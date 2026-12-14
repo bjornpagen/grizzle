@@ -1,5 +1,6 @@
 module ConditionalKeysTest
 
+import Grizzle.PgAxiom
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -52,8 +53,8 @@ agrees hd fs name expected = case lookupColNamed hd name of
       IsUnique _ => expected
       NotUnique _ => not expected
 
-holds : List Name -> List Name -> Bool
-holds left right = case andThen (mapOutcome fst (checkSchema (MkCompileInput (description left right) (MkSpanTable [] []) (MkEmitMap []))))
+holds : (0 pg : Pg19Assumed) -> List Name -> List Name -> Bool
+holds pg left right = case andThen (mapOutcome fst ((checkSchema pg) (MkCompileInput (description left right) (MkSpanTable [] []) (MkEmitMap []))))
                                  (\cs => relRefOf cs "Entry") of
   -- A key over a selection is declined by the check (no partial unique index enforces one yet), so it is never a
   -- fact of the closure: a description holding one is refused, never admitted with that key unconditional.
@@ -67,9 +68,9 @@ holds left right = case andThen (mapOutcome fst (checkSchema (MkCompileInput (de
   _ => False
 
 export
-checkConditionalKeys : IO ()
-checkConditionalKeys =
-  case [(map nameText l, map nameText r) | l <- flags, r <- flags, not (holds l r)] of
+checkConditionalKeys : (0 pg : Pg19Assumed) -> IO ()
+checkConditionalKeys pg =
+  case [(map nameText l, map nameText r) | l <- flags, r <- flags, not ((holds pg) l r)] of
     [] => putStrLn "grizzle-ddl: conditional key facts agree with every flag assignment"
     failures => do
       putStrLn ("FAILED: global uniqueness for key selections " ++ show failures)

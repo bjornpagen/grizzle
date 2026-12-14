@@ -2,6 +2,7 @@
 ||| and the negative controls, each a `failing` block the type checker must refuse.
 module CatalogueRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.Nat
 import Data.String
@@ -16,6 +17,8 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Catalogue
+import Grizzle.Regex.Ir
+import Grizzle.Regex.Are
 import Grizzle.Check.Codebook
 import Grizzle.Check.Installation
 import Grizzle.Desc.History
@@ -37,6 +40,17 @@ failing "MkDecl"
 failing "MkCheckedSchema"
   forgedSchema : CheckedSchema
   forgedSchema = MkCheckedSchema
+
+-- Control: a pattern fitted under the entry's assumption that PostgreSQL 19.0 runs.
+fittedUnderAssumption : (0 pg : Pg19Assumed) -> AreFit
+fittedUnderAssumption pg = areFit (axiomHolds pg AxAreCompileLimits) Eps
+
+-- bug B28 (control fittedUnderAssumption): a reliance on PostgreSQL's regex compile limits taken without its axiom
+-- (areFit took no witness, so nothing showed which PostgreSQL behaviour a pattern's admission assumed); a Holds is
+-- minted only from the entry's Pg19Assumed.
+failing "MkHolds"
+  fittedUnassumed : AreFit
+  fittedUnassumed = areFit MkHolds Eps
 
 -- A column of another relation is another type.
 failing "Mismatch between: r1 and r2"
@@ -78,18 +92,18 @@ pathsOf rs = map (\r => case r of
   MkRefusal (InDescription p) _ => (p, refusalCode r)
   MkRefusal _ _ => ([], refusalCode r)) (neToList rs)
 
-checked : String -> Either String (s : CheckedSchema ** Admission s)
-checked text = case decodeInputBytes (bytesFromUtf8 text) of
+checked : (0 pg : Pg19Assumed) -> String -> Either String (s : CheckedSchema ** Admission s)
+checked pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
-  Decoded i => case checkSchema i of
+  Decoded i => case (checkSchema pg) i of
     Done sa => Right sa
     Refused rs => Left ("refused: " ++ shownRefusals rs)
     Internal m => Left ("internal: " ++ (formatIce m))
 
-refusedAt : String -> Either String (List (JsonPath, String))
-refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
+refusedAt : (0 pg : Pg19Assumed) -> String -> Either String (List (JsonPath, String))
+refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
-  Decoded i => case checkSchema i of
+  Decoded i => case (checkSchema pg) i of
     Done _ => Left "admitted"
     Refused rs => Right (pathsOf rs)
     Internal m => Left ("internal: " ++ (formatIce m))
@@ -164,8 +178,8 @@ withAt ty writing =
 atAttribute : JsonPath
 atAttribute = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "definition", AtKey "attributes", AtIndex 0]
 
-roleOfAt : String -> String
-roleOfAt text = case checked text of
+roleOfAt : (0 pg : Pg19Assumed) -> String -> String
+roleOfAt pg text = case (checked pg) text of
   Right (s ** _) => case lookupDecl s DeclRelation "Item" of
     Found item => roleOfColumn item "at"
     Missing => "no Item"
@@ -187,8 +201,8 @@ taggedTo : JsonPath
 taggedTo = [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "to"]
 
 -- How taggedItem is enforced, as the catalogue decided it.
-taggedEnforcement : String -> String
-taggedEnforcement text = case checked text of
+taggedEnforcement : (0 pg : Pg19Assumed) -> String -> String
+taggedEnforcement pg text = case (checked pg) text of
   Right (s ** _) => case lookupDecl s DeclConstraint "taggedItem" of
     Found inc => case constraintRole inc of
       InclusionOf _ (NativeInclusion i) =>
@@ -210,8 +224,8 @@ childSelectedOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":
 childWholeOntoNarrowParent : String
 childWholeOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":8}"
 
-admitted : String -> Bool
-admitted text = case checked text of
+admitted : (0 pg : Pg19Assumed) -> String -> Bool
+admitted pg text = case (checked pg) text of
   Right _ => True
   Left _ => False
 
@@ -224,18 +238,18 @@ withMode : String -> String
 withMode = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}]"
 
 -- The checked installation's codebook, from a history.
-codebookFrom : History Codebook -> String -> Lookup Codebook
-codebookFrom h text = case decodeInputBytes (bytesFromUtf8 text) of
+codebookFrom : (0 pg : Pg19Assumed) -> History Codebook -> String -> Lookup Codebook
+codebookFrom pg h text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Missing
-  Decoded i => case checkInstallation h i of
+  Decoded i => case (checkInstallation pg) h i of
     Done c => Found (installationCodebook c)
     _ => Missing
 
 -- The installation's codebook is its history's codes carried to this version: fresh, nextCodebook over no codes;
 -- installed, nextCodebook over the history's own codebook, which it holds unchanged when the enumerations are.
-codebookCarried : String -> Bool
-codebookCarried text = case (codebookFrom Fresh text, checked text) of
-  (Found fresh, Right (s ** _)) => case (nextCodebook emptyCodebook s, nextCodebook fresh s, codebookFrom (Installed fresh) text) of
+codebookCarried : (0 pg : Pg19Assumed) -> String -> Bool
+codebookCarried pg text = case ((codebookFrom pg) Fresh text, (checked pg) text) of
+  (Found fresh, Right (s ** _)) => case (nextCodebook emptyCodebook s, nextCodebook fresh s, (codebookFrom pg) (Installed fresh) text) of
     (Done first, Done again, Found installed) =>
       andB (not (null (codebookEnums fresh))) (andB (fresh == first) (andB (installed == again) (installed == fresh)))
     _ => False
@@ -252,8 +266,8 @@ withPublication relation attributes installation =
       ++ installation ++ "\",\"principal\":\"reader\"}],\"relation\":\"" ++ relation ++ "\"}]")
 
 -- The one publication's relation, projected columns, keys and recipients, as the catalogue holds them.
-publicationOfText : String -> String
-publicationOfText text = case checked text of
+publicationOfText : (0 pg : Pg19Assumed) -> String -> String
+publicationOfText pg text = case (checked pg) text of
   Right (s ** _) => case publications s of
     [p] => (declName (publicationRelation p)).name
            ++ " " ++ joinBy "," (map columnName (neToList (publicationColumns p)))
@@ -271,8 +285,8 @@ withImport installation key =
       ++ "\"name\":\"Zone\"}],\"sums\":")
 
 -- The imported relation's source and its column's role, as the catalogue holds them.
-importOfText : String -> String
-importOfText text = case checked text of
+importOfText : (0 pg : Pg19Assumed) -> String -> String
+importOfText pg text = case (checked pg) text of
   Right (s ** _) => case lookupDecl s DeclRelation "Zone" of
     Found r => case definition r of
       ImportedFrom src => userNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name
@@ -282,16 +296,16 @@ importOfText text = case checked text of
   Left e => e
 
 -- The one publication's digest, or the refusal.
-digestOfText : String -> String
-digestOfText text = case checked text of
+digestOfText : (0 pg : Pg19Assumed) -> String -> String
+digestOfText pg text = case (checked pg) text of
   Right (s ** _) => case publications s of
     [p] => digestHex (publicationDefinition p)
     _ => "not one publication"
   Left e => e
 
 -- The psql login's principals and the watch's query and freshness, as the catalogue holds them.
-psqlAndWatch : String -> String
-psqlAndWatch text = case checked text of
+psqlAndWatch : (0 pg : Pg19Assumed) -> String -> String
+psqlAndWatch pg text = case (checked pg) text of
   Right (s ** _) => case (psqlLogins s, watches s) of
     ([l], [w]) => joinBy "," (map (\d => (declName d).name) (neToList (psqlLoginPrincipals l))) ++ " " ++ (declName (watchQuery w)).name
                   ++ " " ++ show (fst (watchFreshnessMillis w))
@@ -325,97 +339,98 @@ withDense name = replaceFirst "\"constraints\":["
 stepWriting : JsonPath
 stepWriting = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]
 
-refusedOnce : String -> JsonPath -> String -> Bool
-refusedOnce text p code = case refusedAt text of
+refusedOnce : (0 pg : Pg19Assumed) -> String -> JsonPath -> String -> Bool
+refusedOnce pg text p code = case (refusedAt pg) text of
   Right [(q, c)] => andB (q == p) (c == code)
   _ => False
 
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
-  let fixture = case checked text of
+  let fixture = case (checked pg) text of
         Right (s ** _) => fixtureChecks s
         Left e => [("the e2e fixture is admitted (" ++ e ++ ")", False)]
       edits =
         [ ("a bool written as the transaction time is refused GZ0216 at its attribute",
-            refusedOnce (replaceFirst itemAttributes (withAt "{\"kind\":\"bool\"}" "transactionTime") text) atAttribute "GZ0216")
+            (refusedOnce pg) (replaceFirst itemAttributes (withAt "{\"kind\":\"bool\"}" "transactionTime") text) atAttribute "GZ0216")
         , ("a timestamp written as the transaction time is its transaction time",
-            roleOfAt (replaceFirst itemAttributes (withAt "{\"kind\":\"timestamp\"}" "transactionTime") text) == "transactionTime")
+            (roleOfAt pg) (replaceFirst itemAttributes (withAt "{\"kind\":\"timestamp\"}" "transactionTime") text) == "transactionTime")
         , ("an int8 written as a stamp is a stamp of microseconds",
-            roleOfAt (replaceFirst itemAttributes (withAt "{\"kind\":\"int8\"}" "stamp") text) == "stamp int8")
+            (roleOfAt pg) (replaceFirst itemAttributes (withAt "{\"kind\":\"int8\"}" "stamp") text) == "stamp int8")
         , ("a text written as a stamp is refused GZ0217 at its attribute",
-            refusedOnce (replaceFirst itemAttributes (withAt "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}" "stamp") text) atAttribute "GZ0217")
+            (refusedOnce pg) (replaceFirst itemAttributes (withAt "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}" "stamp") text) atAttribute "GZ0217")
         , ("an attribute named ctid, a PostgreSQL system column, is refused GZ0107 at its attribute",
-            refusedOnce (replaceFirst itemAttributes (withAttr "ctid" "{\"kind\":\"int8\"}" "caller") text) atAttribute "GZ0107")
+            (refusedOnce pg) (replaceFirst itemAttributes (withAttr "ctid" "{\"kind\":\"int8\"}" "caller") text) atAttribute "GZ0107")
         , ("an attribute named ctids, no system column, is admitted",
-            refusedAt (replaceFirst itemAttributes (withAttr "ctids" "{\"kind\":\"int8\"}" "caller") text) == Left "admitted")
+            (refusedAt pg) (replaceFirst itemAttributes (withAttr "ctids" "{\"kind\":\"int8\"}" "caller") text) == Left "admitted")
         , ("a reference onto a superkey whose UNIQUE fits lands on that UNIQUE",
-            taggedEnforcement (onSuperkey text) == "holds primary, on its unique")
+            (taggedEnforcement pg) (onSuperkey text) == "holds primary, on its unique")
         , ("a reference onto a superkey whose UNIQUE cannot be built, with no index to probe, is refused GZ0401 at its target",
-            refusedOnce (unboundedTitle (onSuperkey text)) taggedTo "GZ0401")
+            (refusedOnce pg) (unboundedTitle (onSuperkey text)) taggedTo "GZ0401")
         , ("a principal reading an enumeration is refused at that read, never an internal error",
-            refusedOnce principalReadsEnum [AtKey "schemas", AtIndex 0, AtKey "principals", AtIndex 0, AtKey "reads", AtIndex 1] "GZ0105")
+            (refusedOnce pg) principalReadsEnum [AtKey "schemas", AtIndex 0, AtKey "principals", AtIndex 0, AtKey "reads", AtIndex 1] "GZ0105")
         , ("a child side selected to one handle pairs it with a parent subset holding that handle",
-            admitted childSelectedOntoNarrowParent)
+            (admitted pg) childSelectedOntoNarrowParent)
         , ("a whole child side wider than its parent's subset is refused GZ0402 at the rule",
-            refusedOnce childWholeOntoNarrowParent [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule"] "GZ0402")
+            (refusedOnce pg) childWholeOntoNarrowParent [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule"] "GZ0402")
         , ("a psql login holds its principals and a watch its query and freshness, by their slots",
-            psqlAndWatch (withWatch "itemsByTag" "250" (withPsql "visitor" text)) == "visitor itemsByTag 250")
+            (psqlAndWatch pg) (withWatch "itemsByTag" "250" (withPsql "visitor" text)) == "visitor itemsByTag 250")
         , ("a psql login naming no principal is refused at that principal",
-            refusedOnce (withPsql "nobody" text) (webAt "psqlLogins" 0 ++ [AtKey "principals", AtIndex 0]) "GZ0105")
+            (refusedOnce pg) (withPsql "nobody" text) (webAt "psqlLogins" 0 ++ [AtKey "principals", AtIndex 0]) "GZ0105")
         , ("a watch naming no query is refused at its query",
-            refusedOnce (withWatch "nothing" "250" text) (webAt "watches" 0 ++ [AtKey "query"]) "GZ0105")
+            (refusedOnce pg) (withWatch "nothing" "250" text) (webAt "watches" 0 ++ [AtKey "query"]) "GZ0105")
         , ("the checked installation's codebook is its history's codes carried, fresh or installed",
-            codebookCarried (withMode text))
+            (codebookCarried pg) (withMode text))
         , ("a refinement named as a relation of its layer is refused GZ0120 at the refinement (one PostgreSQL type name)",
-            refusedOnce (withRefinementItem text) (webAt "refinements" 1) "GZ0120")
+            (refusedOnce pg) (withRefinementItem text) (webAt "refinements" 1) "GZ0120")
         , ("an enumeration named as a relation of its layer is refused GZ0120 at the enumeration",
-            refusedOnce (withEnumerationTag text) (webAt "enumerations" 0) "GZ0120")
+            (refusedOnce pg) (withEnumerationTag text) (webAt "enumerations" 0) "GZ0120")
         , ("a position attribute no constraint owns is refused GZ0236 at its writing",
-            refusedOnce (withStep "position" text) stepWriting "GZ0236")
+            (refusedOnce pg) (withStep "position" text) stepWriting "GZ0236")
         , ("a position attribute two dense sequences own is refused GZ0236 at its writing",
-            refusedOnce (withDense "denseN" (withDense "denseN2" (withStep "position" text))) stepWriting "GZ0236")
+            (refusedOnce pg) (withDense "denseN" (withDense "denseN2" (withStep "position" text))) stepWriting "GZ0236")
         , ("a dense sequence written as a position over a caller-written attribute is refused GZ0236 at its writing",
-            refusedOnce (withDense "denseN" (withStep "caller" text)) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "writing"]) "GZ0236")
+            (refusedOnce pg) (withDense "denseN" (withStep "caller" text)) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "writing"]) "GZ0236")
         , ("control: a position attribute one dense sequence owns is admitted",
-            admitted (withDense "denseN" (withStep "position" text)))
+            (admitted pg) (withDense "denseN" (withStep "position" text)))
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
-            refusedOnce (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
+            (refusedOnce pg) (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
         , ("a publication holds its relation, its projection, the keys it projects whole and its recipients",
-            publicationOfText (withPublication "Item" "\"id\",\"title\"" "Other" text) == "Item id,title id Other.reader")
+            (publicationOfText pg) (withPublication "Item" "\"id\",\"title\"" "Other" text) == "Item id,title id Other.reader")
         , ("a publication projecting no key of its relation is refused GZ1105 at its attributes",
-            refusedOnce (withPublication "Item" "\"title\"" "Other" text) (webAt "publications" 0 ++ [AtKey "attributes"]) "GZ1105")
+            (refusedOnce pg) (withPublication "Item" "\"title\"" "Other" text) (webAt "publications" 0 ++ [AtKey "attributes"]) "GZ1105")
         , ("a publication to its own installation is refused GZ1107 at that recipient's installation",
-            refusedOnce (withPublication "Item" "\"id\"" "Web" text) (webAt "publications" 0 ++ [AtKey "recipients", AtIndex 0, AtKey "installation"]) "GZ1107")
+            (refusedOnce pg) (withPublication "Item" "\"id\"" "Web" text) (webAt "publications" 0 ++ [AtKey "recipients", AtIndex 0, AtKey "installation"]) "GZ1107")
         , ("a publication of no relation is refused at its relation",
-            refusedOnce (withPublication "Nothing" "\"id\"" "Other" text) (webAt "publications" 0 ++ [AtKey "relation"]) "GZ0105")
+            (refusedOnce pg) (withPublication "Nothing" "\"id\"" "Other" text) (webAt "publications" 0 ++ [AtKey "relation"]) "GZ0105")
         , ("a publication of an attribute its relation does not hold is refused at that attribute",
-            refusedOnce (withPublication "Item" "\"id\",\"nothing\"" "Other" text) (webAt "publications" 0 ++ [AtKey "attributes", AtIndex 1]) "GZ0103")
+            (refusedOnce pg) (withPublication "Item" "\"id\",\"nothing\"" "Other" text) (webAt "publications" 0 ++ [AtKey "attributes", AtIndex 1]) "GZ0103")
         , ("a publication's digest changes with its projection",
-            let one = digestOfText (withPublication "Item" "\"id\"" "Other" text)
-                two = digestOfText (withPublication "Item" "\"id\",\"title\"" "Other" text)
+            let one = (digestOfText pg) (withPublication "Item" "\"id\"" "Other" text)
+                two = (digestOfText pg) (withPublication "Item" "\"id\",\"title\"" "Other" text)
             in andB (length one == 64) (andB (length two == 64) (one /= two)))
         , ("a publication's digest does not depend on its recipients",
-            digestOfText (withPublication "Item" "\"id\"" "Other" text) == digestOfText (withPublication "Item" "\"id\"" "Third" text))
+            (digestOfText pg) (withPublication "Item" "\"id\"" "Other" text) == (digestOfText pg) (withPublication "Item" "\"id\"" "Third" text))
         , ("an imported relation holds its source publication, its columns its publisher's",
-            importOfText (withImport "Qti" "id" text) == "Qti Qti.items id from its publisher")
+            (importOfText pg) (withImport "Qti" "id" text) == "Qti Qti.items id from its publisher")
         , ("an import from its own installation is refused GZ1107 at its source's installation",
-            refusedOnce (withImport "Web" "id" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1107")
+            (refusedOnce pg) (withImport "Web" "id" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1107")
         , ("an import keyed outside its heading is refused at that key attribute",
-            refusedOnce (withImport "Qti" "nothing" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "key", AtIndex 0]) "GZ0103")
+            (refusedOnce pg) (withImport "Qti" "nothing" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "key", AtIndex 0]) "GZ0103")
         , ("an inclusion onto an imported relation is refused GZ1108 at that side",
-            refusedOnce (replaceFirst "\"to\":{\"relation\":\"Item\"" "\"to\":{\"relation\":\"Zone\"" (withImport "Qti" "id" text))
+            (refusedOnce pg) (replaceFirst "\"to\":{\"relation\":\"Item\"" "\"to\":{\"relation\":\"Zone\"" (withImport "Qti" "id" text))
                         (webAt "constraints" 0 ++ [AtKey "rule", AtKey "to", AtKey "relation"]) "GZ1108")
         , ("a principal's direct read of an imported relation is refused until the barrier views land",
-            refusedOnce (replaceFirst "\"reads\":[\"itemsByTag\"]" "\"reads\":[\"Zone\",\"itemsByTag\"]" (withImport "Qti" "id" text))
+            (refusedOnce pg) (replaceFirst "\"reads\":[\"itemsByTag\"]" "\"reads\":[\"Zone\",\"itemsByTag\"]" (withImport "Qti" "id" text))
                         (webAt "principals" 0 ++ [AtKey "reads", AtIndex 0]) "GZ0090")
         , ("a publication of an imported relation is refused GZ1106 at its relation",
-            refusedOnce (withPublication "Zone" "\"id\"" "Other" (withImport "Qti" "id" text))
+            (refusedOnce pg) (withPublication "Zone" "\"id\"" "Other" (withImport "Qti" "id" text))
                         (webAt "publications" 0 ++ [AtKey "relation"]) "GZ1106")
         , ("a publication of a derived relation is refused at its relation until its grants derive from its bases",
-            refusedOnce (withPublication "Drafts" "\"id\",\"mode\"" "Other"
+            (refusedOnce pg) (withPublication "Drafts" "\"id\",\"mode\"" "Other"
                            (replaceFirst "\"reads\":[\"Item\",\"Mode\"]" "\"reads\":[\"Item\"]" principalReadsEnum))
                         [AtKey "schemas", AtIndex 0, AtKey "publications", AtIndex 0, AtKey "relation"] "GZ0090") ]
       results = fixture ++ edits

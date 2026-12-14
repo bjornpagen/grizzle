@@ -549,6 +549,8 @@ record CheckedSchema where
   byName : TotalMap (DeclKind, String) Nat
   ||| The term typer's view of the declared types, functions and claims, built once by the check.
   resolver : TypeResolver
+  ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom the catalogue relies on.
+  0 assumed : Pg19Assumed
 
 ||| The catalogue's types, functions and claims as Logical.Typing reads them: the resolver the check typed every term
 ||| with, so a later pass (Logical.Build) types against exactly the checker's view, never a second walk.
@@ -1527,6 +1529,8 @@ record TypeNames where
   declared : Declarations
   refinements : List RefinementDesc
   enumerations : List (Layered EnumerationDesc)
+  ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom a type relies on.
+  0 assumed : Pg19Assumed
 
 
 
@@ -1556,13 +1560,13 @@ boundOfDesc (TypeBytea (BytesAtMost n) _) = AtMostBytes (cast n.value)
 boundOfDesc _ = NoByteBound
 
 -- A text's patterns, each checked once (parsed, fitted to a write's compile limits, printed), refused at its node.
-checkedPatterns : JsonPath -> List PatternDesc -> Outcome (List CheckedPattern)
-checkedPatterns p pats = outcomes (map one (indexed pats))
+checkedPatterns : (0 ax : Holds AxAreCompileLimits) -> JsonPath -> List PatternDesc -> Outcome (List CheckedPattern)
+checkedPatterns ax p pats = outcomes (map one (indexed pats))
   where
     one : (Nat, PatternDesc) -> Outcome CheckedPattern
     one (j, pat) =
       let at = p ++ [AtKey "patterns", AtIndex j] in
-      case checkPattern pat of
+      case checkPattern ax pat of
         PatternAdmitted c => Done c
         PatternMalformed f => Refused (MkNonEmpty (refuseAt at (PatternRefused pat.source f)) [])
         PatternTooDeep d past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastStackFloor d past))) [])
@@ -1616,8 +1620,8 @@ typeOf _ _ (TypeNumeric PrecisionAny) = Done (plainTyped (TyNumeric NumericAny))
 typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric NumericIntegral))
 typeOf _ p (TypeNumeric (PrecisionFixed pr sc)) =
   mapOutcome (plainTyped . TyNumeric) (fixedAt p pr.value sc.value)
-typeOf _ p t@(TypeText pats _) =
-  mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b))) (checkedPatterns p pats)
+typeOf sc p t@(TypeText pats _) =
+  mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats)
 typeOf sc p (TypeRange e) =
   andThen (rangeOver e) (\_ => andThen (typeOf sc (p ++ [AtKey "endpoint"]) e) (\x =>
     mapOutcome (plainTyped . TyRange) (rangeOverOf x.ty)))
@@ -2903,13 +2907,13 @@ typedAll f k (x :: xs) = case f x of
   Missing => ice (Missed (LookupKind k))
 
 -- The rest of the catalogue over its relations, once they are built.
-assemble : RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
+assemble : (0 pg : Pg19Assumed) -> RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
         -> (enums : List EnumEntry) -> (sums : List SumTypeDesc) -> (groups : List LockGroupEntry) -> (claims : List ClaimsEntry)
         -> (principals : List (PrincipalEntry h.counts))
         -> (logins : List (LoginEntry h.counts)) -> (psqls : List (NonEmpty (Fin h.counts.nPrincipals)))
         -> (watched : List (WatchEntry h.counts)) -> (pubs : List (PublicationEntry h rels)) -> (exported : List (RawExport h.counts))
         -> Outcome CheckedSchema
-assemble root h res ds rels decided enums sums groups claims principals logins psqls watched pubs exported =
+assemble pg root h res ds rels decided enums sums groups claims principals logins psqls watched pubs exported =
   andThen (nativesOf h ds rels decided) (\natives =>
     withUniques natives (buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i))))
   where
@@ -2925,7 +2929,7 @@ assemble root h res ds rels decided enums sums groups claims principals logins p
       andThen (vectOfLength h.counts.nPsqlLogins psqls) (\qs =>
       andThen (vectOfLength h.counts.nWatches watched) (\ws =>
       andThen (vectOfLength h.counts.nPublications pubs) (\pv =>
-        Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls qs ws pv exported (byNameOf ds) res)))))))))))
+        Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls qs ws pv exported (byNameOf ds) res pg)))))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc)
@@ -2939,8 +2943,8 @@ admissionOf s qs us es fs pol =
 ||| Every refusal of the installation's description, each at its node, or its one checked catalogue with the token the
 ||| admission passes read the raw program, endpoint and policy nodes through.
 export
-checkSchema : CompileInput -> Outcome (s : CheckedSchema ** Admission s)
-checkSchema input =
+checkSchema : (0 pg : Pg19Assumed) -> CompileInput -> Outcome (s : CheckedSchema ** Admission s)
+checkSchema pg input =
   let d = input.description
       layers = neIndexed d.schemas
       idx = foldl declareLayer (MkIndexing emptyMap emptyMap []) layers
@@ -2987,7 +2991,7 @@ checkSchema input =
         DeclPublication => namedOf lPubs (.name)
       counts = countsOf nm
       refs = map (.lDesc) lRefs
-      sc = MkTypeNames ds refs lEnums
+      sc = MkTypeNames ds refs lEnums pg
       refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns lRels)) lRefs
       sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
       claims = map (claimsEntryOf sc) lClaims
@@ -3038,7 +3042,7 @@ checkSchema input =
               andThen (outcomes watched) (\ws =>
               andThen (outcomes (map (publicationOf h rels ds layers root) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
-              andThen (assemble root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) (map (.lDesc) lSums) gs
+              andThen (assemble pg root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) (map (.lDesc) lSums) gs
                                 cls ps ls qs ws pubs ex) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))))))
   where
@@ -3086,7 +3090,7 @@ typeIn s p t = case t of
     _ => case rangeBaseOfTy x of
       IsRangeBase rb => Done (TyRange (OverBase rb))
       NotRangeBase => unranged x)
-  TypeText pats _ => mapOutcome (\_ => TyText) (checkedPatterns p pats)
+  TypeText pats _ => mapOutcome (\_ => TyText) (checkedPatterns (axiomHolds s.assumed AxAreCompileLimits) p pats)
   TypeScalar k => Done (kindTy k)
   TypeNumeric PrecisionAny => Done (TyNumeric NumericAny)
   TypeNumeric PrecisionIntegral => Done (TyNumeric NumericIntegral)

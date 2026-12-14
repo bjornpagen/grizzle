@@ -2,6 +2,7 @@
 ||| by fewer attributes is refused (no proof over its body yet), as is a body that is not a flat set.
 module DerivedRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -59,13 +60,13 @@ describe r = describeAll [r]
 inputOf : SemanticDesc -> CompileInput
 inputOf d = MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])
 
-kinds : List RelationDesc -> List RefusalKind
-kinds rs = case checkSchema (inputOf $ describeAll rs) of
+kinds : (0 pg : Pg19Assumed) -> List RelationDesc -> List RefusalKind
+kinds pg rs = case (checkSchema pg) (inputOf $ describeAll rs) of
   Refused qs => map (.kind) (neToList qs)
   _ => []
 
-refusedWith : String -> RelationDesc -> Bool
-refusedWith what r = any (\k => case k of { NotImplemented t => t == what; _ => False }) (kinds [r])
+refusedWith : (0 pg : Pg19Assumed) -> String -> RelationDesc -> Bool
+refusedWith pg what r = any (\k => case k of { NotImplemented t => t == what; _ => False }) ((kinds pg) [r])
 
 cycleText : String
 cycleText = "a derived relation that reads itself through derived relations (a recursive body reads itself as self)"
@@ -78,59 +79,60 @@ check what ok = do
 export
 derivedChecks : IO Bool
 derivedChecks = do
+  pg <- assumePg19
   d1 <- check "a derived relation keyed by its whole heading is admitted"
-          (case checkSchema (inputOf $ describe (derived (MkNonEmpty y [x]) (RelRules (MkNonEmpty rule [])))) of
+          (case (checkSchema pg) (inputOf $ describe (derived (MkNonEmpty y [x]) (RelRules (MkNonEmpty rule [])))) of
              Done _ => True
              _ => False)
   d2 <- check "a derived relation keyed by fewer than all its attributes is refused"
-          (refusedWith "a derived relation keyed by fewer than all its attributes" (derived (MkNonEmpty x []) (RelRules (MkNonEmpty rule []))))
+          ((refusedWith pg) "a derived relation keyed by fewer than all its attributes" (derived (MkNonEmpty x []) (RelRules (MkNonEmpty rule []))))
   d3 <- check "a derived relation over an ordered body is refused"
-          (refusedWith "a derived relation over a nested, ordered, limited, nearest or paged body"
+          ((refusedWith pg) "a derived relation over a nested, ordered, limited, nearest or paged body"
              (derived (MkNonEmpty x [y]) (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Ascending) []))))
   d4 <- check "a key naming an attribute the heading lacks is refused as unknown, never as narrower"
-          (case kinds [derived (MkNonEmpty x [z]) (RelRules (MkNonEmpty rule []))] of
+          (case (kinds pg) [derived (MkNonEmpty x [z]) (RelRules (MkNonEmpty rule []))] of
              [UnknownAttribute _ "z" _] => True
              _ => False)
   d5 <- check "a key naming an attribute twice is refused as repeated"
           (any (\k => case k of { KeyRepeatsAttribute _ "x" => True; _ => False })
-             (kinds [derived (MkNonEmpty x [y, x]) (RelRules (MkNonEmpty rule []))]))
+             ((kinds pg) [derived (MkNonEmpty x [y, x]) (RelRules (MkNonEmpty rule []))]))
   d6 <- check "two derived relations reading each other are both refused as a cycle"
           (length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False })
-             (kinds [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) [])),
+             ((kinds pg) [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) [])),
                      derivedNamed other (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver view) []))])) == 2)
   d7 <- check "a derived relation reading another derived relation is admitted"
-          (isNil (kinds [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) [])),
+          (isNil ((kinds pg) [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) [])),
                          derivedNamed other (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]))
   d8 <- check "a derived relation reading itself is refused as a cycle"
-          (cycles [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver view) []))] == 1)
+          ((cycles pg) [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver view) []))] == 1)
   d9 <- check "a relation reading into a cycle it is not on is not refused: Third -> View <-> Other refuses two"
-          (cycles [derivedNamed third (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver view) [])),
+          ((cycles pg) [derivedNamed third (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver view) [])),
                    derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) [])),
                    derivedNamed other (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver view) []))] == 2)
   d10 <- check "a read through an antijoin in a rule's selection closes a cycle"
-          (cycles [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (antiOver other) [])),
+          ((cycles pg) [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (antiOver other) [])),
                    derivedNamed other (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver view) []))] == 2)
   d11 <- check "a recursive body reading itself as self is admitted"
-          (isNil (kinds [derivedNamed view (MkNonEmpty x [y])
+          (isNil ((kinds pg) [derivedNamed view (MkNonEmpty x [y])
                            (RelRecursive heading (MkNonEmpty rule []) (MkNonEmpty selfRule []))]))
   d12 <- check "a heading naming an attribute twice is refused once, at the second"
           (length (filter (\k => case k of { DuplicateAttribute _ "x" => True; _ => False })
-             (kinds [MkRelation view (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty x [])) (MkNonEmpty (MkAttribute x boolT) [MkAttribute x boolT])
+             ((kinds pg) [MkRelation view (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty x [])) (MkNonEmpty (MkAttribute x boolT) [MkAttribute x boolT])
                                                          (RelRules (MkNonEmpty rule [])))])) == 1)
   d13 <- check "a tuple constraint over a derived relation is refused, never a table CHECK (Build's internal error unreachable)"
-          (case checkSchema (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
+          (case (checkSchema pg) (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
                                [MkConstraint (MkName "ViewCheck" Refl) Hidden (RuleTuple view (ExprField x))]) of
              Refused rs => any (\q => case q.kind of { NotImplemented t => t == "a tuple constraint over a derived relation"; _ => False }) (neToList rs)
              _ => False)
   d14 <- check "control: the same tuple constraint over the base relation is admitted"
-          (case checkSchema (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
+          (case (checkSchema pg) (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
                                [MkConstraint (MkName "BaseCheck" Refl) Hidden (RuleTuple base (ExprField x))]) of
              Done _ => True
              _ => False)
   pure (all id [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14])
   where
-    cycles : List RelationDesc -> Nat
-    cycles rs = length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False }) (kinds rs))
+    cycles : (0 pg : Pg19Assumed) -> List RelationDesc -> Nat
+    cycles pg rs = length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False }) ((kinds pg) rs))
 
     -- View(x, y) :- Base(x, y), not from(x, y).
     antiOver : Name -> RuleDesc

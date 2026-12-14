@@ -1,5 +1,6 @@
 module TemporalDdl
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
@@ -38,10 +39,10 @@ withKey terms text =
          text))
 
 -- The printed install's Item table's exclusion constraints, or the refusals' codes.
-exclusion : String -> String
-exclusion text = case decodeInputBytes (bytesFromUtf8 text) of
+exclusion : (0 pg : Pg19Assumed) -> String -> String
+exclusion pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case tables WholeInstall i of
+  Decoded i => case (tables pg) WholeInstall i of
     Done ls => joinBy ", " (filter (\c => isPrefixOf "CONSTRAINT \"Item__" c && isInfixOf "__excl\"" c)
                                    (concatMap clauses (filter (isPrefixOf "CREATE TABLE \"Web\".\"Item\"") ls)))
     Refused rs => joinBy "; " (nub (map (\r => refusalCode r) (neToList rs)))
@@ -50,22 +51,23 @@ exclusion text = case decodeInputBytes (bytesFromUtf8 text) of
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
   let cases =
         [ ("a key whose last term is an overlap is UNIQUE (..., range WITHOUT OVERLAPS), named <table>__<columns>__excl",
-            exclusion (withKey [term "attribute" "span", term "overlap" "during"] text),
+            (exclusion pg) (withKey [term "attribute" "span", term "overlap" "during"] text),
             "CONSTRAINT \"Item__span__during__excl\" UNIQUE (\"span\", \"during\" WITHOUT OVERLAPS)")
         , ("an overlap key over a column only btree_gist's GiST operator class holds is refused (no installation installs it)",
-            exclusion (withKey [term "attribute" "title", term "overlap" "during"] text), "GZ0090")
+            (exclusion pg) (withKey [term "attribute" "title", term "overlap" "during"] text), "GZ0090")
         , ("an overlap term over an attribute that is no range is refused GZ0232",
-            exclusion (withKey [term "attribute" "during", term "overlap" "title"] text), "GZ0232")
+            (exclusion pg) (withKey [term "attribute" "during", term "overlap" "title"] text), "GZ0232")
         , ("a key whose overlap term is not its last is refused",
-            exclusion (withKey [term "overlap" "during", term "attribute" "title"] text), "GZ0090")
+            (exclusion pg) (withKey [term "overlap" "during", term "attribute" "title"] text), "GZ0090")
         , ("a key of its overlap term alone is refused",
-            exclusion (withKey [term "overlap" "during"] text), "GZ0090")
+            (exclusion pg) (withKey [term "overlap" "during"] text), "GZ0090")
         , ("a key of two overlap terms is refused",
-            exclusion (withKey [term "overlap" "during", term "attribute" "title", term "overlap" "during"] text), "GZ0303; GZ0090") ]
+            (exclusion pg) (withKey [term "overlap" "during", term "attribute" "title", term "overlap" "during"] text), "GZ0303; GZ0090") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

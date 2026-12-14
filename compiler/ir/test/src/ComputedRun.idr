@@ -1,5 +1,6 @@
 module ComputedRun
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.String
 import System
@@ -25,10 +26,10 @@ replaceFirst old new s = pack (go (unpack s))
     go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
 
 -- The checked installation's answer: admitted, or each refusal's code and message, or the internal error.
-answer : String -> String
-answer text = case decodeInputBytes (bytesFromUtf8 text) of
+answer : (0 pg : Pg19Assumed) -> String -> String
+answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
-  Decoded i => case checkInstallation Fresh i of
+  Decoded i => case (checkInstallation pg) Fresh i of
     Done _ => "admitted"
     Refused rs => joinBy "; " (map refusalCode (neToList rs))
     Internal m => "internal: " ++ (formatIce m)
@@ -46,6 +47,7 @@ position = "{\"attribute\":\"position\",\"kind\":\"row\"}"
 covering
 main : IO ()
 main = do
+  pg <- assumePg19
   Right cond <- readFile "computed/prior-cond.desc"
     | Left e => do putStrLn ("FAIL computed/prior-cond.desc is unreadable: " ++ show e); exitFailure
   Right sub <- readFile "computed/prior-sub.desc"
@@ -57,18 +59,18 @@ main = do
       theCond = condOf (cmp position "eq" (natural "0")) (natural "0") (minus "1")
       cases =
         [ ("position - 1 where position is not 0 is a natural: cond(position = 0, 0, position - 1) is admitted",
-            answer (trim cond), "admitted")
-        , ("position - 1 unguarded may be -1: refused GZ0205, not admitted", answer (trim sub), "GZ0205")
+            (answer pg) (trim cond), "admitted")
+        , ("position - 1 unguarded may be -1: refused GZ0205, not admitted", (answer pg) (trim sub), "GZ0205")
         , ("position - 2 where position is not 0 may be -1 (position 1): refused at the arm, never an internal error",
-            answer (replaceFirst theCond (condOf (cmp position "eq" (natural "0")) (natural "0") (minus "2")) (trim cond)), "GZ0205")
+            (answer pg) (replaceFirst theCond (condOf (cmp position "eq" (natural "0")) (natural "0") (minus "2")) (trim cond)), "GZ0205")
         , ("the guard read where it holds, the literal first: cond(0 < position, position - 1, 0) is admitted",
-            answer (replaceFirst theCond (condOf (cmp (natural "0") "lt" position) (minus "1") (natural "0")) (trim cond)), "admitted")
+            (answer pg) (replaceFirst theCond (condOf (cmp (natural "0") "lt" position) (minus "1") (natural "0")) (trim cond)), "admitted")
         , ("the guard's other arm knows nothing of it: cond(position > 0, 0, position - 1) is refused GZ0205",
-            answer (replaceFirst theCond (condOf (cmp position "gt" (natural "0")) (natural "0") (minus "1")) (trim cond)), "GZ0205")
+            (answer pg) (replaceFirst theCond (condOf (cmp position "gt" (natural "0")) (natural "0") (minus "1")) (trim cond)), "GZ0205")
         , ("a sum's tag of a natural is refused GZ0238 at its argument, never an internal error",
-            answer (replaceFirst theCond ("{\"arg\":" ++ position ++ ",\"kind\":\"sumTag\"}") (trim cond)), "GZ0238")
+            (answer pg) (replaceFirst theCond ("{\"arg\":" ++ position ++ ",\"kind\":\"sumTag\"}") (trim cond)), "GZ0238")
         , ("a between whose bound is a bool beside a natural is refused, never an internal error",
-            refusedOnly (answer (replaceFirst theCond (condOf (between position (cmp position "eq" (natural "0")) (natural "5")) (natural "0") (natural "1")) (trim cond))), "refused") ]
+            refusedOnly ((answer pg) (replaceFirst theCond (condOf (between position (cmp position "eq" (natural "0")) (natural "5")) (natural "0") (natural "1")) (trim cond))), "refused") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))
