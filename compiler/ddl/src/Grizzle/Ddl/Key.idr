@@ -234,7 +234,7 @@ mutual
 
   bodyRefs : SelectBody -> Acc
   bodyRefs (BodySingle c)              acc = coreRefs c acc
-  bodyRefs (BodyUnionAll c (d ::: ds)) acc = coreRefs c (coreRefs d (coresRefs ds acc))
+  bodyRefs (BodyUnion _ c (d ::: ds)) acc = coreRefs c (coreRefs d (coresRefs ds acc))
 
   coresRefs : List SelectCore -> Acc
   coresRefs []        acc = acc

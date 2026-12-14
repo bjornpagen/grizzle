@@ -292,7 +292,7 @@ takeSql sig take = case go take.target of
       cs <- traverse (bindingCore ref (groupTag ref) sig) bindings.neTail
       Right (selectOf (case cs of
         [] => BodySingle c
-        (d :: ds) => BodyUnionAll c (d ::: ds)))
+        (d :: ds) => BodyUnion UnionAll c (d ::: ds)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The lock statement

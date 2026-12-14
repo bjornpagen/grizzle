@@ -338,7 +338,7 @@ problemStatement pp offset =
     cteOf fuel fps sql fp =
       map (\q => MkCte (fenceIdent fp.fence.name) [] CteMaterialized (BodySelect q)) (fenceSelect fuel fps sql [] fp)
 
-||| One arm of a split semijoin: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
+||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
 ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
 armCore : (Bits32, ProblemPlan h) -> Out SelectCore
 armCore (nm, pp) =
@@ -348,19 +348,23 @@ armCore (nm, pp) =
       [] => Left NoOutputColumns
       (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery False q (fenceIdent nm)] NoWhere [] NoHaving)
 
-||| The statement: its one problem's, or the UNION ALL of its arms ordered by the wanted output labels.
+||| The statement: its one problem's, or the union of its arms ordered by the wanted output labels.
 export
 statementOf : OffsetClause -> PlanEntry h -> Out SelectStmt
 statementOf offset e = case e.node of
   OneProblem pp => problemStatement pp offset
-  UnionAllArms ((a0) ::: as) order _ =>
+  UnionArms (a0 ::: as) order rk =>
     case (armCore a0, traverseOut armCore as) of
       (Right c0, Right cs) => case cs of
-        [] => Right (MkSelectStmt False [] (BodySingle c0) (orderItems order) NoLimit offset NoRowLock)
-        (c1 :: cs') => Right (MkSelectStmt False [] (BodyUnionAll c0 (c1 ::: cs')) (orderItems order) NoLimit offset NoRowLock)
+        [] => Right (MkSelectStmt False [] (BodySingle (singleArm (unionKind rk) c0)) (orderItems order) NoLimit offset NoRowLock)
+        (c1 :: cs') => Right (MkSelectStmt False [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) (orderItems order) NoLimit offset NoRowLock)
       (Left why, _) => Left why
       (_, Left why) => Left why
   where
+    singleArm : UnionKind -> SelectCore -> SelectCore
+    singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv
+    singleArm UnionAll c = c
+
     orderItems : List (SqlIdent, SortDir) -> List OrderItem
     orderItems = map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld))
 

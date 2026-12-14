@@ -159,8 +159,8 @@ ruleRefusals c rows p r =
       rs => rs
 
 bodyRefusals : CheckedSchema -> List String -> JsonPath -> RelationExprDesc -> List Refusal
-bodyRefusals c rows p (RelRules (MkNonEmpty r [])) = ruleRefusals c rows (p ++ [AtKey "arms", AtIndex 0]) r
-bodyRefusals _ _ p (RelRules _) = notYet (p ++ [AtKey "arms"]) "a union of several rules"
+bodyRefusals c rows p (RelRules rs) =
+  concatMap (\(j, r) => ruleRefusals c rows (p ++ [AtKey "arms", AtIndex j]) r) (indexed (neToList rs))
 bodyRefusals _ _ p _ = notYet p "a relation expression other than a union of rules"
 
 ||| Proof that a query's every node is decided well formed. Decided only by admitPrograms.

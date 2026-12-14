@@ -415,6 +415,15 @@ guardChecks (MkPlannedReads _ _ ws) = case ws of
           _ => ["it is not one guard then one insert: " ++ show rest])
   _ => ["the writes planned are " ++ show ws]
 
+-- The union case (QTI's putForbidden: two rules, the forbidden keys a set union of them): planned as one statement whose
+-- arms are combined by UNION (set semantics: a key both arms forbid is one row), never UNION ALL, each arm its own
+-- seeks.
+unionChecks : Planned -> List String
+unionChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "putForbidden" r.name) rs of
+  [r] => if isInfixOf " UNION SELECT " r.sql && not (isInfixOf " UNION ALL " r.sql) then []
+         else ["putForbidden is not one set union of its rules: " ++ r.sql]
+  _ => ["putForbidden is not planned once: " ++ show (map (.name) rs)]
+
 -- A description with every base relation's attributes in reverse order.
 reversedAttributes : SemanticDesc -> SemanticDesc
 reversedAttributes d = { schemas := neMap schema d.schemas } d
@@ -473,4 +482,6 @@ catalogueFailures = do
   g <- fixtureFailuresWith reversedAttributes "fixtures/probe.desc" writtenOrderChecks
   h <- fixtureFailures "fixtures/probe-stamped.desc" stampedChecks
   i <- fixtureFailures "fixtures/guard.desc" guardChecks
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i)
+  j <- fixtureFailures "fixtures/union.desc" unionChecks
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j)
+

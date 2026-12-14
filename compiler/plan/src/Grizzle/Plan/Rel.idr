@@ -1,7 +1,7 @@
 ||| planRel: an optimized logical term's join problem and plan. A match region's atoms become the region's relations
 ||| (tables by their planned seeks, relation parameters by `unnest`), its conjuncts local predicates, join edges and
-||| constant predicates spelled once by Logical.Sql, its order and limit the region's; then selection. This first slice
-||| plans one match region, optionally ordered and limited; every other form is refused by name.
+||| constant predicates spelled once by Logical.Sql, its order and limit the region's; then selection. A union
+||| plans each rule under the statement's common parameter bindings and orders the result once.
 module Grizzle.Plan.Rel
 
 import Data.List
@@ -29,8 +29,7 @@ import Grizzle.Opt.Rules.Region
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
--- planRel: an optimized Rel's plan (first slice: one match region, its order and limit, over tables and relation
--- parameters; every other form refused by name).
+-- planRel: an optimized Rel's plan over tables and relation parameters.
 
 ||| What planRel reads besides the term: the program's declaration path; the demands and their planned seeks
 ||| (Analysis.Index.planIndexes of the program's demandsOfRel); the atoms' sizes (Analysis.Bounds); the lowering's
@@ -152,11 +151,6 @@ renderBound r n occOf cols = MkSqlRender r.catalogue ({ stmtColumn := col } r.st
 termSpell : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Expr ctx tp -> Spell
 termSpell r n occOf columnsOf e =
   MkSpell (map (\i => (occOf i, columnsOf i)) (atomsReadBy n (exprMask e))) (\cols => exprSql (renderBound r n occOf cols) e)
-
-||| The region planRel plans: Analysis.Closure.decompose's first (the binding region; the others are its tests' inner
-||| sides), the region its demands' probes name (Analysis.Index.ReadProbe).
-plannedRegion : Nat
-plannedRegion = 0
 
 ||| The region's atom at position `i`.
 export
@@ -290,9 +284,9 @@ record TestsAdded where
 ||| seeks, test j's region being Analysis.Closure's j + 1, each seek under the outer relations it reads); one over a
 ||| relation parameter that reads none of the region's relations an EXISTS (or NOT EXISTS) over its own rows under its
 ||| own conjuncts, a constant predicate PostgreSQL runs once.
-addTests : PlanInputs -> (n : Nat) -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> List RegionRel -> (predBase : Nat)
+addTests : PlanInputs -> (base : Nat) -> (n : Nat) -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> List RegionRel -> (predBase : Nat)
           -> (relBase : Nat) -> List (RowsTest out) -> Either PlanRefusal TestsAdded
-addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
+addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
   where
     go : Nat -> Nat -> List (RowsTest out) -> Either PlanRefusal TestsAdded
     go _ _ [] = Right (MkTestsAdded [] [] [] [])
@@ -309,7 +303,7 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
             let cols = map (\a => catAttribute inp.render.catalogue a.attributeName) t.inner.attributes
                 columns' = \i => if i == n then cols else columnsOf i
                 filtered = any (\c => not (isEqualityConjunct c)) t.conj in
-            case tableAccesses inp (S j) 0 (const t.visits) (fromMembers outer) ri rel t.inner occ filtered of
+            case tableAccesses inp (base + S j) 0 (const t.visits) (fromMembers outer) ri rel t.inner occ filtered of
               Left why => Left why
               Right [] => Left (SeekNotPlanned (n + j))
               Right (a :: as) =>
@@ -366,14 +360,20 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
                 else if r2 == 0 && r1 > 0 && r1 <= n then pair r1 c1 c2 else []
           Missing => []
 
+||| A region before plan selection. Its next free name labels it when it participates in a union.
+record Prepared (h : Heading) where
+  constructor MkPrepared
+  arm : ArmInput h
+  0 distinct : RowsDistinct arm.problem.top.rowsKind
+
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
 ||| seeks, its row bounds from Analysis.Bounds, then fences and selection.
 planRegionOf :
   {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} ->
-  PlanInputs -> Facts q at -> (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
-  SetOrBag -> Lookup (OrderBy (hd :: cenv)) -> RowLimit -> List (RowsTest out) -> Either PlanRefusal (PlannedRel hd)
-planRegionOf inp facts hd atoms sel proj sob order limit tests =
+  PlanInputs -> Nat -> Facts q at -> (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
+  SetOrBag -> Lookup (OrderBy (hd :: cenv)) -> RowLimit -> List (RowsTest out) -> Either PlanRefusal (Prepared hd)
+planRegionOf inp base facts hd atoms sel proj sob order limit tests =
   let reads = atomReads atoms
       n = length reads
    in     let occOf = \i => inp.firstFree + toB32 i
@@ -393,7 +393,7 @@ planRegionOf inp facts hd atoms sel proj sob order limit tests =
                           columnsOf = \i => case indexList i rels of
                                                 Found rr => map snd rr.columns
                                                 Missing => []
-                       in case addTests inp n occOf columnsOf rels (length conjs) (length rels) tests of
+                       in case addTests inp base n occOf columnsOf rels (length conjs) (length rels) tests of
                         Left why => Left why
                         Right added => case selectList inp.render n occOf columnsOf hd proj of
                          Left why => Left why
@@ -499,7 +499,7 @@ planRegionOf inp facts hd atoms sel proj sob order limit tests =
                                   Missing => False) own
           cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes
        in case (case atomAt f i of
-                  Found ai => tableAccesses inp plannedRegion i (seekVisits inp.sizes f ai) noRels i rel h occ filtered
+                  Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) noRels i rel h occ filtered
                   Missing => Right []) of
             Left why => Left why
             Right [] => Left (SeekNotPlanned i)
@@ -516,14 +516,13 @@ planRegionOf inp facts hd atoms sel proj sob order limit tests =
     ||| named from `next`), then select its plan; the statement's SQL is bound to the problems' regions only when it is
     ||| printed (Plan.Project), so a predicate partitioning moved into a fence is spelled there.
     finishRegion : (region : JoinRegion) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind) ->
-                   Either PlanRefusal (PlannedRel region.output)
+                   Either PlanRefusal (Prepared region.output)
     finishRegion region sqlParts next d =
       case partitionFences next region of
         FenceRefused why => Left (FenceUnbuilt why)
         Fenced p kind out =>
-          case selectPlan p sqlParts (replace {p = RowsDistinct} (sym kind) d) of
-            Left why => Left why
-            Right e => Right (MkPlannedRel (replace {p = PlanEntry} out e) (next + toB32 (length p.fences)))
+          Right (MkPrepared (MkArmInput (next + toB32 (length p.fences)) p out sqlParts)
+                   (replace {p = RowsDistinct} (sym kind) d))
 
 -- A binding region and the existence tests over its rows, as Logical.Build lowers a rule with semijoin and antijoin
 -- conjuncts: `let b = (B ⋉ T1 ▷ T2 ..) in σ π (b)`, B one match region, each test's inner side one relation parameter.
@@ -568,10 +567,10 @@ tested _ = Left (FormNotPlanned "existence tests over a term other than one matc
 -- binding region's own row context, and each test is a semijoin or antijoin edge of that region.
 planTested :
   {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} ->
-  PlanInputs -> Facts q at -> List CardBound -> Rel renv cenv b -> (hd : Heading) -> List (Expr (b :: cenv) TyBool)
+  PlanInputs -> Nat -> Facts q at -> List CardBound -> Rel renv cenv b -> (hd : Heading) -> List (Expr (b :: cenv) TyBool)
   -> Proj (b :: cenv) (attributes hd) -> SetOrBag -> Lookup (OrderBy (hd :: cenv)) -> RowLimit
-  -> Either PlanRefusal (PlannedRel hd)
-planTested inp facts visits bound hd selB projB sob order limit = case tested bound of
+  -> Either PlanRefusal (Prepared hd)
+planTested inp base facts visits bound hd selB projB sob order limit = case tested bound of
   Left why => Left why
   Right (_, []) => Left (FormNotPlanned "a let binding")
   Right (MkBase _ atoms sel proj, raw) =>
@@ -579,44 +578,40 @@ planTested inp facts visits bound hd selB projB sob order limit = case tested bo
     else
       let s = throughHead atoms proj
           tests = zipWith (\t, v => MkRowsTest t.kind t.side t.inner (map (substExpr (SubstKeep s)) t.conj) v) raw visits in
-      planRegionOf inp facts hd atoms (sel ++ map (substExpr s) selB) (substProj s projB) sob order limit tests
+      planRegionOf inp base facts hd atoms (sel ++ map (substExpr s) selB) (substProj s projB) sob order limit tests
 
 -- An ordered (and limited) term: one match region, or a rule with existence tests.
 planOrdered :
-  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs -> Facts q at -> List CardBound -> Rel renv cenv h ->
-  Lookup (OrderBy (h :: cenv)) -> RowLimit -> Either PlanRefusal (PlannedRel h)
-planOrdered inp facts _ (Join hd atoms sel proj sob _) o l = planRegionOf inp facts hd atoms sel proj sob o l []
-planOrdered inp facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
-  planTested inp facts vs bound hd selB projB sob o l
-planOrdered _ _ _ _ _ _ = Left (FormNotPlanned "an order over a term other than one match region")
+  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs -> Nat -> Facts q at -> List CardBound -> Rel renv cenv h ->
+  Lookup (OrderBy (h :: cenv)) -> RowLimit -> Either PlanRefusal (Prepared h)
+planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = planRegionOf inp base facts hd atoms sel proj sob o l []
+planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
+  planTested inp base facts vs bound hd selB projB sob o l
+planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned "an order over a term other than one match region")
 
-||| The plan of a term whose one region's facts are `facts`: one match region, optionally ordered and limited. Every
-||| other form (aggregation, recursion, let bindings, dependent joins, unions) is refused by name until the second
-||| slice.
+||| One arm or standalone rule. The binding region and its tests share a base probe offset.
 planShape :
-  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs -> Facts q at -> List CardBound -> Rel renv cenv h ->
-  Either PlanRefusal (PlannedRel h)
-planShape inp facts _ (Join hd atoms sel proj sob _) = planRegionOf inp facts hd atoms sel proj sob Missing AllRows []
-planShape inp facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
-  planTested inp facts vs bound hd selB projB sob Missing AllRows
-planShape inp facts vs (OrderLimit ExactOrder r ob lim _) =
+  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs -> Nat -> Facts q at -> List CardBound -> Rel renv cenv h ->
+  Either PlanRefusal (Prepared h)
+planShape inp base facts _ (Join hd atoms sel proj sob _) = planRegionOf inp base facts hd atoms sel proj sob Missing AllRows []
+planShape inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
+  planTested inp base facts vs bound hd selB projB sob Missing AllRows
+planShape inp base facts vs (OrderLimit ExactOrder r ob lim _) =
   case lim of
-    Unlimited => planOrdered inp facts vs r (Found ob) AllRows
+    Unlimited => planOrdered inp base facts vs r (Found ob) AllRows
     LimitTo e => case spelled (exprSql inp.render e) of
       Left why => Left why
-      Right x => planOrdered inp facts vs r (Found ob) (FirstRows x)
-planShape _ _ _ (OrderLimit NearestFirst _ _ _ _) = Left (FormNotPlanned "a nearest-first order")
-planShape _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
-planShape _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a union")
-planShape _ _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
-planShape _ _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
-planShape _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
+      Right x => planOrdered inp base facts vs r (Found ob) (FirstRows x)
+planShape _ _ _ _ (OrderLimit NearestFirst _ _ _ _) = Left (FormNotPlanned "a nearest-first order")
+planShape _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
+planShape _ _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a nested union")
+planShape _ _ _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
+planShape _ _ _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
+planShape _ _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
 
-||| The plan of an optimized term, its statement's aliases and plan names numbered from `firstFree`: its regions
-||| (Analysis.Closure.decompose, every token indexed by the term), this slice planning a term of one region.
-export
-planRel : PlanInputs -> Rel renv cenv h -> Either PlanRefusal (PlannedRel h)
-planRel inp q =
+||| Closure enumerates every region of one arm before the next, including the body of a let.
+prepareRegion : PlanInputs -> Nat -> Rel renv cenv h -> Either PlanRefusal (Prepared h, Nat)
+prepareRegion inp base q =
   case decompose q of
     Refused rs => Left (TermRefused rs)
     Internal ice => Left (TermBroken ice)
@@ -627,7 +622,7 @@ planRel inp q =
         EmptyRegion _ => Left RegionUnclosed
         Consistent facts => case traverseE visitsOf es of
           Left why => Left why
-          Right vs => planShape inp facts vs q
+          Right vs => map (\r => (r, base + length rs.regions)) (planShape inp base facts vs q)
       [] => Left (TermBroken (MkIce "Plan.Rel: a term of no region"))
   where
     -- An inner side proved empty is the optimizer's to remove (EmptyDependentJoin): one left is its error.
@@ -635,3 +630,39 @@ planRel inp q =
     visitsOf e = case e.closure of
       Consistent f => Right (boundOf inp.sizes f (atomsOf f) noClasses)
       EmptyRegion _ => Left RegionUnclosed
+
+-- The statement's probes have region numbers; SQL aliases have occurrence numbers.
+-- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
+moreArms : PlanInputs -> Nat -> List (Rel renv cenv h) -> Either PlanRefusal (List (ArmInput h), Bits32)
+moreArms inp _ [] = Right ([], inp.firstFree)
+moreArms inp base (q :: qs) = do
+  (r, next) <- prepareRegion inp base q
+  (arms, free) <- moreArms ({ firstFree := r.arm.name + 1 } inp) next qs
+  Right (r.arm :: arms, free)
+
+unionOrder : (hd : Heading) -> OrderKey (hd :: cenv) -> Either PlanRefusal (SqlIdent, SortDir)
+unionOrder hd (MkOrderKey (MkAnyExpr _ e) dir) = case plainCols e of
+  [(Z, k)] => case indexList k hd.attributes of
+    Found attr => map (\n => (n, case dir of { Asc => SortAsc; Desc => SortDesc })) (columnIdent attr.attributeName)
+    Missing => Left (FormNotPlanned "a union order key past its output columns")
+  _ => Left (FormNotPlanned "a union order key other than an output column")
+
+planUnion : PlanInputs -> Rel renv cenv h -> Rel renv cenv h -> List (Rel renv cenv h) ->
+            List (OrderKey (h :: cenv)) -> Either PlanRefusal (PlannedRel h)
+planUnion inp a b rest keys = case headingOfRel a of
+  MkHeadingOf hd => do
+    order <- traverseE (unionOrder hd) keys
+    (first, next) <- prepareRegion inp 0 a
+    (others, free) <- moreArms ({ firstFree := first.arm.name + 1 } inp) next (b :: rest)
+    entry <- selectArms hd (first.arm ::: others) order RuleSet RowsDeduped
+    Right (MkPlannedRel entry free)
+
+export
+planRel : PlanInputs -> Rel renv cenv h -> Either PlanRefusal (PlannedRel h)
+planRel inp (FacetUnion a b rest _) = planUnion inp a b rest []
+planRel inp (OrderLimit ExactOrder (FacetUnion a b rest _) ob Unlimited _) =
+  planUnion inp a b rest (ob.firstKey :: ob.laterKeys)
+planRel inp q = do
+  (MkPrepared (MkArmInput next p out sql) d, _) <- prepareRegion inp 0 q
+  entry <- selectPlan p sql d
+  Right (MkPlannedRel (replace {p = PlanEntry} out entry) next)

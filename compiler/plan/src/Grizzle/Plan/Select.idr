@@ -403,7 +403,7 @@ selectPlan p sql d =
        in Right (MkPlanEntry (OneProblem pp.planned) top.rows top.ordering top.cost (seeksOf top pp.planned.fences)
                    (rewrite cong (.rowsKind) pp.isTop in d))
 
-||| One arm of a semijoin's disjoint split, as the region builder states it: its plan name, its problem (whose output is
+||| One arm of a union, as the region builder states it: its plan name, its problem (whose output is
 ||| the statement's) and its SQL.
 public export
 record ArmInput (h : Heading) where
@@ -432,10 +432,9 @@ unionCost cs rows sorted =
              , materializations := S base.materializations } base
         else base
 
-||| The plan of a semijoin over a union split into disjoint arms (C-OPT's split, printed as UNION ALL): each arm planned
+||| The plan of a union of rules or a split semijoin: each arm planned
 ||| alone, every plan name across the arms and their fences distinct; the union's rows bounded by the sum of the arms'
-||| (Analysis.Bounds' boundSum); its order the wanted labels' (a sort above the union); its rows kind its left side's,
-||| with that side's proof at quantity 0.
+||| (Analysis.Bounds' boundSum); its order the wanted labels'. Charge for duplicate removal even without an order.
 export
 selectArms :
   (h : Heading) -> (arms : List1 (ArmInput h)) -> (order : List (SqlIdent, SortDir)) ->
@@ -455,7 +454,8 @@ selectArms h arms order rk d =
                 [] => Left (NoCompletePlan TopRegion)
                 (c :: cs) =>
                   let finalCost = \combo : (List (Bits32, ProblemPlan h), PlanCost) =>
-                                    unionCost (map (\np => (snd np).top.cost) (fst combo)) bound (not (isNil order))
+                                    unionCost (map (\np => (snd np).top.cost) (fst combo)) bound
+                                      (case unionKind rk of { UnionDistinct => True; UnionAll => not (isNil order) })
                       best = leastOf finalCost (c ::: cs)
                    in case fst best of
                         [] => Left (NoCompletePlan TopRegion)
@@ -464,7 +464,7 @@ selectArms h arms order rk d =
                               names = concatMap (\np => fst np :: map (\fp => fp.fence.name) (snd np).fences) (first :: rest)
                            in case filter (\nm => length (filter (== nm) names) > 1) names of
                                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
-                                [] => Right (MkPlanEntry (UnionAllArms planned order rk) bound [] (finalCost best)
+                                [] => Right (MkPlanEntry (UnionArms planned order rk) bound [] (finalCost best)
                                               (concatMap (\np => seeksOf (snd np).top (snd np).fences) (first :: rest)) d)
   where
     labelsOf : ArmInput h -> List SqlIdent

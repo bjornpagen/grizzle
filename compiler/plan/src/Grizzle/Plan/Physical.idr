@@ -39,7 +39,7 @@ data PhysNode : Type where
   JoinNode : ProblemOf -> JoinMethod -> JoinShape -> (preds : List Nat) -> (outer : NodeId) -> (inner : NodeId) -> PhysNode
   ||| A join problem: its region's chosen plan (valid for its region) and its join plan's root.
   ProblemNode : ProblemOf -> RegionPlan -> (root : NodeId) -> PhysNode
-  ||| The UNION ALL of a split semijoin's arms, each arm's problem node.
+  ||| The union's children, each arm's problem node.
   UnionNode : (arms : List NodeId) -> PhysNode
 
 public export
@@ -87,7 +87,7 @@ childrenFit seen (n :: ns) =
                      Missing => False) (childrenOf n))
        (childrenFit (n :: seen) ns)
 
-||| The root is the outermost problem, or the union of a split semijoin's arms.
+||| The root is the outermost problem or a union of arms.
 public export
 rootFits : List PhysNode -> NodeId -> Bool
 rootFits ns root = case indexList root.ix ns of
@@ -205,7 +205,7 @@ layout e = case e.node of
   OneProblem pp => case layProblem OutermostProblem pp emptyBuilder of
     Left why => Left why
     Right (root, b) => freeze b root
-  UnionAllArms arms _ _ => arms' (forget arms) [] emptyBuilder
+  UnionArms arms _ _ => arms' (forget arms) [] emptyBuilder
   where
     arms' : List (Bits32, ProblemPlan h) -> List NodeId -> Builder -> Either DagRefusal PhysicalDag
     arms' [] roots b = case append (UnionNode (reverse roots)) b of

@@ -385,7 +385,7 @@ occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.r
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry h -> Outcome (List (Occurrence ixp))
 occurrencesOf ixp e = case e.node of
   OneProblem pp => occurrencesIn ixp pp.fences pp.sql (S (length pp.fences)) pp.top.region pp.top.plan
-  UnionAllArms arms _ _ =>
+  UnionArms arms _ _ =>
     mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences pp.sql (S (length pp.fences)) pp.top.region pp.top.plan)
                                  (forget arms))
 

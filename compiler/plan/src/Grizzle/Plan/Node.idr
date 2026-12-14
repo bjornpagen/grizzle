@@ -411,15 +411,21 @@ data RowLimit = AllRows | FirstRows (SqlExpr NotNull)
 public export
 data RowsKind = SetRows | DedupedRows | BagRows
 
-||| The rows of a split semijoin's UNION ALL arms: a set its left side proves, or a bag. UNION ALL removes no duplicate,
-||| so a set head the statement must deduplicate (DedupedRows) is no arms' kind: it cannot be split into arms.
+||| A disjoint split preserves its input's multiplicity. Rules may overlap, so their union removes duplicates.
 public export
-data ArmRows = ArmSet | ArmBag
+data ArmRows = ArmSet | ArmBag | RuleSet
 
 public export
 armRowsKind : ArmRows -> RowsKind
 armRowsKind ArmSet = SetRows
 armRowsKind ArmBag = BagRows
+armRowsKind RuleSet = DedupedRows
+
+export
+unionKind : ArmRows -> UnionKind
+unionKind RuleSet = UnionDistinct
+unionKind ArmSet = UnionAll
+unionKind ArmBag = UnionAll
 
 ||| One join problem. `rels` holds at most eight relations once fenced (Plan.Enumerate.partitionFences); `want` is the
 ||| order the statement must deliver, empty for none; `constants` are the predicates over no relation (parameters
@@ -848,7 +854,7 @@ record ProblemPlan (h : Heading) where
   sql : RegionSql
   fences : List FencePlan
 
-||| A statement's plan with output heading h: one problem, or the disjoint arms of a semijoin over a union (C-OPT's
+||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
 ||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
 ||| its multiplicity, so UNION ALL is exact for a bag), each arm printed `SELECT ... FROM (arm OFFSET 0) AS q_<name>`
 ||| and planned and advised under its own plan name, the union ordered by its output labels `order`. An EXISTS under OR would stay a SubPlan run per outer row
@@ -856,7 +862,7 @@ record ProblemPlan (h : Heading) where
 public export
 data PlanNode : Heading -> Type where
   OneProblem : ProblemPlan h -> PlanNode h
-  UnionAllArms : (arms : List1 (Bits32, ProblemPlan h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
+  UnionArms : (arms : List1 (Bits32, ProblemPlan h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
               -> PlanNode h
 
 ||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
@@ -867,14 +873,13 @@ data ArmName = NoArm | ArmNamed Bits32
 export
 problemsOf : PlanNode h -> List (ArmName, ProblemPlan h)
 problemsOf (OneProblem p) = [(NoArm, p)]
-problemsOf (UnionAllArms arms _ _) = map (\np => (ArmNamed (fst np), snd np)) (forget arms)
+problemsOf (UnionArms arms _ _) = map (\np => (ArmNamed (fst np), snd np)) (forget arms)
 
-||| The rows kind of a statement: its problem's top region's, or the split semijoin's left side's (each arm keeps
-||| each left row's multiplicity).
+||| The rows kind of a statement: its top region's, its union's, or the split semijoin's left side's.
 public export
 topRowsKind : PlanNode h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
-topRowsKind (UnionAllArms _ _ rk) = armRowsKind rk
+topRowsKind (UnionArms _ _ rk) = armRowsKind rk
 
 ||| Whether a plan's rows are a set: by Analysis.Closure's proof that they are distinct, or a bag.
 public export

@@ -394,7 +394,8 @@ mutual
 
   selectBody : SelectBody -> String
   selectBody (BodySingle c) = core c
-  selectBody (BodyUnionAll c (d ::: ds)) = joinBy " UNION ALL " (core c :: core d :: cores ds)
+  selectBody (BodyUnion kind c (d ::: ds)) =
+    joinBy (case kind of { UnionDistinct => " UNION "; UnionAll => " UNION ALL " }) (core c :: core d :: cores ds)
 
   cores : List SelectCore -> List String
   cores [] = []

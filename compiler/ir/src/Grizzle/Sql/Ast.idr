@@ -12,7 +12,7 @@ import Grizzle.Name
 
 -- The NULL-free SQL grizzle emits, as data; Grizzle.Sql.Print alone turns it into text. What PostgreSQL offers that
 -- grizzle must never ask of it has no constructor: no outer join, no NULL literal, no IS [NOT] NULL or IS DISTINCT
--- FROM, no CASE without ELSE, no grouping sets, no array subscript, no FOR UPDATE, no UNION (distinct), INTERSECT or
+-- FROM, no CASE without ELSE, no grouping sets, no array subscript, no FOR UPDATE, no INTERSECT or
 -- EXCEPT, and no isolation but READ COMMITTED. Identifiers are Grizzle.Name's SqlIdent, minted only by its
 -- speller. A `Nullable` expression (an ungrouped aggregate, a scalar
 -- subquery, a missing-ok setting) prints only through `ECoalesce` with a `NotNull` fallback.
@@ -441,9 +441,12 @@ mutual
                 -> (whereClause : WhereClause) -> (groupBy : List (SqlExpr NotNull)) -> (having : HavingClause)
                 -> SelectCore
 
-  ||| Only UNION ALL combines blocks.
+  ||| Rule arms form a set. A disjoint split and a lock stream retain multiplicity.
   public export
-  data SelectBody = BodySingle SelectCore | BodyUnionAll SelectCore (List1 SelectCore)
+  data UnionKind = UnionDistinct | UnionAll
+
+  public export
+  data SelectBody = BodySingle SelectCore | BodyUnion UnionKind SelectCore (List1 SelectCore)
 
   public export
   data SelectStmt : Type where
@@ -677,7 +680,7 @@ mutual
 
   wSelectBody : SelectBody -> Widths
   wSelectBody (BodySingle c) = wCore c
-  wSelectBody (BodyUnionAll c (d ::: ds)) = join (wCore c) (join (wCore d) (wCores ds))
+  wSelectBody (BodyUnion _ c (d ::: ds)) = join (wCore c) (join (wCore d) (wCores ds))
 
   wLimit : LimitClause -> Widths
   wLimit NoLimit = none
