@@ -4,8 +4,8 @@
  * reader owner and the psql login, its sessions read-only, the owner's column grants and FOR SELECT policies, the
  * large-object guard and an entry function per principal's read) for compiler/ddl/test/reader/web-reader.desc
  * installed by the bootstrap superuser (which also revokes PUBLIC's large-object writers), and for its copy rooted
- * `Mall` (mall-reader.desc) installed by a managed administrator as PlanetScale gives one: NOSUPERUSER, CREATEROLE,
- * CREATEDB, owner of the database, owning no pg_catalog function, so it revokes none. Rows seeded, row security enabled
+ * `Mall` (derived at run time) installed by a managed administrator as PlanetScale gives one: NOSUPERUSER, CREATEROLE,
+ * CREATEDB, CREATE on the database, owning no pg_catalog function, so it revokes none. Rows seeded, row security enabled
  * on every table; then each check's steps, each its own session of its role.
  *
  * The login reads every claim-free entry and a claim-bound entry's rows of the claim it names; every INSERT, UPDATE,
@@ -30,7 +30,15 @@ import {
 	Template,
 	type TemplateDatabase
 } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, Record as Rec, Stream, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Record as Rec,
+	type Scope,
+	Stream,
+	String as Str
+} from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 
@@ -55,20 +63,48 @@ const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-reader", 
 	.pathname
 const fixtures = {
 	psql: new URL("../../../compiler/ddl/test/reader/web-reader.desc", import.meta.url).pathname,
-	mall: new URL("../../../compiler/ddl/test/reader/mall-reader.desc", import.meta.url).pathname,
 	nopsql: new URL("../../../compiler/ddl/test/reader/web-reader-nopsql.desc", import.meta.url)
 		.pathname
 } as const
 
+/** A description the driver prints: web-reader.desc as it stands, rooted `Web` or `Mall`, or the one with no login. */
+type Fixture = "psql" | "mall" | "nopsql"
+
+/**
+ * The file of a description: its fixture's, or, rooted `Mall`, web-reader.desc with its root and schema renamed,
+ * written in a directory of the scope's own, so no copy of the fixture can drift from it.
+ */
+const fixturePath = (
+	fixture: Fixture
+): Effect.Effect<string, never, FileSystem.FileSystem | Scope.Scope> =>
+	fixture === "mall"
+		? Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const dir = yield* Effect.orDie(fs.makeTempDirectoryScoped({ prefix: "psql-reader-" }))
+				const text = yield* Effect.orDie(fs.readFileString(fixtures.psql))
+				const path = `${dir}/mall-reader.desc`
+				yield* Effect.orDie(
+					fs.writeFileString(
+						path,
+						Str.replace(
+							'"name":"Web"',
+							'"name":"Mall"'
+						)(Str.replace('"root":"Web"', '"root":"Mall"')(text))
+					)
+				)
+				return path
+			})
+		: Effect.succeed(fixtures[fixture])
+
 type Installer = "superuser" | "managed"
 
-/** Each installer's installation: its root, the description it installs and, for the managed one, its own role. */
+/** Each installer's installation: its root and the description it installs. */
 const installations = {
-	superuser: { root: "Web", fixture: fixtures.psql },
-	managed: { root: "Mall", fixture: fixtures.mall }
+	superuser: { root: "Web", fixture: "psql" },
+	managed: { root: "Mall", fixture: "mall" }
 } as const
 
-/** The managed administrator, as PlanetScale's default role: no superuser, CREATEROLE and CREATEDB, owner of the database. */
+/** The managed administrator, as PlanetScale's default role: no superuser, CREATEROLE and CREATEDB, CREATE on the database. */
 const managedInstaller = "Mall__installer"
 
 /**
@@ -141,17 +177,18 @@ const asManaged = (root: string, sql: string): ReadonlyArray<string> => {
 /** What the driver prints under an installer for a description, and the status it ends with. */
 const printed = (
 	installer: Installer,
-	fixture: string
+	fixture: Fixture
 ): Effect.Effect<
 	{ readonly stdout: string; readonly status: number },
 	never,
-	ChildProcessSpawner.ChildProcessSpawner
+	ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
 > =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+			const path = yield* fixturePath(fixture)
 			const handle = yield* Effect.orDie(
-				spawner.spawn(ChildProcess.make(driver, [installer, fixture], { env: {} }))
+				spawner.spawn(ChildProcess.make(driver, [installer, path], { env: {} }))
 			)
 			const [stdout, status] = yield* Effect.orDie(
 				Effect.all([handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.exitCode], {
@@ -165,7 +202,7 @@ const printed = (
 /** The DDL the driver prints for an installer's installation, the psql login declared. */
 const printedDdl = (
 	installer: Installer
-): Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner> =>
+): Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem> =>
 	Effect.map(printed(installer, installations[installer].fixture), ({ stdout, status }) => {
 		assert.equal(status, 0, `${driver} ${installer} ended with status ${String(status)}: ${stdout}`)
 		return stdout
@@ -208,7 +245,7 @@ const installedBy = (installer: Installer) =>
 	Template.database({
 		declaredIn: import.meta,
 		name: `psql-reader-${installer}`,
-		content: `${installations[installer].fixture}, printed by grizzle-ddl-reader ${installer}`,
+		content: `compiler/ddl/test/reader/web-reader.desc rooted ${installations[installer].root}, printed by grizzle-ddl-reader ${installer}`,
 		from: Template.cluster,
 		budget: templateBudgetMillis,
 		build: (target: TemplateDatabase) =>
@@ -620,7 +657,7 @@ export const aManagedInstallerGetsTheSurfaceWithoutTheCatalogRevoke = property.e
 		situations: [],
 		check: () => () =>
 			Effect.map(
-				Effect.all([printed("managed", fixtures.psql), printed("superuser", fixtures.psql)]),
+				Effect.all([printed("managed", "psql"), printed("superuser", "psql")]),
 				([managed, superuser]) => {
 					assert.equal(managed.status, 0, `${driver} managed psql: ${managed.stdout}`)
 					assert.equal(superuser.status, 0, `${driver} superuser psql: ${superuser.stdout}`)
@@ -670,9 +707,9 @@ export const withoutAPsqlLoginTheInstallerChangesNothing = property.exhaust(
 		check: () => () =>
 			Effect.map(
 				Effect.all([
-					printed("managed", fixtures.nopsql),
-					printed("superuser", fixtures.nopsql),
-					printed("superuser", fixtures.psql)
+					printed("managed", "nopsql"),
+					printed("superuser", "nopsql"),
+					printed("superuser", "psql")
 				]),
 				([managed, superuser, withLogin]) => {
 					assert.equal(managed.status, 0, `${driver} managed nopsql: ${managed.stdout}`)
