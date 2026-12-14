@@ -296,32 +296,10 @@ changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
 changeOf d@(Drafted _ _ _ next) =
   Folder (mapFromList (map (\f => (folderFileName f, folderFileText f)) (draftFiles d))) (snapshotJson next) NoExports
 
--- What an installation held before this request: nothing, or its committed snapshot with the description it holds
--- checked again under its own codebook and lowered again, so a new generation's write functions are checked against
--- the ones still serving (Migrate.Draft.RunsBeside) and the committed generation's publications are read from it. A
--- description this compiler no longer checks or lowers is refused at the snapshot.
-data Held : Type where
-  HeldFresh : Held
-  HeldInstalled : Snapshot -> CheckedInstallation -> Committed -> Held
-
-heldOf : (0 pg : Pg19Assumed) -> BundleImports -> History Snapshot -> Outcome Held
-heldOf _ _ Fresh = Done HeldFresh
-heldOf pg ks (Installed s) =
-  case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (unspanned e.description (MkEmitMap []))) of
-    Done c => case lower (snapshotAdviceMode s) c ks of
-      Done lp => Done (HeldInstalled s c (CommittedPlan (loweredCatalogue lp) (loweredRobust lp)))
-      Refused _ => unplanned
-      Internal ice => Internal ice
-    Refused _ => unplanned
-    Internal ice => Internal ice
-  where
-    unplanned : Outcome Held
-    unplanned = Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
-                   (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
-
-committedPlanOf : Held -> Committed
-committedPlanOf HeldFresh = NothingCommitted
-committedPlanOf (HeldInstalled _ _ p) = p
+-- An installation's committed snapshot's description checked again under its own codebook, its flows expanded as the
+-- request's are: the generation still serving, read from the committed folder's own snapshot, never from the request.
+recheck : (0 pg : Pg19Assumed) -> Snapshot -> Outcome CheckedInstallation
+recheck pg s = expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (unspanned e.description (MkEmitMap [])))
 
 -- On a replay the target includes the exact prior rollback window. Only the
 -- publication decision may change an existing overlap. No double retirement
@@ -338,81 +316,6 @@ windowChange : {0 prior : History Snapshot} -> {0 goal : Target ev} ->
 windowChange [] d = Done (changeOf d)
 windowChange (_ :: _) Unchanged = Done Unchanged
 windowChange (_ :: _) _ = refuseNotYet [] LiveWindowChange
-
--- One installation's part of the bundle's coordinated migration, before the others are known: its check, what it held,
--- the target its lowering and its cross-installation objects (Ddl.Published) install, and the contracts it retains.
-record Prepared where
-  constructor MkPrepared
-  checked : Checked
-  held : Held
-  target : Target bundleEvidence
-  retaining : List InstallationContract
-
--- An installation's part prepared, from its one check and its one lowering: its target is the objects its lowering
--- installs (each write function under its own plan, carried to the bundle's evidence) and its publications' and imports' objects, the
--- catalogue and lock plan the lowering gives, the contracts its logins serve, its description's digest and the
--- project's plan-advice switch.
-preparedOf : (0 pg : Pg19Assumed) -> CheckedBundle -> Checked -> Outcome Prepared
-preparedOf pg b k@(MkChecked i prev c _) =
-  let root = schemaRoot (envOf (installationSchema c)) in
-  andThen (lower i.advice c (importsOf b)) (\lp =>
-  andThen (heldOf pg (importsOf b) prev) (\held =>
-  andThen (publishedObjects root (installationSchema c) (bundleContracts b)) (\crossing =>
-  case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
-    [] => refuseNotYet [] MigrationWithoutLoginContract
-    m :: ms => case mkContract (m ::: ms) of
-      RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
-      ContractIs bundle =>
-        let retaining = others prev bundle
-            objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
-            target = MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
-                       (loweredRobust lp) (committedPlanOf held) (installationCodebook c) in
-        Done (MkPrepared k held target retaining))))
-
--- The generation an installation advances to when its draft writes, sealed from the current checked bundle
--- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a
--- fresh one) or the one after its committed snapshot's, serving its target's contract.
-successorOf : CheckedBundle -> Prepared -> Either Ice Generation
-successorOf b p =
-  let pred = case p.held of
-        HeldFresh => Initial p.target.root
-        HeldInstalled s _ _ =>
-          Following (MkVersion p.target.root (snapshotGeneration s).ordinal (snapshotGeneration s).contract) in
-  map generationOfBundle (sealedGeneration b pred (contractId p.target.contract))
-
--- INTERIM until N-MIGRATE2's S1 (the snapshot stating its GenerationRecord): a committed generation's predecessor.
--- The snapshot does not state the contract of the generation before it, so a generation past the first follows its
--- own contract's position; nothing reads a predecessor's contract (Migrate.Installation's versionOf reads its root and
--- ordinal alone).
-committedPredecessor : Snapshot -> Predecessor
-committedPredecessor s =
-  let g = snapshotGeneration s
-      root = snapshotRoot s in
-  case g.ordinal of
-    Z => Initial root
-    S n => Following (MkVersion root n g.contract)
-
--- Every installed installation's committed generation, sealed from the committed bundle alone: their committed
--- descriptions re-checked together as the bundle they were (Check.Published.checkBundle), never a successor's grant. A
--- committed bundle that no longer checks is refused at each snapshot it names.
-committedGenerations : List Prepared -> Outcome (List Generation)
-committedGenerations ps = case concatMap installed ps of
-  [] => Done []
-  (x :: xs) => case checkBundle (neMap (\(_, c) => c) (MkNonEmpty x xs)) of
-    BundleIce ice => Internal ice
-    BundleRefused (MkNonEmpty r rs) => Refused (neMap (\_ => unresolved) (MkNonEmpty r rs))
-    Bundled b =>
-      either Internal Done
-        (traverse (\(s, _) => map generationOfBundle (sealedGeneration b (committedPredecessor s) (snapshotGeneration s).contract))
-                  (x :: xs))
-  where
-    installed : Prepared -> List (Snapshot, CheckedInstallation)
-    installed p = case p.held of
-      HeldFresh => []
-      HeldInstalled s c _ => [(s, c)]
-    unresolved : Refusal
-    unresolved = MkRefusal (InSnapshot [AtKey "description"])
-                   (SnapshotUnreadable "a committed description whose imports resolve against their publishers' committed publications")
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
@@ -567,10 +470,127 @@ outputsOf es = case shared (neToList es) emptyMap of
       rs <- once o.reports (map (\(n, t) => ((installationRoot i, n), t)) (mapToList e.reports))
       Right (MkOutputs ms ds as rs)
 
+-- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
+-- root and contract, the contracts it retains, and its target once its committed plan is known (the objects its
+-- lowering and its cross-installation objects, Ddl.Published, install).
+record Prepared where
+  constructor MkPrepared
+  checked : Checked
+  root : RootName
+  contract : InstallationContract
+  retaining : List InstallationContract
+  goal : Committed -> Target bundleEvidence
+
+-- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
+-- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
+-- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
+-- its description's digest and the project's plan-advice switch.
+preparedOf : CheckedBundle -> Checked -> Outcome Prepared
+preparedOf b k@(MkChecked i prev c _) =
+  let root = schemaRoot (envOf (installationSchema c)) in
+  andThen (lower i.advice c (importsOf b)) (\lp =>
+  andThen (publishedObjects root (installationSchema c) (bundleContracts b)) (\crossing =>
+  case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
+    [] => refuseNotYet [] MigrationWithoutLoginContract
+    m :: ms => case mkContract (m ::: ms) of
+      RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
+      ContractIs bundle =>
+        let retaining = others prev bundle
+            objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
+        Done (MkPrepared k root bundle retaining
+               (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
+                                (loweredRobust lp) committed (installationCodebook c)))))
+
+-- The generation an installation advances to when its draft writes, sealed from the current checked bundle
+-- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a
+-- fresh one) or the one after its committed snapshot's, serving its contract.
+successorOf : CheckedBundle -> Prepared -> Either Ice Generation
+successorOf b p =
+  let pred = case p.checked.history of
+        Fresh => Initial p.root
+        Installed s => Following (MkVersion p.root (snapshotGeneration s).ordinal (snapshotGeneration s).contract) in
+  map generationOfBundle (sealedGeneration b pred (contractId p.contract))
+
+-- A committed generation's predecessor, read from the committed folder's own snapshot: none for its first generation;
+-- past the first, the position before it and the contract it retains beside its own (the immediate predecessor's,
+-- which a window keeps). A snapshot that retains none does not state its predecessor's contract (INTERIM until
+-- N-MIGRATE2's S1 GenerationRecord): its own stands there, which nothing reads, since a generation with no retained
+-- contract binds an empty window and Migrate.Installation's versionOf reads a predecessor's root and ordinal alone.
+committedPredecessor : Snapshot -> Predecessor
+committedPredecessor s =
+  let g = snapshotGeneration s
+      root = snapshotRoot s
+      retained = filter (\c => contractId c /= g.contract) (snapshotAccepted s) in
+  case g.ordinal of
+    Z => Initial root
+    S n => Following (MkVersion root n (case retained of { c :: _ => contractId c; [] => g.contract }))
+
+-- What the database holds before this request, read from the committed snapshots alone, never from the current
+-- bundle: each installed installation's lock plan (its re-checked description lowered under the COMMITTED bundle's
+-- imports, so its write functions are the ones still serving, Migrate.Draft.RunsBeside) and its generation (sealed from
+-- the committed bundle: its committed publications and reads). A fresh installation holds neither.
+record Held where
+  constructor MkHeld
+  plans : List (RootName, Committed)
+  generations : List Generation
+
+-- The plan an installation's draft runs beside: its committed one, or none for a fresh installation.
+planOf : Held -> RootName -> Committed
+planOf h root = case filter (\(r, _) => r == root) h.plans of
+  (_, p) :: _ => p
+  [] => NothingCommitted
+
+-- A committed bundle's refusals, each at the committed snapshot of the installation it names: the database's committed
+-- descriptions no longer resolve against each other.
+unresolvedAt : NonEmpty (Installation, (Snapshot, CheckedInstallation)) -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
+unresolvedAt cs (MkNonEmpty r rs) = do
+  l <- at r
+  ls <- traverse at rs
+  Right (MkNonEmpty l ls)
+  where
+    at : BundleRefusal -> Either Ice Located
+    at x = case filter (\(i, _) => installationRoot i == userNameText x.installation) (neToList cs) of
+      (i, _) :: _ => Right (MkLocated (AtSnapshot (installationRoot i) [AtKey "description"])
+                       (MkRefusal (InSnapshot [AtKey "description"])
+                         (SnapshotUnreadable "a committed description whose imports resolve against their publishers' committed publications")))
+      [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
+
+-- The held state of the request's installations: every installed one's committed snapshot re-checked (each refusal at
+-- its snapshot), all of them checked together as the bundle they were (Check.Published.checkBundle: a committed bundle
+-- that no longer resolves is refused at each snapshot it names), then each lowered under that bundle's imports and its
+-- generation sealed from it.
+heldOf : (0 pg : Pg19Assumed) -> List Prepared -> Either Answer Held
+heldOf pg ps = case concatMap installed ps of
+  [] => Right (MkHeld [] [])
+  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(_, s) => mapOutcome (\c => (s, c)) (recheck pg s)) (MkNonEmpty x xs) of
+    Left ice => Left (AnswerIce ice)
+    Right (Left rs) => Left (AnswerRefused rs)
+    Right (Right cs) => case checkBundle (neMap (\(_, (_, c)) => c) cs) of
+      BundleIce ice => Left (AnswerIce ice)
+      BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
+      Bundled b0 => case decideAll fst (planned b0) cs of
+        Left ice => Left (AnswerIce ice)
+        Right (Left rs) => Left (AnswerRefused rs)
+        Right (Right plans) =>
+          either (Left . AnswerIce) (\gs => Right (MkHeld (map snd (neToList plans)) gs))
+            (traverse (\(_, (s, _)) => map generationOfBundle (sealedGeneration b0 (committedPredecessor s) (snapshotGeneration s).contract))
+                      (neToList cs))
+  where
+    installed : Prepared -> List (Prepared, Snapshot)
+    installed p = case p.checked.history of
+      Fresh => []
+      Installed s => [(p, s)]
+    planned : CheckedBundle -> (Installation, (Snapshot, CheckedInstallation)) -> Outcome (RootName, Committed)
+    planned b0 (_, (s, c)) = case lower (snapshotAdviceMode s) c (importsOf b0) of
+      Done lp => Done (snapshotRoot s, CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
+      Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
+                     (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
+      Internal ice => Internal ice
+
 -- A refusal of a coordinated migration as a whole, at the root of one installation's description.
 refusedAt : NonEmpty Prepared -> RootName -> NonEmpty Unimplemented -> Answer
 refusedAt ps root constructs =
-  let inst = case filter (\p => p.target.root == root) (neToList ps) of
+  let inst = case filter (\p => p.root == root) (neToList ps) of
         p :: _ => p.checked.installation
         [] => (head ps).checked.installation in
   either AnswerIce AnswerRefused (locatedIn inst (neMap (notYet []) constructs))
@@ -602,7 +622,7 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
     Right (Right cs) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) cs)
   where
     changed : Prepared -> Outcome Change
-    changed p = case filter (\part => part.request.goal.root == p.target.root) parts of
+    changed p = case filter (\part => part.request.goal.root == p.root) parts of
       part :: _ => windowChange p.retaining part.draft
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
 
@@ -614,15 +634,14 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
 coordinatedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> CheckedBundle -> NonEmpty Prepared -> Answer
 coordinatedOf pg auth b ps =
   let all = neToList ps
-      firstRoot = case ps of MkNonEmpty p _ => p.target.root
-      requests = traverse (\p => map (\g => MkRequest (p.checked.history) g p.target auth) (successorOf b p)) all
-      inv = MkInventory (concatMap (\p => case p.held of { HeldInstalled _ _ _ => [p.target.root]; HeldFresh => [] }) all)
-                        (concatMap (\p => case p.held of { HeldFresh => [p.target.root]; HeldInstalled _ _ _ => [] }) all) in
-  case (requests, committedGenerations all) of
-    (Left ice, _) => AnswerIce ice
-    (_, Internal ice) => AnswerIce ice
-    (_, Refused rs) => either AnswerIce AnswerRefused (locatedIn (case ps of MkNonEmpty p _ => p.checked.installation) rs)
-    (Right rqs, Done held) => case coordinate pg inv held rqs of
+      firstRoot = case ps of MkNonEmpty p _ => p.root
+      inv = MkInventory (concatMap (\p => case p.checked.history of { Installed _ => [p.root]; Fresh => [] }) all)
+                        (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
+  case heldOf pg all of
+    Left a => a
+    Right held => case traverse (\p => map (\g => MkRequest (p.checked.history) g (p.goal (planOf held p.root)) auth) (successorOf b p)) all of
+     Left ice => AnswerIce ice
+     Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)
       Left NothingToApply => AnswerMigrations (neMap (\p => (installationRoot p.checked.installation, Unchanged)) ps)
       Left (Drafts (MkNonEmpty d ds)) => drafts (d :: ds)
@@ -640,7 +659,7 @@ coordinatedOf pg auth b ps =
   where
     drafts : List (RootName, NonEmpty Refusal) -> Answer
     drafts ds =
-      case neFromList (concatMap (\(r, fs) => map (\p => (p, fs)) (filter (\p => p.target.root == r) (neToList ps))) ds) of
+      case neFromList (concatMap (\(r, fs) => map (\p => (p, fs)) (filter (\p => p.root == r) (neToList ps))) ds) of
         EmptyList => AnswerIce (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
         HasElements xs => case decideAll (\(p, _) => p.checked.installation) (\(_, fs) => the (Outcome ()) (Refused fs)) xs of
           Left ice => AnswerIce ice
@@ -696,7 +715,7 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
   Done ma      => case checkedAll pg (neMap (.installation) ds) of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
-    Right (Right (ks, b)) => case decideAll (.installation) (preparedOf pg b) ks of
+    Right (Right (ks, b)) => case decideAll (.installation) (preparedOf b) ks of
       Left ice => AnswerIce ice
       Right (Left rs) => AnswerRefused rs
       Right (Right prepared) => coordinatedOf pg ma b (neMap snd prepared)

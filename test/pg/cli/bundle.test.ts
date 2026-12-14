@@ -21,7 +21,13 @@
  * Oracle: the specification, Pipeline's checkedAll and coordinatedOf.
  */
 
-import { type Answer, type Installed, requestLine } from "@bjornpagen/grizzle-engine/protocol"
+import {
+	type Answer,
+	type Installed,
+	readCanonical,
+	requestLine,
+	textOf
+} from "@bjornpagen/grizzle-engine/protocol"
 import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
@@ -30,7 +36,16 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, FileSystem, Option, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Order,
+	Predicate,
+	Record as Rec,
+	String as Str
+} from "effect"
 import { exchange } from "#cli/engine.ts"
 import {
 	bundleExports,
@@ -368,6 +383,81 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 									: refusedAt(again),
 								["Qti unchanged", "Web unchanged"],
 								"the same bundle again changes nothing"
+							)
+							const snapshotIn = (answer: Answer, root: string): string =>
+								answer.kind === "migrations"
+									? Option.getOrElse(
+											Arr.findFirst(answer.migrations, (m) => m.root === root).pipe(
+												Option.flatMap((m) =>
+													m.change.kind === "folder"
+														? Option.some(m.change.snapshot)
+														: Option.none()
+												)
+											),
+											() => assert.fail(`${root}'s folder: ${Arr.join(refusedAt(answer), "; ")}`)
+										)
+									: assert.fail(`${root}'s folder: ${Arr.join(refusedAt(answer), "; ")}`)
+							const at = (text: string, snapshot: string): Installed => ({
+								...installed(text),
+								history: { kind: "installed", snapshot }
+							})
+							const auth = { renames: [], drops: [], fills: [] }
+							const q0 = snapshotIn(a, "Qti")
+							const w0 = snapshotIn(a, "Web")
+							const relogged = Str.replace('"name":"site"', '"name":"site2"')(consumer)
+							const second = yield* ask(
+								requestLine({
+									kind: "migrateNew",
+									installations: [
+										{ installed: at(qti, q0), folder: "2_site2" },
+										{ installed: at(relogged, w0), folder: "2_site2" }
+									],
+									authorization: auth
+								})
+							)
+							const w1 = snapshotIn(second, "Web")
+							const parsed = (text: string): object => {
+								const r = readCanonical(text)
+								return r.kind === "read" && Predicate.isObject(r.value)
+									? r.value
+									: assert.fail("a snapshot is canonical JSON")
+							}
+							const acceptedOf = (text: string): ReadonlyArray<unknown> => {
+								const s = parsed(text)
+								return Predicate.hasProperty(s, "accepted") && Arr.isArray(s.accepted)
+									? s.accepted
+									: assert.fail("a snapshot accepts contracts")
+							}
+							const idOf = (c: unknown): string =>
+								Predicate.isObject(c) && Predicate.hasProperty(c, "id") && typeof c.id === "string"
+									? c.id
+									: assert.fail("a contract's id")
+							const windowed = textOf({
+								...parsed(w1),
+								accepted: Arr.sort(
+									[...acceptedOf(w0), ...acceptedOf(w1)],
+									Order.mapInput(Order.String, idOf)
+								)
+							})
+							const extra =
+								'{"definition":{"attributes":[{"name":"id","type":{"kind":"int4"},"writing":{"kind":"caller"}}],"key":["id"],"kind":"base","writeMode":{"clock":{"kind":"own"},"kind":"insertOnly"}},"name":"Extra"},'
+							const moved = Str.replace('"relations":[{', `"relations":[${extra}{`)(qti)
+							const third = yield* ask(
+								requestLine({
+									kind: "migrateNew",
+									installations: [
+										{ installed: at(moved, q0), folder: "2_extra" },
+										{ installed: at(relogged, windowed), folder: "3_held" }
+									],
+									authorization: auth
+								})
+							)
+							assert.deepEqual(
+								third.kind === "migrations"
+									? Arr.map(third.migrations, (m) => `${m.root} ${m.change.kind}`)
+									: refusedAt(third),
+								["Qti folder", "Web unchanged"],
+								"a reader holding its two adjacent generations keeps both while its publisher moves: its committed predecessor is the contract its own snapshot retains"
 							)
 							break
 						}
