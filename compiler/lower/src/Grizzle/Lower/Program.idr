@@ -47,6 +47,9 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Lower.Locks
+import Grizzle.Lower.Login
+import Grizzle.Check.Access
+import Grizzle.Check.Installation
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
@@ -633,33 +636,21 @@ lowerWrite cs env root rs rp w =
 -- ---------------------------------------------------------------------------------------------------------------
 -- An installation
 
-||| An installation's programs lowered, beside what its DDL needs from them: the planner's index plan.
-public export
-record LoweredPrograms where
-  constructor MkLoweredPrograms
+-- What lowering the programs builds before the installation's objects: the programs, the catalogue and its robust lock
+-- plan, the grizzle roles with their objects, and the write functions.
+record Parts where
+  constructor MkParts
   programs : List ProgramSpec
-  ||| The installation's catalogue (Analysis.Catalogue) and its robust lock plan: every write function's lock statement
-  ||| is this plan's for its own program, its proof indexed by both.
   catalogue : Catalogue
   robust : RobustPlan catalogue
-  ||| The installation's grizzle roles (each principal's read and writer roles).
   roles : DdlRoles
-  ||| The roles' and logins' objects: each grizzle role's two roles, each login and its memberships.
   roleObjects : List (DbObject (InstallationLocks robust))
-  ||| The write functions, each owned by its principal's writer role, each locking as the robust plan orders.
   functions : List (DbObject (InstallationLocks robust))
-  indexPlan : IndexPlan
   root : RootName
-  ||| The catalogue's spelling the planner planned the reads under (spellingOf), which the DDL spells by too.
-  render : CatalogRender
-  ||| Every enumeration's roster (Ddl.Roster): installation history, an input of the lowering, never recomputed here.
-  codebook : Codebook
 
-||| Every planned read of an installation lowered, every refusal gathered; a write is refused at its node until this
-||| slice lowers writes.
-export
-lowerPrograms : CheckedSchema -> LogicalSet -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome LoweredPrograms
-lowerPrograms cs ls cb sp pc =
+-- Every planned read and write of an installation lowered, every refusal gathered.
+lowerParts : CheckedSchema -> LogicalSet -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome Parts
+lowerParts cs ls cb sp pc =
   let d = checkedDesc cs in
   case author d.root.text of
     Missing => ice ("the root " ++ d.root.text ++ " is no author's name")
@@ -672,10 +663,9 @@ lowerPrograms cs ls cb sp pc =
       andThen (both (gatherAll (lowerRead cs env root) (plannedReads pc))
                     (gatherAll (lowerWrite cs env root rs rp) (plannedWrites pc))) (\(reads, writes) =>
       andThen (loginObjects root rs d) (\logins =>
-        Done (MkLoweredPrograms (reads ++ map fst writes) cat rp rs
+        Done (MkParts (reads ++ map fst writes) cat rp rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ logins)
-                (internalsUsage root rs ++ concatMap snd writes)
-                (catalogueIndexes pc) root sp.catalogue cb))))))
+                (internalsUsage root rs ++ concatMap snd writes) root))))))
   where
     principals : List DeclPath
     principals = nub (concatMap (\r => map readPrincipal (neToList (readProofs r))) (plannedReads pc)
@@ -690,33 +680,66 @@ lowerPrograms cs ls cb sp pc =
                          Missing => [])
         (nub (concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc)))
 
-||| The DDL of an installation: its internals schema, its layers' objects (Ddl.Objects, over the planner's index plan),
-||| its roles and logins, their authority (Ddl.Access: row security, grants and policies, from the policy views the
-||| access proofs hold) and the write functions, one statement per object, in creation order: the schemas, the domains,
-||| the tables, the foreign keys, the indexes, the roles and memberships, the authority, the functions.
-export
-installationObjects : CheckedSchema -> LogicalSet -> PolicyViews -> (lp : LoweredPrograms) -> Outcome (List (DbObject (InstallationLocks lp.robust)))
-installationObjects cs ls views lp =
-  andThen (tupleChecks lp.render (relationsIR ls)) (\tc =>
-  andThen (computedSqls lp.render (relationsIR ls)) (\cc =>
-  andThen (entailConstraints cs ls) (\plans =>
-  andThen (decideStorage cs plans ls) (\sp =>
-  andThen (rosterDomains lp.codebook) (\rosters =>
-  andThen (authorityObjects lp.render (relationsIR ls) lp.roles views) (\authority =>
+-- The objects of an installation, in creation order: its internals schema, its layers' objects (Ddl.Objects, over the
+-- planner's index plan and the storage decided once), the rosters' domains, its roles and logins, their authority
+-- (Ddl.Access: row security, grants and policies, from the policy views the access proofs hold) and the write
+-- functions: the schemas, the domains, the tables, the foreign keys, the indexes, the roles and memberships, the
+-- authority, the functions.
+objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
+         -> (ps : Parts) -> Outcome (List (DbObject (InstallationLocks ps.robust)))
+objectsOf cs ls views sp render ip cb ps =
+  andThen (tupleChecks render (relationsIR ls)) (\tc =>
+  andThen (computedSqls render (relationsIR ls)) (\cc =>
+  andThen (rosterDomains cb) (\rosters =>
+  andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
   mapOutcome (\os =>
-      (the (List (DbObject (InstallationLocks lp.robust))) [DbSchema (spell (InternalsSchema lp.root))] ++ map DbSchema os.schemas
+      (the (List (DbObject (InstallationLocks ps.robust))) [DbSchema (spell (InternalsSchema ps.root))] ++ map DbSchema os.schemas
         ++ map DbDomain rosters ++ map DbDomain os.domains ++ map DbTable os.tables
-        ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ lp.roleObjects ++ authority ++ lp.functions))
-    (schemaObjects cs tc cc lp.indexPlan sp)))))))
+        ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ ps.roleObjects ++ authority ++ ps.functions))
+    (schemaObjects cs tc cc ip sp)))))
 
-||| The DDL of an installation, one statement per object of installationObjects, in its order.
-export
-installationDdl : List (DbObject lockEv) -> List String
-installationDdl os = map (++ ";") (concatMap (\o => neToList (printDdl o)) os)
-
-||| The domains an installation creates (each refinement type's and each roster's), in creation order.
+||| The domains among an installation's objects (each refinement type's and each roster's), in creation order.
 export
 installationDomains : List (DbObject lockEv) -> List DomainObj
 installationDomains = concatMap (\o => case o of
                                          DbDomain d => [d]
                                          _ => [])
+
+||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
+||| its prepared statements), every login's spec (its module value and served files), and every DDL object in creation
+||| order, the write functions locking as the installation's robust lock plan orders (each object's lock evidence is
+||| that plan's). Indexed by the installation it was lowered from; only `lower` builds one.
+public export
+record LoweredPrograms (0 i : CheckedInstallation) where
+  constructor MkLoweredPrograms
+  programs : List ProgramSpec
+  logins : List LoginSpec
+  catalogue : Catalogue
+  robust : RobustPlan catalogue
+  objects : List (DbObject (InstallationLocks robust))
+
+||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
+||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
+||| then its programs, objects and logins. The codebook is the first install's (nextCodebook over the empty one) until
+||| the installation carries the committed snapshot's history (N-SCHEMA's seal), when it is read from the installation.
+export
+lower : (i : CheckedInstallation) -> Outcome (LoweredPrograms i)
+lower i =
+  let cs = installationSchema i
+      cp = installationPolicies i
+      ls = installationLogical i in
+  andThen (entailConstraints cs ls) (\plans =>
+  andThen (decideStorage cs plans ls) (\sp =>
+  andThen (proveAccess cs cp plans sp ls) (\proofs =>
+  andThen (spellingOf cs ls) (\spelling =>
+  andThen (planCatalogue cs cp ls proofs spelling) (\pc =>
+  andThen (nextCodebook emptyCodebook cs) (\cb =>
+  andThen (lowerParts cs ls cb spelling pc) (\ps =>
+  andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb ps) (\os =>
+  mapOutcome (\logins => MkLoweredPrograms ps.programs logins ps.catalogue ps.robust os)
+    (loginSpecsOf ps.root (checkedDesc cs) (installationDomains os) ps.programs)))))))))
+
+||| The DDL of an installation, one statement per object, in its order.
+export
+installationDdl : List (DbObject lockEv) -> List String
+installationDdl os = map (++ ";") (concatMap (\o => neToList (printDdl o)) os)
