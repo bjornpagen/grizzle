@@ -286,7 +286,7 @@ mutual
   readCell (Record fs)    cell =
     ERun KitComposite [cell, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))]
   readCell (Array w)        cell =
-    ECall (EProp (ERun WireArray [cell]) "map") [EArrow [param PElem] (readCell w (local PElem))]
+    EMap (ERun WireArray [cell]) (EArrow [param PElem] (readCell w (local PElem)))
   readCell (Sum (a ::: as)) cell = ERun KitSum [cell, EObject (armReader a :: armReaders as)]
   readCell (EnumCodes _ hs)    cell = ERun KitHandleOf [cell, handleNames hs]
 
@@ -327,7 +327,7 @@ rowDecoder OneRecord fs =
 export
 rowsDecoder : Cardinality -> RowSource -> List (PropKey, Wire) -> TsExpr
 rowsDecoder One  src fs = EArrow [param PRows] (ERun KitOne [local PRows, rowDecoder src fs])
-rowsDecoder Many src fs = EArrow [param PRows] (ECall (EProp (local PRows) "map") [rowDecoder src fs])
+rowsDecoder Many src fs = EArrow [param PRows] (EMap (local PRows) (rowDecoder src fs))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Encoders: an input to its parameters, checked before any I/O
@@ -351,7 +351,7 @@ pathExpr : MemberPath -> TsExpr
 pathExpr (Static p)  = keyStrings p
 pathExpr (Under q p) = case p of
   [] => EName q
-  _  => ECall (EProp (EName q) "concat") [keyStrings p]
+  _  => EConcat (EName q) (keyStrings p)
 
 child : MemberPath -> PropKey -> MemberPath
 child (Static p)  k = Static (p ++ [k])
@@ -604,8 +604,8 @@ positionCursor member _ _ = EArrow [param PRow] (ERun KitNextPosition [EProp (lo
 export
 violatingDetail : List1 (PropKey, Wire) -> TsExpr
 violatingDetail ks =
-  EArrow [param PDetail] (ECall (EProp (ECall (ERunValue DetailKeys) [local PDetail]) "map")
-    [EArrow [param PText] (readCell (Record (forget ks)) (local PText))])
+  EArrow [param PDetail]
+    (EMap (ERun KitDetailKeys [local PDetail]) (EArrow [param PText] (readCell (Record (forget ks)) (local PText))))
 
 ||| Violating keys from a read: one key per row, its key columns' cells read by their wires.
 export
@@ -682,7 +682,7 @@ mutual
   jsonWrite (Domain _ w)   v = jsonWrite w v
   jsonWrite (Record fs)  v = ERun JsonObject [EArray (jsonFields fs v)]
   jsonWrite (Array w)      v =
-    ERun JsonList [ECall (EProp v "map") [EArrow [param PElem] (jsonWrite w (local PElem))]]
+    ERun JsonList [EMap v (EArrow [param PElem] (jsonWrite w (local PElem)))]
   jsonWrite (Sum (a ::: as)) v = ERun JsonSumOf [v, EObject (jsonArmWriter a :: jsonArmWriters as)]
   jsonWrite (Scalar s)     v = ERun (JsonOf (Fixed (fixedOf s))) [v]
   jsonWrite (Text _)       v = ERun (JsonOf ReadText) [v]

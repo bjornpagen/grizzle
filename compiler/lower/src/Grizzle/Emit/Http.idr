@@ -229,7 +229,7 @@ authorizeOf l role p routable = go (shape p) routable
     go (ReadCase Many _) RouteRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
-        , EArrow [param POut] (ERun JsonList [ECall (EProp (local POut) "map") [rowOut]]) ]
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
     go (PageCase f) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [rowOut]]

@@ -216,7 +216,10 @@ mutual
     EArray : List TsExpr -> TsExpr
     ||| Keys in the order given.
     EObject : List (PropKey, TsExpr) -> TsExpr
-    ECall : TsExpr -> List TsExpr -> TsExpr
+    ||| `xs.map(f)`: an array's elements, each by `f`.
+    EMap : TsExpr -> TsExpr -> TsExpr
+    ||| `xs.concat(ys)`: an array followed by another's elements.
+    EConcat : TsExpr -> TsExpr -> TsExpr
     ||| `(a, b) => e`, parameters typed by context.
     EArrow : List TsName -> TsExpr -> TsExpr
     ||| A type guard for the runtime's narrowing: `(_t: unknown): _t is T => true` in .ts, `(_t) => true` in .js.
@@ -317,7 +320,8 @@ kitName IgnoresKit = "_c"
 startsWithBrace : TsExpr -> Bool
 startsWithBrace (EObject _) = True
 startsWithBrace (EProp e _) = startsWithBrace e
-startsWithBrace (ECall f _) = startsWithBrace f
+startsWithBrace (EMap e _) = startsWithBrace e
+startsWithBrace (EConcat e _) = startsWithBrace e
 startsWithBrace _ = False
 
 -- An object literal's key: `__proto__` as a computed key, so it defines an own property, not the prototype.
@@ -342,7 +346,8 @@ mutual
   printExpr t (EArray es) = "[" ++ commaSep (printExprs t es) ++ "]"
   printExpr _ (EObject []) = "{}"
   printExpr t (EObject kvs) = "{ " ++ commaSep (printMembers t kvs) ++ " }"
-  printExpr t (ECall f as) = receiver t f ++ "(" ++ commaSep (printExprs t as) ++ ")"
+  printExpr t (EMap e f) = receiver t e ++ ".map(" ++ printExpr t f ++ ")"
+  printExpr t (EConcat e f) = receiver t e ++ ".concat(" ++ printExpr t f ++ ")"
   printExpr t (EArrow ps body) = "(" ++ commaSep (map tsNameText ps) ++ ") => " ++ arrowBody t body
   printExpr t (EKitArrow before use after body) =
     "(" ++ commaSep (map tsNameText before ++ [kitName use] ++ map tsNameText after) ++ ") => " ++ arrowBody t body

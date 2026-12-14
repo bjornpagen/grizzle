@@ -121,6 +121,8 @@ data RMember : Nat -> Type where
   KitVerdictOf    : RMember 1
   ||| `R.kit.handleOf(cell, names)`: an enumeration code's handle, by the code's text (a code no live handle holds is a defect).
   KitHandleOf     : RMember 2
+  ||| `R.kit.detailKeys(detail)`: the violating keys of an error's DETAIL.
+  KitDetailKeys   : RMember 1
   ||| `R.wire.<tag>(cell)`: a cell's text as its value.
   WireRead        : ReadTag -> RMember 1
   ||| `R.wire.array(cell)`: an array's elements' texts.
@@ -151,8 +153,6 @@ public export
 data RValue : Type where
   ||| `R.kit.noParams`: the encoder of a statement with no parameters.
   NoParams   : RValue
-  ||| `R.kit.detailKeys`: the violating keys of an error's DETAIL.
-  DetailKeys : RValue
 
 ||| Where a member lives: its import and its path under it.
 export
@@ -171,6 +171,7 @@ memberRef (KitKeyPart t)  = (Runtime, ["kit", "keyPart", readName t])
 memberRef KitNextPosition = (Runtime, ["kit", "nextPosition"])
 memberRef KitVerdictOf    = (Runtime, ["kit", "verdictOf"])
 memberRef KitHandleOf     = (Runtime, ["kit", "handleOf"])
+memberRef KitDetailKeys   = (Runtime, ["kit", "detailKeys"])
 memberRef (WireRead t)    = (Runtime, ["wire", readName t])
 memberRef WireArray       = (Runtime, ["wire", "array"])
 memberRef JsonDecode      = (Runtime, ["json", "decode"])
@@ -187,7 +188,6 @@ memberRef AuthorizeWrite  = (Edge, ["authorize", "write"])
 export
 valueRef : RValue -> (Import, List String, Nat)
 valueRef NoParams   = (Runtime, ["kit", "noParams"], 1)
-valueRef DetailKeys = (Runtime, ["kit", "detailKeys"], 1)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Methods of the kits a codec is handed
@@ -433,7 +433,7 @@ allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitSum, member KitComposite, member KitEncode
   , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
-  , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, value DetailKeys ]
+  , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit (MHandle EncodeNotCopy), method JsonKit (MHandle JsonNotCopy)]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed
