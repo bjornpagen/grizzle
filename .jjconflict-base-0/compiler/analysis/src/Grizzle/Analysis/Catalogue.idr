@@ -22,6 +22,7 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Keys
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Schema.Side
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
@@ -958,25 +959,38 @@ holdsKey keys ps = any (\k => all (\c => elem c ps) (neToList k)) (neToList keys
 isPrimaryKey : NonEmpty (NonEmpty Nat) -> List Nat -> Bool
 isPrimaryKey (MkNonEmpty k _) ps = andB (all (\c => elem c ps) (neToList k)) (all (\c => elem c (neToList k)) ps)
 
--- The positions a side's selection reads.
-selectionCols : SideSelection -> List Nat
-selectionCols Unselected = []
-selectionCols (SelectedOn cs) = neToList cs
+||| A containment side's rows as its probes state them: every one, or those its selection picks, the condition and the
+||| positions (in the logical heading) of the attributes it reads held together, so no probe can state the columns
+||| without the condition.
+public export
+data ProbedRows : Type where
+  EveryProbedRow : ProbedRows
+  ProbedWhere : (selection : Selection) -> (reads : NonEmpty Nat) -> ProbedRows
 
--- A side's selection by the positions, in the logical heading, of the attributes it reads; Missing where the heading
--- holds none of them (the checker's and the builder's headings disagree: an internal error, never an unselected side).
-selectionOf : Heading -> SideFilter -> Lookup SideSelection
-selectionOf _ EveryRowOf = Found Unselected
-selectionOf h (Filtered _ reads) =
+-- The positions a side's selection reads.
+selectionCols : ProbedRows -> List Nat
+selectionCols EveryProbedRow = []
+selectionCols (ProbedWhere _ cs) = neToList cs
+
+-- The side as the delta calculus reads it: its leaf fixed by the selection's columns.
+shapeRows : ProbedRows -> SideSelection
+shapeRows EveryProbedRow = Unselected
+shapeRows (ProbedWhere _ cs) = SelectedOn cs
+
+-- A side's rows with the selection's attributes resolved in the logical heading; Missing where the heading lacks one
+-- (the checker's and the builder's headings disagree: an internal error, never an unselected side).
+selectionOf : Heading -> SideFilter -> Lookup ProbedRows
+selectionOf _ EveryRowOf = Found EveryProbedRow
+selectionOf h (Filtered sel reads) =
   let names = map fst (neToList reads) in
   case positionsOf h names of
-    (c :: cs) => if length (c :: cs) == length names then Found (SelectedOn (MkNonEmpty c cs)) else Missing
+    (c :: cs) => if length (c :: cs) == length names then Found (ProbedWhere sel (MkNonEmpty c cs)) else Missing
     [] => Missing
 
 -- A containment's constraint facts: the child's paired positions a positive atom, the parent's a negative one that one
 -- row answers where they hold a key; probed by its whole key, a keyed inclusion.
 containmentFacts : List RelationIR -> DeclPath -> QualName -> QualName -> List (String, String) -> SideFilter
-                -> SideFilter -> Lookup ConstraintFacts
+                -> SideFilter -> Outcome ConstraintFacts
 containmentFacts rels k child parent cols cf pf = case (headingIn rels child, headingIn rels parent) of
   (Found c, Found p) => case (selectionOf c.relHeading cf, selectionOf p.relHeading pf) of
    (Found csel, Found psel) =>
@@ -986,11 +1000,12 @@ containmentFacts rels k child parent cols cf pf = case (headingIn rels child, he
         pread = nub (pps ++ selectionCols psel)
         matches = if holdsKey p.relKeys pps then AtMostOneMatch else ManyMatches
         shape = if isPrimaryKey p.relKeys pps then KeyedInclusion 0 1 else Denial
-    in Found (MkConstraintFacts (constraintRefOf k)
+    in Done (MkConstraintFacts (constraintRefOf k)
                 (SetWise (MkNonEmpty (MkAtom (MkRelRef child) PositiveAtom (attrsOf cread))
                                      [MkAtom (MkRelRef parent) (NegativeAtom matches) (attrsOf pread)]) shape))
-   _ => Missing
-  _ => Missing
+   _ => Internal (MkIce ("a side selection of " ++ k.declName.name
+                         ++ " reads attributes the logical set's heading lacks"))
+  _ => Internal (MkIce ("an inclusion over a relation the logical set does not hold: " ++ k.declName.name))
 
 -- Every constraint of the checked schema as the concurrency proof reads it.
 constraintsOfSchema : CheckedSchema -> List RelationIR -> Outcome (List ConstraintFacts)
@@ -1003,20 +1018,13 @@ constraintsOfSchema cs rels =
   in andThen (gatherAll inclusion (resolvedInclusions cs)) (\incs =>
      mapOutcome (\sws => keys ++ declared ++ incs ++ sws ++ tuples) (gatherAll setWise (setWiseInclusions cs)))
   where
-    unresolved : QualName -> Outcome a
-    unresolved q = Internal (MkIce ("an inclusion over " ++ q.name ++ ", which the logical set does not hold"))
-
     inclusion : ResolvedInclusion -> Outcome ConstraintFacts
     inclusion i = case i.enforcement of
       Immediate => Done (MkConstraintFacts (constraintRefOf i.path) NativeInclusion)
-      AtCommit => case containmentFacts rels i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf of
-        Found f => Done f
-        Missing => unresolved i.child
+      AtCommit => containmentFacts rels i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf
 
     setWise : SetWiseInclusion -> Outcome ConstraintFacts
-    setWise s = case containmentFacts rels s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows of
-      Found f => Done f
-      Missing => unresolved s.child
+    setWise s = containmentFacts rels s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
@@ -1164,9 +1172,9 @@ record Checked where
   child : RelationIR
   parent : RelationIR
   pairs : NonEmpty (Nat, Nat)
-  ||| The rows of each side it names, by the positions its selection reads: every probe of a side states them.
-  childRows : SideSelection
-  parentRows : SideSelection
+  ||| The rows of each side it names, the selection with the positions it reads: every probe of a side states both.
+  childRows : ProbedRows
+  parentRows : ProbedRows
   parentRead : ParentRead
 
 -- A probe of the parent at its paired positions, its selection stated: by its primary key, one row; else a predicate.
@@ -1185,8 +1193,8 @@ parentProbe k =
 -- The statements a program's commit-time check of a containment runs: one per probe its violation delta needs.
 probeStatements : Effects -> Checked -> List Statement
 probeStatements effects k =
-  let shape = containmentViolation k.child.relName k.child.relKeys k.childRows k.parent.relName k.parent.relKeys
-                                   k.parentRows k.pairs
+  let shape = containmentViolation k.child.relName k.child.relKeys (shapeRows k.childRows) k.parent.relName
+                                   k.parent.relKeys (shapeRows k.parentRows) k.pairs
       childAttrs = attrsOf (map fst (neToList k.pairs) ++ selectionCols k.childRows)
   in map (statementOf childAttrs) (containmentProbes effects shape)
   where
@@ -1213,7 +1221,8 @@ checkedContainments cs rels =
         case pairs of
           (x :: xs) => case (selectionOf cr.relHeading cf, selectionOf prr.relHeading pf) of
             (Found cs, Found ps) => Done (MkChecked (constraintRefOf k) cr prr (MkNonEmpty x xs) cs ps pr)
-            _ => Internal (MkIce ("a selection over attributes the logical set's heading lacks: " ++ k.declName.name))
+            _ => Internal (MkIce ("a side selection of " ++ k.declName.name
+                                  ++ " reads attributes the logical set's heading lacks"))
           [] => Internal (MkIce ("a containment of no column: " ++ k.declName.name))
       _ => Internal (MkIce ("a containment over a relation the logical set does not hold: " ++ k.declName.name))
       where
