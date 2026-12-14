@@ -173,6 +173,7 @@ public export
 data KeyTerm : Type where
   KeyParam : (param : String) -> KeyTerm
   KeyBatchField : (batch : String) -> (field : String) -> KeyTerm
+  ||| A claim, by its member (`<claims>__<field>`, Logical.Claim.claimMember): one key per claim (claimKey).
   KeyClaim : (claim : String) -> KeyTerm
   ||| A constant: its key slot's type and its PostgreSQL input text (hashed through the type's send form, as a
   ||| run-time value of the slot is, so the constant and the value lock one id).
@@ -1025,11 +1026,17 @@ constraintsOfSchema s rels checks =
 -- Writes ----------------------------------------------------------------------------------------------------------
 
 -- What a term is, as a lock key reads it: a parameter, a claim, a column of a row (its row and position), or other.
-data TermSource = SourceParam String | SourceClaim String | SourceCol Nat Nat | SourceOther
+data TermSource = SourceParam String | SourceClaim ClaimSpec | SourceCol Nat Nat | SourceOther
+
+||| A claim's lock key term: keyed by its member (`<claims>__<field>`, one per claim), so two claims that share a field
+||| name (Org.id, Team.id) are two keys, never one.
+export
+claimKey : ClaimSpec -> KeyTerm
+claimKey c = KeyClaim (claimMember c)
 
 sourceOf : Expr ctx tp -> TermSource
 sourceOf (EParam p _) = SourceParam p
-sourceOf (EClaim c) = SourceClaim (fieldText c)
+sourceOf (EClaim c) = SourceClaim c
 sourceOf (ECol r c) = SourceCol (rowPos r) (colPos c)
 sourceOf _ = SourceOther
 
@@ -1044,7 +1051,7 @@ projTerm (ProjCons _ rest) (S n) = projTerm rest n
 inputTerm : (input : Rel [] [] h) -> (col : Nat) -> Lookup KeyTerm
 inputTerm (Join _ atoms _ proj _ _) col = case projTerm proj col of
   SourceParam p => Found (KeyParam p)
-  SourceClaim f => Found (KeyClaim f)
+  SourceClaim c => Found (claimKey c)
   SourceCol r c => case indexList r (atomRows atoms) of
     Found (FromRows p hd) => mapLookup (KeyBatchField p . attributeName) (indexList c (attributes hd))
     _ => Missing
@@ -1074,7 +1081,7 @@ data InputRows = ByInput | BySplitRead Nat
 keyTermAt : InputRows -> Write.Change -> Nat -> Lookup KeyTerm
 keyTermAt rows c pos = case assignedAt c.assignment pos of
   SourceParam p => Found (KeyParam p)
-  SourceClaim f => Found (KeyClaim f)
+  SourceClaim c => Found (claimKey c)
   SourceCol _ col => case rows of
     BySplitRead n => mapLookup (KeyFromRead n . attributeName) (indexList col (attributes c.inputHeading))
     ByInput => inputTerm c.input col

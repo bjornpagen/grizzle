@@ -77,13 +77,13 @@ data ClaimLookup = ClaimHeld ClaimSpec | ClaimRefused RefusalKind
 ||| claims that principal holds, and nothing else), or none (a program's own slice reads no claim yet: a claim leaf is
 ||| refused NotImplemented, never read as no restriction).
 public export
-data ClaimScope = HeldClaims (String -> String -> ClaimLookup) | ReadsNoClaim
+data TermClaims = HeldClaims (String -> String -> ClaimLookup) | ReadsNoClaim
 
-||| Where a term stands: in a program (its parameters, clock, rule atoms and nested rows are its own, and the claims of
-||| its scope), or on one row of a relation (a tuple constraint's, a side's selection, a computed attribute's, a
+||| Where a term stands: in a program (its parameters, clock, rule atoms and nested rows are its own, and the claims it
+||| may read), or on one row of a relation (a tuple constraint's, a side's selection, a computed attribute's, a
 ||| refinement's value), where each of those is a foreign leaf, refused by the construct's TermFaults.
 public export
-data TermContext = InProgram ClaimScope | OnRow QualName
+data TermContext = InProgram TermClaims | OnRow QualName
 
 public export
 record TermEnv where

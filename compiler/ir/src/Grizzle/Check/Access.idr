@@ -40,7 +40,7 @@ export
 data CheckedRows : (s : CheckedSchema) -> Decl s DeclPrincipal -> Decl s DeclRelation -> Type where
   EveryRow : CheckedRows s p r
   ||| STUB (its predicate's typing): held at its node with the claims it reads until N-CONSTR's Logical.Typing types it
-  ||| here, once; Logical.Build types it today, in the scope of exactly these claims (Check.Claims.heldScope).
+  ||| here, once; Logical.Build types it today, reading exactly these claims (Check.Claims.heldTermClaims).
   RowsWhere : (at : JsonPath) -> ExprDesc -> List (HeldClaim s p) -> CheckedRows s p r
 
 ||| A CheckedRows as its readers take it apart (they cannot build one).

@@ -61,5 +61,6 @@ modules = Grizzle.Name,
           Grizzle.Check.Program,
           Grizzle.Check.Claims,
           Grizzle.Check.Access,
+          Grizzle.Check.Contract,
           Grizzle.Check.Installation,
           Grizzle.Check.Published

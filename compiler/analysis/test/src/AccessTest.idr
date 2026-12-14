@@ -24,6 +24,7 @@ import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
+import Grizzle.Analysis.Catalogue
 
 %default total
 
@@ -70,12 +71,20 @@ divide : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyInt8
 divide a b = applied (FnArith Div TyInt8) TyInt8 [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b]
 
 -- The claim C.org, an int8 field of a token's payload (a fixture spec: the checker mints real ones from HeldClaims).
+claimOf : String -> String -> Lookup ClaimSpec
+claimOf c f = case (userName c, userName f) of
+  (IsUserName cu, IsUserName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") c) cu fu (FromToken AtPayload) TyInt8 TyInt8)
+  _ => Missing
+
+orgClaim : Lookup ClaimSpec
+orgClaim = claimOf "C" "org"
+
 claim : Expr ctx TyInt8
-claim = case (userName "C", userName "org") of
-  (IsUserName c, IsUserName f) => case asTyped TyInt8 (MkAnyExpr _ (EClaim (mintClaimSpec (MkQualName (MkSchemaName "S") "C") c f (FromToken AtPayload) TyInt8))) of
+claim = case orgClaim of
+  Found k => case asTyped TyInt8 (MkAnyExpr _ (EClaim k)) of
     IsTyped e => e
     NotTyped _ => ELit TyInt8 (LitInteger 99)
-  _ => ELit TyInt8 (LitInteger 99)
+  Missing => ELit TyInt8 (LitInteger 99)
 
 param : Expr ctx TyInt8
 param = EParam "p" TyInt8
@@ -311,14 +320,18 @@ viewOf (ReadGranted cols rows) db =
 -- Cases
 ------------------------------------------------------------------------------------------------------------------------
 
-orgBinding : ClaimBinding
-orgBinding = MkClaimBinding "org" TyInt8 "C" "org"
+-- The org-bound rows (every row where the fixture's claim is no spec, which never holds: its names are names, and the
+-- cases expecting a refusal would then fail).
+orgBound : ViewRows
+orgBound = case orgClaim of
+  Found k => ClaimBound (MkNonEmpty (MkClaimBinding "org" TyInt8 k) [])
+  Missing => EveryRow
 
 tenantAll : ReadGrant
-tenantAll = ReadGranted ["id", "org", "v"] (ClaimBound (MkNonEmpty orgBinding []))
+tenantAll = ReadGranted ["id", "org", "v"] orgBound
 
 tenantNoV : ReadGrant
-tenantNoV = ReadGranted ["id", "org"] (ClaimBound (MkNonEmpty orgBinding []))
+tenantNoV = ReadGranted ["id", "org"] orgBound
 
 everyNoV : ReadGrant
 everyNoV = ReadGranted ["id", "org"] EveryRow
@@ -422,10 +435,18 @@ verdict c = case (c.expect, admitted c, leak c) of
   (RefusedByLayout, False, _) => []
   (RefusedByLayout, True, _) => ["admitted, expected refused (ties broken by layout): " ++ c.name]
 
+-- Lock keys of claims: two claims that share a field name (Org.id, Team.id) are two keys; one claim is one key.
+claimKeyFailures : List String
+claimKeyFailures = case (claimOf "Org" "id", claimOf "Team" "id", claimOf "Org" "id") of
+  (Found org, Found team, Found org2) =>
+    (if claimKey org == claimKey team then ["Org.id and Team.id lock one key"] else [])
+    ++ (if claimKey org == claimKey org2 then [] else ["one claim locks two keys"])
+  _ => ["the fixture's claims are no specs"]
+
 covering
 main : IO ()
 main = do
-  let failures = concatMap verdict cases
+  let failures = concatMap verdict cases ++ claimKeyFailures
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

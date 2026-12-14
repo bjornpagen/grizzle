@@ -1045,9 +1045,9 @@ buildPolicy p =
       rows : CheckedRows s p.principal p.relation -> Outcome PolicyRows
       rows cr = case rowsView cr of
         AllOf => Done AllRows
-        -- typed in the scope of exactly the claims its admission resolved, each p's own
+        -- typed reading exactly the claims its admission resolved, each p's own
         Restricted w e hs => mapOutcome RowsWhere
-          (buildRowPred ({ term.at := w, term.context := InProgram (heldScope p.principal hs) } env) h e)
+          (buildRowPred ({ term.at := w, term.context := InProgram (heldTermClaims p.principal hs) } env) h e)
       names : NonEmpty (Column s p.relation) -> List String
       names cs = map columnName (neToList cs)
       armOf : PolicyRule s p.principal p.relation o -> Outcome PolicyArm

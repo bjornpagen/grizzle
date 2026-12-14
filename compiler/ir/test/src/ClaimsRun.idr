@@ -22,6 +22,7 @@ import Grizzle.Logical.Claim
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Claims
 import Grizzle.Check.Access
+import Grizzle.Check.Contract
 import Grizzle.Check.Installation
 
 %default total
@@ -136,7 +137,7 @@ fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
           is = \want, got => if got == want then Right () else Left ("got [" ++ got ++ "]") in
       [ ("an anonymous principal holds no claim (Anonymous, never an empty slice)", is "anonymous" (slice "visitor"))
       , ("a principal holds every field of every claims it names, each with its origin, edge path and type",
-          is "Org__id token.org org.id text, Session__sub token sub refinement(3:Web6:UserId)" (slice "member"))
+          is "Org__id token.org org.id refinement(3:Web5:OrgId), Session__sub token sub refinement(3:Web6:UserId)" (slice "member"))
       , ("each policy's rows hold exactly the claims its predicate reads, each its principal's",
           case checkPolicies s adm of
             Done cp => is "read Session__sub | insert Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
@@ -146,6 +147,19 @@ fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
           Done _ => Right ()
           Refused rs => Left (shownRefusals rs)
           Internal (MkIce m) => Left m) ]
+
+-- A principal's contract as checked from a description, or why there is none.
+contractOf : String -> String -> Either String String
+contractOf who text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Left "the description does not decode"
+  Decoded i => case checkSchema i of
+    Done (s ** adm) => case (checkPolicies s adm, lookupDecl s DeclPrincipal who) of
+      (Done cp, Found p) => Right (printJson (principalContract cp p))
+      (Done _, Missing) => Left ("no principal " ++ who)
+      (Refused rs, _) => Left (shownRefusals rs)
+      (Internal (MkIce m), _) => Left m
+    Refused rs => Left (shownRefusals rs)
+    Internal (MkIce m) => Left m
 
 -- The fixture's read policy's claim, and the claims and principal it may be edited to.
 readsClaim : String -> String -> String
@@ -198,7 +212,25 @@ main = do
             if decodes twice == "not decoded at $.description.schemas[0].claims[2]" then Right () else Left (decodes twice))
         , ("a principal naming claims twice is no description: the reader refuses its set as not canonical",
             let twice = replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[\"Org\",\"Session\",\"Session\"]" text in
-            if decodes twice == "not decoded at $.description.schemas[0].principals[0]" then Right () else Left (decodes twice)) ]
+            if decodes twice == "not decoded at $.description.schemas[0].principals[0]" then Right () else Left (decodes twice))
+        , ("a claim of a type with no domain is refused GZ0090 at its type: a missing claim would read as NULL",
+            refusedOnce (replaceFirst "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"OrgId\"}}"
+                                      "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}" text)
+                        "$.schemas[0].claims[0].attributes[0].type" "GZ0090")
+        , ("a policy moved from Session.sub to Org.id changes its principal's contract, its claims held the same",
+            case (contractOf "member" text, contractOf "member" (replaceFirst readsSub (readsClaim "Org" "id") text)) of
+              (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
+              (Left e, _) => Left e
+              (_, Left e) => Left e)
+        , ("a claim's origin moving from the payload to a token claim changes the contract, its policies the same",
+            case (contractOf "member" text, contractOf "member" (replaceFirst "\"name\":\"Session\",\"source\":{\"at\":{\"kind\":\"payload\"}" "\"name\":\"Session\",\"source\":{\"at\":{\"claim\":\"sess\",\"kind\":\"claim\"}" text)) of
+              (Right a, Right b) => if a /= b then Right () else Left "the contract is unchanged"
+              (Left e, _) => Left e
+              (_, Left e) => Left e)
+        , ("the contract of one description is one text, and another principal's is another",
+            case (contractOf "member" text, contractOf "member" text, contractOf "visitor" text) of
+              (Right a, Right b, Right v) => if a == b && a /= v then Right () else Left "not deterministic, or not the principal's"
+              _ => Left "a contract is refused") ]
       results = fixtureChecks text ++ edits
   traverse_ (\(l, r) => putStrLn (case r of { Right () => "ok   " ++ l; Left e => "FAIL " ++ l ++ ": " ++ e })) results
   if all (\(_, r) => case r of { Right () => True; Left _ => False }) results

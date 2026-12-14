@@ -1,5 +1,5 @@
-||| The principal contract: what claims a checked principal may read, and the one evidence every pass after the check
-||| reads them by. A principal is anonymous (it holds no claims) or authenticated (it holds claims, so it reads at
+||| The principal contract: what claims a checked principal may read, and the one value every pass after the check reads
+||| them by. A principal is anonymous (it holds no claims) or authenticated (it holds claims, so it reads at
 ||| least one field); a claim a policy reads is a HeldClaim of that policy's principal, decided once at admission
 ||| (claims not declared, not held, or a field they lack, each refused at its node); and every claim term downstream is
 ||| the ClaimSpec minted from a HeldClaim here and nowhere else.
@@ -23,22 +23,19 @@ import Grizzle.Check.Catalogue
 export
 record ClaimField (s : CheckedSchema) (c : Decl s DeclClaims) where
   constructor MkClaimField
-  name : UserName
-  type : ScalarTy
+  entry : ClaimFieldEntry
 
 export
 claimFieldName : ClaimField s c -> UserName
-claimFieldName = (.name)
+claimFieldName f = f.entry.name
 
 -- The field of a claims declaration named n, or Missing.
 fieldNamed : (c : Decl s DeclClaims) -> String -> Lookup (ClaimField s c)
-fieldNamed c n = case findFirst (\(u, _) => userNameText u == n) (neToList (claimsEntry c).fields) of
-  Found (u, t) => Found (MkClaimField u t)
-  Missing => Missing
+fieldNamed c n = mapLookup MkClaimField (findFirst (\e => userNameText e.name == n) (neToList (claimsEntry c).fields))
 
 -- Every field of a claims declaration, in its declared order.
 fieldsOf : (c : Decl s DeclClaims) -> NonEmpty (ClaimField s c)
-fieldsOf c = neMap (\(u, t) => MkClaimField u t) (claimsEntry c).fields
+fieldsOf c = neMap MkClaimField (claimsEntry c).fields
 
 ||| A field of claims the principal p holds: the claims declaration, proof p names it among its claims, and the field.
 ||| Its constructor is private: holdClaim and principalSlice mint it, so a HeldClaim s p is one of p's and no other's.
@@ -55,14 +52,15 @@ heldClaims = (.claims)
 
 export
 heldField : HeldClaim s p -> UserName
-heldField h = h.field.name
+heldField h = h.field.entry.name
 
-||| The ClaimSpec of a held claim: the one place a ClaimSpec is minted.
+||| The ClaimSpec of a held claim: the one mint of a ClaimSpec.
 export
 heldSpec : HeldClaim s p -> ClaimSpec
 heldSpec h =
-  let e = claimsEntry h.claims in
-  mintClaimSpec (declName h.claims) e.name h.field.name e.origin h.field.type
+  let e = claimsEntry h.claims
+      f = h.field.entry in
+  mintClaimSpec (declName h.claims) e.name f.name e.origin f.type f.base
 
 ||| Where a claims declaration stands in a list, or Missing.
 export
@@ -195,7 +193,7 @@ heldBy p at e =
       Internal i => Internal i
       Done _ => Refused r
     same : HeldClaim s p -> HeldClaim s p -> Bool
-    same a b = declName a.claims == declName b.claims && a.field.name == b.field.name
+    same a b = declName a.claims == declName b.claims && a.field.entry.name == b.field.entry.name
     distinct : List (HeldClaim s p) -> List (HeldClaim s p)
     distinct = go []
       where
@@ -203,12 +201,12 @@ heldBy p at e =
         go acc [] = reverse acc
         go acc (x :: xs) = if any (same x) acc then go acc xs else go (x :: acc) xs
 
-||| The claim scope of a term of p's policy whose leaves are exactly the held claims hs: a leaf among them is its
+||| The claims a term of p's policy may read, whose leaves are exactly the held claims hs: a leaf among them is its
 ||| spec; any other cannot reach the typer (admission resolved every leaf into hs), so it is refused at its node by
 ||| holdClaim's own decision rather than read as anything.
 export
-heldScope : {s : CheckedSchema} -> (p : Decl s DeclPrincipal) -> List (HeldClaim s p) -> ClaimScope
-heldScope p hs = HeldClaims (\c, f => case findFirst (\h => (declName h.claims).name == c && userNameText h.field.name == f) hs of
+heldTermClaims : {s : CheckedSchema} -> (p : Decl s DeclPrincipal) -> List (HeldClaim s p) -> TermClaims
+heldTermClaims p hs = HeldClaims (\c, f => case findFirst (\h => (declName h.claims).name == c && userNameText h.field.entry.name == f) hs of
   Found h => ClaimHeld (heldSpec h)
   Missing => case holdClaim p c f of
     Left k => ClaimRefused k

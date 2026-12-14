@@ -26,6 +26,7 @@ import Data.List
 import Data.List1
 import Data.String
 import System.File
+import Grizzle.Logical.Claim
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types

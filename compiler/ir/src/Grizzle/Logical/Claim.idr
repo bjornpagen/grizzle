@@ -31,8 +31,9 @@ Eq ClaimOrigin where
   FromAttested == FromAttested = True
   _ == _ = False
 
-||| One field of one checked claims declaration: its declaration, its declaration's and its own checked names, its origin
-||| and its type. Opaque; minted by Check.Claims alone (mintClaimSpec), from a field of claims a principal holds.
+||| One field of one checked claims declaration: its declaration, its declaration's and its own checked names, its origin,
+||| its type (a refinement type: its accessor's NOT NULL domain) and that type's base (whose operators a comparison at the
+||| refinement prints to). Opaque; minted by Check.Claims alone (mintClaimSpec), from a field of claims a principal holds.
 export
 record ClaimSpec where
   constructor MkClaimSpec
@@ -41,10 +42,11 @@ record ClaimSpec where
   fieldName : UserName
   origin : ClaimOrigin
   type : ScalarTy
+  base : ScalarTy
 
 ||| The one mint. Check.Claims calls it from a HeldClaim and from nowhere else.
 export
-mintClaimSpec : QualName -> UserName -> UserName -> ClaimOrigin -> ScalarTy -> ClaimSpec
+mintClaimSpec : QualName -> UserName -> UserName -> ClaimOrigin -> ScalarTy -> ScalarTy -> ClaimSpec
 mintClaimSpec = MkClaimSpec
 
 export
@@ -66,6 +68,11 @@ claimOrigin = (.origin)
 export
 claimType : ClaimSpec -> ScalarTy
 claimType = (.type)
+
+||| The claim's refinement type's base: the type whose operators a comparison at the claim's type prints to.
+export
+claimBase : ClaimSpec -> ScalarTy
+claimBase = (.base)
 
 ||| The claims declaration's checked name as text (a projection of the spec, never resolved back).
 export

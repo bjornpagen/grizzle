@@ -169,13 +169,13 @@ joinAll = foldl joinReading nothingRead
 ||| A binding's condition as the refusal names it.
 export
 bindingText : ClaimBinding -> String
-bindingText b = b.attribute ++ " = " ++ b.claims ++ "." ++ b.field
+bindingText b = b.attribute ++ " = " ++ claimsText b.claim ++ "." ++ fieldText b.claim
 
 ||| Whether a selection states the binding of the atom at row `i` (heading `hd`): the column is named by the
 ||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position.
 statesBinding : List Attribute -> List ClaimEq -> Nat -> ClaimBinding -> Bool
 statesBinding hd eqs i b = any (\q => andB (q.eqRow == i) (andB (nameAt q.eqCol == Found b.attribute)
-                                    (andB (q.eqClaims == b.claims) (andB (q.eqField == b.field) (q.eqTy == b.ty))))) eqs
+                                    (andB (q.eqClaim == b.claim) (q.eqTy == b.ty)))) eqs
   where
     nameAt : Nat -> Lookup String
     nameAt n = mapLookup attributeName (indexList n hd)
@@ -326,8 +326,7 @@ public export
 record Pin where
   constructor MkPin
   pinAttribute : String
-  pinClaims : String
-  pinField : String
+  pinClaim : ClaimSpec
   pinTy : ScalarTy
 
 -- A projected term, its type erased (only its shape is read).
@@ -340,33 +339,33 @@ projTerms _ ProjNil = []
 projTerms i (ProjCons e rest) = (i, MkProjected e) :: projTerms (S i) rest
 
 ||| The claim a term equals in every row, given the claim equalities its region's selection states.
-claimOfTerm : List ClaimEq -> Expr ctx t -> List (String, String, ScalarTy)
-claimOfTerm _ (EClaim k) = [(claimsText k, fieldText k, claimType k)]
-claimOfTerm eqs (ECol r c) = map (\q => (q.eqClaims, q.eqField, q.eqTy)) (filter (\q => andB (q.eqRow == rowPos r) (q.eqCol == colPos c)) eqs)
+claimOfTerm : List ClaimEq -> Expr ctx t -> List (ClaimSpec, ScalarTy)
+claimOfTerm _ (EClaim k) = [(k, claimType k)]
+claimOfTerm eqs (ECol r c) = map (\q => (q.eqClaim, q.eqTy)) (filter (\q => andB (q.eqRow == rowPos r) (q.eqCol == colPos c)) eqs)
 claimOfTerm _ _ = []
 
 mutual
   ||| The claims each output column of an input relation equals in every row it yields: a region's projected claim (or
   ||| a column its selection binds to one), and for a union the claims every arm agrees on. By column position.
-  inputClaims : Rel renv cenv h -> List (Nat, (String, String, ScalarTy))
+  inputClaims : Rel renv cenv h -> List (Nat, (ClaimSpec, ScalarTy))
   inputClaims (Join _ _ sel proj _ _) =
     let eqs = claimEqs sel in
     concatMap (\(i, MkProjected e) => map (\c => (i, c)) (claimOfTerm eqs e)) (projTerms Z proj)
   inputClaims (FacetUnion a b rest _) = armsMeet (meet (inputClaims a) (inputClaims b)) rest
   inputClaims _ = []
 
-  armsMeet : List (Nat, (String, String, ScalarTy)) -> List (Rel renv cenv h) -> List (Nat, (String, String, ScalarTy))
+  armsMeet : List (Nat, (ClaimSpec, ScalarTy)) -> List (Rel renv cenv h) -> List (Nat, (ClaimSpec, ScalarTy))
   armsMeet acc [] = acc
   armsMeet acc (x :: xs) = armsMeet (meet acc (inputClaims x)) xs
 
-  meet : List (Nat, (String, String, ScalarTy)) -> List (Nat, (String, String, ScalarTy)) -> List (Nat, (String, String, ScalarTy))
+  meet : List (Nat, (ClaimSpec, ScalarTy)) -> List (Nat, (ClaimSpec, ScalarTy)) -> List (Nat, (ClaimSpec, ScalarTy))
   meet xs ys = filter (\x => elem x ys) xs
 
 ||| The input columns a guard binds to a claim (its predicate's selection, the checked row after the predicate's atoms).
-guardClaims : RowPred -> List (Nat, (String, String, ScalarTy))
+guardClaims : RowPred -> List (Nat, (ClaimSpec, ScalarTy))
 guardClaims (MkRowPred _ _ (Join _ atoms sel _ _ _)) =
   let row = atomsCount atoms in
-  map (\q => (q.eqCol, (q.eqClaims, q.eqField, q.eqTy))) (filter (\q => q.eqRow == row) (claimEqs sel))
+  map (\q => (q.eqCol, (q.eqClaim, q.eqTy))) (filter (\q => q.eqRow == row) (claimEqs sel))
 guardClaims _ = []
 
 ||| The attributes a change's new rows equal a claim at, by its assignment from the input row: the input column's
@@ -376,13 +375,13 @@ newRowPins : Change -> List Pin
 newRowPins (MkChange _ th _ _ input guards asg) =
   go Z (attributes th) asg
   where
-    fromInput : List (Nat, (String, String, ScalarTy))
+    fromInput : List (Nat, (ClaimSpec, ScalarTy))
     fromInput = inputClaims input ++ concatMap guardClaims guards
 
     pinsOf : String -> Expr ctx t -> List Pin
-    pinsOf a (EClaim k) = [MkPin a (claimsText k) (fieldText k) (claimType k)]
+    pinsOf a (EClaim k) = [MkPin a k (claimType k)]
     pinsOf a (ECol r c) = if rowPos r == 0
-      then map (\(_, (k, f, t)) => MkPin a k f t) (filter (\(i, _) => i == colPos c) fromInput) else []
+      then map (\(_, (k, t)) => MkPin a k t) (filter (\(i, _) => i == colPos c) fromInput) else []
     pinsOf _ _ = []
 
     go : Nat -> (fs : List Attribute) -> Assignment ctx fs -> List Pin
@@ -397,5 +396,4 @@ newRowPins (MkChange _ th _ _ input guards asg) =
 ||| Whether the pins hold a binding (the same attribute equal to the same claim at the same type).
 export
 pinned : List Pin -> ClaimBinding -> Bool
-pinned ps b = any (\p => andB (p.pinAttribute == b.attribute) (andB (p.pinClaims == b.claims)
-                              (andB (p.pinField == b.field) (p.pinTy == b.ty)))) ps
+pinned ps b = any (\p => andB (p.pinAttribute == b.attribute) (andB (p.pinClaim == b.claim) (p.pinTy == b.ty))) ps

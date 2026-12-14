@@ -394,6 +394,14 @@ record PrincipalEntry (c : Counts) where
   reads : List (RawRead c)
   updates : List (Fin c.nUpdates)
 
+||| A claims field as the check decided it: its checked name, its type (a refinement type) and that type's base.
+public export
+record ClaimFieldEntry where
+  constructor MkClaimFieldEntry
+  name : UserName
+  type : ScalarTy
+  base : ScalarTy
+
 ||| A claims declaration as the check decided it: its checked name, its fields, each by its checked name with its type,
 ||| no name twice, in their declared order, and who states them (a token's payload or one of its claims, or the
 ||| server's attestation).
@@ -401,7 +409,7 @@ public export
 record ClaimsEntry where
   constructor MkClaimsEntry
   name : UserName
-  fields : NonEmpty (UserName, ScalarTy)
+  fields : NonEmpty ClaimFieldEntry
   origin : ClaimOrigin
 
 -- An export of the emit map: its module and name, and the declaration's slot.
@@ -1549,11 +1557,17 @@ claimsEntryOf tn (MkLayered layer p d) =
     (Refused rs, _) => Refused rs
     (Internal e, _) => Internal e
   where
-    field : (Nat, AttributeDesc) -> Outcome (UserName, ScalarTy)
-    field (k, a) = andThen (typeOf tn (p ++ [AtKey "attributes", AtIndex k, AtKey "type"]) a.type) (\t =>
-      case asUser a.name.text of
-        Found u => Done (u, t.ty)
-        Missing => ice ("a claims field the name rules admitted is no UserName: " ++ a.name.text))
+    field : (Nat, AttributeDesc) -> Outcome ClaimFieldEntry
+    field (k, a) =
+      let at = p ++ [AtKey "attributes", AtIndex k, AtKey "type"] in
+      andThen (typeOf tn at a.type) (\t => case (t.ty, asUser a.name.text) of
+        -- a claim's accessor casts to the claim's NOT NULL domain, so a claim missing from the caller's claims raises
+        -- there; a type with no domain would let a missing claim read as NULL
+        (TyRefinement q, Found u) => case refinementNamed q.name tn.refinements of
+          Found r => mapOutcome (\b => MkClaimFieldEntry u t.ty b.ty) (typeOf tn at r.base)
+          Missing => ice ("a claims field's refinement type is not declared: " ++ q.name)
+        (TyRefinement _, Missing) => ice ("a claims field the name rules admitted is no UserName: " ++ a.name.text)
+        _ => Refused (MkNonEmpty (refuseAt at (NotImplemented "a claim of a type that is no refinement type (its accessor's NOT NULL domain)")) []))
     originOf : ClaimsSourceDesc -> ClaimOrigin
     originOf (SourceToken AtPayload) = FromToken AtPayload
     originOf (SourceToken (AtClaim n)) = FromToken (AtClaim n.text)

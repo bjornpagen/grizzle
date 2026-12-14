@@ -30,15 +30,14 @@ import Grizzle.Check.Catalogue
 -- ---------------------------------------------------------------------------------------------------------------
 -- Claim equalities, the one shape this cut decides (shared by the views, the read checks and the write pins)
 
-||| One conjunct `row.attribute = claims.field`: the attribute's row and position in a term's context, the claims
-||| declaration and field, and the type compared (its equality leakproof).
+||| One conjunct `row.attribute = claims.field`: the attribute's row and position in a term's context, the claim (the
+||| ClaimSpec the check minted from the principal's holding), and the type compared (its equality leakproof).
 public export
 record ClaimEq where
   constructor MkClaimEq
   eqRow : Nat
   eqCol : Nat
-  eqClaims : String
-  eqField : String
+  eqClaim : ClaimSpec
   eqTy : ScalarTy
 
 mutual
@@ -70,12 +69,17 @@ data ArgTerm : List Heading -> Type where
 
 export
 claimEqOf : Expr ctx TyBool -> ClaimEqOf
-claimEqOf (EApply (FnCompare CmpEq t) args) =
-  if not (isLeakproof (FnCompare CmpEq t)) then NotClaimEq else case argTerms args of
-    [MkArgTerm (ECol r c), MkArgTerm (EClaim k)] => StatesClaimEq (MkClaimEq (rowPos r) (colPos c) (claimsText k) (fieldText k) t)
-    [MkArgTerm (EClaim k), MkArgTerm (ECol r c)] => StatesClaimEq (MkClaimEq (rowPos r) (colPos c) (claimsText k) (fieldText k) t)
+claimEqOf (EApply (FnCompare CmpEq t) args) = case argTerms args of
+    [MkArgTerm (ECol r c), MkArgTerm (EClaim k)] => stated (rowPos r) (colPos c) k
+    [MkArgTerm (EClaim k), MkArgTerm (ECol r c)] => stated (rowPos r) (colPos c) k
     _ => NotClaimEq
   where
+    -- `=` at the claim's own type prints to its refinement's base operator (PostgreSQL compares a domain by its base
+    -- type's), so its leakproofness is the base's; at any other type, that type's.
+    leakproof : ClaimSpec -> Bool
+    leakproof k = isLeakproof (FnCompare CmpEq (if t == claimType k then claimBase k else t))
+    stated : Nat -> Nat -> ClaimSpec -> ClaimEqOf
+    stated r c k = if leakproof k then StatesClaimEq (MkClaimEq r c k t) else NotClaimEq
     argTerms : Args ctx ts -> List (ArgTerm ctx)
     argTerms ArgNil = []
     argTerms (ArgCons x xs) = MkArgTerm x :: argTerms xs
@@ -94,15 +98,13 @@ claimEqs sel = concatMap one (conjuncts sel)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Views
 
-||| One conjunct of a claim-bound view: the row's attribute (by name) equals the caller's claim `claims.field`,
-||| compared at `ty`.
+||| One conjunct of a claim-bound view: the row's attribute (by name) equals the caller's claim, compared at `ty`.
 public export
 record ClaimBinding where
   constructor MkClaimBinding
   attribute : String
   ty : ScalarTy
-  claims : String
-  field : String
+  claim : ClaimSpec
 
 ||| The rows a view holds: every row, or those whose bound attributes equal the caller's claims.
 public export
@@ -259,7 +261,7 @@ resolveRows at (RowsWhere (MkRowPred row _ body)) = case body of
       NotClaimEq => notYet at outsideClaimEqualities
       StatesClaimEq q => if q.eqRow /= 0 then notYet at outsideClaimEqualities else
         case attributeAt (attributes row) q.eqCol of
-          Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaims q.eqField)
+          Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaim)
           Missing => Internal (MkIce "a policy predicate's column lies outside its checked row")
 
 ||| One policy's arm resolved into the grant it adds.
