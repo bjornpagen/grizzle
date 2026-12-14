@@ -468,13 +468,17 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: a derived relation is read through its definition, and its tuple constraint and key are probed at commit, valid writes accepted, violating ones refused"
 fi
 
-# Sums (fixtures/sums.desc, N-SUMS): Person holds an ExtendedTime (fixedMinutes {minutes: Minutes}, none, multiplier
-# {factor}, unlimited) and a Validity (invalid {change, note}, valid), each one typed cell (Logical.SumCell). As the
-# login's principal, addPeople writes every arm of both sums from its relation parameter; people reads each cell back,
-# longExtra selects by arm (fixedMinutes = 30, multiplier >= 2, unlimited) and invalidPeople by tag. The sum's domain
-# refuses (23514) every cell that is not exactly one arm: another arm's field present, two arms, a tag disagreeing
-# with its present arm, a missing field, two elements, a NULL field, a field breaking its own type's check, a text
-# past its bound or not NFC, an unknown tag.
+# Sums (fixtures/sums.desc, N-SUMS, N-SUMS2): Person holds an ExtendedTime (fixedMinutes {minutes: Minutes}, none,
+# multiplier {factor}, unlimited) and a Validity (invalid {change, note} checked change < 100, valid), each one typed
+# cell (Logical.SumCell) whose tag is its tags enumeration's code (ExtendedTimeTag: fixedMinutes 0, none 1, multiplier
+# 2, unlimited 3; ValidityTag: invalid 0, valid 1); Grant holds an Allowance (extra {reason, time: ExtendedTime}, none),
+# a sum nested in another's arm. As the login's principal, addPeople writes every arm of both sums from its relation
+# parameter; people reads each cell back, longExtra selects by arm (fixedMinutes = 30, multiplier >= 2, unlimited) and
+# invalidPeople by tag; addGrants writes an Allowance holding an ExtendedTime and grants reads it back. The sum's
+# domain refuses (23514) every cell that is not exactly one arm: another arm's field present, two arms, a tag
+# disagreeing with its present arm, a missing field, two elements, a NULL field, a field breaking its own type's check,
+# an arm breaking its own check, a text past its bound, an unknown tag; the inner sum's domain refuses an outer arm
+# holding an inner cell that is no arm.
 g="$here/golden/sums"
 if required "$g/sums.ddl.sql"; then
 	cleanup; dbs=(); roles=()
@@ -487,32 +491,48 @@ if required "$g/sums.ddl.sql"; then
 	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Sums__till"' -c 'SET ROLE "r__Sums__clerk"' -c "SET grizzle_r.claims = '{}'")
 	add=$(stmt addPeople); an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$add")
 	q() { local p n; p=$(stmt "$1"); n=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$p"); run "$d" "${as[@]}" -c "$p" -c "EXECUTE $n"; }
-	et='{"(fixedMinutes,\"{\"\"(30)\"\"}\",{})","(none,{},{})","(multiplier,{},\"{\"\"(2)\"\"}\")","(unlimited,{},{})","(fixedMinutes,\"{\"\"(10)\"\"}\",{})"}'
-	va='{"(valid,{})","(invalid,\"{\"\"(3,late)\"\"}\")","(valid,{})","(invalid,\"{\"\"(0,x)\"\"}\")","(valid,{})"}'
+	et='{"(0,\"{\"\"(30)\"\"}\",{})","(1,{},{})","(2,{},\"{\"\"(2)\"\"}\")","(3,{},{})","(0,\"{\"\"(10)\"\"}\",{})"}'
+	va='{"(1,{})","(0,\"{\"\"(3,late)\"\"}\")","(1,{})","(0,\"{\"\"(0,x)\"\"}\")","(1,{})"}'
 	run "$d" "${as[@]}" -c "$add" -c "EXECUTE $an('$et', '{ada,bo,cy,di,ed}', '$va')" >/dev/null
 	got=$(q people)
-	want=$(printf '%s\n' '(fixedMinutes,"{(10)}",{})|ed|(valid,{})' '(fixedMinutes,"{(30)}",{})|ada|(valid,{})' \
-		'(multiplier,{},"{(2)}")|cy|(valid,{})' '(none,{},{})|bo|(invalid,"{""(3,late)""}")' '(unlimited,{},{})|di|(invalid,"{""(0,x)""}")')
+	want=$(printf '%s\n' '(0,"{(10)}",{})|ed|(1,{})' '(0,"{(30)}",{})|ada|(1,{})' '(1,{},{})|bo|(0,"{""(3,late)""}")' \
+		'(2,{},"{(2)}")|cy|(1,{})' '(3,{},{})|di|(0,"{""(0,x)""}")')
 	[ "$got" = "$want" ] || { printf 'pg19-qti: people answered:\n%s\nexpected:\n%s\n' "$got" "$want" >&2; exit 1; }
 	[ "$(q longExtra | tr '\n' ' ')" = "ada cy di " ] || { echo "pg19-qti: longExtra did not select ada, cy, di by arm: $(q longExtra)" >&2; exit 1; }
 	[ "$(q invalidPeople | tr '\n' ' ')" = "bo di " ] || { echo "pg19-qti: invalidPeople did not select bo, di by tag: $(q invalidPeople)" >&2; exit 1; }
 	echo "pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag"
+	# The nested sum: Allowance's cell composite and its extra arm's composite, read off the DDL.
+	cell=$(sed -n 's/^CREATE DOMAIN "Sums"."Allowance" AS \([^ ]*\) .*/\1/p' "$g/sums.ddl.sql")
+	arm=$(grep -F "CREATE TYPE $cell AS" "$g/sums.ddl.sql" | sed -n 's/.*c__1 \([^ ]*\)\[\]);$/\1/p')
+	extra() { echo "ROW(0::\"Sums\".\"AllowanceTag\", ARRAY[ROW('$1', '$2'::\"Sums\".\"ExtendedTime\")::$arm])::\"Sums\".\"Allowance\""; }
+	none="ROW(1::\"Sums\".\"AllowanceTag\", '{}'::$arm[])::\"Sums\".\"Allowance\""
+	grant=$(stmt addGrants); gn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$grant")
+	run "$d" "${as[@]}" -c "$grant" -c "EXECUTE $gn(ARRAY[$(extra late '(0,"{""(30)""}",{})'), $(extra sick '(3,{},{})'), $none], '{ada,bo,cy}')" >/dev/null
+	[ "$(q grants | wc -l)" = "3" ] || { echo "pg19-qti: grants did not read three grants back: $(q grants)" >&2; exit 1; }
+	inner=$(run "$d" -c "SELECT string_agg(person || ':' || ((((allowance).c__1)[1]).c__1).c__0, ' ' ORDER BY person) FROM \"Sums\".\"Grant\" WHERE (allowance).c__0 = 0")
+	[ "$inner" = "ada:0 bo:3" ] || { echo "pg19-qti: an extra allowance's inner ExtendedTime reads $inner" >&2; exit 1; }
+	echo "pg19-qti: addGrants writes an Allowance holding an ExtendedTime in its arm, grants reads it back, the inner tag read through the arm"
 	refused() { # refused <what> <ExtendedTime cell> <Validity cell>
 		local out
 		out=$(run "$d" "${as[@]}" -c "$add" -c "EXECUTE $an('{\"$(sed 's/"/\\"/g' <<<"$2")\"}', '{zz}', '{\"$(sed 's/"/\\"/g' <<<"$3")\"}')" 2>&1 || true)
 		grep -q 'violates check constraint "arms__check"' <<<"$out" || { printf 'pg19-qti: %s was not refused by its domain:\n%s\n' "$1" "$out" >&2; exit 1; }
 	}
-	refused "a none cell holding fixedMinutes' field" '(none,"{""(5)""}",{})' '(valid,{})'
-	refused "a cell holding two arms" '(fixedMinutes,"{""(5)""}","{""(2)""}")' '(valid,{})'
-	refused "a tag disagreeing with its present arm" '(multiplier,"{""(5)""}",{})' '(valid,{})'
-	refused "an arm missing its field" '(fixedMinutes,{},{})' '(valid,{})'
-	refused "an arm of two elements" '(fixedMinutes,"{""(5)"",""(6)""}",{})' '(valid,{})'
-	refused "a NULL field" '(fixedMinutes,"{""()""}",{})' '(valid,{})'
-	refused "a field breaking its refinement" '(fixedMinutes,"{""(-1)""}",{})' '(valid,{})'
-	refused "an unknown tag" '(bogus,{},{})' '(valid,{})'
-	refused "a valid Validity holding invalid's fields" '(none,{},{})' '(valid,"{""(1,x)""}")'
-	refused "a note past 40 bytes" '(none,{},{})' "(invalid,\"{\"\"(1,$(printf 'x%.0s' $(seq 41)))\"\"}\")"
+	refused "a none cell holding fixedMinutes' field" '(1,"{""(5)""}",{})' '(1,{})'
+	refused "a cell holding two arms" '(0,"{""(5)""}","{""(2)""}")' '(1,{})'
+	refused "a tag disagreeing with its present arm" '(2,"{""(5)""}",{})' '(1,{})'
+	refused "an arm missing its field" '(0,{},{})' '(1,{})'
+	refused "an arm of two elements" '(0,"{""(5)"",""(6)""}",{})' '(1,{})'
+	refused "a NULL field" '(0,"{""()""}",{})' '(1,{})'
+	refused "a field breaking its refinement" '(0,"{""(-1)""}",{})' '(1,{})'
+	refused "an arm breaking its own check (change < 100)" '(1,{},{})' '(0,"{""(100,x)""}")'
+	refused "a valid Validity holding invalid's fields" '(1,{},{})' '(1,"{""(1,x)""}")'
+	refused "a note past 40 bytes" '(1,{},{})' "(0,\"{\"\"(1,$(printf 'x%.0s' $(seq 41)))\"\"}\")"
+	out=$(run "$d" "${as[@]}" -c "$add" -c "EXECUTE $an('{\"(9,{},{})\"}', '{zz}', '{\"(1,{})\"}')" 2>&1 || true)
+	grep -q 'violates check constraint' <<<"$out" || { printf 'pg19-qti: an unknown tag code was not refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(run "$d" "${as[@]}" -c "$grant" -c "EXECUTE $gn(ARRAY[$(extra twice '(0,"{""(5)""}","{""(2)""}")')], '{zz}')" 2>&1 || true)
+	grep -q 'violates check constraint "arms__check"' <<<"$out" || { printf 'pg19-qti: an Allowance holding an ExtendedTime of two arms was not refused:\n%s\n' "$out" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Sums\".\"Person\"")" = "5" ] || { echo "pg19-qti: a refused cell left a row behind" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Sums\".\"Grant\"")" = "3" ] || { echo "pg19-qti: a refused grant left a row behind" >&2; exit 1; }
 	echo "pg19-qti: every cell that is not exactly one arm is refused by its sum's domain"
 fi
 

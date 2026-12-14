@@ -408,17 +408,35 @@ sumObjects s cb render c =
     conj : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
     conj x xs = foldl (EBinOp OpAnd) x xs
 
+    -- An arm's own check (Check.Catalogue's ArmCheck), its fields read through the arm's slot: each attribute of
+    -- the check's heading is a field of the arm, by its name.
+    armCheckSql : ArmSlot (rosterOf (envOf s)) -> Name -> Outcome (List (SqlExpr 0 NotNull))
+    armCheckSql own tag = case findFirst (\(n, _) => n.text == tag.text) (neToList (sumArmChecks s (MkDecl c.sumSlot))) of
+      Found (_, ArmUnchecked) => Done []
+      Found (_, ArmChecked h tc) =>
+        let byName : List (SqlIdent, SqlExpr 0 NotNull)
+            byName = concatMap (\(i, (n, _)) => case userName n.text of
+                       IsUserName u => [(render.catAttribute (Authored u), fieldAt own i)]
+                       NotUserName _ _ => []) (numbered (neToList own.fields)) in
+        if length byName == length (neToList own.fields)
+          then mapOutcome (\e => [e]) (tupleCheckSqlOver render h (\ident => case findFirst (\(i, _) => i == ident) byName of
+                 Found (_, e) => e
+                 Missing => fieldAt own 0) tc)
+          else ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclSum c.sum))))
+      Missing => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum c.sum))))
+
     armWhen : ArmCell (rosterOf (envOf s)) -> Outcome (SqlExpr 0 NotNull, SqlExpr 0 NotNull)
     armWhen (Fieldless t) = Done (tagSql c t, conj (ELit (LitBool True)) (map empty (slots c)))
     armWhen (Slotted t own) =
       let tag = tagSql c t in
+      andThen (armCheckSql own t.handle) (\armChecks =>
       andThen (gatherAll (\(i, (_, t)) => mapOutcome (\r => map (checkExpr (fieldAt own i) . snd) r.checks) (fieldResolved t))
                  (numbered (neToList own.fields))) (\checks =>
         let fields = map (\(i, _) => fieldAt own i) (numbered (neToList own.fields))
             one = EBinOp OpEq (EFnCall (Catalog FnCardinality) [slotOf own]) (ELit (LitInt 1))
             noNulls = EBinOp OpEq (EFnCall (Catalog FnNumNulls) fields) (ELit (LitInt 0))
             others = map empty (filter (\sl => sl.slot /= own.slot) (slots c)) in
-        Done (tag, conj one (noNulls :: concat checks ++ others)))
+        Done (tag, conj one (noNulls :: concat checks ++ armChecks ++ others))))
 
 -- Tables --------------------------------------------------------------------------------------------------------------
 
@@ -582,14 +600,24 @@ indexOf s ix@(MkIndex r _ (PlannedIndex _ _)) =
 
 -- The schema's objects ------------------------------------------------------------------------------------------------
 
+||| One object of a sum's cell: an arm's or the cell's composite, or the sum's domain.
+public export
+data SumObject = SumComposite CompositeObj | SumDomain DomainObj
+
+||| A sum's object as the installation creates it.
+export
+sumDbObject : SumObject -> DbObject ev
+sumDbObject (SumComposite c) = DbComposite c
+sumDbObject (SumDomain d) = DbDomain d
+
 public export
 record SchemaObjects where
   constructor MkSchemaObjects
   schemas     : List SqlIdent
   domains     : List DomainObj
-  ||| The sums' cells (Logical.SumCell): each arm's composite, then each cell's composite, then each sum's domain.
-  composites  : List CompositeObj
-  sumDomains  : List DomainObj
+  ||| The sums' cells (Logical.SumCell), each sum nested in an arm before the sum holding it: per sum its arms'
+  ||| composites, its cell's composite, then its domain, which an outer arm's composite holds.
+  sums        : List SumObject
   tables      : List TableObj
   foreignKeys : List ForeignKeyObj
   indexes     : List IndexObj
@@ -625,8 +653,7 @@ schemaObjects cs cb render ip sp =
       relsO = traverseO (relationObjects cs cb render sp) (declarations (envOf cs) KRelation)
       sumsO = andThen (sumCells render.sqlNames cs) (traverseO (sumObjects cs cb render)) in
   andThen (both unbuiltO (both schemasO (both domainsO (both sumsO relsO)))) (\(_, schs, ds, sums, rels) =>
-  mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap (\(as, _, _) => as) sums ++ map (\(_, cell, _) => cell) sums)
-                        (map (\(_, _, d) => d) sums) (concatMap fst rels) (concatMap snd rels) (concat ixs))
+  mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap (\(as, cell, d) => map SumComposite as ++ [SumComposite cell, SumDomain d]) sums) (concatMap fst rels) (concatMap snd rels) (concat ixs))
     (traverseO (indexOf cs) ip.indexes))
 
 ------------------------------------------------------------------------------------------------------------------------

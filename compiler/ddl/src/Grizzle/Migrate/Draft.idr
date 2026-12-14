@@ -90,7 +90,7 @@ record Target (0 ev : Evidence) where
 export
 schemaDbObjects : SchemaObjects -> List (DbObject ev)
 schemaDbObjects s =
-  map DbSchema s.schemas ++ map DbDomain s.domains ++ map DbComposite s.composites ++ map DbDomain s.sumDomains ++ map DbTable s.tables
+  map DbSchema s.schemas ++ map DbDomain s.domains ++ map sumDbObject s.sums ++ map DbTable s.tables
     ++ map DbForeignKey s.foreignKeys ++ map DbIndex s.indexes
 
 -- The draft ---------------------------------------------------------------------------------------------------------

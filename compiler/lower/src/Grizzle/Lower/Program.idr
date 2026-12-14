@@ -205,11 +205,14 @@ record WireEnv (0 r : Roster) where
   speller : RosterSpell r
   refinements : Slot r KRefinement -> WireType r
   sums : Slot r KSum -> (Slot r KEnum, NonEmpty (Name, List (Name, WireType r)))
+  ||| The number of sums, the longest chain of sums one nests in another's arm (the checker refuses a sum holding
+  ||| itself, GZ0243), which bounds a nested sum's wire.
+  nesting : Nat
 
 ||| The catalogue's wire facts by declaration: each refinement type with its base's wire type, each sum with its arms'.
 export
 wireEnvOf : Codebook -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs))
-wireEnvOf cb cs = MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement sum
+wireEnvOf cb cs = MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement sum (length (declarations (envOf cs) KSum))
   where
     typedWire : Typed (rosterOf (envOf cs)) -> WireType (rosterOf (envOf cs))
     typedWire t = MkWireType t.ty t.bytes (contentOfFacts t.facts)
@@ -266,9 +269,7 @@ refinedWire env p d = mapOutcome (Domain (MkDomainRef (env.speller.slotName d) N
 ||| refused here until its wire is lowered. A refinement over a refinement is not built (as Ddl.Objects refuses it).
 export
 wireOf : WireEnv r -> JsonPath -> WireType r -> Outcome Wire
-wireOf env p (MkWireType (TyRefinement d) _ _) = refinedWire env p d
-wireOf env p (MkWireType (TySum d) _ _) = case env.sums d of
-  (tq, MkNonEmpty a as) => andThen (tagsOf tq) (\hs => andThen (arm a) (\a' => mapOutcome (\as' => Sum hs (a' ::: as')) (gatherAll arm as)))
+wireOf env = wireAt env.nesting
   where
     -- The tags enumeration's live handles, each with its code.
     tagsOf : Slot r KEnum -> Outcome (List1 (Nat, PropKey))
@@ -277,13 +278,18 @@ wireOf env p (MkWireType (TySum d) _ _) = case env.sums d of
         (h :: hs) => Done (map handleKey (h ::: hs))
         [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration tq)))
       Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration tq))))
-    -- An arm's field's wire: a refinement's or its own (a sum inside an arm is refused as plainWire refuses it).
-    field : WireType r -> Outcome Wire
-    field (MkWireType (TyRefinement d) _ _) = refinedWire env p d
-    field t = plainWire env p t
-    arm : (Name, List (Name, WireType r)) -> Outcome (PropKey, List (PropKey, Wire))
-    arm (h, fs) = mapOutcome (\ws => (propKey h.text, ws)) (gatherAll (\(n, t) => mapOutcome (\w => (propKey n.text, w)) (field t)) fs)
-wireOf env p t = plainWire env p t
+
+    -- A value's wire, `depth` the sums it may still nest through: a sum's arms' fields are wires of their own types,
+    -- a sum nested in an arm included.
+    wireAt : Nat -> JsonPath -> WireType r -> Outcome Wire
+    wireAt _ p (MkWireType (TyRefinement d) _ _) = refinedWire env p d
+    wireAt Z _ (MkWireType (TySum d) _ _) = ice (Missed (LookupDecl (MkDeclPath DeclSum (env.speller.slotName d))))
+    wireAt (S k) p (MkWireType (TySum d) _ _) = case env.sums d of
+      (tq, MkNonEmpty a as) => andThen (tagsOf tq) (\hs => andThen (arm a) (\a' => mapOutcome (\as' => Sum hs (a' ::: as')) (gatherAll arm as)))
+      where
+        arm : (Name, List (Name, WireType r)) -> Outcome (PropKey, List (PropKey, Wire))
+        arm (h, fs) = mapOutcome (\ws => (propKey h.text, ws)) (gatherAll (\(n, t) => mapOutcome (\w => (propKey n.text, w)) (wireAt k p t)) fs)
+    wireAt _ p t = plainWire env p t
 
 ||| A claim's wire, by its declared type: a scalar, a text (bounded by the verified token it is read from, so by no byte
 ||| bound of its own), bytes, or a refinement type over one. An enumeration-typed claim is refused until the prologue's
@@ -1290,7 +1296,7 @@ export
 inCreationOrder : InstallationObjects ev -> List (DbObject ev)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
-    ++ map DbComposite o.schema.composites ++ map DbDomain o.schema.sumDomains ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
+    ++ map sumDbObject o.schema.sums ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
     ++ o.clocks ++ o.claims ++ o.authority ++ o.reader ++ o.functions
 
 -- Whether any read of the installation states a gate (its call runs the gate function).

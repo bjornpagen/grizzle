@@ -134,11 +134,38 @@ sumCellOf ns sp sl q tags (MkNonEmpty a0 as) =
     layout _ _ [] = Done []
     layout head k (x :: rest) = andThen (arm head k x) (\(c, k') => mapOutcome (c ::) (layout head k' rest))
 
-||| Every sum cell of a catalogue, in declaration order.
+||| The sums a cell's arms hold a field of (a sum nested in an arm), by their slots.
+export
+heldSums : SumCell r -> List (Slot r KSum)
+heldSums c = concatMap (\s => concatMap (\(_, t) => case t.ty of { TySum d => [d]; _ => [] }) (neToList s.fields)) (slots c)
+
+||| Cells with every sum nested in an arm before the sum that holds it, so each arm's composite is created after the
+||| inner sum's domain it holds (the checker refuses a sum holding itself, GZ0243; the walk is bounded by the number of
+||| cells all the same).
+export
+innerFirst : List (SumCell r) -> List (SumCell r)
+innerFirst cs = visitAll (length cs) [] cs
+  where
+    has : List (SumCell r) -> Slot r KSum -> Bool
+    has done d = any (\x => x.sumSlot == d) done
+    cellsOf : List (Slot r KSum) -> List (SumCell r)
+    cellsOf ds = filter (\x => any (== x.sumSlot) ds) cs
+    mutual
+      visit : Nat -> List (SumCell r) -> SumCell r -> List (SumCell r)
+      visit Z done c = if has done c.sumSlot then done else done ++ [c]
+      visit (S k) done c =
+        if has done c.sumSlot then done
+          else let done' = visitAll k done (cellsOf (heldSums c)) in
+               if has done' c.sumSlot then done' else done' ++ [c]
+      visitAll : Nat -> List (SumCell r) -> List (SumCell r) -> List (SumCell r)
+      visitAll _ done [] = done
+      visitAll k done (c :: rest) = visitAll k (visit k done c) rest
+
+||| Every sum cell of a catalogue, each sum nested in an arm before the sum holding it (innerFirst).
 export
 sumCells : SqlNames -> (s : CheckedSchema) -> Outcome (List (SumCell (rosterOf (envOf s))))
 sumCells ns s =
-  gatherAll (\d => sumCellOf ns (spellerOf (rosterNames (envOf s))) d.declSlot (declName (envOf s) d) (declName (envOf s) (sumTags s d))
+  mapOutcome innerFirst $ gatherAll (\d => sumCellOf ns (spellerOf (rosterNames (envOf s))) d.declSlot (declName (envOf s) d) (declName (envOf s) (sumTags s d))
                      (sumArmFields s d))
     (declarations (envOf s) KSum)
 

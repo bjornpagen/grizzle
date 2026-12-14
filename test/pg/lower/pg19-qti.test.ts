@@ -66,6 +66,7 @@ const finalLines = [
 	"within its budgets, scanning no table",
 	"pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them",
 	"pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag",
+	"pg19-qti: addGrants writes an Allowance holding an ExtendedTime in its arm, grants reads it back, the inner tag read through the arm",
 	"pg19-qti: every cell that is not exactly one arm is refused by its sum's domain",
 	"pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds"
 ]
