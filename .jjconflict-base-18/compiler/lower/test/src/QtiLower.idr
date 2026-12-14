@@ -62,7 +62,8 @@ cases =
   [ MkCase "fixtures/pantry-packageOf.desc" "golden/pantry-packageof/" "pantry"
   , MkCase "fixtures/qti-modulePathsOf.desc" "golden/qti-modulepaths/" "timeback"
   , MkCase "fixtures/shop.desc" "golden/shop/" "shop"
-  , MkCase "fixtures/lock-twins.desc" "golden/lock-twins/" "shelves" ]
+  , MkCase "fixtures/lock-twins.desc" "golden/lock-twins/" "shelves"
+  , MkCase "fixtures/qti-media.desc" "golden/qti-media/" "timeback" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

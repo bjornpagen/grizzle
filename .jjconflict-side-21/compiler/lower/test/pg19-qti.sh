@@ -140,3 +140,76 @@ if [ -f "$g/shelves.ddl.sql" ]; then
 	echo "pg19-qti: two same-shape writes are two functions, each writing its own rows; their lock statements:"
 	run "$d" -c "SELECT p.proname || ': ' || (regexp_match(pg_get_functiondef(p.oid), 'FOR __lock IN [^;]*'))[1] FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shelves' AND p.proname LIKE 'w\_\_%' ORDER BY 1"
 fi
+
+# QTI's mediaVerdictsWrite (N-PLANAUTH's two-table slice: MediaFile, then ModulePath under its native foreign key onto
+# MediaFile) and modulePathsOf, all from the generated DDL and statements, each called as its login's principal:
+# a write is accepted; its identical replay with a fresh sibling is accepted and adds only the sibling; a different
+# path under a stored (configDigest, module) is refused whole (23505 ModulePath__pkey, its key in DETAIL, the call's
+# fresh MediaFile absent); a ModulePath with no MediaFile is refused whole (23503 under the inclusion's own constraint,
+# exactly the orphan's key in DETAIL, nothing written); the reader answers exactly the requested configuration's paths.
+g="$here/golden/qti-media"
+if [ -f "$g/timeback.ddl.sql" ]; then
+	# The modulePaths case holds the same installation's roles (cluster-wide): it is retired first.
+	cleanup; dbs=(); roles=()
+	install media "$g/timeback.ddl.sql"
+	w=$(sed -n 3p "$g/timeback.statements.sql"); wn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$w")
+	r=$(sed -n 1p "$g/timeback.statements.sql"); rn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$r")
+	loader=(-v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__TimebackLists__timeback_loader_app"'
+		-c 'SET ROLE "r__TimebackLists__timeback_loader_app_loader"' -c "SET grizzle_r.claims = '{}'" -c "$w")
+	reader=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__TimebackLists__timeback_reader_app"'
+		-c 'SET ROLE "r__TimebackLists__timeback_reader_app_reader"' -c "SET grizzle_r.claims = '{}'" -c "$r")
+	b() { printf "'\\\\x%s'" "$(printf "$1%.0s" $(seq 64))"; }
+	call() { psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "${loader[@]}" -c "EXECUTE $wn($1)" 2>&1; }
+	rows() { run "$d" -c "SELECT encode(\"mediaDigest\", 'hex') || '|' || extension FROM \"TimebackLists\".\"MediaFile\" ORDER BY 1" -c "SELECT encode(\"configDigest\", 'hex') || '|' || module || '|' || path FROM \"TimebackLists\".\"ModulePath\" ORDER BY 1"; }
+	refused() { # refused <what> <out> <sqlstate> <constraint> <detail>
+		if ! grep -q "ERROR:  $3:" <<<"$2" || ! grep -q "CONSTRAINT NAME:  $4\$" <<<"$2" || ! grep -qF "DETAIL:  $5" <<<"$2"; then
+			printf 'pg19-qti: %s was not refused %s %s with DETAIL %s:\n%s\n' "$1" "$3" "$4" "$5" "$2" >&2
+			exit 1
+		fi
+	}
+	a=$(b a); c=$(b c); f=$(b f); z=$(b 9)
+	call "ARRAY['json','json'], ARRAY[$a::bytea, $c::bytea], ARRAY[$a::bytea, $a::bytea], ARRAY['graph','equation'], ARRAY['modules/graph','modules/equation']" >/dev/null
+	before=$(rows)
+	out=$(call "ARRAY['json','json'], ARRAY[$a::bytea, $f::bytea], ARRAY[$a::bytea], ARRAY['graph'], ARRAY['modules/graph']")
+	after=$(rows)
+	if [ "$after" != "$(printf '%s\n' "$before" | sed '2a '"$(printf 'f%.0s' $(seq 64))"'|json')" ]; then
+		printf 'pg19-qti: the identical replay with a fresh sibling did not add exactly the sibling:\n%s\nafter:\n%s\n%s\n' "$before" "$after" "$out" >&2
+		exit 1
+	fi
+	echo "pg19-qti: mediaVerdictsWrite is accepted, and its identical replay adds only its fresh sibling"
+	before=$(rows)
+	out=$(call "ARRAY['json'], ARRAY[$(b d)::bytea], ARRAY[$a::bytea], ARRAY['graph'], ARRAY['unexpected']" || true)
+	refused "a different path under a stored key" "$out" 23505 ModulePath__pkey '{"(\"\\\\x'"$(printf 'a%.0s' $(seq 64))"'\",graph)"}'
+	[ "$(rows)" = "$before" ] || { echo "pg19-qti: the refused conflict left rows behind" >&2; exit 1; }
+	echo "pg19-qti: a different path under a stored key is refused whole by ModulePath__pkey, its key in DETAIL"
+	out=$(call "ARRAY['json'], ARRAY[$(b e)::bytea], ARRAY[$a::bytea, $z::bytea], ARRAY['table', 'bad'], ARRAY['modules/table', 'modules/bad']" || true)
+	refused "an orphan ModulePath" "$out" 23503 TimebackStored_in_ModulePath_112 '{"(\"\\\\x'"$(printf '9%.0s' $(seq 64))"'\")"}'
+	[ "$(rows)" = "$before" ] || { echo "pg19-qti: the refused orphan left rows behind" >&2; exit 1; }
+	echo "pg19-qti: an orphan ModulePath is refused whole under TimebackStored_in_ModulePath_112, exactly its key in DETAIL"
+	got=$(run "$d" "${reader[@]}" -c "EXECUTE $rn(ARRAY[$a::bytea, $c::bytea, $z::bytea])" | sort)
+	want=$(printf '%s\n' "\\x$(printf 'a%.0s' $(seq 64))|equation|modules/equation" "\\x$(printf 'a%.0s' $(seq 64))|graph|modules/graph")
+	if [ "$got" != "$want" ]; then
+		printf 'pg19-qti: modulePathsOf answered:\n%s\nexpected:\n%s\n' "$got" "$want" >&2
+		exit 1
+	fi
+	echo "pg19-qti: modulePathsOf answers exactly the requested configuration's paths, as its reader"
+fi
+
+# A refusal's DETAIL round trip: the keys a write function gathers (Sql.Print's keysInto, its composite texts sorted,
+# raised as `__keys::text`), one row and six rows holding bytea, commas, quotes, a newline, a backslash, parentheses and
+# braces, read by packages/run's kit.detailKeys exactly as PostgreSQL reads that array back (unnest).
+db=grizzle_nemit_detail_$$
+psql -X -q -d postgres -c "CREATE DATABASE $db"
+dbs+=("$db")
+for rowsql in "VALUES ('only', '\\x00'::bytea)" \
+	"VALUES ('a,b', '\\x00ff'::bytea), ('q\"uote', '\\x01'::bytea), (E'new\\nline', '\\x02'::bytea), (E'back\\\\slash', '\\x03'::bytea), ('(paren)', '\\x04'::bytea), ('{brace}', '\\x05'::bytea)"; do
+	keys="SELECT coalesce(array_agg(ROW(v.k, v.b)::text ORDER BY ROW(v.k, v.b)::text), '{}') AS k FROM ($rowsql) AS v(k, b)"
+	detail=$(run "$db" -c "SELECT ($keys)::text")
+	want=$(run "$db" -c "SELECT json_agg(e ORDER BY o) FROM ($keys) AS s, unnest(s.k) WITH ORDINALITY AS u(e, o)")
+	got=$(cd "$here/../../../packages/run" && node "$here/detail-keys.mts" "$detail")
+	if [ "$(jq -c . <<<"$got")" != "$(jq -c . <<<"$want")" ]; then
+		printf 'pg19-qti: kit.detailKeys read DETAIL %s as %s, PostgreSQL as %s\n' "$detail" "$got" "$want" >&2
+		exit 1
+	fi
+done
+echo "pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them (one row; six rows of bytea, commas, quotes, a newline)"
