@@ -103,11 +103,11 @@ cases =
   , MkCase "a comparison of a text and an ItemId" conjunct
       (replaceFirst "{\"kind\":\"param\",\"name\":\"tag\"}" "{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}" conjunct)
       (Found (selection, "a comparison of two types"))
-  , MkCase "an ordering of a refinement type (compared at its base, not here)" conjunct
+  , MkCase "an ordering of a refinement type is its base's (an ItemId orders as its text)" conjunct
       (replaceFirst "\"op\":\"eq\"" "\"op\":\"lt\""
         (replaceFirst "{\"atom\":0,\"attribute\":\"tag\",\"kind\":\"attribute\"}" "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}"
           (replaceFirst "{\"kind\":\"param\",\"name\":\"tag\"}" "{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}" conjunct)))
-      (Found (selection, "an ordering of this type"))
+      Missing
   , MkCase "a binding of an ItemId to a text" binding
       (replaceFirst "\"attribute\":\"item\"" "\"attribute\":\"tag\"" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,

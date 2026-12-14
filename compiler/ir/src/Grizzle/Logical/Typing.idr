@@ -587,10 +587,18 @@ comparedAt env op l r = case (l, r) of
       _ => notYet env "a comparison of two types"
     _ => let t = unifyTy (env.resolver) [l, r] in andThen (fits t l) (\_ => andThen (fits t r) (\_ => decide t))
   where
+    -- A refinement is ordered as its base is: its domain keeps its base's operators (a stamp's time, an int8 under its
+    -- refinement, orders as an int8).
+    ordered : ScalarTy -> Bool
+    ordered (TyRefinement q) = case (env.resolver).typeEntry (qualText q) of
+      Found (RefinementType _ _ base) => fnDefined (FnCompare op base)
+      _ => False
+    ordered t = fnDefined (FnCompare op t)
+
     decide : ScalarTy -> Outcome ScalarTy
     decide t = if isEquality op
       then (if eqIdentity (env.resolver) t then Done t else notYet env "an equality of this type")
-      else (if fnDefined (FnCompare op t) then Done t else notYet env "an ordering of this type")
+      else (if ordered t then Done t else notYet env "an ordering of this type")
     fits : ScalarTy -> Term ctx -> Outcome ()
     fits t (Untyped v) = if litFits v t then Done () else refuse env (TypeMismatch (spellTy t) (spellTy (defaultTy (env.resolver) v)))
     fits _ (Typed _) = Done ()
