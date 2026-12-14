@@ -198,10 +198,6 @@ wordRank (ColumnKey _ PrivSelect _ _) = 4
 wordRank (ColumnKey _ PrivUpdate _ _) = 5
 wordRank (UsageKey _ _)               = 6
 
-thenCompare : Ordering -> Lazy Ordering -> Ordering
-thenCompare EQ o = o
-thenCompare o  _ = o
-
 export
 Ord GrantKey where
   compare a b = thenCompare (compare (granteeOrder a) (granteeOrder b)) (thenCompare (compare (wordRank a) (wordRank b))
