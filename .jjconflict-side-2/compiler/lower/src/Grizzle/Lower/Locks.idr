@@ -89,7 +89,7 @@ framedBytes b = concatBytes (be32 (cast (byteLen b))) b
 -- What a lock group is called in messages, and the frame its tag hashes: its kind, then its name's parts.
 groupFrame : LockGroupRef -> (String, List String)
 groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n])
-groupFrame (KeyedGroup (ConstraintKey c)) = ("constraint", [c.constraintId])
+groupFrame (KeyedGroup (ConstraintKey c)) = ("constraint", [constraintId c])
 groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relation", [s, n])
 
 groupLabel : LockGroupRef -> String

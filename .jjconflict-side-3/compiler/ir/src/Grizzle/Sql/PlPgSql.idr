@@ -61,6 +61,36 @@ record CheckSpec where
   violation : SelectStmt
   advice : Advice
 
+||| A SQLSTATE PostgreSQL raises as it checks a constraint natively while a statement runs: a foreign key's (23503,
+||| foreign_key_violation) or a key's (23505, unique_violation).
+public export
+data NativeCondition = ForeignKeyViolation | UniqueViolation
+
+public export
+Eq NativeCondition where
+  ForeignKeyViolation == ForeignKeyViolation = True
+  UniqueViolation == UniqueViolation = True
+  _ == _ = False
+
+||| The condition's SQLSTATE.
+public export
+conditionSqlstate : NativeCondition -> String
+conditionSqlstate ForeignKeyViolation = "23503"
+conditionSqlstate UniqueViolation = "23505"
+
+||| One constraint PostgreSQL checks natively as a statement runs, and how the call reports its violation: the
+||| planner's probe, run after the statement's rollback, answers the caller's violating keys (its select list's columns
+||| `key`), and the call re-raises the same SQLSTATE naming the constraint, the keys in DETAIL as a set-wise check's
+||| are (one composite text per line, sorted). The keys are the caller's own submitted projection, never a parent's.
+public export
+record NativeRefusal where
+  constructor MkNativeRefusal
+  condition : NativeCondition
+  constraint : SqlIdent
+  key : List1 SqlIdent
+  probe : SelectStmt
+  advice : Advice
+
 ||| A body statement after the lock statement (a write, a maintenance statement, a capture).
 public export
 data PlStmt : Type where
@@ -70,6 +100,10 @@ data PlStmt : Type where
   PlUpdateOldNew : Advice -> UpdateStmt -> (minus : SqlIdent) -> (oldCol : SqlIdent) -> (plus : SqlIdent)
                 -> (newCol : SqlIdent) -> PlStmt
   PlAssign : (var : SqlIdent) -> SqlExpr NotNull -> PlStmt
+  ||| A statement PostgreSQL checks natively (a foreign key, a key), run in a block of its own: one subtransaction,
+  ||| rolled back alone when it raises one of its constraints' conditions, so its refusal's probe runs over the call's
+  ||| earlier statements' rows and re-raises (NativeRefusal). An error of another constraint propagates unchanged.
+  PlNative : Advice -> SqlBody -> Capture -> List1 NativeRefusal -> PlStmt
 
 ||| The lock statement every write and apply function has, with its erased proof. `lockEv` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a

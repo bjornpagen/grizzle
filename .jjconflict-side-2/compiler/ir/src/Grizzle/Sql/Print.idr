@@ -637,6 +637,47 @@ checkText (MkCheckSpec c ks v a) =
 lockReadText : LockRead -> String
 lockReadText r = adviceLine (advice r) ++ appendInto (into r) (rowType r) (BodySelect (query r))
 
+constraintVar : String
+constraintVar = "__constraint"
+
+conditionName : NativeCondition -> String
+conditionName ForeignKeyViolation = "foreign_key_violation"
+conditionName UniqueViolation = "unique_violation"
+
+-- A probe's keys gathered and re-raised, as checkText raises a set-wise check's.
+keysRaised : String -> SqlIdent -> List1 SqlIdent -> SelectStmt -> Advice -> String
+keysRaised state c ks v a =
+  let row = "ROW(" ++ commaSep (map (\i => "__v." ++ printIdent i) (forget ks)) ++ ")::text" in
+  adviceLine a
+    ++ line ("SELECT coalesce(array_agg(" ++ row ++ " ORDER BY " ++ row ++ "), '{}') INTO " ++ keysVar
+      ++ " FROM (" ++ printSelect v ++ ") AS __v;")
+    ++ line ("RAISE EXCEPTION USING ERRCODE = '" ++ state ++ "', CONSTRAINT = " ++ printTextLiteral (identText c)
+      ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = array_to_string(" ++ keysVar ++ ", E'\\n');")
+
+-- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
+-- raised constraint; any other constraint's error re-raised as it came.
+isNative : PlStmt -> Bool
+isNative (PlNative _ _ _ _) = True
+isNative _ = False
+
+nativeText : String -> List1 NativeRefusal -> String
+nativeText run (r ::: rs) =
+  line "BEGIN"
+    ++ indent run
+    ++ line ("EXCEPTION WHEN " ++ joinBy " OR " (map conditionName (nub (map condition (r :: rs)))) ++ " THEN")
+    ++ line ("\tGET STACKED DIAGNOSTICS " ++ constraintVar ++ " = CONSTRAINT_NAME;")
+    ++ concatMap arm (zip (True :: map (const False) rs) (r :: rs))
+    ++ line "\tEND IF;"
+    ++ line "\tRAISE;"
+    ++ line "END;"
+  where
+    indent : String -> String
+    indent s = concatMap (\l => "\t" ++ l ++ "\n") (lines s)
+    arm : (Bool, NativeRefusal) -> String
+    arm (first, MkNativeRefusal cond c ks v a) =
+      line ("\t" ++ (if first then "IF " else "ELSIF ") ++ constraintVar ++ " = " ++ printTextLiteral (identText c) ++ " THEN")
+        ++ indent (indent (keysRaised (conditionSqlstate cond) c ks v a))
+
 stmtText : PlStmt -> String
 stmtText (PlRun a s c) = adviceLine a ++ runText s c
 stmtText (PlUpdateOldNew a u m o p n) =
@@ -646,6 +687,7 @@ stmtText (PlUpdateOldNew a u m o p n) =
       ++ " FROM __c), " ++ printIdent p ++ " || ARRAY(SELECT __c." ++ printIdent n ++ " FROM __c) INTO " ++ printIdent m
       ++ ", " ++ printIdent p ++ ";")
 stmtText (PlAssign v e) = line (printIdent v ++ " := " ++ printExpr e ++ ";")
+stmtText (PlNative a s c rs) = nativeText (adviceLine a ++ runText s c) rs
 
 modeFlag : AdvisoryMode -> String
 modeFlag LockExclusive = "true"
@@ -698,7 +740,8 @@ guardText (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
 export
 printFnBody : FnBody lockEv dp -> String
 printFnBody (MkFnBody ds gs rs lk ss cs res) =
-  "DECLARE\n" ++ line (keysVar ++ " text[] := '{}';") ++ line "__lock record;" ++ line (discardVar ++ " bigint;") ++ concatMap declText ds
+  "DECLARE\n" ++ line (keysVar ++ " text[] := '{}';") ++ line "__lock record;" ++ line (discardVar ++ " bigint;")
+    ++ (if any isNative ss then line (constraintVar ++ " text;") else "") ++ concatMap declText ds
     ++ "BEGIN\n"
     ++ line "PERFORM set_config('grizzle_w.claims', current_setting('grizzle_r.claims'), true);"
     ++ line "IF current_setting('transaction_isolation') <> 'read committed' THEN"

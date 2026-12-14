@@ -459,11 +459,29 @@ bodyOf (StmtUpdate u) = Done (BodyUpdate u)
 bodyOf (StmtDelete x) = Done (BodyDelete x)
 bodyOf _ = ice "a write's statement is no query and no data-changing statement"
 
+||| Whether a change can raise an error PostgreSQL checks natively: a foreign key it inserts under (its native checks),
+||| or its arbiter key when it inserts without reading back (23505). Each such error is a refusal of the write, carried
+||| by its planned probe (NativeRefusal); a change that reaches one is lowered only with that probe.
+reachesNative : WriteAccess -> List (NativeCheck p) -> Bool
+reachesNative _ (_ :: _) = True
+reachesNative (InsertRows _ _ NoReadBack) [] = True
+reachesNative _ [] = False
+
+-- The planner plans inserts alone (writeReady refuses updates, deletes and puts before any statement exists): an update
+-- or a delete reaching the lowering is an internal error until its native probes are planned with it.
+plannedChange : JsonPath -> WriteAccess -> Outcome ()
+plannedChange _ (InsertRows _ _ _) = Done ()
+plannedChange at (UpdateByKey _ _) = ice ("an update by key reached the lowering at " ++ printJsonPath at ++ " with no native probes planned")
+plannedChange at (DeleteByKey _) = ice ("a delete by key reached the lowering at " ++ printJsonPath at ++ " with no native probes planned")
+
 ||| One planned statement as its write function's: a change's statement, run for its effect under its own advice.
 plStmtOf : JsonPath -> PlannedStmt p -> Outcome PlStmt
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
-plStmtOf at (ChangeStmt _ _ st _) = mapOutcome (\b => PlRun st.advice b NoCapture) (bodyOf st.sql)
+plStmtOf at (ChangeStmt _ access st checks) = andThen (plannedChange at access) (\_ =>
+  if reachesNative access checks
+    then notYet at "a natively checked change's refusal (its violating-keys probe, N-PLANAUTH's plan half of the native-error ruling)"
+    else mapOutcome (\b => PlRun st.advice b NoCapture) (bodyOf st.sql))
 plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
 plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
 plStmtOf at (CommitProbeOf _ _) = ice "a commit-time probe reached the write's statements"
