@@ -8,6 +8,8 @@
 |||   <P>Result(root, task, attempt, outcome)     key (root, task)          in DenRoot: a task has one result
 |||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor and
 |||                                               its due; next = framedSha256(attempt), computed in the row
+|||   <P>Admission(root, outcome, at)             key (root)                insert-only: what admission decided of a
+|||                                               requested root (Admission); every Root is admitted (RootAdmitted)
 |||   <P>Spent(root, task, spent)                 key (every attribute)     derived: the task's spent ends already
 |||                                               requeued, counted (the end a spend writes is requeued by the
 |||                                               statement that reads the count, so it is never its own input)
@@ -43,6 +45,29 @@ data Conflict = AlreadyClaimed | AlreadyEnded | AlreadyResulted
 ||| of a relation": a constraint not listed here is a refusal.
 public export
 data ConflictSite = PrimaryKeyOf DenRelation | Named DenConstraint
+
+-- Admission -------------------------------------------------------------------------------------------------------
+
+||| What admission decided of a requested root, a row of <P>Admission keyed by the root, which the request's caller
+||| reads: admitted (its Root written and its start spawned), or skipped (its exclusive seat was held and its kind
+||| skips contention). A request with no Admission row is pending: its window shut, its precondition unmet, or its seat
+||| held under a kind that waits; never silently dropped.
+public export
+data Admission = Admitted | Skipped
+
+public export
+admissions : NonEmpty Admission
+admissions = MkNonEmpty Admitted [Skipped]
+
+public export
+admissionName : Admission -> Name
+admissionName Admitted = word "admitted"
+admissionName Skipped = word "skipped"
+
+||| An admission outcome as a literal of the type `outcome` holds.
+export
+admissionValue : FlowNames -> Admission -> ValueDesc
+admissionValue ns a = ValueTyped (TypeEnum (ns.enumeration EAdmission) SubsetEvery) (admissionName a).text
 
 -- Attribute names and types ----------------------------------------------------------------------------------------
 
@@ -127,7 +152,8 @@ enumerations : FlowNames -> Flow -> List EnumerationDesc
 enumerations ns f =
   [ MkEnumeration (ns.enumeration ETaskKind) (ValuesUnordered (taskKinds f))
   , MkEnumeration (ns.enumeration ERootKind) (ValuesUnordered (neMap (.name) f.roots))
-  , MkEnumeration (ns.enumeration EHow) (ValuesUnordered (neMap howName hows)) ]
+  , MkEnumeration (ns.enumeration EHow) (ValuesUnordered (neMap howName hows))
+  , MkEnumeration (ns.enumeration EAdmission) (ValuesUnordered (neMap admissionName admissions)) ]
 
 relations : FlowNames -> List RelationDesc
 relations ns =
@@ -149,6 +175,8 @@ relations ns =
   , inRoot (ns.relation RRequeue) attemptKey
       (MkNonEmpty root [task, attempt, caller aDue timestamp,
         MkBaseAttribute aNext sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aAttempt]))])
+  , MkRelation (ns.relation RAdmission) rootKey (DefinitionBase WriteInsertOnly
+      (MkNonEmpty root [caller aOutcome (enum EAdmission), stamped aAt]))
   , MkRelation (ns.relation RSpent) (MkNonEmpty aRoot [aTask, aSpent]) (DefinitionDerived
       (MkNonEmpty (MkAttribute aRoot sha256) [MkAttribute aTask sha256, MkAttribute aSpent natural])
       (RelRules (MkNonEmpty (MkRule
@@ -194,7 +222,9 @@ constraints ns =
       (side ns RAttemptEnd (MkNonEmpty aRoot [aTask, aAttempt, aHow]) []))
   , c CRequeueOfEnd (RuleInclusion (side ns RRequeue attemptKey [])
       (side ns RAttemptEnd attemptKey [howIn ns requeueing]))
-  , c CRequeueNext (RuleKey (side ns RRequeue (MkNonEmpty aRoot [aTask, aNext]) [])) ]
+  , c CRequeueNext (RuleKey (side ns RRequeue (MkNonEmpty aRoot [aTask, aNext]) []))
+  , c CRootAdmitted (RuleInclusion (side ns RRoot (MkNonEmpty aRoot []) [])
+      (side ns RAdmission (MkNonEmpty aRoot []) [ExprCompare CompareEq (ExprRow aOutcome) (ExprLiteral (admissionValue ns Admitted))])) ]
 
 -- The module ----------------------------------------------------------------------------------------------------------
 

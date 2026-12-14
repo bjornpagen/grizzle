@@ -43,7 +43,10 @@ cases =
   , MkCase "fixtures/reserved-field.desc" "golden/reserved-field/" "jobs"
   , MkCase "fixtures/given-key-field.desc" "golden/given-key-field/" "jobs"
   , MkCase "fixtures/request-names-meet.desc" "golden/request-names-meet/" "jobs"
-  , MkCase "fixtures/app-request.desc" "golden/app-request/" "jobs" ]
+  , MkCase "fixtures/app-request.desc" "golden/app-request/" "jobs"
+  , MkCase "fixtures/admit-exclusive.desc" "golden/admit-exclusive/" "jobs"
+  , MkCase "fixtures/admit-idle.desc" "golden/admit-idle/" "jobs"
+  , MkCase "fixtures/admit-start.desc" "golden/admit-start/" "jobs" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

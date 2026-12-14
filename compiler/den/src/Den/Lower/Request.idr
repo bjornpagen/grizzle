@@ -38,6 +38,7 @@ pRequests = word "requests"
 public export
 record Request where
   constructor MkRequest
+  rootKind : RootKind
   relation : RelationDesc
   program  : UpdateProgramDesc
   policies : List PolicyDesc
@@ -132,7 +133,7 @@ requestsOf at ns f = gatherAll one (filter commanded (neToList f.roots)) `andThe
         (x :: _) => Refused (MkNonEmpty (denRefusal at f.stem (DTwice "request attribute" x)) [])
         [] => both (mintRequestRelation at f.stem r.name) (mintRequest at f.stem r.name) `andThen` \(rel, p) =>
           let heading = MkNonEmpty aRoot (aKind :: map (.name) fs) in
-          Done (MkRequest (requestRelation ns rel r h) (requestProgram ns p rel r fs)
+          Done (MkRequest r (requestRelation ns rel r h) (requestProgram ns p rel r fs)
             [ MkPolicy f.writer rel (RuleInsert PolicyAll), MkPolicy f.writer rel (RuleRead heading PolicyAll) ])
 
     names : List Request -> List Name

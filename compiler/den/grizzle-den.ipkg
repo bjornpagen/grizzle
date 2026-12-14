@@ -17,4 +17,5 @@ modules = Den.Flow
         , Den.Lower.Names
         , Den.Lower.Schema
         , Den.Lower.Request
+        , Den.Lower.Admit
         , Den.Lower.Programs

@@ -32,6 +32,7 @@ import Den.Check
 import Den.Lower.Names
 import Den.Lower.Schema
 import Den.Lower.Request
+import Den.Lower.Admit
 
 %default total
 
@@ -331,7 +332,7 @@ flowPaths d = schemaPaths 0 (neToList d.schemas)
 
 ||| What one flow adds to its schema layer: its module's declarations, each commanded root kind's request relation
 ||| and program (Den.Lower.Request), and what its writer principal is granted: each request program, and inserting
-||| and reading each request relation.
+||| and reading each request relation; its admission program (Den.Lower.Admit) and what admission writes.
 record FlowDecls where
   constructor MkFlowDecls
   at           : JsonPath
@@ -352,8 +353,10 @@ flowDecls : JsonPath -> CheckedFlow -> Outcome FlowDecls
 flowDecls at c = lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m in
   requestsOf at ns c.flow `andThen` \rs =>
+  admissionOf at ns c.flow rs `andThen` \(admit, grants) =>
   Done (MkFlowDecls at (layerOf at) c.flow.writer (moduleEnumerations m)
-    (moduleRelations m ++ map (.relation) rs) (moduleConstraints m) (map (.program) rs) (concatMap (.policies) rs))
+    (moduleRelations m ++ map (.relation) rs) (moduleConstraints m) (map (.program) rs ++ admit)
+    (concatMap (.policies) rs ++ grants))
 
 ||| The `n` indices from `k`.
 rangeFrom : Nat -> Nat -> List Nat
