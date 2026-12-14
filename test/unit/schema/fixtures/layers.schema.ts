@@ -13,7 +13,7 @@ export const Auth = g.layer("Auth", [Ids], [], [BuyerSession])
 /** An order, keyed by its id, read by its buyer: the layer reads its bases' refinement and claims. */
 const Order = g.relation("Order", { id: g.int8, buyer: BuyerId }, (o) => [o.id])
 /** A buyer's lock group, and an insert-only note on its clock: the note's stamps share the buyer's head. */
-const BuyerGroup = g.lockGroup("BuyerGroup", { buyer: BuyerId }, g.anyFirstInsert, g.keyed)
+const BuyerGroup = g.lockGroup("BuyerGroup", { buyer: BuyerId }, g.anyFirstInsert, g.keyed, g.kept)
 const BuyerNote = g.relationUnder(
 	BuyerGroup,
 	"BuyerNote",

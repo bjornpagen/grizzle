@@ -589,4 +589,4 @@ expected ns c {ok} = MkExpected (ns.constraint c) (conflictName (found (namedCon
 ||| The installation's one lock group of root graphs, declared in each schema layer that holds a flow.
 export
 rootLockGroupDesc : LockGroupDesc
-rootLockGroupDesc = MkLockGroup rootLockGroup (MkNonEmpty (MkAttribute (colName ColRoot) sha256) []) FirstInsertWriteOnce LockingKeyed
+rootLockGroupDesc = MkLockGroup rootLockGroup (MkNonEmpty (MkAttribute (colName ColRoot) sha256) []) FirstInsertWriteOnce LockingKeyed RetentionKept

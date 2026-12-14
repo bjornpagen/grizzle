@@ -90,6 +90,16 @@ export interface Locking {
 export const keyed: Locking = { locking: "keyed" }
 export const bulk: Locking = { locking: "bulk" }
 
+/** Whether a lock group's rows are kept for ever, or erasable at a key by its generated erase program. */
+export interface Retention {
+	readonly retention: D.Retention
+}
+export const kept: Retention = { retention: { kind: "kept" } }
+/** Erasable: `identity` the refinement typing one column of the group's key, `by` the principal who may erase. */
+export const erasable = (identity: string, by: string): Retention => ({
+	retention: { kind: "erasable", identity, by }
+})
+
 /** A declared function's language. */
 export interface Language {
 	readonly language: D.Fn["language"]
@@ -731,12 +741,13 @@ export interface LockGroup extends Member {
 	readonly name: string
 }
 
-/** `g.lockGroup("BuyerGroup", { buyer: BuyerId }, g.anyFirstInsert, g.keyed)`. */
+/** `g.lockGroup("BuyerGroup", { buyer: BuyerId }, g.anyFirstInsert, g.keyed, g.kept)`. */
 export const lockGroup = <const N extends string>(
 	name: N,
 	key: Heading,
 	firstInsert: FirstInsert,
-	locking: Locking
+	locking: Locking,
+	retention: Retention
 ): LockGroup => {
 	const span = here()
 	const h = headingOf(key, span, `lock group ${name}'s key`)
@@ -756,7 +767,8 @@ export const lockGroup = <const N extends string>(
 									name,
 									key: attributesOf(items, l),
 									firstInsert: firstInsert.firstInsert,
-									locking: locking.locking
+									locking: locking.locking,
+									retention: retention.retention
 								},
 								span
 							)

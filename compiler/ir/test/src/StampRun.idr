@@ -114,7 +114,7 @@ tagWhen k =
 itemsGroup : (String, String)
 itemsGroup =
   ( "\"lockGroups\":[]"
-  , "\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}}],\"locking\":\"keyed\",\"name\":\"Items\"}]" )
+  , "\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}}],\"locking\":\"keyed\",\"name\":\"Items\",\"retention\":{\"kind\":\"kept\"}}]" )
 
 -- Tag, mutable under Items (its item leads its key), with the stamps `when` of int8 and, given its type, `zwhen`, and
 -- the key k.

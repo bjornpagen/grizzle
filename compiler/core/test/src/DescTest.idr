@@ -621,7 +621,7 @@ schema n bases =
     [MkEnumeration (nm "E") (ValuesOrdered (ne (nm "b") [nm "a"])), MkEnumeration (nm "E2") (ValuesUnordered (ne (nm "b") [nm "a"]))]
     [MkSumType (nm "S") (ne (MkSumArm (nm "y") [attr "b" text, attr "a" text] (CheckPredicate pred)) [MkSumArm (nm "x") [] CheckNone])]
     relations constraints
-    [MkLockGroup (nm "G") heading FirstInsertWriteOnce LockingKeyed, MkLockGroup (nm "G2") heading FirstInsertAny LockingBulk]
+    [MkLockGroup (nm "G") heading FirstInsertWriteOnce LockingKeyed RetentionKept, MkLockGroup (nm "G2") heading FirstInsertAny LockingBulk RetentionKept]
     [ MkFn (nm "fn") (neToList heading) (ReturnsScalar text) LanguageSql VolatilityImmutable "select 1"
     , MkFn (nm "fn2") [] (ReturnsRelation heading (pos 7)) LanguagePlpgsql VolatilityStable "begin end"
     , MkFn (nm "fn3") [] (ReturnsScalar text) LanguageSql VolatilityVolatile "select 1" ]

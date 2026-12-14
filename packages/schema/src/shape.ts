@@ -285,7 +285,8 @@ const schema = rec({
 			name: str,
 			key: seq1(attribute),
 			firstInsert: oneOf(["writeOnce", "any"]),
-			locking: oneOf(["keyed", "bulk"])
+			locking: oneOf(["keyed", "bulk"]),
+			retention: sum({ kept: {}, erasable: { identity: str, by: str } })
 		})
 	),
 	functions: set(

@@ -895,7 +895,8 @@ export const importDesc = (shared: Json): Imported => {
 					name: textAt(s, "name"),
 					key,
 					firstInsert: at(s, "sealed") === true ? "writeOnce" : "any",
-					locking
+					locking,
+					retention: { kind: "kept" }
 				},
 				reads: []
 			})
@@ -915,8 +916,11 @@ export const importDesc = (shared: Json): Imported => {
 	const relations = new Map<string, Array<Built<Relation>>>()
 	for (const layer of layers) {
 		const built: Array<Built<Relation>> = []
-		const placed: Array<{ readonly relation: string; readonly attribute: string; readonly order: PositionOrder }> =
-			[]
+		const placed: Array<{
+			readonly relation: string
+			readonly attribute: string
+			readonly order: PositionOrder
+		}> = []
 		places.set(textAt(layer, "name"), placed)
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
@@ -1258,7 +1262,10 @@ export const importDesc = (shared: Json): Imported => {
 					const name = named1("dense")
 					const relation = textAt(s, "relation")
 					const attribute = textAt(s, "field")
-					const place = Arr.findFirst(placed, (p) => p.relation === relation && p.attribute === attribute)
+					const place = Arr.findFirst(
+						placed,
+						(p) => p.relation === relation && p.attribute === attribute
+					)
 					if (Option.isSome(place)) {
 						owned.add(place.value)
 					}

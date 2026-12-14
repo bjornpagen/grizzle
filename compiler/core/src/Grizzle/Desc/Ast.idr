@@ -829,6 +829,15 @@ lockingText : Locking -> String
 lockingText LockingKeyed = "keyed"
 lockingText LockingBulk = "bulk"
 
+||| Whether a lock group's rows are ever erased: kept for ever, or erasable at a key of the group by its one generated
+||| erase program, which the principal `by` alone may call. An erasable group's `identity` names the refinement typing
+||| one column of its key: every column of that type, in any relation, holds the group's key, so it belongs to the
+||| group and the erase removes it.
+public export
+data RetentionDesc : Type where
+  RetentionKept : RetentionDesc
+  RetentionErasable : (identity : Name) -> (by : Name) -> RetentionDesc
+
 public export
 record LockGroupDesc where
   constructor MkLockGroup
@@ -837,6 +846,7 @@ record LockGroupDesc where
   key : NonEmpty AttributeDesc
   firstInsert : FirstInsert
   locking : Locking
+  retention : RetentionDesc
 
 public export
 data FnReturnsDesc : Type where
@@ -1454,7 +1464,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 7
+formatVersion = 8
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

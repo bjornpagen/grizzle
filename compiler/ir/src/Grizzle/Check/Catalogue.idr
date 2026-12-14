@@ -2705,9 +2705,13 @@ enumEntryOf e = case e.values of
   ValuesOrdered xs => MkEnumEntry (neMap (.text) xs) Ordered
   ValuesUnordered xs => MkEnumEntry (neMap (.text) xs) Unordered
 
+-- An erasable group is refused at its retention until its erase program lands (N-KEYS's erasure, step b): no schema
+-- declares one before the rules that hold it are checked.
 lockGroupOf : TypeNames -> Layered LockGroupDesc -> Outcome LockGroupEntry
-lockGroupOf sc (MkLayered _ p g) =
-  mapOutcome (\tys => MkLockGroupEntry tys g.firstInsert g.locking) (typedKey (neIndexedNe g.key))
+lockGroupOf sc (MkLayered _ p g) = case g.retention of
+  RetentionErasable _ _ =>
+    Refused (MkNonEmpty (MkRefusal (InDescription (p ++ [AtKey "retention"])) (NotImplemented "an erasable lock group")) [])
+  RetentionKept => mapOutcome (\tys => MkLockGroupEntry tys g.firstInsert g.locking) (typedKey (neIndexedNe g.key))
   where
     typedAt : (Nat, AttributeDesc) -> Outcome (String, ScalarTy)
     typedAt (k, a) = mapOutcome (\t => (a.name.text, t.ty)) (typeOf sc (p ++ [AtKey "key", AtIndex k, AtKey "type"]) a.type)

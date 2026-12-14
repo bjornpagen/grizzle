@@ -1498,12 +1498,31 @@ constraintObj =
     (\[d, n, r] => MkConstraint n d r) (\(MkConstraint n d r) => [d, n, r]) (\[_, _, _] => Refl) (\(MkConstraint _ _ _) => Refl) Refl
 
 public export
+retentionArms : Arms Outer RetentionDesc [[], [Name, Name]]
+retentionArms = ACons (arm "kept" (kind none) (\[] => RetentionKept))
+              $ ALast (arm "erasable" (member "by" nameS $ member "identity" nameS $ kind none) (\[b, i] => RetentionErasable i b))
+
+public export
+retentionFrom : RetentionDesc -> Choice [[], [Name, Name]]
+retentionFrom RetentionKept = Here []
+retentionFrom (RetentionErasable i b) = There (Here [b, i])
+
+0 retentionInj : (c : Choice [[], [Name, Name]]) -> retentionFrom (injectArms retentionArms c) = c
+retentionInj (Here []) = Refl
+retentionInj (There (Here [_, _])) = Refl
+
+0 retentionCovers : (x : RetentionDesc) -> injectArms retentionArms (retentionFrom x) = x
+retentionCovers RetentionKept = Refl
+retentionCovers (RetentionErasable _ _) = Refl
+
+public export
 lockGroupObj : Obj LockGroupDesc
 lockGroupObj =
   recordObj (member "firstInsert" (word firstInsertWords) $ member "key" (seq1 (knot KAttribute)) $
-             member "locking" (word lockingWords) $ member "name" nameS none)
-    (\[f, k, l, n] => MkLockGroup n k f l) (\(MkLockGroup n k f l) => [f, k, l, n]) (\[_, _, _, _] => Refl)
-    (\(MkLockGroup _ _ _ _) => Refl) Refl
+             member "locking" (word lockingWords) $ member "name" nameS $
+             member "retention" (obj (sumObj retentionArms retentionFrom retentionInj retentionCovers Refl)) none)
+    (\[f, k, l, n, r] => MkLockGroup n k f l r) (\(MkLockGroup n k f l r) => [f, k, l, n, r]) (\[_, _, _, _, _] => Refl)
+    (\(MkLockGroup _ _ _ _ _) => Refl) Refl
 
 public export
 returnsArms : Arms Outer FnReturnsDesc [[TypeDesc], [NonEmpty AttributeDesc, PositiveInt]]

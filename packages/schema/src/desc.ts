@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 7
+export const descVersion = 8
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -455,7 +455,17 @@ export interface LockGroup {
 	readonly key: NonEmpty<Attribute>
 	readonly firstInsert: "writeOnce" | "any"
 	readonly locking: "keyed" | "bulk"
+	readonly retention: Retention
 }
+
+/**
+ * Whether a lock group's rows are ever erased: kept for ever, or erasable at a key of the group by its one generated
+ * erase program, which the principal `by` alone may call. `identity` names the refinement typing one column of the
+ * group's key: every column of that type, in any relation, holds the group's key, so it belongs to the group.
+ */
+export type Retention =
+	| { readonly kind: "kept" }
+	| { readonly kind: "erasable"; readonly identity: string; readonly by: string }
 
 /**
  * A declared PostgreSQL function: its typed signature, volatility and body, the author's trusted text. A function

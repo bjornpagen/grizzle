@@ -342,16 +342,16 @@ tupleTypes (v :: rest) = literalTypes v ++ tupleTypes rest
 -- ---------------------------------------------------------------------------------------------------------------
 -- Lock groups, functions, claims
 
-||| `lockGroup BuyerKeyH [buyerId] anyFirstInsert keyed` (`g.lockGroup`): its key a heading's typed
+||| `lockGroup BuyerKeyH [buyerId] anyFirstInsert keyed RetentionKept` (`g.lockGroup`): its key a heading's typed
 ||| attributes, in order.
 public export
-lockGroup : {q : QualName} -> (keyH : Heading) -> TypeSpecs (headingAttributes keyH) -> FirstInsert -> Locking -> LockGroup q
-lockGroup _ key fi lk =
+lockGroup : {q : QualName} -> (keyH : Heading) -> TypeSpecs (headingAttributes keyH) -> FirstInsert -> Locking -> RetentionDesc -> LockGroup q
+lockGroup _ key fi lk rt =
   let at = pathOf DeclLockGroup q
       n = nameOf at "a lock group" (name q) in
   MkLockGroupDecl n
     (MkDecl at
-      (lift2 (\nm, k => NodeLockGroup (MkLockGroup nm k fi lk)) n
+      (lift2 (\nm, k => NodeLockGroup (MkLockGroup nm k fi lk rt)) n
         (andThen (attributeDescs at key) (\as => case as of
            [] => refuseAt at (NothingGiven "the key of a lock group")
            (a :: rest) => Done (MkNonEmpty a rest))))
