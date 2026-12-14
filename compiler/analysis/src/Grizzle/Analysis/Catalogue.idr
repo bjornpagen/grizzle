@@ -741,7 +741,7 @@ mutual
   relReads : Rel renv cenv h -> Reads
   relReads (Join _ atoms sel proj _ _) = regionReads (atomRows atoms) (concatMap exprCols sel ++ projCols proj)
   relReads (GroupBy _ input _ _) = relReads input
-  relReads (OrderLimit _ input _ _ _) = relReads input
+  relReads (OrderLimit input _ _) = relReads input
   relReads (FacetUnion a b rest _) = joinReads (relReads a) (joinReads (relReads b) (armReads rest))
   relReads (Fix base arm _) = joinReads (relReads base) (relReads arm)
   relReads (Let bound body _) = joinReads (relReads bound) (relReads body)

@@ -119,7 +119,7 @@ mutual
   costOf : PassId -> Rel renv cenv h -> Cost
   costOf p (Join _ atoms sel _ _ m)    = regionCost p atoms sel m.mask
   costOf p (GroupBy _ input _ _)       = both (MkCost (nodeShare p Aggregation) 0) (costOf p input)
-  costOf p (OrderLimit _ input _ _ _)  = both (MkCost (nodeShare p Ordering) 0) (costOf p input)
+  costOf p (OrderLimit input _ _)  = both (MkCost (nodeShare p Ordering) 0) (costOf p input)
   costOf p (FacetUnion a b rest _)     =
     both (MkCost (nodeShare p Union) 0) (both (costOf p a) (both (costOf p b) (costArms p rest)))
   costOf p (Fix base arm _)            = both (MkCost (nodeShare p Recursion) 0) (both (costOf p base) (costOf p arm))
@@ -313,11 +313,11 @@ mutual
     Sound (Moved i d lower) =>
       Sound (Moved (mkGroupBy hd i g) (InGroupBy d)
                    (lowerUnder (nodeShare p Aggregation) (costOf p i) (costOf p input) lower))
-  sweepChildren p env (OrderLimit md input o lim m) = case sweep p env input of
+  sweepChildren p env (OrderLimit input spec m) = case sweep p env input of
     Failed why              => Failed why
     Sound Kept              => Sound Kept
     Sound (Moved i d lower) =>
-      Sound (Moved (mkOrderLimit md i o lim) (InOrderLimit d)
+      Sound (Moved (mkOrderLimit i spec) (InOrderLimit d)
                    (lowerUnder (nodeShare p Ordering) (costOf p i) (costOf p input) lower))
   sweepChildren p env (FacetUnion a b rest m) = case sweep p env a of
     Failed why => Failed why
@@ -531,7 +531,7 @@ mutual
   callsIn : Rel renv cenv h -> List String
   callsIn (Join _ atoms _ _ _ _)       = atomCalls atoms
   callsIn (GroupBy _ input _ _)        = callsIn input
-  callsIn (OrderLimit _ input _ _ _)   = callsIn input
+  callsIn (OrderLimit input _ _)   = callsIn input
   callsIn (FacetUnion a b rest _)      = callsIn a ++ callsIn b ++ armCalls rest
   callsIn (Fix base arm _)             = callsIn base ++ callsIn arm
   callsIn (Let bound body _)           = callsIn bound ++ callsIn body

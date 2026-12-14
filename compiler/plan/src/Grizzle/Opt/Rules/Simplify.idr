@@ -100,7 +100,7 @@ orderMayCall : OrderBy ctx -> Bool
 orderMayCall (MkOrderBy k ks) = any keyMayCall (k :: ks)
   where
     keyMayCall : OrderKey ctx -> Bool
-    keyMayCall (MkOrderKey (MkAnyExpr _ x) _) = exprMayCall x
+    keyMayCall (MkOrderKey x _) = exprMayCall x
 
 ||| Whether a limit may raise: PostgreSQL refuses a negative one (2201W) before it reads a row of its input, so a limit
 ||| that is not a literal at least zero (a parameter, an outer row's term, a negative literal) may.
@@ -122,7 +122,7 @@ mutual
   mayRaise : Rel renv cenv h -> Bool
   mayRaise (Join _ atoms sel p _ _)       = atomsMayRaise atoms || exprsMayCall sel || projMayCall p
   mayRaise (GroupBy _ input g _)          = mayRaise input || groupingMayCall g
-  mayRaise (OrderLimit _ input o lim _)   = mayRaise input || orderMayCall o || limitMayRaise lim
+  mayRaise (OrderLimit input spec _)   = mayRaise input || orderMayCall (specOrder spec) || limitMayRaise (specLimit spec)
   mayRaise (FacetUnion a b rest _)        = mayRaise a || mayRaise b || armsMayRaise rest
   mayRaise (Fix base arm _)               = mayRaise base || mayRaise arm
   mayRaise (Let bound body _)             = mayRaise bound || mayRaise body
@@ -294,7 +294,7 @@ isSetValued (Join _ _ _ _ BagHead _)     = False
 isSetValued (GroupBy _ _ _ _)            = True
 isSetValued (FacetUnion _ _ _ _)         = True
 isSetValued (Fix _ _ _)                  = True
-isSetValued (OrderLimit _ input _ _ _)   = isSetValued input
+isSetValued (OrderLimit input _ _)   = isSetValued input
 isSetValued (Let _ body _)               = isSetValued body
 isSetValued (DJoin DSemi left _ _ _)     = isSetValued left
 isSetValued (DJoin DAnti left _ _ _)     = isSetValued left
@@ -367,8 +367,8 @@ emptyInput : (q : Rel renv cenv h) -> Contract renv cenv h
 emptyInput (GroupBy hd input g m) = case groupingKeys g of
   NoGroupKeys    => NoRedex
   HasGroupKeys _ => if isEmpty input then toEmpty (GroupBy hd input g m) else NoRedex
-emptyInput (OrderLimit md input o lim m) =
-  if isEmpty input then toEmpty (OrderLimit md input o lim m) else NoRedex
+emptyInput q@(OrderLimit input _ _) =
+  if isEmpty input then toEmpty q else NoRedex
 emptyInput _ = NoRedex
 
 ||| EmptyBinding: a let bound to the empty relation, which may not raise: every read of it is an atom of no row

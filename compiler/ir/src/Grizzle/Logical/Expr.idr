@@ -911,6 +911,19 @@ identityProj h = go Z (attributes h) Refl
       ProjCons (ECol (MkRowIx Z Refl) (MkColIx n (attributeTy f) (dropAt {f} {fs} (attributes h) n prf)))
         (go (S n) fs (dropNext {f} {fs} (attributes h) n prf))
 
+||| Every field of a heading with its typed position, in the heading's order: one pass, each position proved from the
+||| walk itself.
+export
+headingColumns : (h : Heading) -> List (tp : ScalarTy ** ColIx h tp)
+headingColumns h = go Z (attributes h) Refl
+  where
+    go : (n : Nat) -> (fs : List Attribute) -> (0 prf : dropFields n (attributes h) = fs)
+      -> List (tp : ScalarTy ** ColIx h tp)
+    go _ [] _ = []
+    go n (f :: fs) prf =
+      (attributeTy f ** MkColIx n (attributeTy f) (dropAt {f} {fs} (attributes h) n prf))
+        :: go (S n) fs (dropNext {f} {fs} (attributes h) n prf)
+
 ||| A substitution of one row context by another: rows of the source context are either kept (by a thinning into the target) or
 ||| replaced, row 0 first, by a projection over the target (the expressions that compute that row's attributes there).
 ||| `SubstRow p (SubstThin ThinId)` reads a term over `h :: ctx` through the projection `p : Proj ctx (attributes h)`: selection

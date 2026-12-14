@@ -97,11 +97,19 @@ wholeRelation r =
   mkJoin (heading r) (AtomsSnoc AtomsNil (AtomRel (relRef r))) [] (identityProj {ctx = []} (heading r)) SetHead
 
 listProgram : (r : Decl s DeclRelation) -> Outcome LogicalProgram
-listProgram r =
-  let byKey = ByColumns (map (\k => (k, Asc)) (primaryPositions r)) in
+listProgram r = andThen (keyOrder (primaryPositions r)) (\cols =>
+  let byKey = ByColumns cols in
   mapOutcome (\x => ReadLogical (MkReadIR (programAtLayer DeclQuery (heading r) "list") (Check.Catalogue.declAt r) Many []
       (OutNode (heading r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset)))
-    (orderedRoot byKey (wholeRelation r))
+    (orderedRoot byKey (wholeRelation r)))
+  where
+    col : Nat -> Outcome (ColOrder (heading r))
+    col p = case lookupColAt (heading r) p of
+      ColFound _ c => Done (MkColOrder c Asc)
+      ColMissing => ice (PastItsEnd MColumn (SubjectRelation (declName r)))
+    keyOrder : List Nat -> Outcome (NonEmpty (ColOrder (heading r)))
+    keyOrder [] = ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (declName r)))
+    keyOrder (p :: ps) = andThen (col p) (\c => mapOutcome (MkNonEmpty c) (gatherAll col ps))
 
 -- `attribute = parameter` for each primary key attribute (the parameter named as the attribute).
 keyEqualities : (hd : Heading) -> List Nat -> Outcome (List (Expr [hd] TyBool), List ParamSpec)

@@ -242,10 +242,8 @@ data Direction : Type where
 
 ||| One key of an order: a term over the ordered row, and its direction.
 public export
-record OrderKey (ctx : List Heading) where
-  constructor MkOrderKey
-  orderTerm : AnyExpr ctx
-  direction : Direction
+data OrderKey : List Heading -> Type where
+  MkOrderKey : {tp : ScalarTy} -> Expr ctx tp -> Direction -> OrderKey ctx
 
 ||| An order: at least one key. The builder completes every order a result leaves the database by with the ordered
 ||| relation's key, so ties never decide a row's position.
@@ -260,7 +258,7 @@ orderMask : OrderBy ctx -> ThinMask
 orderMask (MkOrderBy k ks) = maskUnions (map keyMask (k :: ks))
   where
     keyMask : OrderKey ctx -> ThinMask
-    keyMask (MkOrderKey (MkAnyExpr _ e) _) = exprMask e
+    keyMask (MkOrderKey e _) = exprMask e
 
 ||| How many rows an order keeps.
 public export
@@ -274,12 +272,29 @@ limitMask : Limit cenv -> ThinMask
 limitMask Unlimited = maskEmpty
 limitMask (LimitTo e) = exprMask e
 
-||| An exact order, or an approximate nearest-first order (a vector distance answered by an approximate index, whose
-||| answer may differ from the exact one).
+||| How an order takes its rows: exactly, then at most a limit; or nearest first (a vector distance an approximate index
+||| answers, whose answer may differ from the exact one), which takes a limit always.
 public export
-data OrderMode : Type where
-  ExactOrder : OrderMode
-  NearestFirst : OrderMode
+data OrderSpec : List Heading -> Heading -> Type where
+  ExactOrder : OrderBy (h :: cenv) -> Limit cenv -> OrderSpec cenv h
+  NearestFirst : OrderBy (h :: cenv) -> (limit : Expr cenv TyInt8) -> OrderSpec cenv h
+
+||| An order's keys, and its limit (nearest first always takes one).
+public export
+specOrder : OrderSpec cenv h -> OrderBy (h :: cenv)
+specOrder (ExactOrder o _) = o
+specOrder (NearestFirst o _) = o
+
+public export
+specLimit : OrderSpec cenv h -> Limit cenv
+specLimit (ExactOrder _ lim) = lim
+specLimit (NearestFirst _ n) = LimitTo n
+
+||| The correlation rows an order reads: its keys' (over the ordered row, dropped) and its limit's.
+public export
+specMask : OrderSpec cenv h -> ThinMask
+specMask (ExactOrder o lim) = maskUnion (maskDrop 1 (orderMask o)) (limitMask lim)
+specMask (NearestFirst o n) = maskUnion (maskDrop 1 (orderMask o)) (exprMask n)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Dependent joins
@@ -346,9 +361,8 @@ mutual
     GroupBy : (hd : Heading) -> (input : Rel renv cenv l) -> (g : Grouping (l :: cenv) (attributes hd))
            -> MaskOf (maskUnion (relMask input) (maskDrop 1 (groupingMask g))) -> Rel renv cenv hd
     ||| The input in an order, then at most a limit of its rows.
-    OrderLimit : OrderMode -> (input : Rel renv cenv h) -> (o : OrderBy (h :: cenv)) -> (lim : Limit cenv)
-              -> MaskOf (maskUnion (relMask input) (maskUnion (maskDrop 1 (orderMask o)) (limitMask lim)))
-              -> Rel renv cenv h
+    OrderLimit : (input : Rel renv cenv h) -> (spec : OrderSpec cenv h)
+              -> MaskOf (maskUnion (relMask input) (specMask spec)) -> Rel renv cenv h
     ||| ∪ of at least two arms (a set union: the arms of a rule).
     FacetUnion : (a : Rel renv cenv h) -> (b : Rel renv cenv h) -> (rest : List (Rel renv cenv h))
               -> MaskOf (maskUnions (relMask a :: relMask b :: relMasks rest)) -> Rel renv cenv h
@@ -368,7 +382,7 @@ mutual
   relMask : Rel renv cenv h -> ThinMask
   relMask (Join _ _ _ _ _ m) = m.mask
   relMask (GroupBy _ _ _ m) = m.mask
-  relMask (OrderLimit _ _ _ _ m) = m.mask
+  relMask (OrderLimit _ _ m) = m.mask
   relMask (FacetUnion _ _ _ m) = m.mask
   relMask (Fix _ _ m) = m.mask
   relMask (Let _ _ m) = m.mask
@@ -399,8 +413,8 @@ mkGroupBy : (hd : Heading) -> Rel renv cenv l -> Grouping (l :: cenv) (attribute
 mkGroupBy hd input g = GroupBy hd input g (freshMask _)
 
 public export
-mkOrderLimit : OrderMode -> Rel renv cenv h -> OrderBy (h :: cenv) -> Limit cenv -> Rel renv cenv h
-mkOrderLimit md input o lim = OrderLimit md input o lim (freshMask _)
+mkOrderLimit : Rel renv cenv h -> OrderSpec cenv h -> Rel renv cenv h
+mkOrderLimit input spec = OrderLimit input spec (freshMask _)
 
 public export
 mkFacetUnion : Rel renv cenv h -> Rel renv cenv h -> List (Rel renv cenv h) -> Rel renv cenv h
@@ -449,7 +463,7 @@ mutual
   usesOf : Nat -> Rel renv cenv h -> Uses
   usesOf n (Join _ atoms _ _ _ _) = atomsUses n atoms
   usesOf n (GroupBy _ input _ _) = usesOf n input
-  usesOf n (OrderLimit _ input _ _ _) = usesOf n input
+  usesOf n (OrderLimit input _ _) = usesOf n input
   usesOf n (FacetUnion a b rest _) = addUses (usesOf n a) (addUses (usesOf n b) (armsUses n rest))
   usesOf n (Fix base recursive _) = addUses (usesOf n base) (manyIfUsed (usesOf (S n) recursive))
   usesOf n (Let bound body _) = addUses (usesOf n bound) (usesOf (S n) body)
@@ -482,12 +496,17 @@ mutual
   data OutChild : Type where
     MkOutChild : (childName : String) -> Cardinality -> OutTy -> OutChild
 
+||| A column of a heading a result is ordered by, and its direction.
+public export
+data ColOrder : Heading -> Type where
+  MkColOrder : {tp : ScalarTy} -> ColIx h tp -> Direction -> ColOrder h
+
 ||| The order a result leaves the database in: its result key ascending (the canonical order; the key is the analysis'
 ||| to find), or the columns its author stated, completed by the result key so ties never decide a position.
 public export
-data ResultOrder : Type where
-  ByResultKey : ResultOrder
-  ByColumns : List (Nat, Direction) -> ResultOrder
+data ResultOrder : Heading -> Type where
+  ByResultKey : ResultOrder h
+  ByColumns : NonEmpty (ColOrder h) -> ResultOrder h
 
 mutual
   ||| A query in nested-relational normal form: one relation per nesting depth of its result type, each child a
@@ -496,7 +515,7 @@ mutual
   ||| row, which the builder proves.
   public export
   data NestedPlan : List Heading -> List Heading -> OutTy -> Type where
-    MkNestedPlan : (root : Rel renv cenv h) -> ResultOrder -> Children renv (h :: cenv) cs
+    MkNestedPlan : (root : Rel renv cenv h) -> ResultOrder h -> Children renv (h :: cenv) cs
                 -> NestedPlan renv cenv (OutNode h cs)
 
   public export
@@ -690,11 +709,15 @@ thinOrder : Thin xs ys -> OrderBy xs -> OrderBy ys
 thinOrder t (MkOrderBy k ks) = MkOrderBy (thinKey k) (map thinKey ks)
   where
     thinKey : OrderKey xs -> OrderKey ys
-    thinKey (MkOrderKey (MkAnyExpr tp e) d) = MkOrderKey (MkAnyExpr tp (thinExpr t e)) d
+    thinKey (MkOrderKey e d) = MkOrderKey (thinExpr t e) d
 
 thinLimit : Thin xs ys -> Limit xs -> Limit ys
 thinLimit _ Unlimited = Unlimited
 thinLimit t (LimitTo e) = LimitTo (thinExpr t e)
+
+thinSpec : Thin xs ys -> OrderSpec xs h -> OrderSpec ys h
+thinSpec t (ExactOrder o lim) = ExactOrder (thinOrder (Keep t) o) (thinLimit t lim)
+thinSpec t (NearestFirst o n) = NearestFirst (thinOrder (Keep t) o) (thinExpr t n)
 
 thinDOut : Thin c c' -> DOut k c l r h -> DOut k c' l r h
 thinDOut _ SemiOut = SemiOut
@@ -708,7 +731,7 @@ mutual
   thinRel t (Join hd atoms sel p sb _) = case thinAtoms t atoms of
     MkThinnedAtoms atoms' tl => mkJoin hd atoms' (thinList tl sel) (thinProj tl p) sb
   thinRel t (GroupBy hd input g _) = mkGroupBy hd (thinRel t input) (thinGrouping (Keep t) g)
-  thinRel t (OrderLimit md input o lim _) = mkOrderLimit md (thinRel t input) (thinOrder (Keep t) o) (thinLimit t lim)
+  thinRel t (OrderLimit input spec _) = mkOrderLimit (thinRel t input) (thinSpec t spec)
   thinRel t (FacetUnion a b rest _) = mkFacetUnion (thinRel t a) (thinRel t b) (thinRels t rest)
   thinRel t (Fix base arm _) = mkFix (thinRel t base) (thinRel t arm)
   thinRel t (Let bound body _) = mkLet (thinRel t bound) (thinRel t body)
@@ -771,8 +794,8 @@ strengthenOrder t (MkOrderBy k ks) = case (key k, keys ks) of
     _ => OrderReadsDropped
   where
     key : OrderKey ys -> Lookup (OrderKey xs)
-    key (MkOrderKey (MkAnyExpr tp e) d) = case strengthenExpr t e of
-      Strong e' => Found (MkOrderKey (MkAnyExpr tp e') d)
+    key (MkOrderKey e d) = case strengthenExpr t e of
+      Strong e' => Found (MkOrderKey e' d)
       ReadsDropped => Missing
     keys : List (OrderKey ys) -> Lookup (List (OrderKey xs))
     keys [] = Found []
@@ -789,6 +812,18 @@ strengthenLimit _ Unlimited = StrongLimit Unlimited
 strengthenLimit t (LimitTo e) = case strengthenExpr t e of
   Strong e' => StrongLimit (LimitTo e')
   ReadsDropped => LimitReadsDropped
+
+data StrongSpecR : List Heading -> Heading -> Type where
+  StrongSpec : OrderSpec xs h -> StrongSpecR xs h
+  SpecReadsDropped : StrongSpecR xs h
+
+strengthenSpec : Thin xs ys -> OrderSpec ys h -> StrongSpecR xs h
+strengthenSpec t (ExactOrder o lim) = case (strengthenOrder (Keep t) o, strengthenLimit t lim) of
+  (StrongOrder o', StrongLimit lim') => StrongSpec (ExactOrder o' lim')
+  _ => SpecReadsDropped
+strengthenSpec t (NearestFirst o n) = case (strengthenOrder (Keep t) o, strengthenExpr t n) of
+  (StrongOrder o', Strong n') => StrongSpec (NearestFirst o' n')
+  _ => SpecReadsDropped
 
 data StrongDOutR : DKind -> List Heading -> Heading -> Heading -> Heading -> Type where
   StrongDOut : DOut k c l r h -> StrongDOutR k c l r h
@@ -814,9 +849,9 @@ mutual
   strengthenRel t (GroupBy hd input g _) = case (strengthenRel t input, strengthenGrouping (Keep t) g) of
     (StrongRel input', StrongGrouping g') => StrongRel (mkGroupBy hd input' g')
     _ => RelReadsDropped
-  strengthenRel t (OrderLimit md input o lim _) =
-    case (strengthenRel t input, strengthenOrder (Keep t) o, strengthenLimit t lim) of
-      (StrongRel input', StrongOrder o', StrongLimit lim') => StrongRel (mkOrderLimit md input' o' lim')
+  strengthenRel t (OrderLimit input spec _) =
+    case (strengthenRel t input, strengthenSpec t spec) of
+      (StrongRel input', StrongSpec spec') => StrongRel (mkOrderLimit input' spec')
       _ => RelReadsDropped
   strengthenRel t (FacetUnion a b rest _) = case (strengthenRel t a, strengthenRel t b, strengthenRels t rest) of
     (StrongRel a', StrongRel b', Found rest') => StrongRel (mkFacetUnion a' b' rest')
@@ -894,8 +929,7 @@ mutual
   thinLets : Thin r r' -> Rel r c h -> Rel r' c h
   thinLets t (Join hd atoms sel p sb m) = Join hd (letsAtoms t atoms) sel p sb (moved m (letsRegion t atoms sel p))
   thinLets t (GroupBy hd input g m) = GroupBy hd (thinLets t input) g (moved m (rewrite thinLetsMask t input in Refl))
-  thinLets t (OrderLimit md input o lim m) =
-    OrderLimit md (thinLets t input) o lim (moved m (rewrite thinLetsMask t input in Refl))
+  thinLets t (OrderLimit input spec m) = OrderLimit (thinLets t input) spec (moved m (rewrite thinLetsMask t input in Refl))
   thinLets t (FacetUnion a b rest m) =
     FacetUnion (thinLets t a) (thinLets t b) (thinLetsAll t rest)
       (moved m (rewrite thinLetsMask t a in rewrite thinLetsMask t b in rewrite thinLetsAllMask t rest in Refl))
@@ -916,7 +950,7 @@ mutual
   0 thinLetsMask : (t : Thin r r') -> (q : Rel r c h) -> relMask (thinLets t q) = relMask q
   thinLetsMask t (Join _ _ _ _ _ (MkMaskOf _ _)) = Refl
   thinLetsMask t (GroupBy _ _ _ (MkMaskOf _ _)) = Refl
-  thinLetsMask t (OrderLimit _ _ _ _ (MkMaskOf _ _)) = Refl
+  thinLetsMask t (OrderLimit _ _ (MkMaskOf _ _)) = Refl
   thinLetsMask t (FacetUnion _ _ _ (MkMaskOf _ _)) = Refl
   thinLetsMask t (Fix _ _ (MkMaskOf _ _)) = Refl
   thinLetsMask t (Let _ _ (MkMaskOf _ _)) = Refl
@@ -955,8 +989,8 @@ mutual
   unlets t (GroupBy hd input g m) = case unlets t input of
     Found input' => Found (mkGroupBy hd input' g)
     Missing => Missing
-  unlets t (OrderLimit md input o lim m) = case unlets t input of
-    Found input' => Found (mkOrderLimit md input' o lim)
+  unlets t (OrderLimit input spec _) = case unlets t input of
+    Found input' => Found (mkOrderLimit input' spec)
     Missing => Missing
   unlets t (FacetUnion a b rest m) = case (unlets t a, unlets t b, unletsAll t rest) of
     (Found a', Found b', Found rest') => Found (mkFacetUnion a' b' rest')
@@ -1035,7 +1069,7 @@ mutual
   letSubRel : LetSub r r' -> Rel r c h -> Rel r' c h
   letSubRel s (Join hd atoms sel p sb _) = mkJoin hd (letSubAtoms s atoms) sel p sb
   letSubRel s (GroupBy hd input g _) = mkGroupBy hd (letSubRel s input) g
-  letSubRel s (OrderLimit md input o lim _) = mkOrderLimit md (letSubRel s input) o lim
+  letSubRel s (OrderLimit input spec _) = mkOrderLimit (letSubRel s input) spec
   letSubRel s (FacetUnion a b rest _) = mkFacetUnion (letSubRel s a) (letSubRel s b) (letSubAll s rest)
   letSubRel s (Fix base arm _) = mkFix (letSubRel s base) (letSubRel (LetSubUnder s) arm)
   letSubRel s (Let bound body _) = mkLet (letSubRel s bound) (letSubRel (LetSubUnder s) body)
@@ -1065,7 +1099,7 @@ mutual
   relationsReadOnto : Rel renv cenv h -> List QualName -> List QualName
   relationsReadOnto (Join _ atoms _ _ _ _) acc = atomsRead atoms acc
   relationsReadOnto (GroupBy _ input _ _) acc = relationsReadOnto input acc
-  relationsReadOnto (OrderLimit _ input _ _ _) acc = relationsReadOnto input acc
+  relationsReadOnto (OrderLimit input _ _) acc = relationsReadOnto input acc
   relationsReadOnto (FacetUnion a b rest _) acc = relationsReadOnto a (relationsReadOnto b (armsRead rest acc))
   relationsReadOnto (Fix base arm _) acc = relationsReadOnto base (relationsReadOnto arm acc)
   relationsReadOnto (Let bound body _) acc = relationsReadOnto bound (relationsReadOnto body acc)
@@ -1113,7 +1147,7 @@ mutual
   headingOfRel : Rel renv cenv h -> HeadingOf h
   headingOfRel (Join hd _ _ _ _ _) = MkHeadingOf hd
   headingOfRel (GroupBy hd _ _ _) = MkHeadingOf hd
-  headingOfRel (OrderLimit _ input _ _ _) = headingOfRel input
+  headingOfRel (OrderLimit input _ _) = headingOfRel input
   headingOfRel (FacetUnion a _ _ _) = headingOfRel a
   headingOfRel (Fix base _ _) = headingOfRel base
   headingOfRel (Let _ body _) = headingOfRel body

@@ -58,7 +58,7 @@ mutual
         -> (0 at : RegionAt q (MkSomeRel renv cenv h r)) -> Size
   sizeAt sz env (Join hd atoms sel p sb m) at = regionAt sz env (closureAt hd atoms sel p sb m at)
   sizeAt sz env (GroupBy hd r g m) at = sizeGrouped (sizeAt sz env r (AtGroupInput at))
-  sizeAt sz env (OrderLimit o r k lim m) at = case limitCap lim of
+  sizeAt sz env (OrderLimit r spec m) at = case limitCap (specLimit spec) of
     Found n => sizeLimit n (sizeAt sz env r (AtOrderInput at))
     Missing => sizeAt sz env r (AtOrderInput at)
   sizeAt sz env (FacetUnion a b cs m) at =

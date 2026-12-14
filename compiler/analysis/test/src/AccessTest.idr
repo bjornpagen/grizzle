@@ -38,6 +38,7 @@ classifiesEvery (KeyOf _ _) = [()]
 classifiesEvery (OverlapKeyOf _ _) = [()]
 classifiesEvery (InclusionOf _ _) = [()]
 classifiesEvery (TupleOf _ _) = [()]
+classifiesEvery (DenseSequenceOf _ _) = [()]
 
 -- bug B31 (control classifiesEvery): the error channel's hand-kept list of constraint kinds left out the overlap key (23P01), its channel unproved
 failing "forgetsOverlap is not covering"
@@ -401,17 +402,15 @@ cases =
   , MkCase "union of bound arms" tenantAll
       (top (mkFacetUnion (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id") (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "id") param] "id") [])) Admitted
   , MkCase "ordered by every column, one row kept" tenantAll
-      (top (mkOrderLimit ExactOrder (docTwo [] [bound []] "id" "v")
-              (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "x")) Asc) [MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc])
-              (LimitTo (lit 1)))) Admitted
+      (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc])
+              (LimitTo (lit 1))))) Admitted
   , MkCase "ordered by one column of two, one row kept" tenantAll
-      (top (mkOrderLimit ExactOrder (docTwo [] [bound []] "id" "v")
-              (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc) [])
-              (LimitTo (lit 1)))) RefusedByLayout
+      (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "y") Asc) []) (LimitTo (lit 1))))) RefusedByLayout
   , MkCase "nearest first" tenantAll
-      (top (mkOrderLimit NearestFirst (docTwo [] [bound []] "id" "v")
-              (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "x")) Asc) [MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc])
-              (LimitTo (lit 1)))) RefusedByLayout
+      (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
+              (NearestFirst (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc]) (lit 1)))) RefusedByLayout
   , MkCase "union with an unbound arm" tenantAll
       (top (mkFacetUnion (docOne [] [bound []] "id") (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id") [])) RefusedWithChannel
   ]

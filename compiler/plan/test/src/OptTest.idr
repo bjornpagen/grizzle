@@ -219,9 +219,9 @@ simplifyChecks =
     one = ELit TyInt8 (LitInteger 1)
     ||| t ordered by its key, under a limit or none.
     byKey : Rel [] [] HeadT -> Limit [] -> Rel [] [] HeadT
-    byKey r lim = mkOrderLimit ExactOrder r (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 key0) Asc) []) lim
+    byKey r lim = mkOrderLimit r (ExactOrder (MkOrderBy (MkOrderKey key0 Asc) []) lim)
     isOrder : Rel [] [] HeadT -> Bool
-    isOrder (OrderLimit _ _ _ _ _) = True
+    isOrder (OrderLimit _ _ _) = True
     isOrder _ = False
     innerEmpty : Rel [] [] HeadT
     innerEmpty = mkDJoin DInner (regionT [] BagHead) (emptyOf HeadT) (InnerOut HeadT idT)
@@ -357,12 +357,12 @@ callChecks =
   ++ leaves "LetDead over a scalar call" LetDead (mkLet (regionT {renv = []} {cenv = []} [scalarCall] BagHead) (regionT [] BagHead))
   ++ leaves "EmptyInput under a negative limit" EmptyInput (limited (-1))
   ++ leaves "EmptyInput under a parameter limit" EmptyInput
-       (mkOrderLimit ExactOrder (emptyOf {renv = []} {cenv = []} HeadT) byKey (LimitTo (EParam "n" TyInt8)))
+       (mkOrderLimit (emptyOf {renv = []} {cenv = []} HeadT) (ExactOrder byKey (LimitTo (EParam "n" TyInt8))))
   ++ fires "EmptyInput under a limit of five" Simplify EmptyInput (limited 5) isEmpty
   -- a rule that drops or moves a term's evaluation declines where that term may call (N-SWEEP s15-opt)
   ++ leaves "OrderOfOneRow, a call its sort key" OrderOfOneRow
-       (mkOrderLimit ExactOrder (regionT {renv = []} {cenv = []} [eqInt8 key0 (ELit TyInt8 (LitInteger 1))] BagHead)
-          (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 intCall) Asc) []) Unlimited)
+       (mkOrderLimit (regionT {renv = []} {cenv = []} [eqInt8 key0 (ELit TyInt8 (LitInteger 1))] BagHead)
+          (ExactOrder (MkOrderBy (MkOrderKey intCall Asc) []) Unlimited))
   ++ leaves "KeyedAggregation count of a call" KeyedAggregation
        (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount intCall CountRows GroupNil)))
   ++ fires "KeyedAggregation count" Keys KeyedAggregation
@@ -385,10 +385,10 @@ callChecks =
     scalarCall : Expr ctx TyBool
     scalarCall = ECall "g" TyBool NamedNil
     byKey : OrderBy (HeadT :: [])
-    byKey = MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 key0) Asc) []
+    byKey = MkOrderBy (MkOrderKey key0 Asc) []
     ||| The empty relation of t's heading ordered by k, at most n rows.
     limited : Integer -> Rel [] [] HeadT
-    limited n = mkOrderLimit ExactOrder (emptyOf HeadT) byKey (LimitTo (ELit TyInt8 (LitInteger n)))
+    limited n = mkOrderLimit (emptyOf HeadT) (ExactOrder byKey (LimitTo (ELit TyInt8 (LitInteger n))))
 
 --------------------------------------------------------------------------------------------------------------------
 -- Wrong constructions of an IR contraction

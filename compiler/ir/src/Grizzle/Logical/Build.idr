@@ -503,7 +503,7 @@ dirTag Asc = "+"
 dirTag Desc = "-"
 
 orderKey : OrderBy ctx -> List String
-orderKey (MkOrderBy k ks) = nk (S (length ks)) :: concatMap (\(MkOrderKey a d) => [anyKey a, dirTag d]) (k :: ks)
+orderKey (MkOrderBy k ks) = nk (S (length ks)) :: concatMap (\(MkOrderKey {tp} a d) => [anyKey (MkAnyExpr tp a), dirTag d]) (k :: ks)
 
 limitKey : Limit cenv -> List String
 limitKey Unlimited = ["u"]
@@ -515,8 +515,9 @@ mutual
     "J" :: tk (headingKey hd) :: atomsKey atoms ++ nk (length sel) :: map (tk . exprSpelling) sel
     ++ [tk (projSpelling p), case sb of { SetHead => "s"; BagHead => "b" }]
   relKey (GroupBy hd input g _) = "G" :: tk (headingKey hd) :: relKey input ++ groupingKey g
-  relKey (OrderLimit md input o lim _) =
-    "O" :: (case md of { ExactOrder => "e"; NearestFirst => "n" }) :: relKey input ++ orderKey o ++ limitKey lim
+  relKey (OrderLimit input spec _) =
+    "O" :: (case spec of { ExactOrder _ _ => "e"; NearestFirst _ _ => "n" }) :: relKey input
+    ++ orderKey (specOrder spec) ++ limitKey (specLimit spec)
   relKey (FacetUnion a b rest _) = "U" :: nk (length rest) :: relKey a ++ relKey b ++ relsKey rest
   relKey (Fix base arm _) = "F" :: relKey base ++ relKey arm
   relKey (Let bound body _) = "T" :: relKey bound ++ relKey body
@@ -531,9 +532,10 @@ mutual
   doutKey AntiOut = ["a"]
   doutKey (InnerOut hd p) = ["i", tk (headingKey hd), tk (projSpelling p)]
 
-resultOrderKey : ResultOrder -> List String
+resultOrderKey : ResultOrder h -> List String
 resultOrderKey ByResultKey = ["k"]
-resultOrderKey (ByColumns cs) = "c" :: nk (length cs) :: concatMap (\(p, d) => [nk p, dirTag d]) cs
+resultOrderKey (ByColumns cs) =
+  "c" :: nk (length (neToList cs)) :: concatMap (\(MkColOrder c d) => [nk (colPos c), dirTag d]) (neToList cs)
 
 mutual
   planKey : NestedPlan renv cenv t -> List String

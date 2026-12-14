@@ -769,14 +769,14 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
       else case everyFound (\p => indexList p (attributes c.targetHeading)) cols of
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
         Found as => case everyFound written as of
-          Found (k :: ks) => Done (mkOrderLimit ExactOrder r (MkOrderBy k ks) Unlimited, BatchInsert QueryOrdered)
+          Found (k :: ks) => Done (mkOrderLimit r (ExactOrder (MkOrderBy k ks) Unlimited), BatchInsert QueryOrdered)
           _ => case everyFound spelled as of
             Found (k :: ks) => Done (r, BatchInsert (SpelledOrder (k ::: ks)))
             _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectRelation (relRefName c.target)))))
       where
         written : Attribute -> Lookup (OrderKey [row.stored])
         written a = case lookupColNamed row.stored (attributeName a) of
-          ColFound t ix => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix)) Asc)
+          ColFound t ix => Found (MkOrderKey (ECol (MkRowIx 0 Refl) ix) Asc)
           ColMissing => Missing
         spelled : Attribute -> Lookup KeySpelling
         spelled a = case lookupColNamed row.stored (attributeName a) of
@@ -851,10 +851,10 @@ keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
       Found (k :: ks) =>
         let names = attributeName k ::: map attributeName ks in
         case everyFound (\n => case lookupColNamed c.inputHeading n of
-                                  ColFound t ix => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix)) Asc)
+                                  ColFound t ix => Found (MkOrderKey (ECol (MkRowIx 0 Refl) ix) Asc)
                                   ColMissing => Missing) (forget names) of
           Found (o :: os) =>
-            let term = mkOrderLimit ExactOrder input (MkOrderBy o os) Unlimited in
+            let term = mkOrderLimit input (ExactOrder (MkOrderBy o os) Unlimited) in
             andThen (kindOf names) $ \kind =>
             mapOutcome (\ds => MkKeyedReady i (relRefName c.target) c.inputHeading term names kind ds fact)
               (demandsOfRel deps path at term)

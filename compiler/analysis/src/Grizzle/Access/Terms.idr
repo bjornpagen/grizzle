@@ -249,21 +249,21 @@ groupingEffects (GroupAgg fn {a = t} e _ rest) =
   joinEffects (raisesUnless (not (orderSensitive fn t))) (joinEffects (effectsOf e) (groupingEffects rest))
 
 ||| An exact order over every column of the ordered row (row 0 of its context) decides every row; any other may tie.
-orderingOf : OrderMode -> (h : Heading) -> OrderBy (h :: cenv) -> RowOrdering
-orderingOf NearestFirst _ _ = TiesByLayout
-orderingOf ExactOrder h (MkOrderBy k ks) =
+orderingOf : (h : Heading) -> OrderSpec cenv h -> RowOrdering
+orderingOf _ (NearestFirst _ _) = TiesByLayout
+orderingOf h (ExactOrder (MkOrderBy k ks) _) =
   let cols = concatMap colOf (k :: ks) in
   if all (\i => elem i cols) (positions (length (attributes h))) then OrdersDecided else TiesByLayout
   where
     colOf : OrderKey (h :: cenv) -> List Nat
-    colOf (MkOrderKey (MkAnyExpr _ (ECol r c)) _) = if rowPos r == 0 then [colPos c] else []
+    colOf (MkOrderKey (ECol r c) _) = if rowPos r == 0 then [colPos c] else []
     colOf _ = []
     positions : Nat -> List Nat
     positions Z = []
     positions (S n) = n :: positions n
 
 orderEffects : OrderBy ctx -> Effects
-orderEffects (MkOrderBy k ks) = foldl (\acc, (MkOrderKey (MkAnyExpr _ e) _) => joinEffects acc (effectsOf e)) Pure (k :: ks)
+orderEffects (MkOrderBy k ks) = foldl (\acc, (MkOrderKey e _) => joinEffects acc (effectsOf e)) Pure (k :: ks)
 
 limitEffects : Limit cenv -> Effects
 limitEffects Unlimited = Pure
@@ -285,10 +285,10 @@ mutual
     Done (withConditions c r)
   termReading s v (GroupBy _ input g _) =
     mapOutcome (uncurry (flip withConditions)) (both (termReading s v input) (conditionsOf s (groupingEffects g)))
-  termReading s v (OrderLimit md input o lim _) =
-    let ord = case headingOfRel input of MkHeadingOf h => orderingOf md h o in
+  termReading s v (OrderLimit input spec _) =
+    let ord = case headingOfRel input of MkHeadingOf h => orderingOf h spec in
     mapOutcome (\(r, c) => { ordering $= joinOrdering ord } (withConditions c r))
-      (both (termReading s v input) (conditionsOf s (joinEffects (orderEffects o) (limitEffects lim))))
+      (both (termReading s v input) (conditionsOf s (joinEffects (orderEffects (specOrder spec)) (limitEffects (specLimit spec)))))
   termReading s v (FacetUnion a b rest _) =
     mapOutcome (\(x, (y, z)) => joinReading x (joinReading y z)) (both (termReading s v a) (both (termReading s v b) (armsReading s v rest)))
   termReading s v (Fix base arm _) = mapOutcome (uncurry joinReading) (both (termReading s v base) (termReading s v arm))
@@ -357,7 +357,7 @@ mutual
   inputClaims (FacetUnion a b rest _) = armsMeet (meet (inputClaims a) (inputClaims b)) rest
   -- a grouping, an order, a fixpoint, a let and a dependent join state no claim of their output here: none is pinned
   inputClaims (GroupBy _ _ _ _) = []
-  inputClaims (OrderLimit _ _ _ _ _) = []
+  inputClaims (OrderLimit _ _ _) = []
   inputClaims (Fix _ _ _) = []
   inputClaims (Let _ _ _) = []
   inputClaims (DJoin _ _ _ _ _) = []
@@ -375,7 +375,7 @@ guardClaims (MkRowPred _ (Join _ atoms sel _ _ _)) =
   let row = atomsCount atoms in
   map (\q => (q.eqCol, (q.eqClaim, q.eqTy))) (filter (\q => q.eqRow == row) (claimEqs sel))
 guardClaims (MkRowPred _ (GroupBy _ _ _ _)) = []
-guardClaims (MkRowPred _ (OrderLimit _ _ _ _ _)) = []
+guardClaims (MkRowPred _ (OrderLimit _ _ _)) = []
 guardClaims (MkRowPred _ (FacetUnion _ _ _ _)) = []
 guardClaims (MkRowPred _ (Fix _ _ _)) = []
 guardClaims (MkRowPred _ (Let _ _ _)) = []

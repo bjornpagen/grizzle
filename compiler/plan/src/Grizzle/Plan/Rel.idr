@@ -304,7 +304,7 @@ orderKeys n rels proj ob = map concat (traverseE keyOf (ob.firstKey :: ob.laterK
     projCol (S k) (ProjCons _ rest) = projCol k rest
 
     keyOf : OrderKey (hd :: cenv) -> Either PlanRefusal (List (DraftCol, SortDir))
-    keyOf (MkOrderKey (MkAnyExpr _ e) dir) = case plainCols e of
+    keyOf (MkOrderKey e dir) = case plainCols e of
       [(Z, k)] => case projCol k proj of
         Found FixedKey => Right []
         Found (AtomKey row col) =>
@@ -693,13 +693,13 @@ planShape :
 planShape inp base facts _ (Join hd atoms sel proj sob _) = planRegionOf inp base facts hd atoms sel proj sob Missing AllRows []
 planShape inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
   planTested inp base facts vs bound hd selB projB sob Missing AllRows
-planShape inp base facts vs (OrderLimit ExactOrder r ob lim _) =
+planShape inp base facts vs (OrderLimit r (ExactOrder ob lim) _) =
   case lim of
     Unlimited => planOrdered inp base facts vs r (Found ob) AllRows
     LimitTo e => case spelled (exprSql inp.render e) of
       Left why => Left why
       Right x => planOrdered inp base facts vs r (Found ob) (FirstRows x)
-planShape _ _ _ _ (OrderLimit NearestFirst _ _ _ _) = Left (FormNotPlanned "a nearest-first order")
+planShape _ _ _ _ (OrderLimit _ (NearestFirst _ _) _) = Left (FormNotPlanned "a nearest-first order")
 planShape _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
 planShape _ _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a nested union")
 planShape _ _ _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
@@ -738,7 +738,7 @@ moreArms inp base (q :: qs) = do
   Right (r.arm :: arms, free)
 
 unionOrder : (hd : Heading) -> OrderKey (hd :: cenv) -> Either PlanRefusal (SqlIdent, SortDir)
-unionOrder hd (MkOrderKey (MkAnyExpr _ e) dir) = case plainCols e of
+unionOrder hd (MkOrderKey e dir) = case plainCols e of
   [(Z, k)] => case indexList k hd.attributes of
     Found attr => map (\n => (n, case dir of { Asc => SortAsc; Desc => SortDesc })) (columnIdent attr.attributeName)
     Missing => Left (FormNotPlanned "a union order key past its output columns")
@@ -757,7 +757,7 @@ planUnion inp a b rest keys = case headingOfRel a of
 export
 planRel : PlanInputs ip -> Rel renv cenv h -> Either PlanRefusal (PlannedRel ip h)
 planRel inp (FacetUnion a b rest _) = planUnion inp a b rest []
-planRel inp (OrderLimit ExactOrder (FacetUnion a b rest _) ob Unlimited _) =
+planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) =
   planUnion inp a b rest (ob.firstKey :: ob.laterKeys)
 planRel inp q = do
   (MkPrepared (MkArmInput next p out sql) d, _) <- prepareRegion inp 0 q

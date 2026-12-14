@@ -74,7 +74,7 @@ underFix KeysEnv                       = KeysEnv
 ||| (under the pass's sizes and enclosing lets) is r: an order of at most one row keeps it as it is, and no limit drops
 ||| any. Measure (pass `Simplify`): the order node's share goes.
 orderOfOneRow : SizeEnv -> Bindings renv -> (q : Rel renv cenv h) -> Contract renv cenv h
-orderOfOneRow sizes lets (OrderLimit ExactOrder input o Unlimited _) =
+orderOfOneRow sizes lets (OrderLimit input (ExactOrder o Unlimited) _) =
   if orderMayCall o then NoRedex else case outerCap sizes lets input of
     ProvedCap n => if n <= 1 then Contractum input else NoRedex
     NoCap => NoRedex
@@ -127,7 +127,7 @@ mutual
     Here         : (r : RuleOf p) -> (0 c : Contraction env r q q') -> Derivation env q q'
     Chain        : Derivation env q q' -> Derivation env q' q'' -> Derivation env q q''
     InGroupBy    : Derivation env i i' -> Derivation env (GroupBy hd i g m) (mkGroupBy hd i' g)
-    InOrderLimit : Derivation env i i' -> Derivation env (OrderLimit md i o lim m) (mkOrderLimit md i' o lim)
+    InOrderLimit : Derivation env i i' -> Derivation env (OrderLimit i spec m) (mkOrderLimit i' spec)
     InUnion      : Derivation env a a' -> Derivation env b b' -> Derivations env rest rest'
                 -> Derivation env (FacetUnion a b rest m) (mkFacetUnion a' b' rest')
     InFix        : Derivation env b b' -> Derivation (underFix env) s s' -> Derivation env (Fix b s m) (mkFix b' s')
@@ -223,8 +223,8 @@ mutual
     (Element x prf, acc') => replayAt env Refl x prf e acc'
   replayAt env Refl (GroupBy hd i g _) Refl (InGroupBy d) acc = case replayAt env Refl i Refl d acc of
     (Element i' prf, acc') => (Element (mkGroupBy hd i' g) (cong (\z => mkGroupBy hd z g) prf), acc')
-  replayAt env Refl (OrderLimit md i o lim _) Refl (InOrderLimit d) acc = case replayAt env Refl i Refl d acc of
-    (Element i' prf, acc') => (Element (mkOrderLimit md i' o lim) (cong (\z => mkOrderLimit md z o lim) prf), acc')
+  replayAt env Refl (OrderLimit i spec _) Refl (InOrderLimit d) acc = case replayAt env Refl i Refl d acc of
+    (Element i' prf, acc') => (Element (mkOrderLimit i' spec) (cong (\z => mkOrderLimit z spec) prf), acc')
   replayAt env Refl (FacetUnion a b rest _) Refl (InUnion da db ds) acc = case replayAt env Refl a Refl da acc of
     (Element a' pa, acc1) => case replayAt env Refl b Refl db acc1 of
       (Element b' pb, acc2) => case replayArms env rest ds acc2 of

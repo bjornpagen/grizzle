@@ -91,7 +91,7 @@ orderForeign : OrderBy ctx -> List Foreign
 orderForeign (MkOrderBy k ks) = concatMap key (k :: ks)
   where
     key : OrderKey ctx -> List Foreign
-    key (MkOrderKey (MkAnyExpr _ x) _) = exprForeign x
+    key (MkOrderKey x _) = exprForeign x
 
 limitForeign : Limit cenv -> List Foreign
 limitForeign Unlimited = []
@@ -111,7 +111,7 @@ mutual
   relForeign : Rel renv cenv h -> List Foreign
   relForeign (Join _ atoms sel p _ _) = atomsForeign atoms ++ listForeign sel ++ projForeign p
   relForeign (GroupBy _ input g _) = relForeign input ++ groupingForeign g
-  relForeign (OrderLimit _ input o lim _) = relForeign input ++ orderForeign o ++ limitForeign lim
+  relForeign (OrderLimit input spec _) = relForeign input ++ orderForeign (specOrder spec) ++ limitForeign (specLimit spec)
   relForeign (FacetUnion a b rest _) = relForeign a ++ relForeign b ++ armsRelForeign rest
   relForeign (Fix base arm _) = relForeign base ++ relForeign arm
   relForeign (Let bound body _) = relForeign bound ++ relForeign body
@@ -193,7 +193,7 @@ mutual
   relScans : Rel renv cenv h -> List (QualName, List (Nat, Binding))
   relScans (Join _ atoms sel p _ _) = regionScans atoms sel p
   relScans (GroupBy _ input _ _) = relScans input
-  relScans (OrderLimit _ input _ _ _) = relScans input
+  relScans (OrderLimit input _ _) = relScans input
   relScans (FacetUnion a b rest _) = relScans a ++ relScans b ++ armsScans rest
   relScans (Fix base arm _) = relScans base ++ relScans arm
   relScans (Let bound body _) = relScans bound ++ relScans body

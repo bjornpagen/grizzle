@@ -815,7 +815,7 @@ public export
 data RegionAt : (0 q : SomeRel) -> (0 sub : SomeRel) -> Type where
   AtRoot : RegionAt q q
   AtGroupInput : RegionAt q (MkSomeRel renv cenv hd (GroupBy hd r g m)) -> RegionAt q (MkSomeRel renv cenv l r)
-  AtOrderInput : RegionAt q (MkSomeRel renv cenv h (OrderLimit o r k l m)) -> RegionAt q (MkSomeRel renv cenv h r)
+  AtOrderInput : RegionAt q (MkSomeRel renv cenv h (OrderLimit r spec m)) -> RegionAt q (MkSomeRel renv cenv h r)
   AtUnionFirst : RegionAt q (MkSomeRel renv cenv h (FacetUnion a b cs m)) -> RegionAt q (MkSomeRel renv cenv h a)
   AtUnionSecond : RegionAt q (MkSomeRel renv cenv h (FacetUnion a b cs m)) -> RegionAt q (MkSomeRel renv cenv h b)
   AtUnionMore : Elem c cs -> RegionAt q (MkSomeRel renv cenv h (FacetUnion a b cs m)) -> RegionAt q (MkSomeRel renv cenv h c)
@@ -1010,7 +1010,7 @@ mutual
   regionsUnder q (Join hd atoms sel proj sb m) at =
     mapOutcome (\c => [MkRegionEntry _ at c]) (closureAt hd atoms sel proj sb m at)
   regionsUnder q (GroupBy hd r g m) at = regionsUnder q r (AtGroupInput at)
-  regionsUnder q (OrderLimit o r k l m) at = regionsUnder q r (AtOrderInput at)
+  regionsUnder q (OrderLimit r spec m) at = regionsUnder q r (AtOrderInput at)
   regionsUnder q (FacetUnion a b cs m) at =
     andThen (regionsUnder q a (AtUnionFirst at)) (\xs =>
     andThen (regionsUnder q b (AtUnionSecond at)) (\ys =>

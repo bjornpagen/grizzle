@@ -111,7 +111,7 @@ mutual
   readRows (Join _ atoms sel p _ _) =
     let n = atomsN atoms in nub (callCols atoms ++ outerRows n (concatMap exprCols sel ++ projCols p))
   readRows (GroupBy _ input _ _) = readRows input
-  readRows (OrderLimit _ input _ _ _) = readRows input
+  readRows (OrderLimit input _ _) = readRows input
   readRows (FacetUnion a b rest _) = nub (readRows a ++ readRows b ++ armsRows rest)
   readRows (Fix base arm _) = nub (readRows base ++ readRows arm)
   readRows (Let bound body _) = nub (readRows bound ++ readRows body)

@@ -726,7 +726,7 @@ record Shaped (renv : List Heading) (cenv : List Heading) where
   constructor MkShaped
   shHeading : Heading
   shRel : Rel renv cenv shHeading
-  shOrder : ResultOrder
+  shOrder : ResultOrder shHeading
   shChildren : List (String, Cardinality, SomePlan renv (shHeading :: cenv))
   shPage : PageSpec
 
@@ -743,46 +743,49 @@ dirOf : Desc.Ast.Direction -> Logical.Rel.Direction
 dirOf Ascending = Asc
 dirOf Descending = Desc
 
-orderCols : Heading -> List OrderingDesc -> Outcome (List (Nat, Logical.Rel.Direction))
-orderCols _ [] = Done []
-orderCols h (MkOrdering a d :: rest) = case indexOf (nameText a) (map attributeName (attributes h)) of
-  Found p => mapOutcome ((p, dirOf d) ::) (orderCols h rest)
-  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relation h))))
+-- The columns an ordering names, each resolved at its node under `at` (an attribute its heading lacks refused there).
+orderCols : Env -> (h : Heading) -> Nat -> List OrderingDesc -> Outcome (List (ColOrder h))
+orderCols _ _ _ [] = Done []
+orderCols at h j (MkOrdering a d :: rest) = case lookupColNamed h (nameText a) of
+  ColFound _ c => mapOutcome (MkColOrder c (dirOf d) ::) (orderCols at h (S j) rest)
+  ColMissing => refuse (under at [AtIndex j, AtKey "attribute"]).term (UnknownAttribute (relation h) (nameText a) NoNearest)
 
-allAscending : Heading -> List (Nat, Logical.Rel.Direction)
-allAscending h = go Z (attributes h)
-  where
-    go : Nat -> List Attribute -> List (Nat, Logical.Rel.Direction)
-    go _ [] = []
-    go n (_ :: fs) = (n, Asc) :: go (S n) fs
+-- An ordering's columns, at least one (the description's own).
+orderColsOf : Env -> (h : Heading) -> NonEmpty OrderingDesc -> Outcome (NonEmpty (ColOrder h))
+orderColsOf at h (MkNonEmpty o os) = andThen (orderCols at h 0 [o]) (\first => case first of
+  [c] => mapOutcome (MkNonEmpty c) (orderCols at h 1 os)
+  _ => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (relation h))))
 
-orderByOf : (h : Heading) -> List (Nat, Logical.Rel.Direction) -> Outcome (OrderBy (h :: cenv))
-orderByOf h cols = case keys cols of
-    Found (k :: ks) => Done (MkOrderBy k ks)
-    Found [] => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (relation h)))
-    Missing => ice (PastItsEnd MColumn (SubjectRelation (relation h)))
+-- Every attribute of a heading ascending: the canonical order of a result by its whole heading.
+allAscending : (h : Heading) -> List (ColOrder h)
+allAscending h = map (\(_ ** c) => MkColOrder c Asc) (headingColumns h)
+
+-- An order over a heading's columns, as order keys over the ordered row (row 0).
+orderByOf : (h : Heading) -> NonEmpty (ColOrder h) -> OrderBy (h :: cenv)
+orderByOf h (MkNonEmpty c cs) = MkOrderBy (key c) (map key cs)
   where
-    keys : List (Nat, Logical.Rel.Direction) -> Lookup (List (OrderKey (h :: cenv)))
-    keys [] = Found []
-    keys ((p, d) :: rest) = case (lookupColAt h p, keys rest) of
-      (ColFound t c, Found ks) => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx Z Refl) c)) d :: ks)
-      _ => Missing
+    key : ColOrder h -> OrderKey (h :: cenv)
+    key (MkColOrder col d) = MkOrderKey (ECol (MkRowIx Z Refl) col) d
 
 ||| The order a read's result leaves the database in, as an OrderBy over its heading: its declared columns, or (ByResultKey)
 ||| every attribute ascending, the canonical result order. The one source of a result's ORDER BY: RelTake reads it, and
-||| the planner orders a ByResultKey root by it.
+||| the planner orders a ByResultKey root by it. A heading of no attribute has no order (one row at most).
 export
-resultOrderBy : (h : Heading) -> ResultOrder -> Outcome (OrderBy (h :: cenv))
-resultOrderBy h (ByColumns cs) = orderByOf h cs
-resultOrderBy h ByResultKey = orderByOf h (allAscending h)
+resultOrderBy : (h : Heading) -> ResultOrder h -> Lookup (OrderBy (h :: cenv))
+resultOrderBy h (ByColumns cs) = Found (orderByOf h cs)
+resultOrderBy h ByResultKey = case allAscending h of
+  [] => Missing
+  (c :: cs) => Found (orderByOf h (MkNonEmpty c cs))
 
 ||| A read's root as it leaves the database: ordered by its result order (resultOrderBy), unless it already is one
 ||| order and limit (an ordered, taken or nearest read). Every NestedPlan root a read or a read-back holds is built
 ||| so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
 export
-orderedRoot : {h : Heading} -> ResultOrder -> Rel [] [] h -> Outcome (Rel [] [] h)
-orderedRoot _ r@(OrderLimit _ _ _ _ _) = Done r
-orderedRoot o r = mapOutcome (\ob => mkOrderLimit ExactOrder r ob Unlimited) (resultOrderBy h o)
+orderedRoot : {h : Heading} -> ResultOrder h -> Rel [] [] h -> Outcome (Rel [] [] h)
+orderedRoot _ r@(OrderLimit _ _ _) = Done r
+orderedRoot o r = case resultOrderBy h o of
+  Found ob => Done (mkOrderLimit r (ExactOrder ob Unlimited))
+  Missing => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (relation h)))
 
 -- A read's shape with its root ordered as it leaves the database.
 orderedShape : Shaped [] [] -> Outcome (Shaped [] [])
@@ -860,24 +863,27 @@ mutual
         (buildRelExpr envC renv (shHeading sh :: cenv) (Inferred q) child))
   buildRelExpr env renv cenv target (RelOrder input by) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      andThen (orderCols (shHeading sh) (neToList by)) (\cols =>
-        mapOutcome (\o => { shRel := mkOrderLimit ExactOrder (shRel sh) o Unlimited, shOrder := ByColumns cols } sh)
-          (orderByOf {cenv = cenv} (shHeading sh) cols)))
+      mapOutcome (\cols => { shRel := mkOrderLimit (shRel sh) (ExactOrder (orderByOf (shHeading sh) cols) Unlimited),
+                             shOrder := ByColumns cols } sh)
+        (orderColsOf (under env [AtKey "by"]) (shHeading sh) by))
   buildRelExpr env renv cenv target (RelTake input count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       andThen (countOf {cenv = cenv} env count) (\n =>
-        mapOutcome (\o => { shRel := mkOrderLimit ExactOrder (shRel sh) o (LimitTo n) } sh)
-          (resultOrderBy {cenv = cenv} (shHeading sh) (shOrder sh))))
+        case resultOrderBy {cenv = cenv} (shHeading sh) (shOrder sh) of
+          Found o => Done ({ shRel := mkOrderLimit (shRel sh) (ExactOrder o (LimitTo n)) } sh)
+          Missing => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (relation (shHeading sh))))))
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      andThen (orderCols (shHeading sh) [MkOrdering by Ascending]) (\cols =>
-        andThen (countOf {cenv = cenv} env count) (\n =>
-          mapOutcome (\o => { shRel := mkOrderLimit NearestFirst (shRel sh) o (LimitTo n), shOrder := ByColumns cols } sh)
-            (orderByOf {cenv = cenv} (shHeading sh) cols))))
+      case lookupColNamed (shHeading sh) (nameText by) of
+        ColMissing => refuse (under env [AtKey "by"]).term (UnknownAttribute (relation (shHeading sh)) (nameText by) NoNearest)
+        ColFound _ c => let cols = MkNonEmpty (MkColOrder c Asc) [] in
+          mapOutcome (\n => { shRel := mkOrderLimit (shRel sh) (NearestFirst (orderByOf (shHeading sh) cols) n),
+                              shOrder := ByColumns cols } sh)
+            (countOf {cenv = cenv} env count))
   buildRelExpr env renv cenv target (RelPage input by form) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       mapOutcome (\cols => { shOrder := ByColumns cols, shPage := Paged form } sh)
-        (orderCols (shHeading sh) (neToList by)))
+        (orderColsOf (under env [AtKey "by"]) (shHeading sh) by))
 
   headingFor : Env -> Target -> NonEmpty AttributeDesc -> Outcome Heading
   headingFor _ (Declared h) _ = Done h
