@@ -27,7 +27,7 @@ const starts: Readonly<Record<Case, typeof g.query>> = {
 	nonEmpty: g.queryNonEmpty,
 	one: g.queryOne
 }
-const nests: Readonly<Record<Case, g.Cardinality>> = {
+const nests: Readonly<Record<Case, typeof g.many>> = {
 	many: g.many,
 	nonEmpty: g.nonEmpty,
 	one: g.one
