@@ -558,6 +558,12 @@ mutual
     FromUnnest : (arrays : List1 (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns) -> FromItem p
     ||| `pg_snapshot_xip(s) AS alias(column)`: a snapshot's in-progress transaction ids, one xid8 row each.
     FromSnapshotXip : (snapshot : SqlExpr p NotNull) -> (alias : SqlIdent) -> (column : SqlIdent) -> FromItem p
+    ||| The schemas outside `own` the current role owns, or holds an object in that it owns, itself or through a role
+    ||| it is a MEMBER of (pg_has_role), each once as `alias(column)`, a text: the installation owner fence's catalogue
+    ||| read over pg_namespace, pg_class, pg_proc and pg_type, the system schemas, the rows of the public schema and of
+    ||| every schema an extension is installed in, and every extension's members aside. One shared owner would bridge
+    ||| two installations by ownership (QTI-service GRZ-2349).
+    FromOwnedOutside : (own : List1 SqlIdent) -> (alias : SqlIdent) -> (column : SqlIdent) -> FromItem p
     ||| An installed function returning rows.
     FromInstalled : (fn : QualIdent) -> (args : List (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
                  -> FromItem p
@@ -781,6 +787,7 @@ mutual
   wFrom (FromUnnest (a ::: as) _ cs) =
     join (MkWidths (S (length as)) (fnColumnCount cs)) (join (wExpr a) (wExprs as))
   wFrom (FromSnapshotXip s _ _) = join (MkWidths 1 1) (wExpr s)
+  wFrom (FromOwnedOutside _ _ _) = MkWidths 0 1
   wFrom (FromInstalled _ as _ cs) = join (MkWidths (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)

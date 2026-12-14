@@ -167,6 +167,16 @@ export class ConnectNotGrantable extends Data.TaggedError("ConnectNotGrantable")
 	readonly at: string
 }> {}
 
+/**
+ * The migrating role owns schemas, or objects in schemas, outside the installation (itself or through a role it is a
+ * member of): one owner would bridge two installations by ownership, so the folder is refused before any statement
+ * (GZ0924).
+ */
+export class OwnerBridges extends Data.TaggedError("OwnerBridges")<{
+	readonly at: string
+	readonly foreign: Arr.NonEmptyReadonlyArray<string>
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -197,6 +207,7 @@ export type CliReason =
 	| Diverged
 	| Leased
 	| ConnectNotGrantable
+	| OwnerBridges
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -229,7 +240,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * engine faulted: none for this target, a digest that does not hold, a crash, an unreadable request, an internal
  * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
  * refusals print at their TypeScript lines with their own codes (1); GZ0010 a schema module imported outside its
- * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1).
+ * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1); GZ0924
+ * migrate: the migrating role owns schemas or objects outside the installation, naming them (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -358,6 +370,13 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return {
 				lines: [
 					`${reason.at} GZ0919 the installer may not grant CONNECT on this database (CONNECT WITH GRANT OPTION), which the installation's logins connect by`
+				],
+				status: 1
+			}
+		case "OwnerBridges":
+			return {
+				lines: [
+					`${reason.at} GZ0924 the migrating role owns ${Arr.join(reason.foreign, ", ")} outside this installation, so one owner would bridge two installations: migrate each installation as a role that owns only it`
 				],
 				status: 1
 			}

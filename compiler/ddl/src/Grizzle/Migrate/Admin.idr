@@ -413,6 +413,18 @@ historyDrain r =
        (DmlWhereExpr (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
     []
 
+||| The schemas outside the installation's own (`own`) that the migrating role owns, or holds an object it owns in,
+||| itself or through a role it is a member of (one `text` column, each once): the owner fence the CLI runs first in
+||| every folder's transaction, before its lock, refusing the folder and naming the other installation when it answers
+||| any row, so no shared owner bridges two installations by ownership (QTI-service GRZ-2349).
+export
+historyOwnerForeign : List1 SqlIdent -> AdminStmt
+historyOwnerForeign own =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1))) ::: [])
+                        [FromOwnedOutside own alias (spell (Alias 1))] NoWhere [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
+    [MkColumn (identText (spell (Alias 1))) text]
+
 ||| Whether the installer may grant CONNECT on the database the statement runs in (one `bool` column): every login's
 ||| CONNECT is granted (and revoked) by name in the folder, so the CLI refuses, naming the database, when this is false.
 export

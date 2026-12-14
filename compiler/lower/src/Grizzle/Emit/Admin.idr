@@ -19,6 +19,10 @@ import Grizzle.Emit.Runtime
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Migrate.Admin
+import Grizzle.Check.Catalogue
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.Outcomes
+import Data.List1
 import Data.Vect
 
 %default total
@@ -33,9 +37,10 @@ utility (MkUtilityStmt q) = JObject [("utility", JString (printSql q))]
 
 ||| `grizzle migrate`'s statements (packages/run's AdminHistory), each by its verb.
 export
-historyJson : RootName -> Json
-historyJson r = JObject
-  [ ("lock", utility (historyLock r))
+historyJson : RootName -> List1 SqlIdent -> Json
+historyJson r own = JObject
+  [ ("ownerForeign", prepared (historyOwnerForeign own))
+  , ("lock", utility (historyLock r))
   , ("applied", prepared (historyApplied r))
   , ("receipt", prepared (historyReceipt r))
   , ("install", prepared (historyInstall r))
@@ -59,20 +64,30 @@ historyJson r = JObject
 
 ||| The admin module's data: its format and version, the installation's root and internals schema, and its history.
 export
-adminJson : RootName -> Json
-adminJson r = JObject
+adminJson : RootName -> List1 SqlIdent -> Json
+adminJson r own = JObject
   [ ("format", JString "grizzle.admin")
   , ("version", JInt 1)
   , ("root", JString (userNameText r))
   , ("internals", JString (identText (spell (InternalsSchema r))))
-  , ("history", historyJson r) ]
+  , ("history", historyJson r own) ]
+
+||| The schemas the installation owns: each layer's, its internals' and its reader's. The owner fence
+||| (historyOwnerForeign) refuses a migrating role that owns any other.
+export
+ownSchemas : CheckedSchema -> Outcome (List1 SqlIdent)
+ownSchemas s =
+  let r = schemaRoot s in
+  mapOutcome (\layers => spell (InternalsSchema r) ::: spell (ReaderSchema r) :: layers)
+    (traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name))
+               (declarations s DeclSchema))
 
 ||| `admin/<root>.ts`: the runtime's import and `export const admin: R.Admin = R.frozen({...})`.
 export
-adminModule : RootName -> TsModule
-adminModule r = MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r)))]
+adminModule : RootName -> List1 SqlIdent -> TsModule
+adminModule r own = MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r own)))]
 
 ||| The admin module's text, as `grizzle generate` writes it.
 export
-adminText : RootName -> String
-adminText r = printTs Ts (adminModule r)
+adminText : RootName -> List1 SqlIdent -> String
+adminText r own = printTs Ts (adminModule r own)

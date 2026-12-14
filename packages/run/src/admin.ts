@@ -15,6 +15,12 @@ export interface UtilityStatement {
 /** `grizzle migrate`'s statements over the installation's internals tables. */
 export interface AdminHistory {
 	/**
+	 * The schemas outside the installation's own that the migrating role owns, or holds an object it owns in, itself or
+	 * through a role it is a member of (`text`, each once): run first in every folder's transaction, before the lock; any
+	 * row refuses the folder, naming the other installation, so no shared owner bridges two installations by ownership.
+	 */
+	readonly ownerForeign: Statement
+	/**
 	 * Locks every internals table a folder reads or writes, SHARE ROW EXCLUSIVE NOWAIT (55P03 when held): a lease
 	 * registered meanwhile waits for the folder's COMMIT, so `live` read under it is every lease there is.
 	 */

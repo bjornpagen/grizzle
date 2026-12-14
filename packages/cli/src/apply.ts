@@ -46,6 +46,7 @@ import {
 	Busy,
 	type CliError,
 	ConnectNotGrantable,
+	OwnerBridges,
 	cliError,
 	DatabaseFault,
 	Diverged,
@@ -238,9 +239,25 @@ const acquire = (
 	until: bigint
 ): Effect.Effect<Held, CliError> => {
 	const begin = utility(db, `${root}: beginning a transaction`, "BEGIN")
+	// the owner fence, first in the transaction and before its lock: a role that owns anything outside the installation
+	// would bridge two installations by ownership (GZ0924)
+	const fenced = Effect.gen(function* () {
+		const foreign = yield* statement(
+			db,
+			`${root}: reading what its role owns outside it`,
+			h.ownerForeign.text,
+			[]
+		)
+		const schemas = Arr.map(foreign.rows, (row) => row[0] ?? "")
+		if (Arr.isReadonlyArrayNonEmpty(schemas)) {
+			yield* Effect.ignore(utility(db, `${root}: rolling back`, "ROLLBACK"))
+			return yield* cliError(new OwnerBridges({ at: root, foreign: schemas }))
+		}
+	})
 	const attempt = (refusals: number): Effect.Effect<Held, CliError> =>
 		Effect.gen(function* () {
 			yield* begin
+			yield* fenced
 			const asked = yield* Effect.tryPromise({
 				try: () => db.utility(h.lock.utility),
 				catch: failureOf

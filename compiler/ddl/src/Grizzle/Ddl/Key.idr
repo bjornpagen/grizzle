@@ -520,6 +520,7 @@ mutual
   fromRefs (FromSubquery _ q _)             acc = selectRefs q acc
   fromRefs (FromUnnest (a ::: as) _ _)      acc = exprRefs a (exprsRefs as acc)
   fromRefs (FromSnapshotXip s _ _)          acc = exprRefs s acc
+  fromRefs (FromOwnedOutside _ _ _)         acc = acc
   fromRefs (FromInstalled f as _ _)         acc = fnKey f :: exprsRefs as acc
   fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
   fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)

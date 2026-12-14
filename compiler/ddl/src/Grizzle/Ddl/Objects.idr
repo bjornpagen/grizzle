@@ -59,7 +59,8 @@ ice f = Internal (MkIce InDdlObjects f)
 refuseAt : JsonPath -> RefusalKind -> Outcome a
 refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
 
--- A declared name as a PostgreSQL identifier, or its refusal at the declaration.
+||| A declared name as a PostgreSQL identifier, or its refusal at the declaration.
+export
 userAt : JsonPath -> String -> Outcome UserName
 userAt p s = case userName s of
   IsUserName u                         => Done u

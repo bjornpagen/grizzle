@@ -17,6 +17,7 @@
  *   no-op;
  * - a repeat over a database the snapshot does not state (its advice mode and accepted contracts changed) refused,
  *   naming both, and a no-op once restored;
+ * - a schema the migrating role owns outside the installation refused before any statement (GZ0924, naming it);
  * - a stored generation out of its numbering, and a committed file changed after it was applied, each refused.
  *
  * Oracle: the specification, apply.ts's JSDoc.
@@ -203,6 +204,19 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const restored = yield* m
 			assert.equal(restored.status, 0, "restored, a no-op")
 
+			yield* q(`CREATE SCHEMA "Other"`)
+			const bridged = yield* m
+			assert.deepEqual(
+				[bridged.status, ...bridged.lines],
+				[
+					1,
+					`${root} GZ0924 the migrating role owns Other outside this installation, so one owner would bridge two installations: migrate each installation as a role that owns only it`
+				],
+				"a schema the migrating role owns outside the installation"
+			)
+			yield* holds(`SELECT count(*) FROM ${internals}.generation`, ["2"], "nothing written")
+			yield* q(`DROP SCHEMA "Other"`)
+
 			yield* q(
 				`INSERT INTO ${internals}.generation VALUES (5, '9_stray', decode('${contractA}', 'hex'))`
 			)
@@ -251,7 +265,7 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 					})
 				),
 		oracle: { kind: "specification", name: "apply.ts's JSDoc: grizzle migrate's contract" },
-		box: "gate one's QTI installation on a fresh database: a fresh install, its repeat, a lost empty folder, a stray lease, a restamp and its repeat, a database the snapshot does not state, a misnumbered generation, a changed file",
+		box: "gate one's QTI installation on a fresh database: a fresh install, its repeat, a lost empty folder, a stray lease, a restamp and its repeat, a database the snapshot does not state, a schema its role owns outside it, a misnumbered generation, a changed file",
 		kept: [],
 		kills: [
 			{
@@ -278,6 +292,12 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 					"\t\t\t\t\tadmitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)\n",
 				replacement: "\t\t\t\t\tResult.failVoid\n",
 				why: "A deployment leasing a member no accepted contract holds is left running under contracts that refuse it."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: "\t\t\tyield* fenced\n",
+				replacement: "",
+				why: "A migrating role owning another installation's schema migrates this one, one owner bridging both."
 			}
 		]
 	}

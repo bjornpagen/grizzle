@@ -60,6 +60,10 @@ data Kw
   | KAliasD | KAliasA | KAliasR
   | KLoCreate | KLoCreat | KLoFromBytea | KLowrite | KLoPut | KLoTruncate | KLoTruncate64 | KLoUnlink | KLoImport
   | KInteger | KDisable | KDrop | KValidate | KValid | KColumn | KRename
+  -- the owner fence's catalogue reads
+  | KPgNamespace | KPgClass | KPgProc | KPgType | KPgDepend | KNspname | KNspowner | KRelnamespace | KRelowner
+  | KRelkind | KPronamespace | KProowner | KTypnamespace | KTypowner | KTyprelid | KTypelem | KObjid | KDeptype
+  | KPgHasRole | KCurrentUser | KClassid | KPgExtension | KExtnamespace
 
 ||| Punctuation.
 public export
@@ -78,6 +82,10 @@ public export
 data Plain
   = PlainState SqlState | PlainSetting Setting | PlainMessage Message | PlainReadCommitted | PlainEmptyArray
   | PlainUtc | PlainIsoYmd | PlainPostgres | PlainEmpty | PlainConnect | PlainConnectGrantOption
+  -- the owner fence's: pg_has_role's MEMBER, the system schemas' pattern and names, pg_depend's extension, internal
+  -- and auto dependency types, and pg_class's index, partitioned-index and TOAST kinds
+  | PlainMember | PlainPgPrefix | PlainInformationSchema | PlainPublic | PlainDepExtension | PlainDepInternal
+  | PlainDepAuto | PlainKindIndex | PlainKindPartitionedIndex | PlainKindToast
 
 mutual
   ||| An escaped string constant, `E'…'`, by where its text comes from (a statement's own: a function's body).
@@ -323,6 +331,29 @@ kwText KOption = "OPTION"
 kwText KInsufficientPrivilege = "insufficient_privilege"
 kwText KFormatFn = "format"
 kwText KAclexplode = "aclexplode"
+kwText KPgNamespace = "pg_namespace"
+kwText KPgClass = "pg_class"
+kwText KPgProc = "pg_proc"
+kwText KPgType = "pg_type"
+kwText KPgDepend = "pg_depend"
+kwText KNspname = "nspname"
+kwText KNspowner = "nspowner"
+kwText KRelnamespace = "relnamespace"
+kwText KRelowner = "relowner"
+kwText KRelkind = "relkind"
+kwText KPronamespace = "pronamespace"
+kwText KProowner = "proowner"
+kwText KTypnamespace = "typnamespace"
+kwText KTypowner = "typowner"
+kwText KTyprelid = "typrelid"
+kwText KTypelem = "typelem"
+kwText KObjid = "objid"
+kwText KDeptype = "deptype"
+kwText KPgHasRole = "pg_has_role"
+kwText KCurrentUser = "CURRENT_USER"
+kwText KClassid = "classid"
+kwText KPgExtension = "pg_extension"
+kwText KExtnamespace = "extnamespace"
 kwText KPgDatabase = "pg_database"
 kwText KPgRoles = "pg_roles"
 kwText KDatacl = "datacl"
@@ -491,6 +522,16 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainEmpty => ""
   PlainConnect => "CONNECT"
   PlainConnectGrantOption => "CONNECT WITH GRANT OPTION"
+  PlainMember => "MEMBER"
+  PlainPgPrefix => "pg_"
+  PlainInformationSchema => "information_schema"
+  PlainPublic => "public"
+  PlainDepExtension => "e"
+  PlainDepInternal => "i"
+  PlainDepAuto => "a"
+  PlainKindIndex => "i"
+  PlainKindPartitionedIndex => "I"
+  PlainKindToast => "t"
   PlainReadCommitted => "read committed"
   PlainEmptyArray => "{}")) ++ ['\'']
 tokChars (TEsc e) = unpack (printTextLiteral (case e of
@@ -840,6 +881,115 @@ offset OffsetFence = sp <+> kw KOffset <~> nat 0
 settingLit : Setting -> Sql
 settingLit s = esc (EscSetting s)
 
+-- The owner fence's catalogue reads ------------------------------------------------------------------------------------
+
+-- A catalogue relation, pg_catalog-qualified.
+pgCatalog : Kw -> Sql
+pgCatalog t = kw KPgCatalog <+> pu PDot <+> kw t
+
+-- A local's catalogue column: `__ns.nspname`.
+localCol : FixedObj -> Kw -> Sql
+localCol l k = local l <+> pu PDot <+> kw k
+
+-- The catalogues of the objects a schema holds that the owner fence reads beside pg_namespace: relations, functions
+-- and types.
+data ObjectCatalog = OwnsClass | OwnsProc | OwnsType
+
+objectCatalogs : List ObjectCatalog
+objectCatalogs = [OwnsClass, OwnsProc, OwnsType]
+
+objectKw : ObjectCatalog -> Kw
+objectKw OwnsClass = KPgClass
+objectKw OwnsProc = KPgProc
+objectKw OwnsType = KPgType
+
+objectLocal : ObjectCatalog -> FixedObj
+objectLocal OwnsClass = LocalC
+objectLocal OwnsProc = LocalP
+objectLocal OwnsType = LocalT
+
+objectNamespace : ObjectCatalog -> Kw
+objectNamespace OwnsClass = KRelnamespace
+objectNamespace OwnsProc = KPronamespace
+objectNamespace OwnsType = KTypnamespace
+
+objectOwner : ObjectCatalog -> Kw
+objectOwner OwnsClass = KRelowner
+objectOwner OwnsProc = KProowner
+objectOwner OwnsType = KTypowner
+
+-- A catalogue's own OID, the pg_depend classid of its rows: PostgreSQL 19's bootstrap OIDs (catalog/pg_*.h's CATALOG
+-- lines), fixed for every database.
+namespaceOid : Nat
+namespaceOid = 2615
+
+objectOid : ObjectCatalog -> Nat
+objectOid OwnsClass = 1259
+objectOid OwnsProc = 1255
+objectOid OwnsType = 1247
+
+-- The rows of a catalogue that are objects of their own: an index or a TOAST table is its relation's, and a relation's
+-- row type or an array type its relation's or element's.
+objectRows : ObjectCatalog -> List Sql
+objectRows OwnsClass =
+  [ localCol LocalC KRelkind <~> kw KNot <~> kw KIn
+      <~> parens (commaSep [plain PlainKindIndex, plain PlainKindPartitionedIndex, plain PlainKindToast]) ]
+objectRows OwnsProc = []
+objectRows OwnsType =
+  [ localCol LocalT KTyprelid <~> op OpEq <~> nat 0, localCol LocalT KTypelem <~> op OpEq <~> nat 0 ]
+
+-- The dependency types that make a row an extension's part: its membership, and for relations and types the
+-- internal and automatic dependents an extension's objects bring.
+objectParts : ObjectCatalog -> List Plain
+objectParts OwnsProc = [PlainDepExtension]
+objectParts _ = [PlainDepExtension, PlainDepInternal, PlainDepAuto]
+
+-- The owner fence's FROM item: the schemas outside `own` and every system schema whose row, or a relation, function
+-- or type in which, the current role owns, itself or through a role it is a member of (pg_has_role MEMBER, which a
+-- superuser holds for every role), none an extension's part. The rows of the public schema and of a schema an
+-- extension is installed in are the database's, never an installation's, so they are excluded, while the objects in
+-- them are read. Each once (UNION), as `alias(column)`.
+ownedOutside : List1 SqlIdent -> SqlIdent -> SqlIdent -> Sql
+ownedOutside own a c =
+  parens (sepBy (sp <+> kw KUnion <+> sp) (namespaceArm :: map objectArm objectCatalogs))
+    <~> kw KAs <~> ident a <+> parens (ident c)
+  where
+    nspname : Sql
+    nspname = localCol LocalN KNspname
+    owned : Sql -> Sql
+    owned o = pgCatalog KPgHasRole <+> parens (commaSep [kw KCurrentUser, o, plain PlainMember])
+    outside : List Sql
+    outside =
+      [ nspname <~> kw KNot <~> kw KIn <~> parens (commaSep (map (esc . EscIdent) (forget own)))
+      , kw KNot <~> fnRef (Catalog FnStartsWith) <+> parens (commaSep [nspname, plain PlainPgPrefix])
+      , nspname <~> op OpNeq <~> plain PlainInformationSchema ]
+    noPart : Nat -> FixedObj -> List Plain -> Sql
+    noPart classid l ts =
+      kw KNot <~> kw KExists <~> parens (kw KSelect <~> kw KFrom <~> pgCatalog KPgDepend <~> kw KAs <~> local LocalD
+        <~> kw KWhere <~> sepBy (sp <+> kw KAnd <+> sp)
+              [ localCol LocalD KClassid <~> op OpEq <~> nat classid
+              , localCol LocalD KObjid <~> op OpEq <~> localCol l KOid
+              , localCol LocalD KDeptype <~> kw KIn <~> parens (commaSep (map plain ts)) ])
+    noExtensionIn : Sql
+    noExtensionIn =
+      kw KNot <~> kw KExists <~> parens (kw KSelect <~> kw KFrom <~> pgCatalog KPgExtension <~> kw KAs <~> local LocalE
+        <~> kw KWhere <~> localCol LocalE KExtnamespace <~> op OpEq <~> localCol LocalN KOid)
+    whereAll : List Sql -> Sql
+    whereAll cs = kw KWhere <~> sepBy (sp <+> kw KAnd <+> sp) cs
+    namespaceArm : Sql
+    namespaceArm =
+      kw KSelect <~> nspname <~> kw KFrom <~> pgCatalog KPgNamespace <~> kw KAs <~> local LocalN
+        <~> whereAll (owned (localCol LocalN KNspowner) :: outside
+                      ++ [ nspname <~> op OpNeq <~> plain PlainPublic, noExtensionIn
+                         , noPart namespaceOid LocalN [PlainDepExtension] ])
+    objectArm : ObjectCatalog -> Sql
+    objectArm t =
+      let l = objectLocal t in
+      kw KSelect <~> nspname <~> kw KFrom <~> pgCatalog (objectKw t) <~> kw KAs <~> local l
+        <~> kw KJoin <~> pgCatalog KPgNamespace <~> kw KAs <~> local LocalN
+        <~> kw KOn <~> localCol LocalN KOid <~> op OpEq <~> localCol l (objectNamespace t)
+        <~> whereAll (owned (localCol l (objectOwner t)) :: objectRows t ++ outside ++ [noPart (objectOid t) l (objectParts t)])
+
 ------------------------------------------------------------------------------------------------------------------------
 -- The printers, one mutual block: an expression holds SELECTs (ARRAY, EXISTS, a FROM subquery), a SELECT holds
 -- expressions, and a WITH list holds data-changing statements, each printed by structural recursion on its node.
@@ -971,6 +1121,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
       kw KUnnest <+> parens (commaSep (args1 as)) <+> ordinality cs <~> kw KAs <~> ident a <+> colAliases (fnAliases cs)
     fromItem (FromSnapshotXip s a c) =
       kw KPgCatalog <+> pu PDot <+> kw KPgSnapshotXip <+> parens (exprSql s) <~> kw KAs <~> ident a <+> parens (ident c)
+    fromItem (FromOwnedOutside own a c) = ownedOutside own a c
     fromItem (FromInstalled f as a cs) =
       qual f <+> parens (commaSep (args as)) <+> ordinality cs <~> kw KAs <~> ident a
         <+> colAliases (fnAliases cs)
