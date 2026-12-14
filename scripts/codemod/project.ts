@@ -34,6 +34,8 @@ export interface Project {
 	readonly kindOf: (file: string, local: string) => Kind | undefined
 	/** A closed relation's key (`g.closed.relation(name, heading, ["k"], rows)`), by the name a module reads it by. */
 	readonly closedKeysOf: (file: string, local: string) => ReadonlyArray<string> | undefined
+	/** Whether a name a module reads is a named type (an enumeration, a domain, a sum): one no Next layer lists. */
+	readonly isNamedType: (file: string, local: string) => boolean
 	/** Whether a module's top-level binding is a record of programs a v1 login serves as a workload, by its keys. */
 	readonly isWorkload: (file: string, binding: string) => boolean
 	/**
@@ -142,6 +144,7 @@ export const noProject: Project = {
 	servedName: () => undefined,
 	kindOf: () => undefined,
 	closedKeysOf: () => undefined,
+	isNamedType: () => false,
 	isWorkload: () => false,
 	clockOf: () => ({ kind: "unclocked" }),
 	factoryOf: () => undefined,
@@ -350,6 +353,15 @@ const keyNamesIn = (
 			)
 		: []
 }
+
+/** The v1 constructors of named types, which a v1 level listed among its relations and no Next layer lists. */
+const NAMED_TYPES: ReadonlySet<string> = new Set([
+	"closed.ordered",
+	"closed.unordered",
+	"enumeration",
+	"domain",
+	"variant"
+])
 
 const gPathOf = (ns: ReadonlySet<string>, n: AstNode | undefined): string | undefined => {
 	if (n === undefined) {
@@ -991,6 +1003,16 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 				named.some((k) => k === undefined)
 				? undefined
 				: named.flatMap((k) => (k === undefined ? [] : [k]))
+		},
+		isNamedType: (file, local) => {
+			const at = modules.has(file) ? declared(file, local, 0) : undefined
+			const m = at === undefined ? undefined : modules.get(at[0])
+			const init = at === undefined ? undefined : m?.bindings.get(at[1])
+			const path =
+				m === undefined || init?.type !== "CallExpression"
+					? undefined
+					: gPathOf(m.ns, child(init, "callee"))
+			return path !== undefined && NAMED_TYPES.has(path)
 		},
 		isWorkload: (file, binding) => workloads.has(`${file}\u0000${binding}`),
 		clockOf: (file, binding) => clocks.get(`${file}\u0000${binding}`) ?? { kind: "unclocked" }

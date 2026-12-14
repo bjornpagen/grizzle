@@ -109,6 +109,13 @@ const run = (
 	for (const [file, text] of inModule) {
 		writeFileSync(file, text)
 	}
+	const inlinedAgain = inlineQueryStarts(
+		treesOf(files.map((file) => ({ file, text: readFileSync(file, "utf8") }))),
+		ported
+	)
+	for (const [file, text] of inlinedAgain) {
+		writeFileSync(file, text)
+	}
 	const levelRelations = importRelationsByName(
 		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
 		ported

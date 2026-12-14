@@ -328,6 +328,15 @@ interface QueryCtx {
 
 const PARAMS_CANDIDATES = ["p", "params", "$p", "$params"] as const
 
+/** The v1 constructors of named types (enumerations, domains, sums), which no Next layer lists among its relations. */
+const NAMED_TYPE_CALL: ReadonlySet<string> = new Set([
+	"closed.ordered",
+	"closed.unordered",
+	"enumeration",
+	"domain",
+	"variant"
+])
+
 /** v1 members of `g` read as values whose Next spelling differs (N-SURFACE, 14 Dec). */
 const MEMBER_RENAMES: ReadonlyMap<string, string> = new Map([
 	["exactInteger", "integral"],
@@ -3184,6 +3193,7 @@ export const rewrite = (
 		}
 		if (key === "schema" && args.length === 3) {
 			visitArgs()
+			dropNamedTypes(args[1])
 			return true
 		}
 		if (key === "schema.extend" && args.length === 4) {
@@ -3195,6 +3205,7 @@ export const rewrite = (
 				statements !== undefined
 			) {
 				args.forEach((a) => visit(a, scope))
+				dropNamedTypes(relations)
 				ms.overwrite(
 					call.start,
 					call.end,
@@ -3241,7 +3252,40 @@ export const rewrite = (
 	/** Whether a rule source is a read named bare: Next reads a query as a source only bound (`Q.bind({})`). */
 	const isUnboundRead = (n: AstNode | undefined): n is AstNode => {
 		const id = n?.type === "Identifier" ? identName(n) : undefined
-		return id !== undefined && project.kindOf(file, id) === "read"
+		const chain = n?.type === "CallExpression" ? queryChain(n) : undefined
+		return (
+			(id !== undefined && project.kindOf(file, id) === "read") ||
+			(chain !== undefined && chain.length > 1)
+		)
+	}
+
+	/**
+	 * A layer's relation list without the named types v1 listed in it (enumerations, domains, sums): Next lists none in a
+	 * layer, each belonging to the lowest layer whose relations use it.
+	 */
+	const dropNamedTypes = (list: AstNode | undefined): void => {
+		const elements = list?.type === "ArrayExpression" ? childList(list, "elements") : []
+		const named = (e: AstNode): boolean => {
+			const id = identName(e)
+			return (
+				id !== undefined &&
+				(project.isNamedType(file, id) ||
+					NAMED_TYPE_CALL.has(
+						gPath(child(bare(constants.get(id)) ?? e, "callee"))?.join(".") ?? ""
+					))
+			)
+		}
+		if (list === undefined || !elements.some(named)) {
+			return
+		}
+		ms.overwrite(
+			list.start,
+			list.end,
+			`[${elements
+				.filter((e) => !named(e))
+				.map(slice)
+				.join(", ")}]`
+		)
 	}
 
 	/** Rewrites a call on a rule (`r.match(...)`, `r.not(...)`), or gaps it; true where it was handled. */

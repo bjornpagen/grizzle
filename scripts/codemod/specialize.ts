@@ -13,6 +13,7 @@
  */
 
 import { dirname, join, relative } from "node:path"
+import { regex } from "arkregex"
 import {
 	type AstNode,
 	bare,
@@ -663,21 +664,44 @@ export const inlineQueryStarts = (
 		/** A factory's body with each parameter read as the call's argument. */
 		const applied = (
 			fct: { readonly params: ReadonlyArray<string>; readonly body: AstNode },
-			args: ReadonlyArray<AstNode>
+			args: ReadonlyArray<AstNode>,
+			named: string | undefined
 		): string => {
 			const inner = editsOf(t.text)
+			const root = chainRoot(fct.body)
+			if (named !== undefined && root !== undefined) {
+				inner.appendLeft(root.end, `.named(${JSON.stringify(named)})`)
+			}
 			const at = new Map(fct.params.map((p, i) => [p, args[i]] as const))
 			const sub = (x: AstNode): void => {
 				const id = x.type === "Identifier" ? identName(x) : undefined
 				const arg = id === undefined ? undefined : at.get(id)
-				if (arg !== undefined && isReference(x, parents)) {
-					inner.overwrite(x.start, x.end, t.text.slice(arg.start, arg.end))
+				if (arg !== undefined && id !== undefined && isReference(x, parents)) {
+					const p = parents.get(x)
+					const shorthand = p?.type === "Property" && Reflect.get(p, "shorthand") === true
+					const text = t.text.slice(arg.start, arg.end)
+					inner.overwrite(x.start, x.end, shorthand ? `${id}: ${text}` : text)
 					return
 				}
 				childrenOf(x).forEach(sub)
 			}
 			sub(fct.body)
 			return inner.slice(fct.body.start, fct.body.end)
+		}
+		/** An inlined read's name where no binding names it: its factory's and its literal arguments', once in the module. */
+		const readNames = new Set<string>()
+		const readName = (callee: string, args: ReadonlyArray<AstNode>): string => {
+			const parts = args.flatMap((a) => {
+				const v = stringValue(a)
+				return v === undefined ? [] : [v.replaceAll(NON_NAME, "_")]
+			})
+			const base = [callee, ...parts].join("_")
+			let name = base
+			for (let i = 2; readNames.has(name); i++) {
+				name = `${base}_${String(i)}`
+			}
+			readNames.add(name)
+			return name
 		}
 		const walk = (n: AstNode): void => {
 			const callee = n.type === "CallExpression" ? identName(child(n, "callee")) : undefined
@@ -689,14 +713,26 @@ export const inlineQueryStarts = (
 			const factory = callee === undefined ? undefined : factories.get(callee)
 			const args = n.type === "CallExpression" ? childList(n, "arguments") : []
 			const declarator = parents.get(n)
+			const plain = args.every(
+				(a) =>
+					a.type === "Identifier" ||
+					a.type === "MemberExpression" ||
+					a.type === "Literal" ||
+					(a.type === "ArrayExpression" &&
+						childList(a, "elements").every((e) => e.type === "Literal" || e.type === "Identifier"))
+			)
 			if (
 				factory !== undefined &&
+				callee !== undefined &&
 				args.length === factory.params.length &&
-				args.every((a) => a.type === "Identifier" || a.type === "MemberExpression") &&
-				declarator?.type === "VariableDeclarator" &&
-				child(declarator, "init") === n
+				plain
 			) {
-				ms.overwrite(n.start, n.end, applied(factory, args))
+				const bound = declarator?.type === "VariableDeclarator" && child(declarator, "init") === n
+				ms.overwrite(
+					n.start,
+					n.end,
+					applied(factory, args, bound ? undefined : readName(callee, args))
+				)
 				return
 			}
 			const id = n.type === "Identifier" ? identName(n) : undefined
@@ -984,28 +1020,80 @@ export const specializeInModule = (
 			{ readonly relations: ReadonlyArray<string>; readonly laws: ReadonlyArray<string> }
 		>()
 
+		/** Each name a specialization imports, by its module and name there: the name it stands under here. */
+		const importedAs = new Map<string, string>()
+		/** A module's export imported here, under its own name where this module has none of it. */
+		const importAt = (file: string, name: string): string => {
+			const key = `${file}\u0000${name}`
+			const had = importedAs.get(key)
+			if (had !== undefined) {
+				return had
+			}
+			const already = [...consumer.imports].find(
+				([, c]) => c.resolved === file && !c.namespace && c.imported === name
+			)
+			const local =
+				already?.[0] ??
+				fresh(
+					name,
+					lower(
+						file.split("/").at(-1)?.replace(SOURCE_EXT, "").replaceAll(NON_NAME, "") ?? "imported"
+					)
+				)
+			importedAs.set(key, local)
+			if (already === undefined) {
+				imports.add(
+					`import { ${name === local ? local : `${name} as ${local}`} } from ${JSON.stringify(relativeSpecifier(t.file, file))}`
+				)
+			}
+			return local
+		}
 		const importFrom = (lib: Library, id: string): string | undefined => {
 			const i = lib.imports.get(id)
-			if (i !== undefined) {
-				const spec =
-					i.specifier.startsWith(".") || i.specifier.startsWith("#")
+			const own = i === undefined && lib.bindings.has(id)
+			if (i === undefined && !own) {
+				return undefined
+			}
+			const resolved = own ? lib.file : i?.resolved
+			const imported = own ? id : (i?.imported ?? id)
+			const namespace = !own && i?.namespace === true
+			const key = `${resolved ?? i?.specifier ?? ""}\u0000${namespace ? "*" : imported}`
+			const had = importedAs.get(key)
+			if (had !== undefined) {
+				return had
+			}
+			const already = [...consumer.imports].find(
+				([, c]) =>
+					c.resolved === resolved &&
+					c.namespace === namespace &&
+					(namespace || c.imported === imported)
+			)
+			if (already !== undefined) {
+				importedAs.set(key, already[0])
+				return already[0]
+			}
+			if (own) {
+				exportsNeeded.set(lib.file, (exportsNeeded.get(lib.file) ?? new Set()).add(id))
+			}
+			const spec =
+				own || i === undefined
+					? relativeSpecifier(t.file, lib.file)
+					: i.specifier.startsWith(".") || i.specifier.startsWith("#")
 						? i.resolved === undefined
 							? i.specifier
 							: relativeSpecifier(t.file, i.resolved)
 						: i.specifier
-				imports.add(
-					i.namespace
-						? `import * as ${id} from ${JSON.stringify(spec)}`
-						: `import { ${i.imported === id ? id : `${i.imported} as ${id}`} } from ${JSON.stringify(spec)}`
-				)
-				return id
-			}
-			if (lib.bindings.has(id)) {
-				exportsNeeded.set(lib.file, (exportsNeeded.get(lib.file) ?? new Set()).add(id))
-				imports.add(`import { ${id} } from ${JSON.stringify(relativeSpecifier(t.file, lib.file))}`)
-				return id
-			}
-			return undefined
+			const from =
+				(resolved ?? spec).split("/").at(-1)?.replace(SOURCE_EXT, "").replaceAll(NON_NAME, "") ??
+				"imported"
+			const local = fresh(id, lower(from))
+			importedAs.set(key, local)
+			imports.add(
+				namespace
+					? `import * as ${local} from ${JSON.stringify(spec)}`
+					: `import { ${imported === local ? local : `${imported} as ${local}`} } from ${JSON.stringify(spec)}`
+			)
+			return local
 		}
 
 		const specialize = (
@@ -1172,10 +1260,7 @@ export const specializeInModule = (
 							if (from.length !== 1 || from[0] === undefined) {
 								return "failed"
 							}
-							imports.add(
-								`import { ${k} } from ${JSON.stringify(relativeSpecifier(t.file, from[0]))}`
-							)
-							locals.set(v, k)
+							locals.set(v, importAt(from[0], k))
 						}
 						continue
 					}
@@ -1402,6 +1487,12 @@ const libraryScope = (file: string): string => {
 	const at = file.indexOf("/packages/")
 	return at < 0 ? file : file.slice(0, at + "/packages/".length)
 }
+
+/** A module path's TypeScript extension. */
+const SOURCE_EXT = regex("\\.tsx?$", "u")
+
+/** What a read's name may not hold. */
+const NON_NAME = regex("[^A-Za-z0-9_]", "gu")
 
 /** A relative import specifier from one module to another. */
 const relativeSpecifier = (from: string, to: string): string => {
