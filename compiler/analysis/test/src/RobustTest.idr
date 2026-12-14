@@ -273,6 +273,30 @@ storedJoin = MkCatalogue
       [stmt (inGroup "joinF" "f" (acc "p" (PredSel v v))) [acc "j" (Ins OneRow KeySlotOnly)]]
   ] []
 
+||| CLOCK's stamped instants: `i_G` upserts G's head row h at each stamped key, in ascending key order within one
+||| call, each head row locked (FOR UPDATE on the conflict path) to commit. A write stamping once per call needs no
+||| lock (every caller takes heads in one key order); a write stamping in two statements does (its two calls' head
+||| rows interleave with another's), and the plan serializes it on G at the stamped keys.
+stamp : Access
+stamp = inGroup "g" "k" (acc "h" (KeyUpd KeyOrder NonKeyColumns v v))
+
+stampHead : Access
+stampHead = inGroup "g" "k" (acc "h" (Ins KeyOrder KeySlotOnly))
+
+stampOnce : Catalogue
+stampOnce = MkCatalogue
+  [ writer "addA" (stmt (acc "a" (Ins KeyOrder KeySlotOnly)) []) [stmt stampHead [stamp]]
+  , writer "addB" (stmt (acc "b" (Ins KeyOrder KeySlotOnly)) []) [stmt stampHead [stamp]]
+  ] []
+
+stampTwice : Catalogue
+stampTwice = MkCatalogue
+  [ writer "addAB" (stmt (acc "a" (Ins KeyOrder KeySlotOnly)) [])
+      [stmt stampHead [stamp], stmt (acc "b" (Ins KeyOrder KeySlotOnly)) [], stmt stampHead [stamp]]
+  , writer "addBA" (stmt (acc "b" (Ins KeyOrder KeySlotOnly)) [])
+      [stmt stampHead [stamp], stmt (acc "a" (Ins KeyOrder KeySlotOnly)) [], stmt stampHead [stamp]]
+  ] []
+
 ||| The same inclusion dependency with no program deleting parents: invariant-confluent, no coordination.
 inclusionInsertOnly : Catalogue
 inclusionInsertOnly = MkCatalogue
@@ -465,6 +489,9 @@ cases =
        (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
   ++ expectUnlockedRefused "joined update keeps its joined row at its snapshot" joinedUpdate
   ++ expectNoReaderLock "a kind's total read" countTotal [1]
+  ++ expectPlan "an instant stamped once per write" stampOnce []
+  ++ expectPlan "an instant stamped twice per write" stampTwice [(0, "group g[1]"), (1, "group g[1]")]
+  ++ expectUnlockedRefused "an instant stamped twice per write" stampTwice
   ++ expectUnlockedRefused "a stored join's two maintaining writers" storedJoin
   ++ expectPlan "a stored join's two maintaining writers" storedJoin
        [(0, "group joinF[1]"), (1, "group joinF[1]")]
