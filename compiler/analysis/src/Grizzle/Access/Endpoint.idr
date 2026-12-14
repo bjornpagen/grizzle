@@ -213,8 +213,8 @@ proveEndpoint proved e =
   Done (MkProvedEndpoint ep pr (map (\(pp, _) => pp.ref) members) MkEndpointProof apps)
   where
     programPath : BoundProgram s progs -> DeclPath
-    programPath (BoundQuery q) = declPath q.decl
-    programPath (BoundWrite w) = declPath w.decl
+    programPath (BoundQuery q) = declPath (queryDecl q)
+    programPath (BoundWrite w) = declPath (writeDecl w)
     member : (Binding s pol progs, EndpointUse) -> Outcome (ProvedProgram views, EndpointUse)
     member (b, use) = case proofFor proved (declPath (bindingPrincipal b)) (programPath (bindingProgram b)) of
       Found pp => Done (pp, use)

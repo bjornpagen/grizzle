@@ -30,6 +30,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Program
+import Grizzle.Check.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Check.Schema

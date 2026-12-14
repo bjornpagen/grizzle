@@ -23,6 +23,7 @@ data Pass : Type where
   InCheckStamp : Pass
   InCheckAccess : Pass
   InCheckWatch : Pass
+  InCheckProgram : Pass
   InLogicalBuild : Pass
   InLogicalTyping : Pass
   InLogicalCrud : Pass
@@ -363,6 +364,7 @@ passText InCheckCatalogue = "Check.Catalogue"
 passText InCheckStamp = "Check.Schema.Stamp"
 passText InCheckAccess = "Check.Access"
 passText InCheckWatch = "Check.Watch"
+passText InCheckProgram = "Check.Program"
 passText InLogicalBuild = "Logical.Build"
 passText InLogicalTyping = "Logical.Typing"
 passText InLogicalCrud = "Logical.Crud"

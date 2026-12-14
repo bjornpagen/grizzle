@@ -5,6 +5,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Check.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Logical.Expr

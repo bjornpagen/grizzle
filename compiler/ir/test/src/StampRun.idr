@@ -18,6 +18,7 @@ import Grizzle.Json
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Base.Collections
+import Grizzle.Check.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Check.Installation

@@ -447,8 +447,8 @@ lowerRead cs admitted env root pr =
       ns = sqlNamesOf root env.codebook in
   case (r.readTy, findFirst (\q => declAt (queryDecl q) == r.readAt) (admittedQueries admitted), readShape pr) of
       (OutNode h _, Found q, Flat) =>
-        andThen (inputOf cs env r.readAt (QueryDesc.params q.desc) r.readParams) (\members =>
-        andThen (andThen (outputTypes cs r.readAt q.desc) (\ts => headingWires env r.readAt ts h)) (\outs =>
+        andThen (inputOf cs env r.readAt (QueryDesc.params (queryDesc q)) r.readParams) (\members =>
+        andThen (andThen (outputTypes cs r.readAt (queryDesc q)) (\ts => headingWires env r.readAt ts h)) (\outs =>
         andThen (traverseO (stmtParamType ns) (readParams pr)) (\types =>
         andThen (rootParamsOf members (readParams pr)) (\rps =>
         andThen (withinLimits r.readAt (StmtSelect (readStatement pr))) (\_ =>
@@ -769,7 +769,7 @@ lowerWrite cs admitted env root rs rp w =
       if any (\s => map paramKey (stmtOfPlanned s).params /= map paramKey params) sts
         then ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
         else
-          andThen (inputOf cs env ir.at u.desc.params ir.params) (\members =>
+          andThen (inputOf cs env ir.at (writeDesc u).params ir.params) (\members =>
           andThen (refusalsOf {k = length members} cs env sts) (\refusals =>
           andThen (fnParamsOf ns params) (\fps =>
           andThen (rootParamsOf members params) (\rps =>

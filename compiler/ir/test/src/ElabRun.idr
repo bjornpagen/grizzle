@@ -75,6 +75,10 @@ transactionTimeAt : String -> String
 transactionTimeAt ty =
   "\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"transactionTime\"}},{\"name\":\"id\""
 
+-- The fixture's selection conjunct replaced by a semijoin of Item binding `attribute` to the tag's item.
+semijoinOn : String -> String
+semijoinOn attribute = "{\"bindings\":[{\"attribute\":\"" ++ attribute ++ "\",\"value\":{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}}],\"kind\":\"semijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}"
+
 record Case where
   constructor MkCase
   label : String
@@ -107,6 +111,13 @@ cases =
       (replaceFirst "\"attribute\":\"item\"" "\"attribute\":\"tag\"" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
                AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0], "a binding of two types"))
+  , MkCase "a binding to a compute is refused once, at the term (never also as a binding to a predicate)" binding
+      (replaceFirst "{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}" "{\"args\":[{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}],\"fn\":\"lowerAscii\",\"kind\":\"compute\"}" binding)
+      (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
+               AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0, AtKey "value"], "this expression"))
+  , MkCase "a semijoin over the fixture's Item by its id is admitted" conjunct (semijoinOn "id") Missing
+  , MkCase "a semijoin binding an attribute its source lacks is refused at the binding, never an ICE" conjunct (semijoinOn "idz")
+      (Found (selection ++ [AtKey "bindings", AtIndex 0], "idz"))
   , MkCase "a bool written as the transaction time is refused at its attribute" itemAttributes
       (transactionTimeAt "{\"kind\":\"bool\"}")
       (Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "definition", AtKey "attributes", AtIndex 0],
@@ -163,6 +174,10 @@ unionFloat = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"cl
 wholeCases : List (String, String, Lookup (JsonPath, String))
 wholeCases =
   [ ("a derived head's text literal at its heading's enumeration is that enumeration's handle", derivedEnumHead, Missing)
+  , ("a derived body reading a relation the schema lacks is refused at the atom's source, never an ICE",
+      replaceFirst "{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\"" "{\"kind\":\"relation\",\"name\":\"Nope\"}}],\"projection\"" derivedEnumHead,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
+              AtKey "atoms", AtIndex 0, AtKey "source"], "no relation is named `Nope`"))
   , ("a compute at argument types no function of its name takes is refused at its node, never an ICE", computeAtTypes,
       Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
               AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "no plusMillis takes (int4, int4)"))

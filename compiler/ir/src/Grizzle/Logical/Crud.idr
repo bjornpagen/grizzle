@@ -10,6 +10,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
+import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Logical.Expr
@@ -130,14 +131,14 @@ getProgram r =
 insertProgram : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome LogicalProgram
 insertProgram r =
   let rel = qualText (relation (heading r))
-      op = changeOpOf s rel ChangeInsert in
+      op = changeOpOf r ChangeInsert in
   andThen (columnModes r) (\modes =>
   andThen (headingNamed (MkQualName (MkSchemaName (layerOfHeading (heading r))) (rel ++ "Rows")) (filter (callerWritten modes) (attributes (heading r))))
     (\hin =>
       let input = mkJoin hin (AtomsSnoc AtomsNil (AtomRows "rows" hin)) [] (identityProj {ctx = []} hin) BagHead in
       mapOutcome (\asg => WriteLogical (MkWriteIR (programAtLayer DeclUpdateProgram (heading r) "insert") (Check.Catalogue.declAt r) CallMode
           [RowsParam "rows" hin] [MkStratum (MkChange op (heading r) (relRef r) hin input [] asg) []] []))
-        (assignmentOf op modes hin (attributes (heading r)))))
+        (assignmentAt (Check.Catalogue.declAt r) (declName r) InsertingChange [] modes hin (attributes (heading r)))))
   where
     -- Whether the caller writes the attribute (every attribute of the input rows, nothing the database fills).
     callerWritten : TotalMap String WriteFill -> Attribute -> Bool

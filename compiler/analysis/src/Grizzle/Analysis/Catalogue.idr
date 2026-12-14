@@ -19,6 +19,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
+import Grizzle.Check.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.SetWise
