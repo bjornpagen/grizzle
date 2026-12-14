@@ -42,7 +42,7 @@ record Change (0 ps : Heading) where
 -- The relation's name, and the attributes a relation parameter of `op` over it holds: the caller's attributes, or
 -- the key's for a delete.
 inputHeading : DeclPath -> ChangeOp -> RelationDesc -> Outcome (Name, NonEmpty AttributeDesc)
-inputHeading at op (MkRelation rn key (DefinitionBase _ attrs)) =
+inputHeading at op (MkRelation rn key (DefinitionBase _ _ attrs)) =
   case filter (wanted op key) (neToList attrs) of
     (a :: as) => Done (rn, MkNonEmpty (plain a) (map plain as))
     [] => refuseAt at (NothingGiven "the attributes of a relation parameter")
@@ -59,6 +59,13 @@ inputHeading at op (MkRelation rn key (DefinitionBase _ attrs)) =
 inputHeading _ _ (MkRelation _ _ (DefinitionDerived _ _)) =
   Internal (MkIce "Edsl: a change's relation parameter over a derived relation (Inserts and Mutable exclude it)")
 
+-- A heading's attributes as a relation parameter's value columns.
+valueColumnsOf : NonEmpty AttributeDesc -> NonEmpty ParamColumnDesc
+valueColumnsOf (MkNonEmpty a as) = MkNonEmpty (col a) (map col as)
+  where
+    col : AttributeDesc -> ParamColumnDesc
+    col x = MkParamColumn x.name (ColumnValue x.type)
+
 change : ChangeOp -> Relation sn wm su h -> Tuples ps -> List (Expr (InGuard h ps) TyBool) -> Change ps
 change op r tuples guards = MkChangeDecl described
   where
@@ -67,7 +74,7 @@ change op r tuples guards = MkChangeDecl described
       let guardDescs = exprDescs guards in
       case tuples of
         FromInput p =>
-          lift3 (\pn, (rn, hd), gs => (MkChange op rn (TuplesParam pn) gs, [MkParam pn (ParamRelation hd)]))
+          lift3 (\pn, (rn, hd), gs => (MkChange op rn (TuplesParam pn) gs, [MkParam pn (ParamRelation (valueColumnsOf hd))]))
             (nameOf at "a relation parameter" p) (andThen (relationDesc r) (inputHeading at op)) guardDescs
         FromQuery e =>
           lift3 (\rn, b, gs => (MkChange op rn (TuplesExpr b) gs, [])) (relationName r) (relExprDesc e at) guardDescs
@@ -129,13 +136,17 @@ data Expected : Type where
 
 expectedDesc : DeclPath -> Expected -> Outcome ExpectedDesc
 expectedDesc at (Expects c arm) =
-  lift2 MkExpected (constraintName c) (nameOf at "an expected arm" arm)
+  lift2 (\n, a => MkExpected (TargetConstraint n) a) (constraintName c) (nameOf at "an expected arm" arm)
 
 -- No two expected outcomes of one arm or one constraint: the description's set would merge or keep both.
 distinctExpected : DeclPath -> List ExpectedDesc -> Outcome (List ExpectedDesc)
 distinctExpected at es =
   andThen (distinctAttributes at (map (\(MkExpected _ a) => text a) es)) (\_ =>
-    mapOutcome (\_ => es) (distinctAttributes at (map (\(MkExpected c _) => text c) es)))
+    mapOutcome (\_ => es) (distinctAttributes at (map (\(MkExpected c _) => targetText c) es)))
+  where
+    targetText : ExpectedTargetDesc -> String
+    targetText (TargetConstraint n) = text n
+    targetText (TargetPrimaryKey r) = "primary key of " ++ text r
 
 ||| `updateProgram Qti "align" ModeCall NoParams NoTypes (MkNonEmpty (insert ...) []) [] [Expects alignedItem
 ||| "unknownItem"]`: every outcome the caller handles is stated, as the TypeScript API's required fourth argument.

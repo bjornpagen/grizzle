@@ -68,10 +68,10 @@ policyRefusals c p pol =
          let heading = map fst (headingOf r)
              rp = p ++ [AtKey "rule"]
              mutable = case r.definition of
-               DefinitionBase (WriteMutable _) _ => True
+               DefinitionBase WriteMutable _ _ => True
                _ => False
              callerWritten = case r.definition of
-               DefinitionBase _ attrs => map (.name.text) (filter (\a => case a.writing of { WritingCaller => True; _ => False }) (neToList attrs))
+               DefinitionBase _ _ attrs => map (.name.text) (filter (\a => case a.writing of { WritingCaller => True; _ => False }) (neToList attrs))
                DefinitionDerived _ _ => []
              notMutable = [refuseAt (p ++ [AtKey "relation"]) (RelationNotMutable rel)]
          in case pol.rule of

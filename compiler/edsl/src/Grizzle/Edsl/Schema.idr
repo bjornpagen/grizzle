@@ -209,11 +209,11 @@ record Relation (0 sn : SchemaName) (0 m : WriteMode) (0 u : SelfUse) (0 h : Hea
 -- A base relation's description over heading `h`, whose attributes are `as`. The key's first token proves the heading
 -- non-empty.
 baseRelation :
-  (q : QualName) -> {as : List Attribute} -> Outcome WriteModeDesc -> AttrSpecs h as ->
+  (q : QualName) -> {as : List Attribute} -> Outcome (WriteModeDesc, LockGroupRefDesc) -> AttrSpecs h as ->
   (0 same : headingAttributes h = as) -> ColSet h names -> Outcome RelationDesc
 baseRelation q wm (Spec sp rest) _ key {as = a :: _} =
   let at = MkDeclPath DeclRelation q in
-  lift3 (\n, w, bs => MkRelation n (colSetNames key) (DefinitionBase w bs))
+  lift3 (\n, (w, g), bs => MkRelation n (colSetNames key) (DefinitionBase w g bs))
     (nameOf at "a relation" (name q)) wm
     (lift2 MkNonEmpty (baseAttribute at a sp) (baseAttributes at rest))
 baseRelation _ _ NoMore same (MkColSet (LastCol (MkColToken _ _ at)) _) = void (emptyHasNone same at)
@@ -229,7 +229,7 @@ relation :
 relation h _ specs key =
   let q = headingRelation h in
   MkRelationDecl (nameOf (MkDeclPath DeclRelation q) "a relation" (name q))
-    (baseRelation q (Done WriteInsertOnly) specs Refl key)
+    (baseRelation q (Done (WriteInsertOnly, LockedWhole)) specs Refl key)
 
 ||| A lock group: the attributes every member relation's key leads with, how its first insert behaves and how it locks.
 public export
@@ -258,7 +258,7 @@ mutable :
 mutable h _ g specs key =
   let q = headingRelation h in
   MkRelationDecl (nameOf (MkDeclPath DeclRelation q) "a relation" (name q))
-    (baseRelation q (mapOutcome WriteMutable (groupName g)) specs Refl key)
+    (baseRelation q (mapOutcome (\n => (WriteMutable, LockedBy n)) (groupName g)) specs Refl key)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Claims, and the semijoins every program context shares

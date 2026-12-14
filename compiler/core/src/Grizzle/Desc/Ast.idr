@@ -272,6 +272,19 @@ public export
 patternFlagTexts : PatternFlags -> List String
 patternFlagTexts f = if f.s then ["s", "u"] else ["u"]
 
+||| A caller's pattern's flags, `u` always: `i` and `s` each present or not (a caller's pattern runs only through
+||| matches, so `i` is admitted there, never in a type's pattern).
+public export
+record CallerPatternFlags where
+  constructor MkCallerPatternFlags
+  i : Bool
+  s : Bool
+
+||| The flags' wire texts, in their canonical order.
+public export
+callerFlagTexts : CallerPatternFlags -> List String
+callerFlagTexts f = (if f.i then ["i"] else []) ++ (if f.s then ["s"] else []) ++ ["u"]
+
 ||| An arkregex pattern: its source and its flags (a set).
 public export
 record PatternDesc where
@@ -646,12 +659,38 @@ data RelationExprDesc : Type where
   ||| `by` a sequence.
   RelPage : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> (form : PageForm) -> RelationExprDesc
 
+||| A relation parameter's column: a value of a type, or a caller's pattern of the stated flags.
+public export
+data ParamColumnKindDesc = ColumnValue TypeDesc | ColumnPattern CallerPatternFlags
+
+public export
+record ParamColumnDesc where
+  constructor MkParamColumn
+  name : Name
+  column : ParamColumnKindDesc
+
+||| A relation parameter's heading as attributes, when every column is a value; Missing when one holds a pattern.
+public export
+valueColumns : NonEmpty ParamColumnDesc -> Lookup (NonEmpty AttributeDesc)
+valueColumns (MkNonEmpty c cs) = case (one c, rest cs) of
+  (Found a, Found as) => Found (MkNonEmpty a as)
+  _ => Missing
+  where
+    one : ParamColumnDesc -> Lookup AttributeDesc
+    one (MkParamColumn n (ColumnValue t)) = Found (MkAttribute n t)
+    one (MkParamColumn _ (ColumnPattern _)) = Missing
+    rest : List ParamColumnDesc -> Lookup (List AttributeDesc)
+    rest [] = Found []
+    rest (x :: xs) = case (one x, rest xs) of
+      (Found a, Found as) => Found (a :: as)
+      _ => Missing
+
 public export
 data ParamTypeDesc : Type where
   ParamScalar : (type : TypeDesc) -> ParamTypeDesc
   ||| `heading` a set.
-  ParamRelation : (heading : NonEmpty AttributeDesc) -> ParamTypeDesc
-  ParamPattern : ParamTypeDesc
+  ParamRelation : (heading : NonEmpty ParamColumnDesc) -> ParamTypeDesc
+  ParamPattern : (flags : CallerPatternFlags) -> ParamTypeDesc
 
 public export
 record ParamDesc where
@@ -673,10 +712,12 @@ record QueryDesc where
 ------------------------------------------------------------------------------------------------------------------------
 
 public export
-data WriteModeDesc : Type where
-  WriteInsertOnly : WriteModeDesc
-  ||| Mutable within the lock group, whose key the relation's key leads with.
-  WriteMutable : (lockGroup : Name) -> WriteModeDesc
+data WriteModeDesc = WriteInsertOnly | WriteMutable
+
+||| A base relation's lock group, whatever its write mode: none (it locks whole), or the group whose key its key leads
+||| with.
+public export
+data LockGroupRefDesc = LockedWhole | LockedBy Name
 
 public export
 data PositionOrderDesc = PositionUnordered | PositionBy Name
@@ -698,7 +739,8 @@ record BaseAttributeDesc where
 public export
 data DefinitionDesc : Type where
   ||| `attributes` a set.
-  DefinitionBase : (writeMode : WriteModeDesc) -> (attributes : NonEmpty BaseAttributeDesc) -> DefinitionDesc
+  DefinitionBase : (writeMode : WriteModeDesc) -> (lockGroup : LockGroupRefDesc) -> (attributes : NonEmpty BaseAttributeDesc)
+                -> DefinitionDesc
   ||| `heading` a set.
   DefinitionDerived : (heading : NonEmpty AttributeDesc) -> (body : RelationExprDesc) -> DefinitionDesc
 
@@ -865,10 +907,14 @@ programModeText ModeLoad = "load"
 
 ||| A key or inclusion constraint the program's changes may raise, answered as the named success arm beside the
 ||| call's refusals (every other constraint it can raise stays a refusal).
+||| What an expected outcome names: a declared constraint, or a relation's own primary key.
+public export
+data ExpectedTargetDesc = TargetConstraint Name | TargetPrimaryKey Name
+
 public export
 record ExpectedDesc where
   constructor MkExpected
-  constraint : Name
+  target : ExpectedTargetDesc
   arm : Name
 
 public export
@@ -892,8 +938,23 @@ record UpdateProgramDesc where
 public export
 data TokenAtDesc = AtPayload | AtClaim Name
 
+||| How a Clerk organization role reads as a claims value: its role key (`org:admin`), verbatim, and the value of the
+||| enumeration typing the claims declaration's one attribute it reads as.
 public export
-data ClaimsSourceDesc = SourceToken TokenAtDesc | SourceAttested
+record MembershipRoleDesc where
+  constructor MkMembershipRole
+  key : String
+  value : Name
+
+||| Where a claims declaration's facts come from: a verified Clerk token (its whole payload, or one claim's object); the
+||| server's attestation; or the caller's membership of one Clerk organization (`organization` names the deploy setting
+||| holding its id), its role key read through `roles` (a set, each key once) as the declaration's one attribute, an
+||| enumeration. No membership, or a role key `roles` does not name, holds no tuple.
+public export
+data ClaimsSourceDesc : Type where
+  SourceToken : TokenAtDesc -> ClaimsSourceDesc
+  SourceAttested : ClaimsSourceDesc
+  SourceMembership : (organization : Name) -> (roles : NonEmpty MembershipRoleDesc) -> ClaimsSourceDesc
 
 public export
 record ClaimsDesc where
@@ -940,12 +1001,21 @@ record ReleaseDesc where
   relation : Name
   kind : ReleaseKind
 
+||| A principal's grant of `program` requires `gate`.
+public export
+record PrincipalGateDesc where
+  constructor MkPrincipalGate
+  program : Name
+  gate : Name
+
 public export
 record PrincipalDesc where
   constructor MkPrincipal
   name : Name
   ||| The claims declarations it reads, each by its own source (a set; none for an anonymous principal).
   claims : List Name
+  ||| The gates its grants require (a set): each program's grant holds only while every gate named for it holds.
+  gates : List PrincipalGateDesc
   ||| A set (queries and relations).
   reads : List Name
   ||| A set (update programs).
@@ -1512,6 +1582,14 @@ record InterfaceDesc where
   installation : InstallationKey
   window : InterfaceWindowDesc
 
+||| A gate: a nullary predicate over the principal's claims and closed relations alone (leaves `claim`; semijoins read
+||| closed relations), decided before any statement runs; a false gate refuses the call, never answers empty.
+public export
+record GateDesc where
+  constructor MkGate
+  name : Name
+  predicate : ExprDesc
+
 public export
 record SchemaDesc where
   constructor MkSchema
@@ -1536,6 +1614,8 @@ record SchemaDesc where
   exports : List OwnerExportDesc
   ||| A set.
   imports : List OwnerImportDesc
+  ||| A set.
+  gates : List GateDesc
 
 ||| The schema description: the root layer's name and every layer it reaches, each after its bases, the root last.
 public export
@@ -1651,3 +1731,5 @@ record CompileInput where
   interfaces : List InterfaceDesc
   spans : SpanTable
   emit : EmitMap
+  ||| The installation's declared key, never derived from a layer's name; outside the description's digest.
+  installation : InstallationKey

@@ -169,6 +169,8 @@ export interface Schema {
 	readonly loginRoles: ReadonlyArray<LoginRole>
 	readonly endpoints: ReadonlyArray<Endpoint>
 	readonly flows: ReadonlyArray<Flow>
+	/** Its gates, the nullary predicates over claims a principal's grants may require. */
+	readonly gates: ReadonlyArray<Gate>
 	/** Its owner queries: derived relations of this layer released to named consumer roles of other installations. */
 	readonly exports: ReadonlyArray<OwnerExport>
 	/** Its reads of other installations' owner queries, each by the exporter's installation and export name. */
@@ -611,8 +613,27 @@ export interface CaseArm {
 
 export type ParamType =
 	| { readonly kind: "scalar"; readonly type: Type }
-	| { readonly kind: "relation"; readonly heading: NonEmpty<Attribute> }
-	| { readonly kind: "pattern" }
+	| { readonly kind: "relation"; readonly heading: NonEmpty<ParamColumn> }
+	| { readonly kind: "pattern"; readonly flags: ReadonlyArray<CallerPatternFlag> }
+
+/**
+ * The flags of a pattern a caller gives (a set, holding `u` always): `i` matches case-insensitively, `s` lets `.` match
+ * a newline. A caller's pattern runs only as `matches`' pattern, so `i` is admitted here, never in a domain's Pattern.
+ */
+export const callerPatternFlags = ["i", "s", "u"] as const
+export type CallerPatternFlag = (typeof callerPatternFlags)[number]
+
+/**
+ * A column of a relation parameter's heading: a value of a type, or a pattern its caller gives per tuple (a regex,
+ * checked at the boundary like a pattern parameter), which a rule matches a text against. A stored relation never holds
+ * a pattern: an Attribute's type is a Type.
+ */
+export interface ParamColumn {
+	readonly name: string
+	readonly column:
+		| { readonly kind: "value"; readonly type: Type }
+		| { readonly kind: "pattern"; readonly flags: ReadonlyArray<CallerPatternFlag> }
+}
 
 export interface Param {
 	readonly name: string
@@ -752,21 +773,43 @@ export interface UpdateProgram {
 }
 
 /**
- * A key or inclusion constraint the program can name, which one of its changes can raise, answered as the success arm
- * `arm` beside the call's refusals. Every other constraint the program can raise is a refusal.
+ * A constraint the program can name, which one of its changes can raise, answered as the success arm `arm` beside the
+ * call's refusals: a declared key or inclusion constraint, or a relation's primary key (its `key`). Every other
+ * constraint the program can raise is a refusal.
  */
 export interface Expected {
-	readonly constraint: string
+	readonly target:
+		| { readonly kind: "constraint"; readonly name: string }
+		| { readonly kind: "primaryKey"; readonly relation: string }
 	readonly arm: string
 }
 
-/** Where a claims record's facts come from: a verified Clerk token (its whole payload, or one claim's object), or the server's attestation. */
+/**
+ * Where a claims declaration's facts come from: a verified Clerk token (its whole payload, or one claim's object); the
+ * server's attestation; or the caller's membership of one Clerk organization (`organization` names the deploy setting
+ * holding its id), its role key read through `roles` (each key once) as the declaration's one attribute, an
+ * enumeration. No membership, or a role key `roles` does not name, holds no tuple.
+ */
 export type ClaimsSource =
 	| {
 			readonly kind: "token"
 			readonly at: { readonly kind: "payload" } | { readonly kind: "claim"; readonly claim: string }
 	  }
 	| { readonly kind: "attested" }
+	| {
+			readonly kind: "membership"
+			readonly organization: string
+			readonly roles: NonEmpty<MembershipRole>
+	  }
+
+/**
+ * How a Clerk organization role reads as a claims value: its role key (`org:admin`), and the value of the enumeration
+ * typing the claims declaration's one attribute it reads as.
+ */
+export interface MembershipRole {
+	readonly key: string
+	readonly value: string
+}
 
 /** A principal's typed claims: one tuple, its attributes typed. `claim` leaves read them. */
 export interface Claims {
@@ -822,6 +865,17 @@ export interface Principal {
 	readonly releases: ReadonlyArray<Release>
 	/** The relations its policies read outside its own read policies (through the policy reader's lookups). */
 	readonly hiddenReads: ReadonlyArray<string>
+	/** Its gated grants: each program it may call only where the gate holds of the caller (a set). */
+	readonly gates: ReadonlyArray<{ readonly program: string; readonly gate: string }>
+}
+
+/**
+ * A gate: a named nullary predicate over the caller's claims (claim leaves alone; semijoins and antijoins only over
+ * closed relations), which a principal's grant of a program may require. A call whose gate does not hold is refused.
+ */
+export interface Gate {
+	readonly name: string
+	readonly predicate: Expr
 }
 
 export interface Release {

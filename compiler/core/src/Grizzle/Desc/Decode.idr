@@ -496,19 +496,39 @@ relationExpr (S f) h j = do
                  (field ms h "form" (word [PageKeyset, PageBidirectional, PagePositioned] pageFormText)) |]
     _ => unknownKind h k
 
+||| A caller's pattern's flags as a set of `i`, `s` and `u`: a flag twice, out of order or a missing `u` writes back
+||| otherwise, and is refused there.
+callerFlags : Here -> Json -> Reading CallerPatternFlags
+callerFlags h j = do
+  fs <- elements (word ["i", "s", "u"] id) h j
+  Got (MkCallerPatternFlags (elem "i" fs) (elem "s" fs))
+
 param : Nat -> Here -> Json -> Reading ParamDesc
 param f h j = do
   ms <- object h j
   [| MkParam (field ms h "name" name) (field ms h "type" paramType) |]
   where
+    column : Here -> Json -> Reading ParamColumnDesc
+    column h' j' = do
+      ms' <- object h' j'
+      [| MkParamColumn (field ms' h' "name" name) (field ms' h' "column" kind) |]
+      where
+        kind : Here -> Json -> Reading ParamColumnKindDesc
+        kind h'' j'' = do
+          ms'' <- object h'' j''
+          k <- kindOf h'' ms''
+          case k of
+            "value" => ColumnValue <$> field ms'' h'' "type" (type f)
+            "pattern" => ColumnPattern <$> field ms'' h'' "flags" callerFlags
+            _ => unknownKind h'' k
     paramType : Here -> Json -> Reading ParamTypeDesc
     paramType h' j' = do
       ms' <- object h' j'
       k <- kindOf h' ms'
       case k of
         "scalar" => ParamScalar <$> field ms' h' "type" (type f)
-        "relation" => ParamRelation <$> field ms' h' "heading" (elementsNE (attribute f))
-        "pattern" => Got ParamPattern
+        "relation" => ParamRelation <$> field ms' h' "heading" (elementsNE column)
+        "pattern" => ParamPattern <$> field ms' h' "flags" callerFlags
         _ => unknownKind h' k
 
 query : Nat -> Here -> Json -> Reading QueryDesc
@@ -546,13 +566,21 @@ relation f h j = do
   ms <- object h j
   [| MkRelation (field ms h "name" name) (field ms h "key" (elementsNE name)) (field ms h "definition" definition) |]
   where
+    lockGroupRef : Here -> Json -> Reading LockGroupRefDesc
+    lockGroupRef h' j' = do
+      ms' <- object h' j'
+      k <- kindOf h' ms'
+      case k of
+        "none" => Got LockedWhole
+        "group" => LockedBy <$> field ms' h' "name" name
+        _ => unknownKind h' k
     writeMode : Here -> Json -> Reading WriteModeDesc
     writeMode h' j' = do
       ms' <- object h' j'
       k <- kindOf h' ms'
       case k of
         "insertOnly" => Got WriteInsertOnly
-        "mutable" => WriteMutable <$> field ms' h' "lockGroup" name
+        "mutable" => Got WriteMutable
         _ => unknownKind h' k
     baseAttribute : Here -> Json -> Reading BaseAttributeDesc
     baseAttribute h' j' = do
@@ -564,7 +592,8 @@ relation f h j = do
       k <- kindOf h' ms'
       case k of
         "base" =>
-          [| DefinitionBase (field ms' h' "writeMode" writeMode) (field ms' h' "attributes" (elementsNE baseAttribute)) |]
+          [| DefinitionBase (field ms' h' "writeMode" writeMode) (field ms' h' "lockGroup" lockGroupRef)
+                            (field ms' h' "attributes" (elementsNE baseAttribute)) |]
         "derived" =>
           [| DefinitionDerived (field ms' h' "heading" (elementsNE (attribute f))) (field ms' h' "body" (relationExpr f)) |]
         _ => unknownKind h' k
@@ -666,10 +695,18 @@ updateProgram f h j = do
                      (field ms h "reads" (elements (readBack f)))
                      (field ms h "expected" (elements expected)) |]
   where
+    target : Here -> Json -> Reading ExpectedTargetDesc
+    target h' j' = do
+      ms' <- object h' j'
+      k <- kindOf h' ms'
+      case k of
+        "constraint" => TargetConstraint <$> field ms' h' "name" name
+        "primaryKey" => TargetPrimaryKey <$> field ms' h' "relation" name
+        _ => unknownKind h' k
     expected : Here -> Json -> Reading ExpectedDesc
     expected h' j' = do
       ms' <- object h' j'
-      [| MkExpected (field ms' h' "constraint" name) (field ms' h' "arm" name) |]
+      [| MkExpected (field ms' h' "target" target) (field ms' h' "arm" name) |]
 
 claims : Nat -> Here -> Json -> Reading ClaimsDesc
 claims f h j = do
@@ -684,6 +721,10 @@ claims f h j = do
         "payload" => Got AtPayload
         "claim" => AtClaim <$> field ms' h' "claim" name
         _ => unknownKind h' k
+    role : Here -> Json -> Reading MembershipRoleDesc
+    role h' j' = do
+      ms' <- object h' j'
+      [| MkMembershipRole (field ms' h' "key" string) (field ms' h' "value" name) |]
     src : Here -> Json -> Reading ClaimsSourceDesc
     src h' j' = do
       ms' <- object h' j'
@@ -691,6 +732,8 @@ claims f h j = do
       case k of
         "token" => SourceToken <$> field ms' h' "at" at
         "attested" => Got SourceAttested
+        "membership" =>
+          [| SourceMembership (field ms' h' "organization" name) (field ms' h' "roles" (elementsNE role)) |]
         _ => unknownKind h' k
 
 policy : Nat -> Here -> Json -> Reading PolicyDesc
@@ -722,10 +765,15 @@ policy f h j = do
 principal : Here -> Json -> Reading PrincipalDesc
 principal h j = do
   ms <- object h j
-  [| MkPrincipal (field ms h "name" name) (field ms h "claims" (elements name)) (field ms h "reads" (elements name))
+  [| MkPrincipal (field ms h "name" name) (field ms h "claims" (elements name)) (field ms h "gates" (elements gate))
+                 (field ms h "reads" (elements name))
                  (field ms h "updates" (elements name)) (field ms h "releases" (elements release))
                  (field ms h "hiddenReads" (elements name)) |]
   where
+    gate : Here -> Json -> Reading PrincipalGateDesc
+    gate h' j' = do
+      ms' <- object h' j'
+      [| MkPrincipalGate (field ms' h' "program" name) (field ms' h' "gate" name) |]
     release : Here -> Json -> Reading ReleaseDesc
     release h' j' = do
       ms' <- object h' j'
@@ -1196,6 +1244,11 @@ recordedInterface f h j = do
                                   _ => bad h' "is not an integer")
   [| MkInterface (field ms h "installation" installation) (field ms h "window" (interfaceWindow f)) |]
 
+gateDecl : Nat -> Here -> Json -> Reading GateDesc
+gateDecl f h j = do
+  ms <- object h j
+  [| MkGate (field ms h "name" name) (field ms h "predicate" (expr f)) |]
+
 schema : Nat -> Here -> Json -> Reading SchemaDesc
 schema f h j = do
   ms <- object h j
@@ -1208,7 +1261,7 @@ schema f h j = do
               (field ms h "updatePrograms" (elements (updateProgram f))) (field ms h "principals" (elements principal))
               (field ms h "loginRoles" (elements loginRole)) (field ms h "endpoints" (elements endpoint))
               (field ms h "flows" (elements (flow f))) (field ms h "exports" (elements exportDecl))
-              (field ms h "imports" (elements (importDecl f))) |]
+              (field ms h "imports" (elements (importDecl f))) (field ms h "gates" (elements (gateDecl f))) |]
 
 description : Nat -> Here -> Json -> Reading SemanticDesc
 description f h j = do
@@ -1449,7 +1502,8 @@ read j = do
   e <- field ms [] "emit" emitMap
   i <- field ms [] "interfaces" (elements (recordedInterface f))
   t <- field ms [] "spans" spanTable
-  pure (MkCompileInput d i t e)
+  k <- field ms [] "installation" installation
+  pure (MkCompileInput d i t e k)
 
 ||| Reads a compile input from its parsed value: `GZ0002` for another format or version,
 ||| `GZ0001` for anything else that is not the canonical value of a compile input of this version.

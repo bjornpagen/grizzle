@@ -1163,7 +1163,8 @@ export const importDesc = (shared: Json): Imported => {
 			endpoints: layerName === root ? endpoints : [],
 			flows: [],
 			exports: [],
-			imports: []
+			imports: [],
+			gates: []
 		}
 	})
 	return {
@@ -1201,6 +1202,7 @@ const emptyLayer = (name: string): Schema => ({
 	loginRoles: [],
 	endpoints: [],
 	flows: [],
+	gates: [],
 	exports: [],
 	imports: []
 })

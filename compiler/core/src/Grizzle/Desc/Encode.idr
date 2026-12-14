@@ -324,10 +324,20 @@ relationExpr (RelNearest i by c) = arm "nearest" [("input", relationExpr i), ("b
 relationExpr (RelPage i by f) =
   arm "page" [("input", relationExpr i), ("by", seqNE (mapNE ordering by)), ("form", str (pageFormText f))]
 
+callerFlags : CallerPatternFlags -> Json
+callerFlags f = JArray (map str (callerFlagTexts f))
+
 paramType : ParamTypeDesc -> Json
 paramType (ParamScalar t) = arm "scalar" [("type", type t)]
-paramType (ParamRelation h) = arm "relation" [("heading", attributesNE h)]
-paramType ParamPattern = arm "pattern" []
+paramType (ParamRelation h) = arm "relation" [("heading", setNE (mapNE paramColumn h))]
+  where
+    paramColumn : ParamColumnDesc -> Json
+    paramColumn c = obj [("name", name c.name), ("column", kind c.column)]
+      where
+        kind : ParamColumnKindDesc -> Json
+        kind (ColumnValue t) = arm "value" [("type", type t)]
+        kind (ColumnPattern f) = arm "pattern" [("flags", callerFlags f)]
+paramType (ParamPattern f) = arm "pattern" [("flags", callerFlags f)]
 
 params : List ParamDesc -> Json
 params ps = set (map (\p => obj [("name", name p.name), ("type", paramType p.type)]) ps)
@@ -355,11 +365,16 @@ baseAttribute : BaseAttributeDesc -> Json
 baseAttribute a = obj [("name", name a.name), ("type", type a.type), ("writing", writing a.writing)]
 
 definition : DefinitionDesc -> Json
-definition (DefinitionBase m as) = arm "base" [("writeMode", writeMode m), ("attributes", setNE (mapNE baseAttribute as))]
+definition (DefinitionBase m g as) =
+  arm "base" [("writeMode", writeMode m), ("lockGroup", lockGroupRef g), ("attributes", setNE (mapNE baseAttribute as))]
+  where
+    lockGroupRef : LockGroupRefDesc -> Json
+    lockGroupRef LockedWhole = arm "none" []
+    lockGroupRef (LockedBy n) = arm "group" [("name", name n)]
   where
     writeMode : WriteModeDesc -> Json
     writeMode WriteInsertOnly = arm "insertOnly" []
-    writeMode (WriteMutable g) = arm "mutable" [("lockGroup", name g)]
+    writeMode WriteMutable = arm "mutable" []
 definition (DefinitionDerived h b) = arm "derived" [("heading", attributesNE h), ("body", relationExpr b)]
 
 relation : RelationDesc -> Json
@@ -425,7 +440,13 @@ updateProgram : UpdateProgramDesc -> Json
 updateProgram u =
   obj [ ("name", name u.name), ("mode", str (programModeText u.mode)), ("params", params u.params)
       , ("changes", setNE (mapNE change u.changes)), ("reads", set (map readBack u.reads))
-      , ("expected", set (map (\e => obj [("constraint", name e.constraint), ("arm", name e.arm)]) u.expected)) ]
+      , ("expected", set (map expected u.expected)) ]
+  where
+    target : ExpectedTargetDesc -> Json
+    target (TargetConstraint n) = arm "constraint" [("name", name n)]
+    target (TargetPrimaryKey r) = arm "primaryKey" [("relation", name r)]
+    expected : ExpectedDesc -> Json
+    expected e = obj [("target", target e.target), ("arm", name e.arm)]
 
 claims : ClaimsDesc -> Json
 claims c = obj [("name", name c.name), ("attributes", attributesNE c.attributes), ("source", src c.source)]
@@ -433,9 +454,13 @@ claims c = obj [("name", name c.name), ("attributes", attributesNE c.attributes)
     at : TokenAtDesc -> Json
     at AtPayload = arm "payload" []
     at (AtClaim n) = arm "claim" [("claim", name n)]
+    role : MembershipRoleDesc -> Json
+    role r = obj [("key", str r.key), ("value", name r.value)]
     src : ClaimsSourceDesc -> Json
     src (SourceToken a) = arm "token" [("at", at a)]
     src SourceAttested = arm "attested" []
+    src (SourceMembership o rs) =
+      arm "membership" [("organization", name o), ("roles", setNE (mapNE role rs))]
 
 policyTuples : PolicyTuplesDesc -> Json
 policyTuples PolicyAll = arm "all" []
@@ -454,7 +479,8 @@ policy p = obj [("principal", name p.principal), ("relation", name p.relation), 
 principal : PrincipalDesc -> Json
 principal p =
   obj [ ("name", name p.name), ("claims", names p.claims), ("reads", names p.reads), ("updates", names p.updates)
-      , ("releases", set (map release p.releases)), ("hiddenReads", names p.hiddenReads) ]
+      , ("releases", set (map release p.releases)), ("hiddenReads", names p.hiddenReads)
+      , ("gates", set (map (\g => obj [("program", name g.program), ("gate", name g.gate)]) p.gates)) ]
   where
     release : ReleaseDesc -> Json
     release r = obj [("relation", name r.relation), ("kind", str (releaseKindText r.kind))]
@@ -665,7 +691,8 @@ schema s =
       , ("queries", set (map query s.queries)), ("updatePrograms", set (map updateProgram s.updatePrograms))
       , ("principals", set (map principal s.principals)), ("loginRoles", set (map loginRole s.loginRoles))
       , ("endpoints", set (map endpoint s.endpoints)), ("flows", set (map flow s.flows))
-      , ("exports", set (map exportDecl s.exports)), ("imports", set (map importDecl s.imports)) ]
+      , ("exports", set (map exportDecl s.exports)), ("imports", set (map importDecl s.imports))
+      , ("gates", set (map (\g => obj [("name", name g.name), ("predicate", expr g.predicate)]) s.gates)) ]
 
 ||| A layer with its position as built, so two layers of one name stay two (the reader refuses the second).
 Layer : Type
@@ -884,7 +911,8 @@ export
 encodeInputJson : CompileInput -> Json
 encodeInputJson i =
   obj [ ("format", str formatName), ("version", JInt formatVersion), (descriptionMember, encodeDescJson i.description)
-      , ("interfaces", interfacesJson i.interfaces), ("spans", spanTable i.spans), ("emit", emitMap i.emit) ]
+      , ("interfaces", interfacesJson i.interfaces), ("installation", installation i.installation)
+      , ("spans", spanTable i.spans), ("emit", emitMap i.emit) ]
 
 ||| The compile input's canonical text, the wire form.
 export

@@ -98,12 +98,20 @@ export const align = Qti.updateProgram(
 				s.semijoin(Item, (m) => m.on("id", t.item).on("author", s.claim(Session, "sub")))
 			)
 	],
-	[{ constraint: alignedItem, arm: "unknownItem" }]
+	[{ target: alignedItem, arm: "unknownItem" }]
 )
 
 /** The server's attested staff role, beside the token's subject: a request with no attestation holds no Staff tuple. */
 export const Staff = Qti.claims("Staff", { role: g.str.bytes(32) }, g.claimsFrom.attested)
-export const Author = Qti.principal("author", [Session, Staff], [itemsByStandard], [align], [], [])
+export const Author = Qti.principal(
+	"author",
+	[Session, Staff],
+	[itemsByStandard],
+	[align],
+	[],
+	[],
+	[]
+)
 export const authorReadsItems = Qti.readPolicy(Author, Item, ["id", "title"], g.allTuples)
 export const authorReadsAlignments = Qti.readPolicy(
 	Author,

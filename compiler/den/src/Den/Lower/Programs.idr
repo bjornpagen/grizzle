@@ -195,7 +195,7 @@ resultProgram ns p h =
   MkUpdateProgram (ns.program p) ModeCall (paramsOf ByHolder)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome))) [insert ns RResult (one result)])
     [endedBack ns]
-    [MkExpected (ns.constraint CResultOfEnd) alreadyEnded]
+    [MkExpected (TargetConstraint (ns.constraint CResultOfEnd)) alreadyEnded]
 
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names.
 requeueing : FlowNames -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
@@ -206,7 +206,7 @@ requeueing ns p e ps lease how due =
   MkUpdateProgram (ns.program p) ModeCall (paramsOf e ++ ps)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how))) [insert ns RRequeue (one requeue)])
     [endedBack ns]
-    [MkExpected (ns.constraint CRequeueOfEnd) alreadyEnded]
+    [MkExpected (TargetConstraint (ns.constraint CRequeueOfEnd)) alreadyEnded]
 
 ||| The ends a live attempt asks for itself, never `lapsed` (the lapse program's alone).
 asked : NonEmpty How

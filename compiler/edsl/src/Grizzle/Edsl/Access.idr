@@ -79,7 +79,7 @@ principal _ s cl reads updates releases hidden =
   let at = MkDeclPath DeclPrincipal (MkQualName sn s)
       n = nameOf at "a principal" s in
   MkPrincipalDecl n
-    (lift3 (\nm, c, (rs, (us, (rel, hid))) => MkPrincipal nm c rs us rel hid) n (gatherAll principalClaimsName cl)
+    (lift3 (\nm, c, (rs, (us, (rel, hid))) => MkPrincipal nm c [] rs us rel hid) n (gatherAll principalClaimsName cl)
       (both (gatherAll readableName reads)
         (both (gatherAll (\(MkUpdates u) => programName u) updates)
           (both (gatherAll releaseDesc releases) (gatherAll readableName hidden)))))

@@ -191,7 +191,7 @@ baseHeading cat q as = andThen (outcomeList field as) (headingNamed q)
 
 -- How each attribute of a definition gets its value, by name.
 modesOf : DefinitionDesc -> TotalMap String FieldMode
-modesOf (DefinitionBase _ as) = mapFromList (map (\(MkBaseAttribute n _ w) => (nameText n, writingMode w)) (neToList as))
+modesOf (DefinitionBase _ _ as) = mapFromList (map (\(MkBaseAttribute n _ w) => (nameText n, writingMode w)) (neToList as))
 modesOf (DefinitionDerived as _) = mapFromList (map (\(Desc.Ast.MkAttribute n _) => (nameText n, Maintained)) (neToList as))
 
 export
@@ -258,12 +258,12 @@ declAt : Nat -> String -> Nat -> JsonPath
 declAt s member i = schemaAt s ++ [AtKey member, AtIndex i]
 
 headingFrom : Catalog -> QualName -> DefinitionDesc -> Outcome Heading
-headingFrom cat q (DefinitionBase _ as) = baseHeading cat q (neToList as)
+headingFrom cat q (DefinitionBase _ _ as) = baseHeading cat q (neToList as)
 headingFrom cat q (DefinitionDerived as _) = headingOf cat q (neToList as)
 
 modeFrom : DefinitionDesc -> WriteMode
-modeFrom (DefinitionBase WriteInsertOnly _) = InsertOnly
-modeFrom (DefinitionBase (WriteMutable _) _) = Mutable
+modeFrom (DefinitionBase WriteInsertOnly _ _) = InsertOnly
+modeFrom (DefinitionBase WriteMutable _ _) = Mutable
 modeFrom (DefinitionDerived _ _) = Derived
 
 -- The type names a layer declares.
@@ -1311,11 +1311,13 @@ paramEnv cat layer at ps = andThen (both (outcomeList scalar ps) (outcomeList ro
   where
     scalar : ParamDesc -> Outcome (List (String, ScalarTy))
     scalar (MkParam n (ParamScalar t)) = mapOutcome (\ty => [(nameText n, ty)]) (scalarOf cat t)
-    scalar (MkParam n ParamPattern) = Done [(nameText n, TyText)]
+    scalar (MkParam n (ParamPattern _)) = Done [(nameText n, TyText)]
     scalar _ = Done []
     rows : ParamDesc -> Outcome (List (String, Heading))
-    rows (MkParam n (ParamRelation h)) =
-      mapOutcome (\hd => [(nameText n, hd)]) (headingOf cat (MkQualName (MkSchemaName layer) (nameText n)) (neToList h))
+    rows (MkParam n (ParamRelation cs)) = case valueColumns cs of
+      Found h =>
+        mapOutcome (\hd => [(nameText n, hd)]) (headingOf cat (MkQualName (MkSchemaName layer) (nameText n)) (neToList h))
+      Missing => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented ("the pattern column of the relation parameter " ++ nameText n))) [])
     rows _ = Done []
 
 paramSpecs : Env -> List ParamDesc -> List ParamSpec
@@ -1518,7 +1520,7 @@ buildTuple cat h t =
 
 buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> RelEntry -> Outcome RelationIR
 buildRelation cat tuples (MkRelEntry h _ ks md def at) = case def of
-  DefinitionBase _ _ =>
+  DefinitionBase _ _ _ =>
     mapOutcome (MkRelationIR (relation h) h ks (Extensional md) at)
       (gatherAll (buildTuple cat h) (lookupMapOr [] (qualText (relation h)) tuples))
   DefinitionDerived _ body =>
@@ -1642,7 +1644,7 @@ principalsOf (MkSemanticDesc _ (MkNonEmpty s0 ss)) =
   foldl add emptyMap (concatMap layer (s0 :: ss))
   where
     layer : SchemaDesc -> List (String, DeclPath)
-    layer sd = concatMap (\(MkPrincipal n _ rs us _ _) =>
+    layer sd = concatMap (\(MkPrincipal n _ _ rs us _ _) =>
       let who = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName (nameText sd.name)) (nameText n)) in
       map (\r => (nameText r, who)) (rs ++ us)) sd.principals
     add : TotalMap String (List DeclPath) -> (String, DeclPath) -> TotalMap String (List DeclPath)

@@ -71,7 +71,10 @@ export const theQueryReadsItsRelationParameter = Effect.sync(() => {
 	assert.deepEqual(query.params, [
 		{
 			name: "digests",
-			type: { kind: "relation", heading: [{ name: "configDigest", type: { kind: "sha256" } }] }
+			type: {
+				kind: "relation",
+				heading: [{ name: "configDigest", column: { kind: "value", type: { kind: "sha256" } } }]
+			}
 		}
 	])
 	assert.deepEqual(query.body, {
@@ -307,7 +310,10 @@ export const theWriterChecks = (c: RelationParamCase) =>
 						[
 							{
 								name: "p",
-								type: { kind: "relation", heading: [{ name: "k", type: { kind: "sha256" } }] }
+								type: {
+									kind: "relation",
+									heading: [{ name: "k", column: { kind: "value", type: { kind: "sha256" } } }]
+								}
 							}
 						],
 						"p, declared once with its heading as declared"

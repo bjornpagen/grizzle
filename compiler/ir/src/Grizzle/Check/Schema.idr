@@ -341,7 +341,7 @@ relationRefusals : List Declared -> List RefinementDesc -> List LockGroupDesc ->
 relationRefusals ds rs groups layer p r =
   let rel = MkQualName layer r.name.text in
   case r.definition of
-    DefinitionBase mode attrs =>
+    DefinitionBase _ lockGroup attrs =>
       let as = neToList attrs in
       attributeRefusals rel p as
       ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
@@ -354,9 +354,9 @@ relationRefusals ds rs groups layer p r =
                        WritingComputed _ => [refuseAt at (NotImplemented "a computed attribute")]
                        WritingPosition _ => [refuseAt at (NotImplemented "a position attribute")])
                    (indexed as)
-      ++ (case mode of
-            WriteInsertOnly => []
-            WriteMutable g => lockGroupRefusals ds groups rel p r.key g)
+      ++ (case lockGroup of
+            LockedWhole => []
+            LockedBy g => lockGroupRefusals ds groups rel p r.key g)
     DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "definition"]) (NotImplemented "a derived relation")]
 
 --------------------------------------------------------------------------------
@@ -415,7 +415,7 @@ relationIn layers n =
 
 headingIn : RelationDesc -> List (String, TypeDesc)
 headingIn r = case r.definition of
-  DefinitionBase _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
+  DefinitionBase _ _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
   DefinitionDerived heading _ => map (\a => (a.name.text, a.type)) (neToList heading)
 
 noRepeats : List String -> Bool
@@ -533,7 +533,7 @@ mutual
 -- An insert-only base relation: an inclusion dependency between two is a native FOREIGN KEY PostgreSQL checks itself.
 insertOnlyBase : RelationDesc -> Bool
 insertOnlyBase r = case r.definition of
-  DefinitionBase WriteInsertOnly _ => True
+  DefinitionBase WriteInsertOnly _ _ => True
   _ => False
 
 -- A refinement type's base (an admitted refinement states no predicate), any other type itself.
@@ -684,7 +684,7 @@ checkConstraint layers l p k =
       Found (rel, rd) => case rd.definition of
         DefinitionDerived _ _ =>
           ConstraintRefused [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a tuple constraint over a derived relation")]
-        DefinitionBase _ _ =>
+        DefinitionBase _ _ _ =>
           let c = MkQualName l k.name.text in
           case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
             [] => TupleAdmitted (MkResolvedTuple (MkDeclPath DeclConstraint c) rel p pr)
@@ -798,7 +798,7 @@ export
 columnNamesOf : CheckedSchema -> QualName -> List String
 columnNamesOf c q = case relationOf c q of
   Found r => case r.definition of
-    DefinitionBase _ attrs => map (.name.text) (neToList attrs)
+    DefinitionBase _ _ attrs => map (.name.text) (neToList attrs)
     DefinitionDerived heading _ => map (.name.text) (neToList heading)
   Missing => []
 
@@ -812,7 +812,7 @@ export
 lockGroupKeyOf : CheckedSchema -> QualName -> LockGroupKey
 lockGroupKeyOf c q = case relationOf c q of
   Found r => case r.definition of
-    DefinitionBase (WriteMutable g) _ =>
+    DefinitionBase _ (LockedBy g) _ =>
       case firstFound (\s => findFirst (\l => l.name.text == g.text) s.lockGroups) (neToList c.desc.schemas) of
         Found l => InLockGroup (map (.name.text) (neToList l.key))
         Missing => NoLockGroup
@@ -831,7 +831,7 @@ relationNamed c n =
 export
 headingOf : RelationDesc -> List (String, TypeDesc)
 headingOf r = case r.definition of
-  DefinitionBase _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
+  DefinitionBase _ _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
   DefinitionDerived heading _ => map (\a => (a.name.text, a.type)) (neToList heading)
 
 ||| Whether a declaration of the kind and name stands in the schema.

@@ -493,7 +493,7 @@ export const cutOver = LearningCommons.updateProgram(
 			return { graph: l.graph, release: l.release, loaded: l.at }
 		})
 	],
-	[{ constraint: ActivationsMoveOn, arm: "rollsBack" }]
+	[{ target: ActivationsMoveOn, arm: "rollsBack" }]
 )
 /** metis standards src (logins module) line 152: every loaded release with its load's timestamp. */
 export const releases = LearningCommons.query("releases", (q) => {
@@ -520,6 +520,7 @@ export const ReleaseAdmin = LearningCommons.principal(
 	[Session, ClerkRole],
 	[releases, activations],
 	[loadRelease, cutOver],
+	[],
 	[],
 	[]
 )
@@ -570,6 +571,7 @@ export const Builder = LearningCommons.principal(
 	[currentRelease, myRole],
 	[],
 	[],
+	[],
 	[]
 )
 export const builderReadsActivations = LearningCommons.readPolicy(
@@ -603,7 +605,7 @@ export const commitRelease = LearningCommons.updateProgram(
 		u.insert(FrameworkStandard).fromInput("frameworkStandards"),
 		u.insert(ReleaseLoaded).fromInput("loaded")
 	],
-	[{ constraint: loadedOnce, arm: "loadedTwice" }]
+	[{ target: loadedOnce, arm: "loadedTwice" }]
 )
 /** The load's role: den's service, which states no claims. */
 export const StandardsLoader = LearningCommons.principal(
@@ -611,6 +613,7 @@ export const StandardsLoader = LearningCommons.principal(
 	[],
 	[],
 	[commitRelease],
+	[],
 	[],
 	[]
 )

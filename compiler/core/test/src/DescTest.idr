@@ -133,8 +133,12 @@ rParam p = MkParam p.name (pt p.type)
   where
     pt : ParamTypeDesc -> ParamTypeDesc
     pt (ParamScalar t) = ParamScalar (rType t)
-    pt (ParamRelation h) = ParamRelation (revNE (mapNE rAttr h))
-    pt ParamPattern = ParamPattern
+    pt (ParamRelation h) = ParamRelation (revNE (mapNE col h))
+      where
+        col : ParamColumnDesc -> ParamColumnDesc
+        col (MkParamColumn n (ColumnValue t)) = MkParamColumn n (ColumnValue (rType t))
+        col c = c
+    pt (ParamPattern f) = ParamPattern f
 
 rSide : SideDesc -> SideDesc
 rSide s = MkSide s.relation s.terms (reverse (rExprs s.whereConjuncts))
@@ -158,7 +162,7 @@ rRelation r = MkRelation r.name r.key (def r.definition)
     writing (WritingComputed e) = WritingComputed (rExpr e)
     writing w = w
     def : DefinitionDesc -> DefinitionDesc
-    def (DefinitionBase m as) = DefinitionBase m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
+    def (DefinitionBase m g as) = DefinitionBase m g (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
     def (DefinitionDerived h b) = DefinitionDerived (revNE (mapNE rAttr h)) (rRel b)
 
 rTuples : PolicyTuplesDesc -> PolicyTuplesDesc
@@ -240,6 +244,10 @@ rFlow f =
     root r = MkRoot r.name r.trigger r.source (rPayload r.input) (rSpawns r.start) (rFinish r.finish) r.exclusive
                     r.window r.precondition
 
+rClaimsSource : ClaimsSourceDesc -> ClaimsSourceDesc
+rClaimsSource (SourceMembership o rs) = SourceMembership o (revNE rs)
+rClaimsSource c = c
+
 rSchema : SchemaDesc -> SchemaDesc
 rSchema s =
   MkSchema s.name (reverse s.bases)
@@ -247,15 +255,16 @@ rSchema s =
     (reverse (map enum s.enumerations))
     (reverse (map (\x => MkSumType x.name (mapNE (\a => MkSumArm a.tag (reverse (map rAttr a.attributes)) (rCheck a.check)) x.arms)) s.sums))
     (reverse (map rRelation s.relations)) (reverse (map rConstraint s.constraints)) (reverse s.lockGroups)
-    (reverse s.functions) (reverse (map (\c => MkClaims c.name (revNE (mapNE rAttr c.attributes)) c.source) s.claims))
+    (reverse s.functions) (reverse (map (\c => MkClaims c.name (revNE (mapNE rAttr c.attributes)) (rClaimsSource c.source)) s.claims))
     (reverse (map rPolicy s.policies))
     (reverse (map (\q => MkQuery q.name q.cardinality (reverse (map rParam q.params)) (rRel q.body)) s.queries))
     (reverse (map rUpdate s.updatePrograms))
-    (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
+    (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.gates) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
     (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows))
     (reverse (map (\e => MkOwnerExport e.name e.relation (revNE e.roles)) s.exports))
     (reverse (map (\i => MkOwnerImport i.name i.installation i.exportName (revNE (mapNE rAttr i.heading))) s.imports))
+    (reverse (map (\g => MkGate g.name (rExpr g.predicate)) s.gates))
   where
     enum : EnumerationDesc -> EnumerationDesc
     enum e = case e.values of
@@ -281,6 +290,7 @@ permuted i =
   MkCompileInput (MkSemanticDesc i.description.root (revNE (mapNE rSchema i.description.schemas)))
                  (reverse (map rInterface i.interfaces))
                  (MkSpanTable (reverse i.spans.files) (map flipFile i.spans.spans)) (MkEmitMap (reverse i.emit.exports))
+                 i.installation
   where
     ||| A span's file index into the reversed files.
     flipFile : NodeSpan -> NodeSpan
@@ -358,7 +368,7 @@ roundTrip file text digest t =
           t3 = check (file ++ ": every set reversed writes the same text" ++ firstDiff (encodeInput p) text) (encodeInput p == text) t2
           t4 = check (file ++ ": every set reversed has the same digest")
                      (descDigestHex p.description == descDigestHex i.description) t3
-          bare = MkCompileInput i.description [] (MkSpanTable [] []) (MkEmitMap [])
+          bare = MkCompileInput i.description [] (MkSpanTable [] []) (MkEmitMap []) i.installation
           t5 = check (file ++ ": the sidecars are never hashed")
                      (andB (descDigestHex bare.description == descDigestHex i.description)
                            (encodeDesc bare.description == encodeDesc i.description)) t4
@@ -550,18 +560,23 @@ constraints =
 relations : List RelationDesc
 relations =
   [ MkRelation (nm "B") (ne (nm "z") [nm "a"])
-      (DefinitionBase (WriteMutable (nm "G"))
+      (DefinitionBase WriteMutable (LockedBy (nm "G"))
         (ne (MkBaseAttribute (nm "a") text WritingCaller)
             [ MkBaseAttribute (nm "b") (TypeScalar ScalarTimestamp) WritingTransactionTime
             , MkBaseAttribute (nm "c") (TypeScalar ScalarInt4) (WritingComputed pred)
             , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) (WritingPosition PositionUnordered)
             , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) (WritingPosition (PositionBy (nm "a"))) ]))
-  , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase WriteInsertOnly (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
+  , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase WriteInsertOnly (LockedBy (nm "G")) (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
+  , MkRelation (nm "W") (ne (nm "a") []) (DefinitionBase WriteMutable LockedWhole (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
   , MkRelation (nm "D") (ne (nm "a") []) (DefinitionDerived heading body) ]
 
 params : List ParamDesc
 params =
-  [ MkParam (nm "p") (ParamScalar text), MkParam (nm "rows") (ParamRelation heading), MkParam (nm "pat") ParamPattern ]
+  [ MkParam (nm "p") (ParamScalar text), MkParam (nm "rows") (ParamRelation (mapNE (\a => MkParamColumn a.name (ColumnValue a.type)) heading))
+  , MkParam (nm "pat") (ParamPattern (MkCallerPatternFlags True False))
+  , MkParam (nm "grid") (ParamRelation (ne (MkParamColumn (nm "k") (ColumnValue text))
+                                          [ MkParamColumn (nm "p") (ColumnPattern (MkCallerPatternFlags False False))
+                                          , MkParamColumn (nm "q") (ColumnPattern (MkCallerPatternFlags True True)) ])) ]
 
 payload : PayloadDesc
 payload =
@@ -618,7 +633,9 @@ schema fx n bases =
     , MkFn (nm "fn2") [] (ReturnsRelation heading (pos 7)) LanguagePlpgsql VolatilityStable "begin end"
     , MkFn (nm "fn3") [] (ReturnsScalar text) LanguageSql VolatilityVolatile "select 1" ]
     [ MkClaims (nm "C") heading (SourceToken AtPayload), MkClaims (nm "C2") heading (SourceToken (AtClaim (nm "org")))
-    , MkClaims (nm "C3") heading SourceAttested ]
+    , MkClaims (nm "C3") heading SourceAttested
+    , MkClaims (nm "C4") (ne (attr "role" (TypeEnum (nm "E") SubsetEvery)) [])
+               (SourceMembership (nm "STAFF_ORGANIZATION") (ne (MkMembershipRole "org:member" (nm "b")) [MkMembershipRole "org:admin" (nm "a")])) ]
     [ MkPolicy (nm "P") (nm "B") (RuleRead (ne (nm "b") [nm "a"]) PolicyAll)
     , MkPolicy (nm "P") (nm "B") (RuleInsert (PolicyWhere pred))
     , MkPolicy (nm "P") (nm "B") (RuleUpdate (ne (nm "a") []) PolicyAll (PolicyWhere ExprValue))
@@ -628,11 +645,13 @@ schema fx n bases =
         (ne (MkChange ChangeInsert (nm "B") (TuplesParam (nm "rows")) [ExprRow (nm "a")])
             [ MkChange ChangePut (nm "B") (TuplesExpr body) [], MkChange ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []
             , MkChange ChangeDelete (nm "B") (TuplesParam (nm "rows")) [] ])
-        [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
+        [MkReadBack (nm "back") body] [ MkExpected (TargetConstraint (nm "c1")) (nm "taken"), MkExpected (TargetConstraint (nm "c0")) (nm "missing")
+                                , MkExpected (TargetPrimaryKey (nm "B")) (nm "known") ]
     , MkUpdateProgram (nm "L") ModeLoad [] (ne (MkChange ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] ]
-    [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
+    [ MkPrincipal (nm "P") [nm "C", nm "C0"] [MkPrincipalGate (nm "U") (nm "staff"), MkPrincipalGate (nm "Q0") (nm "staff")]
+                  [nm "Q0", nm "B"] [nm "U"]
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
-    , MkPrincipal (nm "A") [] [] [] [] [] ]
+    , MkPrincipal (nm "A") [] [] [] [] [] [] ]
     [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (si 20) (si 5000)]
     [ EndpointMcp (nm "m") "M" (nm "web") (nm "P") "an endpoint" AppsReads
         (ne (MkTool (nm "Q0") "q0" ConfirmNone UiNone)
@@ -648,6 +667,7 @@ schema fx n bases =
     , MkOwnerExport (nm "E0") (nm "B") (ne (MkConsumerRole (fx.keyOf "analytics") (nm "Q")) []) ]
     [ MkOwnerImport (nm "I1") (fx.keyOf "metis") (nm "IssuedItem") (ne (attr "z" text) [attr "a" (TypeRefinement (nm "R"))])
     , MkOwnerImport (nm "I0") (fx.keyOf "metis") (nm "ItemObjective") (ne (attr "a" text) []) ]
+    [MkGate (nm "staff") pred, MkGate (nm "open") ExprValue]
 
 ||| Every advice arm.
 advice : List AdviceItemDesc
@@ -680,7 +700,7 @@ sink : Fixtures -> CompileInput
 sink fx =
   MkCompileInput (MkSemanticDesc (nm "Top") (ne (schema fx "Top" ["Base"]) [schema fx "Base" []])) (interfaces fx)
     (MkSpanTable (paths ["src/b.ts", "../x/a.ts"]) [MkNodeSpan 0 1 1 1 Refl Refl, MkNodeSpan 3 0 9 2 Refl Refl])
-    (MkEmitMap (concatMap exports (paths ["src/a.ts"])))
+    (MkEmitMap (concatMap exports (paths ["src/a.ts"]))) (fx.keyOf "shop")
   where
     ex : String -> (k : DeclKind) -> (0 _ : isExportKind k = True) -> ProjectPath -> Export
     ex n k p m = MkExport k p (nm n) m (nm ("X" ++ n))

@@ -106,7 +106,7 @@ stamped : Name -> BaseAttributeDesc
 stamped n = MkBaseAttribute n timestamp WritingTransactionTime
 
 inRoot : Name -> NonEmpty Name -> NonEmpty BaseAttributeDesc -> RelationDesc
-inRoot n k as = MkRelation n k (DefinitionBase (WriteMutable rootLockGroup) as)
+inRoot n k as = MkRelation n k (DefinitionBase WriteMutable (LockedBy rootLockGroup) as)
 
 ||| Every kind a claim names: each task kind, then each group's and each root's finish.
 taskKinds : Flow -> NonEmpty Name
@@ -131,7 +131,7 @@ relations ns =
       task = caller aTask sha256
       attempt = caller aAttempt natural in
   [ MkRelation (ns.relation RRoot) rootKey
-      (DefinitionBase WriteInsertOnly (MkNonEmpty root [caller aKind (enum ERootKind), stamped aAt]))
+      (DefinitionBase WriteInsertOnly LockedWhole (MkNonEmpty root [caller aKind (enum ERootKind), stamped aAt]))
   , inRoot (ns.relation RTask) taskKey (MkNonEmpty root [task, caller aKind (enum ETaskKind), caller aDue timestamp])
   , inRoot (ns.relation RClaim) attemptKey
       (MkNonEmpty root [task, attempt, caller aHolder sha256, stamped aAt, caller aUntil timestamp])

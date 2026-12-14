@@ -300,7 +300,7 @@ record SchemaObjects where
 relationObjects : CheckedSchema -> TupleChecks -> StoragePlan -> Refinements -> String -> JsonPath -> RelationDesc
                -> Outcome (List TableObj, List ForeignKeyObj)
 relationObjects cs tc sp rs layer p r = case r.definition of
-  DefinitionBase _ attrs => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cs tc rs layer p r attrs)
+  DefinitionBase _ _ attrs => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cs tc rs layer p r attrs)
   DefinitionDerived _ _ => case storageOf sp (MkQualName (MkSchemaName layer) r.name.text) of
     Found (Stored _)   => notYet p "a stored derived relation"
     Found (Computed _) => Done ([], [])

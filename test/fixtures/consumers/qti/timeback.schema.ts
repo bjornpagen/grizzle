@@ -72,8 +72,8 @@ export const loadModulePaths = TimebackStored.updateProgram(
 )
 
 /** logins.ts:158, 167: the reader reads (its v1 role reads MediaFile too, for mediaExtensionsOf), the loader loads. */
-export const Reader = TimebackStored.principal("reader", [], [modulePathsOf], [], [], [])
-export const Loader = TimebackStored.principal("loader", [], [], [loadModulePaths], [], [])
+export const Reader = TimebackStored.principal("reader", [], [modulePathsOf], [], [], [], [])
+export const Loader = TimebackStored.principal("loader", [], [], [loadModulePaths], [], [], [])
 export const readerReadsMediaFile = TimebackStored.readPolicy(
 	Reader,
 	MediaFile,

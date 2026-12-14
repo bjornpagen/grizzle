@@ -177,7 +177,7 @@ changeRefusals c params p ch =
     Missing => [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation ch.relation.text NoNearest)]
     Found (rel, r) => case r.definition of
       DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "relation"]) (RelationNotMutable rel)]
-      DefinitionBase _ attrs =>
+      DefinitionBase _ _ attrs =>
         (if null ch.guards then [] else notYet (p ++ [AtKey "guards"]) "a change's guards")
         ++ (case ch.op of
               ChangeInsert => insertRefusals rel (neToList attrs)
@@ -189,7 +189,9 @@ changeRefusals c params p ch =
       TuplesParam n => case findFirst (\q => q.name == n) params of
         Missing => [refuseAt (p ++ [AtKey "tuples"]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)]
         Found q => case q.type of
-          ParamRelation heading =>
+          ParamRelation columns => case valueColumns columns of
+           Missing => notYet (p ++ [AtKey "tuples"]) "an insert of a relation parameter holding a pattern column"
+           Found heading =>
             let given = map (\a => (a.name.text, a.type)) (neToList heading)
                 written = filter (\a => case a.writing of { WritingCaller => True; _ => False }) attrs
             in concatMap (\(name, t) => case findFirst (\a => a.name.text == name) written of

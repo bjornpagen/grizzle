@@ -7,6 +7,7 @@
 import {
 	aggregateFns,
 	compareOps,
+	callerPatternFlags,
 	computeFns,
 	declKinds,
 	descFormat,
@@ -85,7 +86,18 @@ const rule = rec({
 })
 const param = rec({
 	name: str,
-	type: sum({ scalar: { type }, relation: { heading: set1(attribute) }, pattern: {} })
+	type: sum({
+		scalar: { type },
+		relation: {
+			heading: set1(
+				rec({
+					name: str,
+					column: sum({ value: { type }, pattern: { flags: set(oneOf(callerPatternFlags)) } })
+				})
+			)
+		},
+		pattern: { flags: set(oneOf(callerPatternFlags)) }
+	})
 })
 const policyTuples = sum({ all: {}, where: { predicate: expr } })
 const flowType = sum({ type: { type }, values: { values: seq1(str) } })
@@ -320,7 +332,11 @@ const schema = rec({
 		rec({
 			name: str,
 			attributes: set1(attribute),
-			source: sum({ token: { at: sum({ payload: {}, claim: { claim: str } }) }, attested: {} })
+			source: sum({
+				token: { at: sum({ payload: {}, claim: { claim: str } }) },
+				attested: {},
+				membership: { organization: str, roles: set1(rec({ key: str, value: str })) }
+			})
 		})
 	),
 	policies: set(
@@ -352,7 +368,12 @@ const schema = rec({
 				})
 			),
 			reads: set(rec({ name: str, body: relationExpr })),
-			expected: set(rec({ arm: str, constraint: str }))
+			expected: set(
+				rec({
+					arm: str,
+					target: sum({ constraint: { name: str }, primaryKey: { relation: str } })
+				})
+			)
 		})
 	),
 	principals: set(
@@ -362,7 +383,8 @@ const schema = rec({
 			reads: set(str),
 			updates: set(str),
 			releases: set(rec({ relation: str, kind: oneOf(["guarded", "interactive"]) })),
-			hiddenReads: set(str)
+			hiddenReads: set(str),
+			gates: set(rec({ program: str, gate: str }))
 		})
 	),
 	loginRoles: set(rec({ name: str, principals: set1(str), connections: int, slaMillis: int })),
@@ -479,6 +501,7 @@ const schema = rec({
 			pauseHandles: set(str)
 		})
 	),
+	gates: set(rec({ name: str, predicate: expr })),
 	exports: set(rec({ name: str, relation: str, roles: set1(consumerRole) })),
 	imports: set(rec({ name: str, installation: str, export: str, heading: set1(attribute) }))
 })
