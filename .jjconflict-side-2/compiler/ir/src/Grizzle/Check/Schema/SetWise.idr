@@ -60,6 +60,7 @@ import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.KeySize
 import Grizzle.Check.Schema.Side
+import Grizzle.Check.Schema.TupleConstraint
 
 %default total
 
@@ -115,18 +116,37 @@ data Containment : Type where
   ||| and each parent row the transaction made leave is sought in the child (its old paired values), each child
   ||| row found sought in the parent again, locked the same way.
   ProbeBothWays : (parent : IndexDemand) -> (child : IndexDemand) -> (lock : ParentLock) -> Containment
+  ||| The parent is a constant relation (`values`): each child row's paired values are one of these rows', a row-local
+  ||| CHECK on the child (the child's selection, where it has one, guarding it), no probe at all.
+  MemberOfConstant : (rows : List (NonEmpty ValueDesc)) -> Containment
+  ||| Both sides are constant relations and every row the child names holds its paired values in a row the parent
+  ||| names: decided here, nothing runs.
+  HoldsByConstants : Containment
 
 export
 Eq Containment where
   ProbeArrivals p == ProbeArrivals q = p == q
   ProbeBothWays p c l == ProbeBothWays q d m = andB (p == q) (andB (c == d) (l == m))
+  HoldsByConstants == HoldsByConstants = True
+  MemberOfConstant a == MemberOfConstant b =
+    andB (length a == length b) (all (\(x, y) => all (uncurry eqValue) (zip (neToList x) (neToList y))) (zip a b))
+    where
+      eqValue : ValueDesc -> ValueDesc -> Bool
+      eqValue (ValueText s) (ValueText t) = s == t
+      eqValue (ValueInteger s) (ValueInteger t) = s.text == t.text
+      eqValue (ValueDecimal s) (ValueDecimal t) = s.text == t.text
+      eqValue (ValueBoolean s) (ValueBoolean t) = s == t
+      eqValue (ValueTyped _ s) (ValueTyped _ t) = s == t
+      eqValue _ _ = False
   _ == _ = False
 
-||| The index demands a containment's probes make, the parent's first.
+||| The index demands a containment's probes make, the parent's first (a constant parent's make none).
 export
-containmentDemands : Containment -> NonEmpty IndexDemand
-containmentDemands (ProbeArrivals p) = MkNonEmpty p []
-containmentDemands (ProbeBothWays p c _) = MkNonEmpty p [c]
+containmentDemands : Containment -> List IndexDemand
+containmentDemands (ProbeArrivals p) = [p]
+containmentDemands (ProbeBothWays p c _) = [p, c]
+containmentDemands (MemberOfConstant _) = []
+containmentDemands HoldsByConstants = []
 
 ||| Which rows of a side a containment names: every one, or those its selection picks, with the attributes the
 ||| selection reads (by name and heading position, each once): a write of one moves a row into or out of the side.
@@ -164,13 +184,6 @@ derivedSideConstruct = "an inclusion dependency over a derived relation (a set-w
 export
 overlapConstruct : String
 overlapConstruct = "an overlap term of a set-wise inclusion"
-
--- What the writes the schema allows can do to a side's rows; a derived side is refused at the constraint's rule.
-rowChange : JsonPath -> RelationDesc -> Verdict RowChange
-rowChange rule r = case r.definition of
-  DefinitionBase WriteInsertOnly _ => Accepted OnlyArrive
-  DefinitionBase (WriteMutable _) _ => Accepted ArriveAndLeave
-  DefinitionDerived _ _ => declinedAt rule (NotImplemented derivedSideConstruct)
 
 -- The heading positions as a set, ascending, each once.
 positionSet : NonEmpty Bits32 -> NonEmpty Bits32
@@ -252,15 +265,155 @@ parentLock p = case p.rows of
     if all (\col => elem col.attribute (map (.text) (neToList p.desc.key))) (neToList p.columns) then KeyShareLock
     else ShareLock
 
+-- A side's relation as a containment reads it: a base relation and what writes do to its rows, a constant relation's
+-- rows (each value by attribute name), or a derived relation of rules (its probes are its definition's delta).
+data SideRelation = BaseRows RowChange | ConstantRows (List (List (String, ValueDesc))) | RuleRows
+
+sideRelation : RelationDesc -> SideRelation
+sideRelation r = case r.definition of
+  DefinitionBase WriteInsertOnly _ => BaseRows OnlyArrive
+  DefinitionBase (WriteMutable _) _ => BaseRows ArriveAndLeave
+  DefinitionDerived _ (RelValues heading tuples) =>
+    let names = map (\a => a.name.text) (neToList heading) in ConstantRows (map (zip names) tuples)
+  DefinitionDerived _ _ => RuleRows
+
+-- Two values one: the same kind and the same canonical text.
+valueEq : ValueDesc -> ValueDesc -> Bool
+valueEq (ValueText a) (ValueText b) = a == b
+valueEq (ValueInteger a) (ValueInteger b) = a.text == b.text
+valueEq (ValueDecimal a) (ValueDecimal b) = a.text == b.text
+valueEq (ValueBoolean a) (ValueBoolean b) = a == b
+valueEq (ValueTyped _ a) (ValueTyped _ b) = a == b
+valueEq _ _ = False
+
+-- A term of a selection over one constant row: a value, or Missing where this check cannot evaluate it.
+termValue : List (String, ValueDesc) -> ExprDesc -> Lookup ValueDesc
+termValue row (ExprField a) = lookupAssoc a.text row
+termValue row (ExprRow a) = lookupAssoc a.text row
+termValue _ (ExprLiteral v) = Found v
+termValue _ _ = Missing
+
+mutual
+  -- A selection's predicate over one constant row: its truth, or Missing where this check cannot evaluate it (only
+  -- equalities and inequalities of attributes and literals, under and, or and not).
+  holdsOn : List (String, ValueDesc) -> ExprDesc -> Lookup Bool
+  holdsOn row (ExprCompare CompareEq l r) = case (termValue row l, termValue row r) of
+    (Found a, Found b) => Found (valueEq a b)
+    _ => Missing
+  holdsOn row (ExprCompare CompareNe l r) = case (termValue row l, termValue row r) of
+    (Found a, Found b) => Found (not (valueEq a b))
+    _ => Missing
+  holdsOn row (ExprAnd (MkNonEmpty x xs)) = case (holdsOn row x, holdsAll row xs) of
+    (Found a, Found b) => Found (andB a b)
+    _ => Missing
+  holdsOn row (ExprOr (MkNonEmpty x xs)) = case (holdsOn row x, holdsAny row xs) of
+    (Found a, Found b) => Found (orB a b)
+    _ => Missing
+  holdsOn row (ExprNot x) = mapLookup not (holdsOn row x)
+  holdsOn _ (ExprLiteral (ValueBoolean b)) = Found b
+  holdsOn _ _ = Missing
+
+  holdsAll : List (String, ValueDesc) -> List ExprDesc -> Lookup Bool
+  holdsAll _ [] = Found True
+  holdsAll row (x :: xs) = case (holdsOn row x, holdsAll row xs) of
+    (Found a, Found b) => Found (andB a b)
+    _ => Missing
+
+  holdsAny : List (String, ValueDesc) -> List ExprDesc -> Lookup Bool
+  holdsAny _ [] = Found False
+  holdsAny row (x :: xs) = case (holdsOn row x, holdsAny row xs) of
+    (Found a, Found b) => Found (orB a b)
+    _ => Missing
+
+||| The refusal of a selection over a constant relation that this check cannot evaluate.
+export
+constantSelectionConstruct : String
+constantSelectionConstruct = "a selection over a constant relation beyond equalities of its attributes and literals"
+
+-- A constant side's rows its selection picks, or refused at the side's `where`.
+pickedRows : JsonPath -> ResolvedSide -> List (List (String, ValueDesc)) -> Verdict (List (List (String, ValueDesc)))
+pickedRows at s rows = case s.rows of
+  AllRows => Accepted rows
+  SelectedRows sel =>
+    let preds = map rowTerm (neToList sel.conjuncts)
+        judged = map (\row => (row, holdsAll row preds)) rows
+    in if any (\(_, j) => case j of { Missing => True; Found _ => False }) judged
+         then declinedAt (at ++ [AtKey "where"]) (NotImplemented constantSelectionConstruct)
+         else Accepted (map fst (filter (\(_, j) => case j of { Found True => True; _ => False }) judged))
+
+-- A row's values at the side's paired attributes, in the pairs' order (Missing where the row lacks one: the checker
+-- resolved every paired attribute against the heading, so never).
+pairedValues : NonEmpty SideColumn -> List (String, ValueDesc) -> Lookup (NonEmpty ValueDesc)
+pairedValues (MkNonEmpty c cs) row = case (lookupAssoc c.attribute row, allValues cs) of
+  (Found v, Found vs) => Found (MkNonEmpty v vs)
+  _ => Missing
+  where
+    allValues : List SideColumn -> Lookup (List ValueDesc)
+    allValues [] = Found []
+    allValues (x :: xs) = case (lookupAssoc x.attribute row, allValues xs) of
+      (Found v, Found vs) => Found (v :: vs)
+      _ => Missing
+
+pairedAll : NonEmpty SideColumn -> List (List (String, ValueDesc)) -> Lookup (List (NonEmpty ValueDesc))
+pairedAll _ [] = Found []
+pairedAll cols (r :: rs) = case (pairedValues cols r, pairedAll cols rs) of
+  (Found v, Found vs) => Found (v :: vs)
+  _ => Missing
+
+sameValues : NonEmpty ValueDesc -> NonEmpty ValueDesc -> Bool
+sameValues a b = andB (length (neToList a) == length (neToList b)) (all (uncurry valueEq) (zip (neToList a) (neToList b)))
+
 ||| An inclusion dependency no native FOREIGN KEY checks unplanned, decided into its commit-time probes, or refused.
 ||| The child's demand is refused only where a probe makes it: where the parent may lose rows.
 export
 checkSetWise : (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
 checkSetWise k refs rule c p =
-  case both (rowChange rule c.desc) (rowChange rule p.desc) of
-    Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
-    Accepted (cc, pc) => case (c.terms, p.terms) of
+  case (sideRelation c.desc, sideRelation p.desc) of
+    (BaseRows cc, ConstantRows prows) => memberOf cc prows
+    (ConstantRows crows, ConstantRows prows) => constants crows prows
+    (BaseRows cc, BaseRows pc) => probed cc pc
+    _ => declinedAt rule (NotImplemented derivedSideConstruct)
+  where
+   pairs : NonEmpty (Bits32, Bits32)
+   pairs = zipNe (neMap (.position) c.columns) (neMap (.position) p.columns)
+
+   names : NonEmpty (String, String)
+   names = zipNe (neMap (.attribute) c.columns) (neMap (.attribute) p.columns)
+
+   overlapFree : Verdict ()
+   overlapFree = case (c.terms, p.terms) of
+     (WithOverlap _, _) => declinedAt (rule ++ [AtKey "from", AtKey "terms"]) (NotImplemented overlapConstruct)
+     (_, WithOverlap _) => declinedAt (rule ++ [AtKey "to", AtKey "terms"]) (NotImplemented overlapConstruct)
+     (AttributesOnly, AttributesOnly) => Accepted ()
+
+   -- a constant parent's rows it names, at its paired attributes
+   parentValues : List (List (String, ValueDesc)) -> Verdict (List (NonEmpty ValueDesc))
+   parentValues prows = case pickedRows (rule ++ [AtKey "to"]) p prows of
+     Declined rs => Declined rs
+     Accepted picked => case pairedAll p.columns picked of
+       Found vs => Accepted vs
+       Missing => declinedAt (rule ++ [AtKey "to"]) (NotImplemented constantSelectionConstruct)
+
+   memberOf : RowChange -> List (List (String, ValueDesc)) -> Verdict SetWiseInclusion
+   memberOf cc prows = case both overlapFree (both (sideFilter (rule ++ [AtKey "from"]) c) (parentValues prows)) of
+     Declined rs => Declined rs
+     Accepted ((), (cf, vs)) =>
+       Accepted (MkSetWiseInclusion k c.relation p.relation pairs names cf EveryRowOf cc OnlyArrive (MemberOfConstant vs))
+
+   constants : List (List (String, ValueDesc)) -> List (List (String, ValueDesc)) -> Verdict SetWiseInclusion
+   constants crows prows =
+     case both overlapFree (both (pickedRows (rule ++ [AtKey "from"]) c crows) (parentValues prows)) of
+       Declined rs => Declined rs
+       Accepted ((), (picked, vs)) => case pairedAll c.columns picked of
+         Missing => declinedAt (rule ++ [AtKey "from"]) (NotImplemented constantSelectionConstruct)
+         Found cvs => case filter (\x => not (any (sameValues x) vs)) cvs of
+           [] => Accepted (MkSetWiseInclusion k c.relation p.relation pairs names EveryRowOf EveryRowOf OnlyArrive
+                             OnlyArrive HoldsByConstants)
+           (_ :: _) => declinedAt rule (InclusionDependencyViolated c.relation p.relation)
+
+   probed : RowChange -> RowChange -> Verdict SetWiseInclusion
+   probed cc pc = case (c.terms, p.terms) of
       (WithOverlap _, _) => declinedAt (rule ++ [AtKey "from", AtKey "terms"]) (NotImplemented overlapConstruct)
       (_, WithOverlap _) => declinedAt (rule ++ [AtKey "to", AtKey "terms"]) (NotImplemented overlapConstruct)
       (AttributesOnly, AttributesOnly) =>

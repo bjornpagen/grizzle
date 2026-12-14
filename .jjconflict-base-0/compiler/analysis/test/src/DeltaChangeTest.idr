@@ -364,6 +364,8 @@ probesFind pairs db ps =
 probesOf : Containment -> List ContainmentProbe
 probesOf (ProbeArrivals _) = [SeekParentOfArrivals]
 probesOf (ProbeBothWays _ _ _) = [SeekParentOfArrivals, SeekChildrenOfLeavers]
+probesOf (MemberOfConstant _) = []
+probesOf HoldsByConstants = []
 
 declaredProbes : RowChange -> List ContainmentProbe
 declaredProbes rows =

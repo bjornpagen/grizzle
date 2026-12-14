@@ -1017,15 +1017,20 @@ constraintsOfSchema cs rels =
       declared = map (\d => MkConstraintFacts (constraintRefOf d.path) NativeKey) (declaredKeys cs)
       tuples = map (\t => MkConstraintFacts (constraintRefOf t.tuplePath) NativeTuple) (resolvedTuples cs)
   in andThen (gatherAll inclusion (resolvedInclusions cs)) (\incs =>
-     mapOutcome (\sws => keys ++ declared ++ incs ++ sws ++ tuples) (gatherAll setWise (setWiseInclusions cs)))
+     mapOutcome (\sws => keys ++ declared ++ incs ++ concat sws ++ tuples) (gatherAll setWise (setWiseInclusions cs)))
   where
     inclusion : ResolvedInclusion -> Outcome ConstraintFacts
     inclusion i = case i.enforcement of
       Immediate => Done (MkConstraintFacts (constraintRefOf i.path) NativeInclusion)
       AtCommit => containmentFacts rels i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf
 
-    setWise : SetWiseInclusion -> Outcome ConstraintFacts
-    setWise s = containmentFacts rels s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows
+    -- a containment into a constant relation is a row CHECK on the child; one between constants is decided, and holds
+    setWise : SetWiseInclusion -> Outcome (List ConstraintFacts)
+    setWise s = case s.probes of
+      MemberOfConstant _ => Done [MkConstraintFacts (constraintRefOf s.path) NativeTuple]
+      HoldsByConstants => Done []
+      _ => mapOutcome (\f => [f]) (containmentFacts rels s.path s.child s.parent (neToList s.columns) s.childRows
+                                                     s.parentRows)
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
@@ -1226,7 +1231,7 @@ probeStatement (MkCommitProbe k SeekChildrenOfLeavers) =
 checkedContainments : CheckedSchema -> List RelationIR -> Outcome (List Checked)
 checkedContainments cs rels =
   andThen (gatherAll atCommit (filter isAtCommit (resolvedInclusions cs))) (\a =>
-    mapOutcome (a ++) (gatherAll setWise (setWiseInclusions cs)))
+    mapOutcome (\sw => a ++ concat sw) (gatherAll setWise (setWiseInclusions cs)))
   where
     isAtCommit : ResolvedInclusion -> Bool
     isAtCommit i = case i.enforcement of { AtCommit => True; Immediate => False }
@@ -1252,11 +1257,17 @@ checkedContainments cs rels =
     atCommit : ResolvedInclusion -> Outcome Checked
     atCommit i = checked i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf PlainRead
 
-    setWise : SetWiseInclusion -> Outcome Checked
-    setWise s = checked s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows (case s.probes of
-      ProbeArrivals _ => PlainRead
-      ProbeBothWays _ _ KeyShareLock => LockingProbe ForKeyShare
-      ProbeBothWays _ _ ShareLock => LockingProbe ForShare)
+    -- a containment into a constant relation probes nothing (a CHECK holds it), nor one decided between constants
+    setWise : SetWiseInclusion -> Outcome (List Checked)
+    setWise s = case s.probes of
+      ProbeArrivals _ => one PlainRead
+      ProbeBothWays _ _ KeyShareLock => one (LockingProbe ForKeyShare)
+      ProbeBothWays _ _ ShareLock => one (LockingProbe ForShare)
+      MemberOfConstant _ => Done []
+      HoldsByConstants => Done []
+      where
+        one : ParentRead -> Outcome (List Checked)
+        one pr = mapOutcome (\x => [x]) (checked s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows pr)
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.

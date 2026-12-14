@@ -63,7 +63,28 @@ cases =
       "../../core/test/desc-corpus/e2e-v1-0.desc" "catalogue/e2e-v1-0.json"
   , MkCase "e2e over a mutable Item: a batch insert bound to its lock group, the set-wise containment's parent probe"
       "catalogue/mutable-items.desc" "catalogue/mutable-items.json"
+  , MkCase "e2e with constant relations: Tag in a constant TagName is a row CHECK (no probe), Palette in TagName holds"
+      "catalogue/constant-tags.desc" "catalogue/constant-tags.json"
   ]
+
+||| Descriptions the schema check must refuse, each with the code it refuses with: a containment between constant
+||| relations some child row of which the parent lacks can never hold.
+refusalCases : List (String, String, String)
+refusalCases =
+  [ ("Palette holding a tag TagName lacks", "catalogue/constant-violated.desc", "GZ0408") ]
+
+covering
+runRefusal : (String, String, String) -> IO Bool
+runRefusal (label, path, code) = do
+  Right desc <- readFile path
+    | Left _ => do putStrLn ("FAIL " ++ label ++ ": cannot read " ++ path); pure False
+  case decodeInputBytes (bytesFromUtf8 (trim desc)) of
+    NotDecoded _ => do putStrLn ("FAIL " ++ label ++ ": the description does not decode"); pure False
+    Decoded i => case checkSchema i.description of
+      Refused rs => if any (\r => refusalCode r == code) (neToList rs)
+        then do putStrLn ("ok   " ++ label ++ " (" ++ code ++ ")"); pure True
+        else do putStrLn ("FAIL " ++ label ++ ": refused without " ++ code ++ ": " ++ joinBy "; " (map formatRefusal (neToList rs))); pure False
+      _ => do putStrLn ("FAIL " ++ label ++ ": not refused"); pure False
 
 covering
 runCase : Case -> IO Bool
@@ -87,4 +108,5 @@ covering
 main : IO ()
 main = do
   oks <- traverse runCase cases
-  if all id oks then exitSuccess else exitFailure
+  refused <- traverse runRefusal refusalCases
+  if all id (oks ++ refused) then exitSuccess else exitFailure
