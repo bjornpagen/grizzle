@@ -779,6 +779,12 @@ export
 refinementNamed : (s : CheckedSchema) -> QualName -> Lookup (Decl (envOf s) KRefinement)
 refinementNamed s q = findFirst (\d => declName (envOf s) d == q) (declarations (envOf s) KRefinement)
 
+||| The constraint a plan's violation names, by its qualified name: the boundary where a ConstraintRef, which names its
+||| constraint until slice 5 carries its Decl, reaches the catalogue. Deleted with that cut.
+export
+constraintNamed : (s : CheckedSchema) -> QualName -> Lookup (Decl (envOf s) KConstraint)
+constraintNamed s q = findFirst (\d => declName (envOf s) d == q) (declarations (envOf s) KConstraint)
+
 ||| A relation's column by its checked name.
 export
 column : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UserName -> Lookup (Column s r)
