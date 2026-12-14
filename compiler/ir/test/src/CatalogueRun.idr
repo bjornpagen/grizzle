@@ -73,6 +73,16 @@ failing "MkHolds"
   namesUnassumed : NamesCheck []
   namesUnassumed = checkNames MkHolds []
 
+-- Control: a vector type admitted under the entry's type-limit axiom.
+vectorUnderAssumption : (0 pg : Pg19Assumed) -> Outcome ScalarTy
+vectorUnderAssumption pg = vectorAt (axiomHolds pg AxTypeLimits) [] 3
+
+-- bug B28 (control vectorUnderAssumption): a declared numeric typmod or vector dimension admitted against PostgreSQL's
+-- and pgvector's bounds with no witness that they hold (fixedAt and vectorAt read 1000 and 16000 as bare literals).
+failing "MkHolds"
+  vectorUnassumed : Outcome ScalarTy
+  vectorUnassumed = vectorAt MkHolds [] 3
+
 -- A column of another relation is another type.
 failing "Mismatch between: r1 and r2"
   otherColumn : (r1, r2 : Decl s DeclRelation) -> Column s r1 -> Column s r2

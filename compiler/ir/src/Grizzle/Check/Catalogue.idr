@@ -1597,18 +1597,20 @@ known sc p k n = case lookupKind k n.text sc.declared of
   Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration k n.text NoNearest)) [])
 -- A fixed numeric typmod, refused at its node where PostgreSQL's bounds fail (the description's integers, never cast
 -- first: a value past Bits32 would wrap into range).
-fixedAt : JsonPath -> Integer -> Integer -> Outcome NumericPrecision
-fixedAt p pr sc =
+export
+fixedAt : (0 _ : Holds AxTypeLimits) -> JsonPath -> Integer -> Integer -> Outcome NumericPrecision
+fixedAt _ p pr sc =
   let refused = Refused (MkNonEmpty (refuseAt p (NumericTypmodOutOfRange pr sc)) []) in
-  if andB (andB (1 <= pr) (pr <= 1000)) (andB (-1000 <= sc) (sc <= 1000))
+  if andB (andB (1 <= pr) (pr <= cast pgNumericMaxPrecision)) (andB (-1000 <= sc) (sc <= 1000))
     then (case numericFixed (fromInteger pr) (fromInteger sc) of { Found np => Done np; Missing => refused })
     else refused
 
 -- A vector type, refused at its node where pgvector's bound fails.
-vectorAt : JsonPath -> Integer -> Outcome ScalarTy
-vectorAt p d =
+export
+vectorAt : (0 _ : Holds AxTypeLimits) -> JsonPath -> Integer -> Outcome ScalarTy
+vectorAt _ p d =
   let refused = Refused (MkNonEmpty (refuseAt p (VectorDimensionsOutOfRange d)) []) in
-  if andB (1 <= d) (d <= 16000)
+  if andB (1 <= d) (d <= cast pgVectorMaxDimensions)
     then (case vectorOf (fromInteger d) of { Found v => Done v; Missing => refused })
     else refused
 
@@ -1626,8 +1628,8 @@ typeOf : TypeNames -> JsonPath -> TypeDesc -> Outcome Typed
 typeOf _ _ (TypeScalar k) = Done (plainTyped (kindTy k))
 typeOf _ _ (TypeNumeric PrecisionAny) = Done (plainTyped (TyNumeric NumericAny))
 typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric NumericIntegral))
-typeOf _ p (TypeNumeric (PrecisionFixed pr sc)) =
-  mapOutcome (plainTyped . TyNumeric) (fixedAt p pr.value sc.value)
+typeOf tn p (TypeNumeric (PrecisionFixed pr sc)) =
+  mapOutcome (plainTyped . TyNumeric) (fixedAt (axiomHolds tn.assumed AxTypeLimits) p pr.value sc.value)
 typeOf sc p t@(TypeText pats _) =
   mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats)
 typeOf sc p (TypeRange e) =
@@ -1655,7 +1657,7 @@ typeOf sc p (TypeRange e) =
         CheckNone => Done ()
       _ => Done ()
     rangeOver _ = Done ()
-typeOf _ p (TypeVector d) = mapOutcome plainTyped (vectorAt p d.value)
+typeOf tn p (TypeVector d) = mapOutcome plainTyped (vectorAt (axiomHolds tn.assumed AxTypeLimits) p d.value)
 typeOf _ _ t@(TypeBytea _ c) = let b = boundOfDesc t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
 typeOf _ _ (TypeSearch c) = Done (plainTyped (TySearch c))
 typeOf sc p (TypeRefinement n) =
@@ -3102,8 +3104,8 @@ typeIn s p t = case t of
   TypeScalar k => Done (kindTy k)
   TypeNumeric PrecisionAny => Done (TyNumeric NumericAny)
   TypeNumeric PrecisionIntegral => Done (TyNumeric NumericIntegral)
-  TypeNumeric (PrecisionFixed pr sc) => mapOutcome TyNumeric (fixedAt p pr.value sc.value)
-  TypeVector d => vectorAt p d.value
+  TypeNumeric (PrecisionFixed pr sc) => mapOutcome TyNumeric (fixedAt (axiomHolds s.assumed AxTypeLimits) p pr.value sc.value)
+  TypeVector d => vectorAt (axiomHolds s.assumed AxTypeLimits) p d.value
   TypeBytea _ _ => Done TyBytea
   TypeSearch c => Done (TySearch c)
   where
