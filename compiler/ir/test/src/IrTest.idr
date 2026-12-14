@@ -25,6 +25,9 @@ import Grizzle.Program
 import Grizzle.Emit.Contract
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Sql
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Sql
+import Grizzle.Refusal
 
 %default covering
 
@@ -110,11 +113,28 @@ p = EParam
 qtiNames : SqlNames
 qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item")))
 
+-- ETransactionTime spelled through exprSql under a statement whose parameters are spelled by `param`: the statement
+-- supplies no reading, so every spelling of its own leaves the transaction time the database's transaction start.
+transactionTimeAs : (String -> ScalarTy -> SqlExpr NotNull) -> String
+transactionTimeAs param =
+  case exprSql (MkSqlRender catalogue (MkStatementSpelling (\_, _ => p 1) param (\_, _, _ => Done (p 2))))
+               (the (Expr [] TyTimestamp) ETransactionTime) of
+    Done e => printExpr e
+    _ => "refused"
+  where
+    catalogue : CatalogRender
+    catalogue = MkCatalogRender qtiNames (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item")))
+                  (\a => spell (UserColumn (user a))) (\_, _, _ => p 3) NoSumRender (\n => spell (Alias (cast n)))
+
 printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
       printExpr (scalarSql qtiNames (FnShard 4 (TyText ::: [TyInt4])) [ELit (LitText "a" Refl), ELit (LitInt 7)]),
       "\"__grizzle_qti\".shard_of(4, pg_catalog.sha256(\"__grizzle_qti\".frame(E'a') || \"__grizzle_qti\".frame(7)))")
+  , ("transaction time is the database transaction start, whatever the statement binds",
+      transactionTimeAs (\_, _ => p 0), "pg_catalog.transaction_timestamp()")
+  , ("a statement binding its parameters elsewhere spells transaction time alike",
+      transactionTimeAs (\_, _ => ELit (LitText "2000-01-01" Refl)), "pg_catalog.transaction_timestamp()")
   , ("pgvector's type and operator are qualified by their schema",
       printExpr (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
       "$1::grizzle_extensions.vector(3) OPERATOR(grizzle_extensions.<=>) $2::grizzle_extensions.vector(3)")

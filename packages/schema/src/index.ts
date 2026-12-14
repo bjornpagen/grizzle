@@ -285,7 +285,7 @@ const written = <T extends Ty>(
 	refusals: [...type.refusals, ...refusals.flatMap((r) => r.refusals)]
 })
 
-/** The transaction-time timestamp: the database's commit time of the update program that writes the tuple. */
+/** The transaction-time timestamp is the time the writing transaction began on the database clock. */
 export const transactionTime: BaseField<readonly ["prim", "timestamp"]> = written(
 	timestamp,
 	() => ({ kind: "transactionTime" }),

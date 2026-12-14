@@ -207,7 +207,7 @@ data CatalogFn
   | FnTranslate | FnReplace | FnBtrim | FnSubstr | FnSha256 | FnConvertFrom | FnDecode | FnEncode
   | FnFloat8Send | FnToTsvector | FnWebsearchToTsquery | FnPlainToTsquery | FnTsRank | FnTsRankCd | FnCardinality
   | FnArrayToString | FnLowerBound | FnUpperBound | FnRangeMerge | FnIsNormalized
-  | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnNow | FnRight
+  | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnTransactionTimestamp | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend
@@ -263,7 +263,7 @@ catalogFnName FnRangeMerge = "range_merge"
 catalogFnName FnIsNormalized = "is_normalized"
 catalogFnName FnPgSnapshotXmin = "pg_snapshot_xmin"
 catalogFnName FnPgVisibleInSnapshot = "pg_visible_in_snapshot"
-catalogFnName FnNow = "now"
+catalogFnName FnTransactionTimestamp = "transaction_timestamp"
 catalogFnName FnRight = "right"
 catalogFnName FnConvertTo = "convert_to"
 catalogFnName FnDiv = "div"

@@ -52,8 +52,8 @@ record CatalogRender where
   catAlias : Nat -> SqlIdent
 
 ||| One statement's half of a rendering, the lowering's, complete for every statement (no default to forget):
-||| `stmtColumn row attr` is attribute `attr` (by position) of the context's row `row`; its parameters, the claims
-||| accessor and the transaction-time stamp as that statement binds them.
+||| `stmtColumn row attr` is attribute `attr` (by position) of the context's row `row`. The statement also
+||| binds its parameters and claims.
 public export
 record StatementSpelling where
   constructor MkStatementSpelling
@@ -62,7 +62,6 @@ record StatementSpelling where
   ||| A claim by its claims declaration's and field's names, as the statement reads it (Outcome: the accessor's
   ||| spelling checks the names as Grizzle.Name's, and reports a name it cannot spell).
   stmtClaim : String -> String -> ScalarTy -> Outcome (SqlExpr NotNull)
-  stmtTransactionTime : SqlExpr NotNull
 
 ||| How a term is spelled: the installation's catalogue half and the statement's half.
 public export
@@ -184,7 +183,7 @@ mutual
   exprSql r (EParam n t) = Done (stmtParam (statement r) n t)
   exprSql r (EClaim c f t) = stmtClaim (statement r) c f t
   exprSql r (ELit t v) = sqlLit (sqlNames (catalogue r)) t v
-  exprSql r ETransactionTime = Done (stmtTransactionTime (statement r))
+  exprSql _ ETransactionTime = Done (EFnCall (Catalog FnTransactionTimestamp) [])
   exprSql r (EApply f as) = andThen (argsSql r as) (\xs => case listVect (fnArity f) xs of
     Found v => Done (scalarSql (sqlNames (catalogue r)) f v)
     Missing => ice "a scalar function applied to another number of arguments than its arity")

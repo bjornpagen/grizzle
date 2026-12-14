@@ -4,8 +4,11 @@
 module CheckRun
 
 import System
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
+import Grizzle.Refusal
+import Grizzle.Types
 import Grizzle.Check.Schema
 import ElabRun
 
@@ -35,9 +38,49 @@ check what ok = do
   putStrLn ((if ok then "ok   " else "FAIL ") ++ what)
   pure ok
 
+-- Desc's scalarKinds holds every scalar kind: kindListed has a case per constructor, so a new kind fails totality here
+-- until it is listed, and the check below cannot pass over a list that lacks one.
+kindListed : (k : ScalarKind) -> Elem k Grizzle.Desc.Ast.scalarKinds
+kindListed ScalarBool = Here
+kindListed ScalarInt2 = There Here
+kindListed ScalarInt4 = There (There Here)
+kindListed ScalarInt8 = There (There (There Here))
+kindListed ScalarNatural = There (There (There (There Here)))
+kindListed ScalarFloat4 = There (There (There (There (There Here))))
+kindListed ScalarFloat8 = There (There (There (There (There (There Here)))))
+kindListed ScalarMoney = There (There (There (There (There (There (There Here))))))
+kindListed ScalarDate = There (There (There (There (There (There (There (There Here)))))))
+kindListed ScalarTimestamp = There (There (There (There (There (There (There (There (There Here))))))))
+kindListed ScalarUuid = There (There (There (There (There (There (There (There (There (There Here)))))))))
+kindListed ScalarSha256 = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
+kindListed ScalarInet = There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
+kindListed ScalarCidr = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
+
+-- A description can pair a transaction-time stamp with any type. Only timestamp is admissible; a text is refused
+-- like every other non-timestamp type, at the attribute's writing, as GZ0211.
+transactionTimeType : TypeDesc -> Bool
+transactionTimeType ty =
+  let root = MkName "App" Refl
+      key = MkName "id" Refl
+      idAttr = MkBaseAttribute key (TypeScalar ScalarInt4) WritingCaller
+      stamp = MkBaseAttribute (MkName "written" Refl) ty WritingTransactionTime
+      rel = MkRelation (MkName "Event" Refl) (MkNonEmpty key []) (DefinitionBase WriteInsertOnly (MkNonEmpty idAttr [stamp]))
+      layer = MkSchema root [] [] [] [] [rel] [] [] [] [] [] [] [] [] [] [] []
+  in case (ty, checkSchema (MkSemanticDesc root (MkNonEmpty layer []))) of
+    (TypeScalar ScalarTimestamp, Done _) => True
+    (TypeScalar ScalarTimestamp, _) => False
+    (_, Refused (MkNonEmpty r@(MkRefusal (InDescription p)
+          (TransactionTimeType (MkQualName (MkSchemaName "App") "Event") "written")) [])) =>
+      andB (p == [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "definition", AtKey "attributes",
+                  AtIndex 1, AtKey "writing"])
+           (refusalCodeNumber r.kind == MkBelow32 211 Refl)
+    _ => False
+
 covering
 main : IO ()
 main = do
+  ts <- check "transaction time requires timestamp over all scalar kinds and a text"
+          (all transactionTimeType (TypeText [] BytesUnbounded :: map TypeScalar scalarKinds))
   b <- check "ReadingAttempt key text: two patterns, unbounded alone, bound 245 together" (case patternsBound attemptPatterns of
          PatternsAtMost n => n == 245
          _ => False)
@@ -56,4 +99,4 @@ main = do
   i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits [] [TypeText [] BytesUnbounded]))
   el <- elabChecks
-  if all id [b, t1, t2, e1, e2, i1, i2, el] then exitSuccess else exitWith (ExitFailure 1)
+  if all id [ts, b, t1, t2, e1, e2, i1, i2, el] then exitSuccess else exitWith (ExitFailure 1)

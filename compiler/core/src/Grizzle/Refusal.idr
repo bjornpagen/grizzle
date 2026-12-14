@@ -296,6 +296,8 @@ data RefusalKind : Type where
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
   VectorDimensionsOutOfRange : (dimensions : Bits32) -> RefusalKind
+  ||| The database can fill a transaction-time attribute only at type timestamp.
+  TransactionTimeType : (relation : QualName) -> (attribute : String) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -440,6 +442,7 @@ refusalCodeNumber (LiteralNotNfc _) = MkBelow32 207 Refl
 refusalCodeNumber (PatternRefused _ _) = MkBelow32 208 Refl
 refusalCodeNumber (NumericTypmodOutOfRange _ _) = MkBelow32 209 Refl
 refusalCodeNumber (VectorDimensionsOutOfRange _) = MkBelow32 210 Refl
+refusalCodeNumber (TransactionTimeType _ _) = MkBelow32 211 Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = MkBelow32 301 Refl
 refusalCodeNumber (UnboundedKeyText _ _) = MkBelow32 302 Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = MkBelow32 303 Refl

@@ -350,7 +350,9 @@ relationRefusals ds rs groups layer p r =
       ++ concatMap (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
                      case a.writing of
                        WritingCaller => []
-                       WritingTransactionTime => []
+                       WritingTransactionTime => case a.type of
+                         TypeScalar ScalarTimestamp => []
+                         _ => [refuseAt at (TransactionTimeType rel a.name.text)]
                        WritingComputed _ => [refuseAt at (NotImplemented "a computed attribute")]
                        WritingPosition _ => [refuseAt at (NotImplemented "a position attribute")])
                    (indexed as)

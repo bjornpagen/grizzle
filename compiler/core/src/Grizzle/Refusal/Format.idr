@@ -270,6 +270,8 @@ formatRefusalKind (PatternRefused pat (MkPatternFault off construct reason)) =
 formatRefusalKind (NumericTypmodOutOfRange p s) =
   "numeric(" ++ show p ++ ", " ++ show s ++ ") is not a PostgreSQL type: precision is 1 to 1000 and scale -1000 to 1000"
 formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
+formatRefusalKind (TransactionTimeType r a) =
+  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " takes the transaction time and must have type " ++ quoted "timestamp"
 formatRefusalKind (KeyTooWide r a bytes limit _) =
   "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit
     ++ " because of " ++ quoted a ++ "; bound its bytes, or key by an explicit SHA-256 digest of it"

@@ -155,7 +155,7 @@ public export
 data AttrSpec : (0 h : Heading) -> Attribute -> Type where
   ||| Given by the caller.
   Given : FieldType t -> AttrSpec h (MkAttribute nm t)
-  ||| The transaction-time timestamp: the commit time of the update program that writes the tuple.
+  ||| The transaction-time timestamp is the time the writing transaction began on the database clock.
   TransactionTime : AttrSpec h (MkAttribute nm TyTimestamp)
   ||| Computed from the tuple's own attributes.
   ComputedAs : FieldType t -> Expr (InTuple h) t -> AttrSpec h (MkAttribute nm t)

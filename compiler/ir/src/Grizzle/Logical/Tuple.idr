@@ -196,4 +196,4 @@ tupleCheckSql cat h c = exprSql (MkSqlRender cat statement) c.checkPred
     column (S _) _ = unreachableName
 
     statement : StatementSpelling
-    statement = MkStatementSpelling column (\_, _ => unreachableName) (\_, _, _ => Internal (MkIce "a claim in a tuple check: rowLocal admits none")) unreachableName
+    statement = MkStatementSpelling column (\_, _ => unreachableName) (\_, _, _ => Internal (MkIce "a claim in a tuple check: rowLocal admits none"))
