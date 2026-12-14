@@ -61,6 +61,13 @@ const seq = (of: Shape): Shape => ({ t: "array", order: "seq", nonEmpty: false, 
 const seq1 = (of: Shape): Shape => ({ t: "array", order: "seq", nonEmpty: true, of })
 const ref = (name: ShapeName): Shape => ({ t: "ref", name })
 
+const claimArmShape: Shape = rec({ attributes: set1(str), name: str })
+
+const claimsShapeShape: Shape = sum({
+	product: {},
+	sum: { arms: seq1(claimArmShape) }
+})
+
 const tokenAtShape: Shape = sum({
 	payload: {},
 	claim: { claim: str }
@@ -69,13 +76,6 @@ const tokenAtShape: Shape = sum({
 const claimsSourceShape: Shape = sum({
 	token: { at: tokenAtShape },
 	attested: {}
-})
-
-const claimArmShape: Shape = rec({ attributes: set1(str), name: str })
-
-const claimsShapeShape: Shape = sum({
-	product: {},
-	sum: { arms: seq1(claimArmShape) }
 })
 
 const claimsShape: Shape = rec({ attributes: set1(ref("attribute")), name: str, shape: claimsShapeShape, source: claimsSourceShape })
