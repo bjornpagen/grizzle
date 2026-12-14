@@ -12,6 +12,7 @@
 ||| of databases that the observation tells apart (the refusal guards a real channel, seen by this evaluator).
 module AccessTest
 
+import PublishedTest
 import Data.List
 import System
 import Grizzle.Base.Prelude
@@ -419,8 +420,9 @@ verdict c = case (c.expect, admitted c, leak c) of
 covering
 main : IO ()
 main = do
-  let failures = concatMap verdict cases
+  published <- publishedFailures
+  let failures = concatMap verdict cases ++ published
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
-            ++ show (length failures) ++ " failures")
+            ++ "3 publication cases, " ++ show (length failures) ++ " failures")
   if null failures then pure () else exitFailure

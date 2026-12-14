@@ -8,4 +8,4 @@ opts = "--total"
 sourcedir = "src"
 main = AccessTest
 executable = grizzle-access-test
-modules = AccessTest
+modules = AccessTest, PublishedTest

@@ -11,6 +11,7 @@ sourcedir = "src"
 modules = Grizzle.Access.Endpoint
         , Grizzle.Access.ErrorChannel
         , Grizzle.Access.Program
+        , Grizzle.Access.Published
         , Grizzle.Access.ReadWrite
         , Grizzle.Access.Terms
         , Grizzle.Access.Views
