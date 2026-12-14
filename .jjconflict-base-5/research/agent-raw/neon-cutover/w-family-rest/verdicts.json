@@ -1,0 +1,57 @@
+{
+	"slice": "w-family-rest",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Member of at most one sequence; SQL pairs members to owners only via family.group equalities (scan PARTITION BY group, seedOf probe at group+slot, keyset group hops)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "Keysets DISTINCT/UNION/GROUP BY at key; mergedSources one GROUP BY per key; host holds nested rows once per key (AtKey.held); appended slots kept+row_number-1."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Keyset columns are its access path's fields; hops bind the same relation's fields by name; group hops read family.member only; seamRows joins by every group field plus slot."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "Scan drops a group whose seed probe finds no stored member",
+			"location": "write/family/scan.ts :: scanOf (seededFrom); write/family/written.ts :: seedOf",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "additions.ts appendScan's first is the kept count, the stored last member's slot+1 read by a probe of that member in the same snapshot, so the seed at kept-1 exists whenever first>0.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/write/family/scan.ts",
+				"packages/engine/src/write/family/written.ts"
+			]
+		},
+		{
+			"id": "own-2",
+			"title": "nestingOf layouts keyed by relation name collapse two positions",
+			"location": "write/family/nesting.ts :: nestingOf",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "A relation is a member of at most one sequence (analysis/theory/fill.ts:721, ir/family.ts:209); fill order admits no cycle but a tree's own.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/write/family/nesting.ts"]
+		},
+		{
+			"id": "own-3",
+			"title": "keyedOf merges two rows of one call under one place child",
+			"location": "write/family/nesting.ts :: keyedOf",
+			"verdict": "DISPROVED",
+			"severity": "refusal",
+			"evidence": "By design: a place stamps one value for every row of a call in its group (ir/instant.ts PlaceHead), so the stored key is the same; runtime holds one fact or refuses a conflicting pair.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/write/family/nesting.ts"]
+		}
+	]
+}
