@@ -5,13 +5,14 @@ flow Sweeps writer app
   lapse SweepsLapseAttempt
   admit SweepsAdmitRoots
   finishGroups SweepsFinishGroups
-  expired SweepsExpired
   kind Scan
     due SweepsDueScan
+    expired SweepsExpiredScan
     done SweepsCommitScan
     failed SweepsFailScan
   kind SweepFinish
     due SweepsDueSweepFinish
+    expired SweepsExpiredSweepFinish
     done SweepsCommitSweepFinish
     failed bare SweepsFailAttempt
   standing Sweep SweepsStandingSweep roots SweepsRootsSweep

@@ -4,6 +4,7 @@ Jobs relation BlueprintPoolRoot
 Jobs relation BlueprintPoolTask
 Jobs relation BlueprintPoolClaim
 Jobs relation BlueprintPoolAttemptEnd
+Jobs relation BlueprintPoolLease
 Jobs relation BlueprintPoolResult
 Jobs relation BlueprintPoolRequeue
 Jobs relation BlueprintPoolAdmission
@@ -56,7 +57,10 @@ Jobs query BlueprintPoolDueDraw
 Jobs query BlueprintPoolDueAdmit
 Jobs query BlueprintPoolDueRoundFinish
 Jobs query BlueprintPoolDuePoolFinish
-Jobs query BlueprintPoolExpired
+Jobs query BlueprintPoolExpiredDraw
+Jobs query BlueprintPoolExpiredAdmit
+Jobs query BlueprintPoolExpiredRoundFinish
+Jobs query BlueprintPoolExpiredPoolFinish
 Jobs query BlueprintPoolEndingsRoundFinishDraw
 Jobs query BlueprintPoolOutputsRoundFinishDraw
 Jobs query BlueprintPoolStandingPool

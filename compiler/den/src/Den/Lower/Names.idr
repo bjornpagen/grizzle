@@ -27,11 +27,11 @@ import Den.Flow
 public export
 data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RGroup | RMember
   | RSeat | RSeatRelease | RSeatTip | RPausing | RResumption | RPausingTip | RPaused | RKindUses | RPausedKind | RAwaiting
-  | RSlot | RHold | RHoldRelease | RHoldTip | RFreeSlot | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot
+  | RSlot | RHold | RHoldRelease | RHoldTip | RFreeSlot | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPausingTip, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RHoldTip, RFreeSlot, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPausingTip, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RHoldTip, RFreeSlot, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease]
 
 public export
 relationWord : DenRelation -> String
@@ -66,6 +66,7 @@ relationWord RKindNeeds = "KindNeeds"
 relationWord RStarved = "Starved"
 relationWord RRootTargets = "RootTargets"
 relationWord RPausedRoot = "PausedRoot"
+relationWord RLease = "Lease"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
@@ -95,7 +96,7 @@ data DenConstraint
   | CRequeueNext | CRootAdmitted | CGroupOfRoot | CGroupParent | CGroupFinish | CMemberOfTask | CMemberOfGroup | CResultKind
   | CSeatOfRoot | CSeatTurn | CSeatAfterRelease | CReleaseOfSeat | CReleaseNext | CReleaseNextKey
   | CResumptionOfPausing | CPausingAfterResumption | CResumptionNext | CResumptionNextKey
-  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce
+  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce | CLeaseOfClaim | CLeaseKind | CLeaseOnce
 
 public export
 denConstraints : List DenConstraint
@@ -104,7 +105,7 @@ denConstraints =
   , CRootAdmitted, CGroupOfRoot, CGroupParent, CGroupFinish, CMemberOfTask, CMemberOfGroup, CResultKind
   , CSeatOfRoot, CSeatTurn, CSeatAfterRelease, CReleaseOfSeat, CReleaseNext, CReleaseNextKey
   , CResumptionOfPausing, CPausingAfterResumption, CResumptionNext, CResumptionNextKey
-  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce ]
+  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce, CLeaseOfClaim, CLeaseKind, CLeaseOnce ]
 
 public export
 constraintWord : DenConstraint -> String
@@ -140,6 +141,9 @@ constraintWord CHoldReleaseNext = "HoldReleaseNext"
 constraintWord CHoldReleaseNextKey = "HoldReleaseNextKey"
 constraintWord CHoldOfClaim = "HoldOfClaim"
 constraintWord CClaimOnce = "ClaimOnce"
+constraintWord CLeaseOfClaim = "LeaseOfClaim"
+constraintWord CLeaseKind = "LeaseKind"
+constraintWord CLeaseOnce = "LeaseOnce"
 
 ||| den's fixed programs of a flow: claim a task's next attempt, fail the claimed attempt, requeue it: spent (due at
 ||| the retry ladder's rung), or transient, later or fenced (due after the delay asked); lapse an attempt whose lease
@@ -214,6 +218,7 @@ inRelations RKindNeeds = There (There (There (There (There (There (There (There 
 inRelations RStarved = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
 inRelations RRootTargets = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
 inRelations RPausedRoot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
+inRelations RLease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
@@ -261,6 +266,9 @@ inConstraints CHoldReleaseNext = There (There (There (There (There (There (There
 inConstraints CHoldReleaseNextKey = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
 inConstraints CHoldOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
 inConstraints CClaimOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
+inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
+inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
+inConstraints CLeaseOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
 
 export
 inPrograms : (p : DenProgram) -> Elem p Names.denPrograms
@@ -429,6 +437,7 @@ relCols (Fixed RKindNeeds) = MkNonEmpty ColKind [ColResource]
 relCols (Fixed RStarved) = MkNonEmpty ColKind []
 relCols (Fixed RRootTargets) = MkNonEmpty ColKind [ColTarget]
 relCols (Fixed RPausedRoot) = MkNonEmpty ColRoot []
+relCols (Fixed RLease) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColKind, ColHolder, ColUntil]
 relCols (Composed s) = composedCols s
 
 ||| No relation declares a column twice.
@@ -696,8 +705,8 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   RequestSeqDecl : Fin (S s.nExtraRoots) -> (field : Name) -> SeqPart -> ComposedName s
   ||| The tasks of a kind due and unclaimed, the earliest first, at most `limit` (`<stem>Due<Kind>`).
   DueQuery : KindIx s -> ComposedName s
-  ||| The claims whose lease passed with no end, the earliest first, at most `limit` (`<stem>Expired`).
-  ExpiredQuery : ComposedName s
+  ||| The leases of a kind that passed, the earliest first, at most `limit` (`<stem>Expired<Kind>`).
+  ExpiredQuery : KindIx s -> ComposedName s
 
 ||| A camelCase field name with its first letter upper-cased, so it composes into a PascalCase name.
 capitalised : Name -> String
@@ -745,7 +754,7 @@ composedWord s (RequestSeqDecl i fld p) =
   (rootAt s i).name.text ++ requestWord ++ capitalised fld
     ++ case p of { SeqRelation => ""; SeqOf => "Of"; SeqDense => "Dense"; SeqPrior => "Prior" }
 composedWord s (DueQuery k) = "Due" ++ (kindName s k).text
-composedWord s ExpiredQuery = "Expired"
+composedWord s (ExpiredQuery k) = "Expired" ++ (kindName s k).text
 
 ||| A name den composes for a flow, `<stem><word>`, refused past 63 bytes at the flow's node. Composition is not
 ||| injective (no separator, PascalCase boundaries shift), so injectivity is not claimed here: every name of a flow,

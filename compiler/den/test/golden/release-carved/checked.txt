@@ -3,6 +3,7 @@ Jobs relation LoadStandardsRoot
 Jobs relation LoadStandardsTask
 Jobs relation LoadStandardsClaim
 Jobs relation LoadStandardsAttemptEnd
+Jobs relation LoadStandardsLease
 Jobs relation LoadStandardsResult
 Jobs relation LoadStandardsRequeue
 Jobs relation LoadStandardsAdmission
@@ -40,6 +41,7 @@ Jobs updateProgram LoadStandardsRequestRelease
 Jobs updateProgram LoadStandardsAdmitRoots
 Jobs query LoadStandardsDueLoad
 Jobs query LoadStandardsDueReleaseFinish
-Jobs query LoadStandardsExpired
+Jobs query LoadStandardsExpiredLoad
+Jobs query LoadStandardsExpiredReleaseFinish
 Jobs query LoadStandardsStandingRelease
 Jobs query LoadStandardsRootsRelease

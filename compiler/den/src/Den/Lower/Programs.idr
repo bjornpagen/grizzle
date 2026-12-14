@@ -16,6 +16,10 @@
 |||   LapseAttempt(root, task, attempt) AttemptEnd(lapsed) and its Requeue due now, only once the lease has passed
 |||                                     (until < now), never of a task with a Result.
 |||
+||| A claim writes its Lease beside its Claim (the live claim, its kind its task's), and every end deletes the attempt's
+||| Lease in the statement that writes its AttemptEnd, under the same guards, so Lease holds exactly the claims no end
+||| ended and Expired<Kind> walks it by key.
+|||
 ||| `until >= now` and `until < now` are disjoint, so a lapse and an end of one attempt never both pass their guards at
 ||| one reading; across readings they meet on AttemptEnd's key (Den.Lower.Schema), and the loser's raised key or
 ||| inclusion is an expected conflict the module names, read back, never a refusal.
@@ -98,12 +102,12 @@ claimProgram : FlowNames -> Awaiting -> Bounding -> UpdateProgramDesc
 claimProgram ns awaiting bounding =
   oneStratumProgram (ns.program PClaim) ModeCall
     [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
-    (MkNonEmpty (insert ns RClaim (MkNonEmpty first [again])) holdChanges)
+    (MkNonEmpty (insert ns RClaim (MkNonEmpty first [again])) (insert ns RLease (MkNonEmpty firstLease [againLease]) :: holdChanges))
     [ MkReadBack (claimChannelName RbClaimed) (RelRules (one mine))
     , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
     , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
     , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
-    (expected ns CClaimOnce :: case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
+    (expected ns CClaimOnce :: expected ns CLeaseOnce :: case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
@@ -150,6 +154,15 @@ claimProgram ns awaiting bounding =
     again : RuleOf (Fixed RClaim)
     again = into RClaim [atom ns RRequeue theTask, atom ns RTask theTask] againGuards
               (ofTheTask [Out ColAttempt (own RRequeue ColNext), Out ColHolder (param PHolder), Out ColUntil until])
+    -- the live claim beside each claim, under the claim's own guards: the attempt, its task's kind, holder and lease
+    firstLease : RuleOf (Fixed RLease)
+    firstLease = into RLease [atom ns RTask theTask] firstGuards
+                   (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColKind (own RTask ColKind)
+                              , Out ColHolder (param PHolder), Out ColUntil until ])
+    againLease : RuleOf (Fixed RLease)
+    againLease = into RLease [atom ns RRequeue theTask, atom ns RTask theTask] againGuards
+                   (ofTheTask [ Out ColAttempt (own RRequeue ColNext), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)
+                              , Out ColHolder (param PHolder), Out ColUntil until ])
     mine : RuleDesc
     mine = MkRule [atom ns RClaim (withTask [Bind ColHolder (param PHolder)])]
              [cmp CompareGe (own RClaim ColUntil) now, absent ns RAttemptEnd (withTask [Bind ColAttempt (own RClaim ColAttempt)])]
@@ -223,6 +236,13 @@ endRule ns e lease how g = into RAttemptEnd (atom ns RClaim (claimOf e) :: kindA
   ([lease, absent ns RAttemptEnd theAttempt] ++ kindSelection ns g)
   (ofTheTask [Out ColAttempt (param PAttempt), Out ColHow how])
 
+||| The end of the attempt's lease: its Lease row deleted under the end's own guards (the claim `e` names, `lease`, the
+||| attempt's absence of an end, the kind guard), so it leaves exactly when the attempt's AttemptEnd is written.
+leaseEnd : FlowNames -> Ender -> ExprDesc -> KindGuard -> ChangeDesc
+leaseEnd ns e lease g = oneBranch ChangeDelete (ns.relation RLease)
+  (TuplesExpr (RelRules (one (ruleDesc (into RLease (atom ns RClaim (claimOf e) :: kindAtoms ns g)
+    ([lease, absent ns RAttemptEnd theAttempt] ++ kindSelection ns g) (ofTheTask [Out ColAttempt (param PAttempt)])))))) []
+
 holds, passed : ExprDesc
 holds = cmp CompareGe (own RClaim ColUntil) now
 passed = cmp CompareLt (own RClaim ColUntil) now
@@ -277,7 +297,8 @@ resultChanges ns b g rel h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
       result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ kindSelection ns g)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
-  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g))) (insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g)
+  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g)))
+    (leaseEnd ns ByHolder holds g :: insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g)
   where
     release : Releasing -> List ChangeDesc
     release Holds = []
@@ -594,7 +615,8 @@ requeueing ns b p e ps lease how due =
   let requeue = into RRequeue [atom ns RClaim (claimOf e)] [lease, absent ns RRequeue theAttempt, unresulted ns]
                   (ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]) in
   oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind))) (insert ns RRequeue (one requeue) :: holdReleases ns b e lease AnyKind))
+    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind)))
+      (leaseEnd ns e lease AnyKind :: insert ns RRequeue (one requeue) :: holdReleases ns b e lease AnyKind))
     (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
     [expected ns CRequeueOfEnd] []
 
@@ -633,7 +655,7 @@ spendProgram ns b =
                 (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
   oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) AnyKind)))
-      (insert ns RRequeue (MkNonEmpty counted [first]) :: holdReleases ns b ByHolder holds AnyKind))
+      (leaseEnd ns ByHolder holds AnyKind :: insert ns RRequeue (MkNonEmpty counted [first]) :: holdReleases ns b ByHolder holds AnyKind))
     (holderBacks ns)
     [expected ns CRequeueOfEnd] []
 
@@ -802,10 +824,13 @@ distinctNames at stem ns = case twice ns of
     twice (n :: rest) = if any (\m => caseless m.text == caseless n.text) rest then Found n else twice rest
 
 ||| What a flow's writer is granted on each relation den declares: inserting and reading every attribute of a base
-||| relation (so a key conflict of any den write discloses no row the writer cannot read), reading a derived one.
+||| relation (so a key conflict of any den write discloses no row the writer cannot read), and deleting a mutable one's
+||| rows (Lease, whose rows an end deletes); reading a derived one.
 grantsOf : Name -> RelationDesc -> List PolicyDesc
 grantsOf w r = case r.definition of
-  DefinitionBase _ _ as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
+  DefinitionBase _ (WriteInsertOnly _) as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
+  DefinitionBase _ (WriteMutable _) as =>
+    [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll), MkPolicy w r.name (RuleDelete PolicyAll)]
   DefinitionDerived _ h _ _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
   -- den declares no imported relation, so its writer is granted none
   DefinitionImported _ _ _ => []
@@ -823,10 +848,10 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
       programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ standingEnumerations ns ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
-  both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (expiredQuery at ns f))
+  both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))
   `andThen` \((taskReads, snapshotReads), (dues, expired)) =>
   both (endingsOf at ns f outputs) (standingOf at ns f rs) `andThen` \((endingsReads, endingsQueries), (standingReads, standingQueries)) =>
-  let reads = taskReads ++ dues ++ [expired] ++ endingsQueries ++ standingQueries in
+  let reads = taskReads ++ dues ++ expired ++ endingsQueries ++ standingQueries in
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads

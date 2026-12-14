@@ -31,8 +31,8 @@ data FailEnd : Type where
   Bare  : (failAttempt : Name) -> FailEnd
   Typed : EndPrograms -> FailEnd
 
-||| One kind a task runs as (a task kind, a group's or a root's finish): its name, its ends, and the query of its due
-||| tasks (Den.Lower.Due).
+||| One kind a task runs as (a task kind, a group's or a root's finish): its name, its ends, the query of its due tasks
+||| and the query of its live claims whose lease passed (Den.Lower.Due).
 public export
 record KindManifest where
   constructor MkKindManifest
@@ -40,6 +40,7 @@ record KindManifest where
   done   : EndPrograms
   failed : FailEnd
   due    : Name
+  expired : Name
 
 ||| A scheduled root kind: the runtime calls its request program with (`at`, `member`) for each member at every moment
 ||| its cron matches (UTC); den derives the root from that key.
@@ -63,8 +64,6 @@ record FlowManifest where
   lapse        : Name
   admit        : Name
   finishGroups : Name
-  ||| The query of claims whose lease passed with no end (Den.Lower.Due).
-  expired      : Name
   ||| Each scheduled root kind, in root order.
   schedules    : List ScheduleManifest
   kinds        : List KindManifest
@@ -94,10 +93,10 @@ failEnd at _ f k (ErrorEnd v) = mapOutcome Typed (endPrograms at f k Fails v)
 export
 manifestOf : JsonPath -> FlowNames -> (f : Flow) -> FlowOutputs f.sigs -> List (DeclKind, Name) -> Outcome FlowManifest
 manifestOf at ns f outputs declared =
-  both (gatherAll kindOf (kinds f.sigs)) (both (mintComposed at f.stem f.sigs ExpiredQuery) (gatherAll scheduleOf (scheduled (rootsIndexed f.sigs))))
-  `andThen` \(ks, (expired, schedules)) =>
+  both (gatherAll kindOf (kinds f.sigs)) (gatherAll scheduleOf (scheduled (rootsIndexed f.sigs)))
+  `andThen` \(ks, schedules) =>
   Done (MkFlowManifest f.stem f.writer (ns.program PClaim) (ns.program PSpend) (ns.program PRequeue)
-          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) expired schedules ks declared [] [])
+          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) schedules ks declared [] [])
   where
     scheduled : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), Name, Schedule)
     scheduled [] = []
@@ -107,8 +106,9 @@ manifestOf at ns f outputs declared =
     scheduleOf : (Fin (S f.sigs.nExtraRoots), Name, Schedule) -> Outcome ScheduleManifest
     scheduleOf (i, r, s) = mapOutcome (\p => MkScheduleManifest r p s.cron s.members) (mintComposed at f.stem f.sigs (RequestProgram i))
     kindOf : KindIx f.sigs -> Outcome KindManifest
-    kindOf k = both (endPrograms at f k Commits (outputAt outputs k)) (both (failEnd at ns f k (failureAt outputs k)) (mintComposed at f.stem f.sigs (DueQuery k)))
-      `andThen` \(d, (e, due)) => Done (MkKindManifest (kindName f.sigs k) d e due)
+    kindOf k = both (endPrograms at f k Commits (outputAt outputs k))
+                    (both (failEnd at ns f k (failureAt outputs k)) (both (mintComposed at f.stem f.sigs (DueQuery k)) (mintComposed at f.stem f.sigs (ExpiredQuery k))))
+      `andThen` \(d, (e, (due, expired))) => Done (MkKindManifest (kindName f.sigs k) d e due expired)
 
 ||| A manifest as text, one line a program it names (what den's test holds as a golden).
 export
@@ -116,7 +116,7 @@ manifestLines : FlowManifest -> List String
 manifestLines m =
   [ "flow " ++ m.flow.text ++ " writer " ++ m.writer.text
   , "  claim " ++ m.claim.text, "  spend " ++ m.spend.text, "  requeue " ++ m.requeue.text, "  lapse " ++ m.lapse.text
-  , "  admit " ++ m.admit.text, "  finishGroups " ++ m.finishGroups.text, "  expired " ++ m.expired.text ]
+  , "  admit " ++ m.admit.text, "  finishGroups " ++ m.finishGroups.text ]
   ++ map scheduleLine m.schedules
   ++ concatMap kindLines m.kinds
   ++ map endingsLine m.endings
@@ -137,6 +137,6 @@ manifestLines m =
       NoOutputs => ""
       OutputsRead o => " outputs " ++ o.text
     kindLines : KindManifest -> List String
-    kindLines k = ("  kind " ++ k.kind.text) :: ("    due " ++ k.due.text) :: endLines "done" k.done ++ case k.failed of
+    kindLines k = ("  kind " ++ k.kind.text) :: ("    due " ++ k.due.text) :: ("    expired " ++ k.expired.text) :: endLines "done" k.done ++ case k.failed of
       Bare p => ["    failed bare " ++ p.text]
       Typed e => endLines "failed" e

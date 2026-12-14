@@ -5,9 +5,9 @@ flow Sweeps writer app
   lapse SweepsLapseAttempt
   admit SweepsAdmitRoots
   finishGroups SweepsFinishGroups
-  expired SweepsExpired
   kind SweepFinish
     due SweepsDueSweepFinish
+    expired SweepsExpiredSweepFinish
     done SweepsCommitSweepFinish
     failed bare SweepsFailAttempt
   standing Sweep SweepsStandingSweep roots SweepsRootsSweep

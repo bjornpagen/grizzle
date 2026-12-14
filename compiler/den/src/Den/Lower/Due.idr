@@ -4,8 +4,9 @@
 |||   <P>Due<Kind>(limit)  the tasks of a kind ClaimAttempt would claim now: a task never claimed whose due has come
 |||                        (ClaimAttempt's first rule), or the attempt a requeue queued, unclaimed, whose due has come
 |||                        (its again rule), of no Result; each with its root, task, due and the kind's input fields.
-|||   <P>Expired(limit)    the claims whose lease passed with no end (LapseAttempt's to end): root, task, attempt,
-|||                        until.
+|||   <P>Expired<Kind>(limit)  the live claims of a kind whose lease passed (LapseAttempt's to end): root, task,
+|||                        attempt, until. A live claim is a Lease row (deleted by its attempt's end), so the read is
+|||                        one walk of Lease's (kind, until) index from its head: O(log n + limit), whatever the history.
 |||
 ||| Both read only rows of den's own relations, under the flow's writer, so the runtime holds no state between polls.
 module Den.Lower.Due
@@ -84,17 +85,28 @@ dueQuery at ns f ins k = mintComposed at f.stem f.sigs (DueQuery k) `andThen` \n
                 (MkNonEmpty (den ColRoot (task ColRoot)) (den ColTask (task ColTask) :: den ColDue (requeue ColDue) :: inCols)) in
   Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty first [again]) ColDue) [] [] PremiseNone)
 
-||| `<stem>Expired(limit)`.
+||| A read of the claim cycle, walked by key: it has no scans to state, so the query it makes states none, and a whole
+||| read of a relation in it is refused by the analysis (GZ0307) rather than paid for.
+public export
+record KeyedRead where
+  constructor MkKeyedRead
+  name   : Name
+  params : List ParamDesc
+  body   : RelationExprDesc
+
 export
-expiredQuery : JsonPath -> FlowNames -> (f : Flow) -> Outcome QueryDesc
-expiredQuery at ns f = mintComposed at f.stem f.sigs ExpiredQuery `andThen` \name =>
-  let claim : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RClaim) c} -> ExprDesc
-      claim c = attrOf (Fixed RClaim) (safeNat 0) c
-      rule = MkRule [MkAtom (SourceRelation (ns.relation RClaim)) []]
-               [ ExprCompare CompareLt (claim ColUntil) now
-               , absent ns RAttemptEnd [Bind ColRoot (claim ColRoot), Bind ColTask (claim ColTask), Bind ColAttempt (claim ColAttempt)] ]
-               (MkNonEmpty (den ColRoot (claim ColRoot))
-                 [den ColTask (claim ColTask), den ColAttempt (claim ColAttempt), den ColUntil (claim ColUntil)]) in
-  -- `until < now` should range a seek on an index led by `until` (a walk from its head); Analysis.Index still counts
-  -- equalities alone as a bound read (GZ0307 without it), so the scan is declared until it counts the range
-  Done (MkQuery name Many [limitParam] (bounded (MkNonEmpty rule []) ColUntil) [] [ns.relation RClaim] PremiseNone)
+keyedQuery : KeyedRead -> QueryDesc
+keyedQuery r = MkQuery r.name Many r.params r.body [] [] PremiseNone
+
+||| `<stem>Expired<Kind>(limit)`: the kind's leases whose `until` passed, by the equality on the kind (a real fact of the
+||| lease, its task's, held by LeaseKind) and one range seek on `until` after it. It declares no scan.
+export
+expiredQuery : JsonPath -> FlowNames -> (f : Flow) -> KindIx f.sigs -> Outcome QueryDesc
+expiredQuery at ns f k = mintComposed at f.stem f.sigs (ExpiredQuery k) `andThen` \name =>
+  let lease : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RLease) c} -> ExprDesc
+      lease c = attrOf (Fixed RLease) (safeNat 0) c
+      rule = MkRule [atom ns RLease [Bind ColKind (kindValue ns TaskKinds (kindName f.sigs k))]]
+               [ExprCompare CompareLt (lease ColUntil) now]
+               (MkNonEmpty (den ColRoot (lease ColRoot))
+                 [den ColTask (lease ColTask), den ColAttempt (lease ColAttempt), den ColUntil (lease ColUntil)]) in
+  Done (keyedQuery (MkKeyedRead name [limitParam] (bounded (MkNonEmpty rule []) ColUntil)))

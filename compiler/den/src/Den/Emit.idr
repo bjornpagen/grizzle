@@ -55,8 +55,8 @@ failOf ps (Bare p) = mapOutcome (\x => tagged "Bare" [("program", x)]) (programI
 failOf ps (Typed e) = mapOutcome (\x => tagged "Typed" [("end", x)]) (endOf ps e)
 
 kindOf : List (Served ev) -> KindManifest -> Outcome (PropKey, Typed)
-kindOf ps k = both (programIn ps k.due) (both (endOf ps k.done) (failOf ps k.failed))
-  `andThen` \(q, (d, f)) => Done (propKey k.kind.text, record' [("due", q), ("done", d), ("failed", f)])
+kindOf ps k = both (both (programIn ps k.due) (programIn ps k.expired)) (both (endOf ps k.done) (failOf ps k.failed))
+  `andThen` \((q, x), (d, f)) => Done (propKey k.kind.text, record' [("due", q), ("expired", x), ("done", d), ("failed", f)])
 
 ||| A cron field's mask, its bit `v` the value `v` (a bigint: a minute's mask passes 2^53).
 maskOf : CronField valid -> Typed
@@ -82,4 +82,4 @@ manifestDecl ps exported m =
   where
     fixed : List (String, Name)
     fixed = [ ("claim", m.claim), ("spend", m.spend), ("requeue", m.requeue), ("lapse", m.lapse), ("admit", m.admit)
-            , ("finishGroups", m.finishGroups), ("expired", m.expired) ]
+            , ("finishGroups", m.finishGroups) ]

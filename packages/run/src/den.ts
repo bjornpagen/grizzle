@@ -4,8 +4,8 @@
  * for it into the generated module: per kind its due query, its done and failed ends (one program per output or failure
  * arm, chosen by the ending's tag), and its lease; and the flow's fixed programs. This module drives them:
  *
- * - `housekeep` lapses the claims whose lease passed (`expired`, then `lapse` each), admits pending requests and starts
- *   the finishes of settled groups, each once per call; its own cadence, never inside a worker's claiming loop.
+ * - `housekeep` lapses the claims whose lease passed (each kind's `expired`, then `lapse` each), admits pending requests
+ *   and starts the finishes of settled groups, each once per call; its own cadence, never inside a worker's claiming loop.
  * - `work` claims a kind's due tasks one at a time, each the next due task (`next`), until none is due or the caller's
  *   deadline cannot hold one more lease; it claims each under a holder minted for that claim (a SHA-256 of
  *   32 random bytes: a holder is the claim's, never the worker's), runs its handler under a deadline its lease bounds,
@@ -105,6 +105,8 @@ type Call<R extends string, A, E, Env> = (who: Principal<string, R>) => Effect.E
 export interface KindPrograms<R extends string, In, Out, Fail, Env> {
 	/** The kind's next due task (`Next`). */
 	readonly next: Call<R, Next<In>, ReadError, Env>
+	/** The kind's next claim whose lease passed (`Lapsable`): a walk of its live claims by (kind, lease). */
+	readonly expired: Call<R, Lapsable, ReadError, Env>
 	/** The attempt ended done with `output` (the commit program of its arm). */
 	readonly done: (
 		attempt: Attempt,
@@ -141,7 +143,6 @@ export interface Flow<
 		delayMillis: number
 	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
 	readonly spend: (attempt: Attempt) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
-	readonly expired: Call<R, Lapsable, ReadError, Env>
 	readonly lapse: (attempt: AttemptRef) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
 	/** Admits pending requests: `seatTaken` when a concurrent admission took a seat first, retried next pass. */
 	readonly admit: Call<R, AdmitOutcome, WriteError<RefusalKeys>, Env>
@@ -299,7 +300,10 @@ export interface Housekept {
 	readonly admitted: AdmitOutcome
 }
 
-/** One housekeeping pass: lapse every expired claim, one at a time, admit pending requests, start settled finishes. */
+/**
+ * One housekeeping pass: lapse every expired claim, kind by kind and one at a time, admit pending requests, start
+ * settled finishes.
+ */
 export const housekeep = <
 	R extends string,
 	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
@@ -311,11 +315,13 @@ export const housekeep = <
 ): Effect.Effect<Housekept, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline> =>
 	Effect.gen(function* () {
 		const lapsed: Array<EndOutcome> = []
-		for (;;) {
-			const expired = yield* callWithin(callMillis)(flow.expired(who))
-			if (expired.tag === "Clear") break
-			const lapse = yield* callWithin(callMillis)(flow.lapse(expired.attempt)(who))
-			lapsed.push(lapse)
+		for (const kind of Rec.values(flow.kinds)) {
+			for (;;) {
+				const expired = yield* callWithin(callMillis)(kind.expired(who))
+				if (expired.tag === "Clear") break
+				const lapse = yield* callWithin(callMillis)(flow.lapse(expired.attempt)(who))
+				lapsed.push(lapse)
+			}
 		}
 		const admitted = yield* callWithin(callMillis)(flow.admit(who))
 		yield* callWithin(callMillis)(flow.finishGroups(who))

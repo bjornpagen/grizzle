@@ -137,6 +137,7 @@ export const flowOf = (
 	return {
 		kinds: {
 			job: {
+				expired: () => Effect.succeed({ tag: "Clear" }),
 				next: () =>
 					Effect.map(due, (rows): den.Next<string> => {
 						const [row] = rows
@@ -175,7 +176,6 @@ export const flowOf = (
 				(rows): den.EndOutcome => (rows.length === 1 ? { tag: "ended", how } : { tag: "leaseLost" })
 			),
 		spend: (attempt) => () => ending(attempt, "spent"),
-		expired: () => Effect.succeed({ tag: "Clear" }),
 		lapse: () => () => Effect.succeed({ tag: "ended", how: "lapsed" }),
 		admit: () => Effect.succeed({ tag: "admitted" }),
 		finishGroups: () => Effect.void,

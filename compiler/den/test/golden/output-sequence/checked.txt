@@ -2,6 +2,7 @@ Jobs relation SweepsRoot
 Jobs relation SweepsTask
 Jobs relation SweepsClaim
 Jobs relation SweepsAttemptEnd
+Jobs relation SweepsLease
 Jobs relation SweepsResult
 Jobs relation SweepsRequeue
 Jobs relation SweepsAdmission
@@ -35,6 +36,7 @@ Jobs updateProgram SweepsRequestSweep
 Jobs updateProgram SweepsAdmitRoots
 Jobs query SweepsDueScan
 Jobs query SweepsDueSweepFinish
-Jobs query SweepsExpired
+Jobs query SweepsExpiredScan
+Jobs query SweepsExpiredSweepFinish
 Jobs query SweepsStandingSweep
 Jobs query SweepsRootsSweep

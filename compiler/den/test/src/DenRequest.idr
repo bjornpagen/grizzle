@@ -33,6 +33,7 @@ import Grizzle.Analysis.LockId
 import Den.Flow
 import Den.Lower.Programs
 import Den.Lower.Manifest
+import Den.Lower.Due
 import Grizzle.Desc.History
 
 %default total
@@ -101,6 +102,16 @@ cases =
   , MkCase "fixtures/reserved-caseless.desc" "golden/reserved-caseless/"
   , MkCase "fixtures/names-meet-composed.desc" "golden/names-meet-composed/" ]
 
+-- Control: a claim-cycle read, its name, parameters and body.
+keyedControl : KeyedRead
+keyedControl = MkKeyedRead (MkName "Expired" Refl) [] (RelRules (MkNonEmpty (MkRule [] [] (MkNonEmpty (MkProjected (MkName "x" Refl) (HeadTerm ExprTransactionTime)) [])) []))
+
+-- bug B34 (control keyedControl): den's Expired read stated a scan of Claim, a whole read of every claim ever made
+-- on each claim cycle; a claim-cycle read has no scans to state, so one naming a relation it reads whole is no value.
+failing "Record type Den.Lower.Due.KeyedRead has no field scans"
+  keyedScanning : KeyedRead
+  keyedScanning = { scans := [MkName "Claim" Refl] } keyedControl
+
 -- A refusal's line: its code, where it lands (an author's node: where a refusal at a node den inserted is relocated
 -- to, with the inserted node it was raised at), and its message. Every location constructor is spelled.
 refusalLine : Expanded -> Refusal -> String
@@ -137,7 +148,9 @@ filesOf : (0 pg : Pg19Assumed) -> CompileInput -> Either String (List (String, S
 filesOf pg i0 = case expandFlows i0.description of
   Refused rs => Right [("refusals.txt", unlines (map plainLine (neToList rs)))]
   Internal m => Left ("ICE in den's expansion: " ++ (renderDoc (iceDoc m)))
-  Done e =>
+  Done e => case scannedClaimReads e of
+   (n :: ns) => Left ("a claim-cycle read declares a scan (it must walk its relation by key): " ++ concat (intersperse ", " (map (.text) (n :: ns))))
+   [] =>
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
                  , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
@@ -151,6 +164,13 @@ filesOf pg i0 = case expandFlows i0.description of
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
       Internal m => Left ("ICE in the check: " ++ (renderDoc (iceDoc m)))
   where
+    -- Every claim-cycle read of a flow that declares a scan: each kind's Expired, a walk of its live leases by key. A
+    -- declared scan there fails the case, so the analysis (GZ0307 on any undeclared whole read) holds the walk keyed.
+    scannedClaimReads : Expanded -> List Name
+    scannedClaimReads e =
+      let qs = concatMap (.queries) (neToList (layerList e.description)) in
+      filter (\n => any (\q => q.name == n && not (isNil q.scans)) qs) (concatMap (\m => map (.expired) m.kinds) e.den)
+
     -- Each declaration the expanded description holds, by layer, kind and name: what the check admitted.
     declared : SemanticDesc -> List String
     declared d = concatMap (\s => map (\r => s.name.text ++ " relation " ++ r.name.text) s.relations

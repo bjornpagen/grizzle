@@ -5,25 +5,28 @@ flow BlueprintPool writer poolWriter
   lapse BlueprintPoolLapseAttempt
   admit BlueprintPoolAdmitRoots
   finishGroups BlueprintPoolFinishGroups
-  expired BlueprintPoolExpired
   kind Draw
     due BlueprintPoolDueDraw
+    expired BlueprintPoolExpiredDraw
     done drew.Full BlueprintPoolCommitDrawFull
     done drew.Drafted BlueprintPoolCommitDrawDrafted
     done drew.CannotTest BlueprintPoolCommitDrawCannotTest
     failed bare BlueprintPoolFailAttempt
   kind Admit
     due BlueprintPoolDueAdmit
+    expired BlueprintPoolExpiredAdmit
     done admitted.Pooled BlueprintPoolCommitAdmitPooled
     done admitted.Refused BlueprintPoolCommitAdmitRefused
     failed bare BlueprintPoolFailAttempt
   kind RoundFinish
     due BlueprintPoolDueRoundFinish
+    expired BlueprintPoolExpiredRoundFinish
     done next.Again BlueprintPoolCommitRoundFinishAgain
     done next.Settled BlueprintPoolCommitRoundFinishSettled
     failed bare BlueprintPoolFailAttempt
   kind PoolFinish
     due BlueprintPoolDuePoolFinish
+    expired BlueprintPoolExpiredPoolFinish
     done BlueprintPoolCommitPoolFinish
     failed bare BlueprintPoolFailAttempt
   endings RoundFinish Draw BlueprintPoolEndingsRoundFinishDraw outputs BlueprintPoolOutputsRoundFinishDraw

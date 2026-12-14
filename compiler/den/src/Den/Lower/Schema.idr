@@ -5,6 +5,10 @@
 |||   <P>Task(root, task, kind, due)              key (root, task)          in DenRoot
 |||   <P>Claim(root, task, attempt, holder, at, until) key (root, task, attempt) in DenRoot: holder names its caller
 |||   <P>AttemptEnd(root, task, attempt, how, at) key (root, task, attempt) in DenRoot: an attempt ends once
+|||   <P>Lease(root, task, attempt, kind,     key (root, task, attempt) mutable in DenRoot: a live claim, written by
+|||     holder, until)                        the claim's statement and deleted by its end's, so the claims whose lease
+|||                                           passed are an index walk by (kind, until), never a scan of the history;
+|||                                           its claim's (LeaseOfClaim), of its task's kind (LeaseKind)
 |||   <P>Result(root, task, attempt, outcome, kind) key (root, task)        in DenRoot: a task has one result; its kind
 |||                                               the task's (ResultKind), so a value beside it is held by kind
 |||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor and
@@ -78,7 +82,7 @@ data ConflictSite = PrimaryKeyOf DenRelation | Named DenConstraint
 public export
 conflictTable : NonEmpty (ConflictSite, Conflict)
 conflictTable = MkNonEmpty (Named CClaimOnce, AlreadyClaimed)
-  [ (PrimaryKeyOf RAttemptEnd, AlreadyEnded), (Named CResultOfEnd, AlreadyEnded), (Named CRequeueOfEnd, AlreadyEnded)
+  [ (Named CLeaseOnce, AlreadyClaimed), (PrimaryKeyOf RAttemptEnd, AlreadyEnded), (Named CResultOfEnd, AlreadyEnded), (Named CRequeueOfEnd, AlreadyEnded)
   , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded), (Named CSeatTurn, SeatTaken), (Named CHoldTurn, ResourceBusy) ]
 
 ||| The conflict the table lists for a named constraint.
@@ -435,9 +439,10 @@ composed s n k w h fs =
   let MkNonEmpty a as = headingOf specAttr h in
   MkRelation n (DefinitionBase (neMap colOfName k) w (MkNonEmpty a (as ++ fs)))
 
-||| The writing of every relation of a root's graph: insert-only (den never updates or deletes a row: an attempt, an end, a
-||| result is a new row), its clock the root's lock group's, whose key (the root) leads its key. Its rows never leave, so
-||| an inclusion into it is probed only for arrivals, locking nothing.
+||| The writing of every relation of a root's graph but Lease: insert-only (an attempt, an end, a result is a new row),
+||| its clock the root's lock group's, whose key (the root) leads its key. Its rows never leave, so an inclusion into it
+||| is probed only for arrivals, locking nothing. Lease alone is mutable in the group: the live claims, a row deleted
+||| by the end of its attempt.
 export
 inRoot : WriteModeDesc
 inRoot = WriteInsertOnly (ClockUnderGroup rootLockGroup)
@@ -521,6 +526,7 @@ relations ns =
   , base ns RTask taskKey inRoot (MkHeading sha (sha :+ enum ETaskKind :+ Caller timestamp :+ HNil))
   , base ns RClaim attemptKey inRoot (MkHeading sha (sha :+ sha :+ sha :+ Stamped :+ Caller timestamp :+ HNil))
   , base ns RAttemptEnd attemptKey inRoot (MkHeading sha (sha :+ sha :+ enum EHow :+ Stamped :+ HNil))
+  , base ns RLease attemptKey (WriteMutable rootLockGroup) (MkHeading sha (sha :+ sha :+ enum ETaskKind :+ sha :+ Caller timestamp :+ HNil))
   , base ns RResult taskKey inRoot (MkHeading sha (sha :+ sha :+ Caller (outcomeType ns) :+ enum ETaskKind :+ HNil))
   , base ns RRequeue attemptKey inRoot (MkHeading sha (sha :+ sha :+ Caller timestamp :+ FramedOf (MkNonEmpty (MkCol ColAttempt) []) [] :+ HNil))
   , base ns RAdmission rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (enum EAdmission :+ Stamped :+ HNil))
@@ -556,6 +562,11 @@ firstAttempt root task = ExprCompute FnFramedSha256 [root, task]
 longestLease : ExprDesc
 longestLease = literalMillis longestLeaseMillis
 
+||| A lease's claim: its attempt, holder and lease, the columns a lease shares with the claim it is.
+leaseClaim : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> {auto 0 a : HasCol s ColAttempt}
+          -> {auto 0 h : HasCol s ColHolder} -> {auto 0 u : HasCol s ColUntil} -> NonEmpty (ColOf s)
+leaseClaim = MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColHolder, MkCol ColUntil]
+
 constraints : FlowNames -> List ConstraintDesc
 constraints ns =
   let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule in
@@ -568,6 +579,10 @@ constraints ns =
   , c CClaimLease (tupleOn (Fixed RClaim) (ns.relation RClaim) (\r => ExprAnd (MkNonEmpty
       (ExprCompare CompareGt (cell r ColUntil) (cell r ColAt))
       [ExprCompare CompareLe (cell r ColUntil) (plusMillis (cell r ColAt) longestLease)])))
+  , c CLeaseOnce (RuleKey (side ns RLease attemptKey whole))
+  , c CLeaseOfClaim (RuleInclusion (side ns RLease leaseClaim whole) (side ns RClaim leaseClaim whole))
+  , c CLeaseKind (RuleInclusion (side ns RLease (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole)
+      (side ns RTask (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole))
   , c CEndOfClaim (RuleInclusion (side ns RAttemptEnd attemptKey whole) (side ns RClaim attemptKey whole))
   , c CResultOfEnd (RuleInclusion (side ns RResult (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColOutcome]) whole)
       (side ns RAttemptEnd (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColHow]) whole))

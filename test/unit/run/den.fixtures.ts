@@ -101,6 +101,7 @@ export const passOf = (c: DenCase) =>
 			den.Bare,
 			never
 		> = {
+			expired: () => Effect.succeed({ tag: "Clear" } as const),
 			next: () =>
 				Effect.sync(() => {
 					seen.push({ program: "due" })
@@ -137,7 +138,6 @@ export const passOf = (c: DenCase) =>
 					return { tag: "ended", how } as const
 				}),
 			spend: (attempt) => () => ended(attempt.holder, "spend"),
-			expired: () => Effect.succeed({ tag: "Clear" } as const),
 			lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
 			admit: () => Effect.succeed({ tag: "admitted" } as const),
 			finishGroups: () => Effect.void,
@@ -390,6 +390,7 @@ const pendingFlow = (tasks: ReadonlyArray<string>) => {
 		den.Bare,
 		never
 	> = {
+		expired: () => Effect.succeed({ tag: "Clear" } as const),
 		next: () =>
 			Effect.sync(() =>
 				Option.match(Arr.head(Arr.fromIterable(pending)), {
@@ -413,7 +414,6 @@ const pendingFlow = (tasks: ReadonlyArray<string>) => {
 			Effect.succeed({ tag: "claimed", attempt: "a0", untilMillis: leaseMillis } as const),
 		requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
 		spend: () => () => Effect.succeed({ tag: "ended", how: "spent" } as const),
-		expired: () => Effect.succeed({ tag: "Clear" } as const),
 		lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
 		admit: () => Effect.succeed({ tag: "admitted" } as const),
 		finishGroups: () => Effect.void,
