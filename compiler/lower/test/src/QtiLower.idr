@@ -113,7 +113,8 @@ prepares ps = nub (concatMap prepare ps)
               ++ identText (stmtName st) ++ types (stmtParams st) ++ " AS " ++ stmtText st ++ ";"
     prepare : ProgramSpec -> List String
     prepare (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp) _) = [line sp.statement]
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _) roles) = map (\(_, sp) => line sp.statement) (mapToList roles)
+    prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ backs) roles) =
+      map (\(_, sp) => line sp.statement) (mapToList roles) ++ map (\b => line b.prepared.statement) backs
     prepare _ = []
 
 ||| Every golden file of a case, or why it has none.
