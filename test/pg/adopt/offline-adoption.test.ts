@@ -28,8 +28,10 @@ import { Database, type PgMember, Template } from "@bjornpagen/testing/resources
  */
 import {
 	Array as Arr,
+	Cause,
 	Config,
 	Effect,
+	Exit,
 	FileSystem,
 	Option,
 	Redacted,
@@ -658,6 +660,44 @@ const phases: ReadonlyArray<Phase> = [
 					Arr.join(left, "") === "0"
 					? held
 					: failed(`migrate: ${linesText(refused)}; MediaAddress rows: ${Arr.join(left, "")}`)
+			})
+	},
+	{
+		name: "5c. the verification refuses a carried relation that lost a row, gained one, or had a field changed after the copy, naming the relation (the folder's two files run by hand as the superuser in one rolled-back transaction, each tamper between them)",
+		run: (r) =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const folder = `${r.project}/migrations/${root}/2_crossing`
+				const cross = yield* fs.readFileString(`${folder}/01-cross.sql`).pipe(Effect.orDie)
+				const verify = yield* fs.readFileString(`${folder}/02-verify.sql`).pipe(Effect.orDie)
+				const url = `"TimebackStored"."MediaUrl"`
+				const one = `(SELECT ctid FROM ${url} ORDER BY "urlDigest" LIMIT 1)`
+				// test setup only: each tamper under the replica role, so no foreign key stands in for the verification
+				const tamper = (sql: string) =>
+					`SET LOCAL session_replication_role = replica; ${sql}; SET LOCAL session_replication_role = origin;`
+				const tampers: ReadonlyArray<readonly [string, string]> = [
+					["a lost row", `DELETE FROM ${url} WHERE ctid = ${one}`],
+					[
+						"an invented row",
+						`INSERT INTO ${url} ("extension", "mediaDigest", "urlDigest") SELECT "extension", "mediaDigest", pg_catalog.sha256("urlDigest") FROM ${url} WHERE ctid = ${one}`
+					],
+					["a changed field", `UPDATE ${url} SET "mediaDigest" = pg_catalog.sha256("mediaDigest") WHERE ctid = ${one}`]
+				]
+				const missed: Array<string> = []
+				for (const [what, sql] of tampers) {
+					// one simple query: one implicit transaction, which its first error rolls back whole
+					const ran = yield* Effect.exit(
+						rows(r.member, r.database, `${cross}\n${tamper(sql)}\n${verify}\nDO $$ BEGIN RAISE EXCEPTION 'the tamper was not refused'; END $$`)
+					)
+					const text = Exit.isFailure(ran) ? Cause.pretty(ran.cause) : "(no error)"
+					if (!(Str.includes("MediaUrl")(text) && Str.includes("does not hold exactly the rows")(text))) {
+						missed.push(`${what}: ${text}`)
+					}
+				}
+				const left = yield* rows(r.member, r.database, `SELECT count(*) FROM ${url}`)
+				return missed.length === 0 && Arr.join(left, "") === "0"
+					? held
+					: failed(`${Arr.join(missed, "; ")}; MediaUrl rows after: ${Arr.join(left, "")}`)
 			})
 	},
 	{
