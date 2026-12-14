@@ -11,6 +11,11 @@
 ||| - Calls: a declared function called at each site a term can hold one (a selection, an application's or a call's
 |||   argument, a call atom and its arguments, a grouping, an order key, a limit, a dependent join's right side and
 |||   output, a let's binding and body, a fixpoint's arm, a union's third arm) is named by `functionsCalled`, in order.
+||| - Imports: a read of an export is a program of its own source. Two reads differing only in the exporter, the
+|||   generation, the export's name or its definition's digest (one heading, one key) have different program keys and
+|||   digests (an equally shaped export of the wrong owner is another program); equal sources give one key.
+|||   `importsRead` names each imported export in reading order, through lets, unions and dependent joins, and
+|||   `relationsRead` names none of them.
 ||| Any failure exits 1.
 module LogicalTest
 
@@ -22,6 +27,8 @@ import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Calls
+import Grizzle.Logical.Build
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -272,9 +279,49 @@ callCases =
 callFailures : List Failure
 callFailures = concatMap (\(label, got, want) => failIf (got /= want) "functionsCalled" label) callCases
 
+------------------------------------------------------------------------------------------------------------------------
+-- Imports
+------------------------------------------------------------------------------------------------------------------------
+
+-- metis's IssuedItem at generation 1, as an interface records it; each variant differs in one part of its source.
+issued : ExportSource
+issued = MkExportSource "metis" 1 "IssuedItem" (sha256Utf8 "IssuedItem v1")
+
+importOf : ExportSource -> Rel renv cenv LogicalTest.hQ
+importOf src = mkJoin hQ (AtomsSnoc AtomsNil (AtomImport (MkImportRef src hQ (MkNonEmpty (MkNonEmpty 0 []) []))))
+                      [] (identityProj {ctx = cenv} hQ) SetHead
+
+readOf : Rel [] [] LogicalTest.hQ -> LogicalProgram
+readOf r = ReadLogical (MkReadIR (MkDeclPath DeclQuery (qual "issued")) [] Many [] (OutNode hQ [])
+                                 (MkNestedPlan r ByResultKey NoChildren) Unpaged)
+
+sourceVariants : List (String, ExportSource)
+sourceVariants =
+  [ ("another exporter", { exporter := "qti" } issued)
+  , ("another generation", { generation := 2 } issued)
+  , ("another export", { exportName := "IssuedQuestion" } issued)
+  , ("another definition", { definition := sha256Utf8 "IssuedItem v1'" } issued) ]
+
+importFailures : List Failure
+importFailures =
+  let base = readOf (importOf issued) in
+  concatMap (\(label, v) => let other = readOf (importOf v) in
+               failIf (programKey other == programKey base) "programKey" label
+               ++ failIf (compareDigest (programDigest other) (programDigest base) == EQ) "programDigest" label)
+            sourceVariants
+  ++ failIf (programKey (readOf (importOf issued)) /= programKey base) "programKey" "one source, one key"
+  ++ failIf (map exportName (importsRead {renv = []} {cenv = []} nested) /= ["IssuedItem", "IssuedQuestion", "IssuedItem"])
+            "importsRead" "a let, a union and a dependent join"
+  ++ failIf (relationsRead {renv = []} {cenv = []} nested /= [qual "P"]) "relationsRead" "imports are not catalogue relations"
+  where
+    nested : Rel renv cenv LogicalTest.hQ
+    nested = mkLet (importOf issued)
+               (mkDJoin DSemi (mkFacetUnion (importOf ({ exportName := "IssuedQuestion" } issued)) (importOf issued) [])
+                        (mkJoin hT (AtomsSnoc AtomsNil (AtomRel refP)) [] ProjNil SetHead) SemiOut)
+
 main : IO ()
 main = do
-  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures
+  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures ++ importFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")
