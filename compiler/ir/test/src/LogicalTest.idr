@@ -25,6 +25,11 @@ import Grizzle.Logical.Typing
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Calls
+import Data.Vect
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
+import Grizzle.Scalar.Sql
 
 %default total
 
@@ -285,6 +290,13 @@ momentTy = TyRefinement momentQ
 moment : QualName -> Lookup ScalarTy
 moment q = if q.name == "Moment" then Found TyInt8 else Missing
 
+-- An epoch reading of the variable x__1, printed.
+epochSql : Resolution -> String
+epochSql res = case userName "Web" of
+  IsUserName root => printExpr ((scalarRendered (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
+                                  (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root)))))
+  NotUserName _ _ => "no root"
+
 -- den's computes (Den.Lower.Schema's lease bound, Root's computed digest) resolve to the registry's functions at their
 -- signatures' argument types, so a term over them types instead of reaching Build unresolved.
 computeCases : List (String, Bool)
@@ -302,6 +314,17 @@ computeCases =
   , ("a range of a refinement over text has no bound function", case resolveCompute (\_ => Found TyText) Desc.Ast.FnUpper [TyRange momentTy] of
       Missing => True
       Found _ => False)
+  , ("epochMicros(timestamp) is the transaction time's whole microseconds since 1970, an int8",
+      resolved (resolveCompute (\_ => Missing) (Desc.Ast.FnEpoch ResolutionMicros) [TyTimestamp]) (FnTime (Epoch ResolutionMicros))
+        && sigReturn (scalarSig (FnTime (Epoch ResolutionMicros))) == TyInt8)
+  , ("epochMillis(timestamp) is its whole milliseconds, an int8", resolved (resolveCompute (\_ => Missing) (Desc.Ast.FnEpoch ResolutionMillis) [TyTimestamp]) (FnTime (Epoch ResolutionMillis)))
+  , ("an epoch reading at another type is no function", case resolveCompute (\_ => Missing) (Desc.Ast.FnEpoch ResolutionMicros) [TyDate] of
+      Missing => True
+      Found _ => False)
+  , ("epochMicros prints timestamptz_send's microseconds since 2000 plus 1970's offset",
+      epochSql ResolutionMicros == "pg_catalog.timestamptz_send(x__1)::int8 + 946684800000000")
+  , ("epochMillis floors the exact milliseconds before the offset",
+      epochSql ResolutionMillis == "pg_catalog.floor(pg_catalog.timestamptz_send(x__1)::int8 * 0.001)::int8 + 946684800000")
   , ("plusMillis at another type is no function", case resolveCompute (\_ => Missing) Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
       Missing => True
       Found _ => False) ]

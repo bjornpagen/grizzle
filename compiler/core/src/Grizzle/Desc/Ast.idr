@@ -328,7 +328,8 @@ data ComputeFn
   | FnCosineDistance | FnTextDocument | FnWebsearchMatches | FnPlainMatches | FnWebsearchRank | FnPlainRank
   | FnWebsearchRankCd | FnPlainRankCd | FnUnion | FnIntersection | FnDifference | FnCardinality | FnSubset | FnDisjoint
   | FnSingleton | FnNetWithin | FnNetStrictlyWithin | FnNetContains | FnNetStrictlyContains | FnNetOverlaps | FnWall
-  | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour | FnFramedSha256 | FnShard
+  | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour
+  | FnFramedSha256 | FnShard
 
 public export
 computeFns : List ComputeFn
@@ -341,7 +342,8 @@ computeFns =
   , FnCosineDistance, FnTextDocument, FnWebsearchMatches, FnPlainMatches, FnWebsearchRank, FnPlainRank
   , FnWebsearchRankCd, FnPlainRankCd, FnUnion, FnIntersection, FnDifference, FnCardinality, FnSubset, FnDisjoint
   , FnSingleton, FnNetWithin, FnNetStrictlyWithin, FnNetContains, FnNetStrictlyContains, FnNetOverlaps, FnWall
-  , FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen, FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard ]
+  , FnEpoch ResolutionMicros, FnEpoch ResolutionMillis, FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen
+  , FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard ]
 
 public export
 computeFnText : ComputeFn -> String
@@ -414,6 +416,8 @@ computeFnText FnNetContains = "netContains"
 computeFnText FnNetStrictlyContains = "netStrictlyContains"
 computeFnText FnNetOverlaps = "netOverlaps"
 computeFnText FnWall = "wall"
+computeFnText (FnEpoch ResolutionMicros) = "epochMicros"
+computeFnText (FnEpoch ResolutionMillis) = "epochMillis"
 computeFnText FnEpochDay = "epochDay"
 computeFnText FnDateOfEpochDay = "dateOfEpochDay"
 computeFnText FnPointIn = "pointIn"

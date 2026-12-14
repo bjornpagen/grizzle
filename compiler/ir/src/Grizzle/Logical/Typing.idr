@@ -244,6 +244,7 @@ candidate baseOf fn args =
     FnNetStrictlyContains => net NetStrictlyContains
     FnNetOverlaps => net NetOverlaps
     FnWall => Found (FnTime Wall)
+    FnEpoch res => Found (FnTime (Epoch res))
     FnEpochDay => Found (FnTime EpochDay)
     FnDateOfEpochDay => Found (FnTime DateOfEpochDay)
     Desc.Ast.FnFloatBits => Found Scalar.Registry.FnFloatBits

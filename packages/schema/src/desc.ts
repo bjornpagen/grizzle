@@ -518,6 +518,8 @@ export const computeFns = [
 	"netStrictlyContains",
 	"netOverlaps",
 	"wall",
+	"epochMicros",
+	"epochMillis",
 	"epochDay",
 	"dateOfEpochDay",
 	"pointIn",
