@@ -47,7 +47,8 @@
 				{ "name": "geqo_threshold", "type": "int4" },
 				{ "name": "join_collapse_limit", "type": "int4" },
 				{ "name": "from_collapse_limit", "type": "int4" },
-				{ "name": "stash", "type": "text" }
+				{ "name": "stash", "type": "text" },
+				{ "name": "max_locks_per_transaction", "type": "int4" }
 			],
 			"name": "s_dcrn7o6hamnxyvbgmzchhxvtqeoqzzexjolwmzr3c4oqvbhdegkq",
 			"params": [],

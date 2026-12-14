@@ -96,7 +96,8 @@ export const web = Object.freeze({
 			{ name: "geqo_threshold", type: "int4" },
 			{ name: "join_collapse_limit", type: "int4" },
 			{ name: "from_collapse_limit", type: "int4" },
-			{ name: "stash", type: "text" }
+			{ name: "stash", type: "text" },
+			{ name: "max_locks_per_transaction", type: "int4" }
 		]
 	}),
 	cacheProbe: Object.freeze({

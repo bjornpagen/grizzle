@@ -78,7 +78,8 @@ $$ SECURITY DEFINER SET search_path = pg_catalog;
 
 CREATE FUNCTION "__grizzle_qti".handshake() RETURNS TABLE (
 	mode text, recorded text, server_version_num int4, plan_cache_mode text, jit bool, geqo bool,
-	geqo_threshold int4, join_collapse_limit int4, from_collapse_limit int4, stash text
+	geqo_threshold int4, join_collapse_limit int4, from_collapse_limit int4, stash text,
+	max_locks_per_transaction int4
 ) LANGUAGE sql STABLE AS $$
 	SELECT
 		CASE WHEN EXISTS (SELECT FROM pg_settings WHERE name = 'pg_plan_advice.feedback_warnings' AND vartype = 'bool') THEN 'On' ELSE 'Off' END,
@@ -90,7 +91,8 @@ CREATE FUNCTION "__grizzle_qti".handshake() RETURNS TABLE (
 		current_setting('geqo_threshold')::int4,
 		current_setting('join_collapse_limit')::int4,
 		current_setting('from_collapse_limit')::int4,
-		coalesce(current_setting('pg_stash_advice.stash_name', true), '')
+		coalesce(current_setting('pg_stash_advice.stash_name', true), ''),
+		current_setting('max_locks_per_transaction')::int4
 $$ SECURITY DEFINER SET search_path = pg_catalog;
 
 CREATE FUNCTION "__grizzle_qti".cache_probe_bump() RETURNS int8 LANGUAGE sql AS $$
