@@ -477,10 +477,6 @@ export
 printType : SqlType -> String
 printType t = render (sqlType t)
 
-export
-printLit : SqlLit -> String
-printLit l = render (lit l)
-
 ------------------------------------------------------------------------------------------------------------------------
 -- Precedence: PostgreSQL 19 gram.y's classes, loosest first. An expression prints at its class; an operand that binds
 -- looser than its operator requires is parenthesized.
@@ -949,18 +945,6 @@ printSelect q = render (selectWith bare q)
 export
 printTypedBody : List SqlType -> SqlBody -> String
 printTypedBody ts b = render (bodyWith (typed ts) b)
-
-export
-printInsert : InsertStmt -> String
-printInsert q = render (insertWith bare q)
-
-export
-printUpdate : UpdateStmt -> String
-printUpdate q = render (updateWith bare q)
-
-export
-printDelete : DeleteStmt -> String
-printDelete q = render (deleteWith bare q)
 
 ||| A query's or data-changing statement's text (a CTE's, a PL/pgSQL statement's).
 export
