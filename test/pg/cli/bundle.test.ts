@@ -56,7 +56,7 @@ type BundleCase = (typeof cases)[number]
 /** Each refusal's code and the root it stands at. */
 const refusedAt = (a: Answer): ReadonlyArray<string> =>
 	a.kind === "refused"
-		? Arr.map(a.refusals, (r) => `${r.code} ${r.at.kind === "authorization" ? "authorization" : r.at.root}`)
+		? Arr.map(a.refusals, (r) => `${r.code} ${r.at.kind === "authorization" || r.at.kind === "source" ? r.at.kind : r.at.root}`)
 		: [a.kind]
 
 export const theEngineChecksARequestsInstallationsTogether = property.exhaust(

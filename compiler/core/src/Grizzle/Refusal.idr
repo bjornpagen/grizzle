@@ -7,7 +7,7 @@
 ||| `Grizzle.Refusal.Format`'s, shared by the engine and the Idris API. Codes are `GZ` and four digits, banded by area:
 ||| GZ00xx the engine's limits and its readers (`Grizzle.Json`), GZ01xx declarations and names, GZ02xx attributes and
 ||| types, GZ03xx keys and indexes, GZ04xx constraints, GZ05xx queries, GZ06xx writes, GZ07xx access, GZ08xx endpoints
-||| and flows, GZ10xx migrations, GZ11xx reads across installations; GZ09xx are the command line's alone
+||| and flows, GZ10xx migrations, GZ11xx reads across installations, GZ12xx the crossing of a v1 installation into Next; GZ09xx are the command line's alone
 ||| (`outsideCliBand`). GZ0101 to GZ0104 are the TypeScript writer's too, for the same refusals.
 module Grizzle.Refusal
 
@@ -543,6 +543,31 @@ data ResourceKind : Type where
   ||| A result row's columns (MaxTupleAttributeNumber).
   ResultColumns : ResourceKind
 
+||| Why a Next relation is not carried yet.
+public export
+data CrossGap = ClockFilled String | StoredDerived | ReferenceCycle
+
+||| What a v1 installation holds that the crossing into Next (Migrate.Crossing) cannot carry as it stands: each arm
+||| names what to migrate first, at v1 or in the Next schema. The crossing never drops or rewrites a row instead.
+public export
+data CrossFault : Type where
+  ||| The v1 snapshot states a format no declared source reads (each source is one v1 layout, pinned by its format).
+  CrossSourceUndeclared : (format : String) -> CrossFault
+  ||| A rename naming a v1 layer the source does not hold, or a Next layer the installation does not hold.
+  CrossRenameUnheld : (layer : String) -> CrossFault
+  ||| Two v1 relations that land on one Next relation (after the renames).
+  CrossSourceTwice : (relation : QualName) -> CrossFault
+  ||| A v1 relation whose stored columns are not exactly the Next relation's attributes: the columns only v1 holds and
+  ||| the attributes only Next declares (each as its v1 column).
+  CrossColumnsDiffer : (relation : QualName) -> (v1Only : List String) -> (nextOnly : List String) -> CrossFault
+  ||| An attribute whose v1 column stores another base type than the Next column.
+  CrossTypeDiffers : (relation : QualName) -> (attribute : String) -> (v1 : String) -> (next : String) -> CrossFault
+  ||| A v1 enumeration handle the Next codebook holds no live code for.
+  CrossHandleUnheld : (enumeration : String) -> (handle : String) -> CrossFault
+  ||| A Next relation the crossing does not fill yet: one whose attribute the database clock fills, a stored derived
+  ||| relation, or a cycle of foreign keys among the carried relations (none is deferrable).
+  CrossNotCarried : (relation : QualName) -> (why : CrossGap) -> CrossFault
+
 ||| Every refusal of an author's schema description.
 public export
 data RefusalKind : Type where
@@ -776,6 +801,8 @@ data RefusalKind : Type where
   SnapshotUnreadable : (expected : String) -> RefusalKind
   ||| A `--fill` whose value is an object or an array, where a fill is one scalar literal.
   FillNotScalar : MigrationTarget ClassAttribute -> RefusalKind
+  ||| A v1 installation the crossing into Next cannot carry as it stands (InSource, or InSnapshot for the Next side).
+  CrossRefused : CrossFault -> RefusalKind
 
 ||| Where a refusal stands: a node of the schema description (its path under `description`), a value of the
 ||| request's migration authorization (`--rename`, `--drop`, `--fill`), a node of the committed snapshot, or a
@@ -785,6 +812,8 @@ data RefusalAt : Type where
   InDescription : JsonPath -> RefusalAt
   InAuthorization : JsonPath -> RefusalAt
   InSnapshot : JsonPath -> RefusalAt
+  ||| A node of a crossing's v1 source (the request's `source`).
+  InSource : JsonPath -> RefusalAt
   ||| A declaration of an Idris program, refused while the Idris API builds its description, before any node of
   ||| it has a path.
   InDeclaration : DeclPath -> RefusalAt
@@ -910,6 +939,13 @@ data RefusalTag : Type where
   TagRenameToItself : RefusalTag
   TagAuthorizationMalformed : RefusalTag
   TagSnapshotUnreadable : RefusalTag
+  TagCrossSourceUndeclared : RefusalTag
+  TagCrossRenameUnheld : RefusalTag
+  TagCrossSourceTwice : RefusalTag
+  TagCrossColumnsDiffer : RefusalTag
+  TagCrossTypeDiffers : RefusalTag
+  TagCrossHandleUnheld : RefusalTag
+  TagCrossNotCarried : RefusalTag
 
 ||| Each tag's code number.
 public export
@@ -1020,6 +1056,13 @@ tagCode TagAuthorizationConflict = MkBelow32 1010 Refl
 tagCode TagRenameToItself = MkBelow32 1011 Refl
 tagCode TagAuthorizationMalformed = MkBelow32 1012 Refl
 tagCode TagSnapshotUnreadable = MkBelow32 1013 Refl
+tagCode TagCrossSourceUndeclared = MkBelow32 1201 Refl
+tagCode TagCrossRenameUnheld = MkBelow32 1202 Refl
+tagCode TagCrossSourceTwice = MkBelow32 1203 Refl
+tagCode TagCrossColumnsDiffer = MkBelow32 1204 Refl
+tagCode TagCrossTypeDiffers = MkBelow32 1205 Refl
+tagCode TagCrossHandleUnheld = MkBelow32 1206 Refl
+tagCode TagCrossNotCarried = MkBelow32 1207 Refl
 
 ||| What a code number names: the tag owning it, or no tag.
 public export
@@ -1136,6 +1179,13 @@ codeOwner 1011 = OwnedBy TagRenameToItself
 codeOwner 1012 = OwnedBy TagAuthorizationMalformed
 codeOwner 1013 = OwnedBy TagSnapshotUnreadable
 codeOwner 1014 = OwnedBy TagRenameAcrossRelations
+codeOwner 1201 = OwnedBy TagCrossSourceUndeclared
+codeOwner 1202 = OwnedBy TagCrossRenameUnheld
+codeOwner 1203 = OwnedBy TagCrossSourceTwice
+codeOwner 1204 = OwnedBy TagCrossColumnsDiffer
+codeOwner 1205 = OwnedBy TagCrossTypeDiffers
+codeOwner 1206 = OwnedBy TagCrossHandleUnheld
+codeOwner 1207 = OwnedBy TagCrossNotCarried
 codeOwner _ = Ownerless
 
 ||| Every tag's code reads back as that tag, so tagCode is injective: no two tags share a code.
@@ -1246,6 +1296,13 @@ codesDistinct TagAuthorizationConflict = Refl
 codesDistinct TagRenameToItself = Refl
 codesDistinct TagAuthorizationMalformed = Refl
 codesDistinct TagSnapshotUnreadable = Refl
+codesDistinct TagCrossSourceUndeclared = Refl
+codesDistinct TagCrossRenameUnheld = Refl
+codesDistinct TagCrossSourceTwice = Refl
+codesDistinct TagCrossColumnsDiffer = Refl
+codesDistinct TagCrossTypeDiffers = Refl
+codesDistinct TagCrossHandleUnheld = Refl
+codesDistinct TagCrossNotCarried = Refl
 
 ||| Whether a code lies outside the command line's band, GZ0900 to GZ0999, which packages/cli alone allocates.
 public export
@@ -1360,6 +1417,13 @@ outsideCliBand TagAuthorizationConflict = Refl
 outsideCliBand TagRenameToItself = Refl
 outsideCliBand TagAuthorizationMalformed = Refl
 outsideCliBand TagSnapshotUnreadable = Refl
+outsideCliBand TagCrossSourceUndeclared = Refl
+outsideCliBand TagCrossRenameUnheld = Refl
+outsideCliBand TagCrossSourceTwice = Refl
+outsideCliBand TagCrossColumnsDiffer = Refl
+outsideCliBand TagCrossTypeDiffers = Refl
+outsideCliBand TagCrossHandleUnheld = Refl
+outsideCliBand TagCrossNotCarried = Refl
 
 ||| A refusal kind's tag.
 export
@@ -1470,6 +1534,13 @@ refusalTag (AuthorizationConflict _) = TagAuthorizationConflict
 refusalTag (RenameToItself _) = TagRenameToItself
 refusalTag (AuthorizationMalformed _) = TagAuthorizationMalformed
 refusalTag (SnapshotUnreadable _) = TagSnapshotUnreadable
+refusalTag (CrossRefused (CrossSourceUndeclared _)) = TagCrossSourceUndeclared
+refusalTag (CrossRefused (CrossRenameUnheld _)) = TagCrossRenameUnheld
+refusalTag (CrossRefused (CrossSourceTwice _)) = TagCrossSourceTwice
+refusalTag (CrossRefused (CrossColumnsDiffer _ _ _)) = TagCrossColumnsDiffer
+refusalTag (CrossRefused (CrossTypeDiffers _ _ _ _)) = TagCrossTypeDiffers
+refusalTag (CrossRefused (CrossHandleUnheld _ _)) = TagCrossHandleUnheld
+refusalTag (CrossRefused (CrossNotCarried _ _)) = TagCrossNotCarried
 
 ||| A refusal's code number: `GZ` and these four digits.
 export

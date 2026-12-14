@@ -97,6 +97,8 @@ data AnswerAt : Type where
   AtNode          : (root : String) -> (node : Nat) -> AnswerAt
   AtSnapshot      : (root : String) -> JsonPath -> AnswerAt
   AtAuthorization : JsonPath -> AnswerAt
+  ||| A node of a crossing's v1 source, by its path under the request's `source`.
+  AtSource : JsonPath -> AnswerAt
 
 ||| One of the author's mistakes, where it stands.
 public export
@@ -132,6 +134,7 @@ atJson (AtNode r n)        = JObject [("kind", JString "node"), ("node", natJson
 atJson (AtSnapshot r p)    =
   JObject [("kind", JString "snapshot"), ("path", JString (printJsonPath p)), ("root", JString r)]
 atJson (AtAuthorization p) = JObject [("kind", JString "authorization"), ("path", JString (printJsonPath p))]
+atJson (AtSource p) = JObject [("kind", JString "source"), ("path", JString (printJsonPath p))]
 
 locatedJson : Located -> Json
 locatedJson (MkLocated at refusal) =

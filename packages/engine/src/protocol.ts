@@ -62,6 +62,8 @@ export interface Authorization {
  *   committed ordinal, 1 on a fresh history), with the authorization. Answered by `migrations`.
  * - plan: each installation, with the authorization: whether applying the drafts keeps every object a running binding
  *   still uses. Answered by `plans`.
+ * - cross: one installed installation (its root, its committed snapshot's canonical text) and the folder its crossing is
+ *   written as, `<n>_crossing`, with the v1 source it carries (CrossSource). Answered by `migrations`, one folder.
  * Any kind may instead be answered `refused`, `unreadable` or `ice`.
  */
 export type Request =
@@ -75,6 +77,13 @@ export type Request =
 			readonly kind: "plan"
 			readonly installations: NonEmpty<Installed>
 			readonly authorization: Authorization
+	  }
+	| {
+			readonly kind: "cross"
+			readonly root: string
+			readonly folder: string
+			readonly snapshot: string
+			readonly source: CrossSource
 	  }
 
 /**
@@ -139,6 +148,7 @@ export type At =
 	| { readonly kind: "node"; readonly root: string; readonly node: number }
 	| { readonly kind: "snapshot"; readonly root: string; readonly path: string }
 	| { readonly kind: "authorization"; readonly path: string }
+	| { readonly kind: "source"; readonly path: string }
 
 /** One of the author's mistakes: its code (`GZ` and four digits, never GZ0001 or GZ0002, which are unreadable's), where it is, and its message. */
 export interface EngineRefusal {
@@ -455,8 +465,18 @@ const readAt = (v: unknown): Read<At> => {
 				? read({ kind: "authorization", path })
 				: malformed("an authorization at's path is no string")
 		}
+		case "source": {
+			const r = exactly(v, ["kind", "path"], "a source at")
+			if (r.kind === "malformed") {
+				return r
+			}
+			const { path } = r.value
+			return typeof path === "string"
+				? read({ kind: "source", path })
+				: malformed("a source at's path is no string")
+		}
 		default:
-			return malformed("a refusal's at is no node, snapshot or authorization")
+			return malformed("a refusal's at is no node, snapshot, authorization or source")
 	}
 }
 
@@ -793,7 +813,73 @@ export const requestLine = (request: Request): string => {
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
 					.map((i) => `{${installedMembers(i)}}`)
 					.join(",")}],"kind":"plan"}`
+			case "cross":
+				return `{"folder":${jsonString(request.folder)},"kind":"cross","root":${jsonString(request.root)},"snapshot":${request.snapshot},"source":${crossSourceText(request.source)}}`
 		}
 	})()
 	return `{"format":"grizzle.engine.request","request":${body},"version":${protocolVersion}}`
 }
+
+/**
+ * How a v1 column is stored, as the database's catalogue holds it: a base type (pg_type.typname), or a domain (its
+ * schema and name) over a base type (the typname its chain of domains ends at).
+ */
+export type V1Stored =
+	| { readonly kind: "base"; readonly base: string }
+	| {
+			readonly kind: "domain"
+			readonly schema: string
+			readonly name: string
+			readonly base: string
+	  }
+
+/** Where v1 stores a relation: in its layer's schema, or in the installation's internals schema (C4's `__grizzle_qti`). */
+export type V1Placement =
+	| { readonly kind: "layer"; readonly name: string }
+	| { readonly kind: "internals" }
+
+/** A v1 relation: where it stands and its name (the v1 snapshot's), its table and its columns in the catalogue's order. */
+export interface V1Relation {
+	readonly placement: V1Placement
+	readonly relation: string
+	readonly schema: string
+	readonly table: string
+	readonly columns: ReadonlyArray<{ readonly column: string; readonly stored: V1Stored }>
+}
+
+/** A v1 enumeration's roster: each code's handle, by code, live or retired. */
+export interface V1Roster {
+	readonly name: string
+	readonly slots: ReadonlyArray<{ readonly kind: "live" | "retired"; readonly handle: string }>
+}
+
+/**
+ * A crossing's v1 source (compiler/ddl Migrate.Crossing): the v1 snapshot's format (which declared source it is), its
+ * relations with the catalogue's columns, its rosters, and the author's renames of v1 layers to Next ones.
+ */
+export interface CrossSource {
+	readonly format: string
+	readonly layers: ReadonlyArray<string>
+	readonly relations: ReadonlyArray<V1Relation>
+	readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	readonly rosters: ReadonlyArray<V1Roster>
+}
+
+const storedText = (s: V1Stored): string =>
+	s.kind === "base"
+		? `{"base":${jsonString(s.base)},"kind":"base"}`
+		: `{"base":${jsonString(s.base)},"kind":"domain","name":${jsonString(s.name)},"schema":${jsonString(s.schema)}}`
+
+/** A crossing source's canonical text. */
+export const crossSourceText = (s: CrossSource): string =>
+	`{"format":${jsonString(s.format)},"layers":[${s.layers.map(jsonString).join(",")}],"relations":[${s.relations
+		.map(
+			(r) =>
+				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"stored":${storedText(c.stored)}}`).join(",")}],"placement":${r.placement.kind === "layer" ? `{"kind":"layer","name":${jsonString(r.placement.name)}}` : `{"kind":"internals"}`},"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`
+		)
+		.join(",")}],"renames":[${s.renames.map(renameText).join(",")}],"rosters":[${s.rosters
+		.map(
+			(r) =>
+				`{"name":${jsonString(r.name)},"slots":[${r.slots.map((x) => `{"handle":${jsonString(x.handle)},"kind":${jsonString(x.kind)}}`).join(",")}]}`
+		)
+		.join(",")}]}`

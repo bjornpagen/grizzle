@@ -9,6 +9,7 @@ import { Array as Arr, Console, Effect, type FileSystem, Path } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { migrate } from "#cli/apply.ts"
 import { parseCommand, usage } from "#cli/command.ts"
+import { migrateCross } from "#cli/cross.ts"
 import type { Engine } from "#cli/engine.ts"
 import { ArgumentsMalformed, type CliError, cliError, diagnosticOf } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
@@ -72,6 +73,11 @@ export const runCliWith = <R>(
 				break
 			case "plan":
 				yield* Effect.flatMap(engine, (e) => plan(project, e, command.declared))
+				break
+			case "migrateCross":
+				yield* Effect.flatMap(engine, (e) =>
+					migrateCross(project, e, command.root, command.from, command.renames)
+				)
 				break
 			case "migrate":
 				yield* migrate(project, command.lockWait)

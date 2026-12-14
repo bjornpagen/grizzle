@@ -1,0 +1,566 @@
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
+import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { type Reached } from "@bjornpagen/testing/features"
+import { array, boolean, characterOf, type Gen, int, string } from "@bjornpagen/testing/gen"
+import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
+import { property } from "@bjornpagen/testing/property"
+import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+/**
+ * The crossing's fuzz property (AGENTS.md, "Format crossings carry the data": "an installation at the old format holding
+ * data, crossed, has the catalog and rows a fresh install at the new format holding the same data has"). Each case
+ * draws a set of QTI media facts and holds two databases equal:
+ * - crossed: QTI's v1 installation at T1 (grizzle 2248ec04, the committed timeback package GRIZZLE_QTI_V1_ARCHIVE
+ *   names) holding the facts as v1 stores them, then Next's QTI media project (test/fixtures/next-gate) installed fresh
+ *   beside it and `grizzle migrate cross` + `grizzle migrate` applied;
+ * - fresh: Next's project installed on an empty database and the same facts inserted as Next stores them.
+ * Equal means the same catalogue of Next's schemas (every relation, column, type, constraint, index and function) and the
+ * same rows in each media relation. Each side's codes are its own codebook's (v1's rosters, Next's snapshot codebook),
+ * read by this test, never the crossing's mapping.
+ */
+import {
+	Array as Arr,
+	Config,
+	Effect,
+	FileSystem,
+	Option,
+	Record as Rec,
+	Redacted,
+	Schema,
+	Stream,
+	String as Str
+} from "effect"
+import { ChildProcess, type ChildProcessSpawner } from "effect/process"
+import * as Pg from "pg"
+import { dropRoles, gateProjectAt, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { repoRoot } from "#test/support/files.ts"
+
+const root = "TimebackLists"
+const archiveInput = "GRIZZLE_QTI_V1_ARCHIVE"
+const t1Pin = "2248ec0478533597a0b77370a3ed01324da669e2"
+
+/** QTI media facts: files by their content, addresses each answered by a file (named or not) or absent, module paths. */
+interface Media {
+	readonly files: ReadonlyArray<{ readonly content: string; readonly extension: string }>
+	readonly addresses: ReadonlyArray<Address>
+	readonly modules: ReadonlyArray<{
+		readonly file: number
+		readonly module: string
+		readonly path: string
+	}>
+}
+
+type Address =
+	| { readonly kind: "file"; readonly url: string; readonly file: number; readonly name: Naming }
+	| { readonly kind: "absent"; readonly url: string; readonly status: string }
+
+type Naming = { readonly kind: "named"; readonly hex: string } | { readonly kind: "unnamed" }
+
+const statuses = [
+	"dnsNotFound",
+	"http400",
+	"http404",
+	"http410",
+	"refusedOutside",
+	"s3NoSuchKey",
+	"unaddressable",
+	"unreachable"
+] as const
+const extensions = ["png", "json", "svg", "mp3"] as const
+const letters = ["a", "b", "c", "x", "y", "z", "0", "9", "-", "_"] as const
+const hexDigits = [
+	"0",
+	"1",
+	"2",
+	"3",
+	"4",
+	"5",
+	"6",
+	"7",
+	"8",
+	"9",
+	"a",
+	"b",
+	"c",
+	"d",
+	"e",
+	"f"
+] as const
+
+const pick =
+	<A>(values: Arr.NonEmptyReadonlyArray<A>): Gen<A> =>
+	(s) =>
+		values[s.draw(int(0, values.length - 1))] ?? values[0]
+
+const mediaGen: Gen<Media> = (s) => {
+	const files = Arr.map(
+		s.draw(array(string(characterOf(letters), { min: 0, max: 6 }), { min: 0, max: 3 })),
+		(tail, i) => ({
+			content: `file ${String(i)} ${tail}`,
+			extension: s.draw(pick(extensions))
+		})
+	)
+	const addresses = Arr.map(s.draw(array(boolean, { min: 0, max: 5 })), (byFile, i): Address => {
+		const url = `https://media.example/${String(i)}/${s.draw(string(characterOf(letters), { min: 0, max: 5 }))}`
+		return byFile && files.length > 0
+			? {
+					kind: "file",
+					url,
+					file: s.draw(int(0, files.length - 1)),
+					name: s.draw(boolean)
+						? { kind: "named", hex: s.draw(string(characterOf(hexDigits), { min: 40, max: 40 })) }
+						: { kind: "unnamed" }
+				}
+			: { kind: "absent", url, status: s.draw(pick(statuses)) }
+	})
+	const modules =
+		files.length === 0
+			? []
+			: Arr.map(s.draw(array(int(0, files.length - 1), { min: 0, max: 3 })), (file, j) => ({
+					file,
+					module: `m${String(j)}`,
+					path: `modules/m${String(j)}.js`
+				}))
+	return { files, addresses, modules }
+}
+
+const hex = (bytes: Uint8Array): string =>
+	Arr.join(
+		Arr.map(Array.from(bytes), (b) => Str.padStart(2, "0")(b.toString(16))),
+		""
+	)
+const shaOf = (text: string): string => hex(sha256(new TextEncoder().encode(text)))
+const bytea = (digest: string): string => `'\\x${digest}'::bytea`
+const text = (t: string): string => `'${Str.replaceAll("'", "''")(t)}'`
+
+/** Codes by handle: each enumeration's handles in code order, as one side's own codebook states them. */
+type Codes = ReadonlyMap<string, ReadonlyArray<string>>
+
+const codeOf = (codes: Codes, enumeration: string, handle: string): string =>
+	String(
+		Arr.findFirstIndex(codes.get(enumeration) ?? [], (h) => h === handle).pipe(
+			Option.getOrElse(() => -1)
+		)
+	)
+
+/** The media facts as rows of one side: its table names and its codes. */
+interface Spelling {
+	readonly table: (relation: string) => string
+	readonly column: (attribute: string) => string
+	readonly codes: Codes
+	/** Whether the side states a digest its column generates (Next) or stores it (v1). */
+	readonly storesUrlDigest: boolean
+}
+
+const insertsOf = (m: Media, sp: Spelling): string => {
+	const c = sp.column
+	const fileDigest = (i: number): string => shaOf(m.files[i]?.content ?? "")
+	const statements: Array<string> = []
+	for (const [i, f] of m.files.entries()) {
+		statements.push(
+			`INSERT INTO ${sp.table("MediaFile")} (${c("extension")}, ${c("mediaDigest")}) VALUES (${text(f.extension)}, ${bytea(fileDigest(i))});`
+		)
+	}
+	for (const a of m.addresses) {
+		const verdict = codeOf(sp.codes, "MediaVerdict", a.kind === "file" ? "file" : "absent")
+		const digest = bytea(shaOf(a.url))
+		statements.push(
+			sp.storesUrlDigest
+				? `INSERT INTO ${sp.table("MediaAddress")} (${c("url")}, ${c("verdict")}, ${c("urlDigest")}) VALUES (convert_to(${text(a.url)}, 'UTF8'), ${verdict}, ${digest});`
+				: `INSERT INTO ${sp.table("MediaAddress")} (${c("url")}, ${c("verdict")}) VALUES (convert_to(${text(a.url)}, 'UTF8'), ${verdict});`
+		)
+		if (a.kind === "file") {
+			const f = m.files[a.file]
+			statements.push(
+				`INSERT INTO ${sp.table("MediaUrl")} (${c("extension")}, ${c("mediaDigest")}, ${c("urlDigest")}) VALUES (${text(f?.extension ?? "")}, ${bytea(fileDigest(a.file))}, ${digest});`
+			)
+			if (a.name.kind === "named") {
+				statements.push(
+					`INSERT INTO ${sp.table("MediaContentName")} (${c("contentName")}, ${c("urlDigest")}) VALUES (${text(`pkg/${a.name.hex}.${f?.extension ?? ""}`)}, ${digest});`
+				)
+			}
+		} else {
+			statements.push(
+				`INSERT INTO ${sp.table("MediaAbsent")} (${c("status")}, ${c("urlDigest")}) VALUES (${codeOf(sp.codes, "MediaAbsentStatus", a.status)}, ${digest});`
+			)
+		}
+	}
+	for (const mp of m.modules) {
+		statements.push(
+			`INSERT INTO ${sp.table("ModulePath")} (${c("configDigest")}, ${c("module")}, ${c("path")}) VALUES (${bytea(fileDigest(mp.file))}, ${text(mp.module)}, ${text(mp.path)});`
+		)
+	}
+	return Arr.join(statements, "\n")
+}
+
+/** v1's spelling of a declared name (grizzle 2248ec04 core/identity.ts nameSegments) for the names these facts use. */
+const snake = (name: string): string =>
+	Str.toLowerCase(Str.replace(/([a-z0-9])([A-Z])/gu, "$1_$2")(name))
+
+const nextSchemas = ["TimebackStored", "TimebackLists", `__grizzle__${root}`]
+
+/** The catalogue of Next's schemas: relations and columns, constraints, indexes and functions, sorted. */
+const catalogueSql = `
+SELECT n.nspname || '.' || c.relname || ' ' || c.relkind || ' ' ||
+       coalesce((SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull || ':' || a.attgenerated, ',' ORDER BY a.attnum)
+                   FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '')
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})
+UNION ALL
+SELECT n.nspname || '.' || x.conname || ' ' || pg_catalog.pg_get_constraintdef(x.oid)
+  FROM pg_catalog.pg_constraint x JOIN pg_catalog.pg_namespace n ON n.oid = x.connamespace
+ WHERE n.nspname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})
+UNION ALL
+SELECT indexdef FROM pg_catalog.pg_indexes WHERE schemaname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})
+UNION ALL
+SELECT n.nspname || '.' || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')'
+  FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname IN (${Arr.join(Arr.map(nextSchemas, text), ", ")})`
+
+const mediaRelations = [
+	"MediaAddress",
+	"MediaFile",
+	"MediaUrl",
+	"MediaAbsent",
+	"MediaContentName",
+	"ModulePath"
+] as const
+
+/** Next's catalogue and each media relation's rows, sorted, as one text. */
+const imageOf = (member: PgMember, database: string) =>
+	Effect.gen(function* () {
+		const catalogue = yield* rows(member, database, catalogueSql)
+		const tables = yield* Effect.forEach(mediaRelations, (r) =>
+			Effect.map(
+				rows(member, database, `SELECT t::text FROM "TimebackStored"."${r}" t`),
+				(rs) => `${r}: ${Arr.join(Arr.sort(rs, Str.Order), " ")}`
+			)
+		)
+		return `${Arr.join(Arr.sort(catalogue, Str.Order), "\n")}\n${Arr.join(tables, "\n")}`
+	})
+
+interface Ran {
+	readonly exit: number
+	readonly stdout: string
+	readonly stderr: string
+}
+
+const exec = (
+	cwd: string,
+	command: string,
+	args: ReadonlyArray<string>
+): Effect.Effect<Ran, never, ChildProcessSpawner.ChildProcessSpawner> =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const handle = yield* ChildProcess.make(command, args, {
+				cwd,
+				extendEnv: true,
+				stdin: "ignore"
+			})
+			const [stdout, stderr, exit] = yield* Effect.all(
+				[
+					handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+					handle.stderr.pipe(Stream.decodeText, Stream.mkString),
+					handle.exitCode
+				],
+				{ concurrency: "unbounded" }
+			)
+			return { exit: Number(exit), stdout, stderr }
+		}).pipe(Effect.orDie)
+	)
+
+/** Runs `sql` in one transaction as `user` (the member's owner, or the cluster's superuser), failing the case with its error. */
+const inTransaction = (
+	member: PgMember,
+	database: string,
+	user: "owner" | "superuser",
+	sql: string
+): Effect.Effect<void> =>
+	Effect.scoped(
+		Effect.acquireRelease(
+			Effect.promise(() => {
+				const client = new Pg.Client({
+					host: member.socket,
+					port: member.port,
+					user: user === "owner" ? member.owner : bootstrapSuperuser(),
+					password: Redacted.value(member.password),
+					database
+				})
+				return client.connect().then(() => client)
+			}),
+			(client) => Effect.promise(() => client.end())
+		).pipe(
+			Effect.flatMap((client) => Effect.promise(() => client.query(`BEGIN;\n${sql}\nCOMMIT;`)))
+		)
+	).pipe(Effect.asVoid)
+
+const buildScript = `set -euo pipefail
+repo=$1 pin=$2 dir=$3
+[ -d "$dir" ] && exit 0
+mkdir -p "$(dirname "$dir")"
+own=$(mktemp -d "$dir.build-XXXXXX")
+trap 'rm -r "$own"' EXIT
+git -C "$repo" archive "$pin" | tar -x -C "$own"
+link=$(git -C "$repo" rev-parse --verify "$pin:vendor/toolchain")
+mkdir -p "$own/vendor/toolchain"
+git -C "$repo/vendor/toolchain" archive "$link" | tar -x -C "$own/vendor/toolchain"
+(cd "$own" && pnpm install --frozen-lockfile --offline 1>&2)
+if mv -T "$own" "$dir"; then trap - EXIT; else [ -d "$dir" ]; fi
+`
+
+const t1Driver = `import { Effect, Redacted } from "effect"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import pg from "pg"
+import * as d from "@bjornpagen/grizzle/deploy"
+const [migrations, socket, port, database, role, prefix, password] = process.argv.slice(2)
+const signIn = () => Effect.succeed({ kind: "password", password: Redacted.make(password) })
+const connection = Effect.succeed({
+	driver: pg,
+	transport: { kind: "unixSocket", directory: socket, port: Number(port) },
+	database,
+	roleSpace: { kind: "prefixed", prefix },
+	role,
+	signIn
+})
+const report = await Effect.runPromise(d.migrate({ connection, rolePrefixBytes: 23, planAdvice: "absent", migrations }, "qti").pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+console.log(JSON.stringify(report))
+`
+
+const JsonValue = Schema.fromJsonString(Schema.Unknown)
+
+/** A JSON file's value. */
+const jsonFile = (path: string): Effect.Effect<unknown, never, FileSystem.FileSystem> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const t = yield* Effect.orDie(fs.readFileString(path))
+		return yield* Effect.orDie(Schema.decodeEffect(JsonValue)(t))
+	})
+
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
+	typeof v === "object" && v !== null && !Arr.isArray(v)
+
+/** v1's rosters (snapshot.json `rosters`): each enumeration's handles in code order. */
+const v1Codes = (snapshot: unknown): Codes => {
+	const rosters = isRecord(snapshot) ? snapshot["rosters"] : undefined
+	const codes = new Map<string, ReadonlyArray<string>>()
+	if (isRecord(rosters)) {
+		for (const [name, slots] of Rec.toEntries(rosters)) {
+			codes.set(
+				name,
+				Arr.isArray(slots)
+					? Arr.map(slots, (s: unknown) =>
+							isRecord(s) && typeof s["handle"] === "string" ? s["handle"] : ""
+						)
+					: []
+			)
+		}
+	}
+	return codes
+}
+
+/** Next's codebook (snapshot.json `codebook`): each enumeration's handles in code order, a retired code none. */
+const nextCodes = (snapshot: unknown): Codes => {
+	const book = isRecord(snapshot) ? snapshot["codebook"] : undefined
+	const codes = new Map<string, ReadonlyArray<string>>()
+	for (const e of Arr.isArray(book) ? book : []) {
+		if (isRecord(e) && typeof e["name"] === "string" && Arr.isArray(e["codes"])) {
+			codes.set(
+				e["name"],
+				Arr.map(e["codes"], (s: unknown) =>
+					isRecord(s) && typeof s["handle"] === "string" ? s["handle"] : ""
+				)
+			)
+		}
+	}
+	return codes
+}
+
+const prefixLetters = "abcdefghijklmnopqrstuvwxyz0123456789"
+const prefixOf = (database: string): string =>
+	`a${Str.slice(-12)(
+		Arr.join(
+			Arr.filter(Str.split(database, ""), (c) => Str.includes(c)(prefixLetters)),
+			""
+		)
+	)}`
+
+/**
+ * The CPU a worker may spend opening the empty template a case's databases clone.
+ *
+ * @limitKind provisional
+ * @owner the crossing's fuzz property (test/pg/adopt)
+ * @unit milliseconds of CPU
+ * @scope one template build of an empty database on one member
+ * @guards a build that hangs holds a worker without bound
+ */
+const templateBudgetMillis = 30_000
+
+const empty = Template.database({
+	declaredIn: import.meta,
+	name: "crossing-fuzz",
+	content: "an empty database",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: () => Effect.void
+})
+
+type Situation =
+	| "an address answered by a named file"
+	| "an absent address"
+	| "a module path"
+	| "no fact at all"
+
+const situations: ReadonlyArray<Reached<Situation>> = [
+	"an address answered by a named file",
+	"an absent address",
+	"a module path",
+	"no fact at all"
+]
+
+/** Next's command line on `project`, against `database`. */
+const next = (
+	checkout: string,
+	project: string,
+	member: PgMember,
+	database: string,
+	argv: ReadonlyArray<string>
+) =>
+	Effect.map(grizzle(checkout, project, argv, member, database).pipe(Effect.orDie), (ran) => {
+		assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
+		return ran.lines
+	})
+
+/** A v1 installation holding the facts, crossed, holds Next's catalogue and rows of a fresh install holding them. */
+export const crossedEqualsFresh = property.explore(mediaGen, {
+	needs: { crossed: Database.fresh(empty), fresh: Database.fresh(empty), checkout: Checkout.dir },
+	situations,
+	check:
+		({ crossed, fresh, checkout }, c) =>
+		(media) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					if (Arr.some(media.addresses, (a) => a.kind === "file" && a.name.kind === "named")) {
+						c.note("an address answered by a named file")
+					}
+					if (Arr.some(media.addresses, (a) => a.kind === "absent")) {
+						c.note("an absent address")
+					}
+					if (media.modules.length > 0) {
+						c.note("a module path")
+					}
+					if (media.files.length === 0 && media.addresses.length === 0) {
+						c.note("no fact at all")
+					}
+					const checkoutRoot = yield* checkout
+					const a = yield* crossed
+					const b = yield* fresh
+					const fs = yield* FileSystem.FileSystem
+					const archive = yield* Config.String(archiveInput).pipe(Effect.orDie)
+					const timeback = `${archive}/packages/timeback`
+					const home = yield* Config.String("HOME").pipe(Effect.orDie)
+					const pinDir = `${home}/.cache/grizzle/pins/${t1Pin}`
+					const built = yield* exec(repoRoot, "bash", [
+						"-c",
+						buildScript,
+						"bash",
+						repoRoot,
+						t1Pin,
+						pinDir
+					])
+					assert.equal(built.exit, 0, `building grizzle ${t1Pin}: ${built.stderr}`)
+					const workspace = yield* Effect.orDie(
+						fs.makeTempDirectoryScoped({ directory: `${pinDir}/test`, prefix: ".fuzz-" })
+					)
+					yield* Effect.orDie(fs.writeFileString(`${workspace}/v1.mjs`, t1Driver))
+					const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
+					const before = new Set(roles)
+					yield* Effect.addFinalizer(() =>
+						Effect.gen(function* () {
+							const now = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
+							for (const role of Arr.filter(now, (r) => !before.has(r) && !Str.includes(root)(r))) {
+								yield* Effect.ignore(rows(a.member, a.name, `DROP OWNED BY "${role}" CASCADE`))
+								yield* Effect.ignore(rows(a.member, a.name, `DROP ROLE "${role}"`))
+							}
+						})
+					)
+					// The crossed side: v1 at T1 holding the facts, Next beside it, the crossing applied.
+					const installed = yield* exec(workspace, process.execPath, [
+						`${workspace}/v1.mjs`,
+						`${timeback}/migrations`,
+						a.member.socket,
+						String(a.member.port),
+						a.name,
+						a.member.owner,
+						prefixOf(a.name),
+						Redacted.value(a.member.password)
+					])
+					assert.equal(installed.exit, 0, `v1 migrate: ${installed.stdout}${installed.stderr}`)
+					const v1Snapshot = yield* jsonFile(`${timeback}/migrations/qti/snapshot.json`)
+					yield* inTransaction(
+						a.member,
+						a.name,
+						"owner",
+						insertsOf(media, {
+							table: (r) => `timeback_stored.${snake(r)}`,
+							column: snake,
+							codes: v1Codes(v1Snapshot),
+							storesUrlDigest: true
+						})
+					)
+					const crossedProject = yield* Effect.orDie(
+						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-crossed-" })
+					)
+					yield* gateProjectAt(checkoutRoot, crossedProject).pipe(Effect.orDie)
+					yield* dropRoles(a.member, a.name, root)
+					const run = (project: string, db: string, argv: ReadonlyArray<string>) =>
+						next(checkoutRoot, project, a.member, db, argv)
+					yield* run(crossedProject, a.name, ["migrate", "new", "grizzle.config.ts", "init"])
+					yield* run(crossedProject, a.name, ["generate", "grizzle.config.ts"])
+					yield* run(crossedProject, a.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+					yield* run(crossedProject, a.name, [
+						"migrate",
+						"cross",
+						"grizzle.config.ts",
+						root,
+						"--from",
+						`${timeback}/migrations/qti`
+					])
+					yield* run(crossedProject, a.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+					const crossedImage = yield* imageOf(a.member, a.name)
+					yield* dropRoles(a.member, a.name, root)
+					// The fresh side: Next alone, the same facts inserted in its own form.
+					const freshProject = yield* Effect.orDie(
+						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-fresh-" })
+					)
+					yield* gateProjectAt(checkoutRoot, freshProject).pipe(Effect.orDie)
+					yield* run(freshProject, b.name, ["migrate", "new", "grizzle.config.ts", "init"])
+					yield* run(freshProject, b.name, ["generate", "grizzle.config.ts"])
+					yield* run(freshProject, b.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+					const nextSnapshot = yield* jsonFile(`${freshProject}/migrations/${root}/snapshot.json`)
+					yield* inTransaction(
+						b.member,
+						b.name,
+						"superuser",
+						insertsOf(media, {
+							table: (r) => `"TimebackStored"."${r}"`,
+							column: (n) => `"${n}"`,
+							codes: nextCodes(nextSnapshot),
+							storesUrlDigest: false
+						})
+					)
+					const freshImage = yield* imageOf(b.member, b.name)
+					yield* dropRoles(b.member, b.name, root)
+					assert.equal(
+						crossedImage,
+						freshImage,
+						"the crossed installation's catalogue and rows are a fresh install's"
+					)
+				})
+			),
+	oracle: {
+		kind: "second-implementation",
+		name: "a fresh Next install of the same facts, inserted in Next's own form by this test"
+	},
+	kept: [],
+	kills: []
+})

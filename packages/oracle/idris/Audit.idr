@@ -37,6 +37,7 @@ pathOf : RefusalAt -> String
 pathOf (InDescription p) = printJsonPath p
 pathOf (InAuthorization p) = "authorization " ++ printJsonPath p
 pathOf (InSnapshot p) = "snapshot " ++ printJsonPath p
+pathOf (InSource p) = "source " ++ printJsonPath p
 pathOf (InDeclaration _) = "declaration"
 
 line : Refusal -> String

@@ -162,6 +162,10 @@ export const refusedLines = (
 							)
 						: Effect.succeed(`grizzle ${argument} ${r.code} ${r.message}`)
 				}
+				case "source":
+					return Effect.succeed(
+						`grizzle migrate cross: the v1 source ${at.path} ${r.code} ${r.message}`
+					)
 			}
 		}
 		const [first, ...rest] = refusals

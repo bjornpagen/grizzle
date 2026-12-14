@@ -45,6 +45,7 @@ import Grizzle.Emit.OpenApi
 import Grizzle.Emit.Mcp
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
+import Grizzle.Migrate.Crossing
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Graph
@@ -351,6 +352,7 @@ locatedIn i (MkNonEmpty r rs) = do
         []          => Left (MkIce InCompilePipeline (LengthsDiffer PairLocatedRefusals WholeInstallation))
       InSnapshot p    => Right (MkLocated (AtSnapshot (installationRoot i) p) x, ls)
       InAuthorization p => Right (MkLocated (AtAuthorization p) x, ls)
+      InSource p => Right (MkLocated (AtSource p) x, ls)
       InDeclaration p => Left (MkIce InCompilePipeline (Unproduced ShapeDeclarationRefusal (SubjectDecl p)))
     many : List Refusal -> List Located -> Either Ice (List Located, List Located)
     many []        ls = Right ([], ls)
@@ -448,6 +450,29 @@ refusedOnly f is = case decideAll id f is of
   Right (Left rs) => AnswerRefused rs
   Right (Right (MkNonEmpty (_, v) _)) => absurd v
 
+-- A crossing's refusal where it stands: a node of its v1 source, or of the installation's committed snapshot.
+crossLocated : String -> Refusal -> Located
+crossLocated root r = case r.at of
+  InSnapshot p => MkLocated (AtSnapshot root p) r
+  InSource p => MkLocated (AtSource p) r
+  _ => MkLocated (AtSource []) r
+
+-- The answer to a crossing: its folder (Migrate.Crossing's two files) and the snapshot after it, the committed one at
+-- the next generation, or every refusal.
+crossed : CrossRequest -> Answer
+crossed x = case readSnapshot x.snapshot of
+  SnapshotUnreadable p why => AnswerRefused (MkNonEmpty (crossLocated x.root (MkRefusal (InSnapshot p) (SnapshotUnreadable why))) [])
+  SnapshotIs s =>
+    if userNameText (snapshotRoot s) /= x.root
+      then AnswerRefused (MkNonEmpty (crossLocated x.root (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root"))) [])
+      else case crossingOf s x.source of
+        Left [] => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
+        Left (r :: rs) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
+        Right c => case nextGeneration s of
+          Built n => AnswerMigrations (MkNonEmpty (x.root, Folder (mapFromList (crossingFiles c)) (snapshotJson n) NoExports) [])
+          _ => AnswerIce (MkIce InCompilePipeline (Missed (LookupMember MBinding WholeInstallation)))
+
+
 ||| The answer to one request: each installation is checked once (Check.Installation.checkInstallation), then the
 ||| request's installations together (checkedAll: Check.Published.checkBundle, once every installation checks), and its
 ||| CheckedInstallation carried to what the request computes: a generate lowers and emits it and answers every
@@ -479,3 +504,4 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
       Right (Right drafted) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) drafted)
 
 answer pg (Plan ps _) = refusedOnly (checkedThen pg "grizzle plan (deciding the drafts against the running bindings)") ps
+answer _ (Cross x) = crossed x

@@ -115,7 +115,7 @@ export const committedFolders = (
  * The folder an installation's next draft is written as: one past the highest ordinal of a committed folder, 1 on a
  * fresh installation.
  */
-const nextFolder = (
+export const nextFolder = (
 	project: Project,
 	root: string,
 	name: string
@@ -164,7 +164,7 @@ const sameRoots = (
  * installation's whole directory (folder, snapshot, interface record) is one rename; an installed one's folder is
  * renamed in, then its snapshot, then its interface record (written, or deleted when it exports nothing).
  */
-const commit = (
+export const commit = (
 	project: Project,
 	root: string,
 	folder: string,

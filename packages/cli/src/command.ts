@@ -35,6 +35,13 @@ export type Command =
 	  }
 	| { readonly kind: "plan"; readonly config: string; readonly declared: Declared }
 	| { readonly kind: "migrate"; readonly config: string; readonly lockWait: LockWait }
+	| {
+			readonly kind: "migrateCross"
+			readonly config: string
+			readonly root: string
+			readonly from: string
+			readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	  }
 
 /** How long migrate waits for an installation's history lock: a positive whole number of seconds, in nanoseconds. */
 export interface LockWait {
@@ -66,6 +73,11 @@ export const usage = `Usage:
   grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
       whether applying the drafts keeps every object a running binding still uses: one line per
       installation, compatible or breaking with the objects it would break; exit 1 if any is breaking.
+  grizzle migrate cross <config> <key> --from <v1 migrations directory> [--rename <v1 layer>=<layer>]...
+      draft the crossing of the v1 installation <directory> holds (its snapshot.json, and its tables in the
+      database PostgreSQL's environment names) into the installed installation <key>, as
+      migrations/<key>/<n>_crossing/: grizzle migrate then carries every row in one transaction, or refuses
+      whatever it cannot carry. A rename maps a v1 layer to the installation's layer of another name.
   grizzle migrate <config> --lock-wait <seconds>
       apply each installation's committed folders, in order, to the database PostgreSQL's environment
       names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
@@ -276,9 +288,11 @@ const namedOf = (name: string, after: ReadonlyArray<string>): Named => {
 			return { kind: "named", sub: name, words: name, args: after }
 		case "migrate": {
 			const [next, ...rest] = after
-			return next === "new"
-				? { kind: "named", sub: "migrateNew", words: "migrate new", args: rest }
-				: { kind: "named", sub: "migrate", words: "migrate", args: after }
+			return next === "cross"
+				? { kind: "named", sub: "migrateCross", words: "migrate cross", args: rest }
+				: next === "new"
+					? { kind: "named", sub: "migrateNew", words: "migrate new", args: rest }
+					: { kind: "named", sub: "migrate", words: "migrate", args: after }
 		}
 		default:
 			return { kind: "unnamed" }
@@ -332,6 +346,8 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 				? read
 				: { kind: "command", command: { kind: "migrate", config, lockWait: read.lockWait } }
 		}
+		case "migrateCross":
+			return readCross(config, rest)
 		case "plan": {
 			const read = readDeclared(words, rest)
 			return read.kind === "malformed"
@@ -339,4 +355,37 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 				: { kind: "command", command: { kind: "plan", config, declared: read.declared } }
 		}
 	}
+}
+
+/** `migrate cross`'s arguments after the configuration: the installation's key, `--from <dir>`, then renames. */
+const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
+	const refused = malformed(
+		"grizzle migrate cross takes its configuration file, the installation's key, --from <v1 migrations directory> and any --rename <v1 layer>=<layer>"
+	)
+	const [root, flag, from, ...rest] = args
+	if (
+		root === undefined ||
+		Str.startsWith("-")(root) ||
+		flag !== "--from" ||
+		from === undefined ||
+		from === ""
+	) {
+		return refused
+	}
+	const renames: Array<{ readonly from: string; readonly to: string }> = []
+	for (let i = 0; i < rest.length; i += 2) {
+		const value = rest[i + 1]
+		const split = value === undefined ? undefined : splitAt(value, "=")
+		if (
+			rest[i] !== "--rename" ||
+			split === undefined ||
+			split.kind === "whole" ||
+			split.left === "" ||
+			split.right === ""
+		) {
+			return refused
+		}
+		renames.push({ from: split.left, to: split.right })
+	}
+	return { kind: "command", command: { kind: "migrateCross", config, root, from, renames } }
 }

@@ -21,6 +21,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
+import Grizzle.Migrate.Crossing
 import public Grizzle.Desc.History
 
 %default total
@@ -58,6 +59,16 @@ record Authorization where
   constructor MkAuthorization
   value : Json
 
+||| A crossing of a v1 installation into Next (Migrate.Crossing): the installation's root, the folder the crossing is
+||| written as (`<n>_crossing`), its committed snapshot (the one its fresh install wrote) and the v1 source, read.
+public export
+record CrossRequest where
+  constructor MkCrossRequest
+  root     : String
+  folder   : String
+  snapshot : Json
+  source   : SourceRead
+
 ||| A request: `generate` (every installation's input), `migrateNew` (each with its history and folder) or `plan`
 ||| (each with its history), the latter two with the request's authorization; every installation of the project,
 ||| ascending by root, each once.
@@ -66,6 +77,7 @@ data Request : Type where
   Generate   : NonEmpty Installation -> Request
   MigrateNew : NonEmpty Drafting -> Authorization -> Request
   Plan       : NonEmpty Installation -> Authorization -> Request
+  Cross      : CrossRequest -> Request
 
 ||| A request line read: the request, or the first reason it is no request of this version.
 public export
@@ -295,7 +307,16 @@ body (JObject ms) = do
         insts <- sequenceOf (at ++ [AtKey "installations"]) id installed is
         Ok (Plan insts auth)
       _ => nonCanonical at "not a plan request: {authorization, installations, kind}"
-    _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate, migrateNew or plan)"
+    JString "cross" => case ms of
+      [("folder", f), ("kind", _), ("root", r), ("snapshot", snap), ("source", src)] => do
+        folder <- readText (at ++ [AtKey "folder"]) f
+        root <- readText (at ++ [AtKey "root"]) r
+        source <- case readSource src of
+          Right x => Ok x
+          Left u => nonCanonical (at ++ [AtKey "source"] ++ u.at) ("not " ++ u.expected)
+        Ok (Cross (MkCrossRequest root folder snap source))
+      _ => nonCanonical at "not a cross request: {folder, kind, root, snapshot, source}"
+    _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate, migrateNew, plan or cross)"
 body _ = nonCanonical [AtKey "request"] "not an object"
 
 request : Json -> Reading Request

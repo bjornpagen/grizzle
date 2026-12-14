@@ -187,6 +187,15 @@ export class ExtensionsAbsent extends Data.TaggedError("ExtensionsAbsent")<{
 	readonly missing: Arr.NonEmptyReadonlyArray<Readonly<{ extension: string; schema: string }>>
 }> {}
 
+/**
+ * migrate cross: the v1 source does not read (its snapshot.json missing or no v1 snapshot), the database holds no table
+ * the v1 snapshot names for a relation, or the Next installation is not installed yet (GZ0926).
+ */
+export class CrossSourceUnfit extends Data.TaggedError("CrossSourceUnfit")<{
+	readonly at: string
+	readonly detail: string
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -219,6 +228,7 @@ export type CliReason =
 	| ConnectNotGrantable
 	| OwnerBridges
 	| ExtensionsAbsent
+	| CrossSourceUnfit
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -253,7 +263,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * refusals print at their TypeScript lines with their own codes (1); GZ0010 a schema module imported outside its
  * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1); GZ0924
  * migrate: the migrating role owns schemas or objects outside the installation, naming them (1); GZ0925 migrate: a
- * superuser-only extension the installation's types need is absent, naming it and its schema (1).
+ * superuser-only extension the installation's types need is absent, naming it and its schema (1); GZ0926 migrate cross: the v1
+ * source does not read, the database holds no table it names, or the Next installation is not installed yet (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -401,6 +412,8 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 				),
 				status: 1
 			}
+		case "CrossSourceUnfit":
+			return { lines: [`${reason.at} GZ0926 ${reason.detail}`], status: 1 }
 		case "DatabaseFault":
 			return { lines: [`grizzle GZ0922 ${reason.detail}`], status: 70 }
 	}

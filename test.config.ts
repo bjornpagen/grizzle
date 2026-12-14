@@ -69,7 +69,8 @@ export default defineRunner({
 	include: ["test/**/*.test.ts", "packages/edge/test/**/*.test.ts"],
 	smallStack: smallStackModules,
 	conditions: [],
-	environment: [],
+	/** The archived QTI inputs the crossing's acceptance reads (test/pg/adopt): the T1 checkout and the C4 bundle. */
+	environment: ["GRIZZLE_QTI_V1_ARCHIVE", "GRIZZLE_QTI_C4_BUNDLE"],
 	layer: grizzleCluster,
 	mutation: noMutation
 })
