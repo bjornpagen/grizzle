@@ -1,0 +1,71 @@
+import * as R from "@bjornpagen/grizzle-run"
+import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
+import { Effect } from "effect"
+import type { CallError } from "#edge/errors.ts"
+import type { EndpointCall } from "#edge/generated.ts"
+
+/** What a generated endpoint's calls need: the runtime's QueryDb and the call's Deadline. */
+export type Query = R.QueryDb | R.Deadline
+
+/** An endpoint's authorization: a verified session's payload to its call, or the role's refusal of its claims. */
+export type Authorize = (payload: JsonObject) => R.Encoded<EndpointCall<Query>>
+
+/**
+ * The one typed path every generated endpoint's `authorize` takes, so a generated module prints data and these calls,
+ * no Effect of its own: the role's claims decoded from the payload (R.principal fixing who calls), then the body's JSON
+ * decoded by the endpoint's `input` codec, then `run` on the runtime, its output encoded by `output`.
+ */
+const authorizeWith =
+	<C, Name extends string, I, O>(
+		role: R.Role<Name, C>,
+		input: (json: Json) => R.Encoded<I>,
+		output: (output: O) => Json,
+		run: (input: I, who: R.Principal<Name>) => Effect.Effect<O, CallError, Query>
+	): Authorize =>
+	(payload) => {
+		const claims = role.claims(payload)
+		if (claims.tag === "InputRefused") {
+			return claims
+		}
+		const who = R.principal(role, claims.value)
+		return {
+			tag: "Encoded",
+			value: {
+				input: (json) => {
+					const decoded = input(json)
+					return decoded.tag === "InputRefused"
+						? decoded
+						: { tag: "Encoded", value: { run: Effect.map(run(decoded.value, who), output) } }
+				}
+			}
+		}
+	}
+
+/**
+ * The `authorize` of a generated endpoint, by its program's case (Grizzle.Emit.Http prints these calls): a read
+ * (R.read), a page (R.page, its input a PageRequest) or a write (R.write), each with the role it runs as and its JSON
+ * codecs.
+ */
+export const authorize = Object.freeze({
+	read: <I, O, Name extends string, C>(
+		program: R.Read<I, O, Name>,
+		role: R.Role<Name, C>,
+		input: (json: Json) => R.Encoded<I>,
+		output: (output: O) => Json
+	): Authorize =>
+		authorizeWith(role, input, output, (decoded, who) => R.read(program, decoded, who)),
+	page: <I, Row, F extends R.PageFormTag, Name extends string, C>(
+		program: R.Page<I, Row, F, Name>,
+		role: R.Role<Name, C>,
+		input: (json: Json) => R.Encoded<R.PageRequest<I, F>>,
+		output: (output: R.PageOf<Row>) => Json
+	): Authorize =>
+		authorizeWith(role, input, output, (decoded, who) => R.page(program, decoded, who)),
+	write: <I, O, K extends string, Name extends string, C>(
+		program: R.Write<I, O, K, Name>,
+		role: R.Role<Name, C>,
+		input: (json: Json) => R.Encoded<I>,
+		output: (output: O) => Json
+	): Authorize =>
+		authorizeWith(role, input, output, (decoded, who) => R.write(program, decoded, who))
+})
