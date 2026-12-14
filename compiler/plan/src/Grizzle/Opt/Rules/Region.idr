@@ -11,6 +11,8 @@
 module Grizzle.Opt.Rules.Region
 
 import Decidable.Equality
+import Data.List
+import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -146,47 +148,88 @@ mergeAtoms (AtomsSnoc rest _) (MergeHere ia) = MkMerged _ rest (SubstRow (rowOfA
 mergeAtoms (AtomsSnoc rest x) (MergeThere p) = case mergeAtoms rest p of
   MkMerged o atoms s => MkMerged _ (AtomsSnoc atoms x) (SubstKeep s)
 
-||| An atom below a candidate, its heading carried at run time.
-data Earlier : Atoms renv cenv out -> Type where
-  MkEarlier : (h : Heading) -> AtomIx atoms h -> Earlier atoms
+||| An atom of a region with its heading, its index into the region's atoms (lazy: an index is as deep as its atom,
+||| so only a merged pair's are ever built) and the closure's atom for it.
+record Entry (atoms : Atoms renv cenv out) (0 q : SomeRel) (0 at : RegionAt q sub) where
+  constructor MkEntry
+  heading : Heading
+  index   : Lazy (AtomIx atoms heading)
+  atomAt  : AtomAt q at
 
-there : Earlier rest -> Earlier (AtomsSnoc {h = h'} rest a)
-there (MkEarlier h ix) = MkEarlier h (AtomThere ix)
+||| Every atom of a region as an entry, in rule order, in one walk: each atom's index is its place below the top
+||| atoms (`w`), composed, not rebuilt, per level.
+entriesOf : {0 top : Atoms renv cenv tout} -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms
+         -> ({0 h : Heading} -> AtomIx atoms h -> AtomIx top h) -> List (Entry top q at) -> List (Entry top q at)
+entriesOf AtomsNil NoAtomsAt _ acc = acc
+entriesOf (AtomsSnoc rest x) (AtomsAtSnoc t ax) w acc = case atomHeadingOf x of
+  MkHeadingOf hx => entriesOf rest t (\ix => w (AtomThere ix)) (MkEntry hx (delay (w AtomHere)) ax :: acc)
 
-||| Every atom of a region with its heading, in rule order.
-earliers : (atoms : Atoms renv cenv out) -> List (Earlier atoms)
-earliers AtomsNil = []
-earliers (AtomsSnoc rest a) = case atomHeadingOf a of
-  MkHeadingOf h => map there (earliers rest) ++ [MkEarlier h AtomHere]
-
-||| Whether a heading is an atom's (its `HeadingOf`).
-decHeading : HeadingOf h -> (ha : Heading) -> Dec (ha = h)
-decHeading (MkHeadingOf h) ha = decEq ha h
-
-||| The first pair (the later atom ascending in rule order, then the earlier ascending) the closure proves one row: two
-||| atoms that are one row read one source, so the closure is asked only of atoms of the later one's source, and only
-||| a pair of one heading is a merge (two sources of one name are one heading; a pair of two headings is none). Each
-||| later atom scans the atoms below it, O(n^2) source comparisons for n atoms, every index typed.
+||| The pair found, or none.
 data PairFound : Atoms renv cenv out -> Type where
   Paired : AtomPair atoms -> PairFound atoms
   NoPair : PairFound atoms
 
+||| The pair of a region's atoms that are one row, the later merged into the earlier, read off their indices: the
+||| later is the snoc where they part (an index at the top is the outer one). One atom with itself is no pair.
+pairOf : (atoms : Atoms renv cenv out) -> (later, earlier : AtomIx atoms h) -> PairFound atoms
+pairOf (AtomsSnoc _ _) AtomHere (AtomThere ia) = Paired (MergeHere ia)
+pairOf (AtomsSnoc _ _) (AtomThere ib) AtomHere = Paired (MergeHere ib)
+pairOf (AtomsSnoc rest _) (AtomThere ib) (AtomThere ia) = case pairOf rest ib ia of
+  Paired p => Paired (MergeThere p)
+  NoPair   => NoPair
+pairOf (AtomsSnoc _ _) AtomHere AtomHere = NoPair
+
+||| A pair the closure proves one row: the later and the earlier atom's entries, one heading.
+record Candidate (atoms : Atoms renv cenv out) where
+  constructor MkCandidate
+  laterPos   : Bits32
+  earlierPos : Bits32
+  0 heading  : Heading
+  later      : Lazy (AtomIx atoms heading)
+  earlier    : Lazy (AtomIx atoms heading)
+
+||| A source's first pair, or none.
+data Found : Atoms renv cenv out -> Type where
+  HasCandidate : Candidate atoms -> Found atoms
+  NoCandidate  : Found atoms
+
+||| The first pair (the later atom ascending in rule order, then the earlier ascending) the closure proves one row. Two
+||| atoms that are one row read one source, so the atoms are sorted by source (then rule order), O(n log n), and the
+||| closure is asked only of pairs within a source; a pair is a merge only where its two headings decide equal (two
+||| reads of one source share a heading; a pair of two headings is none).
 firstSameRow : Facts q at -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms -> PairFound atoms
-firstSameRow _ AtomsNil NoAtomsAt = NoPair
-firstSameRow f (AtomsSnoc {h = hb} rest x) (AtomsAtSnoc t bx) = case firstSameRow f rest t of
-    Paired p => Paired (MergeThere p)
-    NoPair   => probe (atomHeadingOf x) (earliers rest)
+firstSameRow f atoms table =
+  let entries = entriesOf atoms table id []
+      sorted = sortBy (\x, y => compare (sourceOf x, atomPosition x.atomAt) (sourceOf y, atomPosition y.atomAt)) entries
+  in case foldl earliest NoCandidate (map (\g => scan [] (forget g)) (groupBy (\x, y => sourceOf x == sourceOf y) sorted)) of
+       HasCandidate c => pairOf atoms (force c.later) (force c.earlier)
+       NoCandidate    => NoPair
   where
-    probe : HeadingOf hb -> List (Earlier rest) -> PairFound (AtomsSnoc rest x)
-    probe _ [] = NoPair
-    probe hof (MkEarlier ha ia :: es) =
-      let ax = atomAtOf t ia in
-      if (atomOf ax).atomSource /= (atomOf bx).atomSource then probe hof es
-      else case sameRowOf f ax bx of
-        IsSameRow _ => case decHeading hof ha of
-          Yes Refl => Paired (MergeHere ia)
-          No _     => probe hof es
-        _ => probe hof es
+    sourceOf : Entry atoms q at -> AtomSource
+    sourceOf e = (atomOf e.atomAt).atomSource
+
+    -- the first earlier atom (ascending) one row with `b`, of `b`'s heading
+    tryEarlier : List (Entry atoms q at) -> Entry atoms q at -> Found atoms
+    tryEarlier [] _ = NoCandidate
+    tryEarlier (MkEntry ha ia aa :: as) b@(MkEntry hb ib bb) = case sameRowOf f aa bb of
+      IsSameRow _ => case decEq ha hb of
+        Yes Refl => HasCandidate (MkCandidate (atomPosition bb) (atomPosition aa) ha ib ia)
+        No _     => tryEarlier as b
+      _ => tryEarlier as b
+
+    -- within one source, in rule order: each later atom against the atoms before it
+    scan : List (Entry atoms q at) -> List (Entry atoms q at) -> Found atoms
+    scan _ [] = NoCandidate
+    scan seen (b :: bs) = case tryEarlier seen b of
+      HasCandidate c => HasCandidate c
+      NoCandidate    => scan (seen ++ [b]) bs
+
+    -- the earlier of two sources' first pairs (by the later atom, then the earlier)
+    earliest : Found atoms -> Found atoms -> Found atoms
+    earliest NoCandidate y = y
+    earliest x NoCandidate = x
+    earliest (HasCandidate c) (HasCandidate d) =
+      if (d.laterPos, d.earlierPos) < (c.laterPos, c.earlierPos) then HasCandidate d else HasCandidate c
 
 ||| SelfJoinCollapse: two atoms of one region that the closure proves one row (one relation of distinct rows, every
 ||| column of one key in one class, so the key's functional dependency makes every column equal:
