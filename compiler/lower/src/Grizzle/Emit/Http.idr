@@ -10,8 +10,12 @@
 module Grizzle.Emit.Http
 
 import Data.List1
+import Data.Fin
+import Data.String
+import Grizzle.Desc.Ast
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Name
 import Grizzle.Base.Collections
 import Grizzle.Refusal
 import Grizzle.Json
@@ -19,6 +23,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Program
 import Grizzle.Emit.Runtime
 import Data.Vect
 import Grizzle.Access.Program
@@ -107,12 +112,27 @@ data RouteCase : CaseSpec k -> Type where
   RoutePage  : RouteCase (PageCase f)
   RouteWrite : RouteCase (WriteCase rs)
 
-||| One route: a program an endpoint serves, which is a read, a page or a write by type.
+||| A segment of a route's path over its program's input of `k` members: a literal, or a member the path binds, by
+||| position (Check.Access proved it a scalar parameter of the program, bound once).
+public export
+data RouteSegment : Nat -> Type where
+  SegLiteral : Name -> RouteSegment k
+  SegMember  : Fin k -> RouteSegment k
+
+||| Where a route answers: an HTTP route at its own path, as its endpoint declares it (Desc v7 RouteDesc: its method and
+||| segments); or an MCP tool's route, `POST /<login>/<role>/<program>`, which the tool names.
+public export
+data RouteAt : Nat -> Type where
+  Declared : Method -> NonEmpty (RouteSegment k) -> RouteAt k
+  ToolRoute : RouteAt k
+
+||| One route: a program an endpoint serves, which is a read, a page or a write by type, and where it answers.
 public export
 record Route where
   constructor MkRoute
   program : ProgramSpec
   0 routable : RouteCase (shape program)
+  at : RouteAt (length (input program))
 
 ||| The proof index of a route: its program's declaration and IR digest. Erased: the digest is the IR's, which only
 ||| types mention (CompiledProgram's `0 irDigest`).
@@ -125,11 +145,10 @@ refOf r = MkProgramRef (programPath (program r)) (programDigest (program r))
 ||| beside another; the role every route runs as is the principal's, so it cannot differ from the proved one. The
 ||| policy review reads the proofs from AccessProofs (Emit.Report).
 public export
-record EndpointRoutes where
+record EndpointRoutes (0 login : UserName) where
   constructor MkEndpointRoutes
   endpoint : DeclPath
   principal : DeclPath
-  login : String
   description : String
   routes : List Route
   0 refs : List ProgramRef
@@ -138,16 +157,27 @@ record EndpointRoutes where
 
 ||| The role an endpoint's routes run as: its principal's name.
 export
-roleOf : EndpointRoutes -> String
+roleOf : EndpointRoutes lg -> String
 roleOf e = name (declName (principal e))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One route's value
 
-||| `/<login>/<role>/<program>`: the one spelling of a route, which the OpenAPI document and MCP's tools read too.
+||| A route's path, the one spelling the OpenAPI document and MCP's tools read too: its declared segments, each member
+||| `{<member>}` (OpenAPI's path template), or a tool's `/<login>/<role>/<program>`.
 export
-routePath : LoginSpec -> String -> ProgramSpec -> String
-routePath l role p = "/" ++ loginName l ++ "/" ++ role ++ "/" ++ programName p
+routePath : LoginSpec -> (role : String) -> Route -> String
+routePath l role r = case r.at of
+  Declared _ segs => fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember i => "{" ++ keyText (memberName (index' (input r.program) i)) ++ "}" }]) (neToList segs))
+  ToolRoute => "/" ++ loginName l ++ "/" ++ role ++ "/" ++ programName r.program
+
+||| A route's method: its declared one, or a tool's POST.
+export
+routeMethod : Route -> Method
+routeMethod r = case r.at of
+  Declared m _ => m
+  ToolRoute => MethodPost
+
 
 ||| The JSON reader of a page request (`R.PageRequest<I, F>`): its input, its size, where it starts, under the input's
 ||| byte budget (`c.page` for keyset and positioned pages, `c.pageBidirectional` for bidirectional ones).
@@ -251,11 +281,11 @@ bodyBytesOf p = case shape p of
     cursorOf (PositionedSpec _ m w _) = [(m, w)]
 
 ||| One route as the edge reads it (`HttpEndpoint<S>`).
-routeValue : LoginSpec -> EndpointRoutes -> Route -> TsExpr
+routeValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
 routeValue l e r =
   let p = program r
       role = roleOf e in
-  EObject [ ("method", EString "POST"), ("path", EString (routePath l role p)), ("role", EString role)
+  EObject [ ("method", EString (methodText (routeMethod r))), ("path", EString (routePath l role r)), ("role", EString role)
           , ("program", EName (tsIdent (exportName p))), ("description", EString (description e))
           , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
           , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role (program r) (routable r)) ]
@@ -278,16 +308,14 @@ endpointsName l = tsIdent (lowerFirst (loginExport l) ++ "Endpoints")
 ||| roles, and each path is printed once (the first endpoint's; one program run as one role by an HTTP and an MCP
 ||| endpoint is one route). Anything else is an ICE naming the endpoint.
 export
-checkedRoutes : LoginSpec -> List EndpointRoutes -> Outcome (List (EndpointRoutes, Route))
+checkedRoutes : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List (EndpointRoutes l.login.declared, Route))
 checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)) es)
   where
-    go : TotalMap String () -> List (EndpointRoutes, Route) -> Outcome (List (EndpointRoutes, Route))
+    go : TotalMap String () -> List (EndpointRoutes l.login.declared, Route) -> Outcome (List (EndpointRoutes l.login.declared, Route))
     go _ [] = Done []
     go seen ((e, r) :: rest) =
-      let path = routePath l (roleOf e) (program r) in
-      if login e /= loginName l
-        then Internal (MkIce InEmitHttp (Rejected EndpointLogin (SubjectDecl (endpoint e))))
-        else if not (elem (roleOf e) (roleNames (program r)))
+      let path = methodText (routeMethod r) ++ " " ++ routePath l (roleOf e) r in
+      if not (elem (roleOf e) (roleNames (program r)))
           then Internal (MkIce InEmitHttp (Rejected ProgramRole (SubjectDecl (endpoint e))))
           else case lookupMap path seen of
             Found () => go seen rest
@@ -297,7 +325,7 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
 ||| import, or nothing when the login has no route. `mcpValues` are Emit.Mcp's MCP endpoint values for the same login
 ||| (each tool names one of these routes).
 export
-endpointsDecls : LoginSpec -> List EndpointRoutes -> (mcpValues : List TsExpr) -> Outcome (List TsDecl)
+endpointsDecls : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List TsExpr) -> Outcome (List TsDecl)
 endpointsDecls l es mcpValues =
   mapOutcome
     (\rs => case rs of
@@ -316,6 +344,7 @@ public export
 record RouteDoc where
   constructor MkRouteDoc
   docPath : String
+  docMethod : Method
   docOperation : String
   docDescription : String
   docWrites : Bool
@@ -323,14 +352,12 @@ record RouteDoc where
   docOutput : Json
   docMaxBodyBytes : Bits64
 
-||| A login's routes as documented: the checked routes, each once (an ICE in checkedRoutes leaves no document).
+||| A login's routes as documented: the checked routes, each once, or checkedRoutes' internal error.
 export
-routeDocs : LoginSpec -> List EndpointRoutes -> List RouteDoc
-routeDocs l es = case checkedRoutes l es of
-  Done rs => map doc rs
-  _ => []
+routeDocs : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List RouteDoc)
+routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
   where
-    doc : (EndpointRoutes, Route) -> RouteDoc
+    doc : (EndpointRoutes l.login.declared, Route) -> RouteDoc
     doc (e, r) = let p = program r in
-      MkRouteDoc (routePath l (roleOf e) p) (roleOf e ++ "." ++ programName p) (description e) (caseWrites (shape p))
+      MkRouteDoc (routePath l (roleOf e) r) (routeMethod r) (roleOf e ++ "." ++ programName p) (description e) (caseWrites (shape p))
                  (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p)

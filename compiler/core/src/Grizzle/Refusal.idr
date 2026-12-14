@@ -260,6 +260,16 @@ data AccessReason : Type where
   ||| An MCP endpoint whose apps may call only reads, with an app-callable tool whose program writes.
   AppToolWrites : (tool : DeclPath) -> AccessReason
 
+||| How a route's path fails its program's parameters: a segment naming no parameter of the program, or a rows
+||| parameter (which a body carries); a parameter bound twice; a GET leaving a parameter unbound (a GET has no body).
+||| Each carries the parameter's name.
+public export
+data PathFault : Type where
+  PathParamUnknown : (param : Name) -> PathFault
+  PathParamNotScalar : (param : Name) -> PathFault
+  PathParamTwice : (param : Name) -> PathFault
+  GetParamUnbound : (param : Name) -> PathFault
+
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.
 public export
@@ -677,6 +687,8 @@ data RefusalKind : Type where
   EndpointProgramOutsidePrincipal : (endpoint : DeclPath) -> (principal : DeclPath) -> (program : DeclPath) -> RefusalKind
   ||| An endpoint whose login role does not hold its principal.
   EndpointPrincipalNotInLogin : (endpoint : DeclPath) -> (principal : DeclPath) -> (login : DeclPath) -> RefusalKind
+  ||| A route whose path does not bind its program's parameters as its method demands (Desc v7 RouteDesc.path).
+  RoutePath : (endpoint : DeclPath) -> (program : DeclPath) -> (fault : PathFault) -> RefusalKind
   -- GZ10xx: migrations
   ||| A relation or attribute the next snapshot loses that no `--drop` names.
   DropNotAuthorized : AnyTarget -> RefusalKind
@@ -817,6 +829,7 @@ data RefusalTag : Type where
   TagClaimsNotHeld : RefusalTag
   TagEndpointProgramOutsidePrincipal : RefusalTag
   TagEndpointPrincipalNotInLogin : RefusalTag
+  TagRoutePath : RefusalTag
   TagFlowRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
@@ -919,6 +932,7 @@ tagCode TagClaimNotDeclared = MkBelow32 712 Refl
 tagCode TagClaimsNotHeld = MkBelow32 713 Refl
 tagCode TagEndpointProgramOutsidePrincipal = MkBelow32 802 Refl
 tagCode TagEndpointPrincipalNotInLogin = MkBelow32 803 Refl
+tagCode TagRoutePath = MkBelow32 804 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
@@ -1027,6 +1041,7 @@ codeOwner 712 = OwnedBy TagClaimNotDeclared
 codeOwner 713 = OwnedBy TagClaimsNotHeld
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
+codeOwner 804 = OwnedBy TagRoutePath
 codeOwner 810 = OwnedBy TagFlowRefused
 codeOwner 1001 = OwnedBy TagDropNotAuthorized
 codeOwner 1003 = OwnedBy TagDropUnused
@@ -1129,6 +1144,7 @@ codesDistinct TagClaimNotDeclared = Refl
 codesDistinct TagClaimsNotHeld = Refl
 codesDistinct TagEndpointProgramOutsidePrincipal = Refl
 codesDistinct TagEndpointPrincipalNotInLogin = Refl
+codesDistinct TagRoutePath = Refl
 codesDistinct TagFlowRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
@@ -1235,6 +1251,7 @@ outsideCliBand TagClaimNotDeclared = Refl
 outsideCliBand TagClaimsNotHeld = Refl
 outsideCliBand TagEndpointProgramOutsidePrincipal = Refl
 outsideCliBand TagEndpointPrincipalNotInLogin = Refl
+outsideCliBand TagRoutePath = Refl
 outsideCliBand TagFlowRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
@@ -1337,6 +1354,7 @@ refusalTag (ClaimNotDeclared _ _) = TagClaimNotDeclared
 refusalTag (ClaimsNotHeld _ _) = TagClaimsNotHeld
 refusalTag (EndpointProgramOutsidePrincipal _ _ _) = TagEndpointProgramOutsidePrincipal
 refusalTag (EndpointPrincipalNotInLogin _ _ _) = TagEndpointPrincipalNotInLogin
+refusalTag (RoutePath _ _ _) = TagRoutePath
 refusalTag (FlowRefused _ _) = TagFlowRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused

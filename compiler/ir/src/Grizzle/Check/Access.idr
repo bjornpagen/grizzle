@@ -14,6 +14,9 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
+import Grizzle.Logical.Write
+import Grizzle.Logical.Program
+import Data.Fin
 import public Grizzle.Check.Claims
 
 %default total
@@ -296,15 +299,81 @@ data EndpointUse = RouteUse | AppTool | ModelTool
 public export
 data EndpointKind = HttpEndpoint | McpReadsOnly | McpReadsAndWrites
 
-||| A checked endpoint: its declaration, its login (which holds its principal) and each member one of its principal's
-||| bindings.
+||| A program's parameters, as its admission built them (its read's or its write's IR), which a route's path binds.
+export
+boundParams : BoundProgram s progs -> List ParamSpec
+boundParams (BoundQuery q) = (queryRead q).readParams
+boundParams (BoundWrite w) = (writeOf w).params
+
+||| A scalar parameter: what a path segment can bind (a rows parameter is a body's).
+public export
+data ScalarParamIs : ParamSpec -> Type where
+  IsScalarParam : ScalarParamIs (ScalarParam n t)
+
+||| One segment of a route's path over its program's parameters `ps`: a literal, or a scalar parameter the path binds,
+||| by its position, so a segment naming no parameter of the program, or a rows parameter, is not expressible.
+public export
+data PathSegment : List ParamSpec -> Type where
+  PathText  : Name -> PathSegment ps
+  PathBinds : (i : Fin (length ps)) -> (0 scalar : ScalarParamIs (index' ps i)) -> PathSegment ps
+
+||| The positions a path binds, in its order.
+public export
+boundBy : List (PathSegment ps) -> List (Fin (length ps))
+boundBy [] = []
+boundBy (PathText _ :: rest) = boundBy rest
+boundBy (PathBinds i _ :: rest) = i :: boundBy rest
+
+||| Whether no position is bound twice.
+public export
+bindsOnce : List (Fin k) -> Bool
+bindsOnce [] = True
+bindsOnce (n :: ns) = not (elem n ns) && bindsOnce ns
+
+||| Every position below k, ascending.
+public export
+finsBelow : (k : Nat) -> List (Fin k)
+finsBelow Z = []
+finsBelow (S k) = FZ :: map FS (finsBelow k)
+
+||| Whether every position of `want` is bound.
+public export
+bindsAll : List (Fin k) -> List (Fin k) -> Bool
+bindsAll [] _ = True
+bindsAll (w :: ws) ns = elem w ns && bindsAll ws ns
+
+||| How a route binds its program's parameters by its path: a GET binds every one, each exactly once; a POST each it
+||| names at most once, the rest by its body. Each a decided fact the path holds (erased).
+public export
+data CheckedPath : List ParamSpec -> Type where
+  GetPath  : (segments : NonEmpty (PathSegment ps))
+          -> (0 once : bindsOnce (boundBy (neToList segments)) = True)
+          -> (0 every : bindsAll (finsBelow (length ps)) (boundBy (neToList segments)) = True) -> CheckedPath ps
+  PostPath : (segments : NonEmpty (PathSegment ps))
+          -> (0 once : bindsOnce (boundBy (neToList segments)) = True) -> CheckedPath ps
+
+||| A route of an HTTP endpoint: the binding it calls and its path over the binding's program's parameters.
+public export
+record CheckedRoute (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
+  constructor MkCheckedRoute
+  binding : Binding s pol progs
+  path : CheckedPath (boundParams binding.program)
+
+||| What an endpoint serves: an HTTP endpoint its routes, an MCP endpoint its tools (each with how an app reaches it),
+||| under what its apps may call.
+public export
+data EndpointBody : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> Type where
+  HttpBody : NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
+  McpBody  : Apps -> NonEmpty (Binding s pol progs, EndpointUse) -> EndpointBody s pol progs
+
+||| A checked endpoint: its declaration, its login (which holds its principal) and what it serves, each member one of
+||| its principal's bindings.
 export
 record CheckedEndpoint (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkCheckedEndpoint
   decl : Decl s DeclEndpoint
   login : Decl s DeclLoginRole
-  kind : EndpointKind
-  members : NonEmpty (Binding s pol progs, EndpointUse)
+  body : EndpointBody s pol progs
 
 export
 endpointDecl : CheckedEndpoint s pol progs -> Decl s DeclEndpoint
@@ -316,11 +385,24 @@ endpointLogin = (.login)
 
 export
 endpointKind : CheckedEndpoint s pol progs -> EndpointKind
-endpointKind = (.kind)
+endpointKind e = case e.body of
+  HttpBody _ => HttpEndpoint
+  McpBody AppsReads _ => McpReadsOnly
+  McpBody AppsReadsAndWrites _ => McpReadsAndWrites
 
+||| Each member of an endpoint: a route's binding, or a tool's with how an app reaches it.
 export
 endpointMembers : CheckedEndpoint s pol progs -> NonEmpty (Binding s pol progs, EndpointUse)
-endpointMembers = (.members)
+endpointMembers e = case e.body of
+  HttpBody rs => neMap (\r => (r.binding, RouteUse)) rs
+  McpBody _ ms => ms
+
+||| An HTTP endpoint's routes, each with its checked path; an MCP endpoint has none.
+export
+endpointRoutes : CheckedEndpoint s pol progs -> List (CheckedRoute s pol progs)
+endpointRoutes e = case e.body of
+  HttpBody rs => neToList rs
+  McpBody _ _ => []
 
 ||| Every binding and endpoint checked against s, pol and progs.
 export
@@ -372,13 +454,68 @@ principalBindings s pol progs p =
       Found w => bind (BoundWrite w) (MkDeclPath DeclUpdateProgram (declName d))
       Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (MkDeclPath DeclUpdateProgram (declName d)))))
 
--- One endpoint checked: its login declared and holding its principal, each program one of the principal's bindings.
+-- One NonEmpty's every element checked, every refusal gathered.
+gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
+gatherNE f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
+
+-- A parameter's name, as the checker's name of its node (admission named it from one).
+paramNameOf : ParamSpec -> NameCheck
+paramNameOf (ScalarParam n _) = mkName n
+paramNameOf (RowsParam n _) = mkName n
+
+-- Whether a parameter is the one a segment names.
+paramNamed : Name -> ParamSpec -> Bool
+paramNamed n (ScalarParam m _) = m == n.text
+paramNamed n (RowsParam m _) = m == n.text
+
+-- A parameter by its name, by position.
+paramAt : (ps : List ParamSpec) -> Name -> Lookup (Fin (length ps))
+paramAt [] _ = Missing
+paramAt (p :: ps) n = if paramNamed n p then Found FZ else mapLookup FS (paramAt ps n)
+
+-- Whether a parameter is scalar, with its proof.
+data ScalarView : ParamSpec -> Type where
+  IsScalar : ScalarParamIs p -> ScalarView p
+  IsRows : ScalarView p
+
+scalarView : (p : ParamSpec) -> ScalarView p
+scalarView (ScalarParam _ _) = IsScalar IsScalarParam
+scalarView (RowsParam _ _) = IsRows
+
+-- Whether a path binds no position twice: the proof, or a position bound twice.
+data OnceView : (k : Nat) -> List (Fin k) -> Type where
+  Once : (0 once : bindsOnce ns = True) -> OnceView k ns
+  BindsTwice : Fin k -> OnceView k ns
+
+onceView : {k : Nat} -> (ns : List (Fin k)) -> OnceView k ns
+onceView [] = Once Refl
+onceView (n :: ns) with (elem n ns) proof here
+  _ | True = BindsTwice n
+  _ | False = case onceView ns of
+    Once once => Once (rewrite here in once)
+    BindsTwice m => BindsTwice m
+
+-- Whether a path binds every position of `want`: the proof, or a position it leaves unbound.
+data EveryView : (k : Nat) -> List (Fin k) -> List (Fin k) -> Type where
+  Every : (0 every : bindsAll want ns = True) -> EveryView k want ns
+  LeavesUnbound : Fin k -> EveryView k want ns
+
+everyView : {k : Nat} -> (want, ns : List (Fin k)) -> EveryView k want ns
+everyView [] _ = Every Refl
+everyView (w :: ws) ns with (elem w ns) proof here
+  _ | False = LeavesUnbound w
+  _ | True = case everyView ws ns of
+    Every every => Every (rewrite here in every)
+    LeavesUnbound u => LeavesUnbound u
+
+-- One endpoint checked: its login declared and holding its principal, each program one of the principal's bindings,
+-- each HTTP route's path binding its program's parameters as its method demands.
 checkEndpoint : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> Admission s
              -> List (Binding s pol progs) -> Decl s DeclEndpoint
              -> Outcome (CheckedEndpoint s pol progs)
 checkEndpoint s adm bs e =
   let (at, desc) = endpointNode adm e
-      (login, principal, kind, calls) = parts at desc
+      (login, principal) = heads desc
       epath = MkDeclPath DeclEndpoint (declName e) in
   case (lookupDecl s DeclPrincipal principal.text, lookupDecl s DeclLoginRole login.text) of
     (Missing, _) => Refused (neSingleton (refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal principal.text NoNearest)))
@@ -387,10 +524,7 @@ checkEndpoint s adm bs e =
       let ppath = MkDeclPath DeclPrincipal (declName p)
           holds = any (\q => decided (decEqDecl q p)) (neToList (loginPrincipals l))
           held = if holds then [] else [refuseAt (at ++ [AtKey "loginRole"]) (EndpointPrincipalNotInLogin epath ppath (MkDeclPath DeclLoginRole (declName l)))] in
-      refused held $
-      andThen (gatherAll (member epath ppath p) (neToList calls)) $ \ms => case ms of
-        (m :: more) => Done (MkCheckedEndpoint e l kind (MkNonEmpty m more))
-        [] => Refused (neSingleton (refuseAt at (NotImplemented "an endpoint with no route or tool")))
+      refused held $ mapOutcome (MkCheckedEndpoint e l) (bodyOf epath ppath p at desc)
   where
     numbered : NonEmpty x -> NonEmpty (Nat, x)
     numbered (MkNonEmpty y ys) = MkNonEmpty (0, y) (zip [1 .. length ys] ys)
@@ -400,12 +534,12 @@ checkEndpoint s adm bs e =
     toolUse (UiApp _ _) = AppTool
     toolUse (UiViewless VisibleModel) = ModelTool
     toolUse (UiViewless _) = AppTool
-    parts : JsonPath -> EndpointDesc -> (Name, Name, EndpointKind, NonEmpty (JsonPath, Name, EndpointUse))
-    parts at (EndpointHttp _ lr pr routes) =
-      (lr, pr, HttpEndpoint, neMap (\(j, r) => (at ++ [AtKey "routes", AtIndex j, AtKey "program"], r.program, RouteUse)) (numbered routes))
-    parts at (EndpointMcp _ _ lr pr _ apps tools _) =
-      (lr, pr, case apps of { AppsReads => McpReadsOnly; AppsReadsAndWrites => McpReadsAndWrites },
-       neMap (\(j, t) => (at ++ [AtKey "tools", AtIndex j, AtKey "program"], t.program, toolUse t.ui)) (numbered tools))
+    heads : EndpointDesc -> (Name, Name)
+    heads (EndpointHttp _ lr pr _) = (lr, pr)
+    heads (EndpointMcp _ _ lr pr _ _ _ _) = (lr, pr)
+    programPath : BoundProgram s progs -> DeclPath
+    programPath (BoundQuery q) = MkDeclPath DeclQuery (declName (queryDecl q))
+    programPath (BoundWrite w) = MkDeclPath DeclUpdateProgram (declName (writeDecl w))
     member : DeclPath -> DeclPath -> Decl s DeclPrincipal -> (JsonPath, Name, EndpointUse) -> Outcome (Binding s pol progs, EndpointUse)
     member epath ppath p (mat, n, use) =
       let mine = filter (\b => decided (decEqDecl b.principal p)) bs
@@ -418,6 +552,48 @@ checkEndpoint s adm bs e =
           (Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
           (Found q, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (MkDeclPath DeclQuery (declName q)))))
           (_, Found u) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (MkDeclPath DeclUpdateProgram (declName u)))))
+    -- A route's path over its program's parameters: each segment a literal or one of its scalar parameters, a GET
+    -- binding every parameter exactly once, a POST each it names at most once.
+    pathOf : DeclPath -> DeclPath -> JsonPath -> Method -> (ps : List ParamSpec) -> NonEmpty PathSegmentDesc
+          -> Outcome (CheckedPath ps)
+    pathOf epath prog pat m ps segs =
+      andThen (gatherNE segment (numbered segs)) $ \checked =>
+        case onceView (boundBy (neToList checked)) of
+          BindsTwice i => named i PathParamTwice
+          Once once => case m of
+            MethodPost => Done (PostPath checked once)
+            MethodGet => case everyView (finsBelow (length ps)) (boundBy (neToList checked)) of
+              Every every => Done (GetPath checked once every)
+              LeavesUnbound i => named i GetParamUnbound
+      where
+        refuse : JsonPath -> PathFault -> Outcome a
+        refuse sat f = Refused (neSingleton (refuseAt sat (RoutePath epath prog f)))
+        -- A fault naming a parameter by position, by the name admission gave it.
+        named : Fin (length ps) -> (Name -> PathFault) -> Outcome a
+        named i f = case paramNameOf (index' ps i) of
+          IsName nm => refuse pat (f nm)
+          EmptyName => Internal (MkIce InCheckAccess (Unadmitted (AdmittedName (SubjectDecl prog))))
+        segment : (Nat, PathSegmentDesc) -> Outcome (PathSegment ps)
+        segment (_, PathLiteral t) = Done (PathText t)
+        segment (j, PathParam n) =
+          let sat = pat ++ [AtIndex j] in
+          case paramAt ps n of
+            Missing => refuse sat (PathParamUnknown n)
+            Found i => case scalarView (index' ps i) of
+              IsScalar sc => Done (PathBinds i sc)
+              IsRows => refuse sat (PathParamNotScalar n)
+    route : DeclPath -> DeclPath -> Decl s DeclPrincipal -> JsonPath -> (Nat, RouteDesc) -> Outcome (CheckedRoute s pol progs)
+    route epath ppath p at (j, r) =
+      let rat = at ++ [AtKey "routes", AtIndex j] in
+      andThen (member epath ppath p (rat ++ [AtKey "program"], r.program, RouteUse)) $ \(b, _) =>
+        mapOutcome (MkCheckedRoute b)
+          (pathOf epath (programPath b.program) (rat ++ [AtKey "path"]) r.method (boundParams b.program) r.path)
+    bodyOf : DeclPath -> DeclPath -> Decl s DeclPrincipal -> JsonPath -> EndpointDesc -> Outcome (EndpointBody s pol progs)
+    bodyOf epath ppath p at (EndpointHttp _ _ _ routes) = mapOutcome HttpBody (gatherNE (route epath ppath p at) (numbered routes))
+    bodyOf epath ppath p at (EndpointMcp _ _ _ _ _ apps tools _) =
+      mapOutcome (McpBody apps)
+        (gatherNE (\(j, t) => member epath ppath p (at ++ [AtKey "tools", AtIndex j, AtKey "program"], t.program, toolUse t.ui))
+                  (numbered tools))
 
 ||| Every principal bound to each admitted program it serves and every endpoint checked, or every refusal gathered
 ||| (Admission s: only checkInstallation runs this).

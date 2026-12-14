@@ -536,6 +536,14 @@ formatRefusalKind (EndpointProgramOutsidePrincipal e pr p) =
   decl e ++ " calls " ++ decl p ++ ", which its principal " ++ decl pr ++ " does not name; name it in the principal's reads or updates, or call another"
 formatRefusalKind (EndpointPrincipalNotInLogin e pr l) =
   decl e ++ " answers for " ++ decl pr ++ ", which its login role " ++ decl l ++ " does not hold; grant the principal to the login, or use one it holds"
+formatRefusalKind (RoutePath e p (PathParamUnknown n)) =
+  decl e ++ "'s path names " ++ shown n.text ++ ", which is no parameter of " ++ decl p ++ "; name one of its parameters, or a literal segment"
+formatRefusalKind (RoutePath e p (PathParamNotScalar n)) =
+  decl e ++ "'s path binds " ++ shown n.text ++ ", a relation parameter of " ++ decl p ++ ", which only a body carries; bind it by a POST's body"
+formatRefusalKind (RoutePath e p (PathParamTwice n)) =
+  decl e ++ "'s path binds " ++ shown n.text ++ " of " ++ decl p ++ " twice; bind each parameter once"
+formatRefusalKind (RoutePath e p (GetParamUnbound n)) =
+  decl e ++ "'s GET leaves " ++ shown n.text ++ " of " ++ decl p ++ " unbound, and a GET has no body; bind it in the path, or use a POST"
 formatRefusalKind (FlowRefused flow r) = "the flow " ++ quoted flow.text ++ ": " ++ flowText r
 formatRefusalKind (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"

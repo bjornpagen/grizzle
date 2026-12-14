@@ -25,6 +25,7 @@ import Grizzle.Check.Schema.Keys
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Program
 import Grizzle.Emit.Http
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
@@ -175,7 +176,7 @@ ToolsLegal a tools = All (ToolLegal a) tools
 ||| resources and its app views, their names distinct), its tools (each legal under its apps, each app tool rendered in
 ||| one of its app views) and its proof (indexed by exactly its tools' programs, as an HTTP endpoint's is).
 public export
-record McpEndpoint where
+record McpEndpoint (0 login : UserName) where
   constructor MkMcpEndpoint
   endpoint : DeclPath
   principal : DeclPath
@@ -191,7 +192,7 @@ record McpEndpoint where
   0 proved : EndpointProof endpoint principal refs
 
 ||| An MCP endpoint's name: its declaration's.
-mcpName : McpEndpoint -> String
+mcpName : McpEndpoint lg -> String
 mcpName m = (declName (endpoint m)).name
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -208,7 +209,7 @@ visibilityValue AppOnly     = EArray [EString "app"]
 visibilityValue ModelAndApp = EArray [EString "model", EString "app"]
 
 ||| The role an MCP endpoint's tools run as: its principal's name.
-mcpRole : McpEndpoint -> String
+mcpRole : McpEndpoint lg -> String
 mcpRole m = (declName (principal m)).name
 
 uiValue : (vs : List AppResource) -> ToolUi (length vs) -> TsExpr
@@ -237,10 +238,10 @@ confirmValue _ NoConfirm = EObject [("kind", EString "none")]
 confirmValue ms (Elicit msg fs) =
   EObject [("kind", EString "elicit"), ("message", EString msg.text), ("fields", EArray (map (fieldValue ms) fs))]
 
-toolValue : LoginSpec -> (m : McpEndpoint) -> Tool (length (views m)) -> TsExpr
+toolValue : LoginSpec -> (m : McpEndpoint lg) -> Tool (length (views m)) -> TsExpr
 toolValue l m t =
   let p = program (route t) in
-  EObject [ ("name", EString (toolName t)), ("endpoint", EString (routePath l (mcpRole m) p))
+  EObject [ ("name", EString (toolName t)), ("endpoint", EString (routePath l (mcpRole m) (route t)))
           , ("ui", uiValue (views m) (ui t)), ("confirm", confirmValue (input (program (route t))) (confirm t)) ]
 
 sourceValue : CspSource -> TsExpr
@@ -274,13 +275,13 @@ appValue r =
 ||| (`envelopeBytes`, the JSON-RPC wrapper's bound, which the edge enforces) with the longest tool name (tool names
 ||| are programs' names, ASCII identifiers by Check.Schema, so a character is a byte and needs no escape).
 export
-maxRequestBytes : (envelopeBytes : Bits64) -> McpEndpoint -> Bits64
+maxRequestBytes : (envelopeBytes : Bits64) -> McpEndpoint lg -> Bits64
 maxRequestBytes envelopeBytes m =
   envelopeBytes + foldl max 0 (map (\t => cast (length (toolName t)) + bodyBytesOf (program (route t))) (tools m))
 
 ||| An MCP endpoint's value in the login's endpoints export (Emit.Http's `endpointsDecls` takes the list): its text
 ||| resources, then its app views.
-mcpValue : (envelopeBytes : Bits64) -> LoginSpec -> McpEndpoint -> TsExpr
+mcpValue : (envelopeBytes : Bits64) -> LoginSpec -> McpEndpoint lg -> TsExpr
 mcpValue envelopeBytes l m =
   EObject [ ("name", EString (mcpName m)), ("description", EString (description m))
           , ("appAccess", EString (appsText (apps m))), ("maxRequestBytes", EInteger (cast (maxRequestBytes envelopeBytes m)))
@@ -292,7 +293,7 @@ mcpValue envelopeBytes l m =
 
 ||| One tool as the catalogue states it: its name, its endpoint's description, its input and output schemas (the
 ||| route's own, a page's request included) and whether it writes.
-toolDoc : McpEndpoint -> Tool apps -> Json
+toolDoc : McpEndpoint lg -> Tool apps -> Json
 toolDoc m t =
   let p = program (route t) in
   JObject [ ("name", JString (toolName t)), ("description", JString (description m))
@@ -301,11 +302,11 @@ toolDoc m t =
 ||| A login's MCP catalogue (`mcp/<root>/<login>.json`): each MCP endpoint, what its apps may call, its tools; none
 ||| when the login has no MCP endpoint. Resource URIs, MIME types and tool annotations are the edge's to derive.
 export
-mcpCatalogue : LoginSpec -> List McpEndpoint -> List Json
+mcpCatalogue : (l : LoginSpec) -> List (McpEndpoint l.login.declared) -> List Json
 mcpCatalogue _ [] = []
 mcpCatalogue l ms = [JObject [("login", JString (loginName l)), ("endpoints", JArray (map endpointDoc ms))]]
   where
-    endpointDoc : McpEndpoint -> Json
+    endpointDoc : McpEndpoint l.login.declared -> Json
     endpointDoc m =
       JObject [ ("name", JString (mcpName m)), ("description", JString (description m))
               , ("path", JString ("/mcp/" ++ mcpName m)), ("appAccess", JString (appsText (apps m)))
@@ -317,13 +318,13 @@ mcpCatalogue l ms = [JObject [("login", JString (loginName l)), ("endpoints", JA
 ||| The routes an MCP endpoint's tools call, as an HTTP endpoint of the login holding them under the same proof (the
 ||| edge resolves a tool's `endpoint` among the export's routes).
 export
-toolRoutes : LoginSpec -> McpEndpoint -> EndpointRoutes
+toolRoutes : (l : LoginSpec) -> McpEndpoint l.login.declared -> EndpointRoutes l.login.declared
 toolRoutes l m =
-  MkEndpointRoutes (endpoint m) (principal m) (loginName l) (description m) (map route (tools m)) (refs m) (sameRefs m) (proved m)
+  MkEndpointRoutes (endpoint m) (principal m) (description m) (map route (tools m)) (refs m) (sameRefs m) (proved m)
 
 ||| A login's endpoints export: its HTTP endpoints' routes and its MCP endpoints' tool routes (each path once, Emit.Http)
 ||| and its MCP endpoints; nothing when the login has no endpoint.
 export
-endpointsOf : (envelopeBytes : Bits64) -> LoginSpec -> List EndpointRoutes -> List McpEndpoint -> Outcome (List TsDecl)
+endpointsOf : (envelopeBytes : Bits64) -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
 endpointsOf envelopeBytes l es ms =
   endpointsDecls l (es ++ map (toolRoutes l) ms) (map (mcpValue envelopeBytes l) ms)

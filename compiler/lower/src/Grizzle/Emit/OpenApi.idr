@@ -7,10 +7,14 @@
 ||| printed from the same proved endpoints, so it states nothing the routes do not.
 module Grizzle.Emit.OpenApi
 
+import Data.List
 import Grizzle.Base.Prelude
+import Grizzle.Refusal
+import Grizzle.Desc.Ast
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Emit.Codecs
+import Grizzle.Program
 import Grizzle.Emit.Http
 
 %default total
@@ -93,26 +97,36 @@ responses r =
                     else "The installation does not serve this binding, or the read did not finish. Safe to retry.")
                  (anyOf [stale, unavailable]))])
 
-postOperation : RouteDoc -> Json
-postOperation r =
+operation : RouteDoc -> Json
+operation r =
   JObject [ ("operationId", JString (docOperation r)), ("description", JString (docDescription r))
           , ("security", JArray [JObject [("clerk", JArray [])]])
           , ("requestBody", JObject [("required", JBool True), ("content", jsonBody (docInput r))])
           , ("responses", responses r) ]
 
+||| The routes as OpenAPI's `paths`: each path once, its operations by their methods' keys, in first-route order (two
+||| methods of one path are one path item).
+pathsOf : List RouteDoc -> Json
+pathsOf docs =
+  JObject (map (\p => (p, JObject (map (\r => (case r.docMethod of { MethodGet => "get"; MethodPost => "post" }, operation r))
+                                       (filter (\r => r.docPath == p) docs))))
+               (nub (map (.docPath) docs)))
+
 ||| A login's OpenAPI document: its routes (each the login's own: Emit.Http builds them from its endpoints), versioned
 ||| by the login's contract id, so a document changes exactly when what the binding relies on does. A login with no
 ||| route has no document (`[]`).
 export
-openApiDocument : LoginSpec -> (contractId : Digest) -> List EndpointRoutes -> List Json
-openApiDocument l contract es = case routeDocs l es of
-  [] => []
-  docs =>
-    [JObject
-      [ ("openapi", JString "3.2.0")
-      , ("info", JObject [("title", JString (loginName l)), ("version", JString (digestHex contract))])
-      , ("jsonSchemaDialect", JString "https://json-schema.org/draft/2020-12/schema")
-      , ("paths", JObject (map (\r => (docPath r, JObject [("post", postOperation r)])) docs))
-      , ("components", JObject
-          [("securitySchemes", JObject [("clerk", JObject [ ("type", JString "http"), ("scheme", JString "bearer")
-                                                           , ("bearerFormat", JString "JWT") ])])]) ]]
+openApiDocument : (l : LoginSpec) -> (contractId : Digest) -> List (EndpointRoutes l.login.declared) -> Outcome (List Json)
+openApiDocument l contract es = mapOutcome document (routeDocs l es)
+  where
+    document : List RouteDoc -> List Json
+    document [] = []
+    document docs =
+      [JObject
+        [ ("openapi", JString "3.2.0")
+        , ("info", JObject [("title", JString (loginName l)), ("version", JString (digestHex contract))])
+        , ("jsonSchemaDialect", JString "https://json-schema.org/draft/2020-12/schema")
+        , ("paths", pathsOf docs)
+        , ("components", JObject
+            [("securitySchemes", JObject [("clerk", JObject [ ("type", JString "http"), ("scheme", JString "bearer")
+                                                             , ("bearerFormat", JString "JWT") ])])]) ]]
