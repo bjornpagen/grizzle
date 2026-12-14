@@ -11,6 +11,7 @@ import {
 	type Endpoint,
 	type Enumeration,
 	type Expr,
+	type Let,
 	type LockGroup,
 	type LoginRole,
 	type NonEmpty,
@@ -284,7 +285,22 @@ interface Rules {
 	 * call must meet, which v2 states as an update program's `gates`, never as a selection.
 	 */
 	readonly gates: ReadonlyArray<Expr>
+	/**
+	 * The lets its rules read (v1's delta sources: the rows the strata before a change set's stratum added to a
+	 * relation), each by its name, which a change set states in the stratum that reads it.
+	 */
+	readonly lets: ReadonlyArray<Let>
 }
+
+/** A rule's lets, where it reads none. */
+const noLets: ReadonlyArray<Let> = []
+
+/** Lets by name, each once. */
+const letsOnce = (lets: ReadonlyArray<Let>): ReadonlyArray<Let> =>
+	Arr.dedupeWith(lets, (a, b) => a.name === b.name)
+
+/** The name a change set's let of the rows the strata before it added to `relation` takes. */
+export const addedLetName = (relation: string): string => `${relation}__added`
 
 /** A rule's gates, where its import states them: none, or the conjuncts of each gate over claims alone. */
 const noGates: ReadonlyArray<Expr> = []
@@ -505,8 +521,10 @@ const ruleOf = (
 	readonly typing: Gather
 	readonly reads: ReadonlyArray<string>
 	readonly gates: ReadonlyArray<Expr>
+	readonly lets: ReadonlyArray<Let>
 } => {
 	const gates: Array<Expr> = []
+	const lets: Array<Let> = []
 	/**
 	 * The rule's lifts: an inline query it reads, an atom's or a term's source, hoists its gates into the rule's, since
 	 * a read of a gated query refuses the call, never filters (B41).
@@ -569,6 +587,16 @@ const ruleOf = (
 						})
 			case "context":
 				return { kind: "claims", context: at(source, "context") }
+			case "delta": {
+				if (textAt(source, "side") !== "added") {
+					gap(g, `a delta source of the side ${textAt(source, "side")}`)
+					return { kind: "gapped" }
+				}
+				const relation = textAt(source, "relation")
+				const name = addedLetName(relation)
+				lets.push({ name, value: { kind: "added", relation } })
+				return { kind: "atom", source: { source: { kind: "let", name }, heading: relation } }
+			}
 			default:
 				gap(g, `a ${kindOf(source)} source`)
 				return { kind: "gapped" }
@@ -734,7 +762,8 @@ const ruleOf = (
 		})),
 		typing,
 		reads,
-		gates
+		gates,
+		lets: letsOnce(lets)
 	}
 }
 
@@ -811,7 +840,8 @@ const stageOf = (
 						})(),
 				heading,
 				reads: Arr.flatMap(arms, (a) => a.reads),
-				gates
+				gates,
+				lets: letsOnce(Arr.flatMap(arms, (a) => a.lets))
 			}
 		}
 		case "order": {
@@ -879,7 +909,8 @@ const stageOf = (
 				},
 				heading: input.heading,
 				reads: [...input.reads, ...child.reads],
-				gates: input.gates
+				gates: input.gates,
+				lets: letsOnce([...input.lets, ...child.lets])
 			}
 		}
 		default:
@@ -888,7 +919,8 @@ const stageOf = (
 				body: { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] },
 				heading: [],
 				reads: [],
-				gates: noGates
+				gates: noGates,
+				lets: noLets
 			}
 	}
 }
@@ -1218,6 +1250,9 @@ export const importDesc = (shared: Json): Imported => {
 		}
 		const lift = liftsFor(declaration, layerName, g)
 		const rules = stageOf(g, "typed", named, headings, new Map(), lift, at(query, "stage"))
+		if (Arr.isReadonlyArrayNonEmpty(rules.lets)) {
+			gap(g, "a delta source read outside a change set's stratum")
+		}
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
 		const stated = keyStatements.get(name)
@@ -1299,6 +1334,9 @@ export const importDesc = (shared: Json): Imported => {
 				liftsFor(declaration, layerName, qg),
 				at(inner, "stage")
 			)
+			if (Arr.isReadonlyArrayNonEmpty(rules.lets)) {
+				gap(qg, "a delta source read outside a change set's stratum")
+			}
 			if (gappedSince(before, qg.declaration)) {
 				gap(
 					g,
@@ -1340,7 +1378,7 @@ export const importDesc = (shared: Json): Imported => {
 			body: (g, owner, local, clock, query) => {
 				const lift = liftsFor(owner, root, g)
 				const rules = stageOf(g, "untyped", named, local, clock, lift, at(query, "stage"))
-				return { body: rules.body, reads: rules.reads, gates: rules.gates }
+				return { body: rules.body, reads: rules.reads, gates: rules.gates, lets: rules.lets }
 			}
 		},
 		listAt(dump, "logins"),

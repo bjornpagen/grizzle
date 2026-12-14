@@ -432,6 +432,67 @@ export const aDigestHeadIsSha256 = property.exhaust(
 	}
 )
 
+/**
+ * A v1 change set of two strata is two v2 strata in v1's order, and a delta source its second stratum's rule reads
+ * (the rows the first added) is a let of that stratum, its rule's atom reading it by name.
+ */
+export const aDeltaSourceIsALetOfItsStratum = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("delta" as const) : ("relation" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (read) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const second =
+					read === "delta"
+						? `{"kind":"delta","side":"added","relation":"R"}`
+						: `{"kind":"relation","name":"R"}`
+				const rule = `{"vars":[],"matches":[{"source":${second},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}`
+				const program = `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"array","slot":"s"}}]},{"members":[{"op":"insert","relation":"S","member":{"kind":"query","query":{"stage":{"kind":"rules","arms":[${rule}]}}}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]},{"kind":"relation","name":"S","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"},{"kind":"whole","name":"S"}],"insert":["R","S"],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const program0 = defined(
+					imported.input.description.schemas[0].updatePrograms[0],
+					"the program is imported"
+				)
+				assert.deepEqual(
+					Arr.map(program0.strata, (stratum) => [
+						Arr.map(stratum.lets, (l) => [l.name, l.value]),
+						Arr.map(stratum.changes, (c) => c.relation)
+					]),
+					[
+						[[], ["R"]],
+						[read === "delta" ? [["R__added", { kind: "added", relation: "R" }]] : [], ["S"]]
+					],
+					"two strata, the second's let the rows the first added"
+				)
+			}),
+		show: (read) => read,
+		oracle: {
+			kind: "specification",
+			name: "Desc v24 strata and lets (N-SURFACE): a delta read in stratum k is a let of strata[k]"
+		},
+		box: "a second stratum reading the first's added rows, and reading the relation itself",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: "\t\t\t\t\t\t\t\t\t\t\tstratumLets[k]?.push(l)",
+				replacement: "\t\t\t\t\t\t\t\t\t\t\tstratumLets[0]?.push(l)",
+				why: "A stratum's let is stated in the first stratum, where nothing has been added yet, so a delta reads no row."
+			}
+		]
+	}
+)
+
 /** v1's gate over the login's context alone: AdminRole's role, a claim object's attribute, the literal "admin". */
 const adminGate = `{"source":{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"context","context":{"name":"AdminRole","fields":{"role":{"kind":"text","patterns":[]}},"source":{"kind":"token","at":{"kind":"claimObject","claim":"staff"}}}},"bindings":{"role":{"kind":"literal","value":"admin"}}}],"where":[],"head":{},"interiors":[],"attach":[]}]}},"bind":{}},"bindings":{}}`
 

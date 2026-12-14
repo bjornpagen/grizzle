@@ -4,6 +4,7 @@ import type {
 	Claims,
 	Endpoint,
 	Expr,
+	Let,
 	LoginRole,
 	Param,
 	Policy,
@@ -11,6 +12,7 @@ import type {
 	Query,
 	ReadBack,
 	Route,
+	Stratum,
 	Type,
 	UpdateProgram
 } from "@bjornpagen/grizzle-schema/desc"
@@ -48,6 +50,8 @@ interface Body {
 	readonly body: Query["body"]
 	readonly reads: ReadonlyArray<string>
 	readonly gates: ReadonlyArray<Expr>
+	/** The lets its rules read (v1's delta sources), which only a change set's stratum states. */
+	readonly lets: ReadonlyArray<Let>
 }
 
 /** What the login import reads of the schema import. */
@@ -518,6 +522,9 @@ export const importLogins = (
 								)
 							}
 							const translated = schema.body(pg, name, local, clock, at(inner, "query"))
+							if (Arr.isReadonlyArrayNonEmpty(translated.lets)) {
+								gap(pg, "a delta source read outside a change set's stratum")
+							}
 							queries.push({
 								declaration: pg.declaration,
 								value: {
@@ -551,12 +558,6 @@ export const importLogins = (
 							const params: Array<Param> = Arr.map(stated, (p) => p.param)
 							const paramNames = new Set(Arr.map(stated, (p) => p.param.name))
 							const strata = listAt(changeSet, "strata")
-							if (strata.length > 1) {
-								approximate(
-									pg,
-									"a change set's strata carried as one set of changes, which the engine orders"
-								)
-							}
 							const local: Headings = new Map(headings)
 							for (const p of stated) {
 								local.set(
@@ -565,14 +566,18 @@ export const importLogins = (
 								)
 							}
 							const programReads: Array<string> = []
-							const changes: Array<Change> = []
+							/** Each v1 stratum's changes and the lets they read, v2's strata in v1's order. */
+							const stratumChanges: Array<Array<Change>> = Arr.map(strata, () => [])
+							const stratumLets: Array<Array<Let>> = Arr.map(strata, () => [])
 							/** Each change's and read-back's gates over claims, which v2 states once for the program. */
 							const changeGates: Array<ReadonlyArray<Expr>> = []
-							const members = Arr.flatMap(strata, (stratum) => listAt(stratum, "members"))
+							const members = Arr.flatMap(strata, (stratum, k) =>
+								Arr.map(listAt(stratum, "members"), (member) => ({ member, k }))
+							)
 							/** The relations the change set's caller-row members write more than once. */
 							const seen = new Set<string>()
 							const repeated = new Set<string>()
-							for (const m of members) {
+							for (const { member: m } of members) {
 								if (kindOf(at(m, "member")) !== "array") {
 									continue
 								}
@@ -582,7 +587,8 @@ export const importLogins = (
 								}
 								seen.add(r)
 							}
-							for (const [index, member] of members.entries()) {
+							for (const [index, { member, k }] of members.entries()) {
+								const changes = stratumChanges[k] ?? []
 								const relation = textAt(member, "relation")
 								const op = textAt(member, "op")
 								programReads.push(relation)
@@ -646,6 +652,9 @@ export const importLogins = (
 											programReads.push(r)
 										}
 										changeGates.push(translated.gates)
+										for (const l of translated.lets) {
+											stratumLets[k]?.push(l)
+										}
 										changes.push({
 											op,
 											relation,
@@ -673,14 +682,27 @@ export const importLogins = (
 									programReads.push(r)
 								}
 								changeGates.push(translated.gates)
+								if (Arr.isReadonlyArrayNonEmpty(translated.lets)) {
+									gap(pg, "a delta source read by a read-back")
+								}
 								readBacks.push({ name: textAt(read, "name"), body: translated.body })
 							}
-							const distinct = once(changes)
-							if (distinct.length !== changes.length) {
-								gap(pg, "a change set stating one change twice (in two strata)")
+							const v2Strata: Array<Stratum> = []
+							for (const [k, changes] of stratumChanges.entries()) {
+								const distinct = once(changes)
+								if (distinct.length !== changes.length) {
+									gap(pg, "a change set stating one change twice in one stratum")
+								}
+								if (Arr.isReadonlyArrayNonEmpty(distinct)) {
+									v2Strata.push({
+										lets: Arr.dedupeWith(stratumLets[k] ?? [], (a, b) => a.name === b.name),
+										changes: distinct
+									})
+								}
 							}
-							if (!Arr.isReadonlyArrayNonEmpty(distinct)) {
-								gap(pg, "a change set of no change")
+							const [firstStratum, ...laterStrata] = v2Strata
+							if (firstStratum === undefined || v2Strata.length !== stratumChanges.length) {
+								gap(pg, "a change set of a stratum of no change")
 								continue
 							}
 							/**
@@ -701,7 +723,7 @@ export const importLogins = (
 									name,
 									mode: "call",
 									params,
-									strata: [{ lets: [], changes: distinct }],
+									strata: [firstStratum, ...laterStrata],
 									reads: once(readBacks),
 									expected: [],
 									gates: Arr.dedupeWith(gates, (a, b) => canonicalText(a) === canonicalText(b)),
