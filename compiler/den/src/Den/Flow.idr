@@ -6,6 +6,8 @@ module Den.Flow
 
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
+import Data.Fin
+import Data.Vect
 
 %default total
 
@@ -251,31 +253,11 @@ data Commit : Type where
   CommitsNothing : Commit
   Through        : (updateProgram : Name) -> List ClockEntry -> Commit
 
--- Spawns ---------------------------------------------------------------------------------------------------------
+-- Kinds' signatures ------------------------------------------------------------------------------------------------
 
-||| A group's or a root's start: one spawn of `target` from its input, or one per position of a sequence field of its
-||| input (in position order), its element reachable.
-public export
-data StartSpawn : Type where
-  StartOne  : (target : Name) -> List (Bind False NoElement) -> StartSpawn
-  StartEach : (sequence : Name) -> (e : Elem) -> (target : Name) -> List (Bind False e) -> StartSpawn
-
-mutual
-  ||| What an edge spawns, of the edge's one target kind: one, one per position of a sequence field of its source's
-  ||| input or output, or the spawns of the arm a tagged output field holds (its attributes reachable).
-  public export
-  data EdgeSpawn : Type where
-    EdgeOne   : List (Bind True NoElement) -> EdgeSpawn
-    EdgeEach  : SpawnOf -> (sequence : Name) -> (e : Elem) -> List (Bind True e) -> EdgeSpawn
-    EdgeByArm : (field : Name) -> NonEmpty ArmSpawns -> EdgeSpawn
-
-  ||| The spawns of one arm of a tagged output field.
-  public export
-  data ArmSpawns : Type where
-    ||| Each spawn of the edge's target this arm makes, its binds reaching the arm's attributes.
-    MkArmSpawn : (tag : Name) -> List (List (Bind True ArmElement)) -> ArmSpawns
-
--- Kinds ----------------------------------------------------------------------------------------------------------
+||| A flow is read in two phases. Its signatures come first: every kind's name, payloads, uses, timing and commit, none
+||| naming another kind. Its graph comes second: starts, edges and finishes' endings, each naming kinds by bounded
+||| indices into the signatures (`NodeIx`), so a spawn of a kind the flow does not declare is not a value.
 
 public export
 record TaskKind where
@@ -292,13 +274,12 @@ record TaskKind where
   due     : Due
   commit  : Commit
 
-||| A group's or a root's finish: run once every child has ended, reading the endings of the child kinds named.
+||| A group's or a root's finish: run once every child has ended.
 public export
 record Finish where
   constructor MkFinishKind
   ||| The task kind the finish runs as, `<Group>Finish` (Den.Check composes it and holds it to 63 bytes).
   kind    : Name
-  endings : List Name
   output  : Value
   failure : Failure
   uses    : Uses
@@ -311,7 +292,6 @@ record GroupKind where
   constructor MkGroupKind
   name   : Name
   input  : Value
-  start  : List StartSpawn
   finish : Finish
 
 ||| Who commands a root that no schedule starts: an operator, or the app's own write in its own transaction.
@@ -351,78 +331,224 @@ record RootKind where
   name         : Name
   entry        : Entry
   input        : Value
-  start        : List StartSpawn
   finish       : Finish
   exclusive    : Exclusivity
   window       : Window
   precondition : Precondition
 
-||| A spawn edge: from a task kind or a child group kind (its finish's output), to one task or child group kind, in
-||| the group its source lives in. A node that fails spawns nothing; an edge spawns something.
+||| Every kind's signature: the tasks, the groups and the roots (at least one: `S nExtraRoots`), in declaration order.
 public export
-record Edge where
+record FlowSigs where
+  constructor MkFlowSigs
+  nTasks      : Nat
+  nGroups     : Nat
+  nExtraRoots : Nat
+  tasks       : Vect nTasks TaskKind
+  groups      : Vect nGroups GroupKind
+  roots       : Vect (S nExtraRoots) RootKind
+
+-- Indices ----------------------------------------------------------------------------------------------------------
+
+||| A node of a flow's graph a spawn may target or an edge may leave: a task kind, or a child group kind. A root is
+||| never one (only a trigger starts a root). The signatures are erased: an index costs its `Fin`.
+public export
+data NodeIx : (0 s : FlowSigs) -> Type where
+  TaskIx  : Fin s.nTasks -> NodeIx s
+  GroupIx : Fin s.nGroups -> NodeIx s
+
+||| Every kind a task runs as: a task kind, a group's finish, a root's finish.
+public export
+data KindIx : (0 s : FlowSigs) -> Type where
+  TaskKindIx    : Fin s.nTasks -> KindIx s
+  GroupFinishIx : Fin s.nGroups -> KindIx s
+  RootFinishIx  : Fin (S s.nExtraRoots) -> KindIx s
+
+||| Every kind of group: a root (the group of its start) or a child group.
+public export
+data GroupKindIx : (0 s : FlowSigs) -> Type where
+  RootGroupIx  : Fin (S s.nExtraRoots) -> GroupKindIx s
+  ChildGroupIx : Fin s.nGroups -> GroupKindIx s
+
+-- The graph --------------------------------------------------------------------------------------------------------
+
+||| A group's or a root's start: one spawn of `target` from its input, or one per position of a sequence field of its
+||| input (in position order), its element reachable.
+public export
+data StartSpawn : (0 s : FlowSigs) -> Type where
+  StartOne  : (target : NodeIx s) -> List (Bind False NoElement) -> StartSpawn s
+  StartEach : (sequence : Name) -> (e : Elem) -> (target : NodeIx s) -> List (Bind False e) -> StartSpawn s
+
+mutual
+  ||| What an edge spawns, of the edge's one target kind: one, one per position of a sequence field of its source's
+  ||| input or output, or the spawns of the arm a tagged output field holds (its attributes reachable).
+  public export
+  data EdgeSpawn : Type where
+    EdgeOne   : List (Bind True NoElement) -> EdgeSpawn
+    EdgeEach  : SpawnOf -> (sequence : Name) -> (e : Elem) -> List (Bind True e) -> EdgeSpawn
+    EdgeByArm : (field : Name) -> NonEmpty ArmSpawns -> EdgeSpawn
+
+  ||| The spawns of one arm of a tagged output field.
+  public export
+  data ArmSpawns : Type where
+    ||| Each spawn of the edge's target this arm makes, its binds reaching the arm's attributes.
+    MkArmSpawn : (tag : Name) -> List (List (Bind True ArmElement)) -> ArmSpawns
+
+||| A spawn edge, held by the node it leaves (a task kind, or a child group kind: its finish's output), to one task or
+||| child group kind, in the group its source lives in. A node that fails spawns nothing; an edge spawns something.
+public export
+record Edge (0 s : FlowSigs) where
   constructor MkEdgeKind
   name   : Name
-  from   : Name
-  to     : Name
+  to     : NodeIx s
   spawns : NonEmpty EdgeSpawn
 
+||| A child group's graph: its start, the kinds its finish reads the endings of, and the edges leaving it.
+public export
+record GroupGraph (0 s : FlowSigs) where
+  constructor MkGroupGraph
+  start   : List (StartSpawn s)
+  endings : List (NodeIx s)
+  edges   : List (Edge s)
+
+||| A root's graph: its start and the kinds its finish reads the endings of (no edge leaves a root).
+public export
+record RootGraph (0 s : FlowSigs) where
+  constructor MkRootGraph
+  start   : List (StartSpawn s)
+  endings : List (NodeIx s)
+
 ||| A flow: its stem (its name, which prefixes every name it lowers to), the app principal its commits run under, its
-||| kinds, edges, resources and pause handles.
+||| kinds' signatures, its graph (each task's edges, each group's and each root's graph, by index), its resources and
+||| pause handles.
 public export
 record Flow where
   constructor MkDenFlow
   stem         : Name
   writer       : Name
-  tasks        : List TaskKind
-  groups       : List GroupKind
-  roots        : NonEmpty RootKind
-  edges        : List Edge
+  sigs         : FlowSigs
+  taskEdges    : Vect sigs.nTasks (List (Edge sigs))
+  groupGraphs  : Vect sigs.nGroups (GroupGraph sigs)
+  rootGraphs   : Vect (S sigs.nExtraRoots) (RootGraph sigs)
   resources    : List ResourceSeats
   pauseHandles : List Name
 
--- Kinds by name ----------------------------------------------------------------------------------------------------
+-- Reading by index -------------------------------------------------------------------------------------------------
 
-||| A node of a flow's graph a spawn may target or an edge may leave: a task kind, or a child group kind. A root is
-||| never one (only a trigger starts a root).
+||| Every index below `n`, in order.
 public export
-data Node : Type where
-  TaskNode  : TaskKind -> Node
-  GroupNode : GroupKind -> Node
+indices : (n : Nat) -> Vect n (Fin n)
+indices = Data.Vect.allFins
 
 export
-nodeName : Node -> Name
-nodeName (TaskNode s)  = s.name
-nodeName (GroupNode s) = s.name
+nodeName : (s : FlowSigs) -> NodeIx s -> Name
+nodeName s (TaskIx i) = (index i s.tasks).name
+nodeName s (GroupIx i) = (index i s.groups).name
 
 ||| What a node is spawned with: a task's input, or a child group's.
 export
-nodeInput : Node -> Value
-nodeInput (TaskNode s)  = s.input
-nodeInput (GroupNode s) = s.input
+nodeInput : (s : FlowSigs) -> NodeIx s -> Value
+nodeInput s (TaskIx i) = (index i s.tasks).input
+nodeInput s (GroupIx i) = (index i s.groups).input
 
 ||| What a node gives the edges that leave it and the finish that reads it: a task's output, or a child group's
 ||| finish's output.
 export
-nodeOutput : Node -> Value
-nodeOutput (TaskNode s)  = s.output
-nodeOutput (GroupNode s) = s.finish.output
+nodeOutput : (s : FlowSigs) -> NodeIx s -> Value
+nodeOutput s (TaskIx i) = (index i s.tasks).output
+nodeOutput s (GroupIx i) = (index i s.groups).finish.output
 
-||| The node named `n` among the tasks and groups given (names are distinct across them, Den.Check's `Twice`).
+||| Every edge of a flow with the node it leaves: each task's, then each group's.
 export
-nodeIn : List TaskKind -> List GroupKind -> Name -> Lookup Node
-nodeIn ts gs n = case tasks ts of
-    Found x => Found x
-    Missing => groups gs
-  where
-    tasks : List TaskKind -> Lookup Node
-    tasks [] = Missing
-    tasks (s :: rest) = if s.name == n then Found (TaskNode s) else tasks rest
-    groups : List GroupKind -> Lookup Node
-    groups [] = Missing
-    groups (s :: rest) = if s.name == n then Found (GroupNode s) else groups rest
+allEdges : (f : Flow) -> List (NodeIx f.sigs, Edge f.sigs)
+allEdges f =
+  concatMap (\i => map (TaskIx i,) (index i f.taskEdges)) (toList (indices f.sigs.nTasks))
+  ++ concatMap (\i => map (GroupIx i,) (index i f.groupGraphs).edges) (toList (indices f.sigs.nGroups))
 
-||| The node of a flow named `n`.
 export
-nodeNamed : Flow -> Name -> Lookup Node
-nodeNamed f = nodeIn f.tasks f.groups
+kindName : (s : FlowSigs) -> KindIx s -> Name
+kindName s (TaskKindIx i) = (index i s.tasks).name
+kindName s (GroupFinishIx i) = (index i s.groups).finish.kind
+kindName s (RootFinishIx i) = (index i s.roots).finish.kind
+
+export
+kindOutput : (s : FlowSigs) -> KindIx s -> Value
+kindOutput s (TaskKindIx i) = (index i s.tasks).output
+kindOutput s (GroupFinishIx i) = (index i s.groups).finish.output
+kindOutput s (RootFinishIx i) = (index i s.roots).finish.output
+
+export
+kindFailure : (s : FlowSigs) -> KindIx s -> Failure
+kindFailure s (TaskKindIx i) = (index i s.tasks).failure
+kindFailure s (GroupFinishIx i) = (index i s.groups).finish.failure
+kindFailure s (RootFinishIx i) = (index i s.roots).finish.failure
+
+export
+kindCommit : (s : FlowSigs) -> KindIx s -> Commit
+kindCommit s (TaskKindIx i) = (index i s.tasks).commit
+kindCommit s (GroupFinishIx i) = (index i s.groups).finish.commit
+kindCommit s (RootFinishIx i) = (index i s.roots).finish.commit
+
+||| The edges a kind's done end spawns: a task kind's own, a group's at its finish; a root's finish spawns nothing.
+export
+kindEdges : (f : Flow) -> KindIx f.sigs -> List (Edge f.sigs)
+kindEdges f (TaskKindIx i) = index i f.taskEdges
+kindEdges f (GroupFinishIx i) = (index i f.groupGraphs).edges
+kindEdges _ (RootFinishIx _) = []
+
+||| Every kind a task runs as, in declaration order: the tasks, the groups' finishes, the roots' finishes.
+export
+kinds : (s : FlowSigs) -> List (KindIx s)
+kinds s = toList (map TaskKindIx (indices s.nTasks)) ++ toList (map GroupFinishIx (indices s.nGroups))
+       ++ toList (map RootFinishIx (indices (S s.nExtraRoots)))
+
+||| Every kind of group: the roots, then the child groups.
+export
+groupKinds : (s : FlowSigs) -> NonEmpty (GroupKindIx s)
+groupKinds s = let (r :: rs) = map RootGroupIx (indices (S s.nExtraRoots)) in
+  MkNonEmpty r (toList rs ++ toList (map ChildGroupIx (indices s.nGroups)))
+
+export
+groupKindName : (s : FlowSigs) -> GroupKindIx s -> Name
+groupKindName s (RootGroupIx i) = (index i s.roots).name
+groupKindName s (ChildGroupIx i) = (index i s.groups).name
+
+export
+groupFinishName : (s : FlowSigs) -> GroupKindIx s -> Name
+groupFinishName s (RootGroupIx i) = (index i s.roots).finish.kind
+groupFinishName s (ChildGroupIx i) = (index i s.groups).finish.kind
+
+||| The task kinds of a flow, as a list.
+export
+taskList : FlowSigs -> List TaskKind
+taskList s = toList s.tasks
+
+||| The group kinds of a flow, as a list.
+export
+groupList : FlowSigs -> List GroupKind
+groupList s = toList s.groups
+
+export
+taskAt : (s : FlowSigs) -> Fin s.nTasks -> TaskKind
+taskAt s i = index i s.tasks
+
+export
+groupAt : (s : FlowSigs) -> Fin s.nGroups -> GroupKind
+groupAt s i = index i s.groups
+
+export
+groupGraphAt : (f : Flow) -> Fin f.sigs.nGroups -> GroupGraph f.sigs
+groupGraphAt f i = index i f.groupGraphs
+
+export
+rootGraphAt : (f : Flow) -> Fin (S f.sigs.nExtraRoots) -> RootGraph f.sigs
+rootGraphAt f i = index i f.rootGraphs
+
+||| Each root with its index, in declaration order.
+export
+rootsIndexed : (s : FlowSigs) -> List (Fin (S s.nExtraRoots), RootKind)
+rootsIndexed s = toList (zip (indices (S s.nExtraRoots)) s.roots)
+
+||| The roots of a flow, at least one.
+export
+rootsOf : FlowSigs -> NonEmpty RootKind
+rootsOf s = let (r :: rs) = s.roots in MkNonEmpty r (toList rs)

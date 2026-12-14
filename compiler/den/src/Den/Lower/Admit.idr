@@ -41,7 +41,7 @@ windowGuards (UtcHours opens closes _) =
 
 ||| One request's rows: its Root, its Admission (admitted), its root's Group (the root's own: group = parent = root),
 ||| and its start's spawns in that group, every input field read from the request's row (Den.Lower.Spawn).
-rowsOf : JsonPath -> FlowNames -> Flow -> List TaskInput -> Request -> Outcome Rows
+rowsOf : JsonPath -> FlowNames -> (f : Flow) -> List TaskInput -> Request f.sigs -> Outcome Rows
 rowsOf at ns f inputs q =
   let r = q.rootKind in
   case (r.exclusive, r.precondition) of
@@ -55,7 +55,7 @@ rowsOf at ns f inputs q =
           row : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> RuleDesc
           row rel cs = ruleDesc (into rel site.atoms site.guards (MkNonEmpty (Out ColRoot root) cs))
           carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (ExprAttribute 0 n) else Missing in
-      startRows at ns f inputs site (length f.groups) root carried r.start `andThen` \starts =>
+      startRows at ns f inputs site f.sigs.nGroups root carried (rootGraphAt f q.root).start `andThen` \starts =>
       Done ([ (ns.relation RRoot, row RRoot [Out ColKind (kindValue ns RootKinds r.name)])
             , (ns.relation RAdmission, row RAdmission [Out ColOutcome (ExprLiteral (admissionValue ns Admitted))])
             , (ns.relation RGroup, row RGroup [Out ColGroup root, Out ColKind (kindValue ns GroupKinds r.name), Out ColParent root]) ]
@@ -69,7 +69,7 @@ rowsOf at ns f inputs q =
 
 ||| The flow's admission program, if it has a commanded root: one change a relation it writes.
 export
-admissionOf : JsonPath -> FlowNames -> Flow -> List TaskInput -> List Request -> Outcome (List UpdateProgramDesc)
+admissionOf : JsonPath -> FlowNames -> (f : Flow) -> List TaskInput -> List (Request f.sigs) -> Outcome (List UpdateProgramDesc)
 admissionOf _ _ _ _ [] = Done []
 admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: qs) `andThen` \rss =>
   case changesOf (concat rss) of

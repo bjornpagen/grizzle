@@ -16,6 +16,8 @@ import Grizzle.Base.Collections
 import Grizzle.Desc.Ast
 import Grizzle.Types
 import Grizzle.Refusal
+import Data.Fin
+import Data.Vect
 import Den.Flow
 
 %default total
@@ -339,21 +341,39 @@ readBinds o e ctx = traverseCheck (readBind o e ctx)
 
 -- Spawns
 
+||| A spawn's target among the flow's kinds: a task or a child group, never a root (refused as SpawnsRoot), never a
+||| name the flow does not declare (UnknownKind). The one resolution of a kind's name to its index.
+lookupNode : (s : FlowSigs) -> Name -> Lookup (NodeIx s)
+lookupNode s n = case findIndex (\t => t.name == n) s.tasks of
+  Just i => Found (TaskIx i)
+  Nothing => case findIndex (\g => g.name == n) s.groups of
+    Just j => Found (GroupIx j)
+    Nothing => Missing
+
+targetOf : (s : FlowSigs) -> (owner : Name) -> Name -> Check (NodeIx s)
+targetOf s owner n = case lookupNode s n of
+  Found x => Right x
+  Missing => if any (\r => r.name == n) s.roots then refuse (DSpawnsRoot owner n) else refuse (DUnknownKind owner n)
+
 ||| A start: its context is its group's or root's input alone.
-readStart : Name -> Value -> SpawnDesc -> Check StartSpawn
-readStart owner input (SpawnOne target args) = do
+readStart : (s : FlowSigs) -> Name -> Value -> SpawnDesc -> Check (StartSpawn s)
+readStart s owner input (SpawnOne target args) = do
   bs <- readBinds False NoElement (MkContext owner (fieldNames input) [] []) args
-  Right (StartOne target bs)
-readStart owner input (SpawnEach OfInput sq target args) = case sequenceElement input sq of
+  t <- targetOf s owner target
+  Right (StartOne t bs)
+readStart s owner input (SpawnEach OfInput sq target args) = case sequenceElement input sq of
   Missing => refuse (DBadProjection owner ("it ranges over no sequence field " ++ sq.text))
   Found ValueShape => do
     bs <- readBinds False ValueElement (MkContext owner (fieldNames input) [] []) args
-    Right (StartEach sq ValueElement target bs)
+    t <- targetOf s owner target
+    Right (StartEach sq ValueElement t bs)
   Found (TupleShape as) => do
     bs <- readBinds False TupleElement (MkContext owner (fieldNames input) [] as) args
-    Right (StartEach sq TupleElement target bs)
-readStart owner _ (SpawnEach OfOutput _ _ _) = refuse (DBadProjection owner "a start has no output to range over")
-readStart owner _ (SpawnByArm field _) = refuse (DBadArm owner field)
+    t <- targetOf s owner target
+    Right (StartEach sq TupleElement t bs)
+readStart _ owner _ (SpawnEach OfOutput _ _ _) = refuse (DBadProjection owner "a start has no output to range over")
+readStart _ owner _ (SpawnByArm field _) = refuse (DBadArm owner field)
+
 
 ||| The target every spawn of an edge names: the edge's own `to`.
 targetIs : Name -> Name -> Name -> Check ()
@@ -481,15 +501,13 @@ readFinish : FlowDesc -> Name -> FinishDesc -> Check Finish
 readFinish f owner d = do
   k <- finishKindOf owner
   us <- readUses f owner d.uses
-  Right (MkFinishKind k d.reads (readValue d.output) (readFailure d.error) us
+  Right (MkFinishKind k (readValue d.output) (readFailure d.error) us
            (readAgain d.retry) (readAgain d.waits) (readCommit d.commit))
 
 readGroup : FlowDesc -> TaskGroupDesc -> Check GroupKind
 readGroup f g = do
-  let input = readValue g.input
-  start <- traverseCheck (readStart g.name input) g.start
   fin <- readFinish f g.name g.finish
-  Right (MkGroupKind g.name input start fin)
+  Right (MkGroupKind g.name (readValue g.input) fin)
 
 ||| A cron field's bitmask, refused when empty or holding a value outside the field's valid bits.
 readCronField : Name -> String -> (valid : Bits64) -> CronFieldDesc -> Check (CronField valid)
@@ -516,11 +534,10 @@ readRoot f d = do
   let n = d.name
   let input = readValue d.input
   entry <- readEntry n d.trigger d.source
-  start <- traverseCheck (readStart n input) d.start
   fin <- readFinish f n d.finish
   excl <- readExclusive n input entry d.exclusive
   win <- readWindow n d.window
-  Right (MkRootKind n entry input start fin excl win (readPrecondition d.precondition))
+  Right (MkRootKind n entry input fin excl win (readPrecondition d.precondition))
   where
     isText : AttributeType -> Bool
     isText (Typed (TypeText _ _)) = True
@@ -573,123 +590,145 @@ readResource d =
     IsTrue prf => if d.seats.value <= 4294967295 then Right (MkResourceSeats d.name b prf) else refuse (DNoSeats d.name)
     IsFalse _ => refuse (DNoSeats d.name)
 
-readEdge : List TaskKind -> List GroupKind -> EdgeDesc -> Check Edge
-readEdge tasks groups e =
-  case nodeIn tasks groups e.from of
+||| The kinds a finish reads the endings of: each a task or child group of the flow (a root, or a name the flow does
+||| not declare, is no kind a group holds: FinishReadsAlien).
+readEndings : (s : FlowSigs) -> Name -> List Name -> Check (List (NodeIx s))
+readEndings s owner = traverseCheck (\k => case lookupNode s k of
+  Found x => Right x
+  Missing => refuse (DFinishReadsAlien owner k))
+
+||| An edge, with the node it leaves: its source a task or child group of the flow, its target likewise.
+readEdge : (s : FlowSigs) -> EdgeDesc -> Check (NodeIx s, Edge s)
+readEdge s e =
+  case lookupNode s e.from of
     Missing => refuse (DUnknownKind e.name e.from)
-    Found node => case e.spawns of
+    Found from => case e.spawns of
       [] => refuse (DDeadEdge e.name)
       (d :: ds) => do
-        x <- readEdgeSpawn e.name e.to (nodeInput node) (nodeOutput node) d
-        xs <- readEdgeSpawns e.name e.to (nodeInput node) (nodeOutput node) ds
-        Right (MkEdgeKind e.name e.from e.to (MkNonEmpty x xs))
+        x <- readEdgeSpawn e.name e.to (nodeInput s from) (nodeOutput s from) d
+        xs <- readEdgeSpawns e.name e.to (nodeInput s from) (nodeOutput s from) ds
+        to <- targetOf s e.name e.to
+        Right (from, MkEdgeKind e.name to (MkNonEmpty x xs))
+
+||| Each node's edges, in declaration order.
+bySource : {s : FlowSigs} -> List (NodeIx s, Edge s) -> (Vect s.nTasks (List (Edge s)), Vect s.nGroups (List (Edge s)))
+bySource = foldr add (replicate s.nTasks [], replicate s.nGroups [])
+  where
+    add : (NodeIx s, Edge s) -> (Vect s.nTasks (List (Edge s)), Vect s.nGroups (List (Edge s)))
+       -> (Vect s.nTasks (List (Edge s)), Vect s.nGroups (List (Edge s)))
+    add (TaskIx i, e) (ts, gs) = (updateAt i (e ::) ts, gs)
+    add (GroupIx j, e) (ts, gs) = (ts, updateAt j (e ::) gs)
 
 -- The flow's own checks, over what was read -------------------------------------------------------------------------
 
-startTarget : StartSpawn -> Name
+startTarget : StartSpawn s -> NodeIx s
 startTarget (StartOne t _) = t
 startTarget (StartEach _ _ t _) = t
 
-startTargets : List StartSpawn -> List Name
-startTargets = map startTarget
+||| A vertex of the flow's graph: a node, or a root (which only a trigger starts).
+data Vertex = VNode Nat | VRoot Nat
 
-taskNames : List TaskKind -> List Name
-taskNames = map (.name)
+vertexCode : Vertex -> Nat
+vertexCode (VNode n) = 2 * n
+vertexCode (VRoot n) = S (2 * n)
 
-groupNames : List GroupKind -> List Name
-groupNames = map (.name)
+Eq Vertex where
+  a == b = vertexCode a == vertexCode b
 
-rootNames : List RootKind -> List Name
-rootNames = map (.name)
+Ord Vertex where
+  compare a b = compare (vertexCode a) (vertexCode b)
+
+nodeVertex : {s : FlowSigs} -> NodeIx s -> Vertex
+nodeVertex (TaskIx i) = VNode (finToNat i)
+nodeVertex (GroupIx j) = VNode (s.nTasks + finToNat j)
+
+nodes : (s : FlowSigs) -> List (NodeIx s)
+nodes s = toList (map TaskIx (indices s.nTasks)) ++ toList (map GroupIx (indices s.nGroups))
 
 ||| The vertices reachable in `g` from `from`: a worklist over a set, each vertex taken once, O((V + E) log V). The
 ||| fuel is the edge count plus the start, which bounds how many vertices the worklist can ever hold.
-reachable : Graph String -> List String -> TotalMap String ()
+reachable : Graph Vertex -> List Vertex -> TotalMap Vertex ()
 reachable g from = go (length from + edgeCount g) from emptyMap
   where
-    next : String -> List String
+    next : Vertex -> List Vertex
     next v = case lookupSuccessors v g of
       Found vs => vs
       Missing => []
-    go : Nat -> List String -> TotalMap String () -> TotalMap String ()
+    go : Nat -> List Vertex -> TotalMap Vertex () -> TotalMap Vertex ()
     go Z _ seen = seen
     go _ [] seen = seen
     go (S k) (v :: rest) seen =
       if memberMap v seen then go (S k) rest seen
       else go k (next v ++ rest) (insertMap v () seen)
 
-||| Every spawn target is a declared task or group (never a root), and every task and group is reachable from a root:
-||| through a start (a root's, or a reachable group's) or an edge from a reachable node. A kind no root reaches has no
-||| owning group, however many edges name it.
-checkOwnership : List TaskKind -> List GroupKind -> List RootKind -> List Edge -> Check ()
-checkOwnership tasks groups roots edges = do
-  each (\e => targetsDeclared e.name [e.to]) edges
-  each (\g => targetsDeclared g.name (startTargets g.start)) groups
-  each (\r => targetsDeclared r.name (startTargets r.start)) roots
-  let reached = reachable graph (map (\r => r.name.text) roots)
-  each (\k => when_ (not (memberMap k.text reached)) (DUnowned k)) nodes
-  where
-    nodes : List Name
-    nodes = taskNames tasks ++ groupNames groups
-    graph : Graph String
-    graph = graphFromEdges (map (.text) nodes ++ map (\r => r.name.text) roots)
-              (concatMap (\r => map (\k => (r.name.text, k.text)) (startTargets r.start)) roots
-               ++ concatMap (\g => map (\k => (g.name.text, k.text)) (startTargets g.start)) groups
-               ++ map (\e => (e.from.text, e.to.text)) edges)
-    targetsDeclared : Name -> List Name -> Check ()
-    targetsDeclared w = each (\k =>
-      if elem k (rootNames roots) then refuse (DSpawnsRoot w k)
-      else when_ (not (elem k nodes)) (DUnknownKind w k))
+||| Every task and group is reachable from a root: through a start (a root's, or a reachable group's) or an edge from a
+||| reachable node. A kind no root reaches has no owning group, however many edges name it.
+checkOwnership : Flow -> Check ()
+checkOwnership f =
+  let roots = toList (indices (S f.sigs.nExtraRoots))
+      graph = graphFromEdges (map nodeVertex (nodes f.sigs) ++ map (VRoot . finToNat) roots)
+                (concatMap (\i => map (\t => (VRoot (finToNat i), nodeVertex (startTarget t))) (index i f.rootGraphs).start) roots
+                 ++ concatMap (\j => map (\t => (nodeVertex (GroupIx j), nodeVertex (startTarget t))) (index j f.groupGraphs).start)
+                      (toList (indices f.sigs.nGroups))
+                 ++ map (\(from, e) => (nodeVertex from, nodeVertex e.to)) (allEdges f))
+      reached = reachable graph (map (VRoot . finToNat) roots) in
+  each (\n => when_ (not (memberMap (nodeVertex n) reached)) (DUnowned (nodeName f.sigs n))) (nodes f.sigs)
 
 ||| The kinds a group holds: what its start spawns, and what edges from those spawn, transitively, in the same group
-||| (an edge from a child group spawns in the group holding it). A fixpoint over the flow's finite set of node names:
-||| each round adds at least one name or stops, so the rounds are bounded by the number of nodes, which `fuel` counts.
-membersOf : List Edge -> List Name -> List Name -> List Name
-membersOf edges nodes start = grow (length nodes) (nub start)
+||| (an edge from a child group spawns in the group holding it). A fixpoint over the flow's finite set of nodes: each
+||| round adds at least one node or stops, so the rounds are bounded by the number of nodes, which `fuel` counts.
+membersOf : (f : Flow) -> List (NodeIx f.sigs) -> TotalMap Vertex ()
+membersOf f start = grow (length (nodes f.sigs)) (mapFromList (map (\n => (nodeVertex n, ())) start))
   where
-    widen : List Name -> List Name
-    widen found = nub (found ++ concatMap (\e => if elem e.from found then [e.to] else []) edges)
-    grow : Nat -> List Name -> List Name
+    widen : TotalMap Vertex () -> TotalMap Vertex ()
+    widen found = foldl (\m, (from, e) => if memberMap (nodeVertex from) found then insertMap (nodeVertex e.to) () m else m)
+                        found (allEdges f)
+    grow : Nat -> TotalMap Vertex () -> TotalMap Vertex ()
     grow Z found = found
     grow (S k) found = let next = widen found in
-      if length next == length found then found else grow k next
+      if mapSize next == mapSize found then found else grow k next
 
-checkFinishes : List TaskKind -> List GroupKind -> List RootKind -> List Edge -> Check ()
-checkFinishes tasks groups roots edges = do
-  each (\g => readsHeld g.name (startTargets g.start) g.finish) groups
-  each (\r => readsHeld r.name (startTargets r.start) r.finish) roots
+||| Every kind a finish reads the endings of is one its group holds.
+checkFinishes : Flow -> Check ()
+checkFinishes f = do
+  each (\j => let g = index j f.groupGraphs in readsHeld (index j f.sigs.groups).name g.start g.endings) (toList (indices f.sigs.nGroups))
+  each (\i => let r = index i f.rootGraphs in readsHeld (index i f.sigs.roots).name r.start r.endings) (toList (indices (S f.sigs.nExtraRoots)))
   where
-    nodes : List Name
-    nodes = taskNames tasks ++ groupNames groups
-    readsHeld : Name -> List Name -> Finish -> Check ()
-    readsHeld g start fin =
-      let held = membersOf edges nodes start in
-      each (\k => when_ (not (elem k held)) (DFinishReadsAlien g k)) fin.endings
+    readsHeld : Name -> List (StartSpawn f.sigs) -> List (NodeIx f.sigs) -> Check ()
+    readsHeld g start endings =
+      let held = membersOf f (map startTarget start) in
+      each (\k => when_ (not (memberMap (nodeVertex k) held)) (DFinishReadsAlien g (nodeName f.sigs k))) endings
 
 ||| Names: kinds, edges, resources, pause handles and tags PascalCase; fields and reads camelCase; each declared once.
 checkNames : Flow -> Check ()
 checkNames f = do
   named True "flow" f.stem
-  each (named True "task") (taskNames f.tasks)
-  each (named True "group") (groupNames f.groups)
-  each (named True "root") (rootNames (neToList f.roots))
-  each (named True "edge") (map (.name) f.edges)
+  each (named True "task") taskNames
+  each (named True "group") groupNames
+  each (named True "root") rootNames
+  each (named True "edge") (map (\(_, e) => e.name) (allEdges f))
   each (named True "resource") (map (.name) f.resources)
   each (named True "pause handle") f.pauseHandles
   -- a finish runs as the task kind `<Join>Finish`, a handle of the flow's enumerated type of kinds
   each (named True "finish") finishes
-  distinct "kind" (taskNames f.tasks ++ groupNames f.groups ++ rootNames (neToList f.roots) ++ finishes)
-  distinct "edge" (map (.name) f.edges)
+  distinct "kind" (taskNames ++ groupNames ++ rootNames ++ finishes)
+  distinct "edge" (map (\(_, e) => e.name) (allEdges f))
   -- each pause target (a resource, a pause handle, a root) one name: an operator pauses it by that name
-  distinct "pause target" (map (.name) f.resources ++ f.pauseHandles ++ rootNames (neToList f.roots))
+  distinct "pause target" (map (.name) f.resources ++ f.pauseHandles ++ rootNames)
   each (\t => do valueNames t.input; valueNames t.output; failureNames t.failure
                  each (named False "read") (map (.name) t.reads)
-                 distinct "read" (map (.name) t.reads)) f.tasks
-  each (\g => do valueNames g.input; finishNames g.finish) f.groups
-  each (\r => do valueNames r.input; finishNames r.finish; entryNames r.entry) (neToList f.roots)
+                 distinct "read" (map (.name) t.reads)) (toList f.sigs.tasks)
+  each (\g => do valueNames g.input; finishNames g.finish) (toList f.sigs.groups)
+  each (\r => do valueNames r.input; finishNames r.finish; entryNames r.entry) (toList f.sigs.roots)
   where
+    taskNames : List Name
+    taskNames = map (.name) (toList f.sigs.tasks)
+    groupNames : List Name
+    groupNames = map (.name) (toList f.sigs.groups)
+    rootNames : List Name
+    rootNames = map (.name) (toList f.sigs.roots)
     finishes : List Name
-    finishes = map (\g => g.finish.kind) f.groups ++ map (\r => r.finish.kind) (neToList f.roots)
+    finishes = map (\g => g.finish.kind) (toList f.sigs.groups) ++ map (\r => r.finish.kind) (toList f.sigs.roots)
     ||| A literal union's handles: each once, each within a PostgreSQL name's 63 bytes (an enumerated type's value).
     handlesOk : AttributeType -> Check ()
     handlesOk (Typed _) = Right ()
@@ -731,19 +770,40 @@ checkNames f = do
 ||| No group starts itself through its own start, directly or through the groups it starts (each group a call
 ||| admits opens its start's children in the same call, so a cycle would never end): the graph of groups by their
 ||| starts has a topological order, O((V + E) log V).
-checkStartsAcyclic : List GroupKind -> Check ()
-checkStartsAcyclic groups = case topoSort graph of
+checkStartsAcyclic : Flow -> Check ()
+checkStartsAcyclic f = case topoSort graph of
     Ordered _ => Right ()
-    Cyclic (MkNonEmpty g _) => refuse (DStartsItself g)
+    Cyclic (MkNonEmpty g _) => refuse (DStartsItself (index g f.sigs.groups).name.text)
   where
-    names : List String
-    names = map (\g => g.name.text) groups
-    graph : Graph String
-    graph = graphFromEdges names
-              (concatMap (\g => map (\k => (g.name.text, k.text))
-                                    (filter (\k => elem k.text names) (startTargets g.start))) groups)
+    groups : List (Fin f.sigs.nGroups)
+    groups = toList (indices f.sigs.nGroups)
+    childGroups : List (StartSpawn f.sigs) -> List (Fin f.sigs.nGroups)
+    childGroups ss = concatMap (\t => case startTarget t of { GroupIx j => [j]; TaskIx _ => [] }) ss
+    graph : Graph (Fin f.sigs.nGroups)
+    graph = graphFromEdges groups (concatMap (\j => map (j,) (childGroups (index j f.groupGraphs).start)) groups)
 
-||| Reads and checks one flow of the description.
+traverseV : (a -> Check b) -> Vect n a -> Check (Vect n b)
+traverseV _ [] = Right []
+traverseV f (x :: xs) = do y <- f x; ys <- traverseV f xs; Right (y :: ys)
+
+||| A flow's graph over its signatures: each group's and each root's start and endings, then its edges, by source.
+assemble : FlowDesc -> (s : FlowSigs) -> Vect s.nGroups TaskGroupDesc -> Vect (S s.nExtraRoots) RootDesc -> Check Flow
+assemble d s gds rds = do
+  groupParts <- traverseV (\g => do
+      start <- traverseCheck (readStart s g.name (readValue g.input)) g.start
+      endings <- readEndings s g.name g.finish.reads
+      Right (start, endings)) gds
+  rootGraphs <- traverseV (\r => do
+      start <- traverseCheck (readStart s r.name (readValue r.input)) r.start
+      endings <- readEndings s r.name r.finish.reads
+      Right (MkRootGraph start endings)) rds
+  edges <- traverseCheck (readEdge s) d.edges
+  pools <- traverseCheck readResource d.resources
+  let (taskEdges, groupEdges) = bySource edges
+  Right (MkDenFlow d.name d.writer s taskEdges
+           (zipWith (\(st, en), es => MkGroupGraph st en es) groupParts groupEdges) rootGraphs pools d.pauseHandles)
+
+||| Reads and checks one flow of the description: its kinds' signatures, then its graph over them.
 export
 checkFlow : (at : JsonPath) -> FlowDesc -> Outcome CheckedFlow
 checkFlow at d = case go of
@@ -753,20 +813,21 @@ checkFlow at d = case go of
     go : Check Flow
     go = do
       tasks <- traverseCheck (readTask d) d.tasks
-      groups <- traverseCheck (readGroup d) d.groups
-      roots <- traverseCheck (readRoot d) d.roots
-      -- kind names distinct before any edge resolves a node by name (Den.Flow.nodeIn's precondition)
-      distinct "kind" (taskNames tasks ++ groupNames groups ++ rootNames roots)
-      edges <- traverseCheck (readEdge tasks groups) d.edges
-      rs <- case roots of
+      groups <- traverseCheck (\g => do k <- readGroup d g; Right (k, g)) d.groups
+      roots <- traverseCheck (\r => do k <- readRoot d r; Right (k, r)) d.roots
+      -- kind names distinct before any spawn resolves a kind by name (lookupNode's precondition)
+      distinct "kind" (map (.name) tasks ++ map (.name . fst) groups ++ map (.name . fst) roots)
+      f <- case roots of
         [] => refuse (DNoRoot d.name)
-        (r :: rest) => Right (MkNonEmpty r rest)
-      pools <- traverseCheck readResource d.resources
-      let f = MkDenFlow d.name d.writer tasks groups rs edges pools d.pauseHandles
+        (r :: rest) =>
+          let gv = fromList groups
+              rv = fromList (r :: rest) in
+          assemble d (MkFlowSigs (length tasks) (length groups) (length rest) (fromList tasks) (map fst gv) (map fst rv))
+            (map snd gv) (map snd rv)
       checkNames f
-      checkOwnership tasks groups roots edges
-      checkFinishes tasks groups roots edges
-      checkStartsAcyclic groups
+      checkOwnership f
+      checkFinishes f
+      checkStartsAcyclic f
       Right f
 
 -- An installation's flows ----------------------------------------------------------------------------------------
@@ -791,7 +852,7 @@ firstMeeting fs = case sortBy (\a, b => compare (caseless (snd a).stem) (caseles
 
 ||| Each precondition of a flow's roots: the root that states it and the flow it names.
 idleOf : Flow -> List (Name, Name)
-idleOf f = concatMap rootIdle (neToList f.roots)
+idleOf f = concatMap rootIdle (toList f.sigs.roots)
   where
     rootIdle : RootKind -> List (Name, Name)
     rootIdle r = case r.precondition of

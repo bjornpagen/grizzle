@@ -11,6 +11,7 @@ module Den.Lower.Payload
 
 import Data.List
 import Data.List.Elem
+
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -168,8 +169,8 @@ inputOf at ns stem k o v = case v.fields of
 export
 taskInputsOf : JsonPath -> FlowNames -> Flow -> Outcome (List TaskInput)
 taskInputsOf at ns f =
-  both (gatherAll (\t => inputOf at ns f.stem t.name OfTask t.input) f.tasks)
-       (gatherAll (\g => inputOf at ns f.stem g.name OfGroup g.input) f.groups) `andThen` \(ts, gs) =>
+  both (gatherAll (\t => inputOf at ns f.stem t.name OfTask t.input) (taskList f.sigs))
+       (gatherAll (\g => inputOf at ns f.stem g.name OfGroup g.input) (groupList f.sigs)) `andThen` \(ts, gs) =>
   Done (concatMap found (ts ++ gs))
   where
     found : Lookup TaskInput -> List TaskInput
@@ -369,17 +370,15 @@ taskOutputOf at ns stem role k v = case v.fields of
             Done (owner rel inc held fs (Found (MkOutputTag t enumName (MkNonEmpty a0 as))) [enum]
               (concatMap (\(_, r, _) => r) (p :: ps)) (concatMap (\(_, _, c) => c) (p :: ps)))
 
-||| Every kind of a flow with its output: each task kind, each group's and each root's finish.
+||| Every kind of a flow with its output, in declaration order: each task kind, each group's and each root's finish.
 export
 outputKinds : Flow -> List (Name, Value)
-outputKinds f = map (\t => (t.name, t.output)) f.tasks ++ map (\g => (g.finish.kind, g.finish.output)) f.groups
-             ++ map (\r => (r.finish.kind, r.finish.output)) (neToList f.roots)
+outputKinds f = map (\k => (kindName f.sigs k, kindOutput f.sigs k)) (kinds f.sigs)
 
-||| Every kind of a flow with its failure: each task kind, each group's and each root's finish.
+||| Every kind of a flow with its failure, in declaration order.
 export
 failureKinds : Flow -> List (Name, Failure)
-failureKinds f = map (\t => (t.name, t.failure)) f.tasks ++ map (\g => (g.finish.kind, g.finish.failure)) f.groups
-              ++ map (\r => (r.finish.kind, r.finish.failure)) (neToList f.roots)
+failureKinds f = map (\k => (kindName f.sigs k, kindFailure f.sigs k)) (kinds f.sigs)
 
 ||| Every output and every typed failure of a flow.
 export

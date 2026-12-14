@@ -173,7 +173,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ddl/src/Grizzle/Migrate/Locks.idr", 1],
 	["compiler/ddl/src/Grizzle/Migrate/Published.idr", 1],
 	["compiler/ddl/src/Grizzle/Migrate/RoleCatalog.idr", 2],
-	["compiler/den/src/Den/Check.idr", 23],
+	["compiler/den/src/Den/Check.idr", 12],
 	["compiler/den/src/Den/Flow.idr", 1],
 	["compiler/den/src/Den/Lower/Admit.idr", 1],
 	["compiler/den/src/Den/Lower/Names.idr", 12],

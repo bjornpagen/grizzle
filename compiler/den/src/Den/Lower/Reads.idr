@@ -57,4 +57,4 @@ readQuery at stem app inputs t r = case findFirst (\q => q.name == r.query) app 
 export
 readsOf : JsonPath -> Flow -> List QueryDesc -> List TaskInput -> Outcome (List QueryDesc)
 readsOf at f app inputs =
-  gatherAll (\t => gatherAll (readQuery at f.stem app inputs t) t.reads) f.tasks `andThen` \qs => Done (concat qs)
+  gatherAll (\t => gatherAll (readQuery at f.stem app inputs t) t.reads) (taskList f.sigs) `andThen` \qs => Done (concat qs)

@@ -18,6 +18,7 @@ module Den.Lower.Request
 
 import Data.List
 import Data.List.Elem
+import Data.Fin
 import Grizzle.Base.Prelude
 import Grizzle.Refusal
 import Grizzle.Types
@@ -47,8 +48,9 @@ requestShape (DerivedHeading _) = SDerivedRequest
 ||| One commanded root kind's request: its heading, its relation and its program (its writer's grants are the flow's,
 ||| Programs).
 public export
-record Request where
+record Request (0 s : FlowSigs) where
   constructor MkRequest
+  root     : Fin (S s.nExtraRoots)
   rootKind : RootKind
   heading  : RequestHeading
   relation : RelationDesc
@@ -56,7 +58,7 @@ record Request where
 
 ||| The request row's root, its atom's `root` (the rule's atom 0).
 export
-requestRoot : Request -> ExprDesc
+requestRoot : Request s -> ExprDesc
 requestRoot q = root q.heading
   where
     root : (h : RequestHeading) -> ExprDesc
@@ -123,23 +125,23 @@ requestProgram ns p rel r h =
 ||| given root's `key`, case aside) is refused at the flow; two composed names that meet are refused by the flow's one
 ||| census of names (Programs.distinctNames).
 export
-requestsOf : JsonPath -> FlowNames -> Flow -> Outcome (List Request)
-requestsOf at ns f = gatherAll one (commanded (neToList f.roots))
+requestsOf : JsonPath -> FlowNames -> (f : Flow) -> Outcome (List (Request f.sigs))
+requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
   where
-    commanded : List RootKind -> List (RootKind, Source)
+    commanded : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), RootKind, Source)
     commanded [] = []
-    commanded (r :: rs) = case r.entry of
-      Commanded _ s => (r, s) :: commanded rs
+    commanded ((i, r) :: rs) = case r.entry of
+      Commanded _ src => (i, r, src) :: commanded rs
       Scheduled _ _ => commanded rs
 
     authors : RequestHeading -> List Name
     authors (GivenHeading carried) = map (.name) carried
     authors (DerivedHeading identity) = map (.name) (neToList identity)
 
-    one : (RootKind, Source) -> Outcome Request
-    one (r, s) = headingOf at r s `andThen` \h =>
+    one : (Fin (S f.sigs.nExtraRoots), RootKind, Source) -> Outcome (Request f.sigs)
+    one (i, r, src) = headingOf at r src `andThen` \h =>
       case findFirst (\x => any (\a => caseless a.text == caseless x.text) (authors h))
                      (map colName (neToList (composedCols (requestShape h)))) of
         Found x => Refused (MkNonEmpty (denRefusal at f.stem (DTwice "request attribute" x)) [])
         Missing => both (mintRequestRelation at f.stem r.name) (mintRequest at f.stem r.name) `andThen` \(rel, p) =>
-          Done (MkRequest r h (requestRelation ns rel r h) (requestProgram ns p rel r h))
+          Done (MkRequest i r h (requestRelation ns rel r h) (requestProgram ns p rel r h))

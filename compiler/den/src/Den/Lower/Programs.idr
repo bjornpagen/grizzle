@@ -229,25 +229,14 @@ endHow : End -> OutcomeHow
 endHow Commits = Done_
 endHow Fails = Failed_
 
-||| Where a kind lives, as its end reads it: a task kind (its group its Member's), a group's finish (the group's group
-||| its Group row by its finish task, the group's edges spawning in the group's parent), or a root's finish (no edge
-||| leaves a root).
-data Locus = OfTaskKind | OfGroupKind GroupKind | OfRootKind
-
-locusKindOf : Flow -> Name -> Locus
-locusKindOf f k = case (findFirst (\g => g.finish.kind == k) f.groups, findFirst (\r => r.finish.kind == k) (neToList f.roots)) of
-  (Found g, _) => OfGroupKind g
-  (_, Found _) => OfRootKind
-  _ => OfTaskKind
-
 ||| The end of kind `k` (of arm `arm`), `<stem><Commit|Fail><k>[<Tag>](root, task, attempt, holder, v1..vn[, a1..am])`:
 ||| AttemptEnd and Result under the holder's lease, its value row (each field its parameter, the tag this arm's), the
 ||| arm's row when the arm carries fields, and, for a done end, each edge leaving the kind (a task kind's, or a group's at
 ||| its finish): every EdgeOne spawn and every spawn of the matching arm of a by-arm edge, through Den.Lower.Spawn in
 ||| the source's group (a task's own; a group's parent), bound from the source's input, output and arm.
-commitProgram : JsonPath -> FlowNames -> Flow -> List UpdateProgramDesc -> List TaskInput -> End -> Lookup TaskOutput
-             -> Name -> CommitArm -> Outcome UpdateProgramDesc
-commitProgram at ns f app inputs end output k arm =
+commitProgram : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> List TaskInput -> End -> Lookup TaskOutput
+             -> KindIx f.sigs -> CommitArm -> Outcome UpdateProgramDesc
+commitProgram at ns f app inputs end output ix arm =
   unlowered `andThen` \through =>
   mintComposed at f.stem (endWord end ++ k.text ++ armWord arm) `andThen` \name =>
   let outFields = lookupElim [] (.fields) output
@@ -255,11 +244,11 @@ commitProgram at ns f app inputs end output k arm =
       claim = atom ns RClaim heldAttempt
       guards = [holds, unresulted ns]
       rows = lookupElim [] (outputChanges claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
-      (atoms, group, from) = locusOf claim
+      (atoms, group) = locusOf claim
       site = MkSite atoms guards (param PRoot)
-      edges = case (end, from) of
-        (Commits, Found n) => filter (\e => e.from == n) f.edges
-        _ => [] in
+      edges = case end of
+        Commits => kindEdges f ix
+        Fails => [] in
   gatherAll (edgeRows site group) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns [] (endHow end) in
   let (appParams, appChanges, appReads, appExpected) = through
@@ -271,6 +260,10 @@ commitProgram at ns f app inputs end output k arm =
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (endedBack ns :: appReads)
     (expected ns CResultOfEnd :: appExpected))
   where
+    k : Name
+    k = kindName f.sigs ix
+
+  where
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
     -- only: a failure writes nothing of the app's). A clock-bound parameter, a load, a program the layer does not
@@ -278,14 +271,8 @@ commitProgram at ns f app inputs end output k arm =
     unlowered : Outcome (List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc)
     unlowered =
       let refuse' = \what => the (Outcome (List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc))
-                                (Refused (one (MkRefusal (InDescription at) (NotImplemented what))))
-          commitOf = case (findFirst (\t => t.name == k) f.tasks, findFirst (\g => g.finish.kind == k) f.groups,
-                           findFirst (\r => r.finish.kind == k) (neToList f.roots)) of
-            (Found t, _, _) => t.commit
-            (_, Found g, _) => g.finish.commit
-            (_, _, Found r) => r.finish.commit
-            _ => CommitsNothing in
-      case commitOf of
+                                (Refused (one (MkRefusal (InDescription at) (NotImplemented what)))) in
+      case kindCommit f.sigs ix of
         CommitsNothing => Done ([], [], [], [])
         Through u clock => case end of
           Fails => Done ([], [], [], [])
@@ -312,16 +299,16 @@ commitProgram at ns f app inputs end output k arm =
     inputAtomOf : Name -> ExprDesc -> List AtomDesc
     inputAtomOf kind key = lookupElim [] (\i => [inputAtom i (param PRoot) key]) (findFirst (\i => i.task == kind) inputs)
 
-    -- The end's atoms (the claim at 0, then where the kind lives at 1, then its input at 2), the group its edges
-    -- spawn in, and the name edges leave it by.
-    locusOf : AtomDesc -> (List AtomDesc, ExprDesc, Lookup Name)
-    locusOf claim = case locusKindOf f k of
-      OfTaskKind => ( [claim, atom ns RMember theTask] ++ inputAtomOf k (param PTask)
-                    , attrOf (Fixed RMember) 1 ColGroup, Found k )
-      OfGroupKind g => ( [claim, atom ns RGroup [Bind ColRoot (param PRoot), Bind ColFinish (param PTask)]]
-                           ++ inputAtomOf g.name (attrOf (Fixed RGroup) 1 ColGroup)
-                       , attrOf (Fixed RGroup) 1 ColParent, Found g.name )
-      OfRootKind => ([claim], param PRoot, Missing)
+    -- The end's atoms (the claim at 0, then where the kind lives at 1, then its input at 2) and the group its edges
+    -- spawn in: a task kind's group is its Member's; a group's finish reads the group's Group row by its finish task,
+    -- its edges spawning in the group's parent; a root's finish has no edge.
+    locusOf : AtomDesc -> (List AtomDesc, ExprDesc)
+    locusOf claim = case ix of
+      TaskKindIx _ => ( [claim, atom ns RMember theTask] ++ inputAtomOf k (param PTask), attrOf (Fixed RMember) 1 ColGroup )
+      GroupFinishIx j => ( [claim, atom ns RGroup [Bind ColRoot (param PRoot), Bind ColFinish (param PTask)]]
+                             ++ inputAtomOf (groupAt f.sigs j).name (attrOf (Fixed RGroup) 1 ColGroup)
+                         , attrOf (Fixed RGroup) 1 ColParent )
+      RootFinishIx _ => ([claim], param PRoot)
 
     -- A sequence field's rows, each element of the commit's relation parameter of that name at its position.
     seqChange : AtomDesc -> List ExprDesc -> OutputSeq -> ChangeDesc
@@ -347,7 +334,7 @@ commitProgram at ns f app inputs end output k arm =
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
-    spawnsOf : Nat -> Edge -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
+    spawnsOf : Nat -> Edge f.sigs -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
     spawnsOf elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
       where
         each : Name -> Outcome (Lookup OutputSeq)
@@ -374,34 +361,35 @@ commitProgram at ns f app inputs end output k arm =
                          then map (\bs => ([], [], map (\b => (b.field, armTerm 2 b.value)) bs)) bss else [])
                        (neToList armSpawns))
 
-    edgeRows : Site -> ExprDesc -> Edge -> Outcome Rows
+    edgeRows : Site -> ExprDesc -> Edge f.sigs -> Outcome Rows
     edgeRows site group e = spawnsOf (length site.atoms) e `andThen` \sps =>
       gatherAll (\(i, (extra, ix, bs)) =>
-          spawnNode at ns f inputs ({ atoms $= (++ extra) } site) (length f.groups) group (childId e.name i ix) e.to bs)
+          spawnNode at ns f inputs ({ atoms $= (++ extra) } site) f.sigs.nGroups group (childId e.name i ix) e.to bs)
         (zip (rangeFrom 0 (length sps)) sps) `andThen` \rs => Done (concat rs)
 
 ||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
 ||| a kind that fails with a value, its typed failures likewise. A kind that never fails with a value fails through
 ||| the flow's FailAttempt.
-commitPrograms : JsonPath -> FlowNames -> Flow -> List UpdateProgramDesc -> List TaskInput -> List TaskOutput
+commitPrograms : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> List TaskInput -> List TaskOutput
               -> Outcome (List UpdateProgramDesc)
 commitPrograms at ns f app inputs outputs =
-  both (gatherAll (ofKind Commits OutputRole . fst) (outputKinds f))
-       (gatherAll (ofKind Fails ErrorRole . fst) (filter typed (failureKinds f))) `andThen` \(cs, fs) =>
+  both (gatherAll (ofKind Commits OutputRole) (kinds f.sigs))
+       (gatherAll (ofKind Fails ErrorRole) (filter typed (kinds f.sigs))) `andThen` \(cs, fs) =>
   Done (concat cs ++ concat fs)
   where
-    typed : (Name, Failure) -> Bool
-    typed (_, FailsWith _) = True
-    typed (_, NeverFails) = False
+    typed : KindIx f.sigs -> Bool
+    typed k = case kindFailure f.sigs k of
+      FailsWith _ => True
+      NeverFails => False
 
     sameRole : Role -> Role -> Bool
     sameRole OutputRole OutputRole = True
     sameRole ErrorRole ErrorRole = True
     sameRole _ _ = False
 
-    ofKind : End -> Role -> Name -> Outcome (List UpdateProgramDesc)
+    ofKind : End -> Role -> KindIx f.sigs -> Outcome (List UpdateProgramDesc)
     ofKind end role k =
-      let value = findFirst (\o => o.kind == k && sameRole o.role role) outputs in
+      let value = findFirst (\o => o.kind == kindName f.sigs k && sameRole o.role role) outputs in
       case value of
         Found o => case o.tagged of
           Found t => gatherAll (commitProgram at ns f app inputs end value k . ArmOf t) (neToList t.arms)
@@ -421,9 +409,8 @@ finishProgram ns f =
           , absent ns RTask [Bind ColRoot (own RGroup ColRoot), Bind ColTask (own RGroup ColFinish)] ]
           (MkNonEmpty (Out ColRoot (own RGroup ColRoot))
             [Out ColTask (own RGroup ColFinish), Out ColKind (kindValue ns TaskKinds fk), Out ColDue now])
-      MkNonEmpty r rs = f.roots
-      kinds = MkNonEmpty (r.name, r.finish.kind) (map (\x => (x.name, x.finish.kind)) rs ++ map (\g => (g.name, g.finish.kind)) f.groups) in
-  MkUpdateProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm kinds))) [] []
+      groups = neMap (\g => (groupKindName f.sigs g, groupFinishName f.sigs g)) (groupKinds f.sigs) in
+  MkUpdateProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm groups))) [] []
 
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names.
 requeueing : FlowNames -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc

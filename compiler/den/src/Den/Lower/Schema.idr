@@ -439,22 +439,21 @@ kindValue ns e k = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration (kindEnumer
 ||| Every kind a claim names: each task kind, then each group's and each root's finish.
 taskKinds : Flow -> NonEmpty Name
 taskKinds f =
-  let MkNonEmpty r rs = f.roots in
+  let MkNonEmpty r rs = rootsOf f.sigs in
   MkNonEmpty r.finish.kind
-    (map (\x => x.finish.kind) rs ++ map (\g => g.finish.kind) f.groups ++ map (\t => t.name) f.tasks)
+    (map (\x => x.finish.kind) rs ++ map (\g => g.finish.kind) (groupList f.sigs) ++ map (\t => t.name) (taskList f.sigs))
 
 ||| Every kind of group: each root kind (a root is the group of its start) and each group kind.
-export
-groupKinds : Flow -> NonEmpty Name
-groupKinds f = let MkNonEmpty r rs = f.roots in MkNonEmpty r.name (map (.name) rs ++ map (.name) f.groups)
+groupKindNames : Flow -> NonEmpty Name
+groupKindNames f = neMap (groupKindName f.sigs) (groupKinds f.sigs)
 
 enumerations : FlowNames -> Flow -> List EnumerationDesc
 enumerations ns f =
   [ MkEnumeration (ns.enumeration ETaskKind) (ValuesUnordered (taskKinds f))
-  , MkEnumeration (ns.enumeration ERootKind) (ValuesUnordered (neMap (.name) f.roots))
+  , MkEnumeration (ns.enumeration ERootKind) (ValuesUnordered (neMap (.name) (rootsOf f.sigs)))
   , MkEnumeration (ns.enumeration EHow) (ValuesUnordered (neMap howName hows))
   , MkEnumeration (ns.enumeration EAdmission) (ValuesUnordered (neMap admissionName admissions))
-  , MkEnumeration (ns.enumeration EGroupKind) (ValuesUnordered (groupKinds f)) ]
+  , MkEnumeration (ns.enumeration EGroupKind) (ValuesUnordered (groupKindNames f)) ]
 
 ||| Root and task: a task's key, and the leading columns of every relation of a task's graph.
 export
