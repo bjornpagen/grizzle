@@ -54,13 +54,14 @@ objectsOf : Binding -> List StoredObject
 objectsOf b = [ storedOf {lockEv = Ev} (DbGrant ReadRole (sourceGrant b)), storedOf {lockEv = Ev} (DbView (importView b))
               , storedOf {lockEv = Ev} (DbGrant ReadRole (importGrant b)) ]
 
-grantee : GrantObj ReadRole -> SqlIdent
-grantee (GrantSelect _ _ r) = roleIdent r
-grantee _ = MkSqlIdent False ""
+-- A SELECT grant's grantee and target (no other grant kind is a binding's).
+grantee : GrantObj ReadRole -> List SqlIdent
+grantee (GrantSelect _ _ r) = [roleIdent r]
+grantee _ = []
 
-target : GrantObj ReadRole -> QualIdent
-target (GrantSelect t _ _) = t
-target _ = MkQualIdent (MkSqlIdent False "") (MkSqlIdent False "")
+target : GrantObj ReadRole -> List QualIdent
+target (GrantSelect t _ _) = [t]
+target _ = []
 
 -- Every key a diff touches.
 touched : GraphDiff -> List ObjKey
@@ -83,8 +84,8 @@ isolated a b =
       kb = map (.key) (objectsOf b)
       revoked = touched (diffStored (objectsOf a ++ objectsOf b) (objectsOf b)) in
   roleIdent (readerRole a) /= roleIdent (readerRole b)
-    && grantee (sourceGrant a) == roleIdent (readerRole a) && grantee (importGrant a) == roleIdent (readerRole a)
-    && grantee (sourceGrant b) == roleIdent (readerRole b) && grantee (importGrant b) == roleIdent (readerRole b)
+    && grantee (sourceGrant a) == [roleIdent (readerRole a)] && grantee (importGrant a) == [roleIdent (readerRole a)]
+    && grantee (sourceGrant b) == [roleIdent (readerRole b)] && grantee (importGrant b) == [roleIdent (readerRole b)]
     && target (sourceGrant a) /= target (sourceGrant b) && target (importGrant a) /= target (importGrant b)
     && all (\k => not (any (== k) kb)) ka
     && not (null revoked) && all (\k => any (== k) ka) revoked && all (\k => not (any (== k) revoked)) kb
