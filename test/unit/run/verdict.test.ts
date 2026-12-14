@@ -237,8 +237,8 @@ export const aCaseIsMatchedExactlyForSuppliedAdviceEveryItemOfWhichPgPlanAdviceR
 			},
 			{
 				file: "packages/run/src/kit.ts",
-				original: 'role === spec.role ? "" : `role ${role}, not ${spec.role}`,',
-				replacement: '"",',
+				original: 'role === spec.role ? "" :',
+				replacement: 'true ? "" :',
 				why: "A lease planning as the login, not the program call's read role, reads as bound: the verifier's plan before this lane."
 			}
 		]

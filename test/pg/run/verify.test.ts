@@ -119,7 +119,7 @@ const titlesCase = (name: string, advice: Parameters<typeof kit.verifyCase>[0]["
 	})
 
 /** The four cases, by the verdict each must read: the fixture's own titles case (its advice NO_GATHER(g_0)) first. */
-const cases = [
+const cases = Object.freeze([
 	...web.verifier.cases,
 	titlesCase("inapplicable", { tag: "Advised", text: 'INDEX_SCAN(g_0 "qti"."no_such_index")' }),
 	titlesCase("absent", { tag: "Unadvised" }),
@@ -131,13 +131,13 @@ const cases = [
 		explain: "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_denied",
 		expected: json.object([["Node Type", "Seq Scan"]])
 	})
-]
+])
 
 /** The fixture's titles case's statement. */
 const applied = "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa"
 
 /** The login with the four cases for its verifier. */
-const login = { ...web, verifier: { ...web.verifier, cases } }
+const login = Object.freeze({ ...web, verifier: Object.freeze({ ...web.verifier, cases }) })
 
 /** A recorded verdict: its statement, tag and notes. */
 interface Recorded {
