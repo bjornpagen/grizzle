@@ -29,6 +29,7 @@ public export
 data CheckPred : Type where
   PatternCheck   : (are : String) -> (0 noNul : hasNul are = False) -> CheckPred
   ByteBoundCheck : (bytes : Nat) -> CheckPred                  -- octet_length(VALUE) <= bytes
+  ByteLengthCheck : (bytes : Nat) -> CheckPred                 -- octet_length(VALUE) = bytes (a digest's exact width)
   NfcCheck       : CheckPred                                   -- VALUE IS NFC NORMALIZED
   IntegralCheck  : CheckPred                                   -- scale(VALUE) = 0: an integer, a fraction refused
   PredCheck      : SqlExpr NotNull -> CheckPred                -- a declared check over VALUE

@@ -158,6 +158,11 @@ main = do
     ["login", n] => case userName n of
       IsUserName u => traverse_ putStrLn (loginDdl u)
       _ => exitFailure
+    ["digest-sql"] => case digestSql of
+      Done ss => traverse_ putStrLn ss
+      _ => do
+        putStrLn "FAILED: the digest install does not build"
+        exitFailure
     ["sql"] => case installSql of
       Done ss => traverse_ putStrLn ss
       _ => do

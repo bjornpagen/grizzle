@@ -151,10 +151,39 @@ noForeignKey : Outcome SchemaObjects -> Bool
 noForeignKey (Done os) = null os.foreignKeys
 noForeignKey _ = False
 
+-- A relation keyed by a SHA-256 digest: Blob(digest sha256, note text).
+digestInput : String
+digestInput =
+  "{\"description\":{\"root\":\"Metis\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"queries\":[],\"refinements\":[],\"relations\":["
+    ++ "{\"definition\":{\"attributes\":[{\"name\":\"digest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},"
+    ++ "{\"name\":\"note\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"digest\"],\"name\":\"Blob\"}"
+    ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
+
+digestObjects : Outcome SchemaObjects
+digestObjects = case decodeInputBytes (bytesFromUtf8 digestInput) of
+  NotDecoded u => Internal (MkIce ("the digest case does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
+  Decoded i => andThen (mapOutcome fst (checkSchema i)) (\s => case sumFree s of
+    SumFree free => andThen (baseRender s (names (schemaRoot s)) (NoSums free)) (\render =>
+      schemaObjects s render emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
+    HoldsSums => Internal (MkIce "the case declares no sum type"))
+
+-- Blob's digest column is a bytea, and exactly it carries a CHECK of the digest's exact 32-byte width.
+digestIsExactBytea : Outcome SchemaObjects -> Bool
+digestIsExactBytea (Done os) = case os.tables of
+  [t] => any (\c => case c of
+                      StoredColumn n (TyBuiltin TBytea) _ _ => identText n == "digest"
+                      _ => False) (neToList t.columns)
+         && (case concatMap (\c => case c of { ColumnCheck _ n _ (ByteLengthCheck 32) => [identText n]; _ => [] }) t.constraints of
+               ["digest"] => True
+               _ => False)
+  _ => False
+digestIsExactBytea _ = False
+
 export
 inclusionChecks : List (String, Bool)
 inclusionChecks =
-  [ ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey (objectsOf [Incl "itemModeDocument" ["package"]]))
+  [ ("a SHA-256 column is a bytea of exactly 32 bytes (CHECK octet_length = 32), never refused", digestIsExactBytea digestObjects)
+  , ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey (objectsOf [Incl "itemModeDocument" ["package"]]))
   , ("two inclusions onto non-key targets are neither a native foreign key", noForeignKey twoNonKey)
   , ("an inclusion onto a key is one native foreign key, and needs no UNIQUE", case keyed of
       Done os => andB (length os.foreignKeys == 1) (hasUniques keyed [])
@@ -192,6 +221,12 @@ installSql = andThen superkeyed (\os =>
             ++ ["-- names", identText slug, identText (uniqueIdent t i)])
     _ => Internal (MkIce "the case's names are not author names")))
 
+-- The digest case's install: its schema and its table, as Ddl.Print prints them.
+export
+digestSql : Outcome (List String)
+digestSql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+                                  (map DbSchema os.schemas ++ map DbTable os.tables)) digestObjects
+
 -- Why an outcome is not the objects, for a failing run.
 export
 explain : Outcome SchemaObjects -> String
@@ -203,4 +238,4 @@ explain (Refused rs) = joinBy "; " (map (\r => case r of
 
 export
 explainCases : List String
-explainCases = [explain keyed, explain superkeyed, explain twoNonKey]
+explainCases = [explain keyed, explain superkeyed, explain twoNonKey, explain digestObjects]

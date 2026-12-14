@@ -128,6 +128,7 @@ mutual
 checkExpr : SqlExpr NotNull -> CheckPred -> SqlExpr NotNull
 checkExpr v (PatternCheck are ok) = EBinOp OpRegexMatch v (ELit (LitText are ok))
 checkExpr v (ByteBoundCheck b)    = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
+checkExpr v (ByteLengthCheck b)   = EBinOp OpEq (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 checkExpr v NfcCheck              = EIsNfc v
 checkExpr v IntegralCheck         = EBinOp OpEq (EFnCall (Catalog FnScale) [v]) (ELit (LitInt 0))
 checkExpr v (PredCheck e)         = substValue v e

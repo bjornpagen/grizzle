@@ -99,6 +99,7 @@ resolveBase p ty text bytes = case ty of
   TyCidr => plain TCidr
   TyText => mapOutcome (\cs => MkResolved (TyBuiltin TText) cs FromAttributeType) (textChecks p text)
   TyBytea => Done (MkResolved (TyBuiltin TBytea) (byteaChecks bytes) FromAttributeType)
+  TySha256 => Done (MkResolved (TyBuiltin TBytea) [("sha256", ByteLengthCheck 32)] FromAttributeType)
   TyNumeric NumericAny => plain TNumeric
   TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
   TyNumeric (NumericFixed _ _) => notYet p "a fixed-precision numeric"
