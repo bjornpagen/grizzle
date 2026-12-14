@@ -126,6 +126,9 @@ data RowForeign : Type where
   ReadsRelation : (relation : String) -> RowForeign
   ||| A built-in function PostgreSQL holds stable, not immutable (a cast through the session's time zone).
   CallsStable : (function : String) -> RowForeign
+  ||| Another computed attribute of the row: PostgreSQL computes a generated column from the row's stored columns
+  ||| alone (42P17), so a computed attribute reads no computed attribute.
+  ReadsComputed : (attribute : String) -> RowForeign
 
 ||| Why a program of a role is refused by the access proofs.
 public export
@@ -313,6 +316,8 @@ data RefusalKind : Type where
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
   VectorDimensionsOutOfRange : (dimensions : Bits32) -> RefusalKind
+  ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
+  ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -461,6 +466,7 @@ codeRoster =
   , (208, "PatternRefused")
   , (209, "NumericTypmodOutOfRange")
   , (210, "VectorDimensionsOutOfRange")
+  , (211, "ComputedNotRowLocal")
   , (301, "KeyTooWide")
   , (302, "UnboundedKeyText")
   , (303, "KeyRepeatsAttribute")
@@ -563,6 +569,7 @@ refusalCodeNumber (LiteralNotNfc _) = coded 207 "LiteralNotNfc" Refl Refl
 refusalCodeNumber (PatternRefused _ _) = coded 208 "PatternRefused" Refl Refl
 refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfRange" Refl Refl
 refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
+refusalCodeNumber (ComputedNotRowLocal _ _ _) = coded 211 "ComputedNotRowLocal" Refl Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
 refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl
